@@ -1,6 +1,7 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import type { Editor } from '@tiptap/core';
+import { Slice } from '@tiptap/pm/model';
 import { CellSelection } from '@tiptap/pm/tables';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { toast } from '@/lib/toast';
@@ -32,14 +33,19 @@ function selectText(editor: Editor, text: string): void {
   editor.commands.setTextSelection({ from, to: from + text.length });
 }
 
-function paste(editor: Editor, clipboard: Clipboard, { shiftKey = false } = {}): boolean {
-  return handlePaste(editor.view, {
+function paste(
+  editor: Editor,
+  clipboard: Clipboard,
+  { shiftKey = false, slice }: { shiftKey?: boolean; slice?: Slice } = {},
+): boolean {
+  const event = {
     shiftKey,
     clipboardData: {
       types: Object.keys(clipboard),
       getData: (type: string) => clipboard[type] ?? '',
     },
-  } as unknown as ClipboardEvent);
+  } as unknown as ClipboardEvent;
+  return handlePaste(editor.view, event, slice);
 }
 
 const blocksOf = (editor: Editor) => editor.state.doc.content.toJSON();
@@ -731,12 +737,64 @@ describe('typing goes on behind pasted blocks', () => {
     },
   );
 
-  test('code from VS Code pasted before a heading leaves no empty heading above it', () => {
-    const editor = editorWith('');
-    placeCaret(editor, '# @one');
+  describe.each([
+    ['a heading', '# @one'],
+    ['a heading in a quote', '> # @one'],
+    ['a heading in a callout', '<Callout type="note">\n\n# @one\n\n</Callout>'],
+  ])('blocks pasted at the start of %s leave no empty heading above them', (_where, page) => {
+    const blocks = ['paragraph: red', 'paragraph: blue!'];
+    test.each<[string, Clipboard, string[]]>([
+      ['two paragraphs', asMarkdown('red\n\nblue'), blocks],
+      ['a list', asMarkdown('- red\n- blue'), blocks],
+      ['code from VS Code', fromVsCode, ['codeBlock: blue!']],
+      [
+        'blocks of another editor',
+        { 'text/html': fromProseMirror('<p>red</p><p>blue</p>') },
+        blocks,
+      ],
+    ])('%s', (_name, clipboard, pasted) => {
+      for (const selected of ['', 'old ']) {
+        const editor = editorWith('');
+        placeCaret(editor, page.replace('@', `@${selected}`));
+        if (selected) selectText(editor, selected);
+        const { content } = editor.schema.nodeFromJSON(mdManager.parse('red\n\nblue'));
 
-    expect(paste(editor, fromVsCode)).toBe(true);
-    expect(typedInto(editor, '!')).toBe('```js\nblue!\n```\n\n# one');
+        expect(paste(editor, clipboard, { slice: new Slice(content, 0, 0) })).toBe(true);
+        editor.view.dispatch(editor.state.tr.insertText('!'));
+        expect(textBlocksOf(editor), selected).toEqual([...pasted, 'heading: one']);
+      }
+    });
+  });
+
+  test.each<[string, Clipboard, string]>([
+    ['two paragraphs', asMarkdown('red\n\nblue'), '- top\n\nred\n\nblue!\n\n- # one'],
+    ['a list', asMarkdown('- red\n- blue'), '- top\n\n  - red\n  - blue!\n\n  # one'],
+  ])(
+    '%s pasted at the start of a heading under a list item leave no empty heading',
+    (_name, clipboard, typed) => {
+      const editor = editorWith('');
+      placeCaret(editor, '- top\n\n  # @one');
+
+      expect(paste(editor, clipboard)).toBe(true);
+      expect(typedInto(editor, '!')).toBe(typed);
+    },
+  );
+
+  test('blocks pasted over the first words of an item written as a heading leave no empty line', () => {
+    const editor = editorWith('- # old one');
+    selectText(editor, 'old ');
+
+    expect(paste(editor, asMarkdown('red\n\nblue'))).toBe(true);
+    editor.view.dispatch(editor.state.tr.insertText('!'));
+    expect(textBlocksOf(editor)).toEqual(['paragraph: red', 'paragraph: blue!', 'heading: one']);
+  });
+
+  test('two paragraphs pasted from the start of a heading into the text below it leave no heading', () => {
+    const editor = editorWith('# one\n\ntwo');
+    editor.commands.setTextSelection({ from: 1, to: 8 });
+
+    expect(paste(editor, asMarkdown('red\n\nblue'))).toBe(true);
+    expect(typedInto(editor, '!')).toBe('red\n\nblue!\n\no');
   });
 
   test('two paragraphs pasted over selected table cells leave typing behind them in the first cell', () => {
@@ -926,7 +984,32 @@ describe('plain text with a blank line in it', () => {
   });
 
   test.each([
-    ['a heading', '## a @b', '## a red fox<br /><br />blue jay!b'],
+    ['at the start of a', '', '## @b', '## red fox\n\nblue jay!b'],
+    ['inside a', '', '## a @b', '## a red fox\n\nblue jay!b'],
+    ['at the end of a', '', '## a @', '## a red fox\n\nblue jay!'],
+    ['over words of a', 'old', '## a @old b', '## a red fox\n\nblue jay! b'],
+  ])(
+    'pasted %s heading joins it up to the blank line, on the page as in the file',
+    (_where, selected, page, saved) => {
+      const editor = editorWith('');
+      placeCaret(editor, page);
+      if (selected) selectText(editor, selected);
+
+      expect(paste(editor, { 'text/plain': twoParagraphs })).toBe(true);
+      expect(blocksOf(editor)).toEqual(readAsMarkdown(saved.replace('!', '')));
+      expect(typedInto(editor, '!')).toBe(saved);
+      expect(blocksOf(editor)).toEqual(readAsMarkdown(saved));
+    },
+  );
+
+  test('pasted into an empty heading fills it up to the blank line', () => {
+    const editor = editorWith('##');
+
+    expect(paste(editor, { 'text/plain': twoParagraphs })).toBe(true);
+    expect(typedInto(editor, '!')).toBe('## red fox\n\nblue jay!');
+  });
+
+  test.each([
     ['a code block', '```\na @b\n```', '```\na red fox\n\nblue jay!b\n```'],
     ['a table cell', '| a @b |\n| --- |', '| a red fox<br /><br />blue jay!b |\n| --- |'],
   ])('stays one piece in %s, also once it is saved', (_where, page, saved) => {

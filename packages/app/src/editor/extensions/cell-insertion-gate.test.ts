@@ -4,7 +4,7 @@ import { Fragment, type Node as ProseMirrorNode, Slice } from '@tiptap/pm/model'
 import { dropPoint, ReplaceAroundStep } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { describe, expect, test } from 'vitest';
-import { createEditorClipboard } from '../clipboard/editor-clipboard';
+import { createHandlePaste } from '../clipboard/handle-paste';
 import { headlessEditor } from '../headless-editor.test-helper';
 import { CellInsertionGate } from './cell-insertion-gate';
 
@@ -19,10 +19,10 @@ function fakeDT(data: Record<string, string>): ClipboardEvent {
   } as unknown as ClipboardEvent;
 }
 
-const { handlePaste } = createEditorClipboard({}).editorProps;
+const handlePaste = createHandlePaste({ mdManager });
 
 function pasteInto(editor: Editor, data: Record<string, string>) {
-  return handlePaste?.(editor.view, fakeDT(data), Slice.empty);
+  return handlePaste(editor.view, fakeDT(data), Slice.empty);
 }
 
 const TABLE_MD = '| a | b |\n| - | - |\n| c | d |\n';

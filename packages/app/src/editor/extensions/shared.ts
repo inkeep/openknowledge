@@ -43,6 +43,7 @@ import { MathInline } from './math-inline';
 import { MentionSuggestionExtension } from './mention-suggestion';
 import { insertDroppedFiles, PageFolderDrop } from './page-file-drop';
 import { PastedFileUpload } from './pasted-file-upload';
+import { PastedLinkEnd } from './pasted-link-end';
 import { RawMdxFallback } from './raw-mdx-fallback';
 import { ReadOnlyPointerSelection } from './read-only-pointer-selection';
 import { RetargetedPressCaret } from './retargeted-press-caret';
@@ -128,6 +129,7 @@ export const sharedExtensions = [
     },
   }),
   PastedFileUpload,
+  PastedLinkEnd,
   HeadingAnchors,
   HeadingCopyLink,
   TiptapFindReplace,

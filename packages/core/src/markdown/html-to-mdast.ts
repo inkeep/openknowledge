@@ -1,7 +1,8 @@
-import type { ElementContent, Element as HastElement, Root as HastRoot, RootContent } from 'hast';
+import type { ElementContent, Element as HastElement, Root as HastRoot } from 'hast';
 import type {
   Delete,
   Emphasis,
+  Html,
   List,
   Nodes as MdastNodes,
   Parents as MdastParents,
@@ -257,99 +258,10 @@ function okUserMentionId(node: HastElement): string | null {
 const spanHandler: RehypeRemarkHandler = (state, node) => {
   const userId = okUserMentionId(node as HastElement);
   if (userId === null) return state.all(node as HastElement);
-  const result = { type: 'html', value: `<@${userId}>` } as MdastNodes;
+  const result: Html = { type: 'html', value: `<@${userId}>`, data: { hName: 'span' } };
   state.patch(node, result);
   return result;
 };
-
-const INLINE_TAGS = new Set([
-  'a',
-  'abbr',
-  'b',
-  'br',
-  'cite',
-  'code',
-  'del',
-  'em',
-  'i',
-  'img',
-  'ins',
-  'kbd',
-  'mark',
-  'q',
-  's',
-  'small',
-  'span',
-  'strong',
-  'sub',
-  'sup',
-  'u',
-]);
-const FLOW_CONTAINER_TAGS = new Set([
-  'article',
-  'aside',
-  'blockquote',
-  'body',
-  'dd',
-  'div',
-  'dt',
-  'figcaption',
-  'figure',
-  'footer',
-  'header',
-  'li',
-  'main',
-  'section',
-]);
-
-type HastChild = RootContent | ElementContent;
-
-function isInlineChild(node: HastChild): boolean {
-  return node.type === 'text' || (node.type === 'element' && INLINE_TAGS.has(node.tagName));
-}
-
-function containsOkUserMention(node: HastChild): boolean {
-  if (node.type !== 'element') return false;
-  return okUserMentionId(node) !== null || node.children.some(containsOkUserMention);
-}
-
-function wrapInlineMentionRuns(children: HastChild[]): HastChild[] {
-  const wrapped: HastChild[] = [];
-  let run: HastChild[] = [];
-  const flush = () => {
-    if (run.some(containsOkUserMention)) {
-      wrapped.push({
-        type: 'element',
-        tagName: 'p',
-        properties: {},
-        children: run as ElementContent[],
-      });
-    } else {
-      wrapped.push(...run);
-    }
-    run = [];
-  };
-  for (const child of children) {
-    if (isInlineChild(child)) {
-      run.push(child);
-      continue;
-    }
-    flush();
-    wrapped.push(child);
-  }
-  flush();
-  return wrapped;
-}
-
-function rehypeWrapInlineUserMentions() {
-  return (tree: HastRoot) => {
-    tree.children = wrapInlineMentionRuns(tree.children) as RootContent[];
-    visit(tree, 'element', (node: HastElement) => {
-      if (FLOW_CONTAINER_TAGS.has(node.tagName))
-        node.children = wrapInlineMentionRuns(node.children) as ElementContent[];
-    });
-  };
-}
 
 const LIST_TAGS: ReadonlySet<string> = new Set(['ol', 'ul']);
 
@@ -436,7 +348,6 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
   processor.use(rehypeHeadFirstRow);
   processor.use(rehypeMarkStyledSpans);
   processor.use(rehypeNestListsInItems);
-  processor.use(rehypeWrapInlineUserMentions);
   processor.use(rehypeRemark, {
     handlers: elementHandlers,
     nodeHandlers: options?.dropComments ? { comment: () => undefined } : {},

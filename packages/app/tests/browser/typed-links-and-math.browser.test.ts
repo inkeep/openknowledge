@@ -638,6 +638,25 @@ describe('pasting an address', () => {
     expect(shown(editor)).toEqual(['see https://example.com ']);
   });
 
+  test('and typing the rest of it leaves one link to the whole address', async () => {
+    const { editor } = openPage();
+
+    paste(editor, 'https://example.com');
+    await type('/docs, then');
+
+    expect(shown(editor)).toEqual([address('https://example.com/docs'), ', then']);
+    expect(saved(editor)).toBe('https://example.com/docs, then\n');
+  });
+
+  test('and typing behind a link whose words are another address keeps its own', async () => {
+    const { editor } = openPage();
+
+    paste(editor, '[https://example.com](https://example.org)');
+    await type('/docs ');
+
+    expect(shown(editor)).toEqual([link('https://example.com', 'https://example.org'), '/docs ']);
+  });
+
   test('over selected words links them, and one Undo gives back the words alone', async () => {
     const { editor } = openPage('read the docs today');
     const from = textPosition(editor, 'docs');
@@ -648,6 +667,106 @@ describe('pasting an address', () => {
 
     await undo();
     expect(shown(editor)).toEqual(['read the docs today']);
+  });
+});
+
+describe('words typed behind a pasted link stay out of it', () => {
+  const GUIDE = 'https://example.com/guide';
+  const guide = link('guide', GUIDE);
+  const anchor = `<a href="${GUIDE}">guide</a>`;
+
+  function paste(editor: Editor, flavors: Readonly<Record<string, string>>): void {
+    const clipboard = new DataTransfer();
+    for (const [flavor, value] of Object.entries(flavors)) clipboard.setData(flavor, value);
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+  }
+
+  test.each<[string, Readonly<Record<string, string>>, Shown[]]>([
+    ['a linked word of a web page', { 'text/plain': 'guide', 'text/html': anchor }, [guide]],
+    [
+      'a sentence of a web page that ends in a link',
+      { 'text/plain': 'the guide', 'text/html': `<p>the ${anchor}</p>` },
+      ['the ', guide],
+    ],
+    ['a Markdown link', { 'text/plain': `[guide](${GUIDE})` }, [guide]],
+    ['a bare address', { 'text/plain': GUIDE }, [address(GUIDE)]],
+    [
+      'a link of another editor',
+      { 'text/plain': 'guide', 'text/html': `<p data-pm-slice="1 1 []">${anchor}</p>` },
+      [guide],
+    ],
+    [
+      'a list of another editor that ends in a link',
+      {
+        'text/plain': 'guide',
+        'text/html': `<ul data-pm-slice="0 0 []"><li><p>${anchor}</p></li></ul>`,
+      },
+      [guide],
+    ],
+  ])('%s', async (_what, flavors, shows) => {
+    const { editor } = openPage();
+
+    paste(editor, flavors);
+    await type(' x');
+
+    expect(shown(editor)).toEqual([...shows, ' x']);
+  });
+
+  test.each<[string, number, Shown[]]>([
+    ['at the start of', 0, [guide, 'xred blue']],
+    ['in the middle of', 3, ['red', guide, 'x blue']],
+    ['at the end of', 8, ['red blue', guide, 'x']],
+  ])('%s a sentence', async (_where, offset, shows) => {
+    const { editor } = openPage('red blue');
+    editor.commands.setTextSelection(1 + offset);
+
+    paste(editor, { 'text/plain': 'guide', 'text/html': anchor });
+    await type('x');
+
+    expect(shown(editor)).toEqual(shows);
+  });
+
+  test('over selected words', async () => {
+    const { editor } = openPage('read this today');
+    const from = textPosition(editor, 'this');
+    editor.commands.setTextSelection({ from, to: from + 'this'.length });
+
+    paste(editor, { 'text/plain': 'guide', 'text/html': anchor });
+    await type('x');
+
+    expect(shown(editor)).toEqual(['read ', guide, 'x today']);
+  });
+
+  test('a link whose words are inline code: what follows is plain, and the file keeps both', async () => {
+    const { editor } = openPage();
+
+    paste(editor, { 'text/html': `<a href="${GUIDE}"><code>useGuide</code></a>` });
+    await type(' x');
+
+    expect(saved(editor)).toBe(`[\`useGuide\`](${GUIDE}) x\n`);
+  });
+
+  test('a sentence copied in the page itself', async () => {
+    const { editor } = openPage(`see ${GUIDE}\n\nred`);
+    const clipboard = new DataTransfer();
+    editor.commands.setTextSelection({ from: 1, to: 1 + `see ${GUIDE}`.length });
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+    putCaretAtEnd(editor);
+
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+    await type(' x');
+
+    expect(shown(editor).slice(-2)).toEqual([link(GUIDE, GUIDE), ' x']);
+  });
+
+  test('a link pasted inside a link to the same address leaves it whole', async () => {
+    const { editor } = openPage(`[red blue](${GUIDE})`);
+    editor.commands.setTextSelection(1 + 'red '.length);
+
+    paste(editor, { 'text/plain': 'guide', 'text/html': anchor });
+    await type('x');
+
+    expect(shown(editor)).toEqual([link('red guidexblue', GUIDE)]);
   });
 });
 

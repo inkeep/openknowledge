@@ -3,7 +3,7 @@ import { NodeSelection, type Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page as browserPage, commands } from 'vitest/browser';
+import { page as browserPage, commands, userEvent } from 'vitest/browser';
 import { documentThread } from '@/comments/cached-comments.test-helper';
 import { V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -34,6 +34,8 @@ const EVERY_WAY = [
     },
   ],
 ] as const;
+
+const nextFrame = () => new Promise(requestAnimationFrame);
 
 function select(editor: Editor, selection: Selection): void {
   editor.view.dispatch(editor.state.tr.setSelection(selection));
@@ -146,6 +148,28 @@ describe('typing goes on behind a whole note copied with Select all', () => {
     expect(markdown.serialize(editor.getJSON())).toBe(typed);
   });
 });
+
+test.each([
+  ['a table', '<table><tr><th>red</th></tr><tr><td>blue</td></tr></table>'],
+  ['a rule', '<p>red</p><hr>'],
+])(
+  'keys pressed after %s pasted above the first heading go into the heading',
+  async (_what, html) => {
+    const editor = await mountClipboardEditor('# Title');
+    editor.view.focus();
+    editor.commands.setTextSelection(1);
+    await nextFrame();
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/html', html);
+
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+    await nextFrame();
+    await userEvent.keyboard('new ');
+
+    expect(editor.state.doc.lastChild?.type.name).toBe('heading');
+    expect(editor.state.doc.lastChild?.textContent).toBe('new Title');
+  },
+);
 
 test('a copied table keeps the two lines of a cell inside that cell', async () => {
   const editor = await mountClipboardEditor('| a |\n| - |\n| left<br>right |');

@@ -43,6 +43,18 @@ function hasDifferentLinkTarget(slice: Slice, pasteHref: string): boolean {
   return differs;
 }
 
+function renewingCaret<Input extends Event>(
+  insert: (view: EditorView, event: Input, slice: Slice) => boolean,
+) {
+  return (view: EditorView, event: Input, slice: Slice): boolean => {
+    const inserted = insert(view, event, slice);
+    const caret = view.dom.ownerDocument.getSelection();
+    // UPSTREAM(prosemirror-view@1.44.3): blocks arriving above a caret leave its DOM position as it was, and Chrome goes on typing at the old place
+    if (inserted && caret?.isCollapsed) caret.collapse(caret.anchorNode, caret.anchorOffset);
+    return inserted;
+  };
+}
+
 export function createEditorClipboard(deps: {
   readonly resolveUserMentionName?: UserMentionNameResolver;
   readonly takePastedImageFiles?: (view: EditorView, files: readonly File[]) => boolean;
@@ -94,8 +106,8 @@ export function createEditorClipboard(deps: {
         return written || (sliceContainsClipboardOmitted(slice, view.state.schema) ? '\n' : '');
       },
       clipboardSerializer: html.serializer,
-      handlePaste: paste,
-      handleDrop: createHandleDrop({ mdManager }),
+      handlePaste: renewingCaret(paste),
+      handleDrop: renewingCaret(createHandleDrop({ mdManager })),
       handleDOMEvents: {
         copy: (view, event) => copy(view, event, false),
         cut: (view, event) => copy(view, event, true),

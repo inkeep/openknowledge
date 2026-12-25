@@ -53,10 +53,8 @@ function fakeView(opts: { inCodeBlock?: boolean; isDragSource?: boolean } = {}):
       slice: (_f: number, _t: number) => 'CODE-SLICE',
     })),
   };
-  const $from = {
-    depth: 1,
-    node: (_d: number) => ({ type: { name: opts.inCodeBlock ? 'codeBlock' : 'paragraph' } }),
-  };
+  const parent = { type: { name: opts.inCodeBlock ? 'codeBlock' : 'paragraph' } };
+  const $from = { depth: 1, parent, node: (_d: number) => parent };
   return {
     state: {
       selection: { $from, empty: true, ranges: [{ $from, $to: $from }] },

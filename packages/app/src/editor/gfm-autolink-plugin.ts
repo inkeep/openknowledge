@@ -100,7 +100,11 @@ function gfmAutolinkPlugin(): Plugin {
       const { from, to, href, text } = candidate;
       if (from < 0 || to > docSize || from >= to) continue;
       if (view.state.doc.textBetween(from, to) !== text) continue;
-      if (getMarksBetween(from, to, view.state.doc).some((m) => m.mark.type === markType)) continue;
+      const isLinked = getMarksBetween(from, to, view.state.doc).some(
+        ({ mark, to: linkEnd }) =>
+          mark.type === markType && (mark.attrs.linkStyle !== GFM_AUTOLINK_STYLE || linkEnd >= to),
+      );
+      if (isLinked) continue;
       if (rangeHasCodeMark(view.state, from, to)) continue;
 
       tr = tr.addMark(from, to, markType.create({ href, linkStyle: GFM_AUTOLINK_STYLE }));

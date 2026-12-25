@@ -387,7 +387,7 @@ function partsBetweenBlankLines(text: string): string[] {
 }
 
 function takesSeveralParagraphs($pos: ResolvedPos): boolean {
-  if ($pos.parent.inlineContent && $pos.parent.type.name !== 'paragraph') return false;
+  if ($pos.parent.inlineContent && !isParagraphOrHeading($pos.parent)) return false;
   for (let depth = $pos.depth; depth > 0; depth--) {
     if ($pos.node(depth).type.spec.tableRole) return false;
   }
@@ -448,7 +448,9 @@ function tryBranchA(
       { language: lang },
       text ? view.state.schema.text(text) : null,
     );
-    const tr = view.state.tr.replaceSelectionWith(codeNode);
+    const tr =
+      replaceFromHeadingStart(view.state, new Slice(Fragment.from(codeNode), 0, 0)) ??
+      view.state.tr.replaceSelectionWith(codeNode);
     placeCaretBehindPastedBlocks(tr, view.state.selection);
     view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
     return true;
@@ -564,12 +566,16 @@ function isBlankListItem(item: ProseMirrorNode): boolean {
   return onlyEmptyText;
 }
 
+function isHeadingOfItem($pos: ResolvedPos, itemDepth: number): boolean {
+  const item = $pos.node(itemDepth);
+  if (item.type.name !== 'listItem' || $pos.parent.type.name !== 'heading') return false;
+  return $pos.index(itemDepth) === 1 && item.firstChild?.content.size === 0;
+}
+
 function isInTextOfItem($pos: ResolvedPos, itemDepth: number): boolean {
   if ($pos.depth !== itemDepth + 1) return false;
   if ($pos.parent.type.name === 'paragraph') return true;
-  const isItemWrittenAsHeading =
-    $pos.index(itemDepth) === 1 && $pos.node(itemDepth).firstChild?.content.size === 0;
-  return isItemWrittenAsHeading && $pos.parent.type.name === 'heading';
+  return isHeadingOfItem($pos, itemDepth);
 }
 
 function withoutEmptyLastText(item: ProseMirrorNode): ProseMirrorNode {
@@ -678,7 +684,7 @@ function pruneTrailingCutBlanks(node: ProseMirrorNode): ProseMirrorNode | null {
       if (pruned) children[children.length - 1] = pruned;
       else children.pop();
     }
-    const rebuilt = node.copy(Fragment.fromArray(children));
+    const rebuilt = withoutEmptyLastText(node.copy(Fragment.fromArray(children)));
     return isBlankListItem(rebuilt) ? null : rebuilt;
   }
   return node;
@@ -852,8 +858,21 @@ function replaceSelectionWithContent(state: EditorState, node: ProseMirrorNode):
   return state.tr.replaceSelection(node.slice(0, node.content.size));
 }
 
+function replaceFromHeadingStart(
+  { selection, tr }: EditorState,
+  blocks: Slice,
+): Transaction | null {
+  const { $from, $to } = selection;
+  const isAtHeadingStart = $from.parent.type.name === 'heading' && $from.parentOffset === 0;
+  if (!isAtHeadingStart || blocks.openStart > 0) return null;
+  const start = isHeadingOfItem($from, $from.depth - 1) ? $from.start(-1) : $from.before();
+  return tr.replace(start, $to.pos, blocks);
+}
+
 function replaceSelectionWithBlocks(state: EditorState, docNode: ProseMirrorNode): Transaction {
-  const tr = replaceSelectionWithContent(state, docNode);
+  const tr =
+    replaceFromHeadingStart(state, new Slice(docNode.content, 0, 0)) ??
+    replaceSelectionWithContent(state, docNode);
   placeCaretBehindPastedBlocks(tr, state.selection);
   return tr;
 }
@@ -865,9 +884,10 @@ function pasteWholeBlocks(view: EditorView, event: ClipboardEvent, slice: Slice)
   if (openEnd > 0 || !last?.isBlock) return false;
   if (pasteIntoTableCells(view, event, slice)) return true;
   const tr =
-    openStart === 0 && content.childCount === 1
+    replaceFromHeadingStart(state, slice) ??
+    (openStart === 0 && content.childCount === 1
       ? state.tr.replaceSelectionWith(last, false)
-      : state.tr.replaceSelection(slice);
+      : state.tr.replaceSelection(slice));
   placeCaretBehindPastedBlocks(tr, state.selection);
   view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
   return true;
@@ -886,6 +906,7 @@ function applyJsonSlice(
     const tr = inlineParagraph
       ? replaceSelectionWithContent(view.state, inlineParagraph)
       : (buildSiblingSpliceTr(view.state, node) ?? replaceSelectionWithBlocks(view.state, node));
+    tr.setMeta('paste', true);
     view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
     return true;
   } catch (err) {
