@@ -286,8 +286,11 @@ import { openHashHrefInNewTab } from '@/editor/internal-link-helpers';
 import { previewOpenDisposition } from '@/editor/preview-open-disposition';
 import { requestPreviewTabPromotionForTab } from '@/editor/preview-tab-promotion';
 import {
+  beginCreatedFileFocus,
   beginExplicitRenameFocus,
   cancelRenameFocusIntent,
+  dropRenameFocus,
+  moveCreatedFileFocus,
   resolveExplicitRenameFocus,
 } from '@/editor/rename-focus-intent';
 import { useHeldPageCreate } from '@/editor/use-held-page-create';
@@ -3073,7 +3076,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       if (hasLeftBrain(signal))
         return { moved, failure: signal.aborted ? null : failure, brainLeft: true, unconfirmed };
       if (failure !== null) {
-        cancelRenameFocusIntent(renameFocusGeneration);
+        if (moved.length === 0 && !unconfirmed && !failure.offline)
+          dropRenameFocus(renameFocusGeneration);
         resetModelToDocuments();
       }
       if (moved.length === 0) {
@@ -3313,10 +3317,12 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     pending.row.moveTo(treePath);
     const claim = busyPlaces.claim([treePath]);
     const scope = takeBrainRequestScope();
+    const focus = pending.kind === 'file' ? beginCreatedFileFocus(treePath) : null;
     const outcome = await releaseWhenSettled(
       claim,
       sendPendingCreateAfterEarlierWrites(pending, treePath, scope, claim),
     );
+    if (outcome?.kind === 'refused') dropRenameFocus(focus);
     if (committingCreateRef.current === pending) committingCreateRef.current = null;
     if (outcome === null || scope.signal.aborted) {
       pending.row.release();
@@ -3325,9 +3331,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     switch (outcome.kind) {
       case 'created': {
         if (pending.kind === 'file') {
-          const fromPath = activePathRef.current ?? outcome.path;
-          beginExplicitRenameFocus(fromPath, isPagePath(outcome.path) ? 'wysiwyg' : 'text');
-          resolveExplicitRenameFocus([{ fromPath, toPath: outcome.path }]);
+          moveCreatedFileFocus(treePath, outcome.path);
           showCreatedDocument(outcome.path);
         } else {
           showCreatedFolder(outcome.path);
@@ -3562,7 +3566,9 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         return;
       }
       if (failureMessage !== null) {
-        cancelRenameFocusIntent(renameFocusGeneration);
+        const ownMoveFailed = operations[moved.length] === focusedSource;
+        if (ownMoveFailed && failureCause === 'refused') dropRenameFocus(renameFocusGeneration);
+        if (!ownMoveFailed && moved.length === 0) cancelRenameFocusIntent(renameFocusGeneration);
         resetModelToDocuments();
         if (progress)
           progress.fail(
@@ -3991,6 +3997,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (busyPlaces.overlaps([placeholder.renamePath])) return;
     setError(null);
     withdrawArrivalEditorFocus(getBrainScope().brainPath);
+    cancelRenameFocusIntent();
     nameCreatedItem(
       {
         kind,

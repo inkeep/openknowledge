@@ -9,6 +9,7 @@ import { useDocumentContext } from '@/editor/DocumentContext';
 import { docTabId } from '@/editor/editor-tabs';
 import { notePageCreatedHere } from '@/editor/pages-created-here';
 import type { ProviderPool } from '@/editor/provider-pool';
+import { beginCreatedFileFocus, moveCreatedFileFocus } from '@/editor/rename-focus-intent';
 import { moveArrivalEditorFocus, requestArrivalEditorFocus } from '@/lib/arrival-editor-focus';
 import { brainOpenAllowsEditing } from '@/lib/brain-open-store';
 import { getBrainScope, getBrainScopeGeneration } from '@/lib/brain-scope';
@@ -93,6 +94,7 @@ export function useHeldPageCreate() {
     ): boolean => {
       const moved = pool.moveAwaitingCreate(fromDocumentPath, toDocumentPath, (fromShown) => {
         moveArrivalEditorFocus(brainPath, fromDocumentPath, toDocumentPath, fromShown);
+        moveCreatedFileFocus(fromDocumentPath, toDocumentPath);
         notePageCreatedHere(toDocumentPath);
         remapTabIds(
           (tabId) => (tabId === docTabId(fromDocumentPath) ? docTabId(toDocumentPath) : tabId),
@@ -189,6 +191,7 @@ export function useHeldPageCreate() {
     const generation = getBrainScopeGeneration();
     notePageCreatedHere(documentPath);
     requestArrivalEditorFocus(brainPath, documentPath);
+    beginCreatedFileFocus(documentPath);
     if (!writeCreatedPageHash(documentPath, generation)) {
       pool.releaseCreated(documentPath);
       return Promise.resolve();
@@ -199,6 +202,7 @@ export function useHeldPageCreate() {
   const showHeldPage = (documentPath: DocumentPath): boolean => {
     if (providerPool?.documentPathsAwaitingCreate().includes(documentPath) !== true) return false;
     requestArrivalEditorFocus(getBrainScope().brainPath, documentPath);
+    beginCreatedFileFocus(documentPath);
     writeCreatedPageHash(documentPath, getBrainScopeGeneration());
     return true;
   };

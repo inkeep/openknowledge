@@ -1,5 +1,8 @@
 import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
+import { documentEditorKind } from '@/components/document-editor-kind';
+import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { hashNamesDocument } from '@/lib/doc-hash';
 import { getEditorForDoc } from './active-editor';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
@@ -12,10 +15,9 @@ export type RenameFocusMode = 'wysiwyg' | 'source' | 'text';
 type FocusIdentity = { documentPath: string; mode: RenameFocusMode } | null;
 type FocusIntent = {
   generation: number;
-  fromDocumentPath: string;
+  fromDocumentPath: string | null;
   toDocumentPath: string | null;
   mode: RenameFocusMode | null;
-  sourceMode: RenameFocusMode | null;
   reason: 'dom-owner' | 'explicit-ui';
   actionInFlight: boolean;
   sourceSelection: { anchor: number; head: number; place: SelectionPlace | null } | null;
@@ -30,8 +32,21 @@ let lastClaimedMount: object | null = null;
 let claimedTarget: HTMLElement | null = null;
 let claimedFocus: (() => void) | null = null;
 let heldInput: HeldInput[] = [];
-let orphanedInput: { documentPath: string; mode: RenameFocusMode; input: HeldInput[] } | null =
-  null;
+let orphanedInput: {
+  generation: number;
+  documentPath: string;
+  mode: RenameFocusMode | null;
+  input: HeldInput[];
+}[] = [];
+
+registerBrainScopeReset(() => {
+  orphanedInput = [];
+});
+
+const LONGEST_HOLD_MS = 30_000;
+const KEYS_TYPED_INTO_A_PAGE = new Set(['Enter', 'Backspace']);
+const CHORD_KEYS_FILES_ACTS_ON = new Set(['z', 'y', 'a', 'c', 'x', 'd', 'backspace']);
+
 export function getRenameFocusTarget(): string | null {
   return pending?.toDocumentPath ?? null;
 }
@@ -39,17 +54,17 @@ export function getRenameFocusTarget(): string | null {
 const CODE_MIRROR_HOST_BY_MODE = { source: 'sourceEditor', text: 'textDocEditor' } as const;
 
 function codeMirrorEntry(
-  documentPath: string,
+  documentPath: string | null,
   mode: RenameFocusMode | null,
 ): FullPageCmEntry | null {
-  if (mode !== 'source' && mode !== 'text') return null;
+  if (documentPath === null || (mode !== 'source' && mode !== 'text')) return null;
   const entry = getFullPageCmEntryForDoc(documentPath);
   return entry?.host === CODE_MIRROR_HOST_BY_MODE[mode] ? entry : null;
 }
 
-function editingDom(documentPath: string, mode: RenameFocusMode | null): HTMLElement | null {
+function editingDom(documentPath: string | null, mode: RenameFocusMode | null): HTMLElement | null {
   if (mode !== 'wysiwyg') return codeMirrorEntry(documentPath, mode)?.view.contentDOM ?? null;
-  const editor = getEditorForDoc(documentPath);
+  const editor = documentPath === null ? null : getEditorForDoc(documentPath);
   return editor ? (getEditorView(editor)?.dom ?? null) : null;
 }
 
@@ -60,7 +75,7 @@ function containsFocus(documentPath: string, mode: RenameFocusMode): boolean {
 }
 
 function captureSourceSelection(
-  documentPath: string,
+  documentPath: string | null,
   mode: RenameFocusMode | null,
 ): FocusIntent['sourceSelection'] {
   const entry = codeMirrorEntry(documentPath, mode);
@@ -87,7 +102,7 @@ function restoreSourceSelection(intent: FocusIntent, target: HTMLElement): void 
 
 function replayHeldInput(
   documentPath: string,
-  mode: RenameFocusMode,
+  mode: RenameFocusMode | null,
   input: readonly HeldInput[],
 ): boolean {
   if (mode !== 'wysiwyg') {
@@ -111,26 +126,64 @@ function releaseHeldInput(documentPath: string, mode: RenameFocusMode): void {
 }
 
 function settleHeldInput(intent: FocusIntent): void {
-  if (heldInput.length === 0 || intent.mode === null) return;
+  if (heldInput.length === 0) return;
+  const { generation, fromDocumentPath, toDocumentPath, mode, reason } = intent;
+  const moved = reason === 'explicit-ui' && toDocumentPath !== null;
   const input = heldInput;
   heldInput = [];
-  if (intent.toDocumentPath && replayHeldInput(intent.toDocumentPath, intent.mode, input)) return;
-  if (replayHeldInput(intent.fromDocumentPath, intent.mode, input)) return;
-  if (intent.toDocumentPath)
-    orphanedInput = { documentPath: intent.toDocumentPath, mode: intent.mode, input };
+  if (toDocumentPath && replayHeldInput(toDocumentPath, mode, input)) return;
+  if (fromDocumentPath && !moved && replayHeldInput(fromDocumentPath, mode, input)) return;
+  if (toDocumentPath) orphanedInput.push({ generation, documentPath: toDocumentPath, mode, input });
 }
 
-function deliverOrphanedInput(documentPath: string, mode: RenameFocusMode): void {
-  if (orphanedInput?.documentPath !== documentPath || orphanedInput.mode !== mode) return;
-  const { input } = orphanedInput;
-  orphanedInput = null;
-  if (!replayHeldInput(documentPath, mode, input)) orphanedInput = { documentPath, mode, input };
+function deliverOrphanedInput(
+  documentPath: string,
+  mode: RenameFocusMode,
+  eligible: boolean,
+): void {
+  const orphan = orphanedInput.find(
+    (waiting) =>
+      waiting.documentPath === documentPath &&
+      (waiting.mode === null ? eligible : waiting.mode === mode),
+  );
+  if (!orphan) return;
+  orphanedInput = orphanedInput.filter((waiting) => waiting !== orphan);
+  if (!replayHeldInput(documentPath, mode, orphan.input)) orphanedInput.push(orphan);
 }
 
-function holdsInputFor(target: EventTarget | null): boolean {
-  if (!pending?.toDocumentPath || pending.mode === null) return false;
+function isFileTree(target: EventTarget | null): boolean {
+  return target instanceof Element && target.matches('file-tree-container');
+}
+
+function takesTyping(documentPath: string | null): boolean {
+  if (documentPath === null) return false;
+  const kind = documentEditorKind(documentPath);
+  return kind === 'markdown' || kind === 'text';
+}
+
+function holdsInputFor(event: Event): boolean {
+  if (!pending || !takesTyping(pending.toDocumentPath ?? pending.fromDocumentPath)) return false;
+  const { target } = event;
   if (target === document.body || target === document.documentElement) return true;
-  return target instanceof Node && !!pending.sourceDom?.contains(target);
+  if (isFileTree(target)) return !isEditableKeyboardTarget(event.composedPath()[0] ?? null);
+  return (
+    pending.toDocumentPath !== null &&
+    target instanceof Node &&
+    !!pending.sourceDom?.contains(target)
+  );
+}
+
+function heldKey(event: KeyboardEvent): HeldInput | null {
+  const input = heldKeyInput(event, pending?.mode === 'source' || pending?.mode === 'text');
+  const movesInFiles =
+    isFileTree(event.target) && input?.kind === 'key' && !KEYS_TYPED_INTO_A_PAGE.has(input.key);
+  return movesInFiles ? null : input;
+}
+
+function commandsFiles({ target, key, ctrlKey, metaKey, altKey }: KeyboardEvent): boolean {
+  if (isEditorTarget(target)) return false;
+  const chord = (ctrlKey || metaKey) && !altKey;
+  return key === 'Delete' || (chord && CHORD_KEYS_FILES_ACTS_ON.has(key.toLowerCase()));
 }
 
 function isDestinationTarget(target: EventTarget | null): boolean {
@@ -139,28 +192,34 @@ function isDestinationTarget(target: EventTarget | null): boolean {
   return !!editingDom(pending.toDocumentPath, pending.mode)?.contains(target);
 }
 
+function releaseIntoPageAt(target: EventTarget | null): void {
+  if (!pending || pending.mode === null) return;
+  const { fromDocumentPath, toDocumentPath, mode } = pending;
+  if (toDocumentPath !== null) {
+    if (isDestinationTarget(target)) releaseHeldInput(toDocumentPath, mode);
+  } else if (fromDocumentPath !== null && isEditorTarget(target)) {
+    releaseHeldInput(fromDocumentPath, mode);
+  }
+}
+
 function onKeyDown(event: Event): void {
   if (!(event instanceof KeyboardEvent)) return;
-  if (holdsInputFor(event.target)) {
-    const input = heldKeyInput(event, pending?.mode !== 'wysiwyg');
-    if (input) {
+  if (holdsInputFor(event)) {
+    const input = heldKey(event);
+    if (input || (heldInput.length > 0 && commandsFiles(event))) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      heldInput.push(input);
+      if (input) heldInput.push(input);
       return;
     }
-  } else if (
-    pending?.toDocumentPath &&
-    pending.mode !== null &&
-    isDestinationTarget(event.target)
-  ) {
-    releaseHeldInput(pending.toDocumentPath, pending.mode);
+  } else {
+    releaseIntoPageAt(event.target);
   }
   onNavigationKeyDown(event);
 }
 
 function onPaste(event: ClipboardEvent): void {
-  if (!holdsInputFor(event.target)) return;
+  if (!holdsInputFor(event)) return;
   const text = event.clipboardData?.getData('text/plain');
   if (!text) return;
   event.preventDefault();
@@ -178,12 +237,12 @@ function isEditorTarget(target: EventTarget | null): boolean {
 }
 
 function onFocusIn(event: FocusEvent): void {
-  if (event.target === document.body || isEditorTarget(event.target)) return;
-  if (
-    pending?.actionInFlight &&
-    event.target instanceof Element &&
-    event.target.matches('file-tree-container')
-  ) {
+  if (event.target === document.body) return;
+  if (isEditorTarget(event.target)) {
+    queueMicrotask(() => releaseIntoPageAt(document.activeElement));
+    return;
+  }
+  if (pending?.actionInFlight && isFileTree(event.target)) {
     pending = { ...pending, actionInFlight: false };
     return;
   }
@@ -191,7 +250,10 @@ function onFocusIn(event: FocusEvent): void {
 }
 
 function onPointerDown(event: PointerEvent): void {
-  if (isEditorTarget(event.target)) return;
+  if (isEditorTarget(event.target)) {
+    releaseIntoPageAt(event.target);
+    return;
+  }
   if (
     pending?.toDocumentPath &&
     event.target instanceof HTMLElement &&
@@ -224,31 +286,28 @@ function onHashChange(): void {
   if (!pending) return;
   const hash = currentRoute();
   const { fromDocumentPath, toDocumentPath } = pending;
-  if (hashNamesDocument(hash, fromDocumentPath)) return;
+  if (fromDocumentPath !== null && hashNamesDocument(hash, fromDocumentPath)) return;
   if (toDocumentPath !== null && hashNamesDocument(hash, toDocumentPath)) return;
   cancelRenameFocusIntent();
 }
 
-function setPending(
-  intent: Omit<FocusIntent, 'generation' | 'sourceDom' | 'unsubscribeRoute'>,
-): number {
+function setPending(intent: Omit<FocusIntent, 'generation' | 'unsubscribeRoute'>): number {
   cancelRenameFocusIntent();
-  pending = {
-    ...intent,
-    sourceDom: editingDom(intent.fromDocumentPath, intent.mode),
-    generation: ++nextGeneration,
-    unsubscribeRoute: subscribeRoute(onHashChange),
-  };
+  const generation = ++nextGeneration;
+  pending = { ...intent, generation, unsubscribeRoute: subscribeRoute(onHashChange) };
+  setTimeout(() => cancelRenameFocusIntent(generation), LONGEST_HOLD_MS);
   heldInput = [];
-  orphanedInput = null;
+  orphanedInput = orphanedInput.filter(
+    ({ documentPath }) => documentPath !== (intent.toDocumentPath ?? intent.fromDocumentPath),
+  );
   lastClaimedMount = null;
   claimedTarget = null;
   claimedFocus = null;
   document.addEventListener('focusin', onFocusIn, true);
   document.addEventListener('pointerdown', onPointerDown, true);
-  document.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('keydown', onKeyDown, true);
   document.addEventListener('paste', onPaste, true);
-  return pending.generation;
+  return generation;
 }
 
 export function cancelRenameFocusIntent(expectedGeneration?: number | null): void {
@@ -260,21 +319,25 @@ export function cancelRenameFocusIntent(expectedGeneration?: number | null): voi
   claimedFocus = null;
   document.removeEventListener('focusin', onFocusIn, true);
   document.removeEventListener('pointerdown', onPointerDown, true);
-  document.removeEventListener('keydown', onKeyDown, true);
+  window.removeEventListener('keydown', onKeyDown, true);
   document.removeEventListener('paste', onPaste, true);
   if (!cancelled) return;
   cancelled.unsubscribeRoute();
   settleHeldInput(cancelled);
 }
 
+export function dropRenameFocus(generation: number | null): void {
+  if (pending?.generation === generation) heldInput = [];
+  cancelRenameFocusIntent(generation);
+  orphanedInput = orphanedInput.filter((waiting) => waiting.generation !== generation);
+}
+
 export function publishRenameFocusIdentity(identity: FocusIdentity): void {
   activeIdentity = identity;
   if (!pending || !identity) return;
-  const { fromDocumentPath, toDocumentPath, mode, sourceMode } = pending;
-  const sourceIdentity = identity.documentPath === fromDocumentPath;
-  const expectedMode = sourceIdentity ? sourceMode : mode;
+  const { fromDocumentPath, toDocumentPath, mode } = pending;
   if (
-    (expectedMode !== null && identity.mode !== expectedMode) ||
+    (mode !== null && identity.mode !== mode) ||
     (identity.documentPath !== fromDocumentPath && identity.documentPath !== toDocumentPath)
   ) {
     cancelRenameFocusIntent();
@@ -284,11 +347,8 @@ export function publishRenameFocusIdentity(identity: FocusIdentity): void {
     pending = {
       ...pending,
       mode: identity.mode,
-      sourceMode: identity.mode,
       sourceDom: editingDom(fromDocumentPath, identity.mode),
     };
-  } else if (sourceIdentity && sourceMode === null) {
-    pending = { ...pending, sourceMode: identity.mode };
   }
 }
 
@@ -297,10 +357,16 @@ export function clearRenameFocusIdentity(): void {
   cancelRenameFocusIntent();
 }
 
+function modeIn(documentPath: string, before: RenameFocusMode | null): RenameFocusMode | null {
+  if (documentEditorKind(documentPath) === 'text') return 'text';
+  return before === 'text' ? null : before;
+}
+
 function landedAt(intent: FocusIntent, toDocumentPath: string): FocusIntent {
   return {
     ...intent,
     toDocumentPath,
+    mode: modeIn(toDocumentPath, intent.mode),
     sourceSelection:
       captureSourceSelection(intent.fromDocumentPath, intent.mode) ?? intent.sourceSelection,
   };
@@ -325,10 +391,10 @@ export function beginDomOwnedRenameFocus(
     fromDocumentPath,
     toDocumentPath,
     mode: activeIdentity.mode,
-    sourceMode: activeIdentity.mode,
     reason: 'dom-owner',
     actionInFlight: false,
     sourceSelection: captureSourceSelection(fromDocumentPath, activeIdentity.mode),
+    sourceDom: editingDom(fromDocumentPath, activeIdentity.mode),
   });
 }
 
@@ -336,22 +402,40 @@ export function isExplicitRenameOf(fromDocumentPath: string): boolean {
   return pending?.reason === 'explicit-ui' && pending.fromDocumentPath === fromDocumentPath;
 }
 
-export function beginExplicitRenameFocus(
-  fromDocumentPath: string,
-  targetMode?: RenameFocusMode,
-): number | null {
+export function beginExplicitRenameFocus(fromDocumentPath: string): number | null {
   cancelRenameFocusIntent();
   if (activeIdentity && activeIdentity.documentPath !== fromDocumentPath) return null;
-  const mode = targetMode ?? activeIdentity?.mode ?? null;
+  const mode = activeIdentity?.mode ?? null;
   return setPending({
     fromDocumentPath,
     toDocumentPath: null,
     mode,
-    sourceMode: activeIdentity?.mode ?? null,
     reason: 'explicit-ui',
     actionInFlight: true,
     sourceSelection: null,
+    sourceDom: editingDom(fromDocumentPath, mode),
   });
+}
+
+export function beginCreatedFileFocus(documentPath: string): number | null {
+  if (!takesTyping(documentPath)) return null;
+  return setPending({
+    fromDocumentPath: null,
+    toDocumentPath: documentPath,
+    mode: modeIn(documentPath, null),
+    reason: 'explicit-ui',
+    actionInFlight: true,
+    sourceSelection: null,
+    sourceDom: null,
+  });
+}
+
+export function moveCreatedFileFocus(fromPath: string, toPath: string): void {
+  if (pending?.fromDocumentPath === null && pending.toDocumentPath === fromPath)
+    pending = { ...pending, toDocumentPath: toPath };
+  orphanedInput = orphanedInput.map((waiting) =>
+    waiting.documentPath === fromPath ? { ...waiting, documentPath: toPath } : waiting,
+  );
 }
 
 export function resolveExplicitRenameFocus(
@@ -377,7 +461,7 @@ export function claimRenameFocus(
   settled: boolean,
   focus: () => void,
 ): boolean {
-  if (target.isConnected) deliverOrphanedInput(documentPath, mode);
+  if (target.isConnected) deliverOrphanedInput(documentPath, mode, eligible);
   if (
     !eligible ||
     !target.isConnected ||
