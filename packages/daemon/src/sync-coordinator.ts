@@ -15559,14 +15559,21 @@ export class SyncCoordinator {
     )
       return decoder.decode(publication.localBytes);
     if (local !== null) {
+      const conflict = this.#custody.readConflicts(key).at(-1);
       const acknowledged = this.#custody.readAcknowledgedFile(key);
       const base = this.#custody.readBase(key);
-      if (
+      const putBackSinceConflict =
         acknowledged !== null &&
-        sameFileObservation(acknowledged, local.file) &&
+        conflict?.createdSeq != null &&
+        acknowledged.seq >= conflict.createdSeq;
+      const unwritten =
+        acknowledged?.fileIdentity === local.file.fileIdentity &&
+        acknowledged.mtimeNs === local.file.mtimeNs;
+      if (
+        (putBackSinceConflict || unwritten) &&
         equalPublicationBytes(base?.baseBytes ?? null, local.bytes)
       ) {
-        return this.#custody.readConflicts(key).at(-1)?.ours ?? local.text;
+        return conflict?.ours ?? local.text;
       }
     }
     return local?.text ?? null;
@@ -15676,7 +15683,7 @@ export class SyncCoordinator {
           ours: snapshot.ours,
           theirs: snapshot.theirs,
         },
-        this.#nextSeq(key),
+        oursMoved ? this.#nextSeq(key) : (snapshot.row.createdSeq ?? undefined),
       );
     }
     this.#stuck.reshape(entry.docId, snapshot.shape);
@@ -15825,6 +15832,8 @@ export class SyncCoordinator {
       shape === 'modify-delete' ? null : await this.#ensureBinding(key.docId, entry.relPath);
     if (binding === null) {
       this.#stuck.resetForManualRetry(key.docId);
+      if (onDisk?.text !== local && !(await this.#replaceLocalText(entry, local, onDisk)))
+        return 'held';
       return this.#createChosenPage(entry, key, local);
     }
     if (onDisk?.text !== local && containsConflictBlock(local)) return 'chosen-markers';
@@ -15979,7 +15988,7 @@ export class SyncCoordinator {
   ): Promise<ResolutionOutcome> {
     const binding = await this.#ensureBinding(key.docId, entry.relPath);
     if (binding === null) {
-      await this.#writeLocalText(entry.relPath, content);
+      if (!(await this.#replaceLocalText(entry, content, accountedDisk))) return 'held';
       return this.#createChosenPage(entry, key, content);
     }
     if (containsConflictBlock(content)) return 'chosen-markers';
@@ -16026,6 +16035,18 @@ export class SyncCoordinator {
       );
       return 'applied';
     }
+  }
+
+  async #replaceLocalText(
+    entry: AdmittedStuckEntry,
+    content: string,
+    accountedDisk: FoundDoc | null,
+  ): Promise<boolean> {
+    this.#injectFailure('materialize', entry);
+    const onDisk = await this.#readLocal(entry.relPath);
+    if (!equalPublicationBytes(onDisk?.bytes ?? null, accountedDisk?.bytes ?? null)) return false;
+    await this.#writeLocalText(entry.relPath, content);
+    return true;
   }
 
   async #writeLocalText(relPath: AdmittedDocumentPath, content: string): Promise<void> {
