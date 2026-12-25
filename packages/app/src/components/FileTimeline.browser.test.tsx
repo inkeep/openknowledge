@@ -78,8 +78,11 @@ async function finishHeldPage(
   release: (response: Response) => void,
 ): Promise<void> {
   const listings = vi.mocked(listAssetVersions).mock;
-  const held = listings.calls.findLastIndex(([, options]) => options?.cursor === cursor);
-  expect(held).toBeGreaterThanOrEqual(0);
+  const held = await vi.waitFor(() => {
+    const asked = listings.calls.findLastIndex(([, options]) => options?.cursor === cursor);
+    expect(asked).toBeGreaterThanOrEqual(0);
+    return asked;
+  });
   await act(async () => {
     release(Response.json(body));
     await vi.waitFor(() => expect(listings.settledResults[held]?.type).toBe('fulfilled'));
