@@ -1660,6 +1660,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       if (
         !pendingSplitBrainRederive &&
         normalizeBridge(lastSyncedYTextBytes) === normalizeBridge(md) &&
+        collapseSpaces(lastSyncedYTextBytes) === collapseSpaces(md) &&
         !docEdgeRunsDiffer(lastSyncedYTextBytes, md) &&
         (headWitness === undefined ||
           headWitness.count === 0 ||

@@ -212,13 +212,41 @@ describe.each(Object.entries(pages))('%s', (_when, open) => {
     expect(pageOn(server)).toEqual(seen);
   });
 
-  test('an edit that the Markdown already holds leaves the rest of the file as it was written', () => {
+  test.for([
+    ...EDITS,
+    {
+      edit: 'a list starts at another number',
+      page: '3. one\n4. two\n',
+      saved: '7. one\n8. two\n',
+    },
+  ])('the page shows what the Markdown view says when $edit', ({ page, saved }) => {
+    const server = open(`${page}\nHarbor opens\n`);
+    const source = server.getText('source');
+    server.transact(
+      () => {
+        source.delete(0, page.length);
+        source.insert(0, saved);
+      },
+      { source: 'connection' },
+    );
+
+    expect(pageOn(server)).toEqual(mdManager.parseWithFallback(source.toString()));
+
+    editIn(server, replace('Harbor', 'Harbour'));
+    editIn(server, replace('opens', 'open'));
+    expect(source.toString()).toBe(`${saved}\nHarbour open\n`);
+  });
+
+  test('the same edit made in both views at once leaves the rest of the file as it was written', () => {
     const page = '\nAbout ~80 boats.\n\n```js\nlet a = b.c\n```\n';
     const server = open(page);
-    server.transact(() => server.getText('source').insert(page.indexOf('.c'), '\\'), {
-      source: 'connection',
-    });
-    const seen = editIn(server, replace('b.c', 'b\\.c'));
+    const seen = server.transact(
+      () => {
+        server.getText('source').insert(page.indexOf('.c'), '\\');
+        return editIn(server, replace('b.c', 'b\\.c'));
+      },
+      { source: 'connection' },
+    );
 
     expect(server.getText('source').toString()).toBe(page.replace('b.c', 'b\\.c'));
     expect(pageOn(server)).toEqual(seen);
