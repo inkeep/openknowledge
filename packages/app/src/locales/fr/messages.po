@@ -11323,6 +11323,9 @@ msgstr "OpenKnowledge n’a pas trouvé cet agent sur cet appareil."
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge n’a pas pu lire ces paramètres. Réessayez dans un instant."
 
+msgid "OpenKnowledge couldn't change this file for {name}."
+msgstr "OpenKnowledge n’a pas pu modifier ce fichier pour {name}."
+
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge n’a pas pu vérifier la synchronisation du dossier de ce cerveau, donc il ne peut pas être supprimé pour l’instant. Redémarrez OpenKnowledge et réessayez."
 
@@ -11447,8 +11450,14 @@ msgstr "OpenKnowledge conserve les documents de chaque cerveau dans une base de 
 msgid "OpenKnowledge keeps trying on its own"
 msgstr "OpenKnowledge continue d'essayer de lui-même"
 
+msgid "OpenKnowledge left this file alone because it can only edit plain JSON. OpenClaw also accepts other forms, so the file may be fine. Its setup guide has the manual steps."
+msgstr "OpenKnowledge n'a pas touché à ce fichier, car il ne peut modifier que du JSON simple. OpenClaw accepte aussi d'autres formes, donc le fichier est peut-être correct. Son guide de configuration indique les étapes manuelles."
+
 msgid "OpenKnowledge left this file alone because it could not parse it safely. Fix the file by hand, then try again."
 msgstr "OpenKnowledge n'a pas touché à ce fichier, car il n'a pas pu l'analyser en toute sécurité. Corrigez le fichier à la main, puis réessayez."
+
+msgid "OpenKnowledge left this file alone because it is larger than 10 MB. The agent's setup guide has the manual steps."
+msgstr "OpenKnowledge n'a pas touché à ce fichier, car il dépasse 10 Mo. Le guide de configuration de l'agent indique les étapes manuelles."
 
 msgid "OpenKnowledge listed the installed skills"
 msgstr "OpenKnowledge a listé les compétences installées"

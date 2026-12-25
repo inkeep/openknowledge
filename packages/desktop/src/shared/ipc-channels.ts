@@ -86,6 +86,7 @@ import type {
   NoteWindowEntryPoint,
   OkAgentChat,
   OkAgentHostAnswer,
+  OkAgentIntegrationsFailure,
   OkAgentPlace,
   OkAssetMenuRendererAction,
   OkAssetOpenOptions,
@@ -562,6 +563,7 @@ export type AgentIntegrationsApplyResult =
       readonly error: string;
       readonly unavailable?: boolean;
       readonly devBuild?: boolean;
+      readonly failures?: readonly OkAgentIntegrationsFailure[];
       readonly report: ApplyReport;
       readonly snapshot: HostSnapshot;
     };

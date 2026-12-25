@@ -23,7 +23,7 @@ import {
   type SatisfierId,
 } from '@inkeep/openknowledge-core';
 import { BUNDLE_SKILL_NAME, loggerFactory, logsCurrentPath } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { runningAsRoot } from '../../../../test-support/capabilities.test-helper.ts';
 import {
   buildManagedServerEntry,
@@ -54,9 +54,11 @@ beforeEach(() => {
   mkdirSync(join(root, 'project'), { recursive: true });
   mkdirSync(join(root, 'home'), { recursive: true });
   ctx = { cwd: join(root, 'project'), home: join(root, 'home') };
+  vi.stubEnv('OK_FILE_LEVEL', undefined);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -83,6 +85,113 @@ async function stateOf(satisfierId: string) {
 }
 
 const projectMcpPath = () => join(ctx.cwd, '.mcp.json');
+
+const OPENCLAW_USER_MCP = 'openclaw/mcp/user/config-entry';
+
+it.each([
+  ['a form that OpenClaw accepts', "{ mcp: { servers: { linear: { command: 'npx' } } } }"],
+  [
+    'our entry in that form',
+    "{ mcp: { servers: { openknowledge: { command: 'openknowledge' } } } }",
+  ],
+])('does not call an OpenClaw file broken for %s, and leaves it alone', async (_form, text) => {
+  const path = join(root, 'home', '.openclaw', 'openclaw.json');
+  mkdirSync(join(root, 'home', '.openclaw'), { recursive: true });
+  writeFileSync(path, text);
+
+  const report = await run([{ satisfierId: OPENCLAW_USER_MCP, desired: 'present' }]);
+
+  expect(actionFor(report, OPENCLAW_USER_MCP)).toMatchObject({
+    action: 'declined',
+    errorId: 'file-not-plain-json',
+  });
+  expect(readFileSync(path, 'utf8')).toBe(text);
+});
+
+it('says that a file is too large, and leaves it alone', async () => {
+  const path = join(root, 'home', '.claude.json');
+  mkdirSync(join(root, 'home', '.claude'), { recursive: true });
+  const text = JSON.stringify({ projects: 'x'.repeat(10 * 1024 * 1024) });
+  writeFileSync(path, text);
+
+  const report = await run([{ satisfierId: 'claude/mcp/user/config-entry', desired: 'present' }]);
+
+  expect(actionFor(report, 'claude/mcp/user/config-entry')).toMatchObject({
+    action: 'declined',
+    errorId: 'file-too-large',
+  });
+  expect(readFileSync(path, 'utf8') === text).toBe(true);
+});
+
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'logs the file and the cause when a user config cannot be written',
+  async () => {
+    loggerFactory.configure({
+      pinoConfig: { options: { level: 'warn' }, fileSink: { projectDir: root } },
+    });
+    const folder = join(root, 'home', '.codex');
+    const path = join(folder, 'config.toml');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path, 'model = "x"\n');
+    chmodSync(folder, 0o555);
+    try {
+      const report = await run([
+        { satisfierId: 'codex/mcp/user/config-entry', desired: 'present' },
+      ]);
+      expect(actionFor(report, 'codex/mcp/user/config-entry')).toMatchObject({
+        action: 'failed',
+        errorId: 'write-failed',
+      });
+      await loggerFactory.flushAllFileSinks();
+      const logs = readFileSync(logsCurrentPath(root), 'utf8');
+      expect(logs).toContain('MCP config write failed');
+      expect(logs).toContain(path);
+      expect(logs).toContain('EACCES');
+    } finally {
+      chmodSync(folder, 0o755);
+      loggerFactory.reset();
+    }
+  },
+);
+
+it('names and logs an earlier file that a disconnect had to leave alone', async () => {
+  loggerFactory.configure({
+    pinoConfig: { options: { level: 'warn' }, fileSink: { projectDir: root } },
+  });
+  onTestFinished(() => loggerFactory.reset());
+  const configured = join(root, 'home', 'claude-work');
+  const earlier = join(root, 'home', '.claude.json');
+  vi.stubEnv('CLAUDE_CONFIG_DIR', configured);
+  mkdirSync(configured);
+  const connect = { satisfierId: 'claude/mcp/user/config-entry', desired: 'present' } as const;
+  expect(actionFor(await run([connect]), connect.satisfierId)?.action).toBe('written');
+  writeFileSync(earlier, '{ broken');
+
+  const report = await run([{ ...connect, desired: 'absent' }]);
+
+  expect(actionFor(report, connect.satisfierId)).toMatchObject({
+    action: 'declined',
+    errorId: 'write-declined',
+  });
+  expect(readFileSync(join(configured, '.claude.json'), 'utf8')).not.toContain('openknowledge');
+  await loggerFactory.flushAllFileSinks();
+  const logged = readFileSync(logsCurrentPath(root), 'utf8').trimEnd().split('\n');
+  expect(logged.map((line) => JSON.parse(line))).toContainEqual(
+    expect.objectContaining({ msg: 'MCP config left unchanged', path: earlier }),
+  );
+});
+
+it('still asks to fix a file whose tool accepts nothing but JSON', async () => {
+  const path = join(root, 'home', '.cursor', 'mcp.json');
+  mkdirSync(join(root, 'home', '.cursor'), { recursive: true });
+  writeFileSync(path, "{ mcpServers: { linear: { command: 'npx' } } }");
+
+  const report = await run([{ satisfierId: 'cursor/mcp/user/config-entry', desired: 'present' }]);
+
+  expect(actionFor(report, 'cursor/mcp/user/config-entry')).toMatchObject({
+    errorId: 'write-declined',
+  });
+});
 
 it('leaves a CLI command step unwritten', async () => {
   const step = {

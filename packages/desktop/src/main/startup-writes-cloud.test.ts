@@ -59,6 +59,7 @@ beforeEach(() => {
   mkdirSync(brainDir);
   writeFileSync(join(brainDir, 'README.md'), '# Notes\n');
   for (const name of [
+    'CLAUDE_CONFIG_DIR',
     'PI_CODING_AGENT_DIR',
     'CODEX_HOME',
     'COPILOT_HOME',

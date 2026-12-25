@@ -9,6 +9,7 @@ import { keepLineEndings, splitBom } from './config-text.ts';
 import {
   type EditorMcpTarget,
   isEntryUpToDate,
+  isGuideEntry,
   isOwnManagedEntry,
   isReclaimableOwnEntry,
 } from './editors.ts';
@@ -46,7 +47,7 @@ export type McpRemoveOutcome =
   | ({ kind: 'removed' } & McpTrustRemoval)
   | { kind: 'not-present' }
   | { kind: 'left-foreign' }
-  | { kind: 'declined'; reason: McpConfigDeclineReason };
+  | { kind: 'declined'; reason: McpConfigDeclineReason; path?: string };
 
 function isRemovableOwnEntry(entry: unknown): boolean {
   if (resolveDesktopProductName() === 'oss') return isReclaimableOwnEntry(entry);
@@ -120,7 +121,9 @@ export function planOwnMcpEntryRemoval(
   cwd: string,
   home?: string,
   configPathOverride?: string,
-  isOwn: (entry: unknown) => boolean = isRemovableOwnEntry,
+  isOwn: (entry: object) => boolean = (entry) =>
+    isRemovableOwnEntry(entry) ||
+    (configPathOverride === undefined && isGuideEntry(target.id, entry)),
 ): McpEntryRemovalPlan {
   let configPath: string;
   try {

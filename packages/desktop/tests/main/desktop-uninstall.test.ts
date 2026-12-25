@@ -1,7 +1,9 @@
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { setShellToolFolders } from '@inkeep/openknowledge';
 import { brainStateFoldersDir, brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
 import {
   buildDesktopUninstallCleanupScript,
@@ -162,6 +164,34 @@ describe('desktop self-uninstall helpers', () => {
     expect(script).not.toContain('--brain-path');
     expect(script).toContain('"$OK_CLI" uninstall --yes');
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'the cleanup command knows the folders from the shell files, but not under the names that Skills follow',
+    () => {
+      const dir = tempDir('ok-uninstall-folders-');
+      const cliPath = join(dir, 'cli');
+      writeFileSync(cliPath, `#!/bin/sh\nenv > '${dir}/seen'\n`, {
+        mode: 0o755,
+      });
+      const script = buildDesktopUninstallCleanupScript({
+        cliPath,
+        projectPaths: [],
+        logPath: join(dir, 'uninstall.log'),
+      });
+      onTestFinished(() => {
+        setShellToolFolders({});
+        vi.unstubAllEnvs();
+      });
+      vi.stubEnv('PI_CODING_AGENT_DIR', undefined);
+      setShellToolFolders({ PI_CODING_AGENT_DIR: "/Users/alice/alice's tools" });
+
+      execFileSync('/bin/sh', ['-c', script]);
+
+      const seen = readFileSync(join(dir, 'seen'), 'utf8').split('\n');
+      expect(seen).toContain("OK_SHELL_PI_CODING_AGENT_DIR=/Users/alice/alice's tools");
+      expect(seen.filter((line) => line.startsWith('PI_CODING_AGENT_DIR='))).toEqual([]);
+    },
+  );
 
   test('default log path lives outside app data and is timestamped safely', () => {
     expect(

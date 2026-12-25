@@ -11323,6 +11323,9 @@ msgstr "OpenKnowledge को इस डिवाइस पर यह एजे�
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge ये सेटिंग नहीं पढ़ सका। थोड़ी देर बाद फिर कोशिश करें।"
 
+msgid "OpenKnowledge couldn't change this file for {name}."
+msgstr "OpenKnowledge {name} के लिए इस फ़ाइल को बदल नहीं सका।"
+
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge इस ब्रेन का फ़ोल्डर सिंक जाँच नहीं सका, इसलिए इसे अभी हटाया नहीं जा सकता। OpenKnowledge फिर से शुरू करें और फिर कोशिश करें।"
 
@@ -11447,8 +11450,14 @@ msgstr "OpenKnowledge हर ब्रेन के दस्तावेज़ 
 msgid "OpenKnowledge keeps trying on its own"
 msgstr "OpenKnowledge अपने आप कोशिश करता रहता है"
 
+msgid "OpenKnowledge left this file alone because it can only edit plain JSON. OpenClaw also accepts other forms, so the file may be fine. Its setup guide has the manual steps."
+msgstr "OpenKnowledge ने इस फ़ाइल को नहीं बदला क्योंकि वह केवल सादा JSON संपादित कर सकता है। OpenClaw दूसरे रूप भी स्वीकार करता है, इसलिए हो सकता है कि फ़ाइल ठीक हो। इसकी सेटअप गाइड में मैन्युअल चरण दिए गए हैं।"
+
 msgid "OpenKnowledge left this file alone because it could not parse it safely. Fix the file by hand, then try again."
 msgstr "OpenKnowledge ने इस फ़ाइल को नहीं बदला क्योंकि वह इसे सुरक्षित रूप से पार्स नहीं कर सका। फ़ाइल को हाथ से ठीक करें, फिर दोबारा कोशिश करें।"
+
+msgid "OpenKnowledge left this file alone because it is larger than 10 MB. The agent's setup guide has the manual steps."
+msgstr "OpenKnowledge ने इस फ़ाइल को नहीं बदला क्योंकि यह 10 MB से बड़ी है। एजेंट की सेटअप गाइड में मैन्युअल चरण दिए गए हैं।"
 
 msgid "OpenKnowledge listed the installed skills"
 msgstr "OpenKnowledge ने इंस्टॉल की गई स्किल सूचीबद्ध कीं"

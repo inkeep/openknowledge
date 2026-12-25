@@ -27,6 +27,7 @@ import {
   resolveCodexConfigPath,
   resolveCopilotConfigPath,
   resolveCursorConfigPath,
+  resolveEarlierOpenCodeConfigPath,
   resolveEditorTargets,
   resolveHermesConfigPath,
   resolveLmStudioConfigPath,
@@ -151,6 +152,19 @@ describe('resolveClaudeCodeConfigPath', () => {
       }),
     ).toBe('C:\\Users\\Alice\\.claude.json');
   });
+
+  it.each([
+    ['set', '/tmp/claude-work', '/tmp/claude-work/.claude.json'],
+    ['empty', '', '/home/alice/.claude.json'],
+  ])('reads the file Claude Code reads when CLAUDE_CONFIG_DIR is %s', (_state, dir, expected) => {
+    expect(
+      resolveClaudeCodeConfigPath({
+        home: '/home/alice',
+        platformName: 'linux',
+        env: { CLAUDE_CONFIG_DIR: dir },
+      }),
+    ).toBe(expected);
+  });
 });
 
 describe('resolveCursorConfigPath', () => {
@@ -227,20 +241,31 @@ describe('resolveOpenCodeConfigPath', () => {
     ).toBe('/Users/alice/.config/opencode/opencode.json');
   });
 
-  it('uses %APPDATA% on Windows', () => {
+  it('uses .config in the home folder on Windows, where OpenCode reads it too', () => {
     expect(
       resolveOpenCodeConfigPath({
         home: 'C:\\Users\\alice',
         platformName: 'win32',
         env: { APPDATA: 'C:\\Users\\alice\\AppData\\Roaming' },
       }),
-    ).toBe('C:\\Users\\alice\\AppData\\Roaming\\opencode\\opencode.json');
+    ).toBe('C:\\Users\\alice\\.config\\opencode\\opencode.json');
+  });
+});
+
+describe('resolveEarlierOpenCodeConfigPath', () => {
+  const home = 'C:\\Users\\alice';
+
+  it.each([
+    [{ APPDATA: 'D:\\Profiles\\alice' }, 'D:\\Profiles\\alice\\opencode\\opencode.json'],
+    [{}, 'C:\\Users\\alice\\AppData\\Roaming\\opencode\\opencode.json'],
+  ])('names the Windows file that earlier versions wrote (%j)', (env, expected) => {
+    expect(resolveEarlierOpenCodeConfigPath({ home, platformName: 'win32', env })).toBe(expected);
   });
 
-  it('falls back to AppData\\Roaming on Windows without APPDATA', () => {
-    expect(
-      resolveOpenCodeConfigPath({ home: 'C:\\Users\\alice', platformName: 'win32', env: {} }),
-    ).toBe('C:\\Users\\alice\\AppData\\Roaming\\opencode\\opencode.json');
+  it('names none on the systems where earlier versions wrote the file OpenCode reads', () => {
+    expect(resolveEarlierOpenCodeConfigPath({ home: '/home/alice', platformName: 'linux' })).toBe(
+      undefined,
+    );
   });
 });
 

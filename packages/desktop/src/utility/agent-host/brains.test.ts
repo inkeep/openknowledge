@@ -1521,6 +1521,7 @@ test.each([
 function agentHome(channel: 'oss' | 'stable') {
   const home = realpathSync(tmp());
   vi.stubEnv(OK_CHANNEL_ENV, channel);
+  vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
   vi.stubEnv('CODEX_HOME', join(home, '.codex'));
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);

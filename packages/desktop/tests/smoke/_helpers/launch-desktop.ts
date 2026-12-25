@@ -140,6 +140,7 @@ function toolHomeEnv(env: NodeJS.ProcessEnv, setup: LaunchHomeSetup): Record<str
   const home = launchHome(env, setup.platform);
   if (home === undefined) return {};
   return {
+    CLAUDE_CONFIG_DIR: '',
     ...Object.fromEntries(
       Object.entries(toolHomeFolders(setup.platform)).map(([name, dir]) => [name, join(home, dir)]),
     ),

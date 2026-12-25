@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { applyHarvestedAuthSock, harvestShellAuthSock, type ShellEnvLogger } from './shell-env.ts';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
+import { defaultSpawn } from './path-install.ts';
+import { applyHarvestedAuthSock, harvestLoginShell, type ShellEnvLogger } from './shell-env.ts';
 
 const MARK = '<<OK-AUTH-SOCK>>';
 
@@ -36,35 +40,102 @@ function fakeSpawn(result: {
   return { spawn, calls };
 }
 
-describe('harvestShellAuthSock', () => {
+describe('harvestLoginShell', () => {
   it('returns the sock wrapped in markers', async () => {
-    const { spawn } = fakeSpawn({ code: 0, stdout: `${MARK}/tmp/agent.sock${MARK}` });
-    const sock = await harvestShellAuthSock({
+    const { spawn } = fakeSpawn({ code: 0, stdout: `${MARK}SSH_AUTH_SOCK=/tmp/agent.sock${MARK}` });
+    const harvest = await harvestLoginShell({
       env: { SHELL: '/bin/zsh' },
       platform: 'darwin',
       spawn,
     });
-    expect(sock).toBe('/tmp/agent.sock');
+    expect(harvest?.authSock).toBe('/tmp/agent.sock');
   });
 
   it('extracts the sock despite rc-file noise around the markers', async () => {
     const { spawn } = fakeSpawn({
       code: 0,
-      stdout: `Welcome!\nnvm loaded\n${MARK}/tmp/agent.sock${MARK}\ntrailing noise`,
+      stdout: `Welcome!\nnvm loaded\n${MARK}SSH_AUTH_SOCK=/tmp/agent.sock${MARK}\ntrailing noise`,
     });
-    const sock = await harvestShellAuthSock({
+    const harvest = await harvestLoginShell({
       env: { SHELL: '/bin/zsh' },
       platform: 'darwin',
       spawn,
     });
-    expect(sock).toBe('/tmp/agent.sock');
+    expect(harvest?.authSock).toBe('/tmp/agent.sock');
   });
 
   it('returns null when the login shell has no SSH_AUTH_SOCK', async () => {
-    const { spawn } = fakeSpawn({ code: 0, stdout: `${MARK}${MARK}` });
+    const { spawn } = fakeSpawn({ code: 0, stdout: `${MARK}SSH_AUTH_SOCK=${MARK}` });
     expect(
-      await harvestShellAuthSock({ env: { SHELL: '/bin/zsh' }, platform: 'darwin', spawn }),
-    ).toBeNull();
+      await harvestLoginShell({ env: { SHELL: '/bin/zsh' }, platform: 'darwin', spawn }),
+    ).toEqual({ authSock: null, toolFolders: {} });
+  });
+
+  describe.skipIf(process.platform === 'win32' || !existsSync('/bin/bash'))('in bash', () => {
+    const tempDir = createTempDirFactory(afterEach);
+
+    function harvestInBash(
+      startup: string,
+      env: Record<string, string> = {},
+      printed = (stdout: string) => stdout,
+    ) {
+      const startupFile = join(tempDir('ok-shell-env-'), 'startup.sh');
+      writeFileSync(startupFile, `${startup}\n`);
+      return harvestLoginShell({
+        env: { PATH: '/usr/bin:/bin', SHELL: '/bin/bash', BASH_ENV: startupFile, ...env },
+        spawn: async (shell, args, opts) => {
+          const result = await defaultSpawn(shell, ['-c', args.at(-1) ?? ''], opts);
+          return { ...result, stdout: printed(result.stdout) };
+        },
+        logger: collectingLogger().logger,
+        timeoutMs: 10_000,
+      });
+    }
+
+    it.each(['', 'set -e', 'set -u', 'set -eu'])(
+      'reads the socket and the absolute tool folders that the shell exports after "%s"',
+      async (strictness) => {
+        expect(
+          await harvestInBash(`echo Welcome\n${strictness}`, {
+            SSH_AUTH_SOCK: '/tmp/agent.sock',
+            CODEX_HOME: '/home/ada/my tools/codex',
+            CLAUDE_CONFIG_DIR: '/home/ada/claude-work',
+            COPILOT_HOME: '~/copilot',
+            PI_CODING_AGENT_DIR: '~/pi',
+          }),
+        ).toEqual({
+          authSock: '/tmp/agent.sock',
+          toolFolders: {
+            CODEX_HOME: '/home/ada/my tools/codex',
+            CLAUDE_CONFIG_DIR: '/home/ada/claude-work',
+          },
+        });
+      },
+    );
+
+    it('keeps each folder with its own tool when a strict shell has no socket', async () => {
+      expect(await harvestInBash('set -u', { CODEX_HOME: '/home/ada/codex' })).toEqual({
+        authSock: null,
+        toolFolders: { CODEX_HOME: '/home/ada/codex' },
+      });
+    });
+
+    it('has the socket as soon as the shell has printed any value', async () => {
+      const harvest = await harvestInBash(
+        '',
+        { SSH_AUTH_SOCK: '/tmp/agent.sock', CODEX_HOME: '/home/ada/codex' },
+        (stdout) => stdout.split(MARK).slice(0, 2).concat('').join(MARK),
+      );
+      expect(harvest?.authSock).toBe('/tmp/agent.sock');
+    });
+
+    it('ignores a folder that the shell sets without exporting it', async () => {
+      expect(
+        await harvestInBash('CODEX_HOME=/home/ada/not-exported', {
+          COPILOT_HOME: '/home/ada/copilot',
+        }),
+      ).toEqual({ authSock: null, toolFolders: { COPILOT_HOME: '/home/ada/copilot' } });
+    });
   });
 
   it('returns null and logs on non-zero exit, carrying bounded stderr', async () => {
@@ -75,7 +146,7 @@ describe('harvestShellAuthSock', () => {
     };
     const { logger, events, payloads } = collectingLogger();
     expect(
-      await harvestShellAuthSock({
+      await harvestLoginShell({
         env: { SHELL: '/bin/zsh' },
         platform: 'darwin',
         spawn,
@@ -92,7 +163,7 @@ describe('harvestShellAuthSock', () => {
     const { spawn } = fakeSpawn({ code: null, stdout: '', timedOut: true });
     const { logger, events } = collectingLogger();
     expect(
-      await harvestShellAuthSock({
+      await harvestLoginShell({
         env: { SHELL: '/bin/zsh' },
         platform: 'darwin',
         spawn,
@@ -105,19 +176,19 @@ describe('harvestShellAuthSock', () => {
   it('returns the sock when the shell timed out after printing both markers', async () => {
     const { spawn } = fakeSpawn({
       code: null,
-      stdout: `${MARK}/tmp/agent.sock${MARK}`,
+      stdout: `${MARK}SSH_AUTH_SOCK=/tmp/agent.sock${MARK}`,
       timedOut: true,
     });
     expect(
-      await harvestShellAuthSock({ env: { SHELL: '/bin/zsh' }, platform: 'darwin', spawn }),
-    ).toBe('/tmp/agent.sock');
+      await harvestLoginShell({ env: { SHELL: '/bin/zsh' }, platform: 'darwin', spawn }),
+    ).toEqual({ authSock: '/tmp/agent.sock', toolFolders: {} });
   });
 
   it('returns null and logs bounded stdout when the markers are missing', async () => {
     const { spawn } = fakeSpawn({ code: 0, stdout: `rc noise only, no marker${'y'.repeat(400)}` });
     const { logger, events, payloads } = collectingLogger();
     expect(
-      await harvestShellAuthSock({
+      await harvestLoginShell({
         env: { SHELL: '/bin/zsh' },
         platform: 'darwin',
         spawn,
@@ -134,7 +205,7 @@ describe('harvestShellAuthSock', () => {
   it('returns null and logs when spawn throws', async () => {
     const { logger, events } = collectingLogger();
     expect(
-      await harvestShellAuthSock({
+      await harvestLoginShell({
         env: { SHELL: '/bin/zsh' },
         platform: 'darwin',
         spawn: async () => {
@@ -147,14 +218,14 @@ describe('harvestShellAuthSock', () => {
   });
 
   it('skips win32 without spawning', async () => {
-    const { spawn, calls } = fakeSpawn({ code: 0, stdout: `${MARK}/tmp/x${MARK}` });
-    expect(await harvestShellAuthSock({ env: {}, platform: 'win32', spawn })).toBeNull();
+    const { spawn, calls } = fakeSpawn({ code: 0, stdout: `${MARK}SSH_AUTH_SOCK=/tmp/x${MARK}` });
+    expect(await harvestLoginShell({ env: {}, platform: 'win32', spawn })).toBeNull();
     expect(calls).toHaveLength(0);
   });
 
   it('spawns $SHELL as an interactive login shell', async () => {
-    const { spawn, calls } = fakeSpawn({ code: 0, stdout: `${MARK}/tmp/x${MARK}` });
-    await harvestShellAuthSock({
+    const { spawn, calls } = fakeSpawn({ code: 0, stdout: `${MARK}SSH_AUTH_SOCK=/tmp/x${MARK}` });
+    await harvestLoginShell({
       env: { SHELL: '/opt/homebrew/bin/fish' },
       platform: 'darwin',
       spawn,
@@ -164,12 +235,12 @@ describe('harvestShellAuthSock', () => {
   });
 
   it('falls back to zsh on darwin and bash on linux when SHELL is unset', async () => {
-    const darwin = fakeSpawn({ code: 0, stdout: `${MARK}/tmp/x${MARK}` });
-    await harvestShellAuthSock({ env: {}, platform: 'darwin', spawn: darwin.spawn });
+    const darwin = fakeSpawn({ code: 0, stdout: `${MARK}SSH_AUTH_SOCK=/tmp/x${MARK}` });
+    await harvestLoginShell({ env: {}, platform: 'darwin', spawn: darwin.spawn });
     expect(darwin.calls[0]?.command).toBe('/bin/zsh');
 
-    const linux = fakeSpawn({ code: 0, stdout: `${MARK}/tmp/x${MARK}` });
-    await harvestShellAuthSock({ env: {}, platform: 'linux', spawn: linux.spawn });
+    const linux = fakeSpawn({ code: 0, stdout: `${MARK}SSH_AUTH_SOCK=/tmp/x${MARK}` });
+    await harvestLoginShell({ env: {}, platform: 'linux', spawn: linux.spawn });
     expect(linux.calls[0]?.command).toBe('/bin/bash');
   });
 });

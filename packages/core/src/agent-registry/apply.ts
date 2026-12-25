@@ -14,6 +14,8 @@ export const APPLY_ERROR_IDS = [
   'foreign-artifact',
   'kept-changed-copy',
   'write-declined',
+  'file-not-plain-json',
+  'file-too-large',
   'write-failed',
   'executor-threw',
   'unrecognized-outcome',

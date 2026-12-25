@@ -2,10 +2,15 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildManagedServerEntry } from '@inkeep/openknowledge';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { TOOL_FOLDER_VARIABLES } from '@inkeep/openknowledge-core';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { federatedEntryInstalled } from './federated-entry.ts';
 
 const homes: string[] = [];
+
+beforeEach(() => {
+  for (const variable of TOOL_FOLDER_VARIABLES) vi.stubEnv(variable, undefined);
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -26,6 +31,13 @@ describe('federatedEntryInstalled', () => {
         withClaudeEntry(buildManagedServerEntry({ mode: 'published', platformName: 'darwin' })),
       ),
     ).toBe(true);
+  });
+
+  test('the entry that the Claude Code guide makes counts, and one with a change does not', () => {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+    const guide = { type: 'stdio', command: 'openknowledge', args: ['mcp'], env: {} };
+    expect(federatedEntryInstalled(withClaudeEntry(guide))).toBe(true);
+    expect(federatedEntryInstalled(withClaudeEntry({ ...guide, env: { DEBUG: '1' } }))).toBe(false);
   });
 
   test('a retired --sqlite launcher does not count as connected', () => {

@@ -3,7 +3,10 @@ import type {
   ApplyReport,
   HostSnapshot,
 } from '@inkeep/openknowledge-core/agent-registry';
-import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  OkAgentIntegrationsFailure,
+  OkDesktopBridge,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   classifyPublicApiError,
   publicApiResponseIssueFields,
@@ -16,6 +19,7 @@ export interface ApplyAgentConnectionsResult {
   readonly report: ApplyReport;
   readonly snapshot: HostSnapshot | null;
   readonly error?: string;
+  readonly failures?: readonly OkAgentIntegrationsFailure[];
   readonly unavailable?: boolean;
   readonly devBuild?: boolean;
 }
@@ -61,6 +65,7 @@ async function applyThroughDesktop(
       report: result.report,
       snapshot: result.snapshot,
       error: result.error,
+      ...(result.failures === undefined ? {} : { failures: result.failures }),
       ...(result.unavailable === true ? { unavailable: true } : {}),
       ...(result.devBuild === true ? { devBuild: true } : {}),
     };

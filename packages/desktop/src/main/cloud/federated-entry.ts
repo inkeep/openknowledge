@@ -1,4 +1,9 @@
-import { classifyExistingMcpEntry, isEntryUpToDate, userMcpTarget } from '@inkeep/openknowledge';
+import {
+  classifyExistingMcpEntry,
+  isEntryUpToDate,
+  isGuideEntry,
+  userMcpTarget,
+} from '@inkeep/openknowledge';
 import {
   ALL_EDITOR_IDS,
   classifyMcpLauncherEntry,
@@ -12,7 +17,7 @@ export function federatedEntryInstalled(home: string): boolean {
     if (target.scope !== 'global') return false;
     const existing = classifyExistingMcpEntry(target, '', home);
     if (existing.kind !== 'present') return false;
-    if (isEntryUpToDate(existing.entry)) return true;
+    if (isEntryUpToDate(existing.entry) || isGuideEntry(id, existing.entry)) return true;
     if (resolveDesktopProductName() === 'oss') return false;
     const launcher = classifyMcpLauncherEntry(existing.entry);
     return (

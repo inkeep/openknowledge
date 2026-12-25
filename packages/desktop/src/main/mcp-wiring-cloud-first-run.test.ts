@@ -77,6 +77,7 @@ beforeEach(() => {
   writeFileSync(wrapper, '#!/bin/sh\nexit 0\n');
   for (const dir of ['.claude', '.cursor']) mkdirSync(join(home, dir), { recursive: true });
   for (const name of [
+    'CLAUDE_CONFIG_DIR',
     'PI_CODING_AGENT_DIR',
     'CODEX_HOME',
     'COPILOT_HOME',

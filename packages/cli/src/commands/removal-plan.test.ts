@@ -56,6 +56,7 @@ import {
 } from '../native/toml-config-engine.ts';
 import { NPM_PACKAGE, PRE_RENAME_NPM_PACKAGE } from '../npm-package.ts';
 import { escapeDisplayPath } from '../utils/escape-display-path.ts';
+import { setShellToolFolders } from '../utils/tool-folder-env.ts';
 import { createCliCloudAuth, withCliAuthLock } from './cli-auth.ts';
 import { buildManagedServerEntry } from './editors.ts';
 import { readHolderProcessStart } from './holder-process-start.ts';
@@ -934,6 +935,53 @@ describe('runRemoval — uninstall end to end', () => {
       expect(existsSync(folder)).toBe(status === 'skipped');
       if (status === 'skipped')
         expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toBe(skillMd);
+    },
+  );
+
+  test.each(['its environment', 'the shell files'] as const)(
+    'removes connections from the tool folders that %s names and from the default ones, and each Skill from where it was put',
+    async (source) => {
+      const home = mkdtempSync(join(tmpdir(), 'ok-uninst-'));
+      onTestFinished(() => {
+        setShellToolFolders({});
+        vi.unstubAllEnvs();
+        rmSync(home, { recursive: true, force: true });
+      });
+      const fromEnvironment = source === 'its environment';
+      const folders = {
+        CLAUDE_CONFIG_DIR: join(home, 'claude-work'),
+        XDG_CONFIG_HOME: join(home, 'xdg'),
+      };
+      for (const [variable, folder] of Object.entries(folders))
+        vi.stubEnv(variable, fromEnvironment ? folder : undefined);
+      if (!fromEnvironment) setShellToolFolders(folders);
+      const guideEntry = { type: 'stdio', command: 'openknowledge', args: ['mcp'], env: {} };
+      const configs = [
+        [join(folders.CLAUDE_CONFIG_DIR, '.claude.json'), guideEntry],
+        [join(home, '.claude.json'), buildManagedServerEntry()],
+      ] as const;
+      const skills = [
+        join(home, '.claude'),
+        join(fromEnvironment ? folders.XDG_CONFIG_HOME : join(home, '.config'), 'opencode'),
+      ].map((dir) => join(dir, 'skills', BUNDLE_SKILL_NAME.discovery));
+      for (const [config, entry] of configs)
+        write(
+          config,
+          JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: entry, other: { command: 'x' } } }),
+        );
+      for (const skill of skills) write(join(skill, 'SKILL.md'), OK_WRITTEN_SKILL);
+
+      const outcome = await runRemoval(
+        buildUninstallPlan(baseInput(home, { env: process.env })),
+        stubDeps(),
+      );
+
+      expect(outcome.failed).toHaveLength(0);
+      for (const [config] of configs)
+        expect(JSON.parse(readFileSync(config, 'utf-8')).mcpServers).toEqual({
+          other: { command: 'x' },
+        });
+      for (const skill of skills) expect(existsSync(skill)).toBe(false);
     },
   );
 

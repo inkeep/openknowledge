@@ -112,7 +112,7 @@ When you click **Finish setup** with the [Skill](../features/skills/index.mdx) c
 | Pi | `~/.pi/agent/skills/` |
 | Antigravity | `~/.gemini/config/skills/` |
 
-OpenCode respects `XDG_CONFIG_HOME` and Pi respects `PI_CODING_AGENT_DIR`. Running `openknowledge start` installs no global skills.
+The Skill follows `XDG_CONFIG_HOME` for OpenCode and `PI_CODING_AGENT_DIR` for Pi only when OpenKnowledge starts with them, such as from a terminal. For Claude Code it always goes to `~/.claude/skills/`, and only if `~/.claude` exists. Claude Code doesn't read that folder when you set `CLAUDE_CONFIG_DIR`. Running `openknowledge start` installs no global skills.
 
 To remove the copies this app installed, reopen **File > Set up OpenKnowledge integrations…**. Uncheck the Skill and any other options you don't want to enable, then click **Finish setup**. Edited copies and copies you or another edition installed stay in place.
 
@@ -142,7 +142,9 @@ When you approve an [MCP connection](./mcp.mdx), OpenKnowledge updates its entry
 | Hermes | `~/.hermes/config.yaml` |
 | Pi | `~/.pi/agent/mcp.json` |
 
-On Windows, look under `%APPDATA%` for Claude Desktop and OpenCode.
+On Windows, look under `%APPDATA%` for Claude Desktop.
+
+If you set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `XDG_CONFIG_HOME` (OpenCode) or `PI_CODING_AGENT_DIR`, OpenKnowledge uses the file in that folder, as the tool does. For Claude Code that is `$CLAUDE_CONFIG_DIR/.claude.json`.
 
 #### Beta uses its own entry
 
@@ -398,7 +400,9 @@ See [Remove OpenKnowledge](./cli.mdx#remove-openknowledge) for details.
 
 ### Disconnect one tool
 
-Go to **Agent connections** in Settings and choose **Manage** under **Connect outside apps**. Removal keeps entries OpenKnowledge doesn't recognize.
+Go to **Agent connections** in Settings and choose **Manage** under **Connect outside apps**. Uncheck **Global MCP server**, then confirm the removal. If the dialog says that the tool is also connected through the `openknowledge` command and the Skill, uncheck **Skill** too. That second route stays while other tools share the Skill.
+
+The removal takes out the entry OpenKnowledge added, including any environment variables you added to it, and an entry that runs `openknowledge mcp` exactly as the tool's guide shows. It does so in the folder you set for the tool and in the tool's default folder. OpenKnowledge-OSS removes only an entry that it added and you haven't changed. Removal keeps entries OpenKnowledge doesn't recognize, including a guide entry you changed and a connection to `https://app.openknowledge.com/mcp`.
 
 If a tool already has an entry named `openknowledge`, the app can offer to replace it. Check the file first. Approving replaces that entire entry.
 

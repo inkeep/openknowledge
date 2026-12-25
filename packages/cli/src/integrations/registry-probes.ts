@@ -24,6 +24,7 @@ import {
   entryCarriesDroppedManagedKey,
   entryLaunchesOk,
   isEntryUpToDate,
+  isGuideEntry,
   isOwnManagedEntry,
   isReclaimableOwnEntry,
   userMcpTarget,
@@ -201,6 +202,9 @@ function mcpEntryAnswer(
       return { state: 'foreign', path };
     case 'present': {
       const { entry } = classification;
+      if (override === undefined && isGuideEntry(editor, entry)) {
+        return { state: 'satisfied', path };
+      }
       const passed = strictnessPassedBy(editor, entry);
       const canonical = canonicalEntryFor(target, cwd);
       const outdatedChain =

@@ -1,7 +1,11 @@
-import type { UserSkillRemoveResult, UserSkillWriteResult } from '@inkeep/openknowledge';
+import {
+  applyErrorForDecline,
+  type McpDeclineReason,
+  type UserSkillRemoveResult,
+  type UserSkillWriteResult,
+} from '@inkeep/openknowledge';
 import {
   type AgentId,
-  type ApplyErrorId,
   type ApplyReport,
   buildConnectionsView,
   EMPTY_DETECTION_SNAPSHOT,
@@ -13,8 +17,8 @@ import {
   parsePathId,
   planIntents,
   type SatisfierId,
-  type StepExecutor,
 } from '@inkeep/openknowledge-core';
+import type { OkAgentIntegrationsFailure } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { IpcMainInvokeEvent } from 'electron';
 import type {
   AgentIntegrationsApplyRequest,
@@ -27,12 +31,18 @@ import { logIpcError } from './ipc-log.ts';
 
 const CHANNEL = 'ok:integrations:dispatch';
 
+type SkillOutcome<R extends UserSkillWriteResult | UserSkillRemoveResult> = Pick<
+  R,
+  'action' | 'error'
+> &
+  Partial<Pick<R, 'path'>>;
+
 export type GlobalWriterSurface = Pick<
   IntegrationsCliSurface,
   'allEditorIds' | 'writeUserMcpConfigs' | 'removeUserMcpEntry'
 > & {
-  writeUserSkill(editorId: McpWiringEditorId): Pick<UserSkillWriteResult, 'action' | 'error'>;
-  removeUserSkill(editorId: McpWiringEditorId): Pick<UserSkillRemoveResult, 'action' | 'error'>;
+  writeUserSkill(editorId: McpWiringEditorId): SkillOutcome<UserSkillWriteResult>;
+  removeUserSkill(editorId: McpWiringEditorId): SkillOutcome<UserSkillRemoveResult>;
 };
 
 export type ProjectWriterSurface = Pick<
@@ -46,31 +56,65 @@ export interface AgentRegistryWriterSurfaces {
   readonly cliCommand?: (agent: AgentId, desired: PlannedStep['desired']) => ExecutedOutcome;
 }
 
-function fail(errorId: ApplyErrorId): ExecutedOutcome {
-  return { action: 'failed', errorId };
+type StepFailure = Omit<OkAgentIntegrationsFailure, 'satisfierId'>;
+
+interface DesktopOutcome extends ExecutedOutcome {
+  readonly failure?: StepFailure;
+}
+
+function fail(failure: StepFailure): DesktopOutcome {
+  return { action: 'failed', errorId: 'write-failed', failure };
+}
+
+function declined(
+  logger: AgentIntegrationsLogger,
+  editor: McpWiringEditorId,
+  reason: McpDeclineReason | undefined,
+  path?: string,
+): DesktopOutcome {
+  logger.warn('MCP config left unchanged', {
+    channel: CHANNEL,
+    editor,
+    ...(path === undefined ? {} : { path }),
+    reason,
+  });
+  const errorId = applyErrorForDecline(editor, reason);
+  const detail = errorId === 'write-failed' ? reason : undefined;
+  return { action: 'declined', errorId, failure: { path, detail } };
 }
 
 function logWriteFailure(
   logger: AgentIntegrationsLogger,
   editor: McpWiringEditorId,
   reason: string | undefined,
-  written: 'skill' | 'MCP config' = 'skill',
 ): void {
-  logger.warn(`${written} write failed`, { channel: CHANNEL, editor, reason: reason ?? '' });
+  logger.warn('skill write failed', { channel: CHANNEL, editor, reason: reason ?? '' });
 }
 
-function logMcpRemovalFailure(
+function mcpRemovalFailure(
   logger: AgentIntegrationsLogger,
   editor: McpWiringEditorId,
   error: unknown,
   path?: string,
-): void {
+): DesktopOutcome {
+  const reason = error instanceof Error ? error.message : String(error);
   logger.warn('MCP config removal failed', {
     channel: CHANNEL,
     editor,
     ...(path === undefined ? { scope: 'user' } : { scope: 'project', path }),
-    reason: error instanceof Error ? error.message : String(error),
+    reason,
   });
+  return fail({ path, detail: reason });
+}
+
+function mcpWriteFailure(
+  logger: AgentIntegrationsLogger,
+  editor: McpWiringEditorId,
+  path: string | undefined,
+  reason: string | undefined,
+): DesktopOutcome {
+  logger.warn('MCP config write failed', { channel: CHANNEL, editor, path, reason });
+  return fail({ path, detail: reason });
 }
 
 function missing(): ExecutedOutcome {
@@ -82,12 +126,13 @@ function applyUserMcp(
   editor: McpWiringEditorId,
   desired: PlannedStep['desired'],
   logger: AgentIntegrationsLogger,
-): ExecutedOutcome | Promise<ExecutedOutcome> {
+): DesktopOutcome | Promise<DesktopOutcome> {
   if (!global.allEditorIds.includes(editor)) return missing();
 
   if (desired === 'absent') {
     try {
-      switch (global.removeUserMcpEntry(editor).kind) {
+      const outcome = global.removeUserMcpEntry(editor);
+      switch (outcome.kind) {
         case 'removed':
           return { action: 'removed' };
         case 'not-present':
@@ -95,30 +140,28 @@ function applyUserMcp(
         case 'left-foreign':
           return { action: 'skipped_foreign', errorId: 'foreign-artifact' };
         case 'declined':
-          return { action: 'declined', errorId: 'write-declined' };
+          return declined(logger, editor, outcome.reason, outcome.path);
       }
     } catch (error) {
-      logMcpRemovalFailure(logger, editor, error);
-      return fail('write-failed');
+      return mcpRemovalFailure(logger, editor, error);
     }
   }
 
   return global.writeUserMcpConfigs({ editors: [editor] }).then((results) => {
     const result = results.find((entry) => entry.editorId === editor);
-    if (result === undefined) return fail('write-failed');
+    if (result === undefined) return mcpWriteFailure(logger, editor, undefined, undefined);
     switch (result.action) {
       case 'written':
       case 'overwritten':
         return { action: result.action };
       case 'declined':
-        return { action: 'declined', errorId: 'write-declined' };
+        return declined(logger, editor, result.declineReason, result.configPath);
       case 'skipped-missing':
         return missing();
       case 'skipped-flag':
         return { action: 'skipped_unsupported', errorId: 'no-writer' };
       case 'failed':
-        logWriteFailure(logger, editor, result.error, 'MCP config');
-        return fail('write-failed');
+        return mcpWriteFailure(logger, editor, result.configPath, result.error);
     }
   });
 }
@@ -129,7 +172,7 @@ function applyProjectMcp(
   brainDir: string,
   desired: PlannedStep['desired'],
   logger: AgentIntegrationsLogger,
-): ExecutedOutcome {
+): DesktopOutcome {
   const brainPath = brain.projectConfigPath(editor, brainDir);
   if (brainPath === null) return missing();
 
@@ -153,11 +196,10 @@ function applyProjectMcp(
         case 'left-foreign':
           return { action: 'skipped_foreign', errorId: 'foreign-artifact' };
         case 'declined':
-          return { action: 'declined', errorId: 'write-declined' };
+          return declined(logger, editor, result.reason, brainPath);
       }
     } catch (error) {
-      logMcpRemovalFailure(logger, editor, error, brainPath);
-      return fail('write-failed');
+      return mcpRemovalFailure(logger, editor, error, brainPath);
     }
   }
 
@@ -171,10 +213,9 @@ function applyProjectMcp(
     case 'overwritten':
       return { action: result.action };
     case 'declined':
-      return { action: 'declined', errorId: 'write-declined' };
+      return declined(logger, editor, result.reason, brainPath);
     case 'failed':
-      logWriteFailure(logger, editor, result.error, 'MCP config');
-      return fail('write-failed');
+      return mcpWriteFailure(logger, editor, brainPath, result.error);
   }
 }
 
@@ -183,7 +224,7 @@ function applyUserSkill(
   editor: McpWiringEditorId,
   desired: PlannedStep['desired'],
   logger: AgentIntegrationsLogger,
-): ExecutedOutcome {
+): DesktopOutcome {
   if (desired === 'absent') {
     const removed = global.removeUserSkill(editor);
     switch (removed.action) {
@@ -199,7 +240,7 @@ function applyUserSkill(
         return { action: 'skipped_foreign', errorId: 'kept-changed-copy' };
       case 'failed':
         logWriteFailure(logger, editor, removed.error);
-        return fail('write-failed');
+        return fail({ path: removed.path, detail: removed.error });
     }
   }
   const written = global.writeUserSkill(editor);
@@ -215,7 +256,7 @@ function applyUserSkill(
       return missing();
     case 'failed':
       logWriteFailure(logger, editor, written.error);
-      return fail('write-failed');
+      return fail({ path: written.path, detail: written.error });
   }
 }
 
@@ -225,7 +266,9 @@ interface DesktopStepExecutorOptions {
   readonly logger: AgentIntegrationsLogger;
 }
 
-export function createDesktopStepExecutor(options: DesktopStepExecutorOptions): StepExecutor {
+export function createDesktopStepExecutor(
+  options: DesktopStepExecutorOptions,
+): (step: PlannedStep) => DesktopOutcome | Promise<DesktopOutcome> {
   const { surfaces, projectDir: brainDir } = options;
 
   return (step) => {
@@ -281,7 +324,11 @@ export interface ApplyIntentsOptions {
 export async function applyIntents(
   request: AgentIntegrationsApplyRequest | null | undefined,
   options: ApplyIntentsOptions,
-): Promise<{ report: ApplyReport; snapshot: HostSnapshot }> {
+): Promise<{
+  report: ApplyReport;
+  snapshot: HostSnapshot;
+  failures: readonly OkAgentIntegrationsFailure[];
+}> {
   const before = await options.snapshot();
   const view = buildConnectionsView({
     probes: before.probes,
@@ -293,16 +340,20 @@ export async function applyIntents(
     desired: intent?.desired,
   }));
 
-  const report = await executePlan(
-    planIntents(intents, view),
-    createDesktopStepExecutor({
-      surfaces: options.surfaces,
-      projectDir: options.projectDir,
-      logger: options.logger ?? DEFAULT_LOGGER,
-    }),
-  );
+  const failures: OkAgentIntegrationsFailure[] = [];
+  const execute = createDesktopStepExecutor({
+    surfaces: options.surfaces,
+    projectDir: options.projectDir,
+    logger: options.logger ?? DEFAULT_LOGGER,
+  });
+  const report = await executePlan(planIntents(intents, view), async (step) => {
+    const outcome = await execute(step);
+    if (outcome.failure !== undefined)
+      failures.push({ satisfierId: step.satisfierId, ...outcome.failure });
+    return outcome;
+  });
 
-  return { report, snapshot: intents.length === 0 ? before : await options.snapshot() };
+  return { report, snapshot: intents.length === 0 ? before : await options.snapshot(), failures };
 }
 
 interface AgentIntegrationsLogger {
@@ -386,7 +437,7 @@ export function createAgentIntegrationsApplyDelegate(
       };
     }
 
-    const { report, snapshot } = await applyIntents(request, {
+    const { report, snapshot, failures } = await applyIntents(request, {
       surfaces,
       projectDir: brainDir,
       snapshot: () => safeSnapshot(brainDir, brainStore),
@@ -409,6 +460,7 @@ export function createAgentIntegrationsApplyDelegate(
       return {
         ok: false,
         error: 'Some AI tool connections could not be changed.',
+        failures,
         report,
         snapshot,
       };

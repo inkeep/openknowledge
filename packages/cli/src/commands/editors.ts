@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, posix, resolve, sep, win32 } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import {
   ALL_EDITOR_IDS as CORE_ALL_EDITOR_IDS,
   EDITOR_LABELS as CORE_EDITOR_LABELS,
@@ -34,6 +35,7 @@ import {
 } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import { getTomlConfigEngine } from '../native/toml-config-engine.ts';
 import { NPM_PACKAGES, PRE_RENAME_NPM_PACKAGE } from '../npm-package.ts';
+import { toolFolderEnv } from '../utils/tool-folder-env.ts';
 
 export type EditorId = CoreEditorId;
 export const ALL_EDITOR_IDS: readonly EditorId[] = CORE_ALL_EDITOR_IDS;
@@ -658,6 +660,27 @@ export function isOwnDevEntry(entry: unknown): boolean {
   }
 }
 
+const plainGuideEntry = (command: string) => ({ command, args: ['mcp'] });
+
+const GUIDE_ENTRIES: Partial<Record<EditorId, (command: string) => Record<string, unknown>>> = {
+  claude: (command) => ({ type: 'stdio', ...plainGuideEntry(command), env: {} }),
+  cursor: plainGuideEntry,
+  codex: plainGuideEntry,
+  copilot: (command) => ({ type: 'local', ...plainGuideEntry(command), tools: ['*'] }),
+  opencode: (command) => ({ type: 'local', enabled: true, command: [command, 'mcp'] }),
+  openclaw: plainGuideEntry,
+  pi: plainGuideEntry,
+  antigravity: plainGuideEntry,
+  'lm-studio': plainGuideEntry,
+  hermes: plainGuideEntry,
+};
+
+export function isGuideEntry(editorId: EditorId, entry: object): boolean {
+  if (isDevChannel() || resolveDesktopProductName() === 'oss') return false;
+  const guideEntry = GUIDE_ENTRIES[editorId]?.(currentDesktopProduct().cliCommandName);
+  return guideEntry !== undefined && isDeepStrictEqual(structuredClone(entry), guideEntry);
+}
+
 const STANDARD_MANAGED_ENTRY_KEYS = ['command', 'args', 'env'] as const;
 const OPENCODE_MANAGED_ENTRY_KEYS = ['type', 'command', 'environment'] as const;
 
@@ -770,7 +793,8 @@ export function resolveAppSupportPath(options: AppSupportOptions = {}): string {
 export function resolveClaudeCodeConfigPath(options: AppSupportOptions = {}): string {
   const platformName = options.platformName ?? process.platform;
   const home = options.home ?? homedir();
-  return pathApiForPlatform(platformName).join(home, '.claude.json');
+  const env = options.env ?? toolFolderEnv();
+  return pathApiForPlatform(platformName).join(env.CLAUDE_CONFIG_DIR || home, '.claude.json');
 }
 
 export function resolveClaudeDesktopConfigPath(options: AppSupportOptions = {}): string {
@@ -805,7 +829,7 @@ export function resolveCursorConfigPath(options: AppSupportOptions = {}): string
 function resolveCodexHomePath(options: AppSupportOptions = {}): string {
   const platformName = options.platformName ?? process.platform;
   const home = options.home ?? homedir();
-  const env = options.env ?? process.env;
+  const env = options.env ?? toolFolderEnv();
   return env.CODEX_HOME ?? pathApiForPlatform(platformName).join(home, '.codex');
 }
 
@@ -817,7 +841,7 @@ export function resolveCodexConfigPath(options: AppSupportOptions = {}): string 
 export function resolveCopilotConfigPath(options: AppSupportOptions = {}): string {
   const platformName = options.platformName ?? process.platform;
   const home = options.home ?? homedir();
-  const env = options.env ?? process.env;
+  const env = options.env ?? toolFolderEnv();
   const copilotHome = env.COPILOT_HOME ?? pathApiForPlatform(platformName).join(home, '.copilot');
   return pathApiForPlatform(platformName).join(copilotHome, 'mcp-config.json');
 }
@@ -825,12 +849,8 @@ export function resolveCopilotConfigPath(options: AppSupportOptions = {}): strin
 function resolveOpenCodeConfigDir(options: AppSupportOptions = {}): string {
   const platformName = options.platformName ?? process.platform;
   const home = options.home ?? homedir();
-  const env = options.env ?? process.env;
+  const env = options.env ?? toolFolderEnv();
   const pathApi = pathApiForPlatform(platformName);
-  if (platformName === 'win32') {
-    const appData = env.APPDATA ?? pathApi.join(home, 'AppData', 'Roaming');
-    return pathApi.join(appData, 'opencode');
-  }
   const xdgConfigHome = env.XDG_CONFIG_HOME ?? pathApi.join(home, '.config');
   return pathApi.join(xdgConfigHome, 'opencode');
 }
@@ -838,6 +858,15 @@ function resolveOpenCodeConfigDir(options: AppSupportOptions = {}): string {
 export function resolveOpenCodeConfigPath(options: AppSupportOptions = {}): string {
   const platformName = options.platformName ?? process.platform;
   return pathApiForPlatform(platformName).join(resolveOpenCodeConfigDir(options), 'opencode.json');
+}
+
+export function resolveEarlierOpenCodeConfigPath(
+  options: AppSupportOptions = {},
+): string | undefined {
+  const platformName = options.platformName ?? process.platform;
+  return platformName === 'win32'
+    ? win32.join(resolveAppSupportPath(options), 'opencode', 'opencode.json')
+    : undefined;
 }
 
 export function resolveOpenClawConfigPath(options: AppSupportOptions = {}): string {
@@ -855,7 +884,7 @@ export function resolveHermesConfigPath(options: AppSupportOptions = {}): string
 export function resolvePiAgentDirPath(options: AppSupportOptions = {}): string {
   const platformName = options.platformName ?? process.platform;
   const home = options.home ?? homedir();
-  const env = options.env ?? process.env;
+  const env = options.env ?? toolFolderEnv();
   return env.PI_CODING_AGENT_DIR ?? pathApiForPlatform(platformName).join(home, '.pi', 'agent');
 }
 
@@ -905,7 +934,8 @@ export function resolveLmStudioConfigPath(options: AppSupportOptions = {}): stri
 interface EditorMcpTargetBase {
   id: EditorId;
   label: string;
-  configPath: (cwd: string, home?: string) => string;
+  configPath: (cwd: string, home?: string, env?: NodeJS.ProcessEnv) => string;
+  earlierConfigPath?: (home?: string) => string | undefined;
   topLevelKey: 'mcpServers' | 'servers' | 'mcp_servers' | 'mcp';
   serverMapSubKey?: string;
   offerOnlyWhenDetected?: boolean;
@@ -955,13 +985,14 @@ export const EDITOR_TARGETS: Record<EditorId, EditorMcpTarget> & { pi: ManagedFi
   claude: {
     id: 'claude',
     label: EDITOR_LABELS.claude,
-    configPath: (_cwd, home) => resolveClaudeCodeConfigPath({ home }),
+    configPath: (_cwd, home, env) => resolveClaudeCodeConfigPath({ home, env }),
     format: 'json',
     topLevelKey: 'mcpServers',
     serverName: () => currentMcpServerName(),
     buildEntry: (_cwd, options) => buildManagedServerEntry(options),
     scope: 'global',
-    detectPath: (_cwd, home) => join(home ?? homedir(), '.claude'),
+    detectPath: (_cwd, home) =>
+      toolFolderEnv().CLAUDE_CONFIG_DIR || join(home ?? homedir(), '.claude'),
     projectConfigPath: (cwd) => join(cwd, '.mcp.json'),
   },
   'claude-desktop': {
@@ -990,7 +1021,7 @@ export const EDITOR_TARGETS: Record<EditorId, EditorMcpTarget> & { pi: ManagedFi
   codex: {
     id: 'codex',
     label: EDITOR_LABELS.codex,
-    configPath: (_cwd, home) => resolveCodexConfigPath({ home }),
+    configPath: (_cwd, home, env) => resolveCodexConfigPath({ home, env }),
     format: 'toml',
     topLevelKey: 'mcp_servers',
     serverName: () => currentMcpServerName(),
@@ -1002,7 +1033,7 @@ export const EDITOR_TARGETS: Record<EditorId, EditorMcpTarget> & { pi: ManagedFi
   copilot: {
     id: 'copilot',
     label: EDITOR_LABELS.copilot,
-    configPath: (_cwd, home) => resolveCopilotConfigPath({ home }),
+    configPath: (_cwd, home, env) => resolveCopilotConfigPath({ home, env }),
     format: 'json',
     topLevelKey: 'mcpServers',
     serverName: () => currentMcpServerName(),
@@ -1013,7 +1044,8 @@ export const EDITOR_TARGETS: Record<EditorId, EditorMcpTarget> & { pi: ManagedFi
   opencode: {
     id: 'opencode',
     label: EDITOR_LABELS.opencode,
-    configPath: (_cwd, home) => resolveOpenCodeConfigPath({ home }),
+    configPath: (_cwd, home, env) => resolveOpenCodeConfigPath({ home, env }),
+    earlierConfigPath: (home) => resolveEarlierOpenCodeConfigPath({ home }),
     format: 'json',
     topLevelKey: 'mcp',
     serverName: () => currentMcpServerName(),
@@ -1091,7 +1123,7 @@ export const EDITOR_TARGETS: Record<EditorId, EditorMcpTarget> & { pi: ManagedFi
 const PI_USER_MCP_TARGET: EntryEditorTarget = {
   id: 'pi',
   label: EDITOR_LABELS.pi,
-  configPath: (_cwd, home) => join(resolvePiAgentDirPath({ home }), 'mcp.json'),
+  configPath: (_cwd, home, env) => join(resolvePiAgentDirPath({ home, env }), 'mcp.json'),
   format: 'json',
   topLevelKey: 'mcpServers',
   serverName: () => currentMcpServerName(),

@@ -459,6 +459,16 @@ test.each([
     'OpenKnowledge left this file alone because it could not parse it safely. Fix the file by hand, then try again.',
   ],
   [
+    'file-not-plain-json',
+    'declined',
+    'OpenKnowledge left this file alone because it can only edit plain JSON. OpenClaw also accepts other forms, so the file may be fine. Its setup guide has the manual steps.',
+  ],
+  [
+    'file-too-large',
+    'declined',
+    "OpenKnowledge left this file alone because it is larger than 10 MB. The agent's setup guide has the manual steps.",
+  ],
+  [
     'write-failed',
     'failed',
     'Writing this file failed. Check the OpenKnowledge log for the reason.',
@@ -495,9 +505,60 @@ test.each([
     await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
     const alert = await within(dialog).findByRole('alert');
     expect(partReason(alert, 'Global MCP server')).toContain(message);
-    expect(within(alert).getByText(MAIN_FAILURE)).toBeVisible();
+    expect(within(alert).queryByText(MAIN_FAILURE)).toBeNull();
   },
 );
+
+test('each part that could not be written names the tool and its own file, with the error behind Show details', async () => {
+  const snapshot = connectionSnapshot();
+  const connection = connectionFor(snapshot);
+  const view = buildConnectionsView(snapshot);
+  const failed = {
+    'Global MCP server': {
+      satisfierId: 'codex/mcp/user/config-entry',
+      path: '/home/alice/.codex/config.toml',
+      detail: 'EACCES: permission denied',
+    },
+    Skill: {
+      satisfierId: 'codex/skill/user/skill-bundle-copy',
+      path: '/home/alice/.agents/skills/openknowledge/SKILL.md',
+      detail: 'ENOSPC: no space left on device',
+    },
+  };
+  const h = mountSettingsSection(() => (
+    <ConnectToolDialog
+      connection={connection}
+      open
+      onOpenChange={() => {}}
+      onSave={async (parts, alsoRemove) => ({
+        ...connectionAnswer(snapshot),
+        ok: false,
+        error: MAIN_FAILURE,
+        failures: [failed.Skill, failed['Global MCP server']],
+        report: await executePlan(
+          planIntents(intentsForParts(connection, parts, alsoRemove), view),
+          () => ({ action: 'failed', errorId: 'write-failed' }),
+        ),
+      })}
+    />
+  ));
+  const dialog = await screen.findByRole('dialog');
+  await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  const alert = await within(dialog).findByRole('alert');
+  for (const [part, { path }] of Object.entries(failed))
+    expect(partReason(alert, part)).toBe(
+      `${part}OpenKnowledge couldn't change this file for Codex.${path}`,
+    );
+  expect(within(alert).queryByRole('button')).toBeNull();
+  const causes = within(dialog).getByText(
+    (_, element) =>
+      element?.textContent ===
+      `Global MCP server\n${failed['Global MCP server'].detail}\n\nSkill\n${failed.Skill.detail}`,
+  );
+  expect(causes).not.toBeVisible();
+  await h.user.click(within(dialog).getByRole('button', { name: 'Show details' }));
+  expect(causes).toBeVisible();
+});
 
 test('a foreign entry found while removing a Global MCP server explains itself and offers no widening', async () => {
   const snapshot = connectionSnapshot(['codex'], {

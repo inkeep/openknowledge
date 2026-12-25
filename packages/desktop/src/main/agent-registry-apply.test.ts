@@ -350,6 +350,77 @@ describe('applyIntents on the desktop host', () => {
     expect(actionFor(report, CLAUDE_USER_MCP)?.action).toBe('written');
   });
 
+  test('says when OpenClaw keeps its file in a form that only it reads', async () => {
+    const surfaces = makeSurfaces();
+    const openclaw = 'openclaw/mcp/user/config-entry';
+    const snapshot = snapshotWith({ [openclaw]: 'absent' });
+
+    const { report } = await applyIntents(
+      { intents: [want(openclaw)] },
+      {
+        surfaces: {
+          ...surfaces,
+          global: {
+            ...surfaces.global,
+            allEditorIds: ['openclaw'],
+            writeUserMcpConfigs: async () => [
+              { editorId: 'openclaw', action: 'declined', declineReason: 'unparseable' },
+            ],
+          },
+        },
+        projectDir: null,
+        snapshot: async () => ({
+          ...snapshot,
+          detection: { detected: ['openclaw'], probed: true },
+        }),
+      },
+    );
+
+    expect(actionFor(report, openclaw)).toMatchObject({
+      action: 'declined',
+      errorId: 'file-not-plain-json',
+    });
+  });
+
+  test('a file over the size limit is reported as too large, not as broken', async () => {
+    const surfaces = makeSurfaces();
+    const warn = vi.fn();
+
+    const { report } = await applyIntents(
+      { intents: [want(CLAUDE_USER_MCP)] },
+      {
+        surfaces: {
+          ...surfaces,
+          global: {
+            ...surfaces.global,
+            writeUserMcpConfigs: async () => [
+              {
+                editorId: 'claude',
+                action: 'declined',
+                configPath: '/home/alice/.claude.json',
+                declineReason: 'oversize',
+              },
+            ],
+          },
+        },
+        projectDir: null,
+        logger: { warn },
+        snapshot: async () => snapshotWith({ [CLAUDE_USER_MCP]: 'absent' }),
+      },
+    );
+
+    expect(actionFor(report, CLAUDE_USER_MCP)).toMatchObject({
+      action: 'declined',
+      errorId: 'file-too-large',
+    });
+    expect(warn).toHaveBeenCalledWith('MCP config left unchanged', {
+      channel: 'ok:integrations:dispatch',
+      editor: 'claude',
+      path: '/home/alice/.claude.json',
+      reason: 'oversize',
+    });
+  });
+
   test('a shared workspace file is written through the editor that owns it', async () => {
     const surfaces = makeSurfaces();
 
@@ -411,6 +482,7 @@ describe('applyIntents on the desktop host', () => {
     expect(warn).toHaveBeenCalledWith('MCP config write failed', {
       channel: 'ok:integrations:dispatch',
       editor: 'claude',
+      ...(scope === 'project' ? { path: `${BRAIN}/claude.config` } : {}),
       reason: 'disk full',
     });
   });
@@ -721,6 +793,84 @@ describe('the batch arm of the AI-tools channel', () => {
     expect(result.ok).toBe(false);
     expect(result.report.actions[0]?.errorId).toBe('write-failed');
     expect(result.snapshot.probes.satisfiers[CLAUDE_PROJECT_MCP]).toEqual({ state: 'absent' });
+  });
+
+  test.each([
+    {
+      problem: 'written',
+      outcome: { action: 'failed', error: "EACCES: permission denied, open '/store/config.toml'" },
+      logged: ['MCP config write failed', "EACCES: permission denied, open '/store/config.toml'"],
+    },
+    {
+      problem: 'read',
+      outcome: { action: 'declined', declineReason: 'permission-denied' },
+      logged: ['MCP config left unchanged', 'permission-denied'],
+    },
+  ] as const)(
+    'a file that cannot be $problem is named with its cause, in the answer and in the log',
+    async ({ outcome, logged: [message, reason] }) => {
+      const path = '/home/alice/.codex/config.toml';
+      const surfaces = makeSurfaces();
+      const warn = vi.fn();
+      const invoke = createAgentIntegrationsApplyDelegate({
+        available: true,
+        surfaces: {
+          ...surfaces,
+          global: {
+            ...surfaces.global,
+            writeUserMcpConfigs: async () => [{ editorId: 'codex', configPath: path, ...outcome }],
+          },
+        },
+        resolveProjectDir: () => null,
+        snapshot: async () => snapshotWith({ 'codex/mcp/user/config-entry': 'absent' }),
+        logger: { warn },
+      });
+
+      const result = await invoke(EVENT, { intents: [want('codex/mcp/user/config-entry')] });
+
+      expect(result).toMatchObject({
+        ok: false,
+        failures: [{ satisfierId: 'codex/mcp/user/config-entry', path, detail: reason }],
+      });
+      expect(result.report.actions[0]?.errorId).toBe('write-failed');
+      expect(warn).toHaveBeenCalledWith(message, {
+        channel: 'ok:integrations:dispatch',
+        editor: 'codex',
+        path,
+        reason,
+      });
+    },
+  );
+
+  test('a refused removal names the file that it left alone, in the answer and in the log', async () => {
+    const path = '/home/alice/.claude.json';
+    const surfaces = makeSurfaces();
+    const warn = vi.fn();
+    const invoke = createAgentIntegrationsApplyDelegate({
+      available: true,
+      surfaces: {
+        ...surfaces,
+        global: {
+          ...surfaces.global,
+          removeUserMcpEntry: () => ({ kind: 'declined', reason: 'oversize', path }),
+        },
+      },
+      resolveProjectDir: () => null,
+      snapshot: async () => snapshotWith({ 'claude/mcp/user/config-entry': 'satisfied' }),
+      logger: { warn },
+    });
+
+    const result = await invoke(EVENT, { intents: [drop('claude/mcp/user/config-entry')] });
+
+    expect(result.report.actions[0]?.errorId).toBe('file-too-large');
+    expect(result).toMatchObject({
+      ok: false,
+      failures: [{ satisfierId: 'claude/mcp/user/config-entry', path }],
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'MCP config left unchanged',
+      expect.objectContaining({ editor: 'claude', path, reason: 'oversize' }),
+    );
   });
 
   test('every applied report reaches the report observer, removals included', async () => {

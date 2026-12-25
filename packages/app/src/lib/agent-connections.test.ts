@@ -268,10 +268,14 @@ describe('what a refused desktop apply carries back', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  test('keeps the host error text and the unavailable flag', async () => {
+  test('keeps the host error text, the failed files and the unavailable flag', async () => {
+    const failures = [
+      { satisfierId: 'codex/mcp/user/config-entry', path: '/c.toml', detail: 'EACCES' },
+    ];
     const apply = vi.fn(async () => ({
       ok: false as const,
       error: 'Managing AI tool connections is unavailable in this build.',
+      failures,
       unavailable: true,
       report: EMPTY_REPORT,
       snapshot: SNAPSHOT,
@@ -285,6 +289,7 @@ describe('what a refused desktop apply carries back', () => {
       report: EMPTY_REPORT,
       snapshot: SNAPSHOT,
       error: 'Managing AI tool connections is unavailable in this build.',
+      failures,
       unavailable: true,
     });
   });

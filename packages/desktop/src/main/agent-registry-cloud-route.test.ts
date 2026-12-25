@@ -60,6 +60,7 @@ beforeEach(() => {
   mkdirSync(home);
   mkdirSync(brainDir);
   for (const name of [
+    'CLAUDE_CONFIG_DIR',
     'PI_CODING_AGENT_DIR',
     'CODEX_HOME',
     'COPILOT_HOME',

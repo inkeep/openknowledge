@@ -3190,6 +3190,12 @@ export interface OkAgentIntegrationsApplyRequest {
   readonly intents: readonly OkAgentIntegrationsIntent[];
 }
 
+export interface OkAgentIntegrationsFailure {
+  readonly satisfierId: string;
+  readonly path?: string;
+  readonly detail?: string;
+}
+
 export type OkAgentIntegrationsApplyResult =
   | {
       readonly ok: true;
@@ -3201,6 +3207,7 @@ export type OkAgentIntegrationsApplyResult =
       readonly error: string;
       readonly unavailable?: boolean;
       readonly devBuild?: boolean;
+      readonly failures?: readonly OkAgentIntegrationsFailure[];
       readonly report: ApplyReport;
       readonly snapshot: HostSnapshot;
     };

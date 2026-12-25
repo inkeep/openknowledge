@@ -13,8 +13,11 @@ import {
   type McpInstallOptions,
   userMcpTarget,
 } from '../commands/editors.ts';
-import { removeOwnMcpEntry } from '../commands/mcp-config-removal.ts';
+import { type McpRemoveOutcome, removeOwnMcpEntry } from '../commands/mcp-config-removal.ts';
 import { writeEditorMcpConfig, writeUserMcpConfigs } from '../commands/mcp-config-write.ts';
+import type { McpConfigDeclineReason } from '../commands/mcp-entry-classification.ts';
+import { removeUserMcpEntry } from '../commands/user-mcp-places.ts';
+import { applyErrorForDecline } from './apply-decline.ts';
 import { removeUserSkill, writeUserSkill } from './write-user-skill.ts';
 
 const INSTALL_OPTIONS: McpInstallOptions = {
@@ -37,29 +40,46 @@ function missing(): ExecutedOutcome {
   return { action: 'skipped_missing', errorId: 'surface-missing' };
 }
 
-function logWriteFailure(
-  editor: EditorId,
-  path: string,
-  reason: string | undefined,
-  written: 'skill' | 'MCP config' = 'skill',
-): void {
-  getLogger('agent-integrations-apply').warn({ editor, path, reason }, `${written} write failed`);
+function logWriteFailure(editor: EditorId, path: string, reason: string | undefined): void {
+  getLogger('agent-integrations-apply').warn({ editor, path, reason }, 'skill write failed');
 }
 
 function unwritable(): ExecutedOutcome {
   return { action: 'skipped_unsupported', errorId: 'no-writer' };
 }
 
-function removalOutcome(kind: 'removed' | 'not-present' | 'left-foreign' | 'declined') {
-  switch (kind) {
+function logMcpFailure(
+  editor: EditorId,
+  path: string | undefined,
+  reason: string | undefined,
+  message: string,
+): void {
+  getLogger('agent-integrations-apply').warn({ editor, path, reason }, message);
+}
+
+function declined(
+  editor: EditorId,
+  reason: McpConfigDeclineReason | undefined,
+  path: string | undefined,
+): ExecutedOutcome {
+  logMcpFailure(editor, path, reason, 'MCP config left unchanged');
+  return { action: 'declined', errorId: applyErrorForDecline(editor, reason) };
+}
+
+function removalOutcome(
+  editor: EditorId,
+  outcome: McpRemoveOutcome,
+  path: string,
+): ExecutedOutcome {
+  switch (outcome.kind) {
     case 'removed':
-      return { action: 'removed' } as const;
+      return { action: 'removed' };
     case 'not-present':
-      return { action: 'no_op' } as const;
+      return { action: 'no_op' };
     case 'left-foreign':
-      return { action: 'skipped_foreign', errorId: 'foreign-artifact' } as const;
+      return { action: 'skipped_foreign', errorId: 'foreign-artifact' };
     case 'declined':
-      return { action: 'declined', errorId: 'write-declined' } as const;
+      return declined(editor, outcome.reason, outcome.path ?? path);
   }
 }
 
@@ -72,7 +92,10 @@ function removeMcp(
 ): ExecutedOutcome {
   const editor = target.id;
   try {
-    const outcome = removeOwnMcpEntry(target, cwd, home, configPath, env);
+    const outcome =
+      configPath === undefined
+        ? removeUserMcpEntry(target, home, env)
+        : removeOwnMcpEntry(target, cwd, home, configPath, env);
     if (outcome.kind === 'removed' && outcome.trustDetail) {
       getLogger('agent-integrations-apply').warn(
         {
@@ -84,7 +107,7 @@ function removeMcp(
         'MCP config removal retained Pi folder trust',
       );
     }
-    return removalOutcome(outcome.kind);
+    return removalOutcome(editor, outcome, configPath ?? target.configPath(cwd, home));
   } catch (error) {
     getLogger('agent-integrations-apply').warn(
       {
@@ -122,13 +145,13 @@ async function applyUserMcp(
     case 'overwritten':
       return { action: result.action };
     case 'declined':
-      return { action: 'declined', errorId: 'write-declined' };
+      return declined(editor, result.declineReason, result.configPath);
     case 'skipped-missing':
       return missing();
     case 'skipped-flag':
       return unwritable();
     default:
-      logWriteFailure(editor, result.configPath, result.error, 'MCP config');
+      logMcpFailure(editor, result.configPath, result.error, 'MCP config write failed');
       return fail();
   }
 }
@@ -157,11 +180,11 @@ function applyProjectMcp(
     case 'overwritten':
       return { action: result.action };
     case 'declined':
-      return { action: 'declined', errorId: 'write-declined' };
+      return declined(editor, result.declineReason, result.configPath);
     case 'skipped-flag':
       return unwritable();
     default:
-      logWriteFailure(editor, result.configPath, result.error, 'MCP config');
+      logMcpFailure(editor, result.configPath, result.error, 'MCP config write failed');
       return fail();
   }
 }

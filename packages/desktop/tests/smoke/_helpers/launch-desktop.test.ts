@@ -961,6 +961,7 @@ describe('desktopLaunchOptions keeps agent tool homes inside a temp home', () =>
   }
 
   const shellToolHomes = {
+    CLAUDE_CONFIG_DIR: '/shell/.claude',
     CODEX_HOME: '/shell/.codex',
     COPILOT_HOME: '/shell/.copilot',
     PI_CODING_AGENT_DIR: '/shell/.pi/agent',
@@ -968,6 +969,7 @@ describe('desktopLaunchOptions keeps agent tool homes inside a temp home', () =>
   };
 
   const toolHomes = (env: NodeJS.ProcessEnv | undefined) => ({
+    CLAUDE_CONFIG_DIR: env?.CLAUDE_CONFIG_DIR,
     CODEX_HOME: env?.CODEX_HOME,
     COPILOT_HOME: env?.COPILOT_HOME,
     PI_CODING_AGENT_DIR: env?.PI_CODING_AGENT_DIR,
@@ -975,6 +977,7 @@ describe('desktopLaunchOptions keeps agent tool homes inside a temp home', () =>
   });
 
   const homeToolFolders = (home: string) => ({
+    CLAUDE_CONFIG_DIR: '',
     CODEX_HOME: join(home, '.codex'),
     COPILOT_HOME: join(home, '.copilot'),
     PI_CODING_AGENT_DIR: join(home, '.pi', 'agent'),

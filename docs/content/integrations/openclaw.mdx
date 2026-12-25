@@ -26,6 +26,8 @@ To configure `~/.openclaw/openclaw.json` manually, add the `openknowledge` entry
 }
 ```
 
+OpenKnowledge can only edit this file when it is plain JSON, with or without comments. If yours has names without quotes or strings in single quotes, add the entry by hand as above. Settings keeps showing OpenClaw as not set up, because OpenKnowledge can't read that form either.
+
 If the gateway can't find `openknowledge`, set `command` to the full path from `which openknowledge`.
 
 OpenKnowledge installs its skill in `~/.agents/skills/openknowledge`. OpenClaw loads that folder only for its default state, not for named profiles or a custom `OPENCLAW_STATE_DIR`.

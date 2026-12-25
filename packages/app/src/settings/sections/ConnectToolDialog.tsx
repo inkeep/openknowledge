@@ -12,6 +12,8 @@ import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Info, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId, useReducer, useState } from 'react';
+import { ErrorDetails } from '@/components/ErrorDetails';
+import { renderEntityName, renderFilePath } from '@/components/entity-name';
 import {
   type AgentConnection,
   ConnectionAgentIcon,
@@ -392,19 +394,14 @@ export function ConnectToolDialog({
 
 type ReportedAction = ApplyAgentConnectionsResult['report']['actions'][number];
 
-function failedPartTitle(failed: ReportedAction): ReactNode | null {
-  if (failed.piece === 'mcp' && failed.scope === 'user') {
-    return <Trans>Global MCP server</Trans>;
-  }
-  if (failed.piece === 'skill' && failed.scope === 'user') {
-    return <Trans>Skill</Trans>;
-  }
-  return null;
-}
-
 function ApplyFailureAlert({ result }: { result: ApplyAgentConnectionsResult }) {
   const { t } = useLingui();
-  const detailFor = (failed: ReportedAction): string | null => {
+  const titleOf = ({ piece, scope }: ReportedAction): string | null => {
+    if (scope !== 'user') return null;
+    if (piece === 'mcp') return t`Global MCP server`;
+    return piece === 'skill' ? t`Skill` : null;
+  };
+  const detailFor = (failed: ReportedAction, cause: string | undefined): ReactNode => {
     switch (failed.errorId) {
       case 'surface-missing':
         return t`This agent has no file of this kind on this device yet. Open the agent once, then check again.`;
@@ -417,9 +414,17 @@ function ApplyFailureAlert({ result }: { result: ApplyAgentConnectionsResult }) 
         return t`This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps.`;
       case 'write-declined':
         return t`OpenKnowledge left this file alone because it could not parse it safely. Fix the file by hand, then try again.`;
+      case 'file-not-plain-json':
+        return t`OpenKnowledge left this file alone because it can only edit plain JSON. OpenClaw also accepts other forms, so the file may be fine. Its setup guide has the manual steps.`;
+      case 'file-too-large':
+        return t`OpenKnowledge left this file alone because it is larger than 10 MB. The agent's setup guide has the manual steps.`;
       case 'write-failed':
       case 'executor-threw':
       case 'unrecognized-outcome':
+        if (cause !== undefined) {
+          const name = renderEntityName(agentLabel(failed.agentId));
+          return <Trans>OpenKnowledge couldn't change this file for {name}.</Trans>;
+        }
         return t`Writing this file failed. Check the OpenKnowledge log for the reason.`;
       default:
         return null;
@@ -427,11 +432,18 @@ function ApplyFailureAlert({ result }: { result: ApplyAgentConnectionsResult }) 
   };
   const rows = result.report.actions
     .filter((action) => action.errorId !== undefined)
-    .map((failed) => ({
-      key: failed.satisfierId,
-      title: failedPartTitle(failed),
-      detail: detailFor(failed),
-    }))
+    .map((failed) => {
+      const failure = result.failures?.find(
+        ({ satisfierId }) => satisfierId === failed.satisfierId,
+      );
+      return {
+        key: failed.satisfierId,
+        title: titleOf(failed),
+        detail: detailFor(failed, failure?.detail),
+        path: failure?.path,
+        cause: failure?.detail,
+      };
+    })
     .filter((row) => row.detail !== null);
 
   if (rows.length === 0) {
@@ -447,17 +459,23 @@ function ApplyFailureAlert({ result }: { result: ApplyAgentConnectionsResult }) 
     );
   }
 
+  const causes = rows.flatMap(({ title, cause }) =>
+    cause === undefined ? [] : [title === null ? cause : `${title}\n${cause}`],
+  );
   return (
-    <div role="alert" className="flex flex-col gap-2 text-sm text-destructive">
-      {rows.map((row) => (
-        <div key={row.key} className="flex flex-col gap-1">
-          {row.title === null ? null : <p className="font-medium">{row.title}</p>}
-          <p>{row.detail}</p>
-        </div>
-      ))}
-      {result.error === undefined ? null : (
-        <code className="block wrap-break-word font-mono text-xs opacity-80">{result.error}</code>
-      )}
+    <div className="flex flex-col gap-2 text-sm">
+      <div role="alert" className="flex flex-col gap-2 text-destructive">
+        {rows.map((row) => (
+          <div key={row.key} className="flex flex-col gap-1">
+            {row.title === null ? null : <p className="font-medium">{row.title}</p>}
+            <p>{row.detail}</p>
+            {row.path === undefined ? null : (
+              <p className="text-xs text-foreground">{renderFilePath(row.path)}</p>
+            )}
+          </div>
+        ))}
+      </div>
+      {causes.length === 0 ? null : <ErrorDetails detail={causes.join('\n\n')} />}
     </div>
   );
 }

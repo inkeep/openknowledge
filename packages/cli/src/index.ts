@@ -25,6 +25,7 @@ export {
   entryLaunchesOk,
   HOSTS_WITH_USER_SKILL_DIR,
   isEntryUpToDate,
+  isGuideEntry,
   isOwnManagedEntry,
   type McpInstallOptions,
   userMcpTarget,
@@ -50,6 +51,7 @@ export {
 } from './commands/mcp-decline-event.ts';
 export {
   classifyExistingMcpEntry,
+  type McpConfigDeclineReason,
   type McpEntryClassification,
 } from './commands/mcp-entry-classification.ts';
 export {
@@ -69,6 +71,7 @@ export {
   probePiBridgeState,
 } from './commands/pi-acp-bridge.ts';
 export { runStop } from './commands/stop.ts';
+export { removeUserMcpEntry } from './commands/user-mcp-places.ts';
 export { registerWindowsProcessStartReader } from './commands/windows-process-start-reader.ts';
 export { type PreviewResult, previewContent } from './content/preview.ts';
 export {
@@ -77,6 +80,7 @@ export {
   type ProcessTerminationLookup,
   type ProcessTerminationQuery,
 } from './diagnose/os-termination-evidence.ts';
+export { applyErrorForDecline } from './integrations/apply-decline.ts';
 export { isCloudUserSkillHostPresent } from './integrations/cloud-skill-roots.ts';
 export {
   type DiscoveryCatalog,
@@ -130,3 +134,4 @@ export {
   getInstalledSkillProjectionPaths,
   getOkArtifactPaths,
 } from './sharing/git-exclude.ts';
+export { setShellToolFolders } from './utils/tool-folder-env.ts';

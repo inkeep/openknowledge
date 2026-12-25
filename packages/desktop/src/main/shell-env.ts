@@ -1,3 +1,5 @@
+import { isAbsolute } from 'node:path';
+import { TOOL_FOLDER_VARIABLES, type ToolFolders } from '@inkeep/openknowledge-core';
 import { cshLoginProbeArgs } from '@inkeep/openknowledge-core/handoff';
 import { defaultSpawn } from './path-install.ts';
 
@@ -11,55 +13,53 @@ const DEFAULT_LOGGER: ShellEnvLogger = {
 
 const MARK = '<<OK-AUTH-SOCK>>';
 
-export type LoginShellRead =
-  | { readonly ok: true; readonly shell: string; readonly value: string }
+type LoginShellRead =
+  | { readonly ok: true; readonly shell: string; readonly values: ReadonlyMap<string, string> }
   | { readonly ok: false; readonly shell: string; readonly details: Record<string, unknown> };
 
-export interface ReadLoginShellValueOpts {
+export interface HarvestLoginShellOpts {
   env?: Record<string, string | undefined>;
   platform?: string;
   spawn?: typeof defaultSpawn;
-  timeoutMs: number;
+  logger?: ShellEnvLogger;
+  timeoutMs?: number;
 }
 
-function cshReadVariableCommand(variable: string, mark: string): string {
-  return [
-    'set ok_login_value = ""',
-    `if ( $?${variable} ) then`,
-    `set ok_login_value = "$${variable}"`,
-    'endif',
-    `printf %s "${mark}"`,
-    'printf %s "$ok_login_value"',
-    `printf %s "${mark}"`,
-  ].join('\n');
+const READ_COMMAND = `/bin/sh -c 'printf %s "${['SSH_AUTH_SOCK', ...TOOL_FOLDER_VARIABLES]
+  .map((variable) => `${MARK}${variable}=\${${variable}-}`)
+  .join('')}${MARK}"'`;
+
+function markedValues(stdout: string): ReadonlyMap<string, string> {
+  return new Map(
+    stdout
+      .split(MARK)
+      .slice(1, -1)
+      .flatMap((part) => {
+        const equals = part.indexOf('=');
+        return equals === -1 ? [] : [[part.slice(0, equals), part.slice(equals + 1).trim()]];
+      }),
+  );
 }
 
-export async function readLoginShellValue(
-  variable: string,
-  mark: string,
-  opts: ReadLoginShellValueOpts,
+async function readLoginShell(
+  opts: HarvestLoginShellOpts,
+  platform: string,
 ): Promise<LoginShellRead> {
-  const platform = opts.platform ?? process.platform;
   const env = opts.env ?? process.env;
   const shell = env.SHELL ?? (platform === 'linux' ? '/bin/bash' : '/bin/zsh');
   const spawn = opts.spawn ?? defaultSpawn;
   try {
-    const args = cshLoginProbeArgs(
-      shell,
-      'interactive-login',
-      cshReadVariableCommand(variable, mark),
-    ) ?? ['-ilc', `printf %s "${mark}$${variable}${mark}"`];
+    const args = cshLoginProbeArgs(shell, 'interactive-login', READ_COMMAND) ?? [
+      '-ilc',
+      READ_COMMAND,
+    ];
     // oxlint-disable-next-line ok/require-windowshide-on-spawn -- injected command-runner seam; defaultSpawn owns child_process options
     const result = await spawn(shell, args, {
-      timeoutMs: opts.timeoutMs,
+      timeoutMs: opts.timeoutMs ?? 2000,
       env,
     });
-    const first = result.stdout.indexOf(mark);
-    const last = result.stdout.lastIndexOf(mark);
-    const marked = first !== -1 && last > first;
-    if (marked && (result.code === 0 || result.timedOut)) {
-      return { ok: true, shell, value: result.stdout.slice(first + mark.length, last).trim() };
-    }
+    const values = markedValues(result.stdout);
+    if (values.size > 0) return { ok: true, shell, values };
     if (result.code !== 0 || result.timedOut) {
       return {
         ok: false,
@@ -85,25 +85,17 @@ export async function readLoginShellValue(
   }
 }
 
-export interface HarvestShellAuthSockOpts {
-  env?: Record<string, string | undefined>;
-  platform?: string;
-  spawn?: typeof defaultSpawn;
-  logger?: ShellEnvLogger;
-  timeoutMs?: number;
+export interface LoginShellHarvest {
+  readonly authSock: string | null;
+  readonly toolFolders: ToolFolders;
 }
 
-export async function harvestShellAuthSock(
-  opts: HarvestShellAuthSockOpts = {},
-): Promise<string | null> {
+export async function harvestLoginShell(
+  opts: HarvestLoginShellOpts = {},
+): Promise<LoginShellHarvest | null> {
   const platform = opts.platform ?? process.platform;
   if (platform === 'win32') return null;
-  const read = await readLoginShellValue('SSH_AUTH_SOCK', MARK, {
-    env: opts.env,
-    platform,
-    spawn: opts.spawn,
-    timeoutMs: opts.timeoutMs ?? 2000,
-  });
+  const read = await readLoginShell(opts, platform);
   if (!read.ok) {
     (opts.logger ?? DEFAULT_LOGGER).event({
       event: 'shell-authsock-harvest-failed',
@@ -112,7 +104,15 @@ export async function harvestShellAuthSock(
     });
     return null;
   }
-  return read.value === '' ? null : read.value;
+  return {
+    authSock: read.values.get('SSH_AUTH_SOCK') || null,
+    toolFolders: Object.fromEntries(
+      TOOL_FOLDER_VARIABLES.flatMap((variable) => {
+        const folder = read.values.get(variable) ?? '';
+        return isAbsolute(folder) ? [[variable, folder]] : [];
+      }),
+    ),
+  };
 }
 
 export function applyHarvestedAuthSock(

@@ -11323,6 +11323,9 @@ msgstr "OpenKnowledge could not find this agent on this device."
 msgid "OpenKnowledge could not read these settings. Try again in a moment."
 msgstr "OpenKnowledge could not read these settings. Try again in a moment."
 
+msgid "OpenKnowledge couldn't change this file for {name}."
+msgstr "OpenKnowledge couldn't change this file for {name}."
+
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 
@@ -11447,8 +11450,14 @@ msgstr "OpenKnowledge keeps each brain’s documents in a database on this compu
 msgid "OpenKnowledge keeps trying on its own"
 msgstr "OpenKnowledge keeps trying on its own"
 
+msgid "OpenKnowledge left this file alone because it can only edit plain JSON. OpenClaw also accepts other forms, so the file may be fine. Its setup guide has the manual steps."
+msgstr "OpenKnowledge left this file alone because it can only edit plain JSON. OpenClaw also accepts other forms, so the file may be fine. Its setup guide has the manual steps."
+
 msgid "OpenKnowledge left this file alone because it could not parse it safely. Fix the file by hand, then try again."
 msgstr "OpenKnowledge left this file alone because it could not parse it safely. Fix the file by hand, then try again."
+
+msgid "OpenKnowledge left this file alone because it is larger than 10 MB. The agent's setup guide has the manual steps."
+msgstr "OpenKnowledge left this file alone because it is larger than 10 MB. The agent's setup guide has the manual steps."
 
 msgid "OpenKnowledge listed the installed skills"
 msgstr "OpenKnowledge listed the installed skills"

@@ -1,3 +1,4 @@
+import type { McpConfigDeclineReason } from '@inkeep/openknowledge';
 import {
   currentMcpServerName,
   EMPTY_DETECTION_SNAPSHOT,
@@ -28,6 +29,8 @@ import {
 
 interface IntegrationsRemoveOutcome {
   kind: 'removed' | 'not-present' | 'left-foreign' | 'declined';
+  reason?: McpConfigDeclineReason;
+  path?: string;
 }
 
 export interface IntegrationsCliSurface {
@@ -50,7 +53,9 @@ export interface IntegrationsCliSurface {
         | 'skipped-flag'
         | 'failed'
         | 'declined';
+      configPath?: string;
       error?: string;
+      declineReason?: McpConfigDeclineReason;
     }>
   >;
   removeUserMcpEntry(editorId: McpWiringEditorId): IntegrationsRemoveOutcome;

@@ -118,6 +118,7 @@ import {
   stopBackgroundHostForRemoval,
 } from './stop-background-host-for-removal.ts';
 import { stopServerForRemoval } from './stop-for-removal.ts';
+import { userMcpConfigPaths } from './user-mcp-places.ts';
 
 export type RemovalGroup = string;
 
@@ -591,22 +592,18 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
 
   for (const id of ALL_EDITOR_IDS) {
     const target = userMcpTarget(id);
-    let configPath: string;
-    try {
-      configPath = target.configPath('', home);
-    } catch {
-      continue;
+    for (const configPath of userMcpConfigPaths(target, home)) {
+      ops.push({
+        kind: 'mcp-entry',
+        group: 'Editor MCP configs',
+        label: `Remove ${appName}'s MCP entry from ${target.label} (${tildify(configPath, home)})`,
+        editorId: id,
+        scope: 'user',
+        cwd: home,
+        home,
+        configPath,
+      });
     }
-    ops.push({
-      kind: 'mcp-entry',
-      group: 'Editor MCP configs',
-      label: `Remove ${appName}'s MCP entry from ${target.label} (${tildify(configPath, home)})`,
-      editorId: id,
-      scope: 'user',
-      cwd: home,
-      home,
-      configPath,
-    });
   }
 
   const sharing = installedEditionSharingSkill(channel, input);
@@ -1404,7 +1401,7 @@ async function executeOp(op: RemovalOp, deps: ResolvedDeps): Promise<RemovalOpRe
           return {
             op,
             status: 'failed',
-            detail: configurationDeclineDetail(outcome.reason),
+            detail: configurationDeclineDetail(outcome.reason, op.editorId),
           };
         default: {
           const _exhaustive: never = outcome;
@@ -1661,7 +1658,7 @@ function inspectProjectConfigLink(brainRoot: string, path: string): ProjectConfi
   }
 }
 
-function configurationDeclineDetail(reason: McpConfigDeclineReason): string {
+function configurationDeclineDetail(reason: McpConfigDeclineReason, editorId?: EditorId): string {
   switch (reason) {
     case 'permission-denied':
     case 'missing-symlink-target':
@@ -1677,7 +1674,9 @@ function configurationDeclineDetail(reason: McpConfigDeclineReason): string {
     case 'no-native-writer':
       return 'configuration left untouched (this install has no format-preserving TOML writer); remove the OpenKnowledge entry manually or reinstall OpenKnowledge, then retry cleanup';
     case 'unparseable':
-      return 'configuration left untouched (unparseable); repair it and retry cleanup';
+      return editorId === 'openclaw'
+        ? 'configuration left untouched (not plain JSON, which OpenClaw also accepts); if it has an OpenKnowledge entry, remove that by hand or with `openclaw mcp unset`'
+        : 'configuration left untouched (unparseable); repair it and retry cleanup';
     default: {
       const exhaustive: never = reason;
       throw new Error(`unhandled configuration decline reason: ${exhaustive}`);

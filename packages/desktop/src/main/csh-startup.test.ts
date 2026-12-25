@@ -13,7 +13,7 @@ import { createTempDirFactory } from '../../../../test-support/temp-dir.test-hel
 import { commandWrapperPathInBundle } from './bundle-paths.ts';
 import { probeCliReachability } from './cli-reachability.ts';
 import { ensureCliOnPath, isTerminalCommandOn, PATH_INSTALL_COMMAND_NAME } from './path-install.ts';
-import { harvestShellAuthSock } from './shell-env.ts';
+import { harvestLoginShell } from './shell-env.ts';
 
 vi.mock('../shared/desktop-variant.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../shared/desktop-variant.ts')>();
@@ -34,7 +34,10 @@ function session(shell: string) {
     SSH_AUTH_SOCK: 'inherited',
   };
   writeFileSync(join(home, '.cshrc'), 'setenv SSH_AUTH_SOCK rc\n');
-  writeFileSync(join(home, '.login'), 'setenv SSH_AUTH_SOCK "$SSH_AUTH_SOCK-login"\n');
+  writeFileSync(
+    join(home, '.login'),
+    'setenv SSH_AUTH_SOCK "$SSH_AUTH_SOCK-login"\nsetenv CODEX_HOME "$HOME/codex"\n',
+  );
   return { env, home, shell, platform: process.platform };
 }
 
@@ -68,9 +71,12 @@ for (const shell of ['/bin/csh', '/bin/tcsh']) {
         expect(interactive.trim()).toBe('rc');
       });
 
-      test('desktop harvests the socket exported after login startup', async () => {
+      test('desktop harvests the socket and the tool folders exported after login startup', async () => {
         const s = session(shell);
-        expect(await harvestShellAuthSock(s)).toBe('rc-login');
+        expect(await harvestLoginShell({ ...s, timeoutMs: 10_000 })).toEqual({
+          authSock: 'rc-login',
+          toolFolders: { CODEX_HOME: join(s.home, 'codex') },
+        });
       });
 
       test('desktop reports no socket, and no harvest failure, when neither the environment nor the profiles set one', async () => {
@@ -81,12 +87,16 @@ for (const shell of ['/bin/csh', '/bin/tcsh']) {
         writeFileSync(join(s.home, '.cshrc'), '');
         writeFileSync(join(s.home, '.login'), '');
         const events: Array<Record<string, unknown> & { event: string }> = [];
-        const socket = await harvestShellAuthSock({
+        const harvest = await harvestLoginShell({
           env,
           platform: s.platform,
           logger: { event: (payload) => events.push(payload) },
+          timeoutMs: 10_000,
         });
-        expect({ socket, events }).toEqual({ socket: null, events: [] });
+        expect({ harvest, events }).toEqual({
+          harvest: { authSock: null, toolFolders: {} },
+          events: [],
+        });
       });
 
       test('socket discovery uses the native rc file and preserves saved shell state', async () => {
@@ -114,9 +124,9 @@ for (const shell of ['/bin/csh', '/bin/tcsh']) {
         writeFileSync(join(s.home, '.history'), history);
         writeFileSync(join(s.home, '.cshdirs'), directories);
 
-        const socket = await harvestShellAuthSock(s);
+        const harvest = await harvestLoginShell({ ...s, timeoutMs: 10_000 });
         expect({
-          socket,
+          socket: harvest?.authSock,
           history: readFileSync(join(s.home, '.history'), 'utf8'),
           directories: readFileSync(join(s.home, '.cshdirs'), 'utf8'),
         }).toEqual({ socket: tcsh === '1' ? 'tcshrc-login' : 'rc-login', history, directories });

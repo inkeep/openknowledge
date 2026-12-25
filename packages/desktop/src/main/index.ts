@@ -33,7 +33,9 @@ import {
   readExistingMcpEntry,
   registerWindowsProcessStartReader,
   removeOwnMcpEntry,
+  removeUserMcpEntry,
   removeUserSkill,
+  setShellToolFolders,
   userMcpTarget,
   writeEditorMcpConfig,
   writeUserMcpConfigs,
@@ -674,7 +676,7 @@ import { attachServerExitObserver } from './server-exit-observer.ts';
 import { createServerExitRecorder, type ServerExitRecorder } from './server-exit-record.ts';
 import { serverProcessProbes } from './server-process-probes.ts';
 import { handleShellOpenExternal } from './shell-allowlist.ts';
-import { applyHarvestedAuthSock, harvestShellAuthSock } from './shell-env.ts';
+import { applyHarvestedAuthSock, harvestLoginShell } from './shell-env.ts';
 import { createShowGateRegistry } from './show-gate.ts';
 import { createShutdownLatches, type QuitCancelSource } from './shutdown-latches.ts';
 import { installSignalCleanQuit } from './signal-clean-quit.ts';
@@ -1572,6 +1574,7 @@ const updateNoticeSource = (): StartAutoUpdaterHandle | null =>
   app.isPackaged || process.env.OK_UPDATER_FORCE_DEV === '1' ? autoUpdaterHandle : null;
 let bundleReplaceWatcherHandle: BundleReplaceWatcherHandle | null = null;
 let mcpWiringHandle: RunMcpWiringHandle | null = null;
+let shellToolFoldersRead: Promise<void> = Promise.resolve();
 let rendererReadySink: RendererReadySink | null = null;
 
 let crashDetection: CrashDetection | null = null;
@@ -2865,7 +2868,7 @@ function runMenuDispatchCommand(
       });
       return;
     case 'reconfigure-mcp-wiring':
-      reconfigureMcpWiringNow(pickLoadedRendererForMcpDialog());
+      void reconfigureMcpWiring();
       return;
     case 'open-github':
     case 'open-docs':
@@ -3022,7 +3025,7 @@ async function runApplicationMenuRefresh(): Promise<void> {
     },
     reconfigureMcpWiring: canReconfigureMcpWiring()
       ? () => {
-          reconfigureMcpWiringNow(pickLoadedRendererForMcpDialog());
+          void reconfigureMcpWiring();
         }
       : undefined,
     openSettings: () => landing?.openSettings(),
@@ -3773,14 +3776,15 @@ function armMcpWiring(opts: ArmMcpWiringOpts = {}): RunMcpWiringHandle {
   return runMcpWiringOnFirstLaunch(createMcpWiringOpts(opts));
 }
 
-function reconfigureMcpWiringNow(target: McpWiringDispatchTarget | undefined): boolean {
+async function reconfigureMcpWiring(): Promise<boolean> {
   if (!canReconfigureMcpWiring()) return false;
+  await shellToolFoldersRead;
   mcpWiringHandle?.destroy();
   mcpWiringHandle = null;
   try {
     mcpWiringHandle = armMcpWiring({
       forceShow: true,
-      immediateDispatchTarget: target,
+      immediateDispatchTarget: pickLoadedRendererForMcpDialog(),
     });
     return true;
   } catch (err) {
@@ -4556,10 +4560,7 @@ async function registerIpcHandlers() {
     account: createDesktopLauncherAccount(frontDoor, signOutUploads),
   });
 
-  handle(
-    'ok:mcp-wiring:reconfigure',
-    async (): Promise<boolean> => reconfigureMcpWiringNow(pickLoadedRendererForMcpDialog()),
-  );
+  handle('ok:mcp-wiring:reconfigure', reconfigureMcpWiring);
 
   handle('ok:spellcheck:toggle', () => personalSettings.setSpelling());
 
@@ -5743,7 +5744,7 @@ function globalMcpWriterSurface(): GlobalWriterSurface {
   return {
     allEditorIds: ALL_EDITOR_IDS.filter((id) => userMcpTarget(id).scope === 'global'),
     writeUserMcpConfigs: (writeOpts) => writeUserMcpConfigs({ ...writeOpts, replaceEntry: true }),
-    removeUserMcpEntry: (editorId) => removeOwnMcpEntry(userMcpTarget(editorId), '', osHomedir()),
+    removeUserMcpEntry: (editorId) => removeUserMcpEntry(userMcpTarget(editorId), osHomedir()),
     writeUserSkill: (editorId) => writeUserSkill(editorId, osHomedir()),
     removeUserSkill: (editorId) => removeUserSkill(editorId, osHomedir()),
   };
@@ -6789,7 +6790,10 @@ function bootPrimaryInstance(): void {
         event: (payload: Record<string, unknown> & { event: string }) =>
           getLogger('shell-env').info(payload, payload.event),
       };
-      const authSockHarvest = harvestShellAuthSock({ logger: shellEnvLogger });
+      const loginShellHarvest = harvestLoginShell({ logger: shellEnvLogger });
+      const adoptShellToolFolders = async () =>
+        setShellToolFolders((await loginShellHarvest)?.toolFolders ?? {});
+      shellToolFoldersRead = adoptShellToolFolders();
       const userDataMigrationLog = getLogger('userdata-migration');
       const userDataMigration = await migrateLegacyUserDataDir({
         userDataDir: app.getPath('userData'),
@@ -6857,9 +6861,11 @@ function bootPrimaryInstance(): void {
       }
 
       repairWhatSetupAgreedTo();
-      mcpWiringHandle = armMcpWiring();
+      await shellToolFoldersRead;
+      mcpWiringHandle ??= armMcpWiring();
 
-      applyHarvestedAuthSock(process.env, await authSockHarvest, shellEnvLogger);
+      const loginShell = await loginShellHarvest;
+      applyHarvestedAuthSock(process.env, loginShell?.authSock ?? null, shellEnvLogger);
 
       if (vendorUpdates) {
         const updateRelaunch = takeUpdateRelaunch(appState, saveAppState);

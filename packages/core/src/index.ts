@@ -762,6 +762,7 @@ export {
   type TerminalSettingsVariant,
   terminalSettingsRelPath,
 } from './constants/terminal-settings-path.ts';
+export { TOOL_FOLDER_VARIABLES, type ToolFolders } from './constants/tool-folders.ts';
 export { CLOUD_TRASH_LIFETIME_MS, LOCAL_TRASH_LIFETIME_MS } from './constants/trash-lifetime.ts';
 export {
   isUninstallFeedbackReason,
