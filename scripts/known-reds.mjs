@@ -1236,7 +1236,7 @@ function titleChain(node, kinds, sourceFile) {
   return chain;
 }
 
-export function scanSource(path, source, onSource) {
+export function scanSource(path, source) {
   const sourceFile = ts.createSourceFile(
     path,
     source,
@@ -1569,7 +1569,6 @@ export function scanSource(path, source, onSource) {
       "write a known-bug or quarantine tag, with its issue, owner and any required until, inline in the details at the test's own declaration, or inline in one branch of `<condition> ? { <the tag and tracking fields> } : {}` written there, so the known-reds listing can see and check it",
     );
   }
-  onSource?.(sourceFile, scan);
   return scan;
 }
 
@@ -1603,7 +1602,7 @@ export function listTestFiles(root) {
     .sort();
 }
 
-export function scanTree(root, onSource) {
+export function scanTree(root) {
   if (typeof ts.createSourceFile !== 'function') {
     throw new Error(
       `known-reds: the resolved typescript ${ts.version} has no createSourceFile, so the scan cannot run.`,
@@ -1622,7 +1621,7 @@ export function scanTree(root, onSource) {
     problems: [],
   };
   for (const path of files) {
-    const scan = scanSource(path, readFileSync(join(root, path), 'utf8'), onSource);
+    const scan = scanSource(path, readFileSync(join(root, path), 'utf8'));
     report.pins.push(...scan.pins);
     report.quarantines.push(...scan.quarantines);
     report.notRun.push(...scan.notRun);
