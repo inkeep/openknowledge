@@ -6,12 +6,22 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { t } from '@lingui/core/macro';
 import type { Editor } from '@tiptap/core';
 import { requestDocPanelTab } from '@/components/doc-panel-events';
+import { isInternalRouteName } from '@/components/page-address';
+import { arePropertiesCollapsed } from '@/components/properties-collapsed-store';
 import { getVisibleEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
 import { FULL_PAGE_CM_HOST_SELECTORS } from '@/editor/document-scrollports';
+import { runScrollNavigation } from '@/editor/scroll-restore-coordination';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { hashFromDocPath, isSameHash, navigateToHash } from '@/lib/doc-hash';
 import { toast } from '@/lib/toast';
+import type { PropertyPlace } from './property-address';
+import {
+  findPropertyPanel,
+  findPropertyRow,
+  pageHostOf,
+  propertyControl,
+} from './property-row-rect';
 import { COMMENT_REVEAL_WAIT_MS } from './reveal-timing';
 import { scrollAnchorIntoView } from './scroll-to-anchor';
 import { emitOpenThread, subscribeOpenThread } from './thread-bus';
@@ -22,6 +32,8 @@ const RETRY_MS = 80;
 
 const SETTLE_MS = 1_500;
 
+const LATE_PROPERTIES_WAIT_MS = 1_500;
+
 const INTENT_EVENTS = ['wheel', 'touchstart', 'mousedown', 'keydown'] as const;
 
 const OTHER_DOCUMENT_VIEWS = [
@@ -30,8 +42,7 @@ const OTHER_DOCUMENT_VIEWS = [
 ].join(', ');
 
 function otherVisibleView(documentPath: string): HTMLElement | undefined {
-  const host = document.querySelector(`[data-ok-activity-host="${CSS.escape(documentPath)}"]`);
-  const views = host?.querySelectorAll<HTMLElement>(OTHER_DOCUMENT_VIEWS) ?? [];
+  const views = pageHostOf(documentPath)?.querySelectorAll<HTMLElement>(OTHER_DOCUMENT_VIEWS) ?? [];
   return [...views].find((view) => view.checkVisibility({ visibilityProperty: true }));
 }
 
@@ -44,12 +55,14 @@ type CommentRevealInput = {
   | {
       path: DocumentPath;
       quote: string;
+      property?: PropertyPlace;
       context?: AnchorContext;
       revealInCurrentDocument?: never;
     }
   | {
       path?: never;
       quote?: never;
+      property?: never;
       context?: never;
       revealInCurrentDocument: (editor: Editor) => HTMLElement | null;
     }
@@ -62,6 +75,7 @@ export function revealComment(input: CommentRevealInput): void {
   let landedAt: number | null = null;
   let range: { from: number; to: number } | null = null;
   let sizeAtLastFind = -1;
+  let editorSeenAt: number | null = null;
 
   const openThread = (destination: HTMLElement | undefined): void => {
     landedAt = Date.now();
@@ -72,10 +86,23 @@ export function revealComment(input: CommentRevealInput): void {
   const attempt = (): boolean => {
     const editor = getVisibleEditorForDoc(input.documentPath);
     if (input.quote === '') {
+      const property = arePropertiesCollapsed() ? undefined : input.property;
+      const host = property === undefined ? null : pageHostOf(input.documentPath);
+      const row = property && host && findPropertyRow(property, host);
+      if (row) {
+        const scrolled = runScrollNavigation(input.documentPath, 'comment-reveal', () => {
+          row.scrollIntoView({ block: 'center', behavior: 'auto' });
+        });
+        if (landedAt === null && !scrolled) return false;
+      }
       if (landedAt !== null) return true;
       const view = editor ? getEditorView(editor)?.dom : otherVisibleView(input.documentPath);
       if (!editor && !view) return false;
-      openThread(view);
+      if (editor && host && isInternalRouteName(input.documentPath) && !findPropertyPanel(host)) {
+        editorSeenAt ??= Date.now();
+        if (Date.now() - editorSeenAt < LATE_PROPERTIES_WAIT_MS) return false;
+      }
+      openThread(row ? propertyControl(row) : view);
       return true;
     }
     if (!editor || editor.isDestroyed) return false;

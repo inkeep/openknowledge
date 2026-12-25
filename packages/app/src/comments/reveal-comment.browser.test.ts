@@ -1,9 +1,14 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { registerLandingScrollOwner } from '@/editor/scroll-restore-coordination';
 
 const RETRY_MS = 80;
 const REVEAL_WAIT_MS = 10_000;
 const SETTLE_MS = 1_500;
+const LATE_PROPERTIES_WAIT_MS = 1_500;
+const SKILL_PAGE = '.openknowledge/skills/cook/SKILL.md';
+const SERVINGS =
+  '<div data-property-place=\'["servings"]\'><div data-slot="property-value"><input /></div></div>';
 
 interface FakeEditor {
   state: { doc: { text: string; content: { size: number } } };
@@ -92,6 +97,25 @@ function reveal(onDestinationComplete?: (target: HTMLElement) => void) {
     quote: 'the tofu',
     threadId: 't1',
   });
+}
+
+function openAtServings(documentPath: string, threadId: string, content = '') {
+  const host = document.createElement('div');
+  host.innerHTML = content;
+  host.dataset.okActivityHost = documentPath;
+  document.body.append(host);
+  onTestFinished(() => host.remove());
+  editor = makeEditor('press the tofu first');
+  const landedOn = vi.fn();
+  revealComment({
+    documentPath,
+    path: storedDocumentPath(`${documentPath.replace(/\.md$/, '')}.md`),
+    quote: '',
+    property: { key: 'servings', path: [] },
+    threadId,
+    onDestinationComplete: landedOn,
+  });
+  return { host, landedOn };
 }
 
 function contentArrives() {
@@ -272,6 +296,46 @@ describe('revealing a comment', () => {
 
     vi.advanceTimersByTime(REVEAL_WAIT_MS + RETRY_MS);
     expect(toasted).toEqual([]);
+  });
+
+  test('waits for the properties a skill draws after its text, and opens at once a skill in Markdown and any other page without them', () => {
+    openAtServings('recipes/stir-fry', 'recipe');
+    expect(captured.opened).toEqual(['recipe']);
+    editorVisible = false;
+    openAtServings(SKILL_PAGE, 'markdown', '<div class="source-editor">Stir</div>').host.remove();
+    expect(captured.opened).toEqual(['recipe', 'markdown']);
+    editorVisible = true;
+
+    const late = openAtServings(SKILL_PAGE, 'late');
+    vi.advanceTimersByTime(LATE_PROPERTIES_WAIT_MS - RETRY_MS);
+    expect(captured.opened).toEqual(['recipe', 'markdown']);
+    late.host.innerHTML = `<div data-testid="property-panel">${SERVINGS}</div>`;
+    vi.advanceTimersByTime(RETRY_MS);
+    expect(late.landedOn).toHaveBeenCalledExactlyOnceWith(late.host.querySelector('input'));
+    late.host.remove();
+
+    openAtServings(SKILL_PAGE, 'never');
+    vi.advanceTimersByTime(LATE_PROPERTIES_WAIT_MS + RETRY_MS);
+    expect(captured.opened).toEqual(['recipe', 'markdown', 'late', 'never']);
+  });
+
+  test('a property waits for a landing that does not yield, then stays in view while its page still moves', () => {
+    const landing = registerLandingScrollOwner('recipes/stir-fry', {
+      yieldsToNavigation: false,
+      supersede: () => {},
+    });
+    const { host } = openAtServings('recipes/stir-fry', 'recipe', SERVINGS);
+    host.style.cssText = 'height: 100px; overflow: auto; padding-top: 1000px';
+    expect(captured.opened).toEqual([]);
+
+    landing.release();
+    vi.advanceTimersByTime(RETRY_MS);
+    expect(captured.opened).toEqual(['recipe']);
+    expect(host.scrollTop).toBeGreaterThan(0);
+
+    host.scrollTop = 0;
+    vi.advanceTimersByTime(RETRY_MS);
+    expect(host.scrollTop).toBeGreaterThan(0);
   });
 
   test('stays quiet when the reader scrolled away instead', () => {

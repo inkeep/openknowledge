@@ -4,6 +4,7 @@ import { cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
+import { propertyRowPlace } from '@/comments/property-address';
 import { scrollPropertyRowIntoView } from '@/comments/property-row-rect';
 import { ThreadTabIcon } from '@/components/acp/ThreadTabStatus';
 import { FootnoteAnchorScroll } from '@/editor/extensions/footnote-anchor-scroll';
@@ -72,8 +73,7 @@ describe('reduced motion scroll helpers and pulse indicators', () => {
     const host = document.createElement('div');
     const heading = document.createElement('h2');
     const row = document.createElement('div');
-    row.setAttribute('data-testid', 'property-row');
-    row.setAttribute('data-key', 'status');
+    row.dataset.propertyPlace = propertyRowPlace(['status']);
     const otherDefinition = document.createElement('aside');
     otherDefinition.id = 'fn-1';
     const editorHost = document.createElement('div');
@@ -108,7 +108,7 @@ describe('reduced motion scroll helpers and pulse indicators', () => {
       startHeadingLanding('doc-a', heading, null, host, 'outline');
       expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: expectedBehavior, block: 'start' });
 
-      scrollPropertyRowIntoView('status');
+      scrollPropertyRowIntoView({ key: 'status', path: [] }, { root: document });
       expect(scrollSpy).toHaveBeenLastCalledWith({ block: 'center', behavior: expectedBehavior });
 
       const detail: LintNavDetail = { documentPath: 'doc-a', line: 3, column: 1 };

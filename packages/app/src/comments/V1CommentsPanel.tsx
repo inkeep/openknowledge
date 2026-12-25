@@ -86,10 +86,10 @@ import { deriveCommentsListReadiness, useCommentsPanelState } from './machines/p
 import type { PrincipalStateKind } from './machines/principal-machine';
 import { SAVED_PASSAGE_UNREAD } from './machines/saved-passage-machine';
 import type { ThreadCardFocusRequest } from './machines/thread-selection-machine';
-import { scrollPropertyRowIntoView } from './property-row-rect';
+import { pageHostOf, propertyControl, scrollPropertyRowIntoView } from './property-row-rect';
 import { revealComment } from './reveal-comment';
 import { useSavedPassages } from './saved-passages';
-import { findScrollContainer, scrollAnchorIntoView } from './scroll-to-anchor';
+import { scrollAnchorIntoView } from './scroll-to-anchor';
 import {
   cancelThreadCardFocus,
   emitLinkedThreadShown,
@@ -329,12 +329,11 @@ export function V1CommentsPanel({
   ): HTMLElement | null {
     if (thread.target.kind === 'unknown') return null;
     if (thread.target.kind === 'property') {
-      const editorDom = liveEditor === null ? null : (getEditorView(liveEditor)?.dom ?? null);
-      const row = scrollPropertyRowIntoView(thread.target.key, {
+      const row = scrollPropertyRowIntoView(thread.target, {
         instant,
-        root: findScrollContainer(editorDom),
+        root: documentPath === undefined ? null : pageHostOf(documentPath),
       });
-      return row?.querySelector<HTMLElement>('textarea, input') ?? row;
+      return row && propertyControl(row);
     }
     if (liveEditor === null) return null;
     const editorDom = getEditorView(liveEditor)?.dom ?? null;
@@ -552,6 +551,7 @@ export function V1CommentsPanel({
           path: DocumentPathSchema.parse(thread.path),
           quote: anchorText ?? (thread.target.kind === 'text' ? (thread.target.quote ?? '') : ''),
           threadId: thread.id,
+          ...(thread.target.kind === 'property' ? { property: thread.target } : {}),
           ...(thread.target.kind === 'text' && thread.target.quote
             ? { context: thread.target }
             : {}),

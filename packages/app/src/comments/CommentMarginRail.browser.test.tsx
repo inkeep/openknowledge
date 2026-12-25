@@ -24,6 +24,7 @@ import { switchBrainScope } from '@/lib/brain-scope';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CommentMarginRail } from './CommentMarginRail';
+import { propertyRowPlace } from './property-address';
 import { setCommentsAvailable } from './provider';
 import { emitOpenThread, getActiveThread, getOpenThread } from './thread-bus';
 import { type CommentsResult, listCommentThreads } from './v1-client';
@@ -754,31 +755,46 @@ function requireMarker(threadId: string): HTMLElement {
   return marker;
 }
 
-test('a property marker stays beside the row of its own pane when rows are dragged, reordered or added, and a property with no row shows none', async () => {
+test('a property marker stays beside its own row in its own pane, a nested one too, when rows are dragged, reordered or added, and a property with no row shows none', async () => {
   const docId = `properties-${crypto.randomUUID()}`;
-  const onProperty = (key: string): CommentThread => ({
+  const onProperty = (id: string, key = id, ...path: string[]): CommentThread => ({
     ...noteThread(docId, 1),
-    id: key,
-    target: { kind: 'property', key, path: [] },
+    id,
+    target: { kind: 'property', key, path },
   });
   vi.mocked(listCommentThreads).mockResolvedValue({
     ok: true,
-    value: [onProperty('owner'), onProperty('collapsed'), onProperty('gone'), noteThread(docId, 2)],
+    value: [
+      onProperty('owner', 'team', 'owner'),
+      onProperty('collapsed'),
+      onProperty('gone'),
+      noteThread(docId, 2),
+    ],
   });
-  const row = (key: string) => (
-    <div key={key} data-testid="property-row" data-key={key} style={{ height: 40 }}>
+  const row = (key: string, ...place: string[]) => (
+    <div
+      data-testid="property-row"
+      data-key={key}
+      data-property-place={propertyRowPlace(place.length > 0 ? place : [key])}
+      style={{ height: 40 }}
+    >
       {key}
     </div>
   );
   renderWithI18n(
     <>
-      <div style={{ position: 'fixed', top: 400, left: 0 }}>{row('owner')}</div>
+      <div style={{ position: 'fixed', top: 400, left: 0 }}>{row('owner', 'team', 'owner')}</div>
       <EditorPane
         source={'Paragraph 1 body.\n\nParagraph 2 body.\n\nParagraph 3 body.\n'}
         docId={docId}
         properties={
           <section data-testid="property-panel">
-            <div>{['owners', 'owner', 'team'].map(row)}</div>
+            <div>
+              {row('namesake', 'owner')}
+              {row('team')}
+              {row('owner', 'team', 'owner')}
+              {row('owners')}
+            </div>
             <div hidden>{row('collapsed')}</div>
           </section>
         }

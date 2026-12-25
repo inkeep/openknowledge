@@ -1,7 +1,9 @@
 import { beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page } from 'vitest/browser';
-import { expectKnownBug } from '../../../../test-support/known-bug.vitest.test-helper';
+import { findScrollContainer } from '@/comments/scroll-to-anchor';
+import { getDocScrollState } from '@/editor/scroll-restore-coordination';
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
+import { setPropertiesCollapsed } from './properties-collapsed-store';
 import {
   backToEditor,
   commentAnswers,
@@ -16,7 +18,7 @@ const PASSAGE = 'the passage near the end';
 const PAGES: Readonly<Record<string, string>> = {
   'note.md': `---\ntitle: Initial\n---\n\n# Note\n\n${'Long paragraph. '.repeat(180)}\n\nFind ${PASSAGE} here.`,
   'late.md': '# Late\n\nLate body.',
-  'other.md': '---\ntitle: Elsewhere\n---\n\n# Other\n\nOther body.',
+  'other.md': '# Other\n\nOther body.',
 };
 
 beforeEach(() => {
@@ -46,11 +48,6 @@ async function openCommented(options: Partial<BrainWindowOptions> = {}) {
       },
       { path: 'late.md', body: 'On the late page.', target: { kind: 'document' } },
       { path: 'other.md', body: 'On the other page.', target: { kind: 'document' } },
-      {
-        path: 'other.md',
-        body: 'On the other title.',
-        target: { kind: 'property', key: 'title', path: [] },
-      },
     ]),
     ...options,
   });
@@ -64,6 +61,13 @@ async function openComments() {
   await expect.poll(shownCovers).toEqual(['doc-panel']);
   const tab = page.getByRole('tab', { name: 'Comments' });
   if (tab.element().getAttribute('aria-selected') !== 'true') await tab.click();
+}
+
+async function leaveOffAtEndOf(documentPath: string) {
+  const scroller = findScrollContainer(editorSurface());
+  if (scroller === null) throw new Error('The page does not scroll');
+  scroller.scrollTop = scroller.scrollHeight;
+  await expect.poll(() => getDocScrollState(documentPath)?.offset).toBeGreaterThan(1000);
 }
 
 const inThePage = () => document.activeElement === editorSurface();
@@ -141,31 +145,68 @@ test('a comment picked in the cover opens at what it is about, on this page or a
   await expect.poll(inThePage).toBe(true);
 });
 
-test('a comment on a property of another page opens with the keyboard in that property', {
-  tags: ['known-bug'],
-  meta: {
-    issue: 'https://linear.app/inkeep/issue/PRD-9523',
-    owner: 'known-reds',
-  },
-}, async () => {
-  await openCommented();
-  await openComments();
-  await page.getByTestId('panel-scope-project').click();
-  await comment('On the other title.').getByRole('button', { name: 'title', exact: true }).click();
-  await expect.poll(shownCovers).toEqual([]);
-  const title = page.getByRole('textbox', { name: 'title value' });
-  await expect.element(title).toHaveValue('Elsewhere');
-  await expect.element(title).toBeInViewport();
-  await expect.poll(() => document.activeElement?.tagName).not.toBe('BODY');
-  await expectKnownBug(/expected 'editor' to be 'property'/, () =>
-    expect
-      .poll(() =>
-        inThePage()
-          ? 'editor'
-          : document.activeElement === title.element()
-            ? 'property'
-            : 'elsewhere',
-      )
-      .toBe('property'),
-  );
+const RECIPE = `---
+${Array.from({ length: 12 }, (_, step) => `step ${step + 1}: Stir`).join('\n')}
+cooks:
+  - name: Ben
+  - name: Cleo
+name: Stir-fry
+---
+
+# Recipe
+
+${'Recipe body. '.repeat(300)}`;
+
+test('a comment on a property opens with the keyboard in that property, from another page and on its own, and at the text when the property is not there', async () => {
+  const pages: Readonly<Record<string, string>> = { 'note.md': '# Note', 'recipe.md': RECIPE };
+  await openBrainWindow({
+    viewport: { width: 1600, height: 700 },
+    documents: Object.keys(pages),
+    documentText: (path) => pages[path] ?? '',
+    threads: [],
+    ...commentAnswers(
+      [
+        { key: 'cooks', path: [1, 'name'] },
+        { key: 'cuisine', path: [] },
+      ].map(({ key, path }) => ({
+        path: 'recipe.md',
+        body: `About the ${key}.`,
+        target: { kind: 'property', key, path },
+      })),
+    ),
+  });
+  const heading = (name: string) => page.getByRole('heading', { name, exact: true });
+  await page.getByRole('treeitem', { name: 'note.md', exact: true }).click();
+  await expect.element(heading('Note')).toBeVisible();
+  await page.viewport(430, 700);
+  const pick = async (key: string, address: string) => {
+    await openComments();
+    await page.getByTestId('panel-scope-project').click();
+    await comment(`About the ${key}.`).getByRole('button', { name: address, exact: true }).click();
+    await expect.element(heading('Recipe')).toBeInTheDocument();
+    await expect.poll(shownCovers).toEqual([]);
+  };
+  const cleo = page.getByRole('textbox', { name: 'name value' }).nth(1);
+
+  for (const from of ['#/note.md', '#/recipe.md', '#/note.md']) {
+    window.location.hash = from;
+    await expect.element(heading(from === '#/note.md' ? 'Note' : 'Recipe')).toBeInTheDocument();
+    await pick('cooks', 'cooks[1].name');
+    await expect.element(cleo, { message: `from ${from}` }).toHaveFocus();
+    await expect.element(cleo).toHaveValue('Cleo');
+    await expect.element(cleo).toBeInViewport();
+    if (from === '#/recipe.md') await leaveOffAtEndOf('recipe.md');
+  }
+
+  onTestFinished(() => setPropertiesCollapsed(false));
+  for (const [missing, key, address] of [
+    ['a property that is gone', 'cuisine', 'cuisine'],
+    ['Properties collapsed', 'cooks', 'cooks[1].name'],
+  ] as const) {
+    window.location.hash = '#/note.md';
+    await expect.element(heading('Note')).toBeVisible();
+    setPropertiesCollapsed(missing === 'Properties collapsed');
+    await pick(key, address);
+    await expect.poll(inThePage, { message: missing }).toBe(true);
+  }
 });

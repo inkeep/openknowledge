@@ -42,7 +42,7 @@ export interface PageAddressCaller {
 const NOT_FOUND: PageAddress = { kind: 'not-found' };
 const AWAITING_LISTING: PageAddress = { kind: 'awaiting-listing' };
 
-function isInternalRouteName(name: string): boolean {
+export function isInternalRouteName(name: string): boolean {
   return isManagedArtifactRoom(name) || parseBrainSkillContentPath(name) !== null;
 }
 

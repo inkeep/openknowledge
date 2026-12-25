@@ -10,7 +10,7 @@ const listeners = new Set<() => void>();
 // precedent #project-scope-as-one-unit app-wide: a personal layout preference that follows the user into every project.
 let savedCollapsed: boolean | null = null;
 
-function snapshot(): boolean {
+export function arePropertiesCollapsed(): boolean {
   savedCollapsed ??= collapsedItem.read() === 'true';
   return savedCollapsed;
 }
@@ -21,14 +21,17 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function setPropertiesCollapsed(collapsed: boolean): void {
-  if (snapshot() === collapsed) return;
+  if (arePropertiesCollapsed() === collapsed) return;
   savedCollapsed = collapsed;
   collapsedItem.write(collapsed ? 'true' : 'false');
   for (const listener of listeners) listener();
 }
 
 export function usePropertiesCollapsed(): readonly [boolean, (collapsed: boolean) => void] {
-  return [useSyncExternalStore(subscribe, snapshot, () => false), setPropertiesCollapsed] as const;
+  return [
+    useSyncExternalStore(subscribe, arePropertiesCollapsed, () => false),
+    setPropertiesCollapsed,
+  ] as const;
 }
 
 export function __resetPropertiesCollapsedForTests(): void {
