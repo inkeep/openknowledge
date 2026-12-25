@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { resolve as resolvePath } from 'node:path';
+import { withoutDotSegments } from '@inkeep/openknowledge-core/doc-route';
 import { Command } from 'commander';
 import { addBrainOption, inheritedBrainOptionValue } from '../brain/brain-option.ts';
 import { EXIT, exitWith } from '../brain/generator/exit-codes.ts';
@@ -73,7 +74,9 @@ async function openInstalledCloudApp(env: NodeJS.ProcessEnv): Promise<boolean> {
   return openCloudApp({ ...createRealDetectDeps(), env, spawn });
 }
 
-type LaunchOutcome = boolean | 'not-registered';
+type LaunchOutcome = boolean | 'not-registered' | 'lookup-failed';
+
+const XDG_MIME_FOUND_NO_APP_ON_KDE = 4;
 
 function linuxHandlerDesktopName(): string {
   return `${brainCliProduct().linuxExecutableName}.desktop`;
@@ -103,7 +106,8 @@ async function launchUrl(url: string, env: NodeJS.ProcessEnv): Promise<LaunchOut
       killSignal: 'SIGKILL',
       windowsHide: true,
     });
-    if (handler.error || handler.status !== 0) return false;
+    if (handler.error || (handler.status !== 0 && handler.status !== XDG_MIME_FOUND_NO_APP_ON_KDE))
+      return 'lookup-failed';
     if (handler.stdout.trim() !== linuxHandlerDesktopName()) return 'not-registered';
     const remainingMs = deadline - performance.now();
     if (remainingMs <= 0) return false;
@@ -156,7 +160,11 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
         else deps.err(`${message}\n`);
         throw exitWith(exitCode, message);
       };
-      const clean = path?.replace(/\/+$/, '');
+      const trimmed = path?.replace(/\/+/g, '/').replace(/\/$/, '');
+      const clean =
+        trimmed === undefined || /^\.(\/\.)*$/.test(trimmed)
+          ? undefined
+          : withoutDotSegments(trimmed);
       if (
         clean !== undefined &&
         (clean === '' ||
@@ -169,7 +177,7 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
           'Pass a brain-relative path with no leading /, .. segments or backslashes.',
           EXIT.usage,
         );
-      const kind = options.folder === true || path?.endsWith('/') ? 'folder' : 'doc';
+      const kind = options.folder === true || /\/\.?$/.test(path ?? '') ? 'folder' : 'doc';
       const resolved = await (deps.resolve ?? resolveBrainOpenTarget)({
         startupCwd: options.cwd === undefined ? deps.cwd : resolvePath(deps.cwd, options.cwd),
         home: deps.home,
@@ -205,6 +213,12 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
         clean === undefined ? undefined : { kind, path: clean },
       );
       const launched = await (deps.launch ?? launchUrl)(url, deps.launchEnv ?? process.env);
+      if (launched === 'lookup-failed')
+        return fail(
+          'open-failed',
+          `The link was not opened, because \`xdg-mime\` could not look up which app opens ${brainCliProduct().protocolScheme}:// links. Check that xdg-utils is installed and \`xdg-mime\` is on PATH, then try again.`,
+          EXIT.service,
+        );
       if (launched === 'not-registered')
         return fail(
           'open-failed',

@@ -95,8 +95,28 @@ describe('open-knowledge open', () => {
     expect((await run([], cloudBrain)).opened).toEqual([brainLink]);
   });
 
+  test.each([
+    ['./Page.md', { path: 'Page.md' }],
+    ['notes/./Page.md', { path: 'notes/Page.md' }],
+    ['notes//Page.md', { path: 'notes/Page.md' }],
+    ['.//notes//', { folder: 'notes' }],
+    ['./notes/', { folder: 'notes' }],
+    ['notes/.', { folder: 'notes' }],
+    ['.', {}],
+    ['././', {}],
+  ])(
+    'the link and the answer for %s leave out dot segments and repeated slashes',
+    async (path, page) => {
+      const result = await run([path, '--json'], cloudBrain);
+      expect(result.exitCode).toBe(0);
+      const link = new URL(result.opened[0] ?? '');
+      expect(Object.fromEntries(link.searchParams)).toEqual({ brain: CLOUD, ...page });
+      expect(JSON.parse(result.out).path).toBe(Object.values(page)[0]);
+    },
+  );
+
   test('refuses unsafe paths and unresolvable brains without launching anything', async () => {
-    for (const path of ['/etc/passwd', '../x.md', 'a\\b.md']) {
+    for (const path of ['/etc/passwd', '//etc', '/.', '/', '', './../x.md', '../x.md', 'a\\b.md']) {
       const result = await run([path], cloudBrain);
       expect(result.exitCode).toBe(64);
       expect(result.opened).toEqual([]);

@@ -1,14 +1,16 @@
 import {
-  CLI_NAME,
+  currentDesktopProduct,
   formatStartErrorMarker,
   type LocalImportProgress,
   OPEN_KNOWLEDGE_DOCS_URL,
-  OPENKNOWLEDGE_DIR,
 } from '@inkeep/openknowledge-core';
 import { LOCAL_BRAIN_OPEN_ERROR_CODES } from '@inkeep/openknowledge-core/brain-discovery';
 import type { ImportAgainEvent } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
+import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 
 export type { LocalImportProgress };
+
+const startCommand = () => `${terminalSignInAdvice().command} start`;
 
 export interface ImportProgressPrinter {
   readonly report: (progress: LocalImportProgress) => void;
@@ -115,7 +117,7 @@ export function reportFirstOpen(
       report.failed(err.message);
       report.failed('Pages stay readable, but the brain takes no changes.');
       report.failed(
-        `To try again, select Import again in the editor, or stop this server and run ${CLI_NAME} start again. Either way, OpenKnowledge copies each page again and checks the new copies.`,
+        `To try again, select Import again in the editor, or stop this server and run ${startCommand()} again. Either way, OpenKnowledge copies each page again and checks the new copies.`,
       );
       report.failed(`Learn more: ${LOCAL_HOST_UPGRADE_DOCS_URL}#when-the-import-check-fails`);
     },
@@ -206,9 +208,9 @@ export function formatBrainDatabaseMissing(databasePath: string): string[] {
   return [
     "This folder's OpenKnowledge database isn't on this computer.",
     `Expected it at ${databasePath}.`,
-    `This happens when a brain folder is copied or synced from another computer, or when ~/${OPENKNOWLEDGE_DIR} was removed.`,
+    `This happens when a brain folder is copied or synced from another computer, or when ~/${currentDesktopProduct().userHomeDirName} was removed.`,
     'Your Markdown files are unchanged. To rebuild the database from them, run:',
-    `  ${CLI_NAME} start --reimport`,
+    `  ${startCommand()} --reimport`,
   ];
 }
 
@@ -232,7 +234,7 @@ export function formatBrainFolderCopy(notice: BrainFolderCopyNotice): string[] {
   return [
     `${notice.folder} holds the same OpenKnowledge brain as ${notice.original}, which still exists.`,
     `Open ${notice.original} instead.`,
-    `To use ${notice.folder} as a separate brain, delete ${notice.locatorPath} and run ${CLI_NAME} start again.`,
+    `To use ${notice.folder} as a separate brain, delete ${notice.locatorPath} and run ${startCommand()} again.`,
   ];
 }
 
@@ -258,7 +260,7 @@ export function formatBrainOpenElsewhere(notice: BrainOpenElsewhereNotice): stri
     notice.holderFolder === null
       ? `This brain is already open in another OpenKnowledge process${pid}; its folder could not be determined.`
       : `This brain is already open from ${notice.holderFolder}${pid}.`,
-    `Close it there, then run ${CLI_NAME} start in ${notice.folder} again.`,
+    `Close it there, then run ${startCommand()} in ${notice.folder} again.`,
   ];
 }
 

@@ -38,12 +38,8 @@ export function commandWord(text: string, platform: NodeJS.Platform = process.pl
   return platform === 'win32' ? psQuoteArg(text) : shellSingleQuote(text);
 }
 
-export function folderNotKeptInStep(
-  folder: string,
-  cliCommand: string,
-  appOwnsSync: boolean,
-): string {
-  return appOwnsSync
+export function folderNotKeptInStep(folder: string, cliCommand: string, needsApp: boolean): string {
+  return needsApp
     ? `Synced folder ${folder} is not being kept in step: the app, which syncs it with the account signed in there, is closed and its icon is off (setting: Show icon). Ask the user to open the app.`
     : `Synced folder ${folder} is not being kept in step: the app is closed and the icon is off (setting: Show icon). Run \`${cliCommand} brains sync_folder --op.folder ${commandWord(folder)}\` to sync it now.`;
 }

@@ -197,11 +197,11 @@ export function addToolCommands(
         target
           .addHelpText(
             'after',
-            '\nThe brain fetches the skill from skills.sh or GitHub into .agents/skills. With --scope global, the CLI imports a local directory, Git repository or skills.sh skill into your skills on this computer.',
+            '\nThe brain saves the skill in .agents/skills. With --scope global, the CLI saves it in your skills on this computer instead.',
           )
           .argument(
             '[source]',
-            'skills.sh URL or owner/repo[/subpath]; with --scope global, also a Git URL or local directory.',
+            'skills.sh URL or owner/repo[/subpath]; a local brain or --scope global also takes a Git URL or the full path of a local directory.',
           )
           .addOption(skillScopeOption('Import into brain or global skill storage.'));
       target.action(async (...values: unknown[]) => {

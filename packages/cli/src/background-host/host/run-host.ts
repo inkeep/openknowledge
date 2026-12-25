@@ -1203,12 +1203,15 @@ export async function runBackgroundHost(
   });
   const folderSyncNotices = (projectId: string): readonly string[] => {
     if (sync === undefined || sync.running()) return [];
-    const appOwnsSync = options.kind === 'cli' && appAccountOwnsSync(paths.home);
+    const needsApp =
+      options.kind === 'cli'
+        ? appAccountOwnsSync(paths.home)
+        : !cloudCliInstalled(paths.home, channel);
     return sync
       .bindings()
       .flatMap((binding) =>
         parseCloudBrainUrl(binding.projectUrl)?.projectId === projectId
-          ? [folderNotKeptInStep(binding.folder, product.cliCommandName, appOwnsSync)]
+          ? [folderNotKeptInStep(binding.folder, product.cliCommandName, needsApp)]
           : [],
       );
   };

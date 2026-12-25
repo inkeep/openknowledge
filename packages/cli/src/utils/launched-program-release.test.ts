@@ -259,6 +259,7 @@ describe.skipIf(process.platform === 'win32')(
       launcher: string,
       registeredScheme: string,
       handler = `${registeredScheme}.desktop`,
+      lookup: 'works' | 'fails' | 'finds no app on KDE' | 'is missing' = 'works',
     ) {
       asLinux(ctx);
       const bin = mkdtempSync(join(root, 'opener-'));
@@ -267,10 +268,15 @@ describe.skipIf(process.platform === 'win32')(
       ctx.onTestFinished(() => {
         vi.unstubAllEnvs();
       });
-      writeExecutable(
-        join(bin, 'xdg-mime'),
-        `#!/bin/sh\nif [ "$*" = "query default x-scheme-handler/${registeredScheme}" ]; then echo ${handler}; fi\n`,
-      );
+      if (lookup !== 'is missing')
+        writeExecutable(
+          join(bin, 'xdg-mime'),
+          {
+            works: `#!/bin/sh\nif [ "$*" = "query default x-scheme-handler/${registeredScheme}" ]; then echo ${handler}; fi\n`,
+            fails: '#!/bin/sh\nexit 3\n',
+            'finds no app on KDE': '#!/bin/sh\nexit 4\n',
+          }[lookup],
+        );
       writeExecutable(join(bin, 'xdg-open'), `#!/bin/sh\n${launcher}\n`);
       const out: string[] = [];
       const command = cloudOpenCommand({
@@ -351,24 +357,50 @@ describe.skipIf(process.platform === 'win32')(
       expect(JSON.parse(out.join(''))).toMatchObject({ error: { code: 'open-failed' } });
     });
 
-    test('rejects a Linux page link another app handles even when its launcher stays open', async (ctx) => {
-      const { out, result } = openLocalPage(
-        ctx,
-        'exec sleep 20',
-        'openknowledge-beta',
-        'browser.desktop',
-      );
-      const [settled] = await result;
-      expect(settled).toMatchObject({ status: 'rejected', reason: { exitCode: 69 } });
-      expect(JSON.parse(out.join(''))).toMatchObject({
-        error: {
-          code: 'open-failed',
-          message: expect.stringContaining(
-            'xdg-mime default openknowledge-beta.desktop x-scheme-handler/openknowledge-beta',
-          ),
-        },
-      });
-    });
+    test.for([
+      { app: 'another app', handler: 'browser.desktop', lookup: 'works' },
+      { app: 'no app on KDE', handler: undefined, lookup: 'finds no app on KDE' },
+    ] as const)(
+      'rejects a Linux page link that $app handles, and says how to register it',
+      async ({ handler, lookup }, ctx) => {
+        const { out, result } = openLocalPage(
+          ctx,
+          'exec sleep 20',
+          'openknowledge-beta',
+          handler,
+          lookup,
+        );
+        const [settled] = await result;
+        expect(settled).toMatchObject({ status: 'rejected', reason: { exitCode: 69 } });
+        expect(JSON.parse(out.join(''))).toMatchObject({
+          error: {
+            code: 'open-failed',
+            message: expect.stringContaining(
+              'xdg-mime default openknowledge-beta.desktop x-scheme-handler/openknowledge-beta',
+            ),
+          },
+        });
+      },
+    );
+
+    test.for(['is missing', 'fails'] as const)(
+      'names xdg-mime, not the installation, when it %s on Linux',
+      async (lookup, ctx) => {
+        const { out, result } = openLocalPage(
+          ctx,
+          'exit 0',
+          'openknowledge-beta',
+          undefined,
+          lookup,
+        );
+        const [settled] = await result;
+        expect(settled).toMatchObject({ status: 'rejected', reason: { exitCode: 69 } });
+        const { error } = JSON.parse(out.join(''));
+        expect(error.code).toBe('open-failed');
+        expect(error.message).toContain('`xdg-mime` is on PATH');
+        expect(error.message).not.toContain('app is installed');
+      },
+    );
 
     test('when the Linux page launcher refuses the link', async (ctx) => {
       const receipt = join(root, 'refused-url');

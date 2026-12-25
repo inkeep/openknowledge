@@ -7,8 +7,9 @@ import {
   lstatSync,
   openSync,
   readSync,
+  realpathSync,
 } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import {
   ALL_EDITOR_IDS,
   CLOUD_SKILL_ROOTS,
@@ -219,6 +220,10 @@ export function cloudSkillCopyRoots(
   );
 }
 
+function folderEntryPath(dir: string): string {
+  return join(realpathSync(dirname(dir)), basename(dir));
+}
+
 export function cloudSkillCopyPeers(
   scope: SkillRootScope,
   editor: EditorId,
@@ -229,11 +234,14 @@ export function cloudSkillCopyPeers(
   if (scope === 'user') {
     const selected = findCloudSkillCopy(scope, editor, base, skillName, options);
     if (selected === null) return [];
-    return ALL_EDITOR_IDS.filter(
-      (peer) =>
-        peer !== editor &&
-        findCloudSkillCopy(scope, peer, base, skillName, options)?.dir === selected.dir,
-    );
+    const removed = folderEntryPath(selected.dir);
+    return ALL_EDITOR_IDS.filter((peer) => {
+      if (peer === editor) return false;
+      const dir = findCloudSkillCopy(scope, peer, base, skillName, options)?.dir;
+      return (
+        dir !== undefined && (folderEntryPath(dir) === removed || realpathSync(dir) === removed)
+      );
+    });
   }
   const copyRoots = cloudSkillCopyRoots(scope, editor, base, skillName, options);
   return cloudSkillCopyOwners(editor, scope, copyRoots);

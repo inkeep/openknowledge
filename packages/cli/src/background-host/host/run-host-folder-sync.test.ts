@@ -3,6 +3,7 @@ import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pathShimBinDir, pathShimMarkerPath } from '@inkeep/openknowledge-core';
 import { nativeMcpResource } from '@inkeep/openknowledge-core/cloud-auth';
 import { CLOUD_BRAIN_MCP_PATH, CLOUD_MCP_PATH } from '@inkeep/openknowledge-core/cloud-constants';
 import {
@@ -342,15 +343,33 @@ async function holdsOf(ps: ControlClient): Promise<ProcessHolds> {
 
 const ANSWERED = { type: 'text', text: 'answered by the cloud' };
 
-const notKeptInStep = (folder: string) => ({
+const notKeptInStep = (folder: string, terminalCommand: 'added' | 'missing' = 'missing') => ({
   type: 'text',
-  text: `Synced folder ${folder} is not being kept in step: the app is closed and the icon is off (setting: Show icon). Run \`openknowledge-cloud brains sync_folder --op.folder ${commandWord(folder)}\` to sync it now.`,
+  text: `Synced folder ${folder} is not being kept in step: ${
+    terminalCommand === 'added'
+      ? `the app is closed and the icon is off (setting: Show icon). Run \`openknowledge-cloud brains sync_folder --op.folder ${commandWord(folder)}\` to sync it now.`
+      : 'the app, which syncs it with the account signed in there, is closed and its icon is off (setting: Show icon). Ask the user to open the app.'
+  }`,
 });
+
+function recordTerminalCommand(status: 'granted' | 'declined') {
+  const bin = pathShimBinDir('cloud', hostHome.home);
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'openknowledge-cloud'), '#!/bin/sh\n');
+  writeFileSync(
+    pathShimMarkerPath('cloud', hostHome.home),
+    JSON.stringify({ version: 1, rcFiles: [], consent: { status, at: '' } }),
+  );
+}
 
 test('a process a call started keeps no folder in step and the call says so, until the app attaches and folder sync starts', async () => {
   const { folder } = linkFolder();
   const { ps, call } = await startedByACall();
 
+  expect(await call()).toEqual([ANSWERED, notKeptInStep(folder)]);
+  recordTerminalCommand('granted');
+  expect(await call()).toEqual([ANSWERED, notKeptInStep(folder, 'added')]);
+  recordTerminalCommand('declined');
   expect(await call()).toEqual([ANSWERED, notKeptInStep(folder)]);
   expect(await folderSyncWorkers(ps)).toBe(0);
   expect(cloud.brainReads()).toBe(0);

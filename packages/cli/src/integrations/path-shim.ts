@@ -111,7 +111,10 @@ export function readPathInstallMarker(
   return readPathInstallMarkerAt(path, fs);
 }
 
-function readPathInstallMarkerAt(path: string, fs: PathShimFsOps): PathInstallMarker | null {
+export function readPathInstallMarkerAt(
+  path: string,
+  fs: PathShimFsOps = defaultFsOps,
+): PathInstallMarker | null {
   if (!fs.existsSync(path)) return null;
   try {
     const parsed = JSON.parse(fs.readFileSync(path, 'utf8')) as PathInstallMarker;

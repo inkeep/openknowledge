@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   BrainConvertedError,
   BrainDatabaseMissingError,
@@ -8,7 +11,7 @@ import {
   NewerBrainLocatorError,
   UnsafeBrainMetadataError,
 } from '@inkeep/openknowledge-local-brain';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   createImportProgressPrinter,
   formatBrainDatabaseMissing,
@@ -107,6 +110,35 @@ describe('brain folder copy notice', () => {
       'Open /work/original instead.',
       `To use /work/copy as a separate brain, delete ${err.locatorPath} and run openknowledge start again.`,
     ]);
+  });
+});
+
+describe('notices on Beta', () => {
+  function runBeta(install: 'app' | 'npm') {
+    const root = mkdtempSync(join(tmpdir(), 'ok-notice-edition-'));
+    const entry = process.argv[1];
+    onTestFinished(() => {
+      process.argv[1] = entry;
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    });
+    if (install === 'app') writeFileSync(join(root, 'app.asar'), '');
+    process.argv[1] = join(root, 'cli', 'dist', 'cli.mjs');
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+  }
+
+  test.each([
+    ['app', 'openknowledge-beta'],
+    ['npm', 'openknowledge'],
+  ] as const)('name the start command that the %s install provides', (install, command) => {
+    runBeta(install);
+    const missing = formatBrainDatabaseMissing('/data/project.sqlite').join('\n');
+    expect(missing).toContain(`  ${command} start --reimport`);
+    expect(missing).toContain('~/.openknowledge-beta was removed');
+    const copy = new BrainFolderCopyError('/work/copy', '/work/original', 'project-1');
+    expect(formatBrainFolderCopy(copy).join('\n')).toContain(`and run ${command} start again.`);
+    const elsewhere = new BrainOpenElsewhereError('/work/b', '/work/a', 4242, 'project-1');
+    expect(formatBrainOpenElsewhere(elsewhere).join('\n')).toContain(`run ${command} start in`);
   });
 });
 

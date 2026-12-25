@@ -17,6 +17,8 @@ import {
   ALL_EDITOR_IDS,
   DESKTOP_PRODUCTS,
   parseFrontmatterRecord,
+  pathShimBinDir,
+  pathShimMarkerPath,
   SKILL_DESCRIPTION_MAX_CHARS,
 } from '@inkeep/openknowledge-core';
 import {
@@ -29,6 +31,7 @@ import { savedCloudBrains } from '../brain/saved-cloud-brains.ts';
 import { catalogAccount } from '../brain/token-subject.ts';
 import {
   cachedDiscoveryCatalog,
+  cloudCliInstalled,
   cloudCliOnPath,
   DISCOVERY_ACCOUNT_KEY,
   DISCOVERY_BASE_HASH_KEY,
@@ -337,6 +340,26 @@ describe('refreshDiscoverySkillIndex', () => {
     const withoutCli = syncedFoldersInstructions(home, false);
     expect(withoutCli).toContain('use these OpenKnowledge tools first');
     expect(withoutCli).not.toContain('openknowledge-beta');
+  });
+
+  it.each([
+    { state: 'was added', consent: { consent: { status: 'granted', at: '' } }, installed: true },
+    { state: 'was added before consent was recorded', consent: {}, installed: true },
+    {
+      state: 'was removed',
+      consent: { consent: { status: 'declined', at: '' } },
+      installed: false,
+    },
+  ])('counts a terminal command that $state as installed: $installed', ({ consent, installed }) => {
+    const { home } = homeWith('.claude/skills');
+    const bin = pathShimBinDir('beta', home);
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'openknowledge-beta'), '#!/bin/sh\n');
+    writeFileSync(
+      pathShimMarkerPath('beta', home),
+      JSON.stringify({ version: 1, rcFiles: [], ...consent }),
+    );
+    expect(cloudCliInstalled(home, 'beta')).toBe(installed);
   });
 
   it('finds the running product command only as an executable on the given PATH', () => {

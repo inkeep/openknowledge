@@ -4,7 +4,6 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import {
-  CLI_NAME,
   DEFAULT_SERVER_HOST,
   displayNameFromClientName,
   isStartRecordLine,
@@ -46,6 +45,7 @@ import {
   sentBrainConnectionId,
 } from '@inkeep/openknowledge-server/brain-mcp';
 import { forwardedTypeHeaders } from '../../brain/identity.ts';
+import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
 import { BRAIN_KEEPALIVE_TTL_MS } from '../../constants.ts';
 import { parseSpawnTimeoutEnv } from '../shared/server-url.ts';
 import {
@@ -685,7 +685,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
       return error.readiness === 'outdated'
         ? fail(
             'server-outdated',
-            `An older OpenKnowledge is serving \`${label}\`, so nothing ran. Update OpenKnowledge, then quit and reopen the app or stop \`${CLI_NAME} start\` for this folder, and retry.`,
+            `An older OpenKnowledge is serving \`${label}\`, so nothing ran. Update OpenKnowledge, then quit and reopen the app or stop \`${terminalSignInAdvice().command} start\` for this folder, and retry.`,
           )
         : error.readiness === 'other-project'
           ? fail(
@@ -700,7 +700,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
     if (error instanceof BrainRootUnknownError && brain.kind === 'imported')
       return fail(
         'brain-root-unknown',
-        `\`${label}\` is the folder ${brain.contentRoot}, but its OpenKnowledge brain folder is not recorded, so nothing ran. Run \`${CLI_NAME} start\` once in that brain folder, then retry.`,
+        `\`${label}\` is the folder ${brain.contentRoot}, but its OpenKnowledge brain folder is not recorded, so nothing ran. Run \`${terminalSignInAdvice().command} start\` once in that brain folder, then retry.`,
       );
     if (error instanceof BrainBusyError)
       return fail(

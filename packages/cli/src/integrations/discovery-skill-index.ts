@@ -48,6 +48,7 @@ import {
   readSyncedFolders,
   type SyncedFolder,
 } from './discovery-catalog.ts';
+import { readPathInstallMarkerAt } from './path-shim.ts';
 
 export {
   cachedDiscoveryCatalog,
@@ -212,8 +213,12 @@ export function cloudCliInstalled(
   platform: string = process.platform,
   xdgConfigHome: string | undefined = process.env.XDG_CONFIG_HOME,
 ): boolean {
+  const marker = readPathInstallMarkerAt(
+    pathShimMarkerPath(channel, home, platform, xdgConfigHome),
+  );
   return (
-    existsSync(pathShimMarkerPath(channel, home, platform, xdgConfigHome)) &&
+    marker !== null &&
+    marker.consent?.status !== 'declined' &&
     existsSync(join(pathShimBinDir(channel, home), DESKTOP_PRODUCTS[channel].cliCommandName))
   );
 }
