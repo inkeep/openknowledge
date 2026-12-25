@@ -16,6 +16,7 @@ import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-h
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { pasteText } from '@/test-utils/chip-fields.test-helper';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
+import { pickFromList } from '@/test-utils/pick-from-list.test-helper';
 import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 import { BrainPeopleSection } from './BrainPeopleSection';
 
@@ -248,12 +249,12 @@ describe('Invite people to a brain', () => {
     await choose(h, dialog, 'Bea');
     expect(await rowRoles(h, dialog, 'Bea')).toEqual(['Viewer', 'Editor', 'Owner']);
 
-    await h.user.click(
+    await pickFromList(
       within(row(dialog, 'dana@northwind.test')).getByRole('combobox', {
         name: 'Role for dana@northwind.test',
       }),
+      'Editor',
     );
-    await h.user.click(await screen.findByRole('option', { name: 'Editor' }));
     await h.user.click(within(dialog).getByRole('button', { name: 'Invite 2 people' }));
 
     await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());

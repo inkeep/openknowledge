@@ -38,6 +38,9 @@ test('one Markdown editor toggle switches both panes and reflects the keyboard s
   const find = second.getByRole('textbox', { name: 'Find', exact: true });
   await expect.element(find).toHaveFocus();
   await userEvent.keyboard('{Escape}');
+  await expect
+    .element(second.getByRole('textbox', { name: 'Page content', exact: true }))
+    .toHaveFocus();
   download.element().focus();
   await userEvent.tab();
   await expect.element(group.getByRole('button', { name: 'Add properties' })).toHaveFocus();

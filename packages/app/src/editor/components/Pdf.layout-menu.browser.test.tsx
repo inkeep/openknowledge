@@ -66,7 +66,7 @@ test('choosing the layout already in use takes a zoomed page back to it', async 
   expect(screen.getByText('125%')).toBeTruthy();
 
   await userEvent.click(button);
-  await userEvent.click(screen.getByRole('menuitemradio', { name: 'Fit width' }));
+  await userEvent.click(page.getByRole('menuitemradio', { name: 'Fit width' }));
 
   expect(screen.getByText('100%')).toBeTruthy();
 });

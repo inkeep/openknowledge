@@ -15,6 +15,7 @@ import {
 } from '@/lib/data/settings-section-harness.test-helper';
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { pasteText } from '@/test-utils/chip-fields.test-helper';
+import { pickFromList } from '@/test-utils/pick-from-list.test-helper';
 import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 import {
   WorkspaceMemberDirectorySection,
@@ -220,13 +221,14 @@ async function openBrains(h: Harness, dialog: HTMLElement, email: string): Promi
 }
 
 async function pickAccess(
-  h: Harness,
   picker: HTMLElement,
   brainName: string,
   access: 'No access' | 'Viewer' | 'Editor',
 ): Promise<void> {
-  await h.user.click(within(picker).getByRole('combobox', { name: `Access to ${brainName}` }));
-  await h.user.click(await screen.findByRole('option', { name: access }));
+  await pickFromList(
+    within(picker).getByRole('combobox', { name: `Access to ${brainName}` }),
+    access,
+  );
 }
 
 function created(fake: SettingsApiFake) {
@@ -246,14 +248,14 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     expect(within(dialog).getByText('3 people')).toBeVisible();
 
     const lee = inviteeRow(dialog, 'lee@harbor.test');
-    await h.user.click(
+    await pickFromList(
       within(lee).getByRole('combobox', { name: 'Workspace role for lee@harbor.test' }),
+      'Admin',
     );
-    await h.user.click(await screen.findByRole('option', { name: 'Admin' }));
 
     const picker = await openBrains(h, dialog, 'dana@northwind.test');
-    await pickAccess(h, picker, 'Launch Plan', 'Editor');
-    await pickAccess(h, picker, 'Sales Playbook', 'Viewer');
+    await pickAccess(picker, 'Launch Plan', 'Editor');
+    await pickAccess(picker, 'Sales Playbook', 'Viewer');
     await h.user.click(within(picker).getByRole('button', { name: 'Done' }));
     await vi.waitFor(() =>
       expect(screen.queryByRole('dialog', { name: /^Brains for/ })).toBeNull(),
@@ -361,7 +363,7 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'dana@northwind.test');
     const picker = await openBrains(h, dialog, 'dana@northwind.test');
-    await pickAccess(h, picker, 'Launch Plan', 'Editor');
+    await pickAccess(picker, 'Launch Plan', 'Editor');
 
     const trigger = within(inviteeRow(dialog, 'dana@northwind.test')).getByRole('button', {
       name: 'Added to 1 brain',
@@ -381,7 +383,7 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'dana@northwind.test');
     const picker = await openBrains(h, dialog, 'dana@northwind.test');
-    await pickAccess(h, picker, 'Launch Plan', 'Editor');
+    await pickAccess(picker, 'Launch Plan', 'Editor');
     expect(within(picker).getByText('Added to 1 brain')).toBeVisible();
     await h.user.click(within(picker).getByRole('button', { name: 'Done' }));
 
@@ -572,8 +574,8 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'dana@northwind.test');
     const picker = await openBrains(h, dialog, 'dana@northwind.test');
-    await pickAccess(h, picker, 'Launch Plan', 'Editor');
-    await pickAccess(h, picker, 'Sales Playbook', 'Viewer');
+    await pickAccess(picker, 'Launch Plan', 'Editor');
+    await pickAccess(picker, 'Sales Playbook', 'Viewer');
     await h.user.click(within(picker).getByRole('button', { name: 'Done' }));
     h.fake.setBrainRole(SALES_PLAYBOOK.brainId, 'viewer');
     await h.queries.invalidateQueries();
@@ -597,7 +599,7 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'dana@northwind.test');
     const picker = await openBrains(h, dialog, 'dana@northwind.test');
-    await pickAccess(h, picker, 'Launch Plan', 'Editor');
+    await pickAccess(picker, 'Launch Plan', 'Editor');
     await h.user.click(within(picker).getByRole('button', { name: 'Done' }));
     const brainReads = () => h.fake.requests.filter((r) => r.operation === 'brains.list').length;
     const readBefore = brainReads();
@@ -849,7 +851,7 @@ describe('Invite people to a workspace: Members under company access', () => {
     expect(within(dialog).queryByRole('combobox', { name: /Workspace role for/ })).toBeNull();
 
     const picker = await openBrains(h, dialog, 'kim@example.com');
-    await pickAccess(h, picker, 'Launch Plan', 'Viewer');
+    await pickAccess(picker, 'Launch Plan', 'Viewer');
     await h.user.click(within(picker).getByRole('button', { name: 'Done' }));
     await h.user.click(within(dialog).getByRole('button', { name: 'Send 1 invite' }));
 
