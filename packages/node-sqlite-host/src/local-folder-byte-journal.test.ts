@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
+import { access, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { PinoLogger } from '@inkeep/openknowledge-server';
 import { connectFetchMcpClient, waitWithinTestBudget } from '@inkeep/openknowledge-server/testing';
@@ -202,6 +203,36 @@ test('an attachment delete whose catalog delete throws leaves the file in place 
   expect(await trashed(brain.host)).toEqual([]);
   expect(await brain.journal()).toEqual([]);
 }, 60_000);
+
+test('an attachment put back after the folder scan stays listed with its original ID', async () => {
+  const { host, folder, sandbox } = await boot();
+  const { assets, files, storage } = host.localBrain;
+  await files.close();
+  const path = 'trip/map.png';
+  const original = join(folder, path);
+  const parked = join(sandbox.root, 'map.png');
+  const mapId = () => storage.docRegistry.resolveAssetPath(path)?.assetId;
+  const before = mapId();
+  expect(before).toBeDefined();
+  const release = await assets.hold(path);
+  await rename(original, parked);
+  let putBack = false;
+  await assets.reconcile((candidate) => {
+    if (candidate === path && !putBack) {
+      renameSync(parked, original);
+      release();
+      putBack = true;
+    }
+    return false;
+  });
+
+  expect(putBack).toBe(true);
+  expect(await readFile(original)).toEqual(map);
+  expect.soft(attachments(host)).toEqual(ALL_ATTACHMENTS);
+  expect.soft(mapId()).toBe(before);
+  await assets.reconcile();
+  expect(mapId()).toBe(before);
+});
 
 test('an attachment delete that fails after another file took its path answers 503 uncommitted and leaves that file', async () => {
   const brain = await boot();
