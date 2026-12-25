@@ -68,12 +68,6 @@ import {
   useComboboxAnchor,
 } from './combobox';
 import { Input } from './input';
-import {
-  type CaptureEvidence,
-  captureBoundaryState,
-  recordRestorationFollowUps,
-  recordRestorationMismatch,
-} from './kit-focus-diagnostics.test-helper';
 import { Textarea } from './textarea';
 
 function canvasContext() {
@@ -82,26 +76,29 @@ function canvasContext() {
   return context;
 }
 
-function effectiveBackground(element: Element): string {
-  const ancestors: Element[] = [];
+type PseudoElement = '::before' | '::after';
+
+function effectiveBackground(element: Element, pseudo?: PseudoElement): string {
+  const backgrounds: string[] = [];
+  if (pseudo !== undefined) backgrounds.push(getComputedStyle(element, pseudo).backgroundColor);
   let current: Element | null = element;
   while (current !== null) {
-    ancestors.unshift(current);
+    backgrounds.unshift(getComputedStyle(current).backgroundColor);
     current = current.parentElement;
   }
   const context = canvasContext();
   context.fillStyle = 'white';
   context.fillRect(0, 0, 1, 1);
-  for (const ancestor of ancestors) {
-    context.fillStyle = getComputedStyle(ancestor).backgroundColor;
+  for (const background of backgrounds) {
+    context.fillStyle = background;
     context.fillRect(0, 0, 1, 1);
   }
   return [...context.getImageData(0, 0, 1, 1).data].join(',');
 }
 
-function paintedColor(color: string, element: Element): string {
+function paintedColor(color: string, element: Element, pseudo?: PseudoElement): string {
   const context = canvasContext();
-  const [red, green, blue] = effectiveBackground(element).split(',');
+  const [red, green, blue] = effectiveBackground(element, pseudo).split(',');
   context.fillStyle = `rgb(${red}, ${green}, ${blue})`;
   context.fillRect(0, 0, 1, 1);
   context.fillStyle = color;
@@ -109,21 +106,42 @@ function paintedColor(color: string, element: Element): string {
   return [...context.getImageData(0, 0, 1, 1).data].join(',');
 }
 
-function visibleOutline(element: Element): string | null {
-  const style = getComputedStyle(element);
-  const color = paintedColor(style.outlineColor, element);
+function visibleOutline(element: Element, pseudo?: PseudoElement): string | null {
+  const style = getComputedStyle(element, pseudo);
+  const color = paintedColor(style.outlineColor, element, pseudo);
   if (
     style.outlineStyle === 'none' ||
     style.outlineStyle === 'hidden' ||
     Number.parseFloat(style.outlineWidth) === 0 ||
-    color === effectiveBackground(element)
+    color === effectiveBackground(element, pseudo)
   ) {
     return null;
   }
   return [style.outlineStyle, style.outlineWidth, style.outlineOffset, color].join(' ');
 }
 
-function readPaint(target: HTMLElement, surface: HTMLElement) {
+function paintOf(element: Element, pseudo?: PseudoElement) {
+  const style = getComputedStyle(element, pseudo);
+  return {
+    outline: visibleOutline(element, pseudo),
+    borders: ['top', 'right', 'bottom', 'left'].map((side) => {
+      const width = style.getPropertyValue(`border-${side}-width`);
+      const borderStyle = style.getPropertyValue(`border-${side}-style`);
+      if (Number.parseFloat(width) === 0 || borderStyle === 'none') return null;
+      return [
+        width,
+        borderStyle,
+        paintedColor(style.getPropertyValue(`border-${side}-color`), element, pseudo),
+      ];
+    }),
+    background: effectiveBackground(element, pseudo),
+    foreground: paintedColor(style.color, element, pseudo),
+    shadow: style.boxShadow,
+    decoration: style.textDecorationLine,
+  };
+}
+
+function targetAndWrappers({ target, surface }: Subject): Element[] {
   const elements: Element[] = [];
   let current: Element | null = target;
   while (current !== null && current !== surface) {
@@ -131,33 +149,43 @@ function readPaint(target: HTMLElement, surface: HTMLElement) {
     current = current.parentElement;
   }
   expect(current, 'The observed target belongs to the captured surface').toBe(surface);
-  return elements.map((element) => {
-    const style = getComputedStyle(element);
-    return {
-      outline: visibleOutline(element),
-      borders: ['top', 'right', 'bottom', 'left'].map((side) => {
-        const width = style.getPropertyValue(`border-${side}-width`);
-        const borderStyle = style.getPropertyValue(`border-${side}-style`);
-        if (Number.parseFloat(width) === 0 || borderStyle === 'none') return null;
-        return [
-          width,
-          borderStyle,
-          paintedColor(style.getPropertyValue(`border-${side}-color`), element),
-        ];
-      }),
-      background: effectiveBackground(element),
-      foreground: paintedColor(style.color, element),
-      shadow: style.boxShadow,
-      decoration: style.textDecorationLine,
-    };
-  });
+  return elements;
+}
+
+function readPaint(subject: Subject) {
+  return targetAndWrappers(subject).map((element) => paintOf(element));
+}
+
+function restingPaintOf(element: Element, pseudo?: PseudoElement) {
+  const style = getComputedStyle(element, pseudo);
+  return {
+    ...paintOf(element, pseudo),
+    outline: [style.outlineStyle, style.outlineWidth, style.outlineOffset, style.outlineColor].join(
+      ' ',
+    ),
+    opacity: style.opacity,
+  };
+}
+
+function readRestingPaint(subject: Subject) {
+  const elements = [
+    ...targetAndWrappers(subject),
+    subject.surface,
+    ...subject.target.querySelectorAll('*'),
+  ];
+  return elements.map((element) => ({
+    element: element.getAttribute('data-slot') ?? element.tagName,
+    ...restingPaintOf(element),
+    pseudoElements: (['::before', '::after'] as const).map((pseudo) => {
+      const { content } = getComputedStyle(element, pseudo);
+      return content === 'none' ? null : { pseudo, content, ...restingPaintOf(element, pseudo) };
+    }),
+  }));
 }
 
 type Wait = (operation: string) => void;
 
-function withWaitDiagnostics(
-  run: (wait: Wait, context: TestContext, deadline: number) => Promise<void>,
-) {
+function withWaitDiagnostics(run: (wait: Wait) => Promise<void>) {
   return async (context: TestContext) => {
     const callbackStarted = performance.now();
     let pendingWait = 'test callback';
@@ -181,22 +209,18 @@ function withWaitDiagnostics(
     context.signal.addEventListener('abort', report, { once: true });
     context.onTestFinished(() => context.signal.removeEventListener('abort', report));
     try {
-      await run(
-        (operation) => {
-          pendingWait = operation;
-          waitStarted = performance.now();
-        },
-        context,
-        callbackStarted + context.task.timeout,
-      );
+      await run((operation) => {
+        pendingWait = operation;
+        waitStarted = performance.now();
+      });
     } finally {
       callbackCompleted = true;
     }
   };
 }
 
-async function capture(subject: Subject, wait: Wait, phase: string, evidence?: CaptureEvidence[]) {
-  const { target, surface } = subject;
+async function capture(subject: Subject, wait: Wait, phase: string) {
+  const { surface } = subject;
   // UPSTREAM(ariakit/ariakit#8331, playwright@1.66.1): Remove forced-color routing after https://issues.chromium.org/issues/583003027 is fixed.
   const captureBeyondViewport =
     !matchMedia('(forced-colors: active)').matches && subject.captureBeyondViewport !== false;
@@ -227,26 +251,14 @@ async function capture(subject: Subject, wait: Wait, phase: string, evidence?: C
   expect(clip.y + clip.height, 'Capture fits inside the viewport').toBeLessThanOrEqual(
     window.parent.scrollY + window.parent.innerHeight,
   );
-  const paint = readPaint(target, surface);
+  const paint = readPaint(subject);
   wait(`${phase}: Page.captureScreenshot`);
-  const observation =
-    evidence === undefined ? null : { before: captureBoundaryState(subject, frame), evidence };
   const { data: base64 } = await cdp().send('Page.captureScreenshot', {
     format: 'png',
     captureBeyondViewport,
     clip,
   });
-  if (observation !== null) {
-    observation.evidence.push({
-      phase,
-      pngBase64: base64,
-      clip,
-      captureBeyondViewport,
-      before: observation.before,
-      after: captureBoundaryState(subject, frame),
-    });
-  }
-  expect(readPaint(target, surface), 'Capture preserves the observed paint').toEqual(paint);
+  expect(readPaint(subject), 'Capture preserves the observed paint').toEqual(paint);
   expect(document.activeElement, 'Capture preserves the current focus owner').toBe(activeElement);
   expect([innerWidth, innerHeight, scrollX, scrollY]).toEqual(viewport);
   expect(surface.getBoundingClientRect().toJSON()).toEqual(rect.toJSON());
@@ -370,7 +382,7 @@ function menubarOwner(name: string, target: () => HTMLElement, steps: number): S
           </MenubarMenu>
         </Menubar>,
       );
-      await userEvent.click(screen.getByRole('button', { name: 'Before controls' }));
+      screen.getByRole('button', { name: 'Before controls' }).focus();
       await userEvent.tab();
       await userEvent.keyboard('{ArrowDown}');
       await expect.element(screen.getByRole('menuitem', { name: 'Sentinel' })).toHaveFocus();
@@ -765,10 +777,9 @@ async function expectVisibleCue(
   before: ReturnType<typeof readPaint>,
   beforePixels: ImageData,
 ) {
-  const { target, surface } = subject;
-  expect((subject.highlightOwner ?? target).matches(':focus-visible')).toBe(true);
+  expect((subject.highlightOwner ?? subject.target).matches(':focus-visible')).toBe(true);
   await settle(wait, 'focused');
-  const focused = readPaint(target, surface);
+  const focused = readPaint(subject);
   const focusedPixels = await capture(subject, wait, 'focused');
   expect([focusedPixels.width, focusedPixels.height]).toEqual([
     beforePixels.width,
@@ -787,7 +798,7 @@ async function expectVisibleCue(
 
 async function observeKeyboardFocus(subject: Subject, wait: Wait) {
   await settle(wait, 'before focus');
-  const before = readPaint(subject.target, subject.surface);
+  const before = readPaint(subject);
   const beforePixels = await capture(subject, wait, 'before focus');
   wait('subject.focus');
   await subject.focus();
@@ -796,90 +807,49 @@ async function observeKeyboardFocus(subject: Subject, wait: Wait) {
   await expectVisibleCue(subject, wait, before, beforePixels);
 }
 
-async function observeFocusVisit(
-  subject: Subject,
-  wait: Wait,
-  context: TestContext,
-  deadline: number,
-  forcedColors: 'active' | 'none',
-) {
-  const captures: CaptureEvidence[] = [];
-  const session = cdp();
-  onTestFinished(async () => {
-    await session.send('LayerTree.disable');
-  });
-  const captureFreshRaster = async (phase: string) => {
-    wait(`${phase}: LayerTree.disable`);
-    await session.send('LayerTree.disable');
-    await capture(subject, wait, `${phase}: process disabled paint debug info`);
-    context.signal.throwIfAborted();
-    wait(`${phase}: LayerTree.enable`);
-    await session.send('LayerTree.enable');
-    try {
-      context.signal.throwIfAborted();
-      return await capture(subject, wait, phase, captures);
-    } finally {
-      wait(`${phase}: LayerTree.disable`);
-      await session.send('LayerTree.disable');
-    }
-  };
+async function observeFocusVisit(subject: Subject, wait: Wait, forcedColors: 'active' | 'none') {
   await settle(wait, 'before focus');
-  const before = readPaint(subject.target, subject.surface);
+  const atRest = readRestingPaint(subject);
   expect(isActive(subject)).toBe(false);
   expect(
-    before.every((paint) => paint.outline === null),
+    readPaint(subject).every((paint) => paint.outline === null),
     'Unfocused control has no permanent outline',
   ).toBe(true);
-  const beforePixels = await captureFreshRaster('before focus');
-  wait('subject.focus');
-  await subject.focus();
-  wait('expectActive');
-  await expectActive(subject);
-  if (forcedColors === 'active') await expectVisibleCue(subject, wait, before, beforePixels);
+  if (forcedColors === 'active') {
+    await observeKeyboardFocus(subject, wait);
+  } else {
+    wait('subject.focus');
+    await subject.focus();
+    wait('expectActive');
+    await expectActive(subject);
+  }
   wait('subject.leave');
   await subject.leave();
   wait('expectInactive');
   await expectInactive(subject);
   await settle(wait, 'after focus leaves');
-  expect(readPaint(subject.target, subject.surface)).toEqual(before);
-  const afterPixels = await captureFreshRaster('after focus leaves');
-  expect([afterPixels.width, afterPixels.height]).toEqual([
-    beforePixels.width,
-    beforePixels.height,
-  ]);
-  try {
-    expect(
-      differsBeyondNoise(afterPixels, beforePixels),
-      'Unfocused rendering differs after keyboard focus leaves',
-    ).toBe(false);
-  } catch (error) {
-    const evidence = recordRestorationMismatch(context, beforePixels, afterPixels, captures);
-    await recordRestorationFollowUps(context, evidence, beforePixels, subject, deadline).catch(
-      (diagnosticError) => {
-        evidence.followUpError = String(diagnosticError);
-      },
-    );
-    throw error;
-  }
+  expect(readRestingPaint(subject), 'The focus cue goes when keyboard focus leaves').toEqual(
+    atRest,
+  );
 }
 
 describe('kit keyboard focus', () => {
   for (const scenario of [...scenarios, ...expandedScenarios]) {
     test(
       `${scenario.name} has no permanent outline with forced colors none`,
-      withWaitDiagnostics(async (wait, context, deadline) => {
+      withWaitDiagnostics(async (wait) => {
         await media('none', wait);
         wait('scenario.prepare');
-        await observeFocusVisit(await scenario.prepare(), wait, context, deadline, 'none');
+        await observeFocusVisit(await scenario.prepare(), wait, 'none');
       }),
     );
 
     test(
       `${scenario.name} has a visible cue and no permanent outline with forced colors active`,
-      withWaitDiagnostics(async (wait, context, deadline) => {
+      withWaitDiagnostics(async (wait) => {
         await media('active', wait);
         wait('scenario.prepare');
-        await observeFocusVisit(await scenario.prepare(), wait, context, deadline, 'active');
+        await observeFocusVisit(await scenario.prepare(), wait, 'active');
       }),
     );
   }

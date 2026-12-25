@@ -3937,9 +3937,11 @@ test('an autosave refused after only the trailing space of a middle mention was 
   expect(refusals()).toBeGreaterThan(0);
   expect(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain()))).toBeNull();
 
+  const refusalsBeforeRemoval = refusals();
   await removeMiddleMention();
   await act(() => vi.runOnlyPendingTimersAsync());
 
+  expect(refusals()).toBeGreaterThan(refusalsBeforeRemoval);
   expect(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain()))).toBeNull();
 });
 
