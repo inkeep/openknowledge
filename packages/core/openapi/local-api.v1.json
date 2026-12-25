@@ -2948,7 +2948,7 @@
         "properties": {
           "chosen": {
             "type": "string",
-            "description": "The value last asked for and kept. A change the system holds for approval keeps it.",
+            "description": "The value last asked for and kept, also while the system holds it for approval or a Mac app still runs from its disk image. Such an app registers once it is quit and opened from the Applications folder.",
             "x-extensible-enum": ["off", "background", "app"],
             "examples": ["off", "background", "app"]
           },

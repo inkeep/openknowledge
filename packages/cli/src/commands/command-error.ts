@@ -28,8 +28,12 @@ export function isCredentialStoreFailure(error: unknown): boolean {
   );
 }
 
-export function missingCredentialStoreAdvice(): string {
-  return `While the ${brainCliProduct().productName} app is open and signed in, commands use its sign-in. To sign the CLI in without the app, start or install a credential store, such as a Secret Service on Linux. ${AGENT_ASKS_USER}`;
+export function missingCredentialStoreAdvice(platform: NodeJS.Platform = process.platform): string {
+  const repair =
+    platform === 'win32'
+      ? 'check that the Microsoft Visual C++ Redistributable is installed, which the npm CLI needs to reach the Windows credential store'
+      : 'start or install a credential store, such as a Secret Service on Linux';
+  return `While the ${brainCliProduct().productName} app is open and signed in, commands use its sign-in. To sign the CLI in without the app, ${repair}. ${AGENT_ASKS_USER}`;
 }
 
 export interface CloudCommandFailure {

@@ -65,7 +65,8 @@ export const ERROR_NAMES = {
   'brain-action-stale': "The brain's permission check is out of date; try again shortly.",
   'brain-action-superseded': "The caller's brain access changed while the action ran.",
   'brain-authentication-required': 'The brain requires the caller to sign in.',
-  'brain-busy': 'The brain is busy, such as still opening; try again shortly.',
+  'brain-busy':
+    'The brain is still opening, or it, your account or the server is busy; try again shortly.',
   'brain-changed': 'The brain changed while the command ran.',
   'brain-create-failed': 'Cloud could not create the brain.',
   'brain-creation-failed': 'The brain could not finish setting up.',

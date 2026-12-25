@@ -136,7 +136,15 @@ export const importSkill = procedure(
   })
   .input(
     z
-      .strictObject({ ...brainRef, ...skillImportFields, summary: changeSummary })
+      .strictObject({
+        ...brainRef,
+        ...skillImportFields,
+        replace: skillImportFields.replace.meta({
+          description:
+            "Replaces the entire skill in one change. Files missing from the new version go to the brain's trash.",
+        }),
+        summary: changeSummary,
+      })
       .superRefine(refuseBadSkillBundle),
   )
   .output(SkillImportSuccessSchema);
@@ -185,7 +193,7 @@ export const reimportSkill = procedure(
     operationId: 'brains_skills_reimport',
     summary: 'Update an imported skill from its source',
     description:
-      "Updates the listed copy when its source changes, overwriting edits and deleting files removed upstream. Stops with `409` `DOCUMENT_ALREADY_EXISTS` (`data.path`), writing nothing, before deleting a local file or, when installed files were recorded, overwriting one. A `folderId` copy only adds or overwrites upstream files, stopping on path clashes. Returns `413` `PAYLOAD_TOO_LARGE` when the listed copy (or another copy's upstream files) exceeds 512 files or 16 MiB. Empty folders never stop updates. Preview with `brains_skills_upstream_get`.",
+      "Updates the listed copy when its source changes, overwriting edits and moving files removed upstream to the trash. Stops with `409` `DOCUMENT_ALREADY_EXISTS` (`data.path`), writing nothing, before deleting a local file or, when installed files were recorded, overwriting one. A `folderId` copy only adds or overwrites upstream files, stopping on path clashes. Returns `413` `PAYLOAD_TOO_LARGE` when the listed copy (or another copy's upstream files) exceeds 512 files or 16 MiB. Empty folders never stop updates. Preview with `brains_skills_upstream_get`.",
   },
   {
     credentials: 'api-client',

@@ -25,6 +25,7 @@ import { appStatusRemedy } from '../brain/cloud.ts';
 import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import type { OutputFormat } from '../output-format.ts';
 import type { CliSignInStatus } from './cli-auth.ts';
+import { missingCredentialStoreAdvice } from './command-error.ts';
 import {
   cliCloudKeyringService,
   cliCloudPointerPath,
@@ -782,7 +783,7 @@ it('status keeps its own credential store message in the session where a retried
     code: 0,
     out: [TERMINAL_UNREAD],
     err: [
-      `Could not reach or load a system credential store, so this CLI cannot sign in on its own. While the OpenKnowledge app is open and signed in, commands use its sign-in. To sign the CLI in without the app, start or install a credential store, such as a Secret Service on Linux. An agent should ask the user to do this instead of running it. Cause: ${listFailure}\n`,
+      `Could not reach or load a system credential store, so this CLI cannot sign in on its own. ${missingCredentialStoreAdvice()} Cause: ${listFailure}\n`,
     ],
   });
 });

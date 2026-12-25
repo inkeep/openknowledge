@@ -4,7 +4,7 @@ import {
   CloudKeyringUnavailableError,
 } from '@inkeep/openknowledge-core/cloud-auth';
 import { describe, expect, it } from 'vitest';
-import { cloudCommandError } from './command-error.ts';
+import { cloudCommandError, missingCredentialStoreAdvice } from './command-error.ts';
 
 describe('Cloud command failures', () => {
   it('treats cancellation as an interrupted command', () => {
@@ -53,11 +53,29 @@ describe('Cloud command failures', () => {
         ),
       ),
     ).toEqual({
-      message:
-        'Could not reach or load a system credential store, so this CLI cannot sign in on its own. While the OpenKnowledge app is open and signed in, commands use its sign-in. To sign the CLI in without the app, start or install a credential store, such as a Secret Service on Linux. An agent should ask the user to do this instead of running it. Cause: zbus error: Failed to connect to address `unix:path=/run/user/0/bus`: No such file or directory (os error 2)',
+      message: `Could not reach or load a system credential store, so this CLI cannot sign in on its own. ${missingCredentialStoreAdvice()} Cause: zbus error: Failed to connect to address \`unix:path=/run/user/0/bus\`: No such file or directory (os error 2)`,
       exitCode: 69,
     });
   });
+
+  it.each([
+    {
+      platform: 'linux',
+      repair: 'start or install a credential store, such as a Secret Service on Linux',
+    },
+    {
+      platform: 'win32',
+      repair:
+        'check that the Microsoft Visual C++ Redistributable is installed, which the npm CLI needs to reach the Windows credential store',
+    },
+  ] as const)(
+    'says how to sign the CLI in without the app on $platform',
+    ({ platform, repair }) => {
+      expect(missingCredentialStoreAdvice(platform)).toBe(
+        `While the OpenKnowledge app is open and signed in, commands use its sign-in. To sign the CLI in without the app, ${repair}. An agent should ask the user to do this instead of running it.`,
+      );
+    },
+  );
 
   it.each([
     'No credential keyring loader is configured',

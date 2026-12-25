@@ -201,7 +201,7 @@ export const TOOL_TABLE = [
     scope: 'brains',
     resource: ['comments'],
     description:
-      "OpenKnowledge comments: list, read, start, reply to, edit, resolve or reopen, and delete comment threads on a brain's documents. A thread on a text passage needs the passage's exact `quote`, found once in the document or picked out by nearby `prefix` or `suffix` text. To mention someone, put their `mentionToken` from `list_mention_candidates` in the body. Posting here never launches an agent, even one the body mentions. When a comment started your task, reply in its thread with what you changed or what you need. Guest Viewers cannot read or write comments.",
+      "OpenKnowledge comments: list, read, start, reply to, edit, resolve or reopen, and delete comment threads on a brain's documents. A thread on a text passage needs the passage's exact `quote`, found once in the document or picked out by nearby `prefix` or `suffix` text. To mention someone in a cloud brain, put their `mentionToken` from `list_mention_candidates` in the body. Posting here never launches an agent, even one the body mentions. When a comment started your task, reply in its thread with what you changed or what you need. Guest Viewers cannot read or write comments.",
     unservedOpAdvice: { list_mention_candidates: 'Post the comment without a mention.' },
     projectSkills: true,
     projectHost: {},

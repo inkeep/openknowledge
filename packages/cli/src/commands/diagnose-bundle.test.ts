@@ -1,13 +1,23 @@
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { PassThrough, Readable } from 'node:stream';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import { backgroundHostPaths, thisComputersSettingsFile } from '@inkeep/openknowledge-core/server';
 import { resolveLockDir } from '@inkeep/openknowledge-server';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 import type { OsTerminationEvidenceDeps } from '../diagnose/os-termination-evidence.ts';
+import { confirmDestructive } from '../ui/confirm.ts';
 import { type RunDiagnoseBundleDeps, runDiagnoseBundle } from './diagnose.ts';
 
 vi.mock('../diagnose/os-termination-evidence.ts', async (importOriginal) => {
@@ -64,9 +74,9 @@ function makeRunnerDeps(over: Partial<RunDiagnoseBundleDeps> = {}): {
   const captured: CapturedRun = { logs: [], prompts: [] };
   const deps: RunDiagnoseBundleDeps = {
     log: (msg) => captured.logs.push(msg),
-    prompt: async (q) => {
+    confirm: async (q) => {
       captured.prompts.push(q);
-      return 'y';
+      return true;
     },
     collectDeps: deterministicCollectDeps(),
     diagnosticReportsDir: makeTmpDir('ok-bundle-runner-reports-'),
@@ -362,34 +372,26 @@ describe('runDiagnoseBundle — prompt + summary', () => {
     expect(result.declined).toBe(false);
   });
 
-  test('prompt declined with "n" → no zip, declined=true', async () => {
-    const contentDir = makeTmpDir();
-    const { deps } = makeRunnerDeps({ prompt: async () => 'n' });
-    const result = await runDiagnoseBundle({ contentDir }, deps);
-    expect(result.declined).toBe(true);
-    expect(result.outputPath).toBeNull();
-    const defaultDir = join(resolveLockDir(contentDir), 'diagnostics');
-    if (existsSync(defaultDir)) {
-      const files = (await import('node:fs')).readdirSync(defaultDir);
-      expect(files.filter((f) => f.endsWith('.zip'))).toEqual([]);
-    }
-  });
-
-  test('empty answer (bare Enter) → declined', async () => {
-    const contentDir = makeTmpDir();
-    const { deps } = makeRunnerDeps({ prompt: async () => '' });
-    const result = await runDiagnoseBundle({ contentDir }, deps);
-    expect(result.declined).toBe(true);
-    expect(result.outputPath).toBeNull();
-  });
-
-  test('"yes" (full word, case-insensitive) → accepted', async () => {
-    const contentDir = makeTmpDir();
-    const { deps } = makeRunnerDeps({ prompt: async () => 'YES' });
-    const result = await runDiagnoseBundle({ contentDir }, deps);
-    expect(result.declined).toBe(false);
-    expect(result.outputPath).not.toBeNull();
-  });
+  test.each([
+    { answer: 'YES', input: ['YES\n'], declined: false, canceled: false },
+    { answer: 'y without a line break', input: ['y'], declined: false, canceled: false },
+    { answer: 'n', input: ['n\n'], declined: true, canceled: false },
+    { answer: 'bare Enter', input: ['\n'], declined: true, canceled: false },
+    { answer: 'no answer', input: [], declined: true, canceled: true },
+  ])(
+    '$answer at the question: declined=$declined, canceled=$canceled',
+    async ({ input, declined, canceled }) => {
+      const contentDir = makeTmpDir();
+      const { deps } = makeRunnerDeps({
+        confirm: (q) => confirmDestructive(q, Readable.from(input), new PassThrough()),
+      });
+      const result = await runDiagnoseBundle({ contentDir }, deps);
+      expect(result).toMatchObject({ declined, canceled });
+      const defaultDir = join(resolveLockDir(contentDir), 'diagnostics');
+      const written = existsSync(defaultDir) ? readdirSync(defaultDir) : [];
+      expect(written.filter((file) => file.endsWith('.zip'))).toHaveLength(declined ? 0 : 1);
+    },
+  );
 });
 
 describe('runDiagnoseBundle — consent summary', () => {

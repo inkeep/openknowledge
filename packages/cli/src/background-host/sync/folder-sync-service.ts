@@ -1384,19 +1384,19 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     if (refusal.retryable || isSignInRefusal(refusal.code) || refusal.code === 'workspace-required')
       return cloudRefused(refusal, { folder });
     const made = `${record.workspaceAlias}/${record.alias}`;
+    const brain = record.brainId ?? made;
     if (refusal.code === 'client-outdated')
       return refused(
         refusal.code,
-        `${sentence(refusal.message)} ${record.brainId === null ? `An earlier call from this folder may already have made the brain ${made}` : `The brain ${made}, which an earlier call made from this folder, exists`}. After the update, call again with the same arguments: that call finishes this brain instead of making another.`,
+        `${sentence(refusal.message)} ${record.brainId === null ? `An earlier call from this folder may already have made the brain ${made}` : `The brain ${brain}, which an earlier call made from this folder, exists`}. After the update, call again with the same arguments: that call finishes this brain instead of making another.`,
         { folder },
       );
     if (refusal.sent === 'unknown')
       return refused(
         refusal.code,
-        `${sentence(refusal.message)} Cloud may still have made the brain ${made} from this folder, so the next call resends the same request and finishes that brain if it exists.`,
+        `${sentence(refusal.message)} ${record.brainId === null ? `Cloud may still have made the brain ${made} from this folder, so the next call resends the same request and finishes that brain if it exists.` : `The brain ${brain}, which an earlier call made from this folder, exists. The next call resends the same request and finishes it.`}`,
         { folder },
       );
-    const brain = record.brainId ?? made;
     const bindRoute = (consent: boolean) =>
       `call \`bind_folder\` with brain ${brain}, folder ${folder}${consent ? ' and uploadConsent true' : ''}, or run \`${retryOf(brain, folder, consent).command}\``;
     if (record.brainId !== null) {
@@ -1404,7 +1404,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         dropOwned(record);
         return refused(
           refusal.code,
-          `${sentence(refusal.message)} The brain ${made}, which an earlier call made from this folder, is gone, so the next call makes a new one.`,
+          `${sentence(refusal.message)} The brain ${brain}, which an earlier call made from this folder, is gone, so the next call makes a new one.`,
           { folder },
         );
       }

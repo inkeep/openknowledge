@@ -44,6 +44,7 @@ If you aren't sure which copy to keep, send support the brain address in the dia
 Some content will not be synced when you move a folder to the cloud:
 
 - Git-ignored files stay local.
+- Sign-in and secret files, such as `.env` and `.codex/auth.json`, stay local. See [more examples](../reference/configuration.mdx#excluded-paths).
 - Files OpenKnowledge can't read stay local, but a page already in the brain still moves, with the text OpenKnowledge saved last. A page over 512 KiB isn't sent while its file can't be read, and a folder that can't be opened at all stops the move. Closing a file or folder doesn't keep its pages out of the cloud. To keep a page local, [exclude its path](../reference/configuration.mdx#excluded-paths) before you move the brain.
 - Pages over 512 KiB may move as read-only files.
 - Pages with history too large for the cloud move only their current text.

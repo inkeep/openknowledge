@@ -120,7 +120,7 @@ export function startAtLoginCommand(deps: StartAtLoginDeps): Command {
     );
   return new Command(START_AT_LOGIN_COMMAND)
     .description(
-      `Choose what starts when you log in to this computer: nothing, ${platform === 'darwin' ? 'the menu bar icon' : 'the system tray icon'} with no window, or the app. The system is asked at once and its answer is shown; nothing is kept to be applied later.`,
+      `Choose what starts when you log in to this computer: nothing, ${platform === 'darwin' ? 'the menu bar icon' : 'the system tray icon'} with no window, or the app. The system is asked at once and its answer is shown.${platform === 'darwin' ? ' While the app runs from its disk image, a choice other than `off` waits until you quit it and open it from your Applications folder.' : ''}`,
     )
     .addCommand(value('off', 'Start nothing at login.'))
     .addCommand(

@@ -199,13 +199,13 @@ test.each([
     signIn: { status: 'unreadable', where: 'terminal' },
     cloud: 'Cloud: unknown',
     advice:
-      'While the OpenKnowledge Cloud app is open and signed in, commands use its sign-in. To sign the CLI in without the app, start or install a credential store, such as a Secret Service on Linux. An agent should ask the user to do this instead of running it.',
+      'While the OpenKnowledge Cloud app is open and signed in, commands use its sign-in. To sign the CLI in without the app, ',
   },
   {
     signIn: { status: 'signed-out' },
     cloud: 'Cloud: not signed in',
     advice:
-      'Sign in to OpenKnowledge Cloud to compare versions. The app, or `openknowledge login` in a terminal, signs this computer in. In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to cloud first.',
+      'Sign in to OpenKnowledge Cloud to compare versions. The app, or `openknowledge login` in a terminal, signs this computer in. In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to cloud first.\n',
   },
 ] as const)(
   'with no saved server, a sign-in that is $signIn.status prints $cloud and what helps',
@@ -218,6 +218,6 @@ test.each([
       'text',
       row.signIn,
     );
-    expect(out.join('')).toContain(`${row.cloud}\nVerdict: unknown\n${row.advice}\n`);
+    expect(out.join('')).toContain(`${row.cloud}\nVerdict: unknown\n${row.advice}`);
   },
 );

@@ -445,7 +445,7 @@ Once `exec` runs a shell command, it returns that command's status. For other ou
 | 69 | Service, sign-in or connection failure, or a rate limit on a command that may have run. A connection that never opened sent nothing. For `local-connection-blocked`, the sandbox refused the connection and nothing ran. Check uncertain writes before retrying. |
 | 75 | Busy or retryable. Retry later, after the suggested delay. Check [special cases](#special-cases) for partial changes first. |
 | 78 | This version is too old. <PublicOnly otherwise="Internal builds do not update. Build a new copy from source with the same origins.">Open the desktop app and run its `openknowledge update`. With npm, follow the printed update command.</PublicOnly> |
-| 130 | Canceled with Ctrl+C, with Ctrl+D at an uninstall, upload or branch question, or by declining a folder upload. Check for interrupted writes. |
+| 130 | Canceled with Ctrl+C, with Ctrl+D at an uninstall, upload, branch or bundle question, or by declining a folder upload. Check for interrupted writes. |
 | 143 | Terminated by SIGTERM. Check the destination before repeating a write. |
 
 For `brain-open-failed`, [check the import](/docs/reference/local-host-upgrade#when-the-import-check-fails). For `storage-full`, [free space](../cloud/storage-and-limits.mdx#when-brain-storage-is-full).

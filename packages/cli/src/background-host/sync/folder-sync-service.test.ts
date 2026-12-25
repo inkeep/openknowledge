@@ -1607,6 +1607,17 @@ test('after a create whose answer was lost, a resend whose answer cannot be read
   expect(new Set(r.created.map((sent) => sent.idempotencyKey)).size).toBe(1);
 });
 
+test('a resend whose answer cannot be read names the brain that an earlier call made by its ID', async () => {
+  const { r, service } = rig();
+  r.creationAnswers = [answered({ status: 'pending' })];
+  await service(create(true, 0), signal);
+  r.createAnswers = [refusedCall('cloud-unavailable', false, 'unknown')];
+  expect(await service(create(true), signal)).toMatchObject({
+    code: 'cloud-unavailable',
+    message: `refused cloud-unavailable. The brain ${BRAIN_ID}, which an earlier call made from this folder, exists. The next call resends the same request and finishes it.`,
+  });
+});
+
 test('a sign-in that ends after the brain was made is answered as a sign-in, offers no bind route and keeps the brain for the next call', async () => {
   const { r, service, pending } = rig();
   r.creationAnswers = [answered({ status: 'pending' })];
@@ -1630,7 +1641,9 @@ test('a resend that finds the brain an earlier call made gone frees the folder f
   const refusal = await service(create(true), signal);
   if (refusal.kind !== 'refused') throw new Error('unreachable');
   expect(refusal.code).toBe('cloud-brain-required');
-  expect(refusal.message).toContain('is gone, so the next call makes a new one');
+  expect(refusal.message).toContain(
+    `The brain ${BRAIN_ID}, which an earlier call made from this folder, is gone, so the next call makes a new one`,
+  );
   expect(refusal.message).not.toContain('bind_folder');
   expect(pending.get(folder)).toBeNull();
 });
@@ -1704,7 +1717,7 @@ test('an outdated-app refusal of a resend after the brain was made names that br
   expect(refusal).toMatchObject({ kind: 'refused', code: 'client-outdated', retryable: false });
   if (refusal.kind !== 'refused') throw new Error('unreachable');
   expect(refusal.message).toContain(
-    'The brain acme/notes, which an earlier call made from this folder, exists. After the update, call again',
+    `The brain ${BRAIN_ID}, which an earlier call made from this folder, exists. After the update, call again`,
   );
   expect(pending.get(folder)).toMatchObject({ brainId: BRAIN_ID });
 });

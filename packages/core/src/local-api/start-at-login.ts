@@ -29,7 +29,7 @@ export const StartAtLoginSchema = z
   .object({
     chosen: responseEnum(START_AT_LOGIN_CHOICES, {
       description:
-        'The value last asked for and kept. A change the system holds for approval keeps it.',
+        'The value last asked for and kept, also while the system holds it for approval or a Mac app still runs from its disk image. Such an app registers once it is quit and opened from the Applications folder.',
     }),
     system: responseEnum(START_AT_LOGIN_SYSTEM_STATES, {
       description:

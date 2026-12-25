@@ -749,6 +749,36 @@ describe('a report command on a machine without a person at it', () => {
   );
 });
 
+describe('diagnose bundle in a terminal', () => {
+  test.skipIf(process.platform === 'win32').each([
+    { pressed: 'Ctrl+C', keys: '\u0003' },
+    { pressed: 'Ctrl+D', keys: '\u0004' },
+  ])('$pressed at its question ends it with 130 and writes nothing', async ({ keys }) => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-cli-bundle-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const bundle = join(home, 'bundle.zip');
+    const result = await traceCliSpawn('report command', 'diagnose bundle in a terminal', {
+      cmd: [
+        '/usr/bin/python3',
+        join(CLI_PACKAGE_ROOT, 'tests/fixtures/answer-in-terminal.py'),
+        'Write bundle?',
+        keys,
+        process.execPath,
+        CLI_ENTRY,
+        'diagnose',
+        'bundle',
+        '--out',
+        bundle,
+      ],
+      cwd: home,
+      env: { ...process.env, HOME: home, NO_COLOR: '1', TERM: 'xterm' },
+    });
+    expect(result.exitCode, result.stdout.toString()).toBe(130);
+    expect(result.stdout.toString()).toContain('Aborted; no bundle written.');
+    expect(existsSync(bundle)).toBe(false);
+  });
+});
+
 describe('a relative --cwd', () => {
   let parent: string;
 

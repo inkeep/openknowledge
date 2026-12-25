@@ -10,7 +10,6 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { currentCliCommandName, OPENKNOWLEDGE_DIR } from '@inkeep/openknowledge-core';
 import { brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
@@ -29,6 +28,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import { Command } from 'commander';
 import pc from 'picocolors';
+import { EXIT } from '../brain/generator/exit-codes.ts';
 import {
   type CollectBundleDeps,
   type CollectedBundle,
@@ -48,6 +48,7 @@ import {
 } from '../diagnose/os-termination-evidence.ts';
 import { reportLanguage } from '../report-language.ts';
 import { cliSettingsAtStart } from '../settings-at-start.ts';
+import { confirmDestructive } from '../ui/confirm.ts';
 import {
   discoverLockDirs,
   type ProcessUsage,
@@ -565,11 +566,12 @@ export interface RunDiagnoseBundleOpts {
 export interface RunDiagnoseBundleResult {
   outputPath: string | null;
   declined: boolean;
+  canceled: boolean;
 }
 
 export interface RunDiagnoseBundleDeps {
   log?: (msg: string) => void;
-  prompt?: (question: string) => Promise<string>;
+  confirm?: (question: string) => Promise<boolean | undefined>;
   runProcessDiagnose?: (pid: number) => Promise<string>;
   collectDeps?: CollectBundleDeps;
   diagnosticReportsDir?: string;
@@ -584,17 +586,10 @@ function inputCanAnswer(): boolean {
   return process.stdin.isTTY || !fstatSync(process.stdin.fd).isCharacterDevice();
 }
 
-async function defaultPrompt(question: string): Promise<string> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const inputEnded = new Promise<string>((resolve, reject) => {
-    rl.once('line', resolve);
-    rl.once('close', () => queueMicrotask(() => reject(new Error(UNANSWERED))));
-  });
-  try {
-    return (await Promise.race([rl.question(question), inputEnded])).trim();
-  } finally {
-    rl.close();
-  }
+async function askPerson(question: string): Promise<boolean | undefined> {
+  const confirmed = await confirmDestructive(question, process.stdin, process.stdout);
+  if (confirmed === undefined && !process.stdin.isTTY) throw new Error(UNANSWERED);
+  return confirmed;
 }
 
 async function defaultRunProcessDiagnose(pid: number): Promise<string> {
@@ -610,11 +605,6 @@ function formatBytes(bytes: number): string {
   const mb = kb / 1024;
   if (mb < 1024) return `${mb.toFixed(1)} MB`;
   return `${(mb / 1024).toFixed(1)} GB`;
-}
-
-function isAffirmative(answer: string): boolean {
-  const a = answer.trim().toLowerCase();
-  return a === 'y' || a === 'yes';
 }
 
 function describeContentDirPath(collected: CollectedBundle): string {
@@ -685,7 +675,7 @@ export async function runDiagnoseBundle(
   deps: RunDiagnoseBundleDeps = {},
 ): Promise<RunDiagnoseBundleResult> {
   const log = deps.log ?? ((m: string) => console.log(m));
-  const prompt = deps.prompt ?? defaultPrompt;
+  const confirm = deps.confirm ?? askPerson;
   const runProcess = deps.runProcessDiagnose ?? defaultRunProcessDiagnose;
   const now = deps.now ?? (() => new Date());
 
@@ -747,16 +737,16 @@ export async function runDiagnoseBundle(
     printSummary(log, collected, outputPath, diagnosticReports, osTerminationEvidence);
 
     if (opts.yes !== true) {
-      const answer = await prompt('Write bundle? [y/N]: ');
-      if (!isAffirmative(answer)) {
+      const confirmed = await confirm('Write bundle? [y/N]: ');
+      if (!confirmed) {
         log(pc.dim('Aborted; no bundle written.'));
-        return { outputPath: null, declined: true };
+        return { outputPath: null, declined: true, canceled: confirmed === undefined };
       }
     }
 
     await writeBundle({ collected, outputPath });
     log(pc.bold(`Bundle: ${outputPath}`));
-    return { outputPath, declined: false };
+    return { outputPath, declined: false, canceled: false };
   } finally {
     collected.cleanup();
     if (processDir !== undefined) {
@@ -830,7 +820,7 @@ export function diagnoseCommand(): Command {
       try {
         if (opts.yes !== true && !inputCanAnswer()) throw new Error(UNANSWERED);
         const cwd = process.cwd();
-        await runDiagnoseBundle({
+        const { canceled } = await runDiagnoseBundle({
           contentDir: cwd,
           brainDir: cwd,
           pid,
@@ -838,6 +828,7 @@ export function diagnoseCommand(): Command {
           yes: opts.yes === true,
           redact: opts.redact,
         });
+        if (canceled) process.exitCode = EXIT.cancelled;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         console.error(pc.red(msg));
