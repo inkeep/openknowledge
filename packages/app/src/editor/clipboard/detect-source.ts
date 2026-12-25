@@ -28,7 +28,7 @@ export function detectSource(dt: DataTransfer | null): ClipboardSource {
     if (/xmlns:o="urn:schemas-microsoft-com:office/i.test(html)) return 'word';
     if (/<meta[^>]*Generator[^>]*Microsoft Word/i.test(html)) return 'word';
     if (/class="gmail_|class='gmail_/i.test(html)) return 'gmail';
-    if (/notionvc:/i.test(html)) return 'notion';
+    if (/<!--\s*notionvc:/i.test(html)) return 'notion';
     if (/Cocoa HTML Writer/i.test(html)) return 'apple';
     if (/c-message_kit__|c-message__|c-compose/i.test(html)) return 'slack';
     if (/google-sheets-html-origin/i.test(html)) return 'gsheets';

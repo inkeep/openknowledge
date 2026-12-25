@@ -34,7 +34,7 @@ export function isPageText(
   view: ClipboardView,
   source: ClipboardSource,
 ): boolean {
-  if (/data-pm-slice/i.test(html)) return false;
+  if (source === 'notion' || /data-pm-slice/i.test(html)) return false;
   let stage: 'htmlToMdast' | 'mdManagerParse' = 'htmlToMdast';
   try {
     const page = htmlToMdast(html);

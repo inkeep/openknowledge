@@ -61,6 +61,13 @@ describe('detectSource', () => {
     expect(detectSource(dt)).toBe('notion');
   });
 
+  test('a page that only mentions the notion mark in its words is no notion copy', () => {
+    const dt = fakeDT({
+      'text/html': '<p>Notion ends its HTML with notionvc: and an ID.</p>',
+    });
+    expect(detectSource(dt)).toBe('generic');
+  });
+
   test('apple cocoa fingerprint', () => {
     const dt = fakeDT({
       'text/html': '<meta name="Generator" content="Cocoa HTML Writer"><p>hi</p>',

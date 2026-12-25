@@ -373,6 +373,11 @@ describe('text that reads as Markdown beside HTML', () => {
       '# Garden\n\n![[beds.png]]',
       '<h1>Garden</h1><p><img src="beds.png" alt="beds"></p>',
     ],
+    [
+      'page link that Notion writes as plain words',
+      '- [ ]  Buy beans\n- **Read** Seed list\n\n| Crop | Month |\n| --- | --- |\n| Beans | April |',
+      '<ul>\n<li>\n<p>[ ]  Buy beans</p>\n</li>\n<li>\n<p><strong>Read</strong> <a href="https://app.notion.com/p/1">Seed list</a></p>\n</li>\n</ul>\n<table>\n<thead>\n<tr>\n<th>Crop</th>\n<th>Month</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Beans</td>\n<td>April</td>\n</tr>\n</tbody>\n</table>\n<!-- notionvc: 1 -->',
+    ],
   ])('Markdown with a %s beside its rendered form is read as Markdown', (_name, plain, html) => {
     const editor = editorWith('');
 

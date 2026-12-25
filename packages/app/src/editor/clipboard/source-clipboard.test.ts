@@ -404,6 +404,24 @@ describe('handlePaste — source mode paste dispatch', () => {
     expect(view.dispatchCalls).toHaveLength(0);
   });
 
+  test('Markdown from Notion is left to CM6 when only its HTML has a link', () => {
+    const event = makePasteEvent({
+      'text/plain': '- [ ]  Buy beans\n- Read Seed list',
+      'text/html':
+        '<ul>\n<li>\n<p>[ ]  Buy beans</p>\n</li>\n<li>\n<p>Read <a href="https://app.notion.com/p/1">Seed list</a></p>\n</li>\n</ul>\n<!-- notionvc: 1 -->',
+    });
+    const view = makeFakeView({ from: 0, to: 0, text: '' });
+
+    const handled = handlePaste(event, view as unknown as never, {
+      documentPath: 'note',
+      ydoc: {} as never,
+      ytext: {} as never,
+    });
+
+    expect(handled).toBe(false);
+    expect(view.dispatchCalls).toHaveLength(0);
+  });
+
   test.each<[string, Record<string, string>, readonly string[], string]>([
     [
       'text that cannot be read as Markdown leaves the page its formatting',
