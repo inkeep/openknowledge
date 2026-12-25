@@ -202,7 +202,7 @@ const PREVIEWS: Partial<Record<string, string>> = {
   />
 </ComponentPreview>`,
   Mirror: `<ComponentPreview>
-  <MirrorPreview src="specs/architecture" name="overview-diagram">
+  <MirrorPreview src="specs/architecture.md" name="overview-diagram">
     This body renders live from wherever the \`<MirrorSource name="overview-diagram">\`
     with a matching name lives — edits there ripple here without a copy step.
   </MirrorPreview>

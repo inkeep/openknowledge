@@ -47,14 +47,11 @@ export const FootnoteAnchorScroll = Extension.create({
               const href = anchor.getAttribute('href') ?? '';
               if (!FOOTNOTE_HREF_RE.test(href)) return false;
               cancelPending?.();
-              const targetId = href.slice(1);
               event.preventDefault();
               const doc = view.dom.ownerDocument;
               const forward = href.startsWith('#fn-');
-              const selector = `#${CSS.escape(targetId)}`;
-              const definition = forward
-                ? view.dom.querySelector<HTMLElement>(selector)
-                : doc.getElementById(targetId);
+              const selector = `#${CSS.escape(href.slice(1))}`;
+              const definition = view.dom.querySelector<HTMLElement>(selector);
               if (!definition) return true;
               const pane = forward ? view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR) : null;
               const documentPath = pane ? getEditorPath(editor) : null;

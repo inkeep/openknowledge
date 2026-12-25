@@ -9420,8 +9420,8 @@ msgstr "يجري تحميل المرآة <0>{mirrorRef}</0>"
 msgid "Mirror of <0>{src}</0>"
 msgstr "مرآة لـ <0>{src}</0>"
 
-msgid "Mirror of <0>api-spec</0>"
-msgstr "مرآة لـ <0>api-spec</0>"
+msgid "Mirror of <0>api-spec.md</0>"
+msgstr "مرآة لـ <0>api-spec.md</0>"
 
 msgid "Mirror source <0>{label}</0>"
 msgstr "مصدر المرآة <0>{label}</0>"

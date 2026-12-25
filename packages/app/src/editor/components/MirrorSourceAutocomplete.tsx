@@ -7,8 +7,8 @@ import { routeHref } from '@/lib/app-route';
 import { hashFromDocOrArtifactName } from '@/lib/doc-hash';
 import { cn } from '@/lib/utils';
 import { useMirrorSourceNames } from './mirror-source-names.ts';
-import { mirrorSourcePath } from './mirror-source-pages.ts';
 import { type SuggestionFieldProps, SuggestionInput } from './SuggestionInput.tsx';
+import { mirrorSourcePath } from './use-mirror-source.ts';
 
 interface MirrorSourceAutocompleteProps extends SuggestionFieldProps {
   documentPath: string;

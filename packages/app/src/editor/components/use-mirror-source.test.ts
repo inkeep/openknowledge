@@ -118,7 +118,7 @@ describe('renderMirrorSubtree', () => {
     );
   }
 
-  test('mirrored images, media and highlights carry no author style, class, id or name', () => {
+  test('mirrored images, media and highlights carry no author style, class, id, name or Mirror Source name', () => {
     const html = renderSource([
       '<img src="/block.png" alt="Block image" style="color: red" class="note" id="intro" name="intro" />',
       '',
@@ -132,9 +132,9 @@ describe('renderMirrorSubtree', () => {
       '',
       'Some <u style="color: red" class="note" id="term">underlined</u> and <ins style="color: red" class="note" id="added">inserted</ins> text.',
       '',
-      '<video src="/clip.mp4" style="color: red" class="note" id="clip" name="clip" />',
+      '<video src="/clip.mp4" style="color: red" class="note" id="clip" name="clip" data-mirror-source-name="plans" />',
       '',
-      '<audio src="/sound.mp3" style="color: red" class="note" id="sound" />',
+      '<audio src="/sound.mp3" style="color: red" class="note" id="sound" dataMirrorSourceName="plans" />',
       '',
       '<CommonMarkImage src="/compat.png" alt="Compat image" style="color: red" class="note" id="compat" name="compat" />',
       '',

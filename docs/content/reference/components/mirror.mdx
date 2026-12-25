@@ -1,20 +1,20 @@
 ---
 title: "Mirror"
-description: "A read-only copy of a MirrorSource block from another page. Its src is the page name, and its name is the block name"
+description: "A read-only copy of a MirrorSource block from another page. Its src is the page path, and its name is the block name"
 keywords: "mirror, sync, synced, transclude, embed, reference, shared block"
 ---
 
 ## Example
 
 <ComponentPreview>
-  <MirrorPreview src="specs/architecture" name="overview-diagram">
+  <MirrorPreview src="specs/architecture.md" name="overview-diagram">
     This body renders live from wherever the `<MirrorSource name="overview-diagram">`
     with a matching name lives — edits there ripple here without a copy step.
   </MirrorPreview>
 </ComponentPreview>
 
 ```mdx
-<Mirror src="api-spec" name="auth-flow" />
+<Mirror src="api-spec.md" name="auth-flow" />
 ```
 
 ## Props

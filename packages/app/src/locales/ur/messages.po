@@ -9420,8 +9420,8 @@ msgstr "مرر <0>{mirrorRef}</0> لوڈ ہو رہا ہے"
 msgid "Mirror of <0>{src}</0>"
 msgstr "<0>{src}</0> کا مرر"
 
-msgid "Mirror of <0>api-spec</0>"
-msgstr "<0>api-spec</0> کا مرر"
+msgid "Mirror of <0>api-spec.md</0>"
+msgstr "<0>api-spec.md</0> کا مرر"
 
 msgid "Mirror source <0>{label}</0>"
 msgstr "مرر کا ماخذ <0>{label}</0>"

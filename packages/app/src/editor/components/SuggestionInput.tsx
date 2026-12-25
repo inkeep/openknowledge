@@ -10,6 +10,7 @@ interface SuggestionInputProps {
   valueOfText?: (text: string) => string | undefined;
   listLabel: string;
   emptyMessageFor?: (query: string) => string | undefined;
+  onListQueryChange?: (query: string | null) => void;
   hasChoices?: boolean;
   placeholder?: string;
   autoFocus?: boolean;
@@ -22,7 +23,13 @@ interface SuggestionInputProps {
 
 export type SuggestionFieldProps = Omit<
   SuggestionInputProps,
-  'suggestionsFor' | 'acceptsText' | 'valueOfText' | 'listLabel' | 'emptyMessageFor' | 'hasChoices'
+  | 'suggestionsFor'
+  | 'acceptsText'
+  | 'valueOfText'
+  | 'listLabel'
+  | 'emptyMessageFor'
+  | 'onListQueryChange'
+  | 'hasChoices'
 >;
 
 export function SuggestionInput({

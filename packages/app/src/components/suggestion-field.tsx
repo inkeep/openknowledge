@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -44,6 +45,7 @@ interface SuggestionFieldProps<Item extends Suggestion>
   suggestionsFor: (query: string) => readonly Item[];
   isNamedBy?: (item: Item, query: string) => boolean;
   messageFor?: (query: string) => string | undefined;
+  onListQueryChange?: (query: string | null) => void;
   listLabel: string;
   hasChoices?: boolean;
   openOnFocus?: boolean;
@@ -59,6 +61,7 @@ export function SuggestionField<Item extends Suggestion>({
   suggestionsFor,
   isNamedBy,
   messageFor,
+  onListQueryChange,
   listLabel,
   hasChoices = true,
   openOnFocus = false,
@@ -86,6 +89,10 @@ export function SuggestionField<Item extends Suggestion>({
   }, [dropsHighlight]);
 
   const query = typing ? value : '';
+  const listQuery = wantsList ? query : null;
+  useEffect(() => {
+    onListQueryChange?.(listQuery);
+  }, [listQuery, onListQueryChange]);
   const found: readonly Item[] = wantsList ? suggestionsFor(query) : [];
   const named = found.find((item) => (isNamedBy ? isNamedBy(item, value) : item.value === value));
   const ordered =

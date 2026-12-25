@@ -1,16 +1,16 @@
 import { Trans } from '@lingui/react/macro';
 import { Copy, FolderOpen, Link2, Link2Off } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPageList } from '@/components/PageListContext';
 import { Button } from '@/components/ui/base-button';
 import { imageElementProps } from '../extensions/bare-html-image-decoration.tsx';
+import { getEditorPath } from '../extensions/doc-context.ts';
 import { authoredText } from '../utils/authored-text.ts';
 import { Image, type ImageProps } from './Image.tsx';
 import { useEmbeddingDocumentTakesEdits, useJsxComponentHost } from './jsx-host-context.tsx';
 import { LIVE_DOC_POOL_MAX } from './live-doc-pool.ts';
-import { mirrorSourcePath } from './mirror-source-pages.ts';
-import { useMirrorSource } from './use-mirror-source.ts';
+import { mirrorSourcePath, useMirrorSource } from './use-mirror-source.ts';
 
 interface MirrorProps {
   src?: unknown;
@@ -90,7 +90,28 @@ function imagePropsKey(props: ImageProps): string {
   return JSON.stringify(props);
 }
 
-function MirroredContent({ html }: { html: string }) {
+const FOOTNOTE_ANCHOR = /^#?fn(?:ref)?-/;
+
+function nameFootnotesForMirror(
+  content: DocumentFragment,
+  mirrorId: string,
+  showsItsOwnPage: boolean,
+): void {
+  const named = (anchor: string) =>
+    anchor.replace(FOOTNOTE_ANCHOR, (prefix) => `${prefix}${mirrorId}-`);
+  for (const note of content.querySelectorAll('.footnote-ref, .footnote-def')) {
+    note.id = named(note.id);
+  }
+  for (const link of content.querySelectorAll('.footnote-ref-link, .footnote-backref')) {
+    const href = named(link.getAttribute('href') ?? '');
+    const targetIsMirrored = content.getElementById(href.slice(1)) !== null;
+    if (targetIsMirrored || !showsItsOwnPage) link.setAttribute('href', href);
+  }
+}
+
+function MirroredContent({ html, src }: { html: string; src: string }) {
+  const mirrorId = useId();
+  const editor = useJsxComponentHost()?.editor;
   const content = useRef<HTMLDivElement>(null);
   const placed = useRef<readonly MirroredImage[]>([]);
   const renderedHtml = useRef<string | null>(null);
@@ -98,10 +119,13 @@ function MirroredContent({ html }: { html: string }) {
   const [images, setImages] = useState<readonly MirroredImage[]>([]);
   useLayoutEffect(() => {
     const element = content.current;
-    if (element === null || renderedHtml.current === html) return;
-    renderedHtml.current = html;
+    if (element === null) return;
     const template = document.createElement('template');
     template.innerHTML = html;
+    const showsItsOwnPage = editor !== undefined && getEditorPath(editor) === src;
+    nameFootnotesForMirror(template.content, mirrorId, showsItsOwnPage);
+    if (renderedHtml.current === template.innerHTML) return;
+    renderedHtml.current = template.innerHTML;
     const found = [...template.content.querySelectorAll('img[src]')].map((image) => {
       const host = document.createElement('span');
       image.replaceWith(host);
@@ -124,7 +148,7 @@ function MirroredContent({ html }: { html: string }) {
     });
     placed.current = next;
     setImages(next);
-  }, [html]);
+  }, [html, src, editor, mirrorId]);
   return (
     <>
       <div ref={content} />
@@ -234,7 +258,7 @@ export function Mirror(props: MirrorProps) {
           </Trans>
         </span>
       </div>
-      <MirroredContent html={status.html} />
+      <MirroredContent html={status.html} src={status.src} />
     </div>
   );
 }

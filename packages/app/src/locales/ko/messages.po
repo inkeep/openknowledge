@@ -9420,8 +9420,8 @@ msgstr "미러 로드 중 <0>{mirrorRef}</0>"
 msgid "Mirror of <0>{src}</0>"
 msgstr "<0>{src}</0>의 미러"
 
-msgid "Mirror of <0>api-spec</0>"
-msgstr "<0>api-spec</0>의 미러"
+msgid "Mirror of <0>api-spec.md</0>"
+msgstr "<0>api-spec.md</0>의 미러"
 
 msgid "Mirror source <0>{label}</0>"
 msgstr "미러 소스 <0>{label}</0>"

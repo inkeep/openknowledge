@@ -69,8 +69,8 @@ import {
 } from '../components/lazy-code-mirror-surfaces';
 import { MermaidLightbox } from '../components/Mermaid';
 import { MermaidFilePicker } from '../components/MermaidFilePicker.tsx';
-import { mirrorSourcePath } from '../components/mirror-source-pages.ts';
 import { emptyStringRemovesProp, PropPanel, settleFocusedProp } from '../components/PropPanel.tsx';
+import { mirrorSourcePath } from '../components/use-mirror-source.ts';
 import { useDocumentAccessRefusesEdits, useEditorTakesEdits } from '../document-access';
 import { useEditorDocumentIsActive } from '../document-activity-context';
 import { getWrapperBridgeId } from '../extensions/selection-state-plugin.ts';

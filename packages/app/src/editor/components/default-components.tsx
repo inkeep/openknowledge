@@ -215,7 +215,7 @@ interface MermaidProps {
 }
 
 interface MirrorProps {
-  /** The page that holds the MirrorSource block, as a path with no extension, such as `api-spec`. */
+  /** The path of the page that holds the MirrorSource block, with its extension, such as `api-spec.md`. */
   src: string;
   /** The name of the MirrorSource block in that page. */
   name: string;
@@ -450,12 +450,12 @@ export const defaultComponents = {
    */
   MermaidFence,
   /**
-   * A read-only copy of a MirrorSource block from another page. Its src is the page name, and its
+   * A read-only copy of a MirrorSource block from another page. Its src is the page path, and its
    * name is the block name.
    *
    * @example
    * ```mdx
-   * <Mirror src="api-spec" name="auth-flow" />
+   * <Mirror src="api-spec.md" name="auth-flow" />
    * ```
    */
   Mirror,

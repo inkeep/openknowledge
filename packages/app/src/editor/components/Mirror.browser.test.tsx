@@ -1,6 +1,7 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { createTargetNamespace } from '@inkeep/openknowledge-core';
 import { act, cleanup } from '@testing-library/react';
+import type { Editor } from '@tiptap/core';
 import { Activity, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -63,19 +64,30 @@ function sourceHolds(documentPath: string, markdown: string): void {
 const block = (name: string, body: string) =>
   `<MirrorSource name="${name}">\n\n${body}\n\n</MirrorSource>\n`;
 
+async function openPageWithSource(
+  page: { readonly path: string; readonly markdown: string },
+  source: { readonly path: string; readonly markdown: string },
+): Promise<Editor> {
+  const pageList = pageListDouble({ pages: createTargetNamespace('document', [source.path]) });
+  const { editor } = openPropertyPage(page.path, page.markdown, (editorContent) => (
+    <PageListContextBridge value={pageList} listedFilenames={undefined}>
+      {inSession(editorContent)}
+    </PageListContextBridge>
+  ));
+  await vi.waitFor(() => sourceOf(source.path));
+  sourceHolds(source.path, source.markdown);
+  return editor;
+}
+
 test('a Mirror shows its source, also when Src leaves out the extension of the page, or a notice, and typing into either leaves it as written', async () => {
-  const pageList = pageListDouble({ pages: createTargetNamespace('document', ['status.md']) });
-  openPropertyPage(
-    'page.md',
-    'Release notes.\n\n<Mirror src="status" name="release" />\n\n<Mirror src="status.md" name="gone" />\n',
-    (editorContent) => (
-      <PageListContextBridge value={pageList} listedFilenames={undefined}>
-        {inSession(editorContent)}
-      </PageListContextBridge>
-    ),
+  await openPageWithSource(
+    {
+      path: 'page.md',
+      markdown:
+        'Release notes.\n\n<Mirror src="status" name="release" />\n\n<Mirror src="status.md" name="gone" />\n',
+    },
+    { path: 'status.md', markdown: block('release', 'Ready for review') },
   );
-  await vi.waitFor(() => sourceOf('status.md'));
-  sourceHolds('status.md', block('release', 'Ready for review'));
 
   for (const shown of ['Ready for review', 'Mirror name not found.']) {
     const copy = page.getByText(shown, { exact: true });
@@ -126,4 +138,112 @@ test('a Mirror Source whose name has no value is labelled as unnamed', async () 
 
   await expect.element(page.getByText('(no name)')).toBeInTheDocument();
   await expect.element(page.getByText('Body')).toBeVisible();
+});
+
+const PLAN_MIRROR = '<Mirror src="plan.md" name="plan" />';
+const NOTE_OUTSIDE_ITS_BLOCK = `${block('plan', 'Mirrored claim[^1]')}\n[^1]: Page note\n`;
+
+function recordLandings(): Element[] {
+  const landings: Element[] = [];
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+    landings.push(this);
+  });
+  return landings;
+}
+
+function click(within: Element | null | undefined, selector: string): Promise<void> {
+  const target = within?.querySelector(selector);
+  if (!target) throw new Error(`the page shows no ${selector}`);
+  return userEvent.click(target);
+}
+
+test('a footnote and its way back stay in the page or in the Mirror they were clicked in', async () => {
+  const { view } = await openPageWithSource(
+    {
+      path: 'page.md',
+      markdown: `Page claim[^1]\n\n${PLAN_MIRROR}\n\n${PLAN_MIRROR}\n\n[^1]: Page note\n`,
+    },
+    { path: 'plan.md', markdown: block('plan', 'Mirrored claim[^1]\n\n[^1]: Mirrored note') },
+  );
+  await vi.waitFor(() => expect(view.dom.querySelectorAll('.footnote-def')).toHaveLength(3));
+  const landings = recordLandings();
+
+  const mirrorOf = (element: Element) => element.closest('[data-mirror-src]');
+  const notes = [...view.dom.querySelectorAll('.footnote-def')];
+  for (const reference of view.dom.querySelectorAll('.footnote-ref')) {
+    const note = notes.find((candidate) => mirrorOf(candidate) === mirrorOf(reference));
+    await click(reference, '.footnote-ref-link');
+    expect(landings.at(-1)).toBe(note);
+    await click(note, '.footnote-backref');
+    expect(landings.at(-1)).toBe(reference);
+  }
+  expect(landings).toHaveLength(6);
+});
+
+test('a footnote and its way back stay in their page when another open page has the same footnote', async () => {
+  const pages = ['left', 'right'].map(
+    (name) =>
+      openPropertyPage(`${name}.md`, `The ${name} claim[^1]\n\n[^1]: The ${name} note\n`).editor,
+  );
+  const landings = recordLandings();
+
+  for (const { view } of pages) {
+    await click(view.dom, '.footnote-ref-link');
+    expect(landings.at(-1)).toBe(view.dom.querySelector('.footnote-def'));
+    await click(view.dom, '.footnote-backref');
+    expect(landings.at(-1)).toBe(view.dom.querySelector('.footnote-ref'));
+  }
+  expect(landings).toHaveLength(4);
+});
+
+test.each([
+  ['opens that note on the page it was written in', 'plan.md', PLAN_MIRROR, ['Page note↩']],
+  [
+    'opens that note when the page is named without its extension',
+    'plan.md',
+    '<Mirror src="plan" name="plan" />',
+    ['Page note↩'],
+  ],
+  ['does not open a note of the same name on another page', 'destination.md', PLAN_MIRROR, []],
+])(
+  'a mirrored footnote whose note is outside its block %s',
+  async (_name, path, mirrorTag, opened) => {
+    const { view } = await openPageWithSource(
+      { path, markdown: `${mirrorTag}\n\n[^1]: Page note\n` },
+      { path: 'plan.md', markdown: NOTE_OUTSIDE_ITS_BLOCK },
+    );
+    await vi.waitFor(() => expect(view.dom.querySelector('.footnote-ref-link')).not.toBeNull());
+    const landings = recordLandings();
+
+    await click(view.dom, '.footnote-ref-link');
+
+    expect(landings.map((element) => element.textContent)).toEqual(opened);
+  },
+);
+
+test('a mirrored footnote follows its Mirror to another page whose block reads the same', async () => {
+  const editor = await openPageWithSource(
+    { path: 'plan.md', markdown: `${PLAN_MIRROR}\n\n[^1]: Page note\n` },
+    { path: 'plan.md', markdown: NOTE_OUTSIDE_ITS_BLOCK },
+  );
+  const landings = recordLandings();
+  const clickFootnoteFrom = async (src: string) => {
+    opened.delete(src);
+    act(() => {
+      editor.commands.command(({ tr }) => {
+        tr.setNodeAttribute(0, 'props', { src, name: 'plan' });
+        return true;
+      });
+    });
+    await vi.waitFor(() => sourceOf(src));
+    sourceHolds(src, NOTE_OUTSIDE_ITS_BLOCK);
+    const mirrored = `[data-mirror-src="${src}"] .footnote-ref-link`;
+    await vi.waitFor(() => expect(editor.view.dom.querySelector(mirrored)).not.toBeNull());
+    await click(editor.view.dom, mirrored);
+  };
+
+  await clickFootnoteFrom('copy.md');
+  expect(landings).toEqual([]);
+  await clickFootnoteFrom('plan.md');
+  expect(landings.map((element) => element.textContent)).toEqual(['Page note↩']);
 });

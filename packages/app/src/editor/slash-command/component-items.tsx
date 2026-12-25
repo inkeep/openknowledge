@@ -269,7 +269,7 @@ const PREVIEW_CONFIG: Record<string, PreviewConfig> = {
             <ExternalLink className="size-2.5" aria-hidden="true" />
             <span>
               <Trans>
-                Mirror of <code className="font-mono">api-spec</code>
+                Mirror of <code className="font-mono">api-spec.md</code>
               </Trans>
             </span>
           </span>

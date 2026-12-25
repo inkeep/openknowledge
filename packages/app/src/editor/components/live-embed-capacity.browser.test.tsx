@@ -153,6 +153,28 @@ test('a board and a mirror refused while too many are showing say so, and load o
   await expect.element(tryAgain).toHaveLength(0);
 });
 
+test('a mirror without a name asks for the name and takes a place only while it has one', async () => {
+  const others = fillTheLiveReferencePool();
+  const statusProviders = () =>
+    live.FakeProvider.instances.filter((p) => p.name === 'plans/status');
+  const view = renderWithI18n(<Mirror src="plans/status" />);
+  const askForName = page.getByText('No Mirror Source name selected for plans/status');
+  await expect.element(askForName).toBeVisible();
+
+  releaseLiveDocProvider(others[0] ?? '', live.session);
+  view.rerender(<Mirror src="plans/status" name="status" />);
+  deliver(await providerFor((name) => name === 'plans/status'), MIRROR_SOURCE);
+  await expect.element(page.getByText('Shipping on Friday.')).toBeVisible();
+
+  view.rerender(<Mirror src="plans/status" name="roadmap" />);
+  await expect.element(page.getByText('Mirror name not found.')).toBeVisible();
+  expect(statusProviders()).toHaveLength(1);
+
+  view.rerender(<Mirror src="plans/status" />);
+  await expect.element(askForName).toBeVisible();
+  expect(acquireLiveDocProvider('other/next', live.session).ok).toBe(true);
+});
+
 test('only a reader who can edit the document is told to remove some from it', async () => {
   fillTheLiveReferencePool();
   renderWithI18n(

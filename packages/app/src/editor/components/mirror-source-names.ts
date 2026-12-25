@@ -2,11 +2,11 @@ import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import { useOptionalPageList } from '@/components/PageListContext';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
 import { useLiveDoc } from './live-doc-pool.ts';
-import { mirrorSourcePath } from './mirror-source-pages.ts';
 import {
   type MdastNodeLike,
   type MdxJsxFlowElementLike,
   mirrorSourceNameOf,
+  mirrorSourcePath,
 } from './use-mirror-source.ts';
 
 export interface MirrorSourceEntry {
@@ -65,7 +65,7 @@ export function listMirrorSources(tree: MdastNodeLike): readonly MirrorSourceEnt
   return entries;
 }
 
-function mirrorSourcesIn(documentPath: string, markdown: string): MirrorSourceNames {
+export function mirrorSourcesIn(documentPath: string, markdown: string): MirrorSourceNames {
   let tree: MdastNodeLike;
   try {
     tree = getSharedMarkdownManager().parseToMdast(markdown) as MdastNodeLike;

@@ -757,15 +757,15 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
     category: 'content',
     icon: 'CopyPlus',
     description:
-      'A read-only copy of a MirrorSource block from another page. Its src is the page name, and its name is the block name.',
-    example: '<Mirror src="api-spec" name="auth-flow" />',
+      'A read-only copy of a MirrorSource block from another page. Its src is the page path, and its name is the block name.',
+    example: '<Mirror src="api-spec.md" name="auth-flow" />',
     props: [
       {
         name: 'src',
         type: 'string',
         required: true,
         description:
-          'The page that holds the MirrorSource block, as a path with no extension, such as `api-spec`.',
+          'The path of the page that holds the MirrorSource block, with its extension, such as `api-spec.md`.',
         autoFocus: true,
         documentPicker: true,
       },

@@ -8,6 +8,7 @@ import {
 } from '@inkeep/openknowledge-core/registry';
 import type { PropDef } from '@inkeep/openknowledge-core/registry/types';
 import { toDesktopAssetHref } from '@inkeep/openknowledge-core/utils/asset-href';
+import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { useEffect, useRef, useState } from 'react';
 import { useCollaborationSession } from '@/lib/collaboration-session-context';
 import { normalizeDocRelativeMediaRenderProps } from '../extensions/media-render-props.ts';
@@ -72,6 +73,13 @@ export function mirrorSourceNameOf(node: MdxJsxFlowElementLike): string {
   return mirrorSourceNameFromProps(values);
 }
 
+export function mirrorSourcePath(
+  src: string,
+  pages: ReadonlySet<string> | undefined,
+): string | undefined {
+  return src === '' || pages === undefined ? undefined : resolveName(pages, src);
+}
+
 export function findMirrorSource(tree: MdastNodeLike, name: string): MdxJsxFlowElementLike | null {
   if (tree.type === 'mdxJsxFlowElement') {
     const node = tree as MdxJsxFlowElementLike;
@@ -93,7 +101,15 @@ interface MdxJsxElementLike extends MdastNodeLike {
   attributes?: MdxJsxAttrLike[];
 }
 
-const HOST_PAGE_ATTRIBUTES = new Set(['style', 'class', 'classname', 'id', 'name']);
+const HOST_PAGE_ATTRIBUTES = new Set([
+  'style',
+  'class',
+  'classname',
+  'id',
+  'name',
+  'data-mirror-source-name',
+  'datamirrorsourcename',
+]);
 
 function isMdxJsxElement(node: MdastNodeLike): node is MdxJsxElementLike {
   return node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement';
@@ -219,10 +235,16 @@ export function useMirrorSource(src: string, name: string, retryToken = 0): Mirr
   const [status, setStatus] = useState<MirrorSourceStatus>({ kind: 'loading' });
   const nameRef = useRef(name);
   const recomputeRef = useRef<(() => void) | null>(null);
+  const hasName = name !== '';
+
+  useEffect(() => {
+    nameRef.current = name;
+    recomputeRef.current?.();
+  }, [name]);
 
   useEffect(() => {
     void retryToken;
-    if (!src) {
+    if (!src || !hasName) {
       setStatus({ kind: 'empty-props' });
       return;
     }
@@ -244,10 +266,6 @@ export function useMirrorSource(src: string, name: string, retryToken = 0): Mirr
 
     const recomputeNow = () => {
       const currentName = nameRef.current;
-      if (!currentName) {
-        setStatus({ kind: 'empty-props' });
-        return;
-      }
       const markdown = entry.ySource.toString();
       if (!markdown) {
         const synced = entry.synced;
@@ -327,12 +345,7 @@ export function useMirrorSource(src: string, name: string, retryToken = 0): Mirr
       recomputeRef.current = null;
       releaseLiveDocProvider(src, collaborationSession);
     };
-  }, [src, collaborationSession, acquireLiveDoc, retryToken]);
-
-  useEffect(() => {
-    nameRef.current = name;
-    recomputeRef.current?.();
-  }, [name]);
+  }, [src, hasName, collaborationSession, acquireLiveDoc, retryToken]);
 
   return status;
 }
