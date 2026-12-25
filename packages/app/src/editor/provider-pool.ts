@@ -2592,8 +2592,9 @@ export class ProviderPool {
       if (entry.kind === 'active' && this.entries.get(documentPath) === entry)
         this.runHeldWritesIfLocalEditsReachedServer(entry);
     };
+    const current = () => entry.kind === 'active' && this.entries.get(documentPath) === entry;
     const runReplay = async (): Promise<void> => {
-      if (entry.kind !== 'active' || this.entries.get(documentPath) !== entry) return;
+      if (!current()) return;
       const branch = UNKNOWN_BRANCH_SENTINEL;
 
       let source: { delta: Uint8Array; fullState: Uint8Array | null; requireSameLineage?: boolean };
@@ -2629,6 +2630,7 @@ export class ProviderPool {
         } finally {
           delete entry.replayLookup;
         }
+        if (!current()) return;
       }
 
       const expected: ReplayOutboxEntry | undefined =
@@ -2691,7 +2693,9 @@ export class ProviderPool {
           } catch (error) {
             if (source.requireSameLineage) throw error;
           }
-          if (decoded)
+          if (decoded) {
+            const typed = selectionFromDelta(scratch, source.delta, document);
+            if (source.requireSameLineage) Y.applyUpdate(document, source.delta, TAB_REPLAY_ORIGIN);
             replayBackups = await preserveDocument(
               this.recoveryScope(),
               documentPath,
@@ -2701,8 +2705,9 @@ export class ProviderPool {
               undefined,
               false,
               undefined,
-              selectionFromDelta(scratch, source.delta, document),
+              typed,
             );
+          }
         } finally {
           scratch.destroy();
         }
@@ -2727,7 +2732,6 @@ export class ProviderPool {
       const replayIsIdempotent = source.requireSameLineage === true;
       let rowLeft = false;
       if (tokenBacked) {
-        const current = () => entry.kind === 'active' && this.entries.get(documentPath) === entry;
         const claimFailed = (err: unknown) =>
           this.emitStructuredClientRecoveryEvent({
             event: 'ok-buffer-replay-outbox-consume-failed',
@@ -2917,7 +2921,14 @@ export class ProviderPool {
       transaction: Y.Transaction,
     ): void => {
       if (transaction.local) localRevision += 1;
-      if (origin !== provider && !transaction.local && incomingServerDoc !== null) {
+      if (origin === TAB_REPLAY_ORIGIN && entry.kind === 'active')
+        entry.replayAwaitingReceipt = true;
+      if (
+        origin !== provider &&
+        origin !== TAB_REPLAY_ORIGIN &&
+        !transaction.local &&
+        incomingServerDoc !== null
+      ) {
         const hydrated = Y.decodeUpdate(update);
         if (
           hydrated.structs.some((struct) => struct.id.client !== provider.document.clientID) ||
@@ -2931,7 +2942,6 @@ export class ProviderPool {
     provider.document.on('update', onDocumentUpdate);
     const markUnsentDeletions = (transaction: Y.Transaction): void => {
       if (transaction.origin === provider || entry.kind !== 'active') return;
-      if (transaction.origin === TAB_REPLAY_ORIGIN) entry.replayAwaitingReceipt = true;
       entry.deletionReceipts ??= new DocumentDeletionReceipts();
       entry.deletionReceipts.record(transaction);
     };

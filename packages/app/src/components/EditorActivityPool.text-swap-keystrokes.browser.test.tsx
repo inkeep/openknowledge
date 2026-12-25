@@ -39,8 +39,13 @@ vi.mock('./PageListContext', () => ({
 const { EditorActivityPool } = await import('./EditorActivityPool');
 const { ConflictsProvider } = await import('@/hooks/use-conflicts');
 const { __resetRenameSnapshotStore, __resetCacheForTests } = await import('@/editor/editor-cache');
-const { beginDomOwnedRenameFocus, cancelRenameFocusIntent, clearRenameFocusIdentity } =
-  await import('@/editor/rename-focus-intent');
+const {
+  beginDomOwnedRenameFocus,
+  beginExplicitRenameFocus,
+  cancelRenameFocusIntent,
+  clearRenameFocusIdentity,
+  resolveExplicitRenameFocus,
+} = await import('@/editor/rename-focus-intent');
 
 const OPEN_DOC = 'config.json';
 const RENAMED_DOC = 'settings/config.json';
@@ -212,6 +217,24 @@ describe('keys typed while an open text document is renamed', () => {
       expect(view).not.toBe(openView);
       return view;
     });
+    await waitFor(() => expect(renamedView.contentDOM.contains(document.activeElement)).toBe(true));
+    expect(renamedView.state.selection.main.head).toBe(5);
+  });
+
+  test('the renamed editor has the caret of the open one when the answer to the rename comes after that one has closed', async () => {
+    const { view: openView } = await focusedOpenEditor();
+    beginExplicitRenameFocus(OPEN_DOC);
+    openView.dispatch({ selection: EditorSelection.cursor(5) });
+
+    beginDomOwnedRenameFocus(OPEN_DOC, RENAMED_DOC);
+    poolEntries.splice(0, 1);
+    await rerenderPool(pool(RENAMED_DOC));
+    await waitFor(() => expect(textEditors()).toHaveLength(0));
+    resolveExplicitRenameFocus([{ fromPath: OPEN_DOC, toPath: RENAMED_DOC }]);
+    poolEntries.push(makeEntry(RENAMED_DOC));
+    await rerenderPool(pool(RENAMED_DOC));
+
+    const renamedView = await onlyTextEditor();
     await waitFor(() => expect(renamedView.contentDOM.contains(document.activeElement)).toBe(true));
     expect(renamedView.state.selection.main.head).toBe(5);
   });

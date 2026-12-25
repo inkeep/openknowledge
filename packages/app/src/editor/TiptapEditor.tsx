@@ -156,6 +156,7 @@ import { replaceNodeViewsWithPlaceholders } from './utils/draw-placeholders';
 import { editorVisibleBand } from './utils/editor-visible-region';
 import { getEditorView } from './utils/get-editor-view';
 import { walkCurrencyExtension } from './walk-currency-extension';
+import { positionsAt } from './ysync-positions';
 
 function renderCursor(user: RemoteCursorUser, clientId: number): RemoteCaretElements {
   const caret = document.createElement('span');
@@ -974,12 +975,13 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       if (selection) {
         try {
           const docSize = editor.state.doc.content.size;
+          const found = positionsAt(editor.state, selection.place);
           if (selection.type === 'text') {
-            const anchor = Math.max(0, Math.min(selection.anchor, docSize));
-            const head = Math.max(0, Math.min(selection.head, docSize));
+            const anchor = found?.anchor ?? Math.max(0, Math.min(selection.anchor, docSize));
+            const head = found?.head ?? Math.max(0, Math.min(selection.head, docSize));
             editor.commands.setTextSelection({ from: anchor, to: head });
           } else {
-            const from = Math.max(0, Math.min(selection.from, docSize));
+            const from = found?.anchor ?? Math.max(0, Math.min(selection.from, docSize));
             editor.commands.setNodeSelection(from);
           }
         } catch (err) {

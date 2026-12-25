@@ -5,6 +5,7 @@ import {
   EditorSelection,
   EditorState,
   type Extension,
+  Facet,
   Prec,
   type Range,
   type SelectionRange,
@@ -28,6 +29,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { bindCaretName } from '@/editor/cursor-label-visibility';
 import { readRelativePosition } from '@/editor/peer-relative-position';
+import type { SelectionPlace } from '@/editor/ysync-positions';
 import { presenceFallbackRole } from '@/presence/use-presence-name';
 
 type SourceFormat = 'text' | 'markdown';
@@ -199,6 +201,32 @@ class TextSourceBinding {
 }
 
 const sourceSyncAnnotation = Annotation.define<TextSourceBinding>();
+
+const sourceBinding = Facet.define<TextSourceBinding, TextSourceBinding | null>({
+  combine: (bindings) => bindings[0] ?? null,
+});
+
+export function sourceSelectionPlace(view: EditorView): SelectionPlace | null {
+  const binding = view.state.facet(sourceBinding);
+  if (binding === null) return null;
+  const { empty, from, anchor, head, assoc } = view.state.selection.main;
+  const sideOf = (position: number) => {
+    if (position === view.state.doc.length) return -1;
+    if (empty) return assoc;
+    return position === from ? 1 : -1;
+  };
+  return {
+    anchor: binding.relativePosition(anchor, sideOf(anchor)),
+    head: binding.relativePosition(head, sideOf(head)),
+  };
+}
+
+export function sourcePositionsAt(
+  view: EditorView,
+  place: SelectionPlace,
+): { readonly anchor: number; readonly head: number } | null {
+  return view.state.facet(sourceBinding)?.editorRangeOf(place) ?? null;
+}
 
 interface Splice {
   readonly rawFrom: number;
@@ -767,7 +795,10 @@ export function markdownSourceCollab(ytext: Y.Text, undoManager: Y.UndoManager):
 
 function sourceCollab(binding: TextSourceBinding, awareness: Awareness | null): Extension {
   const { undoManager } = binding;
-  const extensions: Extension[] = [ViewPlugin.define((view) => new TextSourceSync(view, binding))];
+  const extensions: Extension[] = [
+    sourceBinding.of(binding),
+    ViewPlugin.define((view) => new TextSourceSync(view, binding)),
+  ];
   if (binding.format === 'markdown') extensions.push(markdownProjection(binding));
   if (awareness) {
     extensions.push(

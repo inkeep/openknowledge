@@ -1,9 +1,15 @@
 import type { EditorView } from '@codemirror/view';
 import type { FullPageCmHost } from './document-scrollports';
 import type { HeldInput } from './rename-focus-held-input';
+import type { SelectionPlace } from './ysync-positions';
 
 export interface FullPageCmCommands {
   replayHeldInput(view: EditorView, input: readonly HeldInput[]): void;
+  selectionPlace(view: EditorView): SelectionPlace | null;
+  positionsAt(
+    view: EditorView,
+    place: SelectionPlace,
+  ): { readonly anchor: number; readonly head: number } | null;
   revealRange(view: EditorView, range: { from: number; to: number } | null): void;
   formatJson(view: EditorView): 'formatted' | 'invalid';
   openFind(view: EditorView): void;

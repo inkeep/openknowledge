@@ -3619,7 +3619,7 @@ async function deviceHomeReplayPage(
   });
   server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'initial-lineage');
   serverSource.insert(0, original);
-  async function saveRestartEdit(edit: (source: Y.Text) => void) {
+  async function saveRestartEdit(edit: (source: Y.Text) => void, requireSameLineage = false) {
     Y.applyUpdate(edited, Y.encodeStateAsUpdate(server));
     edit(edited.getText('source'));
     await captureRestartEdits(
@@ -3630,6 +3630,7 @@ async function deviceHomeReplayPage(
       edited,
       Y.encodeStateVector(server),
       1024 * 1024,
+      requireSameLineage,
     );
     const saved = await readReplayOutboxEntry(key);
     if (saved === null) throw new Error('Expected a durable restart edit');
@@ -5226,6 +5227,45 @@ test('Home retries a buffered saved edit whose claim failed, and leaves once it 
     claims.mockRestore();
   }
 });
+
+test.for([
+  { server: 'has confirmed the replayed edit, and leaves', confirms: true },
+  { server: 'has not confirmed the replayed edit, and stays', confirms: false },
+])(
+  'Home is asked for with typing the server never got, while it $server',
+  async ({ confirms }, { signal }) => {
+    const { brainPath, key, location, opened, saveRestartEdit, homeAction } =
+      await deviceHomeReplayPage('saved page', false);
+    await saveRestartEdit((source) => source.insert(source.length, ', a queued edit'), true);
+    const save = recoveredEdits.saveRecoveredEdit;
+    const saving = Promise.withResolvers<void>();
+    const canBeSaved = Promise.withResolvers<void>();
+    homeCleanup.push(() => canBeSaved.resolve());
+    vi.spyOn(recoveredEdits, 'saveRecoveredEdit').mockImplementationOnce(async (...copy) => {
+      saving.resolve();
+      await canBeSaved.promise;
+      return save(...copy);
+    });
+
+    opened.pool.setExpectedServerInstanceId('server-one');
+    opened.sync();
+    await saving.promise;
+    const source = opened.entry.provider.document.getText('source');
+    expect(source.toString()).toBe('saved page, a queued edit');
+    if (confirms) opened.acknowledgeUpdates();
+    source.insert(source.length, ', typed since');
+    canBeSaved.resolve();
+    await waitForPageReplay(opened.pool, signal);
+    await homeAction(() => {})();
+
+    expect(location.pathname).toBe(confirms ? '/this-device/' : brainPath);
+    const stored = await readStoredDocument(key);
+    expect(stored?.document.getText('source').toString()).toBe(
+      'saved page, a queued edit, typed since',
+    );
+    stored?.document.destroy();
+  },
+);
 
 interface StalledReplayClaim {
   readonly claim: Promise<ReplayClaimResult>;

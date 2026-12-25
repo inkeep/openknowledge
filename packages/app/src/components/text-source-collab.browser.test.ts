@@ -8,7 +8,13 @@ import { revealCaretLabels } from '@/editor/cursor-label-visibility';
 import { i18n } from '@/lib/i18n';
 import russian from '@/locales/ru/messages.json';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
-import { editorTextForSource, markdownSourceCollab, textSourceCollab } from './text-source-collab';
+import {
+  editorTextForSource,
+  markdownSourceCollab,
+  sourcePositionsAt,
+  sourceSelectionPlace,
+  textSourceCollab,
+} from './text-source-collab';
 
 withAppStylesheet();
 
@@ -177,6 +183,71 @@ test.for(['text', 'markdown'] as const)(
     expect(view.state.doc.toString()).toBe(rewritten);
     expect(view.state.selection.main.head).toBe(rewritten.indexOf(reading) + 4);
     expect(drawnLine.isConnected).toBe(true);
+  },
+);
+
+function selectionDrawnIn(drawing: string) {
+  const anchor = drawing.search(/[[|]/);
+  const head = drawing.includes(']') ? drawing.indexOf(']') - 1 : anchor;
+  return { text: drawing.replace(/[[\]|]/g, ''), anchor, head };
+}
+
+test.for(
+  (['text', 'markdown'] as const).flatMap(
+    (format) =>
+      [
+        {
+          format,
+          what: 'a caret at the end of the text',
+          before: 'one two|',
+          added: [[7, ' more']],
+          after: 'one two| more',
+        },
+        {
+          format,
+          what: 'a selection up to the end of the text',
+          before: 'one [two]',
+          added: [[7, ' more']],
+          after: 'one [two] more',
+        },
+        {
+          format,
+          what: 'a caret at the start of a line',
+          before: 'one\n|two',
+          added: [[4, 'more\n']],
+          after: 'one\nmore\n|two',
+        },
+        {
+          format,
+          what: 'a selected line',
+          before: 'one\n[two]\nend',
+          added: [
+            [7, ' more'],
+            [4, 'more\n'],
+          ],
+          after: 'one\nmore\n[two] more\nend',
+        },
+      ] as const,
+  ),
+)(
+  'the place of $what stays with its own text when a peer adds more right beside it ($format)',
+  ({ format, before, added, after }) => {
+    const { text, anchor, head } = selectionDrawnIn(before);
+    const { view, peerText } = mountTextEditor(text, format);
+    const selection =
+      anchor === head ? EditorSelection.cursor(head, 1) : EditorSelection.range(anchor, head);
+    view.dispatch({ selection });
+    const place = sourceSelectionPlace(view);
+    assert(place);
+
+    for (const [index, more] of added) peerText.insert(index, more);
+
+    const expected = selectionDrawnIn(after);
+    expect(view.state.doc.toString()).toBe(expected.text);
+    expect(sourcePositionsAt(view, place)).toMatchObject({
+      anchor: expected.anchor,
+      head: expected.head,
+    });
   },
 );
 

@@ -5,7 +5,10 @@ import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { cleanup } from '@testing-library/react';
 import { afterEach, expect, onTestFinished } from 'vitest';
 import { page, server } from 'vitest/browser';
-import { brainDocumentSocket } from '@/cloud-web/desktop-window/brain-document-socket.test-helper';
+import {
+  brainDocumentSocket,
+  servedDocuments,
+} from '@/cloud-web/desktop-window/brain-document-socket.test-helper';
 import {
   BRAIN_SERVER,
   serveBrainToThePage,
@@ -145,11 +148,17 @@ export async function openBrainWindow(options: BrainWindowOptions) {
     [...options.documents.map((path) => documentItem(path)), ...(options.items ?? [])],
     seededText,
   );
+  const served = servedDocuments();
   const brain = {
     agentThreads: threadServer !== undefined,
     files,
     trashRetentionDays: options.trashRetentionDays,
-    WebSocket: brainDocumentSocket((path) => files.textOf(path) ?? '', undefined, files.idAt),
+    WebSocket: brainDocumentSocket(
+      (path) => files.textOf(path) ?? '',
+      undefined,
+      files.idAt,
+      served,
+    ),
     ...(threadServer === undefined ? {} : { ThreadWebSocket: threadServer.WebSocket }),
     answer: (url: URL) => {
       if (/^\/v1\/brains\/[^/]+$/.test(url.pathname))
@@ -236,5 +245,5 @@ export async function openBrainWindow(options: BrainWindowOptions) {
   await opened.shownAt(brainPath);
   await expect.element(page.getByRole('treeitem', { name: first, exact: true })).toBeVisible();
   openingCompleted = true;
-  return { ...opened, files };
+  return { ...opened, files, served };
 }

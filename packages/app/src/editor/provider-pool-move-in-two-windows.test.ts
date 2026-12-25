@@ -666,6 +666,78 @@ describe.each<Host>(['desktop', 'cloud'])('a page open in two windows is moved, 
     expect(timesInThePage).toBeGreaterThan(0);
   });
 
+  test.each([
+    { server: 'the server never got it', gotIt: false },
+    { server: 'the server got it', gotIt: true },
+  ])(
+    'typing is in the page at the new place before its safety copy is saved, and stands there once after a crash right then, $server',
+    async ({ gotIt }) => {
+      const stage = stageWithPage(host);
+      const window = stage.window();
+      await window.open(stage.from);
+      await window.type(stage.from, 'TYPED BEFORE THE MOVE\n');
+      stage.moveOnServer();
+      await window.followMove();
+      const saving = window.stopBefore((steps) => steps.at(-1) === 'open the recovery copies');
+      void window.open(stage.to);
+      await saving.reached;
+      expect(linesOf(window.text(stage.to))).toEqual(pageWith('TYPED BEFORE THE MOVE'));
+      if (gotIt) stage.takeTypingFrom(window);
+      crash(window);
+
+      expect(await whatALaterWindowFinds(stage)).toEqual({
+        page: pageWith('TYPED BEFORE THE MOVE'),
+        recoveryCopies: [],
+        atTheOldPlace: NOTHING,
+      });
+    },
+  );
+
+  test('a page that is closed while it looks up its queued typing takes none of it, and the typing waits for the next window', async () => {
+    const stage = stageWithPage(host);
+    const typing = stage.window();
+    await typing.open(stage.from);
+    await typing.type(stage.from, 'TYPED BEFORE THE MOVE\n');
+    stage.moveOnServer();
+    await typing.followMove();
+    crash(typing);
+    const window = stage.window();
+    const lookingUp = window.stopBefore(
+      (steps) => steps.at(-1) === 'open the queue at the new place',
+    );
+    void window.open(stage.to);
+    await lookingUp.reached;
+    const { document } = window.entry(stage.to).provider;
+    await window.closeTab(stage.to);
+    lookingUp.goOn();
+    await stage.answer(window);
+
+    expect(linesOf(document.getText('source').toString())).toEqual(pageWith());
+    expect(await whatALaterWindowFinds(stage)).toEqual({
+      page: pageWith('TYPED BEFORE THE MOVE'),
+      recoveryCopies: [],
+      atTheOldPlace: NOTHING,
+    });
+  });
+
+  test('typing that was taken back after the move leaves nothing to offer when the server makes the page anew', async () => {
+    const stage = stageWithPage(host);
+    const window = stage.window();
+    await window.open(stage.from);
+    await window.type(stage.from, 'TYPED BEFORE THE MOVE\n');
+    stage.moveOnServer();
+    await followAndOpen(window, stage);
+    await window.takeBack(stage.to, 'TYPED BEFORE THE MOVE\n');
+    crash(window);
+    stage.serve(stage.to, 'made anew\n', 'another lineage');
+
+    expect(await whatALaterWindowFinds(stage)).toEqual({
+      page: ['made anew'],
+      recoveryCopies: [],
+      atTheOldPlace: NOTHING,
+    });
+  });
+
   test('typing that goes on in a page that never loaded is offered once, wherever its move has got to', async () => {
     for (let step = 1; ; step += 1) {
       const stage = stageWithPage(host);

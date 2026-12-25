@@ -5,6 +5,7 @@ import { userEvent } from 'vitest/browser';
 import { registerEditor, unregisterEditor } from './active-editor';
 import {
   beginDomOwnedRenameFocus,
+  beginExplicitRenameFocus,
   cancelRenameFocusIntent,
   claimRenameFocus,
   clearRenameFocusIdentity,
@@ -178,6 +179,28 @@ describe('keys typed while a visual-editor document swaps to its renamed documen
       original.destroy();
     },
   );
+
+  test('keys typed after one’s own rename has landed, with its answer still on the way, go to the renamed editor', async () => {
+    const source = mountEditor('old', '<p>old</p>');
+    publishRenameFocusIdentity({ documentPath: 'old', mode: 'wysiwyg' });
+    beginExplicitRenameFocus('old');
+    focusAtEnd(source);
+    await userEvent.keyboard('a');
+
+    beginDomOwnedRenameFocus('old', 'new');
+    await userEvent.keyboard('b');
+    destroyEditor('old');
+    await userEvent.keyboard('c');
+
+    const destination = mountEditor('new', '<p>olda</p>');
+    destination.commands.setTextSelection(destination.state.doc.content.size - 1);
+    publishRenameFocusIdentity({ documentPath: 'new', mode: 'wysiwyg' });
+    claimRenameFocus('new', 'wysiwyg', true, {}, destination.view.dom, true, () =>
+      destination.view.focus(),
+    );
+
+    expect(destination.getHTML()).toBe('<p>oldabc</p>');
+  });
 
   test('keys held for a swap the member abandons land in the renamed editor once it mounts', async () => {
     const source = mountEditor('old', '<p>old</p>');

@@ -31,6 +31,29 @@ export function toAbsolutePosition(sync: YSyncPositions, pos: RelativePosition):
   return relativePositionToAbsolutePosition(sync.doc, sync.type, pos, sync.binding.mapping);
 }
 
+export interface SelectionPlace {
+  readonly anchor: RelativePosition;
+  readonly head: RelativePosition;
+}
+
+export function selectionPlace(state: EditorState): SelectionPlace | undefined {
+  const sync = ySyncPositions(state);
+  if (sync === null) return undefined;
+  const { anchor, head } = state.selection;
+  return { anchor: toRelativePosition(sync, anchor), head: toRelativePosition(sync, head) };
+}
+
+export function positionsAt(
+  state: EditorState,
+  place: SelectionPlace | undefined,
+): { readonly anchor: number; readonly head: number } | null {
+  const sync = ySyncPositions(state);
+  if (sync === null || place === undefined) return null;
+  const anchor = toAbsolutePosition(sync, place.anchor);
+  const head = toAbsolutePosition(sync, place.head);
+  return anchor === null || head === null ? null : { anchor, head };
+}
+
 export function beforeAnchoredItem(pos: RelativePosition): RelativePosition | null {
   return pos.item === null ? null : new RelativePosition(pos.type, pos.tname, pos.item, 0);
 }

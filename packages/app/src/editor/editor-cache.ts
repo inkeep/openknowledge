@@ -40,6 +40,7 @@ import {
   scrollSuppressionHolder,
 } from './scroll-restore-coordination';
 import { pageHtml } from './utils/page-serializer';
+import { type SelectionPlace, selectionPlace } from './ysync-positions';
 
 export function readEditorUndoManager(editor: Editor): { restore?: unknown } | null {
   try {
@@ -149,9 +150,10 @@ const cmCache = new Map<string, CmCacheEntry>();
 
 registerEditorCountsForDiagnostics(() => ({ visual: tiptapCache.size, source: cmCache.size }));
 
-export type RenameSelectionJSON =
+export type RenameSelectionJSON = (
   | { type: 'text'; anchor: number; head: number }
-  | { type: 'node'; from: number };
+  | { type: 'node'; from: number }
+) & { place?: SelectionPlace };
 
 export interface RenameSnapshot {
   html: string;
@@ -239,11 +241,12 @@ function readActiveScrollTop(): number {
 function captureSelection(editor: Editor): RenameSelectionJSON | null {
   try {
     const sel = editor.state.selection;
+    const place = selectionPlace(editor.state);
     if (sel instanceof TextSelection) {
-      return { type: 'text', anchor: sel.anchor, head: sel.head };
+      return { type: 'text', anchor: sel.anchor, head: sel.head, place };
     }
     if (sel instanceof NodeSelection) {
-      return { type: 'node', from: sel.from };
+      return { type: 'node', from: sel.from, place };
     }
     return null;
   } catch (err) {

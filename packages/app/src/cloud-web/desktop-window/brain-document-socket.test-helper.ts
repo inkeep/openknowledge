@@ -2,13 +2,14 @@ import { MessageType } from '@hocuspocus/provider';
 import {
   LIFECYCLE_ROOT,
   LINEAGE_DOC_ID_KEY,
+  LINEAGE_EPOCH_KEY,
   MarkdownManager,
   parsedBodyOf,
   sharedExtensions,
 } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
 import { updateYFragment } from '@tiptap/y-tiptap';
-import { createDecoder, readVarString, readVarUint } from 'lib0/decoding';
+import { createDecoder, peekVarUint, readVarString, readVarUint } from 'lib0/decoding';
 import {
   createEncoder,
   toUint8Array,
@@ -27,13 +28,26 @@ const markdown = new MarkdownManager({
 });
 const schema = getSchema(sharedExtensions);
 
+export interface ServedDocuments {
+  readonly documents: Map<string, Y.Doc>;
+  receivesTyping: boolean;
+  stampsLineage: boolean;
+}
+
+export const servedDocuments = (): ServedDocuments => ({
+  documents: new Map(),
+  receivesTyping: true,
+  stampsLineage: false,
+});
+
 export function brainDocumentSocket(
   text: string | ((documentPath: string) => string),
   onOpen: (socket: FakeCollabSocket) => void = () => {},
   idAt: (documentPath: string) => string | undefined = () => undefined,
+  served = servedDocuments(),
 ): typeof WebSocket {
+  const { documents } = served;
   const sockets: FakeCollabSocket[] = [];
-  const documents = new Map<string, Y.Doc>();
   onTestFinished(() => {
     for (const socket of sockets) socket.close();
     for (const document of documents.values()) document.destroy();
@@ -62,6 +76,7 @@ export function brainDocumentSocket(
         writeVarUint(encoder, 2);
         writeVarString(encoder, 'read-write');
       } else if (kind === MessageType.Sync) {
+        if (!served.receivesTyping && peekVarUint(decoder) !== messageYjsSyncStep1) return;
         const [documentPath = ''] = routingKey.split('\u0000', 1);
         const id = idAt(documentPath);
         const page = id ?? documentPath;
@@ -77,6 +92,8 @@ export function brainDocumentSocket(
           );
           document.getText('source').insert(0, body);
           if (id !== undefined) document.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, id);
+          if (served.stampsLineage)
+            document.getMap(LIFECYCLE_ROOT).set(LINEAGE_EPOCH_KEY, crypto.randomUUID());
           documents.set(page, document);
         }
         const syncKind = readSyncMessage(decoder, encoder, document, this);

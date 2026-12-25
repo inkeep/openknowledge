@@ -5,6 +5,7 @@ import { getEditorForDoc } from './active-editor';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
 import { type HeldInput, heldKeyInput, replayIntoProseMirror } from './rename-focus-held-input';
 import { getEditorView } from './utils/get-editor-view';
+import type { SelectionPlace } from './ysync-positions';
 
 export type RenameFocusMode = 'wysiwyg' | 'source' | 'text';
 
@@ -17,7 +18,7 @@ type FocusIntent = {
   sourceMode: RenameFocusMode | null;
   reason: 'dom-owner' | 'explicit-ui';
   actionInFlight: boolean;
-  sourceSelection: { anchor: number; head: number } | null;
+  sourceSelection: { anchor: number; head: number; place: SelectionPlace | null } | null;
   sourceDom: HTMLElement | null;
   unsubscribeRoute: () => void;
 };
@@ -60,18 +61,22 @@ function containsFocus(documentPath: string, mode: RenameFocusMode): boolean {
 
 function captureSourceSelection(
   documentPath: string,
-  mode: RenameFocusMode,
+  mode: RenameFocusMode | null,
 ): FocusIntent['sourceSelection'] {
-  const selection = codeMirrorEntry(documentPath, mode)?.view.state.selection.main;
-  return selection ? { anchor: selection.anchor, head: selection.head } : null;
+  const entry = codeMirrorEntry(documentPath, mode);
+  if (entry === null) return null;
+  const { anchor, head } = entry.view.state.selection.main;
+  return { anchor, head, place: entry.commands?.selectionPlace(entry.view) ?? null };
 }
 
 function restoreSourceSelection(intent: FocusIntent, target: HTMLElement): void {
   if (!intent.toDocumentPath || !intent.sourceSelection) return;
-  const view = codeMirrorEntry(intent.toDocumentPath, intent.mode)?.view;
-  if (!view || view.contentDOM !== target) return;
-  const length = view.state.doc.length;
-  const { anchor, head } = intent.sourceSelection;
+  const entry = codeMirrorEntry(intent.toDocumentPath, intent.mode);
+  if (entry?.view.contentDOM !== target) return;
+  const { view, commands } = entry;
+  const { place, ...numbers } = intent.sourceSelection;
+  const { anchor, head } = (place && commands?.positionsAt(view, place)) ?? numbers;
+  const { length } = view.state.doc;
   view.dispatch({
     selection: {
       anchor: Math.max(0, Math.min(anchor, length)),
@@ -123,7 +128,7 @@ function deliverOrphanedInput(documentPath: string, mode: RenameFocusMode): void
 }
 
 function holdsInputFor(target: EventTarget | null): boolean {
-  if (!pending?.toDocumentPath || pending.actionInFlight || pending.mode === null) return false;
+  if (!pending?.toDocumentPath || pending.mode === null) return false;
   if (target === document.body || target === document.documentElement) return true;
   return target instanceof Node && !!pending.sourceDom?.contains(target);
 }
@@ -292,12 +297,21 @@ export function clearRenameFocusIdentity(): void {
   cancelRenameFocusIntent();
 }
 
+function landedAt(intent: FocusIntent, toDocumentPath: string): FocusIntent {
+  return {
+    ...intent,
+    toDocumentPath,
+    sourceSelection:
+      captureSourceSelection(intent.fromDocumentPath, intent.mode) ?? intent.sourceSelection,
+  };
+}
+
 export function beginDomOwnedRenameFocus(
   fromDocumentPath: string,
   toDocumentPath: string,
 ): number | null {
   if (pending?.reason === 'explicit-ui' && pending.fromDocumentPath === fromDocumentPath) {
-    pending = { ...pending, toDocumentPath };
+    pending = landedAt(pending, toDocumentPath);
     return pending.generation;
   }
   cancelRenameFocusIntent();
@@ -336,10 +350,7 @@ export function beginExplicitRenameFocus(
     sourceMode: activeIdentity?.mode ?? null,
     reason: 'explicit-ui',
     actionInFlight: true,
-    sourceSelection:
-      targetMode === undefined && mode !== null
-        ? captureSourceSelection(fromDocumentPath, mode)
-        : null,
+    sourceSelection: null,
   });
 }
 
@@ -354,7 +365,7 @@ export function resolveExplicitRenameFocus(
     cancelRenameFocusIntent();
     return;
   }
-  pending = { ...pending, toDocumentPath: target, actionInFlight: false };
+  pending = { ...landedAt(pending, target), actionInFlight: false };
 }
 
 export function claimRenameFocus(

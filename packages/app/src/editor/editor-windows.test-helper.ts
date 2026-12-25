@@ -205,8 +205,21 @@ class EditorWindow {
     await storageAtRest();
   }
 
+  async takeBack(path: string, text: string): Promise<void> {
+    this.act(() => {
+      const source = this.entry(path).provider.document.getText('source');
+      source.delete(source.toString().indexOf(text), text.length);
+    });
+    await storageAtRest();
+  }
+
   async hide(): Promise<void> {
     this.act(() => this.pool.flushOnHide());
+    await storageAtRest();
+  }
+
+  async closeTab(path: string): Promise<void> {
+    this.act(() => this.pool.closeTab(path));
     await storageAtRest();
   }
 
@@ -367,6 +380,11 @@ export class EditorStage {
     const page = this.servedAt(from);
     this.served.delete(from);
     this.served.set(to, page);
+  }
+
+  takeTypingFrom(window: EditorWindow, path = this.to): void {
+    const { document } = window.entry(path).provider;
+    Y.applyUpdate(this.servedAt(path), Y.encodeStateAsUpdate(document));
   }
 
   private servedAt(path: string): Y.Doc {
