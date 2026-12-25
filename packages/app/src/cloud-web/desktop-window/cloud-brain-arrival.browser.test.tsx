@@ -530,11 +530,10 @@ test('a brain that could not read the account opens when the account read later 
   await screen.findByRole('heading', { name: "Your account couldn't be loaded." });
   endpointAnswerReadableAccount(window.endpoint);
   await expect
-    .poll(() => {
-      window.endpoint.sendEvent('account');
-      return desktopWindowRouter().state.resolvedLocation?.pathname;
-    })
-    .toBe('/acme/team-plans/');
+    .poll(() => window.endpoint.connections.some(({ state }) => state === 'open'))
+    .toBe(true);
+  window.endpoint.sendEvent('account');
+  await window.shownAt('/acme/team-plans/');
 });
 
 test('a brain that could not read the account opens when the background process comes back while an account retry is still reading', async () => {

@@ -212,9 +212,9 @@ async function openAt(path: string, prepare = signedIn) {
     startTarget: pageAt(path),
     prepare,
   });
-  await expect.poll(addressShown).toBe(path);
   const { pathname } = new URL(path, DESKTOP_CLOUD_SERVER);
   await window.shownAt(pathname);
+  await expect.poll(addressShown).toBe(path);
   const brainPath = pathname.split('/').slice(0, 3).join('/');
   await expect.poll(() => getBrainScope().brainPath).toBe(brainPath);
   return window;
@@ -516,7 +516,9 @@ test('a window opened for the web address of a file whose lookup refuses never t
     },
   });
 
-  expect(await screen.findByRole('heading', { name: "This page isn't available" })).toBeTruthy();
+  await expect
+    .element(page.getByRole('heading', { name: "This page isn't available", exact: true }))
+    .toBeVisible();
   await expect.poll(() => window.bridge.requests.reports.at(-1)?.view.kind).toBe('other');
   expect(shownBrainPaths(window)).toEqual([]);
 });
@@ -1362,6 +1364,7 @@ test('a page link whose destination answer never stays current gives up after th
 
   window.bridge.sendTarget(pageAt(LAUNCH));
 
+  await expect.poll(() => destinationReads).toBe(3);
   expect(await screen.findByText(exactTextContent("Couldn't open team-plans"))).toBeTruthy();
   expect(destinationReads).toBe(3);
   expect(hasPendingCloudUploads()).toBe(true);

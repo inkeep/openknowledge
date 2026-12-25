@@ -120,7 +120,7 @@ test('on a phone-width screen with many workspaces, Join or create workspace is 
   const drawer = await screen.findByRole('dialog', { name: 'Workspace' });
   await waitFor(() => expect(drawer.getBoundingClientRect().left).toBe(0));
 
-  await userEvent.click(within(drawer).getByRole('button', { name: TRIGGER }));
+  await userEvent.click(await within(drawer).findByRole('button', { name: TRIGGER }));
   const menu = await openedMenu();
 
   await waitFor(() => {

@@ -110,6 +110,12 @@ function openAddress(address: string) {
   return router;
 }
 
+async function advanceWorkspaceRetry() {
+  const { queryKey } = shellQueries(SETTINGS_API_ACCOUNT.id).workspaces();
+  await vi.waitFor(() => expect(queryClient.getQueryState(queryKey)?.fetchFailureCount).toBe(1));
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+}
+
 function shownPage(): HTMLElement {
   const page = document.querySelector<HTMLElement>('[data-slot="shell-page"]');
   if (page === null) throw new Error('no page is shown');
@@ -275,7 +281,7 @@ describe('a workspace opened by its id', () => {
         fake.failNext('workspaces.list', { status: 503 });
         fake.failNext('workspaces.list', { status: 503 });
         await act(() => vi.advanceTimersByTimeAsync(2_000));
-        await act(() => vi.advanceTimersByTimeAsync(1_000));
+        await advanceWorkspaceRetry();
       }
 
       await vi.waitFor(() =>
@@ -314,7 +320,7 @@ describe('a workspace opened by its id', () => {
     fake.failNext('workspaces.list', { status: 503 });
     fake.failNext('workspaces.list', { status: 503 });
     await act(() => vi.advanceTimersByTimeAsync(2_000));
-    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    await advanceWorkspaceRetry();
     await vi.waitFor(() =>
       expect(
         screen.getByRole('heading', { name: "Your workspaces couldn't be loaded." }),
@@ -377,7 +383,7 @@ describe('a workspace opened by its id', () => {
         retry.focus();
         await userEvent.keyboard('{Enter}');
       } else await act(() => vi.advanceTimersByTimeAsync(2_000));
-      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      await advanceWorkspaceRetry();
       await vi.waitFor(() =>
         expect(
           screen.getByRole('heading', { name: "Your workspaces couldn't be loaded." }),
