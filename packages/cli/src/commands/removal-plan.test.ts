@@ -286,6 +286,7 @@ describe('buildUninstallPlan ordering', () => {
         '/Users/x/Library/Application Support/OpenKnowledge',
         '/Users/x/Library/Application Support/Open Knowledge',
         `/Users/x/Library/Caches/${DESKTOP_UPDATER_CACHE_DIR_NAME}`,
+        '/Users/x/Library/Caches/openknowledge/node-compile-cache',
       ],
     },
     {
@@ -304,7 +305,11 @@ describe('buildUninstallPlan ordering', () => {
       platform: 'linux' as const,
       home: '/home/x',
       env: { XDG_CONFIG_HOME: '/xdg/config', XDG_CACHE_HOME: '/xdg/cache' },
-      expected: ['/xdg/config/OpenKnowledge', `/xdg/cache/${DESKTOP_UPDATER_CACHE_DIR_NAME}`],
+      expected: [
+        '/xdg/config/OpenKnowledge',
+        `/xdg/cache/${DESKTOP_UPDATER_CACHE_DIR_NAME}`,
+        '/xdg/cache/openknowledge/node-compile-cache',
+      ],
     },
   ])('plans only owned desktop data on $platform', ({ platform, home, env, expected }) => {
     const applicationData = applicationDataOps(home, platform, env);
@@ -332,6 +337,7 @@ describe('buildUninstallPlan ordering', () => {
     expect(human).toContain('Application data:');
     expect(human).toContain('Remove ~/.config/OpenKnowledge');
     expect(human).toContain(`Remove ~/.cache/${DESKTOP_UPDATER_CACHE_DIR_NAME}`);
+    expect(human).toContain('Remove ~/.cache/openknowledge/node-compile-cache');
 
     const json = removalPlanToJson(plan);
     expect(json.mode).toBe('dry-run');
@@ -339,9 +345,47 @@ describe('buildUninstallPlan ordering', () => {
       expect.arrayContaining([
         'Remove ~/.config/OpenKnowledge',
         `Remove ~/.cache/${DESKTOP_UPDATER_CACHE_DIR_NAME}`,
+        'Remove ~/.cache/openknowledge/node-compile-cache',
       ]),
     );
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'removes only node-compile-cache and skips when the cache home is a symbolic link',
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'ok-uninst-cache-'));
+      try {
+        const home = join(root, 'home');
+        const keep = join(home, '.cache', 'openknowledge', 'keep.txt');
+        const cached = join(home, '.cache', 'openknowledge', 'node-compile-cache', 'entry');
+        write(keep, 'keep\n');
+        write(cached, 'cached\n');
+        const plan = { ops: applicationDataOps(home, 'linux', {}) };
+        const result = await runRemoval(plan, stubDeps());
+        expect(result.failed).toEqual([]);
+        expect(existsSync(cached)).toBe(false);
+        expect(existsSync(keep)).toBe(true);
+
+        const linkedHome = join(root, 'linked-home');
+        const outside = join(root, 'outside');
+        const outsideCache = join(outside, 'openknowledge', 'node-compile-cache', 'entry');
+        mkdirSync(linkedHome, { recursive: true });
+        write(outsideCache, 'do-not-delete\n');
+        symlinkSync(outside, join(linkedHome, '.cache'));
+        const linkedPlan = { ops: applicationDataOps(linkedHome, 'linux', {}) };
+        const linkedResult = await runRemoval(linkedPlan, stubDeps());
+        expect(linkedResult.failed).toEqual([]);
+        expect(
+          linkedResult.results.some(
+            (entry) => entry.status === 'skipped' && entry.detail?.includes('symbolic link'),
+          ),
+        ).toBe(true);
+        expect(existsSync(outsideCache)).toBe(true);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   test('keeps non-macOS PATH-shim behavior independent of desktop cleanup', () => {
     const home = mkdtempSync(join(tmpdir(), 'ok-uninst-'));
@@ -3892,6 +3936,7 @@ describe('uninstall owns only its own channel', () => {
             p.startsWith(`${join(home, '.openknowledge')}/`) ||
             p.endsWith('/OpenKnowledge') ||
             p.endsWith('/Open Knowledge') ||
+            p.endsWith('/openknowledge/node-compile-cache') ||
             p.endsWith(DESKTOP_UPDATER_CACHE_DIR_NAME),
         ),
       ).toEqual([]);

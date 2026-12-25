@@ -83,6 +83,7 @@ import {
 import { userGlobalSkillBundleTargets } from '../integrations/skill-teardown.ts';
 import { assertBrainRemovalSafe } from '../integrations/write-brain-skill.ts';
 import { NPM_PACKAGE } from '../npm-package.ts';
+import { compileCacheLocation } from '../private-compile-cache.ts';
 import { ownedShadowRepo, shadowRepoCandidate } from '../sharing/git-cleanup.ts';
 import {
   getInstalledSkillProjectionPaths,
@@ -187,6 +188,7 @@ export type RemovalOp = (
       skillAlsoUsedBy?: DesktopProduct['productName'];
       requireOurShadow?: true;
       containWithin?: string;
+      noSymlinkParents?: readonly string[];
       requiresSuccessfulCleanup?: boolean;
     }
 ) & {
@@ -886,6 +888,17 @@ export function applicationDataOps(
     label: `Remove ${tildify(updaterCache, home)}`,
     path: updaterCache,
   });
+
+  const compileCache = compileCacheLocation({ platform, env, homedir: () => home });
+  if (compileCache !== undefined && resolveDesktopProductName() === 'stable') {
+    ops.push({
+      kind: 'remove-path',
+      group: 'Application data',
+      label: `Remove ${tildify(compileCache.compileCacheDir, home)}`,
+      path: compileCache.compileCacheDir,
+      noSymlinkParents: [compileCache.cacheHome, compileCache.productDir],
+    });
+  }
 
   return ops;
 }
@@ -1742,6 +1755,21 @@ function executeRemovePath(
   if (op.requireOurSkill) {
     const kept = keptSkillCopy(op);
     if (kept !== null) return kept;
+  }
+  if (op.noSymlinkParents) {
+    for (const parent of op.noSymlinkParents) {
+      try {
+        if (lstatSync(parent).isSymbolicLink()) {
+          return {
+            op,
+            status: 'skipped',
+            detail: `${parent} is a symbolic link; left untouched`,
+          };
+        }
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+    }
   }
   if (op.containWithin) {
     if (op.requireOurSkill) assertSkillTargetContained(op.path, op.containWithin);

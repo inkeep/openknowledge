@@ -127,6 +127,12 @@ export function createHostHome(): HostHome {
       ...process.env,
       HOME: home,
       USERPROFILE: home,
+      ...(process.platform === 'linux'
+        ? {
+            NODE_COMPILE_CACHE:
+              process.env.NODE_COMPILE_CACHE ?? join(tmpdir(), 'node-compile-cache'),
+          }
+        : {}),
       OPENKNOWLEDGE_CHANNEL: 'cloud',
       OK_DESKTOP_HOST_DEVICE: undefined,
       OK_LOCAL_DEV_PROFILE: home,

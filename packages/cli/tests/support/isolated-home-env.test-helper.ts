@@ -17,5 +17,6 @@ delete process.env[OK_HOSTED_AGENT_ENV];
 if (process.platform === 'linux') {
   const home = mkdtempSync(join(tmpdir(), 'ok-cli-test-file-home-'));
   process.env.HOME = home;
+  process.env.NODE_COMPILE_CACHE ??= join(tmpdir(), 'node-compile-cache');
   afterAll(() => rmSync(home, { recursive: true, force: true }));
 }

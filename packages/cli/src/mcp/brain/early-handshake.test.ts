@@ -518,7 +518,14 @@ test.each([
       command: process.execPath,
       args: [CLI_ENTRY, ...args],
       cwd: home,
-      env: { HOME: home, USERPROFILE: home, OK_CHANNEL: '' },
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        OK_CHANNEL: '',
+        ...(process.env.NODE_COMPILE_CACHE
+          ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }
+          : {}),
+      },
       stderr: 'pipe',
     }),
   );
@@ -544,7 +551,14 @@ test('the first handshake resolves --cwd through symlinks before checking ancest
       command: process.execPath,
       args: [CLI_ENTRY, 'mcp', '--cwd', 'link/..'],
       cwd: lexical,
-      env: { HOME: home, USERPROFILE: home, OK_CHANNEL: '' },
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        OK_CHANNEL: '',
+        ...(process.env.NODE_COMPILE_CACHE
+          ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }
+          : {}),
+      },
       stderr: 'pipe',
     }),
   );

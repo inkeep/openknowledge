@@ -1,4 +1,3 @@
-import { enableCompileCache } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { exportReleaseVersion } from '@inkeep/openknowledge-core/release-version';
 import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
@@ -8,10 +7,11 @@ import { delegateToBrainCli, handsToBrainCli } from './commands/brain-delegate.t
 import { bundledBrainCli } from './commands/bundled-brain-cli.ts';
 import { applyColorFlags } from './main-root-options.ts';
 import { FULL_MCP_COMMAND, relaySession } from './mcp/brain/relay/full-mcp-command.ts';
+import { enablePrivateCompileCache } from './private-compile-cache.ts';
 import { settleRetiredHomesAtStart } from './retired-homes-at-start.ts';
 
 excludeWorkingDirectoryFromProgramLookup();
-enableCompileCache();
+enablePrivateCompileCache();
 if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND) {
   await import('./brain-check-helper.ts');
 } else {
