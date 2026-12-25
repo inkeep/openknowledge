@@ -1967,7 +1967,7 @@ test('a catalog copy materializes the target bytes and custody without a folder 
     rel_path: 'a/pic.png',
     sha256: source.sha256,
   });
-  expect(await lane.pathsForSha256(source.sha256)).toContain('b/pic.png');
+  expect((await lane.pathsForSha256(source.sha256)).intact).toContain('b/pic.png');
 });
 
 test('a folder renamed while a projection reconciles assets moves with its asset files on the next projection', async () => {
@@ -2041,7 +2041,7 @@ test('a catalog copy target under a replaced folder is not materialized', async 
   expect(await f.assetCustody(target.assetId)).toBeUndefined();
   expect(await f.assetCustody(source.assetId)).toMatchObject({ rel_path: 'b/pic.png' });
   expect(readFileSync(join(f.folder, 'b/pic.png')).equals(PIC_PNG)).toBe(true);
-  expect(await lane.pathsForSha256(source.sha256)).toContain('b/pic.png');
+  expect((await lane.pathsForSha256(source.sha256)).intact).toContain('b/pic.png');
   expect(outcome.kind, outcome.kind === 'threw' ? outcome.message : '').toBe('pass');
   expect(
     outcome.kind === 'pass' ? heldFoldersOf(outcome.pass).map((entry) => entry.relPath) : [],

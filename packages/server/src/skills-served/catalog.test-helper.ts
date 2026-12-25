@@ -1,6 +1,6 @@
 import { isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import { memoryStore } from '../bash/crdt-fs.test-helper.ts';
-import type { AssetStore } from '../storage/providers.ts';
+import type { AssetGetResult, AssetStore } from '../storage/providers.ts';
 import { createSkillCatalog, type SkillCatalog } from './catalog.ts';
 
 const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -24,6 +24,7 @@ export function streamedAssets(
 export function catalogOfFiles(
   files: Iterable<readonly [path: string, bytes: Uint8Array]>,
   unreadable: ReadonlySet<string> = new Set(),
+  answer: () => AssetGetResult = () => ({ ok: false, reason: 'storage-error' }),
 ): SkillCatalog {
   const pages: Record<string, string> = {};
   const assets: Record<string, { readonly byteLength: number; readonly bytes: Uint8Array }> = {};
@@ -36,10 +37,7 @@ export function catalogOfFiles(
   return createSkillCatalog({
     ...store,
     assets: {
-      get: async (path) =>
-        unreadable.has(path.replace(/^assets\//, ''))
-          ? { ok: false, reason: 'not-found' }
-          : get(path),
+      get: async (path) => (unreadable.has(path.replace(/^assets\//, '')) ? answer() : get(path)),
     },
   });
 }

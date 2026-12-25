@@ -3,6 +3,8 @@ import { estimateSkillCost, SKILL_COMPANION_TEXT_MAX_BYTES } from '@inkeep/openk
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { memoryStore } from '../bash/crdt-fs.test-helper.ts';
 import { consoleRuntimeLoggerFactory, setRuntimeLoggerFactory } from '../runtime-logger.ts';
+import type { AssetGetResult } from '../storage/providers.ts';
+import { catalogOfFiles } from './catalog.test-helper.ts';
 import { createSkillCatalog } from './catalog.ts';
 import {
   listStudioSkillsNamed,
@@ -450,6 +452,63 @@ describe('storage skill catalog', () => {
         bytes: '1',
       }),
     ).rejects.toMatchObject({ problem: { status: 409 } });
+  });
+
+  const companionAnswered = (answer: () => AssetGetResult) => {
+    const folder = '.agents/skills/pdf';
+    const path = `${folder}/scripts/run.bin`;
+    const catalog = catalogOfFiles(
+      [
+        [`${folder}/SKILL.md`, new TextEncoder().encode(PDF)],
+        [path, new Uint8Array([1, 2])],
+      ],
+      new Set([path]),
+      answer,
+    );
+    return {
+      path,
+      catalog,
+      query: { scope: 'project', name: 'pdf', path: 'scripts/run.bin' },
+    } as const;
+  };
+
+  test.each<[string, () => AssetGetResult]>([
+    ['storage refuses to read', () => ({ ok: false, reason: 'storage-error' })],
+    [
+      'exists but cannot be opened',
+      () => ({
+        ok: true,
+        path: '.agents/skills/pdf/scripts/run.bin',
+        byteLength: 2,
+        stream: new ReadableStream(
+          {
+            pull(controller) {
+              controller.error(new Error('EACCES: permission denied'));
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      }),
+    ],
+  ])('a companion that %s is an error, not a missing or empty file', async (_, answer) => {
+    const { catalog, path, query } = companionAnswered(answer);
+    const problem = {
+      status: 503,
+      type: 'urn:openknowledge:error:storage-error',
+      title: `Could not read ${path}. Check the file and try again.`,
+    };
+
+    await expect(readStudioSkillFile(catalog, query)).rejects.toMatchObject({ problem });
+    await expect(readStudioSkillFile(catalog, { ...query, bytes: '1' })).rejects.toMatchObject({
+      problem,
+    });
+  });
+
+  test('a companion that is gone from storage is not found', async () => {
+    const { catalog, query } = companionAnswered(() => ({ ok: false, reason: 'not-found' }));
+    await expect(readStudioSkillFile(catalog, { ...query, bytes: '1' })).rejects.toMatchObject({
+      problem: { status: 404, type: 'urn:openknowledge:error:not-found' },
+    });
   });
 
   test.each([

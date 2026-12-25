@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -60,4 +61,41 @@ test('ordinary caller-local acquisition failures retain the generic redacted mes
     message:
       'Could not acquire the skill using caller-local access. Check the source and your local git credentials. Nothing was sent.',
   });
+});
+
+test('a skill at the top of a cloned repository is recorded under its own name, and one in a folder under the folder name', async () => {
+  const caller = await context();
+  for (const key of Object.keys(process.env))
+    if (key.startsWith('GIT_')) vi.stubEnv(key, undefined);
+  vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
+  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+  vi.stubEnv('GIT_CONFIG_COUNT', '1');
+  vi.stubEnv('GIT_CONFIG_KEY_0', `url.${caller.home}/.insteadOf`);
+  vi.stubEnv('GIT_CONFIG_VALUE_0', 'https://example.test/');
+  const recorded = async (repo: string, folder: string) => {
+    const root = join(caller.home, repo);
+    await mkdir(join(root, folder), { recursive: true });
+    await writeFile(
+      join(root, folder, 'SKILL.md'),
+      '---\nname: writer\ndescription: Writes.\n---\n# Writer\n',
+    );
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'skill');
+    const acquired = await acquireSkillSource(
+      `https://example.test/${repo}`,
+      undefined,
+      caller,
+      false,
+    );
+    acquired.cleanup();
+    return acquired.upstreamSkill;
+  };
+
+  expect([await recorded('top.git', '.'), await recorded('nested.git', 'skills/scribe')]).toEqual([
+    'writer',
+    'scribe',
+  ]);
 });

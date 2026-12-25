@@ -185,6 +185,12 @@ export function createStoreServeMiddleware(
 ): SirvLikeMiddleware & Required<Pick<SirvLikeMiddleware, 'lookupPath'>> {
   const log = options.log ?? getLogger('asset-serve');
   const handler = options.handler ?? 'asset-serve';
+  const answerStorageFailure = (res: ServerResponse) => {
+    for (const name of ASSET_PRESENTATION_HEADERS) res.removeHeader(name);
+    errorResponse(res, 500, 'urn:openknowledge:error:internal', 'Internal server error.', {
+      handler,
+    });
+  };
   const serve: SirvLikeMiddleware = (req, res, fallback) => {
     const path = requestedRelativePath(req);
     if (path === null || path === '') {
@@ -194,14 +200,8 @@ export function createStoreServeMiddleware(
     serveAssetBytes({ req, res, source, path, contentFilter: options.contentFilter, handler, log })
       .then((outcome) => {
         if (outcome.ok) return;
-        if (outcome.reason === 'storage-error') {
-          for (const name of ASSET_PRESENTATION_HEADERS) res.removeHeader(name);
-          errorResponse(res, 500, 'urn:openknowledge:error:internal', 'Internal server error.', {
-            handler,
-          });
-          return;
-        }
-        fallback();
+        if (outcome.reason === 'storage-error') answerStorageFailure(res);
+        else fallback();
       })
       .catch((err: unknown) => {
         log.error(
@@ -212,7 +212,7 @@ export function createStoreServeMiddleware(
           if (!res.destroyed) res.destroy();
           return;
         }
-        fallback();
+        answerStorageFailure(res);
       });
   };
   return Object.assign(serve, { lookupPath: requestedRelativePath });

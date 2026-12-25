@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
@@ -158,6 +167,33 @@ test('serves asset bytes through the path download route and by content path', a
     ).status,
   ).toBe(404);
 });
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'an image addressed by its fingerprint answers an error, not absence, while its folder cannot be read',
+  async () => {
+    const { folder, host } = await bootFolder();
+    expect(await host.settleProjection(5_000)).toBe(true);
+    const status = async (sha256: string) => {
+      const response = await fetch(`${host.url}/assets/sha256-${sha256}.png`, {
+        headers: { 'openknowledge-connection-type': 'cli' },
+      });
+      await response.body?.cancel();
+      return response.status;
+    };
+    const stored = await sha256Hex(PNG);
+    expect(await status(stored)).toBe(200);
+
+    const images = join(folder, 'images');
+    await chmod(images, 0o000);
+    try {
+      expect(await status(stored)).toBe(500);
+      expect(await status('0'.repeat(64))).toBe(404);
+    } finally {
+      await chmod(images, 0o755);
+    }
+    expect(await status(stored)).toBe(200);
+  },
+);
 
 test('the path download route refuses a non-canonical path to a file it serves', async () => {
   const { folder, host } = await bootFolder();
@@ -722,7 +758,8 @@ test('closing in the host order refuses asset requests and catalogs admitted upl
     const stored = await first.release();
     expect(stored.status).toBe(200);
     const sha256 = createHash('sha256').update(PNG).digest('hex');
-    expect(await rig.project.localBrain.assets.pathsForSha256(sha256)).toContain(stored.path);
+    const { intact } = await rig.project.localBrain.assets.pathsForSha256(sha256);
+    expect(intact).toContain(stored.path);
     expect((await second.release()).status).toBe(200);
     await rig.project.closed;
   } finally {

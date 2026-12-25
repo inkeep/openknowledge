@@ -1,10 +1,11 @@
 import type { AssetStore } from '@inkeep/openknowledge-server/storage-runtime';
+import type { FingerprintPaths } from './asset-lane.ts';
 
 const CONTENT_ADDRESSED_KEY = /^assets\/sha256-([0-9a-f]{64})\.[^/]+$/;
 
 export function diskBackedCatalogAssetStore(
   base: AssetStore,
-  pathsForSha256: (sha256: string) => Promise<readonly string[]>,
+  pathsForSha256: (sha256: string) => Promise<FingerprintPaths>,
 ): AssetStore {
   const { findDuplicate, listNames, readSha256 } = base;
   return {
@@ -14,12 +15,18 @@ export function diskBackedCatalogAssetStore(
     delete: (path) => base.delete(path),
     async get(path, options) {
       const sha256 = CONTENT_ADDRESSED_KEY.exec(path)?.[1];
-      if (sha256 !== undefined)
-        for (const candidate of await pathsForSha256(sha256)) {
+      let unreadable = false;
+      if (sha256 !== undefined) {
+        const recorded = await pathsForSha256(sha256);
+        unreadable = recorded.unreadable;
+        for (const candidate of recorded.intact) {
           const found = await base.get(candidate, options);
           if (found.ok) return found;
+          unreadable ||= found.reason === 'storage-error';
         }
-      return base.get(path, options);
+      }
+      const direct = await base.get(path, options);
+      return direct.ok || !unreadable ? direct : { ok: false, reason: 'storage-error' };
     },
     ...(findDuplicate ? { findDuplicate: findDuplicate.bind(base) } : {}),
     ...(listNames ? { listNames: listNames.bind(base) } : {}),

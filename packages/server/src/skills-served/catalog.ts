@@ -24,6 +24,7 @@ import { CrdtFileSystem, type CrdtFileSystemDeps, type ReadBudget } from '../bas
 import type { ExecCallDeps } from '../bash/exec-call.ts';
 import { RefusalLog } from '../bash/refusals.ts';
 import { linkedPath } from '../brain-document-name.ts';
+import { operationProblem } from '../brain-operation-error.ts';
 import {
   createAssetMoveRewriteContext,
   rewriteAssetLinksForMoves,
@@ -592,16 +593,17 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
   };
   const readCompanionBytes = async (
     asset: SkillFolder['assets'][number],
-  ): Promise<Uint8Array<ArrayBuffer> | undefined> => {
+  ): Promise<Uint8Array<ArrayBuffer> | 'unreadable' | undefined> => {
     if (!store.assets || asset.byteLength > SKILL_SERVE_MAX_BYTES) return undefined;
     const result = await store.assets.get(asset.storedLeaf ?? asset.path);
-    if (!result.ok) return undefined;
+    if (!result.ok) return result.reason === 'storage-error' ? 'unreadable' : undefined;
     const reader = result.stream.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
     try {
       for (;;) {
-        const next = await reader.read();
+        const next = await reader.read().catch(() => undefined);
+        if (next === undefined) return 'unreadable';
         if (next.done) break;
         size += next.value.byteLength;
         if (size > SKILL_SERVE_MAX_BYTES || size > asset.byteLength)
@@ -609,7 +611,7 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
         chunks.push(next.value);
       }
     } finally {
-      await reader.cancel();
+      await reader.cancel().catch(() => undefined);
       reader.releaseLock();
     }
     if (size !== asset.byteLength) throw new Error('Skill companion size changed.');
@@ -619,6 +621,16 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
+    return bytes;
+  };
+  const readableCompanionBytes = async (asset: SkillFolder['assets'][number]) => {
+    const bytes = await readCompanionBytes(asset);
+    if (bytes === 'unreadable')
+      throw operationProblem(
+        503,
+        'storage-error',
+        `Could not read ${asset.path}. Check the file and try again.`,
+      );
     return bytes;
   };
   return {
@@ -658,7 +670,7 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
           throw new Error('Skill file exceeds the byte limit.');
         return bytes;
       }
-      return readCompanionBytes(asset);
+      return readableCompanionBytes(asset);
     },
     async listServedSkills(filter) {
       const { readerAt, documents, folders } = open();
@@ -792,7 +804,10 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
         pages,
         assets: assets.map((asset) => ({
           path: asset.path,
-          read: () => readCompanionBytes(asset),
+          read: async () => {
+            const bytes = await readCompanionBytes(asset);
+            return bytes === 'unreadable' ? undefined : bytes;
+          },
         })),
       };
     },
@@ -816,7 +831,7 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
           text: (await textOf(fs, path, documents, stats)).text,
           skill: canonical.skill,
         };
-      const bytes = await readCompanionBytes(companion);
+      const bytes = await readableCompanionBytes(companion);
       const text = bytes === undefined ? undefined : decodeWholeFileUtf8(bytes);
       return text === undefined ? undefined : { path, text, skill: canonical.skill };
     },

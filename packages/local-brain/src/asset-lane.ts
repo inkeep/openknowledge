@@ -186,6 +186,11 @@ async function statOf(path: string, relPath: string): Promise<DiskAsset | undefi
 
 type Probed = DiskAsset | 'absent' | { readonly unknown: string };
 
+export interface FingerprintPaths {
+  readonly intact: readonly string[];
+  readonly unreadable: boolean;
+}
+
 async function probe(path: string, relPath: string): Promise<Probed> {
   try {
     const stat = await lstat(path, { bigint: true });
@@ -511,9 +516,9 @@ export class LocalAssetLane {
     if (this.#deferred && !this.#closing.signal.aborted) this.#options.requestPass?.();
   }
 
-  async pathsForSha256(sha256: string): Promise<readonly string[]> {
+  async pathsForSha256(sha256: string): Promise<FingerprintPaths> {
     const binding = await this.#binding();
-    if (!binding) return [];
+    if (!binding) return { intact: [], unreadable: false };
     const rows = await this.#options.storage.transactCanonical(
       (tx) =>
         tx.query<Custody>(
@@ -522,10 +527,14 @@ export class LocalAssetLane {
         ).rows,
     );
     const intact: string[] = [];
-    for (const row of rows)
-      if (sameFile(await statOf(join(this.#options.root, row.rel_path), row.rel_path), row))
-        intact.push(row.rel_path);
-    return intact;
+    let unreadable = false;
+    for (const row of rows) {
+      const found = await probe(join(this.#options.root, row.rel_path), row.rel_path);
+      if (found === 'absent') continue;
+      if ('unknown' in found) unreadable ||= found.unknown !== 'not-a-file';
+      else if (sameFile(found, row)) intact.push(row.rel_path);
+    }
+    return { intact, unreadable };
   }
 
   async retireForDocument(relPath: string): Promise<void> {

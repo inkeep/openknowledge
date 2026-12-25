@@ -510,53 +510,17 @@ describe('asset serve layer transfer failures under an ended active span', () =>
   });
 });
 
-describe('asset serve middleware over a throwing byte source', () => {
-  let server: Server;
-  let baseUrl: string;
-
-  beforeEach(async () => {
-    const exploding: AssetByteSource = {
-      head: async () => {
-        throw new Error('backend unreachable');
-      },
-      get: async () => {
-        throw new Error('backend unreachable');
-      },
-    };
-    const middleware = createStoreServeMiddleware(exploding, {
-      contentFilter: { isPathIgnored: () => false },
-    });
-    server = createServer((req, res) => {
-      middleware(req, res, () => {
-        if (res.headersSent) return;
-        res.statusCode = 404;
-        res.end();
-      });
-    });
-    ({ baseUrl } = await listenOnLoopback(server));
-  });
-
-  afterEach(async () => {
-    server.closeAllConnections();
-    await new Promise<void>((done) => server.close(() => done()));
-  });
-
-  test('an unexpected store failure falls back instead of hanging the request', async () => {
-    const response = await fetch(`${baseUrl}/photo.png`);
-    expect(response.status).toBe(404);
-  });
-});
-
 describe('a storage fault is not an absent asset', () => {
   let server: Server;
   let baseUrl: string;
   let fallbacks: number;
+  let get: AssetByteSource['get'];
 
   beforeEach(async () => {
     fallbacks = 0;
     const faulting: AssetByteSource = {
       head: async () => null,
-      get: async () => ({ ok: false, reason: 'storage-error' }),
+      get: (path) => get(path),
     };
     const middleware = createStoreServeMiddleware(faulting, {
       contentFilter: { isPathIgnored: () => false },
@@ -577,7 +541,16 @@ describe('a storage fault is not an absent asset', () => {
     await new Promise<void>((done) => server.close(() => done()));
   });
 
-  test('a storage-error refusal answers 500 instead of falling through to the miss path', async () => {
+  test.each<[string, AssetByteSource['get']]>([
+    ['a storage-error refusal', async () => ({ ok: false, reason: 'storage-error' })],
+    [
+      'a store that throws',
+      async () => {
+        throw new Error('backend unreachable');
+      },
+    ],
+  ])('%s answers 500 instead of falling through to the miss path', async (_, answer) => {
+    get = answer;
     const response = await fetch(`${baseUrl}/photo.png`);
     expect(response.status).toBe(500);
     expect(response.headers.get('content-type')).toContain('application/problem+json');

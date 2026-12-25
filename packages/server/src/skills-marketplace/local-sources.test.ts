@@ -1051,6 +1051,19 @@ describe('an update from a git source picks the skill folder as the Node server 
     });
   });
 
+  test('a refused name at the root of a git source lists the skill by its own name', async () => {
+    gitSources({ top: (repo) => writeSkill(repo, 'writer', 'Root.') });
+
+    const acquired = await createLocalSkillSources(offline).acquire('https://github.com/acme/top', [
+      'reader',
+    ]);
+
+    expect(acquired.results.get('reader')).toMatchObject({
+      kind: 'not-found',
+      available: ['writer'],
+    });
+  });
+
   test('never reads a recorded folder that leads out of the source', async () => {
     gitSources({
       inside: (repo) => writeSkill(join(repo, 'skills', 'writer'), 'writer', 'Inside.'),

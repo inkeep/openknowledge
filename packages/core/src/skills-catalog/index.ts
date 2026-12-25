@@ -41,6 +41,7 @@ export {
   parseSkillDir,
   parseSkillDirAsync,
   readSkillDirMeta,
+  skillNameInSource,
 } from './acquire/parse.ts';
 export {
   type ResolvedSkillsShImportSource,

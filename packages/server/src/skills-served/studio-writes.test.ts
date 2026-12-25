@@ -5094,6 +5094,32 @@ describe('updating an imported skill whose brain copy cannot be read whole', () 
       ]);
     }));
 
+  test('writes nothing when its source adds a file whose local copy storage cannot read', () =>
+    inBrain(async (brainDir) => {
+      const { rig, upstream, addFile } = await importedRig(brainDir);
+      await addFile(video, 'Same bytes');
+      const next = writerV2();
+      upstream[0] = {
+        ...next,
+        files: [...next.files, sourceFile(video.slice(folder.length + 1), 'Same bytes')],
+      };
+      rig.unreadable.add(video);
+      const before = rig.folderFiles('writer');
+      const runs = rig.runs.length;
+
+      await expect(
+        reimportStudioSkill(rig.store, { scope: 'project', name: 'writer' }),
+      ).rejects.toMatchObject({
+        problem: {
+          status: 503,
+          type: 'urn:openknowledge:error:storage-error',
+          title: `Could not read ${video}. Check the file and try again.`,
+        },
+      });
+      expect(rig.folderFiles('writer')).toEqual(before);
+      expect(rig.runs.length).toBe(runs);
+    }));
+
   test.each(['past the limits', 'unreadable'])(
     'answers that nothing changed while its source is unchanged and the copy is %s',
     (state) =>
@@ -6030,7 +6056,7 @@ async function realSourcesRig(brainDir: string, fetchImpl: typeof fetch = market
   return { ...rig, store };
 }
 
-test('a skill imported from the root of a git source updates under the name its import recorded, as the Node route finds it', () =>
+test('a skill imported from the root of a git source records its own name and updates under it, as the Node route finds it', () =>
   inBrain(async (brainDir) => {
     const repos = gitSources(brainDir, { top: (repo) => skillAt(repo, 'writer', 'Root.') });
     const rig = await realSourcesRig(brainDir);
@@ -6045,12 +6071,11 @@ test('a skill imported from the root of a git source updates under the name its 
     const result = await reimportStudioSkill(rig.store, { scope: 'project', name: 'writer' });
 
     expect({
-      recordedUnderAnotherName:
-        typeof recordedUpstream === 'string' && recordedUpstream !== 'writer',
+      recordedUpstream,
       updated: result.updated,
       skillMd: await rig.read('.agents/skills/writer/SKILL.md'),
     }).toEqual({
-      recordedUnderAnotherName: true,
+      recordedUpstream: 'writer',
       updated: true,
       skillMd: expect.stringContaining('# Root, revised.'),
     });

@@ -15,6 +15,7 @@ import {
   SKILL_IMPORT_MAX_FILE_BYTES,
   SKILL_IMPORT_MAX_TOTAL_BYTES,
   SkillFetchError,
+  skillNameInSource,
   WebsiteSkillPolicyError,
 } from '@inkeep/openknowledge-core/skills-catalog';
 import { gitExecutable } from '@inkeep/openknowledge-server';
@@ -162,7 +163,7 @@ export async function acquireSkillSource(
       source: addressWithoutSecrets(source) ?? source,
       ref: fetched.ref,
       publisher: marketplace?.publisher,
-      upstreamSkill: pick.name,
+      upstreamSkill: skillNameInSource(spec, fetched.dir, pick.dir),
       cleanup: fetched.cleanup,
     };
   } catch (error) {

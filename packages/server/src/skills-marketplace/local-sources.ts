@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   isValidAgentSkillName,
   parseFrontmatterRecord,
@@ -37,6 +37,7 @@ import {
   resolveSkillsShImportSource,
   SkillFetchError,
   type SourceSpec,
+  skillNameInSource,
   WebsiteSkillPolicyError,
 } from '@inkeep/openknowledge-core/skills-catalog';
 import { BrainOperationError } from '../brain-operation-error.ts';
@@ -250,7 +251,7 @@ async function fromListing(
   cleanups.push(listing.cleanup);
   const dirs = discoverSkillDirs(listing.dir);
   if (dirs.length === 0) throw sourceProblem(404, 'No SKILL.md found in source.');
-  const available = dirs.map((d) => d.name);
+  const available = dirs.map((d) => skillNameInSource(spec, listing.dir, d.dir));
   const chosen = new Map<string, { readonly name: string; readonly dir: string }>();
   const picked = new Map<string, SkillSourcePicked>();
   for (const [key, name] of requested) {
@@ -313,7 +314,7 @@ async function pickedFromListing(
       kind: 'picked',
       pick: {
         dir: content.dirs[at] ?? found.dir,
-        upstreamSkill: basename(found.dir),
+        upstreamSkill: skillNameInSource(spec, listing.dir, found.dir),
         ...(folders && folder !== '' ? { subpath: folder } : {}),
         ...(found.folder === undefined ? {} : { folder: found.folder }),
       },

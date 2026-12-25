@@ -9,6 +9,7 @@ import {
 } from '../import-limits.ts';
 import { readSkillManifestMeta } from '../manifest-meta.ts';
 import { BUNDLE_WALK_IGNORE } from '../served-skill.ts';
+import type { SourceSpec } from './source-spec.ts';
 
 export { BUNDLE_WALK_IGNORE };
 
@@ -83,6 +84,11 @@ export function readSkillDirMeta(dir: string): { name: string; description: stri
   const skillMdPath = join(dir, 'SKILL.md');
   if (!existsSync(skillMdPath)) return null;
   return readSkillManifestMeta(readFileSync(skillMdPath, 'utf-8'), basename(dir));
+}
+
+export function skillNameInSource(spec: SourceSpec, root: string, dir: string): string {
+  const isCloneFolder = spec.kind === 'git' && !spec.subpath && dir === root;
+  return (isCloneFolder ? readSkillDirMeta(dir)?.name : undefined) ?? basename(dir);
 }
 
 export function acquiredBundleTooLarge(dir: string): string | null {
