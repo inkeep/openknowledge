@@ -16085,13 +16085,12 @@ export class SyncCoordinator {
     };
     const gated = () => {
       if (origin === 'observation') return this.#holdClosed();
-      if (
-        origin === 'cloud-appearance' &&
-        discovery?.moveName === undefined &&
-        this.#delivery !== null &&
-        this.#settlingOnly() &&
-        this.#incomingMayLand(key, target.relPath)
-      )
+      const incoming =
+        (origin === 'server-change' && active === null) ||
+        (origin === 'cloud-appearance' &&
+          discovery?.moveName === undefined &&
+          this.#delivery !== null);
+      if (incoming && this.#settlingOnly() && this.#incomingMayLand(key, target.relPath))
         return this.#holdClosed();
       return this.#effectsClosed();
     };
