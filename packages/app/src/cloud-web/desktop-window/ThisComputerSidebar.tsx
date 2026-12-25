@@ -113,13 +113,15 @@ export function ThisComputerPlaceLinks({ thisComputer }: { thisComputer: ThisCom
 export function SignedOutDesktopSidebar({
   place,
   thisComputer,
+  settingsReturn,
 }: {
   place: ShellPlace;
   thisComputer: ThisComputerPlace;
+  settingsReturn: string | null;
 }) {
   const signIn = useAccountSignInAction();
   if (place.kind === 'account-settings')
-    return <ShellSettingsNav view="account" workspaceAlias={null} returnPath={null} />;
+    return <ShellSettingsNav view="account" workspaceAlias={null} returnPath={settingsReturn} />;
   return (
     <>
       {windowBridge().config.cloudServer === null ? null : (

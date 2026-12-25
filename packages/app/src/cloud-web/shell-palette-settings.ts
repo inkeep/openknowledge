@@ -38,7 +38,7 @@ export function useShellPaletteSettings(): readonly PaletteSettingsEntry[] {
       ? null
       : (brains?.find((candidate) => candidate.alias === brainAlias) ?? null);
   const names = {
-    workspace: workspace?.name ?? viewer.guestName,
+    workspace: (workspace ?? viewer.guest)?.name ?? null,
     project: brain?.name ?? brainAlias,
   };
   const accountReturn = useAccountReturn({

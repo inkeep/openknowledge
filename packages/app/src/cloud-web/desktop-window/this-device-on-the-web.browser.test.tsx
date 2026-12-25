@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
+import { page } from 'vitest/browser';
 import { cleanupCloudWeb, renderCloudWebAt } from '../cloud-web-shell.test-helper';
 
 afterEach(() => {
@@ -15,3 +16,18 @@ test.each([
 
   expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
 });
+
+test.each(['/this-device', '/this-device/3f2504e0-4f89-41d3-9a0c-0305e82c3301/'])(
+  "Settings opened from %s on the web lead to the workspace's Home",
+  async (path) => {
+    await page.viewport(1280, 800);
+    const { router, shownAt } = renderCloudWebAt(path, {
+      workspaces: [{ workspaceId: 'ws_docs', name: 'Docs', alias: 'docs' }],
+    });
+    await screen.findByRole('heading', { name: 'Page not found' });
+    await router.navigate({ to: '/~/account' });
+    await page.getByRole('link', { name: 'Back to app' }).click();
+
+    await shownAt('/docs');
+  },
+);

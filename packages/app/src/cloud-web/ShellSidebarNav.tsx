@@ -87,7 +87,11 @@ export function ShellSidebarNav({
           <ShellSignedOutNotice />
         ) : (
           <>
-            <SignedOutDesktopSidebar place={place} thisComputer={thisComputer} />
+            <SignedOutDesktopSidebar
+              place={place}
+              thisComputer={thisComputer}
+              settingsReturn={settingsReturn}
+            />
             <SidebarFooter>
               {deviceChecklist}
               <SidebarMenu>
@@ -360,6 +364,7 @@ function SignedInSidebar({
             accountId={accountId}
             workspaces={workspaces}
             workspacesFailed={workspacesFailed}
+            settingsReturn={settingsReturn}
           />
           {workspacesFailed ? (
             <ShellLoadErrorToast

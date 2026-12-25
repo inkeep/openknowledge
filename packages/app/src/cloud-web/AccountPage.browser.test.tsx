@@ -176,6 +176,49 @@ describe("the account page's settings sidebar", () => {
     expect(back.getAttribute('href')).toBe(href);
   });
 
+  test.each([
+    { project: 'handbook', label: 'Back to brain', href: '/docs/handbook/' },
+    { project: 'removed', label: 'Back to app', href: '/docs' },
+  ])(
+    'keeps the keyboard on the way back to $project while the brains load',
+    async ({ project, label, href }) => {
+      const fake = installSettingsApi({
+        workspaces: [DOCS],
+        brains: [
+          {
+            brainId: 'b0000012-0000-4000-8000-000000000000',
+            workspaceId: DOCS.workspaceId,
+            name: 'Handbook',
+            alias: 'handbook',
+          },
+        ],
+      });
+      installed = fake;
+      const list = fake.hold('brains.list', { only: ({ url }) => url.includes(DOCS.workspaceId) });
+      openAccountPage({ workspace: DOCS.alias, project });
+      await list.reached;
+      const loading = page.getByRole('link', { name: 'Back to brain' });
+      await expect.element(loading).toHaveAttribute('href', `/docs/${project}/`);
+      const link = loading.element();
+      link.focus();
+
+      list.release();
+      await expect.element(page.getByRole('link', { name: label })).toHaveAttribute('href', href);
+      expect(document.activeElement).toBe(link);
+    },
+  );
+
+  test('leads back to the brain when the brains could not be loaded', async () => {
+    installed = installSettingsApi({ workspaces: [DOCS] });
+    installed.failEvery('brains.list', { status: 403 });
+    openAccountPage({ workspace: DOCS.alias, project: 'handbook' });
+    const brains = shellQueries(SETTINGS_API_ACCOUNT.id).brains(DOCS.workspaceId);
+    await expect.poll(() => queryClient.getQueryState(brains.queryKey)?.status).toBe('error');
+    await expect
+      .element(page.getByRole('link', { name: 'Back to brain' }))
+      .toHaveAttribute('href', '/docs/handbook/');
+  });
+
   test('keeps account navigation available without a workspace', async () => {
     installed = installSettingsApi({ workspaces: [] });
     openAccountPage();

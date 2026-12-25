@@ -19,6 +19,7 @@ import {
   ShellSidebarMenuIcon,
   useShellSidebar,
 } from '@/components/ui/shell-sidebar';
+import { brainAddressOfRoute, routeOfBrainAddress } from '@/lib/app-route';
 import { brainCapabilities } from '@/lib/brain-capabilities';
 import { subscribeShownBrain } from '@/lib/brain-scope';
 import {
@@ -29,14 +30,21 @@ import {
 import { AccountPagesNav } from './AccountPagesNav';
 import { type AccountReturn, useAccountReturn } from './account-return';
 import { isPlainActivation, requestArrivalFocus, switchToBrain } from './brain-switch';
+import { goToThisComputerHome, switchToLocalBrain } from './desktop-window/local-brain-navigation';
+import type { ShellRouter } from './router';
 import { SettingsNavItem } from './SettingsNavItem';
 import { SettingsSearchMenuResults, SettingsSidebarSearch } from './SettingsSearch';
 import { useSettingsLayerLabel } from './settings-layer-label';
 import { type SettingsLayer, type SettingsLayerGroup, settingsGroups } from './settings-sections';
-import { useGuestWorkspace } from './shared-files';
+import { type GuestWorkspace, useGuestWorkspace } from './shared-files';
 import { shellQueries, skippedAccountQuery, useSignedInAccount } from './shell-data';
 import { type ShellWorkspace, shellWorkspaces } from './shell-lists';
-import { workspaceHomePath } from './shell-paths';
+import { shellBrainPath, workspaceHomePath } from './shell-paths';
+import {
+  localBrainHref,
+  THIS_COMPUTER_HOME_PATH,
+  THIS_COMPUTER_SEGMENT,
+} from './this-computer-paths';
 import { useAccountSettingsPages } from './use-account-settings-pages';
 import { useBillingConfigured } from './use-billing-configured';
 import { useRouteWorkspace } from './use-route-workspace';
@@ -46,7 +54,8 @@ type ShellSidebarMenuButtonRender = ComponentProps<typeof ShellSidebarMenuButton
 
 interface SettingsViewer {
   readonly member: boolean;
-  readonly guestName: string | null;
+  readonly guest: GuestWorkspace | null;
+  readonly guestBrainsKnown: boolean;
 }
 
 export function useSettingsViewer(
@@ -67,7 +76,8 @@ export function useSettingsViewer(
   );
   return {
     member: workspace !== null || memberships === null,
-    guestName: guest.kind === 'guest' ? guest.workspace.name : null,
+    guest: guest.kind === 'guest' ? guest.workspace : null,
+    guestBrainsKnown: guest.kind === 'guest' ? guest.brainRolesKnown : guest.kind === 'none',
   };
 }
 
@@ -76,15 +86,26 @@ const BACK_TO_APP = msg`Back to app`;
 
 function BackLink({
   label,
-  render,
+  href,
+  open,
 }: {
   label: MessageDescriptor;
-  render: ShellSidebarMenuButtonRender;
+  href: string;
+  open: () => Promise<void>;
 }) {
   const { t } = useLingui();
   return (
     <ShellSidebarMenuButton
-      render={render}
+      render={
+        <a // oxlint-disable-line jsx-a11y/anchor-has-content -- Base UI's render merges the menu button's children into this anchor.
+          href={href}
+          onClick={(event) => {
+            if (!isPlainActivation(event)) return;
+            event.preventDefault();
+            void open();
+          }}
+        />
+      }
       // oxlint-disable-next-line shadcn/no-restyle -- Muted back link above the settings nav. No muted menu button variant yet.
       className="text-1sm text-muted-foreground"
     >
@@ -99,65 +120,96 @@ function BackLink({
   );
 }
 
-function addressPathname(href: string): string {
-  return new URL(href, window.location.origin).pathname;
+function backToHome(router: ShellRouter, workspaceAlias: string | null) {
+  const href = workspaceAlias === null ? '/' : workspaceHomePath(workspaceAlias);
+  return (
+    <BackLink
+      label={BACK_TO_APP}
+      href={href}
+      open={() => {
+        if (workspaceAlias !== null) requestArrivalFocus(href);
+        return router.navigate({ href });
+      }}
+    />
+  );
 }
 
-function BackFromWorkspaceSettings({
+function BackToWorkspace({
   workspaceAlias,
-  returnPath,
+  brainAlias,
+  route,
+  homeAlias,
 }: {
   workspaceAlias: string;
+  brainAlias: string | undefined;
+  route: string;
+  homeAlias: string | null;
+}) {
+  const router = useRouter();
+  const { workspace, brains, refetchBrains } = useRouteWorkspace(workspaceAlias);
+  const { guest, guestBrainsKnown } = useSettingsViewer(workspaceAlias, workspace);
+  const listArrived = workspace === null ? guestBrainsKnown : brains !== null;
+  const brain =
+    guest === null
+      ? brains?.find(({ alias, availability }) => alias === brainAlias && availability === 'ready')
+      : guest.brains.find(({ alias }) => alias === brainAlias);
+  if (brainAlias === undefined || (listArrived && brain === undefined))
+    return backToHome(router, (workspace ?? guest)?.alias ?? homeAlias);
+  return (
+    <BackLink
+      label={BACK_TO_BRAIN}
+      href={brainAddressOfRoute(shellBrainPath(workspaceAlias, brainAlias), route)}
+      open={() =>
+        switchToBrain(router, {
+          workspace: workspaceAlias,
+          brain: brainAlias,
+          name: brain?.name ?? brainAlias,
+          refreshBrains: refetchBrains,
+          hash: route,
+          focus: 'heading',
+        })
+      }
+    />
+  );
+}
+
+function BackFromSettings({
+  homeAlias,
+  returnPath,
+}: {
+  homeAlias: string | null;
   returnPath: string | null;
 }) {
   const router = useRouter();
-  const { brains, refetchBrains } = useRouteWorkspace(workspaceAlias);
-  const [returnWorkspace, returnBrain] = addressPathname(returnPath ?? '/')
-    .split('/')
-    .filter(Boolean);
-  const brain =
-    returnWorkspace === workspaceAlias && returnBrain !== undefined
-      ? (brains?.find(
-          (candidate) => candidate.alias === returnBrain && candidate.availability === 'ready',
-        ) ?? null)
-      : null;
-  if (brain === null)
+  const address = new URL(returnPath ?? '/', window.location.origin);
+  const [place, brain] = address.pathname.split('/').filter(Boolean);
+  const onThisComputer = place === THIS_COMPUTER_SEGMENT;
+  if (place === undefined || (onThisComputer && window.okDesktop === undefined))
+    return backToHome(router, homeAlias);
+  const route =
+    brain === undefined ? '' : routeOfBrainAddress(shellBrainPath(place, brain), address);
+  if (!onThisComputer)
+    return (
+      <BackToWorkspace
+        workspaceAlias={place}
+        brainAlias={brain}
+        route={route}
+        homeAlias={homeAlias}
+      />
+    );
+  if (brain === undefined)
     return (
       <BackLink
         label={BACK_TO_APP}
-        render={
-          <Link
-            to="/$workspace"
-            params={{ workspace: workspaceAlias }}
-            activeOptions={{ exact: true }}
-            onClick={(event) => {
-              if (isPlainActivation(event)) requestArrivalFocus(workspaceHomePath(workspaceAlias));
-            }}
-          />
-        }
+        href={`${THIS_COMPUTER_HOME_PATH}/`}
+        open={() => goToThisComputerHome(router)}
       />
     );
   return (
     <BackLink
       label={BACK_TO_BRAIN}
-      render={
-        <Link
-          to="/$workspace/$brain/"
-          params={{ workspace: workspaceAlias, brain: brain.alias }}
-          activeOptions={{ exact: true }}
-          onClick={(event) => {
-            if (!isPlainActivation(event)) return;
-            event.preventDefault();
-            void switchToBrain(router, {
-              workspace: workspaceAlias,
-              brain: brain.alias,
-              name: brain.name,
-              refreshBrains: refetchBrains,
-              focus: 'heading',
-            });
-          }}
-        />
-      }
+      href={`${localBrainHref(brain)}${route}`}
+      open={() => switchToLocalBrain(router, { brainId: brain, hash: route, focus: 'heading' })}
     />
   );
 }
@@ -166,7 +218,7 @@ type ShellSettingsNavProps =
   | {
       view: 'account';
       workspaceAlias: null;
-      returnPath: null;
+      returnPath: string | null;
     }
   | {
       view: 'workspace';
@@ -265,7 +317,7 @@ export function ShellSettingsNav({ view, workspaceAlias, returnPath }: ShellSett
   const { settingsSection } = usePresentedRoute();
   const accountReturn = useAccountReturn({
     workspaceAlias,
-    workspaceName: workspace?.name ?? viewer.guestName,
+    workspaceName: (workspace ?? viewer.guest)?.name ?? null,
     brainAlias: null,
     brainName: null,
   });
@@ -300,14 +352,7 @@ export function ShellSettingsNav({ view, workspaceAlias, returnPath }: ShellSett
           back={
             <SidebarMenu>
               <SidebarMenuItem>
-                {workspaceAlias === null ? (
-                  <BackLink label={BACK_TO_APP} render={<Link to="/" />} />
-                ) : (
-                  <BackFromWorkspaceSettings
-                    workspaceAlias={workspaceAlias}
-                    returnPath={returnPath}
-                  />
-                )}
+                <BackFromSettings homeAlias={workspaceAlias} returnPath={returnPath} />
               </SidebarMenuItem>
             </SidebarMenu>
           }
