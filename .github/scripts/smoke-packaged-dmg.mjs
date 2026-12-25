@@ -265,7 +265,7 @@ export function annotationFor(verdict, reason, dmgPath) {
     return `::notice::DMG smoke PASSED for ${dmgPath} — ${reason}`;
   }
   if (verdict === VERDICT.fail) {
-    return `::warning::DMG smoke FAILED (the app misbehaved) for ${dmgPath} — ${reason}`;
+    return `::warning::DMG smoke FAILED (the app misbehaved, or the test machine did: RELEASES.md, "Resuming a blocked cut") for ${dmgPath} — ${reason}`;
   }
   return `::warning::DMG smoke ERRORED (infrastructure, not an app verdict) for ${dmgPath} — ${reason}`;
 }

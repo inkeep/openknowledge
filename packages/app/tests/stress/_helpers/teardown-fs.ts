@@ -21,6 +21,7 @@ export function removeAllDuringTeardown(...targets: string[]): void {
   if (firstUntolerated !== undefined) throw firstUntolerated;
 }
 
+// STOP: never move a caller to removeAllDuringTeardown because this one throws: what still writes there is the finding.
 export function removeAllStrictDuringTeardown(...targets: string[]): void {
   let firstFailure: unknown;
   for (const target of targets) {

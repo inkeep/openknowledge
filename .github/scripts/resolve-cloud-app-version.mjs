@@ -17,6 +17,7 @@ const STABLE_TAG = /^refs\/tags\/v(\d+)\.(\d+)\.(\d+)$/;
 const TAG_LIST_TIMEOUT_MS = 120_000;
 const RELEASED_TAG_FETCH_ATTEMPTS = 2;
 const NAMED_RAISING_CHANGESETS = 5;
+// STOP: never lower this: it keeps new builds numbered above those from before the workflow file got its present name, when the run number began again at 1.
 const CLOUD_BUILD_NUMBER_OFFSET = 10_000;
 const CLOUD_VERSION = /^(\d+\.\d+\.\d+)-cloud\.\d+$/;
 const CLOUD_TAG = /^refs\/tags\/v(\d+)\.(\d+)\.(\d+)-cloud\.\d+$/;
