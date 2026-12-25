@@ -951,11 +951,6 @@
       "hasOptions": false
     },
     {
-      "name": "remark-github-alerts",
-      "version": "0.1.1",
-      "hasOptions": true
-    },
-    {
       "name": "callout-transformer",
       "version": null,
       "hasOptions": false

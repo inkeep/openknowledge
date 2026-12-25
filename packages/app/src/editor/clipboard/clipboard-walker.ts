@@ -2,6 +2,7 @@ import { normalizeNullableString } from '@inkeep/openknowledge-core/extensions/w
 import { wikiLinkHref } from '@inkeep/openknowledge-core/utils/slug';
 import type { Node as PmNode, Slice } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
+import { CARET_SPACER_CLASS } from '../extensions/caret-spacer.ts';
 import {
   classifyUrlPortability,
   convertCssColors,
@@ -184,6 +185,11 @@ export function walkLiveDomToInlineStyledFragment(
   });
 
   return fragment;
+}
+
+function isLeftOut(live: Element): boolean {
+  const classes = live.getAttribute('class')?.split(' ') ?? [];
+  return live.getAttribute(OPT_OUT_ATTR) === 'true' || classes.includes(CARET_SPACER_CLASS);
 }
 
 function cloneAndStyle(live: Element, env: WalkerEnv): Element {
@@ -396,7 +402,7 @@ function walkPair(live: Element, clone: Element, env: WalkerEnv): void {
   for (let i = 0; i < len; i++) {
     const liveKid = liveKids[i];
     const cloneKid = cloneKids[i];
-    if (liveKid.getAttribute(OPT_OUT_ATTR) === 'true') {
+    if (isLeftOut(liveKid)) {
       cloneKid.remove();
       continue;
     }
@@ -635,13 +641,8 @@ function applyUrlClassifierPostPass(live: Element, clone: Element, env: WalkerEn
     if (maybeSwapLeaf(env, live, clone, tag)) return;
   }
 
-  const liveKidsAll = Array.from(live.children);
+  const liveKids = Array.from(live.children).filter((kid) => !isLeftOut(kid));
   const cloneKids = Array.from(clone.children);
-  const liveKids: Element[] = [];
-  for (const k of liveKidsAll) {
-    if (k.getAttribute(OPT_OUT_ATTR) === 'true') continue;
-    liveKids.push(k);
-  }
   const len = Math.min(liveKids.length, cloneKids.length);
   for (let i = 0; i < len; i++) {
     applyUrlClassifierPostPass(liveKids[i], cloneKids[i], env);

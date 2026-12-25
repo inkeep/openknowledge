@@ -130,8 +130,8 @@ for (const [name, phone] of Object.entries(PHONES)) {
   });
 
   test.each([
-    ['Delete', '> [!NOTE]\n>\n> Bring for a day\n', { command: 'Delete' }],
-    ['typed text', '> [!NOTE]\n>\n> Bring Xfor a day\n', { text: 'X' }],
+    ['Delete', '> [!NOTE]\n> Bring for a day\n', { command: 'Delete' }],
+    ['typed text', '> [!NOTE]\n> Bring Xfor a day\n', { text: 'X' }],
   ])(
     `${name} native %s from a callout into the text below keeps one callout`,
     async (_, expected, edit) => {

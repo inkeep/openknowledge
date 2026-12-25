@@ -40,7 +40,7 @@
         }
       ],
       "clean": "> [!WARNING]+ Title\n> Body.\n",
-      "dirty": "> [!WARNING]+ Title\n>\n> Body.\n"
+      "dirty": "> [!WARNING]+ Title\n> Body.\n"
     },
     {
       "source": "<img src=\"/a.png\" alt=\"A\" width={200} loading=\"eager\" align=\"left\" />",

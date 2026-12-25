@@ -200,7 +200,9 @@ test('a picture in copied table cells is pasted with the file and width it had o
   dispatchClipboardEvent(target, 'paste', copied);
 
   expect(markdown.serialize(target.getJSON())).toBe(table('![[new.png\\|300]]'));
-  await expect.poll(() => target.view.dom.querySelector('img')?.width).toBe(300);
+  await expect
+    .poll(() => target.view.dom.querySelector<HTMLImageElement>('[data-jsx-inline] img')?.width)
+    .toBe(300);
 });
 
 test('a copied code block keeps its newlines as text, for an app that reads it as code', async () => {
@@ -602,6 +604,18 @@ test('a callout is copied with its icon as a character, which stays out of a pag
 
 const CODE_IN_NOTE = '%%\n\n```sh\nhidden note\nls\n```\n\n%%';
 const NOTE_BYTES = /hidden note|%%|<!--|&lt;!--|&#x3C;!--/;
+
+test('a component is copied without the empty image that holds the cursor beside it, and pictures behind it stay themselves', async () => {
+  const pictures = '![One](one.png) and ![Two](two.png)';
+  const editor = await mountClipboardEditor(`<Callout /> stands before ${pictures}.`);
+  expect(editor.view.dom.querySelector('img:not([src])')).not.toBeNull();
+  editor.commands.selectAll();
+
+  const page = pageOf(take(editor));
+
+  expect(page.textContent).toContain(`stands before ${pictures}.`);
+  expect(page.querySelector('img')).toBeNull();
+});
 
 describe('a link definition', () => {
   const page = '[x]: https://e.com/a?b=1 "The title"\n\n[1]: ../notes.md\n\n[the *x*]: <>\n';

@@ -417,25 +417,24 @@ function withInlineCodeData(
 export function wrapAsInlineCode(
   children: MdastNodes[],
   data?: InlineCodeFidelityData,
-): MdastNodes {
-  if (children.length === 0) {
-    return withInlineCodeData({ type: 'inlineCode', value: '' }, data);
+): MdastNodes[] {
+  const pieces: MdastNodes[] = [];
+  let unformatted: MdastNodes[] = [];
+  const endUnformatted = () => {
+    const value = extractTextFromMdastNodes(unformatted);
+    if (value !== '') pieces.push(withInlineCodeData({ type: 'inlineCode', value }, data));
+    unformatted = [];
+  };
+  for (const child of children) {
+    if ('children' in child) {
+      endUnformatted();
+      pieces.push({ ...child, children: wrapAsInlineCode(child.children, data) } as MdastNodes);
+    } else {
+      unformatted.push(child);
+    }
   }
-  if (children.every((c) => c.type === 'text')) {
-    const val = children.map((c) => (c as Text).value).join('');
-    return withInlineCodeData({ type: 'inlineCode', value: val }, data);
-  }
-  if (children.length === 1 && 'children' in children[0]) {
-    const wrapper = children[0] as MdastNodes & { children: MdastNodes[] };
-    return {
-      ...wrapper,
-      children: [wrapAsInlineCode(wrapper.children, data)],
-    } as MdastNodes;
-  }
-  return withInlineCodeData(
-    { type: 'inlineCode', value: extractTextFromMdastNodes(children) },
-    data,
-  );
+  endUnformatted();
+  return pieces.length > 0 ? pieces : [withInlineCodeData({ type: 'inlineCode', value: '' }, data)];
 }
 
 function extractTextFromMdastNodes(nodes: MdastNodes[]): string {
@@ -1368,8 +1367,12 @@ function buildPmToMdastHandlers(
   if (n.listItem) {
     nodeHandlers.listItem = (pmNode: PmNode, _parent, state) => {
       const children = state.all(pmNode);
+      const keepsEmptyLine =
+        typeof pmNode.attrs.checked === 'boolean' && children[1]?.type !== 'list';
       const stripped =
-        children.length > 1 && isEmptyMdastParagraph(children[0]) ? children.slice(1) : children;
+        !keepsEmptyLine && children.length > 1 && isEmptyMdastParagraph(children[0])
+          ? children.slice(1)
+          : children;
       const itemData: NonNullable<ListItem['data']> = {};
       if (typeof pmNode.attrs.sourceMarkerSpacing === 'number') {
         itemData.sourceMarkerSpacing = pmNode.attrs.sourceMarkerSpacing;

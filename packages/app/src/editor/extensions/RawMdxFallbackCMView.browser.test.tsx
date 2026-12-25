@@ -718,8 +718,12 @@ test.each([
     async (grip: HTMLElement) => {
       const { left, top } = grip.getBoundingClientRect();
       const touchPoints = [browserPoint(left + 10, top + 10)];
+      const cancelled = new Promise((resolve) => {
+        window.addEventListener('pointercancel', resolve, { once: true });
+      });
       await cdp().send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
       await cdp().send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+      await cancelled;
     },
   ],
 ])('%s ends the press: the next change on the page hides the handle', async (_gesture, press) => {
