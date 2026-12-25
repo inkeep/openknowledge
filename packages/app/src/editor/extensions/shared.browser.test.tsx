@@ -1,10 +1,11 @@
 import { COMMAND_IDENTITIES } from '@inkeep/openknowledge-core';
 import { Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
+import { NodeSelection } from '@tiptap/pm/state';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import { pressEditorKey } from '../editor-rig.test-helper';
+import { pressEditorKey, textPosition } from '../editor-rig.test-helper';
 import { insertParagraphAt } from '../y-fragment-seed.test-helper';
 import { sharedExtensions } from './shared';
 
@@ -210,6 +211,40 @@ describe('sharedExtensions module graph', () => {
     expect(document.activeElement).toBe(editor.view.dom);
     expect(editor.getText().replace(/\n+$/, '')).toBe('hello');
   });
+
+  test.each([
+    ['the last top-level item', '<ul><li><p>one</p></li><li><p>two</p></li></ul>'],
+    ['the only item', '<ul><li><p>two</p></li></ul>'],
+    ['an item that holds a list', '<ul><li><p>two</p><ul><li><p>three</p></li></ul></li></ul>'],
+    ['a nested item', '<ul><li><p>one</p><ul><li><p>two</p></li></ul></li></ul>'],
+    [
+      'an item in a quote',
+      '<blockquote><ul><li><p>one</p></li><li><p>two</p></li></ul></blockquote>',
+    ],
+  ])(
+    'Shift-Tab on %s selected as a whole does what it does with the caret in it',
+    async (_name, content) => {
+      const outdentTwo = async (select: (editor: Editor, itemPos: number) => void) => {
+        const editor = mountEditor(content);
+        const before = editor.getJSON();
+        select(editor, textPosition(editor, 'two') - 2);
+        editor.view.dom.focus();
+        await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+        expect(editor.getJSON()).not.toEqual(before);
+        return editor.getJSON();
+      };
+
+      const withCaret = await outdentTwo((editor, itemPos) =>
+        editor.commands.setTextSelection(itemPos + 3),
+      );
+      const selected = await outdentTwo((editor, itemPos) => {
+        editor.commands.setNodeSelection(itemPos);
+        expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+      });
+
+      expect(selected).toEqual(withCaret);
+    },
+  );
 
   test('advertised strikethrough shortcut toggles strike formatting', () => {
     const editor = mountEditor('<p>alpha</p>');

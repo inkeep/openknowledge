@@ -293,8 +293,8 @@ export function attrsWithChangedProp(
 
 const MAX_AUTO_CONVERT_ATTEMPTS = 3;
 
-const CONTENT_THAT_HANDLES_ITS_OWN_CLICK =
-  'a[href], button, input, select, textarea, summary, label, video, audio, iframe, canvas, img:not([hidden])';
+const CONTENT_THAT_ACTS_ON_ITS_OWN =
+  '[data-link], [data-wiki-link], a[href], button, input, select, textarea, summary, label, video, audio, iframe, canvas, img:not([hidden])';
 
 const PANEL_LEFT_REASONS: ReadonlySet<string> = new Set([
   'outside-press',
@@ -811,7 +811,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     if (!e.currentTarget.contains(target)) return;
     if (target.closest('.jsx-component-chrome')) return;
     if (target.closest('.jsx-empty-child-placeholder')) return;
-    if (target.closest(CONTENT_THAT_HANDLES_ITS_OWN_CLICK)) return;
+    if (target.closest(CONTENT_THAT_ACTS_ON_ITS_OWN)) return;
     const readOnlyRegion = target.closest('[contenteditable="false"]');
     if (readOnlyRegion && e.currentTarget.contains(readOnlyRegion)) return;
     const targetNode = resolveJsxNodeTarget(editor.state.doc, getPos, node);
@@ -883,7 +883,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     if (!isActiveDocument) return;
     if (!editable || !hasEditableProps) return;
     if (target.closest('.jsx-component-chrome')) return;
-    if (target.closest('input, textarea, select, button')) return;
+    if (target.closest(CONTENT_THAT_ACTS_ON_ITS_OWN)) return;
     e.preventDefault();
     setPanelFocusProp(undefined);
     setPopoverOpen(true);
@@ -982,9 +982,10 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         role={isGroupContainer ? 'group' : undefined}
         aria-label={groupAriaLabel}
         tabIndex={isInnermostSelected ? 0 : isSelfClosingLeaf ? undefined : -1}
-        {...(!isChildOfComponent
-          ? { 'data-drag-handle': '', draggable: 'true' }
-          : { draggable: 'false', onDragStart: (e: React.DragEvent) => e.preventDefault() })}
+        {...(editable &&
+          (!isChildOfComponent
+            ? { 'data-drag-handle': '', draggable: 'true' }
+            : { draggable: 'false', onDragStart: (e: React.DragEvent) => e.preventDefault() }))}
         onClick={handleBodyClick}
         onKeyDown={handleKeyDown}
       >

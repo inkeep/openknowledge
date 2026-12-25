@@ -99,3 +99,37 @@ export async function dragPointer(
     buttons: 0,
   });
 }
+
+export async function moveHeldPointer(to: ViewportPoint): Promise<void> {
+  await cdp().send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    ...browserPoint(to.clientX, to.clientY),
+    button: 'left',
+    buttons: 1,
+  });
+}
+
+const DRAG_START = { timeout: 10_000, message: 'the browser began no drag' };
+
+export async function dragPressedBlockTo(press: ViewportPoint, drop: ViewportPoint): Promise<void> {
+  let hasDragBegun = false;
+  const onDragOver = () => {
+    hasDragBegun = true;
+  };
+  document.addEventListener('dragover', onDragOver, { once: true, capture: true });
+  await moveHeldPointer({ ...press, clientX: press.clientX + 3 });
+  await moveHeldPointer({ ...press, clientX: press.clientX + 6 });
+  await expect
+    .poll(async () => {
+      await moveHeldPointer(drop);
+      return hasDragBegun;
+    }, DRAG_START)
+    .toBe(true);
+  await cdp().send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    ...browserPoint(drop.clientX, drop.clientY),
+    button: 'left',
+    clickCount: 1,
+    buttons: 0,
+  });
+}

@@ -24,6 +24,7 @@ import {
 } from '@/lib/brain-role-principal.test-helper';
 import { toast } from '@/lib/toast';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { dragPointer } from '../../tests/foundation/native-pointer.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { getEditorForDoc } from './active-editor';
 
@@ -691,18 +692,22 @@ test("an open page's Embed resize handles and block controls follow brain permis
     return element as HTMLElement;
   });
   const resizeHandles = () => embed.querySelectorAll('[aria-label^="Resize"]').length;
-  const embedGear = () => embed.closest('[data-component-name]')?.querySelector('[data-jsx-gear]');
+  const block = embed.closest<HTMLElement>('[data-component-name]');
+  const embedGear = () => block?.querySelector('[data-jsx-gear]');
   expect(resizeHandles()).toBeGreaterThan(0);
   expect(embedGear()).not.toBeNull();
+  expect(block?.draggable).toBe(true);
 
   act(() => workspaceBecomesReadOnly());
   await waitFor(() => expect(resizeHandles()).toBe(0));
   expect(embedGear()).toBeNull();
+  expect(block?.draggable).toBe(false);
   expect(window.document.querySelector('.ok-embed')).toBe(embed);
 
   act(() => workspaceBecomesEditable());
   await waitFor(() => expect(resizeHandles()).toBeGreaterThan(0));
   expect(embedGear()).not.toBeNull();
+  expect(block?.draggable).toBe(true);
   expect(window.document.querySelector('.ok-embed')).toBe(embed);
 });
 
@@ -760,6 +765,106 @@ test.each([
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Table' })).toBeNull());
     expect(scroller.isConnected).toBe(true);
     expect(scroller.hasAttribute('tabindex')).toBe(false);
+  },
+);
+
+const QUOTE = 'Bring the marquee poles';
+const BLOCKS_WITH_TEXT = [
+  ['a GFM callout', `> [!note] Fair\n> ${QUOTE}`],
+  ['a Callout', `<Callout>\n\n${QUOTE}\n\n</Callout>`],
+  ['an Accordion', `<Accordion title="Fair" defaultOpen>\n\n${QUOTE}\n\n</Accordion>`],
+  ['an HTML details block', `<details open>\n<summary>Fair</summary>\n\n${QUOTE}\n\n</details>`],
+  ['a Tab', `<Tabs>\n<Tab name="Fair">\n\n${QUOTE}\n\n</Tab>\n</Tabs>`],
+  ['an aligned block', `<div align="center">\n\n${QUOTE}\n\n</div>`],
+  ['a Mirror Source', `<MirrorSource name="fair">\n\n${QUOTE}\n\n</MirrorSource>`],
+  ['a quote', `> ${QUOTE}`],
+  ['a paragraph', QUOTE],
+] as const;
+
+function boxOfText(paragraph: HTMLElement, words: string): DOMRect {
+  const text = paragraph.firstChild;
+  const start = text?.textContent?.indexOf(words) ?? -1;
+  if (!text || start === -1) throw new Error(`"${words}" is not in the paragraph`);
+  const range = window.document.createRange();
+  range.setStart(text, start);
+  range.setEnd(text, start + words.length);
+  return range.getBoundingClientRect();
+}
+
+test.each(BLOCKS_WITH_TEXT)(
+  'on a page a person may only read, the mouse highlights text in %s',
+  async (_name, markdown) => {
+    stubConflicts();
+    enter('Project Viewer');
+    openEntry('Project Viewer', PAGE, pageWithBlocksDocument(`${BODY}\n\n${markdown}\n`));
+    await mount('Project Viewer', PAGE);
+    const paragraph = await waitFor(() => {
+      const found = [...window.document.querySelectorAll<HTMLElement>('.ProseMirror p')].find(
+        (element) => element.textContent === QUOTE,
+      );
+      expect(found?.getClientRects().length).toBeGreaterThan(0);
+      return found as HTMLElement;
+    });
+    await window.document.fonts.ready;
+    const middleOf = (words: string) => {
+      const word = boxOfText(paragraph, words);
+      const box = paragraph.getBoundingClientRect();
+      return {
+        position: {
+          x: word.left + word.width / 2 - box.left,
+          y: word.top + word.height / 2 - box.top,
+        },
+      };
+    };
+    const highlighted = () => window.getSelection()?.toString().trim();
+    const line = boxOfText(paragraph, QUOTE);
+    const clientY = line.top + line.height / 2;
+
+    await dragPointer(
+      { clientX: line.left + 1, clientY },
+      { clientX: line.left + 20, clientY },
+      { clientX: line.right + 3, clientY },
+    );
+    await expect.poll(highlighted).toBe(QUOTE);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    await userEvent.dblClick(paragraph, middleOf('marquee'));
+    await expect.poll(highlighted).toBe('marquee');
+    await userEvent.tripleClick(paragraph, middleOf('poles'));
+    await expect.poll(highlighted).toBe(QUOTE);
+  },
+);
+
+test.each(BLOCKS_WITH_TEXT.slice(0, 7))(
+  'on a page a person may only read, a drag from between two lines of %s highlights text',
+  async (_name, markdown) => {
+    stubConflicts();
+    enter('Project Viewer');
+    const twoLines = markdown.startsWith('>')
+      ? `${markdown}\n>\n> Second line`
+      : markdown.replace(QUOTE, `${QUOTE}\n\nSecond line`);
+    openEntry('Project Viewer', PAGE, pageWithBlocksDocument(`${BODY}\n\n${twoLines}\n`));
+    await mount('Project Viewer', PAGE);
+    const [first, second] = await waitFor(() => {
+      const lines = [QUOTE, 'Second line'].map((text) =>
+        [...window.document.querySelectorAll<HTMLElement>('.ProseMirror p')].find(
+          (element) => element.textContent === text && element.getClientRects().length > 0,
+        ),
+      );
+      expect(lines.every(Boolean)).toBe(true);
+      return lines as HTMLElement[];
+    });
+    await window.document.fonts.ready;
+    const from = boxOfText(first, QUOTE);
+    const clientY = (from.bottom + boxOfText(second, 'Second line').top) / 2;
+
+    await dragPointer(
+      { clientX: from.left + 60, clientY },
+      { clientX: from.left + 56, clientY },
+      { clientX: from.left + 40, clientY },
+      { clientX: from.left + 1, clientY: from.top + from.height / 2 },
+    );
+
+    await expect.poll(() => window.getSelection()?.toString()).toContain(QUOTE);
   },
 );
 

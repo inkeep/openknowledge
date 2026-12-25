@@ -1,14 +1,15 @@
-import { offset } from '@floating-ui/dom';
+import { offset, type VirtualElement } from '@floating-ui/dom';
 import { incrementBlockGripClickSelectFailed } from '@inkeep/openknowledge-core/metrics/parse-health';
 import { t } from '@lingui/core/macro';
 import { type Editor, Extension } from '@tiptap/core';
 import { DragHandlePlugin, normalizeNestedOptions } from '@tiptap/extension-drag-handle';
 import type { Node as PmNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { createDragMenuLifecycle } from '../bubble-menu/drag-menu-lifecycle.ts';
 import { OPT_OUT_ATTR } from '../clipboard/index.ts';
 import { getDescriptor } from '../registry/index.ts';
 import { createChildNode, focusInsertedComponent } from '../slash-command/component-items.tsx';
+import { isYSyncTransaction } from '../ysync-positions.ts';
 import { getEditorPath } from './doc-context.ts';
 import { GUTTER_PLUS_SVG } from './gutter-plus-icon.ts';
 import { createListItemDragController } from './list-item-drag.ts';
@@ -112,6 +113,25 @@ function addBlockBelow(editor: Editor, hoveredNodePos: number, hoveredNode: PmNo
   editor.commands.insertContent('/');
 }
 
+function posAfterOwnEdits(
+  block: PmNode,
+  pos: number,
+  transactions: readonly Transaction[],
+): number | null {
+  let from = pos;
+  let to = pos + block.nodeSize;
+  for (const transaction of transactions) {
+    if (!transaction.docChanged) continue;
+    if (isYSyncTransaction(transaction)) return null;
+    const start = transaction.mapping.mapResult(from, 1);
+    const end = transaction.mapping.mapResult(to, -1);
+    if (start.deletedAcross || end.deletedAcross || start.pos >= end.pos) return null;
+    from = start.pos;
+    to = end.pos;
+  }
+  return from;
+}
+
 export const BlockDragHandle = Extension.create({
   name: 'blockDragHandle',
 
@@ -120,6 +140,26 @@ export const BlockDragHandle = Extension.create({
 
     let currentNode: PmNode | null = null;
     let currentNodePos = -1;
+    let press: { readonly doc: PmNode; readonly anchor: VirtualElement } | null = null;
+
+    const hideHandle = () => {
+      const { view } = editor;
+      view.dispatch(view.state.tr.setMeta('hideDragHandle', true));
+    };
+
+    const endPress = () => {
+      const pageChanged = press !== null && press.doc !== editor.state.doc;
+      press = null;
+      if (pageChanged) hideHandle();
+    };
+
+    const beginPress = (event: PointerEvent) => {
+      const block = editor.view.nodeDOM(currentNodePos);
+      if (event.button !== 0 || !(block instanceof HTMLElement)) return;
+      const rect = (listItemAnchor() ?? block).getBoundingClientRect();
+      press = { doc: editor.state.doc, anchor: { getBoundingClientRect: () => rect } };
+      document.addEventListener('click', endPress, { once: true });
+    };
 
     const { container, addBtn, grip } = createBlockControlsElement();
     const listItemDrag = createListItemDragController(() => getEditorPath(editor));
@@ -129,14 +169,18 @@ export const BlockDragHandle = Extension.create({
     container.addEventListener(
       'dragstart',
       (event) => {
+        press = null;
         if (event.dataTransfer && editor.view.editable) dragMenu.start(editor.view);
         const handled = listItemDrag.start(event, editor.view, currentNode, currentNodePos);
-        if (handled) {
+        if (handled || !currentNode) {
           event.stopImmediatePropagation();
         }
       },
       { capture: true },
     );
+
+    container.addEventListener('pointerdown', beginPress);
+    container.addEventListener('pointercancel', endPress);
 
     addBtn.addEventListener('click', () => {
       if (currentNode && currentNodePos >= 0) {
@@ -176,6 +220,22 @@ export const BlockDragHandle = Extension.create({
       }
     });
 
+    function listItemAnchor() {
+      if (currentNode?.type.name !== 'listItem' || currentNodePos < 0) return null;
+      const item = editor.view.nodeDOM(currentNodePos);
+      if (!(item instanceof HTMLElement)) return null;
+      const list = item.parentElement;
+      if (!list?.matches('ul, ol')) return null;
+      return {
+        contextElement: item,
+        getBoundingClientRect() {
+          const itemRect = item.getBoundingClientRect();
+          const listRect = list.getBoundingClientRect();
+          return new DOMRect(listRect.left, itemRect.top, listRect.width, itemRect.height);
+        },
+      };
+    }
+
     function retainedListItemPoint(event: MouseEvent) {
       if (
         currentNode?.type.name !== 'listItem' ||
@@ -203,31 +263,15 @@ export const BlockDragHandle = Extension.create({
     const dragHandle = DragHandlePlugin({
       element: container,
       editor,
-      onElementDragEnd() {
-        const { view } = editor;
-        view.dispatch(view.state.tr.setMeta('hideDragHandle', true));
-      },
+      onElementDragEnd: hideHandle,
       onNodeChange({ node, pos }: { node: PmNode | null; pos: number }) {
+        if (press && node && currentNode?.type.name === 'listItem') return;
         currentNode = node;
         currentNodePos = pos ?? -1;
         grip.setAttribute('aria-label', describeBlockForGrip(node));
         addBtn.setAttribute('aria-label', t`Add block below`);
       },
-      getReferencedVirtualElement() {
-        if (currentNode?.type.name !== 'listItem' || currentNodePos < 0) return null;
-        const item = editor.view.nodeDOM(currentNodePos);
-        if (!(item instanceof HTMLElement)) return null;
-        const list = item.parentElement;
-        if (!list?.matches('ul, ol')) return null;
-        return {
-          contextElement: item,
-          getBoundingClientRect() {
-            const itemRect = item.getBoundingClientRect();
-            const listRect = list.getBoundingClientRect();
-            return new DOMRect(listRect.left, itemRect.top, listRect.width, itemRect.height);
-          },
-        };
-      },
+      getReferencedVirtualElement: () => press?.anchor ?? listItemAnchor(),
       computePositionConfig: {
         placement: 'left-start',
         strategy: 'absolute',
@@ -266,14 +310,20 @@ export const BlockDragHandle = Extension.create({
       new Plugin({
         key: blockDragHoverKey,
         appendTransaction(transactions, _oldState, state) {
-          if (currentNode && transactions.some((transaction) => transaction.docChanged)) {
-            return state.tr.setMeta('hideDragHandle', true);
+          if (!currentNode || !transactions.some((transaction) => transaction.docChanged)) {
+            return null;
           }
+          const pos = press && posAfterOwnEdits(currentNode, currentNodePos, transactions);
+          if (pos === null) return state.tr.setMeta('hideDragHandle', true);
+          currentNodePos = pos;
+          currentNode = state.doc.nodeAt(pos);
           return null;
         },
         props: {
           handleDOMEvents: {
             mousemove(view, event) {
+              if (press && event.buttons !== 0) return true;
+              endPress();
               const point = retainedListItemPoint(event);
               if (!point) return false;
               dragHandle.props.handleDOMEvents?.mousemove?.call(

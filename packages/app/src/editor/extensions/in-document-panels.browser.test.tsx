@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -382,4 +382,85 @@ test('typing beside a tag that is no component keeps the line break inside it', 
   opened.commands.setTextSelection(opened.state.doc.content.size - 1);
   await userEvent.keyboard('x');
   expect(saved()).toBe(source.replace('after', 'afterx'));
+});
+
+async function selectBlockAndFocus(markdown: string, control: string): Promise<HTMLElement> {
+  const { editor: opened } = openPropertyPage('notes.md', markdown);
+  act(() => {
+    opened.commands.setNodeSelection(0);
+  });
+  const element = await waitFor(() => {
+    const found = opened.view.dom.querySelector<HTMLElement>(`[data-selected="true"]${control}`);
+    if (!found) throw new Error(`no ${control} in a selected block`);
+    return found;
+  });
+  act(() => element.focus());
+  expect(document.activeElement).toBe(element);
+  return element;
+}
+
+test('in a selected block, Enter on "Open board" opens the board, not the properties', async () => {
+  const link = await selectBlockAndFocus(
+    '<Excalidraw src="/plans/map.excalidraw" />\n',
+    ' [data-testid="excalidraw-embed-open"]',
+  );
+  const followed = vi.fn((event: MouseEvent) => event.preventDefault());
+  link.addEventListener('click', followed);
+
+  await userEvent.keyboard('{Enter}');
+
+  expect(followed).toHaveBeenCalledOnce();
+  expect(propertiesPanel().query()).toBeNull();
+});
+
+test.each(['{Enter}', '{ }'])(
+  'in a selected block, %s on the title bar of an Accordion folds it and does not open the properties',
+  async (key) => {
+    const titleBar = await selectBlockAndFocus(
+      '<Accordion title="Plans" defaultOpen>\n\nInside\n\n</Accordion>\n',
+      ' summary',
+    );
+
+    await userEvent.keyboard(key);
+
+    await waitFor(() => expect(titleBar.closest('details')?.open).toBe(false));
+    expect(propertiesPanel().query()).toBeNull();
+  },
+);
+
+const URL_OF_PLANS = 'https://example.com/plans';
+
+test.each([
+  ['{Enter}', 'a Markdown link', `> [!note]\n> [Plans](${URL_OF_PLANS})\n`, ' [data-link]', 1],
+  ['{ }', 'a Markdown link', `> [!note]\n> [Plans](${URL_OF_PLANS})\n`, ' [data-link]', 0],
+  ['x', 'a Markdown link', `> [!note]\n> [Plans](${URL_OF_PLANS})\n`, ' [data-link]', 0],
+  ['{Enter}', 'a wiki link', `> [!note]\n> [[${URL_OF_PLANS}]]\n`, ' [data-wiki-link]', 1],
+  ['x', 'a wiki link', `> [!note]\n> [[${URL_OF_PLANS}]]\n`, ' [data-wiki-link]', 0],
+  ['{Enter}', 'a player', '<video src="/clip.mp4" controls />\n', ' video', 0],
+  ['{ }', 'a player', '<video src="/clip.mp4" controls />\n', ' video', 0],
+])(
+  'in a selected block, %s on %s keeps the block and does not open its properties',
+  async (key, _name, markdown, control, timesFollowed) => {
+    const follow = vi.fn(() => null);
+    vi.stubGlobal('open', follow);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const focused = await selectBlockAndFocus(markdown, control);
+
+    await userEvent.keyboard(key);
+    await frames(10);
+
+    expect(follow).toHaveBeenCalledTimes(timesFollowed);
+    expect(propertiesPanel().query()).toBeNull();
+    expect(focused.isConnected).toBe(true);
+  },
+);
+
+test.each(['{Enter}', '{ }'])('%s on a selected block itself opens its properties', async (key) => {
+  await selectBlockAndFocus('<Excalidraw src="/plans/map.excalidraw" />\n', '');
+
+  await userEvent.keyboard(key);
+
+  await expect.element(page.getByRole('dialog', { name: 'Excalidraw Properties' })).toBeVisible();
 });

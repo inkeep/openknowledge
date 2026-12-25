@@ -12,7 +12,7 @@ import {
   sinkListItem as pmSinkListItem,
   wrapInList as pmWrapInList,
 } from '@tiptap/pm/schema-list';
-import type { EditorState, Transaction } from '@tiptap/pm/state';
+import type { EditorState, Selection, Transaction } from '@tiptap/pm/state';
 import { findWrapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 
@@ -106,6 +106,13 @@ function toggleListKind(
     dispatch(tr);
   });
   return result;
+}
+
+function selectsOrIsInListItem(selection: Selection, itemType: NodeType): boolean {
+  return (
+    (isNodeSelection(selection) && selection.node.type === itemType) ||
+    findParentNode((node) => node.type === itemType)(selection) !== undefined
+  );
 }
 
 function sinkListItemKeepingListKind(
@@ -520,25 +527,14 @@ export const ListItemNode = Node.create<ListItemOptions>({
         );
       },
       Tab: () => {
-        const { selection } = this.editor.state;
-        if (
-          (isNodeSelection(selection) && selection.node.type === this.type) ||
-          findParentNode((node) => node.type === this.type)(selection)
-        ) {
-          return this.editor.commands.command(({ state, dispatch }) =>
-            sinkListItemKeepingListKind(this.type, state, dispatch),
-          );
-        }
-        return false;
+        if (!selectsOrIsInListItem(this.editor.state.selection, this.type)) return false;
+        return this.editor.commands.command(({ state, dispatch }) =>
+          sinkListItemKeepingListKind(this.type, state, dispatch),
+        );
       },
       'Shift-Tab': () => {
-        const { $from } = this.editor.state.selection;
-        for (let d = $from.depth; d > 0; d--) {
-          if ($from.node(d).type.name === 'listItem') {
-            return this.editor.commands.liftListItem(this.name);
-          }
-        }
-        return false;
+        if (!selectsOrIsInListItem(this.editor.state.selection, this.type)) return false;
+        return this.editor.commands.liftListItem(this.name);
       },
     };
   },

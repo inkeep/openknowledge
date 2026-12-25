@@ -1,4 +1,7 @@
-import { Plugin, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
+import { lastInputWasTouch, trackInputModality } from '@/lib/input-modality';
+import { isRenderedElement } from '../utils/rendered-element.ts';
 
 export function isComponentChromeTarget(
   editorDom: HTMLElement,
@@ -15,8 +18,67 @@ export function isComponentChromeTarget(
   return !content.contains(island);
 }
 
+function selectTextInsteadOfDraggingComponent(view: EditorView, event: MouseEvent): void {
+  if (lastInputWasTouch()) return;
+  if (event.button !== 0 || event.metaKey || event.ctrlKey) return;
+  const { target } = event;
+  if (!(target instanceof Element) || !target.closest('.jsx-component-wrapper')) return;
+  if (target.closest('[contenteditable]') !== view.dom) return;
+  const isInPadding = target
+    .closest('.jsx-component-wrapper, [data-node-view-content]')
+    ?.matches('.jsx-component-wrapper');
+  const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+  if (!hit || hit.inside < 0) return;
+  const { doc, selection, tr } = view.state;
+  const pressed = doc.nodeAt(hit.inside);
+  const isBesideText = isInPadding || pressed?.type.name === 'jsxComponent';
+  const isInSelectedComponent =
+    selection instanceof NodeSelection &&
+    selection.node.type.name === 'jsxComponent' &&
+    selection.from <= hit.pos &&
+    hit.pos <= selection.to;
+  if (!pressed || (!isBesideText && !isInSelectedComponent)) return;
+  const $pos = doc.resolve(hit.pos);
+  const side = hit.affinity || 1;
+  const caret = [side, -side]
+    .map((direction) => Selection.findFrom($pos, direction, true))
+    .find((found) => found && found.from > hit.inside && found.to < hit.inside + pressed.nodeSize);
+  if (!caret) return;
+  const linePos = caret.$head.before();
+  const line = view.nodeDOM(linePos);
+  if (!(line instanceof HTMLElement) || !isRenderedElement(line)) return;
+  if (!selection.empty && !event.shiftKey) {
+    view.dispatch(tr.setSelection(caret).setMeta('pointer', true));
+  }
+  if (!isBesideText) return;
+  const text = view.coordsAtPos(caret.head, side);
+  const clientY = (text.top + text.bottom) / 2;
+  const besidePointer = view.posAtCoords({ left: event.clientX, top: clientY });
+  const keepsCaret = besidePointer?.pos === caret.head && besidePointer.inside === linePos;
+  event.preventDefault();
+  view.dom.dispatchEvent(
+    new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      clientX: keepsCaret ? event.clientX : text.left,
+      clientY,
+      button: event.button,
+      buttons: event.buttons,
+      detail: event.detail,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+    }),
+  );
+}
+
 export function componentChromePressPlugin(): Plugin {
   return new Plugin({
+    view(view) {
+      trackInputModality();
+      const onMouseDown = (event: MouseEvent) => selectTextInsteadOfDraggingComponent(view, event);
+      view.dom.addEventListener('mousedown', onMouseDown, true);
+      return { destroy: () => view.dom.removeEventListener('mousedown', onMouseDown, true) };
+    },
     props: {
       handleDOMEvents: {
         mousedown: (view, event) => {

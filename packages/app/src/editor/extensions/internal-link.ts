@@ -5,6 +5,7 @@ import type { LoneFileLinkRequest } from '@inkeep/openknowledge-core/shell-bridg
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { classifyMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
 import { type Editor, getMarkRange, mergeAttributes } from '@tiptap/core';
+import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { createElement } from 'react';
 import { claimUnopenableLinkClick } from '@/lib/external-link';
 import { claimFileUrlLinkClick, isFileUrlHref } from '../file-url-link-click';
@@ -153,6 +154,14 @@ export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
         computeAttrs: makeLinkResolutionAttrsComputer(documentPath),
       }),
       createAssetContextMenuPlugin({ editor: this.editor, sourceDocumentPath: documentPath }),
+      new Plugin({
+        props: {
+          handleKeyPress: ({ state: { selection } }, { target }) =>
+            !(selection instanceof TextSelection && selection.$from.sameParent(selection.$to)) &&
+            target instanceof Element &&
+            target.closest('[data-link], [data-wiki-link], [data-wiki-embed]') !== null,
+        },
+      }),
     ];
   },
 });

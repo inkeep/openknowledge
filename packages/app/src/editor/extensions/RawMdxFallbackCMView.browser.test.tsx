@@ -1,6 +1,6 @@
 import { EditorView as CodeMirrorView } from '@codemirror/view';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { act, cleanup, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { Editor, type Extensions, type NodeViewProps } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { NodeSelection } from '@tiptap/pm/state';
@@ -15,11 +15,20 @@ import { dynamicActivate } from '@/lib/activate-locale';
 import { ParkingActivity } from '@/lib/activity-park';
 import { i18n } from '@/lib/i18n';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
 import {
   advanceTime,
   makeTimeSkippable,
 } from '../../../tests/foundation/controlled-time.test-helper';
+import {
+  clickWithPointer,
+  dragPressedBlockTo,
+  moveHeldPointer,
+  movePointerOnto,
+  pressPointerOn,
+} from '../../../tests/foundation/native-pointer.test-helper';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { RawMdxFallback } from './raw-mdx-fallback';
 import { sharedExtensions } from './shared';
 
@@ -513,4 +522,262 @@ test('Select All from a menu selects the raw source box, not the page', async ()
   await userEvent.keyboard('Box');
 
   await expectBlocks(['Before', 'Box', 'After']);
+});
+
+async function openSharedPage(source: string) {
+  const document = new Y.Doc();
+  const editor = new Editor({
+    extensions: [...sharedExtensions, Collaboration.configure({ document })],
+  });
+  editor.commands.setContent(markdown.parse(source));
+  onTestFinished(() => {
+    cleanup();
+    editor.destroy();
+    document.destroy();
+  });
+  boxLoad.current.resolve();
+  renderWithI18n(
+    <div className="px-24 py-4">
+      <EditorContent editor={editor} />
+    </div>,
+  );
+  return { editor, document };
+}
+
+function blocksOf(editor: Editor): string[] {
+  return editor.state.doc.children.map((block) =>
+    block.type.name === 'list'
+      ? block.children.map((item) => `- ${item.textContent}`).join('\n')
+      : block.textContent,
+  );
+}
+
+async function gripOf(line: HTMLElement): Promise<HTMLElement> {
+  await userEvent.hover(line);
+  return waitFor(() => {
+    const grip = window.document.querySelector<HTMLElement>('.ok-drag-grip');
+    if (!grip?.checkVisibility({ visibilityProperty: true })) throw new Error('no handle shown');
+    const middle = grip.getBoundingClientRect().top + grip.getBoundingClientRect().height / 2;
+    const { top, bottom } = line.getBoundingClientRect();
+    if (middle < top || middle > bottom) throw new Error('the handle is not beside the line yet');
+    return grip;
+  });
+}
+
+const BROKEN_NOTE = '<UnknownWidget>\n\nInside\n\n</UnknownWidget>';
+
+test.each([
+  ['a paragraph above the box', `Target\n\n${BROKEN_NOTE}`, 'paragraph'],
+  ['a paragraph below the box', `${BROKEN_NOTE}\n\nTarget`, 'paragraph'],
+  ['a list item below the box', `${BROKEN_NOTE}\n\n- First\n- Target`, 'listItem'],
+])(
+  'after a source box is corrected, the first press on the handle of %s selects that block',
+  async (_name, source, type) => {
+    const { editor } = await openSharedPage(source);
+    const boxText = await screen.findByText('Inside');
+    await userEvent.click(boxText);
+    await userEvent.keyboard(
+      '{ControlOrMeta>}a{/ControlOrMeta}<Callout title="Fixed">{Enter}{Enter}One{Enter}{Enter}Two{Enter}{Enter}Three{Enter}{Enter}</Callout>',
+    );
+    const grip = await gripOf(await screen.findByText('Target'));
+
+    const release = await pressPointerOn(grip);
+    await waitFor(() => expect(editor.view.dom.querySelector('.callout')).not.toBeNull());
+    await release();
+
+    await waitFor(() => expect(editor.state.selection).toBeInstanceOf(NodeSelection));
+    const { node } = editor.state.selection as NodeSelection;
+    expect([node.type.name, node.textContent]).toEqual([type, 'Target']);
+  },
+);
+
+test.each([
+  ['a list item', '- First\n- Target\n\nLast', ['Fair', '- Target\n- First', 'Last']],
+  ['a paragraph', 'First\n\nTarget\n\nLast', ['Fair', 'Target', 'First', 'Last']],
+])(
+  '%s can be dragged by its handle from the press that ends the source box',
+  async (_name, below, blocks) => {
+    const { editor } = await openSharedPage(`${BROKEN_NOTE}\n\n${below}`);
+    await userEvent.click(await screen.findByText('Inside'));
+    await userEvent.keyboard(
+      '{ControlOrMeta>}a{/ControlOrMeta}<Callout title="Fixed">{Enter}{Enter}Fair{Enter}{Enter}</Callout>',
+    );
+    const grip = await gripOf(await screen.findByText('Target'));
+    const { left, top, height } = grip.getBoundingClientRect();
+
+    await pressPointerOn(grip);
+    await waitFor(() => expect(editor.view.dom.querySelector('.callout')).not.toBeNull());
+    const first = (await screen.findByText('First')).getBoundingClientRect();
+    await dragPressedBlockTo(
+      { clientX: left + 8, clientY: top + height / 2 },
+      { clientX: first.left + 1, clientY: first.top + 2 },
+    );
+
+    await waitFor(() => expect(blocksOf(editor)).toEqual(blocks));
+  },
+);
+
+async function addTextAboveAsColleague({ document }: { document: Y.Doc }) {
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(document));
+  const added = new Y.XmlElement('paragraph');
+  added.insert(0, [new Y.XmlText('Added by a colleague')]);
+  peer.getXmlFragment('default').insert(0, [added]);
+  Y.applyUpdate(document, Y.encodeStateAsUpdate(peer));
+  peer.destroy();
+  await screen.findByText('Added by a colleague');
+}
+
+async function deleteLastBlock({ editor }: { editor: Editor }) {
+  const { doc } = editor.state;
+  editor.view.dispatch(
+    editor.state.tr.delete(doc.content.size - doc.child(1).nodeSize, doc.content.size),
+  );
+}
+
+async function deleteFirstListItem({ editor }: { editor: Editor }) {
+  const item = editor.state.doc.child(0).child(0);
+  editor.view.dispatch(editor.state.tr.delete(1, 1 + item.nodeSize));
+}
+
+function dragHiddenHandleAsFirefoxDoes(handle: HTMLElement) {
+  expect(handle).not.toBeVisible();
+  const { left, top } = handle.getBoundingClientRect();
+  handle.dispatchEvent(
+    new DragEvent('dragstart', {
+      bubbles: true,
+      clientX: left,
+      clientY: top + 10,
+      dataTransfer: new DataTransfer(),
+    }),
+  );
+}
+
+describe.each([
+  [
+    'another person adds text above it',
+    'paragraph',
+    'Target\n\nOther',
+    addTextAboveAsColleague,
+    ['Added by a colleague', 'Target', 'Other'],
+  ],
+  ['a change on this page deletes it', 'paragraph', 'Other\n\nTarget', deleteLastBlock, ['Other']],
+  [
+    'a change on this page deletes it',
+    'list item',
+    '- Target\n- Second\n- Other',
+    deleteFirstListItem,
+    ['- Second\n- Other'],
+  ],
+])('when %s, the press on a %s', (_change, block, source, change, blocks) => {
+  test.each([
+    ['the handle', `Select ${block}`, false],
+    ['the + button', 'Add block below', false],
+    ['the handle, then dragged,', `Select ${block}`, true],
+  ])('of %s does nothing', async (_control, name, dragged) => {
+    const page = await openSharedPage(source);
+    await gripOf(await screen.findByText('Target'));
+    const control = screen.getByRole('button', { name });
+    const { left, top, height } = control.getBoundingClientRect();
+    const pressed = { clientX: left + 10, clientY: top + height / 2 };
+    const release = await pressPointerOn(control);
+
+    await change(page);
+    await moveHeldPointer({ ...pressed, clientX: pressed.clientX + 1 });
+    const other = screen.getByText('Other');
+    if (dragged) {
+      const { right, bottom } = other.getBoundingClientRect();
+      for (const step of [4, 8]) {
+        await moveHeldPointer({ ...pressed, clientX: pressed.clientX + step });
+      }
+      await moveHeldPointer({ clientX: right, clientY: bottom - 2 });
+      dragHiddenHandleAsFirefoxDoes(control);
+    }
+    await release(dragged ? other : undefined);
+
+    await gripOf(other);
+    expect(blocksOf(page.editor)).toEqual(blocks);
+    expect(page.editor.state.selection.empty).toBe(true);
+  });
+});
+
+test.each([
+  [
+    'a click between the two buttons',
+    (grip: HTMLElement) => clickWithPointer(grip.parentElement ?? grip, { x: 21, y: 10 }),
+  ],
+  [
+    'a + button let go beside it',
+    async () => {
+      const release = await pressPointerOn(screen.getByRole('button', { name: 'Add block below' }));
+      await release(screen.getByText('Last'));
+    },
+  ],
+  [
+    'a touch that the system cancels',
+    async (grip: HTMLElement) => {
+      const { left, top } = grip.getBoundingClientRect();
+      const touchPoints = [browserPoint(left + 10, top + 10)];
+      await cdp().send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+      await cdp().send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    },
+  ],
+])('%s ends the press: the next change on the page hides the handle', async (_gesture, press) => {
+  const { editor } = await openSharedPage('Target\n\nLast');
+  const grip = await gripOf(await screen.findByText('Target'));
+  const pressed = vi.fn();
+  grip.parentElement?.addEventListener('pointerdown', pressed);
+
+  await press(grip);
+  expect(pressed).toHaveBeenCalledOnce();
+  expect(grip).toBeVisible();
+  editor.commands.insertContentAt(editor.state.doc.content.size, 'Added');
+
+  expect(grip).not.toBeVisible();
+});
+
+test('the first press on the handle of the corrected box itself selects the component', async () => {
+  const { editor } = await openSharedPage(`${BROKEN_NOTE}\n\nLast`);
+  await userEvent.click(await screen.findByText('Inside'));
+  await userEvent.keyboard(
+    '{ControlOrMeta>}a{/ControlOrMeta}<Callout title="Fixed">{Enter}{Enter}One{Enter}{Enter}</Callout>',
+  );
+  const box = editor.view.dom.querySelector<HTMLElement>('.raw-mdx-fallback-wrapper');
+  if (!box) throw new Error('no source box');
+  await userEvent.hover(box);
+  const grip = await waitFor(() => {
+    const found = window.document.querySelector<HTMLElement>('.ok-drag-grip');
+    if (!found?.checkVisibility({ visibilityProperty: true })) throw new Error('no handle shown');
+    return found;
+  });
+
+  const release = await pressPointerOn(grip);
+  await waitFor(() => expect(editor.view.dom.querySelector('.callout')).not.toBeNull());
+  await release();
+
+  await waitFor(() => expect(editor.state.selection).toBeInstanceOf(NodeSelection));
+  const { node } = editor.state.selection as NodeSelection;
+  expect([node.type.name, node.textContent]).toEqual(['jsxComponent', 'One']);
+});
+
+test('a handle let go beside itself after the page moved goes back beside its block', async () => {
+  const { editor } = await openSharedPage(`${BROKEN_NOTE}\n\nTarget`);
+  await userEvent.click(await screen.findByText('Inside'));
+  await userEvent.keyboard(
+    '{ControlOrMeta>}a{/ControlOrMeta}<Callout title="Fixed">{Enter}{Enter}One{Enter}{Enter}Two{Enter}{Enter}Three{Enter}{Enter}</Callout>',
+  );
+  const grip = await gripOf(await screen.findByText('Target'));
+
+  const release = await pressPointerOn(grip);
+  await waitFor(() => expect(editor.view.dom.querySelector('.callout')).not.toBeNull());
+  const line = screen.getByText('Target');
+  await release(line);
+  await movePointerOnto(line);
+
+  await waitFor(() => {
+    const { top, height } = grip.getBoundingClientRect();
+    const middle = top + height / 2;
+    expect(middle).toBeGreaterThan(line.getBoundingClientRect().top);
+    expect(middle).toBeLessThan(line.getBoundingClientRect().bottom);
+  });
 });

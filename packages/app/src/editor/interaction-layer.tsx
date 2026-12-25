@@ -162,11 +162,17 @@ interface ResolverNode {
   parentElement?: ResolverNode | null;
 }
 
+function carrierOfLinkIdentity<T>(target: T): T | Element {
+  if (typeof Element === 'undefined' || !(target instanceof Element)) return target;
+  if (!target.matches('[data-link]')) return target;
+  return target.querySelector('[data-mark-id]') ?? target;
+}
+
 export function resolveClickTargetNodeId(
   target: EventTarget | null,
   registry: Pick<InteractionLayerStore, 'hasRegistration'>,
 ): string | null {
-  let el: ResolverNode | null = (target as unknown as ResolverNode) ?? null;
+  let el: ResolverNode | null = (carrierOfLinkIdentity(target) as unknown as ResolverNode) ?? null;
   while (el && typeof el === 'object') {
     const getAttr = el.getAttribute;
     if (typeof getAttr === 'function') {
@@ -218,12 +224,18 @@ const InteractionLayerRoot: FC<InteractionLayerRootProps> = ({ store }) => {
   );
 };
 
+function caretWouldTakeFocusFrom(focused: Element): focused is HTMLElement {
+  if (!(focused instanceof HTMLElement) || !focused.isContentEditable) return false;
+  const anchor = document.getSelection()?.anchorNode ?? null;
+  return anchor === null || (anchor !== focused && anchor.contains(focused));
+}
+
 function getEditorDom(editor: InteractionLayerEditor): HTMLElement | null {
   return editor.editorView?.dom ?? null;
 }
 
 export function isInteractionElement(el: Element | null, nodeId: string): boolean {
-  let cur: Element | null = el;
+  let cur: Element | null = carrierOfLinkIdentity(el);
   while (cur) {
     if (cur.getAttribute?.('data-mark-id') === nodeId) return true;
     if (cur.getAttribute?.('data-node-id') === nodeId) return true;
@@ -473,7 +485,7 @@ export function createInteractionLayer(
     if (id === null) return;
     if (isSpace) {
       const focused = ev.target instanceof Element ? ev.target : null;
-      const chip = focused?.closest('[data-mark-id], [data-node-id]') ?? null;
+      const chip = focused?.closest('[data-link], [data-mark-id], [data-node-id]') ?? null;
       if (chip?.getAttribute('role') === 'link') return;
     }
     const reg = store.getRegistration(id);
@@ -497,6 +509,9 @@ export function createInteractionLayer(
     store.setActiveNode(id);
   };
 
+  const linkInOwnEditor = (target: Element): string | null =>
+    editorDom?.contains(target) ? resolveClickTargetNodeId(target, store) : null;
+
   const isInsideActiveControls = (target: Element): boolean =>
     target.closest('[data-ok-prop-panel]') !== null ||
     store.getSnapshot().active?.ownsElement?.(target) === true;
@@ -510,7 +525,7 @@ export function createInteractionLayer(
       clearHoverClose();
       return;
     }
-    const id = resolveClickTargetNodeId(target, store);
+    const id = linkInOwnEditor(target);
     if (id === null) return;
     scheduleHoverOpen(id);
   };
@@ -522,13 +537,13 @@ export function createInteractionLayer(
     const related = pe.relatedTarget;
     if (!(target instanceof Element)) return;
     const relatedEl = related instanceof Element ? related : null;
-    const fromChipId = resolveClickTargetNodeId(target, store);
+    const fromChipId = linkInOwnEditor(target);
     if (fromChipId !== null) {
       if (relatedEl && isInsideActiveControls(relatedEl)) {
         clearHoverClose();
         return;
       }
-      if (relatedEl && resolveClickTargetNodeId(relatedEl, store) === fromChipId) {
+      if (relatedEl && linkInOwnEditor(relatedEl) === fromChipId) {
         return;
       }
       if (hoverOpenTargetId === fromChipId) clearHoverOpen();
@@ -538,11 +553,7 @@ export function createInteractionLayer(
     if (isInsideActiveControls(target)) {
       if (relatedEl && isInsideActiveControls(relatedEl)) return;
       const activeId = store.getActiveNode();
-      if (
-        activeId !== null &&
-        relatedEl &&
-        resolveClickTargetNodeId(relatedEl, store) === activeId
-      ) {
+      if (activeId !== null && relatedEl && linkInOwnEditor(relatedEl) === activeId) {
         return;
       }
       scheduleHoverClose();
@@ -554,8 +565,13 @@ export function createInteractionLayer(
     const fe = ev as FocusEvent;
     const target = fe.target;
     if (!(target instanceof Element)) return;
-    const id = resolveClickTargetNodeId(target, store);
+    const id = linkInOwnEditor(target);
     if (id === null) return;
+    if (caretWouldTakeFocusFrom(target)) {
+      document.getSelection()?.collapse(target, 0);
+      target.focus({ preventScroll: true });
+      return;
+    }
     clearHoverOpen();
     clearHoverClose();
     store.setActiveNode(id);
@@ -568,7 +584,7 @@ export function createInteractionLayer(
     const next = fe.relatedTarget;
     const nextEl = next instanceof Element ? next : null;
     if (nextEl && isInsideActiveControls(nextEl)) return;
-    if (nextEl && resolveClickTargetNodeId(nextEl, store) !== null) return;
+    if (nextEl && linkInOwnEditor(nextEl) !== null) return;
     scheduleHoverClose();
   };
 

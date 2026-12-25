@@ -47,6 +47,7 @@ export const FootnoteAnchorScroll = Extension.create({
   addProseMirrorPlugins() {
     const editor = this.editor;
     let cancelPending: (() => void) | undefined;
+    let followedCitation: HTMLElement | null = null;
     return [
       new Plugin({
         view: () => ({ destroy: () => cancelPending?.() }),
@@ -63,8 +64,14 @@ export const FootnoteAnchorScroll = Extension.create({
               event.preventDefault();
               const doc = view.dom.ownerDocument;
               const forward = href.startsWith('#fn-');
-              const selector = `#${CSS.escape(href.slice(1))}`;
-              const definition = view.dom.querySelector<HTMLElement>(selector);
+              const targetId = href.slice(1);
+              const selector = `#${CSS.escape(targetId)}`;
+              if (forward) followedCitation = anchor.closest<HTMLElement>('[data-footnote-ref]');
+              const cameFrom =
+                followedCitation?.id === targetId && followedCitation.checkVisibility()
+                  ? followedCitation
+                  : null;
+              const definition = cameFrom ?? view.dom.querySelector<HTMLElement>(selector);
               if (!definition) return true;
               const pane = forward ? view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR) : null;
               const documentPath = pane ? getEditorPath(editor) : null;
