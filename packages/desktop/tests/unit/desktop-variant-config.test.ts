@@ -693,12 +693,8 @@ const WRAPPER_CELLS: {
   ]);
 
 describe('electron-builder wrapper execution', () => {
-  const baseRebuild = parseYaml(
-    readFileSync(join(desktopRoot, 'electron-builder.yml'), 'utf8'),
-  ).npmRebuild;
-
   test.each(WRAPPER_CELLS)(
-    'runs $variant $target on $platform through Node with the target rebuild policy',
+    'runs $variant $target on $platform through Node and rebuilds no native module',
     async ({ variant, target, platform }) => {
       const { fixture, result } = await runBuilder(
         [target, '--publish', 'never'],
@@ -737,7 +733,7 @@ describe('electron-builder wrapper execution', () => {
       const generated = parseYaml(
         readFileSync(join(fixture, '.variant-build/electron-builder.yml'), 'utf8'),
       );
-      expect(generated.npmRebuild).toBe(target === '--linux' ? false : baseRebuild);
+      expect(generated.npmRebuild).toBe(false);
       expect(generated.mac.notarize).toBe(false);
       expect(generated.rpm.fpm.slice(-2)).toEqual([
         '--rpm-posttrans',
@@ -757,7 +753,7 @@ describe('electron-builder wrapper execution', () => {
   );
 
   test.each<NodeJS.Platform>(['linux', 'win32', 'darwin'])(
-    'a bare --dir build on %s keeps host targeting and skips dependency rebuilds only on Linux',
+    'a bare --dir build on %s keeps host targeting and rebuilds no native module',
     async (platform) => {
       const args = ['--dir', '--publish', 'never'];
       const { fixture, result } = await runBuilder(args, 0, false, platform);
@@ -768,7 +764,7 @@ describe('electron-builder wrapper execution', () => {
       const generated = parseBuilderConfig(
         readFileSync(join(fixture, '.variant-build/electron-builder.yml'), 'utf8'),
       );
-      expect(generated.npmRebuild).toBe(platform === 'linux' ? false : baseRebuild);
+      expect(generated.npmRebuild).toBe(false);
     },
   );
 

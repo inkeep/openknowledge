@@ -610,8 +610,6 @@ jobs:
 
       - name: Package ${{ matrix.targets }}
         working-directory: packages/desktop
-        # The variant wrapper turns off the native-rebuild pass for `--linux`
-        # without asserting that node_modules are staged externally.
         run: |
           pnpm exec node "$GITHUB_WORKSPACE/.github/scripts/package-desktop.mjs" --linux ${{ matrix.targets }} --publish never
 

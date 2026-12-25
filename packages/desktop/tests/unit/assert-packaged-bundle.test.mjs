@@ -99,7 +99,7 @@ describe('findForbiddenBundlePaths', () => {
     ['cli/node_modules/@inkeep/openknowledge-native-config/target/release/CACHEDIR.TAG', 'cargo'],
     ['app.asar/src/main/index.ts', 'outside out/'],
     ['app.asar/tests/e2e/app.e2e.ts', 'outside out/'],
-    ['app.asar/electron-builder.linux.yml', 'outside out/'],
+    ['app.asar/electron-builder.yml', 'outside out/'],
     ['app.asar/out/renderer/index.html', 'renderer'],
     ['cli/dist/public/index.html', 'web app'],
     ['app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/public/index.html', 'web app'],

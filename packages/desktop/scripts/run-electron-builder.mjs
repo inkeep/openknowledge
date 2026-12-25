@@ -130,7 +130,6 @@ if (!distribution) {
   config.mac.entitlements = localEntitlementsPath;
   config.publish = null;
 }
-if (targetPlatform === 'linux') config.npmRebuild = false;
 const product = DESKTOP_PRODUCTS[variant.name];
 if (packagingMac && product.backgroundHost) {
   const built = await buildMenuBarApp({

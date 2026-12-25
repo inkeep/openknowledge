@@ -169,7 +169,6 @@ patchedDependencies:
   micromark-extension-gfm-footnote@2.1.0: 9eda23ea0ec4f75b0b033c94a0a037b5ba5b901d37b7f7a946a798a0dbe1551b
   micromark@4.0.2: 152aa25d3e7ce5f188fe592593e9e8cb202b7d5538861abdb2bf43e72550caf3
   next-validate-link@1.6.6: 74039de54759626e6366f9125eee767e987d242eaeb5a2ed9a14d71f3372368a
-  node-liblzma@2.2.0: a27a622da94585da501345b6f56485a222878c2ac441c9facff6778d75559cc0
   pdfjs-dist@6.2.108: dddd36346ef1a550f425f370705b493e2ba196388f28ac9ac0af4ea26704449c
   prosemirror-tables@1.8.5: 4546e3f9791d902c98cf86dd48e18ae11e3a53fd0c166749eddd3127b0e8fba8
   prosemirror-view@1.44.3: 88ea8021446fd083220b21e9391c7b8576d3dccc36f6f14f5c6ce04ce29fc5f3
@@ -30219,7 +30218,7 @@ snapshots:
       yaml: 2.9.1
     optionalDependencies:
       '@mongodb-js/zstd': 7.0.0
-      node-liblzma: 2.2.0(patch_hash=a27a622da94585da501345b6f56485a222878c2ac441c9facff6778d75559cc0)
+      node-liblzma: 2.2.0
     transitivePeerDependencies:
       - supports-color
 
@@ -31432,7 +31431,7 @@ snapshots:
 
   node-int64@0.4.0: {}
 
-  node-liblzma@2.2.0(patch_hash=a27a622da94585da501345b6f56485a222878c2ac441c9facff6778d75559cc0):
+  node-liblzma@2.2.0:
     dependencies:
       node-addon-api: 8.9.0
       node-gyp-build: 4.8.4

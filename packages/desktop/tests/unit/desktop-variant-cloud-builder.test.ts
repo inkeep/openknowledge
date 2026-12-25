@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import {
@@ -12,7 +11,6 @@ import {
   activeAssociatedDomains,
 } from '../support/entitlements-plist.test-helper';
 
-const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const projectCliResources = [{ from: '../cli/project', to: 'cli/project', filter: ['**/*.mjs'] }];
 const cloudLauncher = {
   from: 'resources/cli/bin/openknowledge.sh',
@@ -25,10 +23,6 @@ const archKeyedDriver = {
 };
 
 afterEach(cleanupBuilderFixtures);
-
-const baseRebuild = parseYaml(
-  readFileSync(join(desktopRoot, 'electron-builder.yml'), 'utf8'),
-).npmRebuild;
 
 test('a Cloud mac build with its profile keeps the signing plist that claims the granted identifiers after the menu bar app is added', async () => {
   const { fixture, result } = await runBuilder(
@@ -127,7 +121,7 @@ test.each(['darwin', 'win32', 'linux'] as const)(
     const generated = parseYaml(
       readFileSync(join(fixture, '.variant-build/electron-builder.yml'), 'utf8'),
     );
-    expect(generated.npmRebuild).toBe(baseRebuild);
+    expect(generated.npmRebuild).toBe(false);
     expect(generated.extraResources).toContainEqual(archKeyedDriver);
     expect(generated.extraResources).toEqual(expect.arrayContaining(projectCliResources));
     expect(generated.mac.extraResources).toContainEqual(cloudLauncher);
@@ -163,7 +157,7 @@ test.each(['darwin', 'win32', 'linux'] as const)(
     const generated = parseYaml(
       readFileSync(join(fixture, '.variant-build/electron-builder.yml'), 'utf8'),
     );
-    expect(generated.npmRebuild).toBe(baseRebuild);
+    expect(generated.npmRebuild).toBe(false);
     expect(generated.extraResources).toContainEqual(archKeyedDriver);
     expect(generated.extraResources).toEqual(expect.arrayContaining(projectCliResources));
     expect(generated.win.extraResources).toContainEqual({
