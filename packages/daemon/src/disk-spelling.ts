@@ -8,6 +8,8 @@ export type DiskSpelling =
   | { readonly kind: 'absent' }
   | { readonly kind: 'undetermined'; readonly cause: Error };
 
+type ListNames = (absDir: string) => Promise<readonly string[]>;
+
 class UndeterminedEntry extends Error {
   readonly cause: Error;
 
@@ -32,13 +34,17 @@ async function entryExists(absPath: string): Promise<boolean> {
   }
 }
 
-async function foldedSibling(absDir: string, segment: string): Promise<string | null> {
+async function foldedSibling(
+  absDir: string,
+  segment: string,
+  listNames: ListNames,
+): Promise<string | null> {
   if (segment === '' || segment === '.' || segment === '..') return null;
   if (process.platform === 'win32' && segment.includes('\\')) return null;
   const verbatimExists = await entryExists(join(absDir, segment));
-  let names: string[];
+  let names: readonly string[];
   try {
-    names = await readdir(absDir);
+    names = await listNames(absDir);
   } catch (err) {
     if (isMissingEntry(err)) return null;
     return undetermined(err);
@@ -53,19 +59,27 @@ async function foldedSibling(absDir: string, segment: string): Promise<string | 
   return aliases.length === 1 ? (aliases[0] ?? null) : null;
 }
 
-async function walkSpelling(root: string, relPath: string): Promise<string | null> {
+async function walkSpelling(
+  root: string,
+  relPath: string,
+  listNames: ListNames,
+): Promise<string | null> {
   const resolved: string[] = [];
   for (const segment of relPath.split('/')) {
-    const sibling = await foldedSibling(join(root, ...resolved), segment);
+    const sibling = await foldedSibling(join(root, ...resolved), segment, listNames);
     if (sibling === null) return null;
     resolved.push(sibling);
   }
   return resolved.join('/');
 }
 
-export async function resolveDiskSpelling(root: string, relPath: string): Promise<DiskSpelling> {
+export async function resolveDiskSpelling(
+  root: string,
+  relPath: string,
+  listNames: ListNames = readdir,
+): Promise<DiskSpelling> {
   try {
-    const resolved = await walkSpelling(root, relPath);
+    const resolved = await walkSpelling(root, relPath, listNames);
     return resolved === null ? { kind: 'absent' } : { kind: 'found', relPath: resolved };
   } catch (err) {
     if (err instanceof UndeterminedEntry) return { kind: 'undetermined', cause: err.cause };

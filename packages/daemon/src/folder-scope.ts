@@ -34,7 +34,9 @@ export interface FolderScope {
 
 type RouterScope = Pick<FolderRouteScope, 'refusal' | 'isSkillFolderFile'>;
 
-interface FolderDiscoveryScope extends FolderScope, RouterScope {}
+export interface FolderDiscoveryScope extends FolderScope, RouterScope {
+  readonly documentAdmission: (relPath: string) => PathAdmission;
+}
 
 export interface RefreshableFolderScope extends FolderScope, FolderRouteScope {
   readonly createDiscoverySnapshot: () => FolderDiscoveryScope;
@@ -143,15 +145,15 @@ export function createFolderScope(
       return fallback;
     }
   };
-  const documentAdmission = (relPath: string): PathAdmission => {
+  const admissionFrom = (refusal: () => ScopeRefusal | undefined): PathAdmission => {
     try {
-      return scope.readPolicyOnce(() => scope.refusal(relPath, 'page')) === undefined
-        ? PATH_ADMITTED
-        : PATH_EXCLUDED;
+      return refusal() === undefined ? PATH_ADMITTED : PATH_EXCLUDED;
     } catch (error) {
       return unavailable(error);
     }
   };
+  const documentAdmission = (relPath: string): PathAdmission =>
+    admissionFrom(() => scope.readPolicyOnce(() => scope.refusal(relPath, 'page')));
   const dirAdmission = (relDir: string): PathAdmission => {
     if (inCredentialFolder || isOpenKnowledgeSidecarPath(relDir)) return PATH_EXCLUDED;
     try {
@@ -194,6 +196,7 @@ export function createFolderScope(
         isIgnoredByRules: (relPath, kind) =>
           failOpen(() => candidate.isIgnoredByRules(relPath, kind), false),
         isSkillFolderFile: (relPath) => candidate.isSkillFolderFile(relPath),
+        documentAdmission: (relPath) => admissionFrom(() => candidate.refusal(relPath, 'page')),
         refusal: (relPath, route) => failOpen(() => candidate.refusal(relPath, route), undefined),
         admits({ lane, relPath }) {
           return failOpen(() => {

@@ -265,6 +265,7 @@ import {
   docReadFlags,
   type FoundDoc,
   type FoundLocation,
+  listingEachFolderOnce,
   locateDocTarget,
   nodeDocReadFs,
   openContainedFile,
@@ -350,6 +351,7 @@ import { FolderLifecycle } from './folder-lifecycle.ts';
 import {
   createFolderRouter,
   createFolderScope,
+  type FolderDiscoveryScope,
   type FolderScope,
   mayReadFile,
   type RefreshableFolderScope,
@@ -694,7 +696,12 @@ type StuckAdmission =
   | { readonly kind: 'excluded' }
   | { readonly kind: 'inactive' }
   | { readonly kind: 'unreadable'; readonly cause: Error };
-type DocumentAdmissionRouting = { readonly unread: LaneRouter; readonly read: LaneRouter };
+type DocumentAdmissionRouting = {
+  readonly unread: LaneRouter;
+  readonly read: LaneRouter;
+  readonly snapshot?: FolderDiscoveryScope;
+  readonly fs?: DocReadFs;
+};
 type ExcludedDownloadIncident = Readonly<
   Pick<StuckEntry, 'docId' | 'documentPath' | 'relPath' | 'incidentId'>
 >;
@@ -2101,7 +2108,7 @@ export class SyncCoordinator {
       hostNames: this.#hostNames,
       assertAdmitted: (relPath) => this.#assertDocumentAdmitted(relPath),
       ownDirectory: (absDir) => this.#noteOwnDirectory(absDir),
-      onReplaced: (absPath) => this.#scheduleReplaceRecheck(absPath),
+      onReplaced: (absPath, placed) => this.#scheduleReplaceRecheck(absPath, placed),
       onStaged: (relPath, file, capturePath) => this.#noteOwnLanding(relPath, file, capturePath),
       safety: gate,
     });
@@ -2401,7 +2408,7 @@ export class SyncCoordinator {
 
   #admissionRoutingFor(
     claimed: ReadonlySet<PathFold>,
-    adopting?: PathFold,
+    { adopting, snapshot }: { adopting?: PathFold; snapshot?: FolderDiscoveryScope } = {},
   ): DocumentAdmissionRouting {
     return this.#documentRouting((relPath) => {
       const fold = pathFold(relPath);
@@ -2410,24 +2417,26 @@ export class SyncCoordinator {
       return this.#custody.findMappingByPath(this.#workspaceId, relPath) === null
         ? undefined
         : 'page';
-    });
+    }, snapshot);
   }
 
   #documentRouting(
     claimedRoute: (relPath: string) => FileRoute | undefined,
+    snapshot?: FolderDiscoveryScope,
   ): DocumentAdmissionRouting {
     const mode = this.#config.mode ?? 'two-way';
     return {
+      ...(snapshot !== undefined && { snapshot, fs: listingEachFolderOnce(this.#docReadFs) }),
       unread: createLaneRouter({
         scope: {
           refusal: () => undefined,
-          isSkillFolderFile: (relPath) => this.#scope.isSkillFolderFile(relPath),
+          isSkillFolderFile: (relPath) => (snapshot ?? this.#scope).isSkillFolderFile(relPath),
           claimedRoute,
         },
         mode,
         textDocuments: this.#holdsTextDocuments,
       }),
-      read: createFolderRouter(this.#boundFolder, this.#scope, {
+      read: createFolderRouter(this.#boundFolder, snapshot ?? this.#scope, {
         claimedRoute,
         mode,
         utf8Cache: this.#utf8Verdicts,
@@ -2723,12 +2732,13 @@ export class SyncCoordinator {
   #unreadDocumentAdmission(
     relPath: string,
     router: LaneRouter = this.#unreadLaneRouterAssumingText,
+    snapshot?: FolderDiscoveryScope,
   ): 'eligible' | 'excluded' | 'outside-document-lane' {
     try {
       return this.#scope.readPolicyOnce(() => {
         const routed = router.route(relPath);
         if (routed.lane !== 'document') return 'outside-document-lane';
-        const admission = this.#scope.documentAdmission(relPath);
+        const admission = (snapshot ?? this.#scope).documentAdmission(relPath);
         if (admission.kind === 'unavailable') throw admission.error;
         return admission.kind === 'admitted' ? 'eligible' : 'excluded';
       });
@@ -2753,13 +2763,17 @@ export class SyncCoordinator {
       read: this.#router,
     },
   ): Promise<DocumentAdmission> {
-    const requested = this.#unreadDocumentAdmission(relPath, routing.unread);
+    const requested = this.#unreadDocumentAdmission(relPath, routing.unread, routing.snapshot);
     if (requested !== 'eligible') return { kind: requested };
-    const location = await locateDocTarget(this.#boundFolder, relPath, this.#docReadFs);
+    const location = await locateDocTarget(
+      this.#boundFolder,
+      relPath,
+      routing.fs ?? this.#docReadFs,
+    );
     if (location.kind === 'refused') throw new ReadEscapeError(relPath, location.refusal);
     if (location.kind === 'undetermined') throw location.cause;
     const diskPath = location.kind === 'found' ? location.diskRelPath : relPath;
-    const stored = this.#unreadDocumentAdmission(diskPath, routing.unread);
+    const stored = this.#unreadDocumentAdmission(diskPath, routing.unread, routing.snapshot);
     if (stored !== 'eligible') return { kind: stored };
     if (location.kind === 'found' && routing.read.route(diskPath).lane !== 'document')
       return { kind: 'outside-document-lane' };
@@ -4818,13 +4832,16 @@ export class SyncCoordinator {
     }, DEFAULT_MAINTENANCE_INTERVAL_MS);
   }
 
-  #scheduleReplaceRecheck(absPath: string): void {
+  #scheduleReplaceRecheck(absPath: string, placed?: FileObservation): void {
     if (this.#stopRequested()) return;
-    const downloading = this.#delivery !== null && this.#serverDocPaths.size > 1;
+    const downloaded =
+      placed !== undefined && this.#delivery !== null && this.#serverDocPaths.size > 1
+        ? fileObservationOf(placed)
+        : null;
     const timer = this.#replaceTimers.set(() => {
       this.#replaceRechecks.delete(timer);
       void context
-        .with(ROOT_CONTEXT, () => this.#enqueue(() => this.#recheckReplaced(absPath, downloading)))
+        .with(ROOT_CONTEXT, () => this.#enqueue(() => this.#recheckReplaced(absPath, downloaded)))
         .catch((err) => {
           this.#log.error({ err: asError(err) }, 'rechecking a replaced file failed');
         });
@@ -4832,15 +4849,12 @@ export class SyncCoordinator {
     this.#replaceRechecks.add(timer);
   }
 
-  async #recheckReplaced(absPath: string, downloading: boolean): Promise<void> {
+  async #recheckReplaced(absPath: string, downloaded: FileObservation | null): Promise<void> {
     const relPath = toPosix(relative(this.#boundFolder, absPath));
     if (this.#reviewedDocumentUnchanged(relPath, 'replacement-recheck')) return;
-    if (downloading) {
-      const effect = this.#ownEffects.get(pathFold(relPath));
-      if (effect?.kind === 'landed' && effect.capture === undefined) {
-        const observed = observeFileSync(absPath);
-        if (observed !== null && sameFileObservation(effect.file, observed)) return;
-      }
+    if (downloaded !== null) {
+      const observed = observeFileSync(absPath);
+      if (observed !== null && sameFileObservation(downloaded, observed)) return;
     }
     const admission = await this.#admitDocument(relPath);
     if (admission.kind !== 'admitted') return;
@@ -5908,12 +5922,7 @@ export class SyncCoordinator {
       capturePath === undefined ? null : observeFileSync(join(this.#boundFolder, relPath));
     const effect: OwnEffect = {
       kind: 'landed',
-      file: {
-        fileIdentity: observed.fileIdentity,
-        size: observed.size,
-        mtimeNs: observed.mtimeNs,
-        ctimeNs: observed.ctimeNs,
-      },
+      file: fileObservationOf(observed),
       ...(capturePath !== undefined &&
         (displaced === null
           ? { publishing: true }
@@ -9418,7 +9427,7 @@ export class SyncCoordinator {
       this.#custody.findMappingByPath(this.#workspaceId, relPath) !== null
     )
       return false;
-    const routing = this.#admissionRoutingFor(claimed, settlement.relPathFold);
+    const routing = this.#admissionRoutingFor(claimed, { adopting: settlement.relPathFold });
     const admission = await this.#admitDocument(relPath, routing);
     if (admission.kind !== 'admitted') return false;
     const target = await resolveDocTarget(
@@ -9822,6 +9831,9 @@ export class SyncCoordinator {
     const downloadRetry = this.#manualDownload;
     this.#deferredMovesOut.clear();
     const routing = this.#admissionRoutingFor(claimed);
+    const survey = this.#admissionRoutingFor(claimed, {
+      snapshot: this.#scope.createDiscoverySnapshot(),
+    });
     const serverByFold = new Map<PathFold, string>();
     for (const name of serverNames) {
       const fold = pathFold(name);
@@ -9881,7 +9893,11 @@ export class SyncCoordinator {
       let needsExcludedDownload = false;
       let excludedDownload = false;
       try {
-        const admission = await this.#admitDocument(mapping.relPath, routing);
+        const surveyed = await this.#admitDocument(mapping.relPath, survey).catch(() => null);
+        const admission =
+          surveyed?.kind === 'admitted'
+            ? surveyed
+            : await this.#admitDocument(mapping.relPath, routing);
         if (admission.kind === 'excluded' && serverNames.has(name)) {
           excludedDownload = true;
           needsExcludedDownload =
@@ -13784,6 +13800,18 @@ export class SyncCoordinator {
       const documentPath = serverByFold.get(pathFold(mapping.relPath));
       if (documentPath === undefined || this.#custody.readPublication(key) !== null) continue;
       try {
+        const outstanding = this.#custody.readOutstandingMode(key);
+        const stepFrom = (mode: number) =>
+          documentModeStep({
+            local: executableBitOf(mode, process.platform),
+            base: mapping.executable === true,
+            cloud: this.#serverExecutables.has(documentPath),
+            ...(outstanding !== undefined && { outstanding }),
+          });
+        const listed = await regularFileMode(join(this.#boundFolder, mapping.relPath)).catch(
+          () => null,
+        );
+        if (listed !== null && stepFrom(listed).kind === 'none') continue;
         const admission = await this.#admitDocument(mapping.relPath);
         if (admission.kind !== 'admitted') continue;
         const absPath = resolveWriteTargetWithinFolder(
@@ -13793,14 +13821,7 @@ export class SyncCoordinator {
         );
         const mode = await regularFileMode(absPath);
         if (mode === null) continue;
-        const local = executableBitOf(mode, process.platform);
-        const outstanding = this.#custody.readOutstandingMode(key);
-        const step = documentModeStep({
-          local,
-          base: mapping.executable === true,
-          cloud: this.#serverExecutables.has(documentPath),
-          ...(outstanding !== undefined && { outstanding }),
-        });
+        const step = stepFrom(mode);
         if (step.kind === 'none') continue;
         const target = { docId: mapping.docId, documentPath, relPath: mapping.relPath };
         if (step.kind === 'push' && this.#modeChangesRefused()) continue;
@@ -17226,6 +17247,11 @@ function unlistedInParentSync(absPath: string): boolean {
   } catch {
     return false;
   }
+}
+
+function fileObservationOf(file: FileObservation): FileObservation {
+  const { fileIdentity, size, mtimeNs, ctimeNs } = file;
+  return { fileIdentity, size, mtimeNs, ctimeNs };
 }
 
 function sameFileObservation(left: FileObservation, right: FileObservation): boolean {

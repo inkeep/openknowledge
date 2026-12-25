@@ -168,6 +168,9 @@ describe('folder scope', () => {
     const scope = createFolderScope(folder);
     expect(scope.documentAdmission('private/note.md').kind).toBe('unavailable');
     expect(scope.assetAdmission('private/image.png' as RelPath).kind).toBe('unavailable');
+    const snapshot = scope.createDiscoverySnapshot();
+    expect(snapshot.documentAdmission('private/note.md').kind).toBe('unavailable');
+    expect(snapshot.documentAdmission('control.md').kind).toBe('admitted');
     expect(scope.documentAdmission('control.md').kind).toBe('admitted');
     expect(scope.assetAdmission('control.png' as RelPath).kind).toBe('admitted');
     rmSync(join(folder, 'private/.gitignore'), { recursive: true });

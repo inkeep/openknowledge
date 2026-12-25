@@ -2,6 +2,7 @@ import {
   closeSync,
   constants,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -304,7 +305,12 @@ describe('Materializer', () => {
     async () => {
       const relPath = 'note.md';
       const absPath = join(folder, relPath);
-      const materializer = new Materializer({ boundFolder: folder, custody });
+      const reportedSizes: number[] = [];
+      const materializer = new Materializer({
+        boundFolder: folder,
+        custody,
+        onReplaced: (_absPath, placed) => reportedSizes.push(placed.size),
+      });
       const read = custody.readPublication.bind(custody);
       let edited = false;
       const spy = vi.spyOn(custody, 'readPublication').mockImplementation((key) => {
@@ -330,6 +336,7 @@ describe('Materializer', () => {
           kind: 'settled',
           file: { bytes: new TextEncoder().encode('from cloud') },
         });
+        expect(reportedSizes).toEqual(['from cloud'.length]);
         expect(readFileSync(absPath, 'utf8')).toBe('my edit');
         expect(new TextDecoder().decode(custody.readBase(KEY)?.baseBytes)).toBe('from cloud');
       } finally {
@@ -562,12 +569,13 @@ describe('Materializer', () => {
     },
   );
 
-  test('reports each replaced path so the watcher rechecks it after the rename', async () => {
-    const replaced: string[] = [];
+  test('reports each replaced path and its file as placed, so a recheck can tell a later edit', async () => {
+    const replaced: unknown[] = [];
     const m = new Materializer({
       boundFolder: folder,
       custody,
-      onReplaced: (absPath) => replaced.push(absPath),
+      onReplaced: (absPath, { fileIdentity, size, mtimeNs, ctimeNs }) =>
+        replaced.push({ absPath, fileIdentity, size, mtimeNs, ctimeNs }),
     });
     await m.materialize({
       key: KEY,
@@ -578,7 +586,16 @@ describe('Materializer', () => {
       seq: 1,
       accountedBytes: null,
     });
-    expect(replaced).toEqual([join(folder, 'note.md')]);
+    const placed = lstatSync(join(folder, 'note.md'), { bigint: true });
+    expect(replaced).toEqual([
+      {
+        absPath: join(folder, 'note.md'),
+        fileIdentity: `${placed.dev}:${placed.ino}`,
+        size: 5,
+        mtimeNs: String(placed.mtimeNs),
+        ctimeNs: String(placed.ctimeNs),
+      },
+    ]);
   });
 
   test('records the replica before the rename, and base only after the file', async () => {

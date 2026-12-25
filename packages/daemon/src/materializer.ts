@@ -242,7 +242,7 @@ export interface MaterializerConfig {
   readonly fsAdapter?: PublicationFsAdapter;
   readonly ensureDirectory?: (path: string) => Promise<void>;
   readonly ownDirectory?: (absDir: string) => void;
-  readonly onReplaced?: (absPath: string) => void;
+  readonly onReplaced?: (absPath: string, placed: FileObservation) => void;
   readonly onStaged?: (
     relPath: string,
     file: FileObservation,
@@ -305,7 +305,7 @@ export class Materializer {
   readonly #fs: PublicationFsAdapter;
   readonly #ensureDirectory: (path: string) => Promise<void>;
   readonly #ownDirectory: ((absDir: string) => void) | undefined;
-  readonly #onReplaced: ((absPath: string) => void) | undefined;
+  readonly #onReplaced: MaterializerConfig['onReplaced'];
   readonly #onStaged:
     | ((relPath: string, file: FileObservation, capturePath: string) => (() => void) | undefined)
     | undefined;
@@ -688,7 +688,7 @@ export class Materializer {
         permit,
         'leave',
       );
-    this.#onReplaced?.(paths.target);
+    this.#onReplaced?.(paths.target, baseline);
     return { kind: 'settled', file: baseline, ...mode };
   }
 
@@ -718,7 +718,7 @@ export class Materializer {
     )
       throw new Error('Materialization custody refused the completed revision');
     await this.#clear(input.key, record.id);
-    this.#onReplaced?.(target);
+    this.#onReplaced?.(target, current);
     return { kind: 'settled', file: current, ...this.#createdMode(record) };
   }
 

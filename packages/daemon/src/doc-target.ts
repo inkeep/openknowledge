@@ -1,5 +1,5 @@
 import { type BigIntStats, constants, realpath as realpathCallback } from 'node:fs';
-import { type FileHandle, lstat, open, readlink, realpath } from 'node:fs/promises';
+import { type FileHandle, lstat, open, readdir, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { resolveDiskSpelling } from './disk-spelling.ts';
@@ -68,6 +68,7 @@ export interface DocReadFs {
   realpath(path: string): Promise<string>;
   lstat(path: string): Promise<BigIntStats>;
   readlink(path: string): Promise<string>;
+  readdir(path: string): Promise<readonly string[]>;
   open(path: string, flags: number): Promise<FileHandle>;
 }
 
@@ -90,8 +91,21 @@ export const nodeDocReadFs: DocReadFs = {
   realpath: (path) => realpathNativeOrJs(path),
   lstat: (path) => lstat(path, { bigint: true }),
   readlink: (path) => readlink(path),
+  readdir: (path) => readdir(path),
   open: (path, flags) => open(path, flags),
 };
+
+export function listingEachFolderOnce(fs: DocReadFs): DocReadFs {
+  const listed = new Map<string, Promise<readonly string[]>>();
+  return {
+    ...fs,
+    readdir: (path) => {
+      const names = listed.get(path) ?? fs.readdir(path);
+      listed.set(path, names);
+      return names;
+    },
+  };
+}
 
 const O_NOFOLLOW_ANY = 0x20000000;
 
@@ -260,7 +274,7 @@ async function locateContained(
   relPath: string,
   fs: DocReadFs,
 ): Promise<Located | Unfound | Changed> {
-  const spelling = await resolveDiskSpelling(root, relPath);
+  const spelling = await resolveDiskSpelling(root, relPath, (path) => fs.readdir(path));
   if (spelling.kind === 'undetermined') {
     return isErrno(spelling.cause, 'ELOOP') ? refused('symlink-cycle') : spelling;
   }

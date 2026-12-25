@@ -18,6 +18,7 @@ export function installPushHold(hold: PushHold): void {
     realpath: (path) => heldOncePushed(() => nodeDocReadFs.realpath(path)),
     lstat: (path) => heldOncePushed(() => nodeDocReadFs.lstat(path)),
     readlink: (path) => heldOncePushed(() => nodeDocReadFs.readlink(path)),
+    readdir: (path) => nodeDocReadFs.readdir(path),
     open: (path, flags) => heldOncePushed(() => nodeDocReadFs.open(path, flags)),
   };
   const start = SyncCoordinator.start;
