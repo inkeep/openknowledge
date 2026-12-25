@@ -1071,6 +1071,48 @@ describe('CommandPalette DOM behavior', () => {
     expect(retryCall - transientCall).toBeGreaterThanOrEqual(3000);
   });
 
+  test('an answer that lands as its time limit passes, while the index builds, does not start a second round of searches', async () => {
+    const advance = useFakeWarmingClock();
+    const searches = vi.mocked(fetchBrainSearchEntries).mock;
+    const firstSearch = searches.calls.length;
+    const callTimes: number[] = [];
+    stubBrainSearch((call) => {
+      callTimes.push(Date.now());
+      const building = searchUnavailableResponse({ reason: 'index_building' });
+      if (call !== 2) return building;
+      return Object.assign(building, {
+        text: async () => {
+          const text = await Response.prototype.text.call(building);
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = () => {
+            port1.close();
+            vi.advanceTimersByTime(COMMAND_PALETTE_SEARCH_TIMEOUT_MS);
+          };
+          port2.postMessage(null);
+          return text;
+        },
+      });
+    });
+
+    await renderPalette({ bridge: null });
+    await setQuery('arch');
+    await waitFor(() =>
+      expect(screen.getByTestId('command-palette-search-preparing')).not.toBeNull(),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(SERVER_DEFAULT_RETRY_AFTER_SECONDS * 1000));
+    await expect(searches.results[firstSearch + 1]?.value).rejects.toMatchObject({
+      code: SEARCH_UNAVAILABLE_CODES.index_building,
+    });
+    expect(searches.calls[firstSearch + 1]?.[1]?.signal?.aborted).toBe(true);
+
+    await advance(2 * SERVER_DEFAULT_RETRY_AFTER_SECONDS * 1000);
+    expect(callTimes.length).toBeGreaterThan(3);
+    const [, , thirdCall = 0, fourthCall = 0] = callTimes;
+    expect(fourthCall - thirdCall).toBeGreaterThanOrEqual(
+      SERVER_DEFAULT_RETRY_AFTER_SECONDS * 1000,
+    );
+  });
+
   describe('without a project id', () => {
     const brainIdUnavailableLog = JSON.stringify({
       event: 'brain-api-unavailable',

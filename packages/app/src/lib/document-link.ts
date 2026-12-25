@@ -1,10 +1,8 @@
 import { isCloudBrainPath, parseCloudBrainUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { t } from '@lingui/core/macro';
 import { useQuery } from '@tanstack/react-query';
 import type { BrainAccessClassification } from '@/cloud-web/brain-access';
 import { presentedBrainAccessAt, usePresentedBrainAccessAt } from '@/cloud-web/file-access';
-import { toast } from '@/lib/toast';
 import { brainAddressOfRoute } from './app-route';
 import { getCloudBrain, getControlPlane } from './brain-capabilities';
 import { getBrainScope, shownServerOrigin } from './brain-scope';
@@ -111,13 +109,7 @@ export function documentLinkForCloudBrain(
 }
 
 export function copyLinkForHash(hash: string): void {
-  if (desktopCloudBrain() === null) {
-    copyLinkOrRefuse(hash, linkForHash(hash));
-    return;
-  }
-  void loadDocumentLinkAddress().then((address) =>
-    copyLinkOrRefuse(hash, linkForHash(hash, address)),
-  );
+  copyLinkWithToast(() => copyableLinkForHash(hash, null));
 }
 
 export function copyableLinkForHash(
@@ -133,15 +125,6 @@ async function loadLinkForHash(hash: string): Promise<string> {
   const link = pressedIn === getCloudBrain()?.projectUrl ? linkForHash(hash, address) : null;
   if (link === null) throw new Error(`no link for ${hash}`);
   return link;
-}
-
-function copyLinkOrRefuse(hash: string, link: string | null): void {
-  if (link === null) {
-    console.warn('[document-link] no project link for', hash);
-    toast.show({ title: t`Couldn't copy the link`, tone: 'error' });
-    return;
-  }
-  copyLinkWithToast(link);
 }
 
 export function linkForHash(hash: string, address?: BrainAddress | null): string | null {

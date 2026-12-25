@@ -1,5 +1,5 @@
 import { type FC, useEffect, useState } from 'react';
-import { asksForNewWindow } from '@/lib/external-link';
+import { asksForNewWindow } from '@/lib/link-hand-off';
 
 interface InteractionLayerEditor {
   editorView?: { dom: HTMLElement };

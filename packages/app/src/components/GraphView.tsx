@@ -27,7 +27,7 @@ import { cloudLoadErrorMessage } from '@/lib/cloud-network-error';
 import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { linkGraphReadOptions } from '@/lib/data/graph-reads';
 import { heldReadFailure, queryClient } from '@/lib/data/query-client';
-import { asksForNewWindow } from '@/lib/external-link';
+import { asksForNewWindow } from '@/lib/link-hand-off';
 import { isLinkIndexBuilding } from '@/lib/link-index-building';
 import { isShownBrainFileAddress } from '@/lib/own-link-hand-off';
 import { cn } from '@/lib/utils';

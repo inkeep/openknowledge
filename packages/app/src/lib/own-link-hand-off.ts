@@ -10,7 +10,8 @@ import {
   handToDesktop,
   isAllowedExternalLink,
   type OpenExternal,
-} from '@/lib/external-link';
+  warnBlockedScheme,
+} from '@/lib/link-hand-off';
 
 const ADDRESSES_THE_PAGE_KEEPS: ReadonlySet<string> = new Set([
   'http:',
@@ -33,6 +34,7 @@ export interface OwnLinkHandOffDeps {
   readonly localServerOrigin: () => string | null;
   readonly ownProtocol: () => string;
   readonly fileNotOpened: () => void;
+  readonly linkNotOpened: () => void;
 }
 
 function pageKeeps(href: string, ownProtocol: string): boolean {
@@ -85,8 +87,14 @@ export function installOwnLinkHandOff(page: Document, deps: OwnLinkHandOffDeps):
     const openExternal = shell?.openExternal;
     if (openExternal === undefined) return;
     event.preventDefault();
-    if (!isAllowedExternalLink(anchor.href)) return;
-    handToDesktop(openExternal, anchor.href, asksForNewWindow(event));
+    if (!isAllowedExternalLink(anchor.href)) {
+      warnBlockedScheme(anchor.href);
+      deps.linkNotOpened();
+      return;
+    }
+    void handToDesktop(openExternal, anchor.href, asksForNewWindow(event)).then((opened) => {
+      if (!opened) deps.linkNotOpened();
+    });
   };
   page.addEventListener('click', handOff);
   page.addEventListener('auxclick', handOff);
@@ -115,11 +123,13 @@ export function openShownBrainFile(url: string, fileNotOpened: () => void): bool
   return true;
 }
 
-export function installOwnLinkHandOffInThisPage(fileNotOpened: () => void): () => void {
+export function installOwnLinkHandOffInThisPage(
+  notOpened: Pick<OwnLinkHandOffDeps, 'fileNotOpened' | 'linkNotOpened'>,
+): () => void {
   return installOwnLinkHandOff(document, {
     shell: () => window.okDesktop?.shell,
     localServerOrigin: shownLocalServerOrigin,
     ownProtocol: () => window.location.protocol,
-    fileNotOpened,
+    ...notOpened,
   });
 }

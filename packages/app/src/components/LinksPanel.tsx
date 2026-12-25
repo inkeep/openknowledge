@@ -57,11 +57,8 @@ import { backlinksReadOptions, forwardLinksReadOptions } from '@/lib/data/graph-
 import { queryClient } from '@/lib/data/query-client';
 import { hashFromDocPath, hashFromFolderPath } from '@/lib/doc-hash';
 import { missingTargetDialogSeed } from '@/lib/doc-paths';
-import {
-  dispatchExternalLinkClick,
-  isAllowedExternalLink,
-  isPageSchemeAddress,
-} from '@/lib/external-link';
+import { dispatchExternalLinkClick, isPageSchemeAddress } from '@/lib/external-link';
+import { isAllowedExternalLink } from '@/lib/link-hand-off';
 import { isLinkIndexBuilding } from '@/lib/link-index-building';
 import { isShownBrainFileAddress } from '@/lib/own-link-hand-off';
 import { cn } from '@/lib/utils';

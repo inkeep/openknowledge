@@ -14,6 +14,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { bugReportSendManager } from '@/lib/bug-report-send-manager';
 import { bugReportNoteTitle, formatBundleSize, supportMailtoUrl } from '@/lib/bug-report-support';
 import { deleteBugReport } from '@/lib/delete-bug-report';
+import { openExternalUrl } from '@/lib/external-link';
 import { revealInFileManagerLabel } from '@/lib/platform-labels';
 import { absoluteTime } from '@/lib/time-display';
 
@@ -112,7 +113,7 @@ function useReportHistory(reloadKey = 0) {
 
   function contactSupport(row: OkBugReportListRow) {
     if (row.reference === undefined) return;
-    void window.okDesktop?.shell.openExternal(supportMailtoUrl(t`Bug report ${row.reference}`));
+    openExternalUrl(supportMailtoUrl(t`Bug report ${row.reference}`));
   }
 
   return { status, reports, pending, retry, remove, reveal, contactSupport };

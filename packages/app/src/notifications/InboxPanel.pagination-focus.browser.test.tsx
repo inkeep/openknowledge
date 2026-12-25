@@ -8,7 +8,7 @@ import { translateTextLikeChrome } from '@/test-utils/browser-translation.test-h
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { InboxPanel } from './InboxPanel';
 import { InboxPopover } from './InboxPopover';
-import { unreadCountOptions } from './notification-queries';
+import { notificationKeys, unreadCountOptions } from './notification-queries';
 import {
   inboxRow,
   installNotificationsApi,
@@ -247,6 +247,33 @@ describe('inbox pagination keyboard focus', () => {
 
     await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(PAGE + 1));
     expect(document.activeElement).toBe(screen.getAllByRole('link')[PAGE]);
+  });
+
+  test('a notification that arrives after a failed page load is listed once the number goes up', async () => {
+    renderInbox('page');
+    const { release } = await startPageLoad();
+    api.failList = true;
+    release();
+    await screen.findByRole('alert');
+
+    api.failList = false;
+    api.items = [
+      ...inboxRow({
+        subject: { kind: 'comment_thread', id: threadIdFor('fresh') },
+        latestAt: Date.now() + 60_000,
+      }),
+      ...api.items,
+    ];
+    await act(() =>
+      client.refetchQueries({
+        queryKey: notificationKeys('pagination-reader').unreadCount(WORKSPACE_ID),
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', `#${threadIdFor('fresh')}`),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

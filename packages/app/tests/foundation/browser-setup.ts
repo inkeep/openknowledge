@@ -15,7 +15,7 @@ import { installOwnLinkHandOffInThisPage } from '@/lib/own-link-hand-off';
 
 await commands.collectGarbageEveryFiftyFiles();
 
-installOwnLinkHandOffInThisPage(() => {});
+installOwnLinkHandOffInThisPage({ fileNotOpened: () => {}, linkNotOpened: () => {} });
 
 afterEach(() => {
   cleanup();

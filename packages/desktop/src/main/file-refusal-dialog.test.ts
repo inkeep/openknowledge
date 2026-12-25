@@ -21,8 +21,7 @@ function refusal(platform: NodeJS.Platform = 'linux', parent: BrowserWindow | nu
     platform,
   });
   const detail = (path: string) => {
-    const cause = new SingleFileNotFoundError(path);
-    refuse(path, cause.message, cause);
+    refuse(path, new SingleFileNotFoundError(path).message);
     return shown.at(-1)?.detail ?? '';
   };
   return { refuse, shown, detail };
@@ -59,15 +58,18 @@ describe('the dialog for a file the app could not open', () => {
   });
 
   test.each([
-    { platform: 'darwin', missing: true, type: 'info' },
-    { platform: 'darwin', missing: false, type: 'error' },
-    { platform: 'win32', missing: true, type: 'error' },
+    { platform: 'darwin', type: 'info' },
+    { platform: 'win32', type: 'error' },
   ] as const)(
-    'attached to a window on $platform, a missing file ($missing) is shown as $type',
-    ({ platform, missing, type }) => {
+    'attached to a window on $platform, every refusal is shown as $type',
+    ({ platform, type }) => {
       const { refuse, shown } = refusal(platform, WINDOW);
-      refuse('/a.md', 'No.', missing ? new SingleFileNotFoundError('/a.md') : null);
-      expect(shown).toMatchObject([{ type, message: 'Cannot open this file' }]);
+      refuse('/a.md', 'File not found: /a.md');
+      refuse('/a.txt', 'Not a Markdown file: /a.txt');
+      expect(shown).toMatchObject([
+        { type, message: 'Cannot open this file' },
+        { type, message: 'Cannot open this file' },
+      ]);
     },
   );
 });

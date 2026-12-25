@@ -3,8 +3,9 @@ import { Fragment, type ReactNode, Suspense } from 'react';
 import { ChunkFailureFallback } from '@/components/ChunkFailureFallback';
 import { CloudPagePreview } from '@/editor/link-preview/CloudPagePreview';
 import { isSafeNavigationUrl } from '@/editor/safe-navigation-url';
-import { asksForNewWindow, openExternalUrl } from '@/lib/external-link';
+import { openExternalUrl } from '@/lib/external-link';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
+import { asksForNewWindow } from '@/lib/link-hand-off';
 import { commentTextContent } from './comment-rich-text';
 
 const ChatCodeBlock = lazyWithPreload(async () => ({

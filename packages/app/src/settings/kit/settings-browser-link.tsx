@@ -1,10 +1,9 @@
-import { Trans, useLingui } from '@lingui/react/macro';
+import { Trans } from '@lingui/react/macro';
 import type { VariantProps } from 'class-variance-authority';
 import { ArrowUpRightIcon } from 'lucide-react';
-import { type MouseEvent, type ReactNode, type Ref, useId } from 'react';
+import { type ReactNode, type Ref, useId } from 'react';
 import { buttonVariants } from '@/components/ui/base-button';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
-import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
 export function SettingsBrowserLink({
@@ -22,13 +21,7 @@ export function SettingsBrowserLink({
   readonly children: ReactNode;
   readonly 'aria-label'?: string;
 }) {
-  const { t } = useLingui();
   const descriptionId = useId();
-  const openInBrowser = (event: MouseEvent<HTMLAnchorElement>) => {
-    void dispatchExternalLinkClick(event, href)?.then((opened) => {
-      if (!opened) toast.show({ title: t`Couldn't open the link.`, tone: 'error' });
-    });
-  };
   return (
     <>
       <a
@@ -39,7 +32,7 @@ export function SettingsBrowserLink({
         rel="noopener noreferrer"
         aria-label={ariaLabel}
         aria-describedby={descriptionId}
-        onClick={openInBrowser}
+        onClick={(event) => dispatchExternalLinkClick(event, href)}
       >
         {children}
         <ArrowUpRightIcon aria-hidden="true" />

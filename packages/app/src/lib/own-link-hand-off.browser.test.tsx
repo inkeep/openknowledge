@@ -64,20 +64,24 @@ const ACTIVATIONS = [
 ] as const;
 
 function handOffInOwnPage(shell: {
-  openAsset: (relPath: string, options?: OkAssetOpenOptions) => Promise<OkAssetOpenResult>;
+  openAsset?: (relPath: string, options?: OkAssetOpenOptions) => Promise<OkAssetOpenResult>;
+  openExternal?: (url: string, options?: OkOpenExternalOptions) => Promise<void>;
 }) {
   const page = document.implementation.createHTMLDocument('page');
   const notOpened = vi.fn();
+  const linkNotOpened = vi.fn();
   onTestFinished(
     installOwnLinkHandOff(page, {
       shell: () => shell,
       localServerOrigin: () => SERVER,
       ownProtocol: () => 'http:',
       fileNotOpened: notOpened,
+      linkNotOpened,
     }),
   );
   return {
     notOpened,
+    linkNotOpened,
     link: (href: string) => {
       const anchor = page.createElement('a');
       anchor.href = href;
@@ -113,16 +117,33 @@ afterEach(() => {
 
 describe("the app's own page hands its links to other apps to the desktop bridge", () => {
   test.each(['cursor://example/notes', 'openknowledge://example/notes'])(
-    'cancels a click on %s without handing it to the desktop',
+    'cancels a click on %s without handing it to the desktop, says that it did not open and logs its scheme',
     (href) => {
-      stubDesktopBridge();
-      const click = new MouseEvent('click', { bubbles: true, cancelable: true });
-      fireEvent(link(href), click);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
+      const openExternal = vi.fn(async () => {});
+      const page = handOffInOwnPage({ openExternal });
 
-      expect(click.defaultPrevented).toBe(true);
-      expect(handed).toEqual([]);
+      expect(fireEvent(page.link(href), ACTIVATIONS[0][1]())).toBe(false);
+      expect(openExternal).not.toHaveBeenCalled();
+      expect(page.linkNotOpened).toHaveBeenCalledOnce();
+      expect(warn.mock.calls).toEqual([
+        [`[external-link] blocked non-safe scheme (${new URL(href).protocol})`],
+      ]);
     },
   );
+
+  test('says that a phone link the desktop refuses did not open', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const page = handOffInOwnPage({
+      openExternal: async () => {
+        throw new Error('shell.openExternal blocked: scheme-not-allowed');
+      },
+    });
+
+    expect(fireEvent(page.link('tel:+15555551234'), ACTIVATIONS[0][1]())).toBe(false);
+    await expect.poll(() => page.linkNotOpened.mock.calls.length).toBe(1);
+  });
 
   test('hands a JetBrains navigation link to the desktop', () => {
     stubDesktopBridge();

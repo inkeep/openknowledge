@@ -683,7 +683,9 @@ describe('a pasted embed in a desktop brain window', () => {
       windowKind: 'main',
       answers: { openExternal: () => {} },
     });
-    onTestFinished(installOwnLinkHandOffInThisPage(() => {}));
+    onTestFinished(
+      installOwnLinkHandOffInThisPage({ fileNotOpened: () => {}, linkNotOpened: () => {} }),
+    );
     return desktop;
   }
 

@@ -25,6 +25,7 @@ import {
   documentLink,
   loadDocumentLinkAddress,
 } from './document-link';
+import { toast } from './toast';
 
 const BRAIN_ID = '11111111-1111-4111-8111-111111111111';
 const FILE_RENDERER = { origin: 'null', pathname: '/Applications/OpenKnowledge.app/index.html' };
@@ -220,8 +221,13 @@ describe('document links', () => {
     endpoint.answerCloud('workspaces.list', () =>
       Response.json(cloudWorkspaceListAnswer([{ workspaceId: 'workspace', alias: 'acme' }])),
     );
+    const copied = vi.fn(async (_text: string) => {});
+    vi.stubGlobal('okDesktop', { clipboard: { writeText: copied } });
+    const refused = vi.spyOn(toast, 'show');
+    onTestFinished(() => refused.mockRestore());
     enterCloudBrain('https://cloud.example.com');
     const link = copyableLinkForHash('#/note.md', null);
+    copyLinkForHash('#/note.md');
 
     enterListedBrain({
       brain: { host: 'device', brainId: issued(parseDeviceBrainId(BRAIN_ID)) },
@@ -236,6 +242,10 @@ describe('document links', () => {
     );
 
     await expect(link).rejects.toThrow('no link for #/note.md');
+    await vi.waitFor(() =>
+      expect(refused).toHaveBeenCalledWith({ title: "Couldn't copy the link", tone: 'error' }),
+    );
+    expect(copied).not.toHaveBeenCalled();
   });
 
   test('Cloud Desktop still links a page when the brain answer has capabilities it cannot read', async () => {

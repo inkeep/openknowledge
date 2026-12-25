@@ -74,6 +74,7 @@ export function notificationKeys(accountId: string) {
     unreadCountsEverywhere: [...all, 'unread-counts'] as const,
     unreadCounts: (workspaceId: string | null) => [...all, 'unread-counts', workspaceId] as const,
     lists: [...all, 'list'] as const,
+    workspaceLists: (workspaceId: string) => [...all, 'list', workspaceId] as const,
     list: (filter: InboxFilter) => [...all, 'list', filter.workspaceId, filter.unread] as const,
   };
 }
@@ -113,15 +114,39 @@ async function readUnreadCount(
   return totalCount;
 }
 
+function readOpenListAgain(
+  client: QueryClient,
+  accountId: string,
+  workspaceId: string,
+  countStartedAt: number,
+): void {
+  if (readBursts.get(client)?.has(accountId)) return;
+  void client.refetchQueries(
+    {
+      queryKey: notificationKeys(accountId).workspaceLists(workspaceId),
+      type: 'active',
+      predicate: ({ queryKey }) => {
+        const newest = client.getQueryData<InboxPages>(queryKey)?.pages[0];
+        return newest !== undefined && newest.startedAt <= countStartedAt;
+      },
+    },
+    { cancelRefetch: false },
+  );
+}
+
 export function unreadCountOptions(source: NotificationsSource | null, workspaceId: string | null) {
   return queryOptions({
     queryKey:
       source === null
         ? [...COUNT_WITHOUT_ACCOUNT, workspaceId]
         : notificationKeys(source.accountId).unreadCount(workspaceId),
-    queryFn: async ({ signal }): Promise<number> => {
+    queryFn: async ({ client, queryKey, signal }): Promise<number> => {
       if (source === null) throw new Error('Unread counts are read only for a signed-in account.');
-      return readUnreadCount(await source.connect(), workspaceId, signal);
+      const startedAt = inboxReadOrder;
+      const count = await readUnreadCount(await source.connect(), workspaceId, signal);
+      if (workspaceId !== null && count > (client.getQueryData<number>(queryKey) ?? count))
+        readOpenListAgain(client, source.accountId, workspaceId, startedAt);
+      return count;
     },
     enabled: source !== null,
     refetchInterval: notificationRefetchInterval,
@@ -141,12 +166,16 @@ export function unreadCountsOptions(
 ) {
   return queryOptions({
     queryKey: notificationKeys(source.accountId).unreadCounts(workspaceId),
-    queryFn: async ({ signal }): Promise<UnreadCounts> => {
+    queryFn: async ({ client, queryKey, signal }): Promise<UnreadCounts> => {
+      const startedAt = inboxReadOrder;
       const api = await source.connect();
       const [total, workspace] = await Promise.all([
         readTotalWithArrivals().then((total) => total ?? readUnreadCount(api, null, signal)),
         workspaceId === null ? 0 : readUnreadCount(api, workspaceId, signal),
       ]);
+      const shown = client.getQueryData<UnreadCounts>(queryKey)?.workspace ?? workspace;
+      if (workspaceId !== null && workspace > shown)
+        readOpenListAgain(client, source.accountId, workspaceId, startedAt);
       return { total, workspace };
     },
     refetchInterval: notificationRefetchInterval,

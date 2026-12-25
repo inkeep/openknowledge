@@ -35,7 +35,7 @@ import { pushRoute } from '@/lib/app-route';
 import { brainScopeLeaving, registerBrainScopeReset } from '@/lib/brain-scope';
 import type { OkDesktopBridge, OkPtyExit, OkPtyNotice } from '@/lib/desktop-bridge-types';
 import { EditorHiddenContext } from '@/lib/editor-hidden';
-import { asksForNewWindow, openInDesktop } from '@/lib/external-link';
+import { asksForNewWindow, openInDesktop } from '@/lib/link-hand-off';
 import { revealEditor } from '@/lib/reveal-editor';
 import { TerminalHostLeavingContext } from '@/lib/terminal-host-leaving';
 import { type ToastId, toast } from '@/lib/toast';

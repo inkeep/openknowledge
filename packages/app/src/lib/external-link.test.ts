@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   dispatchExternalLinkClick,
+  handOverExternalLinkClick,
   isPageSchemeAddress,
   openExternalUrl,
 } from './external-link.ts';
+import { toast } from './toast.ts';
 
 describe('openExternalUrl — Electron host', () => {
   test('routes through okDesktop.shell.openExternal and does NOT open a new window', () => {
@@ -38,6 +40,42 @@ describe('a desktop app that fails to open an address', () => {
   });
 });
 
+describe('a link that does not open', () => {
+  const PHONE = 'tel:+15555551234';
+  const refusing = vi.fn(async () => {
+    throw new Error('shell.openExternal blocked: scheme-not-allowed');
+  });
+  const click = (url: string) =>
+    dispatchExternalLinkClick({ button: 0, preventDefault: vi.fn() }, url);
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(toast, 'show');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test.each([
+    ['a direct open the desktop refuses', () => openExternalUrl(PHONE)],
+    ['a click the desktop refuses', () => click(PHONE)],
+    ['a direct open the app blocks', () => openExternalUrl('cursor://example/notes')],
+    ['a click the app blocks', () => click('cursor://example/notes')],
+  ])('%s says so once', async (_name, open) => {
+    vi.stubGlobal('window', { okDesktop: { shell: { openExternal: refusing } } });
+    const aboutLinks = () =>
+      vi
+        .mocked(toast.show)
+        .mock.calls.filter(([notice]) => notice.title === "Couldn't open the link.");
+    open();
+
+    await vi.waitFor(() => expect(aboutLinks()).toHaveLength(1));
+    expect(aboutLinks()).toEqual([[{ title: "Couldn't open the link.", tone: 'error' }]]);
+  });
+});
+
 describe('a click that asks for a new window', () => {
   const openExternal = vi.fn(async () => {});
 
@@ -55,7 +93,7 @@ describe('a click that asks for a new window', () => {
     'jetbrains://idea/plugin?id=example',
   ])('cancels %s and reports that it did not open', async (url) => {
     const preventDefault = vi.fn();
-    const opened = dispatchExternalLinkClick({ ctrlKey: true, preventDefault }, url);
+    const opened = handOverExternalLinkClick({ ctrlKey: true, preventDefault }, url);
 
     expect(preventDefault).toHaveBeenCalled();
     expect(openExternal).not.toHaveBeenCalled();
@@ -69,7 +107,7 @@ describe('a click that asks for a new window', () => {
     'jetbrains://idea/navigate/reference?project=example&path=src/Main.java',
   ])('hands %s to the desktop and reports success', async (url) => {
     const preventDefault = vi.fn();
-    const opened = dispatchExternalLinkClick({ ctrlKey: true, preventDefault }, url);
+    const opened = handOverExternalLinkClick({ ctrlKey: true, preventDefault }, url);
 
     expect(preventDefault).toHaveBeenCalled();
     expect(openExternal).toHaveBeenCalledWith(url, { newWindow: true });
@@ -81,7 +119,7 @@ describe('a click that asks for a new window', () => {
     onTestFinished(() => warn.mockRestore());
     openExternal.mockRejectedValueOnce(new Error('shell.openExternal blocked: scheme-not-allowed'));
     const preventDefault = vi.fn();
-    const opened = dispatchExternalLinkClick({ ctrlKey: true, preventDefault }, 'tel:+15555551234');
+    const opened = handOverExternalLinkClick({ ctrlKey: true, preventDefault }, 'tel:+15555551234');
 
     expect(preventDefault).toHaveBeenCalled();
     expect(openExternal).toHaveBeenCalledWith('tel:+15555551234', { newWindow: true });
@@ -144,7 +182,7 @@ describe('a link clicked in the web app, which has no desktop bridge', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       onTestFinished(() => warn.mockRestore());
       const preventDefault = vi.fn();
-      const opened = dispatchExternalLinkClick({ button: 0, preventDefault }, url);
+      const opened = handOverExternalLinkClick({ button: 0, preventDefault }, url);
 
       expect(preventDefault).toHaveBeenCalled();
       await expect(opened).resolves.toBe(false);
@@ -155,7 +193,7 @@ describe('a link clicked in the web app, which has no desktop bridge', () => {
     'leaves %s for the browser to follow',
     (url) => {
       const preventDefault = vi.fn();
-      const opened = dispatchExternalLinkClick({ button: 0, preventDefault }, url);
+      const opened = handOverExternalLinkClick({ button: 0, preventDefault }, url);
 
       expect(preventDefault).not.toHaveBeenCalled();
       expect(opened).toBeUndefined();

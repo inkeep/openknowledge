@@ -27,6 +27,7 @@ import {
 } from '@/lib/data/settings-api.test-helper';
 import { settingsKeys } from '@/lib/data/settings-keys';
 import { emitDocumentsChanged } from '@/lib/documents-events';
+import { setInboxUnreadOnly } from '@/notifications/inbox-unread-preference';
 import {
   inboxRow,
   installNotificationsApi,
@@ -987,7 +988,31 @@ async function pollCounts(): Promise<void> {
 }
 
 describe('the unread count poll', () => {
-  test('a poll while a read marked here is still on its way shows the counts the server answers, not the counts rewritten here', async () => {
+  test('an open inbox lists what arrived once its number goes up, with one read of the list', async () => {
+    setInboxUnreadOnly(true);
+    onTestFinished(() => setInboxUnreadOnly(false));
+    renderBellAt('/acme', []);
+    await userEvent.click(await screen.findByTestId('notification-bell'));
+    await screen.findByText("You're all caught up!");
+    const listReads = api.listRequests.length;
+    await pollCounts();
+    expect(api.listRequests).toHaveLength(listReads);
+
+    api.items = inboxRow({
+      subject: { kind: 'workspace', id: ACME.workspaceId },
+      workspaceId: ACME.workspaceId,
+      brainId: null,
+      title: ACME.name,
+      eventName: 'invitation_accepted',
+    });
+    await pollCounts();
+    await waitFor(() => expect(bellLabel()).toBe('Inbox (1 unread)'));
+    await waitFor(() => expect(screen.queryByText("You're all caught up!")).toBeNull());
+    await pollCounts();
+    expect(api.listRequests).toHaveLength(listReads + 1);
+  });
+
+  test('a poll while a read marked here is still on its way shows the counts the server answers, not the counts rewritten here, and leaves the open list alone', async () => {
     renderBellAt('/acme', brainEntries());
     await waitFor(() => expect(bellLabel()).toBe('Inbox (2 unread)'));
     const { promise: markReadHeld, resolve: releaseMarkRead } = Promise.withResolvers<void>();
@@ -1003,10 +1028,12 @@ describe('the unread count poll', () => {
     );
     await waitFor(() => expect(bellLabel()).toBe('Inbox (1 unread)'));
     await waitFor(() => expect(api.markReadBodies).toHaveLength(1));
+    const listReads = api.listRequests.length;
 
     await pollCounts();
 
     await waitFor(() => expect(bellLabel()).toBe('Inbox (2 unread)'));
+    expect(api.listRequests).toHaveLength(listReads);
     releaseMarkRead();
     await waitFor(() => expect(bellLabel()).toBe('Inbox (1 unread)'));
   });

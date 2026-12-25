@@ -7,7 +7,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { type ComponentProps, type MouseEvent, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { isDesktopPage } from '@/lib/brain-capabilities';
-import { dispatchExternalLinkClick } from '@/lib/external-link';
+import { dispatchExternalLinkClick, handOverExternalLinkClick } from '@/lib/external-link';
 import { cn } from '@/lib/utils';
 
 const textLinkVariants = cva(
@@ -66,8 +66,11 @@ export function TextLink({
 
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.defaultPrevented || typeof href !== 'string') return;
-    const handoff = dispatchExternalLinkClick(event, href);
-    if (!onFollow) return;
+    if (!onFollow) {
+      dispatchExternalLinkClick(event, href);
+      return;
+    }
+    const handoff = handOverExternalLinkClick(event, href);
     if (handoff) void handoff.then(onFollow);
     else onFollow(true);
   };

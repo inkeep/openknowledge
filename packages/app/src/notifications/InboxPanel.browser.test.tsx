@@ -22,7 +22,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { InboxPanel, type InboxTargetOf } from './InboxPanel';
 import { InboxPopover } from './InboxPopover';
 import { setInboxUnreadOnly, useInboxUnreadOnly } from './inbox-unread-preference';
-import { type InboxScope, unreadCountOptions } from './notification-queries';
+import { type InboxScope, notificationKeys, unreadCountOptions } from './notification-queries';
 import {
   agentCredit,
   inboxRow,
@@ -343,6 +343,43 @@ describe('the Unread switch is remembered', () => {
       );
     });
     expect(result.current).toBe(true);
+  });
+});
+
+describe('an open inbox whose unread number changes', () => {
+  const joined = (name: string) =>
+    inboxRow({
+      subject: { kind: 'workspace', id: ACME },
+      workspaceId: ACME,
+      brainId: null,
+      title: 'Acme',
+      eventName: 'invitation_accepted',
+      actors: [personCredit({ userId: `user_${name.toLowerCase().padEnd(27, '0')}`, name })],
+      latestAt: Date.now(),
+    });
+  const countAgain = () =>
+    act(() =>
+      queryClient.refetchQueries({
+        queryKey: notificationKeys('account-sam').unreadCount(ACME),
+      }),
+    );
+
+  test('lists what arrived once the number goes up, and asks for nothing while it stays', async () => {
+    setInboxUnreadOnly(true);
+    api.items = [];
+    renderInbox();
+    await screen.findByText("You're all caught up!");
+    await countAgain();
+    expect(api.countRequests.length).toBeGreaterThanOrEqual(2);
+    expect(api.listRequests).toHaveLength(1);
+
+    api.items = joined('Dana');
+    await countAgain();
+    expect(await screen.findByText('Dana')).toBeVisible();
+    expect(screen.queryByText("You're all caught up!")).toBeNull();
+    expect(await screen.findByText('1 new notification')).toBeInTheDocument();
+    await countAgain();
+    expect(api.listRequests).toHaveLength(2);
   });
 });
 

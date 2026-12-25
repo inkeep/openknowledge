@@ -38,7 +38,8 @@ import {
   skillFileFromHash,
 } from '../lib/doc-hash';
 import { documentPathOf } from '../lib/document-paths';
-import { asksForNewWindow, openExternalUrl } from '../lib/external-link';
+import { openExternalUrl } from '../lib/external-link';
+import { asksForNewWindow } from '../lib/link-hand-off';
 import { readLocalSingleFileHost } from '../lib/local-single-file-host';
 import { requestRepeatAnchorNavigation } from './anchor-navigation-event';
 import { dispatchAssetClick } from './asset-dispatch';

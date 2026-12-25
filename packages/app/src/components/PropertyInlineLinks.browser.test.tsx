@@ -10,7 +10,7 @@ import {
   DESKTOP_CLOUD_PATH_DOWNLOAD,
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
-import { attachToastHost } from '@/lib/toast';
+import { attachToastHost, toast } from '@/lib/toast';
 import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -23,6 +23,7 @@ const ROADMAP_INDEX = documentIndexOf(new Set([storedDocumentPath('notes/Roadmap
 
 afterEach(() => {
   cleanup();
+  toast.clearAll();
   __resetPageListCacheForTests();
 });
 

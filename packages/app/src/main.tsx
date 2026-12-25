@@ -51,6 +51,7 @@ import { installCrashInviteListener } from '@/lib/crash-invite-store';
 import { recordPageBrainOpened } from '@/lib/data/opened-brains';
 import { sweepPersistedResources } from '@/lib/data/persisted-resources';
 import { queryClient } from '@/lib/data/query-client';
+import { sayLinkDidNotOpen } from '@/lib/external-link';
 import { installEditHistoryMenuRoute } from '@/lib/file-op-shortcut';
 import { i18n } from '@/lib/i18n';
 import { installBugReportSendToasts } from '@/lib/install-bug-report-send-toasts';
@@ -171,7 +172,10 @@ installBrowserSaveShortcutGuard();
 
 if (typeof window !== 'undefined' && window.okDesktop !== undefined) {
   installPointerPositionTracker();
-  installOwnLinkHandOffInThisPage(sayFileDidNotOpen);
+  installOwnLinkHandOffInThisPage({
+    fileNotOpened: sayFileDidNotOpen,
+    linkNotOpened: sayLinkDidNotOpen,
+  });
   if (window.okDesktop.platform !== 'darwin') installWindowControlsReserve();
 }
 

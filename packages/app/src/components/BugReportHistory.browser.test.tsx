@@ -5,7 +5,7 @@ import type {
 } from '@inkeep/openknowledge-core';
 import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { installShellClients, showSignedInAccount } from '@/cloud-web/shell-data';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -54,6 +54,7 @@ function installBridge(handlers: {
   reports: OkBugReportListRow[] | (() => OkBugReportListRow[] | Promise<OkBugReportListRow[]>);
   send?: () => Promise<OkBugReportSendResult>;
   delete?: () => Promise<OkBugReportDeleteResult>;
+  openExternal?: () => Promise<void>;
 }): BridgeLog {
   const log: BridgeLog = {
     sendCalls: [],
@@ -86,7 +87,7 @@ function installBridge(handlers: {
       },
       openExternal: (url: string) => {
         log.opened.push(url);
-        return Promise.resolve();
+        return handlers.openExternal?.() ?? Promise.resolve();
       },
     },
   };
@@ -240,6 +241,29 @@ test('a sent row offers the support follow-up only when it carries a reference',
 
   await userEvent.click(followUps[0]);
   expect(log.opened).toEqual(['mailto:support@openknowledge.com?subject=Bug%20report%20OK-77']);
+});
+
+test('a support follow-up that the computer cannot open says so', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  installBridge({
+    reports: [{ ...SENT_ROW, id: 'm-bugreport.zip', reference: 'OK-12' }],
+    openExternal: () => Promise.reject(new Error('no mail app')),
+  });
+
+  renderWithI18n(
+    <>
+      <BugReportHistoryList />
+      <BaseToaster />
+    </>,
+  );
+  await userEvent.click(await screen.findByLabelText('Email support about this report'));
+
+  await waitFor(() =>
+    expect(shownNotices()).toEqual([
+      { title: "Couldn't open the link.", type: 'error', description: null },
+    ]),
+  );
 });
 
 test('a titled row still drafts support mail with a title-free subject', async () => {

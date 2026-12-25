@@ -957,9 +957,8 @@ function CommandPaletteBody({
           setSearchStatus('success');
         })
         .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
           window.clearTimeout(timeoutTimer);
-          if (cancelled) return;
-          if (error instanceof Error && error.name === 'AbortError') return;
           setSearchOfflineError(isCloudNetworkError(error) ? error : null);
           if (error instanceof BrainApiUnavailableError) {
             settleUnavailable(error);

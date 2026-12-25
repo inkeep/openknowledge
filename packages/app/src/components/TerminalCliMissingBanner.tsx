@@ -2,6 +2,7 @@ import { TERMINAL_CLIS, type TerminalCli } from '@inkeep/openknowledge-core/hand
 import { useLingui } from '@lingui/react/macro';
 import { Button } from '@/components/ui/base-button';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { openExternalUrl } from '@/lib/external-link';
 import { TerminalNoticeBanner } from './TerminalNoticeBanner';
 
 interface TerminalCliMissingBannerProps {
@@ -33,7 +34,7 @@ export function TerminalCliMissingBanner({
           size="sm"
           variant="secondary"
           className="shrink-0"
-          onClick={() => void bridge.shell.openExternal(docsUrl)}
+          onClick={() => openExternalUrl(docsUrl, { okDesktop: bridge })}
         >
           {actionLabel}
         </Button>

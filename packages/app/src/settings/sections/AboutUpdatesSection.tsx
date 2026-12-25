@@ -12,6 +12,7 @@ import type {
   OkDesktopBridge,
   OkUpdateCheckNowOptions,
 } from '@/lib/desktop-bridge-types';
+import { openExternalUrl } from '@/lib/external-link';
 import { hostPageCheckAnswer, hostPageUpdateOffer } from '@/lib/page-update-offer';
 import {
   type UpdateCheckAnswer,
@@ -184,7 +185,7 @@ function VendorUpdates({ bridge, open }: AboutUpdatesProps) {
                 href={about.releaseNotesUrl}
                 onClick={(event) => {
                   event.preventDefault();
-                  void bridge.shell.openExternal(about.releaseNotesUrl);
+                  openExternalUrl(about.releaseNotesUrl, { okDesktop: bridge });
                 }}
               >
                 <Trans>Release notes</Trans>

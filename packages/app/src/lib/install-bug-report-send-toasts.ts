@@ -8,6 +8,7 @@ import {
   bugReportSendManager,
 } from '@/lib/bug-report-send-manager';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { openExternalUrl } from '@/lib/external-link';
 
 interface RenderedLayout {
   readonly status: BugReportSendOperation['status'];
@@ -38,9 +39,7 @@ export function installBugReportSendToasts(
       retry: (operationId) => {
         manager.retryBugReportSend(operationId);
       },
-      openExternal: (url) => {
-        void bridge?.shell.openExternal(url);
-      },
+      openExternal: (url) => openExternalUrl(url, { okDesktop: bridge }),
       revealInFileManager: (zipPath) => {
         void bridge?.shell.showItemInFolder(zipPath);
       },

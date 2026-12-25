@@ -33,7 +33,6 @@ import { folderNotABrainTarget, folderUnreadableTarget } from './targets.ts';
 type HandedFileRefusal = {
   readonly kind: 'refused';
   readonly reason: string;
-  readonly cause: unknown;
 };
 
 export type HandedFile =
@@ -48,7 +47,6 @@ export function classifyHandedFile(path: string): HandedFile {
     return {
       kind: 'refused',
       reason: cause instanceof Error ? cause.message : String(cause),
-      cause,
     };
   }
   return {
@@ -119,7 +117,7 @@ export interface AppLinkDeps<Id> {
   ) => Promise<SyncedItemResolution>;
   readonly classifyFile: (path: string) => HandedFile;
   readonly judgeBrainFile: (brainFolder: string, file: string) => Promise<BrainFileJudgement>;
-  readonly refuseFile: (path: string, reason: string, cause: unknown) => void;
+  readonly refuseFile: (path: string, reason: string) => void;
   readonly openLoneFile: (file: string) => Promise<LoneFileOpening>;
   readonly openSettings: (target: SettingsTarget) => void;
   readonly signInAgents: () => boolean;
@@ -329,7 +327,6 @@ export function createAppLinkRouter<Id>(deps: AppLinkDeps<Id>): AppLinkRouter {
     return {
       kind: 'refused',
       reason: by === 'git-rule' ? gitRuleReasonFor(brainFolder) : alwaysSkippedReason(brainFolder),
-      cause: null,
     };
   };
 
@@ -348,7 +345,6 @@ export function createAppLinkRouter<Id>(deps: AppLinkDeps<Id>): AppLinkRouter {
       return {
         kind: 'refused',
         reason: nestedBrainFolderReason(brainFolder, outerFolder),
-        cause: null,
       };
     };
 
@@ -409,7 +405,7 @@ export function createAppLinkRouter<Id>(deps: AppLinkDeps<Id>): AppLinkRouter {
         { file, folder: brainFolder, folderSync: located },
         'a file handed to the app sits in a synced brain folder, and folder sync has not confirmed it holds the file; refused',
       );
-      return { kind: 'refused', reason: unsyncedFileReason(brainFolder), cause: null };
+      return { kind: 'refused', reason: unsyncedFileReason(brainFolder) };
     });
   };
 
@@ -509,7 +505,7 @@ export function createAppLinkRouter<Id>(deps: AppLinkDeps<Id>): AppLinkRouter {
               { file: link.path, err },
               'a file handed to the app could not be opened; refused',
             );
-            deps.refuseFile(link.path, openFailedReason(err), err);
+            deps.refuseFile(link.path, openFailedReason(err));
             return;
           }
           switch (routed.kind) {
@@ -522,7 +518,7 @@ export function createAppLinkRouter<Id>(deps: AppLinkDeps<Id>): AppLinkRouter {
               );
               return;
             case 'refused':
-              deps.refuseFile(link.path, routed.reason, routed.cause);
+              deps.refuseFile(link.path, routed.reason);
               return;
             case 'folder-not-a-brain':
               deps.land(folderNotABrainTarget(routed.folder));

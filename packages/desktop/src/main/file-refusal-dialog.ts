@@ -1,4 +1,3 @@
-import { SingleFileNotFoundError } from '@inkeep/openknowledge-server';
 import type { BrowserWindow } from 'electron';
 import { type ErrorDialogHost, showErrorDialog } from './error-dialog.ts';
 import { LONGEST_SHOWN_LOCATION, shownInDialog } from './native-dialog-text.ts';
@@ -13,16 +12,14 @@ interface FileRefusalDialogDeps {
 
 export function createFileRefusalDialog(
   deps: FileRefusalDialogDeps,
-): (path: string, reason: string, cause: unknown) => void {
-  return (path, reason, cause) => {
-    const attachedType =
-      deps.platform === 'darwin' && cause instanceof SingleFileNotFoundError ? 'info' : 'error';
+): (path: string, reason: string) => void {
+  return (path, reason) => {
     void showErrorDialog(
       deps.dialog,
       deps.parent(),
       'Cannot open this file',
       `${shownInDialog(path, LONGEST_SHOWN_LOCATION)}\n\n${shownInDialog(reason, LONGEST_SHOWN_REASON)}`,
-      { attachedType },
+      { attachedType: deps.platform === 'darwin' ? 'info' : 'error' },
     );
   };
 }
