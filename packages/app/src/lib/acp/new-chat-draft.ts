@@ -25,12 +25,18 @@ export type IntentTicket = object;
 interface IntentSend {
   readonly agentKey: string;
   outsideComposer: boolean;
+  taken: boolean;
   sent: Promise<void>;
+}
+
+interface DeliveredIntent {
+  readonly agentKey: string;
+  readonly at: number;
 }
 
 interface WantedIntent {
   readonly agent: ChatAgentRef;
-  at: number;
+  readonly at: number;
   readonly outsideComposer: boolean;
 }
 
@@ -45,6 +51,10 @@ const FOLDER_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 function keyOf(agent: ChatAgentRef): string {
   return `${agent.source}:${agent.id}`;
+}
+
+function isLive(intent: { readonly at: number } | null): boolean {
+  return intent !== null && Date.now() - intent.at < UNCLAIMED_AGENT_LIFETIME_MS;
 }
 
 function attachmentChannel(): AttachmentChannel | undefined {
@@ -65,7 +75,7 @@ export class NewChatDraft {
   private wanted: WantedIntent | null = null;
   private followed: string | null = null;
   private folder: DraftFolder | null = null;
-  private signalled = false;
+  private delivered: DeliveredIntent | null = null;
   private generation = 0;
   private sending: IntentSend | null = null;
 
@@ -80,7 +90,7 @@ export class NewChatDraft {
   startOutsideComposer(agent: ChatAgentRef): IntentTicket | null {
     const agentKey = keyOf(agent);
     const wanted = this.wanted;
-    const held = this.signalled && this.liveIntent() !== null;
+    const held = this.delivered?.agentKey === agentKey && isLive(this.delivered);
     if (
       wanted !== null &&
       keyOf(wanted.agent) === agentKey &&
@@ -108,6 +118,7 @@ export class NewChatDraft {
     const send: IntentSend = {
       agentKey,
       outsideComposer: wanted.outsideComposer,
+      taken: false,
       sent: Promise.resolve(),
     };
     send.sent = this.sendIntent(wanted.agent, generation, send).finally(() => {
@@ -122,13 +133,12 @@ export class NewChatDraft {
     if (followed === this.followed) return;
     this.followed = followed;
     if (agent === null) {
-      if (this.wanted !== null || this.signalled) this.withdraw();
+      if (this.wanted !== null || this.delivered !== null) this.withdraw();
       return;
     }
-    const live = this.liveIntent();
-    if (live === null) return;
+    if (!isLive(this.wanted) && !isLive(this.delivered)) return;
     this.sending = null;
-    void this.signalWanted({ agent, at: live.at, outsideComposer: false }).catch(() => {});
+    void this.signal(agent).catch(() => {});
   }
 
   withdraw(): void {
@@ -140,19 +150,19 @@ export class NewChatDraft {
       this.folder = null;
       this.discard(folder);
     }
-    if (!this.signalled) return;
-    this.signalled = false;
+    if (this.delivered === null) return;
+    this.delivered = null;
     this.channel.send({ op: 'intent_withdraw' });
   }
 
   channelClosed(): void {
-    this.signalled = false;
+    this.delivered = null;
   }
 
   channelReady(): void {
-    const live = this.liveIntent();
-    if (live === null || this.sending !== null) return;
-    void this.signalWanted(live).catch(() => {});
+    const wanted = this.wanted;
+    if (wanted === null || !isLive(wanted) || this.sending !== null) return;
+    void this.signalWanted(wanted).catch(() => {});
   }
 
   composerHoldsFolder(): boolean {
@@ -186,16 +196,16 @@ export class NewChatDraft {
     chosenDraftId: string | undefined,
   ): string | undefined | Promise<string | undefined> {
     const sending = this.sending;
-    const awaited =
-      sending !== null && sending.agentKey === keyOf(agent) && this.channel.isReady()
-        ? sending.sent
-        : null;
-    if (awaited === null) {
+    let awaited: Promise<void> | null = null;
+    if (sending !== null && sending.agentKey === keyOf(agent) && this.channel.isReady()) {
+      sending.taken = true;
+      awaited = sending.sent;
+    } else {
       this.generation += 1;
       this.sending = null;
     }
     this.wanted = null;
-    this.signalled = false;
+    this.delivered = null;
     if (
       awaited === null &&
       this.folder === null &&
@@ -244,15 +254,8 @@ export class NewChatDraft {
       ...(attachmentDraftId === undefined ? {} : { attachmentDraftId }),
       ...(newChatSettings === undefined ? {} : { newChatSettings }),
     });
-    if (!delivered) return;
-    this.signalled = true;
-    const wanted = this.wanted;
-    if (wanted !== null && keyOf(wanted.agent) === send.agentKey) wanted.at = Date.now();
-  }
-
-  private liveIntent(): WantedIntent | null {
-    const wanted = this.wanted;
-    return wanted !== null && Date.now() - wanted.at < UNCLAIMED_AGENT_LIFETIME_MS ? wanted : null;
+    if (!delivered || send.taken) return;
+    this.delivered = { agentKey: send.agentKey, at: Date.now() };
   }
 
   private ensureFolder(): DraftFolder | null {

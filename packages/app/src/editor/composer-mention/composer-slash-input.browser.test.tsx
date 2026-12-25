@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { act, createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ComposerMentionInput, type ComposerMentionInputHandle } from '../ComposerMentionInput';
 import {
@@ -123,6 +124,32 @@ describe('token decoration + hint line', () => {
     expect(token?.textContent).toBe('/tasks');
     expect(screen.getByTestId('composer-slash-hint').textContent).toContain(
       "isn't a command this agent offers",
+    );
+  });
+
+  test('a half-typed command is not called unknown while the menu offers it, and is once Escape closes the menu', async () => {
+    const { box } = renderComposer({ slashCommands: COMMANDS });
+    const hint = () => screen.getByTestId('composer-slash-hint').textContent;
+    await userEvent.click(box);
+    await userEvent.keyboard('/rev');
+    expect(await screen.findByRole('option', { name: /review/ })).toBeDefined();
+    expect(hint()).toBe('');
+
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(hint).toContain("/rev isn't a command this agent offers");
+    expect(screen.queryByRole('option')).toBeNull();
+
+    await userEvent.keyboard('{Backspace}{Backspace}{Backspace}zzz');
+    await expect.poll(hint).toContain("/zzz isn't a command this agent offers");
+  });
+
+  test('a menu open further on does not hide that the leading command is unknown', async () => {
+    const { box } = renderComposer({ slashCommands: COMMANDS });
+    await userEvent.click(box);
+    await userEvent.keyboard('/tasks then /rev');
+    expect(await screen.findByRole('option', { name: /review/ })).toBeDefined();
+    expect(screen.getByTestId('composer-slash-hint').textContent).toContain(
+      "/tasks isn't a command this agent offers",
     );
   });
 

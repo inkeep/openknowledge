@@ -345,7 +345,7 @@ type SavedSessionSettings = Pick<ThreadInfo, 'modes' | 'configOptions'>;
 interface SessionSettings {
   readonly configOptions: Readonly<Record<string, string | boolean>>;
   readonly mode?: string;
-  readonly defaultMode?: string;
+  readonly defaultModes?: readonly string[];
   readonly stateUnknown?: { readonly configOptions: boolean; readonly mode: boolean };
 }
 
@@ -451,6 +451,10 @@ function threadRestartedDuringSignIn(): ThreadRefusalError {
 
 function noLiveSession(): ThreadRefusalError {
   return new ThreadRefusalError(NO_LIVE_SESSION);
+}
+
+function refusedByAgent(err: RequestError): ThreadOpError {
+  return new ThreadOpError('not-ready', agentErrorMessage(err), { cause: err });
 }
 
 function threadClosedDuring(operation: 'resume' | 'retry' | 'sign-in'): ThreadRefusalError {
@@ -574,6 +578,7 @@ interface ThreadRecord {
   untitledTitle: string;
   titleHint?: string;
   newChatSettings?: ResolvedNewChatSettings;
+  defaultModes?: readonly string[];
   hostedMarker: OkMcpHostedMarker;
   envNotePending: boolean;
   envFingerprint: string | null;
@@ -1843,6 +1848,7 @@ export class AcpThreadManager {
     const t = this.mustGet(threadId);
     await this.ensureLogResolved(t);
     const from = Math.max(sinceSeq, 0);
+    const { archived } = t.info;
     sink({ op: 'subscribed', threadId, fromSeq: from, info: { ...t.info } });
     let diskCursor = from;
     while (diskCursor < t.baseSeq) {
@@ -1866,6 +1872,7 @@ export class AcpThreadManager {
       });
     }
     t.subscribers.add(sink);
+    if (t.info.archived !== archived) sink({ op: 'info', info: { ...t.info } });
     t.unwatchedSince = null;
     this.stepTurn(t, { kind: 'watched' });
     return { ...t.info };
@@ -3726,21 +3733,19 @@ export class AcpThreadManager {
     if (!isCurrentLaunch(record, ticket)) return false;
 
     const endSessionSettings = ticket.openTimeline.begin('sessionSettings');
-    let defaultMode =
+    const presetMode =
       record.projectConfig?.kind === 'safe' && registryAgent(record.agentRef, 'claude-acp')
         ? 'default'
         : record.agentCli === undefined
           ? undefined
           : BRAIN_CLI_DEFAULT_MODES[record.agentRef.id];
-    for (
-      let saved = record.newChatSettings;
-      saved !== undefined || defaultMode !== undefined;
-      saved = record.newChatSettings
-    ) {
+    record.defaultModes = [presetMode, currentModeId(session)].filter((mode) => mode !== undefined);
+    let toApply = presetMode !== undefined || record.newChatSettings !== undefined;
+    while (toApply) {
+      const saved = record.newChatSettings;
       record.newChatSettings = undefined;
-      if (!(await this.applyNewChatSettings(record, agent, saved, ticket, defaultMode)))
-        return false;
-      defaultMode = undefined;
+      if (!(await this.applyNewChatSettings(record, agent, saved, ticket))) return false;
+      toApply = record.newChatSettings !== undefined;
     }
 
     endSessionSettings();
@@ -3832,6 +3837,7 @@ export class AcpThreadManager {
     prompt?: string,
     attachments?: readonly AttachmentPart[],
     clickLead?: ThreadClickLead,
+    onReopening?: () => void,
   ): Promise<ThreadInfo> {
     if (this.destroyed) throw new ThreadOpError('capacity', 'server is shutting down');
     const t = this.mustGet(threadId);
@@ -3872,6 +3878,7 @@ export class AcpThreadManager {
       }
       this.firstMessages.showAtResume(t, launchFirstMessage({ prompt, attachments }));
       this.transition(t, 'resume');
+      onReopening?.();
       const savedSettings: SavedSessionSettings = {
         modes: t.info.modes,
         configOptions: t.info.configOptions,
@@ -5357,6 +5364,7 @@ export class AcpThreadManager {
       })
       .catch((err) => {
         this.opts.log.warn({ err, threadId }, '[acp-threads] set_mode failed');
+        if (err instanceof RequestError) throw refusedByAgent(err);
         return false;
       });
   }
@@ -5400,6 +5408,7 @@ export class AcpThreadManager {
       .catch((err) => {
         this.opts.log.warn({ err, threadId, configId }, '[acp-threads] set_config_option failed');
         this.emitInfo(t);
+        if (err instanceof RequestError) throw refusedByAgent(err);
         return false;
       });
   }
@@ -5409,10 +5418,13 @@ export class AcpThreadManager {
     agent: AgentSession,
     saved: ResolvedNewChatSettings | undefined,
     ticket: LaunchTicket | null = record.launchTicket,
-    defaultMode?: string,
   ): Promise<boolean> {
     if (ticket === null) return false;
-    const settings = { configOptions: saved?.configOptions ?? {}, mode: saved?.mode, defaultMode };
+    const settings = {
+      configOptions: saved?.configOptions ?? {},
+      mode: saved?.mode,
+      defaultModes: record.defaultModes,
+    };
     if (!(await this.applySessionSettings(record, ticket, agent, settings))) return false;
     if (saved === undefined) return true;
     const stale = staleNewChatSettings(saved, record.info, record.info.contextWindow !== undefined);
@@ -5427,10 +5439,10 @@ export class AcpThreadManager {
     record: ThreadRecord,
     ticket: LaunchTicket,
     agent: AgentSession,
-    { configOptions, mode, defaultMode, stateUnknown }: SessionSettings,
+    { configOptions, mode, defaultModes = [], stateUnknown }: SessionSettings,
   ): Promise<boolean> {
-    if (defaultMode !== undefined && (mode === undefined || !offersMode(record.info, mode))) {
-      await this.applyInitialMode(record, ticket, agent, defaultMode, false, true);
+    if (mode === undefined || !offersMode(record.info, mode)) {
+      await this.applyDefaultMode(record, ticket, agent, defaultModes);
       if (!isCurrentLaunch(record, ticket)) return false;
     }
     if (Object.keys(configOptions).length > 0) {
@@ -5443,9 +5455,32 @@ export class AcpThreadManager {
       );
       if (!isCurrentLaunch(record, ticket)) return false;
     }
-    if (mode !== undefined)
-      await this.applyInitialMode(record, ticket, agent, mode, stateUnknown?.mode);
+    if (mode !== undefined) {
+      const answer = await this.applyInitialMode(record, ticket, agent, mode, stateUnknown?.mode);
+      if (answer === 'refused' && isCurrentLaunch(record, ticket))
+        await this.applyDefaultMode(record, ticket, agent, defaultModes, stateUnknown?.mode);
+    }
     return isCurrentLaunch(record, ticket);
+  }
+
+  private async applyDefaultMode(
+    record: ThreadRecord,
+    ticket: LaunchTicket,
+    agent: AgentSession,
+    defaultModes: readonly string[],
+    sessionStateUnknown = false,
+  ): Promise<void> {
+    for (const mode of defaultModes) {
+      const answer = await this.applyInitialMode(
+        record,
+        ticket,
+        agent,
+        mode,
+        sessionStateUnknown,
+        true,
+      );
+      if (answer === undefined || !isCurrentLaunch(record, ticket)) return;
+    }
   }
 
   private async applyInitialConfig(
@@ -5529,7 +5564,7 @@ export class AcpThreadManager {
     modeId: string,
     sessionStateUnknown = false,
     defaulted = false,
-  ): Promise<void> {
+  ): Promise<'refused' | 'not-offered' | undefined> {
     const modes = record.info.modes;
     if (modes != null) {
       if (modes.availableModes.some((m) => m.id === modeId)) {
@@ -5544,6 +5579,7 @@ export class AcpThreadManager {
             { err, threadId: record.info.threadId, modeId, method: 'set_mode' },
             '[acp-threads] initial mode apply failed',
           );
+          return 'refused';
         }
         return;
       }
@@ -5560,9 +5596,9 @@ export class AcpThreadManager {
             modeId,
             offered: offeredModeIds(record),
           },
-          '[acp-threads] default mode not offered by the agent; left unchanged',
+          '[acp-threads] default mode not offered by the agent',
         );
-      return;
+      return 'not-offered';
     }
     if (!sessionStateUnknown && option.currentValue === modeId) return;
     try {
@@ -5575,6 +5611,7 @@ export class AcpThreadManager {
         { err, threadId: record.info.threadId, modeId, method: 'set_config_option' },
         '[acp-threads] initial mode apply failed',
       );
+      return 'refused';
     }
   }
 
@@ -6959,6 +6996,12 @@ function offersMode(info: Pick<ThreadInfo, 'modes' | 'configOptions'>, modeId: s
   );
 }
 
+function currentModeId(info: Pick<ThreadInfo, 'modes' | 'configOptions'>): string | undefined {
+  if (info.modes != null) return info.modes.currentModeId;
+  const option = (info.configOptions ?? []).find((o) => o.category === 'mode');
+  return option?.type === 'select' ? option.currentValue : undefined;
+}
+
 function offeredModeIds(record: ThreadRecord): string[] {
   const ids = (record.info.modes?.availableModes ?? []).map((m) => m.id);
   for (const option of record.info.configOptions ?? []) {
@@ -6998,7 +7041,20 @@ function expiredRuntimeHint(runtimeKind: ManagedRuntimeKind): string {
   return `This agent needs \`${d.provides}\`, which isn't installed. The offer to download a private copy of ${d.displayName} expired before it was answered — start the agent again to get it back, or install ${d.displayName} yourself (${installUrl}) and it'll be used automatically.`;
 }
 
+const ONE_LINE_SENTENCE = /^(?=[^\s[]+ )[^\r\n{}<>]{1,300}$/;
+
+function reasonBesideInternalError(data: unknown): unknown {
+  if (typeof data !== 'object' || data === null) return data;
+  if ('details' in data) return data.details;
+  return 'message' in data ? data.message : undefined;
+}
+
 function agentErrorMessage(err: unknown): string {
+  if (err instanceof RequestError && err.message === 'Internal error') {
+    const reason = reasonBesideInternalError(err.data);
+    if (typeof reason === 'string' && ONE_LINE_SENTENCE.test(reason))
+      return redactDiagnostic(reason);
+  }
   return err instanceof Error ? err.message : String(err);
 }
 

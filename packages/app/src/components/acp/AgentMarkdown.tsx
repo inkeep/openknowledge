@@ -197,7 +197,6 @@ export function AgentMarkdown({
   mentionLinks?: readonly MentionLink[];
 }): ReactNode {
   const resolver = use(DocPathResolverContext);
-  const resolverReady = resolver !== null;
   const loadedMath = useSyncExternalStore(subscribeChatMath, currentChatMath, currentChatMath);
   const wantsMath = text.includes('$$');
   const math = wantsMath ? loadedMath : null;
@@ -214,7 +213,6 @@ export function AgentMarkdown({
     >
       <ReplyPageFilenamesContext value={cloudPageFilenames}>
         <Streamdown
-          key={resolverReady ? 'with-resolver' : 'no-resolver'}
           BlockComponent={ListedFilenameBlock}
           className={cn(
             math !== null && 'overflow-clip [overflow-clip-margin:0.5rem]',

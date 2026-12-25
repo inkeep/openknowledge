@@ -12,7 +12,7 @@ export function StaleSettingsNotice({ info }: { info: ThreadInfo }): ReactNode {
     >
       {stale.map((item) => (
         <p key={item.kind === 'config-option' ? `option:${item.optionId}` : item.kind}>
-          {staleSentence(info.agent.name, item)}
+          {staleSentence(info, item)}
         </p>
       ))}
     </div>

@@ -1582,6 +1582,66 @@ test('resuming a chat this connection followed until the host closed it asks for
   expect(socket.sent.slice(sentBefore).map((frame) => frame.op)).toEqual(['unsubscribe', 'resume']);
 });
 
+test.each([
+  { was: 'was not open in', open: false },
+  { was: 'was open in', open: true },
+])(
+  'a closed chat that $was this window shows its reopening and, when that fails, is as open as before',
+  async ({ open }) => {
+    const closed: ThreadInfo = {
+      ...info,
+      status: 'exited',
+      archived: true,
+      resumable: true,
+      lastSeq: 0,
+    };
+    const { client, socket } = connectedClient(undefined, [closed]);
+    const history: ThreadServerFrame = {
+      op: 'events',
+      threadId: closed.threadId,
+      fromSeq: 0,
+      events: [{ kind: 'user_message', content: 'earlier', ts: 1 }],
+    };
+    if (open) {
+      client.openArchivedThread(closed.threadId);
+      socket.receive({ op: 'subscribed', threadId: closed.threadId, fromSeq: 0, info: closed });
+      socket.receive(history);
+    }
+    const outcome = client.resumeThread(closed.threadId, 'go on').catch((error: unknown) => error);
+    await flush();
+    const request = socket.sent.find((frame) => frame.op === 'resume') ?? expect.unreachable();
+
+    const reopening: ThreadInfo = { ...info, status: 'spawning' };
+    if (open) socket.receive({ op: 'info', info: reopening });
+    else {
+      socket.receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info: reopening });
+      socket.receive(history);
+    }
+    socket.receive({
+      op: 'events',
+      threadId: info.threadId,
+      fromSeq: 1,
+      events: [{ kind: 'user_message', content: 'go on', ts: 2 }],
+    });
+    expect(client.getOpenTabs()).toEqual([expect.objectContaining({ threadId: info.threadId })]);
+    expect(client.getThread(info.threadId)?.events).toMatchObject([
+      { content: 'earlier' },
+      { content: 'go on' },
+    ]);
+
+    socket.receive({ op: 'info', info: closed });
+    socket.receive({
+      op: 'error',
+      code: 'spawn-failed',
+      message: 'the agent could not start',
+      reqId: request.reqId,
+      threadId: info.threadId,
+    });
+    expect(await outcome).toBeInstanceOf(ThreadResumeError);
+    expect(client.getOpenTabs()).toHaveLength(open ? 1 : 0);
+  },
+);
+
 describe('a socket closed because a frame was too large', () => {
   test('refuses the waiting new chat and resume with the too-large message, not as a drop, without marking the new chat too large, since the close names no request', async () => {
     const { client, socket } = connectedClient();

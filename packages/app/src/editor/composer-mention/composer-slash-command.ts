@@ -173,6 +173,13 @@ export function resolveSlashTokenHint(
   return { kind: 'unknown', name: token.name, agentHasCommands: commands.length > 0 };
 }
 
+export function slashMenuOffersLeadingCommand(editor: Editor): boolean {
+  const menu: { active: boolean; query: string | null; range: { from: number } } | undefined =
+    composerSlashSuggestionKey.getState(editor.state);
+  if (menu?.active !== true || menu.range.from !== 1) return false;
+  return filterSlashCommands(getSlashCommands(editor) ?? [], menu.query ?? '').length > 0;
+}
+
 export function composerFirstLineText(editor: Editor): string {
   return leadingTextOfBlock(editor.state.doc.firstChild);
 }

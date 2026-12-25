@@ -125,6 +125,8 @@ process.stdin.on('data', (chunk) => {
       }
     } else if (msg.method === 'session/resume') {
       reply({});
+    } else if (caps.includes('refuse-settings') && msg.method.startsWith('session/set_')) {
+      write({ jsonrpc: '2.0', id: msg.id, error: JSON.parse(process.env.FAKE_REFUSAL) });
     } else if (msg.id !== undefined) {
       reply({});
     }
@@ -247,6 +249,7 @@ function makeManager(
     | 'resolveLoginShellPath'
     | 'onOpenSettled'
     | 'updateHold'
+    | 'checkProjectConfig'
   > = {},
 ): AcpThreadManager {
   const manager = new AcpThreadManager({
@@ -2138,7 +2141,118 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
     retry.close();
   }, 75_000);
 
-  test('a resume of an archived chat whose saved history cannot be read after the answer names that chat in an error with no request id', async () => {
+  test('a window that did not follow a closed chat gets the approval its reopening asks for, once, and the reopening goes on when it answers', async () => {
+    const localDir = tmp();
+    writeFixtureAgent(localDir, 'echo-blocks,resume');
+    let asks = false;
+    const manager = makeManager(tmp(), localDir, log, {
+      checkProjectConfig: async () =>
+        asks
+          ? {
+              brainId: 'brain-1',
+              brainName: 'Team notes',
+              shared: true,
+              found: ['.mcp.json'],
+              complete: true,
+              safeMode: async () => ({ claudePluginDir: null }),
+            }
+          : null,
+    });
+    await manager.init();
+    const owner = attachFakeSocket(manager);
+    const threadId = await chatWithAnAnsweredMessage(manager, owner);
+    owner.close();
+    await manager.closeThread(threadId);
+    const saved = manager.getInfo(threadId)?.lastSeq ?? -1;
+
+    asks = true;
+    const asker = attachFakeSocket(manager);
+    const resumed = asker.nextFrame('resumed');
+    const asked = asker.nextFrame('events', (frame) =>
+      frame.events.some((event) => event.kind === 'project_trust_consent_request'),
+    );
+    asker.emit(JSON.stringify({ op: 'resume', threadId, reqId: 'r1', prompt: 'go on' }));
+    const request = (await asked).events.find(
+      (event) => event.kind === 'project_trust_consent_request',
+    );
+    if (request?.kind !== 'project_trust_consent_request') throw new Error('unreachable');
+    expect(asker.frames.some((frame) => frame.op === 'resumed')).toBe(false);
+
+    asker.emit(
+      JSON.stringify({
+        op: 'project_trust_consent_response',
+        threadId,
+        requestId: request.requestId,
+        outcome: { kind: 'granted' },
+      }),
+    );
+    expect(await resumed).toMatchObject({ reqId: 'r1', info: { archived: false } });
+    await waitStatus(manager, threadId, 'ready');
+
+    const seqs = asker.frames.flatMap((frame) =>
+      frame.op === 'events' ? frame.events.map((_, at) => frame.fromSeq + at) : [],
+    );
+    expect(seqs.length).toBeGreaterThan(saved + 1);
+    expect(seqs).toEqual(seqs.map((_, at) => at));
+    asker.close();
+  }, 45_000);
+
+  test('a window that stops following a chat while it reopens follows it again once it is open', async () => {
+    const localDir = tmp();
+    writeFixtureAgent(localDir, 'echo-blocks,resume');
+    const manager = makeManager(tmp(), localDir);
+    await manager.init();
+    const owner = attachFakeSocket(manager);
+    const threadId = await chatWithAnAnsweredMessage(manager, owner);
+    owner.close();
+    await manager.closeThread(threadId);
+
+    const asker = attachFakeSocket(manager);
+    const resumed = asker.nextFrame('resumed');
+    const reopening = asker.nextFrame('subscribed');
+    asker.emit(JSON.stringify({ op: 'resume', threadId, reqId: 'r1' }));
+    await reopening;
+    expect(asker.frames.some((frame) => frame.op === 'resumed')).toBe(false);
+    asker.emit(JSON.stringify({ op: 'unsubscribe', threadId }));
+    await resumed;
+    const shown = asker.nextFrame('events', (frame) =>
+      frame.events.some((event) => event.kind === 'user_message' && event.content === 'go on'),
+    );
+    asker.emit(JSON.stringify({ op: 'prompt', threadId, reqId: 'p1', content: 'go on' }));
+    await shown;
+    asker.close();
+  }, 45_000);
+
+  test('a window that did not follow a closed chat is told that the chat is closed again when its reopening fails', async () => {
+    const localDir = tmp();
+    writeFixtureAgent(localDir, 'exit-on-start');
+    const manager = makeManager(tmp(), localDir);
+    await manager.init();
+    const owner = attachFakeSocket(manager);
+    owner.emit(createFrame('c1', { submissionId: FIRST_SEND, prompt: 'summarize the notes' }));
+    const threadId = (await owner.awaitFrame('created')).info.threadId;
+    await waitStatus(manager, threadId, 'error');
+    owner.close();
+    await manager.closeThread(threadId);
+
+    const asker = attachFakeSocket(manager);
+    asker.emit(JSON.stringify({ op: 'resume', threadId, reqId: 'r1', prompt: 'go on' }));
+
+    expect(await asker.awaitFrame('error')).toMatchObject({
+      code: 'resume-unsupported',
+      reqId: 'r1',
+    });
+    await vi.waitFor(() =>
+      expect(
+        asker.frames.flatMap((frame) =>
+          frame.op === 'subscribed' || frame.op === 'info' ? [frame.info.archived] : [],
+        ),
+      ).toEqual([false, true]),
+    );
+    asker.close();
+  }, 45_000);
+
+  test('a resume of an archived chat whose saved history cannot be read is answered, and names that chat in an error with no request id', async () => {
     const { manager, first } = await archivedChatWithUnreadableHistory('echo-blocks,resume');
     const logged = vi.spyOn(log, 'error');
     onTestFinished(() => logged.mockRestore());
@@ -2150,7 +2264,6 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
     expect(answer).toMatchObject({ reqId: 'r1', info: { threadId: first } });
     expect(failure).toMatchObject({ code: 'internal', threadId: first });
     expect(failure.reqId).toBeUndefined();
-    expect(resumer.frames.indexOf(answer)).toBeLessThan(resumer.frames.indexOf(failure));
     expect(logged).toHaveBeenCalledWith(
       expect.objectContaining({ op: 'resume', threadId: first }),
       expect.any(String),
@@ -2684,6 +2797,88 @@ describe('/collab/thread socket — queue ops', () => {
 
     socket.close();
   }, 45_000);
+
+  const setMode = { op: 'set_mode', modeId: 'plan' };
+  const setModel = { op: 'set_config_option', configId: 'model', value: 'opus' };
+  const planRefusal = {
+    code: -32602,
+    message: 'Not on this plan',
+    data: { details: 'plan: free' },
+  };
+  const internal = (data: unknown) => ({ code: -32603, message: 'Internal error', data });
+  test.each([
+    ['its message, for a mode', setMode, planRefusal, 'Not on this plan'],
+    ['its message, for a model', setModel, planRefusal, 'Not on this plan'],
+    [
+      'the details of an internal error',
+      setMode,
+      internal({ details: 'Cannot set the mode because settings disable it' }),
+      'Cannot set the mode because settings disable it',
+    ],
+    [
+      'an internal error whose data is the reason itself',
+      setMode,
+      internal('Mode "plan" is not available'),
+      'Mode "plan" is not available',
+    ],
+    [
+      'the message in the data of an internal error, as Codex sends a usage limit',
+      setMode,
+      internal({ message: "You've hit your usage limit.", codexErrorInfo: 'usageLimitExceeded' }),
+      "You've hit your usage limit.",
+    ],
+    [
+      'the details of an internal error, without the password in an address',
+      setMode,
+      internal({ details: 'Cannot reach https://jane:open-sesame@registry.example.com today' }),
+      'Cannot reach https://***@registry.example.com today',
+    ],
+    [
+      'an internal error with a stack trace',
+      setMode,
+      internal({ details: 'TypeError: x is not a function\n    at setMode (agent.js:1:2)' }),
+      'Internal error',
+    ],
+    [
+      'an internal error with raw data in its details',
+      setMode,
+      internal({ details: 'API Error: 400 {"type":"error"}' }),
+      'Internal error',
+    ],
+    [
+      'an internal error with other data',
+      setMode,
+      internal({ type: 'error', status: 400 }),
+      'Internal error',
+    ],
+  ])(
+    'a setting that the agent refuses is answered as refused, with the reason for people: %s',
+    async (_, change, refusal, message) => {
+      const localDir = tmp();
+      writeFixtureAgent(localDir, 'refuse-settings', { FAKE_REFUSAL: JSON.stringify(refusal) });
+      const manager = makeManager(tmp(), localDir);
+      await manager.init();
+      const socket = attachFakeSocket(manager);
+      socket.emit(
+        JSON.stringify({ op: 'create', reqId: 'c1', agent: { source: 'custom', id: 'fixture' } }),
+      );
+      const threadId = (await socket.awaitFrame('created')).info.threadId;
+      await waitStatus(manager, threadId, 'ready');
+
+      socket.emit(JSON.stringify({ ...change, threadId, reqId: 'cfg' }));
+
+      expect(await socket.awaitFrame('error', 10_000)).toEqual({
+        op: 'error',
+        code: 'not-ready',
+        message,
+        reqId: 'cfg',
+        threadId,
+      });
+      expect(socket.frames.some((frame) => frame.op === 'configured')).toBe(false);
+      socket.close();
+    },
+    45_000,
+  );
 
   test('a queue_edit that applies answers its reqId with a queue_edited ack', async () => {
     const localDir = tmp();

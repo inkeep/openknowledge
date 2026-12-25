@@ -2331,7 +2331,10 @@ export class AgentThreadClient {
         this.lastViewedByThread.set(info.threadId, info.lastActivityAt);
       }
     } else if (info.archived === true && existing.info.archived !== true) {
-      if (this.pending.isOutstanding('resume', info.threadId)) {
+      if (
+        this.pending.isOutstanding('resume', info.threadId) &&
+        this.archivedReplayOnSocket.has(info.threadId)
+      ) {
         this.openedArchived.add(info.threadId);
         this.threads.set(info.threadId, { ...existing, info });
         this.bump();

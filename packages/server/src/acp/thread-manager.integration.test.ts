@@ -1092,9 +1092,15 @@ process.stdin.on('data', (chunk) => {
       ]);
 
       const skipped = manager.getInfo(run.threadId)?.newChatSettingsStale;
-      expect(await manager.setConfigOption(run.threadId, 'model', 'haiku')).toBe(false);
+      await expect(manager.setConfigOption(run.threadId, 'model', 'haiku')).rejects.toMatchObject({
+        code: 'not-ready',
+        message: 'unknown value',
+      });
       expect(await manager.setConfigOption(run.threadId, 'model', 'kept-out')).toBe(false);
-      expect(await manager.setMode(run.threadId, 'yoloOld')).toBe(false);
+      await expect(manager.setMode(run.threadId, 'yoloOld')).rejects.toMatchObject({
+        code: 'not-ready',
+        message: 'unknown mode',
+      });
       expect(manager.getInfo(run.threadId)?.newChatSettingsStale).toEqual(skipped);
 
       expect(await manager.setConfigOption(run.threadId, 'model', 'opus')).toBe(true);
@@ -2946,7 +2952,10 @@ describe('AcpThreadManager persistence + resume', () => {
     await expect(manager.setConfigOption(threadId, 'model', 'opus')).resolves.toBe(true);
     await expect(manager.setConfigOption(threadId, 'effort', 'high')).resolves.toBe(false);
     await expect(manager.setMode(threadId, 'plan')).resolves.toBe(true);
-    await expect(manager.setMode(threadId, 'yolo')).resolves.toBe(false);
+    await expect(manager.setMode(threadId, 'yolo')).rejects.toMatchObject({
+      code: 'not-ready',
+      message: 'unknown mode',
+    });
 
     await manager.closeThread(threadId);
   }, 45_000);
@@ -6327,6 +6336,8 @@ process.stdin.on('data', (chunk) => {
 function writeCodexModeAgent(
   localDir: string,
   offered: readonly string[] = ['read-only', 'workspace-write', 'agent'],
+  refused: readonly string[] = [],
+  modesAs: 'session modes' | 'a config option' = 'session modes',
 ): void {
   const agentPath = join(localDir, 'codex-mode-agent.mjs');
   writeFileSync(
@@ -6334,6 +6345,10 @@ function writeCodexModeAgent(
     `
 import { appendFileSync } from 'node:fs';
 const modes = { currentModeId: 'agent', availableModes: ${JSON.stringify(offered.map((id) => ({ id, name: id })))} };
+const configOptions = () => [
+  { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: modes.currentModeId,
+    options: modes.availableModes.map(({ id, name }) => ({ value: id, name })) },
+];
 let buffer = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
@@ -6350,11 +6365,16 @@ process.stdin.on('data', (chunk) => {
     if (msg.method === 'initialize') {
       reply({ protocolVersion: 1, agentCapabilities: {} });
     } else if (msg.method === 'session/new') {
-      reply({ sessionId: 's1', modes });
-    } else if (msg.method === 'session/set_mode') {
-      appendFileSync(${JSON.stringify(codexModeRequestLog(localDir))}, msg.params.modeId + '\\n');
-      modes.currentModeId = msg.params.modeId;
-      reply({});
+      reply({ sessionId: 's1', ...(${modesAs === 'session modes'} ? { modes } : { configOptions: configOptions() }) });
+    } else if (msg.method === 'session/set_mode' || msg.method === 'session/set_config_option') {
+      const wanted = msg.params.modeId ?? msg.params.value;
+      appendFileSync(${JSON.stringify(codexModeRequestLog(localDir))}, wanted + '\\n');
+      if (${JSON.stringify(refused)}.includes(wanted)) {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'mode refused' } }) + '\\n');
+        continue;
+      }
+      modes.currentModeId = wanted;
+      reply({ configOptions: configOptions() });
     } else if (msg.id !== undefined) {
       reply({});
     }
@@ -6457,6 +6477,95 @@ describe('AcpThreadManager initial mode apply', () => {
 
       expect(codexModeRequests(localDir)).toEqual(requested);
       expect(manager.getInfo(info.threadId)?.modes?.currentModeId).toBe(requested[0]);
+
+      await manager.closeThread(info.threadId);
+    },
+    30_000,
+  );
+
+  test.each(['session modes', 'a config option'] as const)(
+    'a Codex chat whose saved mode the agent offers as %s and then refuses starts in the default mode and says so',
+    async (modesAs) => {
+      const localDir = tmp();
+      writeCodexModeAgent(localDir, undefined, ['read-only'], modesAs);
+      const manager = makeManager(tmp(), localDir, { agentCli: brainCli });
+
+      const info = await manager.createThread({
+        agent: { source: 'custom', id: 'codex-acp' },
+        newChatSettings: { configOptions: {}, mode: 'read-only' },
+      });
+      await waitUntil(() => manager.getInfo(info.threadId)?.status === 'ready', 15_000, 'ready');
+
+      expect(codexModeRequests(localDir)).toEqual(['read-only', 'workspace-write']);
+      expect(manager.getInfo(info.threadId)?.newChatSettingsStale).toEqual([
+        { kind: 'mode', saved: 'read-only', nowUsing: 'workspace-write' },
+      ]);
+
+      await manager.closeThread(info.threadId);
+    },
+    30_000,
+  );
+
+  const wideModes = ['read-only', 'workspace-write', 'agent', 'full-access'];
+  test.each<{
+    goesTo: string;
+    asked: readonly [...string[], string];
+    host?: { agentCli: typeof brainCli };
+    offered?: readonly string[];
+    refused?: readonly string[];
+    modesAs?: 'a config option';
+  }>([
+    {
+      goesTo: 'the default mode',
+      host: { agentCli: brainCli },
+      asked: ['workspace-write'],
+    },
+    { goesTo: 'its opening mode', asked: ['agent'] },
+    {
+      goesTo: 'its opening mode, a config option,',
+      modesAs: 'a config option',
+      asked: ['agent'],
+    },
+    {
+      goesTo: 'its opening mode, without the default,',
+      host: { agentCli: brainCli },
+      offered: ['read-only', 'agent', 'full-access'],
+      asked: ['agent'],
+    },
+    {
+      goesTo: 'its opening mode, the default refused,',
+      host: { agentCli: brainCli },
+      refused: ['read-only', 'workspace-write'],
+      asked: ['workspace-write', 'agent'],
+    },
+  ])(
+    'a chat that claims an agent prepared in a wider mode goes to $goesTo when the agent refuses the mode saved since',
+    async ({ asked, host, offered = wideModes, refused = ['read-only'], modesAs }) => {
+      const localDir = tmp();
+      writeCodexModeAgent(localDir, offered, refused, modesAs);
+      const lines: { obj: Record<string, unknown>; msg: string }[] = [];
+      const manager = makeManager(tmp(), localDir, { ...host, log: capturingLog(lines) });
+      const owner = {};
+      const agent = { source: 'custom', id: 'codex-acp' } as const;
+      manager.startOnIntent(
+        { agent, newChatSettings: { configOptions: {}, mode: 'full-access' } },
+        owner,
+      );
+      await waitUntil(
+        () => lines.some((line) => line.msg === '[acp-threads] agent ready'),
+        15_000,
+        'the prepared agent',
+      );
+
+      const info = await manager.createThread(
+        { agent, newChatSettings: { configOptions: {}, mode: 'read-only' } },
+        owner,
+      );
+
+      expect(codexModeRequests(localDir)).toEqual(['full-access', 'read-only', ...asked]);
+      expect(info.newChatSettingsStale).toEqual([
+        { kind: 'mode', saved: 'read-only', nowUsing: asked.at(-1) },
+      ]);
 
       await manager.closeThread(info.threadId);
     },

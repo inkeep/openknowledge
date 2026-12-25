@@ -261,7 +261,7 @@ export function launchAgentThread({
       return 'started' as const;
     })
     .catch((err) => {
-      if (scope.aborted || err instanceof ThreadLaunchAbandonedError) {
+      if ((scope.aborted && opensEmpty) || err instanceof ThreadLaunchAbandonedError) {
         console.error('[agent-threads] launch failed', {
           kind: launchFailureKind(err),
           brainLeft: scope.aborted,
@@ -314,7 +314,7 @@ export function launchAgentThread({
             ? { kind: 'not-sent' }
             : { kind: 'unconfirmed' },
         err instanceof ThreadChannelUnavailableError
-          ? placeUnreached && !agentHostUnavailable()
+          ? (placeUnreached || scope.aborted) && !agentHostUnavailable()
             ? undefined
             : threadChannelUnavailableCopy()
           : (installCopy ?? t`Couldn't start the agent thread — please try again.`),

@@ -416,25 +416,45 @@ test('a chat that never reached the agent service still points at the server', a
   );
 });
 
-test('a launch that fails after its brain was left shows nothing and still logs why', async () => {
-  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-  onTestFinished(() => logged.mockRestore());
-  const held = Promise.withResolvers<never>();
-  createThread.mockReturnValueOnce(held.promise);
-  const onFailure = vi.fn();
-  const launched = launchAgentThread({ agent: nextAgent(), prompt: 'prompt', onFailure });
-  switchBrainScope(getBrainScope());
+const REFUSED = {
+  how: 'is refused',
+  error: () => new ThreadCreateError('install-failed', 'agent registry unavailable: offline', null),
+  told: ["Couldn't start the agent thread — please try again."],
+};
 
-  held.reject(new ThreadCreateError('install-failed', 'agent registry unavailable: offline', null));
+test.each([
+  { carries: 'a prompt', request: { prompt: 'prompt' }, ...REFUSED },
+  { carries: 'a draft', request: { stageDraft: 'draft' }, ...REFUSED },
+  {
+    carries: 'a prompt',
+    request: { prompt: 'prompt' },
+    how: 'was not sent before the connection closed',
+    error: () => new ThreadChannelUnavailableError(),
+    told: ['Message not sent. Your draft was kept. Reconnect and try again.'],
+  },
+  { carries: 'nothing', request: {}, ...REFUSED, told: [] },
+])(
+  'a launch with $carries that $how after its brain was left tells the person $told',
+  async ({ request, error, told }) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const held = Promise.withResolvers<never>();
+    createThread.mockReturnValueOnce(held.promise);
+    const onFailure = vi.fn();
+    const launched = launchAgentThread({ agent: nextAgent(), ...request, onFailure });
+    switchBrainScope(getBrainScope());
 
-  expect(await launched).toBe('failed');
-  expect(logged).toHaveBeenCalledWith(expect.any(String), {
-    kind: 'thread-launch-failed',
-    brainLeft: true,
-  });
-  expect(onFailure).not.toHaveBeenCalled();
-  expect(toastError).not.toHaveBeenCalled();
-});
+    held.reject(error());
+
+    expect(await launched).toBe('failed');
+    expect(logged).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ kind: 'thread-launch-failed' }),
+    );
+    expect(onFailure).toHaveBeenCalledTimes(told.length);
+    expect(toastError.mock.calls).toEqual(told.map((title) => [title]));
+  },
+);
 
 test('a refused launch logs its kind and not the reason, which can name a private file', async () => {
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -1020,6 +1020,27 @@ describe('AgentMarkdown doc-path links', () => {
     expect(link?.getAttribute('href')).toBe('#/reports/foo/REPORT.md');
   });
 
+  test('text selected in a reply stays selected when the page list arrives and turns its paths into links', () => {
+    const text =
+      'The first finding.\n\n- one\n- see reports/foo/REPORT.md please\n\n```ts\nconst a = 1;\n```';
+    const reply = (resolver: ReturnType<typeof buildDocPathResolver>) => (
+      <DocPathResolverContext value={resolver}>
+        <AgentMarkdown text={text} />
+      </DocPathResolverContext>
+    );
+    const { container, rerender } = renderWithI18n(reply(null));
+    const paragraph = container.querySelector('p') ?? expect.unreachable();
+    const words = paragraph.firstChild ?? expect.unreachable();
+    getSelection()?.setBaseAndExtent(words, 4, words, 9);
+    expect(getSelection()?.toString()).toBe('first');
+
+    rerender(reply(buildDocPathResolver({ workspace: docsWorkspace, documentIndex: docsIndex })));
+
+    expect(container.querySelector('a[data-testid="agent-thread-doc-link"]')).not.toBeNull();
+    expect(container.querySelector('p')).toBe(paragraph);
+    expect(getSelection()?.toString()).toBe('first');
+  });
+
   test('a javascript: href never renders as a link, percent-encoded or not', () => {
     for (const href of ['javascript:alert(1)', 'javascript%3Aalert(1)']) {
       const { container, unmount } = renderWithResolver(`[run](${href})`);

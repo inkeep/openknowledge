@@ -151,6 +151,7 @@ export function attachAcpThreadSocket(
               frame.prompt,
               frame.attachments,
               frame.clickLead,
+              () => void subscribeTo(frame.op, frame.threadId, 0),
             );
             send({ op: 'resumed', reqId: frame.reqId, info });
             await subscribeTo(frame.op, frame.threadId, 0);

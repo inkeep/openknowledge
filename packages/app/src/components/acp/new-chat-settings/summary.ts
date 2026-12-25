@@ -11,6 +11,10 @@ export type NamedChatSettings = Pick<ThreadInfo, 'configOptions'> & {
   readonly modes?: Pick<NonNullable<ThreadInfo['modes']>, 'availableModes'> | null;
 };
 
+function modeName(info: NamedChatSettings, modeId: string): string {
+  return sessionModeName(info.modes, info.configOptions, modeId) ?? modeId;
+}
+
 export function newChatSummaryParts(
   resolved: ResolvedNewChatSettings,
   info: NamedChatSettings,
@@ -24,8 +28,7 @@ export function newChatSummaryParts(
     }
     return (option === undefined ? undefined : configValueName(option, value)) ?? value;
   });
-  if (resolved.mode !== undefined)
-    parts.push(sessionModeName(info.modes, info.configOptions, resolved.mode) ?? resolved.mode);
+  if (resolved.mode !== undefined) parts.push(modeName(info, resolved.mode));
   if (resolved.contextWindow !== undefined)
     parts.push(
       largestWindow === null ? t`the largest context window` : t`${largestWindow} context`,
@@ -33,7 +36,11 @@ export function newChatSummaryParts(
   return parts;
 }
 
-export function staleSentence(agentName: string, item: StaleNewChatSetting): string {
+export function staleSentence(
+  info: NamedChatSettings & Pick<ThreadInfo, 'agent'>,
+  item: StaleNewChatSetting,
+): string {
+  const agentName = info.agent.name;
   switch (item.kind) {
     case 'config-option': {
       const saved = typeof item.saved === 'boolean' ? (item.saved ? t`on` : t`off`) : item.saved;
@@ -45,8 +52,8 @@ export function staleSentence(agentName: string, item: StaleNewChatSetting): str
     }
     case 'mode':
       return item.nowUsing === undefined
-        ? t`${agentName} on this computer couldn't start in the ${item.saved} mode, so this chat uses its default mode.`
-        : t`${agentName} on this computer couldn't start in the ${item.saved} mode, so this chat started in ${item.nowUsing}.`;
+        ? t`${agentName} on this computer couldn't start in the ${modeName(info, item.saved)} mode, so this chat uses its default mode.`
+        : t`${agentName} on this computer couldn't start in the ${modeName(info, item.saved)} mode, so this chat started in ${item.nowUsing}.`;
     case 'context-window':
       return t`${agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one.`;
     default:

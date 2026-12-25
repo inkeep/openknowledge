@@ -29,6 +29,7 @@ import {
   type SlashCommandsSetting,
   type SlashTokenHint,
   setSlashCommands,
+  slashMenuOffersLeadingCommand,
 } from '@/editor/composer-mention/composer-slash-command';
 import { collectAllFiles } from '@/lib/acp/image-attachment';
 import { cn } from '@/lib/utils';
@@ -119,6 +120,8 @@ export function ComposerMentionInput({
 }) {
   const { t } = useLingui();
   const [slashHint, setSlashHint] = useState<SlashTokenHint | null>(null);
+  const [slashMenuOffers, setSlashMenuOffers] = useState(false);
+  const unknownSlashCommand = slashHint?.kind === 'unknown' && !slashMenuOffers ? slashHint : null;
   const [dropRefusal, setDropRefusal] = useState<{ text: string; id: number } | null>(null);
   const dropRefusalIdRef = useRef(0);
   const refuseDrop = (reason: string) => {
@@ -186,6 +189,7 @@ export function ComposerMentionInput({
       },
     },
     onTransaction: ({ editor, transaction, appendedTransactions }) => {
+      setSlashMenuOffers(slashMenuOffersLeadingCommand(editor));
       const transactions = [transaction, ...appendedTransactions];
       const nextUndoDepth = Number(undoDepth(editor.state));
       const nextRedoDepth = Number(redoDepth(editor.state));
@@ -389,16 +393,16 @@ export function ComposerMentionInput({
         <p
           className={cn(
             'truncate px-2.5 text-xs text-muted-foreground',
-            slashHint?.kind === 'unknown' && 'pb-1',
+            unknownSlashCommand !== null && 'pb-1',
           )}
           aria-live="polite"
           aria-atomic="true"
           data-testid="composer-slash-hint"
         >
-          {slashHint?.kind !== 'unknown'
+          {unknownSlashCommand === null
             ? null
-            : slashHint.agentHasCommands
-              ? t`/${slashHint.name} isn't a command this agent offers — it will be sent as plain text`
+            : unknownSlashCommand.agentHasCommands
+              ? t`/${unknownSlashCommand.name} isn't a command this agent offers — it will be sent as plain text`
               : t`This agent doesn't offer slash commands — your message will be sent as plain text`}
         </p>
       ) : null}

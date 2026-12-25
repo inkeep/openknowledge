@@ -14,6 +14,7 @@ const CODEX = { source: 'registry', id: 'codex-acp' } as const;
 type IntentFrame = Extract<ThreadClientFrame, { op: 'intent' | 'intent_withdraw' }>;
 
 let folderCreated: PromiseWithResolvers<void> | null = null;
+let foldersRefused = false;
 
 function draftWithChannel() {
   const sent: IntentFrame[] = [];
@@ -42,6 +43,7 @@ beforeEach(() => {
       dispatch: async (request: { kind: string }) => {
         if (request.kind !== 'create') return { ok: true, kind: request.kind };
         await folderCreated?.promise;
+        if (foldersRefused) return { ok: false, reason: 'unavailable' };
         folders += 1;
         return { ok: true, kind: 'create', draftId: `draft-${folders}` };
       },
@@ -52,6 +54,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   folderCreated = null;
+  foldersRefused = false;
   delete window.okDesktop;
 });
 
@@ -166,6 +169,21 @@ test('an outside intent stays unsent with a composer folder after its own create
   expect(sent).toEqual([]);
 });
 
+test('a change of agent after a create took the intent that was still being sent prepares no agent', async () => {
+  const { draft, sent, open } = draftWithChannel();
+  draft.follow(CODEX, null);
+  void draft.signal(CODEX);
+  const folder = draft.folderForCreate(CODEX, undefined);
+  open.resolve(true);
+  await folder;
+  expect(sent.map((frame) => frame.op)).toEqual(['intent']);
+
+  draft.follow({ source: 'registry', id: 'claude-acp' }, null);
+  await settled();
+
+  expect(sent.map((frame) => frame.op)).toEqual(['intent']);
+});
+
 test('an outside start after the earlier intent outlived the early start sends a new intent', async () => {
   const { draft, sent, open } = draftWithChannel();
   open.resolve(true);
@@ -208,4 +226,64 @@ test('an intent frame that never reached the socket does not count as a prepared
   expect(draft.startOutsideComposer(CODEX)).not.toBeNull();
   await settled();
   expect(sent.map((frame) => frame.op)).toEqual(['intent']);
+});
+
+test('a start that failed before it was sent does not count as prepared because an expired one was sent before it', async () => {
+  const { draft, sent, open } = draftWithChannel();
+  open.resolve(true);
+  const startedAt = Date.now();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(startedAt);
+  draft.startOutsideComposer(CODEX);
+  await settled();
+  expect(sent.map((frame) => frame.op)).toEqual(['intent']);
+
+  now.mockReturnValue(startedAt + 13 * 60 * 60_000);
+  foldersRefused = true;
+  draft.startOutsideComposer(CODEX);
+  await settled();
+  expect(sent.map((frame) => frame.op)).toEqual(['intent']);
+
+  foldersRefused = false;
+  expect(draft.startOutsideComposer(CODEX)).not.toBeNull();
+  await settled();
+  expect(sent.map((frame) => frame.op)).toEqual(['intent', 'intent']);
+});
+
+test('reconnects send an intent again only during the lifetime of the request itself, however recently it was sent', async () => {
+  const { draft, sent, open } = draftWithChannel();
+  open.resolve(true);
+  const startedAt = Date.now();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(startedAt);
+  await draft.signal(CODEX);
+
+  for (const minutes of [4, 8, 12]) {
+    now.mockReturnValue(startedAt + minutes * 60_000);
+    draft.channelClosed();
+    draft.channelReady();
+    await settled();
+    expect(sent.map((frame) => frame.op)).toEqual(['intent', 'intent']);
+  }
+});
+
+test('picking another agent while the one a reconnect sent again still waits prepares the new pick', async () => {
+  const { draft, sent, open } = draftWithChannel();
+  open.resolve(true);
+  const startedAt = Date.now();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(startedAt);
+  draft.follow(CODEX, null);
+  await draft.signal(CODEX);
+  now.mockReturnValue(startedAt + 4 * 60_000);
+  draft.channelClosed();
+  draft.channelReady();
+  await settled();
+
+  now.mockReturnValue(startedAt + 6 * 60_000);
+  draft.follow({ source: 'registry', id: 'claude-acp' }, null);
+  await settled();
+
+  expect(sent.map((frame) => (frame.op === 'intent' ? frame.agent.id : frame.op))).toEqual([
+    'codex-acp',
+    'codex-acp',
+    'claude-acp',
+  ]);
 });
