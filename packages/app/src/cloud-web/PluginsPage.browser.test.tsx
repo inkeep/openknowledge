@@ -328,10 +328,14 @@ function showPlugins(
 
 test('Plugins reports the installed download in the Slidev status row', async () => {
   await showPlugins(slideTools());
-  expect(await screen.findByRole('switch', { name: /^Slidev/ })).toBeChecked();
+  const toggle = await screen.findByRole('switch', { name: /^Slidev/ });
+  expect(toggle).toBeChecked();
   const region = await screen.findByRole('status', { name: 'Slidev status' });
   expect(await within(region).findByText('Slidev status')).toBeVisible();
   expect(within(region).getByText('Slidev is installed on this device.')).toBeVisible();
+  expect(toggle).toHaveAccessibleDescription(
+    'Preview and present slide decks. Slidev downloads to this device while this plugin is on: about 120 MB, using about 540 MB of disk.',
+  );
 });
 
 function takeRendererOffline() {

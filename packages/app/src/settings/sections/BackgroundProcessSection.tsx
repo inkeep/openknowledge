@@ -41,7 +41,7 @@ import {
   SettingsSearchedText,
   SettingsViewOnlyRow,
 } from '@/settings/kit/settings-action-row';
-import { SettingsRowControl } from '@/settings/kit/settings-row';
+import { SettingsRowControl, SpokenFullStop } from '@/settings/kit/settings-row';
 import { SettingsFieldNote } from '@/settings/kit/settings-row-note';
 import { SettingsSectionForm } from '@/settings/kit/settings-section';
 import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
@@ -271,7 +271,10 @@ function MenuBarHint() {
   const { t } = useLingui();
   const showIcon = useWatch<{ showIcon: boolean }>({ name: 'showIcon' });
   return showIcon ? (
-    <span className="block">{t`If hidden on macOS 26+, check System Settings > Menu Bar`}</span>
+    <span className="block">
+      {t`If hidden on macOS 26+, check System Settings > Menu Bar`}
+      <SpokenFullStop />
+    </span>
   ) : null;
 }
 
@@ -392,6 +395,7 @@ function SettingsRows({
               description={
                 <>
                   <SettingsSearchedText>{t`Keeps folders syncing after you close the app`}</SettingsSearchedText>
+                  <SpokenFullStop />
                   {iconPlace === 'menu-bar' && <MenuBarHint />}
                 </>
               }

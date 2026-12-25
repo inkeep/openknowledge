@@ -2,6 +2,7 @@ import { createSettingsService, DEVICE_SETTINGS } from '@inkeep/openknowledge-co
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { resetPageAccountForTests } from '@/lib/page-account';
 import {
   deviceSettingsRequestMethods,
@@ -229,7 +230,14 @@ test('a refused checking change restores the confirmed choice and reports it on 
   expect(
     (await screen.findAllByText('Not saved')).some((element) => element.checkVisibility()),
   ).toBe(true);
+  expect(toggle).toHaveAccessibleDescription(
+    'Underlines misspelled words in the editor. Not saved',
+  );
   expect(deviceSettingsRequestMethods(endpoint).slice(-2)).toEqual(['PATCH', 'GET']);
+
+  onTestFinished(() => dynamicActivate('en'));
+  await act(() => dynamicActivate('hi'));
+  expect(screen.getByRole('switch')).toHaveAccessibleDescription(/^[^।]+। [^।]+$/);
 });
 
 test('removing one chosen language keeps the other as the explicit device choice', async () => {

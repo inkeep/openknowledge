@@ -27,6 +27,7 @@ import {
   vi,
 } from 'vitest';
 import { createCliBundleLayout } from '../tests/support/cli-bundle-layout.test-helper.ts';
+import { PACKAGE_VERSION } from './constants.ts';
 
 const CLI_PACKAGE_ROOT = dirname(import.meta.dirname);
 const CLI_ENTRY = join(CLI_PACKAGE_ROOT, 'dist', 'cli.mjs');
@@ -599,6 +600,7 @@ describe('CLI --version notice', () => {
     const stdout = result.stdout.toString();
 
     expect(result.exitCode).toBe(0);
+    expect(stdout.split('\n')[0]).toBe(PACKAGE_VERSION);
     expect(stdout).toMatch(/Copyright \(C\) \d{4} Inkeep, Inc\./);
     expect(stdout).toContain('GPL-3.0-or-later');
     expect(stdout).toMatch(/free software/i);

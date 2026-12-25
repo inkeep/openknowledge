@@ -91,16 +91,19 @@ export function viewOnlyStatus(status: SettingsFieldStatus) {
     : undefined;
 }
 
-function SpokenFullStop() {
+const ENDS_SENTENCE = /\p{Sentence_Terminal}$/u;
+
+export function SpokenFullStop() {
   const { t } = useLingui();
   return <span className="opacity-0 select-none">{t({ message: '.', context: 'full stop' })}</span>;
 }
 
 export function SettingsRowDescription({ children }: { readonly children: ReactNode }) {
+  const needsFullStop = typeof children === 'string' && !ENDS_SENTENCE.test(children);
   return (
     <FieldDescription>
       <SettingsSearchedText>{children}</SettingsSearchedText>
-      <SpokenFullStop />
+      {needsFullStop && <SpokenFullStop />}
     </FieldDescription>
   );
 }

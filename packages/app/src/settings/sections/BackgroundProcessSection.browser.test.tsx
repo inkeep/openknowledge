@@ -646,7 +646,7 @@ test('on macOS the icon switch keeps its answer on this computer and says where 
   await waitFor(async () => expect(await kept()).toBe(true));
   expect(await screen.findByText(hint)).toBeVisible();
   expect(toggle).toHaveAccessibleDescription(
-    /^Keeps folders syncing after you close the app.*If hidden on macOS 26\+/,
+    'Keeps folders syncing after you close the app. If hidden on macOS 26+, check System Settings > Menu Bar.',
   );
   await userEvent.click(toggle);
   await waitFor(async () => expect(await kept()).toBe(false));
