@@ -1,8 +1,8 @@
 import { css } from '@codemirror/lang-css';
-import { html } from '@codemirror/lang-html';
 import { javascript } from '@codemirror/lang-javascript';
 import { markdown } from '@codemirror/lang-markdown';
 import { LanguageDescription } from '@codemirror/language';
+import { htmlCodeBlock, htmlInMarkdown } from './extensions/html-as-typed';
 
 export const codeLanguages: LanguageDescription[] = [
   LanguageDescription.of({
@@ -39,7 +39,7 @@ export const codeLanguages: LanguageDescription[] = [
     name: 'html',
     alias: ['htm'],
     extensions: ['html', 'htm'],
-    load: async () => html(),
+    load: async () => htmlCodeBlock,
   }),
   LanguageDescription.of({
     name: 'python',
@@ -57,7 +57,7 @@ export const codeLanguages: LanguageDescription[] = [
     name: 'markdown',
     alias: ['md', 'mdx'],
     extensions: ['md', 'mdx', 'markdown'],
-    load: async () => markdown(),
+    load: async () => markdown({ htmlTagLanguage: htmlInMarkdown }),
   }),
   LanguageDescription.of({
     name: 'bash',

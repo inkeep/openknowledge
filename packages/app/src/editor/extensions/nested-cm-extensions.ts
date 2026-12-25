@@ -8,6 +8,7 @@ import { createAgentFlashSourceExtension } from '../plugins/agent-flash-source';
 import { createMdLinkSourceExtension } from '../plugins/md-link-source';
 import { createWikiLinkSourceExtension } from '../plugins/wiki-link-source';
 import { okCmTheme } from './cm-theme';
+import { htmlInMarkdown } from './html-as-typed';
 
 export const darkTheme: Extension = okCmTheme({ dark: true });
 export const lightTheme: Extension = okCmTheme({ dark: false });
@@ -29,7 +30,12 @@ export function createNestedCMExtensions(options: NestedCMOptions): Extension[] 
   const wordWrapExtension: Extension = (options.wordWrap ?? true) ? EditorView.lineWrapping : [];
 
   return [
-    markdown({ base: markdownLanguage, extensions: [GFM], codeLanguages }),
+    markdown({
+      base: markdownLanguage,
+      extensions: [GFM],
+      codeLanguages,
+      htmlTagLanguage: htmlInMarkdown,
+    }),
     createWikiLinkSourceExtension(options.currentPath ?? null),
     createMdLinkSourceExtension({ opensFileUrlLinks: options.opensFileUrlLinks }),
     ...(ydoc ? [createAgentFlashSourceExtension(ydoc)] : []),

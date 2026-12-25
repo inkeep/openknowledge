@@ -6,6 +6,7 @@ import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
@@ -1036,5 +1037,102 @@ describe('SourceEditor undo after leaving and returning to source mode', () => {
     await pressUndo(content);
 
     expect(ytext.toString()).toBe('');
+  });
+});
+
+describe('SourceEditor tags typed by hand', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanup();
+    for (const documentPath of mountedPaths) evictCmEditor(documentPath);
+    mountedPaths.clear();
+  });
+
+  async function typeIntoEmptyPage(keys: string): Promise<string> {
+    const { provider, ytext } = makeProvider('source-typed-tags', '');
+    const { container } = render(<Harness provider={provider} ytext={ytext} wordWrap={true} />);
+    await userEvent.click(await findCmContent(container));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await userEvent.keyboard(keys);
+    return ytext.toString();
+  }
+
+  test.each([
+    {
+      page: 'components and blank lines',
+      typed: '<Steps>\n\n<Step>\n\nText.\n\n</Step>\n\n</Steps>\n\nAfter.',
+    },
+    {
+      page: 'a component on lines of its own',
+      typed: '<Callout>\nBody.\n</Callout>\n\n<Image src="a.png" />\n\nAfter.',
+    },
+    {
+      page: 'HTML',
+      typed: '<details>\n<summary>More</summary>\n\nBody.\n\n</details>\n\nAfter.',
+    },
+    {
+      page: 'HTML indented by hand',
+      typed: '<p align="center">\n  <img src="a.png" width="200">\n</p>\n\nAfter.',
+    },
+    {
+      page: 'attributes lined up under each other',
+      typed:
+        '<Card title="a"\n      href="/x">\n\nBody.\n\n</Card>\n\n<Image src="a.png"\n       alt="b" />\n\nAfter.',
+    },
+    {
+      page: 'an HTML code block that leaves tags open',
+      typed: '```html\n<ul>\n<li>One\n```\n\nAfter.',
+    },
+    {
+      page: 'components in an MDX code block',
+      typed: '```mdx\n<Steps>\n\n<Step>\n\nText.\n\n</Step>\n\n</Steps>\n```\n\nAfter.',
+    },
+  ])('a page with $page holds exactly what was typed', async ({ typed }) => {
+    expect(await typeIntoEmptyPage(typed.replaceAll('\n', '{Enter}'))).toBe(typed);
+  });
+
+  test.each([
+    {
+      edit: 'closing tags typed at the indentation of the line above move under their opening tags',
+      keys: '<table>{Enter}  <tr>{Enter}  <td>1</td>{Enter}</tr>{Enter}</table>',
+      saved: '<table>\n  <tr>\n    <td>1</td>\n  </tr>\n</table>',
+    },
+    {
+      edit: 'a component that opens on the first line of a numbered item closes inside it',
+      keys: '1. <Callout>{Enter}{Backspace}Body.{Enter}</Callout>',
+      saved: '1. <Callout>\n   Body.\n   </Callout>',
+    },
+    {
+      edit: 'Enter in a deeper line of a list item keeps the indentation of that line',
+      keys: `- <div>{Enter}{Backspace}  Body text</div>${'{ArrowLeft}'.repeat('text</div>'.length)}{Enter}`,
+      saved: '- <div>\n    Body \n    text</div>',
+    },
+    {
+      edit: 'Enter after a tag on the bullet line stays inside the innermost list item',
+      keys: `- - <div>Body</div>${'{ArrowLeft}'.repeat('Body</div>'.length)}{Enter}`,
+      saved: '- - <div>\n    Body</div>',
+    },
+    {
+      edit: 'Enter inside a tag on the bullet line stays inside the list item',
+      keys: `- <Image src="a.png" />${'{ArrowLeft}'.repeat('src="a.png" />'.length)}{Enter}`,
+      saved: '- <Image \n  src="a.png" />',
+    },
+  ])('$edit', async ({ keys, saved }) => {
+    expect(await typeIntoEmptyPage(keys)).toBe(saved);
+  });
+
+  test('a closing tag after a blank line is colored like its opening tag, not as an error', async () => {
+    const { provider, ytext } = makeProvider('source-tag-colors', '<Steps>\n\nText.\n\n</Steps>');
+    const { container } = render(<Harness provider={provider} ytext={ytext} wordWrap={true} />);
+    const content = await findCmContent(container);
+    content.style.setProperty('--syntax-tag', 'rgb(0, 0, 255)');
+    content.style.setProperty('--destructive', 'rgb(255, 0, 0)');
+    const colorOfName = (line: Element | null) =>
+      [...(line?.querySelectorAll('span') ?? [])]
+        .filter(({ textContent }) => textContent === 'Steps')
+        .map((name) => getComputedStyle(name).color);
+
+    await waitFor(() => expect(colorOfName(content.firstElementChild)).toEqual(['rgb(0, 0, 255)']));
+    expect(colorOfName(content.lastElementChild)).toEqual(['rgb(0, 0, 255)']);
   });
 });
