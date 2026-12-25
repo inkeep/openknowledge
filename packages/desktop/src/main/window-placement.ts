@@ -1,5 +1,5 @@
 import type { BrowserWindow, Display, Screen } from 'electron';
-import { cascadePosition } from './cascade-position.ts';
+import { cascadeBounds } from './cascade-position.ts';
 import type { WindowPlacementRequest } from './landing/landing.ts';
 import type { MacosSpacesBridge } from './macos-spaces.ts';
 import { newMainWindowBounds } from './main-window-size.ts';
@@ -20,6 +20,8 @@ export interface PlacementRect {
 export const MIN_VISIBLE_WIDTH_PX = 100;
 
 export const TITLE_BAR_REACH_PX = 40;
+
+const SIZE_ROUNDING_PX = 8;
 
 export interface RestoredPlacement {
   bounds: PlacementRect;
@@ -58,6 +60,16 @@ export function sortWindowsByFocusSequence(
   return [...windows].sort(
     (a, b) => (focusSeq.get(windowRestoreKey(a)) ?? 0) - (focusSeq.get(windowRestoreKey(b)) ?? 0),
   );
+}
+
+// UPSTREAM(electron/electron#10862): on Windows, setBounds onto a display with another scale resizes the window by the ratio of the two; a second call starts from that display and keeps the size, but would shrink a window that already has it.
+function setBoundsOnItsDisplay(win: BrowserWindow, bounds: PlacementRect): void {
+  win.setBounds(bounds);
+  const { width, height } = win.getBounds();
+  const resized =
+    Math.abs(width - bounds.width) > SIZE_ROUNDING_PX ||
+    Math.abs(height - bounds.height) > SIZE_ROUNDING_PX;
+  if (resized) win.setBounds(bounds);
 }
 
 export function createWindowPlacement(deps: {
@@ -100,12 +112,12 @@ export function createWindowPlacement(deps: {
     if (anchor) {
       const anchorBounds = anchor.getBounds();
       const { width, height } = win.getBounds();
-      const pos = cascadePosition({
+      const bounds = cascadeBounds({
         anchor: { x: anchorBounds.x, y: anchorBounds.y },
         size: { width, height },
         workArea: screen.getDisplayMatching(anchorBounds).workArea,
       });
-      if (pos) win.setPosition(pos.x, pos.y);
+      if (bounds) setBoundsOnItsDisplay(win, bounds);
     }
     registerCascadeAnchor(win);
   }
@@ -122,7 +134,10 @@ export function createWindowPlacement(deps: {
       (anchorBounds === null
         ? screen.getPrimaryDisplay()
         : screen.getDisplayMatching(anchorBounds));
-    win.setBounds(newMainWindowBounds({ anchor: anchorBounds, workArea: display.workArea }));
+    setBoundsOnItsDisplay(
+      win,
+      newMainWindowBounds({ anchor: anchorBounds, workArea: display.workArea }),
+    );
     registerCascadeAnchor(win);
   }
 
@@ -158,7 +173,7 @@ export function createWindowPlacement(deps: {
       else applyCascadePosition(win);
       return;
     }
-    win.setBounds(placement.bounds);
+    setBoundsOnItsDisplay(win, placement.bounds);
     if (placement.fullscreen ? !options.restore : placement.maximize) {
       win.once('show', () => {
         if (win.isDestroyed()) return;

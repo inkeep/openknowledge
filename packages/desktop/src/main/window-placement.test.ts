@@ -6,6 +6,7 @@ import type { PersistedWindowBounds, RestoredWindow, WindowIdentity } from './st
 import {
   createWindowPlacement,
   MIN_VISIBLE_WIDTH_PX,
+  type PlacementRect,
   resolveRestoredPlacement,
   sortWindowsByFocusSequence,
   TITLE_BAR_REACH_PX,
@@ -227,9 +228,6 @@ function placementRig() {
       setBounds: (rect: typeof win.frame) => {
         win.frame = rect;
       },
-      setPosition: (x: number, y: number) => {
-        win.frame = { ...win.frame, x, y };
-      },
       setFullScreen: (value: boolean) => {
         win.fullscreen = value;
       },
@@ -354,3 +352,222 @@ test('quitting before a restored window goes fullscreen saves it as fullscreen, 
   expect(fullscreen.fullscreen).toBe(true);
   expectSaved();
 });
+
+interface WindowsScreen {
+  readonly id: number;
+  readonly scaleFactor: number;
+  readonly pixels: PlacementRect;
+  readonly bounds: PlacementRect;
+  readonly workArea: PlacementRect;
+}
+
+function windowsScreen(
+  id: number,
+  percent: number,
+  pixels: PlacementRect,
+  taskbar: number,
+  left = 0,
+): WindowsScreen {
+  const scaleFactor = percent / 100;
+  const width = pixels.width / scaleFactor;
+  return {
+    id,
+    scaleFactor,
+    pixels,
+    bounds: { x: left, y: 0, width, height: pixels.height / scaleFactor },
+    workArea: { x: left, y: 0, width, height: (pixels.height - taskbar) / scaleFactor },
+  };
+}
+
+function overlap(a: PlacementRect, b: PlacementRect): number {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return Math.max(width, 0) * Math.max(height, 0);
+}
+
+function mostlyOn(
+  rect: PlacementRect,
+  screens: readonly WindowsScreen[],
+  units: 'pixels' | 'bounds',
+): WindowsScreen {
+  return screens.reduce((best, screen) =>
+    overlap(rect, screen[units]) > overlap(rect, best[units]) ? screen : best,
+  );
+}
+
+function windowsDesktop(...screens: [WindowsScreen, ...WindowsScreen[]]) {
+  const display = {
+    getAllDisplays: () => screens,
+    getPrimaryDisplay: () => screens[0],
+    getDisplayMatching: (rect: PlacementRect) => mostlyOn(rect, screens, 'bounds'),
+  };
+  const spaces: MacosSpacesBridge = {
+    available: false,
+    canMoveSpaces: false,
+    captureSpace: () => null,
+    isOnActiveSpace: () => null,
+    isAssignedToSpace: () => null,
+    moveToSpaceUuid: () => ({ outcome: 'unavailable' }),
+  };
+  function startApp() {
+    const restoreSpaces = createRestoreSpaceCoordinator({
+      bridge: spaces,
+      mayRaise: () => false,
+      report: () => {},
+    });
+    onTestFinished(() => restoreSpaces.dispose());
+    const placement = createWindowPlacement({
+      screen: display,
+      cursorDisplay: () => screens[0],
+      spaces,
+      focused: () => null,
+      restoreSpaces,
+    });
+    function open(kind: 'main' | 'lone-file', saved: PersistedWindowBounds | null) {
+      let scale = screens[0].scaleFactor;
+      const win = Object.assign(new EventEmitter(), {
+        pixels: {
+          x: 0,
+          y: 0,
+          width: Math.min(1280, screens[0].workArea.width) * scale,
+          height: Math.min(800, screens[0].workArea.height) * scale,
+        },
+        getBounds: () => {
+          const on = mostlyOn(win.pixels, screens, 'pixels');
+          return {
+            x: Math.round(on.bounds.x + (win.pixels.x - on.pixels.x) / on.scaleFactor),
+            y: Math.round(on.bounds.y + (win.pixels.y - on.pixels.y) / on.scaleFactor),
+            width: Math.ceil(win.pixels.width / on.scaleFactor),
+            height: Math.ceil(win.pixels.height / on.scaleFactor),
+          };
+        },
+        getNormalBounds: () => win.getBounds(),
+        setBounds: (rect: PlacementRect) => {
+          const to = mostlyOn(rect, screens, 'bounds');
+          win.pixels = {
+            x: Math.round(to.pixels.x + (rect.x - to.bounds.x) * to.scaleFactor),
+            y: Math.round(to.pixels.y + (rect.y - to.bounds.y) * to.scaleFactor),
+            width: Math.ceil(rect.width * to.scaleFactor),
+            height: Math.ceil(rect.height * to.scaleFactor),
+          };
+          const now = mostlyOn(win.pixels, screens, 'pixels').scaleFactor;
+          if (now === scale) return;
+          win.pixels.width = Math.round((win.pixels.width * now) / scale);
+          win.pixels.height = Math.round((win.pixels.height * now) / scale);
+          scale = now;
+        },
+        isFullScreen: () => false,
+        isMaximized: () => false,
+        isMinimized: () => false,
+        isDestroyed: () => false,
+      });
+      placement.placeAppWindow(win, saved, MIN_SIZE, { kind });
+      return win;
+    }
+    return { open, boundsOf: placement.boundsOf };
+  }
+  return { startApp };
+}
+
+const LAPTOP_AT_150 = windowsScreen(1, 150, { x: 0, y: 0, width: 1920, height: 1080 }, 72);
+const LAPTOP_AT_125 = windowsScreen(1, 125, { x: 0, y: 0, width: 1920, height: 1080 }, 60);
+const LAPTOP_AT_100 = windowsScreen(1, 100, { x: 0, y: 0, width: 1920, height: 1080 }, 48);
+const SECOND_PIXELS = { x: 1920, y: 0, width: 2560, height: 1440 };
+const SECOND_AT_125 = windowsScreen(2, 125, SECOND_PIXELS, 60, 1280);
+const SECOND_AT_150 = windowsScreen(2, 150, SECOND_PIXELS, 72, 1920);
+
+function expectInside(rect: PlacementRect, area: PlacementRect) {
+  expect(rect.x).toBeGreaterThanOrEqual(area.x);
+  expect(rect.y).toBeGreaterThanOrEqual(area.y);
+  expect(rect.x + rect.width).toBeLessThanOrEqual(area.x + area.width);
+  expect(rect.y + rect.height).toBeLessThanOrEqual(area.y + area.height);
+}
+
+test.each([
+  ['150 %', LAPTOP_AT_150],
+  ['125 %', LAPTOP_AT_125],
+  ['100 %', LAPTOP_AT_100],
+])(
+  'a file opened beside a brain window on a Windows laptop at %s stays inside the free space',
+  (_scale, laptop) => {
+    const app = windowsDesktop(laptop).startApp();
+    app.open('main', null);
+    const file = app.open('lone-file', null);
+    expectInside(file.getBounds(), laptop.workArea);
+    expect(file.getBounds()).toMatchObject({
+      width: Math.min(1280, laptop.workArea.width),
+      height: Math.min(800, laptop.workArea.height),
+    });
+  },
+);
+
+test.each([
+  {
+    where: 'on a second screen at 125 % beside a laptop at 150 %',
+    screens: [LAPTOP_AT_150, SECOND_AT_125],
+    pixels: { x: 2394, y: 114, width: 1618, height: 849 },
+  },
+  {
+    where: 'on a second screen at 150 % beside a laptop at 100 %',
+    screens: [LAPTOP_AT_100, SECOND_AT_150],
+    pixels: { x: 2394, y: 114, width: 1618, height: 849 },
+  },
+  {
+    where: 'across both screens, a sliver on the laptop at 150 %',
+    screens: [LAPTOP_AT_150, SECOND_AT_125],
+    pixels: { x: 1837, y: 115, width: 1618, height: 918 },
+  },
+  {
+    where: 'across both screens, a sixth on the laptop at 150 %',
+    screens: [LAPTOP_AT_150, SECOND_AT_125],
+    pixels: { x: 1694, y: 118, width: 1351, height: 708 },
+  },
+  {
+    where: 'on the laptop at 150 % beside a second screen at 125 %',
+    screens: [LAPTOP_AT_150, SECOND_AT_125],
+    pixels: { x: 140, y: 60, width: 1618, height: 849 },
+  },
+] as const)(
+  'a window $where comes back in its size, rounding aside, after every quit and start',
+  ({ screens: [laptop, second], pixels }) => {
+    const desktop = windowsDesktop(laptop, second);
+    let app = desktop.startApp();
+    let win = app.open('main', bounds());
+    win.pixels = { ...pixels };
+    for (let start = 0; start < 3; start += 1) {
+      const saved = app.boundsOf(win);
+      app = desktop.startApp();
+      win = app.open('main', saved);
+      expect(app.boundsOf(win)).toMatchObject({ x: saved.x, y: saved.y });
+      const rounding = 2 * (start + 1);
+      expect(Math.abs(win.pixels.width - pixels.width)).toBeLessThanOrEqual(rounding);
+      expect(Math.abs(win.pixels.height - pixels.height)).toBeLessThanOrEqual(rounding);
+    }
+  },
+);
+
+test.each([
+  { width: 1180, height: 600 },
+  { width: 1181, height: 601 },
+])(
+  'a window of $width x $height across a laptop at 100 % and a second screen at 150 % is not shrunk after Windows scaled it',
+  (size) => {
+    const app = windowsDesktop(LAPTOP_AT_100, SECOND_AT_150).startApp();
+    const { width, height } = app.open('main', bounds({ x: 1360, y: 450, ...size })).getBounds();
+    expect(width - size.width).toBeOneOf([0, 1]);
+    expect(height - size.height).toBeOneOf([0, 1]);
+  },
+);
+
+test.each(['main', 'lone-file'] as const)(
+  'a new %s window beside one on a second screen at 125 % opens there in its size, not five sixths of it',
+  (kind) => {
+    const app = windowsDesktop(LAPTOP_AT_150, SECOND_AT_125).startApp();
+    app.open('main', bounds({ x: 1300, y: 40, width: 1000, height: 600 }));
+    const opened = app.open(kind, null).getBounds();
+    expectInside(opened, SECOND_AT_125.workArea);
+    expect(opened).toMatchObject(
+      kind === 'main' ? { width: 1448, height: 906 } : { width: 1280, height: 672 },
+    );
+  },
+);

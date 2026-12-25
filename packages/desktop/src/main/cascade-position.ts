@@ -13,15 +13,25 @@ export interface CascadeInput {
   workArea: CascadeRect;
 }
 
-export function cascadePosition(input: CascadeInput): { x: number; y: number } | null {
+export function fitIntoWorkArea(rect: CascadeRect, workArea: CascadeRect): CascadeRect {
+  const width = Math.min(rect.width, workArea.width);
+  const height = Math.min(rect.height, workArea.height);
+  return {
+    x: Math.min(Math.max(rect.x, workArea.x), workArea.x + workArea.width - width),
+    y: Math.min(Math.max(rect.y, workArea.y), workArea.y + workArea.height - height),
+    width,
+    height,
+  };
+}
+
+export function cascadeBounds(input: CascadeInput): CascadeRect | null {
   const { anchor, size, workArea } = input;
   if (anchor === null) return null;
 
-  const x = anchor.x + CASCADE_OFFSET_PX;
-  const y = anchor.y + CASCADE_OFFSET_PX;
-  const fitsRight = x + size.width <= workArea.x + workArea.width;
-  const fitsBottom = y + size.height <= workArea.y + workArea.height;
-  if (fitsRight && fitsBottom) return { x, y };
+  const next = { ...size, x: anchor.x + CASCADE_OFFSET_PX, y: anchor.y + CASCADE_OFFSET_PX };
+  const fitted = fitIntoWorkArea(next, workArea);
+  if (fitted.x === next.x && fitted.y === next.y) return fitted;
 
-  return { x: workArea.x + CASCADE_OFFSET_PX, y: workArea.y + CASCADE_OFFSET_PX };
+  const corner = { x: workArea.x + CASCADE_OFFSET_PX, y: workArea.y + CASCADE_OFFSET_PX };
+  return fitIntoWorkArea({ ...size, ...corner }, workArea);
 }

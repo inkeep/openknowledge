@@ -21,6 +21,8 @@
 ; of this exact dir string is this installer, so the dedup check only has
 ; to recognize its own prior writes.
 
+ManifestDPIAware true
+
 !include "StrFunc.nsh"
 ; StrFunc.nsh requires one-time declaration before use in each context —
 ; but electron-builder compiles this script twice (a BUILD_UNINSTALLER
