@@ -65,7 +65,7 @@ export function noticeKeptVersions(
         mergeOutcome: 'kept-live',
         report: () => reportOlderCopyKeptOut(document.documentPath, site),
       };
-    case 'no-engine':
+    case 'lines-collided':
       return { mergeOutcome: 'kept-live', report: NO_REPORT };
   }
 }

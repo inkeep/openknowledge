@@ -112,6 +112,8 @@ export function outcomeOfSavedWrite(
 }
 
 const NOT_UTF8_CAUSE = 'The file on disk is not valid UTF-8 text';
+const CONFLICT_MARKERS_CAUSE =
+  'The file on disk holds Git conflict markers, and no save runs until someone resolves the conflict in the file';
 
 export type HeldSave =
   | { readonly reason: 'pending-held-path'; readonly heldKind: HeldPathKind }
@@ -139,6 +141,16 @@ const HELD_SAVE_OUTCOMES: Readonly<Record<HeldSaveReason, AgentWriteOutcomeField
 
 type HostWriteHold = HeldSave & { readonly cause: string | undefined };
 
+const REFUSED_INTAKE_HOLDS: Readonly<
+  Record<
+    NonNullable<Extract<AgentWriteSettle, { reason: 'conflict' }>['intakeRefusal']>,
+    HostWriteHold
+  >
+> = {
+  'invalid-utf8': { reason: 'pending-not-utf8', cause: NOT_UTF8_CAUSE },
+  'conflict-markers': { reason: 'pending-conflict', cause: CONFLICT_MARKERS_CAUSE },
+};
+
 export function holdOfHostWrite(settle: AgentWriteSettle): HostWriteHold | undefined {
   if (settle.saved) return undefined;
   switch (settle.reason) {
@@ -147,9 +159,9 @@ export function holdOfHostWrite(settle: AgentWriteSettle): HostWriteHold | undef
     case 'late':
       return undefined;
     case 'conflict':
-      return settle.intakeRefusal === 'invalid-utf8'
-        ? { reason: 'pending-not-utf8', cause: NOT_UTF8_CAUSE }
-        : { reason: 'pending-conflict', cause: undefined };
+      return settle.intakeRefusal === undefined
+        ? { reason: 'pending-conflict', cause: undefined }
+        : REFUSED_INTAKE_HOLDS[settle.intakeRefusal];
     case 'path-held':
       return { reason: 'pending-held-path', cause: settle.cause, heldKind: settle.heldKind };
     case 'write-error':

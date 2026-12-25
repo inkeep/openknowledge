@@ -1,4 +1,5 @@
 import { diffArrays } from 'diff';
+import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
 
 export interface TextLineConflict {
   readonly baseLine: number;
@@ -9,7 +10,12 @@ export interface TextLineConflict {
 
 export type TextLineMerge =
   | { readonly kind: 'merged'; readonly text: string; readonly lineCount: number }
-  | { readonly kind: 'conflicts'; readonly conflicts: readonly TextLineConflict[] }
+  | {
+      readonly kind: 'conflicts';
+      readonly text: string;
+      readonly losesTheirs: boolean;
+      readonly conflicts: readonly TextLineConflict[];
+    }
   | { readonly kind: 'over-budget' };
 
 type Side = 'ours' | 'theirs';
@@ -22,11 +28,24 @@ interface Hunk {
   readonly sideLength: number;
 }
 
-interface SideSpan {
-  start: number;
+interface Region {
+  readonly start: number;
   end: number;
-  baseStart: number;
-  baseEnd: number;
+  readonly hunks: [Hunk, ...Hunk[]];
+}
+
+interface Part {
+  readonly base: readonly string[];
+  readonly theirs: readonly string[];
+  readonly lines: readonly string[];
+  readonly losesTheirs: boolean;
+}
+
+interface LineMerge {
+  readonly text: string;
+  readonly lineCount: number;
+  readonly losesTheirs: boolean;
+  readonly conflicts: readonly TextLineConflict[];
 }
 
 const LINE_WITH_ENDING = /[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g;
@@ -97,30 +116,27 @@ function sideHunks(
   return hunks;
 }
 
-function appendLines(
-  target: string[],
-  source: readonly string[],
-  start: number,
-  end: number,
-): void {
-  for (let at = start; at < end; at++) target.push(source[at]);
-}
-
 function sameLines(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((line, index) => line === right[index]);
 }
 
-interface Region {
-  readonly start: number;
-  end: number;
-  readonly hunks: [Hunk, ...Hunk[]];
+function touches(region: Region, hunk: Hunk): boolean {
+  return hunk.baseStart <= region.end;
 }
 
-function regionsOf(hunks: readonly Hunk[]): Region[] {
+function sharesLines(region: Region, hunk: Hunk): boolean {
+  const addsAtSamePlace = hunk.baseLength === 0 && hunk.baseStart === region.start;
+  return hunk.baseStart < region.end || addsAtSamePlace;
+}
+
+function regionsOf(
+  hunks: readonly Hunk[],
+  belongs: (region: Region, hunk: Hunk) => boolean,
+): Region[] {
   const regions: Region[] = [];
-  for (const hunk of [...hunks].sort((left, right) => left.baseStart - right.baseStart)) {
+  for (const hunk of hunks) {
     const last = regions.at(-1);
-    if (last !== undefined && hunk.baseStart <= last.end) {
+    if (last !== undefined && belongs(last, hunk)) {
       last.hunks.push(hunk);
       last.end = Math.max(last.end, hunk.baseStart + hunk.baseLength);
     } else {
@@ -130,12 +146,47 @@ function regionsOf(hunks: readonly Hunk[]): Region[] {
   return regions;
 }
 
-export function mergeTextLines(
+function settle(base: readonly string[], ours: readonly string[], theirs: readonly string[]): Part {
+  const joined = (lines: readonly string[]): Part => ({ base, theirs, lines, losesTheirs: false });
+  if (sameLines(ours, base)) return joined(theirs);
+  if (sameLines(theirs, base) || sameLines(theirs, ours)) return joined(ours);
+  if (base.length === 0) return joined([...ours, ...theirs]);
+  return { base, theirs, lines: ours, losesTheirs: true };
+}
+
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+function missingFrom(kept: readonly string[], lines: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const line of kept) counts.set(line.trimEnd(), (counts.get(line.trimEnd()) ?? 0) + 1);
+  return lines
+    .map((line) => line.trimEnd())
+    .filter((content) => {
+      const count = counts.get(content) ?? 0;
+      counts.set(content, count - 1);
+      return count <= 0 && LETTER_OR_DIGIT.test(content);
+    });
+}
+
+function landsHalfOfAMove(parts: readonly Part[]): boolean {
+  const losing = parts.filter((part) => part.losesTheirs);
+  if (losing.length === 0) return false;
+  const landing = parts.filter((part) => !part.losesTheirs);
+  const movesLines = (from: readonly Part[], to: readonly Part[]): boolean => {
+    const removed = new Set(from.flatMap(({ base, theirs }) => missingFrom(theirs, base)));
+    return to.some(({ base, theirs }) =>
+      missingFrom(base, theirs).some((content) => removed.has(content)),
+    );
+  };
+  return movesLines(landing, losing) || movesLines(losing, landing);
+}
+
+function mergeLines(
   base: string,
   ours: string,
   theirs: string,
   workBudget: number,
-): TextLineMerge {
+): LineMerge | undefined {
   const baseLines = linesWithEndings(base);
   const sides: Record<Side, string[]> = {
     ours: linesWithEndings(ours),
@@ -143,52 +194,98 @@ export function mergeTextLines(
   };
   const ourHunks = sideHunks('ours', baseLines, sides.ours, workBudget);
   const theirHunks = sideHunks('theirs', baseLines, sides.theirs, workBudget);
-  if (ourHunks === undefined || theirHunks === undefined) return { kind: 'over-budget' };
+  if (ourHunks === undefined || theirHunks === undefined) return undefined;
+  const hunks = [...ourHunks, ...theirHunks].sort(
+    (left, right) => left.baseStart - right.baseStart || left.baseLength - right.baseLength,
+  );
+  const linesOf = (side: Side, region: Region): string[] => {
+    const own = region.hunks.filter((hunk) => hunk.side === side);
+    const first = own.at(0);
+    const last = own.at(-1);
+    if (first === undefined || last === undefined) return baseLines.slice(region.start, region.end);
+    return sides[side].slice(
+      first.sideStart - (first.baseStart - region.start),
+      last.sideStart + last.sideLength + (region.end - last.baseStart - last.baseLength),
+    );
+  };
 
-  const merged: string[] = [];
+  const parts: Part[] = [];
+  const chunks: (readonly string[])[] = [];
   const conflicts: TextLineConflict[] = [];
   let baseAt = 0;
-  for (const region of regionsOf([...ourHunks, ...theirHunks])) {
-    appendLines(merged, baseLines, baseAt, region.start);
-    baseAt = region.end;
-    const [first] = region.hunks;
-    if (region.hunks.length === 1) {
-      appendLines(merged, sides[first.side], first.sideStart, first.sideStart + first.sideLength);
-      continue;
+  for (const region of regionsOf(hunks, touches)) {
+    const ourContent = linesOf('ours', region);
+    const theirContent = linesOf('theirs', region);
+    const collides = region.hunks.length > 1 && !sameLines(ourContent, theirContent);
+    if (collides)
+      conflicts.push({
+        baseLine: region.start,
+        base: baseLines.slice(region.start, region.end).join(''),
+        ours: ourContent.join(''),
+        theirs: theirContent.join(''),
+      });
+    for (const part of collides ? regionsOf(region.hunks, sharesLines) : [region]) {
+      const partBase = baseLines.slice(part.start, part.end);
+      const partOurs = linesOf('ours', part);
+      const partTheirs = linesOf('theirs', part);
+      const isLineByLine =
+        collides && part.hunks.every((hunk) => hunk.baseLength === hunk.sideLength);
+      chunks.push(baseLines.slice(baseAt, part.start));
+      baseAt = part.end;
+      for (const settled of isLineByLine
+        ? partBase.map((line, index) => settle([line], [partOurs[index]], [partTheirs[index]]))
+        : [settle(partBase, partOurs, partTheirs)]) {
+        parts.push(settled);
+        chunks.push(settled.lines);
+      }
     }
-    const spans: Record<Side, SideSpan> = {
-      ours: { start: sides.ours.length, end: -1, baseStart: baseLines.length, baseEnd: -1 },
-      theirs: { start: sides.theirs.length, end: -1, baseStart: baseLines.length, baseEnd: -1 },
-    };
-    for (const hunk of region.hunks) {
-      const span = spans[hunk.side];
-      span.start = Math.min(span.start, hunk.sideStart);
-      span.end = Math.max(span.end, hunk.sideStart + hunk.sideLength);
-      span.baseStart = Math.min(span.baseStart, hunk.baseStart);
-      span.baseEnd = Math.max(span.baseEnd, hunk.baseStart + hunk.baseLength);
-    }
-    const contentOf = (side: Side): string[] => {
-      const span = spans[side];
-      return sides[side].slice(
-        span.start + (region.start - span.baseStart),
-        span.end + (region.end - span.baseEnd),
-      );
-    };
-    const ourContent = contentOf('ours');
-    const theirContent = contentOf('theirs');
-    if (sameLines(ourContent, theirContent)) {
-      appendLines(merged, ourContent, 0, ourContent.length);
-      continue;
-    }
-    conflicts.push({
-      baseLine: region.start,
-      base: baseLines.slice(region.start, region.end).join(''),
-      ours: ourContent.join(''),
-      theirs: theirContent.join(''),
-    });
   }
-  appendLines(merged, baseLines, baseAt, baseLines.length);
+  chunks.push(baseLines.slice(baseAt));
 
-  if (conflicts.length > 0) return { kind: 'conflicts', conflicts };
-  return { kind: 'merged', text: merged.join(''), lineCount: merged.length };
+  const merged = landsHalfOfAMove(parts) ? sides.ours : chunks.flat();
+  return {
+    text: merged.join(''),
+    lineCount: merged.length,
+    losesTheirs: parts.some((part) => part.losesTheirs),
+    conflicts,
+  };
+}
+
+const LINE_BREAK = /\r\n|\r|\n/;
+
+function edgesOf(text: string) {
+  const { source, hadBom } = splitDocumentHeadBom(text);
+  return { source, hadBom, isOpen: /[^\r\n]$/.test(source) };
+}
+
+export function mergeTextLines(
+  base: string,
+  ours: string,
+  theirs: string,
+  workBudget: number,
+): TextLineMerge {
+  const merge = mergeLines(base, ours, theirs, workBudget);
+  if (merge === undefined) return { kind: 'over-budget' };
+  const { conflicts, text, lineCount } = merge;
+  if (conflicts.length === 0) return { kind: 'merged', text, lineCount };
+
+  const edges = { base: edgesOf(base), ours: edgesOf(ours), theirs: edgesOf(theirs) };
+  const lineBreak = LINE_BREAK.exec([base, ours, theirs].join(' '))?.[0] ?? '\n';
+  const closed = (side: 'base' | Side): string =>
+    edges[side].isOpen ? edges[side].source + lineBreak : edges[side].source;
+  const settled = mergeLines(closed('base'), closed('ours'), closed('theirs'), workBudget);
+  if (settled === undefined) return { kind: 'over-budget' };
+  const edge = (of: 'hadBom' | 'isOpen'): boolean => {
+    const isChanged = [edges.ours, edges.theirs].some(
+      (side) => side.source !== '' && side[of] !== edges.base[of],
+    );
+    return isChanged !== edges.base[of];
+  };
+  const body = edge('isOpen') ? settled.text.replace(/(?:\r\n|\r|\n)$/, '') : settled.text;
+  return {
+    kind: 'conflicts',
+    text: edge('hadBom') ? `\uFEFF${body}` : body,
+    losesTheirs: settled.losesTheirs,
+    conflicts,
+  };
 }

@@ -9,8 +9,11 @@ import { createBrainStorageProviders } from '@inkeep/openknowledge-sqlite-storag
 import { applyLocalBrainMigrations } from '@inkeep/openknowledge-sqlite-storage/db/migrate';
 import { type NodeBrainDb, openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
+import { readLogHead } from '@inkeep/openknowledge-sqlite-storage/doclog/log-state';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
+import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { expect, onTestFinished, test } from 'vitest';
+import * as Y from 'yjs';
 import { KEPT_VERSION_NOTICE_REASON } from './document-notices.ts';
 import { LocalFileSync } from './file-sync.ts';
 import { LocalBrainImport } from './import.ts';
@@ -145,6 +148,18 @@ async function textOnlyFixture(options: TextOnlyFixtureOptions = MERMAID_FIXTURE
     status: (id: string) => LocalProjectionJournal.status(db, bindingId, id),
     disk: () => readFile(join(folder, options.relPath), 'utf8'),
     diskBytes: () => readFile(join(folder, options.relPath)),
+    pageText: () =>
+      db.transaction((tx) => {
+        const page = new Y.Doc();
+        try {
+          const id = parseDocId(document.doc_id);
+          const head = readLogHead(tx, id, document.current_epoch);
+          replayDocStateInTransaction(tx, page, id, document.current_epoch, head);
+          return page.getText('source').toString();
+        } finally {
+          page.destroy();
+        }
+      }),
     notices: async () =>
       (
         await db.query<{ id: number; detail: string | null }>(
@@ -163,31 +178,58 @@ async function textOnlyFixture(options: TextOnlyFixtureOptions = MERMAID_FIXTURE
   };
 }
 
-test('an outside mermaid save over a local edit keeps the local diagram and records no notice', async () => {
-  const f = await textOnlyFixture();
+test('an outside mermaid save that changed the same line as a local edit keeps the local line, takes the other change and records no notice', async () => {
+  const f = await textOnlyFixture({
+    ...MERMAID_FIXTURE,
+    canonical: 'graph TD;\n  a-->mine;\n',
+    outside: 'graph LR;\n  a-->theirs;\n',
+  });
   const pass = await f.sync.reconcile();
   expect(pass.conflicts).toEqual([]);
-  expect(await f.disk()).toBe(MERMAID_CANONICAL);
+  expect(await f.disk()).toBe('graph LR;\n  a-->mine;\n');
   expect((await f.status(f.docId)).state).toBe('settled');
   expect(await f.notices()).toEqual([]);
 });
 
-test('an outside bare text save over a local edit keeps the local bytes and records no notice', async () => {
-  const initial = '\uFEFFroot:\r\n\tbase\r\nmiddle\nlast';
-  const canonical = '\uFEFFroot:\r\n\tlocal\r\nmiddle\nlast';
-  const outside = '\uFEFFroot:\r\n\tbase\r\nmiddle\noutside';
-  const f = await textOnlyFixture({
+test.each([
+  {
+    ...MERMAID_FIXTURE,
+    both: 'graph TD;\n  a-->b;\n  a-->a2;\n  b-->c;\n',
+  },
+  {
+    relPath: 'chart.mmd',
+    initial: 'graph TD;\n  a-->b;\n  b-->c;\n',
+    canonical: 'graph LR;\n  a-->b;\n  b-->c;\n',
+    outside: 'graph TD;\n  a-->b;\n  b-->d;\n',
+    both: 'graph LR;\n  a-->b;\n  b-->d;\n',
+  },
+  {
+    relPath: 'board.excalidraw',
+    initial: '{\n  "type": "excalidraw",\n  "elements": [],\n  "appState": {}\n}\n',
+    canonical:
+      '{\n  "type": "excalidraw",\n  "version": 2,\n  "elements": [],\n  "appState": {}\n}\n',
+    outside: '{\n  "type": "excalidraw",\n  "elements": [],\n  "appState": { "gridSize": 20 }\n}\n',
+    both: '{\n  "type": "excalidraw",\n  "version": 2,\n  "elements": [],\n  "appState": { "gridSize": 20 }\n}\n',
+  },
+  {
     relPath: 'LICENSE',
-    initial,
-    canonical,
-    outside,
-  });
-  const pass = await f.sync.reconcile();
-  expect(pass.conflicts).toEqual([]);
-  expect((await f.diskBytes()).toString('hex')).toBe(Buffer.from(canonical).toString('hex'));
-  expect((await f.status(f.docId)).state).toBe('settled');
-  expect(await f.notices()).toEqual([]);
-});
+    initial: '\uFEFFroot:\r\n\tbase\r\nmiddle\nlast',
+    canonical: '\uFEFFroot:\r\n\tlocal\r\nmiddle\nlast',
+    outside: '\uFEFFroot:\r\n\tbase\r\nmiddle\noutside',
+    both: '\uFEFFroot:\r\n\tlocal\r\nmiddle\noutside',
+  },
+])(
+  'an outside save of $relPath and a waiting local edit that changed no line in common both land in the page and the file',
+  async ({ both, ...fixture }) => {
+    const f = await textOnlyFixture(fixture);
+    const pass = await f.sync.reconcile();
+    expect(pass.conflicts).toEqual([]);
+    expect(await f.pageText()).toBe(both);
+    expect((await f.diskBytes()).toString('hex')).toBe(Buffer.from(both).toString('hex'));
+    expect((await f.status(f.docId)).state).toBe('settled');
+    expect(await f.notices()).toEqual([]);
+  },
+);
 
 test('an unowned csv that is not UTF-8 stays a file and raises no conflict', async () => {
   const f = await textOnlyFixture();

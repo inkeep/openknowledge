@@ -32,7 +32,7 @@ type AgentWritePathHazard =
 
 export type AgentWriteIntake =
   | { readonly kind: 'none' }
-  | { readonly kind: 'deferred' }
+  | { readonly kind: 'deferred'; readonly reason?: 'conflict-markers' }
   | { readonly kind: 'refused'; readonly reason: AgentWriteIntakeRefusal }
   | AgentWriteTakeIn;
 
@@ -43,7 +43,7 @@ export type AgentWriteSettle =
   | {
       readonly saved: false;
       readonly reason: 'conflict';
-      readonly intakeRefusal?: 'invalid-utf8';
+      readonly intakeRefusal?: 'invalid-utf8' | 'conflict-markers';
     }
   | {
       readonly saved: false;

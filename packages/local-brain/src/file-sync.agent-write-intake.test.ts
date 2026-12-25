@@ -292,6 +292,38 @@ test('a file that is not UTF-8 refuses the agent write instead of being taken in
   expect(await canonicalText(active)).toBe(base);
 });
 
+test('a file that brings Git conflict markers beside an unsaved edit is left to the save, which names them, and page and file stay as they are', async () => {
+  const { active, note, heldPublication } = await open();
+  heldPublication.add('note.md');
+  await editLive(active, live);
+  const conflicted = `<<<<<<< a\nmine\n=======\nother\n>>>>>>> b\n\n${base}`;
+  await writeFile(note, conflicted);
+  heldPublication.delete('note.md');
+
+  expect(await active.files.takeInBeforeAgentWrite(storedDocumentPath('note.md'), 2000)).toEqual({
+    kind: 'deferred',
+    reason: 'conflict-markers',
+  });
+  expect(
+    await active.files.settleAfterAgentWrite(storedDocumentPath('note.md'), {
+      intake: true,
+      budgetMs: 2000,
+    }),
+  ).toEqual({ saved: false, reason: 'conflict', intakeRefusal: 'conflict-markers' });
+  expect(await readFile(note, 'utf8')).toBe(conflicted);
+  expect(await canonicalText(active)).toBe(live);
+});
+
+test('a page nobody types in takes the Git conflict text of its file in', async () => {
+  const { active, note } = await open();
+  const conflicted = `<<<<<<< a\nmine\n=======\nother\n>>>>>>> b\n\n${base}`;
+  await writeFile(note, conflicted);
+
+  await active.files.reconcile();
+  expect(await canonicalText(active)).toBe(conflicted);
+  expect(await readFile(note, 'utf8')).toBe(conflicted);
+});
+
 test('a Git operation in progress defers the intake to the save', async () => {
   const { active, note, heldIntake } = await open((folder) => {
     git(folder, 'init', '-q');

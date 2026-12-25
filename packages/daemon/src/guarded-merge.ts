@@ -1,12 +1,13 @@
 import {
   APPLY_FAST_DIFF_MAX_BYTES,
   detectFmRegion,
-  isEditableTextDocFile,
   isExcalidrawDocFile,
-  isMermaidDocFile,
+  isMarkdownDocFile,
   isTextDocumentName,
   mergeFrontmatterKeepingBoth,
   mergeTextLines,
+  splitDocumentHeadBom,
+  type TextLineMerge,
 } from '@inkeep/openknowledge-core';
 import {
   type ReconcileOutcome as FidelityOutcome,
@@ -41,8 +42,6 @@ const REFUSED_FOR_MARKERS: ReconcileOutcome = { kind: 'refused', reason: 'confli
 
 type FidelityRefusal = Extract<FidelityOutcome, { kind: 'refused' }>;
 
-export type EngineLessFileType = 'mermaid' | 'excalidraw' | 'text';
-
 export interface KeepBothInput {
   readonly relPath: string;
   readonly base: string;
@@ -60,23 +59,22 @@ export type KeepBothOutcome =
       readonly propertiesKeptAside: boolean;
     }
   | { readonly kind: 'kept-live'; readonly newContent: string; readonly refusal: FidelityRefusal }
-  | { readonly kind: 'no-engine'; readonly newContent: string };
+  | { readonly kind: 'lines-collided'; readonly newContent: string };
 
 type BodyMerge =
   | { readonly kind: 'merged'; readonly text: string; readonly kept: readonly KeptBlockPair[] }
   | { readonly kind: 'refused'; readonly refusal: FidelityRefusal };
 
-const MARKER_REFUSAL: FidelityRefusal = { kind: 'refused', reason: 'conflict-markers' };
-
-const BODY_REFUSED_FOR_MARKERS: BodyMerge = { kind: 'refused', refusal: MARKER_REFUSAL };
+const BODY_REFUSED_FOR_MARKERS: BodyMerge = {
+  kind: 'refused',
+  refusal: { kind: 'refused', reason: 'conflict-markers' },
+};
 
 export function mergeKeepingBoth(input: KeepBothInput): KeepBothOutcome {
   const { relPath, base, ours, theirs } = input;
   if (theirs === base) return { kind: 'noop' };
   if (ours === base || ours === theirs) return { kind: 'clean', newContent: theirs };
-  if (engineLessFileType(relPath) !== undefined) return { kind: 'no-engine', newContent: ours };
-  if (containsConflictBlock(theirs))
-    return { kind: 'kept-live', newContent: ours, refusal: MARKER_REFUSAL };
+  if (!isMarkdownDocFile(relPath)) return mergeLinesKeepingBoth(input);
   const baseRegion = detectFmRegion(base);
   const ourRegion = detectFmRegion(ours);
   const theirRegion = detectFmRegion(theirs);
@@ -101,11 +99,12 @@ export function mergeKeepingBoth(input: KeepBothInput): KeepBothOutcome {
   };
 }
 
-function engineLessFileType(relPath: string): EngineLessFileType | undefined {
-  if (isMermaidDocFile(relPath)) return 'mermaid';
-  if (isExcalidrawDocFile(relPath)) return 'excalidraw';
-  if (isEditableTextDocFile(relPath)) return 'text';
-  return undefined;
+function mergeLinesKeepingBoth({ relPath, base, ours, theirs }: KeepBothInput): KeepBothOutcome {
+  const merge = mergeLines({ documentPath: relPath, base, ours, theirs });
+  if (merge === undefined) return { kind: 'lines-collided', newContent: ours };
+  if (merge.kind === 'conflicts' && merge.losesTheirs)
+    return { kind: 'lines-collided', newContent: merge.text };
+  return { kind: 'merged', newContent: merge.text, kept: [], propertiesKeptAside: false };
 }
 
 function mergeBodiesKeepingBoth(input: ReconcileInput): BodyMerge {
@@ -158,12 +157,33 @@ function withPropertiesAside(body: string, aside: string): string {
   return rest === '' ? `${lead}${block}` : `${lead}${block}\n${rest}`;
 }
 
+function mergeLines({
+  documentPath,
+  base,
+  ours,
+  theirs,
+}: ReconcileInput): Exclude<TextLineMerge, { kind: 'over-budget' }> | undefined {
+  const merge = mergeTextLines(base, ours, theirs, MAX_LCS_CELLS);
+  if (merge.kind === 'over-budget') return undefined;
+  if (isExcalidrawDocFile(documentPath) && isJson(ours) && !isJson(merge.text)) return undefined;
+  return merge;
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(splitDocumentHeadBom(text).source);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function reconcileTextLines(input: ReconcileInput): ReconcileOutcome {
-  const merge = mergeTextLines(input.base, input.ours, input.theirs, MAX_LCS_CELLS);
-  switch (merge.kind) {
+  const merge = mergeLines(input);
+  switch (merge?.kind) {
     case 'merged':
       return { kind: 'merged', newContent: merge.text, mergedBlocks: merge.lineCount };
-    case 'over-budget':
+    case undefined:
       return regimeConflict(input);
     case 'conflicts':
       return {

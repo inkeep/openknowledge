@@ -1,4 +1,9 @@
-import { CustodyStore, type DocMapping, mergeKeepingBoth } from '@inkeep/openknowledge-daemon';
+import {
+  bringsConflictMarkers,
+  CustodyStore,
+  type DocMapping,
+  mergeKeepingBoth,
+} from '@inkeep/openknowledge-daemon';
 import {
   type MarkdownParseEmbedResolver,
   seedEmptyFragment,
@@ -86,7 +91,7 @@ export type LocalFileDecision =
   | { readonly kind: 'unchanged' | 'stale' }
   | {
       readonly kind: 'conflict';
-      readonly reason: 'document-identity-changed' | 'invalid-utf8';
+      readonly reason: 'document-identity-changed' | 'invalid-utf8' | 'conflict-markers';
     }
   | {
       readonly kind: 'accepted';
@@ -206,17 +211,20 @@ export function reconcileLocalFile(
       proposal.keepNewer !== undefined &&
       isDisplacedVersion(tx, key, proposal.bytes) &&
       !proposal.keepNewer.exempt();
+    const synced =
+      baseText !== ours && rendersAsBaseline?.(proposal.relPath, baseText, ours) === true
+        ? ours
+        : baseText;
+    if (
+      !olderCopy &&
+      synced !== ours &&
+      theirs !== ours &&
+      bringsConflictMarkers(proposal.relPath, synced, theirs)
+    )
+      return { kind: 'conflict', reason: 'conflict-markers' };
     const result = olderCopy
       ? ({ kind: 'older-copy', newContent: ours } as const)
-      : mergeKeepingBoth({
-          relPath: proposal.relPath,
-          base:
-            baseText !== ours && rendersAsBaseline?.(proposal.relPath, baseText, ours) === true
-              ? ours
-              : baseText,
-          ours,
-          theirs,
-        });
+      : mergeKeepingBoth({ relPath: proposal.relPath, base: synced, ours, theirs });
     if (result.kind === 'noop') return { kind: 'unchanged' };
     const seq =
       result.newContent === ours

@@ -479,6 +479,8 @@ async function conflictAfter(
 ): Promise<AgentWriteSettle> {
   if (intake?.kind === 'refused' && intake.reason === 'invalid-utf8')
     return { saved: false, reason: 'conflict', intakeRefusal: intake.reason };
+  if (intake?.kind === 'deferred' && intake.reason !== undefined)
+    return { saved: false, reason: 'conflict', intakeRefusal: intake.reason };
   if (held !== undefined) return held;
   return (await awaitsIntake()) ? SAVE_HELD : SAVE_CONFLICT;
 }
@@ -721,6 +723,7 @@ export class LocalFileSync {
   #lockSince: number | undefined;
   #shortFenceSince: number | undefined;
   #refreshConflicts = new Map<string, string>();
+  readonly #heldForMarkers = new Set<string>();
   #drainedRetirements: PendingResidentRetirements['retired'] = [];
   #fenceReasons = '';
   #heldNames = JSON.stringify([[], []]);
@@ -1579,6 +1582,7 @@ export class LocalFileSync {
       const causes = {
         'document-identity-changed': 0,
         'invalid-utf8': 0,
+        'conflict-markers': 0,
         stale: 0,
         'unstable-inventory': 0,
         'changed-after-inventory': 0,
@@ -1677,7 +1681,7 @@ export class LocalFileSync {
         if (decision.kind === 'conflict') {
           skipped.conflict++;
           causes[decision.reason]++;
-          if (decision.reason === 'invalid-utf8') {
+          if (decision.reason !== 'document-identity-changed') {
             const observation = JSON.stringify([
               workspaceId,
               file.relPath,
@@ -2010,7 +2014,9 @@ export class LocalFileSync {
       case 'stale':
         return DEFERRED;
       case 'conflict':
-        return { kind: 'refused', reason: decision.reason };
+        return decision.reason === 'conflict-markers'
+          ? { kind: 'deferred', reason: decision.reason }
+          : { kind: 'refused', reason: decision.reason };
       case 'accepted':
         if (this.#options.recordWatcherDecision !== undefined)
           this.#ingested.set(file.relPath, file.signature);
@@ -3478,6 +3484,25 @@ export class LocalFileSync {
           rendersAsBaseline,
         );
       });
+      if (decision.kind !== 'conflict' || decision.reason !== 'conflict-markers') {
+        if (this.#heldForMarkers.delete(docId))
+          log.info(
+            {
+              'doc.name': documentPathOfFile(file.relPath),
+              outcome: 'held-for-conflict-markers-released',
+            },
+            'A page no longer waits for a Git conflict in its file to be resolved',
+          );
+      } else if (!this.#heldForMarkers.has(docId)) {
+        this.#heldForMarkers.add(docId);
+        log.warn(
+          {
+            'doc.name': documentPathOfFile(file.relPath),
+            outcome: 'held-for-conflict-markers',
+          },
+          'A page is not saved until the Git conflict in its file is resolved',
+        );
+      }
       const baseSeq = baseSeqs.get(docId);
       if (decision.kind === 'unchanged' && baseSeq !== undefined && settledRead(file))
         this.#unchanged.set(file.relPath, { docId, baseSeq, file: { ...file, bytes: NO_BYTES } });

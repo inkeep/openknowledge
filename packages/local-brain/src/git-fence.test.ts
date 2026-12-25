@@ -12,10 +12,11 @@ import {
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { ATOMIC_TEMP_INFIX } from '@inkeep/openknowledge-core/server';
-import { getMetrics } from '@inkeep/openknowledge-server';
+import { getLogger, getMetrics } from '@inkeep/openknowledge-server';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -1063,6 +1064,92 @@ describe('a Git operation in progress', () => {
     expect(await noteStatus(active)).toBe('settled');
     expect(errors).toEqual([]);
   });
+
+  test.each([
+    { command: 'stash pop', run: () => git('stash', 'pop', '-q') },
+    { command: 'merge --squash', run: () => git('merge', '-q', '--squash', 'feature') },
+    { command: 'cherry-pick -n', run: () => git('cherry-pick', '-n', 'feature') },
+  ])(
+    'a $command that ends in a conflict holds the file until its conflict markers are gone',
+    async ({ run }) => {
+      const warn = vi.spyOn(getLogger('local-file-sync'), 'warn');
+      const info = vi.spyOn(getLogger('local-file-sync'), 'info');
+      const linesWith = (spy: typeof warn | typeof info, outcome: string) =>
+        spy.mock.calls.filter(([fields]) =>
+          isDeepStrictEqual(fields, { 'doc.name': 'note.md', outcome }),
+        );
+      await writeFile(join(folder, 'note.md'), 'stashed one\n\ntwo\n\nthree\n');
+      git('stash', '-q');
+      const committed = 'main one\n\ntwo\n\nthree\n';
+      await commitOn('main', 'main', committed);
+      let active = await open();
+      await synced(active);
+
+      await writeThroughApp(active, committed.replace('three', 'three typed'));
+      expect(run).toThrow();
+      const handWork = (await disk()).replace('two', 'two by hand');
+      expect(handWork).toContain('<<<<<<<');
+      await writeFile(join(folder, 'note.md'), handWork);
+      await synced(active);
+      expect(await disk()).toBe(handWork);
+
+      await writeThroughApp(active, committed.replace('three', 'three typed twice'));
+      await synced(active);
+      expect(linesWith(warn, 'held-for-conflict-markers')).toHaveLength(1);
+      await active.close();
+      active = await open();
+      await synced(active);
+      expect(await disk()).toBe(handWork);
+      expect(await canonicalText(active)).toBe(committed.replace('three', 'three typed twice'));
+
+      const halfResolved = handWork.replace(/^<{7}.*\n/, '');
+      await writeFile(join(folder, 'note.md'), halfResolved);
+      await synced(active);
+      expect(await disk()).toBe(halfResolved);
+      expect(linesWith(info, 'held-for-conflict-markers-released')).toEqual([]);
+
+      await writeFile(join(folder, 'note.md'), 'resolved one\n\ntwo by hand\n\nthree\n');
+      await synced(active);
+      expect(linesWith(info, 'held-for-conflict-markers-released')).toHaveLength(1);
+      const both = 'resolved one\n\ntwo by hand\n\nthree typed twice\n';
+      expect(await disk()).toBe(both);
+      expect(await canonicalText(active)).toBe(both);
+      expect(await noteStatus(active)).toBe('settled');
+      expect(errors).toEqual([]);
+    },
+  );
+
+  test.each([
+    { path: 'two-step', when: 'capturing' },
+    ...(swapping ? [{ path: 'exchange', when: 'swapping' } as const] : []),
+    { path: 'link', when: 'page-linked' },
+  ] as const)(
+    'conflict text that lands while the page is being saved ($path) stays in the file until it is resolved there',
+    async ({ path, when }) => {
+      race.path = path;
+      const active = await open();
+      await synced(active);
+      const conflicted = '<<<<<<< a\none\n=======\nother one\n>>>>>>> b\n\ntwo\n\nthree\n';
+      race.armed = { when, run: () => writeFileSync(join(folder, 'note.md'), conflicted) };
+      await writeThroughApp(active, MAIN_NOTE.replace('three', 'three typed'));
+      await active.files.reconcile();
+      expect(race.armed).toBeUndefined();
+
+      await synced(active);
+      await writeThroughApp(active, MAIN_NOTE.replace('three', 'three typed twice'));
+      await synced(active);
+      expect(await disk()).toBe(conflicted);
+      expect(await canonicalText(active)).toBe(MAIN_NOTE.replace('three', 'three typed twice'));
+
+      await writeFile(join(folder, 'note.md'), 'resolved one\n\ntwo\n\nthree\n');
+      await synced(active);
+      const both = 'resolved one\n\ntwo\n\nthree typed twice\n';
+      expect(await disk()).toBe(both);
+      expect(await canonicalText(active)).toBe(both);
+      expect(await noteStatus(active)).toBe('settled');
+      expect(errors).toEqual([]);
+    },
+  );
 });
 
 async function flushRefusesOnlyUnsettled(

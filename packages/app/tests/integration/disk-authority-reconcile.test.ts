@@ -172,8 +172,8 @@ const UNFLUSHED = {
 };
 
 const MARKER_BLOCK = '<<<<<<< HEAD\nseed-body\n=======\nother-side\n>>>>>>> theirs\n';
-const MARKERS_DISCARDED =
-  'conflict markers in a file outside a Git operation leave the document with the unflushed CRDT edit and the agent write, and raise no notice';
+const MARKERS_HOLD_THE_FILE =
+  'conflict markers in a file outside a Git operation stay in it until they are resolved there, are named to an agent that writes meanwhile, leave the document with the unflushed CRDT edit and the agent write, and raise no notice';
 
 const MARKED = {
   ...UNFLUSHED,
@@ -356,7 +356,7 @@ describe('PRD-6832 β L1: agent write reconciles a newer out-of-band disk edit',
     );
   });
 
-  test(MARKERS_DISCARDED, async () => {
+  test(MARKERS_HOLD_THE_FILE, async () => {
     await agentAppendOverClientAndDiskEdits(
       MARKED,
       async ({ res, contentDir, documentPath, serverYtext }) => {
@@ -366,14 +366,31 @@ describe('PRD-6832 β L1: agent write reconciles a newer out-of-band disk edit',
           text.includes('crdt-unflushed-line') &&
           text.includes('agent-line');
         await pollUntil(() => kept(serverYtext()));
-        await pollUntil(() => kept(readTestDoc(contentDir, documentPath)));
         const s = server;
         if (s === undefined) throw new Error('the server is gone');
+        await recheckLocalFiles(s);
+        const waiting = await agentWriteMdRequest(s.port, {
+          documentPath,
+          markdown: 'agent-line while waiting\n',
+          position: 'append',
+        });
+        expect(await waiting.json()).toMatchObject({
+          outcome: 'refused',
+          saved: false,
+          nextStep: 'none',
+          detail: expect.stringContaining('until someone resolves the conflict in the file'),
+        });
+        expect(readTestDoc(contentDir, documentPath)).toBe(MARKED.disk);
         const api = createLocalApiClient({ validation: 'except-outputs', origin: s.baseUrl });
         const { items: notices } = await api.docNotices.list({});
         expect(
           notices.filter((notice) => notice.kind === 'unknown' || notice.path === documentPath),
         ).toEqual([]);
+
+        writeFileSync(join(contentDir, documentPath), '# Doc\n\nresolved-body\n', 'utf-8');
+        const resolved = (text: string) => kept(text) && text.includes('resolved-body');
+        await pollUntil(() => resolved(serverYtext()), 10_000);
+        await pollUntil(() => readTestDoc(contentDir, documentPath) === serverYtext(), 10_000);
       },
     );
   });

@@ -59,7 +59,7 @@ function reconcileWarningHint(reconcile: ReconcileBeforeWriteResult): string {
         },
       );
     case 'kept-live':
-      return 'An out-of-band edit to this file could not be merged safely, so the version here was kept and the out-of-band version was not kept. Your write landed; do not retry it. Re-read the document (e.g. `exec("cat <path>")`) before continuing.';
+      return 'An out-of-band edit to this file could not be merged in full, so the version here was kept and some or all of the out-of-band version was not kept. Your write landed; do not retry it. Re-read the document (e.g. `exec("cat <path>")`) before continuing.';
     case 'clean':
     case undefined:
       return 'An out-of-band edit was reconciled into this document before your edit was applied on top; the document now reflects that edit plus yours. Re-read it (e.g. `exec("cat <path>")`) to see the combined result before continuing.';

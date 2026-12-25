@@ -65,8 +65,9 @@ async function commitAll(message: string): Promise<void> {
 }
 
 const MERMAID = 'graph TD;\n  a-->b;\n';
-const MERMAID_OTHER = 'graph TD;\n  a-->b;\n  b-->c;\n';
-const MERMAID_APP = 'graph TD;\n  a-->b;\n  a-->a2;\n';
+const MERMAID_OTHER = 'graph LR;\n  a-->b;\n  b-->c;\n';
+const MERMAID_APP = 'graph RL;\n  a-->b;\n  a-->a2;\n';
+const MERMAID_BOTH = 'graph RL;\n  a-->b;\n  a-->a2;\n  b-->c;\n';
 const MAIN_NOTE = 'one\n\ntwo\n\nthree\n';
 
 beforeEach(async () => {
@@ -326,12 +327,12 @@ describe('switching the brain to the checked-out branch', () => {
     expect(errors).toEqual([]);
   });
 
-  test('a text file the merge cannot merge keeps the app edit and records no notice', async () => {
+  test('a diagram changed on both sides keeps both edits, the one from the app where they collide, and records no notice', async () => {
     const active = await pausedOnOther();
     await writeThroughApp(active, storedDocumentPath('diagram.mmd'), MERMAID_APP);
     await switched(active);
-    expect(await canonicalText(active, storedDocumentPath('diagram.mmd'))).toBe(MERMAID_APP);
-    expect(await onDisk('diagram.mmd')).toBe(MERMAID_APP);
+    expect(await canonicalText(active, storedDocumentPath('diagram.mmd'))).toBe(MERMAID_BOTH);
+    expect(await onDisk('diagram.mmd')).toBe(MERMAID_BOTH);
     const noticed = await active.project.db.query<{ id: number; detail: string | null }>(
       'SELECT id, detail FROM notice WHERE reason = ?',
       [KEPT_VERSION_NOTICE_REASON],

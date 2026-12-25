@@ -26,9 +26,180 @@ describe('mergeTextLines', () => {
 
     expect(mergeTextLines(base, ours, theirs, WORK)).toEqual({
       kind: 'conflicts',
+      text: ours,
+      losesTheirs: true,
       conflicts: [
         { baseLine: 2, base: 'port: 80\n', ours: 'port: 8080\n', theirs: 'port: 9090\n' },
       ],
+    });
+  });
+
+  test('a conflict on one line leaves the edits both sides made to other lines in the text', () => {
+    const base = 'name: app\nversion: 1\nport: 80\nhost: a\nmode: dev\n';
+    const ours = 'name: mine\nversion: 1\nport: 8080\nhost: a\nmode: dev\n';
+    const theirs = 'name: app\nversion: 1\nport: 9090\nhost: a\nmode: live\n';
+
+    expect(mergeTextLines(base, ours, theirs, WORK)).toMatchObject({
+      kind: 'conflicts',
+      text: 'name: mine\nversion: 1\nport: 8080\nhost: a\nmode: live\n',
+      losesTheirs: true,
+    });
+  });
+
+  test('a run of touching lines keeps each side on the lines only it changed', () => {
+    expect(mergeTextLines('a\nb\nc\nd\n', 'a\nB\nC\nd\n', 'a\nb\nc2\nD\n', WORK)).toMatchObject({
+      kind: 'conflicts',
+      text: 'a\nB\nC\nD\n',
+      losesTheirs: true,
+    });
+  });
+
+  test.each([
+    {
+      change: 'a line renamed right above one added here',
+      base: 'graph TD\n  A-->B\n  B-->Ship\n',
+      ours: 'graph TD\n  A-->B\n  B-->Ship\n  B-->Notes\n',
+      theirs: 'graph TD\n  A-->B\n  B-->Ship on Friday\n',
+      text: 'graph TD\n  A-->B\n  B-->Ship on Friday\n  B-->Notes\n',
+    },
+    {
+      change: 'a line added right under one changed here',
+      base: 'a\nb\nc\n',
+      ours: 'a\nB\nc\n',
+      theirs: 'a\nb\nx\nc\n',
+      text: 'a\nB\nx\nc\n',
+    },
+    {
+      change: 'a line added at the very top, above one changed here',
+      base: 'a\nb\n',
+      ours: 'A\nb\n',
+      theirs: 'x\na\nb\n',
+      text: 'x\nA\nb\n',
+    },
+    {
+      change: 'a line added above and another removed below one changed here',
+      base: 'x = 1\ny = 2\nz = 3\n',
+      ours: 'x = 10\ny = 2\nz = 3\n',
+      theirs: 'w = 0\nx = 1\nz = 3\n',
+      text: 'w = 0\nx = 10\nz = 3\n',
+    },
+    {
+      change: 'a line moved past the ones changed here',
+      base: 'a\nb\nc\n',
+      ours: 'a\nB\nC\n',
+      theirs: 'b\nc\na\n',
+      text: 'B\nC\na\n',
+    },
+    {
+      change: 'a line added under a last line without a line break, renamed there',
+      base: 'a\nb',
+      ours: 'a\nb\nc',
+      theirs: 'a\nB',
+      text: 'a\nB\nc',
+    },
+    {
+      change: 'lines added by both under a last line without a line break',
+      base: 'a\r\nb',
+      ours: 'a\r\nb\r\nc',
+      theirs: 'a\r\nb\r\nd',
+      text: 'a\r\nb\r\nc\r\nd',
+    },
+    {
+      change: 'the same line added by both, with a last line break only there',
+      base: 'a\nb',
+      ours: 'a\nb\nc',
+      theirs: 'a\nb\nc\n',
+      text: 'a\nb\nc\n',
+    },
+    {
+      change: 'lines added by both to an empty file',
+      base: '',
+      ours: 'mine',
+      theirs: 'theirs',
+      text: 'mine\ntheirs',
+    },
+    {
+      change: 'lines added by both at the top of a file with a byte order mark',
+      base: '\uFEFFa\nb\n',
+      ours: '\uFEFFx\na\nb\n',
+      theirs: '\uFEFFy\na\nb\n',
+      text: '\uFEFFx\ny\na\nb\n',
+    },
+  ])('$change: both stay', ({ base, ours, theirs, text }) => {
+    expect(mergeTextLines(base, ours, theirs, WORK)).toMatchObject({
+      kind: 'conflicts',
+      text,
+      losesTheirs: false,
+    });
+  });
+
+  test.each([
+    {
+      change: 'one line replaced by two here',
+      base: 'a\nb\nc\nd\n',
+      ours: 'a\nb1\nb2\nc\nd\n',
+      theirs: 'a\nB\nC\nD\n',
+      text: 'a\nb1\nb2\nc\nd\n',
+    },
+    {
+      change: 'a function removed there, and one added where a line is changed here',
+      base: 'function a() {\n}\nm1\nm2\nm3\nx = 1\n',
+      ours: 'function a() {\n}\nm1\nm2\nm3\nx = 10\n',
+      theirs: 'm1\nm2\nm3\nfunction b() {\n}\n',
+      text: 'm1\nm2\nm3\nx = 10\n',
+    },
+    {
+      change: 'a function moved there, and a bracket added where a line is changed here',
+      base: 'function a() {\n  one();\n}\nm1\nm2\nm3\nm4\nn\nx = 1\n',
+      ours: 'function a() {\n  one();\n}\nm1\nm2\nm3\nm4\nn\nx = 10\n',
+      theirs: 'm1\nm2\nm3\nm4\nfunction a() {\n  one();\n}\nn\nif (y) {\n}\n',
+      text: 'm1\nm2\nm3\nm4\nfunction a() {\n  one();\n}\nn\nx = 10\n',
+    },
+    {
+      change: 'the only line changed here and removed there',
+      base: 'a',
+      ours: 'b',
+      theirs: '',
+      text: 'b',
+    },
+  ])('$change: ours wins where both changed lines', ({ base, ours, theirs, text }) => {
+    expect(mergeTextLines(base, ours, theirs, WORK)).toMatchObject({
+      kind: 'conflicts',
+      text,
+      losesTheirs: true,
+    });
+  });
+
+  test.each([
+    {
+      move: 'into the lines replaced here',
+      base: 'a\nb\nc\nd\n',
+      ours: 'a\nb\nX\n',
+      theirs: 'b\nc\na\nd\n',
+    },
+    {
+      move: 'past a line kept here, with another line break',
+      base: 'a\rb\rc',
+      ours: 'c',
+      theirs: 'a\rc\nb',
+    },
+    {
+      move: 'in exchange for the line changed here',
+      base: 'a\nm1\nm2\nx\n',
+      ours: 'a\nm1\nm2\nX\n',
+      theirs: 'x\nm1\nm2\na\n',
+    },
+    {
+      move: 'out of the lines changed here',
+      base: 'function a() {\n  one();\n}\nm1\nm2\nm3\n',
+      ours: 'function a() {\n  one(1);\n}\nm1\nm2\nm3\n',
+      theirs: 'm1\nm2\nm3\nfunction a() {\n  one();\n}\n',
+    },
+  ])('a line moved there $move: ours stays whole', ({ base, ours, theirs }) => {
+    expect(mergeTextLines(base, ours, theirs, WORK)).toMatchObject({
+      kind: 'conflicts',
+      text: ours,
+      losesTheirs: true,
     });
   });
 
@@ -79,11 +250,13 @@ describe('mergeTextLines', () => {
     });
   });
 
-  test('both sides appending different lines at the end is a conflict', () => {
+  test('both sides appending different lines at the end is a conflict whose text keeps both, ours first', () => {
     const base = 'one\ntwo\n';
 
     expect(mergeTextLines(base, 'one\ntwo\nmine\n', 'one\ntwo\ntheirs\n', WORK)).toEqual({
       kind: 'conflicts',
+      text: 'one\ntwo\nmine\ntheirs\n',
+      losesTheirs: false,
       conflicts: [{ baseLine: 2, base: '', ours: 'mine\n', theirs: 'theirs\n' }],
     });
   });
@@ -101,6 +274,8 @@ describe('mergeTextLines', () => {
   test('edits on two touching lines count as overlapping and are a conflict', () => {
     expect(mergeTextLines('a\nb\nc\nd\n', 'a\nB\nc\nd\n', 'a\nb\nC\nd\n', WORK)).toEqual({
       kind: 'conflicts',
+      text: 'a\nB\nC\nd\n',
+      losesTheirs: false,
       conflicts: [{ baseLine: 1, base: 'b\nc\n', ours: 'B\nc\n', theirs: 'b\nC\n' }],
     });
   });

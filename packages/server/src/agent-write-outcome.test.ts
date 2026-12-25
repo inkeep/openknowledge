@@ -170,6 +170,11 @@ describe('an agent write on a host that saves to the file itself', () => {
       { saved: false, reason: 'conflict', intakeRefusal: 'invalid-utf8' },
       'pending-not-utf8',
     ],
+    [
+      'a file that holds Git conflict markers',
+      { saved: false, reason: 'conflict', intakeRefusal: 'conflict-markers' },
+      'pending-conflict',
+    ],
     ['no intake refusal', { saved: false, reason: 'conflict' }, 'pending-conflict'],
   ])(
     'a save in conflict over %s names its hold and is refused with nothing for the agent to send',
@@ -180,6 +185,17 @@ describe('an agent write on a host that saves to the file itself', () => {
       );
     },
   );
+
+  test('a save held by Git conflict markers says what is in the file, who has to act and that the edit is kept', () => {
+    expect(
+      hostWriteHoldDetail(
+        { saved: false, reason: 'conflict', intakeRefusal: 'conflict-markers' },
+        'write',
+      ),
+    ).toBe(
+      'The file on disk holds Git conflict markers, and no save runs until someone resolves the conflict in the file. The edit is kept in the document. OpenKnowledge holds its save while the file on disk conflicts with it; tell the user which file it is. Do not repeat this write.',
+    );
+  });
 
   test.each<[string, Extract<AgentWriteSettle, { reason: 'write-error' }>['heldKind']]>([
     ['file', 'file'],

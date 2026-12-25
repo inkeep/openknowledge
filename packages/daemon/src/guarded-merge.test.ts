@@ -398,12 +398,13 @@ describe('keeping both versions instead of a conflict', () => {
     });
   });
 
-  test('an incoming Git conflict block beside local edits keeps the local version', () => {
+  test('an incoming Git conflict block beside local edits is kept with them, every marker byte in place', () => {
     const marked = 'body\n\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> x\n';
     expect(mergeKeepingBoth(keepBoth('body\n', 'body edited\n', marked))).toEqual({
-      kind: 'kept-live',
-      newContent: 'body edited\n',
-      refusal: { kind: 'refused', reason: 'conflict-markers' },
+      kind: 'merged',
+      newContent: marked.replace('body', 'body edited'),
+      kept: [],
+      propertiesKeptAside: false,
     });
   });
 
@@ -515,15 +516,109 @@ describe('the fidelity check the single-file server runs before keeping both', (
   });
 });
 
-describe('files with no merge engine', () => {
-  test.each(['diagram.mmd', 'board.excalidraw', 'notes.txt'])(
-    '%s keeps the local version and not the incoming one',
-    (relPath) => {
-      expect(
-        mergeKeepingBoth({ relPath, base: 'base\n', ours: 'mine\n', theirs: 'yours\n' }),
-      ).toEqual({ kind: 'no-engine', newContent: 'mine\n' });
+describe('files that merge by line', () => {
+  const DRAWING =
+    '{\n  "type": "excalidraw",\n  "version": 2,\n  "elements": [],\n  "appState": {},\n  "files": {}\n}\n';
+
+  test.each([
+    {
+      relPath: 'diagram.mmd',
+      base: 'graph TD\n  A --> B\n  B --> C\n',
+      ours: 'graph LR\n  A --> B\n  B --> C\n',
+      theirs: 'graph TD\n  A --> B\n  B --> D\n',
+      merged: 'graph LR\n  A --> B\n  B --> D\n',
+    },
+    {
+      relPath: 'touching-lines.mmd',
+      base: 'graph TD\n  A --> B\n  B --> C\n',
+      ours: 'graph TD\n  A --> B2\n  B --> C\n',
+      theirs: 'graph TD\n  A --> B\n  B --> C2\n',
+      merged: 'graph TD\n  A --> B2\n  B --> C2\n',
+    },
+    {
+      relPath: 'board.excalidraw',
+      base: DRAWING,
+      ours: DRAWING.replace('"version": 2', '"version": 3'),
+      theirs: DRAWING.replace('"appState": {}', '"appState": { "gridSize": 20 }'),
+      merged: DRAWING.replace('"version": 2', '"version": 3').replace(
+        '"appState": {}',
+        '"appState": { "gridSize": 20 }',
+      ),
+    },
+    {
+      relPath: 'script.py',
+      base: 'a = 1\n\nb = 2\n',
+      ours: '# mine\na = 1\n\nb = 2\n',
+      theirs: 'a = 1\n\nb = 3\n',
+      merged: '# mine\na = 1\n\nb = 3\n',
+    },
+  ])('$relPath keeps the changes both sides made to different lines', ({ merged, ...input }) => {
+    expect(mergeKeepingBoth(input)).toEqual({
+      kind: 'merged',
+      newContent: merged,
+      kept: [],
+      propertiesKeptAside: false,
+    });
+  });
+
+  test('a line both sides changed keeps the local version, and the incoming changes to other lines stay', () => {
+    expect(
+      mergeKeepingBoth({
+        relPath: 'notes.txt',
+        base: 'one\ntwo\nthree\n',
+        ours: 'one mine\ntwo\nthree\n',
+        theirs: 'one yours\ntwo\nthree yours\n',
+      }),
+    ).toEqual({ kind: 'lines-collided', newContent: 'one mine\ntwo\nthree yours\n' });
+  });
+
+  const shapes = (...ids: string[]) =>
+    `${JSON.stringify({ elements: ids.map((id) => ({ id, x: 0 })) }, null, 2)}\n`;
+  const EMPTY_DRAWING = DRAWING.replace('"elements": []', '"elements": [\n  ]');
+
+  test.each([
+    {
+      change: 'an incoming change that is broken itself',
+      base: DRAWING,
+      ours: DRAWING.replace('"version": 2', '"version": 3'),
+      theirs: DRAWING.replace('"appState": {},', '"appState": {}'),
+    },
+    {
+      change: 'a first shape added on both sides',
+      base: EMPTY_DRAWING,
+      ours: EMPTY_DRAWING.replace('[\n', '[\n    { "id": "mine" }\n'),
+      theirs: EMPTY_DRAWING.replace('[\n', '[\n    { "id": "yours" }\n'),
+    },
+    {
+      change: 'shapes reordered there and removed here, as one shape made of two,',
+      base: shapes('a', 'b'),
+      ours: shapes('b'),
+      theirs: shapes('b', 'a'),
+    },
+  ])(
+    'a drawing that $change would break keeps the local version whole',
+    ({ base, ours, theirs }) => {
+      expect(mergeKeepingBoth({ relPath: 'board.excalidraw', base, ours, theirs })).toEqual({
+        kind: 'lines-collided',
+        newContent: ours,
+      });
     },
   );
+
+  test('a drawing whose local text does not open yet takes the incoming change to another line', () => {
+    const halfTyped = DRAWING.replace('"version": 2', '"version": ');
+    expect(
+      mergeKeepingBoth({
+        relPath: 'board.excalidraw',
+        base: DRAWING,
+        ours: halfTyped,
+        theirs: DRAWING.replace('"appState": {}', '"appState": { "gridSize": 20 }'),
+      }),
+    ).toMatchObject({
+      kind: 'merged',
+      newContent: halfTyped.replace('"appState": {}', '"appState": { "gridSize": 20 }'),
+    });
+  });
 
   test.each(['api.json.md', 'script.py.md', 'flow.mmd.md', 'board.excalidraw.mdx'])(
     '%s is Markdown and merges',
@@ -544,7 +639,7 @@ describe('files with no merge engine', () => {
     },
   );
 
-  test('an outside change to an engine-less file nobody edited here is taken as it is', () => {
+  test('an outside change to a file nobody edited here is taken as it is', () => {
     expect(
       mergeKeepingBoth({
         relPath: 'diagram.mmd',
@@ -637,6 +732,18 @@ describe('a document merges by the kind its path names', () => {
     const theirs = 'def main():\n    port = 9090\n    run(port)\n';
 
     expect(decide('scripts/serve.py', 'scripts/serve.py', base, ours, theirs)).toEqual({
+      kind: 'conflict',
+      record: { reason: 'block-conflict', base, ours, theirs },
+    });
+  });
+
+  test('a drawing the cloud change would leave unreadable is a conflict that keeps every side', () => {
+    const base =
+      '{\n  "type": "excalidraw",\n  "version": 2,\n  "elements": [],\n  "files": {}\n}\n';
+    const ours = base.replace('"version": 2', '"version": 3');
+    const theirs = base.replace('"files": {}', '"files": {},');
+
+    expect(decide('board.excalidraw', 'board.excalidraw', base, ours, theirs)).toEqual({
       kind: 'conflict',
       record: { reason: 'block-conflict', base, ours, theirs },
     });

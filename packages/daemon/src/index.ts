@@ -73,6 +73,7 @@ export {
   type RunCliDeps,
   runCli,
 } from './cli.ts';
+export { bringsConflictMarkers } from './conflict-block.ts';
 export { contentHash } from './content-hash.ts';
 export {
   type CollisionFsAdapter,
@@ -227,7 +228,6 @@ export {
 } from './fs-identity.ts';
 export {
   type BlockConflict,
-  type EngineLessFileType,
   evaluateMerge,
   type KeepBothOutcome,
   mergeKeepingBoth,

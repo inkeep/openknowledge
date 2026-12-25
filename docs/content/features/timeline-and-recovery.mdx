@@ -30,7 +30,7 @@ Use [the file's own timeline](../app/version-history.mdx#assets-in-cloud-brains)
 
 ## External file conflicts
 
-In a local brain, **back up edits made in another app**. If both apps changed the same paragraph, list or table, OpenKnowledge joins the edits when that's safe. When it isn't, the page keeps both copies, one below the other, for you to tidy. In some cases, OpenKnowledge can still overwrite the other app's changes without a notice or timeline entry.
+In a local brain, **back up edits made in another app**. If both apps changed the same paragraph, list or table, OpenKnowledge joins the edits when that's safe. When it isn't, the page keeps both copies, one below the other, for you to tidy. In a diagram, drawing, code or text file, changes that don't overlap both stay. Where they overlap or can't be joined safely, the page's version stays. In some cases, OpenKnowledge can still overwrite the other app's changes without a notice or timeline entry.
 
 For a synced cloud brain, [resolve the folder sync conflict](../app/folder-sync.mdx#conflicts). If sync is paused, [compare the local and cloud changes](../app/folder-sync.mdx#conflicts-while-sync-is-paused).
 
@@ -53,6 +53,7 @@ OpenKnowledge keeps your edits, but the file on disk can't update until you clea
 - Check for [excluded paths](../reference/configuration.mdx#excluded-paths), duplicate names or another file or folder blocking the path.
 - If the encoding is invalid, save the file as UTF-8.
 - If you aren't allowed to open or change the file or its folder, change its permissions.
+- If Git left conflict markers in the file, resolve the conflict and save the file.
 - If a symbolic link blocks the path, replace it with the actual file or folder. If the file has multiple hard links, remove only the extra links.
 - If a move failed, check the original and new paths. If the page still can't sync, [report the problem](../help/troubleshooting.mdx#report-a-bug).
 
