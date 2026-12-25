@@ -35,7 +35,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
         armed && args[0] === armed.path && args[1]?.withFileTypes
           ? new Error().stack?.split('\n')[2]?.trimStart()
           : undefined;
-      if (armed === undefined || !caller?.startsWith('at walkFolder ('))
+      if (armed === undefined || !caller?.startsWith('at listFolder ('))
         return Reflect.apply(read, receiver, args);
       const index = armed.names.length;
       armed.beforeListing(index);

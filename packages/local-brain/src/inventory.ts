@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { type BigIntStats, constants, type Dirent, lstatSync, statSync } from 'node:fs';
-import { lstat, open, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { access, lstat, open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
   type HostNameRules,
@@ -17,7 +17,12 @@ import {
 } from '@inkeep/openknowledge-daemon';
 import { type ContentFilter, getLogger } from '@inkeep/openknowledge-server';
 import { portablePathKey } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
-import { type ImportedDocClass, inImportScope, lexicalDocClass } from './document-class.ts';
+import {
+  type ImportedDocClass,
+  inImportScope,
+  lexicalDocClass,
+  READ_WITHOUT_WAITING,
+} from './document-class.ts';
 import { brainFolderIdentity, type FolderIdentity } from './folder-identity.ts';
 import { lstatPages, type PageStatResult, pageStatOf } from './page-stat-worker.ts';
 
@@ -96,7 +101,13 @@ export interface HeldEntryUnreadable {
   readonly code: string;
 }
 
-export type HeldEntryReason = LocalDiskNameHazard | 'name-clash' | 'hard-link' | 'symlink';
+export type HeldEntryReason =
+  | LocalDiskNameHazard
+  | 'name-clash'
+  | 'hard-link'
+  | 'symlink'
+  | 'file-type'
+  | 'unreadable';
 
 interface HeldEntry {
   readonly kind: HeldEntryKind;
@@ -104,15 +115,35 @@ interface HeldEntry {
   readonly unreadable?: HeldEntryUnreadable;
 }
 
-type InventoryNameHold = (
-  ...hold:
-    | [relPath: string, hazard: 'name-clash', entry: HeldEntry & { readonly clashesWith: string }]
-    | [
-        relPath: string,
-        hazard: Exclude<HeldEntryReason, 'name-clash'>,
-        entry: HeldEntry & { readonly clashesWith?: undefined },
-      ]
-) => void;
+export type InventoryHeldName =
+  | [relPath: string, hazard: 'name-clash', entry: HeldEntry & { readonly clashesWith: string }]
+  | [
+      relPath: string,
+      hazard: 'unreadable',
+      entry: HeldEntry & {
+        readonly unreadable: HeldEntryUnreadable;
+        readonly clashesWith?: undefined;
+      },
+    ]
+  | [
+      relPath: string,
+      hazard: 'file-type',
+      entry: HeldEntry & { readonly kind: 'document'; readonly clashesWith?: undefined },
+    ]
+  | [
+      relPath: string,
+      hazard: Exclude<HeldEntryReason, 'name-clash' | 'file-type' | 'unreadable'>,
+      entry: HeldEntry & { readonly clashesWith?: undefined },
+    ];
+
+type InventoryNameHold = (...hold: InventoryHeldName) => void;
+
+export function collectUnread(into: HeldEntryUnreadable[]): InventoryNameHold {
+  return (...[relPath, hazard, entry]) => {
+    if (hazard === 'unreadable') into.push(entry.unreadable);
+    else if (hazard === 'file-type') into.push({ relPath, code: hazard });
+  };
+}
 
 type InventoryStored = (relPath: string, kind: 'document' | 'folder') => boolean;
 
@@ -154,7 +185,6 @@ export interface InventoryOptions {
   readonly onDirectoryIdentity?: (path: string, identity: FolderIdentity) => void;
   readonly onDirectoryListing?: (directory: string, names: ReadonlySet<string>) => void;
   readonly onHeldName?: InventoryNameHold;
-  readonly onUnreadableDocument?: (relPath: string) => void;
   readonly isStored?: InventoryStored;
   readonly ownsLink?: (relPath: string) => boolean;
   readonly onLink?: (relPath: string) => void;
@@ -271,10 +301,12 @@ async function collectFileIdentities(
   into: { fileIdentities: string[]; unreadable?: HeldEntryUnreadable },
 ): Promise<void> {
   const unreadable = (error: unknown): undefined => {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR')
+    if (isGone(error, relPath))
       throw new InventoryChangedError(`Held entry changed during inventory: ${relPath}`);
-    into.unreadable ??= { relPath, code: boundedErrnoCode(error) ?? 'unknown' };
+    into.unreadable ??= {
+      relPath,
+      code: unreadableCode(error, relPath) ?? boundedErrnoCode(error) ?? 'unknown',
+    };
     return undefined;
   };
   const stat = await lstat(path, { bigint: true }).catch(unreadable);
@@ -351,22 +383,35 @@ export function recordedBirth(
 
 export class InventoryChangedError extends Error {}
 
-const DENIED_READ_CODES: ReadonlySet<string> = new Set(['EACCES', 'EPERM', 'EBUSY']);
+const NOT_ABOUT_THE_ENTRY: ReadonlySet<string> = new Set([
+  'ENOENT',
+  'ENOTDIR',
+  'EMFILE',
+  'ENFILE',
+  'ENOMEM',
+]);
+const UNDECODED_NAME = '\uFFFD';
 
-export function isDeniedRead(error: unknown): boolean {
-  return DENIED_READ_CODES.has((error as NodeJS.ErrnoException).code ?? '');
+export function unreadableCode(error: unknown, relPath: string): string | undefined {
+  if ((error as NodeJS.ErrnoException).code === 'ERR_FS_FILE_TOO_LARGE') return 'EFBIG';
+  const code = boundedErrnoCode(error);
+  if (code === 'ENOENT' && relPath.includes(UNDECODED_NAME)) return 'EILSEQ';
+  return code === undefined || NOT_ABOUT_THE_ENTRY.has(code) ? undefined : code;
+}
+
+function isGone(error: unknown, relPath: string): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return (code === 'ENOENT' || code === 'ENOTDIR') && unreadableCode(error, relPath) === undefined;
 }
 
 function vanished(error: unknown, relPath: string): never {
-  const code = (error as NodeJS.ErrnoException).code;
-  if (code === 'ENOENT' || code === 'ENOTDIR')
+  if (isGone(error, relPath))
     throw new InventoryChangedError(`Document removed during inventory: ${relPath}`);
   throw error;
 }
 
 function folderVanished(error: unknown, relPath: string): never {
-  const code = (error as NodeJS.ErrnoException).code;
-  if (code === 'ENOENT' || code === 'ENOTDIR')
+  if (isGone(error, relPath))
     throw new InventoryChangedError(`Folder removed during inventory: ${relPath || '.'}`);
   throw error;
 }
@@ -513,7 +558,11 @@ export async function countImportedDocs(
   const pending: string[] = [''];
   for (let parent = pending.pop(); parent !== undefined; parent = pending.pop()) {
     const entries = await readdir(join(root.path, parent), { withFileTypes: true }).catch(
-      (error: unknown) => folderVanished(error, parent),
+      (error: unknown) => {
+        if (parent === '' || unreadableCode(error, parent) === undefined)
+          return folderVanished(error, parent);
+        return [];
+      },
     );
     for (const entry of entries) {
       const relPath = parent ? `${parent}/${entry.name}` : entry.name;
@@ -533,10 +582,11 @@ export async function countImportedDocs(
         count++;
         continue;
       }
-      const bytes = await readFile(join(root.path, relPath)).catch((error: unknown) =>
-        vanished(error, relPath),
+      const bytes = await readFile(join(root.path, relPath), { flag: READ_WITHOUT_WAITING }).catch(
+        (error: unknown) =>
+          unreadableCode(error, relPath) === undefined ? vanished(error, relPath) : undefined,
       );
-      if (inImportScope({ relPath, bytes }, false)) count++;
+      if (bytes !== undefined && inImportScope({ relPath, bytes }, false)) count++;
     }
   }
   return count;
@@ -563,7 +613,6 @@ export async function* inventoryImportedDocBatches(
     onDirectoryIdentity,
     onDirectoryListing,
     onHeldName,
-    onUnreadableDocument,
     isStored = () => false,
     ownsLink,
     onLink,
@@ -592,6 +641,21 @@ export async function* inventoryImportedDocBatches(
     const entry = { kind, ...(await covered(relPath)) };
     ahead.report(() => onHeldName?.(relPath, hazard, entry));
   };
+  const holdUnreadable = async (
+    relPath: string,
+    kind: 'document' | 'folder',
+    code: string,
+  ): Promise<InventoryReport> => {
+    const entry = { ...(await covered(relPath)), unreadable: { relPath, code }, kind };
+    return () => onHeldName?.(relPath, 'unreadable', entry);
+  };
+  const holdIfUnreadable =
+    (relPath: string, kind: 'document' | 'folder') =>
+    (error: unknown): Promise<InventoryReport> => {
+      const code = unreadableCode(error, relPath);
+      if (code === undefined) throw error;
+      return holdUnreadable(relPath, kind, code);
+    };
   const clashTarget = (candidate: ClashCandidate, sibling: string | undefined) => {
     const clashesWith =
       sibling ??
@@ -632,16 +696,11 @@ export async function* inventoryImportedDocBatches(
         current.regularFile && current.nlink === 1n ? reuse(relPath, current) : undefined;
       if (cached) return cached;
     }
-    const handle = await open(
-      join(root.path, relPath),
-      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
-    ).catch((error) => {
+    const handle = await open(join(root.path, relPath), READ_WITHOUT_WAITING).catch((error) => {
       if ((error as NodeJS.ErrnoException).code === 'ELOOP')
         throw new InventoryChangedError(`Document replaced during inventory: ${relPath}`);
-      if (onUnreadableDocument !== undefined && isDeniedRead(error)) return null;
       return vanished(error, relPath);
     });
-    if (handle === null) return () => onUnreadableDocument?.(relPath);
     try {
       const before = await handle.stat({ bigint: true });
       if (!before.isFile())
@@ -698,6 +757,32 @@ export async function* inventoryImportedDocBatches(
       await handle.close();
     }
   };
+  const listFolder = async (
+    parent: string,
+  ): Promise<{ readonly directoryStat: BigIntStats; readonly entries: Dirent[] }> => {
+    const directory = join(root.path, parent);
+    const gone = (error: unknown): never => folderVanished(error, parent);
+    if ((await realpath(directory).catch(gone)) !== directory) {
+      throw new Error('Import directory identity changed');
+    }
+    const directoryStat = await lstat(directory, { bigint: true }).catch(gone);
+    if (directoryStat.isSymbolicLink()) throw new Error('Import directory identity changed');
+    if (!directoryStat.isDirectory()) {
+      throw new InventoryChangedError(`Folder replaced during inventory: ${parent || '.'}`);
+    }
+    if (parent && onDirectoryIdentity) {
+      const rootStat = await lstat(root.path, { bigint: true });
+      onDirectoryIdentity(parent, brainFolderIdentity(directoryStat, root.path, rootStat));
+    }
+    await access(directory, constants.X_OK).catch(gone);
+    const listed = await readdir(directory, { withFileTypes: true }).catch(gone);
+    onDirectoryListing?.(directory, listedDirectoryNames(listed));
+    listed.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return {
+      directoryStat,
+      entries: listed.filter(({ name }, index) => name !== listed[index - 1]?.name),
+    };
+  };
   async function* walk(parent: string): AsyncGenerator<readonly ImportedFile[]> {
     const ahead = new ReadAhead();
     try {
@@ -716,22 +801,15 @@ export async function* inventoryImportedDocBatches(
   ): AsyncGenerator<readonly ImportedFile[]> {
     await assertRootIdentity(root);
     const directory = join(root.path, parent);
-    const gone = (error: unknown): never => folderVanished(error, parent);
-    if ((await realpath(directory).catch(gone)) !== directory) {
-      throw new Error('Import directory identity changed');
+    const listed =
+      parent === ''
+        ? await listFolder(parent)
+        : await listFolder(parent).catch(holdIfUnreadable(parent, 'folder'));
+    if (typeof listed === 'function') {
+      ahead.report(listed);
+      return;
     }
-    const directoryStat = await lstat(directory, { bigint: true }).catch(gone);
-    if (directoryStat.isSymbolicLink()) throw new Error('Import directory identity changed');
-    if (!directoryStat.isDirectory()) {
-      throw new InventoryChangedError(`Folder replaced during inventory: ${parent || '.'}`);
-    }
-    if (parent && onDirectoryIdentity) {
-      const rootStat = await lstat(root.path, { bigint: true });
-      onDirectoryIdentity(parent, brainFolderIdentity(directoryStat, root.path, rootStat));
-    }
-    const entries = await readdir(directory, { withFileTypes: true }).catch(gone);
-    onDirectoryListing?.(directory, listedDirectoryNames(entries));
-    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const { directoryStat, entries } = listed;
     let pageStats: Promise<ReadonlyMap<string, PageStatResult> | undefined> | undefined;
     const statPages = async (): Promise<ReadonlyMap<string, PageStatResult> | undefined> => {
       const names = entries
@@ -831,7 +909,12 @@ export async function* inventoryImportedDocBatches(
         continue;
       }
       if (filter.isExcluded(relPath, entry.isFile() ? REGULAR_FILE : undefined)) continue;
-      if (!entry.isFile()) throw new Error(`Import refuses a non-regular document: ${relPath}`);
+      if (!entry.isFile()) {
+        ahead.report(() =>
+          onHeldName?.(relPath, 'file-type', { kind: 'document', fileIdentities: [] }),
+        );
+        continue;
+      }
       if (hazard !== null) {
         await holdName(ahead, relPath, hazard, 'document');
         continue;
@@ -847,7 +930,9 @@ export async function* inventoryImportedDocBatches(
       if (reused !== undefined) ahead.ready(reused);
       else
         ahead.read(
-          readDocument(relPath, docClass, namespaceKey, directoryStat, probeOf(entry.name)),
+          readDocument(relPath, docClass, namespaceKey, directoryStat, probeOf(entry.name)).catch(
+            holdIfUnreadable(relPath, 'document'),
+          ),
         );
     }
   }

@@ -31,6 +31,7 @@ import {
 import { collectCloudExport as exportLocalBrainForCloud } from './cloud-export.test-helper.ts';
 import type { CloudConversionExport } from './cloud-export.ts';
 import { inventoryLocalBrainForCloud } from './cloud-inventory.ts';
+import { changeAfterBirth } from './file-birth.test-helper.ts';
 import type { LocalFileSyncPass } from './file-sync.ts';
 import { type LocalBrainRuntime, openLocalBrainRuntime } from './runtime.ts';
 import { brainDatabasePath } from './state-root.ts';
@@ -667,6 +668,33 @@ test.runIf(MODE_BITS_BIND)(
 );
 
 test.runIf(MODE_BITS_BIND)(
+  'folders that may not be listed stop neither the review nor the move: each is listed as unavailable, and the pages in one the brain knows move as saved with a carried hold',
+  async () => {
+    await mkdir(join(folder, 'closed'));
+    for (const name of ['closed/in', 'kept'])
+      await writeFile(join(folder, `${name}.md`), LONG(name));
+    await settleOnce();
+    const saved = await savedPages();
+    await mkdir(join(folder, '.Trashes'));
+    const closed = ['.Trashes', 'closed'].map((name) => join(folder, name));
+    for (const path of closed) await chmod(path, 0o311);
+
+    const reviewed = await review();
+    const moved = await move();
+
+    const waiting = [{ cause: 'file-unavailable', paths: ['.Trashes', 'closed', 'closed/in.md'] }];
+    expect(reviewed.waiting).toEqual(waiting);
+    expect(moved.waiting).toEqual(waiting);
+    expect(seedsOf(moved)).toEqual([
+      { relPath: 'closed/in.md', base: LONG('closed/in'), hold: 'file-unavailable' },
+      { relPath: 'kept.md', base: LONG('kept') },
+    ]);
+    expect(await savedPages()).toEqual(saved);
+    for (const path of closed) await chmod(path, 0o755);
+  },
+);
+
+test.runIf(MODE_BITS_BIND)(
   'a page file nobody may read, whose saved page is past the page limit, stops neither the review nor the move: it is listed as a file that is unavailable, nothing of it is uploaded or counted as moving, and its file is left as it is',
   async () => {
     await writeFile(join(folder, 'huge.md'), markdownOfBytes(PAST_THE_PAGE_LIMIT, 'Huge'));
@@ -693,6 +721,65 @@ test.runIf(MODE_BITS_BIND)(
   },
 );
 
+test.runIf(MODE_BITS_BIND).each([
+  { where: 'outside the brain', moved: '../outside' },
+  { where: 'that Git ignores', moved: 'ignored' },
+])(
+  'a folder replaced by a link to one $where, while another folder may not be listed, sends nothing from there: the link is listed, and so is the page behind it that is within the page limit',
+  async ({ moved: movedTo }) => {
+    await writeFile(join(folder, '.gitignore'), 'ignored/\n');
+    for (const name of ['closed', 'sub']) await mkdir(join(folder, name));
+    for (const name of ['closed/in', 'kept', 'sub/small'])
+      await writeFile(join(folder, `${name}.md`), LONG(name));
+    await writeFile(join(folder, 'sub/huge.md'), markdownOfBytes(PAST_THE_PAGE_LIMIT, 'Huge'));
+    await settleOnce();
+    const elsewhere = join(folder, movedTo);
+    await rename(join(folder, 'sub'), elsewhere);
+    for (const name of ['huge.md', 'small.md'])
+      await writeFile(join(elsewhere, name), 'Not yours.');
+    await symlink(elsewhere, join(folder, 'sub'));
+    await chmod(join(folder, 'closed'), 0o311);
+
+    const reviewed = await review();
+    const moved = await move();
+
+    expect(moved.attachments).toEqual([]);
+    expect(moved.folderSyncFiles).toEqual([]);
+    const closed = { cause: 'file-unavailable', paths: ['closed', 'closed/in.md'] };
+    expect(reviewed.waiting).toEqual([closed, { cause: 'symlink', paths: ['sub/small.md'] }]);
+    expect(moved.waiting).toEqual([closed, { cause: 'symlink', paths: ['sub', 'sub/small.md'] }]);
+    expect(seedsOf(moved)).toEqual([
+      { relPath: '.gitignore', base: 'ignored/\n' },
+      { relPath: 'closed/in.md', base: LONG('closed/in'), hold: 'file-unavailable' },
+      { relPath: 'kept.md', base: LONG('kept') },
+    ]);
+    await chmod(join(folder, 'closed'), 0o755);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a named pipe where a page had its file never makes the review or the move wait: the page is listed as not a file and nothing is read from the pipe, whether its saved page is within the page limit or past it',
+  async () => {
+    await writeFile(join(folder, 'huge.md'), markdownOfBytes(PAST_THE_PAGE_LIMIT, 'Huge'));
+    for (const name of ['small', 'kept']) await writeFile(join(folder, `${name}.md`), LONG(name));
+    await settleOnce();
+    const saved = await savedPages();
+    for (const name of ['huge.md', 'small.md']) {
+      await rm(join(folder, name));
+      execFileSync('mkfifo', [join(folder, name)]);
+    }
+
+    const reviewed = await review();
+    const moved = await move();
+
+    expect(reviewed.waiting).toEqual([{ cause: 'not-a-file', paths: ['small.md'] }]);
+    expect(moved.waiting).toEqual([{ cause: 'not-a-file', paths: ['huge.md', 'small.md'] }]);
+    expect(moved.attachments).toEqual([]);
+    expect(seedsOf(moved)).toEqual([{ relPath: 'kept.md', base: LONG('kept') }]);
+    expect(await savedPages()).toEqual(saved);
+  },
+);
+
 test.for([
   { variant: 'file', page: 'held.md', renamed: 'moved.md', move: ['held.md', 'moved.md'] },
   {
@@ -706,6 +793,7 @@ test.for([
   async ({ page, renamed, move: [from, to] }) => {
     await mkdir(join(folder, page, '..'), { recursive: true });
     for (const path of [page, 'kept.md']) await writeFile(join(folder, path), LONG(path));
+    if (process.platform === 'linux') await changeAfterBirth(join(folder, page));
     await recordEditsOnDisk({ [page]: `${LONG(page)}Edited on disk.\n` });
     await rename(join(folder, from), join(folder, to));
     const saved = await savedPages();

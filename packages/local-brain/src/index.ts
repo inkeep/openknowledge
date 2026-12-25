@@ -122,6 +122,7 @@ export {
   type RecordedLocalBrain,
   type UnavailableLocalBrain,
 } from './discovery.ts';
+export { READ_WITHOUT_WAITING } from './document-class.ts';
 export {
   DOCUMENT_NOTICE_ACTOR,
   documentNoticeWorkspace,

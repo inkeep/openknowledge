@@ -11,7 +11,6 @@ import {
   isBrainOpenRefusedError,
   type LocalImportProgress,
 } from '@inkeep/openknowledge-core';
-import { localDiskNameHold } from '@inkeep/openknowledge-core/asset-naming';
 import { LOCAL_BRAIN_OPEN_ERROR_CODES } from '@inkeep/openknowledge-core/brain-discovery';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import {
@@ -64,19 +63,22 @@ import { type AssetLaneFilter, scanStorableDiskAssets } from './asset-lane.ts';
 import { readBrainDirectoryIdentity } from './brain-directory-identity.ts';
 import { documentPathOfFile, inImportScope } from './document-class.ts';
 import { brainFolderIdentity, type FolderIdentity } from './folder-identity.ts';
+import { pathCovers } from './folder-projector.ts';
 import {
   assertRootIdentity,
+  collectUnread,
   countImportedDocs,
+  type HeldEntryUnreadable,
   type ImportedFile,
   InventoryChangedError,
   type InventoryFilter,
   identifyRoot,
   inventoryImportedDocs,
-  LOCAL_DISK_NAME_RULES,
   NO_BYTES,
   type RootIdentity,
   settledRead,
   type UnchangedLocalFile,
+  unreadableCode,
 } from './inventory.ts';
 import {
   type BrainLocator,
@@ -430,6 +432,7 @@ export class LocalBrainImport {
   #verifiedRound: string | undefined;
   #verifiedFiles = new Map<string, { readonly docId: string; readonly file: ImportedFile }>();
   #activatedSeqs = new Map<string, number>();
+  #unread: readonly HeldEntryUnreadable[] = [];
   #importedPages = new Map<DocumentPath, ImportedPageIdentity>();
 
   private constructor(
@@ -662,9 +665,12 @@ export class LocalBrainImport {
           .map((row) => `${row.content_hash}${row.rel_path}`),
       );
       const walked = new Set<string>();
+      const unread: HeldEntryUnreadable[] = [];
+      this.#unread = unread;
       this.#importedPages = new Map();
       for await (const file of inventoryImportedDocs(this.#root, this.#options.filter, {
         isStored: storedIn(owned),
+        onHeldName: collectUnread(unread),
       })) {
         if (!inImportScope(file, owned.has(file.relPath))) continue;
         walked.add(file.relPath);
@@ -700,8 +706,14 @@ export class LocalBrainImport {
            WHERE f.binding_id = ? AND d.deleted_at IS NULL`,
           [bindingId],
         ).rows;
-        for (const removedDoc of removed)
-          if (!walked.has(removedDoc.rel_path))
+        for (const removedDoc of removed) {
+          if (walked.has(removedDoc.rel_path)) continue;
+          if (unread.some(({ relPath }) => pathCovers(relPath, removedDoc.rel_path)))
+            tx.query(
+              'UPDATE local_import_files SET seen_round = ? WHERE binding_id = ? AND doc_id = ?',
+              [round, bindingId, removedDoc.doc_id],
+            );
+          else
             sqlDeleteDoc(
               { brainId: this.#options.projectId, now: () => deletedAt },
               tx,
@@ -710,6 +722,7 @@ export class LocalBrainImport {
               undefined,
               null,
             );
+        }
       });
       return count;
     });
@@ -836,6 +849,10 @@ export class LocalBrainImport {
     return pages;
   }
 
+  get unread(): readonly HeldEntryUnreadable[] {
+    return this.#unread;
+  }
+
   close(): void {
     if (this.#running) throw new Error('Cannot close an import during an operation');
     if (this.#closed) return;
@@ -877,14 +894,6 @@ export class LocalBrainImport {
     return (sourcePath) => ({ resolveEmbed, resolveSize, sourcePath });
   }
 
-  #walkSkips(diskPath: string): boolean {
-    if (localDiskNameHold(diskPath, LOCAL_DISK_NAME_RULES) !== null) return true;
-    const parts = diskPath.split('/');
-    return parts.some((_, index) =>
-      this.#options.filter.isDirExcluded(parts.slice(0, index + 1).join('/')),
-    );
-  }
-
   async #adoptRespelledFoldersOnDisk(relPaths: readonly string[]): Promise<boolean> {
     const folders = [
       ...new Set(
@@ -906,7 +915,8 @@ export class LocalBrainImport {
               entries.filter((entry) => entry.isDirectory()).map(({ name }) => name),
             )
             .catch((error: unknown) => {
-              if (isMissingPathError(error) || this.#walkSkips(diskPath)) return undefined;
+              if (isMissingPathError(error) || unreadableCode(error, diskPath) !== undefined)
+                return undefined;
               throw error;
             }),
         );

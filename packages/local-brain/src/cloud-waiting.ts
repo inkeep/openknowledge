@@ -113,6 +113,8 @@ function causeOfHeldName(held: HeldName): CloudConvertWaitingCause {
       return 'not-a-file';
     case 'name-clash':
       return 'refused-name';
+    case 'unreadable':
+      return 'file-unavailable';
     default:
       held.hazard satisfies LocalDiskNameHazard;
       return 'unportable-name';
@@ -149,7 +151,10 @@ const PASS_FINDINGS = {
   unreadable: (pass) => (pass.unreadable ?? []).map((path) => ({ cause: 'not-utf8', path })),
   heldNames: (pass, context) =>
     (pass.heldNames ?? [])
-      .filter((held) => held.kind !== 'file' && !context.tolerate(held.relPath))
+      .filter(
+        (held) =>
+          held.kind !== 'file' && (held.hazard === 'file-type' || !context.tolerate(held.relPath)),
+      )
       .map((held) => ({ cause: causeOfHeldName(held), path: held.relPath })),
   refusedLinks: (pass) => (pass.refusedLinks ?? []).map((path) => ({ cause: 'symlink', path })),
   fenced: none,

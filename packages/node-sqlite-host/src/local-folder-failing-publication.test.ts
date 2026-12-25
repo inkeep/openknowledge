@@ -205,8 +205,9 @@ test('a page whose file stays busy is held with its error while an editor edit t
   expect(held.projection.failedPublications).toEqual([
     expect.objectContaining({ relPath: 'a.md', code: 'EBUSY' }),
   ]);
-  await expect(files.withFilesSettled(async () => 'ran')).rejects.toThrow(
-    'Local files have unresolved changes (files and folders OpenKnowledge could not write, retried on every pass: a.md (EBUSY: resource busy or locked))',
+  expect(await files.withFilesSettled(async () => 'ran')).toBe('ran');
+  await expect(files.flushDocument(storedDocumentPath('a.md'))).rejects.toThrow(
+    'Local document a.md is held (files and folders OpenKnowledge could not write, retried on every pass: a.md (EBUSY: resource busy or locked))',
   );
   expect(await onDisk(pageA)).toBe('# A\n\nBase A.\n');
 
@@ -558,9 +559,7 @@ test.each(['EBUSY', 'EPERM'] as const)(
       expect(await onDisk(pageA)).toBe('# A\n\nBase A.\n');
       expect(await livePageNames(host)).toEqual(['b.md']);
     }
-    await expect(files.withFilesSettled(async () => 'ran')).rejects.toThrow(
-      `Local files have unresolved changes (files and folders OpenKnowledge could not write, retried on every pass: a.md (${code}: ${busy.details[code]}))`,
-    );
+    expect(await files.withFilesSettled(async () => 'ran')).toBe('ran');
 
     releaseBusy();
     const removed = await files.reconcile();

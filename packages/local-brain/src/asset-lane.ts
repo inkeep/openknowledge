@@ -26,7 +26,7 @@ import type {
 import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/brain-storage';
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { isRoutablePath, type StoredFileVerdict, storedFileVerdict } from './cloud-scan.ts';
-import { documentPathOfFile, lexicalDocClass } from './document-class.ts';
+import { documentPathOfFile, lexicalDocClass, READ_WITHOUT_WAITING } from './document-class.ts';
 import { GitTransitionDuringPass } from './git-fence.ts';
 import { noMoves, type RewriteMovedReferences } from './moved-references.ts';
 import { recordFoldersHolding } from './namespace-intake.ts';
@@ -260,7 +260,7 @@ async function digestOf(
   size: number,
   signal?: AbortSignal,
 ): Promise<{ readonly sha256: string; readonly byteLength: number }> {
-  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const handle = await open(path, READ_WITHOUT_WAITING);
   try {
     const hash = createHash('sha256');
     let byteLength = 0;

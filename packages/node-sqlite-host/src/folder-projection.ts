@@ -177,7 +177,7 @@ export function createFolderProjection(options: {
       if (was === undefined) return false;
       log.info(
         { outcome: 'projection-released', lateCallers },
-        'No document is held back from disk any more',
+        'No document is held back from disk any more, except where a file or folder cannot be read',
       );
       return true;
     }

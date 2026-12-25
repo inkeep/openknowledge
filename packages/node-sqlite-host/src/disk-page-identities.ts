@@ -1,8 +1,8 @@
-import { type BigIntStats, constants, lstatSync } from 'node:fs';
+import { type BigIntStats, lstatSync } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type DocumentPath, isDocumentOverOpenByteLimit } from '@inkeep/openknowledge-core';
-import { fileSignature } from '@inkeep/openknowledge-local-brain';
+import { fileSignature, READ_WITHOUT_WAITING } from '@inkeep/openknowledge-local-brain';
 import {
   extractPageIcon,
   extractPageTitle,
@@ -11,7 +11,6 @@ import {
 
 const DISK_READ_CONCURRENCY = 64;
 const LARGE_PAGE_READ_CONCURRENCY = 16;
-const READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
 export interface DiskPageIdentity {
   readonly title: string;
@@ -32,7 +31,7 @@ async function readIdentity(
   path: string,
   documentPath: string,
 ): Promise<IdentitySample | undefined> {
-  const handle = await open(path, READ_FLAGS);
+  const handle = await open(path, READ_WITHOUT_WAITING);
   try {
     const stats = await handle.stat({ bigint: true });
     if (!readable(stats)) return undefined;

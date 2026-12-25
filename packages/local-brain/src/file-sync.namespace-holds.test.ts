@@ -1679,7 +1679,7 @@ test('a page held on a path that is not the folder it needs is logged as waiting
   ).toEqual([
     [
       { outcome: 'held-page-paths', heldPathCount: 1, paths: ['sub'] },
-      "A page's save is waiting on a path that is not the file or folder it needs; renaming or removing what is there releases the page",
+      'What is at this path is not the file or folder a page needs, so no page is read from it or saved to it; renaming or removing it releases the path',
     ],
   ]);
 });

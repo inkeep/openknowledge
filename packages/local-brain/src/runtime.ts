@@ -91,7 +91,6 @@ export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   readonly holdIntake?: (relPath: string) => boolean;
   readonly attributeChange?: AttributeDiskChange;
   readonly holdDocument?: (docId: string) => boolean;
-  readonly holdUnreadableDocuments?: boolean;
   readonly observeResidentPublish?: (
     path: DocumentPath,
     document: Y.Doc,
@@ -351,9 +350,6 @@ export async function openLocalBrainRuntime(
         : { attributeChange: options.attributeChange }),
       ...(options.holdDocument === undefined ? {} : { holdDocument: options.holdDocument }),
       stageFileContents: options.allowConverting === true,
-      ...(options.holdUnreadableDocuments === undefined
-        ? {}
-        : { holdUnreadableDocuments: options.holdUnreadableDocuments }),
       syncTrashDir: localSyncTrashDir(brain.stateDirectory),
       managedCopies,
       rewriteReferences,

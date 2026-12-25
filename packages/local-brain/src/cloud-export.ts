@@ -222,7 +222,6 @@ export async function exportLocalBrainForCloud<Batch, Bytes>(
     allowConverting: true,
     ...(options.conversionOwner ? { conversionOwner: options.conversionOwner } : {}),
     holdDocument: (docId) => held.has(docId),
-    holdUnreadableDocuments: true,
     resident: async () => undefined,
     invalidateResident: async () => undefined,
     onError: (error) => failures.push(error),

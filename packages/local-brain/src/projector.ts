@@ -137,7 +137,13 @@ export type HeldName = {
       readonly clashesWith?: undefined;
     }
   | {
-      readonly hazard: Exclude<HeldEntryReason, 'name-clash'>;
+      readonly hazard: Exclude<HeldEntryReason, 'name-clash' | 'file-type' | 'unreadable'>;
+      readonly atNewPath?: undefined;
+      readonly clashesWith?: undefined;
+    }
+  | {
+      readonly hazard: 'unreadable';
+      readonly code: string;
       readonly atNewPath?: undefined;
       readonly clashesWith?: undefined;
     }
@@ -598,10 +604,11 @@ export class LocalProjector {
     const heldByName = (relPath: string, kind: HeldEntryKind): boolean => {
       const held = localDiskNameHold(relPath, this.#nameRules);
       if (held === null) return false;
-      heldNames.set(held.relPath, {
-        ...held,
-        kind: held.relPath === relPath ? kind : 'folder',
-      });
+      if (kind !== 'file' || !heldNames.has(held.relPath))
+        heldNames.set(held.relPath, {
+          ...held,
+          kind: kind === 'file' || held.relPath === relPath ? kind : 'folder',
+        });
       return true;
     };
     const skip = (relPath: string) =>

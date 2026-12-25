@@ -1,8 +1,10 @@
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { lstat, open, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { BrainDb } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import type { PageText } from './cloud-database.ts';
+import { passesLink } from './cloud-scan.ts';
 import type { PageFileObservation, PageFileOnDisk } from './cloud-waiting.ts';
+import { READ_WITHOUT_WAITING } from './document-class.ts';
 
 function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
@@ -21,27 +23,31 @@ async function namesIn(
 }
 
 async function onDiskAt(
-  path: string,
+  folder: string,
+  relPath: string,
   source: string,
   listings: Map<string, Promise<ReadonlySet<string>>>,
 ): Promise<
   | Exclude<PageFileOnDisk, { kind: 'file' }>
   | { kind: 'file'; content: 'same' | 'different' | 'not-utf8'; bytes: Uint8Array }
 > {
+  const path = join(folder, relPath);
   let stat: Awaited<ReturnType<typeof lstat>>;
   try {
+    if (await passesLink(folder, relPath)) return { kind: 'symlink' };
     stat = await lstat(path);
   } catch (error) {
     const code = errorCode(error);
     return code === 'ENOENT' || code === 'ENOTDIR' ? { kind: 'missing' } : { kind: 'unavailable' };
   }
-  if (stat.isSymbolicLink()) return { kind: 'symlink' };
   if (!stat.isFile()) return { kind: 'other' };
   let bytes: Uint8Array;
   try {
     if (!(await namesIn(listings, dirname(path))).has(basename(path).normalize('NFC')))
       return { kind: 'misspelled' };
-    bytes = new Uint8Array(await readFile(path));
+    await using file = await open(path, READ_WITHOUT_WAITING);
+    if (!(await file.stat()).isFile()) return { kind: 'other' };
+    bytes = new Uint8Array(await file.readFile());
   } catch {
     return { kind: 'unreadable' };
   }
@@ -65,7 +71,7 @@ export function pageFileReader(folder: string, mapped: ReadonlyMap<string, strin
     const atMapping =
       mappedPath !== undefined && mappedPath.normalize('NFC') === doc.path.normalize('NFC');
     const path = atMapping ? mappedPath : doc.path;
-    const file = await onDiskAt(join(folder, path), source, listings);
+    const file = await onDiskAt(folder, path, source, listings);
     const observation: PageFileObservation = {
       docId: doc.docId,
       path,

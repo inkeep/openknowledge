@@ -32,7 +32,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
           ? new Error().stack?.split('\n')[2]?.trimStart()
           : undefined;
       const entries = await Reflect.apply(read, receiver, args);
-      if (armed && rootRead.armed === armed && caller?.startsWith('at walkFolder (')) {
+      if (armed && rootRead.armed === armed && caller?.startsWith('at listFolder (')) {
         delete rootRead.armed;
         armed.afterRead(entries);
       }

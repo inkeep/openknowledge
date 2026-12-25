@@ -67,8 +67,11 @@ export function decodesStrictly(decoder: TextDecoder, bytes?: Uint8Array): boole
   }
 }
 
+export const READ_WITHOUT_WAITING =
+  constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
 export async function fileHoldsDocumentBytes(absPath: string, relPath: string): Promise<boolean> {
-  const handle = await open(absPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const handle = await open(absPath, READ_WITHOUT_WAITING);
   try {
     const docClass = importedDocClassForFile(relPath, (await handle.stat()).size);
     const chunk = new Uint8Array(DOCUMENT_READ_CHUNK_BYTES);

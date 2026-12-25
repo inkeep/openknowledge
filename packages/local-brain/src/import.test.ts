@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   chmod,
@@ -872,6 +873,55 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     expect(
       (await db.query("SELECT name FROM docs WHERE deleted_at IS NULL AND name = 'a.md'")).rows,
     ).toEqual([{ name: 'a.md' }]);
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a resumed import keeps the pages it has already taken in whose files can no longer be read',
+  async () => {
+    await mkdir(join(folder, 'closed', 'deep'), { recursive: true });
+    await writeFile(join(folder, 'closed', 'in.md'), '# In\n');
+    await writeFile(join(folder, 'closed', 'deep', 'under.md'), '# Under\n');
+    await writeFile(join(folder, 'a.md'), '# a\n');
+    await writeFile(join(folder, 'b.md'), '# b\n');
+    await writeFile(join(folder, 'pipe.md'), '# Pipe\n');
+    await importer.stage();
+    await rm(join(folder, 'b.md'));
+    await rm(join(folder, 'pipe.md'));
+    execFileSync('mkfifo', [join(folder, 'pipe.md')]);
+    await chmod(join(folder, 'closed'), 0o000);
+    try {
+      await importer.stage();
+      await importer.activate();
+    } finally {
+      await chmod(join(folder, 'closed'), 0o755);
+    }
+    expect(
+      (await db.query('SELECT name FROM docs WHERE deleted_at IS NULL ORDER BY name')).rows,
+    ).toEqual([{ name: 'a.md' }, { name: 'in.md' }, { name: 'pipe.md' }, { name: 'under.md' }]);
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a page kept from an earlier attempt because its file can no longer be read has its stored copy checked, so a corrupt copy fails the import',
+  async () => {
+    await writeFile(join(folder, 'closed.md'), '# Closed\n');
+    await writeFile(join(folder, 'a.md'), '# a\n');
+    await importer.stage();
+    await importer.verify();
+    await db.query(
+      "UPDATE base_content SET base_bytes = CAST('tampered' AS BLOB) WHERE doc_id = (SELECT doc_id FROM local_import_files WHERE rel_path = 'closed.md')",
+    );
+    await chmod(join(folder, 'closed.md'), 0o000);
+    try {
+      await importer.stage();
+      await expect(importer.activate()).rejects.toMatchObject({
+        failures: [{ file: 'closed.md', mismatch: 'stored-copy' }],
+        failureCount: 1,
+      });
+    } finally {
+      await chmod(join(folder, 'closed.md'), 0o644);
+    }
   },
 );
 

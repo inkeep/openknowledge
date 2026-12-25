@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import {
+  chmod,
   cp,
+  link,
   mkdir,
   mkdtemp,
   readdir,
@@ -10,6 +12,7 @@ import {
   rename,
   rm,
   symlink,
+  truncate,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -346,6 +349,134 @@ test('an unavailable folder keeps its backup and database untouched until it com
   await rename(moved, folder);
   expect((await open()).projectId).toBe(old.projectId);
 });
+
+const cannotDeny = process.platform === 'win32' || process.getuid?.() === 0;
+
+test.skipIf(cannotDeny).each([
+  {
+    what: 'a page cannot be read',
+    files: ['shut.md', 'other.md'],
+    unread: 'shut.md',
+    page: 'shut.md',
+  },
+  {
+    what: 'a page is in a closed folder',
+    files: ['shut/in.md', 'other.md'],
+    unread: 'shut',
+    page: 'shut/in.md',
+  },
+  {
+    what: 'a page is in a folder that may be entered but not listed',
+    files: ['shut/in.md', 'other.md'],
+    unread: 'shut',
+    mode: 0o311,
+    page: 'shut/in.md',
+  },
+  {
+    what: 'a page got a new name under which it cannot be read',
+    files: ['old.md', 'other.md'],
+    renamed: ['old.md', 'new.md'],
+    unread: 'new.md',
+    page: 'old.md',
+  },
+  {
+    what: 'a page was moved into a closed folder and a link stands at its old name',
+    files: ['old.md', 'other.md'],
+    renamed: ['old.md', 'shut/old.md'],
+    linked: true,
+    unread: 'shut',
+    page: 'old.md',
+  },
+  {
+    what: 'every page is in a closed folder',
+    files: ['shut/in.md'],
+    unread: 'shut',
+    page: 'shut/in.md',
+  },
+  {
+    what: 'the only page is a text file that cannot be read',
+    files: ['notes.txt'],
+    unread: 'notes.txt',
+    page: 'notes.txt',
+  },
+])(
+  'a rebuild waits when $what, names the page and what cannot be read, and keeps the old brain until it can',
+  async ({ files, renamed: [from, to] = [], linked, unread, mode = 0o000, page }) => {
+    await rm(join(folder, 'note.md'));
+    for (const file of files) {
+      await mkdir(dirname(join(folder, file)), { recursive: true });
+      await writeFile(join(folder, file), `# ${file}\n`);
+    }
+    const { old } = await beforeSquash();
+    const before = await readFile(old.db.file);
+    if (from !== undefined && to !== undefined) {
+      await mkdir(dirname(join(folder, to)), { recursive: true });
+      await rename(join(folder, from), join(folder, to));
+      if (linked) await symlink(join(folder, to), join(folder, from));
+    }
+    await chmod(join(folder, unread), mode);
+    try {
+      await expect(open()).rejects.toMatchObject({
+        code: 'brain-rebuild-deferred',
+        message: `OpenKnowledge did not rebuild the brain. A rebuild would drop ${page}, which may be in something OpenKnowledge cannot read. Make ${unread} readable. Then open the folder again. Your files and the existing brain are unchanged.`,
+      });
+      expect(await readFile(old.db.file)).toEqual(before);
+    } finally {
+      await chmod(join(folder, unread), 0o700);
+    }
+    const rebuilt = await open();
+    expect(rebuilt.projectId).toBe(old.projectId);
+    expect((await rebuilt.db.query('SELECT 1 FROM docs')).rows).toHaveLength(files.length);
+  },
+);
+
+test.skipIf(process.platform !== 'linux')(
+  'a rebuild that waits asks to make readable only what can be, and says what is wrong with the rest',
+  async () => {
+    for (const name of ['gone.md', 'piped.md']) await writeFile(join(folder, name), '# Page\n');
+    await beforeSquash();
+    for (const name of ['gone.md', 'piped.md']) await rm(join(folder, name));
+    execFileSync('mkfifo', [join(folder, 'piped.md')]);
+    const oldEncoding = Buffer.concat([
+      Buffer.from(`${folder}/`),
+      Buffer.from('caf\xe9', 'latin1'),
+    ]);
+    await mkdir(oldEncoding);
+    await writeFile(join(folder, 'huge.md'), '');
+    await truncate(join(folder, 'huge.md'), 2 ** 31);
+    await expect(open()).rejects.toThrow(
+      'A rebuild would drop gone.md and piped.md, which may be in something OpenKnowledge cannot read. Fix caf\uFFFD (its name cannot be decoded), huge.md (too large), and piped.md (not a normal file). Then open the folder again.',
+    );
+  },
+);
+
+test.skipIf(cannotDeny)(
+  'a closed folder holds up no rebuild for a page that is in the trash, or whose file is there and left out on purpose',
+  async () => {
+    const leftOut = ['gone.md', 'excluded.md', 'private/in.md', 'linked.md'];
+    await mkdir(join(folder, 'private'));
+    for (const name of leftOut) await writeFile(join(folder, name), '# Page\n');
+    const { old } = await beforeSquash();
+    await writeFile(join(folder, '.gitignore'), 'excluded.md\nprivate/\n');
+    await chmod(join(folder, 'private'), 0o000);
+    await link(join(folder, 'linked.md'), join(stateRoot, 'linked.md'));
+    const trashing = openNodeSqliteDb(old.db.file, { fileMustExist: true });
+    await trashing.query("UPDATE docs SET deleted_at = 1 WHERE name = 'gone.md'");
+    trashing.close();
+    await rm(join(folder, 'gone.md'));
+    await mkdir(join(folder, 'lost+found'), { mode: 0o000 });
+    try {
+      const rebuilt = await open();
+      expect(rebuilt.projectId).toBe(old.projectId);
+      expect((await rebuilt.db.query('SELECT name FROM docs ORDER BY name')).rows).toEqual([
+        { name: '.gitignore' },
+        { name: 'note.md' },
+      ]);
+    } finally {
+      for (const name of ['lost+found', 'private']) await chmod(join(folder, name), 0o700);
+    }
+  },
+);
 
 test('a Git operation starting before publication keeps the old brain and allows retry', async () => {
   initTestGitRepository(folder);

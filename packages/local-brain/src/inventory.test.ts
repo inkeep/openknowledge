@@ -9,6 +9,7 @@ import {
   rename,
   rm,
   symlink,
+  truncate,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -322,9 +323,12 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     }
   },
 );
-test.skipIf(process.platform === 'win32')(
-  'a document replaced by a symlink after the directory listing reads as a changed inventory, not a raw ELOOP',
-  async () => {
+test.skipIf(process.platform === 'win32').each([
+  { by: 'a symlink', replace: (path: string) => symlinkSync('target.md', path) },
+  { by: 'a named pipe', replace: (path: string) => execFileSync('mkfifo', [path]) },
+])(
+  'a document replaced by $by after the directory listing reads as a changed inventory, neither a raw error nor a wait',
+  async ({ replace }) => {
     await writeFile(join(folder, 'a.md'), 'a');
     await writeFile(join(folder, 'target.md'), 'target');
     const walk = inventoryImportedDocs(await identifyRoot(folder), {
@@ -332,7 +336,7 @@ test.skipIf(process.platform === 'win32')(
       isExcluded: (relPath: string) => {
         if (relPath === 'a.md') {
           rmSync(join(folder, 'a.md'));
-          symlinkSync('target.md', join(folder, 'a.md'));
+          replace(join(folder, 'a.md'));
         }
         return filter.isExcluded(relPath);
       },
@@ -486,16 +490,32 @@ test('later documents are read while an earlier one is still being read, and eve
   expect(events).toEqual(['hard-link a.md', 'device-name aux.md', 'hard-link b.md', 'yield c.md']);
 });
 
-test.skipIf(process.platform === 'win32')(
-  'a walk that refuses an entry yields every document before it first',
-  async () => {
-    await writeFile(join(folder, 'a.md'), 'a');
-    execFileSync('mkfifo', [join(folder, 'b.md')]);
-    const walk = inventoryImportedDocs(await identifyRoot(folder), filter);
-    expect((await walk.next()).value?.relPath).toBe('a.md');
-    await expect(walk.next()).rejects.toThrow('Import refuses a non-regular document: b.md');
-  },
-);
+test('a walk that stops at an entry yields every document before it first', async () => {
+  await writeFile(join(folder, 'a.md'), 'a');
+  await writeFile(join(folder, 'b.md'), 'b');
+  await link(join(folder, 'b.md'), join(folder, 'c.md'));
+  const walk = inventoryImportedDocs(await identifyRoot(folder), filter, {
+    holdAlias: () => Promise.reject(new Error('the walk stops here')),
+  });
+  expect((await walk.next()).value?.relPath).toBe('a.md');
+  await expect(walk.next()).rejects.toThrow('the walk stops here');
+});
+
+test('a text file too large to read is passed over and named', async () => {
+  await writeFile(join(folder, 'a.md'), 'a');
+  await writeFile(join(folder, 'huge.csv'), '');
+  await truncate(join(folder, 'huge.csv'), 2 * 1024 ** 3 + 1);
+  const root = await identifyRoot(folder);
+  const held: unknown[] = [];
+  const found: string[] = [];
+  for await (const file of inventoryImportedDocs(root, filter, {
+    onHeldName: (relPath, hazard, entry) => held.push([relPath, hazard, entry.unreadable?.code]),
+  }))
+    found.push(file.relPath);
+  expect(found).toEqual(['a.md']);
+  expect(held).toEqual([['huge.csv', 'unreadable', 'EFBIG']]);
+  expect(await countImportedDocs(root, filter)).toBe(1);
+});
 
 test('a document the caller has taken is not kept alive while the walk reads the rest of its folder', async () => {
   for (const name of ['a.md', 'b.md', 'c.md']) await writeFile(join(folder, name), name);

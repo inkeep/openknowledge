@@ -134,6 +134,7 @@ export function inspectLocalRebuild(
       readonly reason: 'migration-squash';
       readonly schemaVersion: number;
       readonly branchLock: string | undefined;
+      readonly pageFiles: readonly string[];
     }
   | { readonly reason: 'corruption'; readonly cause: unknown; readonly schemaVersion?: number }
   | undefined {
@@ -151,7 +152,20 @@ export function inspectLocalRebuild(
           )
           .get()?.lock_json
       : undefined;
-    return { reason: 'migration-squash', schemaVersion: schema.retiredVersion, branchLock };
+    const pageFiles = tableExists(db, 'doc_mapping')
+      ? db
+          .prepare<[], { rel_path: string }>(
+            'SELECT rel_path FROM doc_mapping JOIN docs USING (doc_id) WHERE deleted_at IS NULL',
+          )
+          .all()
+          .map((row) => row.rel_path)
+      : [];
+    return {
+      reason: 'migration-squash',
+      schemaVersion: schema.retiredVersion,
+      branchLock,
+      pageFiles,
+    };
   } catch (error) {
     if (isCorruptDatabase(error))
       return schemaVersion === undefined

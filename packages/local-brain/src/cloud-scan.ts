@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
 import { lstat, open, readdir, readFile, realpath } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import {
@@ -49,8 +48,8 @@ import {
 } from '@inkeep/openknowledge-server';
 import { assetContentTypeForPath } from '@inkeep/openknowledge-server/asset-serving';
 import { parseImportedAssetPath } from '@inkeep/openknowledge-sqlite-storage/brain-import/assets';
-import { fileHoldsDocumentBytes, lexicalDocClass } from './document-class.ts';
-import { isDeniedRead } from './inventory.ts';
+import { fileHoldsDocumentBytes, lexicalDocClass, READ_WITHOUT_WAITING } from './document-class.ts';
+import { unreadableCode } from './inventory.ts';
 
 const PATH_SAMPLE_LIMIT = 5;
 
@@ -80,9 +79,9 @@ export interface FolderScan {
 
 async function bytesUnlessDenied(path: string): Promise<Uint8Array | null> {
   try {
-    return await readFile(path);
+    return await readFile(path, { flag: READ_WITHOUT_WAITING });
   } catch (error) {
-    if (isDeniedRead(error)) return null;
+    if (unreadableCode(error, path) !== undefined) return null;
     throw error;
   }
 }
@@ -202,7 +201,7 @@ export function findCloudNameCollisions(files: {
 }
 
 async function readHead(path: string): Promise<Uint8Array> {
-  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const handle = await open(path, READ_WITHOUT_WAITING);
   try {
     const head = new Uint8Array(ASSET_CLASS_PROBE_BYTES);
     const { bytesRead } = await handle.read(head, 0, head.byteLength, 0);
@@ -230,7 +229,13 @@ export async function scanFolderForCloud(
   };
   const pending = [''];
   for (let parent = pending.pop(); parent !== undefined; parent = pending.pop()) {
-    const entries = await readdir(join(root, parent), { withFileTypes: true });
+    const entries = await readdir(join(root, parent), { withFileTypes: true }).catch(
+      (error: unknown) => {
+        if (parent === '' || unreadableCode(error, parent) === undefined) throw error;
+        unavailableDocuments.push(parent);
+        return [];
+      },
+    );
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       const relPath = parent ? `${parent}/${entry.name}` : entry.name;
       if (entry.isSymbolicLink()) continue;
@@ -296,6 +301,15 @@ export async function pageFilesOffTheFileLane(
   return { nonUtf8: nonUtf8.sort(), unavailable: unavailable.sort() };
 }
 
+export async function passesLink(folder: string, relPath: string): Promise<boolean> {
+  let path = folder;
+  for (const name of relPath.split('/')) {
+    path = join(path, name);
+    if ((await lstat(path)).isSymbolicLink()) return true;
+  }
+  return false;
+}
+
 export async function describeAttachments(
   folder: string,
   attachments: readonly { readonly relPath: string }[],
@@ -306,8 +320,9 @@ export async function describeAttachments(
   const imported: CloudExportAttachment[] = [];
   const folderSync: CloudFolderSyncFile[] = [];
   for (const attachment of attachments) {
+    if (await passesLink(root, attachment.relPath)) continue;
     const absPath = join(root, attachment.relPath);
-    const handle = await open(absPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const handle = await open(absPath, READ_WITHOUT_WAITING);
     try {
       const stat = await handle.stat();
       if (!stat.isFile()) continue;

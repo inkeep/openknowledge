@@ -10,6 +10,7 @@ import {
   type FolderIdentity,
   holdsRecordedFolder,
 } from './folder-identity.ts';
+import { unreadableCode } from './inventory.ts';
 import {
   FolderContentStillMoving,
   FolderRenameConflict,
@@ -85,14 +86,18 @@ export function leavesOldFolder(
   );
 }
 
-export function replacedFolder(root: string, relPath: string, expected: FolderIdentity): boolean {
-  let observed: FolderIdentity | undefined;
+function observedFolder(root: string, relPath: string): FolderIdentity | undefined {
   try {
-    observed = folderIdentityAt(root, resolveFolderTarget(root, relPath));
+    return folderIdentityAt(root, resolveFolderTarget(root, relPath));
   } catch (error) {
-    if (error instanceof FolderAliasError) return false;
+    if (error instanceof FolderAliasError || unreadableCode(error, relPath) !== undefined)
+      return undefined;
     throw error;
   }
+}
+
+export function replacedFolder(root: string, relPath: string, expected: FolderIdentity): boolean {
+  const observed = observedFolder(root, relPath);
   return observed !== undefined && !holdsRecordedFolder(observed, expected);
 }
 
@@ -141,19 +146,20 @@ function folderStat(path: string): BigIntStats | undefined {
   }
 }
 
+function cannotLookAt(error: unknown, relPath: string): boolean {
+  return (
+    (error as NodeJS.ErrnoException).syscall === 'lstat' &&
+    unreadableCode(error, relPath) !== undefined
+  );
+}
+
 function folderIdentityAt(root: string, path: string): FolderIdentity | undefined {
   const stat = folderStat(path);
   return stat && brainFolderIdentity(stat, root);
 }
 
 export function folderIdentityToRecord(root: string, relPath: string): FolderIdentity | undefined {
-  if (!projectablePath(relPath)) return undefined;
-  try {
-    return folderIdentityAt(root, resolveFolderTarget(root, relPath));
-  } catch (error) {
-    if (error instanceof FolderAliasError) return undefined;
-    throw error;
-  }
+  return projectablePath(relPath) ? observedFolder(root, relPath) : undefined;
 }
 
 export interface ProjectedFolderRecord {
@@ -810,6 +816,7 @@ export class LocalFolderProjector {
         await this.projectFolder(holds, state, verify, folder);
         this.failures.forget(folder.folder_id);
       } catch (error) {
+        if (cannotLookAt(error, folder.path)) continue;
         const failed = await this.failures.record(folder.folder_id, folder.path, error);
         this.holdFailed(holds, state, folder, failed, true);
       }
@@ -821,8 +828,15 @@ export class LocalFolderProjector {
       );
       removed.sort((a, b) => b.rel_path.length - a.rel_path.length);
       for (const mapping of removed) {
-        const target = this.targetBesideLinks(mapping.rel_path);
-        const identity = target === undefined ? undefined : this.identity(target);
+        let target: string | undefined;
+        let identity: FolderIdentity | undefined;
+        try {
+          target = this.targetBesideLinks(mapping.rel_path);
+          identity = target === undefined ? undefined : this.identity(target);
+        } catch (error) {
+          if (cannotLookAt(error, mapping.rel_path)) continue;
+          throw error;
+        }
         if (target !== undefined && identity) {
           const reclaimed = await this.claimedByLiveFolder(state.binding.brain_id, [
             mapping.rel_path,

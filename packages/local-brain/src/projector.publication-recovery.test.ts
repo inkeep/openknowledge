@@ -4122,10 +4122,9 @@ test.each([
       heldKind: 'file',
       cause: `OpenKnowledge cannot write note.md (${message}) until it changes on disk: ${change}`,
     });
-    expect(
-      await sync.withFilesSettled(async () => 'ran').catch((error: Error) => error.message),
-    ).toBe(
-      `Local files have unresolved changes (files and folders OpenKnowledge cannot write until they change on disk: note.md (${message}; ${short}))`,
+    expect(await sync.withFilesSettled(async () => 'ran')).toBe('ran');
+    await expect(sync.flushDocument(storedDocumentPath('note.md'))).rejects.toThrow(
+      `Local document note.md is held (files and folders OpenKnowledge cannot write until they change on disk: note.md (${message}; ${short}))`,
     );
 
     failing = false;

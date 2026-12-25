@@ -25,6 +25,7 @@ type AgentWritePathHazard =
   | 'file-type'
   | 'outside-file'
   | 'held-unreadable'
+  | 'unreadable'
   | 'folder-moved-aside'
   | 'publication-failed'
   | LocalDiskNameHazard;

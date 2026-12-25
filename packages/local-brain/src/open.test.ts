@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   chmod,
@@ -227,20 +226,24 @@ test('an in-place skill that appears on disk changes content exclusion once, whe
   expect(changes).toHaveBeenCalledTimes(1);
 });
 
-test.skipIf(process.platform === 'win32')(
-  'rejected import leaves no folder locator and resumes the original central staging database',
-  async () => {
-    await writeFile(join(folder, 'Note.md'), 'one');
-    execFileSync('mkfifo', [join(folder, 'note.mdx')]);
-    await expect(open()).rejects.toThrow('non-regular document');
-    await expect(readFile(join(brainLockDir(folder), 'brain.json'))).rejects.toThrow();
-    const before = await readdir(join(stateRoot, 'brains'));
-    expect(before).toHaveLength(1);
-    await rm(join(folder, 'note.mdx'));
-    const brain = await open();
-    expect(brain.projectId).toBe(before[0]);
-  },
-);
+test('rejected import leaves no folder locator and resumes the original central staging database', async () => {
+  await writeFile(join(folder, 'Note.md'), 'one');
+  await expect(
+    openLocalBrain({
+      projectDir: folder,
+      folder,
+      stateRoot,
+      onImportProgress: ({ phase }) => {
+        if (phase === 'importing') throw new Error('stopped while importing');
+      },
+    }),
+  ).rejects.toThrow('stopped while importing');
+  await expect(readFile(join(brainLockDir(folder), 'brain.json'))).rejects.toThrow();
+  const before = await readdir(join(stateRoot, 'brains'));
+  expect(before).toHaveLength(1);
+  const brain = await open();
+  expect(brain.projectId).toBe(before[0]);
+});
 
 test('a missing database behind an activated locator is never replaced', async () => {
   await writeFile(join(folder, 'note.md'), 'retained');

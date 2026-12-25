@@ -46,6 +46,7 @@ test('a squashed build recognizes the complete previous ledger and reads its sav
     reason: 'migration-squash',
     schemaVersion: preSquashLedger.at(-1)?.[0],
     branchLock: '{"branch":"main"}',
+    pageFiles: [],
   });
 });
 
@@ -56,6 +57,7 @@ test('does not use a different binding’s Git lock when the active folder has n
     reason: 'migration-squash',
     schemaVersion: preSquashLedger.at(-1)?.[0],
     branchLock: undefined,
+    pageFiles: [],
   });
 });
 

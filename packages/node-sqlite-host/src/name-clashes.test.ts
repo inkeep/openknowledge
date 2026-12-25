@@ -111,9 +111,7 @@ test.skipIf(!caseSensitive)(
       expect(idOf(host, storedDocumentPath(path)), path).toBeUndefined();
     expect(idOf(host, storedDocumentPath('welcome.md'))).toBeDefined();
     expect(idOf(host, storedDocumentPath('kept/page.md'))).toBeDefined();
-    await expect(host.localBrain.files.withFilesSettled(async () => 'ran')).rejects.toThrow(
-      "names that differ from another's only by letter case or Unicode form, held until one is renamed: Notes.md (clashes with notes.md), notes.md (clashes with Notes.md); files with more than one hard link, held until the extra links are removed: linked-too.md, linked.md",
-    );
+    expect(await host.localBrain.files.withFilesSettled(async () => 'ran')).toBe('ran');
 
     await rename(join(folder, 'notes.md'), join(folder, 'other.md'));
     await rm(join(folder, 'linked-too.md'));
@@ -173,10 +171,6 @@ test.skipIf(!unicodeDistinct)(
         clashesWith: `\u65e5\u672c/${NFD}.md`,
       },
     ]);
-    await expect(host.localBrain.files.withFilesSettled(async () => 'ran')).rejects.toThrow(
-      '\u65e5\u672c/Cafe\\u0301.md (clashes with \u65e5\u672c/Caf\\u00e9.md), \u65e5\u672c/Caf\\u00e9.md (clashes with \u65e5\u672c/Cafe\\u0301.md)',
-    );
-
     await rename(
       join(folder, '\u65e5\u672c', `${NFD}.md`),
       join(folder, '\u65e5\u672c', 'cafe.md'),
@@ -184,6 +178,14 @@ test.skipIf(!unicodeDistinct)(
     expect((await host.localBrain.files.reconcile()).heldNames).toBeUndefined();
     expect(idOf(host, storedDocumentPath(`\u65e5\u672c/${NFC}.md`))).toBeDefined();
     expect(idOf(host, storedDocumentPath('\u65e5\u672c/cafe.md'))).toBeDefined();
+
+    await rename(
+      join(folder, '\u65e5\u672c', 'cafe.md'),
+      join(folder, '\u65e5\u672c', `${NFD}.md`),
+    );
+    await expect(host.localBrain.files.withFilesSettled(async () => 'ran')).rejects.toThrow(
+      "names that differ from another's only by letter case or Unicode form, held until one is renamed: \u65e5\u672c/Cafe\\u0301.md (clashes with \u65e5\u672c/Caf\\u00e9.md)",
+    );
   },
 );
 
@@ -245,7 +247,8 @@ test('a stored page given a second hard link while the host runs keeps its id an
   ]);
   expect(idOf(host, storedDocumentPath('note.md'))).toBe(note);
   expect(await readFile(join(folder, 'note.md'), 'utf8')).toBe('# note.md\n');
-  await expect(host.localBrain.files.withFilesSettled(async () => 'ran')).rejects.toThrow(
+  expect(await host.localBrain.files.withFilesSettled(async () => 'ran')).toBe('ran');
+  await expect(host.localBrain.files.flushDocuments([note ?? ''])).rejects.toThrow(
     'files with more than one hard link, held until the extra links are removed: note-copy.md, note.md',
   );
 

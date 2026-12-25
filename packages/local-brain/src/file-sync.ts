@@ -131,6 +131,7 @@ import {
   type ImportedFile,
   InventoryChangedError,
   type InventoryFilter,
+  type InventoryHeldName,
   InventoryNames,
   type InventoryReuse,
   inventoryImportedDocBatches,
@@ -226,7 +227,6 @@ export interface LocalFileSyncOptions {
   ) => Promise<boolean>;
   readonly holdIntake?: (relPath: string) => boolean;
   readonly holdDocument?: (docId: string) => boolean;
-  readonly holdUnreadableDocuments?: boolean;
   readonly stageFileContents?: boolean;
   readonly syncTrashDir?: string;
   readonly managedCopies?: ManagedCopyPaths;
@@ -427,6 +427,15 @@ function saveHeldBy(hold: PathHold): PathHeldSettle | WriteErrorSettle {
     heldKind: hold.kind === 'folder' ? 'folder' : 'file',
     cause: describeHeldPath(hold),
   };
+}
+
+function heldNameOf(...[relPath, hazard, entry]: InventoryHeldName): HeldName {
+  if (hazard === 'name-clash')
+    return { relPath, hazard, kind: entry.kind, clashesWith: entry.clashesWith };
+  if (hazard === 'unreadable')
+    return { relPath, hazard, kind: entry.kind, code: entry.unreadable.code };
+  if (hazard === 'file-type') return { relPath, hazard, kind: entry.kind };
+  return { relPath, hazard, kind: entry.kind };
 }
 
 function heldPathKindOf(hold: PathHold): HeldPathKind {
@@ -673,29 +682,6 @@ export class LocalFilesUnsettledError extends Error {
     this.name = 'LocalFilesUnsettledError';
     this.reason = reason;
   }
-}
-
-function unsettledReasonOf(
-  pass: LocalFileSyncPass,
-  options: {
-    readonly tolerate?: (relPath: string) => boolean;
-    readonly admitHeld?: (held: HeldName) => boolean;
-  },
-): ContentTrashUnsettledReason | undefined {
-  if (pass.fenced !== undefined) return 'git-operation';
-  if (pass.conflicts.length > 0 || pass.projection.conflicts.length > 0) return 'file-conflict';
-  const moving =
-    pass.namespaceChanges.length > 0 ||
-    (pass.projection.failedPublications?.length ?? 0) > 0 ||
-    (pass.pendingRetirements?.blocked.length ?? 0) > 0 ||
-    passHolds(pass).folders.length > 0 ||
-    pass.heldNames?.some(
-      (held) =>
-        held.kind !== 'file' &&
-        options.tolerate?.(held.relPath) !== true &&
-        options.admitHeld?.(held) !== true,
-    ) === true;
-  return moving ? 'items-moving' : undefined;
 }
 
 export class LocalFileSync {
@@ -1063,7 +1049,7 @@ export class LocalFileSync {
     return this.#serial(async () => {
       const before = await this.#settledPass(options.tolerate);
       this.#refuseWhileGitPauses(before, options.action);
-      const unsettled = unsettledReasonOf(before, options);
+      const unsettled = await this.#unsettledReasonOf(before, options);
       if (unsettled !== undefined)
         throw new LocalFilesUnsettledError(
           unsettled,
@@ -1121,7 +1107,72 @@ export class LocalFileSync {
 
   unsettledReason(): Promise<ContentTrashUnsettledReason | undefined> {
     if (this.#closed) return Promise.reject(new LocalFileSyncClosedError());
-    return this.#serial(async () => unsettledReasonOf(await this.#settledPass(), {}));
+    return this.#serial(async () => this.#unsettledReasonOf(await this.#settledPass(), {}));
+  }
+
+  async #unsettledReasonOf(
+    pass: LocalFileSyncPass,
+    {
+      tolerate = () => false,
+      admitHeld = () => false,
+    }: {
+      readonly tolerate?: (relPath: string) => boolean;
+      readonly admitHeld?: (held: HeldName) => boolean;
+    },
+  ): Promise<ContentTrashUnsettledReason | undefined> {
+    if (pass.fenced !== undefined) return 'git-operation';
+    if (pass.conflicts.length > 0 || pass.projection.conflicts.length > 0) return 'file-conflict';
+    const moving =
+      pass.namespaceChanges.length > 0 ||
+      (pass.pendingRetirements?.blocked.length ?? 0) > 0 ||
+      pass.projection.heldNames?.some(
+        (held) => held.kind !== 'file' && !tolerate(held.relPath) && !admitHeld(held),
+      ) === true ||
+      [...this.#nameHeldDocs].some(
+        ([docId, { relPath, hazard }]) =>
+          hazard !== 'held-unreadable' &&
+          hazard !== 'unreadable' &&
+          !pathCovers(relPath, this.#pathOf(docId)) &&
+          !tolerate(relPath),
+      ) ||
+      (await this.#moveNotOnDisk(pass.projection));
+    return moving ? 'items-moving' : undefined;
+  }
+
+  async #moveNotOnDisk({
+    failedPublications = [],
+    heldFolders = [],
+  }: ProjectionPass): Promise<boolean> {
+    if (failedPublications.length === 0 && heldFolders.length === 0) return false;
+    const { db, bindingId, storage } = this.#options;
+    return db.transaction(
+      (tx) => {
+        const workspaceId = activeBinding(tx, bindingId)?.workspaceId;
+        if (workspaceId === undefined) return true;
+        const custody = CustodyStore.fromTransaction(tx);
+        const pageMoves = failedPublications.some(({ docId }) => {
+          const path = storage.docRegistry.pathForId(parseDocId(docId));
+          if (path === undefined) return false;
+          const key = { workspaceId, docId };
+          const onDisk = custody.readMapping(key)?.relPath;
+          return (
+            onDisk === undefined ||
+            documentPathOfFile(onDisk) !== path ||
+            (custody.readPublication(key)?.sourceRemoval ?? null) !== null
+          );
+        });
+        return (
+          pageMoves ||
+          heldFolders.some(
+            ({ folderId }) =>
+              tx.query('SELECT 1 FROM folders WHERE folder_id = ? AND deleted_at IS NULL', [
+                folderId,
+              ]).rows.length > 0,
+          )
+        );
+      },
+      { mode: 'deferred' },
+    );
   }
 
   reconcile(): Promise<LocalFileSyncPass> {
@@ -1734,6 +1785,7 @@ export class LocalFileSync {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         let current: ImportedFile | undefined;
+        let unread = false;
         for await (const file of inventoryImportedDocs(
           root,
           {
@@ -1752,10 +1804,13 @@ export class LocalFileSync {
                 path,
                 entry,
               )) === id,
+            onHeldName: (...[, hazard]) => {
+              unread ||= hazard === 'unreadable' || hazard === 'file-type';
+            },
           },
         ))
           if (file.relPath === target) current = file;
-        return current ?? 'absent';
+        return current ?? (unread ? 'unstable' : 'absent');
       } catch (error) {
         if (!(error instanceof InventoryChangedError)) throw error;
         if (attempt < 2) await setImmediate();
@@ -2583,7 +2638,7 @@ export class LocalFileSync {
           ? { heldUnreadable: unreadable.slice(0, LOGGED_HELD_NAMES) }
           : {}),
       },
-      'Files and folders the project does not accept on this computer are left out until they are renamed, their extra hard links are removed, or a symbolic link is replaced by the file or folder itself',
+      'Files and folders the project does not accept on this computer are left out until they are renamed, their extra hard links are removed, a symbolic link is replaced by the file or folder itself, or they can be read',
     );
   }
 
@@ -2594,7 +2649,7 @@ export class LocalFileSync {
     if (pagePaths.length === 0) {
       log.info(
         { outcome: 'held-page-paths-released' },
-        "No page's save is waiting on a path that is not the file or folder it needs any more",
+        'No path a page needs holds something other than the file or folder it needs any more',
       );
       return;
     }
@@ -2604,7 +2659,7 @@ export class LocalFileSync {
         heldPathCount: pagePaths.length,
         paths: pagePaths.slice(0, LOGGED_HELD_NAMES),
       },
-      "A page's save is waiting on a path that is not the file or folder it needs; renaming or removing what is there releases the page",
+      'What is at this path is not the file or folder a page needs, so no page is read from it or saved to it; renaming or removing it releases the path',
     );
   }
 
@@ -2914,7 +2969,7 @@ export class LocalFileSync {
       inImportScope(file, false);
     const held = new Set<string>();
     const heldAliases = new Set<string>();
-    const unreadableDocuments = new Set<string>();
+    const unreadable: HeldEntryUnreadable[] = [];
     const mappingsByDoc = new Map(mappings.map((mapping) => [mapping.doc_id, mapping]));
     const ownedPublicationAlias = async (relPath: string, entry: BigIntStats): Promise<boolean> => {
       const docId = await ownedPublicationAliasDocId(
@@ -2974,6 +3029,8 @@ export class LocalFileSync {
     const heldIdentities = new Map<string, string>();
     const unreadableEntries: UnreadableEntry[] = [];
     let unreadableHold: UnreadableHold | undefined;
+    const insideUnreadable = (relPath: string): boolean =>
+      unreadable.some((entry) => pathCovers(entry.relPath, relPath));
     const nameHeldDocs = new Map<string, NameHold>();
     const nameHeldPaths = new Set<string>();
     const nameHoldOf = (mapping: (typeof mappings)[number]): NameHold | undefined => {
@@ -3019,7 +3076,7 @@ export class LocalFileSync {
         heldNames.clear();
         diskLinks.clear();
         heldIdentities.clear();
-        unreadableDocuments.clear();
+        unreadable.length = 0;
         unreadableEntries.length = 0;
         unreadableHold = undefined;
         try {
@@ -3045,19 +3102,16 @@ export class LocalFileSync {
               const nested = relative(root.path, directory).split(sep).join('/');
               if (nested !== '' && names.has('.git')) gitFence?.learnNestedRoot(nested);
             },
-            onHeldName: (relPath, hazard, entry) => {
-              const held: HeldName =
-                hazard === 'name-clash'
-                  ? { relPath, hazard, kind: entry.kind, clashesWith: entry.clashesWith }
-                  : { relPath, hazard, kind: entry.kind };
+            onHeldName: (...hold) => {
+              const held = heldNameOf(...hold);
+              const [relPath, hazard, entry] = hold;
               heldNames.set(relPath, held);
               for (const identity of entry.fileIdentities) heldIdentities.set(identity, relPath);
-              if (entry.unreadable !== undefined)
+              if (entry.unreadable === undefined) return;
+              unreadable.push(entry.unreadable);
+              if (hazard !== 'unreadable' || storedFolders.has(relPath))
                 unreadableEntries.push({ unreadable: entry.unreadable, held });
             },
-            ...(this.#options.holdUnreadableDocuments === true
-              ? { onUnreadableDocument: (relPath: string) => unreadableDocuments.add(relPath) }
-              : {}),
             isStored: (relPath, kind) =>
               kind === 'folder'
                 ? storedFolders.has(relPath)
@@ -3102,7 +3156,6 @@ export class LocalFileSync {
               !heldAliases.has(mapping.doc_id) &&
               nameHoldOf(mapping) === undefined &&
               !walkedPaths.has(mapping.rel_path) &&
-              !unreadableDocuments.has(mapping.rel_path) &&
               !walkedElsewhere(mapping) &&
               !excludedPath(mapping.rel_path),
           )
@@ -3471,8 +3524,7 @@ export class LocalFileSync {
         !renamed.has(mapping.doc_id) &&
         !held.has(mapping.doc_id) &&
         !heldAliases.has(mapping.doc_id) &&
-        !unconfirmed.has(mapping.doc_id) &&
-        !unreadableDocuments.has(mapping.rel_path)
+        !unconfirmed.has(mapping.doc_id)
       ) {
         const nameHold = nameHoldOf(mapping);
         if (nameHold !== undefined) {
@@ -3543,6 +3595,7 @@ export class LocalFileSync {
     let listingsMatch: boolean | undefined;
     for (const mapping of folderMappings) {
       if (mapping.path !== mapping.rel_path || inWaitingFolder(mapping.rel_path)) continue;
+      if (insideUnreadable(mapping.rel_path)) continue;
       if (await ignoredButOnDisk(mapping.rel_path)) continue;
       if (directories.has(mapping.rel_path)) {
         const current = directoryIdentities.get(mapping.rel_path);
@@ -3654,6 +3707,7 @@ export class LocalFileSync {
     for (const path of directories) {
       if (
         isReservedBrainStatePath(path) ||
+        insideUnreadable(path) ||
         mappedFolders.has(path) ||
         canonicalFolders.has(path) ||
         inWaitingFolder(path)
@@ -3730,10 +3784,11 @@ export class LocalFileSync {
       }
     }
     const skip =
-      heldPaths.size === 0
+      heldPaths.size === 0 && unreadable.length === 0
         ? tolerate
         : (relPath: string) =>
             tolerate?.(relPath) === true ||
+            insideUnreadable(relPath) ||
             [...heldPaths].some(
               (heldPath) => pathCovers(heldPath, relPath) || pathCovers(relPath, heldPath),
             );
@@ -3750,10 +3805,7 @@ export class LocalFileSync {
         heldNames.set(held.relPath, held);
     }
     if (projection.fenced !== true && projection.stopped !== true)
-      this.#reportHeldNames(
-        heldNames,
-        unreadableEntries.map(({ unreadable }) => unreadable),
-      );
+      this.#reportHeldNames(heldNames, unreadable);
     this.#nameHeldDocs = nameHeldDocs;
     this.#movedAsideFolders = movedAsideFolders;
     const pendingRetirements = this.#pendingRetirements();
@@ -3972,7 +4024,7 @@ const LEFT_HELD = {
   claimed: (pass) => (pass.claimed?.length ?? 0) > 0,
   held: (pass) => (pass.held?.length ?? 0) > 0,
   unreadable: (pass) => (pass.unreadable?.length ?? 0) > 0,
-  heldNames: (pass) => (pass.heldNames?.length ?? 0) > 0,
+  heldNames: (pass) => pass.heldNames?.some(({ hazard }) => hazard !== 'unreadable') === true,
   refusedLinks: () => false,
   fenced: (pass) => pass.fenced !== undefined,
   pendingRetirements: (pass) => (pass.pendingRetirements?.blocked.length ?? 0) > 0,
@@ -4274,6 +4326,7 @@ function unresolvedChangesError(
   const symlinked: string[] = [];
   const symlinkedAtNewPath: string[] = [];
   const wrongType: string[] = [];
+  const unread: string[] = [];
   for (const held of pass.heldNames ?? []) {
     if (held.kind === 'file') continue;
     switch (held.hazard) {
@@ -4302,6 +4355,9 @@ function unresolvedChangesError(
         wrongType.push(
           `${escapeNameForDisplay(held.relPath)} (not a ${held.kind === 'folder' ? 'folder' : 'file'})`,
         );
+        break;
+      case 'unreadable':
+        unread.push(`${escapeNameForDisplay(held.relPath)} (${held.code})`);
         break;
       default: {
         const hazard: LocalDiskNameHazard = held.hazard;
@@ -4340,6 +4396,10 @@ function unresolvedChangesError(
   if (wrongType.length > 0)
     parts.push(
       `paths that are not the file or folder a page needs, held until each is renamed or removed: ${wrongType.join(', ')}`,
+    );
+  if (unread.length > 0)
+    parts.push(
+      `files and folders OpenKnowledge cannot read, held until it can: ${unread.join(', ')}`,
     );
   return new Error(`${subject}${parts.length > 0 ? ` (${parts.join('; ')})` : ''}`);
 }
@@ -4432,7 +4492,12 @@ function describeUnreadableHold({ entries }: UnreadableHold): string {
     ({ unreadable }) => `${escapeNameForDisplay(unreadable.relPath)} (${unreadable.code})`,
   );
   const held = entries.map(({ held }) => escapeNameForDisplay(held.relPath));
-  return `OpenKnowledge cannot read ${EITHER.format(unreadable)}, so it cannot tell whether the page's file is in ${EITHER.format(held)}; making all of ${BOTH.format(held)} readable releases the page, unless the page's file is there: ${entries.map(({ held }) => describeHeldName(held)).join('; or ')}`;
+  const heldByName = entries.filter(({ held }) => held.hazard !== 'unreadable');
+  const unless =
+    heldByName.length === 0
+      ? ''
+      : `, unless the page's file is there: ${heldByName.map(({ held }) => describeHeldName(held)).join('; or ')}`;
+  return `OpenKnowledge cannot read ${EITHER.format(unreadable)}, so it cannot tell whether the page's file is in ${EITHER.format(held)}; making all of ${BOTH.format(held)} readable releases the page${unless}`;
 }
 
 function describeHeldName(held: HeldName): string {
@@ -4451,6 +4516,8 @@ function describeHeldName(held: HeldName): string {
         : `${escapeNameForDisplay(held.relPath)} is a symbolic link; replacing it with the ${held.kind === 'folder' ? 'folder' : 'file'} itself releases the page`;
     case 'file-type':
       return `${escapeNameForDisplay(held.relPath)} is not a ${held.kind === 'folder' ? 'folder' : 'file'}; renaming or removing what is there releases the page`;
+    case 'unreadable':
+      return `OpenKnowledge cannot read ${escapeNameForDisplay(held.relPath)} (${held.code}); the page is released once it can`;
     default: {
       const hazard: LocalDiskNameHazard = held.hazard;
       return `the brain does not accept the name ${escapeNameForDisplay(held.relPath)} on this computer (${hazard}); renaming it releases the page`;

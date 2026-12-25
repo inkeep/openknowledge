@@ -12,6 +12,7 @@ import {
   LOCATOR_VERSION_CEILING,
   type LocatorVersionCeiling,
 } from '@inkeep/openknowledge-core/server';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { FolderLock, syncCustodyMappingFolds } from '@inkeep/openknowledge-daemon';
 import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-config';
 import {
@@ -75,6 +76,7 @@ import {
 import { recordForBrain, statusOf } from './conversion-read.ts';
 import { directoryConversionSync } from './directory-conversion.ts';
 import { diskIntakeWriter } from './disk-intake-writer.ts';
+import { documentPathOfFile } from './document-class.ts';
 import { earlierBrainRefusal } from './earlier-brain.ts';
 import {
   type OwnedBrain,
@@ -83,6 +85,7 @@ import {
   retireSupersededImports,
 } from './failed-imports.ts';
 import { activeBinding, type FolderDatabase, findFolderDatabases } from './folder-databases.ts';
+import { pathCovers } from './folder-projector.ts';
 import {
   branchLockStore,
   folderBranchCheck,
@@ -101,9 +104,12 @@ import {
 import { hasExternalLocator } from './imported-folder-check.ts';
 import {
   assertRootIdentity,
+  collectUnread,
   countImportedDocs,
+  type HeldEntryUnreadable,
   InventoryChangedError,
   identifyRoot,
+  inventoryImportedDocs,
   type RootIdentity,
   type UnchangedLocalFile,
 } from './inventory.ts';
@@ -248,6 +254,14 @@ function progressAfterEarlierReads(
 }
 
 const IMPORT_ACTION = 'Importing this folder';
+
+const LISTED_PATHS = 5;
+
+const NEVER_READABLE: ReadonlyMap<string, string> = new Map([
+  ['file-type', 'not a normal file'],
+  ['EFBIG', 'too large'],
+  ['EILSEQ', 'its name cannot be decoded'],
+]);
 
 interface ImportFence {
   readonly fence: LocalGitFence;
@@ -907,6 +921,58 @@ async function refuseCorruptBrain(
   throw new BrainDatabaseDamagedError(source.sourceFolder, backup, { cause });
 }
 
+function listed(paths: readonly string[]): string {
+  const more = paths.length - LISTED_PATHS;
+  return new Intl.ListFormat('en').format([
+    ...paths.slice(0, LISTED_PATHS),
+    ...(more > 0 ? [`${more} more`] : []),
+  ]);
+}
+
+function pagesNotFound(
+  dropped: readonly string[],
+  unread: readonly HeldEntryUnreadable[],
+): RebuildDeferredError {
+  if (unread.length === 0)
+    return new RebuildDeferredError(
+      'No pages were found. Check that the original folder is available and open it again.',
+    );
+  const closed: string[] = [];
+  const unusable: string[] = [];
+  for (const { relPath, code } of unread) {
+    const name = escapeNameForDisplay(relPath);
+    const why = NEVER_READABLE.get(code);
+    if (why === undefined) closed.push(name);
+    else unusable.push(`${name} (${why})`);
+  }
+  return new RebuildDeferredError(
+    [
+      dropped.length === 0
+        ? 'No pages were found.'
+        : `A rebuild would drop ${listed(dropped.map(escapeNameForDisplay))}, which may be in something OpenKnowledge cannot read.`,
+      ...(closed.length === 0 ? [] : [`Make ${listed(closed)} readable.`]),
+      ...(unusable.length === 0 ? [] : [`Fix ${listed(unusable)}.`]),
+      'Then open the folder again.',
+    ].join(' '),
+  );
+}
+
+async function pagesDropped(
+  root: RootIdentity,
+  pageFiles: readonly string[],
+  unread: readonly HeldEntryUnreadable[],
+): Promise<string[]> {
+  const dropped: string[] = [];
+  if (unread.length === 0) return dropped;
+  for (const relPath of pageFiles)
+    if (
+      unread.some((entry) => pathCovers(entry.relPath, relPath)) ||
+      !(await lstat(join(root.path, relPath)).catch(() => undefined))?.isFile()
+    )
+      dropped.push(relPath);
+  return dropped;
+}
+
 async function rebuildLocalBrain({
   root,
   location,
@@ -973,11 +1039,14 @@ async function rebuildLocalBrain({
     throw new RebuildDeferredError(
       'It has no record of the Git branch this brain used. Check out that branch and open the folder once in the last OpenKnowledge release before this one, then open it here again.',
     );
-  const emptyFolder =
-    'No pages were found. Check that the original folder is available and open it again.';
   reportBackupStarting(options, id, databasePath);
-  if ((await countImportedDocs(root, intake.filter)) === 0)
-    throw new RebuildDeferredError(emptyFolder);
+  const pageFiles = decision.pageFiles.filter((relPath) => !intake.filter.isExcluded(relPath));
+  if ((await countImportedDocs(root, intake.filter)) === 0) {
+    const unread: HeldEntryUnreadable[] = [];
+    const onHeldName = collectUnread(unread);
+    for await (const _ of inventoryImportedDocs(root, intake.filter, { onHeldName })) continue;
+    throw pagesNotFound(await pagesDropped(root, pageFiles, unread), unread);
+  }
   const scratch = rebuildScratch(databasePath, id);
   await discardUnfinishedRebuild(scratch);
   const backup = await preserveBrain({
@@ -1009,7 +1078,14 @@ async function rebuildLocalBrain({
     const store = branchLockStore((body) => db.transaction(body), id);
     await store.save(JSON.stringify(fence.currentLock()));
     await stageThroughChanges(importer, options.onImportProgress, id);
-    if (importer.takeImportedPages().size === 0) throw new RebuildDeferredError(emptyFolder);
+    const { unread } = importer;
+    const imported = importer.takeImportedPages();
+    const dropped = await pagesDropped(
+      root,
+      pageFiles.filter((relPath) => !imported.has(documentPathOfFile(relPath))),
+      unread,
+    );
+    if (imported.size === 0 || dropped.length > 0) throw pagesNotFound(dropped, unread);
     await importer.verify(options.onImportProgress);
     await importer.activate(undefined, options.onImportProgress);
     round = await verifiedRound(db, id);

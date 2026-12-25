@@ -265,6 +265,21 @@ test('an outside edit to a file another name hard-links is not taken in before t
   expect(await canonicalText(active)).toBe(outside);
 });
 
+test.skipIf(process.platform === 'win32')(
+  'a pipe at the place of the page defers the intake to the save',
+  async () => {
+    const { active, note, heldIntake } = await open();
+    heldIntake.add('note.md');
+    await unlink(note);
+    execFileSync('mkfifo', [note]);
+
+    expect(await active.files.takeInBeforeAgentWrite(storedDocumentPath('note.md'), 2000)).toEqual({
+      kind: 'deferred',
+    });
+    expect(await canonicalText(active)).toBe(base);
+  },
+);
+
 test('a file that is not UTF-8 refuses the agent write instead of being taken in', async () => {
   const { active, note, heldIntake } = await open();
   heldIntake.add('note.md');
