@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   type ControlClient,
@@ -20,7 +20,9 @@ import {
   createHostHome,
   type HostHome,
   type HostProcess,
+  helloWithoutProof,
   STOP_HOST_AND_SERVERS_HOOK_MS,
+  serveStandInHost,
   startHostProcess,
   stopHostAndServers,
 } from '../background-host/testing/host-process.test-helper.ts';
@@ -216,6 +218,30 @@ describe('what the stop request answers', () => {
   });
 });
 
+test('on Windows uninstall reports a background process from before it could prove itself as older, and does not ask it to stop', async () => {
+  const actual = await vi.importActual<typeof import('@inkeep/openknowledge-core/server')>(
+    '@inkeep/openknowledge-core/server',
+  );
+  const { controlSocketPath, discoveryPath } = hostHome.paths;
+  const received = await serveStandInHost(hostHome.paths, () => helloWithoutProof);
+  vi.mocked(inspectGatewayOwner).mockImplementationOnce((paths, options) =>
+    actual.inspectGatewayOwner({ ...paths, controlSocketPath }, options),
+  );
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (platform === undefined) throw new Error('process.platform is missing');
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  try {
+    expect(await stopBackgroundHostForRemoval(hostHome.home, 200)).toEqual({
+      kind: 'older',
+      pid: process.pid,
+    });
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    rmSync(discoveryPath);
+  }
+  expect(received).toEqual(['hello']);
+});
+
 function acquireStartingGatewayLock() {
   ensurePrivateRunDir(hostHome.paths);
   return acquireProcessLock({
@@ -316,6 +342,7 @@ test.skipIf(process.platform === 'win32')(
     control.close();
 
     const icon = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'tray',
       version: 'test',
     });

@@ -286,6 +286,7 @@ test.skipIf(process.platform === 'win32')(
     hosts.push(host);
     (await host.confirmed()).control.close();
     const icon = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'tray',
       version: 'test',
     });

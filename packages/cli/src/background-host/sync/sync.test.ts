@@ -905,6 +905,7 @@ test('a selected server relays local Git blockers and preflight without requesti
   });
   onTestFinished(() => server.close());
   const app = await connectControlSocket(paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -2379,7 +2380,11 @@ async function startLiveFolderSync(
   const control = server;
   onTestFinished(() => control.close());
   const connect = () =>
-    connectControlSocket(paths.controlSocketPath, { client: 'app', version: 'test' });
+    connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
+      client: 'app',
+      version: 'test',
+    });
   const first = await connect();
   onTestFinished(() => first.close());
   await sync.start();
@@ -2586,6 +2591,7 @@ test('a folder removal sent by a control client other than the connected app is 
   const control = server;
   onTestFinished(() => control.close());
   const app = await connectControlSocket(paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -2597,6 +2603,7 @@ test('a folder removal sent by a control client other than the connected app is 
     return { ok: true };
   });
   const cli = await connectControlSocket(paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -2633,6 +2640,7 @@ test('the app receives a turn-off refusal as data over the folder control connec
   });
   try {
     const app = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });

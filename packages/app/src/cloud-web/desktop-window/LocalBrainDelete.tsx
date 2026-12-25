@@ -1,6 +1,9 @@
 import type { BrainDeleteFolderOutcome } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
-import type { DeleteOpenBrainAnswer } from '@inkeep/openknowledge-core/shell-bridge';
+import type {
+  DeleteOpenBrainAnswer,
+  DeleteOpenBrainRequest,
+} from '@inkeep/openknowledge-core/shell-bridge';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
@@ -39,13 +42,9 @@ function deletionKey(brainId: DeviceBrainId) {
   return ['delete-open-local-brain', brainId] as const;
 }
 
-async function deleteOpenBrain(
-  client: QueryClient,
-  brainId: DeviceBrainId,
-  moveFolderToTrash: boolean,
-) {
+async function deleteOpenBrain(client: QueryClient, request: DeleteOpenBrainRequest) {
   const answer = await localBrainsBridge()
-    .deleteOpenBrain({ brainId, moveFolderToTrash })
+    .deleteOpenBrain(request)
     .catch((error: unknown) => {
       console.warn('[local-brain-delete] the desktop request failed', error);
       return { kind: 'error', message: 'No reply' } as const;
@@ -216,12 +215,14 @@ function LocalBrainDeletion({
         if (dialogOpen()) heldForRetry.current = release ?? null;
         else release?.('resume');
       }
-      const answer = await deleteOpenBrain(client, brainId, moveFolderToTrash).catch(
-        (error: unknown) => {
-          allowRetry();
-          throw error;
-        },
-      );
+      const answer = await deleteOpenBrain(client, {
+        brainId,
+        moveFolderToTrash,
+        confirmedFolder: folder,
+      }).catch((error: unknown) => {
+        allowRetry();
+        throw error;
+      });
       if (answer.kind === 'deleted' || received.current) {
         release?.('deleted');
         return answer.kind === 'deleted' ? answer : ({ kind: 'deleted', folder: null } as const);

@@ -9,6 +9,7 @@ import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import {
   backgroundHostPaths,
   type ControlServer,
+  ensureGatewayToken,
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
   HOST_STOP_WAIT_MS,
@@ -64,7 +65,7 @@ async function startHost(
   port = 24819,
 ) {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   server = await serveControlSocket(paths, {
     hello: () => ({ pid: process.pid, port: 24819, version: 'test', host: 'app' }),
     handlers: {
@@ -322,7 +323,7 @@ async function checkControlClosure(
     signal.throwIfAborted();
 
     const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-    ensurePrivateRunDir(paths);
+    ensureGatewayToken(paths);
     const discovery = {
       discoveryVersion: GATEWAY_DISCOVERY_VERSION,
       pid,
@@ -469,7 +470,7 @@ async function checkControlClosure(
 
 test('waits for a host that is stopping to exit, then accepts the home', async () => {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   const stopping = spawn(
     process.execPath,
     ['-e', "process.stdout.write('ready'); setInterval(() => {}, 1000)"],
@@ -562,6 +563,7 @@ test.skipIf(process.platform === 'win32').for([
   if (pid === undefined) throw new Error('The test host has no PID');
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
   ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   let dropped = false;
   const connected = Promise.withResolvers<Socket>();
   const drop = (connection: Socket) => {
@@ -786,7 +788,7 @@ function stoppingHost(stopped: string[]) {
 
 test('waits for a host whose launch an app requested, then stops it', async () => {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   writeLaunchRequest(paths, { trigger: 'app' });
   expect(hostLaunchPending(paths)).toBe(true);
   const stopped: string[] = [];
@@ -805,7 +807,7 @@ test('waits for a host whose launch an app requested, then stops it', async () =
 
 test('waits for a host that holds its lock but has not published where it serves', async () => {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   writeFileSync(paths.discoveryPath, JSON.stringify({ pid: process.pid, port: 0 }), {
     mode: 0o600,
   });
@@ -825,7 +827,7 @@ test('waits for a host that holds its lock but has not published where it serves
 
 test('fails, naming the home, when a requested launch neither comes up nor goes away', async () => {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   writeLaunchRequest(paths, { trigger: 'app' });
   await expect(stopBackgroundHostForHome(home, 300)).rejects.toThrow(home);
 });
@@ -840,7 +842,7 @@ function writeExpiredLaunchRequest(paths: ReturnType<typeof backgroundHostPaths>
 
 test('fails, naming the home and the request, when no host took a launch request in its lifetime', async () => {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   const request = writeExpiredLaunchRequest(paths);
   expect(hostLaunchPending(paths)).toBe(false);
   const cleanup = stopBackgroundHostForHome(home);
@@ -850,7 +852,7 @@ test('fails, naming the home and the request, when no host took a launch request
 
 test('fails when a launch request expires while the stop waits for its host', async () => {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   const request = writeLaunchRequest(
     paths,
     { trigger: 'app' },
@@ -862,7 +864,7 @@ test('fails when a launch request expires while the stop waits for its host', as
 
 test('reports an untaken launch request the same way on every stop', async () => {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   writeExpiredLaunchRequest(paths);
   const first = await stopBackgroundHosts([home], 'quit');
   const second = await stopBackgroundHosts([home], 'quit');
@@ -872,7 +874,7 @@ test('reports an untaken launch request the same way on every stop', async () =>
 
 test('does not wait on a lock whose holder has exited', async () => {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   const exited = spawnSync(process.execPath, ['-e', '0']);
   writeFileSync(paths.discoveryPath, JSON.stringify({ pid: exited.pid, port: 0 }), {
     mode: 0o600,

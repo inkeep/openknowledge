@@ -70,6 +70,7 @@ test('the app opens a folder that was never served, then the same brain by its i
   });
   cli.close();
   const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

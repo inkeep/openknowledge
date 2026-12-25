@@ -90,6 +90,7 @@ async function startHost(kind: 'app' | 'cli' = 'app'): Promise<void> {
 
 async function attachApp(): Promise<void> {
   const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

@@ -218,6 +218,11 @@ export const DeleteUnavailableBrainAnswerSchema = z.discriminatedUnion('kind', [
 ]);
 export type DeleteUnavailableBrainAnswer = z.output<typeof DeleteUnavailableBrainAnswerSchema>;
 
+export const DeleteOpenBrainRequestSchema = BrainDeleteRequestSchema.extend({
+  confirmedFolder: folder,
+});
+export type DeleteOpenBrainRequest = z.output<typeof DeleteOpenBrainRequestSchema>;
+
 export const DeleteOpenBrainAnswerSchema = z.discriminatedUnion('kind', [
   BrainDeletedSchema,
   z.strictObject({
@@ -267,7 +272,7 @@ export const LocalBrainsRequestSchema = z.union([
     kind: z.literal('delete-unavailable'),
     ...DeleteUnavailableBrainRequestSchema.shape,
   }),
-  z.strictObject({ kind: z.literal('delete-open'), ...BrainDeleteRequestSchema.shape }),
+  z.strictObject({ kind: z.literal('delete-open'), ...DeleteOpenBrainRequestSchema.shape }),
 ]);
 export type LocalBrainsRequest = z.output<typeof LocalBrainsRequestSchema>;
 export type LocalBrainsRequestInput = z.input<typeof LocalBrainsRequestSchema>;

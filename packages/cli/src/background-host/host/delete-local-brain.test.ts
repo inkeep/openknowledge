@@ -114,6 +114,7 @@ async function startAppHost(
 
 async function connectApp(): Promise<App> {
   const client = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -251,6 +252,7 @@ test.each(channels)(
     );
     expect(claimsOf(brainId)).not.toEqual([]);
     const command = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: 'test',
     });

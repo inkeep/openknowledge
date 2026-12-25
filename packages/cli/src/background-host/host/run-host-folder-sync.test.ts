@@ -321,6 +321,7 @@ function brainCall(url: string, token: string, folder?: string): Promise<readonl
 
 async function attach(client: 'app' | 'tray'): Promise<ControlClient> {
   const connected = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client,
     version: 'test',
   });
@@ -390,6 +391,7 @@ test('folder sync runs while the app or the icon holds and stops once the last o
 
 async function commandHoldingSync(): Promise<ControlClient> {
   const command = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -554,6 +556,7 @@ async function startedWithStandInWorker(
   if (typeof started === 'string') throw new Error(`the host did not start (${started})`);
   inProcess = started;
   const status = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });

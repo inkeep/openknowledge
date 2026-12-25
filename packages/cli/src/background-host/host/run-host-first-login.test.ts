@@ -264,6 +264,7 @@ async function startPackagedApp(home: string) {
 
 async function connectTray(host: Awaited<ReturnType<typeof startPackagedApp>>) {
   const tray = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: 'test',
   });

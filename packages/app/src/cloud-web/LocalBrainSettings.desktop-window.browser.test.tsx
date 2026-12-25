@@ -1,9 +1,9 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/local-brain-deletion';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type {
   CheckBrainDeletionAnswer,
   DeleteOpenBrainAnswer,
+  DeleteOpenBrainRequest,
 } from '@inkeep/openknowledge-core/shell-bridge';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -225,7 +225,7 @@ test("a local brain's Folder sync page shows the brain's folder and reveals it i
 });
 
 async function openGeneral(
-  deleteOpenBrain?: (request: BrainDeleteRequest) => Promise<DeleteOpenBrainAnswer>,
+  deleteOpenBrain?: (request: DeleteOpenBrainRequest) => Promise<DeleteOpenBrainAnswer>,
   folder = '/brains/Field notes',
   checkBrainDeletion: () => CheckBrainDeletionAnswer | Promise<CheckBrainDeletionAnswer> = () => ({
     kind: 'absent',
@@ -330,7 +330,7 @@ test('deleting a local brain requires its name, moves its folder to Trash and re
   await confirm.click();
   await desktop.shownAt('/this-device/');
   expect(desktop.bridge.requests.deleteOpenBrain).toEqual([
-    { brainId: BRAIN_ID, moveFolderToTrash: true },
+    { brainId: BRAIN_ID, moveFolderToTrash: true, confirmedFolder: '/brains/Field notes' },
   ]);
   await expect.poll(() => list.mock.calls.length).toBeGreaterThan(before);
   await expect
@@ -378,8 +378,8 @@ test('when Trash refuses the folder after the server stops, the dialog can retry
   await confirm.click();
   await desktop.shownAt('/this-device/');
   expect(desktop.bridge.requests.deleteOpenBrain).toEqual([
-    { brainId: BRAIN_ID, moveFolderToTrash: true },
-    { brainId: BRAIN_ID, moveFolderToTrash: false },
+    { brainId: BRAIN_ID, moveFolderToTrash: true, confirmedFolder: '/brains/Field notes' },
+    { brainId: BRAIN_ID, moveFolderToTrash: false, confirmedFolder: '/brains/Field notes' },
   ]);
   expect(desktop.bridge.requests.open).toHaveLength(opens);
 });
@@ -632,8 +632,8 @@ test('a retry after the folder was moved only deletes the remaining brain data',
   await dialog.getByRole('button', { name: 'Delete brain' }).click();
   await desktop.shownAt('/this-device/');
   expect(desktop.bridge.requests.deleteOpenBrain).toEqual([
-    { brainId: BRAIN_ID, moveFolderToTrash: true },
-    { brainId: BRAIN_ID, moveFolderToTrash: false },
+    { brainId: BRAIN_ID, moveFolderToTrash: true, confirmedFolder: '/brains/Field notes' },
+    { brainId: BRAIN_ID, moveFolderToTrash: false, confirmedFolder: '/brains/Field notes' },
   ]);
 });
 

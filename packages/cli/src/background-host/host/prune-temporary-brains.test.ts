@@ -92,6 +92,7 @@ async function startAppHost(): Promise<LocalEndpointValue> {
   const { control } = await host.confirmed();
   control.close();
   const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

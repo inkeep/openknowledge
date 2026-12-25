@@ -5,6 +5,7 @@ import { INSTALLED_DESKTOP_PRODUCT_NAMES } from '../../constants/product.ts';
 import { cloudOriginSchema, type DesktopBuild } from '../../desktop-build.ts';
 import { parseCloudServer } from '../../names/references.ts';
 import type { GatewayDiscovery } from './discovery.ts';
+import { readGatewayToken } from './token.ts';
 
 export const GATEWAY_OWNER_PROOF_PATH = '/gateway-owner-proof';
 
@@ -66,7 +67,8 @@ export class GatewayConflictError extends Error {
     super(GATEWAY_CONFLICT, cause ? { cause } : undefined);
   }
 }
-const NONCE_PATTERN = /^[0-9a-f]{64}$/;
+const HEX_32_BYTES = /^[0-9a-f]{64}$/;
+const CONTROL_PROOF_PURPOSE = 'openknowledge-control-proof/1';
 
 function gatewayOwnerProof(token: string, nonce: string, pid: number, port: number): string {
   return createHmac('sha256', token).update(`${nonce}\n${pid}\n${port}`).digest('hex');
@@ -82,7 +84,7 @@ export function answerGatewayOwnerProof(
   },
 ): string | null {
   const nonce = new URL(requestUrl, 'http://127.0.0.1').searchParams.get('nonce') ?? '';
-  if (!NONCE_PATTERN.test(nonce)) return null;
+  if (!HEX_32_BYTES.test(nonce)) return null;
   return JSON.stringify({
     pid: owner.pid,
     port: owner.port,
@@ -148,4 +150,38 @@ export async function proveGatewayOwnerOverHttp(
   } catch {
     return deadline.aborted ? 'unanswered' : 'not-owner';
   }
+}
+
+type RunningOwner = Pick<GatewayDiscovery, 'pid' | 'port'>;
+
+function controlOwnerProof(token: string, nonce: string, owner: RunningOwner): Buffer {
+  return createHmac('sha256', token)
+    .update(`${CONTROL_PROOF_PURPOSE}\n${nonce}\n${owner.pid}\n${owner.port}`)
+    .digest();
+}
+
+export function answerControlOwnerChallenge(
+  nonce: unknown,
+  tokenPath: string,
+  owner: RunningOwner,
+): { readonly proof?: string } {
+  if (typeof nonce !== 'string' || !HEX_32_BYTES.test(nonce)) return {};
+  const token = readGatewayToken(tokenPath);
+  return token === null ? {} : { proof: controlOwnerProof(token, nonce, owner).toString('hex') };
+}
+
+export interface ControlOwnerChallenge {
+  readonly nonce: string;
+  provenBy(proof: unknown, owner: RunningOwner): boolean;
+}
+
+export function challengeControlOwner(token: string): ControlOwnerChallenge {
+  const nonce = randomBytes(32).toString('hex');
+  return {
+    nonce,
+    provenBy: (proof, owner) =>
+      typeof proof === 'string' &&
+      HEX_32_BYTES.test(proof) &&
+      timingSafeEqual(Buffer.from(proof, 'hex'), controlOwnerProof(token, nonce, owner)),
+  };
 }

@@ -133,6 +133,7 @@ async function signedOutHost(cloud: FakeIssuer) {
   if (typeof started === 'string') throw new Error(`the host did not start (${started})`);
   host = started;
   const client = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: 'test',
   });

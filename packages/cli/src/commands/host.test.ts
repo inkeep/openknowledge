@@ -1324,6 +1324,7 @@ test('stop all and stop BRAIN tell a brain server the running background process
   hosts.push(host);
   const { control } = await host.confirmed(60_000);
   const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

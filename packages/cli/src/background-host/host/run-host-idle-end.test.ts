@@ -74,6 +74,7 @@ async function start(trigger: HostTrigger, clock?: SteadyClock) {
 
 async function connectAs(client: 'app' | 'cli'): Promise<ControlClient> {
   const connected = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client,
     version: 'test',
   });

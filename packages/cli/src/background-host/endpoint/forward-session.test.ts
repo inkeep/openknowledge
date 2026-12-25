@@ -151,6 +151,7 @@ async function startHost() {
   if (typeof started === 'string') throw new Error(`the host did not start (${started})`);
   host = started;
   const control = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -410,6 +411,7 @@ test('Simulate Offline set over the control connection cuts the next forward and
   const turnedOn = await simulatedOffline(first.control, { enabled: true });
   const whileOn = await forward(first);
   const anotherConnection = await connectControlSocket(controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

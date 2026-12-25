@@ -64,6 +64,8 @@ export {
   CreateFromFolderRequestSchema,
   type DeleteOpenBrainAnswer,
   DeleteOpenBrainAnswerSchema,
+  type DeleteOpenBrainRequest,
+  DeleteOpenBrainRequestSchema,
   type DeleteUnavailableBrainAnswer,
   DeleteUnavailableBrainAnswerSchema,
   type FolderOpenAnswer,

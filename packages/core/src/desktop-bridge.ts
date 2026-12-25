@@ -76,6 +76,7 @@ import type {
   CreateFromFolderAnswer,
   CreateFromFolderRequest,
   DeleteOpenBrainAnswer,
+  DeleteOpenBrainRequest,
   DeleteUnavailableBrainAnswer,
   FolderOpenAnswer,
   FolderOpenRequest,
@@ -125,6 +126,7 @@ export type {
   CreateFromFolderAnswer,
   CreateFromFolderRequest,
   DeleteOpenBrainAnswer,
+  DeleteOpenBrainRequest,
   FolderOpenAnswer,
   FolderOpenRequest,
   ForgetRecentRequest,
@@ -3728,7 +3730,7 @@ export interface OkLocalBrainsBridge {
     request: DeleteUnavailableBrainRequest,
   ): Promise<DeleteUnavailableBrainAnswer>;
   onBrainDeleted(listener: (event: BrainDeletedEvent) => void): () => void;
-  deleteOpenBrain(request: BrainDeleteRequest): Promise<DeleteOpenBrainAnswer>;
+  deleteOpenBrain(request: DeleteOpenBrainRequest): Promise<DeleteOpenBrainAnswer>;
   onOpenEvent(listener: (event: BrainOpenEvent) => void): OkUnsubscribe;
 }
 

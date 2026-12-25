@@ -2,8 +2,8 @@ import type {
   BackgroundHostStatus,
   OkDesktopWindowKind,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type { AppWindowEntry, StartBrainServerRequest } from '@inkeep/openknowledge-core/server';
+import type { DeleteOpenBrainRequest } from '@inkeep/openknowledge-core/shell-bridge';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import type { EventChannels } from '../../shared/ipc-events.ts';
 import type {
@@ -109,7 +109,7 @@ export interface HostStandIn extends ShellWindowHost {
   readonly asks: { readonly kind: string; readonly params: Record<string, unknown> }[];
   answerDeletes(answer: ShellWindowHost['deleteOpenLocalBrain']): void;
   readonly reports: (readonly AppWindowEntry[])[];
-  readonly deletes: BrainDeleteRequest[];
+  readonly deletes: DeleteOpenBrainRequest[];
   readonly endpointReads: () => number;
 }
 
@@ -127,7 +127,7 @@ export function createHostStandIn(
     answered: false,
   });
   const deleted = new Set<Parameters<ShellWindowHost['onBrainDeleted']>[0]>();
-  const deletes: BrainDeleteRequest[] = [];
+  const deletes: DeleteOpenBrainRequest[] = [];
   let answerDelete: ShellWindowHost['deleteOpenLocalBrain'] = async () => {
     throw new Error('this stand-in answers no delete');
   };

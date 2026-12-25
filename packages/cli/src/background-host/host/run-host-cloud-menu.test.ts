@@ -167,6 +167,7 @@ async function startHostAtLogin() {
   });
   if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const probe = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -178,7 +179,11 @@ async function startHostAtLogin() {
 }
 
 async function connectMenu(socketPath: string) {
-  const client = await connectControlSocket(socketPath, { client: 'tray', version: 'test' });
+  const client = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'tray',
+    version: 'test',
+  });
   clients.push(client);
   const eventRefreshes = new Set<Promise<void>>();
   const menu = {
@@ -223,7 +228,11 @@ test('the tray recovers from offline without a synced folder or reopening the me
   await vi.waitFor(() => expect(menu.cloud).toBe(ONE_LISTED), { timeout: 5_000 });
 
   await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS / 2);
-  const app = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
+  const app = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'app',
+    version: 'test',
+  });
   clients.push(app);
   await app.request('app-polling', { state: 'active' });
   await app.request('app-polling', { state: 'paused' });
@@ -261,7 +270,11 @@ test.each([
 
     setCloud({ fail: null, projects: ONE_BRAIN });
     holdCloudAnswers();
-    const app = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
+    const app = await connectControlSocket(socketPath, {
+      unprovenForTest: true,
+      client: 'app',
+      version: 'test',
+    });
     clients.push(app);
     await app.request('app-polling', { state: 'active' });
     await app.request('app-polling', { state: 'active' });
@@ -277,7 +290,11 @@ test('a detached menu bar skips healthy discovery and a desktop without idle rep
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   setCloud({ fail: null, projects: ONE_BRAIN });
   const { socketPath } = await startHostAtLogin();
-  const tray = await connectControlSocket(socketPath, { client: 'tray', version: 'test' });
+  const tray = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'tray',
+    version: 'test',
+  });
   clients.push(tray);
   await vi.waitFor(async () => expect(await cloudState(tray)).toBe(ONE_LISTED), { timeout: 5_000 });
   const initial = apiToken.asked;
@@ -287,7 +304,11 @@ test('a detached menu bar skips healthy discovery and a desktop without idle rep
     code: 'unsupported',
   });
 
-  const app = await connectControlSocket(socketPath, { client: 'app', version: 'older' });
+  const app = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'app',
+    version: 'older',
+  });
   clients.push(app);
   await expect(app.request('app-polling', { state: 'invalid' })).rejects.toMatchObject({
     code: 'bad-request',
@@ -300,8 +321,16 @@ test('one active desktop keeps discovery running until it disconnects', async ()
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   setCloud({ fail: null, projects: ONE_BRAIN });
   const { socketPath, hostCloud } = await startHostAtLogin();
-  const active = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
-  const paused = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
+  const active = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'app',
+    version: 'test',
+  });
+  const paused = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'app',
+    version: 'test',
+  });
   clients.push(active, paused);
   await vi.waitFor(async () => expect(await hostCloud()).toBe(ONE_LISTED), { timeout: 5_000 });
   const initial = apiToken.asked;
@@ -322,7 +351,11 @@ test('desktop idle pauses automatic discovery, but a menu request still lists br
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   setCloud({ fail: null, projects: ONE_BRAIN });
   const { socketPath, hostCloud } = await startHostAtLogin();
-  const app = await connectControlSocket(socketPath, { client: 'app', version: 'test' });
+  const app = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'app',
+    version: 'test',
+  });
   clients.push(app);
   await vi.waitFor(async () => expect(await hostCloud()).toBe(ONE_LISTED), { timeout: 5_000 });
   const initial = apiToken.asked;
@@ -361,6 +394,7 @@ test('a Cloud list that failed at login is tried again within a minute, not five
   });
   if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const client = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -564,7 +598,11 @@ test('a menu view carries no menu layout even when asked for one, and the menu b
     })),
   });
   const { socketPath } = await startHostAtLogin();
-  const cli = await connectControlSocket(socketPath, { client: 'cli', version: 'test' });
+  const cli = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'cli',
+    version: 'test',
+  });
   clients.push(cli);
   await vi.waitFor(
     async () => {
@@ -597,6 +635,7 @@ test('a first sign-in on a host no menu has opened lists Cloud, so a tray that n
   });
   if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const tray = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: 'test',
   });
@@ -621,7 +660,11 @@ test('a first sign-in on a host no menu has opened lists Cloud, so a tray that n
 test('the menu bar’s own request lists Cloud only when it says a menu just opened', async () => {
   setCloud({ fail: null, projects: ONE_BRAIN });
   const { socketPath } = await startHostAtLogin();
-  const menuBar = await connectControlSocket(socketPath, { client: 'tray', version: 'test' });
+  const menuBar = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'tray',
+    version: 'test',
+  });
   clients.push(menuBar);
   const before = apiToken.asked;
   expect(((await menuBar.request('menu-bar', {})) as MenuBarReply).cloud).toEqual([]);
@@ -645,7 +688,11 @@ test('a menu bar reply over the frame limit is logged once while it stays too la
     }));
   setCloud({ fail: null, projects: many(1_500) });
   const { socketPath } = await startHostAtLogin();
-  const menuBar = await connectControlSocket(socketPath, { client: 'tray', version: 'test' });
+  const menuBar = await connectControlSocket(socketPath, {
+    unprovenForTest: true,
+    client: 'tray',
+    version: 'test',
+  });
   clients.push(menuBar);
   if (typeof host !== 'object') throw new Error('the host did not start');
   const { logPath } = host.paths;

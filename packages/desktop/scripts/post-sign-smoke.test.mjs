@@ -7,6 +7,7 @@ import { format } from 'node:util';
 import { helperBundleStartArgs } from '@inkeep/openknowledge-core/helper-bundle';
 import {
   backgroundHostPaths,
+  ensureGatewayToken,
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
   isProcessAlive,
@@ -410,6 +411,7 @@ async function callStartRig({ atQuit, atScan = () => undefined, atProbe = () => 
   homes.push(home);
   const hostPaths = backgroundHostPaths({ userHomeDirName: '.openknowledge-cloud' }, home);
   ensurePrivateRunDir(hostPaths);
+  ensureGatewayToken(hostPaths);
   const paths = bundlePaths(join(home, 'OpenKnowledge Cloud.app'), 'OpenKnowledge Cloud');
   const holder = await startOwnedHolder();
   const events = [];

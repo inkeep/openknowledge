@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,14 +13,17 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import {
   type BackgroundHostPaths,
   backgroundHostPaths,
+  CONTROL_PROTOCOL_VERSION,
   type ControlClient,
   confirmGatewayOwner,
   connectControlSocket,
+  ensureGatewayToken,
+  GATEWAY_DISCOVERY_VERSION,
   type GatewayDiscovery,
   HOST_STOP_WAIT_MS,
   inspectGatewayOwner,
@@ -48,6 +52,60 @@ const STOP_HOLD_FILE = 'stop-hold';
 const gatewayLock = { assess: assessLockHolder, holds: verdictHoldsLock };
 
 export const CLI_ENTRY = resolve(import.meta.dirname, '../../../dist/cli.mjs');
+
+type ControlFrame = Readonly<Record<string, unknown>>;
+
+export async function serveStandInHost(
+  paths: BackgroundHostPaths,
+  answer: (request: ControlFrame) => ControlFrame,
+): Promise<string[]> {
+  const received: string[] = [];
+  ensureGatewayToken(paths);
+  const socketDir = dirname(paths.controlSocketPath);
+  if (process.platform !== 'win32') mkdirSync(socketDir, { recursive: true, mode: 0o700 });
+  const standIn = createServer((socket) => {
+    let pending = '';
+    socket.on('error', () => socket.destroy());
+    socket.on('data', (chunk) => {
+      pending += chunk.toString('utf8');
+      for (let end = pending.indexOf('\n'); end >= 0; end = pending.indexOf('\n')) {
+        const request = JSON.parse(pending.slice(0, end)) as ControlFrame;
+        pending = pending.slice(end + 1);
+        received.push(String(request.kind));
+        socket.write(`${JSON.stringify({ id: request.id, ...answer(request) })}\n`);
+      }
+    });
+  });
+  onTestFinished(() => new Promise<void>((done) => standIn.close(() => done())));
+  await new Promise<void>((done) => standIn.listen(paths.controlSocketPath, done));
+  if (process.platform !== 'win32') chmodSync(paths.controlSocketPath, 0o600);
+  writeFileSync(
+    paths.discoveryPath,
+    JSON.stringify({
+      discoveryVersion: GATEWAY_DISCOVERY_VERSION,
+      pid: process.pid,
+      port: 24819,
+      url: 'http://127.0.0.1:24819',
+      startedAt: new Date().toISOString(),
+      host: 'cli',
+      tokenPath: paths.tokenPath,
+      controlSocket: paths.controlSocketPath,
+    }),
+    { mode: 0o600 },
+  );
+  return received;
+}
+
+export const helloWithoutProof = {
+  ok: true,
+  result: {
+    protocol: CONTROL_PROTOCOL_VERSION,
+    pid: process.pid,
+    port: 24819,
+    version: '1.3.1',
+    host: 'cli',
+  },
+} as const;
 
 export interface HostHome {
   readonly home: string;
@@ -322,6 +380,7 @@ async function holdEndBeforeExit(
   const secondPart = async () => {
     const listed = readGatewayDiscovery(hostHome.paths);
     const probe = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: 'test',
       timeoutMs: 1_000,

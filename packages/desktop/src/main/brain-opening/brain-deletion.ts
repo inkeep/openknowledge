@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import type { BrainDeleteRequest } from '@inkeep/openknowledge-core/local-brain-deletion';
 import {
   type BrainRef,
   brainKey,
   type DeviceBrainId,
   identityOf,
 } from '@inkeep/openknowledge-core/names';
-import type { DeleteOpenBrainAnswer } from '@inkeep/openknowledge-core/shell-bridge';
+import type {
+  DeleteOpenBrainAnswer,
+  DeleteOpenBrainRequest,
+} from '@inkeep/openknowledge-core/shell-bridge';
 import type { BackgroundHostClient } from '../background/client/host-client.ts';
 import type { DesktopLogger } from '../desktop-logger.ts';
 import type { ShellWindowId } from '../window-states/window-states.ts';
@@ -28,7 +30,7 @@ export interface BrainDeletionDeps {
 
 export type BrainDeletion = (
   window: ShellWindowId,
-  request: BrainDeleteRequest,
+  request: DeleteOpenBrainRequest,
 ) => Promise<DeleteOpenBrainAnswer>;
 
 class NotThisWindowsBrainError extends Error {

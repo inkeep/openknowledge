@@ -313,6 +313,7 @@ await import(pathToFileURL(entry).href);
 
 async function connect(started: Host, client: 'app' | 'tray' = 'app'): Promise<Client> {
   const connected = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client,
     version: 'test',
   });

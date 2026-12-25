@@ -130,6 +130,7 @@ async function backgroundProcess(handlers: Readonly<Record<string, ControlHandle
   });
   teardown.push(() => server.close());
   const control = await connectControlSocket(paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

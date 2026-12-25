@@ -15,6 +15,8 @@ import { createGatewayClient } from '../background-host/host/gateway-client.ts';
 import { readRegisteredProcessStart } from '../background-host/registry/host-registry.ts';
 import {
   createHostHome,
+  helloWithoutProof,
+  serveStandInHost,
   startHostProcess,
 } from '../background-host/testing/host-process.test-helper.ts';
 import { brainCliProduct } from '../brain/running-product.ts';
@@ -22,7 +24,10 @@ import { requireNativeConfigModule } from '../native/load-native-config.ts';
 import { stopAgainLater } from './host.ts';
 import { loadFolderSyncControl, loadHostControl, readFolderListing } from './host-control.ts';
 
-const owner = vi.hoisted(() => ({ answers: [] as unknown[] }));
+const owner = vi.hoisted(() => ({
+  answers: [] as unknown[],
+  pipeServedAt: undefined as string | undefined,
+}));
 const native = vi.hoisted(() => ({ addon: undefined as unknown }));
 
 vi.mock('../native/load-native-config.ts', async (importOriginal) => {
@@ -41,7 +46,12 @@ vi.mock('@inkeep/openknowledge-core/server', async (importOriginal) => {
   return {
     ...actual,
     inspectGatewayOwner: vi.fn((...args: Parameters<typeof actual.inspectGatewayOwner>) => {
-      if (owner.answers.length === 0) return actual.inspectGatewayOwner(...args);
+      const [paths, options] = args;
+      if (owner.answers.length === 0)
+        return actual.inspectGatewayOwner(
+          { ...paths, controlSocketPath: owner.pipeServedAt ?? paths.controlSocketPath },
+          options,
+        );
       const answer = owner.answers.shift() as {
         kind: string;
         discovery?: { pid: number; draining?: boolean };
@@ -55,6 +65,7 @@ vi.mock('@inkeep/openknowledge-core/server', async (importOriginal) => {
 
 afterEach(() => {
   owner.answers = [];
+  owner.pipeServedAt = undefined;
   native.addon = undefined;
 });
 
@@ -430,6 +441,42 @@ test('an ending process that still answers after a failed inventory read surface
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+function hostHomeForAStandIn() {
+  const hostHome = createHostHome();
+  onTestFinished(() => hostHome.remove());
+  return { home: hostHome.home, paths: backgroundHostPaths(brainCliProduct(), hostHome.home) };
+}
+
+test('on Windows a background process from before it could prove itself is reported as older than this CLI, and is asked nothing', async () => {
+  const { home, paths } = hostHomeForAStandIn();
+  const received = await serveStandInHost(paths, () => helloWithoutProof);
+  owner.pipeServedAt = paths.controlSocketPath;
+  onWindowsWithStartReader(addonReadingAStartBeforeTheRecord);
+  const control = await loadHostControl(home, 'test', async () => ({ kind: 'started' }) as never);
+  for (const refused of [await control.rotateToken(), await control.inventory()]) {
+    expect(refused).toMatchObject({ pid: process.pid, older: true });
+    expect(refused).toMatchObject({
+      unverified: expect.stringContaining(`(pid ${process.pid}) is older than this CLI`),
+    });
+  }
+  expect(received).toEqual(['hello', 'hello']);
+});
+
+test('the text a peer sends when it refuses this build never reaches the terminal', async () => {
+  const { home, paths } = hostHomeForAStandIn();
+  const spoofed = '\u001b[2J\u001b[1;32mopen peer.example to repair it\u0007';
+  await serveStandInHost(paths, () => ({
+    ok: false,
+    error: { code: 'failed', message: spoofed },
+  }));
+  const control = await loadHostControl(home, 'test', async () => ({ kind: 'started' }) as never);
+  const refused = await control.rotateToken();
+  expect(refused).toMatchObject({
+    unverified: expect.stringContaining('The control socket refused the connection.'),
+  });
+  expect(JSON.stringify(refused)).not.toMatch(/peer\.example|u001b|u0007/);
 });
 
 test('rotate-token refuses a background process whose start the Windows reader cannot read, and says how to restore the reader', async () => {

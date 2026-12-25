@@ -85,6 +85,7 @@ async function connectedAccount(initiallyUnavailable = false) {
     },
   });
   const client = await connectControlSocket(paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: '1.2.3',
   });

@@ -18,6 +18,9 @@ import {
 } from '../gateway/discovery.ts';
 import {
   acceptsGatewayService,
+  answerControlOwnerChallenge,
+  type ControlOwnerChallenge,
+  challengeControlOwner,
   GATEWAY_CONFLICT,
   GatewayConflictError,
   type GatewayExpectation,
@@ -109,6 +112,22 @@ export class LostControlCall extends ControlError {
   }
 }
 class ControlUnansweredError extends LostControlCall {}
+class UnprovenControlOwnerError extends ControlError {
+  constructor() {
+    super('failed', 'The control socket did not prove that this user runs it.');
+  }
+}
+
+const HELLO_REFUSED = 'The control socket refused the connection.';
+
+function withoutPeerText(error: unknown): unknown {
+  if (!(error instanceof ControlError) || error instanceof LostControlCall) return error;
+  return new ControlError(
+    error.code === 'unsupported' ? 'unsupported' : 'failed',
+    HELLO_REFUSED,
+    error.accepts,
+  );
+}
 
 const UNREAD_MESSAGES_WAIT_MS = 3_000;
 
@@ -251,7 +270,7 @@ function protocolRange(value: unknown): ControlProtocolRange | 'unreadable' | un
 }
 
 export async function serveControlSocket(
-  paths: Pick<BackgroundHostPaths, 'home' | 'controlSocketPath'>,
+  paths: Pick<BackgroundHostPaths, 'home' | 'controlSocketPath' | 'tokenPath'>,
   options: ControlServerOptions,
 ): Promise<ControlServer> {
   const path = paths.controlSocketPath;
@@ -367,10 +386,15 @@ export async function serveControlSocket(
       state.folderStateBytes =
         params.largeFolderStates === true ? MAX_FOLDER_STATE_BYTES : CONTROL_MAX_FRAME_BYTES;
       state.greeted = true;
+      const owner = options.hello();
       return writeLine(socket, {
         id,
         ok: true,
-        result: { protocol: CONTROL_PROTOCOL_VERSION, ...options.hello() },
+        result: {
+          protocol: CONTROL_PROTOCOL_VERSION,
+          ...owner,
+          ...answerControlOwnerChallenge(params.proofNonce, paths.tokenPath, owner),
+        },
       });
     }
     if (!state.greeted)
@@ -598,16 +622,22 @@ export function watchControlLiveness(
 
 export async function connectControlSocket(
   path: string,
-  options: ControlClientOptions,
+  options: ControlClientOptions & { readonly unprovenForTest: true },
 ): Promise<ControlClient> {
-  return connectAtProtocol(path, options, CONTROL_PROTOCOL_VERSION);
+  return (await connectAtProtocol(path, options, CONTROL_PROTOCOL_VERSION)).control;
+}
+
+interface GreetedControl {
+  readonly control: ControlClient;
+  readonly proofMissing: boolean;
 }
 
 async function connectAtProtocol(
   path: string,
   options: ControlClientOptions,
   protocol: number,
-): Promise<ControlClient> {
+  challenge?: ControlOwnerChallenge,
+): Promise<GreetedControl> {
   const socket = connect(path);
   const timeoutMs = options.timeoutMs ?? 2000;
   const waiting = new Map<
@@ -752,6 +782,7 @@ async function connectAtProtocol(
       largeFolderStates: true,
       client: options.client,
       version: options.version,
+      ...(challenge === undefined ? {} : { proofNonce: challenge.nonce }),
     }),
     new Promise<never>((_, reject) =>
       setTimeout(
@@ -761,7 +792,7 @@ async function connectAtProtocol(
     ),
   ]).catch((error: unknown) => {
     socket.destroy();
-    throw error;
+    throw withoutPeerText(error);
   });
   const hello = controlHelloSchema.safeParse(greeting);
   const identity = gatewayIdentitySchema.safeParse(greeting);
@@ -769,9 +800,15 @@ async function connectAtProtocol(
     socket.destroy();
     throw new ControlError('failed', 'Malformed hello.');
   }
+  const proof = recordOf(greeting) ? greeting.proof : undefined;
+  const proofMissing = challenge !== undefined && proof === undefined;
+  if (challenge !== undefined && !proofMissing && !challenge.provenBy(proof, hello.data)) {
+    socket.destroy();
+    throw new UnprovenControlOwnerError();
+  }
 
-  return {
-    hello: { ...hello.data, ...identity.data },
+  const control: ControlClient = {
+    hello: proofMissing ? hello.data : { ...hello.data, ...identity.data },
     request,
     async subscribe(topics, onEvent) {
       listeners.push(onEvent);
@@ -789,6 +826,7 @@ async function connectAtProtocol(
       socket.destroy();
     },
   };
+  return { control, proofMissing };
 }
 
 export const GATEWAY_OWNER_FAILURES = [
@@ -843,6 +881,7 @@ type GatewayReplacementOwnerState =
       readonly kind: 'older-owner';
       readonly discovery: GatewayDiscovery;
       readonly control: ControlDrainClient;
+      readonly ownerProven: boolean;
     };
 
 export function inspectGatewayOwner<Verdict>(
@@ -877,30 +916,53 @@ export async function inspectGatewayOwner<Verdict>(
   if (listed.kind !== 'host') return listed;
   const discovery = listed.discovery;
   if (!isProcessAlive(discovery.pid)) return NO_OWNER;
+  const stillHeld = () =>
+    isProcessAlive(discovery.pid) && heldByItsProcess(discovery, options.lock);
   const ifHeld = (answer: GatewayOwnerState): GatewayOwnerState =>
-    heldByItsProcess(discovery, options.lock) ? answer : NO_OWNER;
+    stillHeld() ? answer : NO_OWNER;
   if (discovery.draining === true && options.readWhileDraining !== true)
     return ifHeld({ kind: 'stopping', pid: discovery.pid });
-  const unverified = (category: GatewayOwnerFailure, cause: string): GatewayOwnerState =>
-    ifHeld({ kind: 'unverified', pid: discovery.pid, cause, category });
+  const unverified = (
+    category: GatewayOwnerFailure,
+    cause: string,
+    marks: { readonly olderProtocol?: true } = {},
+  ): GatewayOwnerState =>
+    ifHeld({ kind: 'unverified', pid: discovery.pid, cause, category, ...marks });
+  const unsafe = (reason: string) =>
+    unverified('unsafe-control-socket', `Its control socket is not safe to use: ${reason}`);
+  const unproven = () => unsafe('it did not prove that this user runs it.');
   if (discovery.controlSocket !== paths.controlSocketPath)
     return unverified(
       'different-control-socket',
       'Its discovery record names a different control socket.',
     );
-  try {
-    checkTokenEndpoint(paths.home, paths.controlSocketPath);
-  } catch (error) {
-    return unverified(
-      'unsafe-control-socket',
-      `Its control socket is not safe to use: ${errorText(error)}`,
-    );
+  let challenge: () => ControlOwnerChallenge | undefined = () => undefined;
+  if (process.platform === 'win32') {
+    const token = readGatewayToken(paths.tokenPath);
+    if (token === null)
+      return unverified(
+        'unsafe-control-socket',
+        `This build cannot check its control socket, because the gateway token file ${paths.tokenPath} is missing or unreadable.`,
+      );
+    challenge = () => challengeControlOwner(token);
+  } else {
+    try {
+      checkTokenEndpoint(paths.home, paths.controlSocketPath);
+    } catch (error) {
+      return unsafe(errorText(error));
+    }
   }
-  let control: ControlClient;
+  let greeted: GreetedControl;
   let olderProtocol = false;
   try {
-    control = await connectControlSocket(paths.controlSocketPath, options);
+    greeted = await connectAtProtocol(
+      paths.controlSocketPath,
+      options,
+      CONTROL_PROTOCOL_VERSION,
+      challenge(),
+    );
   } catch (error) {
+    if (error instanceof UnprovenControlOwnerError) return unproven();
     if (!(error instanceof ControlError && error.code === 'unsupported'))
       return unverified(
         isUnanswered(error) ? 'control-unanswered' : 'control-failure',
@@ -910,34 +972,55 @@ export async function inspectGatewayOwner<Verdict>(
     const older = olderProtocolOf(error.accepts);
     if (!options.allowOlderProtocolForDrain || older === undefined) {
       if (refusal.newer)
-        return { kind: 'too-new', version: null, pid: discovery.pid, cause: refusal.cause };
-      return older === undefined
-        ? unverified('unsupported-control-protocol', refusal.cause)
-        : ifHeld({
-            kind: 'unverified',
-            pid: discovery.pid,
-            cause: refusal.cause,
-            category: 'unsupported-control-protocol',
-            olderProtocol: true,
-          });
+        return ifHeld({
+          kind: 'too-new',
+          version: null,
+          pid: discovery.pid,
+          cause: refusal.cause,
+        });
+      return unverified(
+        'unsupported-control-protocol',
+        refusal.cause,
+        older === undefined ? {} : { olderProtocol: true },
+      );
     }
     try {
-      control = await connectAtProtocol(paths.controlSocketPath, options, older);
+      greeted = await connectAtProtocol(paths.controlSocketPath, options, older, challenge());
     } catch (error) {
+      if (error instanceof UnprovenControlOwnerError) return unproven();
       return unverified('unsupported-control-protocol', errorText(error));
     }
-    if (control.hello.protocol !== older) {
-      control.close();
+    if (greeted.control.hello.protocol !== older) {
+      greeted.control.close();
       return unverified('unsupported-control-protocol', refusal.cause);
     }
     olderProtocol = true;
   }
+  const { control, proofMissing } = greeted;
   if (control.hello.pid !== discovery.pid || control.hello.port !== discovery.port) {
     control.close();
     return unverified(
       'different-owner',
       'Its control socket answered for a different host process.',
     );
+  }
+  if (proofMissing) {
+    if (options.expectation) {
+      control.close();
+      return unproven();
+    }
+    if (!options.allowOlderProtocolForDrain) {
+      control.close();
+      return unverified(
+        'unsafe-control-socket',
+        'It is older than this build: its control socket sent no proof that this user runs it.',
+        { olderProtocol: true },
+      );
+    }
+    if (!stillHeld()) {
+      control.close();
+      return NO_OWNER;
+    }
   }
   if (options.expectation) {
     const owner = gatewayIdentitySchema.safeParse(control.hello);
@@ -957,11 +1040,12 @@ export async function inspectGatewayOwner<Verdict>(
     }
     return { kind: 'owner', discovery, control, identity: owner.data };
   }
-  if (olderProtocol) {
+  if (olderProtocol || proofMissing) {
     control.answer(() => null);
     return {
       kind: 'older-owner',
       discovery,
+      ownerProven: !proofMissing,
       control: {
         hello: control.hello,
         request: (_kind, params, limits) => control.request('drain', params, limits),
@@ -1070,7 +1154,11 @@ export async function inspectLiveGateway<Verdict>(
       pid: owner.pid,
       ...(owner.version === null ? {} : { version: owner.version }),
     };
-  if (owner.kind === 'unverified' && owner.olderProtocol === true)
+  if (
+    owner.kind === 'unverified' &&
+    owner.olderProtocol === true &&
+    owner.category === 'unsupported-control-protocol'
+  )
     return { kind: 'older', pid: owner.pid };
   if (owner.kind === 'owner') {
     owner.control.close();

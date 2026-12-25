@@ -275,6 +275,7 @@ async function startAppHost(
   const { control } = await host.confirmed();
   control.close();
   const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -360,6 +361,7 @@ test('a change macOS holds for approval is answered as a state that keeps the ch
   plan({ system: 'not_registered', register: 'needs_approval', unregister: 'not_registered' });
   const startAtLogin = await page(await startAppHost());
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -479,6 +481,7 @@ test('turning the icon off while menu bar only is chosen unregisters, reads the 
   const value = await startAppHost();
   const startAtLogin = await page(value);
   const icon = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: 'test',
   });
@@ -542,6 +545,7 @@ test('a stop that arrives while a Start at login change is still running ends th
   await expect.poll(() => steps().slice(stepsBefore), SEEN_WITHIN).toEqual(['status', 'register']);
 
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -583,6 +587,7 @@ test('a stop that arrives while the login program never answers a Start at login
   await expect.poll(() => steps(), SEEN_WITHIN).toEqual(['status']);
 
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -637,6 +642,7 @@ test('a change waiting behind a held read when the stop stops waiting never star
   void startAtLogin.choose('app').catch(() => undefined);
 
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -663,6 +669,7 @@ test('a stop that stops waiting while the icon turned off is setting Start at lo
   await expect.poll(() => steps().at(-1), SEEN_WITHIN).toBe('unregister');
 
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -690,6 +697,7 @@ test('an icon change still waiting its turn when the stop stops waiting for Star
   void startAtLogin.showIcon(false).catch(() => undefined);
 
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -713,6 +721,7 @@ test('a stop whose cut cannot end a held Start at login step leaves that step be
   await expect.poll(seenByHook, SEEN_WITHIN).toContain('settings read held');
 
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -818,6 +827,7 @@ test('an Off for the icon handed over while the stop waits for a held Start at l
   iconSettingInFile(false);
   await expect.poll(seenByHook, SEEN_WITHIN).toContain('settings read held');
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -930,6 +940,7 @@ test.each([
 test('an icon turned off and on again while the icon program is still opening does not undo a later Menu bar only', async () => {
   const startAtLogin = await page(await startAppHost());
   const icon = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: PACKAGE_VERSION,
   });

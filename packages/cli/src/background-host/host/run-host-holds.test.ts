@@ -77,6 +77,7 @@ async function startAppHost() {
 
 async function connectAs(client: 'app' | 'tray' | 'cli'): Promise<ControlClient> {
   const connected = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client,
     version: 'test',
   });

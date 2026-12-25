@@ -92,6 +92,7 @@ test("a folder a newer build opened is refused with the server's own message on 
   const unreadableMarker = setUpFolder('unreadable-marker');
   writeBrainMarker(unreadableMarker, '{}');
   const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -152,6 +153,7 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     chmodSync(marker, 0o000);
     expect(() => readFileSync(marker)).toThrow(expect.objectContaining({ code: 'EACCES' }));
     const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });

@@ -150,6 +150,7 @@ test('a requested stop is announced to menu subscribers with its reason before t
   if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const { connectControlSocket } = await import('@inkeep/openknowledge-core/server');
   const client = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -178,6 +179,7 @@ test('a drain request is announced to menu subscribers as an update stop', async
   if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const { connectControlSocket } = await import('@inkeep/openknowledge-core/server');
   const client = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -220,9 +222,17 @@ test('an app whose connection ends as a Quit arrives lets the Quit stop the host
   });
   if (typeof host === 'string') throw new Error(`the host did not start: ${host}`);
   const { controlSocketPath } = host.paths;
-  const app = await connectControlSocket(controlSocketPath, { client: 'app', version: 'test' });
+  const app = await connectControlSocket(controlSocketPath, {
+    unprovenForTest: true,
+    client: 'app',
+    version: 'test',
+  });
   app.answer(() => ({ answer: 'stayed' }));
-  const icon = await connectControlSocket(controlSocketPath, { client: 'tray', version: 'test' });
+  const icon = await connectControlSocket(controlSocketPath, {
+    unprovenForTest: true,
+    client: 'tray',
+    version: 'test',
+  });
   expect(await icon.request(QUIT_REQUEST, { by: 'tray' })).toEqual({ outcome: 'quitting' });
   expect(await host.stopped).toBe('quit');
 }, 40_000);

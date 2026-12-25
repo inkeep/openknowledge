@@ -278,6 +278,7 @@ test.skipIf(!runs)(
     const { discovery, control } = await host.confirmed();
     clients.push(control);
     const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });
@@ -354,6 +355,7 @@ test.skipIf(!runs || process.getuid?.() === 0)(
     const { control } = await host.confirmed();
     clients.push(control);
     const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });
@@ -418,6 +420,7 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     const { control } = await host.confirmed();
     clients.push(control);
     const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });

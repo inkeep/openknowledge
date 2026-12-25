@@ -127,6 +127,7 @@ describe('relayed account auth', () => {
     });
     onTestFinished(() => server.close());
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });

@@ -72,6 +72,7 @@ test('the real host releases only an expired caller and unpins every caller on t
     const token = readGatewayToken(host.paths.tokenPath);
     if (!token) throw new Error('Missing gateway token');
     control = await connectControlSocket(host.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });

@@ -170,6 +170,7 @@ async function startHost() {
   if (typeof started === 'string') throw new Error(`the host did not start (${started})`);
   host = started;
   const control = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

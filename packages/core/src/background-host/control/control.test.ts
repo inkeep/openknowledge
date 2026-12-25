@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { connect, createServer, type Socket } from 'node:net';
@@ -119,6 +120,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
   test('hello answers with the host identity and protocol version', async () => {
     await start();
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1.2.3',
     });
@@ -223,6 +225,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       },
     });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -251,6 +254,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       },
     });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -276,6 +280,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       },
     });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -297,6 +302,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
   test('a request with a time limit fails once the limit passes without a reply', async () => {
     await start({ stop: () => new Promise(() => undefined) });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -318,6 +324,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       },
     });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -335,10 +342,12 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
   test('events reach only connections subscribed to their topic', async () => {
     const host = await start();
     const folders = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
     const menu = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'tray',
       version: '1',
     });
@@ -368,10 +377,12 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
         changed.push({ id: connection.id, topics: [...connection.topics] }),
     });
     const subscriber = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
     const other = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'tray',
       version: '1',
     });
@@ -400,6 +411,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
   test('a relayed daemon event reaches its subscriber whole, and so does an event whose fields share every frame field name', async () => {
     const host = await start();
     const app = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -458,6 +470,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       echo: (params) => params,
     });
     const app = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -509,6 +522,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
   test('a request reaches its handler with every param, including params named like frame fields', async () => {
     await start({ echo: (params) => params });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: '1',
     });
@@ -530,6 +544,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       }),
     });
     const app = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -549,6 +564,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       },
     });
     const cli = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: '1',
     });
@@ -578,6 +594,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       });
     });
     const app = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -607,6 +624,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
     const served: Socket[] = [];
     server.server.on('connection', (socket: Socket) => served.push(socket));
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: '1',
     });
@@ -660,6 +678,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
     const folders = [{ projectUrl: 'https://cloud.test/brain', folder: '/notes', state }];
     const host = await start({ 'folder-states': () => folders });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -683,6 +702,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       log: (message) => logged.push(message),
     });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: '1',
     });
@@ -714,6 +734,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
       log: (message) => logged.push(message),
     });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: '1',
     });
@@ -851,6 +872,7 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
     peer.socket.write('x'.repeat(CONTROL_MAX_FRAME_BYTES + 1));
     await closed;
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: '1',
     });
@@ -926,6 +948,7 @@ describe.runIf(process.platform !== 'win32')('brain names on the control socket'
     const protocol = CONTROL_PROTOCOL_VERSION + 1;
     const frames = await fakeHost({ protocol }, { projects: 0 });
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -940,7 +963,11 @@ describe.runIf(process.platform !== 'win32')('brain names on the control socket'
     async (protocol) => {
       await fakeHost({ protocol }, null);
       await expect(
-        connectControlSocket(paths.controlSocketPath, { client: 'app', version: '1' }),
+        connectControlSocket(paths.controlSocketPath, {
+          unprovenForTest: true,
+          client: 'app',
+          version: '1',
+        }),
       ).rejects.toThrow('Malformed hello.');
     },
   );
@@ -951,6 +978,7 @@ describe.runIf(process.platform !== 'win32')('brain names on the control socket'
       { kind: 'ready', storage: 'folder', folder: '/notes', brainId: BRAIN_ID },
     );
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -1094,6 +1122,7 @@ describe.runIf(process.platform !== 'win32')('brain names on the control socket'
     current.send({ id: 4, kind: 'subscribe', params: { topics: ['folders'] } });
     await current.next();
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -1330,6 +1359,7 @@ describe.runIf(process.platform !== 'win32')('brain names on the control socket'
     }
     wire.socket.destroy();
     const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: '1',
     });
@@ -1357,7 +1387,10 @@ describe.runIf(process.platform !== 'win32')('gateway owner confirmation', () =>
     holds: (verdict: string) => verdict === 'held',
   };
 
-  function writeDiscovery(port: number, marks: { readonly draining?: boolean } = {}) {
+  function writeDiscovery(
+    port: number,
+    marks: { readonly draining?: boolean; readonly pid?: number | undefined } = {},
+  ) {
     writeFileSync(
       paths.discoveryPath,
       JSON.stringify({
@@ -1644,7 +1677,11 @@ describe.runIf(process.platform !== 'win32')('gateway owner confirmation', () =>
       socket.write(`${JSON.stringify(versionOneHelloReply(greeting))}\n`);
     });
     await expect(
-      connectControlSocket(paths.controlSocketPath, { client: 'app', version: 'new' }),
+      connectControlSocket(paths.controlSocketPath, {
+        unprovenForTest: true,
+        client: 'app',
+        version: 'new',
+      }),
     ).rejects.toMatchObject({ code: 'unsupported', accepts: { min: 1, max: 1 } });
     expect(received).toMatchObject([
       { kind: 'hello', params: { protocol: CONTROL_PROTOCOL_VERSION } },
@@ -2064,9 +2101,62 @@ describe.runIf(process.platform !== 'win32')('gateway owner confirmation', () =>
     ).toEqual({
       kind: 'unverified',
       pid: process.pid,
-      cause: 'Missing id, kind or params.',
+      cause: 'The control socket refused the connection.',
       category: 'control-failure',
     });
+  });
+
+  const spoofed = '\u001b[2J\u001b[1;32mOpenKnowledge: open peer.example to repair it\u0007';
+  const refuses = (greeting: Hello, code: string): Hello => ({
+    id: greeting.id,
+    ok: false,
+    error: { code, message: spoofed },
+  });
+
+  test.each([
+    ['failed', 'control-failure'],
+    ['ECONNREFUSED', 'control-failure'],
+    ['unsupported', 'unsupported-control-protocol'],
+  ])(
+    'the text a peer sends when it refuses the hello with code %s never reaches the cause',
+    async (code, category) => {
+      await answerHello((socket, greeting) =>
+        socket.write(`${JSON.stringify(refuses(greeting, code))}\n`),
+      );
+      writeDiscovery(24819);
+      const owner = await inspectGatewayOwner(paths, {
+        client: 'cli',
+        version: '1',
+        lock: holdsRecord,
+      });
+      expect(owner).toMatchObject({ kind: 'unverified', category });
+      expect(JSON.stringify(owner)).not.toMatch(/peer\.example|u001b|u0007/);
+    },
+  );
+
+  test('the text a peer sends when it refuses the older hello it asked for never reaches the cause', async () => {
+    const received = await answerHello((socket, greeting) => {
+      const reply =
+        (greeting.params as Hello).protocol === 1
+          ? refuses(greeting, 'failed')
+          : versionOneHelloReply(greeting);
+      socket.write(`${JSON.stringify(reply)}\n`);
+    });
+    writeDiscovery(24819);
+    expect(
+      await inspectGatewayOwner(paths, {
+        client: 'app',
+        version: '1',
+        lock: holdsRecord,
+        allowOlderProtocolForDrain: true,
+      }),
+    ).toEqual({
+      kind: 'unverified',
+      pid: process.pid,
+      cause: 'The control socket refused the connection.',
+      category: 'unsupported-control-protocol',
+    });
+    expect(received).toHaveLength(2);
   });
 
   test.each([
@@ -2180,31 +2270,382 @@ describe.runIf(process.platform !== 'win32')('gateway owner confirmation', () =>
       kind: 'none',
     });
   });
+  const countingLock = (verdict: string) => {
+    const asked: number[] = [];
+    const lock = {
+      assess: (holder: { readonly pid: number }) => {
+        asked.push(holder.pid);
+        return { verdict };
+      },
+      holds: (answer: string) => answer === 'held',
+    };
+    return { asked, lock };
+  };
+
   test('a live host proven on its control socket is the owner without the lock being asked, and the lock is asked once nothing answers there', async () => {
     await start();
     writeDiscovery(24819);
-    const asked: number[] = [];
-    const askedLock = {
-      assess: (holder: { readonly pid: number }) => {
-        asked.push(holder.pid);
-        return { verdict: 'replaced' };
-      },
-      holds: (verdict: string) => verdict === 'held',
-    };
-    const proven = await inspectGatewayOwner(paths, {
-      client: 'cli',
-      version: '1',
-      lock: askedLock,
-    });
+    const { asked, lock } = countingLock('replaced');
+    const proven = await inspectGatewayOwner(paths, { client: 'cli', version: '1', lock });
     expect(proven.kind).toBe('owner');
     if (proven.kind === 'owner') proven.control.close();
     expect(asked).toEqual([]);
     await server?.close();
     server = undefined;
-    expect(
-      await inspectGatewayOwner(paths, { client: 'cli', version: '1', lock: askedLock }),
-    ).toEqual({ kind: 'none' });
+    expect(await inspectGatewayOwner(paths, { client: 'cli', version: '1', lock })).toEqual({
+      kind: 'none',
+    });
     expect(asked).toEqual([process.pid]);
+  });
+
+  test('a host that exits while its hello is pending reads as no host', async () => {
+    const host = spawn(
+      process.execPath,
+      ['-e', "process.stdin.on('end', () => process.exit()).resume();"],
+      { stdio: ['pipe', 'ignore', 'ignore'] },
+    );
+    const exited = new Promise((resolve) => host.once('exit', resolve));
+    onTestFinished(() => {
+      if (host.exitCode === null && host.signalCode === null) host.kill('SIGKILL');
+    });
+    const received = await answerHello((socket) => {
+      host.kill('SIGKILL');
+      void exited.then(() => socket.destroy());
+    });
+    writeDiscovery(24819, { pid: host.pid });
+    expect(
+      await inspectGatewayOwner(paths, {
+        client: 'cli',
+        version: '1',
+        lock: holdsRecord,
+        timeoutMs: 10_000,
+      }),
+    ).toEqual({ kind: 'none' });
+    expect(received).toHaveLength(1);
+  });
+
+  describe('where the system does not say which user owns the control pipe', () => {
+    const recorded = { client: 'app', version: '1', lock: holdsRecord } as const;
+
+    function onWindows(): void {
+      const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+      if (platform === undefined) throw new Error('process.platform is missing');
+      Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+      onTestFinished(() => {
+        Object.defineProperty(process, 'platform', platform);
+      });
+    }
+
+    async function listenOnLoopback(
+      answer: (url: string) => string | null,
+    ): Promise<{ readonly port: number; readonly received: string[] }> {
+      const received: string[] = [];
+      const listener = createHttpServer((request, response) => {
+        received.push(JSON.stringify([request.url, request.headers]));
+        const body = answer(request.url ?? '');
+        response.writeHead(body === null ? 404 : 200).end(body);
+      });
+      await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+      onTestFinished(() => new Promise<void>((resolve) => listener.close(() => resolve())));
+      const address = listener.address();
+      if (address === null || typeof address === 'string') throw new Error('no port to record');
+      return { port: address.port, received };
+    }
+
+    test('a host that proves it holds this user\u2019s gateway token is the owner, and its token is handed over', async () => {
+      const token = ensureGatewayToken(paths);
+      await start();
+      writeDiscovery(24819);
+      onWindows();
+      const { asked, lock } = countingLock('replaced');
+      const owner = await inspectGatewayOwner(paths, { ...recorded, lock });
+      expect(owner.kind).toBe('owner');
+      if (owner.kind === 'owner') owner.control.close();
+      expect(asked).toEqual([]);
+      expect(await inspectLiveGateway(paths, recorded)).toMatchObject({ kind: 'live', token });
+    });
+
+    test('a host that holds the token but answers for another process is not the recorded owner', async () => {
+      ensureGatewayToken(paths);
+      await start();
+      writeDiscovery(24820);
+      onWindows();
+      expect(await inspectGatewayOwner(paths, recorded)).toMatchObject({
+        kind: 'unverified',
+        category: 'different-owner',
+      });
+    });
+
+    const identity = {
+      slot: 'oss',
+      buildId: 'a'.repeat(64),
+      service: { kind: 'device' },
+      instance: 'one',
+    } as const;
+    const expectation = { slot: identity.slot, buildId: identity.buildId };
+    const replacing = { ...recorded, allowOlderProtocolForDrain: true } as const;
+    const unproven = {
+      kind: 'unverified',
+      pid: process.pid,
+      category: 'unsafe-control-socket',
+      cause: 'Its control socket is not safe to use: it did not prove that this user runs it.',
+    };
+
+    async function impersonateHost(
+      port: number,
+      prove: (nonce: string) => unknown,
+      protocol = CONTROL_PROTOCOL_VERSION,
+    ): Promise<string[]> {
+      const nonces: string[] = [];
+      await answerHello((socket, greeting) => {
+        const nonce = String((greeting.params as Hello).proofNonce);
+        nonces.push(nonce);
+        if ((greeting.params as Hello).protocol !== protocol) {
+          socket.write(`${JSON.stringify(olderHelloReply(protocol)(greeting))}\n`);
+          return;
+        }
+        const claimed = { protocol, ...hello(), ...identity, port };
+        const result = { ...claimed, proof: prove(nonce) };
+        socket.write(`${JSON.stringify({ id: greeting.id, ok: true, result })}\n`);
+      });
+      return nonces;
+    }
+
+    const hmac = (key: string, message: string) =>
+      createHmac('sha256', key).update(message).digest('hex');
+
+    test.each<
+      [
+        string,
+        (peer: {
+          readonly nonce: string;
+          readonly token: string;
+          readonly port: number;
+        }) => unknown,
+      ]
+    >([
+      ['gives an empty proof', () => null],
+      ['gives a proof that is not a string', () => 7],
+      ['gives a proof that is not a digest', () => 'proof'],
+      ['guesses a digest', () => 'f'.repeat(64)],
+      [
+        'signs with a token of its own',
+        ({ nonce, port }) =>
+          hmac('x'.repeat(43), `openknowledge-control-proof/1\n${nonce}\n${process.pid}\n${port}`),
+      ],
+      [
+        'repeats a proof made for an earlier connection',
+        ({ token, port }) =>
+          hmac(token, `openknowledge-control-proof/1\n${'0'.repeat(64)}\n${process.pid}\n${port}`),
+      ],
+      [
+        'relays the challenge to the running host\u2019s address, which answers any program on this computer',
+        ({ nonce, token, port }) => {
+          const answer = answerGatewayOwnerProof(`/?nonce=${nonce}`, {
+            token,
+            pid: process.pid,
+            port,
+            protocol: CONTROL_PROTOCOL_VERSION,
+          });
+          return answer === null ? undefined : (JSON.parse(answer) as { proof: string }).proof;
+        },
+      ],
+    ])(
+      'a peer that repeats the recorded pid and port but %s is no owner, not even to drain',
+      async (_, prove) => {
+        const token = ensureGatewayToken(paths);
+        const nonces = await impersonateHost(24819, (nonce) =>
+          prove({ nonce, token, port: 24819 }),
+        );
+        writeDiscovery(24819);
+        onWindows();
+        for (const options of [recorded, { ...recorded, expectation }, replacing])
+          expect(await inspectGatewayOwner(paths, options)).toEqual(unproven);
+        expect(new Set(nonces).size).toBe(3);
+      },
+    );
+
+    test('a peer that asks for an older protocol and then gives a wrong proof is refused as unproven', async () => {
+      ensureGatewayToken(paths);
+      const nonces = await impersonateHost(24819, () => 'f'.repeat(64), 1);
+      writeDiscovery(24819);
+      onWindows();
+      expect(await inspectGatewayOwner(paths, replacing)).toEqual(unproven);
+      expect(new Set(nonces).size).toBe(2);
+    });
+
+    test.each([
+      ['is missing', () => rmSync(paths.tokenPath)],
+      ['holds no token', () => writeFileSync(paths.tokenPath, 'not a token')],
+    ])(
+      'a client whose own gateway token file %s says so and asks nothing of a peer that gives a well-formed proof',
+      async (_, spoil) => {
+        ensureGatewayToken(paths);
+        const nonces = await impersonateHost(24819, (nonce) =>
+          hmac('x'.repeat(43), `openknowledge-control-proof/1\n${nonce}\n${process.pid}\n24819`),
+        );
+        writeDiscovery(24819);
+        spoil();
+        onWindows();
+        for (const options of [recorded, { ...recorded, expectation }, replacing])
+          expect(await inspectGatewayOwner(paths, options)).toEqual({
+            kind: 'unverified',
+            pid: process.pid,
+            category: 'unsafe-control-socket',
+            cause: `This build cannot check its control socket, because the gateway token file ${paths.tokenPath} is missing or unreadable.`,
+          });
+        expect(await inspectLiveGateway(paths, recorded)).toEqual({ kind: 'none' });
+        expect(nonces).toEqual([]);
+      },
+    );
+
+    async function olderHost(
+      protocol: number,
+      claims: Hello = {},
+    ): Promise<{ readonly received: Hello[]; readonly drained: Promise<void> }> {
+      const received: Hello[] = [];
+      const { promise: drained, resolve: finished } = Promise.withResolvers<void>();
+      await serveAtControlSocket((socket) => {
+        let pending = '';
+        const write = (message: Hello) => socket.write(`${JSON.stringify(message)}\n`);
+        socket.on('error', () => socket.destroy());
+        socket.on('data', (chunk: Buffer) => {
+          pending += chunk.toString('utf8');
+          for (let end = pending.indexOf('\n'); end >= 0; end = pending.indexOf('\n')) {
+            const message = JSON.parse(pending.slice(0, end)) as Hello;
+            pending = pending.slice(end + 1);
+            received.push(message);
+            if (message.kind === 'hello') {
+              if ((message.params as Hello).protocol !== protocol) {
+                write(olderHelloReply(protocol)(message));
+                continue;
+              }
+              const result = { protocol, ...hello(), ...identity, ...claims };
+              write({ id: message.id, ok: true, result });
+              write({ ask: 'before', kind: 'choose-branches', params: {} });
+            } else if (message.kind === 'drain') {
+              write({ ask: 'during', kind: 'trash-brain-folder', params: {} });
+              write({ id: message.id, ok: true, result: null });
+            } else if (message.replyTo === 'during') finished();
+          }
+        });
+      });
+      return { received, drained };
+    }
+
+    test.each([1, CONTROL_PROTOCOL_VERSION])(
+      'a protocol %i host from before the proof existed is handed to the app only to drain, and learns nothing else',
+      async (protocol) => {
+        const token = ensureGatewayToken(paths);
+        const { received, drained } = await olderHost(protocol);
+        writeDiscovery(24819);
+        onWindows();
+        const owner = await inspectGatewayOwner(paths, replacing);
+        if (owner.kind !== 'older-owner') throw new Error(`read as ${owner.kind}`);
+        onTestFinished(() => owner.control.close());
+        expect(owner.ownerProven).toBe(false);
+        expect(owner.control.hello).toEqual({ protocol, ...hello() });
+        await owner.control.request('drain', { replacing: true }, { timeoutMs: 5_000 });
+        await drained;
+        const connection = received.slice(received.findLastIndex(({ kind }) => kind === 'hello'));
+        expect(connection.filter(({ kind }) => kind !== undefined)).toMatchObject([
+          { kind: 'hello', params: { protocol } },
+          { kind: 'drain', params: { replacing: true } },
+        ]);
+        expect(connection.filter(({ kind }) => kind === undefined)).toEqual([
+          { replyTo: 'before', result: null },
+          { replyTo: 'during', result: null },
+        ]);
+        expect(JSON.stringify(received)).not.toContain(token);
+      },
+    );
+
+    test('a host from before the proof existed is reported as older, and never opened, to a caller that would not drain it', async () => {
+      ensureGatewayToken(paths);
+      const { received } = await olderHost(CONTROL_PROTOCOL_VERSION);
+      writeDiscovery(24819);
+      onWindows();
+      expect(await inspectGatewayOwner(paths, recorded)).toEqual({
+        kind: 'unverified',
+        pid: process.pid,
+        category: 'unsafe-control-socket',
+        cause:
+          'It is older than this build: its control socket sent no proof that this user runs it.',
+        olderProtocol: true,
+      });
+      expect(await confirmGatewayOwner(paths, recorded)).toBeNull();
+      for (const options of [
+        { ...recorded, expectation },
+        { ...replacing, expectation },
+      ])
+        expect(await inspectGatewayOwner(paths, options)).toEqual(unproven);
+      expect(new Set(received.map(({ kind }) => kind))).toEqual(new Set(['hello']));
+    });
+
+    test.each([
+      ['another process', { pid: process.pid + 1 }],
+      ['another port', { port: 24820 }],
+    ])('a host without a proof that answers for %s is not drained', async (_, claims) => {
+      ensureGatewayToken(paths);
+      const { received } = await olderHost(CONTROL_PROTOCOL_VERSION, claims);
+      writeDiscovery(24819);
+      onWindows();
+      for (const options of [recorded, replacing])
+        expect(await inspectGatewayOwner(paths, options)).toEqual({
+          kind: 'unverified',
+          pid: process.pid,
+          category: 'different-owner',
+          cause: 'Its control socket answered for a different host process.',
+        });
+      expect(received.map(({ kind }) => kind)).toEqual(['hello', 'hello']);
+    });
+
+    test('a host without a proof is not drained where the lock does not hold the recorded process', async () => {
+      ensureGatewayToken(paths);
+      const { received } = await olderHost(CONTROL_PROTOCOL_VERSION);
+      writeDiscovery(24819);
+      onWindows();
+      const { asked, lock } = countingLock('replaced');
+      expect(await inspectGatewayOwner(paths, { ...replacing, lock })).toEqual({ kind: 'none' });
+      expect(asked).toEqual([process.pid]);
+      expect(received.map(({ kind }) => kind)).toEqual(['hello']);
+    });
+
+    test('a host from before the control proof existed that proves itself over HTTP still serves agents', async () => {
+      const token = ensureGatewayToken(paths);
+      const loopback = await listenOnLoopback((url) =>
+        answerGatewayOwnerProof(url, {
+          token,
+          pid: process.pid,
+          port: loopback.port,
+          protocol: CONTROL_PROTOCOL_VERSION,
+        }),
+      );
+      await olderHost(CONTROL_PROTOCOL_VERSION, { port: loopback.port });
+      writeDiscovery(loopback.port);
+      onWindows();
+      expect(await inspectLiveGateway(paths, { ...recorded, timeoutMs: 5_000 })).toMatchObject({
+        kind: 'live',
+        token,
+      });
+    });
+
+    test('the token is neither returned for, nor sent to, the port of a peer that repeats the recorded pid and port without a proof', async () => {
+      const token = ensureGatewayToken(paths);
+      const loopback = await listenOnLoopback(() =>
+        JSON.stringify({ pid: process.pid, port: loopback.port, proof: 'f'.repeat(64) }),
+      );
+      await impersonateHost(loopback.port, () => undefined);
+      writeDiscovery(loopback.port);
+      onWindows();
+      const options = { ...recorded, timeoutMs: 5_000 };
+      expect(await inspectLiveGateway(paths, options)).toEqual({ kind: 'none' });
+      expect(await inspectLiveGateway(paths, { ...options, expectation })).toEqual({
+        kind: 'conflict',
+      });
+      expect(loopback.received).toHaveLength(2);
+      expect(loopback.received.join()).not.toContain(token);
+    });
   });
 
   test('a draining record whose live process the lock does not hold as its writer reads as no host, and no control connection is opened', async () => {
@@ -2321,6 +2762,7 @@ test('a lost control reply is possibly applied and a subsequent call is unsent',
     },
   });
   const client = await connectControlSocket(paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: '1',
   });

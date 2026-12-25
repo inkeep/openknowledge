@@ -95,6 +95,7 @@ async function startHostWithSilentCloud(options: { readonly firstSignInFails: bo
     handlers: hostSync.handlers,
   });
   const client = await connectControlSocket(socket.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

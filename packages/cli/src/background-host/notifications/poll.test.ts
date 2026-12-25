@@ -172,6 +172,7 @@ async function startPoll(pollAccount: NotificationPollAccount = account): Promis
 
 async function subscribe(): Promise<Subscriber> {
   const client = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -219,6 +220,7 @@ test('while a client is subscribed, each round publishes the notifications new s
   feed.add(ACCOUNT, ...itemsOf(1, 5));
   await startPoll();
   const unsubscribed = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -330,6 +332,7 @@ test('a stop while a round waits for its token ends that wait, so the stop never
       }),
   });
   const client = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

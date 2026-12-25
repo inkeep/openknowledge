@@ -132,6 +132,7 @@ test('a brain deleted in an app window is recorded as deleted by the background 
   );
   await startHost();
   app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

@@ -255,6 +255,7 @@ test.each([
     owned.authClosing = entered.resolve;
     owned.closeAuth = released.promise;
     const control = await connectControlSocket(started.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: 'test',
     });
@@ -287,6 +288,7 @@ test.each([
     writeLaunchRequest(hostHome.paths, { trigger: 'login' });
     expect(readLaunchRequest(hostHome.paths)).toMatchObject({ trigger: 'login' });
     const control = await connectControlSocket(started.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: 'test',
     });
@@ -323,6 +325,7 @@ test.each([
     owned.authClosing = entered.resolve;
     owned.closeAuth = released.promise;
     const app = await connectControlSocket(started.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });
@@ -332,6 +335,7 @@ test.each([
       return kind === QUIT_WINDOWS_ASK ? { answer } : null;
     });
     const control = await connectControlSocket(started.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'cli',
       version: 'test',
     });

@@ -126,6 +126,7 @@ const showIcon = (on: boolean) => ({ kind: 'update_device', set: { 'background.s
 
 async function connectAsAnIconProgram(build: string) {
   const icon = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: build,
   });
@@ -169,6 +170,7 @@ function writeByHand(contents: string): void {
 
 async function iconReport(): Promise<unknown> {
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -296,6 +298,7 @@ test('when the icon is turned off while an icon program of another build is bein
   const host = startAppHost();
   (await host.confirmed()).control.close();
   const other = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: '0.0.0-another-build',
   });

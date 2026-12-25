@@ -103,6 +103,7 @@ export function localBrainsDispatch(
           result: await deps.deleteOpenBrain(window, {
             brainId: request.brainId,
             moveFolderToTrash: request.moveFolderToTrash,
+            confirmedFolder: request.confirmedFolder,
           }),
         };
     }

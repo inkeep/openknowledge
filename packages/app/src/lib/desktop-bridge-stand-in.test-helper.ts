@@ -11,6 +11,7 @@ import type {
   CreateFromFolderAnswer,
   CreateFromFolderRequest,
   DeleteOpenBrainAnswer,
+  DeleteOpenBrainRequest,
   FolderOpenAnswer,
   FolderOpenRequest,
   ForgetRecentRequest,
@@ -77,7 +78,7 @@ export interface DesktopBridgeStandInAnswers {
     DeleteUnavailableBrainRequest,
     DeleteUnavailableBrainAnswer
   >;
-  readonly deleteOpenBrain?: Answer<BrainDeleteRequest, DeleteOpenBrainAnswer>;
+  readonly deleteOpenBrain?: Answer<DeleteOpenBrainRequest, DeleteOpenBrainAnswer>;
   readonly signIn?: Answer<SignInRequest, SignInAnswer>;
   readonly signOut?: () => SignOutAnswer | Promise<SignOutAnswer>;
   readonly signOutPending?: () => SignOutPending | Promise<SignOutPending>;
@@ -114,7 +115,7 @@ interface RecordedRequests {
   create: BrainCreateRequest[];
   checkCreate: BrainCreateCheckRequest[];
   revealFolder: BrainFolderRevealRequest[];
-  deleteOpenBrain: BrainDeleteRequest[];
+  deleteOpenBrain: DeleteOpenBrainRequest[];
   reports: Omit<WindowReport, 'page'>[];
   pages: string[];
   startTargetTaken: number;

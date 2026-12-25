@@ -439,6 +439,7 @@ test('the bundled beta CLI host reports the unstamped app version in hello, stat
   if (typeof host === 'string') throw new Error(host);
   onTestFinished(() => host.stop('stop'));
   const client = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: '0.0.0-beta.0',
   });
@@ -487,6 +488,7 @@ test.each(['serve', 'build'] as const)(
     if (typeof host === 'string') throw new Error(host);
     onTestFinished(() => host.stop('stop'));
     const client = await connectControlSocket(host.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: build.manifest.version,
     });
@@ -556,6 +558,7 @@ test('a device restart stays local even with an embedded server while a cold lau
   if (typeof host === 'string') throw new Error(host);
   onTestFinished(() => host.stop('stop'));
   const client = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: build.manifest.version,
   });
@@ -614,6 +617,7 @@ test('an OpenKnowledge-OSS host held only by its menu bar or tray hands over to 
   if (typeof host === 'string') throw new Error(host);
   onTestFinished(() => host.stop('stop'));
   const tray = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: '0.0.0-unknown',
   });
@@ -622,6 +626,7 @@ test('an OpenKnowledge-OSS host held only by its menu bar or tray hands over to 
   await tray.request(HOLD_REQUEST);
   expect(await tray.request('status')).toMatchObject({ holds: [{ kind: 'icon', count: 1 }] });
   const successor = await connectControlSocket(host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: '0.0.0-unknown',
   });

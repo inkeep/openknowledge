@@ -111,6 +111,7 @@ async function runHost(env: Record<string, string> = {}) {
   const { control } = await host.confirmed(60_000);
   clients.push(control);
   const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

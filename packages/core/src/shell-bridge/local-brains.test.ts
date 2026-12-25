@@ -33,8 +33,18 @@ describe('what a page asks of main about this computer’s brains', () => {
     { kind: 'reveal-folder', brainId: BRAIN_ID },
     { kind: 'check-deletion', brainId: BRAIN_ID, hintCause: 'damaged' },
     { kind: 'delete-unavailable', brainId: BRAIN_ID, expectedCause: 'folder-missing' },
-    { kind: 'delete-open', brainId: BRAIN_ID, moveFolderToTrash: false },
-    { kind: 'delete-open', brainId: BRAIN_ID, moveFolderToTrash: true },
+    {
+      kind: 'delete-open',
+      brainId: BRAIN_ID,
+      moveFolderToTrash: false,
+      confirmedFolder: '/Users/someone/Notes',
+    },
+    {
+      kind: 'delete-open',
+      brainId: BRAIN_ID,
+      moveFolderToTrash: true,
+      confirmedFolder: '/Users/someone/Notes',
+    },
   ])('admits %j', (request) => {
     expect(LocalBrainsRequestSchema.safeParse(request).success).toBe(true);
   });
@@ -42,7 +52,16 @@ describe('what a page asks of main about this computer’s brains', () => {
   test.each([
     [
       'a delete of a record outside the brain store',
-      { kind: 'delete-open', brainId: '../notes', moveFolderToTrash: false },
+      {
+        kind: 'delete-open',
+        brainId: '../notes',
+        moveFolderToTrash: false,
+        confirmedFolder: '/Users/someone/Notes',
+      },
+    ],
+    [
+      'a delete that does not say which folder the user confirmed',
+      { kind: 'delete-open', brainId: BRAIN_ID, moveFolderToTrash: true },
     ],
     ['an empty waiter id', { kind: 'leave', waiterId: '' }],
     [

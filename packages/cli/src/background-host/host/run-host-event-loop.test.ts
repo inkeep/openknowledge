@@ -380,6 +380,7 @@ test.skipIf(process.platform !== 'linux')(
       }),
     ]);
     const control = await connectControlSocket(fixture.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });
@@ -472,6 +473,7 @@ function requestAppStart(): string {
 
 async function quitHost(running: Host): Promise<void> {
   const control = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });

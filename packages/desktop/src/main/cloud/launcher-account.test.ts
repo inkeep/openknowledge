@@ -135,6 +135,7 @@ async function throughBackgroundHost(hostAuth: FrontDoorAuth): Promise<RoutedAcc
   });
   onTestFinished(() => host.close());
   const client = await connectControlSocket(paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

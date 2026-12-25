@@ -550,6 +550,7 @@ test('a call that arrives once the end has begun is refused on every way in befo
   clients.push(ps);
   const connectAs = async (client: 'app') => {
     const connected = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client,
       version: 'test',
     });
@@ -617,6 +618,7 @@ test('a request whose body never finishes does not hold the idle end open: the p
   const token = host.token();
   if (token === null) throw new Error('the host wrote no gateway token');
   const holding = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -665,6 +667,7 @@ test('a folder sync command sent while the process is ending waits for it to go 
   const token = host.token();
   if (token === null) throw new Error('the host wrote no gateway token');
   const holding = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -727,6 +730,7 @@ test('a folder sync command whose request the process it confirmed refuses as en
   const token = host.token();
   if (token === null) throw new Error('the host wrote no gateway token');
   const holding = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -823,6 +827,7 @@ test('a process whose install is replaced takes no new call: one sent to it whil
     if (event.kind === 'stopping') announced.push(event.reason);
   });
   const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -836,6 +841,7 @@ test('a process whose install is replaced takes no new call: one sent to it whil
     return { answer: 'stayed' };
   });
   const command = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -850,6 +856,7 @@ test('a process whose install is replaced takes no new call: one sent to it whil
 
   install.replace();
   const nextMenuBar = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: 'test',
   });

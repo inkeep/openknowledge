@@ -248,6 +248,7 @@ async function startHost(
 
 async function connect(started: Host) {
   const client = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: PACKAGE_VERSION,
   });
@@ -671,6 +672,7 @@ async function startCliHostUntilHeldOrStarted(held: Promise<void>) {
     ),
   ]);
   const client = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: PACKAGE_VERSION,
   });
@@ -797,6 +799,7 @@ test.for(START_NAMING)(
     await menu.view();
     await vi.waitFor(() => expect(listings()).toBeGreaterThan(0), { timeout: 10_000 });
     const app = await connectControlSocket(started.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });
@@ -845,6 +848,7 @@ test('a menu read made after a change waits for the listing that covers the chan
   });
   (await read.engaged()).release();
   const client = await connectControlSocket((await starting).paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: 'test',
   });
@@ -958,6 +962,7 @@ test('the app reports its open brain windows; the menu lists them most recent fi
   const before = viewPushes(menu.pushes);
 
   const app = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -1018,6 +1023,7 @@ test('a report that first lists a Cloud brain with a synced folder resumes that 
   await seedFolderBinding(`${origin}/projects/${REPORTED_BRAIN}`);
   const started = await startHost();
   const app = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -1048,6 +1054,7 @@ test('a report that first lists a Cloud brain with a synced folder resumes that 
 test('only the app can report open windows, and only as a list of brain keys', async () => {
   const started = await startHost();
   const tray = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: 'test',
   });
@@ -1056,6 +1063,7 @@ test('only the app can report open windows, and only as a list of brain keys', a
     code: 'unsupported',
   });
   const app = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -1078,6 +1086,7 @@ test('the app reports its live chats; the menu lists one row per thread and push
   });
   const before = viewPushes(menu.pushes);
   const app = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });
@@ -1127,6 +1136,7 @@ test('the app reports its live chats; the menu lists one row per thread and push
 test('only the app can report its chats, and only as a list of chats', async () => {
   const started = await startHost();
   const tray = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: 'test',
   });
@@ -1135,6 +1145,7 @@ test('only the app can report its chats, and only as a list of chats', async () 
     code: 'unsupported',
   });
   const app = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'app',
     version: 'test',
   });

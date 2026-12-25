@@ -134,6 +134,7 @@ test('a Quit leaves running the brain’s server a call started', async () => {
   if (server === undefined) throw new Error('the host reported no server for the brain');
 
   const icon = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: 'test',
   });

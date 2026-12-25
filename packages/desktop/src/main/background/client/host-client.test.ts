@@ -23,6 +23,7 @@ import {
   type ControlHandler,
   DELETE_OPEN_LOCAL_BRAIN_REQUEST,
   DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST,
+  ensureGatewayToken,
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
   HOLD_REQUEST,
@@ -153,16 +154,21 @@ async function serveBackgroundProcess(
   version = 'test',
   host: 'app' | 'cli' = 'app',
   proof: Record<string, unknown> = {},
+  tokenPath: string = paths.tokenPath,
 ) {
-  const server = await serveControlSocket(paths, {
-    hello: () => ({ pid: process.pid, port: GATEWAY_PORT, version, host, ...proof }),
-    handlers: {
-      'import-bindings': () => ({ imported: 0, carried: true }),
-      'folder-states': () => [],
-      'app-windows': () => null,
-      ...handlers,
+  ensureGatewayToken({ ...paths, tokenPath });
+  const server = await serveControlSocket(
+    { ...paths, tokenPath },
+    {
+      hello: () => ({ pid: process.pid, port: GATEWAY_PORT, version, host, ...proof }),
+      handlers: {
+        'import-bindings': () => ({ imported: 0, carried: true }),
+        'folder-states': () => [],
+        'app-windows': () => null,
+        ...handlers,
+      },
     },
-  });
+  );
   teardown.push(() => server.close());
   writeProcessRecord({ host });
   return server;
@@ -854,7 +860,13 @@ describe('the one start an open owes once the background process has gone', () =
 });
 
 describe('opening a brain through the background process', () => {
-  test('only a pending removal admits one move for the same brain and request', async () => {
+  const notTheConfirmedFolder = {
+    ok: false,
+    reason: 'path-escape',
+    detail: 'The background process named a folder other than the one you confirmed.',
+  };
+
+  test('only a pending removal admits one move for the same brain, request and folder', async () => {
     const brain = 'https://cloud.example/brains/3f2504e0-4f89-41d3-9a0c-0305e82c3301';
     const earlier = brain.replace('/brains/', '/projects/');
     const question = { requestId: 'removal', folder: '/chosen', projectUrl: earlier };
@@ -876,6 +888,10 @@ describe('opening a brain through the background process', () => {
             requestId: 'another-request',
           }),
         ).toBeNull();
+        for (const folder of ['/', '/chosen/', '/chosen/inside', '/Chosen', '/another'])
+          expect(await connection.ask('trash-bound-folder', { ...question, folder })).toEqual(
+            notTheConfirmedFolder,
+          );
         const value = await connection.ask('trash-bound-folder', question);
         expect(await connection.ask('trash-bound-folder', question)).toBeNull();
         return { value };
@@ -903,7 +919,7 @@ describe('opening a brain through the background process', () => {
     expect(moved).toEqual(['/chosen/resolved']);
   });
 
-  test('only a pending delete that asked for the Trash admits one move of the folder its background process names', async () => {
+  test('only a pending delete that asked for the Trash admits one move, of the folder the user confirmed', async () => {
     const brainId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
     const moved: string[] = [];
     const asks: unknown[] = [];
@@ -923,6 +939,8 @@ describe('opening a brain through the background process', () => {
         asks.push({
           otherRequest: await asked({ requestId: 'another-request' }),
           relative: await asked({ folder: 'notes' }),
+          otherFolder: await asked({ folder: '/another' }),
+          parentFolder: await asked({ folder: '/' }),
           admitted: await asked(),
           again: await asked(),
         });
@@ -947,16 +965,26 @@ describe('opening a brain through the background process', () => {
     expect(await host.ask('ask-without-delete', {})).toEqual({ answered: true, reply: null });
     expect(
       await host.deleteOpenLocalBrain(
-        { brainId: brain(brainId), moveFolderToTrash: false },
+        { brainId: brain(brainId), moveFolderToTrash: false, confirmedFolder: '/notes' },
         'keep',
       ),
     ).toEqual({ kind: 'deleted', folder: { path: '/notes', outcome: 'kept' } });
     expect(
-      await host.deleteOpenLocalBrain({ brainId: brain(brainId), moveFolderToTrash: true }, 'move'),
+      await host.deleteOpenLocalBrain(
+        { brainId: brain(brainId), moveFolderToTrash: true, confirmedFolder: '/notes' },
+        'move',
+      ),
     ).toEqual({ kind: 'deleted', folder: { path: '/notes', outcome: 'moved_to_trash' } });
     expect(asks).toEqual([
       { leaveAsked: null },
-      { otherRequest: null, relative: null, admitted: { ok: true }, again: null },
+      {
+        otherRequest: null,
+        relative: null,
+        otherFolder: notTheConfirmedFolder,
+        parentFolder: notTheConfirmedFolder,
+        admitted: { ok: true },
+        again: null,
+      },
     ]);
     expect(moved).toEqual(['/notes/resolved']);
     expect(requests).toEqual([
@@ -1595,6 +1623,57 @@ describe('main’s read of the background process’s endpoint', () => {
     });
   });
 
+  test.each([
+    {
+      peer: 'the process that holds this user\u2019s gateway token',
+      token: 'gateway.token',
+      status: 'running',
+      read: { state: 'available', endpoint: ENDPOINT },
+      asked: [HOLD_REQUEST, 'import-bindings', LOCAL_ENDPOINT_REQUEST],
+    },
+    {
+      peer: 'nobody when the peer only repeats the recorded pid and port',
+      token: 'another-user.token',
+      status: 'unverified',
+      read: { state: 'none-yet' },
+      asked: [],
+    },
+  ])(
+    'on Windows, where another user can take the control pipe\u2019s name, the app reads its endpoint from $peer',
+    async ({ token, status, read, asked }) => {
+      const received: string[] = [];
+      const answering = (kind: string, reply: unknown) => ({
+        [kind]: () => {
+          received.push(kind);
+          return reply;
+        },
+      });
+      ensureGatewayToken(paths);
+      await serveBackgroundProcess(
+        {
+          ...answering(HOLD_REQUEST, null),
+          ...answering('import-bindings', { imported: 0, carried: true }),
+          ...answering(LOCAL_ENDPOINT_REQUEST, ENDPOINT),
+        },
+        'test',
+        'app',
+        {},
+        join(paths.runDir, token),
+      );
+      const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+      assert.isDefined(platform);
+      Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+      onTestFinished(() => {
+        Object.defineProperty(process, 'platform', platform);
+      });
+      const { host } = openingClient(() => undefined);
+
+      expect(await host.attach()).toBe(status);
+      expect(await host.localEndpoint()).toEqual(read);
+      expect(received).toEqual(asked);
+    },
+  );
+
   test('main reads nothing from a connection until its adoption has finished', async () => {
     const importing = Promise.withResolvers<void>();
     const imported = Promise.withResolvers<{ imported: number; carried: boolean }>();
@@ -1774,6 +1853,7 @@ test('a Quit the background process asks in the same read as its reply to the ap
   const observe = observingWithin(task);
   let quits = 0;
   let asked: Promise<{ readonly reply: unknown; readonly heard: number }> | undefined;
+  ensureGatewayToken(paths);
   const server = await serveControlSocket(paths, {
     hello: () => {
       queueMicrotask(() => {
@@ -2299,6 +2379,7 @@ test.each(['device', 'full'])(
   'the %s host reports deletions and declines unsupported requests without borrowing Trash authority',
   async (mode) => {
     const brainId = brain('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+    const open = { brainId, moveFolderToTrash: true, confirmedFolder: '/notes' };
     const buildId = 'b'.repeat(64);
     const device = mode === 'device';
     const version = '0.0.0-unknown';
@@ -2321,7 +2402,7 @@ test.each(['device', 'full'])(
     server.publish('brain-deleted', receipt);
     const refused = { kind: 'refused', reason: 'host-update-required' };
     expect(await host.checkLocalBrainDeletion({ brainId })).toEqual(refused);
-    expect(await host.deleteOpenLocalBrain({ brainId, moveFolderToTrash: true }, 'open')).toEqual({
+    expect(await host.deleteOpenLocalBrain(open, 'open')).toEqual({
       kind: 'refused',
       refusal: { reason: 'host-update-required' },
     });
@@ -2338,7 +2419,7 @@ test.each(['device', 'full'])(
 test('a delete that never reached a host is refused, but losing the connection after delivery leaves it unconfirmed', async () => {
   const brainId = brain('notes');
   const { host } = openingClient(() => undefined);
-  const open = { brainId, moveFolderToTrash: false };
+  const open = { brainId, moveFolderToTrash: false, confirmedFolder: '/notes' };
   const unavailable = { brainId, expectedCause: 'damaged' } as const;
   expect(await host.deleteOpenLocalBrain(open, 'first')).toEqual({
     kind: 'refused',
@@ -2357,7 +2438,7 @@ test('a delete that never reached a host is refused, but losing the connection a
   });
   expect(await host.attach()).toBe('running');
   const lost = await host.deleteOpenLocalBrain(open, 'third');
-  expect(received).toEqual([{ ...open, requestId: 'third' }]);
+  expect(received).toEqual([{ brainId, moveFolderToTrash: false, requestId: 'third' }]);
   expect(lost).toEqual({ kind: 'error', message: expect.stringMatching(/\S/) });
 });
 
@@ -2374,9 +2455,12 @@ test('malformed deletion replies cannot claim success, a window state or an upda
   const { host } = openingClient(() => undefined);
   expect(await host.attach()).toBe('running');
   const error = { kind: 'error', message: expect.any(String) };
-  expect(await host.deleteOpenLocalBrain({ brainId, moveFolderToTrash: true }, 'open')).toEqual(
-    error,
-  );
+  expect(
+    await host.deleteOpenLocalBrain(
+      { brainId, moveFolderToTrash: true, confirmedFolder: '/notes' },
+      'open',
+    ),
+  ).toEqual(error);
   expect(await host.checkLocalBrainDeletion({ brainId })).toEqual(error);
   for (const id of ['move', 'update'])
     expect(

@@ -77,6 +77,7 @@ import {
   watchControlLiveness,
   writeHostSafetyDiagnostic,
 } from '@inkeep/openknowledge-core/server';
+import type { DeleteOpenBrainRequest } from '@inkeep/openknowledge-core/shell-bridge';
 import {
   type AssetHandoffRecords,
   type CloudFolderBinding,
@@ -243,7 +244,7 @@ export interface BackgroundHostClient {
   serviceAtStart(): Promise<BackgroundHostStartService>;
   connectForOpen(): Promise<BrainServerConnection>;
   deleteOpenLocalBrain(
-    request: BrainDeleteRequest,
+    request: DeleteOpenBrainRequest,
     requestId: string,
   ): Promise<
     BrainDeletion | { kind: 'refused'; refusal: { reason: NotStarted['reason'] } } | DeletionError
@@ -506,8 +507,23 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       });
   };
 
-  const pendingRemovals = new Map<string, { projectUrl: string; client: ControlClient }>();
-  const pendingDeletes = new Map<string, { client: ControlClient }>();
+  interface PendingTrash {
+    readonly client: ControlClient;
+    readonly confirmedFolder: string;
+  }
+  const pendingRemovals = new Map<string, PendingTrash & { readonly projectUrl: string }>();
+  const pendingDeletes = new Map<string, PendingTrash>();
+  const refuseOtherFolder = (kind: string, requestId: string) => {
+    deps.logger.warn(
+      { kind, requestId },
+      'the background host asked to move a folder other than the one the user confirmed; nothing was moved',
+    );
+    return {
+      ok: false,
+      reason: 'path-escape',
+      detail: 'The background process named a folder other than the one you confirmed.',
+    } as const satisfies FolderTrashAnswer & TrashBrainFolderAnswer;
+  };
   const answer = (client: ControlClient, kind: string, params: Record<string, unknown>) => {
     if (kind === QUIT_WINDOWS_ASK)
       return (
@@ -532,6 +548,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
         pending.projectUrl !== currentCloudBrainUrl(brainUrl)
       )
         return null;
+      if (pending.confirmedFolder !== folder) return refuseOtherFolder(kind, requestId);
       return (
         deps.answers.trashBoundFolder?.(folder, () => {
           if (pendingRemovals.get(requestId) !== pending) return false;
@@ -546,6 +563,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       const { requestId, folder } = asked.data;
       const pending = pendingDeletes.get(requestId);
       if (pending?.client !== client) return null;
+      if (pending.confirmedFolder !== folder) return refuseOtherFolder(kind, requestId);
       return (
         deps.answers.trashBrainFolder?.(folder, () => {
           if (pendingDeletes.get(requestId) !== pending) return false;
@@ -585,7 +603,12 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     setStatus('newer-host');
   };
 
-  const leaveNewerAppHost = (client: ControlDrainClient) => {
+  const leaveNewerAppHost = (owner: {
+    readonly control: ControlDrainClient;
+    readonly ownerProven?: boolean;
+  }) => {
+    if (owner.ownerProven === false) return false;
+    const client = owner.control;
     const { host, version, pid } = client.hello;
     if (!deps.expectation && (host !== 'app' || deps.version === CLIENT_RUNTIME_VERSION_FALLBACK))
       return false;
@@ -935,9 +958,9 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       };
       const owner = attached ? { kind: 'owner' as const, control: attached } : await inspect();
       ownerStopping = owner.kind === 'stopping';
-      const replacementControl =
-        owner.kind === 'older-owner' || owner.kind === 'owner' ? owner.control : null;
-      if (!closed && replacementControl && leaveNewerAppHost(replacementControl)) return null;
+      const replaceable = owner.kind === 'older-owner' || owner.kind === 'owner' ? owner : null;
+      const replacementControl = replaceable?.control ?? null;
+      if (!closed && replaceable && leaveNewerAppHost(replaceable)) return null;
       const startedByTool =
         !deps.expectation && owner.kind === 'owner' && owner.control.hello.host !== 'app';
       let confirmed = owner.kind === 'owner' && !startedByTool ? owner.control : null;
@@ -1112,7 +1135,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
           if (
             !closed &&
             (next.kind === 'owner' || next.kind === 'older-owner') &&
-            leaveNewerAppHost(next.control)
+            leaveNewerAppHost(next)
           )
             return null;
           if (next.kind === 'older-owner') next.control.close();
@@ -1258,10 +1281,18 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       hostOfAnotherBuild(client) && (kind === 'folder' || kind === 'folder-query');
     const addressed = earlierHost ? withEarlierAddress(params) : params;
     if (kind === 'folder' && params.method === 'remove' && Array.isArray(params.args)) {
-      const [brainUrl, requestId] = params.args;
-      if (typeof brainUrl !== 'string' || typeof requestId !== 'string')
+      const [brainUrl, requestId, confirmedFolder] = params.args;
+      if (
+        typeof brainUrl !== 'string' ||
+        typeof requestId !== 'string' ||
+        typeof confirmedFolder !== 'string'
+      )
         throw new Error('Invalid folder removal request.');
-      pendingRemovals.set(requestId, { projectUrl: currentCloudBrainUrl(brainUrl), client });
+      pendingRemovals.set(requestId, {
+        projectUrl: currentCloudBrainUrl(brainUrl),
+        client,
+        confirmedFolder,
+      });
       try {
         return await client.request(kind, addressed);
       } finally {
@@ -1352,10 +1383,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
             lock: gatewayLock,
             expectation,
           });
-          if (
-            owner.kind === 'none' ||
-            (owner.kind === 'owner' && leaveNewerAppHost(owner.control))
-          ) {
+          if (owner.kind === 'none' || (owner.kind === 'owner' && leaveNewerAppHost(owner))) {
             closed = true;
             return;
           }
@@ -1483,9 +1511,9 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       );
       return reply.kind === 'not-started' ? { kind: 'refused', reason: reply.reason } : reply;
     },
-    async deleteOpenLocalBrain(request, requestId) {
+    async deleteOpenLocalBrain({ confirmedFolder, ...request }, requestId) {
       const reply = await deletionCall(request.brainId, BrainDeletionSchema, async (client) => {
-        if (request.moveFolderToTrash) pendingDeletes.set(requestId, { client });
+        if (request.moveFolderToTrash) pendingDeletes.set(requestId, { client, confirmedFolder });
         try {
           return await client.request(DELETE_OPEN_LOCAL_BRAIN_REQUEST, { ...request, requestId });
         } finally {

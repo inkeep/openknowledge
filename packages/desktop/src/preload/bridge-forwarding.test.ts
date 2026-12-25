@@ -2550,10 +2550,20 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'localBrains.deleteOpenBrain',
-      call: (bridge) => bridge.localBrains.deleteOpenBrain({ brainId, moveFolderToTrash: true }),
+      call: (bridge) =>
+        bridge.localBrains.deleteOpenBrain({
+          brainId,
+          moveFolderToTrash: true,
+          confirmedFolder: '/notes',
+        }),
       sent: [
         'ok:local-brains:dispatch',
-        { kind: 'delete-open', brainId: BRAIN_ID, moveFolderToTrash: true },
+        {
+          kind: 'delete-open',
+          brainId: BRAIN_ID,
+          moveFolderToTrash: true,
+          confirmedFolder: '/notes',
+        },
       ],
       answer: {
         kind: 'delete-open',

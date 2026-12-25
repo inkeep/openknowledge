@@ -288,6 +288,7 @@ describe('headless background host', () => {
         (agent) => agent.name,
       );
     const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });
@@ -434,6 +435,7 @@ describe('headless background host', () => {
       hosts.push(host);
       const { control } = await host.confirmed();
       const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+        unprovenForTest: true,
         client: 'app',
         version: 'test',
       });
@@ -535,6 +537,7 @@ describe('headless background host', () => {
     );
     expect(ran.status).toBe(200);
     const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });
@@ -581,6 +584,7 @@ describe('headless background host', () => {
     const next = start();
     const taken = await next.confirmed();
     const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
       client: 'app',
       version: 'test',
     });

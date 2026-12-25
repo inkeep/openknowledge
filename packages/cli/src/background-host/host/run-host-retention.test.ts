@@ -163,6 +163,7 @@ async function start() {
   });
   expect(retention.starts).toBe(1);
   client = await connectControlSocket(started.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });
@@ -215,6 +216,7 @@ test('a refused control stop reports busy and leaves the process serving', async
 test('a refused uninstall stop does not close connected icons on a later plain stop', async () => {
   const running = await start();
   const icon = await connectControlSocket(running.host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'tray',
     version: PACKAGE_VERSION,
   });
@@ -243,6 +245,7 @@ test('a refused uninstall stop does not close connected icons on a later plain s
 test('independent stop requesters share preparation and each receive acceptance', async () => {
   const running = await start();
   const second = await connectControlSocket(running.host.paths.controlSocketPath, {
+    unprovenForTest: true,
     client: 'cli',
     version: 'test',
   });

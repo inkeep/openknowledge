@@ -17,6 +17,7 @@ import {
   ControlError,
   type ControlHandler,
   type ControlServer,
+  ensureGatewayToken,
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
   type GatewayIdentity,
@@ -882,7 +883,7 @@ const serveHostAt = async (
   service?: GatewayIdentity['service'],
   greeting?: () => void,
 ): Promise<ControlServer> => {
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   if (process.platform !== 'win32') {
     const socketDir = dirname(paths.controlSocketPath);
     if (!existsSync(socketDir)) {
@@ -917,6 +918,49 @@ test('a delayed app-opened tray exits without starting a host after its host has
   expect(hostLaunches()).toEqual([]);
   expect(fake.appCalls).toEqual(['quit']);
   expect(logged).toContain(FIRST_HOST_GONE);
+});
+
+describe('on Windows, where another user can take the control pipe\u2019s name', () => {
+  const trayBeside = async (tokenHolder: 'this user' | 'another user') => {
+    const { home, paths } = trayHome();
+    const asked: string[] = [];
+    const served =
+      tokenHolder === 'this user'
+        ? paths
+        : { ...paths, tokenPath: join(paths.runDir, 'another-user.token') };
+    ensureGatewayToken(paths);
+    await serveHostAt(served, {
+      hold: () => {
+        asked.push('hold');
+        return null;
+      },
+      'menu-view': () => {
+        asked.push('menu-view');
+        return MENU_VIEW;
+      },
+    });
+    writeDiscovery(paths, process.pid);
+    startTray(home);
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' });
+    return asked;
+  };
+
+  test('the tray joins the background process that holds this user\u2019s gateway token', async () => {
+    const asked = await trayBeside('this user');
+    await until(() => fake.FakeTray.created[0]?.toolTip === 'OpenKnowledge Cloud, offline');
+    expect(asked).toEqual(['hold', 'menu-view']);
+    expect(refusals()).toBe(0);
+    expect(hostLaunches()).toEqual([]);
+  });
+
+  test('the tray asks nothing of a peer that only repeats the recorded pid and port, and says it cannot verify it', async () => {
+    const asked = await trayBeside('another user');
+    await until(() => asked.length > 0 || refusals() > 0);
+    expect(asked).toEqual([]);
+    await until(() => fake.FakeTray.created[0]?.toolTip === CANNOT_VERIFY_TIP);
+    expect(asked).toEqual([]);
+    expect(hostLaunches()).toEqual([]);
+  });
 });
 
 test('a delayed app-opened tray leaves a replacement host alone even when it has the old PID', async () => {

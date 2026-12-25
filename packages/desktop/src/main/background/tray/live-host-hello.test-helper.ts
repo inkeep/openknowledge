@@ -8,6 +8,7 @@ import {
   backgroundHostPaths,
   type ControlHandler,
   type ControlServer,
+  ensureGatewayToken,
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
   serveControlSocket,
@@ -57,7 +58,7 @@ async function serveLiveControlSocket(
   paths: BackgroundHostPaths,
   onConnection: (socket: Socket) => void,
 ): Promise<void> {
-  ensurePrivateRunDir(paths);
+  ensureGatewayToken(paths);
   if (process.platform !== 'win32') {
     const socketDir = dirname(paths.controlSocketPath);
     if (!existsSync(socketDir)) {
@@ -107,7 +108,10 @@ export async function serveLiveHostRewritingHello(
   const upstreamHome = mkdtempSync(join(tmpdir(), 'ok-tray-up-'));
   chmodSync(upstreamHome, 0o700);
   onTestFinished(() => rmSync(upstreamHome, { recursive: true, force: true }));
-  const upstream = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, upstreamHome);
+  const upstream = {
+    ...backgroundHostPaths(DESKTOP_PRODUCTS.cloud, upstreamHome),
+    tokenPath: paths.tokenPath,
+  };
   ensurePrivateRunDir(upstream);
   const host = await serveControlSocket(upstream, {
     hello: () => ({ pid: process.pid, port: LIVE_HOST_PORT, version: 'test', host: 'app' }),
