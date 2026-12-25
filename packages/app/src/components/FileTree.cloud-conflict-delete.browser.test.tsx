@@ -232,7 +232,7 @@ let requests: RecordedRequest[] = [];
 
 function deleteRequests(): RecordedRequest[] {
   return requests.filter(
-    (request) => request.method === 'DELETE' && /^documents\/[^/]+$/.test(request.route),
+    (request) => request.method === 'DELETE' && /^(documents|folders)\/[^/]+$/.test(request.route),
   );
 }
 
@@ -258,6 +258,7 @@ const CLOUD_OPERATIONS_THE_TREE_SENDS: readonly CloudOperation[] = [
   'brains.files.list',
   'brains.folders.revisions.get',
   'brains.documents.delete',
+  'brains.folders.delete',
 ];
 
 function installDesktopClients(): void {
@@ -489,14 +490,14 @@ async function renderTreeWithConflicts() {
   await act(async () => {});
 }
 
-async function deleteThroughTheMenu(path: string) {
-  act(() =>
-    emitFileTreeMenuActionDelete({
-      kind: 'doc',
-      target: path,
-      documentPath: path,
-    } satisfies ResolvedNavigationTarget),
-  );
+const page = (path: string): ResolvedNavigationTarget => ({
+  kind: 'doc',
+  target: path,
+  documentPath: path,
+});
+
+async function deleteThroughTheMenu(target: ResolvedNavigationTarget) {
+  act(() => emitFileTreeMenuActionDelete(target));
   await waitFor(() => expect(deleteConfirmation?.onDelete).toBeDefined());
   await act(async () => {
     await deleteConfirmation?.onDelete?.();
@@ -531,10 +532,16 @@ afterEach(() => {
 });
 
 describe('deleting from the file tree of a cloud folder with a conflict', () => {
-  test('a page in conflict is refused before any delete request', async () => {
+  test.each<{ what: string; target: ResolvedNavigationTarget }>([
+    { what: 'a page in conflict', target: page('notes/source.md') },
+    {
+      what: 'a folder with a page in conflict inside',
+      target: { kind: 'folder', target: 'notes', folderPath: 'notes' },
+    },
+  ])('$what is refused before any delete request', async ({ target }) => {
     await renderTreeWithConflicts();
 
-    await deleteThroughTheMenu('notes/source.md');
+    await deleteThroughTheMenu(target);
 
     await waitFor(() => expect(shownNotices()).toHaveLength(1));
     expect(shownNotices()).toEqual([
@@ -553,7 +560,7 @@ describe('deleting from the file tree of a cloud folder with a conflict', () => 
   test('a page without a conflict is still deleted while another page is in conflict', async () => {
     await renderTreeWithConflicts();
 
-    await deleteThroughTheMenu('notes/other.md');
+    await deleteThroughTheMenu(page('notes/other.md'));
 
     await waitFor(() => expect(deleteRequests()).toHaveLength(1));
     expect(deleteRequests()[0]?.route).toBe(`documents/${fixtureId('document', 'notes/other.md')}`);
