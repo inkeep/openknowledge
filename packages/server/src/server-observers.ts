@@ -20,6 +20,7 @@ import {
   bodyEdgeEmpties,
   comparePmStructural,
   composeWithDerivedBody,
+  createCodeFenceTracker,
   createMergeBoundarySpace,
   createSerializeBlockMemo,
   DUPLICATION_GATE_MIN_LINE_LENGTH,
@@ -551,6 +552,14 @@ function mintingClientId(child: Y.XmlElement | Y.XmlText | Y.XmlHook): number | 
 }
 
 const collapseSpaces = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+const HARD_BREAK_SPACES_RE = /(?<=[^ \t\n]) {2,}(?=\r?\n[ \t>]*[^ \t\r\n>])/g;
+
+const collapseSpacesKeepingBreaks = (s: string): string =>
+  collapseSpaces(s.replace(HARD_BREAK_SPACES_RE, '\\'));
+
+const fencedLinesOf = (s: string): string =>
+  s.split('\n').filter(createCodeFenceTracker()).join('\n');
 
 const stripInlineMarkerChars = (s: string): string => s.replace(/[*_~`]+/g, '');
 
@@ -1660,7 +1669,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       if (
         !pendingSplitBrainRederive &&
         normalizeBridge(lastSyncedYTextBytes) === normalizeBridge(md) &&
-        collapseSpaces(lastSyncedYTextBytes) === collapseSpaces(md) &&
+        collapseSpacesKeepingBreaks(lastSyncedYTextBytes) === collapseSpacesKeepingBreaks(md) &&
+        fencedLinesOf(stripFrontmatter(lastSyncedYTextBytes).body) === fencedLinesOf(body) &&
         !docEdgeRunsDiffer(lastSyncedYTextBytes, md) &&
         (headWitness === undefined ||
           headWitness.count === 0 ||

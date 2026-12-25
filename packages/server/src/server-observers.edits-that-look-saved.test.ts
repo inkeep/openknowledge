@@ -1,3 +1,4 @@
+import { stripFrontmatter } from '@inkeep/openknowledge-core';
 import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { Editor } from '@tiptap/core';
 import {
@@ -219,6 +220,57 @@ describe.each(Object.entries(pages))('%s', (_when, open) => {
       page: '3. one\n4. two\n',
       saved: '7. one\n8. two\n',
     },
+    {
+      edit: 'an empty line is added at the start of a code block',
+      page: '```js\nlet a\n```\n',
+      saved: '```js\n\nlet a\n```\n',
+    },
+    {
+      edit: 'an empty line is taken out at the end of a code block between tildes',
+      page: '~~~\nlet a\n\n~~~\n',
+      saved: '~~~\nlet a\n~~~\n',
+    },
+    {
+      edit: 'an empty line moves inside a code block in a list item',
+      page: '- Run\n\n  ```js\n  let a\n\n\n  let b\n\n  let c\n  ```\n',
+      saved: '- Run\n\n  ```js\n  let a\n\n  let b\n\n\n  let c\n  ```\n',
+    },
+    {
+      edit: 'a second empty line is added in a code block in a tab',
+      page: '<Tabs>\n  <Tab title="One">\n    ```js\n    let a\n\n    let b\n    ```\n  </Tab>\n</Tabs>\n',
+      saved:
+        '<Tabs>\n  <Tab title="One">\n    ```js\n    let a\n\n\n    let b\n    ```\n  </Tab>\n</Tabs>\n',
+    },
+    {
+      edit: 'a space is added at the end of a code line in a callout',
+      page: '> [!NOTE]\n> ```js\n> let a\n> let b\n> ```\n',
+      saved: '> [!NOTE]\n> ```js\n> let a \n> let b\n> ```\n',
+    },
+    {
+      edit: 'an empty line is added above a comment in a code block that is not closed yet',
+      page: '```sh\nls\n# list\n',
+      saved: '```sh\nls\n\n# list\n',
+    },
+    {
+      edit: 'an empty line is added in a code block below a property that holds a lone fence',
+      page: '---\nsample: |\n  ```\n---\n```\nlet a\n```\n',
+      saved: '---\nsample: |\n  ```\n---\n```\nlet a\n\n```\n',
+    },
+    {
+      edit: 'two spaces at the end of a line with a Windows line ending make a line break',
+      page: 'Sail out\r\nthen back\n',
+      saved: 'Sail out  \r\nthen back\n',
+    },
+    {
+      edit: 'three spaces make a second line break, above a line that starts with a full-width space',
+      page: 'Sail on  \nto sea\n\nSail out\n\u3000then back\n',
+      saved: 'Sail on  \nto sea\n\nSail out   \n\u3000then back\n',
+    },
+    {
+      edit: 'the two spaces of a line break are taken out in a quote',
+      page: '> Sail out  \n> then back\n',
+      saved: '> Sail out\n> then back\n',
+    },
   ])('the page shows what the Markdown view says when $edit', ({ page, saved }) => {
     const server = open(`${page}\nHarbor opens\n`);
     const source = server.getText('source');
@@ -230,7 +282,9 @@ describe.each(Object.entries(pages))('%s', (_when, open) => {
       { source: 'connection' },
     );
 
-    expect(pageOn(server)).toEqual(mdManager.parseWithFallback(source.toString()));
+    expect(pageOn(server)).toEqual(
+      mdManager.parseWithFallback(stripFrontmatter(source.toString()).body),
+    );
 
     editIn(server, replace('Harbor', 'Harbour'));
     editIn(server, replace('opens', 'open'));
