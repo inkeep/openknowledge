@@ -1,6 +1,6 @@
-import type { TimelineEntry } from '@inkeep/openknowledge-core';
+import type { TimelineEntry, VersionContributor } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
-import type { User, WriterCredit } from '@inkeep/openknowledge-core/public-api/schemas';
+import type { User } from '@inkeep/openknowledge-core/public-api/schemas';
 import { presentCredit, UNKNOWN_CREDIT } from '@inkeep/openknowledge-core/utils/identity';
 import {
   type CheckpointHistoryStore,
@@ -59,7 +59,6 @@ import {
   type LogEntryMeta,
   type MergedTimelineRow,
   type PeriodBoundaries,
-  type PeriodContributor,
   type RecordedWrite,
   recordedWriteOf,
   type ScanFloor,
@@ -128,7 +127,9 @@ function baselineSeq(row: MergedTimelineRow): number {
   return row.period.oldestSeq - 1;
 }
 
-type WriterDirectory = (written: RecordedWrite | null) => WriterCredit;
+type RecordedWriter = Pick<LogEntryMeta, 'written' | 'source'>;
+
+type WriterDirectory = (writer: RecordedWriter) => VersionContributor;
 
 function parentOf(
   row: MergedTimelineRow,
@@ -147,7 +148,6 @@ function toWipEntry(
   previousVersion: string | null,
   directory: WriterDirectory,
 ): TimelineEntry {
-  const credit = (contributor: PeriodContributor) => directory(contributor.written);
   const [newest, ...older] = period.contributors;
   return {
     version: encodeSqliteVersionId(epoch, period.newestSeq),
@@ -155,7 +155,7 @@ function toWipEntry(
     startedAt: new Date(period.oldestTimestamp).toISOString(),
     endedAt: new Date(period.newestTimestamp).toISOString(),
     rename: null,
-    contributors: [credit(newest), ...older.map(credit)],
+    contributors: [directory(newest), ...older.map(directory)],
     summaries: period.contributors.flatMap((contributor) => contributor.summaries),
   };
 }
@@ -172,7 +172,7 @@ function toRenameEntry(
     startedAt: renamedAt,
     endedAt: renamedAt,
     rename: { from: rename.from, to: rename.to },
-    contributors: [directory(rename.written)],
+    contributors: [directory(rename)],
     summaries: rename.summary === null ? [] : [rename.summary],
   };
 }
@@ -220,7 +220,7 @@ function ownRowEntry(row: LogEntryMeta, epoch: string, directory: WriterDirector
     startedAt: at,
     endedAt: at,
     rename: null,
-    contributors: [directory(row.written)],
+    contributors: [directory(row)],
     summaries: row.summary === null ? [] : [row.summary],
   };
 }
@@ -296,12 +296,15 @@ function listedWriters(listed: ListedRow): (RecordedWrite | null)[] {
   return listed.row.period.contributors.map((contributor) => contributor.written);
 }
 
-function truncationFloor(state: {
-  readonly truncatedThrough: number;
-  readonly truncatedSession: string | null;
-  readonly truncatedActorTimestamp: number | null;
-  readonly truncatedWriter: WriterColumns;
-}): ScanFloor {
+function truncationFloor(
+  state: {
+    readonly truncatedThrough: number;
+    readonly truncatedSession: string | null;
+    readonly truncatedActorTimestamp: number | null;
+    readonly truncatedWriter: WriterColumns;
+  },
+  { sourceOf }: HistoryLineagePolicy,
+): ScanFloor {
   const { truncatedSession, truncatedActorTimestamp } = state;
   if (truncatedSession === null || truncatedActorTimestamp === null) return { kind: 'unseen' };
   return {
@@ -309,6 +312,7 @@ function truncationFloor(state: {
     row: {
       seq: state.truncatedThrough,
       written: recordedWriteOf(state.truncatedWriter),
+      source: sourceOf(truncatedSession),
       session: truncatedSession,
       actorTimestamp: truncatedActorTimestamp,
     },
@@ -322,10 +326,12 @@ function logEntryOf(
     readonly actorTimestamp: number;
     readonly summary: string | null;
   },
+  { sourceOf }: HistoryLineagePolicy,
 ): LogEntryMeta {
   return {
     seq: r.seq,
     written: recordedWriteOf(r),
+    source: sourceOf(r.session),
     session: r.session,
     actorTimestamp: r.actorTimestamp,
     summary: r.summary,
@@ -462,8 +468,8 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       .limit(1);
     const capped = rows.length > this.scanCeiling;
     return {
-      scanned: rows.slice(0, this.scanCeiling).map(logEntryOf),
-      capFloor: capped ? logEntryOf(rows[this.scanCeiling]) : undefined,
+      scanned: rows.slice(0, this.scanCeiling).map((row) => logEntryOf(row, this.lineage)),
+      capFloor: capped ? logEntryOf(rows[this.scanCeiling], this.lineage) : undefined,
       state,
     };
   }
@@ -471,7 +477,7 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
   private async loadPeriodAnchors(docId: DocId, epoch: string): Promise<PeriodAnchors> {
     const renames =
       this.lineage.renameEntries === 'listed'
-        ? await this.db.transaction((tx) => listDocumentRenames(tx, docId, epoch), {
+        ? await this.db.transaction((tx) => listDocumentRenames(tx, docId, epoch, this.lineage), {
             mode: 'deferred',
           })
         : [];
@@ -510,7 +516,7 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       : knownPeriods(
           groupEditingPeriods(
             scanned,
-            reachedTruncation ? truncationFloor(state) : { kind: 'log-start' },
+            reachedTruncation ? truncationFloor(state, this.lineage) : { kind: 'log-start' },
             boundaries,
           ),
         );
@@ -780,7 +786,7 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
         reportCreditFallback(docId, position, archived);
         const cut =
           state !== undefined && state.truncatedThrough === seq
-            ? truncationFloor(state)
+            ? truncationFloor(state, this.lineage)
             : undefined;
         const own: LogEntryMeta | undefined =
           scanned[0]?.seq === seq
@@ -815,7 +821,7 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     eventId: string,
   ): Promise<VersionContentResult> {
     const rename = await this.db.transaction(
-      (tx) => readDocumentRename(tx, eventId, lookup.id, lookup.epoch),
+      (tx) => readDocumentRename(tx, eventId, lookup.id, lookup.epoch, this.lineage),
       { mode: 'deferred' },
     );
     if (!rename) return { ok: false, reason: 'not-found' };
@@ -981,9 +987,11 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       ]),
     );
     const lookups = { personOf: (userId: string) => users.get(userId) };
-    return (written) =>
-      written === null
+    return ({ written, source }) => ({
+      ...(written === null
         ? UNKNOWN_CREDIT
-        : visibleCredit(presentCredit({ kind: 'attributed', write: written }, lookups));
+        : visibleCredit(presentCredit({ kind: 'attributed', write: written }, lookups))),
+      ...(source === undefined ? {} : { source }),
+    });
   }
 }

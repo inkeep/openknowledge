@@ -59631,6 +59631,16 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "source": {
+                            "examples": [
+                              "synced_folder"
+                            ],
+                            "type": "string",
+                            "x-extensible-enum": [
+                              "synced_folder"
+                            ],
+                            "x-openknowledge-omitted-when": "not_applicable"
                           }
                         },
                         "required": [
@@ -59814,6 +59824,16 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "source": {
+                      "examples": [
+                        "synced_folder"
+                      ],
+                      "type": "string",
+                      "x-extensible-enum": [
+                        "synced_folder"
+                      ],
+                      "x-openknowledge-omitted-when": "not_applicable"
                     }
                   },
                   "required": [

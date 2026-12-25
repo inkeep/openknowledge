@@ -109,11 +109,13 @@ export async function bootFolderHostRig(
 interface VersionContributor {
   readonly userId: string | null;
   readonly actor: string | null;
+  readonly source?: string;
 }
 
 interface WireContributor {
   readonly createdBy: { readonly id: string } | null;
   readonly actor: { readonly name: string } | null;
+  readonly source?: string;
 }
 
 export interface DocumentHistory {
@@ -213,9 +215,10 @@ export async function settledHistoryById(
       previousVersion,
       startedAt,
       endedAt,
-      contributors: contributors.map(({ createdBy, actor }) => ({
+      contributors: contributors.map(({ createdBy, actor, source }) => ({
         userId: createdBy?.id ?? null,
         actor: actor?.name ?? null,
+        ...(source === undefined ? {} : { source }),
       })),
     })),
   };

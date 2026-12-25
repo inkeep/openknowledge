@@ -72,7 +72,12 @@ export {
   resolveRawLinks,
 } from './link-resolution.ts';
 export * from './metrics.ts';
-export { gitFenceSession, isOwnEntrySession } from './own-entry-sessions.ts';
+export {
+  folderChangeSession,
+  gitFenceSession,
+  isFolderChangeSession,
+  isOwnEntrySession,
+} from './own-entry-sessions.ts';
 export {
   extractDeclaredPageTitle,
   extractPageIcon,

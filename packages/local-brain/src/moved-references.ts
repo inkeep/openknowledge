@@ -9,6 +9,7 @@ import {
 import { withFileSystemIntake } from '@inkeep/openknowledge-server/brain-action-authority';
 import {
   type DocLifetime,
+  folderChangeSession,
   type ResidentRemoval,
   unloadResidents,
   type WriterActor,
@@ -126,7 +127,7 @@ export function movedReferenceRewriter(options: {
   });
   const attribution = {
     actor: 'file-system',
-    session: `filesync:${options.bindingId}`,
+    session: folderChangeSession(options.bindingId),
     summary: undefined,
     ...(options.writer === undefined ? {} : { writer: options.writer }),
   };

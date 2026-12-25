@@ -95,6 +95,26 @@ test('a folder change to a path an agent claimed is credited to that agent, not 
     session: `filesync:${runtime.project.bindingId}`,
     actor_connection_type: 'folder_sync',
   });
+
+  const writersOf = async (relPath: string) => {
+    const { entries } = await runtime.storage.historyStore.listHistory({
+      doc: storedDocumentPath(relPath),
+      limit: 50,
+      offset: 0,
+    });
+    return entries.flatMap(({ contributors }) =>
+      contributors.map(({ actor, source }) => [actor?.name ?? null, source]),
+    );
+  };
+  expect(await writersOf('claimed.md')).toEqual([
+    ['Claude', undefined],
+    [null, undefined],
+  ]);
+  expect(await writersOf('created.md')).toEqual([['Claude', undefined]]);
+  expect(await writersOf('unclaimed.md')).toEqual([
+    [null, 'synced_folder'],
+    [null, undefined],
+  ]);
 });
 
 test('a move and a delete of paths an agent claimed are credited to that agent', async () => {

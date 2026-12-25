@@ -4,6 +4,7 @@ import { isManagedArtifactRoom } from '@inkeep/openknowledge-core/constants/cc1'
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import type { WriterCredit } from '@inkeep/openknowledge-core/public-api/schemas';
 import type { TimelineEntry } from '@inkeep/openknowledge-core/types/timeline';
+import { SYSTEM_WRITER_DISPLAY_NAMES } from '@inkeep/openknowledge-core/utils/identity';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
@@ -175,8 +176,27 @@ function contributorLabel(credit: WriterCredit, translate: Translate): ProseMess
   return brainWriterCreditLabel(shownCredit(credit));
 }
 
-function displayAuthor(entry: TimelineEntry, translate: Translate): string {
-  return entry.contributors
+const OUTSIDE_CHANGE: WriterCredit = {
+  createdBy: null,
+  actor: { name: SYSTEM_WRITER_DISPLAY_NAMES.fileSystem },
+};
+
+function shownCredits({ contributors }: TimelineEntry): readonly WriterCredit[] {
+  const own = contributors.filter(({ actor, source }) => actor === null && source === undefined);
+  const firstOutside = contributors.find(({ source }) => source !== undefined);
+  return contributors.flatMap((contributor) => {
+    if (contributor.source === undefined) return [contributor];
+    const { createdBy } = contributor;
+    const named =
+      createdBy !== null && !own.some((other) => other.createdBy?.id === createdBy.id)
+        ? [contributor]
+        : [];
+    return contributor === firstOutside ? [OUTSIDE_CHANGE, ...named] : named;
+  });
+}
+
+function displayAuthor(credits: readonly WriterCredit[], translate: Translate): string {
+  return credits
     .map((contributor) => messageText(contributorLabel(contributor, translate)))
     .join(', ');
 }
@@ -273,7 +293,8 @@ function EntryRow({
   const { t } = useLingui();
   const translate: Translate = (descriptor) => t(descriptor);
   const { canEdit } = useDocumentAccess();
-  const authorLabel = displayAuthor(entry, translate);
+  const credits = shownCredits(entry);
+  const authorLabel = displayAuthor(credits, translate);
   const descriptor = classifyEntry(entry);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -356,7 +377,7 @@ function EntryRow({
 
   const blockedReason = restoring ? undefined : (pausedReason ?? undefined);
 
-  const lines: { key: string; icon: ReactNode; label: ReactNode }[] = entry.contributors.map(
+  const lines: { key: string; icon: ReactNode; label: ReactNode }[] = credits.map(
     (contributor, index) => ({
       key: `${index}:${contributor.createdBy?.id ?? ''}:${contributor.actor?.name ?? ''}`,
       icon: (

@@ -6,7 +6,7 @@ import {
   publicApiFailureDetail,
   publicApiNotFoundResource,
 } from '@inkeep/openknowledge-core/public-api';
-import type { TimelineEntry } from '@inkeep/openknowledge-core/types/timeline';
+import type { TimelineEntry, VersionContributor } from '@inkeep/openknowledge-core/types/timeline';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { resolveWikiLinkTargetPath } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { queryOptions } from '@tanstack/react-query';
@@ -65,8 +65,15 @@ function answerField(answer: unknown, field: string): unknown {
   return isPublicApiAnswerObject(answer) ? answer[field] : undefined;
 }
 
+function versionContributor({
+  source,
+  ...credit
+}: WireVersionEntry['contributors'][number]): VersionContributor {
+  return source === 'synced_folder' ? { ...credit, source: 'synced_folder' } : credit;
+}
+
 function versionEntry(procedure: string, entry: WireVersionEntry): TimelineEntry {
-  const [newest, ...older] = entry.contributors;
+  const [newest, ...older] = entry.contributors.map(versionContributor);
   if (newest === undefined) throw unreadableAnswer('history', procedure, 'contributors');
   return { ...entry, contributors: [newest, ...older] };
 }

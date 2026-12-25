@@ -149,7 +149,11 @@ export function publicVersionEntry(
     startedAt: entry.startedAt,
     endedAt: entry.endedAt,
     rename: entry.rename,
-    contributors: entry.contributors.map(({ createdBy, actor }) => ({ createdBy, actor })),
+    contributors: entry.contributors.map(({ createdBy, actor, source }) => ({
+      createdBy,
+      actor,
+      ...(source === undefined ? {} : { source }),
+    })),
     summaries: [...entry.summaries],
   };
 }

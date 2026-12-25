@@ -67,6 +67,7 @@ import type {
 import {
   type DocId,
   type DocLifetime,
+  folderChangeSession,
   parseDocId,
   type WriterActor,
 } from '@inkeep/openknowledge-server/storage-runtime';
@@ -803,7 +804,7 @@ export class LocalFileSync {
         createFolder: (path) => createLocalFolder(storage, namespaceBinding, root.path, path),
         attribution: {
           actor: 'file-system',
-          session: `filesync:${bindingId}`,
+          session: folderChangeSession(bindingId),
           summary: undefined,
           ...this.#writerField(),
         },

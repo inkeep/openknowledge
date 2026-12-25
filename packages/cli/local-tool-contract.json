@@ -78145,6 +78145,16 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "source": {
+                            "examples": [
+                              "synced_folder"
+                            ],
+                            "type": "string",
+                            "x-extensible-enum": [
+                              "synced_folder"
+                            ],
+                            "x-openknowledge-omitted-when": "not_applicable"
                           }
                         },
                         "required": [
@@ -78328,6 +78338,16 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "source": {
+                      "examples": [
+                        "synced_folder"
+                      ],
+                      "type": "string",
+                      "x-extensible-enum": [
+                        "synced_folder"
+                      ],
+                      "x-openknowledge-omitted-when": "not_applicable"
                     }
                   },
                   "required": [
@@ -92931,7 +92951,7 @@
     "mcp skills": "5dd7a42208b46414",
     "mcp trash": "98c763b0d9028519",
     "mcp upload": "6d480cc2f23c75d9",
-    "mcp versions": "bafb9fd21312146e",
+    "mcp versions": "b5b42c39b5978806",
     "mcp workspaces": "6523f152f4eb995a"
   },
   "cliSchemas": {
@@ -93393,35 +93413,35 @@
     },
     "cli versions": {
       "input": "8f599875404f36a4",
-      "output": "c42da42912b6ec00"
+      "output": "f55de6b98a01193d"
     },
     "cli versions get_asset": {
       "input": "4b5842be2374c955",
-      "output": "c42da42912b6ec00"
+      "output": "f55de6b98a01193d"
     },
     "cli versions get_document": {
       "input": "561c116646305784",
-      "output": "c42da42912b6ec00"
+      "output": "f55de6b98a01193d"
     },
     "cli versions list_asset": {
       "input": "f0f483b1f1508617",
-      "output": "c42da42912b6ec00"
+      "output": "f55de6b98a01193d"
     },
     "cli versions list_document": {
       "input": "74c7e1d458a7fa7c",
-      "output": "c42da42912b6ec00"
+      "output": "f55de6b98a01193d"
     },
     "cli versions lookup_document": {
       "input": "4a4ebaa6cbe8d51e",
-      "output": "c42da42912b6ec00"
+      "output": "f55de6b98a01193d"
     },
     "cli versions restore_asset": {
       "input": "3c5b9fb37993a5e3",
-      "output": "c42da42912b6ec00"
+      "output": "f55de6b98a01193d"
     },
     "cli versions restore_document": {
       "input": "27f64e542b4e8eb8",
-      "output": "c42da42912b6ec00"
+      "output": "f55de6b98a01193d"
     },
     "cli workspaces": {
       "input": "ae5e5cad82b45a1f",

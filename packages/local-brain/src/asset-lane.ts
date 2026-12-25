@@ -17,11 +17,12 @@ import {
   tracedRename,
   tracedRm,
 } from '@inkeep/openknowledge-server';
-import type {
-  ExecCatalogPlan,
-  ExecCatalogRequest,
-  ExecImportedAsset,
-  WriterActor,
+import {
+  type ExecCatalogPlan,
+  type ExecCatalogRequest,
+  type ExecImportedAsset,
+  folderChangeSession,
+  type WriterActor,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/brain-storage';
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
@@ -595,7 +596,7 @@ export class LocalAssetLane {
       ? undefined
       : {
           workspaceId: `${bindingId}:${row.generation}:${row.binding_epoch}`,
-          session: `filesync:${bindingId}`,
+          session: folderChangeSession(bindingId),
         };
   }
 
