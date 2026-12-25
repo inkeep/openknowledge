@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core/constants/product';
 import { stringify as stringifyYaml } from 'yaml';
 import { DESKTOP_VARIANTS } from '../src/shared/desktop-variant.ts';
 import { readVerifiedDesktopBuild } from './desktop-build-config.ts';

@@ -21,6 +21,10 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
+  movingClockAtMost,
+  onMovedClock,
+} from '../../../../../test-support/moved-clock.test-helper';
+import {
   backgroundAppProfile,
   backgroundAppServing,
   backgroundHostPortFallbacks,
@@ -1081,6 +1085,14 @@ test.skipIf(!POSIX)(
   },
 );
 
+const CASE_LIMIT_MS = 30_000;
+
+function endedOnMovedClock(app: RecordedProcess, readStart: () => number | null) {
+  return onMovedClock(() =>
+    movingClockAtMost(CASE_LIMIT_MS, endProcessByPid(app, 'the case ends it by pid', readStart)),
+  );
+}
+
 async function ignoringSigterm(): Promise<number> {
   const child = spawn(
     process.execPath,
@@ -1107,9 +1119,7 @@ test.skipIf(!POSIX)(
     const readableOnlyOnce = () => (++reads === 1 ? app.startedAt : null);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      expect(await endProcessByPid(app, 'the case ends it by pid', readableOnlyOnce)).toBe(
-        'start-unreadable',
-      );
+      expect(await endedOnMovedClock(app, readableOnlyOnce)).toBe('start-unreadable');
       expect(isProcessAlive(pid)).toBe(true);
       const printed = warn.mock.calls.map((call) => String(call[0]));
       expect(printed[0]).toBe('the case ends it by pid');
@@ -1130,9 +1140,7 @@ test.skipIf(!POSIX)(
     const replacedAfterSigterm = () => (++reads === 1 ? app.startedAt : app.startedAt - 1_000);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      expect(await endProcessByPid(app, 'the case ends it by pid', replacedAfterSigterm)).toBe(
-        'ended',
-      );
+      expect(await endedOnMovedClock(app, replacedAfterSigterm)).toBe('ended');
       expect(reads).toBe(2);
       expect(isProcessAlive(pid)).toBe(true);
       expect(warn.mock.calls.map((call) => String(call[0]))).toEqual(['the case ends it by pid']);

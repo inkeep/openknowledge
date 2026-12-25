@@ -11,6 +11,11 @@ import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { SLIDE_ASSET_LIMITS } from '@inkeep/openknowledge-core/slides-preview';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
+import {
+  moveClock,
+  movingClockAtMost,
+  startMovedClock,
+} from '../../../../../test-support/moved-clock.test-helper.ts';
 import { getLogger } from '../desktop-logger.ts';
 import { createAccountRead } from '../endpoint-client/account-read.ts';
 import {
@@ -24,6 +29,8 @@ import { PreviewManager, PreviewRuntimeStartError } from '../slides-preview/mana
 import type { SlidevProcess } from '../slidev-server.ts';
 import { localSlidesFixture as fixture, gatewayResponse } from './local-slides.test-helper.ts';
 import { accountForSlideSource } from './local-slides.ts';
+
+const ANSWERED_WITHIN_MS = 2_000;
 
 test('the unchanged source deadline admits a maximum-size snapshot over real HTTP', async () => {
   const f = fixture();
@@ -73,6 +80,7 @@ test('the unchanged source deadline admits a maximum-size snapshot over real HTT
 });
 
 test('pending compiler cleanup does not become a terminal content rejection', async () => {
+  startMovedClock();
   const f = fixture();
   const rejected = vi.spyOn(PreviewManager.prototype, 'reject');
   let alive = true;
@@ -104,7 +112,7 @@ test('pending compiler cleanup does not become a terminal content rejection', as
       retryable: true,
     });
     f.snapshot.source.seq++;
-    expect(await open()).toMatchObject({
+    expect(await movingClockAtMost(ANSWERED_WITHIN_MS, open())).toMatchObject({
       ok: false,
       diagnostic: { code: 'runtime' },
       retryable: true,
@@ -176,6 +184,7 @@ test('a preview gateway port race is a retryable local failure that logs its err
 });
 
 test('a failed deck cleanup is retried by the runtime without another preview request', async () => {
+  startMovedClock();
   const f = fixture();
   let alive = true;
   const exits: ((code: number | null) => void)[] = [];
@@ -211,7 +220,8 @@ test('a failed deck cleanup is retried by the runtime without another preview re
     await f.service.request(f.spec, { operation: 'release', leaseId: id }, 'renderer:1');
     expect(kill).toHaveBeenCalledTimes(1);
     expect(alive).toBe(true);
-    await expect.poll(() => alive, { timeout: 5_000 }).toBe(false);
+    await moveClock(5_000, () => !alive);
+    expect(alive).toBe(false);
     expect(kill).toHaveBeenCalledTimes(2);
   } finally {
     await f.service.close();
@@ -341,6 +351,7 @@ test.each([
 );
 
 test('source reads per deck stay bounded whatever the viewer count or retry rate', async () => {
+  startMovedClock();
   const f = fixture();
   const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
   const reads: number[] = [];
@@ -364,7 +375,10 @@ test('source reads per deck stay bounded whatever the viewer count or retry rate
       return new Response('{}', { status: 503 });
     });
     for (let attempt = 0; attempt < 3; attempt++)
-      expect(await open('other', '7')).toMatchObject({ ok: false, retryable: true });
+      expect(await movingClockAtMost(ANSWERED_WITHIN_MS, open('other', '7'))).toMatchObject({
+        ok: false,
+        retryable: true,
+      });
     expect(reads).toHaveLength(3);
     expect((reads[1] ?? 0) - (reads[0] ?? 0)).toBeGreaterThanOrEqual(990);
     expect((reads[2] ?? 0) - (reads[1] ?? 0)).toBeGreaterThanOrEqual(990);
@@ -438,6 +452,7 @@ test('pending new viewers and live viewers share the same quota', async () => {
 });
 
 test('preview capacity names the resource limit and becomes available after another deck closes', async () => {
+  startMovedClock();
   const f = fixture();
   const rejected = vi.spyOn(PreviewManager.prototype, 'reject');
   const open = (name: string, id: string) =>
@@ -460,7 +475,12 @@ test('preview capacity names the resource limit and becomes available after anot
       { operation: 'release', leaseId: '1'.repeat(48) },
       'renderer:1',
     );
-    expect(await open('third', '3'.repeat(48))).toMatchObject({ ok: true, kind: 'session' });
+    expect(
+      await movingClockAtMost(ANSWERED_WITHIN_MS, open('third', '3'.repeat(48))),
+    ).toMatchObject({
+      ok: true,
+      kind: 'session',
+    });
   } finally {
     await f.service.close();
     rejected.mockRestore();
@@ -529,6 +549,7 @@ test.each(['unchanged', 'edited', 'revoked', 'different subject'])(
 test.each(['revoke', 'rotate'] as const)(
   'an account %s during compiler startup releases the issued lease',
   async (change) => {
+    startMovedClock();
     const f = fixture();
     const start = f.start.getMockImplementation();
     const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
@@ -563,10 +584,12 @@ test.each(['revoke', 'rotate'] as const)(
         ),
       ).toMatchObject({ ok: false });
       if (change === 'rotate')
-        expect(await f.service.request(f.spec, command, 'renderer:1')).toMatchObject({
-          ok: true,
-          kind: 'session',
-        });
+        expect(
+          await movingClockAtMost(
+            ANSWERED_WITHIN_MS,
+            f.service.request(f.spec, command, 'renderer:1'),
+          ),
+        ).toMatchObject({ ok: true, kind: 'session' });
     } finally {
       finish();
       await pending;
@@ -606,6 +629,7 @@ test('the composed preview service reclaims its configured cache and retries inv
 });
 
 test('an account change during the source body read discards the answer before compiler startup', async () => {
+  startMovedClock();
   const f = fixture();
   const body = new ReadableStream<Uint8Array>(
     {
@@ -626,10 +650,9 @@ test('an account change during the source body read discards the answer before c
       retryable: true,
     });
     expect(f.start.mock.calls.length).toBe(0);
-    expect(await f.service.request(f.spec, command, 'renderer:1')).toMatchObject({
-      ok: true,
-      kind: 'session',
-    });
+    expect(
+      await movingClockAtMost(ANSWERED_WITHIN_MS, f.service.request(f.spec, command, 'renderer:1')),
+    ).toMatchObject({ ok: true, kind: 'session' });
     expect(f.start).toHaveBeenCalledOnce();
   } finally {
     await f.service.close();
@@ -681,6 +704,7 @@ test('an unknown account admits no source and a retry recovers after the endpoin
 });
 
 test('another account signing in during a read discards the old answer and retries for the current account, not an access refusal', async () => {
+  startMovedClock();
   const f = fixture();
   const logged = vi.spyOn(getLogger('cloud-local-slides'), 'warn');
   f.fetcher.mockImplementationOnce(async () => {
@@ -697,10 +721,9 @@ test('another account signing in during a read discards the old answer and retri
     expect(logged.mock.calls.map(([fields]) => fields)).toContainEqual(
       expect.objectContaining({ event: 'cloud.slides.request.failed', cause: 'account-changed' }),
     );
-    expect(await f.service.request(f.spec, command, 'renderer:1')).toMatchObject({
-      ok: true,
-      kind: 'session',
-    });
+    expect(
+      await movingClockAtMost(ANSWERED_WITHIN_MS, f.service.request(f.spec, command, 'renderer:1')),
+    ).toMatchObject({ ok: true, kind: 'session' });
     expect(f.fetcher).toHaveBeenCalledTimes(2);
   } finally {
     await f.service.close();
@@ -962,6 +985,7 @@ test.each([
 ] as const)(
   'a viewer whose time ran out can be opened again: $operation, already forgotten: $forgotten',
   async ({ operation, forgotten }) => {
+    startMovedClock();
     const f = fixture();
     let clock = Date.now();
     const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
@@ -985,7 +1009,10 @@ test.each([
       diagnostic: { code: 'runtime' },
       retryable: true,
     });
-    expect(await open('7'.repeat(48))).toMatchObject({ ok: true, kind: 'session' });
+    expect(await movingClockAtMost(ANSWERED_WITHIN_MS, open('7'.repeat(48)))).toMatchObject({
+      ok: true,
+      kind: 'session',
+    });
   },
 );
 

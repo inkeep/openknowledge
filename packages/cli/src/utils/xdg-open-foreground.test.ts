@@ -2,6 +2,10 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
+import {
+  movingClockAtMost,
+  onMovedClock,
+} from '../../../../test-support/moved-clock.test-helper.ts';
 import { openCloudAppSignIn } from '../brain/app-sign-in.ts';
 import { launchWithXdgOpen } from './open-browser.ts';
 
@@ -13,13 +17,19 @@ function standInXdgOpen(body: string, onTestFinished: (fn: () => void) => void):
   return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` };
 }
 
+function answerOnMovedClock(launch: () => Promise<boolean>): Promise<boolean> {
+  return onMovedClock(() => movingClockAtMost(10_000, launch()));
+}
+
 describe.skipIf(process.platform === 'win32')('launching a link through xdg-open', () => {
   test('returns once the handler starts when xdg-open stays in the foreground', async ({
     onTestFinished,
   }) => {
     const env = standInXdgOpen('exec sleep 20', onTestFinished);
     const started = performance.now();
-    await expect(launchWithXdgOpen('openknowledge://open', env)).resolves.toBe(true);
+    await expect(
+      answerOnMovedClock(() => launchWithXdgOpen('openknowledge://open', env)),
+    ).resolves.toBe(true);
     expect(performance.now() - started).toBeLessThan(10_000);
   });
 
@@ -46,7 +56,7 @@ describe.skipIf(process.platform === 'win32')('launching a link through xdg-open
     vi.stubEnv('OK_LOCAL_DEV_PROFILE', undefined);
     const env = standInXdgOpen('exec sleep 20', onTestFinished);
     const started = performance.now();
-    await expect(openCloudAppSignIn(env)).resolves.toBe(true);
+    await expect(answerOnMovedClock(() => openCloudAppSignIn(env))).resolves.toBe(true);
     expect(performance.now() - started).toBeLessThan(10_000);
   });
 });

@@ -1,6 +1,10 @@
 import { stripVTControlCharacters } from 'node:util';
 import { expect as playwrightExpect } from '@playwright/test';
 import { describe, expect, test } from 'vitest';
+import {
+  movingClockAtMost,
+  onMovedClock,
+} from '../../../../../test-support/moved-clock.test-helper';
 import { expectSettledReading, LAYOUT_SETTLE_TIMEOUT_MS, settleBudget } from './settled-reading';
 
 const LABEL = 'the dock after the window narrows to 900 px';
@@ -13,6 +17,7 @@ const REMAINING_MS = 300;
 const DECLARED_BOUND_MS = 300;
 const PLAYWRIGHT_INHERITED_EXPECT_TIMEOUT_MS = 5_000;
 const CI_ATTEMPT_ZERO_READ_MS = 5_260;
+const CASE_LIMIT_MS = 30_000;
 const DESTROYED = 'Execution context was destroyed, most likely because of a navigation';
 
 function budgetOnClock(timeout: number) {
@@ -135,10 +140,15 @@ describe('declared bound of a settled reading', () => {
     expect(CI_ATTEMPT_ZERO_READ_MS).toBeGreaterThan(PLAYWRIGHT_INHERITED_EXPECT_TIMEOUT_MS);
     let reads = 0;
 
-    await settlesAtZero(() => {
-      reads += 1;
-      return answerAfter(CI_ATTEMPT_ZERO_READ_MS, 0);
-    }, LAYOUT_SETTLE_TIMEOUT_MS);
+    await onMovedClock(() =>
+      movingClockAtMost(
+        CASE_LIMIT_MS,
+        settlesAtZero(() => {
+          reads += 1;
+          return answerAfter(CI_ATTEMPT_ZERO_READ_MS, 0);
+        }, LAYOUT_SETTLE_TIMEOUT_MS),
+      ),
+    );
 
     expect(reads).toBeGreaterThan(0);
   });

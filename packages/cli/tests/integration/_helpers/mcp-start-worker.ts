@@ -3,6 +3,8 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 
+const CLI_ENTRY = new URL('../../../dist/cli.mjs', import.meta.url);
+
 function sendIpc(peer: Pick<NodeJS.Process, 'connected' | 'send'>, message: Serializable) {
   if (!peer.connected) return;
   peer.send?.(message, (error) => {
@@ -21,13 +23,13 @@ if (process.argv[2] === 'start') {
   process.disconnect?.();
   process.argv = [
     process.execPath,
-    fileURLToPath(new URL('../../../src/cli.ts', import.meta.url)),
+    fileURLToPath(CLI_ENTRY),
     ...process.argv.slice(2),
     '--mode',
     'browser',
     '--no-open-browser',
   ];
-  await import('../../../src/cli.ts');
+  await import(CLI_ENTRY.href);
 } else {
   const brainRoot = process.argv[2];
   if (brainRoot === undefined) throw new Error('Missing test brain folder');
@@ -59,7 +61,7 @@ if (process.argv[2] === 'start') {
       timeoutMs: 60_000,
     },
     (command, args, options) => {
-      child = spawn(command, [...process.execArgv, ...args], {
+      child = spawn(command, [...args], {
         ...options,
         detached: false,
         stdio: ['ignore', 'ignore', 'inherit', 'ipc'],

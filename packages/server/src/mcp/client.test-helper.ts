@@ -1,7 +1,11 @@
 import {
+  type JsonSchemaType,
+  type JsonSchemaValidator,
+  type jsonSchemaValidator,
   Client as ModernClient,
   StreamableHTTPClientTransport as ModernStreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import {
   StreamableHTTPClientTransport,
@@ -16,6 +20,19 @@ type McpClientEra = 'legacy' | 'modern';
 export interface FetchMcpClientOptions {
   readonly era?: McpClientEra;
   readonly name?: string;
+}
+
+export function compileEachAnswerSchemaOnce(): jsonSchemaValidator {
+  const compiler = new AjvJsonSchemaValidator();
+  const compiled = new Map<string, JsonSchemaValidator<unknown>>();
+  return {
+    getValidator<T>(schema: JsonSchemaType) {
+      const key = JSON.stringify(schema);
+      const validator = compiled.get(key) ?? compiler.getValidator(schema);
+      compiled.set(key, validator);
+      return validator as JsonSchemaValidator<T>;
+    },
+  };
 }
 
 const LOCAL_MCP = { headers: { 'openknowledge-connection-type': 'local_mcp' } };
@@ -55,7 +72,11 @@ export function connectFetchMcpClient(
 export function connectFetchMcpClient(
   url: string,
   fetch: McpFetch,
-  options: { readonly era: 'modern'; readonly name?: string },
+  options: {
+    readonly era: 'modern';
+    readonly name?: string;
+    readonly answerSchemas?: jsonSchemaValidator;
+  },
 ): Promise<ModernClient>;
 export function connectFetchMcpClient(
   url: string,
@@ -65,12 +86,15 @@ export function connectFetchMcpClient(
 export async function connectFetchMcpClient(
   url: string,
   fetch: McpFetch,
-  options?: FetchMcpClientOptions,
+  options?: FetchMcpClientOptions & { readonly answerSchemas?: jsonSchemaValidator },
 ): Promise<Client | ModernClient> {
   if (options?.era === 'modern') {
     const modern = new ModernClient(
       { name: options.name ?? 'fetch-test-client', version: '0.0.0' },
-      { versionNegotiation: { mode: { pin: MODERN_MCP_PROTOCOL_VERSION } } },
+      {
+        versionNegotiation: { mode: { pin: MODERN_MCP_PROTOCOL_VERSION } },
+        jsonSchemaValidator: options.answerSchemas,
+      },
     );
     await modern.connect(
       new ModernStreamableHTTPClientTransport(new URL(url), { fetch, requestInit: LOCAL_MCP }),

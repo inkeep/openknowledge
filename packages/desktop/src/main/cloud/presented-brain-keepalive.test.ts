@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { KeepaliveHandle } from '@inkeep/openknowledge-core/keepalive';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { moveClock, startMovedClock } from '../../../../../test-support/moved-clock.test-helper.ts';
 import { startLockedServerKeepalive } from '../keepalive.ts';
 import type { ShellWindowMain } from '../window-states/install.ts';
 import { installWithStandIns, readyReply } from '../window-states/shell-window-main.test-helper.ts';
@@ -53,6 +54,7 @@ async function stubCompiler(): Promise<number> {
 const quiet = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 
 test('a local brain presented in a presentation window is held after its last shell window leaves and released when that window closes', async () => {
+  startMovedClock();
   const idled: number[] = [];
   const brain = await deviceBrain(
     { 'deck.md': deckWith('# Welcome') },
@@ -127,9 +129,10 @@ test('a local brain presented in a presentation window is held after its last sh
   expect(new URL(presentation.contents.getURL()).hostname).toMatch(/\.preview\.localhost$/);
 
   registry.close(1);
-  await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
+  await moveClock(HOLD_MS);
   expect(idled, 'the brain idled while a presentation window still presented it').toEqual([]);
 
   presentation.window.close();
-  await expect.poll(() => idled.length, { timeout: IDLE_MS + SETTLE_MS }).toBe(1);
+  await moveClock(IDLE_MS + SETTLE_MS, () => idled.length > 0);
+  expect(idled).toHaveLength(1);
 }, 60_000);

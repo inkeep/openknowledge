@@ -16,6 +16,10 @@ import type { ForwardedToolCall } from '@inkeep/openknowledge-server/brain-forwa
 import { deviceSettingsTool } from '@inkeep/openknowledge-server/brain-mcp-device-settings';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import {
+  movingClockAtMost,
+  onMovedClock,
+} from '../../../../test-support/moved-clock.test-helper.ts';
+import {
   createGatewayClient,
   type GatewayStart,
   type LiveGateway,
@@ -461,8 +465,22 @@ test('every failed start on the command line route names the product it starts w
     cause: `${productName} couldn't start (exit 1). ${details}`,
   });
 
-  writeFileSync(cliEntry, 'process.exit(0);\n');
-  const waited = await client.start();
+  const ranAs = join(hostHome.home, 'stand-in-cli', 'pid');
+  writeFileSync(
+    cliEntry,
+    `import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(ranAs)}, String(process.pid));
+process.exit(0);
+`,
+  );
+  const waited = await onMovedClock(async () => {
+    const starting = client.start();
+    await vi.waitUntil(
+      () => existsSync(ranAs) && !isProcessAlive(Number(readFileSync(ranAs, 'utf8'))),
+      { timeout: 10_000 },
+    );
+    return movingClockAtMost(50_000, starting);
+  });
   expect(waited).toMatchObject({ kind: 'failed', code: 'not-started' });
   expect(waited.kind === 'failed' && waited.cause).toMatch(
     new RegExp(`^${productName} didn't start within \\d+ seconds\\. `),

@@ -50,6 +50,15 @@ type Step = (call: Call) => Promise<CommandResult> | CommandResult;
 
 const PASS: CommandResult = { exitCode: 0, signal: null, stderr: '' };
 const SIZE = { downloadMB: 119, installedMB: 531 };
+const UNREACHABLE_REPORTED_WITHIN_MS = 30_000;
+
+function skippingRetryPauses<T>(install: (log: InstallLog) => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], fakeNodeBuiltins: true });
+  const startedAt = Date.now();
+  return install({ ...SILENT, warn: () => void vi.advanceTimersToNextTimerAsync() }).finally(() => {
+    expect(Date.now() - startedAt).toBeLessThan(UNREACHABLE_REPORTED_WITHIN_MS);
+  });
+}
 
 function fixture(lock = '{"lockfileVersion":3}', declared: object = SIZE) {
   const base = mkdtempSync(join(tmpdir(), 'ok-slidev-plugin-'));
@@ -324,11 +333,13 @@ test.each([
       ensureRuntime: (signal: AbortSignal) => {
         const runtimeRoot = mkdtempSync(join(tmpdir(), 'ok-slidev-runtime-'));
         roots.push(runtimeRoot);
-        return ensureManagedRuntime('node', SILENT, {
-          signal,
-          root: runtimeRoot,
-          fetchImpl: (_url, init) => fetch('http://127.0.0.1:1/', init),
-        });
+        return skippingRetryPauses((log) =>
+          ensureManagedRuntime('node', log, {
+            signal,
+            root: runtimeRoot,
+            fetchImpl: (_url, init) => fetch('http://127.0.0.1:1/', init),
+          }),
+        );
       },
     },
   ],

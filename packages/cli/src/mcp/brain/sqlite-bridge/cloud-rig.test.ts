@@ -4,8 +4,12 @@ import { join } from 'node:path';
 import { writeFederatedMcpPointer } from '@inkeep/openknowledge-core/server';
 import { loadFederatedMcpFetch } from '@inkeep/openknowledge-server/brain-mcp';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { startCloudRig } from '../../../../../../test-support/cloud-rig.test-helper.ts';
+import {
+  movingClockAtMost,
+  onMovedClock,
+} from '../../../../../../test-support/moved-clock.test-helper.ts';
 import { createLocalFolderBrain } from '../../../background-host/testing/local-folder-brain.test-helper.ts';
 import { cloudTestToken } from '../cloud-token.test-helper.ts';
 import { createSqliteBrains } from './brains.ts';
@@ -156,8 +160,20 @@ test('a Cloud floor above this app version refuses the call as client-outdated',
 test('a Cloud that accepts but never answers is cut off at the list deadline and local brains stay listed', async () => {
   const { rig, client } = await rigged();
   await rig.set('stall');
+  const deadlines = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const deadline = new AbortController();
+    setTimeout(() => deadline.abort(new DOMException('timed out', 'TimeoutError')), ms);
+    return deadline.signal;
+  });
+  onTestFinished(() => deadlines.mockRestore());
   const started = Date.now();
-  const listed = JSON.stringify(await client.callTool({ name: 'brains', arguments: {} }));
+  const listed = JSON.stringify(
+    await onMovedClock(async () => {
+      const listing = client.callTool({ name: 'brains', arguments: {} });
+      await vi.waitUntil(() => rig.requests.length > 0, { timeout: 10_000 });
+      return movingClockAtMost(15_000, listing);
+    }),
+  );
   expect(Date.now() - started).toBeLessThan(15_000);
   expect(listed).toContain('this-device/notes');
   expect(listed).toContain('Cloud brains are not listed');

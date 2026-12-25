@@ -6,6 +6,11 @@ import {
   type SignalBoundary,
 } from '../../../../../test-support/held-signal-boundary.test-helper';
 import {
+  moveClock,
+  movingClockAtMost,
+  onMovedClock,
+} from '../../../../../test-support/moved-clock.test-helper';
+import {
   AppCleanupIncompleteError,
   type CloseAppBoundedOpts,
   closeAppBounded,
@@ -14,6 +19,7 @@ import {
 import { reapedTaskkill, timedOutTaskkill } from './electron-cleanup.test-helper';
 
 const REAP_MS = 50;
+const CASE_LIMIT_MS = 30_000;
 
 const spawnedProcs: ChildProcess[] = [];
 
@@ -252,28 +258,22 @@ describe.skipIf(process.platform === 'win32')(
     test('(1) root exits on its own while a same-group descendant still holds its stdio → nothing is signalled once the root has exited, and closure is never claimed while the holder lives', async () => {
       const tree = await spawnStreamHeldTree(exitAfter(150));
       const signals = heldBoundary();
-      const calledAt = Date.now();
-      let rootExitedAt =
-        tree.root.exitCode === null && tree.root.signalCode === null ? undefined : calledAt;
-      tree.root.once('exit', () => {
-        rootExitedAt ??= Date.now();
-      });
 
-      const outcome = await settleClose(tree, {
-        gracefulMs: GRACEFUL_WAIT_THE_ROOT_EXITS_INSIDE_MS,
-        postKillReapMs: REAP_MS,
-        platform: 'linux',
+      const outcome = await onMovedClock(async () => {
+        const closing = settleClose(tree, {
+          gracefulMs: GRACEFUL_WAIT_THE_ROOT_EXITS_INSIDE_MS,
+          postKillReapMs: REAP_MS,
+          platform: 'linux',
+        });
+        await rootExited(tree);
+        return movingClockAtMost(CASE_LIMIT_MS, closing);
       });
 
       expect({
-        rootExitedInsideTheGracefulWait:
-          rootExitedAt !== undefined &&
-          rootExitedAt - calledAt < GRACEFUL_WAIT_THE_ROOT_EXITS_INSIDE_MS,
         refused: signals.refused,
         outcome: outcome === 'threw' ? 'threw' : 'settled',
         claimedCleanupComplete: outcome === 'returned' && isAlive(tree.holderPid),
       }).toEqual({
-        rootExitedInsideTheGracefulWait: true,
         refused: [],
         outcome: 'settled',
         claimedCleanupComplete: false,
@@ -312,13 +312,21 @@ describe.skipIf(process.platform === 'win32')(
         return reaped;
       };
 
-      await closeAppBounded(tree.root, { gracefulMs: 500, taskkill, platform: 'win32' });
+      const atReturn = await onMovedClock(async () => {
+        const closing = closeAppBounded(tree.root, {
+          gracefulMs: 500,
+          taskkill,
+          platform: 'win32',
+        }).then(() => ({
+          closeObserved: tree.closeObserved(),
+          rootAlive: isAlive(tree.rootPid),
+          holderAlive: isAlive(tree.holderPid),
+        }));
+        await moveClock(CASE_LIMIT_MS, () => attempts.length === 2);
+        return closing;
+      });
 
-      expect({
-        closeObserved: tree.closeObserved(),
-        rootAlive: isAlive(tree.rootPid),
-        holderAlive: isAlive(tree.holderPid),
-      }).toEqual({ closeObserved: true, rootAlive: false, holderAlive: false });
+      expect(atReturn).toEqual({ closeObserved: true, rootAlive: false, holderAlive: false });
       expect(attempts.length).toBe(2);
     });
 
@@ -358,11 +366,12 @@ describe.skipIf(process.platform === 'win32')(
       await rootExited(tree);
       const signals = heldBoundary();
 
-      const outcome = await settleClose(tree, {
-        gracefulMs: 1_000,
-        postKillReapMs: REAP_MS,
-        platform: 'linux',
-      });
+      const outcome = await onMovedClock(() =>
+        movingClockAtMost(
+          CASE_LIMIT_MS,
+          settleClose(tree, { gracefulMs: 1_000, postKillReapMs: REAP_MS, platform: 'linux' }),
+        ),
+      );
 
       expect({
         refused: signals.refused,

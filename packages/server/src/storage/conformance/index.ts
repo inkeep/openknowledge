@@ -15,7 +15,10 @@ export {
 } from '../../bash/containment-corpus.test-helper.ts';
 export { connectCollabDocClient } from '../../collab-doc-client.test-helper.ts';
 export { boundFolderIdentityForTest } from '../../folder-sync/bound-folder-identity.test-helper.ts';
-export { connectFetchMcpClient } from '../../mcp/client.test-helper.ts';
+export {
+  compileEachAnswerSchemaOnce,
+  connectFetchMcpClient,
+} from '../../mcp/client.test-helper.ts';
 export { clientValidator, jsonSchemaValidator } from '../../mcp/strict-client.test-helper.ts';
 export { recordingOperations } from '../../operation-tracing.test-helper.ts';
 export {

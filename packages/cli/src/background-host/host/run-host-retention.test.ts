@@ -9,6 +9,10 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { isProcessAlive, readServerLock, retireSecretPath } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import {
+  movingClockAtMost,
+  startMovedClock,
+} from '../../../../../test-support/moved-clock.test-helper.ts';
 import { createBackgroundHostClient } from '../../../../desktop/src/main/background/client/host-client.ts';
 import { BackgroundHostDrainError } from '../../../../desktop/src/main/background/client/update-drain.ts';
 import { createUpdatePreparation } from '../../../../desktop/src/main/update-preparation.ts';
@@ -555,6 +559,7 @@ test('an update drain that times out after the socket closes leaves the app brin
   try {
     expect(await app.attach()).toBe('running');
     app.onStatus((status) => published.push(status));
+    startMovedClock();
     const draining = app.drainForUpdate(5_000);
     const refusal = expect(draining).rejects.toMatchObject({
       name: 'BackgroundHostDrainError',
@@ -563,7 +568,7 @@ test('an update drain that times out after the socket closes leaves the app brin
     });
     await closing.promise;
     await vi.waitFor(() => expect(app.status()).toBe('connecting'));
-    await refusal;
+    await movingClockAtMost(5_000, refusal);
     expect({ current: app.status(), published }).toEqual({
       current: 'connecting',
       published: ['connecting'],

@@ -13,30 +13,20 @@ import {
   installSignalBoundary,
   type SignalBoundary,
 } from '../../../../../test-support/held-signal-boundary.test-helper';
+import {
+  moveClock,
+  movingClockAtMost,
+  onMovedClock,
+} from '../../../../../test-support/moved-clock.test-helper';
 import { DETACHED_SERVER_RELEASE_BOUND_MS, reapDetachedServers } from './electron-cleanup';
 
 const PID_BEYOND_ANY_KERNEL_LIMIT = 4_194_319;
 const SECOND_PID_BEYOND_ANY_KERNEL_LIMIT = 4_194_337;
-const STAND_IN_LIFETIME_MS = 5_000;
+const STAND_IN_STOPS_AFTER_MS = 5_000;
 const LOCK_READY_BOUND_MS = 20_000;
 const REAP_LIVENESS_BOUND_MS = 120_000;
 const INJECTED_RELEASE_BOUND_MS = 1_000;
 const LINGER_AFTER_UNLINK_MS = 1_000;
-
-const STAND_IN_SERVER = [
-  "const fs = require('node:fs');",
-  "const path = require('node:path');",
-  'const [lockPath, logPath, lifetimeMs] = process.argv.slice(1);',
-  'fs.mkdirSync(path.dirname(lockPath), { recursive: true });',
-  "fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, hostname: 'stand-in', kind: 'interactive', port: 0, startedAt: new Date().toISOString() }));",
-  'const release = (line) => {',
-  "  fs.appendFileSync(logPath, line + '\\n');",
-  '  try { fs.unlinkSync(lockPath); } catch {}',
-  '  process.exit(0);',
-  '};',
-  "for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT', 'SIGUSR1', 'SIGUSR2']) process.on(name, () => release('signal:' + name));",
-  "setTimeout(() => release('released'), Number(lifetimeMs));",
-].join('\n');
 
 const LIFELINE_STAND_IN_SERVER = [
   "const fs = require('node:fs');",
@@ -117,6 +107,7 @@ afterEach(async () => {
   boundary.restore();
   vi.restoreAllMocks();
   for (const standIn of standIns) {
+    standIn.stdin?.end();
     if (standIn.exitCode === null && standIn.signalCode === null) await once(standIn, 'exit');
   }
   rmSync(root, { recursive: true, force: true });
@@ -130,6 +121,14 @@ function seedLock(dir: string, lock: Record<string, unknown>): string {
   return lockPath;
 }
 
+function spawnLifelineStandIn(lockPath: string, logPath: string): ChildProcess {
+  const standIn = spawn(process.execPath, ['-e', LIFELINE_STAND_IN_SERVER, lockPath, logPath], {
+    stdio: ['pipe', 'ignore', 'ignore'],
+  });
+  standIns.push(standIn);
+  return standIn;
+}
+
 function settle(run: () => unknown): Promise<{ value: unknown; error: unknown }> {
   return Promise.resolve()
     .then(run)
@@ -137,16 +136,6 @@ function settle(run: () => unknown): Promise<{ value: unknown; error: unknown }>
       (value) => ({ value, error: undefined }),
       (error: unknown) => ({ value: undefined, error }),
     );
-}
-
-function spawnStandIn(lockPath: string, logPath: string): ChildProcess {
-  const standIn = spawn(
-    process.execPath,
-    ['-e', STAND_IN_SERVER, lockPath, logPath, String(STAND_IN_LIFETIME_MS)],
-    { stdio: 'ignore' },
-  );
-  standIns.push(standIn);
-  return standIn;
 }
 
 async function waitForLockNaming(lockPath: string, pid: number): Promise<void> {
@@ -274,7 +263,7 @@ describe('reapDetachedServers — signals only what it holds', () => {
     async () => {
       const lockPath = join(root, '.openknowledge', 'local', 'server.lock');
       const logPath = join(root, 'stand-in.log');
-      const standIn = spawnStandIn(lockPath, logPath);
+      const standIn = spawnLifelineStandIn(lockPath, logPath);
       if (standIn.pid === undefined) await once(standIn, 'spawn');
       const standInPid = standIn.pid;
       if (standInPid === undefined) throw new Error('the stand-in server never received a pid');
@@ -283,10 +272,17 @@ describe('reapDetachedServers — signals only what it holds', () => {
       const consoleText = captureConsoleText();
       expect(process.kill).toBe(boundary.send);
 
-      const outcome = await settle(() => reapDetachedServers([root]));
-
-      const standInLogAtReturn = logLines(logPath);
-      const exitedAtReturn = standIn.exitCode !== null || standIn.signalCode !== null;
+      const { outcome, standInLogAtReturn, exitedAtReturn } = await onMovedClock(async () => {
+        const reaping = settle(() => reapDetachedServers([root])).then((outcome) => ({
+          outcome,
+          standInLogAtReturn: logLines(logPath),
+          exitedAtReturn: standIn.exitCode !== null || standIn.signalCode !== null,
+        }));
+        await moveClock(STAND_IN_STOPS_AFTER_MS);
+        standIn.stdin?.end();
+        if (standIn.exitCode === null && standIn.signalCode === null) await once(standIn, 'exit');
+        return movingClockAtMost(REAP_LIVENESS_BOUND_MS, reaping);
+      });
       const reportText = [...consoleText(), describeOutcome(outcome)].join('\n');
       const reported = reportText.includes(String(standInPid)) || reportText.includes(lockPath);
       if (standIn.exitCode === null && standIn.signalCode === null) await once(standIn, 'exit');
@@ -298,7 +294,7 @@ describe('reapDetachedServers — signals only what it holds', () => {
           ...(standIn.signalCode === null ? [] : [`signal:${standIn.signalCode}`]),
         ],
         stoppedOnItsOwnOrReported:
-          standInLogAtReturn.includes('released') || exitedAtReturn || reported,
+          standInLogAtReturn.includes('lifeline-closed') || exitedAtReturn || reported,
       }).toEqual({
         refused: [],
         signalsThatReachedTheStandIn: [],
@@ -308,6 +304,13 @@ describe('reapDetachedServers — signals only what it holds', () => {
     REAP_LIVENESS_BOUND_MS,
   );
 });
+
+function reapWithinInjectedBound() {
+  return movingClockAtMost(
+    REAP_LIVENESS_BOUND_MS,
+    reapDetachedServers([root], { boundMs: INJECTED_RELEASE_BOUND_MS }),
+  );
+}
 
 function captureWarnings(): () => string[] {
   const lines: string[] = [];
@@ -331,24 +334,6 @@ function probeErrorCode(pid: number): string | undefined {
 }
 
 describe('reapDetachedServers — reports what outlives the release bound, never signals it', () => {
-  const lifelines: ChildProcess[] = [];
-
-  afterEach(async () => {
-    for (const standIn of lifelines) {
-      standIn.stdin?.end();
-      if (standIn.exitCode === null && standIn.signalCode === null) await once(standIn, 'exit');
-    }
-    lifelines.length = 0;
-  });
-
-  function spawnLifelineStandIn(lockPath: string, logPath: string): ChildProcess {
-    const standIn = spawn(process.execPath, ['-e', LIFELINE_STAND_IN_SERVER, lockPath, logPath], {
-      stdio: ['pipe', 'ignore', 'ignore'],
-    });
-    lifelines.push(standIn);
-    return standIn;
-  }
-
   async function startLifelineStandIn(): Promise<{
     standIn: ChildProcess;
     standInPid: number;
@@ -426,9 +411,11 @@ describe('reapDetachedServers — reports what outlives the release bound, never
       let aliveWhenTheReaperReturned = false;
       let reapedForMs = 0;
       try {
-        const reapStartedAt = Date.now();
-        survivors = await reapDetachedServers([root], { boundMs: INJECTED_RELEASE_BOUND_MS });
-        reapedForMs = Date.now() - reapStartedAt;
+        await onMovedClock(async () => {
+          const reapStartedAt = Date.now();
+          survivors = await reapWithinInjectedBound();
+          reapedForMs = Date.now() - reapStartedAt;
+        });
         aliveWhenTheReaperReturned = standIn.exitCode === null && standIn.signalCode === null;
       } finally {
         standIn.stdin?.end();
@@ -478,9 +465,7 @@ describe('reapDetachedServers — reports what outlives the release bound, never
 
       let outcome: { value: unknown; error: unknown };
       try {
-        outcome = await settle(() =>
-          reapDetachedServers([root], { boundMs: INJECTED_RELEASE_BOUND_MS }),
-        );
+        outcome = await onMovedClock(() => settle(reapWithinInjectedBound));
       } finally {
         standIn.stdin?.end();
       }
@@ -524,10 +509,12 @@ describe('reapDetachedServers — reports what outlives the release bound, never
       let lockTextWhenTheReaperReturned: string | undefined;
       let aliveWhenTheReaperReturned = false;
       try {
-        const reaping = reapDetachedServers([root], { boundMs: INJECTED_RELEASE_BOUND_MS });
-        probedBeforeTheTear = boundary.probes.some((probe) => probe.target === standInPid);
-        writeFileSync(lockPath, tornText);
-        survivors = await reaping;
+        survivors = await onMovedClock(() => {
+          const reaping = reapWithinInjectedBound();
+          probedBeforeTheTear = boundary.probes.some((probe) => probe.target === standInPid);
+          writeFileSync(lockPath, tornText);
+          return reaping;
+        });
         lockTextWhenTheReaperReturned = readFileSync(lockPath, 'utf8');
         aliveWhenTheReaperReturned = standIn.exitCode === null && standIn.signalCode === null;
       } finally {
@@ -568,7 +555,7 @@ describe('reapDetachedServers — reports what outlives the release bound, never
         ['-e', LINGERING_STAND_IN_SERVER, lockPath, logPath, String(LINGER_AFTER_UNLINK_MS)],
         { stdio: ['pipe', 'ignore', 'ignore'] },
       );
-      lifelines.push(standIn);
+      standIns.push(standIn);
       if (standIn.pid === undefined) await once(standIn, 'spawn');
       const standInPid = standIn.pid;
       if (standInPid === undefined) throw new Error('the stand-in server never received a pid');
@@ -658,10 +645,12 @@ describe('reapDetachedServers — reports what outlives the release bound, never
       let survivors: unknown;
       let aliveWhenTheReaperReturned = false;
       try {
-        writeFileSync(lockPath, '');
-        const reaping = reapDetachedServers([root], { boundMs: INJECTED_RELEASE_BOUND_MS });
-        writeFileSync(lockPath, lockText);
-        survivors = await reaping;
+        survivors = await onMovedClock(() => {
+          writeFileSync(lockPath, '');
+          const reaping = reapWithinInjectedBound();
+          writeFileSync(lockPath, lockText);
+          return reaping;
+        });
         aliveWhenTheReaperReturned = standIn.exitCode === null && standIn.signalCode === null;
       } finally {
         standIn.stdin?.end();

@@ -16,6 +16,7 @@ import {
   snapshotServerContentScope,
 } from '@inkeep/openknowledge-server';
 import { afterEach, expect, test, vi } from 'vitest';
+import { CLI_ENTRY } from '../../src/background-host/testing/host-process.test-helper.ts';
 
 interface StartRun {
   readonly child: ChildProcess;
@@ -50,14 +51,7 @@ function holdAuthority(folder: string): void {
 function startCli(cwd: string, home: string): StartRun {
   const child = spawn(
     process.execPath,
-    [
-      '--conditions=development',
-      fileURLToPath(new URL('../../src/cli.ts', import.meta.url)),
-      'start',
-      '--mode',
-      'browser',
-      '--no-open-browser',
-    ],
+    [CLI_ENTRY, 'start', '--mode', 'browser', '--no-open-browser'],
     {
       cwd,
       env: { ...process.env, HOME: home, USERPROFILE: home, OK_CONSOLE_LEVEL: 'silent' },

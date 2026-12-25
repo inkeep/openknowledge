@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,12 +19,25 @@ const env = {
   OPEN_KNOWLEDGE_CONTENT_DIR: '/nonexistent/removed-command',
 };
 
+function runCli(channel: 'stable' | 'beta', argv: readonly string[], signal: AbortSignal) {
+  return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [entry, ...argv],
+      { cwd: directory, env: { ...env, OPENKNOWLEDGE_CHANNEL: channel } },
+      (_error, stdout, stderr) => resolve({ status: child.exitCode, stdout, stderr }),
+    );
+    child.stdin?.end();
+    signal.addEventListener('abort', () => child.kill('SIGKILL'), { once: true });
+  });
+}
+
 const gitSync = {
   message: 'Git sync was removed in v1.',
   detail: 'Use git pull and git push directly in your repository.',
 };
 
-test.each([
+test.for([
   { command: 'sync', argv: ['sync'], ...gitSync },
   { command: 'pull', argv: ['pull'], ...gitSync },
   { command: 'push', argv: ['push'], ...gitSync },
@@ -141,38 +154,19 @@ test.each([
     message: '`openknowledge ui` was removed — the editor UI is served by the brain server.',
     detail: 'Run `openknowledge start` instead.',
   },
-])('$command refuses legacy invocations', ({ argv, message, detail }) => {
-  for (const json of [false, true]) {
-    const result = spawnSync(
-      process.execPath,
-      [entry, ...argv, '--legacy-option', ...(json ? ['--json'] : [])],
-      {
-        encoding: 'utf8',
-        cwd: directory,
-        env: {
-          ...env,
-          OPENKNOWLEDGE_CHANNEL: 'stable',
-        },
-      },
-    );
-    expect(result.status).toBe(1);
-    if (json) {
-      expect(JSON.parse(result.stdout)).toEqual({ type: 'error', message, detail });
-    } else {
-      expect(result.stderr).toContain(`${message} ${detail}`);
-    }
-  }
+])('$command refuses legacy invocations', async ({ argv, message, detail }, { signal }) => {
+  const [text, json] = await Promise.all([
+    runCli('stable', [...argv, '--legacy-option'], signal),
+    runCli('stable', [...argv, '--legacy-option', '--json'], signal),
+  ]);
+  expect(text.status).toBe(1);
+  expect(text.stderr).toContain(`${message} ${detail}`);
+  expect(json.status).toBe(1);
+  expect(JSON.parse(json.stdout)).toEqual({ type: 'error', message, detail });
 });
 
-test('seed derives the CLI command name from the active channel', () => {
-  const result = spawnSync(process.execPath, [entry, 'seed', '--json'], {
-    encoding: 'utf8',
-    cwd: directory,
-    env: {
-      ...env,
-      OPENKNOWLEDGE_CHANNEL: 'beta',
-    },
-  });
+test('seed derives the CLI command name from the active channel', async ({ signal }) => {
+  const result = await runCli('beta', ['seed', '--json'], signal);
   expect(result.status).toBe(1);
   expect(JSON.parse(result.stdout)).toEqual({
     type: 'error',
@@ -182,15 +176,8 @@ test('seed derives the CLI command name from the active channel', () => {
   });
 });
 
-test('init names the Beta app and command on Beta', () => {
-  const result = spawnSync(process.execPath, [entry, 'init', '--json'], {
-    encoding: 'utf8',
-    cwd: directory,
-    env: {
-      ...env,
-      OPENKNOWLEDGE_CHANNEL: 'beta',
-    },
-  });
+test('init names the Beta app and command on Beta', async ({ signal }) => {
+  const result = await runCli('beta', ['init', '--json'], signal);
   expect(result.status).toBe(1);
   expect(JSON.parse(result.stdout)).toEqual({
     type: 'error',

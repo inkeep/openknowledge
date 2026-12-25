@@ -23,7 +23,12 @@ import { FileLock } from '@inkeep/openknowledge-native-config';
 import { initContent, readProcessLockDetailed } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
-import { createHostHome, freePort, type HostHome } from '../testing/host-process.test-helper.ts';
+import {
+  CLI_ENTRY,
+  createHostHome,
+  freePort,
+  type HostHome,
+} from '../testing/host-process.test-helper.ts';
 import { EVENT_LOOP_GAPS_MESSAGE, EVENT_LOOP_SAMPLE_EVERY_MS } from './event-loop-record.ts';
 import { runBackgroundHost } from './run-host.ts';
 
@@ -116,6 +121,7 @@ function startContender(signal: AbortSignal, hold?: { at: Hold; releasePath: str
       env: {
         PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
+        NODE_COMPILE_CACHE: hostHome.env.NODE_COMPILE_CACHE,
         HOME: hostHome.home,
         USERPROFILE: hostHome.home,
         OPENKNOWLEDGE_CHANNEL: 'cloud',
@@ -328,14 +334,14 @@ test.skipIf(process.platform !== 'linux')(
     writeFileSync(join(shell, 'index.html'), '<!doctype html><title>Host stop test</title>');
     writeFileSync(join(folder, 'notes.md'), '# Notes\n');
     initContent(folder);
-    const cliEntry = fileURLToPath(new URL('../../bin.ts', import.meta.url));
     const child = spawn(
       process.execPath,
-      ['--input-type=module', '--eval', HOST_WITH_PAUSED_BRAIN, fixture.home, cliEntry],
+      ['--input-type=module', '--eval', HOST_WITH_PAUSED_BRAIN, fixture.home, CLI_ENTRY],
       {
         cwd: fileURLToPath(new URL('../../../', import.meta.url)),
         env: {
           PATH: process.env.PATH,
+          NODE_COMPILE_CACHE: fixture.env.NODE_COMPILE_CACHE,
           HOME: fixture.home,
           USERPROFILE: fixture.home,
           OK_LOCAL_DEV_PROFILE: fixture.home,

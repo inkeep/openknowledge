@@ -47,7 +47,7 @@ function runLauncher(
         TMP: sandbox,
         DO_NOT_TRACK: '1',
         GIT_CEILING_DIRECTORIES: sandbox,
-        NODE_DISABLE_COMPILE_CACHE: '1',
+        NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE,
         NO_COLOR: '1',
         OK_FORCE_BROWSER: '1',
         OK_NO_BACKGROUND_HOST: '1',

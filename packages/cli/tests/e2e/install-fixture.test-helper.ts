@@ -12,13 +12,70 @@ export const PARENT = 'ok-cli-fixture-parent';
 export const LEAF = 'ok-cli-fixture-leaf';
 export const PEER = 'ok-cli-fixture-peer';
 
+interface RegistryPackage {
+  readonly manifest: { readonly name: string; readonly version: string };
+  readonly filename: string;
+  readonly integrity: string;
+  readonly archive: Buffer;
+}
+
+async function packRegistryPackages(): Promise<readonly RegistryPackage[]> {
+  const root = mkdtempSync(join(tmpdir(), 'ok-cli-registry-packages-'));
+  try {
+    const manifests = [LEAF, PEER, PARENT].flatMap((name) =>
+      (name === PARENT ? ['1.0.0'] : ['1.0.0', '1.1.0']).map((version) => ({
+        name,
+        version,
+        main: 'index.cjs',
+        ...(name === PARENT
+          ? { dependencies: { [LEAF]: '^1.0.0' }, peerDependencies: { [PEER]: '^1.0.0' } }
+          : {}),
+      })),
+    );
+    const folders = manifests.map((manifest) => {
+      const { name, version } = manifest;
+      const folder = join(root, `${name}-${version}`);
+      mkdirSync(folder);
+      writeFileSync(join(folder, 'package.json'), JSON.stringify(manifest));
+      writeFileSync(
+        join(folder, 'index.cjs'),
+        name === PARENT
+          ? `module.exports = { leaf: require('${LEAF}'), peer: require('${PEER}') };\n`
+          : `module.exports = '${version}';\n`,
+      );
+      return folder;
+    });
+    const { stdout } = await execute('npm', ['pack', '--ignore-scripts', '--json', ...folders], {
+      cwd: root,
+      env: {
+        ...process.env,
+        npm_config_cache: join(root, 'cache'),
+        npm_config_fetch_retries: '0',
+        npm_config_update_notifier: 'false',
+      },
+    });
+    const packed = z
+      .array(z.object({ filename: z.string(), integrity: z.string() }))
+      .length(manifests.length)
+      .parse(JSON.parse(stdout));
+    return manifests.map((manifest, index) => {
+      const { filename, integrity } = packed[index];
+      return { manifest, filename, integrity, archive: readFileSync(join(root, filename)) };
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+let registryPackages: Promise<readonly RegistryPackage[]> | undefined;
+
 export async function createInstallFixture(optionalParent = false) {
   const root = mkdtempSync(join(tmpdir(), 'ok-cli-graph-'));
   const packageDir = join(root, 'packages', 'cli');
   const packDest = join(root, 'pack');
   const installPrefix = join(root, 'install');
   const archives = new Map<string, Buffer>();
-  const metadata = new Map<string, Record<string, unknown>>();
+  const metadata = new Map<string, { readonly versions: Record<string, unknown> }>();
   const responses = new Map<string, number | 'reset' | 'timeout'>();
   const oneShotResponses = new Map<string, number[]>();
   const requests: string[] = [];
@@ -66,44 +123,21 @@ export async function createInstallFixture(optionalParent = false) {
   };
   try {
     const resolutions: Record<string, { integrity: string; tarball: string }> = {};
-    for (const name of [LEAF, PEER, PARENT]) {
-      const versions: Record<string, unknown> = {};
-      for (const version of name === PARENT ? ['1.0.0'] : ['1.0.0', '1.1.0']) {
-        const dir = join(root, 'registry-packages', `${name}-${version}`);
-        mkdirSync(dir, { recursive: true });
-        const manifest = {
-          name,
-          version,
-          main: 'index.cjs',
-          ...(name === PARENT
-            ? { dependencies: { [LEAF]: '^1.0.0' }, peerDependencies: { [PEER]: '^1.0.0' } }
-            : {}),
-        };
-        writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest));
-        writeFileSync(
-          join(dir, 'index.cjs'),
-          name === PARENT
-            ? `module.exports = { leaf: require('${LEAF}'), peer: require('${PEER}') };\n`
-            : `module.exports = '${version}';\n`,
-        );
-        const result = await execute('npm', ['pack', '--ignore-scripts', '--json'], {
-          cwd: dir,
-          env: { ...env, npm_config_cache: join(root, 'pack-cache') },
-        });
-        const [packed] = z
-          .array(z.object({ filename: z.string(), integrity: z.string() }))
-          .nonempty()
-          .parse(JSON.parse(result.stdout));
-        const path = `/${name}/-/${packed.filename}`;
-        archives.set(path, readFileSync(join(dir, packed.filename)));
-        const resolution = { integrity: packed.integrity, tarball: `${registryUrl}${path}` };
-        resolutions[`${name}@${version}`] = resolution;
-        versions[version] = { ...manifest, dist: resolution };
-      }
+    registryPackages ??= packRegistryPackages().catch((error: unknown) => {
+      registryPackages = undefined;
+      throw error;
+    });
+    for (const { manifest, filename, integrity, archive } of await registryPackages) {
+      const { name, version } = manifest;
+      const path = `/${name}/-/${filename}`;
+      archives.set(path, archive);
+      const resolution = { integrity, tarball: `${registryUrl}${path}` };
+      resolutions[`${name}@${version}`] = resolution;
+      const known = metadata.get(`/${name}`);
       metadata.set(`/${name}`, {
         name,
-        'dist-tags': { latest: name === PARENT ? '1.0.0' : '1.1.0' },
-        versions,
+        'dist-tags': { latest: version },
+        versions: { ...known?.versions, [version]: { ...manifest, dist: resolution } },
       });
     }
     for (const path of [

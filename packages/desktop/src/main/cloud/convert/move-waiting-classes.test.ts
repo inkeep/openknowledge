@@ -7,6 +7,10 @@ import {
 import { describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import {
+  movingClockAtMost,
+  onMovedClock,
+} from '../../../../../../test-support/moved-clock.test-helper.ts';
+import {
   diskChanges,
   diskEntries,
   type ExportedMove,
@@ -296,7 +300,9 @@ describe('a move refuses while Git is busy in the folder, through the real local
       const out = await scratchDir('ok-move-class-out-');
       onTestFinished(() => out.remove());
       const before = await diskEntries(brain.folder);
-      await expect(exportMove(brain, out.path, CLOUD)).rejects.toMatchObject({
+      await expect(
+        onMovedClock(() => movingClockAtMost(CASE_MS, exportMove(brain, out.path, CLOUD))),
+      ).rejects.toMatchObject({
         name: refusal,
         message: expect.stringContaining(marker),
       });

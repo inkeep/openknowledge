@@ -1,5 +1,8 @@
-import { DESKTOP_PRODUCTS, type PackagedDesktopProductName } from '@inkeep/openknowledge-core';
-import { ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
+import {
+  DESKTOP_PRODUCTS,
+  ISOLATED_PROFILE,
+  type PackagedDesktopProductName,
+} from '@inkeep/openknowledge-core/constants/product';
 import {
   DESKTOP_VARIANT_NAMES,
   expectedDesktopVariants,

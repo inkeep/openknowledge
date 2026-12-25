@@ -1,4 +1,4 @@
-import { type SpawnSyncReturns, spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   constants,
@@ -14,9 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { resolveDesktopProductName } from '@inkeep/openknowledge-core';
 import { nativeMcpResource } from '@inkeep/openknowledge-core/cloud-auth';
-import { build } from 'tsdown';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import brainCliConfig from '../../tsdown.brain.ts';
 import { createCliBundleLayout } from '../support/cli-bundle-layout.test-helper.ts';
 
 const cliPath = resolve(import.meta.dirname, '../../dist/cli.mjs');
@@ -97,25 +95,45 @@ const TEST_TIMEOUT_MS = 60_000;
 const SETUP_TIMEOUT_MS = 60_000;
 const REPORT_RESERVE_MS = 5_000;
 
-interface TimedRun extends SpawnSyncReturns<string> {
+interface TimedRun {
   readonly command: string;
+  readonly status: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly error: Error | null;
 }
 
 function deadlineWithin(timeoutMs: number): number {
   return performance.now() + timeoutMs - REPORT_RESERVE_MS;
 }
 
-function spawnBefore(
+async function runBefore(
   deadline: number,
   runtime: string,
-  argv: string[],
+  argv: readonly string[],
   env: NodeJS.ProcessEnv,
-): TimedRun {
+): Promise<TimedRun> {
   const command = `${runtime} ${JSON.stringify(argv)}`;
-  const remaining = Math.floor(deadline - performance.now());
-  if (remaining <= 0) throw new Error(`No time left in the test to run ${command}`);
-  const result = spawnSync(runtime, argv, { cwd: home, encoding: 'utf8', timeout: remaining, env });
-  return { ...result, command };
+  const timeout = Math.floor(deadline - performance.now());
+  if (timeout <= 0) throw new Error(`No time left in the test to run ${command}`);
+  return new Promise((resolve) => {
+    const child = execFile(
+      runtime,
+      [...argv],
+      { cwd: home, timeout, env },
+      (error, stdout, stderr) =>
+        resolve({
+          command,
+          status: child.exitCode,
+          signal: child.signalCode,
+          stdout,
+          stderr,
+          error,
+        }),
+    );
+    child.stdin?.end();
+  });
 }
 
 function failure(run: TimedRun): string {
@@ -153,50 +171,50 @@ describe('packaged Cloud layout', () => {
     return join(home, 'runtimes', process.platform === 'win32' ? `${helper}.exe` : helper);
   }
 
-  beforeAll(async () => {
-    createCliBundleLayout(resources, 'missing');
-    writeFileSync(join(resources, 'app.asar'), '');
-    await build({
-      ...brainCliConfig,
-      config: false,
-      outDir: join(cli, 'project'),
-      logLevel: 'silent',
-    });
-  }, 120_000);
-
   beforeAll(() => {
+    createCliBundleLayout(resources, 'present');
+    writeFileSync(join(resources, 'app.asar'), '');
+  });
+
+  beforeAll(async () => {
     const deadline = deadlineWithin(SETUP_TIMEOUT_MS);
     for (const helper of helpers) {
       const runtime = runtimeFor(helper);
       mkdirSync(dirname(runtime), { recursive: true });
       copyFileSync(process.execPath, runtime, constants.COPYFILE_FICLONE);
-      const firstRun = spawnBefore(deadline, runtime, ['--version'], helperEnv);
+      const firstRun = await runBefore(deadline, runtime, ['--version'], helperEnv);
       expect(firstRun.status, failure(firstRun)).toBe(0);
     }
   }, SETUP_TIMEOUT_MS);
 
-  function run(deadline: number, entry: string, args: string[]): TimedRun {
-    return spawnBefore(deadline, process.execPath, [entry, ...args], cloudEnv);
+  function run(deadline: number, entry: string, args: readonly string[]): Promise<TimedRun> {
+    return runBefore(deadline, process.execPath, [entry, ...args], cloudEnv);
   }
 
   function runAsHelper(deadline: number, helper: (typeof helpers)[number]) {
-    return (entry: string, args: string[]): TimedRun =>
-      spawnBefore(deadline, runtimeFor(helper), [entry, ...args], helperEnv);
+    return (entry: string, args: readonly string[]): Promise<TimedRun> =>
+      runBefore(deadline, runtimeFor(helper), [entry, ...args], helperEnv);
   }
 
   test.each(Object.entries(entries))(
     'root help through the %s entry lists the brain and main CLI commands',
-    (_name, entry) => {
+    async (_name, entry) => {
       const deadline = deadlineWithin(TEST_TIMEOUT_MS);
+      const names = ['mcp', 'start', 'diagnose', 'bug-report', 'preview'];
       const descriptions = new Map<string, string | undefined>();
-      for (const name of ['mcp', 'start', 'diagnose', 'bug-report', 'preview']) {
-        const own = run(deadline, entry, [name, '--help']);
+      const owns = await Promise.all(names.map((name) => run(deadline, entry, [name, '--help'])));
+      for (const [index, own] of owns.entries()) {
+        const name = names[index];
         expect(own.status, failure(own)).toBe(0);
         expect(own.stdout).toContain(`Usage: openknowledge-cloud ${name}`);
         descriptions.set(name, own.stdout.split('\n')[2]);
       }
-      for (const args of [['--help'], ['help'], ['--brain', 'p', '--help']]) {
-        const help = run(deadline, entry, args);
+      const helps = await Promise.all(
+        [['--help'], ['help'], ['--brain', 'p', '--help']].map((args) =>
+          run(deadline, entry, args),
+        ),
+      );
+      for (const help of helps) {
         expect(help.status, failure(help)).toBe(0);
         for (const name of ['brains', 'exec', 'search', 'comments', 'versions', 'upload', 'login'])
           expect(help.stdout).toMatch(new RegExp(`^  ${name} `, 'm'));
@@ -216,11 +234,14 @@ describe('packaged Cloud layout', () => {
     ['OpenKnowledge Cloud Helper', 'openknowledge-cloud'],
   ] as const)(
     'run by %s, both entries reach the brain commands under that product name, and uninstall stays with the main CLI',
-    (helper, command) => {
-      const runAsEntry = runAsHelper(deadlineWithin(TEST_TIMEOUT_MS), helper);
+    async (helper, command) => {
+      const runAs = runAsHelper(deadlineWithin(TEST_TIMEOUT_MS), helper);
       for (const entry of Object.values(entries)) {
-        const runAs = (args: string[]) => runAsEntry(entry, args);
-        const help = runAs(['--help']);
+        const [help, exec, uninstall] = await Promise.all([
+          runAs(entry, ['--help']),
+          runAs(entry, ['exec', '--help']),
+          runAs(entry, ['uninstall', '--help']),
+        ]);
         expect(help.status, failure(help)).toBe(0);
         expect(help.stdout).toContain(`Usage: ${command} `);
         for (const name of ['brains', 'exec', 'search', 'skills', 'ps', 'stop', 'open', 'status'])
@@ -230,10 +251,8 @@ describe('packaged Cloud layout', () => {
         expect(listing).not.toMatch(/^ {2}uninstall /m);
         if (command !== 'openknowledge-cloud')
           expect(help.stdout).not.toContain('openknowledge-cloud');
-        const exec = runAs(['exec', '--help']);
         expect(exec.status, failure(exec)).toBe(0);
         expect(exec.stdout).toContain(`Usage: ${command} exec`);
-        const uninstall = runAs(['uninstall', '--help']);
         expect(uninstall.status, failure(uninstall)).toBe(0);
         expect(uninstall.stdout).toContain(`Usage: ${command} uninstall`);
         expect(uninstall.stdout).toContain('--purge-content');
@@ -244,17 +263,17 @@ describe('packaged Cloud layout', () => {
 
   test.each(['start', 'diagnose', 'bug-report', 'preview'])(
     'both packaged entries show the same help for %s in either argument order',
-    (name) => {
+    async (name) => {
       const runAs = runAsHelper(deadlineWithin(TEST_TIMEOUT_MS), 'OpenKnowledge Cloud Helper');
-      const expected = runAs(entries.main, [name, '--help']);
+      const [expected, ...others] = await Promise.all([
+        runAs(entries.main, [name, '--help']),
+        runAs(entries.main, ['help', name]),
+        runAs(entries.command, ['help', name]),
+        runAs(entries.command, [name, '--help']),
+      ]);
       expect(expected.status, failure(expected)).toBe(0);
       expect(expected.stdout).toContain(`Usage: openknowledge-cloud ${name}`);
-      for (const [entry, args] of [
-        [entries.main, ['help', name]],
-        [entries.command, ['help', name]],
-        [entries.command, [name, '--help']],
-      ] as const) {
-        const result = runAs(entry, [...args]);
+      for (const result of others) {
         expect(result.status, failure(result)).toBe(0);
         expect(result.stdout).toBe(expected.stdout);
       }
@@ -264,16 +283,22 @@ describe('packaged Cloud layout', () => {
 
   test(
     'the command entry forwards internal commands, removal notices and unknown commands',
-    () => {
+    async () => {
       const runAs = runAsHelper(deadlineWithin(TEST_TIMEOUT_MS), 'OpenKnowledge Cloud Helper');
-      for (const name of ['mcp', 'host', 'migrate', 'uninstall']) {
-        const listed = runAs(entries.command, [name, '--help']);
+      const names = ['mcp', 'host', 'migrate', 'uninstall'];
+      const lists = await Promise.all(
+        names.map((name) => runAs(entries.command, [name, '--help'])),
+      );
+      for (const [index, listed] of lists.entries()) {
+        const name = names[index];
         expect(listed.status, failure(listed)).toBe(0);
         expect(listed.stdout).toContain(`Usage: openknowledge-cloud ${name}`);
       }
       for (const name of ['deinit', 'nonsense']) {
-        const main = runAs(entries.main, [name]);
-        const forwarded = runAs(entries.command, [name]);
+        const [main, forwarded] = await Promise.all([
+          runAs(entries.main, [name]),
+          runAs(entries.command, [name]),
+        ]);
         expect(main.status, failure(main)).toBe(1);
         expect(forwarded.status, failure(forwarded)).toBe(main.status);
         expect(forwarded.stderr).toBe(main.stderr);
@@ -285,17 +310,19 @@ describe('packaged Cloud layout', () => {
 
   test(
     'brain root options before the command route by that command from either entry',
-    () => {
+    async () => {
       const deadline = deadlineWithin(TEST_TIMEOUT_MS);
       for (const entry of Object.values(entries)) {
-        const exec = run(deadline, entry, ['--brain', 'p', 'exec', '--help']);
+        const [exec, login, members] = await Promise.all([
+          run(deadline, entry, ['--brain', 'p', 'exec', '--help']),
+          run(deadline, entry, [`--cwd=${home}`, 'login', '--help']),
+          run(deadline, entry, ['--brain', 'p', 'members', '--help']),
+        ]);
         expect(exec.status, failure(exec)).toBe(0);
         expect(exec.stdout).toContain('Usage: openknowledge-cloud exec');
-        const login = run(deadline, entry, [`--cwd=${home}`, 'login', '--help']);
         expect(login.status, failure(login)).toBe(0);
         expect(login.stdout).toContain('Usage: openknowledge-cloud login');
         expect(login.stdout).toContain('--server');
-        const members = run(deadline, entry, ['--brain', 'p', 'members', '--help']);
         expect(members.status, failure(members)).toBe(0);
         expect(members.stdout).toContain('--op.workspaceId');
       }

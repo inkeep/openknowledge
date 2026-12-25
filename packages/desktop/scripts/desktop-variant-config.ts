@@ -1,5 +1,4 @@
-import { APPLE_TEAM_ID } from '@inkeep/openknowledge-core';
-import { ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
+import { APPLE_TEAM_ID, ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
 import { betaBuildVersion } from '@inkeep/openknowledge-core/desktop-build';
 import { parse as parseYaml } from 'yaml';
 import { DESKTOP_VARIANTS, type DesktopVariantName } from '../src/shared/desktop-variant.ts';

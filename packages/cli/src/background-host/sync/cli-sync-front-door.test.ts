@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { atomicWriteFileSync, writeFederatedMcpPointer } from '@inkeep/openknowledge-core/server';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { moveClock } from '../../../../../test-support/moved-clock.test-helper.ts';
 import { cliCloudKeyringService, cliCloudPointerPath } from '../../commands/pointer.ts';
 import { createHostBrainCredentials } from './brain-credentials.ts';
 import { cliSyncFrontDoor } from './cli-sync-front-door.ts';
@@ -28,11 +29,31 @@ const realReadFileSync = (await vi.importActual<typeof import('node:fs')>('node:
 let home: string;
 
 beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   vi.mocked(readFileSync).mockImplementation(realReadFileSync);
   const created = mkdtempSync(join(tmpdir(), 'ok-cli-sync-front-door-'));
   home = created;
   onTestFinished(() => rmSync(created, { recursive: true, force: true }));
 });
+
+const SEEN_WITHIN_MS = 10_000;
+
+async function untilSeen(look: () => void): Promise<void> {
+  await moveClock(SEEN_WITHIN_MS, () => {
+    try {
+      look();
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  look();
+}
 
 test('folder sync uses the standalone CLI sign-in when the app is not signed in', async () => {
   const apiToken = vi.fn(async () => TOKEN);
@@ -135,10 +156,7 @@ test('a CLI login to another account on the same server reads a missing brain ag
   expect(auth.refreshFailed(BRAIN)).toBe(true);
   expect(auth.refreshFailed(OTHER_BRAIN)).toBe(true);
   logIn('bob');
-  await vi.waitFor(() => expect(auth.currentPrincipal(BRAIN)).toBe('bob'), {
-    interval: 50,
-    timeout: 10_000,
-  });
+  await untilSeen(() => expect(auth.currentPrincipal(BRAIN)).toBe('bob'));
   expect(auth.refreshFailed(OTHER_BRAIN)).toBe(true);
   expect(reads).toEqual([`alice ${CLOUD}`, 'alice https://other.example.com', `bob ${CLOUD}`]);
 });
@@ -148,10 +166,7 @@ test('a CLI logout drops the credential a brain held without reading it again', 
   await auth.ensure(BRAIN);
   expect(auth.currentPrincipal(BRAIN)).toBe('alice');
   logOut();
-  await vi.waitFor(() => expect(auth.currentCredential(BRAIN)).toBeNull(), {
-    interval: 50,
-    timeout: 10_000,
-  });
+  await untilSeen(() => expect(auth.currentCredential(BRAIN)).toBeNull());
   expect(reads).toEqual([`alice ${CLOUD}`]);
 });
 
@@ -177,17 +192,14 @@ test('a CLI login to another account moves every brain on that server to it and 
   expect(auth.currentPrincipal(ALICE_ONLY)).toBe('alice');
   expect(auth.refreshFailed(WAITING)).toBe(true);
   logIn('bob');
-  await vi.waitFor(() => expect(bobReading).toBe(true), { interval: 50, timeout: 10_000 });
+  await untilSeen(() => expect(bobReading).toBe(true));
   expect(auth.currentCredential(BRAIN)).toBeNull();
   bobRead.resolve();
-  await vi.waitFor(
-    () => {
-      expect(auth.currentPrincipal(BRAIN)).toBe('bob');
-      expect(auth.currentPrincipal(WAITING)).toBe('bob');
-      expect(auth.refreshFailed(ALICE_ONLY)).toBe(true);
-    },
-    { interval: 50, timeout: 10_000 },
-  );
+  await untilSeen(() => {
+    expect(auth.currentPrincipal(BRAIN)).toBe('bob');
+    expect(auth.currentPrincipal(WAITING)).toBe('bob');
+    expect(auth.refreshFailed(ALICE_ONLY)).toBe(true);
+  });
   expect(auth.currentCredential(ALICE_ONLY)).toBeNull();
   expect(auth.currentPrincipal(ALICE_ONLY)).toBeNull();
 });
@@ -200,10 +212,7 @@ test('a CLI login whose account file could not be read for a moment is still rep
   expect(auth.refreshFailed(BRAIN)).toBe(true);
   failReads('EMFILE', 'malformed', 'EMFILE');
   logIn('bob');
-  await vi.waitFor(() => expect(auth.currentPrincipal(BRAIN)).toBe('bob'), {
-    interval: 50,
-    timeout: 10_000,
-  });
+  await untilSeen(() => expect(auth.currentPrincipal(BRAIN)).toBe('bob'));
   expect(logged).toEqual([
     expect.stringContaining('could not be read (EMFILE)'),
     expect.stringContaining('could not be read (SyntaxError)'),
@@ -227,19 +236,13 @@ test('an account file changed right after the host starts watching is still repo
   const replaced: [string, boolean][] = [];
   onTestFinished(frontDoor.onAccountChange?.((...change) => replaced.push(change)) ?? (() => {}));
   publish();
-  await vi.waitFor(() => expect(replaced).toEqual([[CLOUD, true]]), {
-    interval: 50,
-    timeout: 10_000,
-  });
+  await untilSeen(() => expect(replaced).toEqual([[CLOUD, true]]));
 
   const removed: [string, boolean][] = [];
   const again = cliSyncFrontDoor(home, async () => ({ apiToken: async () => TOKEN }));
   onTestFinished(again.onAccountChange?.((...change) => removed.push(change)) ?? (() => {}));
   unlinkSync(pointer);
-  await vi.waitFor(() => expect(removed).toEqual([[CLOUD, false]]), {
-    interval: 50,
-    timeout: 10_000,
-  });
+  await untilSeen(() => expect(removed).toEqual([[CLOUD, false]]));
 });
 
 test('an unreadable account file is logged and keeps the signed-in account', async () => {
@@ -248,11 +251,11 @@ test('an unreadable account file is logged and keeps the signed-in account', asy
   await auth.ensure(BRAIN);
   auth.onAuthState((state) => states.push(state.phase));
   damage();
-  await vi.waitFor(() => expect(logged).toHaveLength(1), { interval: 50, timeout: 10_000 });
+  await untilSeen(() => expect(logged).toHaveLength(1));
   expect(logged[0]).toContain('could not be read');
   expect(auth.currentPrincipal(BRAIN)).toBe('alice');
   logIn('alice');
-  await vi.waitFor(() => expect(reads).toHaveLength(2), { interval: 50, timeout: 10_000 });
+  await untilSeen(() => expect(reads).toHaveLength(2));
   expect(auth.currentPrincipal(BRAIN)).toBe('alice');
   expect(states).not.toContain('idle');
 });
@@ -273,10 +276,7 @@ test('a CLI login again to the same account keeps a working credential and reads
   expect(auth.refreshFailed(WAITING)).toBe(true);
   granted = true;
   logIn('alice');
-  await vi.waitFor(() => expect(auth.currentPrincipal(WAITING)).toBe('alice'), {
-    interval: 50,
-    timeout: 10_000,
-  });
+  await untilSeen(() => expect(auth.currentPrincipal(WAITING)).toBe('alice'));
   expect(auth.currentPrincipal(BRAIN)).toBe('alice');
   expect(working).not.toContain('idle');
 });

@@ -1,6 +1,7 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
+import { join } from 'node:path';
 import {
   type ControlClient,
   cloudTokenSocketPath,
@@ -9,7 +10,6 @@ import {
   HOLD_REQUEST,
   LOCAL_ENDPOINT_REQUEST,
   LocalEndpointReplySchema,
-  PIPE_RECONNECT_POLL_MS,
   type ProcessHolds,
   ProcessHoldsSchema,
   QUIT_REQUEST,
@@ -18,6 +18,7 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { openPageSession, type PageSession } from '../endpoint/page-stand-in.test-helper.ts';
+import { AGENT_HEARTBEAT_MS, AGENT_HEARTBEAT_PATH } from '../status/heartbeat.ts';
 import {
   type HarnessSession,
   startHarnessSession,
@@ -360,24 +361,44 @@ test('the app and the icon hold only by asking on their connection, each connect
   expect(await holdsOf(ps)).toEqual([]);
 }, 60_000);
 
+const CONNECTOR_PROBES_EVERY_MS = 200;
+const PROBES_WATCHED = 3;
+
 test('a connector left connected and quiet holds nothing while it probes the process', async () => {
   const { ps } = await startAppHost();
+  const tally = join(hostHome.home, 'connector-probes');
+  const probes = () => (existsSync(tally) ? readFileSync(tally, 'utf8').length : 0);
+  const probingOften = new URL('../testing/faster-intervals.test-helper.mjs', import.meta.url);
+  probingOften.search = new URLSearchParams({
+    every: String(AGENT_HEARTBEAT_MS),
+    speed: String(AGENT_HEARTBEAT_MS / CONNECTOR_PROBES_EVERY_MS),
+    answeredAt: AGENT_HEARTBEAT_PATH,
+    tally,
+  }).toString();
   const env = Object.fromEntries(
     Object.entries(hostHome.env).filter(
       (entry): entry is [string, string] => entry[1] !== undefined,
     ),
   );
   const connector = await startHarnessSession(
-    { command: process.execPath, args: [CLI_ENTRY, 'mcp'] },
+    { command: process.execPath, args: ['--import', probingOften.href, CLI_ENTRY, 'mcp'] },
     { cwd: hostHome.home, env },
   );
   sessions.push(connector);
-  const quietUntil = Date.now() + 2.5 * PIPE_RECONNECT_POLL_MS;
+  const callsArrived = () =>
+    readFileSync(hostHome.paths.logPath, 'utf8')
+      .split('\n')
+      .filter((line) => line.includes('background-host.call.arrived')).length;
+  const arrivedBefore = callsArrived();
+  const watchedUntil = probes() + PROBES_WATCHED;
+  const givesUpAt = Date.now() + SEEN_WITHIN.timeout;
   const seen: ProcessHolds[] = [];
-  while (Date.now() < quietUntil) {
+  while (probes() < watchedUntil && Date.now() < givesUpAt) {
     seen.push(await holdsOf(ps));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
+  expect(probes()).toBeGreaterThanOrEqual(watchedUntil);
+  expect(callsArrived()).toBe(arrivedBefore);
   expect(seen.length).toBeGreaterThan(1);
   expect(seen.filter((holds) => holds.length > 0)).toEqual([]);
 
