@@ -94,6 +94,18 @@ test('a session started in a folder with a non-Latin name runs in the brain that
   if (process.platform !== 'win32') expect(childrenOf(session.pid)).toEqual([]);
 }, 120_000);
 
+test('a session pinned to an id with letters no request header can carry gets the answer for an unknown brain', async () => {
+  await startHost();
+  const session = openSession(hostHome, 'mcp', '--brain-id', '山');
+  await session.initialize();
+  const answer = await session.request('tools/call', {
+    name: 'exec',
+    arguments: { command: 'cat note.md' },
+  });
+  expect(answer.result?.structuredContent?.error?.code).toBe('brain-required');
+  if (process.platform !== 'win32') expect(childrenOf(session.pid)).toEqual([]);
+}, 120_000);
+
 test('with the background app closed the session still works and does not start the app', async () => {
   const session = openSession(hostHome);
   await session.initialize();

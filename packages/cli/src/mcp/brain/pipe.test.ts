@@ -1021,6 +1021,13 @@ test('D11: a pipe pinned to a brain id sends every call to that brain', async ()
   ranInNotes(await pipe({ pinnedId: notes.projectId }).pipe.relay.call(bareExec()));
 }, 120_000);
 
+test('a pipe pinned to an id with letters no request header can carry gets the answer for an unknown brain', async () => {
+  await startHost().confirmed();
+  expect(text(await pipe({ pinnedId: '山' }).pipe.relay.call(bareExec()))).toContain(
+    'brain-required',
+  );
+}, 120_000);
+
 test.each([
   [
     { OPENKNOWLEDGE_HOSTED_AGENT: '1', OK_CONNECTION_ID: 'thread-7', OK_AGENT_NAME: 'codex' },

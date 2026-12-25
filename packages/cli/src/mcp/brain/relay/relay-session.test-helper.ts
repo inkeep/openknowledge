@@ -27,7 +27,8 @@ interface Answer {
 }
 
 export function openSession(hostHome: HostHome, ...options: string[]) {
-  const child = spawn(process.execPath, [CLI_ENTRY, ...options, 'mcp'], {
+  const argv = options.includes('mcp') ? options : [...options, 'mcp'];
+  const child = spawn(process.execPath, [CLI_ENTRY, ...argv], {
     cwd: hostHome.home,
     env: hostHome.env,
     stdio: ['pipe', 'pipe', 'ignore'],

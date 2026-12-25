@@ -40,7 +40,7 @@ export interface SingleFileOpenDeps {
   detectDesktopApp: () => DesktopAppTarget | null;
   openTarget: (
     target: string,
-    options?: Pick<OpenTargetOptions, 'desktopBundlePath'>,
+    options?: Pick<OpenTargetOptions, 'desktopBundlePath' | 'observeExitWithinSpawnBudget'>,
   ) => Promise<OpenTargetOutcome>;
   runBrainOpen: (path: DocumentPath, brainRoot: string) => Promise<number>;
   runBrowserOpen: (plan: Extract<SingleFileOpenPlan, { mode: 'ephemeral' }>) => Promise<void>;
@@ -112,7 +112,10 @@ export async function runSingleFileOpen(
   const desktopApp = deps.detectDesktopApp();
   if (desktopApp) {
     const deepLink = `${desktopApp.protocolScheme}://open?file=${encodeURIComponent(plan.canonicalFilePath)}`;
-    const outcome = await deps.openTarget(deepLink, { desktopBundlePath: desktopApp.bundlePath });
+    const outcome = await deps.openTarget(deepLink, {
+      desktopBundlePath: desktopApp.bundlePath,
+      observeExitWithinSpawnBudget: true,
+    });
     if (!outcome.ok) {
       deps.error(
         `Could not open the OpenKnowledge desktop app: ${openTargetFailureMessage(outcome)}.`,

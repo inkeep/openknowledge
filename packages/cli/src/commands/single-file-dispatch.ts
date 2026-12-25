@@ -12,14 +12,10 @@ export interface ScannedRootArgv {
 }
 
 function isKnownOption(tok: string): boolean {
-  return (
-    tok === '--' ||
-    MAIN_ROOT_FLAGS.has(tok) ||
-    VALUE_TAKING_FLAGS.some((name) => tok.startsWith(`${name}=`))
-  );
+  return MAIN_ROOT_FLAGS.has(tok) || VALUE_TAKING_FLAGS.some((name) => tok.startsWith(`${name}=`));
 }
 
-export function scanRootArgv(argv: string[]): ScannedRootArgv {
+export function scanRootArgv(argv: readonly string[]): ScannedRootArgv {
   const operands: string[] = [];
   let cwd: string | null = null;
   let brain: string | null = null;
@@ -28,6 +24,10 @@ export function scanRootArgv(argv: string[]): ScannedRootArgv {
 
   for (let i = 0; i < argv.length; i++) {
     const tok = argv[i];
+    if (tok === '--') {
+      operands.push(...argv.slice(i + 1));
+      break;
+    }
     if (tok === '--help' || tok === '-h' || tok === '--version' || tok === '-V') {
       sawTerminalFlag = true;
       break;

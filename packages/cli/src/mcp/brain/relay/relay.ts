@@ -210,7 +210,9 @@ export function runMcpRelay(options: RelayOptions): void {
         ...(sessionName !== null && isHeaderRepresentable(sessionName) ? { sessionName } : {}),
       }),
       ...(options.brain ? { [GATEWAY_BRAIN_HEADER]: encodeURIComponent(options.brain) } : {}),
-      ...(options.brainId === undefined ? {} : { [GATEWAY_BRAIN_ID_HEADER]: options.brainId }),
+      ...(options.brainId === undefined
+        ? {}
+        : { [GATEWAY_BRAIN_ID_HEADER]: encodeURIComponent(options.brainId) }),
     };
   };
 

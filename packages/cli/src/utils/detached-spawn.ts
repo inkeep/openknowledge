@@ -56,6 +56,7 @@ export function spawnDetachedScrubbed(
     ...detachedSpawnOptions(opts.env ?? process.env, opts.startsGuiApp),
     cwd: opts.cwd,
   });
+  child.once('error', () => {});
   child.unref();
   return child;
 }

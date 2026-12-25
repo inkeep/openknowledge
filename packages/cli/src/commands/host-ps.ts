@@ -95,6 +95,7 @@ export interface ClassifiedCloudProcesses {
   readonly list: CloudProcessList;
   readonly leftovers: LeftoversJson;
   readonly manual: readonly (StoppableOrphan | LeftoverEntry)[];
+  readonly unlistedHost: number | null;
   readonly stoppingHost: number | null;
 }
 
@@ -446,6 +447,7 @@ export function classifyCloudProcesses(input: {
             },
           },
     manual,
+    unlistedHost,
     stoppingHost,
   };
 }
@@ -456,6 +458,7 @@ export function renderCloudProcesses({
   list,
   leftovers: { leftovers, leftoversScan },
   manual,
+  unlistedHost,
   stoppingHost,
 }: ClassifiedCloudProcesses): string {
   const roleWidth = Math.max(
@@ -474,9 +477,9 @@ export function renderCloudProcesses({
   out.push(
     list.host
       ? `Background process: pid ${list.host.pid}, started ${list.host.startedAt ?? 'unknown'}`
-      : stoppingHost === null
+      : unlistedHost === null
         ? 'Background process: not running'
-        : `Background process: pid ${stoppingHost}, stopping`,
+        : `Background process: pid ${unlistedHost}, ${stoppingHost === null ? 'could not be verified' : 'stopping'}`,
   );
   const rows = [
     ...(list.host ? [line(list.host, 'gateway-host', list.host.command ?? '')] : []),

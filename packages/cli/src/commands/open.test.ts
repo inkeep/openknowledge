@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import type { OpenTargetOptions } from '../utils/open-target.ts';
+import { type OpenTargetOptions, openTarget } from '../utils/open-target.ts';
 import {
   type DesktopAppTarget,
   type DetectDeps,
@@ -80,7 +80,7 @@ describe('runOpen', () => {
       detectDesktopApp: () => STABLE_APP,
     });
     await runOpen('bim-brain/log.md', { brain: '/abs/proj' }, deps);
-    expect(openedOptions).toEqual([{ desktopBundlePath: '/Applications/OpenKnowledge.app' }]);
+    expect(openedOptions).toMatchObject([{ desktopBundlePath: '/Applications/OpenKnowledge.app' }]);
   });
 
   test('doc, no bundle but UI running → browser route, exit 0', async () => {
@@ -109,6 +109,25 @@ describe('runOpen', () => {
     expect(errors[0]).toContain('xdg-open is not installed or cannot be executed');
   });
 
+  test.skipIf(process.platform === 'win32')(
+    'doc that the desktop app refused → error, exit 1, no success message',
+    async () => {
+      const folder = mkdtempSync(join(tmpdir(), 'ok-refusing-app-'));
+      onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+      const bundlePath = join(folder, 'openknowledge');
+      writeFileSync(bundlePath, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const { deps, logs, errors } = makeDeps({
+        detectDesktopApp: () => ({ ...STABLE_APP, bundlePath }),
+        openTarget: (target, options) =>
+          openTarget(target, { ...options, platform: 'linux', timeoutMs: 20_000 }),
+      });
+
+      expect(await runOpen('log.md', { brain: '/p' }, deps)).toBe(1);
+      expect(logs).toEqual([]);
+      expect(errors).toEqual([expect.stringMatching(/exited with code 1\.$/)]);
+    },
+  );
+
   test('doc, neither desktop nor UI → error, exit 1, nothing opened', async () => {
     const { deps, opened, errors } = makeDeps();
     const code = await runOpen('foo', { brain: '/p' }, deps);
@@ -125,7 +144,7 @@ describe('runOpen', () => {
     const code = await runOpen('specs/foo/', { brain: '/p' }, deps);
     expect(code).toBe(0);
     expect(opened).toEqual(['openknowledge://open?project=%2Fp&folder=specs%2Ffoo']);
-    expect(openedOptions).toEqual([{ desktopBundlePath: '/Applications/OpenKnowledge.app' }]);
+    expect(openedOptions).toMatchObject([{ desktopBundlePath: '/Applications/OpenKnowledge.app' }]);
   });
 
   test('folder, no bundle but UI running → browser folder route, exit 0', async () => {
@@ -378,7 +397,7 @@ describe('Beta desktop app', () => {
     const code = await runOpen('notes/plan.md', { brain: '/p' }, deps);
     expect(code).toBe(0);
     expect(opened).toEqual(['openknowledge-beta://open?project=%2Fp&path=notes%2Fplan.md']);
-    expect(openedOptions).toEqual([{ desktopBundlePath: BETA_APP.bundlePath }]);
+    expect(openedOptions).toMatchObject([{ desktopBundlePath: BETA_APP.bundlePath }]);
   });
 
   test('folder deep links use the Beta scheme', async () => {
@@ -395,7 +414,7 @@ describe('Beta desktop app', () => {
     const code = await runOpen('notes/plan.md', { brain: '/p' }, deps);
     expect(code).toBe(0);
     expect(opened).toEqual(['openknowledge-beta://open?project=%2Fp&path=notes%2Fplan.md']);
-    expect(openedOptions).toEqual([{ desktopBundlePath: BETA_APP.bundlePath }]);
+    expect(openedOptions).toMatchObject([{ desktopBundlePath: BETA_APP.bundlePath }]);
   });
 
   test('the bundled Stable CLI keeps the Stable scheme', async () => {
@@ -424,7 +443,7 @@ describe('Cloud desktop app', () => {
     const code = await runOpen('notes/plan.md', { brain: '/p' }, deps);
     expect(code).toBe(0);
     expect(opened).toEqual(['openknowledge-cloud://open?brain=%2Fp&path=notes%2Fplan.md']);
-    expect(openedOptions).toEqual([{ desktopBundlePath: CLOUD_APP.bundlePath }]);
+    expect(openedOptions).toMatchObject([{ desktopBundlePath: CLOUD_APP.bundlePath }]);
   });
 
   test('folder deep links use the Cloud scheme', async () => {

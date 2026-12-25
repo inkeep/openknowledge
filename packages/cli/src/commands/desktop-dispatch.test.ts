@@ -1,6 +1,9 @@
-import type { SpawnOptions } from 'node:child_process';
+import { spawn as nativeSpawn, type SpawnOptions } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { OK_CHANNEL_ENV } from '@inkeep/openknowledge-core';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   DESKTOP_BUNDLE_ID,
   type DetectDeps,
@@ -660,23 +663,26 @@ describe('detectDesktop — headless gate (FR9 — CI is intentionally NOT a tri
   });
 });
 
+function openThatExits(code: number, unref = () => {}) {
+  const child = Object.assign(new EventEmitter(), { unref });
+  queueMicrotask(() => child.emit('exit', code, null));
+  return child;
+}
+
 describe('launchDesktop — spawn shape (FR11)', () => {
-  test('spawns open with the detected bundle path, detached, stdio:ignore, unref()', () => {
+  test('spawns open with the detected bundle path, detached, stdio:ignore, unref()', async () => {
     let captured: { command?: string; args?: readonly string[]; opts?: SpawnOptions } = {};
     let unrefCalled = false;
 
-    const fakeChild = {
-      unref: () => {
-        unrefCalled = true;
-      },
-    };
     const fakeSpawn = ((command: string, args: readonly string[], opts: SpawnOptions) => {
       captured = { command, args, opts };
-      return fakeChild;
+      return openThatExits(0, () => {
+        unrefCalled = true;
+      });
     }) as unknown as Parameters<typeof launchDesktop>[0]['spawn'];
 
     let logged = '';
-    launchDesktop(
+    await launchDesktop(
       { spawn: fakeSpawn, log: (m) => (logged = m), platform: 'darwin' },
       {
         available: true,
@@ -700,15 +706,18 @@ describe('launchDesktop — spawn shape (FR11)', () => {
     expect(logged).toContain('openknowledge start');
   });
 
-  test('a Stable CLI opening a Beta-only install names the Beta app but its own start command', () => {
+  test('a Stable CLI opening a Beta-only install names the Beta app but its own start command', async () => {
     let spawnedArgs: readonly string[] | undefined;
     const fakeSpawn = ((_command: string, args: readonly string[]) => {
       spawnedArgs = args;
-      return { unref: () => {} };
+      return openThatExits(0);
     }) as unknown as Parameters<typeof launchDesktop>[0]['spawn'];
     const detection = detectDesktop(baseDeps({ statSync: statForFile(BETA_APP_EXEC) }));
     let logged = '';
-    launchDesktop({ spawn: fakeSpawn, log: (m) => (logged = m), platform: 'darwin' }, detection);
+    await launchDesktop(
+      { spawn: fakeSpawn, log: (m) => (logged = m), platform: 'darwin' },
+      detection,
+    );
 
     expect(spawnedArgs).toEqual(['-a', '/Applications/OpenKnowledge Beta.app']);
     expect(logged).toContain('Launching OpenKnowledge Beta desktop');
@@ -717,7 +726,8 @@ describe('launchDesktop — spawn shape (FR11)', () => {
   });
 
   test('a Cloud CLI that falls back to the Stable app still names its own start command', () => {
-    const fakeSpawn = (() => ({ unref: () => {} })) as unknown as Parameters<
+    const fakeSpawn = (() =>
+      Object.assign(new EventEmitter(), { unref: () => {} })) as unknown as Parameters<
       typeof launchDesktop
     >[0]['spawn'];
     let logged = '';
@@ -735,11 +745,63 @@ describe('launchDesktop — spawn shape (FR11)', () => {
     expect(logged).toContain('`openknowledge-cloud start`');
   });
 
+  test('names an app it cannot start and ends with 1', async () => {
+    const exitCode = process.exitCode;
+    onTestFinished(() => {
+      process.exitCode = exitCode;
+    });
+    const missingApp = join(tmpdir(), 'ok-no-such-app');
+    const failure = await new Promise<string>((resolve) => {
+      launchDesktop(
+        {
+          spawn: nativeSpawn,
+          log: (message) => {
+            if (!message.startsWith('Launching')) resolve(message);
+          },
+          platform: 'linux',
+        },
+        {
+          available: true,
+          reason: 'available',
+          bundlePath: missingApp,
+          product: 'stable',
+          cliProduct: 'stable',
+        },
+      );
+    });
+    expect(failure).toBe(`Could not start OpenKnowledge: spawn ${missingApp} ENOENT`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  test('names an app that macOS refuses to open and ends with 1', async () => {
+    const exitCode = process.exitCode;
+    onTestFinished(() => {
+      process.exitCode = exitCode;
+    });
+    const logs: string[] = [];
+    await launchDesktop(
+      {
+        spawn: (() => openThatExits(1)) as unknown as Parameters<typeof launchDesktop>[0]['spawn'],
+        log: (message) => logs.push(message),
+        platform: 'darwin',
+      },
+      {
+        available: true,
+        reason: 'available',
+        bundlePath: '/Applications/OpenKnowledge.app',
+        product: 'stable',
+        cliProduct: 'stable',
+      },
+    );
+    expect(logs.at(-1)).toBe('Could not start OpenKnowledge: open exited with code 1');
+    expect(process.exitCode).toBe(1);
+  });
+
   test('skips the spawn when the detection carries no executable', () => {
     let spawned = false;
     const fakeSpawn = (() => {
       spawned = true;
-      return { unref: () => {} };
+      return Object.assign(new EventEmitter(), { unref: () => {} });
     }) as unknown as Parameters<typeof launchDesktop>[0]['spawn'];
     const logs: string[] = [];
     launchDesktop(
@@ -751,7 +813,8 @@ describe('launchDesktop — spawn shape (FR11)', () => {
   });
 
   test('names the Cloud product and its own CLI command when launching the Cloud app', () => {
-    const fakeSpawn = (() => ({ unref: () => {} })) as unknown as Parameters<
+    const fakeSpawn = (() =>
+      Object.assign(new EventEmitter(), { unref: () => {} })) as unknown as Parameters<
       typeof launchDesktop
     >[0]['spawn'];
     let logged = '';
@@ -769,15 +832,18 @@ describe('launchDesktop — spawn shape (FR11)', () => {
     expect(logged).toContain('openknowledge-cloud start');
   });
 
-  test('a Beta CLI that falls back to the Stable app still names its own start command', () => {
-    const fakeSpawn = (() => ({ unref: () => {} })) as unknown as Parameters<
+  test('a Beta CLI that falls back to the Stable app still names its own start command', async () => {
+    const fakeSpawn = (() => openThatExits(0)) as unknown as Parameters<
       typeof launchDesktop
     >[0]['spawn'];
     const detection = detectDesktop(
       baseDeps({ env: { [OK_CHANNEL_ENV]: 'beta' }, statSync: statForFile(APP_EXEC) }),
     );
     let logged = '';
-    launchDesktop({ spawn: fakeSpawn, log: (m) => (logged = m), platform: 'darwin' }, detection);
+    await launchDesktop(
+      { spawn: fakeSpawn, log: (m) => (logged = m), platform: 'darwin' },
+      detection,
+    );
 
     expect(detection).toMatchObject({ product: 'stable', cliProduct: 'beta' });
     expect(logged).toContain('Launching OpenKnowledge desktop');
@@ -790,11 +856,11 @@ describe('launchDesktop — spawn shape (FR11)', () => {
       let unrefCalled = false;
       const fakeSpawn = ((command: string, args: readonly string[], opts: SpawnOptions) => {
         captured = { command, args, opts };
-        return {
+        return Object.assign(new EventEmitter(), {
           unref: () => {
             unrefCalled = true;
           },
-        };
+        });
       }) as unknown as Parameters<typeof launchDesktop>[0]['spawn'];
 
       const exe =
@@ -824,17 +890,17 @@ describe('launchDesktop — spawn shape (FR11)', () => {
     });
   }
 
-  test('spawn env omits ELECTRON_RUN_AS_NODE so the launched GUI does not boot as a Node host', () => {
+  test('spawn env omits ELECTRON_RUN_AS_NODE so the launched GUI does not boot as a Node host', async () => {
     const prevValue = process.env.ELECTRON_RUN_AS_NODE;
     process.env.ELECTRON_RUN_AS_NODE = '1';
     try {
       let captured: { opts?: SpawnOptions } = {};
       const fakeSpawn = ((_command: string, _args: readonly string[], opts: SpawnOptions) => {
         captured = { opts };
-        return { unref: () => {} };
+        return openThatExits(0);
       }) as unknown as Parameters<typeof launchDesktop>[0]['spawn'];
 
-      launchDesktop(
+      await launchDesktop(
         { spawn: fakeSpawn, log: () => {}, platform: 'darwin' },
         {
           available: true,

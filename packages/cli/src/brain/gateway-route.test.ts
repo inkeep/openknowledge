@@ -717,6 +717,8 @@ test('the gateway route sends a pinned brain id to the background app under the 
   });
   await route.send(stubGateway, exec('ls'), undefined, 'cloud-id');
   expect(sent.at(-1)).toEqual(['cloud-id', null]);
+  await route.send(stubGateway, exec('ls'), undefined, '山');
+  expect(sent.at(-1)).toEqual(['%E5%B1%B1', null]);
 });
 
 test.skipIf(process.platform === 'win32')(

@@ -1,4 +1,7 @@
-import { isFileApiTool } from '@inkeep/openknowledge-server/brain-cloud-api-tools';
+import {
+  isAccountApiTool,
+  isFileApiTool,
+} from '@inkeep/openknowledge-server/brain-cloud-api-tools';
 import { BRAIN_SELECTOR } from '@inkeep/openknowledge-server/brain-forwarding';
 import { type Command, InvalidArgumentError, Option } from 'commander';
 import type { z } from 'zod';
@@ -198,7 +201,7 @@ export function addSchemaOptions(command: Command, input: JsonSchema, tool: stri
   );
   const branches = kind === undefined ? [...operationBranches(input)] : [];
   const brainHelp = () => {
-    if (isFileApiTool(tool)) return undefined;
+    if (isFileApiTool(tool) || isAccountApiTool(tool)) return undefined;
     if (tool === 'read_asset')
       return `${TOOL_BRAIN_HELP} With --documentId, pass the Cloud brain ID; names are not accepted.`;
     if (tool !== 'settings') return TOOL_BRAIN_HELP;

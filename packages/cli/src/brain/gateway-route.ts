@@ -86,7 +86,9 @@ export function createGatewayRoute(options: {
         [options.clientCwdHeader]: folderHeaderValue(options.startupCwd),
         ...options.callerHeaders,
         ...(brain ? { [options.brainHeader]: encodeURIComponent(brain) } : {}),
-        ...(brainId && options.brainIdHeader ? { [options.brainIdHeader]: brainId } : {}),
+        ...(brainId && options.brainIdHeader
+          ? { [options.brainIdHeader]: encodeURIComponent(brainId) }
+          : {}),
       },
       call,
       () =>

@@ -31,6 +31,16 @@ describe('scanRootArgv', () => {
     expect(scanRootArgv(['--cwd', '/foo', 'notes.md']).operands).toEqual(['notes.md']);
   });
 
+  test('takes everything after -- as operands, never as an option', () => {
+    expect(scanRootArgv(['exec', '--', 'printf', '--cwd', '/foo', '--help', '--x'])).toEqual({
+      operands: ['exec', 'printf', '--cwd', '/foo', '--help', '--x'],
+      cwd: null,
+      brain: null,
+      sawTerminalFlag: false,
+      sawUnknownOption: false,
+    });
+  });
+
   test('help/version flags short-circuit to terminal (passthrough to Commander)', () => {
     expect(scanRootArgv(['--help']).sawTerminalFlag).toBe(true);
     expect(scanRootArgv(['-h']).sawTerminalFlag).toBe(true);

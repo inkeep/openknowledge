@@ -1178,19 +1178,26 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       );
     clearKeepalive(entry);
     detachOwnChild(entry, lock.pid);
-    stops.push({
+    const noted = stops.push({
       kind: 'not-stopped',
       cause: null,
       message: `The local brain's server (pid ${lock.pid}) was stopped by force because a start of the brain was asked to stop the server holding it.`,
     });
     const stopped = await options.stopHolder(entry.lockDir);
-    if (stopped.kind === 'refused')
-      return holderStopRefused(lock, stopped.failure, stopped.message);
+    const stillRunning = (failure: HolderStopFailure, message: string, reason = message) => {
+      stops[noted - 1] = {
+        kind: 'not-stopped',
+        cause: null,
+        message: `The local brain's server (pid ${lock.pid}) could not be stopped: ${reason}`,
+      };
+      return holderStopRefused(lock, failure, message);
+    };
+    if (stopped.kind === 'refused') return stillRunning(stopped.failure, stopped.message);
     if (await waitForHolderExit(entry.lockDir, lock.pid, now)) return undefined;
-    return holderStopRefused(
-      lock,
+    return stillRunning(
       'still-stopping',
       `The server holding ${entry.alias} (pid ${lock.pid}) was told to stop and is still running. Wait a moment, then open the brain again.`,
+      'it was told to stop and is still running.',
     );
   };
 

@@ -278,7 +278,9 @@ export function createCloudPipe(options: CloudPipeOptions): CloudPipe {
     [GATEWAY_CLIENT_CWD_HEADER]: folderHeaderValue(options.startupCwd),
     [CONNECTION_TYPE_HEADER]: identity.connectionType,
     ...(selector ? { [GATEWAY_BRAIN_HEADER]: encodeURIComponent(selector) } : {}),
-    ...(options.pinnedId !== undefined ? { [GATEWAY_BRAIN_ID_HEADER]: options.pinnedId } : {}),
+    ...(options.pinnedId !== undefined
+      ? { [GATEWAY_BRAIN_ID_HEADER]: encodeURIComponent(options.pinnedId) }
+      : {}),
   });
 
   const forwardFilled = async (gateway: PipeGateway, call: FederatedRelayCall) =>

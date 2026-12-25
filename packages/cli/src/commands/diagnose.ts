@@ -1,5 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -569,10 +577,21 @@ export interface RunDiagnoseBundleDeps {
   now?: () => Date;
 }
 
+const UNANSWERED =
+  'openknowledge diagnose bundle: refusing to write a bundle without an answer. Pass --yes to write it without being asked.';
+
+function inputCanAnswer(): boolean {
+  return process.stdin.isTTY || !fstatSync(process.stdin.fd).isCharacterDevice();
+}
+
 async function defaultPrompt(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const inputEnded = new Promise<string>((resolve, reject) => {
+    rl.once('line', resolve);
+    rl.once('close', () => queueMicrotask(() => reject(new Error(UNANSWERED))));
+  });
   try {
-    return (await rl.question(question)).trim();
+    return (await Promise.race([rl.question(question), inputEnded])).trim();
   } finally {
     rl.close();
   }
@@ -809,6 +828,7 @@ export function diagnoseCommand(): Command {
         }
       }
       try {
+        if (opts.yes !== true && !inputCanAnswer()) throw new Error(UNANSWERED);
         const cwd = process.cwd();
         await runDiagnoseBundle({
           contentDir: cwd,

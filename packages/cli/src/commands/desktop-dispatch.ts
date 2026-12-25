@@ -16,7 +16,8 @@ import {
 import { APP_DOWNLOAD_PAGE_URL } from '@inkeep/openknowledge-core/cloud-constants';
 import { enclosingAppBundle } from '@inkeep/openknowledge-core/helper-bundle';
 import { backgroundWorkingDirectory } from '../utils/background-working-directory.ts';
-import { spawnDetachedScrubbed } from '../utils/detached-spawn.ts';
+import { spawnDetachedScrubbed, spawnDetachedScrubbedAndWait } from '../utils/detached-spawn.ts';
+import { openTargetFailureMessage } from '../utils/open-target.ts';
 
 export const DESKTOP_BUNDLE_ID = DESKTOP_PRODUCTS.stable.appId;
 
@@ -278,7 +279,7 @@ interface LaunchDeps {
   readonly platform?: NodeJS.Platform;
 }
 
-export function launchDesktop(deps: LaunchDeps, detection: DetectResult): void {
+export async function launchDesktop(deps: LaunchDeps, detection: DetectResult): Promise<void> {
   const log = deps.log ?? ((m) => console.error(m));
   const platform = deps.platform ?? process.platform;
   if (detection.bundlePath === undefined) {
@@ -291,18 +292,22 @@ export function launchDesktop(deps: LaunchDeps, detection: DetectResult): void {
     `Launching ${productName} desktop (use \`${cliCommandName} start\` for the browser server, or \`OK_FORCE_BROWSER=1\` to always skip)`,
   );
   const target = detection.bundlePath;
+  const launch = { spawn: deps.spawn, cwd: backgroundWorkingDirectory() };
+  const reportFailure = (cause: string) => {
+    log(`Could not start ${productName}: ${cause}`);
+    process.exitCode = 1;
+  };
   if (platform === 'darwin') {
-    spawnDetachedScrubbed('open', ['-a', target], {
-      spawn: deps.spawn,
-      cwd: backgroundWorkingDirectory(),
+    const outcome = await spawnDetachedScrubbedAndWait('open', ['-a', target], {
+      ...launch,
+      observeExitWithinSpawnBudget: true,
     });
+    if (!outcome.ok) reportFailure(openTargetFailureMessage({ ...outcome, launcher: 'open' }));
     return;
   }
-  spawnDetachedScrubbed(target, [], {
-    spawn: deps.spawn,
-    startsGuiApp: true,
-    cwd: backgroundWorkingDirectory(),
-  });
+  spawnDetachedScrubbed(target, [], { ...launch, startsGuiApp: true }).once('error', (error) =>
+    reportFailure(error.message),
+  );
 }
 
 export function notFoundMessage(reason: DetectReason = 'no-bundle'): string {

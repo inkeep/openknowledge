@@ -1776,11 +1776,11 @@ describe('tryDescribeLockCollision', () => {
     );
   });
 
-  test('meta returned but kind absent → already running, confirm before ending the pid', () => {
+  test('meta returned but kind absent → already running, with the stop command', () => {
     const fm = fakeServerModule({ meta: { pid: 4242, port: 3000 } });
     const err = new fm.ServerLockCollisionError();
     expect(tryDescribeLockCollision(err, '/tmp/proj', fm, noLockFile)).toBe(
-      `OpenKnowledge server is already running on this brain (pid 4242). To replace it, end it and start again. Before ending process 4242 yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(4242)}\`.`,
+      `OpenKnowledge server is already running on this brain (pid 4242). To replace it, stop it and start again. Closing its window doesn't stop it. Run \`openknowledge stop <brain>\` for a brain the app runs, or press Ctrl+C where \`openknowledge start\` runs.`,
     );
   });
 
@@ -1830,7 +1830,6 @@ describe('tryDescribeLockCollision', () => {
       },
     }));
     expect(result).toContain('(pid 5151)');
-    expect(result).toContain(stopProcessCommand(5151));
     expect(result).not.toContain('4242');
   });
 
@@ -2330,9 +2329,9 @@ describe('formatServerReuseNotice', () => {
     );
   });
 
-  test('asks to confirm the holder before giving its kill command', () => {
+  test('names the stop command, and asks to confirm an mcp-spawned holder before giving its kill command', () => {
     expect(formatServerReuseNotice({ url: 'u', pid: 7, servesUi: true })[2]).toBe(
-      `Leaving it running — for a fresh server, end it first. Before ending process 7 yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(7)}\`.`,
+      `Leaving it running — for a fresh server, stop it first. Closing its window doesn't stop it. Run \`openknowledge stop <brain>\` for a brain the app runs, or press Ctrl+C where \`openknowledge start\` runs.`,
     );
     expect(
       formatServerReuseNotice({ url: 'u', kind: 'mcp-spawned', pid: 7, servesUi: true })[2],

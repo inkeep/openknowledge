@@ -1099,6 +1099,7 @@ test('tool help marks required flags, lists enums and describes JSON values by s
   );
   expect(members).toContain('--brain <value> Use name or scope/name; overrides app and cwd pins.');
   expect(members).not.toContain('pinned');
+  expect(await helpText(['bug_report'])).toContain('no brain is assumed');
   const settingsTool = settingsToolHarness();
   expect(await settingsTool.run(['settings', 'update', '--help'])).toBe(0);
   const settings = settingsTool.out.join('').replace(/\s+/g, ' ');

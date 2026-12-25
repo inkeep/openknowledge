@@ -176,8 +176,8 @@ describe.skipIf(process.platform === 'win32')(
             protocolScheme: scheme,
             brainField: 'brain',
           }),
-          openTarget: (target, options) =>
-            openTarget(target, { ...options, platform: 'linux', spawn: spawnInWork }),
+          openTarget: (target, { desktopBundlePath } = {}) =>
+            openTarget(target, { desktopBundlePath, platform: 'linux', spawn: spawnInWork }),
           runBrainOpen: () => Promise.reject(new Error('the file is in no brain')),
           runBrowserOpen: () => Promise.reject(new Error('a desktop app was found')),
           log: (message) => messages.push(message),

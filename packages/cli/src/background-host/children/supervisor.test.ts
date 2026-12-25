@@ -2760,53 +2760,80 @@ describe('brain child supervisor', () => {
       }, 60_000);
     }
 
-    test('keeps the store when a start that stops the server holding the brain is under way as the delete arrives', async () => {
-      const brain = await folderBrain('notes');
-      const store = join(brain.directory, 'project.sqlite');
-      const running = await startExternalHost(brain);
-      const lock = readServerLock(brain.lockDir);
-      expect(lock?.pid).toBe(process.pid);
-      const { promise: holderStopAsked, resolve: askedToStopHolder } =
-        Promise.withResolvers<void>();
-      const { promise: holderMayStop, resolve: letHolderStop } = Promise.withResolvers<void>();
-      const { promise: deleteStopping, resolve: enteredDeleteStop } = Promise.withResolvers<void>();
-      const { supervisor: host } = supervisor({
-        stopHolder: async () => {
-          askedToStopHolder();
-          await holderMayStop;
-          await running.close();
-          return { kind: 'stopped' };
-        },
-      });
-      try {
-        const starting = host.startBrain({
-          target: folderTarget(brain),
-          stopHolder: { pid: process.pid, channel: lock?.channel ?? null },
-        });
-        await holderStopAsked;
-
-        const deleting = deletion(host, { stopping: enteredDeleteStop }).deleteOpenBrain(
-          recordId(brain),
-          { kind: 'keep' },
-        );
-        await deleteStopping;
-        letHolderStop();
-        await starting;
-
-        expect(await deleting).toEqual({
-          kind: 'refused',
-          refusal: {
-            reason: 'not-stopped',
-            cause: null,
-            message: expect.stringContaining('stopped by force'),
+    test.each([
+      ['stops', { kind: 'stopped' }, true, 'stopped by force'],
+      [
+        'waits in vain for the end of',
+        { kind: 'stopped' },
+        false,
+        `The local brain's server (pid ${process.pid}) could not be stopped: it was told to stop and is still running.`,
+      ],
+      [
+        'is refused the stop of',
+        { kind: 'refused', failure: 'unverified', message: 'it was not signalled.' },
+        false,
+        `The local brain's server (pid ${process.pid}) could not be stopped: it was not signalled.`,
+      ],
+    ] as const)(
+      'keeps the store when a start that %s the server holding the brain is under way as the delete arrives',
+      async (_, answer, ends, reason) => {
+        let stopAnswered = false;
+        const brain = await folderBrain('notes');
+        const store = join(brain.directory, 'project.sqlite');
+        const running = await startExternalHost(brain);
+        const lock = readServerLock(brain.lockDir);
+        expect(lock?.pid).toBe(process.pid);
+        const { promise: holderStopAsked, resolve: askedToStopHolder } =
+          Promise.withResolvers<void>();
+        const { promise: holderMayStop, resolve: letHolderStop } = Promise.withResolvers<void>();
+        const { promise: deleteStopping, resolve: enteredDeleteStop } =
+          Promise.withResolvers<void>();
+        let skipped = 0;
+        const { supervisor: host } = supervisor({
+          now: () => {
+            if (stopAnswered) skipped += 1_000;
+            return Date.now() + skipped;
+          },
+          stopHolder: async () => {
+            askedToStopHolder();
+            await holderMayStop;
+            if (ends) await running.close();
+            stopAnswered = true;
+            return answer;
           },
         });
-        expect(existsSync(store)).toBe(true);
-      } finally {
-        letHolderStop();
-        host.close();
-      }
-    }, 60_000);
+        try {
+          const starting = host.startBrain({
+            target: folderTarget(brain),
+            stopHolder: { pid: process.pid, channel: lock?.channel ?? null },
+          });
+          await holderStopAsked;
+
+          const deleting = deletion(host, { stopping: enteredDeleteStop }).deleteOpenBrain(
+            recordId(brain),
+            { kind: 'keep' },
+          );
+          await deleteStopping;
+          letHolderStop();
+          await starting;
+
+          expect(await deleting).toEqual({
+            kind: 'refused',
+            refusal: {
+              reason: 'not-stopped',
+              cause: null,
+              message: expect.stringContaining(reason),
+            },
+          });
+          expect(existsSync(store)).toBe(true);
+        } finally {
+          letHolderStop();
+          host.close();
+          await running.close();
+        }
+      },
+      60_000,
+    );
 
     test('removes the store when the delete arrives while the server of the brain is still starting', async () => {
       const brain = await folderBrain('notes');

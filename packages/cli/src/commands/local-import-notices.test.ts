@@ -170,7 +170,7 @@ describe('brain open elsewhere notice', () => {
     expect(isBrainOpenElsewhereError(new Error('busy'))).toBe(false);
     expect(formatBrainOpenElsewhere(err, brainServerStopAdvice(cli), cli.command)).toEqual([
       'This brain is already open from /work/notes (pid 4242).',
-      `Closing its window doesn't stop it. Run \`${command} stop <brain>\`, or press Ctrl+C where you ran \`${command} start\`.${note}`,
+      `Closing its window doesn't stop it. Run \`${command} stop <brain>\` for a brain the app runs, or press Ctrl+C where \`${command} start\` runs.${note}`,
       `Then run ${command} start in /work/renamed again.`,
     ]);
   });

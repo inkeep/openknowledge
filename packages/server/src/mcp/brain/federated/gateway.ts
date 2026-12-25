@@ -217,7 +217,8 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
     const acceptedConnectionId =
       sentBrainConnectionId(connectionId) === undefined ? undefined : connectionId;
     const sessionName = normalizeAgentDisplayName(request.headers.get(MCP_SESSION_NAME_HEADER));
-    const pinnedId = request.headers.get(GATEWAY_BRAIN_ID_HEADER)?.trim();
+    const sentId = request.headers.get(GATEWAY_BRAIN_ID_HEADER) ?? '';
+    const pinnedId = (percentDecoded(sentId) ?? sentId).trim();
     const scope: GatewayRequestScope = {
       ...(cwd === undefined ? {} : { cwd }),
       ...(pinned !== undefined ? { pinned } : {}),

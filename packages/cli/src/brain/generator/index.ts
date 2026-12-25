@@ -65,8 +65,7 @@ function supportSummary(
 ): string {
   return `
 Supported now:
-  Brains      Cloud brains you can reach, named local brains while they are open
-              in ${app}, and folders imported into ${app},
+  Brains      Cloud brains you can reach, and folders imported into ${app},
               whose host this CLI starts when needed. Choose a brain with --brain (name
               or scope/name), the app's pin, or by running inside a brain's synced
               folder or an imported folder. Inside a recognized folder that is not a
@@ -96,7 +95,7 @@ Supported now:
   Cloud       brains, members and invitations: Cloud brain, membership and
               invitation administration through the Cloud API.
   Operations  Cloud API operations no tool covers have no command: steps a person
-              takes in the app, such as deleting a brain, stay there.
+              takes in the app stay there.
   Flags       Each input field is a flag of the same camelCase name; a nested field
               joins its path with dots, such as --op.folder. A boolean is a bare flag
               or its --no- form. Numbers, arrays and objects are JSON; text is taken

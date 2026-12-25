@@ -16,7 +16,7 @@ describe('spawnDetachedScrubbed', () => {
       captured.command = command;
       captured.args = args;
       captured.opts = opts;
-      return { unref: onUnref };
+      return Object.assign(new EventEmitter(), { unref: onUnref });
     }) as unknown as NonNullable<Parameters<typeof spawnDetachedScrubbed>[2]>['spawn'];
   }
 

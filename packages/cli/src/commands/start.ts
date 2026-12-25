@@ -1198,11 +1198,10 @@ function mcpSpawnedHolderAdvice(pid: number): string {
 }
 
 export function formatServerReuseNotice(info: ServerReuseInfo): string[] {
-  const fresh = `for a fresh server, end it first. ${endProcessAdvice(info.pid)}`;
   const leaving =
     info.kind === 'mcp-spawned'
-      ? `${MCP_SERVER_IDLE_STOP}. ${fresh.charAt(0).toUpperCase()}${fresh.slice(1)}`
-      : fresh;
+      ? `${MCP_SERVER_IDLE_STOP}. For a fresh server, end it first. ${endProcessAdvice(info.pid)}`
+      : `for a fresh server, stop it first. ${brainServerStopAdvice(terminalSignInAdvice())}`;
   const holder =
     info.kind === 'mcp-spawned'
       ? 'An MCP-spawned OpenKnowledge server is already running on this brain'
@@ -1289,7 +1288,7 @@ export function tryDescribeLockCollision(
       return mcpSpawnedHolderAdvice(meta.pid);
     }
     const holder = `OpenKnowledge server is already running on this brain (pid ${meta.pid}).`;
-    return `${holder} To replace it, end it and start again. ${endProcessAdvice(meta.pid)}`;
+    return `${holder} To replace it, stop it and start again. ${brainServerStopAdvice(terminalSignInAdvice())}`;
   } catch {
     return null;
   }
@@ -1411,7 +1410,7 @@ export function startCommand(): Command {
         const decision = detectDesktop(createRealDetectDeps());
 
         if (decision.available) {
-          launchDesktop({ spawn: nativeSpawn }, decision);
+          await launchDesktop({ spawn: nativeSpawn }, decision);
           return;
         }
 

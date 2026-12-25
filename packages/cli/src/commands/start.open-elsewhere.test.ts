@@ -20,7 +20,7 @@ test.each([
   {
     holder: 'interactive',
     remedy:
-      "Closing its window doesn't stop it. Run `openknowledge stop <brain>`, or press Ctrl+C where you ran `openknowledge start`. In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to beta first.",
+      "Closing its window doesn't stop it. Run `openknowledge stop <brain>` for a brain the app runs, or press Ctrl+C where `openknowledge start` runs. In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to beta first.",
   },
   {
     holder: 'mcp-spawned',

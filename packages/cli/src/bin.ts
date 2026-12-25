@@ -9,12 +9,13 @@ import { applyColorFlags } from './main-root-options.ts';
 import { FULL_MCP_COMMAND, relaySession } from './mcp/brain/relay/full-mcp-command.ts';
 import { enablePrivateCompileCache } from './private-compile-cache.ts';
 import { settleRetiredHomesAtStart } from './retired-homes-at-start.ts';
+import { enterWorkingDirectory } from './working-directory.ts';
 
 excludeWorkingDirectoryFromProgramLookup();
 enablePrivateCompileCache();
 if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND) {
   await import('./brain-check-helper.ts');
-} else {
+} else if (enterWorkingDirectory(process.argv.slice(2))) {
   const fullMcp = process.argv[2] === FULL_MCP_COMMAND;
   if (fullMcp) relaySession.connectionId = process.argv.splice(2, 2)[1];
   const brainCli = bundledBrainCli();

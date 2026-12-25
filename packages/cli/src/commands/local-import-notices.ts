@@ -258,7 +258,7 @@ export function brainServerStopAdvice({
   command,
   selection,
 }: ReturnType<typeof terminalSignInAdvice>): string {
-  const advice = `Closing its window doesn't stop it. Run \`${command} stop <brain>\`, or press Ctrl+C where you ran \`${command} start\`.`;
+  const advice = `Closing its window doesn't stop it. Run \`${command} stop <brain>\` for a brain the app runs, or press Ctrl+C where \`${command} start\` runs.`;
   return selection ? `${advice} ${selection}` : advice;
 }
 

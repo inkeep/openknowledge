@@ -394,3 +394,29 @@ test('the shim sends Cloud calls through a configured proxy but keeps loopback a
 test('the OSS project shim applies the same proxy and loopback rules as the official one', async () => {
   await expectProxyRules(ossFetchingFixture());
 }, 60_000);
+
+test.each([
+  ['official', fetchingFixture],
+  ['OSS', ossFetchingFixture],
+] as const)(
+  'the %s shim leaves a proxy address that Node would refuse to start with to the command',
+  async (_, createFixture) => {
+    const { home, shim, ...rest } = createFixture();
+    const proxyMode = (env: Record<string, string>) =>
+      viaShim(shim, '', { HOME: home, ...('path' in rest && { PATH: rest.path }), ...env });
+    writeFileSync(
+      join(shim, '../../project/openknowledge.mjs'),
+      "console.log(process.env.NODE_USE_ENV_PROXY ?? 'left to the command');",
+    );
+    expect(await proxyMode({ HTTPS_PROXY: 'me:secret@proxy.corp:3128' })).toBe(
+      'left to the command',
+    );
+    expect(await proxyMode({ http_proxy: 'localhost:3128' })).toBe('left to the command');
+    expect(await proxyMode({ HTTPS_PROXY: 'socks5h://localhost:1080' })).toBe(
+      'left to the command',
+    );
+    expect(await proxyMode({ HTTPS_PROXY: 'proxy.corp:3128', NODE_USE_ENV_PROXY: '0' })).toBe('0');
+    for (const scheme of ['http', 'https', 'socks', 'socks5'])
+      expect(await proxyMode({ HTTPS_PROXY: `${scheme}://proxy.corp:3128` }), scheme).toBe('1');
+  },
+);

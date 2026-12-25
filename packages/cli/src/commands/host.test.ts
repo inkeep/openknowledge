@@ -487,7 +487,7 @@ test('a live background host that answers the hello in a form this build cannot 
       const named = await cli(argv);
       expect(named.code, argv.join(' ')).toBe(69);
       expect(named.out).toContain(`(pid ${process.pid}) is running but could not be verified`);
-      expect(named.out).toContain('Background process: not running');
+      expect(named.out).toContain(`Background process: pid ${process.pid}, could not be verified`);
     }
     const namedJson = await cli(['ps', '--verbose', '--format', 'json']);
     expect(namedJson.code).toBe(69);

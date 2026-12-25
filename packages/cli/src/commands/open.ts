@@ -42,7 +42,7 @@ export interface OpenDeps {
   locate: (brainDir: string, name: string) => OpenTarget;
   openTarget: (
     target: string,
-    options?: Pick<OpenTargetOptions, 'desktopBundlePath'>,
+    options?: Pick<OpenTargetOptions, 'desktopBundlePath' | 'observeExitWithinSpawnBudget'>,
   ) => Promise<OpenTargetOutcome>;
   findAncestorBrain: (brainDir: string) => string | null;
   isBrainRoot: (dir: string) => boolean;
@@ -103,7 +103,10 @@ async function openAndReport(
   deps: OpenDeps,
   desktopBundlePath?: string,
 ): Promise<number> {
-  const outcome = await deps.openTarget(target, desktopBundlePath ? { desktopBundlePath } : {});
+  const outcome = await deps.openTarget(
+    target,
+    desktopBundlePath ? { desktopBundlePath, observeExitWithinSpawnBudget: true } : {},
+  );
   if (!outcome.ok) {
     deps.error(`Could not open ${target}: ${openTargetFailureMessage(outcome)}.`);
     return 1;

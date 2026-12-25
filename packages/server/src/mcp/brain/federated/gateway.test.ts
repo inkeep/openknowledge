@@ -1062,6 +1062,21 @@ describe.each(['legacy', 'modern'] as const)('gateway over MCP (%s)', (era) => {
     expect(scopes.some((scope) => scope.pinnedId === 'p2')).toBe(false);
   });
 
+  test.each([
+    ['%E5%B1%B1', '山'],
+    ['%20b1%20', 'b1'],
+    ['team notes+a@b', 'team notes+a@b'],
+    ['50% done', '50% done'],
+  ])('a pinned brain id sent as %j scopes the request to %j', async (sent, pinnedId) => {
+    const pinned = await client(
+      '/mcp',
+      { ...authorized, 'openknowledge-pinned-brain-id': sent },
+      era,
+    );
+    await pinned.listTools();
+    expect(scopes.at(-1)?.pinnedId).toBe(pinnedId);
+  });
+
   test('a request that pins its brain only under the earlier x-ok-project-id header is refused as an earlier client, and nothing is scoped for it', async () => {
     const response = await post('/mcp', { ...authorized, 'x-ok-project-id': 'p1' });
     expect(response.status).toBe(409);

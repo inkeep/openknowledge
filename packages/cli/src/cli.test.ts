@@ -1,6 +1,7 @@
 import { type ChildProcessByStdio, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -665,6 +666,85 @@ describe('a --cwd folder the CLI cannot enter', () => {
     expect(result.stderr.toString()).toContain(`error: cannot chdir to --cwd ${missing}: ENOENT\n`);
     expect(result.stderr.toString()).not.toMatch(/\n\s+at /);
   });
+});
+
+describe('a report command on a machine without a person at it', () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'ok-cli-report-'));
+  });
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const report = (command: string, args: readonly string[], env: NodeJS.ProcessEnv = {}) =>
+    traceCliSpawn('report command', command, {
+      cmd: [process.execPath, CLI_ENTRY, ...args],
+      cwd: home,
+      env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1', ...env },
+    });
+
+  test.runIf(process.platform === 'linux')(
+    'bug-report ends well where no program can show its folder',
+    async () => {
+      const result = await report('bug-report', ['bug-report'], { PATH: home });
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString()).toMatch(/\.zip\n$/);
+      expect(result.stderr.toString()).not.toContain('xdg-open');
+    },
+  );
+
+  test('diagnose bundle refuses to ask without input, before it collects anything', async () => {
+    const result = await report('diagnose bundle', ['diagnose', 'bundle']);
+    expect(result.exitCode, result.stderr.toString()).toBe(1);
+    expect(result.stdout.toString()).toBe('');
+    expect(result.stderr.toString()).toMatch(/refusing to write a bundle .* --yes .*\n$/);
+  });
+
+  test.skipIf(process.platform === 'win32').each([
+    { input: 'a yes', producer: 'echo y', written: true, exitCode: 0, stderr: /^$/ },
+    {
+      input: 'an unterminated yes',
+      producer: 'printf y',
+      written: true,
+      exitCode: 0,
+      stderr: /^$/,
+    },
+    { input: 'a no', producer: 'echo n', written: false, exitCode: 0, stderr: /^$/ },
+    {
+      input: 'no answer',
+      producer: ':',
+      written: false,
+      exitCode: 1,
+      stderr: /refusing to write .* --yes .*\n$/,
+    },
+  ])(
+    'diagnose bundle takes $input from a pipe',
+    async ({ producer, written, exitCode, stderr }) => {
+      const bundle = join(home, 'bundle.zip');
+      const result = await traceCliSpawn('report command', 'diagnose bundle from a pipe', {
+        cmd: [
+          '/bin/sh',
+          '-c',
+          `${producer} | "$@"`,
+          'sh',
+          process.execPath,
+          CLI_ENTRY,
+          'diagnose',
+          'bundle',
+          '--out',
+          bundle,
+        ],
+        cwd: home,
+        env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
+      });
+      expect(result.exitCode, result.stderr.toString()).toBe(exitCode);
+      expect(result.stderr.toString()).toMatch(stderr);
+      expect(existsSync(bundle)).toBe(written);
+    },
+  );
 });
 
 describe('a relative --cwd', () => {

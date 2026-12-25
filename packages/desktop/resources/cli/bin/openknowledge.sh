@@ -31,7 +31,15 @@ helper="$contents/Frameworks/$app_name Server.app/Contents/MacOS/$app_name Helpe
 export OK_NODE_OPTIONS="$NODE_OPTIONS"
 unset NODE_OPTIONS
 export ELECTRON_RUN_AS_NODE=1
-export NODE_USE_ENV_PROXY="${NODE_USE_ENV_PROXY-1}"
+if [ -z "${NODE_USE_ENV_PROXY+set}" ]; then
+  export NODE_USE_ENV_PROXY=1
+  for ok_proxy in "${http_proxy-${HTTP_PROXY-}}" "${https_proxy-${HTTPS_PROXY-}}"; do
+    case "$ok_proxy" in
+      '' | http://* | https://* | socks://* | socks5://*) ;;
+      *) unset NODE_USE_ENV_PROXY ;;
+    esac
+  done
+fi
 ok_via_proxy=
 case "${OK_LOOPBACK_VIA_SANDBOX_PROXY-}" in
   '') ;;

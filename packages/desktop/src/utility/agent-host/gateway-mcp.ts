@@ -58,7 +58,7 @@ export async function gatewayMcpFor(
         value: `Bearer ${platform === 'win32' ? token : mintChatGatewayToken(token, chat)}`,
       },
       ...(selector ? [{ name: GATEWAY_BRAIN_HEADER, value: encodeURIComponent(selector) }] : []),
-      ...(brainId ? [{ name: GATEWAY_BRAIN_ID_HEADER, value: brainId }] : []),
+      ...(brainId ? [{ name: GATEWAY_BRAIN_ID_HEADER, value: encodeURIComponent(brainId) }] : []),
     ],
   };
 }

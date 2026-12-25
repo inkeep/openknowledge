@@ -369,7 +369,7 @@ After a crash, the next server normally recovers on its own. If the ownership re
 
 ### Collect diagnostics
 
-`openknowledge bug-report` saves a redacted ZIP under `~/.openknowledge/bug-reports/` on Stable, or the same folder in your edition's home, with recent app and server logs, lock diagnostics and system details. `--no-reveal` skips opening the folder. `openknowledge diagnose bundle` collects one brain's server state.
+`openknowledge bug-report` saves a redacted ZIP under `~/.openknowledge/bug-reports/` on Stable, or the same folder in your edition's home, with recent app and server logs, lock diagnostics and system details. `--no-reveal` skips opening the folder. `openknowledge diagnose bundle` collects one brain's server state, shows what the ZIP will hold and asks before it writes it. `--yes` skips the question. If nobody can answer, the command writes nothing and exits `1`.
 
 `bug_report` sends a report to OpenKnowledge and prints its `reference`. Use `--approval asked` only after the person approves the summary, details and every attachment, or `--approval standing` with prior permission for this kind of report. If delivery is uncertain, don't send it again.
 

@@ -11,7 +11,7 @@ import {
   type SingleFileOpenPlan,
 } from '@inkeep/openknowledge-server';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import type { OpenTargetOptions } from '../utils/open-target.ts';
+import { type OpenTargetOptions, openTarget } from '../utils/open-target.ts';
 import { type DesktopAppTarget, detectDesktop } from './desktop-dispatch.ts';
 import {
   createRealSingleFileOpenDeps,
@@ -103,6 +103,14 @@ const ephemeralPlan: Extract<SingleFileOpenPlan, { mode: 'ephemeral' }> = {
   path: storedDocumentPath('todo.md'),
 };
 
+function refusingApp(): string {
+  const folder = mkdtempSync(join(tmpdir(), 'ok-refusing-app-'));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  const app = join(folder, 'openknowledge');
+  writeFileSync(app, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  return app;
+}
+
 describe('runSingleFileOpen', () => {
   test('brain mode reuses the `open-knowledge open` brain path', async () => {
     const { deps, rec } = makeDeps({ plan: brainPlan });
@@ -170,7 +178,7 @@ describe('runSingleFileOpen', () => {
     expect(rec.openTargets).toEqual([
       `openknowledge://open?file=${encodeURIComponent('/Users/me/notes/todo.md')}`,
     ]);
-    expect(rec.openTargetOptions).toEqual([
+    expect(rec.openTargetOptions).toMatchObject([
       { desktopBundlePath: '/Applications/OpenKnowledge.app' },
     ]);
     expect(rec.browserOpens).toHaveLength(0);
@@ -197,7 +205,7 @@ describe('runSingleFileOpen', () => {
     expect(rec.openTargets).toEqual([
       `openknowledge-cloud://open?file=${encodeURIComponent('/Users/me/notes/todo.md')}`,
     ]);
-    expect(rec.openTargetOptions).toEqual([{ desktopBundlePath: execPath }]);
+    expect(rec.openTargetOptions).toMatchObject([{ desktopBundlePath: execPath }]);
     expect(rec.browserOpens).toHaveLength(0);
   });
 
@@ -221,7 +229,7 @@ describe('runSingleFileOpen', () => {
     expect(rec.openTargets).toEqual([
       `openknowledge-beta://open?file=${encodeURIComponent('/Users/me/notes/todo.md')}`,
     ]);
-    expect(rec.openTargetOptions).toEqual([{ desktopBundlePath: execPath }]);
+    expect(rec.openTargetOptions).toMatchObject([{ desktopBundlePath: execPath }]);
     expect(rec.browserOpens).toHaveLength(0);
   });
 
@@ -245,6 +253,22 @@ describe('runSingleFileOpen', () => {
       'Could not open the OpenKnowledge desktop app: /opt/OpenKnowledge/openknowledge is not installed or cannot be executed.',
     );
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'ephemeral mode does not claim to open a file that the app refused',
+    async () => {
+      const { deps, rec } = makeDeps({
+        plan: ephemeralPlan,
+        detectDesktopApp: () => ({ ...STABLE_APP, bundlePath: refusingApp() }),
+        openTarget: (target, options) =>
+          openTarget(target, { ...options, platform: 'linux', timeoutMs: 20_000 }),
+      });
+
+      expect(await runSingleFileOpen('/Users/me/notes/todo.md', deps)).toBe(1);
+      expect(rec.logs).toEqual([]);
+      expect(rec.errors).toEqual([expect.stringMatching(/exited with code 1\.$/)]);
+    },
+  );
 
   test('ephemeral mode with no desktop bundle falls back to the browser session', async () => {
     const { deps, rec } = makeDeps({ plan: ephemeralPlan, detectDesktopApp: () => null });

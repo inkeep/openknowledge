@@ -174,7 +174,7 @@ program.action(async () => {
   const decision = detectDesktopForBareCommand(createRealDetectDeps());
 
   if (decision.available) {
-    launchDesktop({ spawn }, decision);
+    await launchDesktop({ spawn }, decision);
     return;
   }
 
