@@ -1733,3 +1733,34 @@ test('Markdown typed right after an edit in the visual editor reaches it on a pa
   expect(readObservedBridgeState(doc)).toBe('clean');
   cleanup();
 });
+
+test('Markdown typed right after a column moves in a table with short rows reaches the visual editor, and the empty cell stays', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { doc, xmlFragment, ytext, recorder } = createTestDoc();
+  doc.transact(() => {
+    composeAndWriteRawBody(
+      doc,
+      'Intro\n\n| T | O | S |\n| - | - | - |\n| t1 | o1 |\n| t2 | o2 | s2 |\n',
+      'file-watcher',
+    );
+  }, FILE_WATCHER_ORIGIN);
+  const cleanup = setupServerObservers(setupOpts({ doc, xmlFragment, ytext, recorder }));
+
+  doc.transact(() => ytext.insert('Intro'.length, ' one'), 'markdown');
+  populateFragment(
+    doc,
+    xmlFragment,
+    'Intro one\n\n| O | T | S |\n| - | - | - |\n| o1 | t1 |  |\n| o2 | t2 | s2 |\n',
+  );
+  doc.transact(() => ytext.insert('Intro one'.length, ' two'), 'markdown');
+
+  const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+  expect(page.child(0).textContent).toBe('Intro one two');
+  expect(page.child(1).children.map((row) => row.childCount)).toEqual([3, 3, 3]);
+  expect(ytext.toString()).toContain('Intro one two\n\n| O | T | S |\n');
+  expect(readObservedBridgeState(doc)).toBe('clean');
+  cleanup();
+});

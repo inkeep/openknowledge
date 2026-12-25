@@ -229,6 +229,136 @@ function withPreservedTrailingWhitespace(
   return target;
 }
 
+function mapTables(node: PMNode, change: (table: PMNode) => PMNode): PMNode {
+  if (node.type.name === 'table') return change(node);
+  if (node.isTextblock || node.isLeaf || isRawPreserving(node)) return node;
+  const children = childrenOf(node).map((child) => mapTables(child, change));
+  return children.every((child, i) => child === node.child(i))
+    ? node
+    : node.copy(Fragment.from(children));
+}
+
+function tablesIn(page: PMNode): PMNode[] {
+  const tables: PMNode[] = [];
+  mapTables(page, (table) => {
+    tables.push(table);
+    return table;
+  });
+  return tables;
+}
+
+function isEmptyCell(cell: PMNode): boolean {
+  return cell.childCount === 1 && childrenOf(cell.child(0)).every(isBlankText);
+}
+
+function sameWords(left: PMNode, right: PMNode): boolean {
+  const [longer, shorter] = left.childCount < right.childCount ? [right, left] : [left, right];
+  return longer.children.every(
+    (cell, i) => shorter.maybeChild(i)?.content.eq(cell.content) ?? isEmptyCell(cell),
+  );
+}
+
+function pairsInOrder(
+  own: readonly PMNode[],
+  derived: PMNode[],
+  isSame: (left: PMNode, right: PMNode) => boolean,
+): Map<PMNode, PMNode> {
+  const parts = diffArrays([...own], derived, {
+    comparator: isSame,
+    maxEditLength: MAX_MIDDLE_EDITS,
+  });
+  const pairs = new Map<PMNode, PMNode>();
+  let o = 0;
+  let d = 0;
+  for (const { added, removed, count } of parts ?? []) {
+    if (!added && !removed) {
+      for (let j = 0; j < count; j += 1) pairs.set(derived[d + j], own[o + j]);
+    }
+    if (!added) o += count;
+    if (!removed) d += count;
+  }
+  return pairs;
+}
+
+function ownPartnersFor(
+  own: readonly PMNode[],
+  derived: readonly PMNode[],
+  isSame: (left: PMNode, right: PMNode) => boolean,
+  [isPairedNow, ...later]: ((node: PMNode) => boolean)[],
+): (PMNode | undefined)[] {
+  if (isPairedNow === undefined) {
+    return derived.map(() => (own.length === 1 && derived.length === 1 ? own[0] : undefined));
+  }
+  const pairs = pairsInOrder(own, derived.filter(isPairedNow), isSame);
+  const partners: (PMNode | undefined)[] = [];
+  let o = 0;
+  for (const [d, node] of derived.entries()) {
+    const partner = pairs.get(node);
+    if (partner === undefined) continue;
+    const at = own.indexOf(partner, o);
+    const between = derived.slice(partners.length, d);
+    partners.push(...ownPartnersFor(own.slice(o, at), between, isSame, later), partner);
+    o = at + 1;
+  }
+  const rest = derived.slice(partners.length);
+  return [...partners, ...ownPartnersFor(own.slice(o), rest, isSame, later)];
+}
+
+function withEmptyLastCellsOf(own: PMNode, derived: PMNode): PMNode {
+  const width = derived.child(0).childCount;
+  const isFull = (row: PMNode) => row.childCount === width;
+  const ownRows = ownPartnersFor(own.children, derived.children, sameWords, [isFull, () => true]);
+  const rows = derived.children.map((row, i) => {
+    const left = ownRows[i]?.children.slice(row.childCount, width) ?? [];
+    return left.every(isEmptyCell) ? row.copy(row.content.append(Fragment.from(left))) : row;
+  });
+  return derived.copy(Fragment.from(rows));
+}
+
+function hasSameWords(left: PMNode, right: PMNode): boolean {
+  return (
+    left.childCount === right.childCount &&
+    left.children.every((row, i) => sameWords(row, right.child(i)))
+  );
+}
+
+function hasAllCells(table: PMNode): boolean {
+  return table.children.every((row) => row.childCount === table.child(0).childCount);
+}
+
+function ownTablesFor(own: PMNode[], derived: PMNode[]): (PMNode | undefined)[] {
+  const moved = own.length - derived.length;
+  const isSameAt = (table: PMNode, at: number) =>
+    own[at] !== undefined && hasSameWords(own[at], table);
+  const start = derived.findIndex((table, i) => !isSameAt(table, i));
+  if (start === -1) return own;
+  const end =
+    derived.findLastIndex(
+      (table, i) => i < start || i + moved < start || !isSameAt(table, i + moved),
+    ) + 1;
+  const changed = ownPartnersFor(
+    own.slice(start, end + moved),
+    derived.slice(start, end),
+    hasSameWords,
+    [hasAllCells, () => true],
+  );
+  return [...own.slice(0, start), ...changed, ...own.slice(end + moved)];
+}
+
+function withPreservedEmptyLastCells(
+  xmlFragment: Y.XmlFragment,
+  schema: Schema,
+  derived: PMNode,
+): PMNode {
+  const tables = tablesIn(derived);
+  if (tables.every(hasAllCells)) return derived;
+  const own = tablesIn(yXmlFragmentToProseMirrorRootNode(xmlFragment, schema));
+  const ownTables = ownTablesFor(own, tables);
+  return mapTables(derived, (table) =>
+    withEmptyLastCellsOf(ownTables[tables.indexOf(table)] ?? table, table),
+  );
+}
+
 export function withPreservedFragmentOnlyState(
   xmlFragment: Y.XmlFragment,
   schema: Schema,
@@ -237,6 +367,10 @@ export function withPreservedFragmentOnlyState(
   return withPreservedTrailingWhitespace(
     xmlFragment,
     schema,
-    withPreservedCommentThreadMarks(xmlFragment, schema, pmNode),
+    withPreservedEmptyLastCells(
+      xmlFragment,
+      schema,
+      withPreservedCommentThreadMarks(xmlFragment, schema, pmNode),
+    ),
   );
 }

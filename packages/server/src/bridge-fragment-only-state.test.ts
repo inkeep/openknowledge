@@ -66,6 +66,18 @@ function typeAtEnd(session: Session, needle: string, typed: string): Y.XmlText {
   return typist;
 }
 
+function tablesOf(node: Y.XmlFragment | Y.XmlElement): Y.XmlElement[] {
+  return node.toArray().flatMap((child) => {
+    if (!(child instanceof Y.XmlElement)) return [];
+    return child.nodeName === 'table' ? [child] : tablesOf(child);
+  });
+}
+
+function tableCellAt(fragment: Y.XmlFragment, row: number, column: number, table = 0): unknown {
+  const cells = tablesOf(fragment)[table]?.get(row);
+  return cells instanceof Y.XmlElement ? cells.get(column) : undefined;
+}
+
 interface Rederived {
   readonly derived: PMNode;
   readonly target: PMNode;
@@ -755,4 +767,194 @@ describe('through the real observers a written Callout keeps its bytes while a t
       }
     },
   );
+});
+
+describe('a re-derive keeps an empty last cell the page shows and the Markdown leaves out', () => {
+  const PAGE = `Notes
+
+| Day | Place | Cost |
+| --- | --- | --- |
+| Mon | Rome |  |
+| Tue | Pisa | 20 |
+| Wed |  |  |
+
+| Who | Seat |
+| --- | --- |
+| Ann |  |
+`;
+  const SHORT = PAGE.replaceAll(/(?:\| {2})+\|$/gm, '|');
+  const cells = (page: PMNode): string[][] => {
+    const found: string[][] = [];
+    page.descendants((node) => {
+      if (node.type.name === 'tableRow') found.push(node.children.map((cell) => cell.textContent));
+    });
+    return found;
+  };
+  const DAYS = ['Day', 'Place', 'Cost'];
+  const MON = ['Mon', 'Rome', ''];
+  const TUE = ['Tue', 'Pisa', '20'];
+  const WED = ['Wed', '', ''];
+  const SEATS = [
+    ['Who', 'Seat'],
+    ['Ann', ''],
+  ];
+  const COPY = '| Who | Seat |\n| --- | --- |\n| Ann |\n';
+
+  test.each([
+    {
+      change: 'another paragraph changes',
+      next: SHORT.replace('Notes', 'Notes!'),
+      expected: [DAYS, MON, TUE, WED, ...SEATS],
+      row: 1,
+    },
+    {
+      change: 'another cell of the row changes',
+      next: SHORT.replace('Rome', 'Siena'),
+      expected: [DAYS, ['Mon', 'Siena', ''], TUE, WED, ...SEATS],
+      row: 1,
+    },
+    {
+      change: 'a row that starts the same is added above, and gets no empty cell',
+      next: SHORT.replace('| Mon |', '| Mon |\n| Mon |'),
+      expected: [DAYS, ['Mon'], MON, TUE, WED, ...SEATS],
+      row: 2,
+    },
+    {
+      change: 'the row below is deleted',
+      next: SHORT.replace('| Tue | Pisa | 20 |\n', ''),
+      expected: [DAYS, MON, WED, ...SEATS],
+      row: 1,
+    },
+    {
+      change: 'the last row is deleted',
+      next: SHORT.replace('| Wed |\n', ''),
+      expected: [DAYS, MON, TUE, ...SEATS],
+      row: 1,
+    },
+    {
+      change: 'a table is added below',
+      next: `${SHORT}\n| A | B |\n| --- | --- |\n| x |\n`,
+      expected: [DAYS, MON, TUE, WED, ...SEATS, ['A', 'B'], ['x']],
+      row: 1,
+    },
+  ])('when $change, with the same cell still in place', ({ next, expected, row }) => {
+    const session = seeded(PAGE);
+    const cell = tableCellAt(session.fragment, 1, 2);
+    rederive(session, next);
+
+    expect(cells(session.projected())).toEqual(expected);
+    expect(tableCellAt(session.fragment, row, 2)).toBe(cell);
+  });
+
+  test.each([
+    {
+      change: 'a table is added above',
+      page: PAGE,
+      next: SHORT.replace('Notes\n', 'Notes\n\n| A | B |\n| --- | --- |\n| x |\n'),
+      expected: [['A', 'B'], ['x'], DAYS, MON, TUE, WED, ...SEATS],
+      table: { before: 1, after: 2 },
+    },
+    {
+      change: 'the table above is deleted',
+      page: PAGE,
+      next: `Notes\n\n${SHORT.slice(SHORT.indexOf('| Who'))}`,
+      expected: SEATS,
+      table: { before: 1, after: 0 },
+    },
+    {
+      change: 'another paragraph changes above a copy of the table and the table',
+      page: `Notes\n\n${COPY}\nThen\n\n${COPY.replace('| Ann |', '| Ann |  |')}`,
+      next: `Notes!\n\n${COPY}\nThen\n\n${COPY}`,
+      expected: [['Who', 'Seat'], ['Ann'], ...SEATS],
+      table: { before: 1, after: 1 },
+    },
+    {
+      change: 'another paragraph changes above a table in a list',
+      page: 'Notes\n\n- Seats\n\n  | Who | Seat |\n  | --- | --- |\n  | Ann |  |\n',
+      next: 'Notes!\n\n- Seats\n\n  | Who | Seat |\n  | --- | --- |\n  | Ann |\n',
+      expected: SEATS,
+      table: { before: 0, after: 0 },
+    },
+  ])('when $change, with the same cell still in place', ({ page, next, expected, table }) => {
+    const session = seeded(page);
+    const cell = tableCellAt(session.fragment, 1, 1, table.before);
+    expect(cell).toBeInstanceOf(Y.XmlElement);
+    rederive(session, next);
+
+    expect(cells(session.projected())).toEqual(expected);
+    expect(tableCellAt(session.fragment, 1, 1, table.after)).toBe(cell);
+  });
+
+  test.each([
+    { change: 'a short row is moved up past it', cost: '20', days: ['Mon', 'Wed', 'Tue'] },
+    { change: 'the rows are sorted the other way round', cost: '20', days: ['Wed', 'Tue', 'Mon'] },
+    {
+      change: 'a short row is moved up past it, and its last cell is written as empty',
+      cost: '',
+      days: ['Mon', 'Wed', 'Tue'],
+    },
+  ])('a full row stays the same row when $change', ({ cost, days }) => {
+    const rows = [
+      ['Mon', '| Mon | Rome |\n'],
+      ['Tue', `| Tue | Pisa | ${cost} |\n`],
+      ['Wed', '| Wed |\n'],
+    ] as const;
+    const head = '| Day | Place | Cost |\n| --- | --- | --- |\n';
+    const session = seeded(`${head}| Mon | Rome |  |\n${rows[1][1]}| Wed |  |  |\n`);
+    const cell = tableCellAt(session.fragment, 2, 2);
+    rederive(session, `${head}${days.map((day) => new Map(rows).get(day)).join('')}`);
+
+    expect(cells(session.projected()).map(([day]) => day)).toEqual(['Day', ...days]);
+    expect(tableCellAt(session.fragment, 1 + days.indexOf('Tue'), 2)).toBe(cell);
+  });
+
+  test('a full table stays the same table when a short one is moved up past it', () => {
+    const full = '| Day | Cost |\n| --- | --- |\n| Tue | 20 |\n';
+    const seats = (last: string) => `| Who | Seat |\n| --- | --- |\n| Ann |${last}\n`;
+    const session = seeded(`${full}\n${seats('  |')}`);
+    const cell = tableCellAt(session.fragment, 1, 1);
+    rederive(session, `${seats('')}\n${full}`);
+
+    expect(tableCellAt(session.fragment, 1, 1, 1)).toBe(cell);
+  });
+
+  test('in a table of forty short rows, when one of them changes', () => {
+    const rows = (last: string) =>
+      Array.from({ length: 40 }, (_, i) => `| row ${i} |${last}\n`).join('');
+    const head = '| Day | Place |\n| --- | --- |\n';
+    const session = seeded(`${head}${rows('  |')}`);
+    rederive(session, `${head}${rows('')}`.replace('| row 7 |', '| row seven |'));
+
+    expect(cells(session.projected()).filter((row) => row.length === 1)).toEqual([]);
+  });
+
+  test.each([
+    {
+      cell: 'a cell whose words the Markdown took out, nor the empty one behind it',
+      page: PAGE.replace('| Tue | Pisa | 20 |', '| Tue | Pisa |  |'),
+      next: SHORT.replace('| Tue | Pisa | 20 |', '| Tue |'),
+      expected: [DAYS, MON, ['Tue'], WED, ...SEATS],
+    },
+    {
+      cell: 'a column the Markdown took out',
+      page: 'Notes\n\n| A | B | C |\n| --- | --- | --- |\n| x | y | z |\n| v |  |  |\n',
+      next: 'Notes\n\n| A | B |\n| --- | --- |\n| x | y |\n| v |\n',
+      expected: [
+        ['A', 'B'],
+        ['x', 'y'],
+        ['v', ''],
+      ],
+    },
+    {
+      cell: 'a cell in a component, whose Markdown would be written anew',
+      page: 'Notes\n\n<Callout type="note">\n\n| A | B |\n| --- | --- |\n| x |  |\n\n</Callout>\n',
+      next: 'Notes!\n\n<Callout type="note">\n\n| A | B |\n| --- | --- |\n| x |\n\n</Callout>\n',
+      expected: [['A', 'B'], ['x']],
+    },
+  ])('but not $cell', ({ page, next, expected }) => {
+    const session = seeded(page);
+    rederive(session, next);
+
+    expect(cells(session.projected())).toEqual(expected);
+  });
 });

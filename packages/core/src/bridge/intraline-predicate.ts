@@ -1,7 +1,17 @@
+const TABLE_ROW_RE = /^[ \t>]*\|(?:.*[^ \t])?$/s;
+
+function withoutEmptyLastCells(line: string): string {
+  if (!TABLE_ROW_RE.test(line)) return line;
+  let end = line.length;
+  while (end > 0 && ' \t|'.includes(line.charAt(end - 1))) end -= 1;
+  return line.slice(0, end);
+}
+
 export function rawLineCounts(doc: string): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const line of doc.split(/\r?\n/)) {
-    if (line.trim() === '') continue;
+  for (const spelled of doc.split(/\r?\n/)) {
+    if (spelled.trim() === '') continue;
+    const line = withoutEmptyLastCells(spelled);
     counts.set(line, (counts.get(line) ?? 0) + 1);
   }
   return counts;
