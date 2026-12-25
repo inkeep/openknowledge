@@ -28,6 +28,7 @@ import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/br
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { isRoutablePath, type StoredFileVerdict, storedFileVerdict } from './cloud-scan.ts';
 import { documentPathOfFile, lexicalDocClass, READ_WITHOUT_WAITING } from './document-class.ts';
+import { pathCovers } from './folder-projector.ts';
 import { GitTransitionDuringPass } from './git-fence.ts';
 import { noMoves, type RewriteMovedReferences } from './moved-references.ts';
 import { recordFoldersHolding } from './namespace-intake.ts';
@@ -430,7 +431,7 @@ export class LocalAssetLane {
   readonly #reported = new Map<string, string>();
   readonly #recurring = new Set<string>();
   readonly #held = new Map<string, number>();
-  readonly #passes = new Set<Promise<void>>();
+  readonly #passes = new Map<Promise<void>, Set<string>>();
   readonly #closing = new AbortController();
   #firstPass = true;
   #hashBudget = 0;
@@ -443,6 +444,7 @@ export class LocalAssetLane {
 
   async hold(relPath: string): Promise<() => void> {
     this.#held.set(relPath, (this.#held.get(relPath) ?? 0) + 1);
+    for (const held of this.#passes.values()) held.add(relPath);
     let released = false;
     const release = () => {
       if (released) return;
@@ -451,14 +453,8 @@ export class LocalAssetLane {
       if (remaining > 0) this.#held.set(relPath, remaining);
       else this.#held.delete(relPath);
     };
-    await Promise.allSettled(this.#passes);
+    await Promise.allSettled(this.#passes.keys());
     return release;
-  }
-
-  #isHeld(relPath: string): boolean {
-    for (const held of this.#held.keys())
-      if (relPath === held || relPath.startsWith(`${held}/`)) return true;
-    return false;
   }
 
   close(): void {
@@ -469,8 +465,14 @@ export class LocalAssetLane {
     skipRequested: (relPath: string) => boolean = () => false,
     scope: AssetReconcileScope = 'folder',
   ): Promise<void> {
-    const pass = this.#reconcile(skipRequested, scope);
-    this.#passes.add(pass);
+    const held = new Set(this.#held.keys());
+    const skip = (relPath: string) => {
+      if (skipRequested(relPath)) return true;
+      for (const path of held) if (pathCovers(path, relPath)) return true;
+      return false;
+    };
+    const pass = this.#reconcile(skip, scope);
+    this.#passes.set(pass, held);
     try {
       await pass;
     } finally {
@@ -478,10 +480,7 @@ export class LocalAssetLane {
     }
   }
 
-  async #reconcile(
-    skipRequested: (relPath: string) => boolean,
-    scope: AssetReconcileScope,
-  ): Promise<void> {
+  async #reconcile(skip: (relPath: string) => boolean, scope: AssetReconcileScope): Promise<void> {
     const binding = await this.#binding();
     if (!binding) return;
     if (scope === 'commits' && (await this.#pending(binding)).length === 0) return;
@@ -490,7 +489,6 @@ export class LocalAssetLane {
     this.#hashBudget = ASSET_HASH_BYTES_PER_PASS;
     this.#hashedThisPass = false;
     this.#deferred = false;
-    const skip = (relPath: string) => skipRequested(relPath) || this.#isHeld(relPath);
     const mappedDocuments = await this.#mappedDocuments(binding.workspaceId);
     const inventory = await scanDiskAssets(
       this.#options.root,
