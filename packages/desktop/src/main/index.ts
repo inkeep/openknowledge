@@ -5088,8 +5088,17 @@ async function registerIpcHandlers() {
     name: string,
     filters: Electron.FileFilter[] = [],
   ) => {
+    let defaultPath = name;
+    try {
+      defaultPath = join(app.getPath('downloads'), name);
+    } catch (err) {
+      getLogger('dialog').warn(
+        { err },
+        "app.getPath('downloads') failed; the save dialog opens without a suggested folder",
+      );
+    }
     const chosen = await dialog.showSaveDialog(owner, {
-      defaultPath: join(app.getPath('downloads'), name),
+      defaultPath,
       filters,
       properties: ['showOverwriteConfirmation'],
     });
