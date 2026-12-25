@@ -125,7 +125,8 @@ function pageTextRule(command: string, brainOption = ''): string {
     ? `${rule}, and keep the \`.cmd\`, without which PowerShell sends no text and empties the page: in Git Bash ` +
         `${hereDocument}, in PowerShell a single-quoted here-string with a space before every ` +
         'line of the text, so that none can end it, piped as ' +
-        `\`$OutputEncoding = [Text.UTF8Encoding]::new(); $text -replace '(?m)^ ' | ${write}\`.`
+        `\`$OutputEncoding = [Text.UTF8Encoding]::new(); $text -replace '(?m)^ ' | ${write}\`. Use no double ` +
+        'quotes in the command, or Windows runs what follows an `&` in a path: write `notes/Q\\&A\\ log.md`.'
     : `${rule}: ${hereDocument}.`;
 }
 
