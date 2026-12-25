@@ -58,13 +58,9 @@ export const APP_BROWSER_SETUP_FILES = [
 
 const BROWSER_TEST_FILES = '**/*.browser.test.ts?(x)';
 const TOUCH_BROWSER_TEST_FILES = '**/*.touch.browser.test.ts?(x)';
-const FILES_THAT_CHANGE_THE_PAGE_INPUT_OR_CLIPBOARD = [
+const FILES_THAT_CHANGE_THE_CLIPBOARD = [
   'src/components/notice-copy.browser.test.tsx',
   'src/components/ConnectingBanner.lifecycle.browser.test.tsx',
-  'src/comments/CommentMarginRail.browser.test.tsx',
-  'src/comments/V1ThreadCard.browser.test.tsx',
-  'src/components/AppHeader.touch-menu-fill.browser.test.tsx',
-  'src/editor/extensions/trailing-affordance.browser.test.ts',
 ];
 const INPUT_PROFILE_BROWSER_FILE =
   'src/components/acp/ThreadView.message-actions-input.browser.test.tsx';
@@ -166,7 +162,7 @@ const browserOptions = {
           exclude: [
             ...BROWSER_TEST_EXCLUDES,
             TOUCH_BROWSER_TEST_FILES,
-            ...FILES_THAT_CHANGE_THE_PAGE_INPUT_OR_CLIPBOARD,
+            ...FILES_THAT_CHANGE_THE_CLIPBOARD,
             INPUT_PROFILE_BROWSER_FILE,
             ...WEBGL_BROWSER_FILES,
           ],
@@ -188,7 +184,7 @@ const browserOptions = {
           setupFiles: [PARK_POINTER_SETUP_FILE],
           provider: playwright({ launchOptions: { args: CHROMIUM_LAUNCH_ARGS_WITH_WEBGL } }),
         },
-        ...FILES_THAT_CHANGE_THE_PAGE_INPUT_OR_CLIPBOARD.map((file) => ({
+        ...FILES_THAT_CHANGE_THE_CLIPBOARD.map((file) => ({
           browser: 'chromium' as const,
           name: `chromium-${basename(file).replace(/\.browser\.test\.tsx?$/, '')}`,
           include: [file],
