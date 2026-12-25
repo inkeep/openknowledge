@@ -6,6 +6,7 @@ import { requestRepeatAnchorNavigation } from '@/editor/anchor-navigation-event'
 import { hasPendingCloudUploads, stopCloudUploads } from '@/editor/image-upload/cloud-upload-queue';
 import {
   forgetAutomaticSelections,
+  isSelectingDocumentAutomatically,
   wasAutomaticDocumentSelection,
 } from '@/editor/initial-document-selection';
 import {
@@ -238,7 +239,10 @@ function beginAttempt(router: CloudWebRouter): SwitchAttempt {
   noteNavigationStart();
   if (!hasReachedDeviceHome(latestAttempt.lifetime.signal)) latestAttempt.lifetime.abort();
   latestAttempt = { id: latestAttempt.id + 1, lifetime: new AbortController() };
-  const attempt = { ...latestAttempt, addressSuperseded: watchForLaterPage(router) };
+  const attempt = {
+    ...latestAttempt,
+    addressSuperseded: watchReaderSteps(router.history, 'toAnotherPage'),
+  };
   dispatch({ kind: 'attempt-began', attempt: attempt.id });
   return attempt;
 }
@@ -352,47 +356,36 @@ export interface NavigationOrder {
 }
 
 // precedent #project-scope-as-one-unit app-wide: the browser history timeline spans project switches.
-const traversalByHistory = new WeakMap<
+const readerStepsByHistory = new WeakMap<
   CloudWebRouter['history'],
-  { count: number; toAnotherPage: number }
+  { traversals: number; toAnotherPage: number }
 >();
 
-function watchForLaterTraversal(
+function watchReaderSteps(
   history: CloudWebRouter['history'],
-  counted: 'count' | 'toAnotherPage' = 'count',
+  counted: 'traversals' | 'toAnotherPage',
 ): () => boolean {
-  let traversal = traversalByHistory.get(history);
-  if (traversal === undefined) {
-    const counter = { count: 0, toAnotherPage: 0 };
-    let lastIndex: number | undefined = history.location.state.__TSR_index;
-    let lastPathname = history.location.pathname;
+  let steps = readerStepsByHistory.get(history);
+  if (steps === undefined) {
+    const counter = { traversals: 0, toAnotherPage: 0 };
+    let shown = history.location;
     history.subscribe(({ action, location }) => {
-      const index = location.state.__TSR_index;
-      if (action.type === 'REPLACE' && index !== undefined) return;
-      const moved = index !== lastIndex;
-      const samePage = location.pathname === lastPathname;
-      lastIndex = index;
-      lastPathname = location.pathname;
-      if (!moved || action.type === 'PUSH' || action.type === 'REPLACE') return;
-      counter.count += 1;
-      if (!samePage) counter.toAnotherPage += 1;
+      const index: number | undefined = location.state.__TSR_index;
+      const moved = index !== shown.state.__TSR_index;
+      if (action.type === 'REPLACE' && index !== undefined && moved) return;
+      const samePage = location.pathname === shown.pathname;
+      shown = location;
+      if (!moved || action.type === 'REPLACE') return;
+      if (!samePage && !isSelectingDocumentAutomatically()) counter.toAnotherPage += 1;
+      if (action.type === 'PUSH') return;
+      counter.traversals += 1;
       forgetAutomaticSelections();
     });
-    traversalByHistory.set(history, counter);
-    traversal = counter;
+    readerStepsByHistory.set(history, counter);
+    steps = counter;
   }
-  const atStart = traversal[counted];
-  return () => traversal[counted] !== atStart;
-}
-
-function watchForLaterPage(router: CloudWebRouter): () => boolean {
-  const address = router.state.location.pathname;
-  const shown = router.history.location;
-  const readerTraversed = watchForLaterTraversal(router.history, 'toAnotherPage');
-  return () =>
-    readerTraversed() ||
-    (router.state.location.pathname !== address &&
-      !wasAutomaticDocumentSelection(shown, router.history.location));
+  const atStart = steps[counted];
+  return () => steps[counted] !== atStart;
 }
 
 function noteNavigationStart(): number {
@@ -429,24 +422,13 @@ export function takePlaceInNavigationOrder(router: CloudWebRouter): NavigationOr
   const { location, resolvedLocation } = router.state;
   const settled = resolvedLocation?.pathname === location.pathname;
   const shown = router.history.location;
-  const readerTraversed = watchForLaterTraversal(router.history);
-  const began = beginAttempt(router);
-  return {
-    superseded: () =>
-      began.id !== latestAttempt.id ||
-      readerTraversed() ||
-      (settled && readerChangedAddress(shown, router.history.location)),
-    attempt: () => {
-      const laterPageShown = watchForLaterPage(router);
-      return {
-        id: began.id,
-        lifetime: began.lifetime,
-        addressSuperseded: () =>
-          readerTraversed() ||
-          (settled ? readerChangedAddress(shown, router.history.location) : laterPageShown()),
-      };
-    },
-  };
+  const readerTraversed = watchReaderSteps(router.history, 'traversals');
+  const laterPageShown = watchReaderSteps(router.history, 'toAnotherPage');
+  const addressSuperseded = () =>
+    readerTraversed() ||
+    (settled ? readerChangedAddress(shown, router.history.location) : laterPageShown());
+  const attempt = { ...beginAttempt(router), addressSuperseded };
+  return { superseded: () => isSuperseded(attempt), attempt: () => attempt };
 }
 
 export function switchToBrain(

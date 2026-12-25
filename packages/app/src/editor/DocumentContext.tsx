@@ -1563,11 +1563,13 @@ export function DocumentProvider({
     if (hashWrite === 'keep')
       commitWorkspace(nextWorkspace, false, 'push', options?.sidebarActivation);
     else
-      commitWorkspace(
-        nextWorkspace,
-        previousFocusedTabId !== null && previousFocusedTabId !== nextFocusedTabId,
-        hashWrite,
-        options?.sidebarActivation,
+      recordAutomaticDocumentSelection(() =>
+        commitWorkspace(
+          nextWorkspace,
+          previousFocusedTabId !== null && previousFocusedTabId !== nextFocusedTabId,
+          hashWrite,
+          options?.sidebarActivation,
+        ),
       );
     const pending = pendingSidebarOpen.current;
     if (pending?.sequence === selectionSequence)
@@ -1791,7 +1793,9 @@ export function DocumentProvider({
         commitWorkspace(nextWorkspace);
       },
       navigateToDocument: (documentPath) =>
-        navigateToWorkspaceHash(hashFromDocTab(documentPath, studioPathsRef.current)),
+        recordAutomaticDocumentSelection(() =>
+          navigateToWorkspaceHash(hashFromDocTab(documentPath, studioPathsRef.current)),
+        ),
       announceFollowedRename: (fromDocumentPath, toDocumentPath) => {
         toast.show({
           title: followedRenameNotice(fromDocumentPath, toDocumentPath),
@@ -1801,7 +1805,9 @@ export function DocumentProvider({
       },
       navigateHome: () => {
         const focused = focusedPane(workspaceRef.current);
-        navigateToWorkspaceHash(paneRoute(focused, studioPathsRef.current));
+        recordAutomaticDocumentSelection(() =>
+          navigateToWorkspaceHash(paneRoute(focused, studioPathsRef.current)),
+        );
       },
       showDocumentDeletedState: (documentPath) => {
         if (isNoteWindow()) return markNoteWindowDocDeleted(documentPath);

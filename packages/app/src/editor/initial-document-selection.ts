@@ -24,9 +24,21 @@ function currentEntry(): HistoryEntry {
   return { href: `${pathname}${search}${hash}`, key: window.history.state?.__TSR_key };
 }
 
+// precedent #project-scope-as-one-unit app-wide: true only while the synchronous callback below runs, so it holds nothing of a project.
+let selecting = false;
+
+export function isSelectingDocumentAutomatically(): boolean {
+  return selecting;
+}
+
 export function recordAutomaticDocumentSelection(select: () => void): void {
   const from = currentEntry();
-  select();
+  selecting = true;
+  try {
+    select();
+  } finally {
+    selecting = false;
+  }
   const to = currentEntry();
   if (sameEntry(from, to) || typeof from.key !== 'string' || typeof to.key !== 'string') return;
   const origins =
