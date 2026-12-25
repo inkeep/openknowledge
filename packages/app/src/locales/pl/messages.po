@@ -9530,9 +9530,6 @@ msgstr "Więcej informacji o opcji „{label}”"
 msgid "More pages match than this list shows. Remove the filter and pick one brain, or type more specific words."
 msgstr "Pasuje więcej stron, niż pokazuje ta lista. Usuń filtr i wybierz jeden mózg albo wpisz bardziej szczegółowe słowa."
 
-msgid "More pages match than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
-msgstr "Pasuje więcej stron, niż pokazuje ta lista. Wpisz <0>{brainPrefix}</0>, aby szukać w jednym mózgu, albo użyj bardziej szczegółowych słów."
-
 msgid "More requests were blocked."
 msgstr "Zablokowano kolejne żądania."
 
@@ -16096,6 +16093,12 @@ msgstr "Podgląd motywu"
 
 msgid "themed preview"
 msgstr "podgląd w motywie"
+
+msgid "There are more matches than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
+msgstr "Wyników jest więcej, niż pokazuje ta lista. Wpisz <0>{brainPrefix}</0>, aby szukać w jednym mózgu, albo użyj bardziej szczegółowych słów."
+
+msgid "There are more matches than this list shows. Use more specific words."
+msgstr "Wyników jest więcej, niż pokazuje ta lista. Użyj bardziej szczegółowych słów."
 
 msgid "There are no brains you can add people to."
 msgstr "Nie ma mózgów, do których możesz dodawać osoby."

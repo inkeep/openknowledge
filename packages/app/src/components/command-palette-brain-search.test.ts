@@ -38,7 +38,7 @@ function busyThenReady(): { brainSearch: PaletteBrainSearch; sends: () => number
     search: async () => {
       sends += 1;
       if (sends === 1) throw new PaletteBrainSearchFailure(await busyAnswer(), 10_000);
-      return { entries: [], pageFiles: [], rows: 0 };
+      return { entries: [], pageFiles: [], rows: 0, truncated: false };
     },
     open: () => {},
   };
@@ -48,12 +48,12 @@ function busyThenReady(): { brainSearch: PaletteBrainSearch; sends: () => number
 test('a search of the same brain with a new text still waits as long as the server asked', async () => {
   const { brainSearch, sends } = busyThenReady();
   const brain = `brain-${randomUUID()}`;
-  const { queryFn } = paletteBrainSearchQuery(brainSearch, brain, 'plan', true);
+  const { queryFn } = paletteBrainSearchQuery(brainSearch, brain, 'plan', 8, true);
 
   await expect(queryFn({ signal: new AbortController().signal })).rejects.toBeInstanceOf(
     BrainSearchWaitError,
   );
-  const startedAgain = paletteBrainSearchQuery(brainSearch, brain, 'plans', true).queryFn({
+  const startedAgain = paletteBrainSearchQuery(brainSearch, brain, 'plans', 8, true).queryFn({
     signal: new AbortController().signal,
   });
   await vi.advanceTimersByTimeAsync(9_900);
@@ -76,10 +76,10 @@ test('a read that waited for a free slot does not reach a brain that asked for a
     search: async (brainKey) => {
       if (brainKey !== brain) {
         await new Promise<void>((release) => held.push(release));
-        return { entries: [], pageFiles: [], rows: 0 };
+        return { entries: [], pageFiles: [], rows: 0, truncated: false };
       }
       brainSends += 1;
-      if (brainSends > 1) return { entries: [], pageFiles: [], rows: 0 };
+      if (brainSends > 1) return { entries: [], pageFiles: [], rows: 0, truncated: false };
       await failFirst.promise;
       throw new PaletteBrainSearchFailure(await busyAnswer(), 10_000);
     },
@@ -87,7 +87,9 @@ test('a read that waited for a free slot does not reach a brain that asked for a
   };
   const cancel = new AbortController();
   const start = (brainKey: string, text: string) =>
-    paletteBrainSearchQuery(brainSearch, brainKey, text, true).queryFn({ signal: cancel.signal });
+    paletteBrainSearchQuery(brainSearch, brainKey, text, 8, true).queryFn({
+      signal: cancel.signal,
+    });
   const others = [1, 2, 3].map((index) => start(`other-${randomUUID()}`, `held ${index}`));
   const first = start(brain, 'plan');
   const queued = start(brain, 'plans');
@@ -114,7 +116,13 @@ test('a read that waited for a free slot does not reach a brain that asked for a
 
 test('a search that waits out a server wait stops when it is cancelled', async () => {
   const { brainSearch, sends } = busyThenReady();
-  const { queryFn } = paletteBrainSearchQuery(brainSearch, `brain-${randomUUID()}`, 'plan', true);
+  const { queryFn } = paletteBrainSearchQuery(
+    brainSearch,
+    `brain-${randomUUID()}`,
+    'plan',
+    8,
+    true,
+  );
   await expect(queryFn({ signal: new AbortController().signal })).rejects.toBeInstanceOf(
     BrainSearchWaitError,
   );
@@ -150,7 +158,13 @@ function failingOnce(answer: () => Promise<unknown>): PaletteBrainSearch {
 }
 
 function searchOnce(brainSearch: PaletteBrainSearch): Promise<unknown> {
-  const { queryFn } = paletteBrainSearchQuery(brainSearch, `brain-${randomUUID()}`, 'plan', true);
+  const { queryFn } = paletteBrainSearchQuery(
+    brainSearch,
+    `brain-${randomUUID()}`,
+    'plan',
+    8,
+    true,
+  );
   return queryFn({ signal: new AbortController().signal });
 }
 

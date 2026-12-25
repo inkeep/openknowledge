@@ -310,6 +310,7 @@ export const PUBLIC_API_OPERATION_EXAMPLES: readonly PublicApiOperationExample[]
             'Getting started Ask for access in #it-help, then read the guides/release-process page.',
         },
       ],
+      truncated: false,
     },
     errors: {
       '400': {

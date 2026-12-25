@@ -9530,9 +9530,6 @@ msgstr "進一步了解「{label}」"
 msgid "More pages match than this list shows. Remove the filter and pick one brain, or type more specific words."
 msgstr "符合的頁面多於此清單顯示的數量。請移除篩選器並選擇一個大腦，或輸入更具體的字詞。"
 
-msgid "More pages match than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
-msgstr "相符的頁面比此清單顯示的多。輸入 <0>{brainPrefix}</0> 以搜尋單一大腦，或使用更具體的字詞。"
-
 msgid "More requests were blocked."
 msgstr "還有更多要求被攔截。"
 
@@ -16096,6 +16093,12 @@ msgstr "主題預覽"
 
 msgid "themed preview"
 msgstr "帶主題的預覽"
+
+msgid "There are more matches than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
+msgstr "相符項目比此清單顯示的多。輸入 <0>{brainPrefix}</0> 以搜尋單一大腦，或使用更具體的字詞。"
+
+msgid "There are more matches than this list shows. Use more specific words."
+msgstr "相符項目比此清單顯示的多。請使用更具體的字詞。"
 
 msgid "There are no brains you can add people to."
 msgstr "沒有你可以新增人員的大腦。"

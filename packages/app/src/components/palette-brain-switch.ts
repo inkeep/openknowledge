@@ -47,10 +47,11 @@ export interface PaletteSearchableBrain {
 export interface PaletteBrainSearch {
   readonly current: { readonly key: string; readonly name: string } | null;
   readonly brains: readonly PaletteSearchableBrain[];
-  readonly queryKey: (brainKey: string, query: string) => readonly unknown[];
+  readonly queryKey: (brainKey: string, query: string, limit: number) => readonly unknown[];
   readonly search: (
     brainKey: string,
     query: string,
+    limit: number,
     signal: AbortSignal,
   ) => Promise<BrainSearchFetchResult>;
   readonly open: (brainKey: string, entry: BrainSearchEntry) => void;

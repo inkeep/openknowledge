@@ -92,7 +92,7 @@ export function usePaletteBrainTags(
   };
 }
 
-function PickerStatus({ lines }: { lines: readonly string[] }) {
+export function PickerStatus({ lines }: { lines: readonly string[] }) {
   return (
     <div
       role="status"

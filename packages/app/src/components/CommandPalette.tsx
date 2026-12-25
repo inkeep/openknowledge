@@ -32,7 +32,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useCommentsAvailable } from '@/comments/provider';
 import { ChunkFailureFallback } from '@/components/ChunkFailureFallback';
 import {
@@ -120,7 +120,10 @@ import { NewItemDialog } from '@/components/NewItemDialog';
 import { createDirForNavigationTarget } from '@/components/navigation-targets';
 import { OutdatedServerRestart } from '@/components/OutdatedServerRestart';
 import { usePageList } from '@/components/PageListContext';
-import { PaletteBrainSwitchContext } from '@/components/palette-brain-switch';
+import {
+  type PaletteBrainPages,
+  PaletteBrainSwitchContext,
+} from '@/components/palette-brain-switch';
 import { PaletteSettingsContext } from '@/components/palette-settings';
 import { ReportBugDialog } from '@/components/ReportBugDialog';
 import { UserText } from '@/components/UserText';
@@ -413,6 +416,8 @@ function searchHintContent(
   }
 }
 
+const NO_SEARCH_ANSWER: PaletteBrainPages = { entries: [], truncated: false };
+
 export function computeVisibleSearchResults({
   searchResults,
   fallbackSearchResults,
@@ -608,7 +613,7 @@ function CommandPaletteBody({
       ? null
       : brainsInScope(brainScope, brainSearch.brains);
   const trimmedDeferredQuery = deferredQuery.trim();
-  const [searchResults, setSearchResults] = useState<BrainSearchEntry[]>([]);
+  const [searchAnswer, setSearchAnswer] = useState(NO_SEARCH_ANSWER);
   const [searchStatus, setSearchStatus] = useState<PaletteSearchStatus>('idle');
   const settingUp = usePresentedPendingBrain() !== null;
   const [searchServerOutdated, setSearchServerOutdated] = useState(false);
@@ -859,7 +864,7 @@ function CommandPaletteBody({
       settingUp ||
       !searchesShownBrain
     ) {
-      setSearchResults([]);
+      setSearchAnswer(NO_SEARCH_ANSWER);
       setSearchStatus('idle');
       setSearchServerOutdated(false);
       return;
@@ -875,7 +880,7 @@ function CommandPaletteBody({
     setSearchStatus((previous) => (previous === 'warming' ? 'warming' : 'loading'));
 
     const settle = (status: SearchStopStatus | 'error') => {
-      setSearchResults([]);
+      setSearchAnswer(NO_SEARCH_ANSWER);
       setSearchStatus(status);
     };
     const settleError = () => settle('error');
@@ -898,7 +903,7 @@ function CommandPaletteBody({
     const keepWarming = (serverWaitMs: number | undefined) => {
       if (warmingSince === null) {
         warmingSince = Date.now();
-        setSearchResults([]);
+        setSearchAnswer(NO_SEARCH_ANSWER);
         setSearchStatus('warming');
       }
       if (!scheduleWarmingRetry(serverWaitMs)) settle('not-ready');
@@ -948,12 +953,12 @@ function CommandPaletteBody({
           retryAfter = retryAfterMs(response.headers.get('Retry-After'), Date.now());
         },
       })
-        .then(({ entries }) => {
+        .then(({ entries, truncated }) => {
           window.clearTimeout(timeoutTimer);
           if (cancelled) return;
           setSearchOfflineError(null);
           setSearchServerOutdated(false);
-          setSearchResults(entries);
+          setSearchAnswer({ entries, truncated });
           setSearchStatus('success');
         })
         .catch((error: unknown) => {
@@ -1083,7 +1088,11 @@ function CommandPaletteBody({
     visibleRecents.length > 0;
   const wantsBrainResults = !inExclusiveMode && searchedBrains !== null && brainsQueryText !== '';
   const visibleSearchResults = searchAvailable
-    ? computeVisibleSearchResults({ searchResults, fallbackSearchResults, searchStatus })
+    ? computeVisibleSearchResults({
+        searchResults: searchAnswer.entries,
+        fallbackSearchResults,
+        searchStatus,
+      })
     : fallbackSearchResults;
   const showNavigation = !inExclusiveMode && visibleSearchResults.length > 0;
   const showSearchPreparing =
@@ -1763,6 +1772,12 @@ function CommandPaletteBody({
           </ChunkFailureFallback>
         )}
 
+        {showNavigation && searchAnswer.truncated && capNoticeSlot !== null
+          ? createPortal(
+              <Trans>There are more matches than this list shows. Use more specific words.</Trans>,
+              capNoticeSlot,
+            )
+          : null}
         {showNavigation ? (
           <CommandGroup heading={t`Search`}>
             {visibleSearchResults.map((entry) => (

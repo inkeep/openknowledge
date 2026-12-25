@@ -49504,6 +49504,10 @@
                   "x-openknowledge-open-union": true
                 },
                 "type": "array"
+              },
+              "truncated": {
+                "type": "boolean",
+                "x-openknowledge-omitted-when": "not_supported"
               }
             },
             "required": [
@@ -92835,7 +92839,7 @@
     "cli publish unpublish_page": "66cc598f6cff2056",
     "cli read_asset": "f68d6427ace460c8",
     "cli rotate-token": "ef9d7c1f5435e763",
-    "cli search": "bcec7c665fcbe17a",
+    "cli search": "33c2b5b3cec6ea0f",
     "cli settings": "6899cc3406ef123b",
     "cli settings get": "d9156884026bb0a1",
     "cli settings get_device": "d73b2a60e9b7e5e1",
@@ -92918,7 +92922,7 @@
     "mcp properties": "946389674fcef2da",
     "mcp publish": "2649a7cc9afbc54a",
     "mcp read_asset": "e54d353fb05863a8",
-    "mcp search": "e35967431717bf3d",
+    "mcp search": "1f7e7638c29bf31d",
     "mcp settings": "713c22049960bf02",
     "mcp share": "d1f8ceca8e7be036",
     "mcp shared_with_me": "555a0f829cfb22bb",
@@ -93221,7 +93225,7 @@
     },
     "cli search": {
       "input": "675e71339c8c7508",
-      "output": "f902f200a1292149"
+      "output": "5b204893937bea9d"
     },
     "cli settings": {
       "input": "06dab12b05b9c9e6",

@@ -40500,6 +40500,10 @@
                   "x-openknowledge-open-union": true
                 },
                 "type": "array"
+              },
+              "truncated": {
+                "type": "boolean",
+                "x-openknowledge-omitted-when": "not_supported"
               }
             },
             "required": [

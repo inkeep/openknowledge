@@ -57,7 +57,7 @@ interface BrainEntrySearchCorpus {
 
 export const EMPTY_QUERY_NAV_LIMIT = 20;
 const MATCH_QUERY_NAV_LIMIT = 50;
-const API_SEARCH_LIMIT = 50;
+export const API_SEARCH_LIMIT = 50;
 export const COMMAND_PALETTE_SEARCH_TIMEOUT_MS = 3000;
 export const COMMAND_PALETTE_SEARCH_WARMING_POLL_MS = 600;
 export const COMMAND_PALETTE_SEARCH_MAX_WARMING_POLLS = 20;
@@ -231,6 +231,7 @@ interface BrainSearchRow {
 
 interface BrainSearchApiResponse {
   items: readonly unknown[];
+  truncated?: unknown;
 }
 
 function readableSearchAnswer(answer: unknown): answer is BrainSearchApiResponse {
@@ -250,6 +251,7 @@ export interface BrainSearchFetchResult {
   entries: BrainSearchEntry[];
   pageFiles: string[];
   rows: number;
+  truncated: boolean;
 }
 
 function toBrainSearchEntry(answer: unknown): BrainSearchEntry | null {
@@ -335,6 +337,7 @@ export function readBrainSearchAnswer(payload: unknown): BrainSearchFetchResult 
       return row?.kind === 'document' && typeof row.path === 'string' ? [row.path] : [];
     }),
     rows: payload.items.length,
+    truncated: payload.truncated === true,
   };
 }
 
@@ -349,7 +352,7 @@ export async function fetchBrainSearchEntries(
   } = {},
 ): Promise<BrainSearchFetchResult> {
   const request = brainSearchRequest(query, options.limit, options.ranking, options.scopes);
-  if (!request.query) return { entries: [], pageFiles: [], rows: 0 };
+  if (!request.query) return { entries: [], pageFiles: [], rows: 0, truncated: false };
 
   const project = await connectBrainApi('except-outputs', { observe: options.observe });
   const payload: unknown = await callBrainApi(SEARCH, project, (search, projectId) =>

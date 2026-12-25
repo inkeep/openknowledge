@@ -92,6 +92,7 @@ import {
   SavedThemeSchemeWriteSchema,
   savedThemeSchemeAnswer,
 } from '@inkeep/openknowledge-core/schemas/api';
+import { DEFAULT_BODY_RESULT_CAP } from '@inkeep/openknowledge-core/search/brain-search';
 import {
   ACCOUNT_SETTINGS,
   type AccountSettingsList,
@@ -1766,17 +1767,17 @@ interface PageInput {
   readonly limit: number;
 }
 
-type SearchInput = Pick<PublicApiInputs['brains']['search'], 'query' | 'scopes'> & {
+type SearchInput = Pick<PublicApiInputs['brains']['search'], 'query' | 'ranking' | 'scopes'> & {
   readonly limit: number;
 };
 
 function searchMatches(
   { documents = [], assets = [] }: Partial<SettingsApiFilesSeed>,
-  { query, scopes = ['document', 'content', 'asset'], limit }: SearchInput,
+  { query, ranking, scopes = ['document', 'content', 'asset'], limit }: SearchInput,
 ) {
   const wanted = query.toLowerCase();
   const has = (value: string) => value.toLowerCase().includes(wanted);
-  return [
+  const matches = [
     ...documents.flatMap(({ id, path, text = '' }) => {
       const { title } = documentItem(path);
       const inText = scopes.includes('content') && has(text);
@@ -1790,7 +1791,19 @@ function searchMatches(
         ? [{ kind: 'asset', id, path, title: path.split('/').at(-1), snippet: null }]
         : [],
     ),
-  ].slice(0, limit);
+  ];
+  let inTextAlone = 0;
+  const items = matches
+    .filter(
+      ({ path, title, snippet }) =>
+        ranking !== 'navigation' ||
+        snippet === null ||
+        has(path) ||
+        has(title) ||
+        ++inTextAlone <= DEFAULT_BODY_RESULT_CAP,
+    )
+    .slice(0, limit);
+  return { items, truncated: matches.length > items.length };
 }
 
 function tagSummaries(documents: readonly SettingsApiStoredDocument[]) {
@@ -4026,7 +4039,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           { ...(body as object), brainId: params.brainId },
           `${operation} input`,
         )) as SearchInput;
-        return ok({ items: searchMatches(fake.files.get(state.brain.id) ?? {}, input) });
+        return ok(searchMatches(fake.files.get(state.brain.id) ?? {}, input));
       }
       case 'brains.tags.list': {
         const state = destinationBrain(params.brainId, destination);

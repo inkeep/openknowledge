@@ -9530,9 +9530,6 @@ msgstr "مزيد من المعلومات عن «{label}»"
 msgid "More pages match than this list shows. Remove the filter and pick one brain, or type more specific words."
 msgstr "يطابق البحث صفحات أكثر مما تعرضه هذه القائمة. أزِل عامل التصفية واختر دماغًا واحدًا، أو اكتب كلمات أكثر تحديدًا."
 
-msgid "More pages match than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
-msgstr "عدد الصفحات المطابقة أكبر مما تعرضه هذه القائمة. اكتب <0>{brainPrefix}</0> للبحث في دماغ واحد، أو استخدم كلمات أكثر تحديدًا."
-
 msgid "More requests were blocked."
 msgstr "حُظرت طلبات إضافية."
 
@@ -16096,6 +16093,12 @@ msgstr "معاينة السمة"
 
 msgid "themed preview"
 msgstr "معاينة بالسمة"
+
+msgid "There are more matches than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
+msgstr "عدد النتائج المطابقة أكبر مما تعرضه هذه القائمة. اكتب <0>{brainPrefix}</0> للبحث في دماغ واحد، أو استخدم كلمات أكثر تحديدًا."
+
+msgid "There are more matches than this list shows. Use more specific words."
+msgstr "عدد النتائج المطابقة أكبر مما تعرضه هذه القائمة. استخدم كلمات أكثر تحديدًا."
 
 msgid "There are no brains you can add people to."
 msgstr "لا توجد أدمغة يمكنك إضافة أشخاص إليها."

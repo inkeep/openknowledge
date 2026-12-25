@@ -9532,9 +9532,6 @@ msgstr "Подробнее о пункте «{label}»"
 msgid "More pages match than this list shows. Remove the filter and pick one brain, or type more specific words."
 msgstr "Совпадений больше, чем показывает этот список. Уберите фильтр и выберите один мозг или введите более точные слова."
 
-msgid "More pages match than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
-msgstr "Совпадает больше страниц, чем показано в этом списке. Введите <0>{brainPrefix}</0>, чтобы искать в одном мозге, или используйте более точные слова."
-
 msgid "More requests were blocked."
 msgstr "Заблокированы и другие запросы."
 
@@ -16098,6 +16095,12 @@ msgstr "Предпросмотр темы"
 
 msgid "themed preview"
 msgstr "предпросмотром темы"
+
+msgid "There are more matches than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
+msgstr "Совпадений больше, чем показано в этом списке. Введите <0>{brainPrefix}</0>, чтобы искать в одном мозге, или используйте более точные слова."
+
+msgid "There are more matches than this list shows. Use more specific words."
+msgstr "Совпадений больше, чем показано в этом списке. Используйте более точные слова."
 
 msgid "There are no brains you can add people to."
 msgstr "Нет мозгов, в которые вы можете добавлять людей."

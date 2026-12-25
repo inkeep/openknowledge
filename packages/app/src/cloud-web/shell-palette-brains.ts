@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { createElement } from 'react';
-import { PALETTE_BRAINS_SEARCH_PER_BRAIN } from '@/components/command-palette-filters';
 import type { BrainSearchEntry } from '@/components/command-palette-search';
 import {
   brainSearchRequest as brainPaletteSearchRequest,
@@ -35,10 +34,10 @@ import { useShellWorkspace } from './use-shell-location';
 
 const PALETTE_LIST_MAX = 2_000;
 
-function searchInput(brainKey: string, query: string) {
+function searchInput(brainKey: string, query: string, limit: number) {
   return {
     brainId: brainKey,
-    ...brainPaletteSearchRequest(query, PALETTE_BRAINS_SEARCH_PER_BRAIN),
+    ...brainPaletteSearchRequest(query, limit),
   };
 }
 
@@ -211,11 +210,12 @@ export function useShellPaletteBrainSwitch(): PaletteBrainSwitch | null {
         name: brain.name,
         icon: createElement(BrainAudienceIcon, { audience: brain.audience }),
       })),
-      queryKey: (brainKey, query) => brainSearchQueryKey(accountId, searchInput(brainKey, query)),
-      search: async (brainKey, query, signal) =>
+      queryKey: (brainKey, query, limit) =>
+        brainSearchQueryKey(accountId, searchInput(brainKey, query, limit)),
+      search: async (brainKey, query, limit, signal) =>
         readBrainSearchAnswer(
           await askBrain(accountId, (api) =>
-            api.brains.search(searchInput(brainKey, query), { signal }),
+            api.brains.search(searchInput(brainKey, query, limit), { signal }),
           ),
         ),
       filters: brainFilters(accountId, scoped[0]?.guest === true),

@@ -187,3 +187,57 @@ test.each(['alex@example.test', '  ALEX@EXAMPLE.TEST  ', 'Alex Rivera'])(
     }
   },
 );
+
+test('docs mentioning a person say that the list is cut, also when the page looked for is not among them', async () => {
+  const person = {
+    userId: 'usr_alex',
+    displayName: 'Alex Rivera',
+    email: null,
+    mentionToken: '<@usr_alex>',
+  };
+  setBrowserBrainId('0a0b0c0d-0000-4000-8000-000000000001');
+  let mentioning = 51;
+  vi.stubGlobal('fetch', async () =>
+    Response.json({
+      items: Array.from({ length: mentioning }, (_, index) => ({
+        kind: 'document',
+        path: `week-${index}.md`,
+        title: `Week ${index}`,
+      })),
+    }),
+  );
+  const renderDocs = (filter: string) =>
+    renderWithI18n(
+      <Command label="Search" query="" onQueryChange={() => {}} resetHighlightKey="">
+        <CommandList>
+          <CommandPaletteMentionResults
+            query={`${person.displayName} ${filter}`}
+            picked={person}
+            onPickPerson={() => {}}
+            onOpenDoc={() => {}}
+          />
+        </CommandList>
+      </Command>,
+    );
+  const cut = page.getByText(
+    'This list can be incomplete, because a brain has more entries than one answer holds.',
+    { exact: true },
+  );
+  const noMatches = page.getByText('No matches.', { exact: true });
+
+  renderDocs('week-50');
+  await expect.element(noMatches).toBeVisible();
+  await expect.element(cut).toBeVisible();
+  cleanup();
+
+  renderDocs('');
+  await expect.element(page.getByRole('option')).toHaveLength(50);
+  await expect.element(cut).toBeInTheDocument();
+  cleanup();
+  queryClient.clear();
+
+  mentioning = 50;
+  renderDocs('week-50');
+  await expect.element(noMatches).toBeVisible();
+  expect(cut.query()).toBeNull();
+});

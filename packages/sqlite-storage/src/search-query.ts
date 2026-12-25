@@ -663,7 +663,7 @@ export function buildSearchQuery(
   ctes.push(`scored AS (SELECT *, lexical*1000+CASE WHEN chunk_id IS NULL THEN 0 WHEN EXISTS(SELECT 1 FROM doc_md_chunks b WHERE b.chunk_id=ranked.chunk_id AND (instr(b.md_text,${contiguous})>0 OR instr(b.overlap,${contiguous})>0)) THEN 2 ELSE 1 END AS score,
     ${categorySql} AS category FROM bounded AS ranked)`);
   ctes.push(`numbered AS (SELECT *,row_number() OVER (PARTITION BY kind,kind='folder' AND lexical=${NAMED_SKILL_FOLDER_SCORE} ORDER BY ${resultOrderSql}) AS kind_rank,
-    row_number() OVER (PARTITION BY category ORDER BY ${resultOrderSql}) AS category_rank FROM scored)`);
+    row_number() OVER (PARTITION BY category ORDER BY ${resultOrderSql}) AS category_rank,count(*) OVER () AS matched FROM scored)`);
   const limit = Number.isFinite(params.limit)
     ? Math.max(
         1,
@@ -678,7 +678,7 @@ export function buildSearchQuery(
   const term = searchSnippetTerm(params.query);
   const snippetTerm = bind(term ?? query);
   const sql = `${catalog},${ctes.join(',')} SELECT id,kind,
-      path||path_suffix AS result_path,title,
+      path||path_suffix AS result_path,title,matched,
       (SELECT CASE
         WHEN body_at>0 THEN substr(md_text,max(body_from,body_from+body_at-1-${SEARCH_EXCERPT_BEFORE}),${SEARCH_EXCERPT_LENGTH})
         WHEN overlap_at>0 THEN substr(overlap,max(1,overlap_at-${SEARCH_EXCERPT_BEFORE}),${SEARCH_EXCERPT_LENGTH})
@@ -707,6 +707,7 @@ export function buildSearchQuery(
 
 export interface SearchRun {
   readonly items: readonly SearchResultEntry[];
+  readonly truncated: boolean;
   readonly cost: SearchCost;
 }
 
@@ -715,6 +716,7 @@ interface SearchRow {
   kind: 'document' | 'folder' | 'asset';
   result_path: string;
   title: string;
+  matched: number;
   snippet: string | null;
 }
 
@@ -744,10 +746,11 @@ export function runSearchQuery(
         snippet: snippet || null,
       };
     }),
+    truncated: Number(page[0]?.matched ?? 0) > page.length,
     cost: query.cost,
   };
 }
 
 export function searchSuccess(run: SearchRun): SearchSuccess {
-  return { items: [...run.items] };
+  return { items: [...run.items], truncated: run.truncated };
 }

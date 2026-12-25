@@ -17,10 +17,12 @@ import {
   brainResultKey,
   mergeBrainResults,
   PALETTE_BRAINS_SEARCH_MAX_ROWS,
+  PALETTE_BRAINS_SEARCH_PER_BRAIN,
   type PaletteBrainResult,
   type PaletteSearchBrain,
 } from '@/components/command-palette-filters';
 import {
+  API_SEARCH_LIMIT,
   type BrainSearchEntry,
   SEARCH_REFUSAL_MESSAGE,
   type SearchRefusalHint,
@@ -122,9 +124,11 @@ export function CommandPaletteBrainResults({
 }) {
   const { t } = useLingui();
   const filters = brainSearch.filters;
+  const everyBrain = scopeName === null;
+  const searchLimit = everyBrain ? PALETTE_BRAINS_SEARCH_PER_BRAIN : API_SEARCH_LIMIT;
   const pagesQuery = (brainKey: string, enabled: boolean) =>
     filter === undefined || filters === undefined
-      ? paletteBrainSearchQuery(brainSearch, brainKey, query, enabled)
+      ? paletteBrainSearchQuery(brainSearch, brainKey, query, searchLimit, enabled)
       : paletteBrainFilterPagesQuery(filters, brainKey, filter, enabled);
   const searched = filter === undefined && query === '' ? [] : brains;
   const superseded = stale || closing;
@@ -148,7 +152,6 @@ export function CommandPaletteBrainResults({
     superseded,
   );
 
-  const everyBrain = scopeName === null;
   const subject =
     filter === undefined
       ? `search\n${query}`
@@ -185,6 +188,31 @@ export function CommandPaletteBrainResults({
     if (filter?.kind === 'tag') return t`No docs registered under #${tagDocsName}.`;
     if (filter?.kind === 'mention') return t`No docs mention ${name}.`;
     return t`No matches.`;
+  };
+  const listIsCut = rows.length < foundCount || (filter === undefined && truncated);
+  const oneBrainListsMore =
+    everyBrain &&
+    (rows.length < foundCount ||
+      answers.some(({ data }) => data?.truncated && data.entries.length >= searchLimit));
+  const capNotice = () => {
+    if (filter !== undefined)
+      return (
+        <Trans>
+          More pages match than this list shows. Remove the filter and pick one brain, or type more
+          specific words.
+        </Trans>
+      );
+    if (!oneBrainListsMore)
+      return <Trans>There are more matches than this list shows. Use more specific words.</Trans>;
+    return (
+      <Trans>
+        There are more matches than this list shows. Type{' '}
+        <code dir="ltr" translate="no">
+          {brainPrefix}
+        </code>{' '}
+        to search one brain, or use more specific words.
+      </Trans>
+    );
   };
   const statusLines = (): string[] => {
     if (!everyBrain && brains.length === 0)
@@ -260,25 +288,7 @@ export function CommandPaletteBrainResults({
 
   return (
     <>
-      {capNoticeSlot !== null && rows.length < foundCount
-        ? createPortal(
-            filter === undefined ? (
-              <Trans>
-                More pages match than this list shows. Type{' '}
-                <code dir="ltr" translate="no">
-                  {brainPrefix}
-                </code>{' '}
-                to search one brain, or use more specific words.
-              </Trans>
-            ) : (
-              <Trans>
-                More pages match than this list shows. Remove the filter and pick one brain, or type
-                more specific words.
-              </Trans>
-            ),
-            capNoticeSlot,
-          )
-        : null}
+      {listIsCut && capNoticeSlot !== null ? createPortal(capNotice(), capNoticeSlot) : null}
       {brainGroups.length > 0 ? (
         brainGroups.map(({ brain, results }) => (
           <CommandGroup

@@ -358,6 +358,33 @@ test('typing on keeps the found rows until the new answer replaces them, and a m
   expect(currentRoute()).toBe(route);
 });
 
+test('the palette says that there are more matches only while it lists an answer that the server cut', async () => {
+  const row = (path: string) => ({ kind: 'document', path, title: path });
+  const answers: Record<string, object> = {
+    cut: { items: [row('cut.md')], truncated: true },
+    whole: { items: [row('whole.md')], truncated: false },
+    earlier: { items: [row('earlier.md')] },
+  };
+  stubBrainSearch((_call, query) => Response.json(answers[query]));
+  const dialog = await typeInPalette('cut');
+  const listed = (path: string) => dialog.getByTestId(`command-palette-nav-file-${path}`);
+  const notice = dialog.getByText(
+    'There are more matches than this list shows. Use more specific words.',
+    { exact: true },
+  );
+
+  await expect.element(listed('cut.md')).toBeVisible();
+  await expect.element(notice).toBeVisible();
+  await userEvent.fill(dialog.getByRole('combobox'), 'whole');
+  await expect.element(listed('whole.md')).toBeVisible();
+  expect(notice.query()).toBeNull();
+  await userEvent.fill(dialog.getByRole('combobox'), 'cut');
+  await expect.element(notice).toBeVisible();
+  await userEvent.fill(dialog.getByRole('combobox'), 'earlier');
+  await expect.element(listed('earlier.md')).toBeVisible();
+  expect(notice.query()).toBeNull();
+});
+
 test('a file with a long extension keeps its whole row inside the palette', async () => {
   const path = 'boards/sync-plan.excalidraw';
   stubBrainSearch(() => Response.json({ items: [{ kind: 'asset', path, title: path }] }));

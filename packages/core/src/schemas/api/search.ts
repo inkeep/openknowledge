@@ -89,6 +89,11 @@ export type SearchResultEntry = z.infer<typeof SearchResultEntrySchema>;
 export const SearchSuccessSchema = z
   .object({
     items: z.array(SearchResultEntrySchema).meta({ description: ITEMS_DESCRIPTION }),
+    truncated: z.boolean().optional().meta({
+      'x-openknowledge-omitted-when': 'not_supported',
+      description:
+        'Whether more items match than `items` lists, because of `limit` or because `navigation` ranking caps some kinds of match. Omitted when the server doesn’t report it.',
+    }),
   })
   .loose();
 export type SearchSuccess = z.infer<typeof SearchSuccessSchema>;

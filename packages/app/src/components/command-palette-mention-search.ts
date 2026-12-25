@@ -7,7 +7,6 @@ import {
 import { MENTION_TRIGGER_CHARS } from '@/editor/mentions/mention-trigger-chars';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import {
-  type BrainSearchEntry,
   COMMAND_PALETTE_SEARCH_MAX_BRAIN_ID_POLLS,
   COMMAND_PALETTE_SEARCH_MAX_WARMING_POLLS,
   COMMAND_PALETTE_SEARCH_TIMEOUT_MS,
@@ -17,6 +16,7 @@ import {
   MENTION_PAGES_SEARCH,
   readMentionPages,
 } from './command-palette-search.ts';
+import type { PaletteBrainPages } from './palette-brain-switch.ts';
 
 export const MENTION_QUERY_PREFIX = '@';
 
@@ -124,7 +124,7 @@ function mentionSearchFailure(error: unknown, headerWaitMs: number | undefined):
 export async function fetchDocsMentioning(
   userId: string,
   signal: AbortSignal,
-): Promise<BrainSearchEntry[]> {
+): Promise<PaletteBrainPages> {
   let headerWaitMs: number | undefined;
   let answer: Awaited<ReturnType<typeof fetchBrainSearchEntries>>;
   try {
@@ -138,5 +138,5 @@ export async function fetchDocsMentioning(
   } catch (error) {
     throw mentionSearchFailure(error, headerWaitMs);
   }
-  return readMentionPages(answer).entries;
+  return readMentionPages(answer);
 }

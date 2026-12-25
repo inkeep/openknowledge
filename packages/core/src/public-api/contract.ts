@@ -1590,7 +1590,7 @@ const searchBrain = procedure(
     operationId: 'brains_search',
     summary: 'Search brain content',
     description:
-      'Searches documents, folders, and assets in a brain and returns ranked matches with IDs. Cloud search reflects edits within about a minute; 1- to 2-character CJK queries match document text at word starts only.',
+      'Searches documents, folders, and assets in a brain and returns ranked matches with IDs. Cloud search reflects edits within about a minute; 1- to 2-character CJK queries match document text at word starts only. If `truncated` is `true`, raise `limit`, set `ranking` to `relevance` or use more exact words to find the rest.',
   },
   {
     credentials: 'api-client',

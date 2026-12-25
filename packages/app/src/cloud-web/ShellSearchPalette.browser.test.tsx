@@ -16,7 +16,7 @@ test('typing finds a brain, Enter opens it, and picking a brain to search in sta
           current: null,
           brains,
           queryKey: (brainKey, query) => ['workspace search', brainKey, query],
-          search: () => Promise.resolve({ entries: [], pageFiles: [], rows: 0 }),
+          search: () => Promise.resolve({ entries: [], pageFiles: [], rows: 0, truncated: false }),
           open: () => {},
         },
       }}
@@ -67,7 +67,7 @@ async function openPaletteWithFilters() {
           current: null,
           brains,
           queryKey: (brainKey, query) => ['palette search', brainKey, query],
-          search: () => Promise.resolve({ entries: [], pageFiles: [], rows: 0 }),
+          search: () => Promise.resolve({ entries: [], pageFiles: [], rows: 0, truncated: false }),
           open: () => {},
           filters: {
             tags: unread('tags'),

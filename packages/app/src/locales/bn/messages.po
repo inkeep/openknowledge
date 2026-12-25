@@ -9530,9 +9530,6 @@ msgstr "“{label}” সম্পর্কে আরও তথ্য"
 msgid "More pages match than this list shows. Remove the filter and pick one brain, or type more specific words."
 msgstr "এই তালিকায় যা দেখানো হচ্ছে তার চেয়ে বেশি পৃষ্ঠা মিলেছে। ফিল্টারটি সরিয়ে একটি ব্রেইন বেছে নিন, অথবা আরও নির্দিষ্ট শব্দ লিখুন।"
 
-msgid "More pages match than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
-msgstr "এই তালিকায় যা দেখানো হচ্ছে তার চেয়ে বেশি পৃষ্ঠা মিলেছে। একটি ব্রেইনে খুঁজতে <0>{brainPrefix}</0> টাইপ করুন, অথবা আরও নির্দিষ্ট শব্দ ব্যবহার করুন।"
-
 msgid "More requests were blocked."
 msgstr "আরও অনুরোধ আটকে দেওয়া হয়েছে।"
 
@@ -16096,6 +16093,12 @@ msgstr "থিমের প্রাকদর্শন"
 
 msgid "themed preview"
 msgstr "থিমযুক্ত প্রাকদর্শন"
+
+msgid "There are more matches than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
+msgstr "এই তালিকায় যা দেখানো হচ্ছে তার চেয়ে বেশি মিল আছে। একটি ব্রেইনে খুঁজতে <0>{brainPrefix}</0> টাইপ করুন, অথবা আরও নির্দিষ্ট শব্দ ব্যবহার করুন।"
+
+msgid "There are more matches than this list shows. Use more specific words."
+msgstr "এই তালিকায় যা দেখানো হচ্ছে তার চেয়ে বেশি মিল আছে। আরও নির্দিষ্ট শব্দ ব্যবহার করুন।"
 
 msgid "There are no brains you can add people to."
 msgstr "এমন কোনো ব্রেইন নেই যেখানে আপনি লোক যোগ করতে পারেন।"

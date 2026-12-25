@@ -5,7 +5,7 @@ import {
   parseDocId,
   setRuntimeLoggerFactory,
 } from '@inkeep/openknowledge-server/storage-runtime';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { BrainDb, BrainTransaction } from './db/contract.ts';
 import { applyLocalBrainMigrations } from './db/migrate.ts';
@@ -146,13 +146,17 @@ async function job(doc: string): Promise<JobRow | undefined> {
   ).rows[0];
 }
 
-function search(query: string): Promise<SearchSuccess> {
+function search(
+  query: string,
+  options: Partial<Parameters<SearchProjection['buildSearchResponse']>[0]> = {},
+): Promise<SearchSuccess> {
   return new SearchProjection(db, BRAIN).buildSearchResponse({
     query,
     intent: 'full_text',
     ranking: undefined,
     scopes: undefined,
     limit: 20,
+    ...options,
   });
 }
 
@@ -426,6 +430,52 @@ test('body search answers substrings of three or more characters and two-charact
   expect(await paths('量子纠缠')).toEqual(['notes/Plan.md']);
   expect(await paths('子纠')).toEqual([]);
   expect(await paths('ob')).toEqual(['notes/Plan.md']);
+});
+
+describe('an answer says when it leaves matches out', () => {
+  beforeEach(async () => {
+    for (let index = 0; index < 21; index++)
+      await createDoc(`Page ${index}`, index < 6 ? 'quillfern marlstone' : 'quillfern');
+    await db.query(
+      `INSERT INTO folders (folder_id, brain_id, name)
+       SELECT 'sandpiper-'||value, ?, 'sandpiper-'||value FROM json_each('[1,2,3,4]')`,
+      [BRAIN],
+    );
+    await runDueJobs(new SearchProjection(db, BRAIN, { jobsPerAlarm: 32 }));
+  });
+
+  test.each([
+    { cut: 'by `limit`', query: 'quillfern', items: 20, truncated: true },
+    { cut: 'nowhere, at `limit`', query: 'quillfern', limit: 21, items: 21, truncated: false },
+    {
+      cut: 'by the cap on matches in page text',
+      query: 'quillfern',
+      limit: 50,
+      ranking: 'navigation' as const,
+      items: 6,
+      truncated: true,
+    },
+    {
+      cut: 'nowhere, at the cap on matches in page text',
+      query: 'marlstone',
+      ranking: 'navigation' as const,
+      items: 6,
+      truncated: false,
+    },
+    {
+      cut: 'by the cap on folders',
+      query: 'sandpiper',
+      intent: 'omnibar' as const,
+      items: 3,
+      truncated: true,
+    },
+    { cut: 'nowhere, with no match', query: 'nothinghere', items: 0, truncated: false },
+  ])('cut $cut', async ({ cut: _cut, query, items, truncated, ...options }) => {
+    const answer = await search(query, options);
+
+    expect(answer.items).toHaveLength(items);
+    expect(answer.truncated).toBe(truncated);
+  });
 });
 
 async function createSkillDoc(doc = parseDocId(randomUUID())): Promise<DocId> {

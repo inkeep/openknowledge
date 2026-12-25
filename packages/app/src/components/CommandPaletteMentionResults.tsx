@@ -3,6 +3,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { AtSign, FileText } from 'lucide-react';
 import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import { PickerStatus } from '@/components/CommandPaletteBrainFilterResults';
 import { pickedValueFilter } from '@/components/command-palette-filters';
 import {
   createMentionSearchRetry,
@@ -121,7 +122,7 @@ function MentionDocs({
   const name = person.displayName;
 
   const needle = filter.trim().toLowerCase();
-  const shownDocs = (docs.data ?? []).filter(
+  const shownDocs = (docs.data?.entries ?? []).filter(
     (doc) =>
       needle === '' ||
       (doc.title ?? doc.name).toLowerCase().includes(needle) ||
@@ -130,7 +131,7 @@ function MentionDocs({
   let status: ReactNode = null;
   if (docs.data === undefined) {
     status = docs.isError ? mentionDocsFailure(docs.error, t`Escape`) : <Trans>Loading docs</Trans>;
-  } else if (docs.data.length === 0) {
+  } else if (docs.data.entries.length === 0) {
     status = t`No docs mention ${name}.`;
   } else if (shownDocs.length === 0) {
     status = t`No matches.`;
@@ -154,6 +155,15 @@ function MentionDocs({
           </div>
         </CommandItem>
       ))}
+      <PickerStatus
+        lines={
+          docs.data?.truncated === true
+            ? [
+                t`This list can be incomplete, because a brain has more entries than one answer holds.`,
+              ]
+            : []
+        }
+      />
     </CommandGroup>
   );
 }

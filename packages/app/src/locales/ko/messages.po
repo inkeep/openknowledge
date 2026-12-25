@@ -9530,9 +9530,6 @@ msgstr "{label}에 대한 자세한 정보"
 msgid "More pages match than this list shows. Remove the filter and pick one brain, or type more specific words."
 msgstr "이 목록에 표시된 것보다 더 많은 페이지가 일치합니다. 필터를 제거하고 브레인 하나를 선택하거나 더 구체적인 단어를 입력하세요."
 
-msgid "More pages match than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
-msgstr "이 목록에 표시된 것보다 더 많은 페이지가 일치합니다. <0>{brainPrefix}</0>을 입력해 브레인 하나에서 검색하거나 더 구체적인 단어를 사용하세요."
-
 msgid "More requests were blocked."
 msgstr "더 많은 요청이 차단되었습니다."
 
@@ -16096,6 +16093,12 @@ msgstr "테마 미리보기"
 
 msgid "themed preview"
 msgstr "테마 적용 미리보기"
+
+msgid "There are more matches than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
+msgstr "이 목록에 표시된 것보다 일치하는 항목이 더 많습니다. <0>{brainPrefix}</0>을 입력해 브레인 하나에서 검색하거나 더 구체적인 단어를 사용하세요."
+
+msgid "There are more matches than this list shows. Use more specific words."
+msgstr "이 목록에 표시된 것보다 일치하는 항목이 더 많습니다. 더 구체적인 단어를 사용하세요."
 
 msgid "There are no brains you can add people to."
 msgstr "사람을 추가할 수 있는 브레인이 없습니다."

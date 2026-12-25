@@ -59436,7 +59436,7 @@
       "query": {
         "operationId": "brains_search",
         "summary": "Search brain content",
-        "description": "Searches documents, folders, and assets in a brain and returns ranked matches with IDs. Cloud search reflects edits within about a minute; 1- to 2-character CJK queries match document text at word starts only.\n\nDefault order: best match first, then equal matches by `path` ascending, then by `id` ascending. Keep the order the server returns; do not sort it again.\n\n### Required permissions\n\nCloud requests require `can_view` on the brain. Local requests need no credentials.",
+        "description": "Searches documents, folders, and assets in a brain and returns ranked matches with IDs. Cloud search reflects edits within about a minute; 1- to 2-character CJK queries match document text at word starts only. If `truncated` is `true`, raise `limit`, set `ranking` to `relevance` or use more exact words to find the rest.\n\nDefault order: best match first, then equal matches by `path` ascending, then by `id` ascending. Keep the order the server returns; do not sort it again.\n\n### Required permissions\n\nCloud requests require `can_view` on the brain. Local requests need no credentials.",
         "tags": ["search"],
         "parameters": [
           {
@@ -59472,6 +59472,11 @@
                         "$ref": "#/components/schemas/SearchItem"
                       },
                       "description": "Matches ranked from highest to lowest."
+                    },
+                    "truncated": {
+                      "x-openknowledge-omitted-when": "not_supported",
+                      "description": "Whether more items match than `items` lists, because of `limit` or because `navigation` ranking caps some kinds of match. Omitted when the server doesn’t report it.",
+                      "type": "boolean"
                     }
                   },
                   "required": ["items"],
@@ -59490,7 +59495,8 @@
                           "title": "Getting started",
                           "snippet": "Getting started Ask for access in #it-help, then read the guides/release-process page."
                         }
-                      ]
+                      ],
+                      "truncated": false
                     }
                   }
                 }

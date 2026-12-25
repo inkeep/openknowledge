@@ -143,7 +143,7 @@ async function readBrain<Answer>(
 }
 
 function searchPages(answer: BrainSearchFetchResult): PaletteBrainPages {
-  return { entries: answer.entries, truncated: false };
+  return { entries: answer.entries, truncated: answer.truncated };
 }
 
 function waitRetryDelay(failureCount: number, error: unknown): number {
@@ -193,12 +193,13 @@ export function paletteBrainSearchQuery(
   brainSearch: PaletteBrainSearch,
   brainKey: string,
   query: string,
+  limit: number,
   enabled: boolean,
 ) {
   return brainReadQuery(
     brainKey,
-    brainSearch.queryKey(brainKey, query),
-    async (signal) => searchPages(await brainSearch.search(brainKey, query, signal)),
+    brainSearch.queryKey(brainKey, query, limit),
+    async (signal) => searchPages(await brainSearch.search(brainKey, query, limit, signal)),
     enabled,
   );
 }

@@ -28,7 +28,7 @@ Use the listing even if the tool description names a brain. The description can 
 | Task | Tool |
 | --- | --- |
 | [Read, write or move files](#files-in-cloud-brains) | `exec` |
-| [Find pages](#search-refusals) or [check backlinks](#link-reads) | `search`, `links` |
+| [Find pages](#search-answers) or [check backlinks](#link-reads) | `search`, `links` |
 | [Edit frontmatter](#change-page-properties) or [discuss a page](#comments) | `properties`, `comments` |
 | [Upload or download a file](#upload-and-read-files-in-cloud-brains) | `upload`, `read_asset` |
 | [Restore a version](#version-history) or [recover a deletion](#trash) | `versions`, `trash` |
@@ -296,9 +296,13 @@ Cloud keeps deleted items for seven days. A local folder brain keeps them for 30
 | `document-not-available`, `history-unavailable` | Wait and retry with the same IDs. |
 | `version-unreadable`, `gone` | Choose a version whose content is still available. |
 
+### Search answers
+
+Use `search` to [find pages and files](./agentic-search.mdx). If the answer has `truncated: true`, more files match than it lists. Raise `limit` up to 100 (with `navigation` ranking, also set `ranking` to `relevance`), use more exact words, or list every page whose text has the word with `exec` and `grep -ril "word" .`.
+
 ### Search refusals
 
-Use `search` to [find pages and files](./agentic-search.mdx). In a cloud brain, follow `error.code` if the index can't answer.
+In a cloud brain, follow `error.code` if the index can't answer.
 
 | Code | Next step |
 | --- | --- |

@@ -1,4 +1,5 @@
 import { commentMentionToken } from '@inkeep/openknowledge-core/comments-api';
+import { DEFAULT_BODY_RESULT_CAP } from '@inkeep/openknowledge-core/search/brain-search';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
@@ -213,23 +214,71 @@ test('By mention and By tag on Home read every brain, and Backspace and undo tak
   await shownAt('/acme/handbook/~/Roadmap.md');
 });
 
+function quarterly(name: string, pages: number): Brain {
+  return brain(
+    name,
+    Object.fromEntries(Array.from({ length: pages }, (_, index) => [`Quarterly ${index}.md`, {}])),
+  );
+}
+
+test('a search from Home says when a brain has more, and picking that brain lists as many as an open brain does', async () => {
+  await openAt('/acme', [quarterly('Alps', 60), quarterly('Baltic', 20)]);
+  const { dialog, input } = await openSearch('Search');
+  const rows = dialog.getByRole('option');
+  const notice = dialog.getByText('There are more matches than this list shows.', { exact: false });
+  const searchIn = async (name: string) => {
+    await dialog.getByRole('button', { name: 'In a brain' }).click();
+    await dialog.getByRole('option', { name: new RegExp(`${name}$`) }).click();
+    await input.fill('Quarterly');
+  };
+
+  await input.fill('Quarterly');
+  await expect.element(rows).toHaveLength(2 * PALETTE_BRAINS_SEARCH_PER_BRAIN);
+  await expect.element(notice).toMatchTextContent('Type in: to search one brain');
+
+  await searchIn('Alps');
+  await expect.element(rows).toHaveLength(50);
+  await expect
+    .element(notice)
+    .toHaveTextContent('There are more matches than this list shows. Use more specific words.');
+
+  await searchIn('Baltic');
+  await expect.element(rows).toHaveLength(20);
+  expect(notice.query()).toBeNull();
+});
+
+test('a search of every brain does not advise to pick one when that would list the same pages', async () => {
+  const pages = Array.from({ length: 9 }, (_, index) => [
+    `Page ${index}.md`,
+    { text: 'quarterly' },
+  ]);
+  await openAt('/acme', [
+    brain('Alps', Object.fromEntries(pages)),
+    quarterly('Baltic', PALETTE_BRAINS_SEARCH_PER_BRAIN),
+  ]);
+  const { dialog, input, note } = await openSearch('Search');
+
+  await input.fill('quarterly');
+  await expect
+    .element(dialog.getByRole('option'))
+    .toHaveLength(DEFAULT_BODY_RESULT_CAP + PALETTE_BRAINS_SEARCH_PER_BRAIN);
+  await expect
+    .element(note('There are more matches than this list shows. Use more specific words.'))
+    .toBeVisible();
+});
+
 test('a search of every brain that matches more pages than it lists says so above them, also while another brain still searches', async () => {
-  const quarterly = (name: string) =>
-    brain(
-      name,
-      Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`Quarterly ${index}.md`, {}])),
-    );
   const slow = brain('Archive', {});
   const { fake } = await openAt('/acme', [
     slow,
-    ...['Alps', 'Baltic', 'Celtic', 'Danube', 'Etna', 'Fjord'].map(quarterly),
+    ...['Alps', 'Baltic', 'Celtic', 'Danube', 'Etna', 'Fjord'].map((name) => quarterly(name, 7)),
   ]);
   const answer = fake.hold('brains.search', {
     only: ({ params }) => params.brainId === slow.seed.brainId,
   });
   const { dialog, input, note } = await openSearch('Search');
   const rows = dialog.getByRole('option');
-  const notice = dialog.getByText('More pages match than this list shows.', { exact: false });
+  const notice = dialog.getByText('There are more matches than this list shows.', { exact: false });
 
   await input.fill('Quarterly');
   await expect.element(notice).toBeInViewport({ ratio: 1 });

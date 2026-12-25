@@ -9530,9 +9530,6 @@ msgstr "Informasi selengkapnya tentang {label}"
 msgid "More pages match than this list shows. Remove the filter and pick one brain, or type more specific words."
 msgstr "Lebih banyak halaman yang cocok daripada yang ditampilkan daftar ini. Hapus filter dan pilih satu brain, atau ketik kata yang lebih spesifik."
 
-msgid "More pages match than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
-msgstr "Halaman yang cocok lebih banyak daripada yang ditampilkan daftar ini. Ketik <0>{brainPrefix}</0> untuk mencari di satu otak, atau gunakan kata yang lebih spesifik."
-
 msgid "More requests were blocked."
 msgstr "Lebih banyak permintaan diblokir."
 
@@ -16096,6 +16093,12 @@ msgstr "Pratinjau tema"
 
 msgid "themed preview"
 msgstr "pratinjau bertema"
+
+msgid "There are more matches than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
+msgstr "Kecocokan lebih banyak daripada yang ditampilkan daftar ini. Ketik <0>{brainPrefix}</0> untuk mencari di satu otak, atau gunakan kata yang lebih spesifik."
+
+msgid "There are more matches than this list shows. Use more specific words."
+msgstr "Kecocokan lebih banyak daripada yang ditampilkan daftar ini. Gunakan kata yang lebih spesifik."
 
 msgid "There are no brains you can add people to."
 msgstr "Tidak ada otak tempat Anda dapat menambahkan orang."

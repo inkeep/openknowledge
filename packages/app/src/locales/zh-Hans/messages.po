@@ -9530,9 +9530,6 @@ msgstr "关于“{label}”的更多信息"
 msgid "More pages match than this list shows. Remove the filter and pick one brain, or type more specific words."
 msgstr "匹配的页面多于此列表显示的数量。请移除筛选器并选择一个大脑，或输入更具体的词语。"
 
-msgid "More pages match than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
-msgstr "匹配的页面比此列表显示的多。输入 <0>{brainPrefix}</0> 以搜索单个大脑，或使用更具体的词。"
-
 msgid "More requests were blocked."
 msgstr "还有更多请求被拦截。"
 
@@ -16096,6 +16093,12 @@ msgstr "主题预览"
 
 msgid "themed preview"
 msgstr "带主题的预览"
+
+msgid "There are more matches than this list shows. Type <0>{brainPrefix}</0> to search one brain, or use more specific words."
+msgstr "匹配项比此列表显示的多。输入 <0>{brainPrefix}</0> 以搜索单个大脑，或使用更具体的词。"
+
+msgid "There are more matches than this list shows. Use more specific words."
+msgstr "匹配项比此列表显示的多。请使用更具体的词。"
 
 msgid "There are no brains you can add people to."
 msgstr "没有你可以添加人员的大脑。"

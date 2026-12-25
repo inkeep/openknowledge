@@ -172,7 +172,7 @@ export const TOOL_TABLE = [
     scope: 'brains',
     resource: ['search'],
     description:
-      "OpenKnowledge search: ranked full-text search across a brain's documents, folders and assets, returning matching excerpts. Use it when the user mentions their notes, docs, runbooks or knowledge base and you don't know which file covers a topic; files in your working folder are not OpenKnowledge unless they belong to a brain: `get` in `brains` shows a local brain's `folder`. For an exact string in files you already know, use `exec` with `grep`. Cloud results can lag a save by about a minute.",
+      "OpenKnowledge search: ranked full-text search across a brain's documents, folders and assets, returning matching excerpts. Use it when the user mentions their notes, docs, runbooks or knowledge base and you don't know which file covers a topic; files in your working folder are not OpenKnowledge unless they belong to a brain: `get` in `brains` shows a local brain's `folder`. For an exact string in files you already know, use `exec` with `grep`. When `truncated` is true, more files match than the answer lists: raise `limit` up to 100, use more exact words, or list every page whose text has the word with `exec` and `grep -ril \"word\" .`. Cloud results can lag a save by about a minute.",
     projectSkills: true,
     projectHost: {},
   },

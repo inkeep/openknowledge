@@ -693,6 +693,7 @@ describe('fetchBrainSearchEntries', () => {
       entries: [],
       pageFiles: [],
       rows: 0,
+      truncated: false,
     });
     expect(sent).toEqual([]);
   });
