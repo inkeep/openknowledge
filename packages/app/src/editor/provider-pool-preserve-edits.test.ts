@@ -6,6 +6,7 @@ import {
   type onOutgoingMessageParameters,
 } from '@hocuspocus/provider';
 import { LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
+import { createMemoryHistory } from '@tanstack/react-router';
 import { createDecoder, readVarString, readVarUint } from 'lib0/decoding';
 import {
   createEncoder,
@@ -3662,6 +3663,7 @@ async function deviceHomeReplayPage(
   const location = { pathname: brainPath };
   function homeAction(beforeLeave: () => void | Promise<void> = () => opened.acknowledgeUpdates()) {
     const router = {
+      history: createMemoryHistory({ initialEntries: [location.pathname] }),
       state: { location },
       navigate: async ({ to }) => {
         expect(to).toBe('/this-device/');
@@ -3669,7 +3671,11 @@ async function deviceHomeReplayPage(
         location.pathname = '/this-device/';
         opened.leave();
       },
-    } satisfies { state: { location: typeof location }; navigate: ShellRouter['navigate'] };
+    } satisfies {
+      history: ShellRouter['history'];
+      state: { location: typeof location };
+      navigate: ShellRouter['navigate'];
+    };
     return () => goToThisComputerHome(router as ShellRouter);
   }
   return {
@@ -7136,6 +7142,7 @@ for (const newlyOpened of [false, true]) {
       }),
     );
     const router = {
+      history: createMemoryHistory({ initialEntries: [location.pathname] }),
       state: { location },
       navigate: async ({ to }) => {
         expect(to).toBe('/this-device/');
@@ -7143,7 +7150,11 @@ for (const newlyOpened of [false, true]) {
         page.pool.session.dispose();
         page.pool.dispose();
       },
-    } satisfies { state: { location: typeof location }; navigate: ShellRouter['navigate'] };
+    } satisfies {
+      history: ShellRouter['history'];
+      state: { location: typeof location };
+      navigate: ShellRouter['navigate'];
+    };
     const home = goToThisComputerHome(router as ShellRouter);
     await retryStarted.promise;
     expect(editorSaved).toBe(true);

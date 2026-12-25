@@ -238,11 +238,7 @@ function beginAttempt(router: CloudWebRouter): SwitchAttempt {
   noteNavigationStart();
   if (!hasReachedDeviceHome(latestAttempt.lifetime.signal)) latestAttempt.lifetime.abort();
   latestAttempt = { id: latestAttempt.id + 1, lifetime: new AbortController() };
-  const address = router.state.location.pathname;
-  const attempt = {
-    ...latestAttempt,
-    addressSuperseded: () => router.state.location.pathname !== address,
-  };
+  const attempt = { ...latestAttempt, addressSuperseded: watchForLaterPage(router) };
   dispatch({ kind: 'attempt-began', attempt: attempt.id });
   return attempt;
 }
@@ -356,27 +352,47 @@ export interface NavigationOrder {
 }
 
 // precedent #project-scope-as-one-unit app-wide: the browser history timeline spans project switches.
-const traversalByHistory = new WeakMap<CloudWebRouter['history'], { count: number }>();
+const traversalByHistory = new WeakMap<
+  CloudWebRouter['history'],
+  { count: number; toAnotherPage: number }
+>();
 
-function watchForLaterTraversal(history: CloudWebRouter['history']): () => boolean {
+function watchForLaterTraversal(
+  history: CloudWebRouter['history'],
+  counted: 'count' | 'toAnotherPage' = 'count',
+): () => boolean {
   let traversal = traversalByHistory.get(history);
   if (traversal === undefined) {
-    const counter = { count: 0 };
+    const counter = { count: 0, toAnotherPage: 0 };
     let lastIndex: number | undefined = history.location.state.__TSR_index;
+    let lastPathname = history.location.pathname;
     history.subscribe(({ action, location }) => {
       const index = location.state.__TSR_index;
       if (action.type === 'REPLACE' && index !== undefined) return;
       const moved = index !== lastIndex;
+      const samePage = location.pathname === lastPathname;
       lastIndex = index;
+      lastPathname = location.pathname;
       if (!moved || action.type === 'PUSH' || action.type === 'REPLACE') return;
       counter.count += 1;
+      if (!samePage) counter.toAnotherPage += 1;
       forgetAutomaticSelections();
     });
     traversalByHistory.set(history, counter);
     traversal = counter;
   }
-  const countAtStart = traversal.count;
-  return () => traversal.count !== countAtStart;
+  const atStart = traversal[counted];
+  return () => traversal[counted] !== atStart;
+}
+
+function watchForLaterPage(router: CloudWebRouter): () => boolean {
+  const address = router.state.location.pathname;
+  const shown = router.history.location;
+  const readerTraversed = watchForLaterTraversal(router.history, 'toAnotherPage');
+  return () =>
+    readerTraversed() ||
+    (router.state.location.pathname !== address &&
+      !wasAutomaticDocumentSelection(shown, router.history.location));
 }
 
 function noteNavigationStart(): number {
@@ -421,15 +437,13 @@ export function takePlaceInNavigationOrder(router: CloudWebRouter): NavigationOr
       readerTraversed() ||
       (settled && readerChangedAddress(shown, router.history.location)),
     attempt: () => {
-      const address = router.state.location.pathname;
+      const laterPageShown = watchForLaterPage(router);
       return {
         id: began.id,
         lifetime: began.lifetime,
         addressSuperseded: () =>
           readerTraversed() ||
-          (settled
-            ? readerChangedAddress(shown, router.history.location)
-            : router.state.location.pathname !== address),
+          (settled ? readerChangedAddress(shown, router.history.location) : laterPageShown()),
       };
     },
   };

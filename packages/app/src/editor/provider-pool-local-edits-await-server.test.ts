@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { bindFrontmatterDoc } from '@inkeep/openknowledge-core';
+import { createMemoryHistory } from '@tanstack/react-router';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
@@ -500,7 +501,11 @@ test('a first property requested during Home waits for the saved deletion to rea
         await release.promise;
         return row;
       });
-    const router = { state: { location: { pathname: brainPath } }, navigate: async () => {} };
+    const router = {
+      history: createMemoryHistory({ initialEntries: [brainPath] }),
+      state: { location: { pathname: brainPath } },
+      navigate: async () => {},
+    };
     const home = goToThisComputerHome(router as ShellRouter);
     const atDispatch: (string | undefined)[] = [];
     const readDeadline = new AbortController();

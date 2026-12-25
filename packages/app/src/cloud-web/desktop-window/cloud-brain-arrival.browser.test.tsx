@@ -22,6 +22,7 @@ import {
 import { pushRoute } from '@/lib/app-route';
 import { resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
+import { cloudWorkspaceListAnswer } from '@/lib/data/clients/cloud-answers.test-helper';
 import { clients } from '@/lib/data/clients/installed-clients';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
@@ -32,7 +33,9 @@ import { pageExtensionOf } from '@/lib/listed-entry';
 import { recheckReleaseFloorAfterUnreadableAnswer } from '@/lib/release-floor-recheck';
 import { documentItem, filesAnswer } from '@/test-utils/file-items.test-helper';
 import { withCleanup } from '../../../tests/with-cleanup.test-helper';
-import { takePlaceInNavigationOrder } from '../brain-switch';
+import { closeBrainSettings, openBrainSettingsSection } from '../brain-settings-navigation';
+import { type NavigationOrder, openShellPage, takePlaceInNavigationOrder } from '../brain-switch';
+import type { ShellRouter } from '../router';
 import { shellQueries } from '../shell-data';
 import {
   answerDesktopAccount,
@@ -640,6 +643,7 @@ test('a target naming no destination in the Cloud brain a window shows at a docu
 
 async function openDuringInitialSelection(
   selection: 'saved-page' | 'readme' | 'removed-attachment' | 'remapped-document' = 'saved-page',
+  whileOpening: (router: ShellRouter) => void = () => {},
 ) {
   retryReadsAtOnce();
   const { id: userId } = SETTINGS_API_ACCOUNT;
@@ -761,6 +765,9 @@ async function openDuringInitialSelection(
         brainId: BRAIN_ID,
         lastOpenedAt: '2026-11-17T12:00:00Z',
       }));
+      endpoint.answerCloud('workspaces.list', () =>
+        cloudWorkspaceListAnswer([{ workspaceId: 'wsp_acme', alias: 'acme' }]),
+      );
       endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
       const documentPaths = [
         selection === 'readme' ? 'README.md' : 'before-kill.md',
@@ -805,6 +812,7 @@ async function openDuringInitialSelection(
       endpoint.answerRelay((relay) => relay.join());
     },
   });
+  whileOpening(desktop.router);
   await desktop.shownAt('/acme/team-plans/');
   await expect.poll(() => bootstrapAsked).toBe(true);
   teamPlansReadable(desktop.endpoint, async () => {
@@ -1057,4 +1065,144 @@ test('a Cloud link survives automatic reconciliation at the same visible address
   });
 
   expect(globalThis.window.location.pathname).toBe('/acme/team-plans/~/plans/q4%20review.md');
+});
+
+function holdBrainSave() {
+  const saved = Promise.withResolvers<void>();
+  let saving = false;
+  onTestFinished(
+    registerBrainSessionRecovery({
+      save: () => {
+        saving = true;
+        return saved.promise;
+      },
+      resume: () => {},
+    }),
+  );
+  onTestFinished(() => saved.resolve());
+  return {
+    asked: () => expect.poll(() => saving).toBe(true),
+    finish: () => saved.resolve(),
+  };
+}
+
+test.each([
+  { opened: 'the previous tab', selection: 'saved-page', first: 'before-kill.md' },
+  { opened: 'its README', selection: 'readme', first: 'README.md' },
+] as const)(
+  'a click on Home goes Home when the brain opens $opened by itself before its work is saved',
+  async ({ selection, first }) => {
+    const { innerWidth: width, innerHeight: height } = globalThis.window;
+    onTestFinished(() => page.viewport(width, height));
+    await page.viewport(1600, 900);
+    const start = await openDuringInitialSelection(selection);
+    const save = holdBrainSave();
+    await page.getByRole('link', { name: 'Home', exact: true }).click();
+    await save.asked();
+
+    start.noteLookup();
+    start.releaseLookup();
+    await start.allowInitialSelection();
+    await start.desktop.shownAt(`/acme/team-plans/~/${first}`);
+    save.finish();
+
+    await start.desktop.shownAt('/acme');
+  },
+);
+
+async function goHomeDuringInitialSelection(
+  whileSaving: (start: Awaited<ReturnType<typeof openDuringInitialSelection>>) => Promise<void>,
+  {
+    beforeLeaving = async () => {},
+    chosenWhileOpening = false,
+  }: { beforeLeaving?: typeof whileSaving; chosenWhileOpening?: boolean } = {},
+) {
+  let order: NavigationOrder | undefined;
+  const start = await openDuringInitialSelection('saved-page', (router) => {
+    if (!chosenWhileOpening) return;
+    expect(router.state.resolvedLocation?.pathname).not.toBe(router.state.location.pathname);
+    order = takePlaceInNavigationOrder(router);
+  });
+  await beforeLeaving(start);
+  const save = holdBrainSave();
+  const { router } = start.desktop;
+  const leaving = openShellPage(
+    router,
+    {
+      name: 'Acme',
+      arrivalPath: '/acme',
+      focus: 'stay',
+      navigate: () => router.navigate({ to: '/$workspace', params: { workspace: 'acme' } }),
+    },
+    order?.attempt(),
+  );
+  await save.asked();
+  start.noteLookup();
+  start.releaseLookup();
+  await withCleanup(
+    () => whileSaving(start),
+    [
+      async () => {
+        save.finish();
+        await leaving;
+      },
+    ],
+  );
+  return start;
+}
+
+async function showPreviousTab(
+  start: Awaited<ReturnType<typeof openDuringInitialSelection>>,
+): Promise<void> {
+  await start.allowInitialSelection();
+  await start.desktop.shownAt('/acme/team-plans/~/before-kill.md');
+}
+
+test('a page chosen before the brain had loaded opens when the brain opens the previous tab by itself', async () => {
+  const start = await goHomeDuringInitialSelection(showPreviousTab, { chosenWhileOpening: true });
+
+  await start.desktop.shownAt('/acme');
+});
+
+test('Back after the brain opened the previous tab by itself wins over an earlier click on Home', async () => {
+  await goHomeDuringInitialSelection(async (start) => {
+    await showPreviousTab(start);
+    start.desktop.router.history.back();
+    await start.desktop.shownAt('/acme/team-plans/');
+  });
+
+  expect(globalThis.window.location.pathname).toBe('/acme/team-plans/');
+});
+
+test('a page the reader opens after the brain opened the previous tab by itself wins over an earlier click on Home', async () => {
+  await goHomeDuringInitialSelection(async (start) => {
+    await showPreviousTab(start);
+    pushRoute('#/plans/q4%20review.md');
+    await start.desktop.shownAt('/acme/team-plans/~/plans/q4 review.md');
+  });
+
+  expect(globalThis.window.location.pathname).toBe('/acme/team-plans/~/plans/q4%20review.md');
+});
+
+test('a page the reader opens while the brain still loads wins over an earlier click on Home', async () => {
+  await goHomeDuringInitialSelection(async (start) => {
+    pushRoute('#/plans/q4%20review.md');
+    await start.desktop.shownAt('/acme/team-plans/~/plans/q4 review.md');
+    await start.allowInitialSelection();
+    await expect.element(page.getByRole('button', { name: 'Close before-kill.md' })).toBeVisible();
+  });
+
+  expect(globalThis.window.location.pathname).toBe('/acme/team-plans/~/plans/q4%20review.md');
+});
+
+test('closing the brain settings during the save leaves an earlier click on Home in force', async () => {
+  const start = await goHomeDuringInitialSelection(
+    async ({ desktop }) => {
+      closeBrainSettings(desktop.router, '/acme/team-plans');
+      await expect.poll(() => globalThis.window.location.search).toBe('');
+    },
+    { beforeLeaving: ({ desktop }) => openBrainSettingsSection(desktop.router, 'general') },
+  );
+
+  await start.desktop.shownAt('/acme');
 });

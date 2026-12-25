@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type HocuspocusProvider, MessageType } from '@hocuspocus/provider';
+import { createMemoryHistory } from '@tanstack/react-router';
 import { forceCloseDatabase } from 'fake-indexeddb';
 import {
   createEncoder,
@@ -592,6 +593,7 @@ async function goToThisComputerHomeFrom(
     }),
   );
   const router = {
+    history: createMemoryHistory({ initialEntries: [brainPath] }),
     state: { location },
     navigate: async ({ to }) => {
       expect(to).toBe('/this-device/');
@@ -600,7 +602,11 @@ async function goToThisComputerHomeFrom(
       page.pool.session.dispose();
       page.pool.dispose();
     },
-  } satisfies { state: { location: typeof location }; navigate: ShellRouter['navigate'] };
+  } satisfies {
+    history: ShellRouter['history'];
+    state: { location: typeof location };
+    navigate: ShellRouter['navigate'];
+  };
   await goToThisComputerHome(router as ShellRouter);
   return location;
 }
