@@ -6,6 +6,7 @@ import {
   tracedMkdir,
   tracedRename,
   tracedRmdirSync,
+  tracedUnlinkSync,
 } from '@inkeep/openknowledge-server';
 import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/brain-storage';
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
@@ -161,6 +162,24 @@ function cannotLookAt(error: unknown, relPath: string): boolean {
     (error as NodeJS.ErrnoException).syscall === 'lstat' &&
     unreadableCode(error, relPath) !== undefined
   );
+}
+
+const MAC_FOLDER_ICON_FILE = 'Icon\r';
+
+function holdsOnlyFolderIcon(folder: string): boolean {
+  const [entry, ...others] = readdirSync(folder, { withFileTypes: true });
+  return others.length === 0 && entry?.name === MAC_FOLDER_ICON_FILE && entry.isFile();
+}
+
+function removeEmptiedFolder(folder: string): void {
+  try {
+    tracedRmdirSync(folder);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY' || !holdsOnlyFolderIcon(folder))
+      throw error;
+    tracedUnlinkSync(join(folder, MAC_FOLDER_ICON_FILE));
+    tracedRmdirSync(folder);
+  }
 }
 
 function folderIdentityAt(root: string, path: string): FolderIdentity | undefined {
@@ -858,7 +877,7 @@ export class LocalFolderProjector {
             throw new Error('Deleted folder changed during publication');
           if (!reclaimed) {
             try {
-              tracedRmdirSync(target);
+              removeEmptiedFolder(target);
             } catch (error) {
               if ((error as NodeJS.ErrnoException).code === 'ENOTEMPTY') continue;
               const failed = await this.failures.record(mapping.folder_id, mapping.rel_path, error);

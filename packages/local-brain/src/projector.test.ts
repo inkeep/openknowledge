@@ -388,6 +388,37 @@ test('folder deletion refuses to erase untracked files or a replacement director
   expect(readFileSync(join(folder, 'moved-by-user/external.bin'), 'utf8')).toBe('retained bytes');
 });
 
+test.skipIf(process.platform === 'win32')(
+  'folder deletion takes the macOS icon file with the folder only when nothing else is in it',
+  async () => {
+    const remove = async (name: string, files: readonly string[]) => {
+      const folderId = randomUUID();
+      await db.query('INSERT INTO folders(folder_id, brain_id, name) VALUES (?, ?, ?)', [
+        folderId,
+        brain,
+        name,
+      ]);
+      await projector.drain();
+      for (const file of files) writeFileSync(join(folder, name, file), file);
+      await db.query('UPDATE folders SET deleted_at = 1 WHERE folder_id = ?', [folderId]);
+      expect(await projector.drain()).toEqual({ settled: 0, conflicts: [] });
+    };
+
+    await remove('iconed', ['Icon\r']);
+    await remove('used', ['Icon\r', 'mine.bin']);
+    await remove('named', ['Icon']);
+
+    expect(existsSync(join(folder, 'iconed'))).toBe(false);
+    expect(readdirSync(join(folder, 'used')).sort()).toEqual(['Icon\r', 'mine.bin']);
+    expect(readdirSync(join(folder, 'named'))).toEqual(['Icon']);
+    expect(
+      (await db.query<{ rel_path: string }>('SELECT rel_path FROM local_projected_folders')).rows
+        .map(({ rel_path }) => rel_path)
+        .sort(),
+    ).toEqual(['named', 'used']);
+  },
+);
+
 test('a deleted folder whose path a new folder already reclaimed keeps its directory', async () => {
   const deletedId = randomUUID();
   const reclaimingId = randomUUID();

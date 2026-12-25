@@ -522,10 +522,18 @@ describe('lane routing symmetry between the watcher and the walk', () => {
   });
 
   test('the walk calls a folder empty when it holds nothing but system files, never when it holds a folder, a withheld file or anything it could not read', async () => {
-    for (const dir of ['bare', 'finder', 'nest/inner', 'ignored-only/node_modules', 'locked'])
+    for (const dir of [
+      'bare',
+      'finder',
+      'iconed',
+      'nest/inner',
+      'ignored-only/node_modules',
+      'locked',
+    ])
       mkdirSync(join(folder, dir), { recursive: true });
     for (const file of ['finder/.DS_Store', 'finder/desktop.ini'])
       writeFileSync(join(folder, file), '');
+    if (process.platform !== 'win32') writeFileSync(join(folder, 'iconed/Icon\r'), '');
     mkdirSync(join(folder, 'withheld'));
     writeFileSync(join(folder, 'withheld/id_rsa'), 'synthetic');
 
@@ -535,10 +543,11 @@ describe('lane routing symmetry between the watcher and the walk', () => {
       return readdir(absDir, { withFileTypes: true });
     });
 
-    expect(walk.emptyFolders).toEqual(['bare', 'finder', 'nest/inner']);
+    expect(walk.emptyFolders).toEqual(['bare', 'finder', 'iconed', 'nest/inner']);
     expect(walk.folders).toEqual([
       'bare',
       'finder',
+      'iconed',
       'ignored-only',
       'nest',
       'nest/inner',
