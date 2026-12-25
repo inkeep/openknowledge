@@ -38,7 +38,6 @@ export const okVitestBase = {
     env: { DO_NOT_TRACK: '1' },
     // UPSTREAM(nodejs/node#66366, nodejs/node#66376): Node 24's V8 can free a WebAssembly import wrapper twice when a worker thread tiers it up while wasm code GC frees it, aborting the fork; remove once the Node pin carries that backport or moves to 26.
     execArgv: ['--no-wasm-code-gc'],
-    clearMocks: false,
     expect: { requireAssertions: true },
     tags: [
       {

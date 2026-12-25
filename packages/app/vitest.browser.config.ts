@@ -140,7 +140,6 @@ const browserOptions = {
     hookTimeout: okVitestBase.test.hookTimeout,
     fsModuleCache: okVitestBase.test.fsModuleCache,
     env: okVitestBase.test.env,
-    clearMocks: okVitestBase.test.clearMocks,
     expect: okVitestBase.test.expect,
     tags: okVitestBase.test.tags,
     include: [BROWSER_TEST_FILES],
@@ -151,7 +150,6 @@ const browserOptions = {
     browser: {
       enabled: true,
       importMapMocks: true,
-      traceView: 'off',
       dependencySourcemaps: process.env.CI === 'true' ? false : undefined,
       provider: playwright({ launchOptions: { args: CHROMIUM_LAUNCH_ARGS } }),
       headless: true,

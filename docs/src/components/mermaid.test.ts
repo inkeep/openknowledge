@@ -37,6 +37,8 @@ const { mermaid, invalidChart } = vi.hoisted(() => {
 vi.mock(import('next/error'), { spy: true });
 vi.mock('mermaid', () => ({ default: mermaid }));
 
+const [failedDiagram] = vi.mocked(catchError).mock.calls.flat();
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -153,11 +155,10 @@ test('a failed diagram stays failed until a retry asks for a fresh attempt', asy
 });
 
 test('a failed diagram offers a local retry that asks for a fresh attempt and resets its boundary', () => {
-  const [fallback] = vi.mocked(catchError).mock.calls.flat();
-  expect.assert(fallback, 'Missing diagram error boundary');
+  expect.assert(failedDiagram, 'Missing diagram error boundary');
   const reset = vi.fn();
   const onRetry = vi.fn();
-  const result = fallback(
+  const result = failedDiagram(
     { onRetry, reportFailure: vi.fn() },
     { error: new Error('load failure'), reset, retry: vi.fn() },
   );
