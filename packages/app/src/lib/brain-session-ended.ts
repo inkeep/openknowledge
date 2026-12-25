@@ -9,7 +9,7 @@ import {
   subscribeRecoveryFailure,
 } from '@/editor/recovery-failure';
 import { toast, toastId } from '@/lib/toast';
-import { SIGN_OUT_REQUEST_TIMEOUT_MS } from './account-sign-out';
+import { SIGN_OUT_REQUEST_TIMEOUT_MS, type WaitUntilSignOutSettles } from './account-sign-out';
 import { brainAddressOfRoute, currentRoute } from './app-route';
 import { getBrowserBrainPrincipal, isDesktopPage } from './brain-capabilities';
 import {
@@ -33,14 +33,14 @@ import {
 } from './device-save-failure';
 import {
   beginPageAccountSignOut,
+  bindPageAccount,
   cancelPageAccountSignOut,
-  endPageAccountChange,
   endPageAccountSession,
   hasAccountSessionEnded,
   notePageAccountChanged,
   pageAccountChangeNoted,
-  pageAccountId,
   pageAccountSigningOut,
+  takeBackPageAccountChange,
   useAccountSessionEnded,
 } from './page-account';
 import { syncDotShowsAccountProblems } from './sync-dot-shown-status';
@@ -63,8 +63,6 @@ let state = {
 let sessionRevision = 0;
 // precedent #project-scope-as-one-unit app-wide: counts mounted presenters, which unmount with their project.
 let presenters = 0;
-// precedent #project-scope-as-one-unit app-wide: the page takes back one refusal in its life, whichever project it came from.
-let refusalTakenBack = false;
 const listeners = new Set<() => void>();
 const restoreListeners = new Set<() => void>();
 type UnsentBrainWork = 'kept' | 'refused';
@@ -164,6 +162,7 @@ export function keepPageWhenAccountSessionEnds(recheck: AccountSessionRecheck): 
 }
 
 export function noteAccountSessionEnded(): void {
+  bindPageToBrainReader();
   if (!endPageAccountSession()) return;
   for (const listener of listeners) listener();
 }
@@ -577,6 +576,11 @@ function raiseAccountChange(source: AccountChangeSource | undefined, pageAccount
   endAccountSession();
 }
 
+function bindPageToBrainReader(): void {
+  const reader = getBrowserBrainPrincipal();
+  if (reader !== null && !shownOnThisComputer(getShownBrain())) bindPageAccount(reader.id);
+}
+
 export function reportBrainAccountChanged(source?: AccountChangeSource): void {
   if (state.accountChanged) return;
   const onThisComputer = shownOnThisComputer(getShownBrain());
@@ -585,17 +589,14 @@ export function reportBrainAccountChanged(source?: AccountChangeSource): void {
     if (!onThisComputer) void accountSessionRecheck?.();
     return;
   }
-  const reader = getBrowserBrainPrincipal()?.id ?? pageAccountId();
   reportPageAccountChanged(source);
   void accountSessionRecheck?.().then((answer) => {
-    if (refusalTakenBack || answer !== 'alive' || pageAccountId() !== reader) return;
-    refusalTakenBack = true;
-    endPageAccountChange();
-    reportBrainSessionRestored();
+    if (answer === 'alive' && takeBackPageAccountChange()) reportBrainSessionRestored();
   });
 }
 
 export function reportPageAccountChanged(source?: AccountChangeSource): void {
+  bindPageToBrainReader();
   notePageAccountChanged();
   raiseAccountChange(source, true);
 }
@@ -665,24 +666,24 @@ export function reportBrainSessionEnded(brainPath: string): void {
 
 export function reportAccountSignOutMessage(
   brainPath: string,
-  waitUntilSettled: (withinMs: number) => Promise<void>,
+  waitUntilSettled: WaitUntilSignOutSettles,
 ): void {
   const recheck = accountSessionRecheck;
   if (recheck === null) {
     reportBrainSessionEnded(brainPath);
     return;
   }
-  void waitUntilAccountSignOutSettles(waitUntilSettled)
-    .then(recheck)
-    .then((answer) => {
-      if (answer === 'ended') reportBrainSessionEnded(brainPath);
-      else cancelBrainSessionSignOut();
-    });
+  void waitUntilAccountSignOutSettles(waitUntilSettled).then(async ({ signedOut }) => {
+    const answer = await recheck();
+    if (answer === 'ended' || (signedOut && answer === 'unknown'))
+      reportBrainSessionEnded(brainPath);
+    else cancelBrainSessionSignOut();
+  });
 }
 
 export function waitUntilAccountSignOutSettles(
-  waitUntilSettled: (withinMs: number) => Promise<void>,
-): Promise<void> {
+  waitUntilSettled: WaitUntilSignOutSettles,
+): ReturnType<WaitUntilSignOutSettles> {
   return waitUntilSettled(ACCOUNT_SIGN_OUT_SETTLES_WITHIN_MS);
 }
 

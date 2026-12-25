@@ -7,6 +7,7 @@ import {
   type PageAccountSession,
   type PageAccountState,
   transitionPageAccount,
+  withoutAccountChange,
 } from './page-account-state';
 
 // precedent #project-scope-as-one-unit app-wide: the page's account and its session, which outlive every project and end only with a reload.
@@ -25,7 +26,7 @@ function dispatch(event: PageAccountEvent): boolean {
 }
 
 function replaceSession(session: PageAccountSession): void {
-  replace({ ...current, session });
+  if (session !== current.session) replace({ ...current, session });
 }
 
 export function bindPageAccount(accountId: string): boolean {
@@ -59,16 +60,12 @@ export function notePageAccountChanged(): void {
   dispatch({ kind: 'another-account-answered' });
 }
 
+export function takeBackPageAccountChange(): boolean {
+  return dispatch({ kind: 'change-taken-back' });
+}
+
 export function endPageAccountChange(): void {
-  const { session } = current;
-  if (session.kind === 'account-changed')
-    replaceSession(
-      session.accountId === null
-        ? { kind: 'unbound' }
-        : { kind: 'bound', accountId: session.accountId },
-    );
-  else if (session.kind === 'ended' && session.accountChanged)
-    replaceSession({ ...session, accountChanged: false });
+  replaceSession(withoutAccountChange(current.session));
 }
 
 export function pageAccountChangeNoted(): boolean {

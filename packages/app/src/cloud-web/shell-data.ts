@@ -154,7 +154,7 @@ export function watchShellAccountSignOut(): () => void {
 
 export function watchSamePersonReturn(): () => void {
   return subscribeToReturn(() => {
-    if (!pageAccountGone()) return;
+    if (!pageAccountGone() || pageAccountId() === null) return;
     void recheckShellAccountSession().then((answer) => {
       if (answer === 'alive') leaveDocumentAfterBrainSave(() => window.location.reload(), 'reload');
     });

@@ -148,6 +148,32 @@ export function clearSignedOutAccountAt(
   );
 }
 
+export const ACCOUNT_SIGN_OUT_CHANNEL = 'ok-account-sign-out-v1';
+export const ACCOUNT_SIGN_OUT_MESSAGES = {
+  began: 'sign-out',
+  succeeded: 'signed-out',
+  settled: 'sign-out-settled',
+} as const;
+
+function postAccountSignOut(...messages: readonly string[]): void {
+  if (typeof BroadcastChannel === 'undefined') return;
+  const channel = new BroadcastChannel(ACCOUNT_SIGN_OUT_CHANNEL);
+  try {
+    for (const message of messages) channel.postMessage(message);
+  } finally {
+    channel.close();
+  }
+}
+
+export function broadcastAccountSignOut(): void {
+  postAccountSignOut(ACCOUNT_SIGN_OUT_MESSAGES.began);
+}
+
+export function broadcastAccountSignOutSettled(signedOut: boolean): void {
+  const { succeeded, settled } = ACCOUNT_SIGN_OUT_MESSAGES;
+  postAccountSignOut(...(signedOut ? [succeeded, settled] : [settled]));
+}
+
 export const CLOUD_RELEASE_PATH = '/.well-known/openknowledge-cloud';
 
 export { CAPACITY_THRESHOLDS, DO_SQLITE_LIMIT_BYTES, thresholdOf } from './brain-capacity.ts';

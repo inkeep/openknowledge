@@ -266,11 +266,9 @@ export function installClientFetchWrapper(config: ClientFetchConfig = {}): void 
       response.status === 409 &&
       response.headers.get(CLOUD_RESPONSE_HEADER.authError) === CLOUD_AUTH_ERROR.principalMismatch
     ) {
-      if (!flags.accountChanged) {
-        flags.accountChanged = true;
-        flags.authorizationGeneration++;
-        config.onBrainAccountChanged?.();
-      }
+      flags.accountChanged = true;
+      flags.authorizationGeneration++;
+      config.onBrainAccountChanged?.();
       return response;
     }
     if (

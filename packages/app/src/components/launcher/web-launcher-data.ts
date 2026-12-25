@@ -1,5 +1,7 @@
 import {
   ACCOUNT_BASES_REMOVED_AT_SIGN_OUT,
+  broadcastAccountSignOut,
+  broadcastAccountSignOutSettled,
   newBrainPollMs,
 } from '@inkeep/openknowledge-core/cloud-constants';
 import type {
@@ -10,18 +12,14 @@ import type {
 import { AliasSchema } from '@inkeep/openknowledge-core/public-api-alias';
 import { IdempotencyKeySchema } from '@inkeep/openknowledge-core/resource-ids';
 import { z } from 'zod';
-import {
-  broadcastAccountSignOut,
-  broadcastAccountSignOutSettled,
-  SIGN_OUT_REQUEST_TIMEOUT_MS,
-} from '@/lib/account-sign-out';
+import { SIGN_OUT_REQUEST_TIMEOUT_MS } from '@/lib/account-sign-out';
 import { beginBrainSessionSignOut, cancelBrainSessionSignOut } from '@/lib/brain-session-ended';
 import { baseWithTail } from '@/lib/browser-storage/scoped-names';
 import { type StoredItem, sessionItem } from '@/lib/browser-storage/web-storage';
 import type { CatalogWorkspace } from '@/lib/cloud-brain-catalog';
 import { CLOUD_CREATION_SETTLES_WITHIN_MS } from '@/lib/cloud-creation-window';
 import { endAccountSession } from '@/lib/data/end-account-session';
-import { launcherAfterSignOut, signOutOutcome } from '@/lib/launcher-url';
+import { launcherAfterSignOut, signOutSucceeded } from '@/lib/launcher-url';
 import { pageAccountId } from '@/lib/page-account';
 import { schedulePagePoll } from '@/lib/page-polling';
 import { accountStorageScope } from '@/lib/storage-scope';
@@ -508,14 +506,11 @@ async function requestBrowserSignOut(): Promise<string | null> {
     console.warn('[launcher] sign-out failed', error);
     return null;
   });
-  broadcastAccountSignOutSettled();
-  if (response === null) return null;
-  if (response.status !== 401 && !response.ok) {
+  if (response !== null && response.status !== 401 && !response.ok)
     console.warn('[launcher] sign-out failed', response.status);
-    return null;
-  }
-  if (response.status !== 401 && signOutOutcome(await response.json().catch(() => null)) !== null)
-    return null;
+  const signedOut = await signOutSucceeded(response);
+  broadcastAccountSignOutSettled(signedOut);
+  if (!signedOut) return null;
   await endAccountSession();
   if (window.okDesktop === undefined) clearBrowserAppearance();
   return launcherAfterSignOut();

@@ -1,3 +1,7 @@
+import {
+  broadcastAccountSignOut,
+  broadcastAccountSignOutSettled,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import { COLLABORATION_CLOSE_REASON } from '@inkeep/openknowledge-core/cloud-request-headers';
 import {
   parseCloudBrainId,
@@ -7,7 +11,6 @@ import {
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { lastOpenDocumentPath } from '@/cloud-web/brain-preview';
-import { broadcastAccountSignOut, broadcastAccountSignOutSettled } from '@/lib/account-sign-out';
 import { fetchApiConfig } from '@/lib/api-config';
 import { brainAdmissionAllowed } from '@/lib/brain-admission';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -281,7 +284,7 @@ test('a file-only tab stops its document connection as soon as another tab start
     await waitFor(() => expect(session?.websocket.shouldConnect).toBe(false));
     expect(brainSessionSigningOut()).toBe(true);
   } finally {
-    broadcastAccountSignOutSettled();
+    broadcastAccountSignOutSettled(true);
     await waitFor(() => expect(brainSessionSigningOut()).toBe(false));
     spy.mockRestore();
   }

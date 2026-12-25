@@ -43,7 +43,7 @@ test('a sign-out save closes into the signed-out notice without ever claiming th
 
   act(() => {
     beginBrainSessionSignOut();
-    reportAccountSignOutMessage('/team/wiki', async () => {});
+    reportAccountSignOutMessage('/team/wiki', async () => ({ signedOut: true }));
   });
   await screen.findByRole('dialog', { name: 'Saving your edits' });
   expect(brainAccountChangePending()).toBe(false);

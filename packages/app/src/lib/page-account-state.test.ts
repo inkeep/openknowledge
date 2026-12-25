@@ -64,13 +64,33 @@ test.each<[string, PageAccountSession, PageAccountEvent, PageAccountSession]>([
   ['the end clears a change noted before it', changedFromSam, sessionEnded, endedForSam],
   ['a session ends once', endedThenChanged, sessionEnded, endedThenChanged],
 ])('%s', (_step, from, event, to) => {
-  const before: PageAccountState = { session: from, signOut: signingOut };
+  const before: PageAccountState = { ...PAGE_ACCOUNT_START, session: from, signOut: signingOut };
 
   const after = transitionPageAccount(before, event);
 
-  expect(after).toEqual({ session: to, signOut: signingOut });
+  expect(after).toEqual({ ...before, session: to });
   expect(after === before, 'the same state when nothing changed').toBe(from === to);
 });
+
+test.each([
+  { from: changedFromSam, to: boundToSam },
+  { from: changedUnbound, to: unbound },
+  { from: endedThenChanged, to: endedForSam },
+])(
+  'a change noted while $from.kind for $from.accountId is taken back once in the life of a page',
+  ({ from, to }) => {
+    const takenBack: PageAccountEvent = { kind: 'change-taken-back' };
+    const nothingNoted: PageAccountState = { ...PAGE_ACCOUNT_START, session: to };
+    expect(transitionPageAccount(nothingNoted, takenBack)).toBe(nothingNoted);
+
+    const back = transitionPageAccount({ ...PAGE_ACCOUNT_START, session: from }, takenBack);
+    expect(back.session).toEqual(to);
+
+    const changedAgain = transitionPageAccount(back, anotherAnswered);
+    expect(accountChangeNoted(changedAgain.session)).toBe(true);
+    expect(transitionPageAccount(changedAgain, takenBack)).toBe(changedAgain);
+  },
+);
 
 test.each<[string, PageAccountState['signOut'], PageAccountEvent, PageAccountState['signOut']]>([
   ['begins', idle, { kind: 'sign-out-began' }, signingOut],
@@ -78,11 +98,11 @@ test.each<[string, PageAccountState['signOut'], PageAccountEvent, PageAccountSta
   ['is cancelled', signingOut, { kind: 'sign-out-cancelled' }, idle],
   ['that never began is not cancelled', idle, { kind: 'sign-out-cancelled' }, idle],
 ])('a sign-out %s, whatever the session', (_step, from, event, to) => {
-  const before: PageAccountState = { session: endedForSam, signOut: from };
+  const before: PageAccountState = { ...PAGE_ACCOUNT_START, session: endedForSam, signOut: from };
 
   const after = transitionPageAccount(before, event);
 
-  expect(after).toEqual({ session: endedForSam, signOut: to });
+  expect(after).toEqual({ ...before, signOut: to });
   expect(after === before, 'the same state when nothing changed').toBe(from === to);
 });
 

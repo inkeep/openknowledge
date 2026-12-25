@@ -13,11 +13,13 @@ export type PageAccountSignOut = { readonly kind: 'idle' } | { readonly kind: 's
 export interface PageAccountState {
   readonly session: PageAccountSession;
   readonly signOut: PageAccountSignOut;
+  readonly changeTakenBack: boolean;
 }
 
 export type PageAccountEvent =
   | { readonly kind: 'account-answered'; readonly accountId: string }
   | { readonly kind: 'another-account-answered' }
+  | { readonly kind: 'change-taken-back' }
   | { readonly kind: 'session-ended' }
   | { readonly kind: 'sign-out-began' }
   | { readonly kind: 'sign-out-cancelled' };
@@ -25,6 +27,7 @@ export type PageAccountEvent =
 export const PAGE_ACCOUNT_START: PageAccountState = {
   session: { kind: 'unbound' },
   signOut: { kind: 'idle' },
+  changeTakenBack: false,
 };
 
 export function boundAccountId(session: PageAccountSession): string | null {
@@ -61,6 +64,20 @@ function noteAnotherAccount(session: PageAccountSession): PageAccountSession {
   }
 }
 
+export function withoutAccountChange(session: PageAccountSession): PageAccountSession {
+  switch (session.kind) {
+    case 'account-changed':
+      return session.accountId === null
+        ? { kind: 'unbound' }
+        : { kind: 'bound', accountId: session.accountId };
+    case 'ended':
+      return session.accountChanged ? { ...session, accountChanged: false } : session;
+    case 'unbound':
+    case 'bound':
+      return session;
+  }
+}
+
 function end(session: PageAccountSession): PageAccountSession {
   return session.kind === 'ended'
     ? session
@@ -80,6 +97,10 @@ export function transitionPageAccount(
       return withSession(state, bind(state.session, event.accountId));
     case 'another-account-answered':
       return withSession(state, noteAnotherAccount(state.session));
+    case 'change-taken-back':
+      return state.changeTakenBack || !accountChangeNoted(state.session)
+        ? state
+        : { ...state, session: withoutAccountChange(state.session), changeTakenBack: true };
     case 'session-ended':
       return withSession(state, end(state.session));
     case 'sign-out-began':

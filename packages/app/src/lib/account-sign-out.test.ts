@@ -1,6 +1,10 @@
+import {
+  broadcastAccountSignOut,
+  broadcastAccountSignOutSettled,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { isolateBroadcastChannels } from '@/test-utils/broadcast-channels.test-helper';
-import { broadcastAccountSignOut, subscribeAccountSignOut } from './account-sign-out';
+import { subscribeAccountSignOut } from './account-sign-out';
 
 const cleanup: Array<() => void> = [];
 
@@ -32,3 +36,20 @@ test('a closed subscription cannot end a later signed-in session', async () => {
   await expect.poll(() => active.mock.calls.length).toBe(1);
   expect(ended).not.toHaveBeenCalled();
 });
+
+test.each([true, false])(
+  'hears from the window that signs out whether it worked: %s',
+  async (signedOut) => {
+    const settled = vi.fn();
+    cleanup.push(
+      subscribeAccountSignOut((waitUntilSettled) => {
+        void waitUntilSettled(60_000).then(settled);
+      }),
+    );
+
+    broadcastAccountSignOut();
+    broadcastAccountSignOutSettled(signedOut);
+
+    await expect.poll(() => settled.mock.calls).toEqual([[{ signedOut }]]);
+  },
+);

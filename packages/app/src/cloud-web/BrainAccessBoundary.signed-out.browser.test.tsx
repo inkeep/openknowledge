@@ -1,3 +1,7 @@
+import {
+  broadcastAccountSignOut,
+  broadcastAccountSignOutSettled,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import {
   createMemoryHistory,
@@ -9,8 +13,7 @@ import {
 } from '@tanstack/react-router';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
-import { broadcastAccountSignOut, broadcastAccountSignOutSettled } from '@/lib/account-sign-out';
+import { afterEach, beforeAll, beforeEach, expect, type Mock, test, vi } from 'vitest';
 import { recheckBrainAccess } from '@/lib/brain-admission';
 import { bindBrowserBrainPrincipal } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -36,7 +39,11 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { BrainAccessBoundary } from './BrainAccessBoundary';
 import { checkBrainEntry } from './brain-entry';
 import { ShellSignedOutAlert } from './ShellSignedOutNotice';
-import { installShellClients, recheckShellAccountSession } from './shell-data';
+import {
+  installShellClients,
+  recheckShellAccountSession,
+  watchSamePersonReturn,
+} from './shell-data';
 import { shellBrainPath } from './shell-paths';
 import { useBrainAccessRefresh } from './use-brain-access-refresh';
 
@@ -211,14 +218,34 @@ function keepAccountChecks(): Promise<unknown>[] {
   return checks;
 }
 
+async function expectReloadOnlyForReader(save: Mock<() => Promise<void>>): Promise<void> {
+  const navigations = catchPageNavigations();
+  stops.push(watchSamePersonReturn());
+  save.mockClear();
+
+  signedIn = true;
+  accountId = 'somebody-else';
+  window.dispatchEvent(new Event('focus'));
+  expect(await recheckShellAccountSession()).toBe('unknown');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(save).not.toHaveBeenCalled();
+
+  accountId = 'reader';
+  window.dispatchEvent(new Event('focus'));
+  await waitFor(() =>
+    expect(navigations).toEqual([expect.objectContaining({ navigationType: 'reload' })]),
+  );
+}
+
 test.each([
   { page: 'knows its own account', check: 'fails' },
   { page: 'knows its own account', check: 'finds somebody else' },
   { page: 'has not learned its own account yet', check: 'finds somebody else' },
 ])(
-  'a page that $page signs out of its brain at once when a brain request is refused for another account, and stays so when the account check $check',
+  'a page that $page signs out of its brain at once when a brain request is refused for another account, stays so when the account check $check, and loads again only for its own reader',
   async ({ page, check }) => {
-    stops.push(registerBrainSessionRecovery({ save: async () => {}, resume: () => {} }));
+    const save = vi.fn(async () => {});
+    stops.push(registerBrainSessionRecovery({ save, resume: () => {} }));
     const checks = keepAccountChecks();
     open();
     await screen.findByText('Editor');
@@ -233,15 +260,30 @@ test.each([
     await act(async () => {
       if (check === 'fails') accountAnswer?.reject(new TypeError('Failed to fetch'));
       else accountAnswer?.resolve();
-      expect(await checks[0]).toBe(
-        page === 'has not learned its own account yet' ? 'alive' : 'unknown',
-      );
+      expect(await checks[0]).toBe('unknown');
     });
-
     expect(pageAccountChangeNoted()).toBe(true);
     expect(screen.queryByText('Editor')).toBeNull();
+
+    accountAnswer = null;
+    await expectReloadOnlyForReader(save);
   },
 );
+
+test('a page that has not learned its own account yet signs out with another window, and loads again only for its own reader', async () => {
+  const save = vi.fn(async () => {});
+  stops.push(registerBrainSessionRecovery({ save, resume: () => {} }));
+  open();
+  await screen.findByText('Editor');
+  resetPageAccountForTests();
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'reader'));
+  signedIn = false;
+
+  act(() => reportBrainSessionEnded('/team/project'));
+  await screen.findByText("You're signed out");
+
+  await expectReloadOnlyForReader(save);
+});
 
 test('a page opens its brain again once when the account check after such a refusal finds the same person, and stays signed out after the next refusal', async () => {
   stops.push(registerBrainSessionRecovery({ save: async () => {}, resume: () => {} }));
@@ -292,7 +334,7 @@ test('a sign-out in another tab that arrives before the editor listens for one s
 
   broadcastAccountSignOut();
   await waitFor(() => expect(brainSessionCollaborationAllowed()).toBe(false));
-  broadcastAccountSignOutSettled();
+  broadcastAccountSignOutSettled(true);
 
   await screen.findByText("You're signed out");
   expect(brainSessionCollaborationAllowed()).toBe(false);

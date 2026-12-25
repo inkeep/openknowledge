@@ -6,7 +6,14 @@ import {
 } from '@inkeep/openknowledge-core/names';
 import { describe, expect, test } from 'vitest';
 import type { ShellPlace } from '../shell-place-state';
-import { presentsBrainContent, type WindowReportFacts, windowReportOf } from './window-report';
+import {
+  presentsBrainContent,
+  type SeenCloudBrains,
+  signedOutBrainView,
+  type WindowReportFacts,
+  windowReportOf,
+  withSeenCloudBrain,
+} from './window-report';
 
 function issued<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('a fixture value was refused');
@@ -15,6 +22,7 @@ function issued<T>(value: T | undefined): T {
 
 const LOCAL_BRAIN = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const CLOUD_BRAIN = '6fa459ea-ee8a-4ca4-894e-db77e160355e';
+const EARLIER_BRAIN = '16fd2706-8baf-433b-82eb-8c7fada847da';
 const ACCOUNT: CloudAccountRef = {
   server: issued(parseCloudServer('https://cloud.example.test')),
   accountId: 'acct-1',
@@ -288,6 +296,36 @@ describe('the window report', () => {
     expect(windowReportOf(facts({ kind: 'home', workspace: 'acme' }, { account: null }))).toEqual({
       view: { kind: 'other', place: null },
       toasts: null,
+    });
+  });
+
+  test('a window signed out of a brain names the brain it last showed at that address, and the address alone where it showed only a page', () => {
+    const brainAt = (alias: string, rawId: string) =>
+      ({
+        kind: 'brain',
+        brain: { ...WORKSPACE, brainId: issued(parseCloudBrainId(rawId)) },
+        name: alias,
+        path: `/acme/${alias}`,
+      }) as const;
+    const seen = [
+      brainAt('plans', EARLIER_BRAIN),
+      brainAt('notes', LOCAL_BRAIN),
+      brainAt('plans', CLOUD_BRAIN),
+    ].reduce<SeenCloudBrains>(withSeenCloudBrain, new Map());
+    const signedOutAt = (path: string) => signedOutBrainView(seen, ACCOUNT.server, path);
+
+    expect(signedOutAt('/acme/plans')).toEqual({
+      kind: 'signed-out-cloud-brain',
+      brain: { host: 'cloud', server: ACCOUNT.server, brainId: CLOUD_BRAIN },
+    });
+    expect(signedOutAt('/acme/notes')).toEqual({
+      kind: 'signed-out-cloud-brain',
+      brain: { host: 'cloud', server: ACCOUNT.server, brainId: LOCAL_BRAIN },
+    });
+    expect(signedOutAt('/acme/shared')).toEqual({
+      kind: 'other',
+      place: null,
+      waitsForBrain: { server: ACCOUNT.server, path: '/acme/shared' },
     });
   });
 

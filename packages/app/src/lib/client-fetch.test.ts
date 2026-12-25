@@ -11,7 +11,16 @@ import {
   PUBLIC_API_BRAIN_NOT_FOUND_MESSAGE,
 } from '@inkeep/openknowledge-core/public-api';
 import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
-import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { cloudUploadClient } from '@/editor/image-upload/cloud-upload-queue';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
@@ -1042,7 +1051,7 @@ describe('public API requests', () => {
     expect(onBrainAuthorized).not.toHaveBeenCalled();
     fetchStub.mockResolvedValueOnce(mismatch());
     await window.fetch('/api/skills');
-    expect(onBrainAccountChanged).toHaveBeenCalledOnce();
+    expect(onBrainAccountChanged).toHaveBeenCalledTimes(2);
 
     await window.fetch('/api/skills');
     expect(onBrainAuthorized).toHaveBeenCalledOnce();
@@ -1339,6 +1348,25 @@ describe('the question a refusal for another account raises', () => {
 
     expect(session.brainAccountChangePending()).toBe(true);
     expect(session.brainSessionCollaborationAllowed()).toBe(false);
+  });
+
+  test('a later brain refusal signs the window out again after the account check had signed it back in', async () => {
+    const checks: Promise<'alive'>[] = [];
+    session.keepPageWhenAccountSessionEnds(() => {
+      const check = Promise.resolve('alive' as const);
+      checks.push(check);
+      return check;
+    });
+    onTestFinished(() => session.keepPageWhenAccountSessionEnds(async () => 'unknown'));
+    const page = openBrainPage();
+
+    await page.brainRefuses();
+    await checks[0];
+    expect(session.brainAccountChangePending()).toBe(false);
+
+    await page.brainRefuses();
+    await checks[1];
+    expect(session.brainAccountChangePending()).toBe(true);
   });
 
   test('in a desktop window a brain answer closes the one a brain refusal raised, but not once an account request was also refused', async () => {

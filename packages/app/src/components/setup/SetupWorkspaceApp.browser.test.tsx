@@ -1,3 +1,7 @@
+import {
+  broadcastAccountSignOut,
+  broadcastAccountSignOutSettled,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   createPublicApiClient,
@@ -23,6 +27,7 @@ import { installShellClients } from '@/cloud-web/shell-data';
 import { BRAIN_INVITATION, NORTHWIND_SHARED_FILE } from '@/cloud-web/workspace-join.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
+import { subscribeAccountSignOut } from '@/lib/account-sign-out';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -680,6 +685,30 @@ describe('SetupWorkspaceApp', () => {
     expect(calls.create).toHaveBeenCalledWith({
       body: { kind: 'personal', idempotencyKey: CREATION_KEY },
     });
+  });
+
+  test('shows who is signed in now once a sign-out in another window has worked', async () => {
+    signedIn();
+    renderSetup();
+    expect(await screen.findByTestId('setup-account')).toHaveTextContent('sarah@inkeep.test');
+    signedIn({ email: 'kim@inkeep.test', name: 'Kim' });
+
+    const heard = vi.fn();
+    onTestFinished(
+      subscribeAccountSignOut((waitUntilSettled) => void waitUntilSettled(60_000).then(heard)),
+    );
+
+    broadcastAccountSignOut();
+    broadcastAccountSignOutSettled(false);
+    await waitFor(() => expect(heard).toHaveBeenCalledExactlyOnceWith({ signedOut: false }));
+    await act(async () => {});
+    expect(screen.getByTestId('setup-account')).toHaveTextContent('sarah@inkeep.test');
+
+    broadcastAccountSignOut();
+    broadcastAccountSignOutSettled(true);
+    await waitFor(() =>
+      expect(screen.getByTestId('setup-account')).toHaveTextContent('kim@inkeep.test'),
+    );
   });
 
   test('creates a personal workspace without fields, subscribing nobody and leaving the name alone, and lands on Home with it shown', async () => {
@@ -2620,9 +2649,16 @@ describe('SetupWorkspaceApp', () => {
     expect(navigations.urls()).toContain(resolvedHref('/'));
   });
 
-  test('switches account by signing out to the welcome page', async () => {
+  test('switches account by signing out to the welcome page, and goes nowhere else for its own sign-out', async () => {
     signedIn();
-    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ success: true }));
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      api.fake = failingApi('UNAUTHORIZED');
+      return Response.json({ success: true });
+    });
+    const heard = vi.fn();
+    onTestFinished(
+      subscribeAccountSignOut((waitUntilSettled) => void waitUntilSettled(60_000).then(heard)),
+    );
     vi.stubGlobal('fetch', fetchMock);
     onTestFinished(() => {
       vi.unstubAllGlobals();
@@ -2630,8 +2666,10 @@ describe('SetupWorkspaceApp', () => {
     renderSetup();
     await userEvent.click(await screen.findByTestId('setup-account'));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Switch account' }));
+    await waitFor(() => expect(heard).toHaveBeenCalledExactlyOnceWith({ signedOut: true }));
+    await act(async () => {});
     await waitFor(() =>
-      expect(navigations.urls()).toContain(resolvedHref('/welcome?mode=login&switchAccount=true')),
+      expect(navigations.urls()).toEqual([resolvedHref('/welcome?mode=login&switchAccount=true')]),
     );
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/auth/sign-out');
   });

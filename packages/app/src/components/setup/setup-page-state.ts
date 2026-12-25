@@ -33,6 +33,7 @@ export type SetupPageEvent =
       readonly account: SetupAccountState;
     }
   | { readonly kind: 'retry-chosen' }
+  | { readonly kind: 'signed-out-elsewhere' }
   | {
       readonly kind: 'team-created';
       readonly workspace: CreatedWorkspace;
@@ -67,6 +68,10 @@ export function transitionSetupPage(state: SetupPageState, event: SetupPageEvent
         : state;
     case 'retry-chosen':
       return state.kind === 'unreachable' ? { kind: 'loading', attempt: state.attempt + 1 } : state;
+    case 'signed-out-elsewhere':
+      return state.kind === 'signing-in'
+        ? state
+        : { kind: 'loading', attempt: 'attempt' in state ? state.attempt + 1 : 0 };
     case 'team-created':
       return state.kind === 'choosing'
         ? {

@@ -3,11 +3,13 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
+import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { routePublicApiRequests } from '@/lib/public-api-client';
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
 import { switchToWorkspace } from './brain-switch';
 import { sidebarBrainRow } from './shell-brain-tree.test-helper';
+import { endShellAccountSession } from './shell-data';
 import {
   closeShell,
   DOCS,
@@ -171,6 +173,10 @@ test('a sidebar switch to a brain that refuses its access check shows the brain 
   expect(screen.getByRole('link', { name: 'Go to Home' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   await waitFor(() => expect(switchStatus()).toBe(`Couldn't open ${LAUNCH.name}`));
+
+  onTestFinished(startPageSessionAfresh);
+  act(() => endShellAccountSession());
+  await waitFor(() => expect(switchStatus()).toBe(''));
 });
 
 async function pressEnterOnSidebarRow(name: string): Promise<void> {

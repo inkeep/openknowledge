@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { launcherAfterSignOut, signOutOutcome } from './launcher-url';
+import { launcherAfterSignOut, signOutSucceeded } from './launcher-url';
 
 const origin = 'https://cloud.example';
 
@@ -8,11 +8,14 @@ describe('launcher URLs', () => {
     expect(launcherAfterSignOut(origin)).toBe('https://cloud.example/');
   });
 
-  it('requires confirmed browser revocation from the server response', () => {
-    expect(signOutOutcome({ success: true })).toBeNull();
-    expect(signOutOutcome({ projects: 2, unreachable: ['p2'] })).toBe('partial');
-    expect(signOutOutcome({ projects: null, unreachable: null })).toBe('partial');
-    expect(signOutOutcome({ projects: 2 })).toBe('partial');
-    expect(signOutOutcome(null)).toBe('partial');
+  it.each<[string, () => Response | null, boolean]>([
+    ['a confirmed sign-out', () => Response.json({ success: true }), true],
+    ['a session that had ended already', () => new Response(null, { status: 401 }), true],
+    ['an answer that confirms nothing', () => Response.json({ projects: 2 }), false],
+    ['an answer that is not JSON', () => new Response('ok'), false],
+    ['a refusal', () => Response.json({ success: true }, { status: 503 }), false],
+    ['no answer', () => null, false],
+  ])('reads %s', async (_name, answer, signedOut) => {
+    expect(await signOutSucceeded(answer())).toBe(signedOut);
   });
 });

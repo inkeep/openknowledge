@@ -12,7 +12,7 @@ import {
   reportBrainSessionRestored,
 } from '@/lib/brain-session-ended';
 import type { Clients } from '@/lib/data/clients/clients';
-import { endPageAccountChange } from '@/lib/page-account';
+import { endPageAccountChange, resetPageAccountForTests } from '@/lib/page-account';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { BrainAccountRecoveryDialog } from './BrainAccountRecoveryDialog';
@@ -21,6 +21,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  resetPageAccountForTests();
   switchBrainScope({ brainPath: null });
   toast.clearAll();
 });

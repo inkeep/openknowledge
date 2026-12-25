@@ -1,9 +1,12 @@
 import type { CloudServer } from '@inkeep/openknowledge-core/names';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { subscribeAccountSignOut } from '@/lib/account-sign-out';
+import { isolateBroadcastChannels } from '@/test-utils/broadcast-channels.test-helper';
 
 const cleanup: Array<() => void> = [];
 
 beforeEach(() => {
+  isolateBroadcastChannels();
   vi.stubGlobal('localStorage', memoryStorage());
   vi.stubGlobal('sessionStorage', memoryStorage());
 });
@@ -15,13 +18,23 @@ afterEach(() => {
   vi.resetModules();
 });
 
-test('withdraws local collaboration and notifies other tabs before sign-out responds', async () => {
+function outcomesToldToAnotherTab(): boolean[] {
+  const outcomes: boolean[] = [];
+  cleanup.push(
+    subscribeAccountSignOut((waitUntilSettled) => {
+      void waitUntilSettled(60_000).then(({ signedOut }) => outcomes.push(signedOut));
+    }),
+  );
+  return outcomes;
+}
+
+test('withdraws local collaboration and notifies other tabs before sign-out responds, then says it worked', async () => {
   vi.resetModules();
   const { brainSessionCollaborationAllowed } = await import('@/lib/brain-session-ended');
-  const { subscribeAccountSignOut } = await import('@/lib/account-sign-out');
   const { signOutBrowser } = await import('./web-launcher-data');
   const remote = vi.fn();
   cleanup.push(subscribeAccountSignOut(remote));
+  const outcomes = outcomesToldToAnotherTab();
   const response = Promise.withResolvers<Response>();
   const fetchRequest = vi.fn(() => {
     expect(brainSessionCollaborationAllowed()).toBe(false);
@@ -36,6 +49,7 @@ test('withdraws local collaboration and notifies other tabs before sign-out resp
   vi.stubGlobal('window', { location: { origin: 'https://cloud.example.test' } });
   response.resolve(new Response(null, { status: 401 }));
   await pending;
+  await expect.poll(() => outcomes).toEqual([true]);
   expect(brainSessionCollaborationAllowed()).toBe(false);
 });
 
@@ -86,7 +100,7 @@ test.each([
   ['the request cannot be sent', async () => Promise.reject(new TypeError('Failed to fetch'))],
   ['the server fails it', async () => new Response('down', { status: 503 })],
   ['the server cannot confirm it', async () => Response.json({ success: false })],
-])('keeps the account signed in on this browser when %s', async (_case, answer) => {
+])('keeps the account signed in and tells other tabs so when %s', async (_case, answer) => {
   vi.resetModules();
   const { brainSessionCollaborationAllowed } = await import('@/lib/brain-session-ended');
   const { readLastWorkspace, rememberLastWorkspace } = await import('@/lib/last-open-brain');
@@ -110,8 +124,10 @@ test.each([
   vi.stubGlobal('fetch', vi.fn(answer));
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   rememberLastWorkspace('user-1', 'workspace-1');
+  const outcomes = outcomesToldToAnotherTab();
 
   await expect(signOutBrowser()).resolves.toBeNull();
+  await expect.poll(() => outcomes).toEqual([false]);
 
   expect(readLastWorkspace('user-1')).toBe('workspace-1');
   expect(brainSessionCollaborationAllowed()).toBe(true);

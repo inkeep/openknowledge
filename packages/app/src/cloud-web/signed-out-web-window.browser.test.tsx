@@ -1,8 +1,13 @@
+import {
+  broadcastAccountSignOut,
+  broadcastAccountSignOutSettled,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import { act, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { broadcastAccountSignOut, broadcastAccountSignOutSettled } from '@/lib/account-sign-out';
+import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import { resetPageAccountForTests } from '@/lib/page-account';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
@@ -32,7 +37,7 @@ test('a window on a brain that is not available signs out when another window do
 
   act(() => {
     broadcastAccountSignOut();
-    broadcastAccountSignOutSettled();
+    broadcastAccountSignOutSettled(true);
   });
 
   expect(await screen.findByText("You're signed out")).toBeVisible();
@@ -48,13 +53,37 @@ test('a window loads again when its person comes back to it signed in, only once
   await expect.poll(recheckShellAccountSession).toBe('alive');
   act(() => endShellAccountSession());
   await screen.findByText("You're signed out");
+  const save = vi.fn(async () => {});
+  onTestFinished(registerBrainSessionRecovery({ save, resume: () => {} }));
 
   fake.account = { ...SETTINGS_API_ACCOUNT, id: 'usr_grace' };
   window.dispatchEvent(new Event('focus'));
-  await expect.poll(recheckShellAccountSession).toBe('unknown');
+  expect(await recheckShellAccountSession()).toBe('unknown');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(save).not.toHaveBeenCalled();
   expect(navigations).toEqual([]);
 
   fake.account = SETTINGS_API_ACCOUNT;
   window.dispatchEvent(new Event('focus'));
   await expect.poll(() => navigations.map((to) => to.navigationType)).toEqual(['reload']);
+});
+
+test('a signed-out window that never learned whose it is stays signed out whoever signs in', async () => {
+  const navigations = catchPageNavigations();
+  const { shownAt } = renderCloudWebAt('/acme', { workspaces: [ACME], brains: [] });
+  await shownAt('/acme');
+  resetPageAccountForTests();
+  act(() => endShellAccountSession());
+  await screen.findByText("You're signed out");
+  const save = vi.fn(async () => {});
+  onTestFinished(registerBrainSessionRecovery({ save, resume: () => {} }));
+  onTestFinished(watchSamePersonReturn());
+
+  window.dispatchEvent(new Event('focus'));
+  await recheckShellAccountSession();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(save).not.toHaveBeenCalled();
+  expect(navigations).toEqual([]);
+  expect(screen.getByText("You're signed out")).toBeVisible();
 });

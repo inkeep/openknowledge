@@ -1,3 +1,4 @@
+import { broadcastAccountSignOut } from '@inkeep/openknowledge-core/cloud-constants';
 import { expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -14,7 +15,6 @@ test('another tab signing out withdraws before local recovery and navigates only
     './brain-capabilities'
   );
   const { registerBrainSessionRecovery } = await import('./brain-session-ended');
-  const { broadcastAccountSignOut } = await import('./account-sign-out');
   const brainId = crypto.randomUUID();
   const location = Object.assign(new URL(`https://cloud.example/projects/${brainId}`), {
     assign: vi.fn(),

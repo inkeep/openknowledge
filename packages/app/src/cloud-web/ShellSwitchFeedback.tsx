@@ -8,6 +8,7 @@ import {
 } from '@/editor/image-upload/cloud-upload-queue';
 import { askToLeave } from '@/lib/leave-requests';
 import { namedMessage } from '@/lib/named-message';
+import { usePageAccountGone } from '@/lib/page-account';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import {
@@ -22,6 +23,7 @@ export function ShellSwitchStatus() {
   const { t } = useLingui();
   const status = useBrainSwitchStatus();
   const uploadsStopped = useUploadsStoppedOnLeave();
+  const accountGone = usePageAccountGone();
   const announce = (current: BrainSwitchStatus): string => {
     switch (current.kind) {
       case 'opening':
@@ -34,7 +36,7 @@ export function ShellSwitchStatus() {
         return assertNeverBrainSwitchStatus(current);
     }
   };
-  const text = status === null ? '' : announce(status);
+  const text = status === null || accountGone ? '' : announce(status);
   return (
     <div data-slot="shell-switch-status" role="status" aria-live="polite" className="sr-only">
       <span>{text}</span>

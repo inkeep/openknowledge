@@ -70,6 +70,23 @@ describe('the setup page', () => {
     expect(choosing).toEqual({ kind: 'choosing', api, account: ACCOUNT });
   });
 
+  test.each([
+    ['choosing', choosing, 0],
+    ['inviting', inviting, 0],
+    ['unreachable', unreachable, 1],
+    ['loading', INITIAL_SETUP_PAGE, 1],
+  ] as const)(
+    'reads the account again from %s after a sign-out in another window',
+    (_from, state, attempt) => {
+      expect(run(state, { kind: 'signed-out-elsewhere' })).toEqual({ kind: 'loading', attempt });
+    },
+  );
+
+  test('goes on to sign-in when another window signs out on the way there', () => {
+    const signingIn = run(INITIAL_SETUP_PAGE, signedOut);
+    expect(run(signingIn, { kind: 'signed-out-elsewhere' })).toBe(signingIn);
+  });
+
   test('waits for sign-in when the account read says the session ended', () => {
     expect(run(INITIAL_SETUP_PAGE, signedOut)).toEqual({ kind: 'signing-in' });
   });

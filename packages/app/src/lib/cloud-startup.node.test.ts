@@ -1,8 +1,8 @@
+import { broadcastAccountSignOut } from '@inkeep/openknowledge-core/cloud-constants';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { CLOUD_STARTUP_GLOBAL } from '@inkeep/openknowledge-core/launcher-shell';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { broadcastAccountSignOut } from './account-sign-out';
 import { switchBrainScope } from './brain-scope';
 import {
   earlyCollaborationSocket,

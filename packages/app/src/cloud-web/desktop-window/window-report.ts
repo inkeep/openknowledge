@@ -58,6 +58,32 @@ function arrivalWithoutBrain(server: string | null, path = ''): WindowView {
     : { kind: 'other', place: null, waitsForBrain };
 }
 
+type CloudBrainIdentity = Extract<WindowView, { readonly kind: 'signed-out-cloud-brain' }>['brain'];
+
+export type SeenCloudBrains = ReadonlyMap<string, CloudBrainIdentity>;
+
+export function withSeenCloudBrain(
+  seen: SeenCloudBrains,
+  view: WindowView | null,
+): SeenCloudBrains {
+  if (view?.kind !== 'brain' || view.path === undefined || view.brain.host !== 'cloud') return seen;
+  const { account, brainId } = view.brain;
+  return seen.get(view.path)?.brainId === brainId
+    ? seen
+    : new Map(seen).set(view.path, { host: 'cloud', server: account.server, brainId });
+}
+
+export function signedOutBrainView(
+  seen: SeenCloudBrains,
+  server: string,
+  brainPath: string,
+): WindowView {
+  const brain = seen.get(brainPath);
+  return brain === undefined
+    ? arrivalWithoutBrain(server, brainPath)
+    : { kind: 'signed-out-cloud-brain', brain };
+}
+
 function fileAddressView(
   place: CloudPlaceRef | null,
   server: string | null,

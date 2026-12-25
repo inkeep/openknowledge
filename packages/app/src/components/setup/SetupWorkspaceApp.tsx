@@ -30,6 +30,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { TextLink } from '@/components/ui/text-link';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { PlanBadge } from '@/components/workspace-plan/WorkspacePlan';
+import { subscribeAccountSignOut } from '@/lib/account-sign-out';
+import { brainSessionSigningOut, waitUntilAccountSignOutSettles } from '@/lib/brain-session-ended';
 import { CLOUD_LINKS } from '@/lib/cloud-links';
 import {
   brainOffersReadOptions,
@@ -204,6 +206,17 @@ export function SetupWorkspaceApp({
     })();
     return () => controller.abort();
   }, [loadingAttempt]);
+
+  useEffect(
+    () =>
+      subscribeAccountSignOut((waitUntilSettled) => {
+        if (brainSessionSigningOut()) return;
+        void waitUntilAccountSignOutSettles(waitUntilSettled).then(({ signedOut }) => {
+          if (signedOut) dispatch({ kind: 'signed-out-elsewhere' });
+        });
+      }),
+    [],
+  );
 
   const choosingApi = page.kind === 'choosing' ? page.api : null;
   useEffect(() => {

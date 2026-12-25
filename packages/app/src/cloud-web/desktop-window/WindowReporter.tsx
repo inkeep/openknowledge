@@ -1,8 +1,8 @@
-import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { windowReportTaken } from '@/lib/acp/agent-host';
 import { noteAppliedReport } from '@/lib/applied-window-report';
+import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import { usePageAccountGone } from '@/lib/page-account';
 import { publishHiddenFilesMenuState } from '@/lib/view-menu-state-store';
@@ -15,7 +15,14 @@ import { usePresentedRoute } from '../use-shell-location';
 import { useSettledWindowTarget } from './settled-window-target';
 import { shellWindowOf } from './start-desktop-window';
 import { windowBridge } from './window-bridge';
-import { type Lookup, presentsBrainContent, windowReportOf } from './window-report';
+import {
+  type Lookup,
+  presentsBrainContent,
+  type SeenCloudBrains,
+  signedOutBrainView,
+  windowReportOf,
+  withSeenCloudBrain,
+} from './window-report';
 
 const PAGE = crypto.randomUUID();
 
@@ -49,10 +56,7 @@ export function WindowReporter() {
   );
   const fileState = usePresentedFileStateAt(place.kind === 'project' ? place.brainPath : null);
   const signedOutOfBrain = usePageAccountGone() && place.kind === 'project';
-  const [lastBrain, setLastBrain] = useState<{
-    readonly path: string;
-    readonly brain: Extract<WindowView, { kind: 'signed-out-cloud-brain' }>['brain'];
-  } | null>(null);
+  const [seenBrains, setSeenBrains] = useState<SeenCloudBrains>(() => new Map());
   const report = windowReportOf({
     place,
     account:
@@ -89,21 +93,11 @@ export function WindowReporter() {
     presentsBrain: presentsBrainContent(presentedAccess, fileState === 'shown'),
     waitsForFile: presentedAccess?.kind === 'file' && fileState === 'opening',
   });
-  const shownView = report?.view.kind === 'brain' ? report.view : null;
-  if (shownView?.path !== undefined && shownView.brain.host === 'cloud') {
-    const { account, brainId } = shownView.brain;
-    if (lastBrain?.path !== shownView.path || lastBrain.brain.brainId !== brainId)
-      setLastBrain({
-        path: shownView.path,
-        brain: { host: 'cloud', server: account.server, brainId },
-      });
-  }
+  const seenNow = withSeenCloudBrain(seenBrains, report?.view ?? null);
+  if (seenNow !== seenBrains) setSeenBrains(seenNow);
   const told = signedOutOfBrain
     ? {
-        view:
-          lastBrain !== null && lastBrain.path === place.brainPath
-            ? ({ kind: 'signed-out-cloud-brain', brain: lastBrain.brain } as const)
-            : ({ kind: 'other', place: null } as const),
+        view: signedOutBrainView(seenBrains, configuredClients().cloudServer, place.brainPath),
         toasts: null,
       }
     : report;
