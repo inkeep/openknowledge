@@ -436,6 +436,7 @@ describe('choosing new Owners while leaving', () => {
   test('each brain you own alone gets a new Owner before you leave: people already in it are promoted, also while the role of someone else changes, and others are added', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK_WITH_PRIYA, ROADMAP]);
     const dialog = await openNewOwners(h);
+    expect(await within(dialog).findByText('Brains loaded')).toBeVisible();
     expect(dialog).toHaveAccessibleDescription(
       'First, choose a new Owner for each brain you own alone.',
     );
@@ -478,6 +479,7 @@ describe('choosing new Owners while leaving', () => {
   test('a new Owner is picked among the other members with the arrow keys, from the closed list or with the pointer, never by Enter after erasing a search, and Undo takes a pick back', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
     const dialog = await openNewOwners(h);
+    expect(await within(dialog).findByText('Brains loaded')).toBeVisible();
     const picker = () =>
       within(dialog).getByRole('combobox', { name: 'Choose an Owner for Handbook' });
     const undo = (name: string) =>

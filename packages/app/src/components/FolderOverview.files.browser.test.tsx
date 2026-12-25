@@ -1,5 +1,5 @@
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { routeHref } from '@/lib/app-route';
@@ -91,6 +91,7 @@ test('pages and folders whose names start with a dot are listed once hidden file
     </Wrapper>,
   );
   const names = () => screen.getAllByRole('link').map((link) => link.textContent);
+  await waitFor(() => expect(queries.getQueryData(deviceBrainSettingsKey(brain))).toBeDefined());
   expect(names()).toEqual(['Drafts', 'Today']);
   await reader.change({ set: { 'files.showHidden': true } }, false);
   await act(() => queries.invalidateQueries({ queryKey: deviceBrainSettingsKey(brain) }));
@@ -116,6 +117,7 @@ test('a tool folder that holds only links lists them once hidden files are shown
       <FolderOverview folderPath=".claude" />
     </Wrapper>,
   );
+  await waitFor(() => expect(queries.getQueryData(deviceBrainSettingsKey(brain))).toBeDefined());
   expect(screen.getByText('This folder is empty.')).toBeVisible();
   await reader.change({ set: { 'files.showHidden': true } }, false);
   await act(() => queries.invalidateQueries({ queryKey: deviceBrainSettingsKey(brain) }));

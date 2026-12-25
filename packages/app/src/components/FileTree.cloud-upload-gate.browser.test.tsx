@@ -904,9 +904,12 @@ describe('FileTree empty-tree external file drop is gated on the upload capabili
       else partResponse = () => refusalResponse(refusal);
       const dropZone = await renderEmptyTreeAt(CLOUD_BRAIN_PATHNAME);
 
+      const reported = Promise.withResolvers<void>();
+      errorNotices.mockImplementationOnce(() => reported.resolve());
       dropExternalFile(dropZone, photoFile(refusal.fileName));
 
-      await waitFor(() => expect(errorNotices).toHaveBeenCalledTimes(1));
+      await reported.promise;
+      expect(errorNotices).toHaveBeenCalledTimes(1);
       const notice = errorNotices.mock.calls[0]?.[0];
       expectRefusalShown(refusal, {
         title: String(notice?.title),

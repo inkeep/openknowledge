@@ -1,8 +1,11 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { Button } from '@/components/ui/base-button';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
+import { queryClient } from '@/lib/data/query-client';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
+import { brainSkillsReadOptions } from '@/lib/data/skill-lists';
 import {
   type DeviceSkill,
   hideDeviceSkills,
@@ -82,8 +85,12 @@ async function settlePendingWork(): Promise<void> {
 }
 
 async function showAnswersOnStoppedClock(): Promise<void> {
+  const { queryKey } = brainSkillsReadOptions(pageBrainReadScope());
   await act(async () => {
-    await settleRequests();
+    const list = queryClient.getQueryCache().find({ queryKey });
+    assert(list);
+    await list.promise;
+    expect(list.state.fetchStatus).toBe('idle');
     await vi.advanceTimersByTimeAsync(1);
   });
 }
@@ -557,7 +564,7 @@ describe('useSkills', () => {
     reunite();
     await act(() => vi.advanceTimersByTimeAsync(300));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    await act(settleRequests);
+    await showAnswersOnStoppedClock();
     expect(hosts.textContent).toBe('agents+claude+cursor+codex');
   });
 

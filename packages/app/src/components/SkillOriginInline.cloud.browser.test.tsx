@@ -645,7 +645,7 @@ describe('imported skill updates in a Cloud brain', () => {
     await expect.element(notice).toBeVisible();
     expect(notice.element()).toHaveAttribute('data-type', 'error');
 
-    await userEvent.click(actions().getByRole('button', { name: 'Update' }));
+    await userEvent.click(await actions().findByRole('button', { name: 'Update' }));
     const asked = await screen.findByRole('alertdialog');
     await userEvent.click(within(asked).getByRole('button', { name: 'Take upstream' }));
     expect(await within(asked).findByRole('alert')).toHaveTextContent(refused);

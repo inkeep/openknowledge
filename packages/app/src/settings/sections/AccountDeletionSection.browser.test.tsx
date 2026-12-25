@@ -342,6 +342,8 @@ async function readWorkspacesFresh(fake: SettingsApiFake) {
 }
 
 async function shellStaysQuietAbout(fake: SettingsApiFake) {
+  const { queryKey } = shellQueries(JANE.id).workspaces();
+  await waitFor(() => expect(queryClient.isFetching({ queryKey, exact: true })).toBe(0));
   fake.failNext('workspaces.list', { status: 401 });
   expect(await readWorkspacesFresh(fake)).toEqual({ read: 'refused', sent: 1 });
   expect(hasAccountSessionEnded()).toBe(false);

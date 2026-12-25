@@ -532,6 +532,7 @@ test.each(['light', 'dark'] as const)(
     const client = createQueryClient();
     onTestFinished(() => client.clear());
     renderWithI18n(fixture(client));
+    await waitFor(() => expect(row('.env').checkVisibility()).toBe(true));
     for (const [path, text] of [
       ['remote.pdf', 'PDF'],
       ['README', 'File'],
@@ -655,6 +656,7 @@ test.each([
   const client = createQueryClient();
   onTestFinished(() => client.clear());
   renderWithI18n(fixture(client));
+  if (renderer === 'desktop') await waitFor(() => expect(row('.env').checkVisibility()).toBe(true));
   await waitFor(() =>
     expect(row('draft.pdf').getAttribute('data-ok-upload-state')).toBe('uploading'),
   );
@@ -1261,6 +1263,7 @@ test('only partially available cloud content gets offline cues, and setup or rec
   const availability = page.getByRole('status', { name: 'connection' });
   const second = page.getByRole('treeitem', { name: /^second.md/ });
   await expect.element(second).toBeVisible();
+  await waitFor(() => expect(row('.env').checkVisibility()).toBe(true));
   const cues = () => {
     const file = second.element();
     const label = issued(file.querySelector('[data-item-section="content"]') ?? undefined);
