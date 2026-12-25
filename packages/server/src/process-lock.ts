@@ -385,7 +385,6 @@ export function acquireProcessLock(opts: {
           log.warn(
             {
               lockPid: existing.pid,
-              host: existing.hostname,
               holder: assessment.verdict,
               cause: assessment.cause,
             },
@@ -395,8 +394,8 @@ export function acquireProcessLock(opts: {
         throw new ProcessLockCollisionError(existing, lockPath, lockName);
       }
       log.warn(
-        { lockPid: existing.pid, host: existing.hostname, holder: assessment.verdict },
-        `${logPrefix} Stale lock detected (pid=${existing.pid}, host=${existing.hostname}) — replacing`,
+        { lockPid: existing.pid, holder: assessment.verdict },
+        `${logPrefix} Stale lock detected (pid=${existing.pid}) — replacing`,
       );
       lastTransientFailure = removeAssessedLock('stale', text, attempt);
       continue;

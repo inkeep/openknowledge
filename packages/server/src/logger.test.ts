@@ -223,6 +223,8 @@ describe('Logger', () => {
       expect(record.msg).toBe('hello-from-file-sink');
       expect(record.ctx).toBe('a');
       expect(record.level).toBe(30);
+      expect(record.pid).toBe(process.pid);
+      expect(record).not.toHaveProperty('hostname');
     });
 
     it('flushFileSink returns only after a burst of back-to-back records is on disk', async () => {

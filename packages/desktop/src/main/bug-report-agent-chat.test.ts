@@ -161,6 +161,23 @@ describe('stageAgentChatTranscript', () => {
     expect(JSON.parse(text).line).toBe('$ gh auth token\n[REDACTED-GH-PAT]\n');
   });
 
+  test('blanks a computer name in the messages and the metadata and records it for the bundle audit', async () => {
+    const dir = tmp();
+    const warning = 'Stale lock detected (pid=4100, host=old-tower) on old-tower';
+    const blanked = 'Stale lock detected (pid=4100, host=[redacted]) on [redacted]';
+    writeTranscript(dir, ndjson({ kind: 'agent_stderr', line: `$ cat log\n${warning}`, ts: 1 }));
+    writeFileSync(join(dir, `${threadId}.meta.json`), JSON.stringify({ title: warning }));
+
+    const staged = await stageFrom(dir);
+    const transcript = stagedFile(staged, '.ndjson');
+    const metadata = stagedFile(staged, '.meta.json');
+
+    expect(JSON.parse(transcript.text).line).toBe(`$ cat log\n${blanked}`);
+    expect(JSON.parse(metadata.text).title).toBe(blanked);
+    expect(transcript.scrubbed).toEqual({ lineCount: 1, patterns: ['computer-name'] });
+    expect(metadata.scrubbed?.patterns).toEqual(['computer-name']);
+  });
+
   test('scrubs a token right after a terminal color code and keeps the code', async () => {
     const dir = tmp();
     writeTranscript(

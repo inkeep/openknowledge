@@ -205,8 +205,8 @@ describe('acquireProcessLock', () => {
         metadata: { port: 3000, worktreeRoot: '/new' },
       });
       expect(warn).toHaveBeenCalledWith(
-        { lockPid: 99999999, host: hostname(), holder: 'gone' },
-        expect.stringContaining('Stale lock detected (pid=99999999'),
+        { lockPid: 99999999, holder: 'gone' },
+        expect.stringContaining('Stale lock detected (pid=99999999)'),
       );
     } finally {
       warn.mockRestore();

@@ -72,6 +72,7 @@ export class PinoLogger {
         error: pino.stdSerializers.err,
       },
       mixin: otelMixin,
+      base: { pid: process.pid },
       ...config.options,
     };
 
@@ -145,7 +146,7 @@ export class PinoLogger {
           : pinoPretty({
               colorize: shouldColorize(this.consoleDestination),
               translateTime: 'HH:MM:ss',
-              ignore: 'pid,hostname',
+              ignore: 'pid',
               destination: this.consoleDestination,
             });
     } catch (err) {

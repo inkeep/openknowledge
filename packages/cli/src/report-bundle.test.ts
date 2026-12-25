@@ -11,6 +11,11 @@ import { collectReportBundle as collectReportBundleFromIndex } from './index.ts'
 import { collectReportBundle } from './report-bundle.ts';
 import type { LanguageMetadata } from './report-language.ts';
 
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  hostname: () => 'janes-mbp.example.lan',
+}));
+
 vi.mock('./diagnose/os-termination-evidence.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./diagnose/os-termination-evidence.ts')>();
   return {
@@ -1082,6 +1087,52 @@ describe('collectReportBundle — full level', () => {
     expect(summary.systemWide).toBe(true);
     expect(summary.projectSlug).toBeNull();
   });
+});
+
+describe('collectReportBundle — the computer name in what it copies', () => {
+  test.each([
+    { level: 'standard', lock: 'lockdir/server.lock', log: 'local-logs/server-current.jsonl' },
+    { level: 'full', lock: 'state/server.lock', log: 'logs/server-current.jsonl' },
+  ] as const)(
+    'a $level report leaves the name out of every file and keeps the rest of the lock',
+    async ({ level, lock, log }) => {
+      const brainDir = makeTmpDir();
+      const recorded = { pid: 999_999_999, hostname: 'janes-mbp.example.lan', port: 5173 };
+      writeAt(getLocalDir(brainDir), 'server.lock', JSON.stringify(recorded, null, 2));
+      writeAt(
+        brainDir,
+        '.openknowledge/local/logs/server-current.jsonl',
+        `${JSON.stringify({ level: 30, hostname: 'janes-mbp.example.lan', msg: 'boot' })}\n`,
+      );
+      writeAt(
+        brainDir,
+        '.openknowledge/local/last-spawn-error.log',
+        'Stale lock detected (pid=4242, host=janes-mbp.example.lan) — replacing\n',
+      );
+      const zipPath = join(makeTmpDir(), 'report.zip');
+
+      await collectReportBundle({
+        diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
+        level,
+        projectDir: brainDir,
+        note: 'it stopped on janes-mbp',
+        redact: true,
+        outputPath: zipPath,
+        userLogsDir: makeTmpDir(),
+      });
+
+      const entries = listZipEntries(zipPath);
+      expect(entries).toEqual(expect.arrayContaining([lock, log, 'note.txt']));
+      expect(entries.filter((entry) => entry.endsWith('last-spawn-error.log'))).toHaveLength(1);
+      expect(entries.filter((entry) => /janes-mbp/i.test(readZipEntry(zipPath, entry)))).toEqual(
+        [],
+      );
+      expect(JSON.parse(readZipEntry(zipPath, lock))).toEqual({
+        ...recorded,
+        hostname: '[redacted]',
+      });
+    },
+  );
 });
 
 describe('collectReportBundle — desktop metadata seam', () => {

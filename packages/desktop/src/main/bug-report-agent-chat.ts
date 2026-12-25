@@ -3,8 +3,8 @@ import { constants } from 'node:fs';
 import { type FileHandle, lstat, open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { BundleExtraFile } from '@inkeep/openknowledge';
-import { BUG_REPORT_AGENT_CHAT_ZIP_DIR, redactSecrets } from '@inkeep/openknowledge-core';
+import { type BundleExtraFile, redactContent } from '@inkeep/openknowledge';
+import { BUG_REPORT_AGENT_CHAT_ZIP_DIR } from '@inkeep/openknowledge-core';
 import type { CodexLegacyAgentIdentity } from '@inkeep/openknowledge-core/acp/codex-legacy-notice';
 import { brainLockDir, openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/brain-discovery';
 import {
@@ -109,7 +109,7 @@ function redactPrivateKeyBlocks(text: string, tally: ScrubTally): string {
 function redactBetweenSeparators(parts: string[], tally: ScrubTally): void {
   for (let index = 0; index < parts.length; index += 2) {
     const part = parts[index] ?? '';
-    const result = redactSecrets(part);
+    const result = redactContent(part);
     if (result.redacted === part) continue;
     for (const pattern of result.patterns) tally.patterns.add(pattern);
     parts[index] = result.redacted;
