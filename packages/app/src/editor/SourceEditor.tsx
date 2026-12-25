@@ -295,6 +295,7 @@ export function SourceEditor({
               ydoc: provider.document,
               ytext,
               documentPath: resolvedPath,
+              undoManager,
             });
             const themeCompartment = new Compartment();
             const wordWrapCompartment = new Compartment();

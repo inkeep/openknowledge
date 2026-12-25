@@ -1,3 +1,4 @@
+import { EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { toast } from '@/lib/toast';
@@ -264,6 +265,33 @@ function makePasteEvent(data: Record<string, string>): ClipboardEvent & { preven
   return event as unknown as ClipboardEvent & { prevented: boolean };
 }
 
+function pasteInto(
+  data: Record<string, string>,
+  { start = EditorState.create(), shiftKey = false } = {},
+) {
+  let state = start;
+  const view = {
+    get state() {
+      return state;
+    },
+    dispatch: (...specs: TransactionSpec[]) => {
+      state = state.update(...specs).state;
+    },
+  };
+  const event = Object.assign(makePasteEvent(data), { shiftKey });
+  const handled = handlePaste(event, view as unknown as never, {
+    documentPath: 'note',
+    ydoc: {} as never,
+    ytext: {} as never,
+  });
+  return {
+    handled,
+    prevented: event.prevented,
+    doc: state.doc.toString(),
+    carets: state.selection.ranges.map(({ head }) => head),
+  };
+}
+
 describe('handlePaste — source mode paste dispatch', () => {
   test('source-mode HTML wrapper with plain text delegates to CM6 verbatim paste', () => {
     const event = makePasteEvent({
@@ -309,22 +337,12 @@ describe('handlePaste — source mode paste dispatch', () => {
   });
 
   test('non-source pre/code HTML still routes through Branch D', () => {
-    const event = makePasteEvent({
+    const pasted = pasteInto({
       'text/plain': 'test',
       'text/html': '<pre class="other"><code>test</code></pre>',
     });
-    const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
-
-    expect(handled).toBe(true);
-    expect(event.prevented).toBe(true);
-    expect(view.dispatchCalls).toHaveLength(1);
-    expect(view.dispatchCalls[0]).toMatchObject({ userEvent: 'input.paste' });
+    expect(pasted).toMatchObject({ handled: true, prevented: true, doc: '```\ntest\n```\n' });
   });
 
   test.each([
@@ -348,63 +366,34 @@ describe('handlePaste — source mode paste dispatch', () => {
   });
 
   test("Windows' marks around a part of a web page stay out", () => {
-    const event = makePasteEvent({
+    const pasted = pasteInto({
       'text/plain': 'Water the beds',
       'text/html':
         '<html>\r\n<body>\r\n<!--StartFragment--><h2>Water the beds</h2><!--EndFragment-->\r\n</body>\r\n</html>',
     });
-    const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
-
-    expect(handled).toBe(true);
-    expect(view.dispatchCalls).toMatchObject([{ changes: { insert: '## Water the beds\n' } }]);
+    expect(pasted).toMatchObject({ handled: true, doc: '## Water the beds\n' });
   });
 
   test('source-mode wrapper with no text/plain routes through Branch D', () => {
-    const event = makePasteEvent({
+    const pasted = pasteInto({
       'text/html': '<pre class="mdx-component"><code>test</code></pre>',
     });
-    const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
-
-    expect(handled).toBe(true);
-    expect(event.prevented).toBe(true);
-    expect(view.dispatchCalls).toHaveLength(1);
+    expect(pasted).toMatchObject({ handled: true, prevented: true, doc: '```\ntest\n```\n' });
   });
 
   test('a page whose text looks like Markdown is pasted from its HTML', () => {
-    const event = makePasteEvent({
+    const pasted = pasteInto({
       'text/plain': 'See the guide.\n\n1. Water early\nBefore the sun is high.',
       'text/html':
         '<p>See the <a href="https://example.com/guide">guide</a>.</p><h2>1. Water early</h2><p>Before the sun is high.</p>',
     });
-    const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
+    expect(pasted).toMatchObject({
+      handled: true,
+      doc: 'See the [guide](https://example.com/guide).\n\n## 1. Water early\n\nBefore the sun is high.\n',
     });
-
-    expect(handled).toBe(true);
-    expect(view.dispatchCalls).toMatchObject([
-      {
-        changes: {
-          insert:
-            'See the [guide](https://example.com/guide).\n\n## 1. Water early\n\nBefore the sun is high.\n',
-        },
-      },
-    ]);
   });
 
   test('Markdown whose HTML only wraps it is left to CM6', () => {
@@ -452,14 +441,14 @@ describe('handlePaste — source mode paste dispatch', () => {
     expect(view.dispatchCalls).toHaveLength(0);
   });
 
-  test.each<[string, Record<string, string>, readonly string[], string]>([
+  test.each<[string, Record<string, string>, string, string]>([
     [
       'text that cannot be read as Markdown leaves the page its formatting',
       {
         'text/plain': '1. Close the tabs\n\nEnd with </Tabs>.',
         'text/html': '<h2>1. Close the tabs</h2><p>End with <code>&lt;/Tabs&gt;</code>.</p>',
       },
-      ['## 1. Close the tabs\n\nEnd with `</Tabs>`.\n'],
+      '## 1. Close the tabs\n\nEnd with `</Tabs>`.\n',
       'mdManagerParse',
     ],
     [
@@ -468,21 +457,14 @@ describe('handlePaste — source mode paste dispatch', () => {
         'text/plain': '# Garden\n\n- Order seeds',
         'text/html': '<h1>Garden</h1><h2>Beds</h2>'.padEnd(HTML_MAX_BYTES + 1),
       },
-      [],
+      '',
       'htmlToMdast',
     ],
   ])('%s, and the failure is reported once', (_name, clipboard, inserted, stage) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     onTestFinished(() => warn.mockRestore());
-    const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    handlePaste(makePasteEvent(clipboard), view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
-
-    expect(view.dispatchCalls).toMatchObject(inserted.map((insert) => ({ changes: { insert } })));
+    expect(pasteInto(clipboard).doc).toBe(inserted);
     const failures = warn.mock.calls
       .map(([line]) => JSON.parse(String(line)))
       .filter(({ event }) => event === 'clipboard-html-conversion-failed');
@@ -540,6 +522,59 @@ describe('handlePaste — source mode paste dispatch', () => {
     expect(handled).toBe(false);
     expect(event.prevented).toBe(false);
     expect(view.dispatchCalls).toHaveLength(0);
+  });
+
+  const VISUAL_CUT = {
+    'application/x-openknowledge-markdown': 'Ask <@usr_1> %%note%%\n',
+    'text/plain': 'Ask Ada\n',
+    'text/html': '<p data-pm-slice="1 1 []">Ask Ada</p>',
+  };
+
+  const OVER_OLD = {
+    start: EditorState.create({ doc: 'before OLD after', selection: { anchor: 7, head: 10 } }),
+  };
+
+  test('text cut in the visual editor keeps its Markdown comment and its mention', () => {
+    expect(pasteInto(VISUAL_CUT, OVER_OLD)).toEqual({
+      handled: true,
+      prevented: true,
+      doc: 'before Ask <@usr_1> %%note%%\n after',
+      carets: ['before Ask <@usr_1> %%note%%\n'.length],
+    });
+  });
+
+  test.each([
+    ['text cut in the visual editor', VISUAL_CUT, 'Ask <@usr_1> %%note%%\n'],
+    ['formatted text', { 'text/html': '<p>Ask <b>Ada</b></p>' }, 'Ask **Ada**\n'],
+  ])('%s goes to every cursor', (_name, clipboard, text) => {
+    const start = EditorState.create({
+      doc: 'A: B: ',
+      selection: EditorSelection.create([EditorSelection.cursor(3), EditorSelection.cursor(6)]),
+      extensions: EditorState.allowMultipleSelections.of(true),
+    });
+
+    expect(pasteInto(clipboard, { start })).toMatchObject({
+      doc: `A: ${text}B: ${text}`,
+      carets: [`A: ${text}`.length, `A: ${text}B: ${text}`.length],
+    });
+  });
+
+  test('the cursor stands behind a formatted paste that carries Windows line ends', () => {
+    const pasted = '```\none\ntwo\nthree\n```\n';
+    expect(
+      pasteInto(
+        { 'text/html': '<pre><code>one&#13;&#10;two&#13;&#10;three</code></pre>' },
+        OVER_OLD,
+      ),
+    ).toMatchObject({ doc: `before ${pasted} after`, carets: [`before ${pasted}`.length] });
+  });
+
+  test('a paste with Shift leaves text cut in the visual editor to its plain text', () => {
+    expect(pasteInto(VISUAL_CUT, { ...OVER_OLD, shiftKey: true })).toMatchObject({
+      handled: false,
+      prevented: false,
+      doc: 'before OLD after',
+    });
   });
 });
 

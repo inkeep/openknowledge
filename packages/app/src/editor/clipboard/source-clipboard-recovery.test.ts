@@ -1,290 +1,141 @@
-import { ChunkedInsertError } from '@inkeep/openknowledge-core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import * as actualToast from '@/lib/toast';
 
 const show = vi.fn<typeof actualToast.toast.show>();
 vi.doMock('@/lib/toast', () => ({ ...actualToast, toast: { ...actualToast.toast, show } }));
 
-// biome-ignore lint/suspicious/noExplicitAny: test-scoped dynamic import
-let handleChunkedInsertFailure: any;
-// biome-ignore lint/suspicious/noExplicitAny: test-scoped dynamic import
-let mod: any;
+const PAGE = 'before OLD after';
+const PASTE = 'a0a1b0b1c0c1';
 
-beforeEach(async () => {
+beforeEach(() => {
   show.mockClear();
-  mod = await import('./source-clipboard.ts');
-  handleChunkedInsertFailure = mod.handleChunkedInsertFailure;
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
-  show.mockClear();
+  vi.restoreAllMocks();
 });
 
-interface DispatchCall {
-  from: number;
-  to: number;
-  insert: string;
+interface FailedPaste {
+  readonly replacing: 'OLD' | '';
+  readonly failingWrite?: number;
+  readonly onPieceWritten?: () => void;
+  readonly alsoFails?: 'delete' | 'insert';
+  readonly landsFirst?: boolean;
 }
 
-function makeFakeView(docLength = 1_000_000): {
-  dispatch: ReturnType<typeof vi.fn>;
-  dispatches: DispatchCall[];
-  // biome-ignore lint/suspicious/noExplicitAny: fake view state for unit test
-  state: any;
-} {
-  const dispatches: DispatchCall[] = [];
-  const dispatch = vi.fn((arg: { changes: DispatchCall }) => {
-    dispatches.push(arg.changes);
-  });
-  return {
-    dispatch,
-    dispatches,
-    state: { doc: { length: docLength } },
+async function failPaste({
+  replacing,
+  failingWrite = Number.POSITIVE_INFINITY,
+  onPieceWritten,
+  alsoFails,
+  landsFirst = false,
+}: FailedPaste): Promise<{
+  page: string;
+  title: unknown;
+}> {
+  const { pasteChunkedIntoSource } = await import('./source-clipboard.ts');
+  const ydoc = new Y.Doc();
+  const ytext = ydoc.getText('source');
+  ytext.insert(0, PAGE);
+  const from = PAGE.indexOf('OLD');
+  const to = from + replacing.length;
+  const insert = ytext.insert.bind(ytext);
+  let writes = 0;
+  const failure = () => {
+    throw new Error('injected write failure');
   };
+  vi.spyOn(ytext, 'insert').mockImplementation((index, text) => {
+    writes++;
+    if (writes < failingWrite) return insert(index, text);
+    if (alsoFails === 'delete') vi.spyOn(ytext, 'delete').mockImplementation(failure);
+    if (alsoFails !== 'insert') vi.mocked(ytext.insert).mockImplementation(insert);
+    if (landsFirst) {
+      const failAfterwards = () => {
+        ytext.unobserve(failAfterwards);
+        failure();
+      };
+      ytext.observe(failAfterwards);
+      return insert(index, text);
+    }
+    return failure();
+  });
+
+  await pasteChunkedIntoSource({
+    view: {
+      state: { doc: ytext, sliceDoc: (start, end) => ytext.toString().slice(start, end) },
+      dispatch: ({ changes }) => ytext.delete(changes.from, changes.to - changes.from),
+    },
+    deps: { ydoc, ytext, documentPath: 'recovery.md' },
+    from,
+    to,
+    markdown: PASTE,
+    html: '<p>pasted</p>',
+    source: 'generic',
+    onPieceWritten,
+    chunking: { thresholdBytes: 0, chunkSizeBytes: 4, yieldFn: async () => {} },
+  });
+
+  expect(show).toHaveBeenCalledTimes(1);
+  return { page: ytext.toString(), title: show.mock.calls[0]?.[0].title };
 }
 
-function withSilencedWarn<T>(fn: () => T): T {
-  const orig = console.warn;
-  console.warn = () => {};
-  try {
-    return fn();
-  } finally {
-    console.warn = orig;
-  }
-}
+describe('a very large formatted paste that fails', () => {
+  test.each([1, 2])(
+    'takes out a piece that landed before write %i failed',
+    async (failingWrite) => {
+      const failed = await failPaste({ replacing: 'OLD', failingWrite, landsFirst: true });
+      expect(failed.page).toBe(PAGE);
+      expect(failed.title).toBe('Paste failed. Your selection has been restored.');
+    },
+  );
 
-describe('handleChunkedInsertFailure — Source-view recovery contract', () => {
-  test('ChunkedInsertError with bytesWritten > 0: deletes partial range + restores selection', () => {
-    const { dispatch, dispatches, state } = makeFakeView();
-    const bytesWritten = 100 * 1024;
-    const err = new ChunkedInsertError(new Error('y-text full'), {
-      chunksCompleted: 2,
-      totalChunks: 10,
-      bytesWritten,
-      bytesRemaining: 400 * 1024,
+  test.each([1, 2])(
+    'says that it put the replaced text back (write %i fails)',
+    async (failingWrite) => {
+      const failed = await failPaste({ replacing: 'OLD', failingWrite });
+      expect(failed.page).toBe(PAGE);
+      expect(failed.title).toBe('Paste failed. Your selection has been restored.');
+    },
+  );
+
+  test.each([1, 2])(
+    'claims nothing about a selection when it replaced none (write %i fails)',
+    async (failingWrite) => {
+      const failed = await failPaste({ replacing: '', failingWrite });
+      expect(failed.page).toBe(PAGE);
+      expect(failed.title).toBe('Paste failed.');
+    },
+  );
+
+  test.each([1, 2])(
+    'says when it could not put the replaced text back (write %i fails)',
+    async (failingWrite) => {
+      const failed = await failPaste({ replacing: 'OLD', failingWrite, alsoFails: 'insert' });
+      expect(failed.page).toBe('before  after');
+      expect(failed.title).toBe('Paste failed. Your selection could not be restored.');
+    },
+  );
+
+  test('counts the pieces that it could not take out again', async () => {
+    const failed = await failPaste({ replacing: '', failingWrite: 3, alsoFails: 'delete' });
+    expect(failed).toEqual({
+      page: 'before a0a1b0b1OLD after',
+      title: 'Paste was incomplete — 2 of 3 chunks landed.',
     });
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch, state } as any,
-        source: 'gdocs',
-        html: '<p>1</p>'.repeat(10),
-        restoreText: 'original user selection',
-        anchorIndex: 42,
-        err,
-      }),
-    );
-    expect(dispatches).toEqual([
-      { from: 42, to: 42 + bytesWritten, insert: 'original user selection' },
-    ]);
-    expect(show).toHaveBeenCalledTimes(1);
-    const msg = show.mock.calls[0]?.[0].title;
-    expect(msg).toContain('2 of 10 chunks');
-    expect(msg).toContain('restored');
   });
 
-  test('ChunkedInsertError with bytesWritten > 0 and empty restoreText: deletes partial range only', () => {
-    const { dispatch, dispatches, state } = makeFakeView();
-    const bytesWritten = 50 * 1024;
-    const err = new ChunkedInsertError(new Error('y-text limit hit'), {
-      chunksCompleted: 1,
-      totalChunks: 6,
-      bytesWritten,
-      bytesRemaining: 250 * 1024,
+  test('takes back a written piece when the cursor could not follow it', async () => {
+    const failed = await failPaste({
+      replacing: 'OLD',
+      onPieceWritten: () => {
+        throw new Error('injected cursor failure');
+      },
     });
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch, state } as any,
-        source: 'word',
-        html: '<p>x</p>',
-        restoreText: '',
-        anchorIndex: 10,
-        err,
-      }),
-    );
-    expect(dispatches).toEqual([{ from: 10, to: 10 + bytesWritten, insert: '' }]);
-    expect(show).toHaveBeenCalledTimes(1);
-  });
-
-  test('ChunkedInsertError with bytesWritten == 0: falls back to selection-restore at anchor', () => {
-    const { dispatch, dispatches, state } = makeFakeView();
-    const err = new ChunkedInsertError(new Error('boom'), {
-      chunksCompleted: 0,
-      totalChunks: 5,
-      bytesWritten: 0,
-      bytesRemaining: 250 * 1024,
+    expect(failed).toEqual({
+      page: PAGE,
+      title: 'Paste failed. Your selection has been restored.',
     });
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch, state } as any,
-        source: 'generic',
-        html: '<p>x</p>',
-        restoreText: 'x',
-        anchorIndex: 0,
-        err,
-      }),
-    );
-    expect(dispatches).toEqual([{ from: 0, to: 0, insert: 'x' }]);
-    expect(show).toHaveBeenCalledTimes(1);
-  });
-
-  test('ChunkedInsertError bytesWritten > 0 with empty restoreText and empty anchor: deletes partial only', () => {
-    const { dispatch, dispatches, state } = makeFakeView();
-    const err = new ChunkedInsertError(new Error('boom'), {
-      chunksCompleted: 0,
-      totalChunks: 5,
-      bytesWritten: 0,
-      bytesRemaining: 250 * 1024,
-    });
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch, state } as any,
-        source: 'generic',
-        html: '<p>x</p>',
-        restoreText: '',
-        anchorIndex: 0,
-        err,
-      }),
-    );
-    expect(dispatches).toEqual([]);
-    expect(show).toHaveBeenCalledTimes(1);
-  });
-
-  test('ChunkedInsertError clamps delete end to doc length on concurrent-peer truncation', () => {
-    const { dispatch, dispatches, state } = makeFakeView(60);
-    const err = new ChunkedInsertError(new Error('boom'), {
-      chunksCompleted: 1,
-      totalChunks: 5,
-      bytesWritten: 100,
-      bytesRemaining: 400,
-    });
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch, state } as any,
-        source: 'generic',
-        html: '<p>x</p>',
-        restoreText: 'abc',
-        anchorIndex: 10,
-        err,
-      }),
-    );
-    expect(dispatches).toEqual([{ from: 10, to: 60, insert: 'abc' }]);
-  });
-
-  test('non-ChunkedInsertError falls back to conversion-fail telemetry', () => {
-    const { dispatch, dispatches, state } = makeFakeView();
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch, state } as any,
-        source: 'notion',
-        html: '<p>x</p>',
-        restoreText: 'abc',
-        anchorIndex: 5,
-        err: new Error('unrelated failure'),
-      }),
-    );
-    expect(dispatches).toEqual([{ from: 5, to: 5, insert: 'abc' }]);
-    expect(show).toHaveBeenCalledTimes(1);
-    const msg = show.mock.calls[0]?.[0].title;
-    expect(msg).toContain('Paste failed');
-  });
-
-  test('dispatch throw during rollback is logged but does not prevent toast', () => {
-    const throwingDispatch = vi.fn(() => {
-      throw new Error('view destroyed');
-    });
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch: throwingDispatch, state: { doc: { length: 1_000_000 } } } as any,
-        source: 'gmail',
-        html: '<p>x</p>',
-        restoreText: 'some text',
-        anchorIndex: 0,
-        err: new ChunkedInsertError(new Error('x'), {
-          chunksCompleted: 1,
-          totalChunks: 3,
-          bytesWritten: 50000,
-          bytesRemaining: 100000,
-        }),
-      }),
-    );
-    expect(show).toHaveBeenCalledTimes(1);
-  });
-
-  test('ChunkedInsertError + dispatch throw: toast accurately states selection NOT restored', () => {
-    const throwingDispatch = vi.fn(() => {
-      throw new Error('view destroyed');
-    });
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch: throwingDispatch, state: { doc: { length: 1_000_000 } } } as any,
-        source: 'gmail',
-        html: '<p>x</p>',
-        restoreText: 'original user content',
-        anchorIndex: 0,
-        err: new ChunkedInsertError(new Error('x'), {
-          chunksCompleted: 1,
-          totalChunks: 3,
-          bytesWritten: 50000,
-          bytesRemaining: 100000,
-        }),
-      }),
-    );
-    expect(show).toHaveBeenCalledTimes(1);
-    const msg = show.mock.calls[0]?.[0].title as string;
-    expect(msg).not.toContain('been restored');
-    expect(msg.toLowerCase()).toContain('could not be restored');
-  });
-
-  test('non-ChunkedInsertError + dispatch throw: toast accurately states selection NOT restored', () => {
-    const throwingDispatch = vi.fn(() => {
-      throw new Error('view destroyed');
-    });
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch: throwingDispatch, state: { doc: { length: 1_000_000 } } } as any,
-        source: 'notion',
-        html: '<p>x</p>',
-        restoreText: 'abc',
-        anchorIndex: 5,
-        err: new Error('unrelated failure'),
-      }),
-    );
-    expect(show).toHaveBeenCalledTimes(1);
-    const msg = show.mock.calls[0]?.[0].title as string;
-    expect(msg).not.toContain('been restored');
-    expect(msg.toLowerCase()).toContain('could not be restored');
-  });
-
-  test('zero-bytes + empty selection: toast omits restoration claim entirely', () => {
-    const { dispatch, state } = makeFakeView();
-    withSilencedWarn(() =>
-      handleChunkedInsertFailure({
-        // biome-ignore lint/suspicious/noExplicitAny: fake view for unit test
-        view: { dispatch, state } as any,
-        source: 'generic',
-        html: '<p>x</p>',
-        restoreText: '',
-        anchorIndex: 0,
-        err: new ChunkedInsertError(new Error('boom'), {
-          chunksCompleted: 0,
-          totalChunks: 5,
-          bytesWritten: 0,
-          bytesRemaining: 250 * 1024,
-        }),
-      }),
-    );
-    expect(show).toHaveBeenCalledTimes(1);
-    const msg = show.mock.calls[0]?.[0].title as string;
-    expect(msg).not.toContain('been restored');
-    expect(msg).not.toContain('could not be restored');
   });
 });

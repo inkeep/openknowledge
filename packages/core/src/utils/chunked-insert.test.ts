@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import * as Y from 'yjs';
 import {
   ChunkedInsertError,
   chunkedYTextInsert,
@@ -149,6 +150,25 @@ describe('chunkedYTextInsert — FR-21 large-paste chunking', () => {
     expect(cie.bytesWritten).toBe(100 * 1024);
     expect(cie.bytesRemaining).toBe(200 * 1024);
     expect(cie.cause).toBeInstanceOf(Error);
+  });
+
+  test('an emoji where the text is cut reaches this document and a second one whole', async () => {
+    const doc = new Y.Doc();
+    const peer = new Y.Doc();
+    doc.on('update', (update: Uint8Array) => Y.applyUpdate(peer, update));
+    const payload = 'abc😀d😀😀';
+    const pieces: number[] = [];
+
+    await chunkedYTextInsert(doc, doc.getText('source'), 0, payload, {
+      thresholdBytes: 0,
+      chunkSizeBytes: 4,
+      yieldFn: async () => {},
+      onChunkWritten: (_index, length) => pieces.push(length),
+    });
+
+    expect(doc.getText('source').toString()).toBe(payload);
+    expect(peer.getText('source').toString()).toBe(payload);
+    expect(pieces).toEqual([5, 5]);
   });
 
   test('resolveOffset callback re-resolves absolute index per chunk', async () => {

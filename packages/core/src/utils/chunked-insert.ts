@@ -16,6 +16,7 @@ interface ChunkedInsertOptions {
   yieldFn?: () => Promise<void>;
   origin?: unknown;
   resolveOffset?: (logicalOffset: number) => number;
+  onChunkWritten?: (absoluteIndex: number, length: number) => void;
 }
 
 export class ChunkedInsertError extends Error {
@@ -68,17 +69,16 @@ export async function chunkedYTextInsert(
     return;
   }
 
-  const totalChunks = Math.ceil(text.length / chunkSize);
-  let offset = 0;
+  const chunks = cutBetweenCharacters(text, chunkSize);
+  const totalChunks = chunks.length;
   let logicalWriteIndex = insertAt;
   let chunksCompleted = 0;
   let bytesWritten = 0;
 
-  while (offset < text.length) {
-    const end = Math.min(offset + chunkSize, text.length);
-    const chunk = text.slice(offset, end);
+  for (const chunk of chunks) {
+    let absoluteIndex: number;
     try {
-      const absoluteIndex = resolveOffset(logicalWriteIndex);
+      absoluteIndex = resolveOffset(logicalWriteIndex);
       ydoc.transact(() => {
         ytext.insert(absoluteIndex, chunk);
       }, origin);
@@ -87,17 +87,29 @@ export async function chunkedYTextInsert(
         chunksCompleted,
         totalChunks,
         bytesWritten,
-        bytesRemaining: text.length - offset,
+        bytesRemaining: text.length - bytesWritten,
       });
     }
     chunksCompleted++;
     bytesWritten += chunk.length;
     logicalWriteIndex += chunk.length;
-    offset = end;
-    if (offset < text.length) {
+    options.onChunkWritten?.(absoluteIndex, chunk.length);
+    if (bytesWritten < text.length) {
       await yieldFn();
     }
   }
+}
+
+function cutBetweenCharacters(text: string, chunkSize: number): string[] {
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = start + chunkSize;
+    if ((text.codePointAt(end - 1) ?? 0) > 0xffff) end += 1;
+    chunks.push(text.slice(start, end));
+    start = end;
+  }
+  return chunks;
 }
 
 function defaultRafYield(): Promise<void> {

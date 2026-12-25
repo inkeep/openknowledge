@@ -6,6 +6,7 @@
 import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { projectToLf } from '@inkeep/openknowledge-core/bridge';
+import { LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT } from '@inkeep/openknowledge-core/constants/document-open';
 import { htmlToMdast, mdastToMarkdown } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import {
   ChunkedInsertError,
@@ -15,6 +16,7 @@ import { t } from '@lingui/core/macro';
 import * as Y from 'yjs';
 import { toast } from '@/lib/toast';
 import { requestPreviewTabPromotion } from '../preview-tab-promotion.ts';
+import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import { htmlSayingMoreThanPlainText } from './html-flavor.ts';
 import {
@@ -30,18 +32,19 @@ import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import { installShiftTracker, pasteShiftHeld } from './shift-tracker.ts';
 
+const REDO_MESSAGE_OVERHEAD = 64 * 1024;
+
 const SOURCE_PASTE_ORIGIN = Object.freeze({
   source: 'local' as const,
   skipStoreHooks: false,
   context: Object.freeze({ origin: 'source-paste' as const }),
 });
 
-const UNDO_TRACKED_LOCAL_ORIGIN = null;
-
 export interface SourceClipboardDeps {
   ydoc: Y.Doc;
   ytext: Y.Text;
   documentPath: string;
+  undoManager?: Y.UndoManager;
 }
 
 export function createSourceClipboardExtension(deps: SourceClipboardDeps): Extension {
@@ -125,6 +128,15 @@ export function handlePaste(
     logSourceDetected({ view: 'source', branch: 'shift', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'shift', source });
     return false;
+  }
+
+  const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
+  if (internal) {
+    event.preventDefault();
+    insertMarkdown(view, internal, html, deps, source);
+    logSourceDetected({ view: 'source', branch: 'internal', source });
+    logIfSlow(start, { op: 'paste', view: 'source', branch: 'internal', source });
+    return true;
   }
 
   if (vscodeData && plain) {
@@ -234,19 +246,48 @@ function tryBranchDHtml(
     });
     return false;
   }
-  const { from, to } = view.state.selection.main;
-  const shouldChunk = markdown.length > 500 * 1024;
-  if (!shouldChunk) {
-    view.dispatch({
-      changes: { from, to, insert: markdown },
-      selection: { anchor: from + markdown.length },
+  insertMarkdown(view, markdown, html, deps, source);
+  return true;
+}
+
+function insertMarkdown(
+  view: EditorView,
+  pasted: string,
+  html: string,
+  deps: SourceClipboardDeps,
+  source: ClipboardSource,
+): void {
+  const markdown = pasted.replace(/\r\n?/g, '\n');
+  if (byteLength(markdown) <= 500 * 1024) {
+    view.dispatch(view.state.replaceSelection(markdown), {
       userEvent: 'input.paste',
+      scrollIntoView: true,
     });
-    return true;
+    return;
   }
 
-  void pasteChunkedIntoSource({ view, deps, from, to, markdown, html, source });
-  return true;
+  const { from, to } = view.state.selection.main;
+  void pasteChunkedIntoSource({
+    view,
+    deps,
+    from,
+    to,
+    markdown,
+    html,
+    source,
+    onPieceWritten: (rawIndex, length) => moveCaretPastPiece(view, deps.ytext, rawIndex, length),
+  });
+}
+
+function moveCaretPastPiece(
+  view: EditorView,
+  ytext: Y.Text,
+  rawIndex: number,
+  length: number,
+): void {
+  const { empty, head } = view.state.selection.main;
+  if (!empty || head !== projectToLf(ytext.toString().slice(0, rawIndex)).text.length) return;
+  view.dispatch({ selection: { anchor: Math.min(head + length, view.state.doc.length) } });
 }
 
 export interface SourcePasteView {
@@ -275,32 +316,49 @@ export interface ChunkedSourcePaste {
   html: string;
   source: ClipboardSource;
   chunking?: ChunkedSourcePasteChunking;
+  onPieceWritten?: (rawIndex: number, length: number) => void;
+}
+
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
+}
+
+type UndoStep = Y.UndoManager['undoStack'][number];
+
+function keepOutOfRedo(undoManager: Y.UndoManager, step: UndoStep): void {
+  const clearRedo = ({ stackItem }: { stackItem: UndoStep }) => {
+    if (stackItem !== step) return;
+    undoManager.off('stack-item-popped', clearRedo);
+    undoManager.clear(false, true);
+  };
+  undoManager.on('stack-item-popped', clearRedo);
 }
 
 export function pasteChunkedIntoSource(paste: ChunkedSourcePaste): Promise<void> {
-  const { view, deps, from, to, markdown, html, source, chunking } = paste;
-  const raw = deps.ytext.toString();
+  const { view, deps, from, to, markdown, html, source, chunking, onPieceWritten } = paste;
+  const { ydoc, ytext, undoManager } = deps;
+  undoManager?.addTrackedOrigin(SOURCE_PASTE_ORIGIN);
+  undoManager?.stopCapturing();
+  const raw = ytext.toString();
   const projection = projectToLf(raw);
   const rawStart = projection.toRawOffset(from);
-  const restoreText = from === to ? '' : view.state.sliceDoc(from, to);
   const restoreRaw = from === to ? '' : raw.slice(rawStart, projection.toRawOffset(to));
   if (from !== to) {
     view.dispatch({ changes: { from, to, insert: '' }, userEvent: 'input.paste' });
   }
   requestPreviewTabPromotion(deps.documentPath);
-  const start = Y.createRelativePositionFromTypeIndex(deps.ytext, rawStart, -1);
+  const start = Y.createRelativePositionFromTypeIndex(ytext, rawStart, -1);
   const runs: WrittenRun[] = [];
-  let pending: { client: number; clock: number; logical: number } | null = null;
+  let clock = 0;
+  let undoStep: UndoStep | undefined;
+  const isTooLargeForRedo =
+    byteLength(markdown) > LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT - REDO_MESSAGE_OVERHEAD;
 
-  const resolveOffset = (logical: number): number => {
-    if (pending) {
-      runs.push({
-        client: pending.client,
-        clock: pending.clock,
-        length: logical - pending.logical,
-      });
-    }
+  const resolveOffset = (): number => {
     const last = runs.at(-1);
+    if (undoManager && undoManager.undoStack.at(-1) === undoStep)
+      undoManager.lastChange = Date.now();
+    clock = Y.getState(ydoc.store, ydoc.clientID);
     const after = last
       ? new Y.RelativePosition(
           null,
@@ -309,30 +367,30 @@ export function pasteChunkedIntoSource(paste: ChunkedSourcePaste): Promise<void>
           -1,
         )
       : start;
-    const index = resolvePasteIndex(after, deps.ydoc);
-    pending = {
-      client: deps.ydoc.clientID,
-      clock: Y.getState(deps.ydoc.store, deps.ydoc.clientID),
-      logical,
-    };
-    return index;
+    return resolvePasteIndex(after, ydoc);
   };
 
-  return chunkedYTextInsert(deps.ydoc, deps.ytext, rawStart, markdown, {
+  return chunkedYTextInsert(ydoc, ytext, rawStart, markdown, {
     ...chunking,
     resolveOffset,
+    onChunkWritten: (index, length) => {
+      runs.push({ client: ydoc.clientID, clock, length });
+      const step = undoManager?.undoStack.at(-1);
+      if (undoManager && step && step !== undoStep && isTooLargeForRedo)
+        keepOutOfRedo(undoManager, step);
+      undoStep = step;
+      onPieceWritten?.(index, length);
+    },
     origin: SOURCE_PASTE_ORIGIN,
-  }).catch((err) => {
-    handleChunkedInsertFailure({
-      view,
-      source,
-      html,
-      restoreText,
-      anchorIndex: from,
-      writes: { ydoc: deps.ydoc, ytext: deps.ytext, start, runs, restoreRaw },
-      err,
-    });
-  });
+  })
+    .catch((err) => {
+      const landed = Y.getState(ydoc.store, ydoc.clientID) - clock;
+      if (err instanceof ChunkedInsertError && landed > 0)
+        runs.push({ client: ydoc.clientID, clock, length: landed });
+      const writes = { ydoc, ytext, start, runs, restoreRaw };
+      handleChunkedInsertFailure({ source, html, writes, err });
+    })
+    .finally(() => undoManager?.stopCapturing());
 }
 
 interface WrittenRun {
@@ -349,13 +407,10 @@ interface ChunkedPasteWrites {
   readonly restoreRaw: string;
 }
 
-export interface ChunkedInsertFailureContext {
-  view: SourcePasteView;
+interface ChunkedInsertFailureContext {
   source: ClipboardSource;
   html: string;
-  restoreText: string;
-  anchorIndex: number;
-  writes?: ChunkedPasteWrites;
+  writes: ChunkedPasteWrites;
   err: unknown;
 }
 
@@ -393,57 +448,31 @@ function resolvePasteIndex(position: Y.RelativePosition, ydoc: Y.Doc): number {
 }
 
 function rollBackWrites(writes: ChunkedPasteWrites): void {
-  const { ydoc, ytext, restoreRaw } = writes;
+  const { ydoc, ytext, start, restoreRaw } = writes;
   const pasted = survivingRawRanges(writes).reverse();
   ydoc.transact(() => {
     for (const range of pasted) ytext.delete(range.from, range.to - range.from);
+    if (restoreRaw.length > 0) ytext.insert(resolvePasteIndex(start, ydoc), restoreRaw);
   }, SOURCE_PASTE_ORIGIN);
-  if (restoreRaw.length > 0) {
-    ydoc.transact(() => {
-      ytext.insert(resolvePasteIndex(writes.start, ydoc), restoreRaw);
-    }, UNDO_TRACKED_LOCAL_ORIGIN);
-  }
 }
 
-export function handleChunkedInsertFailure(ctx: ChunkedInsertFailureContext): void {
-  const { view, source, html, restoreText, anchorIndex, writes, err } = ctx;
+function handleChunkedInsertFailure(ctx: ChunkedInsertFailureContext): void {
+  const { source, html, writes, err } = ctx;
 
-  type RestoreOutcome = 'restored' | 'restore-failed' | 'no-restore-needed';
-  let restoreOutcome: RestoreOutcome = 'no-restore-needed';
-  if (err instanceof ChunkedInsertError && err.bytesWritten > 0) {
-    try {
-      if (writes) {
-        rollBackWrites(writes);
-      } else {
-        view.dispatch({
-          changes: {
-            from: anchorIndex,
-            to: Math.min(anchorIndex + err.bytesWritten, view.state.doc.length),
-            insert: restoreText,
-          },
-        });
-      }
-      restoreOutcome = restoreText.length > 0 ? 'restored' : 'no-restore-needed';
-    } catch (restoreErr) {
-      console.warn('[clipboard] partial-chunk rollback dispatch failed', restoreErr);
-      restoreOutcome = restoreText.length > 0 ? 'restore-failed' : 'no-restore-needed';
-    }
-  } else if (restoreText.length > 0) {
-    try {
-      view.dispatch({ changes: { from: anchorIndex, to: anchorIndex, insert: restoreText } });
-      restoreOutcome = 'restored';
-    } catch (restoreErr) {
-      console.warn('[clipboard] selection-restore dispatch failed', restoreErr);
-      restoreOutcome = 'restore-failed';
-    }
+  let rolledBack = true;
+  try {
+    rollBackWrites(writes);
+  } catch (rollbackErr) {
+    console.warn('[clipboard] chunked paste rollback failed', rollbackErr);
+    rolledBack = false;
   }
 
   const restoreSuffix =
-    restoreOutcome === 'restored'
-      ? t` Your selection has been restored.`
-      : restoreOutcome === 'restore-failed'
-        ? t` Your selection could not be restored.`
-        : '';
+    writes.restoreRaw.length === 0
+      ? ''
+      : rolledBack
+        ? t` Your selection has been restored.`
+        : t` Your selection could not be restored.`;
 
   if (err instanceof ChunkedInsertError) {
     logChunkedInsertFail({
@@ -454,22 +483,25 @@ export function handleChunkedInsertFailure(ctx: ChunkedInsertFailureContext): vo
       bytesRemaining: err.bytesRemaining,
       reason: err.message,
     });
-    const chunksCompleted = err.chunksCompleted;
-    const totalChunks = err.totalChunks;
-    toast.show({
-      title: t`Paste was incomplete — ${chunksCompleted} of ${totalChunks} chunks landed.${restoreSuffix}`,
-      tone: 'error',
+    if (survivingRawRanges(writes).length > 0) {
+      const chunksCompleted = err.chunksCompleted;
+      const totalChunks = err.totalChunks;
+      toast.show({
+        title: t`Paste was incomplete — ${chunksCompleted} of ${totalChunks} chunks landed.${restoreSuffix}`,
+        tone: 'error',
+      });
+      return;
+    }
+  } else {
+    logConversionFail({
+      view: 'source',
+      stage: 'chunkedYTextInsert',
+      source,
+      branch: 'D',
+      reason: (err as Error)?.message ?? 'unknown',
+      errorClass: classifyError(err),
+      htmlBytes: html.length,
     });
-    return;
   }
-  logConversionFail({
-    view: 'source',
-    stage: 'chunkedYTextInsert',
-    source,
-    branch: 'D',
-    reason: (err as Error)?.message ?? 'unknown',
-    errorClass: classifyError(err),
-    htmlBytes: html.length,
-  });
   toast.show({ title: t`Paste failed.${restoreSuffix}`, tone: 'error' });
 }

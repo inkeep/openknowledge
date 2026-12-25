@@ -80,15 +80,9 @@ const ORIGIN_UNDO_CONTRACT: Record<string, UndoRow> = {
     contract: 'editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
   },
   SOURCE_PASTE_ORIGIN: {
-    undo: 'no-undo-manager',
-    clearsSourceUndoOnModeReturn: true,
-    why: 'Chunked large source-mode paste writing Y.Text(source) directly, bypassing CM6 dispatch; captured by no editor UndoManager. Issued only from the source view paste handler, but the chunked insert yields per animation frame, so a tail chunk can land after a mode flip and clear the source undo history on return.',
-    contract: 'editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
-  },
-  UNDO_TRACKED_LOCAL_ORIGIN: {
     undo: 'client-editor-um',
-    why: 'Puts back the selection a failed chunked Source paste replaced, after its surviving pasted bytes are removed under SOURCE_PASTE_ORIGIN. Null, the origin a new Y.UndoManager tracks by default, so the source editor UndoManager captures the restore beside the selection delete the binding made and Cmd+Z does not insert the selection a second time. Tracked, so it never clears the source undo history on mode return.',
-    contract: 'source-clipboard-chunked-placement.test.ts',
+    why: 'Very large source-mode paste writing Y.Text(source) directly in pieces, bypassing CM6 dispatch, and the rollback of one that failed. The paste has the source editor UndoManager track it, so the pieces join the selection delete the binding made in one step, and Cmd+Z takes back the whole paste. Tracked, so a piece landing after a mode flip never clears the source undo history on return.',
+    contract: 'source-clipboard-chunked-placement.test.ts, editor-undo.browser.test.ts',
   },
   TAB_REPLAY_ORIGIN: {
     undo: 'replay-not-undoable',

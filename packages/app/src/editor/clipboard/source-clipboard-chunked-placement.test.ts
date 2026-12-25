@@ -14,6 +14,7 @@ const RELAY_ORIGIN = Object.freeze({ source: 'test-relay' });
 interface Harness {
   ydoc: Y.Doc;
   ytext: Y.Text;
+  undoManager: Y.UndoManager;
   view: SourcePasteView;
   peerText: Y.Text;
   seenAtYield: string[];
@@ -101,13 +102,14 @@ function createHarness({
   relay(peerDoc, ydoc);
   const peerText = peerDoc.getText('source');
   const view = viewFor(ydoc, ytext);
+  const undoManager = new Y.UndoManager(ytext);
   const seenAtYield: string[] = [];
 
   const paste = (steps: ReadonlyArray<() => void>): Promise<void> => {
     let yields = 0;
     return pasteChunkedIntoSource({
       view,
-      deps: { ydoc, ytext, documentPath: 'chunked-placement.md' },
+      deps: { ydoc, ytext, undoManager, documentPath: 'chunked-placement.md' },
       from,
       to,
       markdown,
@@ -125,7 +127,7 @@ function createHarness({
     });
   };
 
-  return { ydoc, ytext, view, peerText, seenAtYield, paste };
+  return { ydoc, ytext, undoManager, view, peerText, seenAtYield, paste };
 }
 
 function typeAtCaret(view: SourcePasteView, caret: number, text: string): void {
@@ -240,6 +242,23 @@ describe('a failed chunked Source paste puts back the original line-ending bytes
     expect(h.ytext.toString()).toBe(original);
   });
 
+  test('a paste whose first write fails restores the selection between a bare CR and an LF', async () => {
+    const original = 'p\r\na\rQ\nb\r\n';
+    const h = createHarness({
+      initial: original,
+      from: 4,
+      to: 5,
+      viewFor: lineBreakJoiningViewOver,
+    });
+    failNextPasteWrite(h.ytext);
+
+    await h.paste([]);
+
+    expect(h.seenAtYield).toEqual([]);
+    expect(loggedChunkedInsertFailure()).toBe(true);
+    expect(h.ytext.toString()).toBe(original);
+  });
+
   test('rollback keeps a CR that a peer deletion left beside a pasted LF', async () => {
     const h = createHarness({
       initial: 'P\rQ',
@@ -262,18 +281,58 @@ describe('a failed chunked Source paste puts back the original line-ending bytes
   });
 });
 
-describe('undo after a failed chunked Source paste', () => {
+describe('undo after a chunked Source paste', () => {
+  test.each<{ when: string; between: (undoManager: Y.UndoManager) => void }>([
+    {
+      when: 'the pieces landed seconds apart',
+      between: (undoManager) => {
+        undoManager.lastChange -= 5_000;
+      },
+    },
+    {
+      when: 'the person switched to the visual editor during the paste',
+      between: (undoManager) => undoManager.stopCapturing(),
+    },
+  ])('one undo brings back the replaced selection when $when', async ({ between }) => {
+    const original = `${PREFIX}Q${SUFFIX}`;
+    const h = createHarness({ initial: original, to: PREFIX.length + 1 });
+    h.undoManager.addTrackedOrigin(EDITOR_ORIGIN);
+
+    await h.paste([() => between(h.undoManager), () => between(h.undoManager)]);
+    expect(h.ytext.toString()).toBe(PREFIX + PASTE + SUFFIX);
+
+    h.undoManager.undo();
+    expect(h.ytext.toString()).toBe(original);
+  });
+
+  test('undo takes back letters typed after the paste, then the paste, and not letters typed before it', async () => {
+    const h = createHarness();
+    h.undoManager.addTrackedOrigin(EDITOR_ORIGIN);
+    const typeAtEnd = (text: string) => typeAtCaret(h.view, h.ytext.length, text);
+
+    typeAtEnd(' before');
+    await h.paste([]);
+    typeAtEnd(' after');
+    expect(h.ytext.toString()).toBe(`${PREFIX}${PASTE}${SUFFIX} before after`);
+
+    h.undoManager.undo();
+    expect(h.ytext.toString()).toBe(`${PREFIX}${PASTE}${SUFFIX} before`);
+    h.undoManager.undo();
+    expect(h.ytext.toString()).toBe(`${PREFIX}${SUFFIX} before`);
+    h.undoManager.undo();
+    expect(h.ytext.toString()).toBe(`${PREFIX}${SUFFIX}`);
+  });
+
   test('undo after the rollback of a paste over a selection does not put the selection back twice', async () => {
     const original = `${PREFIX}Q${SUFFIX}`;
     const h = createHarness({ initial: original, to: PREFIX.length + 1 });
-    const undoManager = new Y.UndoManager(h.ytext);
-    undoManager.addTrackedOrigin(EDITOR_ORIGIN);
+    h.undoManager.addTrackedOrigin(EDITOR_ORIGIN);
 
     await h.paste([() => failNextPasteWrite(h.ytext)]);
     expect(loggedChunkedInsertFailure()).toBe(true);
     expect(h.ytext.toString()).toBe(original);
 
-    undoManager.undo();
+    h.undoManager.undo();
     expect(h.ytext.toString()).toBe(original);
   });
 });
