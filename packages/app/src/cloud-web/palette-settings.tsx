@@ -13,6 +13,7 @@ import type { PaletteSettingsProps } from '@/components/palette-settings';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
 import {
   hasBackgroundHost,
+  startAtLoginNeedsNewerMacOS,
   useBackgroundHostIconPlaceRead,
   useBackgroundHostStatusRead,
   useStartAtLoginComputer,
@@ -248,7 +249,7 @@ function usePaletteBackground(): PaletteBackground | null | undefined {
   if (!host.answered || iconPlace === undefined) return undefined;
   if (host.status !== 'running') return null;
   if (computer === undefined) return undefined;
-  return { iconPlace, startAtLogin: computer !== null };
+  return { iconPlace, startAtLogin: computer !== null || startAtLoginNeedsNewerMacOS() };
 }
 
 function PaletteSettingsItems({

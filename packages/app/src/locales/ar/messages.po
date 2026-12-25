@@ -2443,6 +2443,10 @@ msgstr "إضافة أعضاء"
 msgid "Add members to {brainName}"
 msgstr "إضافة أعضاء إلى {brainName}"
 
+#. First-launch checkbox on a macOS version that offers no Start at login: it turns on the menu bar icon only
+msgid "Add menu bar icon"
+msgstr "إضافة أيقونة شريط القوائم"
+
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
 msgstr "إضافة أيقونة شريط القوائم والتشغيل عند تسجيل الدخول"
@@ -5572,6 +5576,10 @@ msgstr "تعذّر تفعيل التشغيل عند تسجيل الدخول. ف�
 #. Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name
 msgid "Couldn't turn on the icon or Start at login. Turn them on in Settings > {backgroundSection}."
 msgstr "تعذّر تفعيل الأيقونة أو التشغيل عند تسجيل الدخول. فعّلهما من الإعدادات > {backgroundSection}."
+
+#. Toast after first-launch setup on a macOS version that offers no Start at login, when the ticked background checkbox could not turn on its icon; backgroundSection is the Settings sidebar pane name
+msgid "Couldn't turn on the icon. Turn it on in Settings > {backgroundSection}."
+msgstr "تعذّر تفعيل الأيقونة. فعّلها من الإعدادات > {backgroundSection}."
 
 msgid "Couldn't undo the change to {label}: {reason}"
 msgstr "تعذّر التراجع عن التغيير على {label}: {reason}"
@@ -8764,6 +8772,10 @@ msgstr "تواصل المجلدات المزامنة بعد إغلاق التط�
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "تواصل المجلدات المزامنة بعد إغلاق التطبيق، ويبدأ تشغيل OpenKnowledge في علبة النظام عند تسجيل الدخول."
 
+#. Learn more text for the first-launch background checkbox on a macOS version that offers no Start at login
+msgid "Keeps folders syncing after you close the app."
+msgstr "تواصل المجلدات المزامنة بعد إغلاق التطبيق."
+
 msgid "Keeps shared pages."
 msgstr "يحتفظ بالوصول إلى الصفحات المشاركة."
 
@@ -9871,6 +9883,9 @@ msgstr "يحتاج إلى انتباه"
 msgid "Needs attention before this brain can move"
 msgstr "يحتاج إلى معالجة قبل أن يمكن نقل هذا الدماغ"
 
+msgid "Needs macOS 14 or later"
+msgstr "يتطلب macOS 14 أو أحدث"
+
 msgid "Needs you"
 msgstr "بحاجة إليك"
 
@@ -10501,6 +10516,9 @@ msgstr "لم تتم المحاولة"
 
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "لم تتم المحاولة لأن {failedSkill} فشلت: {reason}"
+
+msgid "Not available"
+msgstr "غير متاح"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "غير متاح دون اتصال. سيتم تحميله عند إعادة الاتصال."

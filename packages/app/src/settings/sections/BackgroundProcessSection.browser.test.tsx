@@ -143,6 +143,7 @@ function installBridge(
     cliCommandName?: string;
     status?: BackgroundHostStatus | null;
     iconPlace?: () => Promise<BackgroundHostIconPlace | null>;
+    startAtLoginNeedsNewerMacOS?: boolean;
   } = {},
 ) {
   (window as unknown as { okDesktop: unknown }).okDesktop = {
@@ -152,6 +153,7 @@ function installBridge(
       backgroundHost: {
         ...statusApi(options.status),
         iconPlace: options.iconPlace ?? statusApi().iconPlace,
+        startAtLoginNeedsNewerMacOS: options.startAtLoginNeedsNewerMacOS,
       },
     },
   };
@@ -1243,6 +1245,20 @@ test('a build that offers no Start at login and has no icon row shows neither ro
   expect(screen.queryByText('Keep running in the background')).toBeNull();
   expect(screen.queryByText(readNote)).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('on a macOS version that cannot start the app at login, the row says so and offers nothing to choose, and the icon switch stays', async () => {
+  installBridge('darwin', {
+    iconPlace: async () => 'menu-bar',
+    startAtLoginNeedsNewerMacOS: true,
+  });
+  const device = createDeviceSettingsFixture();
+  device.endpoint.serve({ offersStartAtLogin: false });
+  renderDevicePage(device);
+  const row = await screen.findByRole('group', { name: LOGIN });
+  expect(row).toHaveAccessibleDescription('Not available Needs macOS 14 or later');
+  expect(screen.getByRole('switch', { name: 'Show icon in the menu bar' })).toBeEnabled();
+  expect(screen.queryByRole('combobox')).toBeNull();
 });
 
 test.each(['unverified', 'shutdown-unconfirmed'] as const)(

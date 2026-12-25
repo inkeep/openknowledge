@@ -57,6 +57,7 @@ import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { DESKTOP_WINDOW_DEFAULT_SIZE } from '@inkeep/openknowledge-core/constants/chrome';
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
+import { startAtLoginNeedsNewerMacOS } from '@inkeep/openknowledge-core/constants/product';
 import {
   type BackgroundHostStatus,
   backgroundStateOf,
@@ -178,6 +179,7 @@ import type {
 import type { EventChannels } from '../shared/ipc-events.ts';
 import { createHandler } from '../shared/ipc-handler.ts';
 import { deliverMenuAction, sendToRenderer } from '../shared/ipc-send.ts';
+import { START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG } from '../shared/ok-desktop-argv.ts';
 import { createPtyPhaseTrace } from '../shared/pty-phase-trace.ts';
 import { manualDownloadUrl } from '../shared/release-links.ts';
 import { UNINSTALL_PRELOAD_ARG } from '../shared/uninstall-preload-arg.ts';
@@ -242,6 +244,7 @@ import {
   shownAgentBrain,
   terminalAgentWindowBrain,
 } from './agents/window-agent-brain.ts';
+import { followAnnouncedShutdown } from './announced-shutdown.ts';
 import {
   type AppBadge,
   createAppBadge,
@@ -1633,11 +1636,17 @@ function runDriverBootSmokeInProduction(): void {
   });
 }
 
+const START_AT_LOGIN_NEEDS_NEWER_MACOS = startAtLoginNeedsNewerMacOS(process.platform, osRelease());
+
 function withWindowRuntimeArgs(args: readonly string[]): string[] {
   const withServerName = withCliCommandNameArg(withMcpServerNameArg(args));
   const withLauncher = [...withServerName, `--ok-mcp-launcher=${DESKTOP_VARIANT.mcpLauncher}`];
   const cloudServer = parseCloudServer(configuredCloudOrigin() ?? '');
-  const withAppFacts = [...withLauncher, homeDirectoryArg(osHomedir())];
+  const withAppFacts = [
+    ...withLauncher,
+    homeDirectoryArg(osHomedir()),
+    ...(START_AT_LOGIN_NEEDS_NEWER_MACOS ? [START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG] : []),
+  ];
   if (cloudServer === undefined && activeService?.kind !== 'device')
     throw new Error('No desktop service is ready.');
   const withCloudServer = [
@@ -3651,6 +3660,7 @@ function createMcpWiringOpts(opts: ArmMcpWiringOpts = {}) {
     ipcMain: rendererReadySink?.ipcMain ?? ipcMain,
     cli: createMcpWiringCliSurface(),
     showIconAndStartAtLogin: cloudBackgroundHost && {
+      offersStartAtLogin: !START_AT_LOGIN_NEEDS_NEWER_MACOS,
       hasIconProgram: cloudBackgroundHost.hasIconProgram,
       iconPlace: cloudBackgroundHost.iconPlace,
       showIcon: async () => {
@@ -6492,9 +6502,18 @@ function bootPrimaryInstance(): void {
     SENTINEL_HEARTBEAT_INTERVAL_MS,
   );
   crashSentinelHeartbeat.unref();
-  powerMonitor.on('shutdown', () => {
-    sessionEnding = true;
-    crashDetection?.noteOsShutdown();
+  followAnnouncedShutdown(powerMonitor, {
+    announced: () => {
+      sessionEnding = true;
+      crashDetection?.noteOsShutdown();
+    },
+    outlived: () => {
+      sessionEnding = false;
+      getLogger('lifecycle').info(
+        { event: 'lifecycle.announced-shutdown-outlived' },
+        'the app outlived an announced logout or shutdown, so the session goes on',
+      );
+    },
   });
   powerMonitor.on('suspend', () => crashDetection?.noteSuspend());
   powerMonitor.on('resume', () => {

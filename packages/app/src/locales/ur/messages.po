@@ -2443,6 +2443,10 @@ msgstr "ارکان شامل کریں"
 msgid "Add members to {brainName}"
 msgstr "{brainName} میں ارکان شامل کریں"
 
+#. First-launch checkbox on a macOS version that offers no Start at login: it turns on the menu bar icon only
+msgid "Add menu bar icon"
+msgstr "مینو بار آئیکن شامل کریں"
+
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
 msgstr "مینو بار آئیکن شامل کریں اور لاگ ان پر شروع کریں"
@@ -5572,6 +5576,10 @@ msgstr "لاگ ان پر شروع کریں آن نہیں کیا جا سکا۔ ا
 #. Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name
 msgid "Couldn't turn on the icon or Start at login. Turn them on in Settings > {backgroundSection}."
 msgstr "آئیکن یا لاگ ان پر شروع کریں آن نہیں کیا جا سکا۔ انہیں ترتیبات > {backgroundSection} میں آن کریں۔"
+
+#. Toast after first-launch setup on a macOS version that offers no Start at login, when the ticked background checkbox could not turn on its icon; backgroundSection is the Settings sidebar pane name
+msgid "Couldn't turn on the icon. Turn it on in Settings > {backgroundSection}."
+msgstr "آئیکن آن نہیں کیا جا سکا۔ اسے ترتیبات > {backgroundSection} میں آن کریں۔"
 
 msgid "Couldn't undo the change to {label}: {reason}"
 msgstr "{label} کی تبدیلی واپس نہیں لی جا سکی: {reason}"
@@ -8764,6 +8772,10 @@ msgstr "ایپ بند کرنے کے بعد بھی فولڈرز کی مطابقت
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "ایپ بند کرنے کے بعد بھی فولڈرز کی مطابقت پذیری جاری رہتی ہے، اور لاگ ان کرنے پر OpenKnowledge سسٹم ٹرے میں شروع ہو جاتا ہے۔"
 
+#. Learn more text for the first-launch background checkbox on a macOS version that offers no Start at login
+msgid "Keeps folders syncing after you close the app."
+msgstr "ایپ بند کرنے کے بعد بھی فولڈرز کی مطابقت پذیری جاری رہتی ہے۔"
+
 msgid "Keeps shared pages."
 msgstr "شیئر کیے گئے صفحات تک رسائی برقرار رہے گی۔"
 
@@ -9871,6 +9883,9 @@ msgstr "توجہ درکار ہے"
 msgid "Needs attention before this brain can move"
 msgstr "اس دماغ کو منتقل کرنے سے پہلے ان پر توجہ درکار ہے"
 
+msgid "Needs macOS 14 or later"
+msgstr "macOS 14 یا اس کے بعد کا ورژن درکار ہے"
+
 msgid "Needs you"
 msgstr "آپ کی ضرورت ہے"
 
@@ -10501,6 +10516,9 @@ msgstr "کوشش نہیں کی گئی"
 
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "{failedSkill} ناکام ہونے کی وجہ سے کوشش نہیں کی گئی: {reason}"
+
+msgid "Not available"
+msgstr "دستیاب نہیں ہے"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "آف لائن دستیاب نہیں ہے۔ دوبارہ منسلک ہونے پر یہ لوڈ ہو جائے گا۔"

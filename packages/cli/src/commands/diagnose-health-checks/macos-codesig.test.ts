@@ -69,4 +69,20 @@ describe('macos-codesig check', () => {
     expect(result.remediation).toContain('Re-download');
     expect(result.detail).toContain('invalid signature');
   });
+
+  test('checks the whole app when the command runs as the server helper nested in it', async () => {
+    const verified: string[] = [];
+    const def = makeMacosCodesigCheck({
+      platform: 'darwin',
+      execPath:
+        '/Applications/OpenKnowledge.app/Contents/Frameworks/OpenKnowledge Server.app/Contents/MacOS/OpenKnowledge Helper',
+      codesignVerify: (bundlePath) => {
+        verified.push(bundlePath);
+        return { ok: true, stderr: '' };
+      },
+    });
+    const result = await def.run(ctx);
+    expect(verified).toEqual(['/Applications/OpenKnowledge.app']);
+    expect(result.summary).toBe('signed bundle at /Applications/OpenKnowledge.app');
+  });
 });

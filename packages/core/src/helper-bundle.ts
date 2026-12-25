@@ -37,6 +37,10 @@ export function helperBundleInApp(appContents: string, productName: string): str
   return pathPosix.join(appContents, 'Frameworks', helperBundleName(productName));
 }
 
+export function enclosingAppBundle(execPath: string): string | null {
+  return /^(.+?\.app)\/Contents\/(?:MacOS|Frameworks)\//.exec(execPath)?.[1] ?? null;
+}
+
 export interface HelperBundleStart {
   readonly bundle: string;
   readonly channel: DesktopProductName;

@@ -2443,6 +2443,10 @@ msgstr "Añadir miembros"
 msgid "Add members to {brainName}"
 msgstr "Añadir miembros a {brainName}"
 
+#. First-launch checkbox on a macOS version that offers no Start at login: it turns on the menu bar icon only
+msgid "Add menu bar icon"
+msgstr "Añadir el icono a la barra de menús"
+
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
 msgstr "Añadir el icono a la barra de menús e iniciar al iniciar sesión"
@@ -5572,6 +5576,10 @@ msgstr "No se pudo activar Iniciar al iniciar sesión. Actívalo en Ajustes > {b
 #. Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name
 msgid "Couldn't turn on the icon or Start at login. Turn them on in Settings > {backgroundSection}."
 msgstr "No se pudo activar el icono ni Iniciar al iniciar sesión. Actívalos en Ajustes > {backgroundSection}."
+
+#. Toast after first-launch setup on a macOS version that offers no Start at login, when the ticked background checkbox could not turn on its icon; backgroundSection is the Settings sidebar pane name
+msgid "Couldn't turn on the icon. Turn it on in Settings > {backgroundSection}."
+msgstr "No se pudo activar el icono. Actívalo en Ajustes > {backgroundSection}."
 
 msgid "Couldn't undo the change to {label}: {reason}"
 msgstr "No se pudo deshacer el cambio en {label}: {reason}"
@@ -8764,6 +8772,10 @@ msgstr "Las carpetas siguen sincronizándose después de cerrar la app, y OpenKn
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "Las carpetas siguen sincronizándose después de cerrar la app, y OpenKnowledge se inicia en la bandeja del sistema al iniciar sesión."
 
+#. Learn more text for the first-launch background checkbox on a macOS version that offers no Start at login
+msgid "Keeps folders syncing after you close the app."
+msgstr "Las carpetas siguen sincronizándose después de cerrar la app."
+
 msgid "Keeps shared pages."
 msgstr "Conserva las páginas compartidas."
 
@@ -9871,6 +9883,9 @@ msgstr "Requiere atención"
 msgid "Needs attention before this brain can move"
 msgstr "Requiere atención antes de que el cerebro se pueda trasladar"
 
+msgid "Needs macOS 14 or later"
+msgstr "Necesita macOS 14 o posterior"
+
 msgid "Needs you"
 msgstr "Te necesita"
 
@@ -10501,6 +10516,9 @@ msgstr "Sin intentar"
 
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "No se intentó porque {failedSkill} falló: {reason}"
+
+msgid "Not available"
+msgstr "No disponible"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "No está disponible sin conexión. Se cargará cuando vuelvas a conectarte."

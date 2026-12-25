@@ -39,7 +39,10 @@ import {
   DialogTitle,
 } from '@/components/ui/base-dialog';
 import { Label } from '@/components/ui/base-label';
-import { useBackgroundHostIconPlace } from '@/lib/background-host-status';
+import {
+  startAtLoginNeedsNewerMacOS,
+  useBackgroundHostIconPlace,
+} from '@/lib/background-host-status';
 import { okCliCommandName } from '@/lib/channel-cli-copy';
 import type { OkMcpWiringShowPayload } from '@/lib/desktop-bridge-types';
 import { type McpConsentStore, mcpConsentStore } from '@/lib/mcp-consent-store';
@@ -241,6 +244,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
   const [pathChecked, setPathChecked] = useState(true);
   const [keepRunningChecked, setKeepRunningChecked] = useState(true);
   const iconPlace = useBackgroundHostIconPlace();
+  const iconOnly = startAtLoginNeedsNewerMacOS();
   const [submission, sendSubmission] = useReducer(transitionConsentSubmission, CHOOSING);
   const mcpRowShown = hasEditors;
   const discoveryRowShown = globalSkills.length > 0;
@@ -303,11 +307,17 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
               comment:
                 'Toast after first-launch setup on a Linux desktop with no system tray, when the ticked checkbox could not keep the app running in the background, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name',
             })
-          : t({
-              message: `Couldn't turn on the icon or Start at login. Turn them on in Settings > ${backgroundSection}.`,
-              comment:
-                'Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name',
-            }),
+          : iconOnly
+            ? t({
+                message: `Couldn't turn on the icon. Turn it on in Settings > ${backgroundSection}.`,
+                comment:
+                  'Toast after first-launch setup on a macOS version that offers no Start at login, when the ticked background checkbox could not turn on its icon; backgroundSection is the Settings sidebar pane name',
+              })
+            : t({
+                message: `Couldn't turn on the icon or Start at login. Turn them on in Settings > ${backgroundSection}.`,
+                comment:
+                  'Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name',
+              }),
         { duration: Infinity },
       );
     if (result.showIconAndStartAtLoginNotApplied === 'start-at-login')
@@ -669,7 +679,11 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
                       onCheckedChange={() => setKeepRunningChecked((prev) => !prev)}
                     />
                     <span className="flex min-w-0 flex-1 items-center gap-1.5 pe-28 text-sm font-medium text-foreground">
-                      {iconPlace === 'menu-bar' ? (
+                      {iconOnly ? (
+                        <Trans comment="First-launch checkbox on a macOS version that offers no Start at login: it turns on the menu bar icon only">
+                          Add menu bar icon
+                        </Trans>
+                      ) : iconPlace === 'menu-bar' ? (
                         <Trans comment="Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in">
                           Add menu bar icon and start at login
                         </Trans>
@@ -692,7 +706,11 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
                       "Accessible name of the Learn more button on the first-launch background row; it starts with the button's visible text",
                   })}
                   summary={
-                    iconPlace === 'menu-bar' ? (
+                    iconOnly ? (
+                      <Trans comment="Learn more text for the first-launch background checkbox on a macOS version that offers no Start at login">
+                        Keeps folders syncing after you close the app.
+                      </Trans>
+                    ) : iconPlace === 'menu-bar' ? (
                       <Trans comment="Learn more text for the first-launch background checkbox on macOS">
                         Keeps folders syncing after you close the app, and starts OpenKnowledge in
                         the menu bar when you log in.

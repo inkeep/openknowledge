@@ -3960,6 +3960,7 @@ export interface OkDesktopBridge {
       iconPlace(): Promise<BackgroundHostIconPlace | null>;
       onStatus(listener: (status: BackgroundHostStatus) => void): () => void;
       openLoginItemsSettings?(): Promise<void>;
+      readonly startAtLoginNeedsNewerMacOS?: boolean;
     };
     decideClose(input: { decision: CloudCloseDecision }): Promise<CloudCloseDecisionResult>;
     onCloseBlocked(listener: (event: CloudCloseBlocked) => void): () => void;

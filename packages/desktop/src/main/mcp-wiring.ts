@@ -269,6 +269,7 @@ export interface RunMcpWiringFirstLaunchOpts extends RunMcpWiringOpts {
   pathInstall: McpWiringPathInstallSurface;
   prepareSkills(home: string): McpWiringSkillsSurface;
   showIconAndStartAtLogin?: {
+    readonly offersStartAtLogin: boolean;
     readonly hasIconProgram: boolean;
     readonly iconPlace: () => Promise<BackgroundHostIconPlace | null>;
     readonly showIcon: () => Promise<void>;
@@ -700,6 +701,7 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
       } catch (err) {
         return notApplied('icon', err);
       }
+      if (!showIconAndStartAtLogin.offersStartAtLogin) return result;
       let startAtLogin: StartAtLogin;
       try {
         startAtLogin = await showIconAndStartAtLogin.startAtLogin(

@@ -2443,6 +2443,10 @@ msgstr "添加成员"
 msgid "Add members to {brainName}"
 msgstr "向{brainName}添加成员"
 
+#. First-launch checkbox on a macOS version that offers no Start at login: it turns on the menu bar icon only
+msgid "Add menu bar icon"
+msgstr "添加菜单栏图标"
+
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
 msgstr "添加菜单栏图标并在登录时启动"
@@ -5572,6 +5576,10 @@ msgstr "无法开启「登录时启动」。请在「设置 > {backgroundSection
 #. Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name
 msgid "Couldn't turn on the icon or Start at login. Turn them on in Settings > {backgroundSection}."
 msgstr "无法开启图标或「登录时启动」。请在「设置 > {backgroundSection}」中开启。"
+
+#. Toast after first-launch setup on a macOS version that offers no Start at login, when the ticked background checkbox could not turn on its icon; backgroundSection is the Settings sidebar pane name
+msgid "Couldn't turn on the icon. Turn it on in Settings > {backgroundSection}."
+msgstr "无法开启图标。请在「设置 > {backgroundSection}」中开启。"
 
 msgid "Couldn't undo the change to {label}: {reason}"
 msgstr "无法撤销对 {label} 的更改：{reason}"
@@ -8764,6 +8772,10 @@ msgstr "关闭应用后文件夹仍保持同步，并在你登录时在菜单栏
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "关闭应用后文件夹仍保持同步，并在你登录时在系统托盘中启动 OpenKnowledge。"
 
+#. Learn more text for the first-launch background checkbox on a macOS version that offers no Start at login
+msgid "Keeps folders syncing after you close the app."
+msgstr "关闭应用后文件夹仍保持同步。"
+
 msgid "Keeps shared pages."
 msgstr "保留对共享页面的访问权限。"
 
@@ -9871,6 +9883,9 @@ msgstr "需要处理"
 msgid "Needs attention before this brain can move"
 msgstr "需先处理这些问题，此大脑才能移动"
 
+msgid "Needs macOS 14 or later"
+msgstr "需要 macOS 14 或更高版本"
+
 msgid "Needs you"
 msgstr "需要你处理"
 
@@ -10501,6 +10516,9 @@ msgstr "未尝试"
 
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "因 {failedSkill} 失败而未尝试：{reason}"
+
+msgid "Not available"
+msgstr "不可用"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "离线时不可用。重新连接后会自动加载。"

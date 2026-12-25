@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DESKTOP_PRODUCTS, resolveDesktopProductName } from '@inkeep/openknowledge-core';
+import { startAtLoginNeedsNewerMacOS } from '@inkeep/openknowledge-core/constants/product';
 import {
   START_AT_LOGIN_SYSTEM_STATES,
   type StartAtLoginChoice,
@@ -276,6 +278,17 @@ export function loginRegistrationFor(options: {
     linuxExecutableName: product.linuxExecutableName,
     env,
   });
+}
+
+export function offeredLoginRegistration(
+  options: Parameters<typeof loginRegistrationFor>[0] & { readonly osRelease?: string },
+): LoginRegistration | null {
+  return startAtLoginNeedsNewerMacOS(
+    options.platform ?? process.platform,
+    options.osRelease ?? release(),
+  )
+    ? null
+    : loginRegistrationFor(options);
 }
 
 function refusedText(cause: string): string {

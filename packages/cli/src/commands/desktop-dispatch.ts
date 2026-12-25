@@ -14,6 +14,7 @@ import {
   resolveDesktopProductName,
 } from '@inkeep/openknowledge-core';
 import { APP_DOWNLOAD_PAGE_URL } from '@inkeep/openknowledge-core/cloud-constants';
+import { enclosingAppBundle } from '@inkeep/openknowledge-core/helper-bundle';
 import { backgroundWorkingDirectory } from '../utils/background-working-directory.ts';
 import { spawnDetachedScrubbed } from '../utils/detached-spawn.ts';
 
@@ -130,9 +131,8 @@ function resolveBundlePath(
         )?.[1];
       return bundle ? { path: bundle, product: cliProduct } : null;
     }
-    const m = /(.+?\.app)\/Contents\/MacOS\//.exec(deps.execPath);
-    if (m?.[1]) {
-      const bundle = m[1];
+    const bundle = enclosingAppBundle(deps.execPath);
+    if (bundle !== null) {
       const product =
         PACKAGED_DESKTOP_PRODUCTS.find((name) =>
           bundle.endsWith(`/${DESKTOP_PRODUCTS[name].productName}.app`),

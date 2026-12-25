@@ -30,12 +30,14 @@ const PAYLOAD: OkMcpWiringShowPayload = {
 
 function install({
   offered = true,
+  startAtLoginNeedsNewerMacOS = false,
   iconPlace = 'menu-bar',
   iconPlaceRead = async () => iconPlace,
   confirmResult = async () => ({ ok: true }),
   skipResult = async () => ({ ok: true }),
 }: {
   offered?: boolean;
+  startAtLoginNeedsNewerMacOS?: boolean;
   iconPlace?: BackgroundHostIconPlace;
   iconPlaceRead?: () => Promise<BackgroundHostIconPlace>;
   confirmResult?: () => Promise<OkMcpWiringResult>;
@@ -49,7 +51,7 @@ function install({
       platform: 'darwin',
       config: { mcpLauncher: 'cloud' },
       cloud: {
-        backgroundHost: { iconPlace: iconPlaceRead },
+        backgroundHost: { iconPlace: iconPlaceRead, startAtLoginNeedsNewerMacOS },
       },
       mcpWiring: {
         confirm: (request: OkMcpWiringConfirmRequest) => {
@@ -123,6 +125,35 @@ test.each([
     expect(checkbox).toBeChecked();
   },
 );
+
+test('on a macOS version that cannot start the app at login, setup offers only the icon and reports only the icon', async () => {
+  const { store, confirmRequests } = install({
+    startAtLoginNeedsNewerMacOS: true,
+    confirmResult: async () => ({ ok: true, showIconAndStartAtLoginNotApplied: 'icon' }),
+  });
+  renderWithI18n(
+    <>
+      <McpConsentDialogBody store={store} />
+      <BaseToaster />
+    </>,
+  );
+  expect(await screen.findByRole('checkbox', { name: 'Add menu bar icon' })).toBeChecked();
+  await page.getByRole('button', { name: 'Learn more about the background process' }).click();
+  await expect
+    .element(page.getByRole('dialog', { name: 'Learn more about the background process' }))
+    .toMatchTextContent('Keeps folders syncing after you close the app.');
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByText(/log ?in/i)).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+  await waitFor(() => expect(store.getSnapshot()).toBeNull());
+  expect(confirmRequests).toEqual([expect.objectContaining({ showIconAndStartAtLogin: true })]);
+  const notices = within(screen.getByRole('region', { name: 'Notifications', hidden: true }));
+  expect(
+    await notices.findByText(
+      "Couldn't turn on the icon. Turn it on in Settings > Startup and background.",
+    ),
+  ).toBeVisible();
+});
 
 test.each(['Skip for now', 'Escape'] as const)(
   '%s ends first-launch setup without turning anything on',

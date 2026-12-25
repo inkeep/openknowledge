@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { linuxAutostartPath } from '@inkeep/openknowledge-core/server';
@@ -6,6 +6,7 @@ import { expect, onTestFinished, test } from 'vitest';
 import {
   createStartAtLoginOperation,
   linuxAutostartForTests,
+  offeredLoginRegistration,
   windowsAppExecutableForTests,
 } from './start-at-login.ts';
 
@@ -144,3 +145,27 @@ test('on Windows an unanswered change keeps the earlier choice when the register
     '--start-at-login=status',
   ]);
 });
+
+test.each([
+  ['22.6.0', 'macOS 13', false],
+  ['23.0.0', 'macOS 14', true],
+  ['25.6.0', 'macOS 26', true],
+])(
+  'on Darwin %s (%s) the installed app offers Start at login: %s',
+  (osRelease, _macOS, offered) => {
+    const root = mkdtempSync(join(tmpdir(), 'ok-start-at-login-mac-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const contents = join(root, 'OpenKnowledge.app', 'Contents');
+    for (const dir of ['MacOS', 'Resources/cli/dist'])
+      mkdirSync(join(contents, dir), { recursive: true });
+    writeFileSync(join(contents, 'MacOS', 'login-item'), '');
+    writeFileSync(join(contents, 'Resources', 'app.asar'), '');
+    const registration = offeredLoginRegistration({
+      cliEntry: join(contents, 'Resources', 'cli', 'dist', 'cli.mjs'),
+      env: {},
+      platform: 'darwin',
+      osRelease,
+    });
+    expect(registration !== null).toBe(offered);
+  },
+);

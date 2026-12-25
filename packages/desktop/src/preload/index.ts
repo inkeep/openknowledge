@@ -110,6 +110,7 @@ import {
   CLI_COMMAND_NAME_ARG_NAME,
   LANGUAGE_PREFERENCE_ARG_NAME,
   MCP_SERVER_NAME_ARG_NAME,
+  START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG,
 } from '../shared/ok-desktop-argv.ts';
 import { isUninstallPreload } from '../shared/uninstall-preload-arg.ts';
 import { windowKindOf } from '../shared/window-kind-arg.ts';
@@ -1408,6 +1409,7 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
         ipcRenderer.on('ok:cloud:background-host-status', wrapped);
         return () => ipcRenderer.removeListener('ok:cloud:background-host-status', wrapped);
       },
+      startAtLoginNeedsNewerMacOS: process.argv.includes(START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG),
       ...(process.platform === 'darwin'
         ? {
             openLoginItemsSettings: async () => {

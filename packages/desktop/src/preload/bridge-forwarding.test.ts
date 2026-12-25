@@ -45,6 +45,7 @@ import { withMcpServerNameArg } from '../main/mcp-server-name-arg.ts';
 import { CLOUD_ASSET_WRITE_BYTES_MAX } from '../shared/asset-write-bytes-max.ts';
 import { cloudServerArg } from '../shared/cloud-server-arg.ts';
 import { homeDirectoryArg } from '../shared/home-directory-arg.ts';
+import { START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG } from '../shared/ok-desktop-argv.ts';
 import { windowKindArg } from '../shared/window-kind-arg.ts';
 
 const invokeMock = vi.fn(() => Promise.resolve({ ok: true }));
@@ -187,6 +188,7 @@ type BridgeProbe = ShellWindowMembers & {
       onStatus(listener: (status: unknown) => void): () => void;
       showLog(...pageArguments: unknown[]): Promise<void>;
       openLoginItemsSettings?(): Promise<void>;
+      readonly startAtLoginNeedsNewerMacOS?: boolean;
       iconPlace(): Promise<unknown>;
     };
     retryFolderDoc(input: { projectUrl: string; documentPath: string }): Promise<unknown>;
@@ -475,6 +477,20 @@ describe('preload argv config', () => {
 
     expect(bridge.config.homeDirectory).toBe('/Users/someone');
   });
+
+  it.each([
+    [[START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG], true],
+    [[], false],
+  ])(
+    'given %j by main, says whether Start at login needs a newer macOS: %s',
+    async (args, needs) => {
+      process.argv = [...originalArgv, ...args];
+
+      const bridge = await loadBridge();
+
+      expect(bridge.cloud.backgroundHost.startAtLoginNeedsNewerMacOS).toBe(needs);
+    },
+  );
 
   it.each(['main', 'lone-file', 'note', 'terminal'] as const)(
     'exposes the %s kind main gave the window at creation',

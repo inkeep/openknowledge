@@ -2443,6 +2443,10 @@ msgstr "সদস্য যোগ করুন"
 msgid "Add members to {brainName}"
 msgstr "{brainName}-এ সদস্য যোগ করুন"
 
+#. First-launch checkbox on a macOS version that offers no Start at login: it turns on the menu bar icon only
+msgid "Add menu bar icon"
+msgstr "মেনু বার আইকন যোগ করুন"
+
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
 msgstr "মেনু বার আইকন যোগ করুন এবং লগইন করলে চালু করুন"
@@ -5572,6 +5576,10 @@ msgstr "“লগইন করলে চালু করুন” চালু �
 #. Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name
 msgid "Couldn't turn on the icon or Start at login. Turn them on in Settings > {backgroundSection}."
 msgstr "আইকন বা “লগইন করলে চালু করুন” চালু করা যায়নি। সেটিং > {backgroundSection}-এ এগুলো চালু করুন।"
+
+#. Toast after first-launch setup on a macOS version that offers no Start at login, when the ticked background checkbox could not turn on its icon; backgroundSection is the Settings sidebar pane name
+msgid "Couldn't turn on the icon. Turn it on in Settings > {backgroundSection}."
+msgstr "আইকন চালু করা যায়নি। সেটিং > {backgroundSection}-এ এটি চালু করুন।"
 
 msgid "Couldn't undo the change to {label}: {reason}"
 msgstr "{label}-এর পরিবর্তন পূর্বাবস্থায় ফেরানো যায়নি: {reason}"
@@ -8764,6 +8772,10 @@ msgstr "অ্যাপ বন্ধ করার পরেও ফোল্ড�
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "অ্যাপ বন্ধ করার পরেও ফোল্ডার সিঙ্ক হতে থাকে, এবং লগইন করলে OpenKnowledge সিস্টেম ট্রেতে চালু হয়।"
 
+#. Learn more text for the first-launch background checkbox on a macOS version that offers no Start at login
+msgid "Keeps folders syncing after you close the app."
+msgstr "অ্যাপ বন্ধ করার পরেও ফোল্ডার সিঙ্ক হতে থাকে।"
+
 msgid "Keeps shared pages."
 msgstr "শেয়ার করা পৃষ্ঠাগুলোর অ্যাক্সেস থাকবে।"
 
@@ -9871,6 +9883,9 @@ msgstr "মনোযোগ প্রয়োজন"
 msgid "Needs attention before this brain can move"
 msgstr "এই ব্রেইনটি সরানোর আগে এগুলোর দিকে মনোযোগ দিতে হবে"
 
+msgid "Needs macOS 14 or later"
+msgstr "macOS 14 বা তার পরের সংস্করণ প্রয়োজন"
+
 msgid "Needs you"
 msgstr "আপনার প্রয়োজন"
 
@@ -10501,6 +10516,9 @@ msgstr "চেষ্টা করা হয়নি"
 
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "{failedSkill} ব্যর্থ হওয়ায় চেষ্টা করা হয়নি: {reason}"
+
+msgid "Not available"
+msgstr "উপলব্ধ নয়"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "অফলাইনে উপলব্ধ নয়। আবার সংযুক্ত হলে এটি লোড হবে।"

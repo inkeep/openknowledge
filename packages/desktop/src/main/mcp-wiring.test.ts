@@ -262,10 +262,12 @@ function buildWiringOpts(overrides: Partial<WiringOpts> = {}): WiringOpts {
 function setupWithBackground({
   iconStored = true,
   iconPlace = 'menu-bar',
+  offersStartAtLogin = true,
   startAtLogin = async () => ({ chosen: 'background', system: 'registered' }),
 }: {
   iconStored?: boolean;
   iconPlace?: BackgroundHostIconPlace;
+  offersStartAtLogin?: boolean;
   startAtLogin?: () => Promise<StartAtLogin>;
 } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ok-setup-start-at-login-'));
@@ -276,6 +278,7 @@ function setupWithBackground({
   const opts = {
     ...buildWiringOpts({ fs: undefined, home, ipcMain }),
     showIconAndStartAtLogin: {
+      offersStartAtLogin,
       hasIconProgram: true,
       iconPlace: async () => iconPlace,
       showIcon: async () => {
@@ -426,6 +429,7 @@ describe('editor consent', () => {
           ],
         },
         showIconAndStartAtLogin: {
+          offersStartAtLogin: true,
           hasIconProgram: true,
           iconPlace: async () => 'tray',
           showIcon: async () => {
@@ -497,6 +501,12 @@ describe('first-run icon and Start at login choice', () => {
     });
     expect(setup.marker()).toMatchObject({ configured: false, firstRunVersion: 2 });
     expect(setup.restart().armed).toBe(false);
+    expect(setup.applied).toEqual([{ part: 'icon', setupRecorded: true }]);
+  });
+
+  test('where macOS cannot start the app at login, a ticked Finish turns on the icon alone and reports nothing', async () => {
+    const setup = setupWithBackground({ offersStartAtLogin: false });
+    expect(await setup.confirm(true)).toEqual({ ok: true });
     expect(setup.applied).toEqual([{ part: 'icon', setupRecorded: true }]);
   });
 
@@ -1355,6 +1365,7 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
     const opts = {
       ...buildWiringOpts({ home, ipcMain, cli: pendingCli, fs: undefined }),
       showIconAndStartAtLogin: {
+        offersStartAtLogin: true,
         hasIconProgram: true,
         iconPlace: async () => 'menu-bar' as const,
         showIcon: record('icon'),

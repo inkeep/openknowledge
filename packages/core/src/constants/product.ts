@@ -270,6 +270,12 @@ export function desktopLinuxAutostartFileName(product: {
   return `${product.linuxExecutableName}-background.desktop`;
 }
 
+const DARWIN_RELEASE_OF_MACOS_14 = 23;
+
+export function startAtLoginNeedsNewerMacOS(platform: string, osRelease: string): boolean {
+  return platform === 'darwin' && Number.parseInt(osRelease, 10) < DARWIN_RELEASE_OF_MACOS_14;
+}
+
 export const PRODUCT_NAME = DESKTOP_PRODUCTS.stable.productName;
 
 export const OK_CHANNEL_ENV = 'OPENKNOWLEDGE_CHANNEL';

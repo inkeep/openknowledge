@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { enclosingAppBundle } from '@inkeep/openknowledge-core/helper-bundle';
 import type { CheckDefinition, CheckResult } from './types.ts';
 
 interface MacosCodesigCheckDeps {
@@ -36,16 +37,14 @@ export function makeMacosCodesigCheck(deps: MacosCodesigCheckDeps = {}): CheckDe
           summary: `skipped on ${platform} (macOS-only check)`,
         };
       }
-      const marker = '/Contents/MacOS/';
-      const idx = execPath.indexOf(marker);
-      if (idx === -1) {
+      const bundlePath = enclosingAppBundle(execPath);
+      if (bundlePath === null) {
         return {
           name: 'macos-codesig',
           status: 'pass',
           summary: 'dev mode (no app bundle)',
         };
       }
-      const bundlePath = execPath.slice(0, idx);
       if (bundlePath.startsWith(TRANSLOCATED_PREFIX)) {
         return {
           name: 'macos-codesig',

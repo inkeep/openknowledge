@@ -1,5 +1,9 @@
+import { release } from 'node:os';
 import { AGENT_ASKS_USER } from '@inkeep/openknowledge-core/brain-discovery';
-import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core/constants/product';
+import {
+  DESKTOP_PRODUCTS,
+  startAtLoginNeedsNewerMacOS,
+} from '@inkeep/openknowledge-core/constants/product';
 import {
   CLOUD_FOLDER_RECOVERY_LIFECYCLES,
   CLOUD_FOLDER_STUCK_REASONS,
@@ -524,7 +528,9 @@ export async function loadStartAtLoginControl(
           if (error instanceof server.ControlError && error.code === 'unsupported')
             return {
               kind: 'not-offered',
-              message: `Start at login is not available in this install of ${brainCliProduct().productName}: it cannot register itself to start at login.`,
+              message: startAtLoginNeedsNewerMacOS(process.platform, release())
+                ? 'Start at login needs macOS 14 or later.'
+                : `Start at login is not available in this install of ${brainCliProduct().productName}: it cannot register itself to start at login.`,
             };
           throw error;
         }

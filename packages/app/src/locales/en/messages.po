@@ -2443,6 +2443,10 @@ msgstr "Add members"
 msgid "Add members to {brainName}"
 msgstr "Add members to {brainName}"
 
+#. First-launch checkbox on a macOS version that offers no Start at login: it turns on the menu bar icon only
+msgid "Add menu bar icon"
+msgstr "Add menu bar icon"
+
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
 msgstr "Add menu bar icon and start at login"
@@ -5572,6 +5576,10 @@ msgstr "Couldn't turn on Start at login. Turn it on in Settings > {backgroundSec
 #. Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name
 msgid "Couldn't turn on the icon or Start at login. Turn them on in Settings > {backgroundSection}."
 msgstr "Couldn't turn on the icon or Start at login. Turn them on in Settings > {backgroundSection}."
+
+#. Toast after first-launch setup on a macOS version that offers no Start at login, when the ticked background checkbox could not turn on its icon; backgroundSection is the Settings sidebar pane name
+msgid "Couldn't turn on the icon. Turn it on in Settings > {backgroundSection}."
+msgstr "Couldn't turn on the icon. Turn it on in Settings > {backgroundSection}."
 
 msgid "Couldn't undo the change to {label}: {reason}"
 msgstr "Couldn't undo the change to {label}: {reason}"
@@ -8764,6 +8772,10 @@ msgstr "Keeps folders syncing after you close the app, and starts OpenKnowledge 
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 
+#. Learn more text for the first-launch background checkbox on a macOS version that offers no Start at login
+msgid "Keeps folders syncing after you close the app."
+msgstr "Keeps folders syncing after you close the app."
+
 msgid "Keeps shared pages."
 msgstr "Keeps shared pages."
 
@@ -9871,6 +9883,9 @@ msgstr "Needs attention"
 msgid "Needs attention before this brain can move"
 msgstr "Needs attention before this brain can move"
 
+msgid "Needs macOS 14 or later"
+msgstr "Needs macOS 14 or later"
+
 msgid "Needs you"
 msgstr "Needs you"
 
@@ -10501,6 +10516,9 @@ msgstr "Not attempted"
 
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "Not attempted after {failedSkill} failed: {reason}"
+
+msgid "Not available"
+msgstr "Not available"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "Not available offline. This will load when you reconnect."

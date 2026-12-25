@@ -257,7 +257,7 @@ import { launchIconProgram, packagedAppRoot } from './launch.ts';
 import { deliverServerDiagnostics } from './server-diagnostics.ts';
 import {
   createStartAtLoginOperation,
-  loginRegistrationFor,
+  offeredLoginRegistration,
   type StartAtLoginOperation,
 } from './start-at-login.ts';
 import {
@@ -965,7 +965,7 @@ export async function runBackgroundHost(
           : write(),
     });
   iconSetting?.start();
-  const loginRegistration = deviceSettings && loginRegistrationFor({ cliEntry, env });
+  const loginRegistration = deviceSettings && offeredLoginRegistration({ cliEntry, env });
   startAtLogin =
     deviceSettings && loginRegistration
       ? createStartAtLoginOperation({

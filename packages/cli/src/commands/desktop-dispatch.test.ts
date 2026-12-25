@@ -1006,3 +1006,21 @@ test('an OSS helper launches its enclosing app from a nonstandard location', () 
     available: true,
   });
 });
+
+test.each([
+  ['stable', '/Applications/OpenKnowledge.app', 'OpenKnowledge'],
+  ['beta', '/Users/tester/Applications/OpenKnowledge Beta.app', 'OpenKnowledge Beta'],
+  ['cloud', '/Applications/OpenKnowledge Cloud.app', 'OpenKnowledge Cloud'],
+] as const)(
+  'darwin: the installed %s command, which runs as the nested server helper, opens the app itself',
+  (product, bundlePath, name) => {
+    const execPath = `${bundlePath}/Contents/Frameworks/${name} Server.app/Contents/MacOS/${name} Helper`;
+    expect(detectDesktop(baseDeps({ execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }))).toEqual({
+      available: true,
+      reason: 'available',
+      bundlePath,
+      product,
+      cliProduct: product,
+    });
+  },
+);

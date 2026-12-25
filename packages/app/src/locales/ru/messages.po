@@ -2445,6 +2445,10 @@ msgstr "Добавить участников"
 msgid "Add members to {brainName}"
 msgstr "Добавить участников в {brainName}"
 
+#. First-launch checkbox on a macOS version that offers no Start at login: it turns on the menu bar icon only
+msgid "Add menu bar icon"
+msgstr "Добавить значок в строку меню"
+
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
 msgstr "Добавить значок в строку меню и запускать при входе в систему"
@@ -5574,6 +5578,10 @@ msgstr "Не удалось включить запуск при входе в �
 #. Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name
 msgid "Couldn't turn on the icon or Start at login. Turn them on in Settings > {backgroundSection}."
 msgstr "Не удалось включить ни значок, ни запуск при входе в систему. Включите их в разделе «Настройки > {backgroundSection}»."
+
+#. Toast after first-launch setup on a macOS version that offers no Start at login, when the ticked background checkbox could not turn on its icon; backgroundSection is the Settings sidebar pane name
+msgid "Couldn't turn on the icon. Turn it on in Settings > {backgroundSection}."
+msgstr "Не удалось включить значок. Включите его в разделе «Настройки > {backgroundSection}»."
 
 msgid "Couldn't undo the change to {label}: {reason}"
 msgstr "Не удалось отменить изменение ({label}): {reason}"
@@ -8766,6 +8774,10 @@ msgstr "Папки синхронизируются и после закрыти
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "Папки синхронизируются и после закрытия приложения, а OpenKnowledge запускается в области уведомлений при входе в систему."
 
+#. Learn more text for the first-launch background checkbox on a macOS version that offers no Start at login
+msgid "Keeps folders syncing after you close the app."
+msgstr "Папки синхронизируются и после закрытия приложения."
+
 msgid "Keeps shared pages."
 msgstr "Сохранит доступ к общим страницам."
 
@@ -9873,6 +9885,9 @@ msgstr "Требует внимания"
 msgid "Needs attention before this brain can move"
 msgstr "Требует внимания перед переносом этого мозга"
 
+msgid "Needs macOS 14 or later"
+msgstr "Требуется macOS 14 или новее"
+
 msgid "Needs you"
 msgstr "Требует внимания"
 
@@ -10503,6 +10518,9 @@ msgstr "Не выполнялось"
 
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "Не выполнялось из-за сбоя навыка «{failedSkill}»: {reason}"
+
+msgid "Not available"
+msgstr "Недоступно"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "Недоступно без подключения. Загрузится после восстановления подключения."

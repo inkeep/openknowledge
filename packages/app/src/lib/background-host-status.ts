@@ -128,6 +128,10 @@ export function useBackgroundHostAddresses(
   return addresses;
 }
 
+export function startAtLoginNeedsNewerMacOS(): boolean {
+  return bridge()?.startAtLoginNeedsNewerMacOS === true;
+}
+
 const START_AT_LOGIN_KEY = [DEVICE_ROOT, 'start-at-login'] as const;
 
 function noComputer(): () => void {

@@ -22,6 +22,7 @@ import {
   openLoginItemsSettings,
   type StartAtLoginRead,
   type StartAtLoginRefusal,
+  startAtLoginNeedsNewerMacOS,
   useBackgroundHostIconPlaceRead,
   useBackgroundHostStatusRead,
   useChangeStartAtLogin,
@@ -37,6 +38,7 @@ import {
   SettingsActionRow,
   SettingsActionRowSkeleton,
   SettingsSearchedText,
+  SettingsViewOnlyRow,
 } from '@/settings/kit/settings-action-row';
 import { SettingsRowControl } from '@/settings/kit/settings-row';
 import { SettingsFieldNote } from '@/settings/kit/settings-row-note';
@@ -347,6 +349,7 @@ function SettingsRows({
   const { t } = useLingui();
   const iconPlace = useBackgroundHostIconPlaceRead();
   const showIconRow = iconPlace != null;
+  const needsNewerMacOS = startAtLoginNeedsNewerMacOS();
   const device = useSettingsRead(showIconRow ? ['background.showIcon'] : []);
   if (device.failed)
     return (
@@ -375,7 +378,7 @@ function SettingsRows({
   const rows = (
     <>
       <UnreadableSettingsNotice unreadable={device.unreadable} />
-      {startAtLogin !== null || showIconRow ? (
+      {startAtLogin !== null || needsNewerMacOS || showIconRow ? (
         <SettingsActionGroup>
           {showIconRow ? (
             <SettingSwitchRow
@@ -390,7 +393,13 @@ function SettingsRows({
               }
             />
           ) : null}
-          {startAtLogin === null ? null : showIconRow ? (
+          {needsNewerMacOS ? (
+            <SettingsViewOnlyRow
+              entry="background.startAtLogin"
+              value={t`Not available`}
+              note={t`Needs macOS 14 or later`}
+            />
+          ) : startAtLogin === null ? null : showIconRow ? (
             <StartAtLoginRowBesideIcon
               computer={startAtLogin.computer}
               answer={answer}

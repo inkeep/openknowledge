@@ -2443,6 +2443,10 @@ msgstr "Tambahkan anggota"
 msgid "Add members to {brainName}"
 msgstr "Tambahkan anggota ke {brainName}"
 
+#. First-launch checkbox on a macOS version that offers no Start at login: it turns on the menu bar icon only
+msgid "Add menu bar icon"
+msgstr "Tambahkan ikon bilah menu"
+
 #. Cloud first-launch checkbox on macOS that turns on the menu bar icon and starts the app when the person logs in
 msgid "Add menu bar icon and start at login"
 msgstr "Tambahkan ikon bilah menu dan mulai saat masuk"
@@ -5572,6 +5576,10 @@ msgstr "Tidak dapat menyalakan Mulai saat masuk. Nyalakan di Pengaturan > {backg
 #. Toast after first-launch setup when the ticked background checkbox could not turn on its icon, so Start at login was not tried either; backgroundSection is the Settings sidebar pane name
 msgid "Couldn't turn on the icon or Start at login. Turn them on in Settings > {backgroundSection}."
 msgstr "Tidak dapat menyalakan ikon atau Mulai saat masuk. Nyalakan di Pengaturan > {backgroundSection}."
+
+#. Toast after first-launch setup on a macOS version that offers no Start at login, when the ticked background checkbox could not turn on its icon; backgroundSection is the Settings sidebar pane name
+msgid "Couldn't turn on the icon. Turn it on in Settings > {backgroundSection}."
+msgstr "Tidak dapat menyalakan ikon. Nyalakan di Pengaturan > {backgroundSection}."
 
 msgid "Couldn't undo the change to {label}: {reason}"
 msgstr "Tidak dapat membatalkan perubahan pada {label}: {reason}"
@@ -8764,6 +8772,10 @@ msgstr "Folder tetap disinkronkan setelah aplikasi ditutup, dan OpenKnowledge di
 msgid "Keeps folders syncing after you close the app, and starts OpenKnowledge in the system tray when you log in."
 msgstr "Folder tetap disinkronkan setelah aplikasi ditutup, dan OpenKnowledge dimulai di baki sistem saat Anda masuk."
 
+#. Learn more text for the first-launch background checkbox on a macOS version that offers no Start at login
+msgid "Keeps folders syncing after you close the app."
+msgstr "Folder tetap disinkronkan setelah aplikasi ditutup."
+
 msgid "Keeps shared pages."
 msgstr "Tetap dapat mengakses halaman yang dibagikan."
 
@@ -9871,6 +9883,9 @@ msgstr "Perlu perhatian"
 msgid "Needs attention before this brain can move"
 msgstr "Perlu ditangani sebelum otak ini bisa dipindahkan"
 
+msgid "Needs macOS 14 or later"
+msgstr "Perlu macOS 14 atau yang lebih baru"
+
 msgid "Needs you"
 msgstr "Perlu Anda"
 
@@ -10501,6 +10516,9 @@ msgstr "Tidak dicoba"
 
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "Tidak dicoba karena {failedSkill} gagal: {reason}"
+
+msgid "Not available"
+msgstr "Tidak tersedia"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "Tidak tersedia saat offline. Ini akan dimuat saat Anda terhubung kembali."

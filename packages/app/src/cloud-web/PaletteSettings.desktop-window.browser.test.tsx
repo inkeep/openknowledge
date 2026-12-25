@@ -51,6 +51,7 @@ const LOCAL_BRAIN = { host: 'device', brainId: issued(parseDeviceBrainId(BRAIN_I
 interface BackgroundHost {
   readonly status: BackgroundHostStatus;
   readonly offersStartAtLogin?: boolean;
+  readonly startAtLoginNeedsNewerMacOS?: boolean;
 }
 
 beforeEach(async () => {
@@ -87,6 +88,9 @@ async function openLocalBrain(
       signedOutThisComputer(endpoint, brain);
       endpoint.setBackgroundHostStatus(host.status);
       if (host.offersStartAtLogin === false) endpoint.serve({ offersStartAtLogin: false });
+      Object.assign(endpoint.inputs.backgroundHost, {
+        startAtLoginNeedsNewerMacOS: host.startAtLoginNeedsNewerMacOS,
+      });
       const localFetch = endpoint.inputs.fetch;
       vi.spyOn(endpoint.inputs, 'fetch').mockImplementation((url, init) =>
         new URL(url).origin === BRAIN_SERVER && new URL(url).pathname.endsWith('/settings')
@@ -193,6 +197,13 @@ const HOSTS = [
     name: 'that cannot start at login',
     status: 'running',
     offersStartAtLogin: false,
+    queries: ['a'],
+  },
+  {
+    name: 'whose macOS cannot start the app at login',
+    status: 'running',
+    offersStartAtLogin: false,
+    startAtLoginNeedsNewerMacOS: true,
     queries: ['a'],
   },
 ] as const satisfies readonly (BackgroundHost & {
