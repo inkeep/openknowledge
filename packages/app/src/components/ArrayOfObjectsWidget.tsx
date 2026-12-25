@@ -23,6 +23,7 @@ import type { FrontmatterValue } from '@inkeep/openknowledge-core/frontmatter/sc
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-react';
 import { type CSSProperties, use, useState } from 'react';
+import { propertyRowPlace } from '@/comments/property-address';
 import {
   EditPlaceContext,
   useEditStart,
@@ -285,7 +286,7 @@ export function ArrayOfObjectsWidget({
                 {value.map((item, idx) => (
                   <ArrayItemRow
                     key={itemIds[idx] ?? idx}
-                    sortableId={readOnly ? undefined : sortableItemId(idx)}
+                    sortableId={viewOnly ? undefined : sortableItemId(idx)}
                     arrayKey={keyName}
                     index={idx}
                     value={item}
@@ -426,6 +427,8 @@ function SortableItemShell({
       data-testid="array-item"
       data-key={arrayKey}
       data-index={index}
+      data-property-place={propertyRowPlace(path)}
+      data-complex-value
       data-dragging={isDragging || undefined}
       data-error={error ?? undefined}
     >
@@ -458,6 +461,8 @@ function StaticItemShell({
       data-testid="array-item"
       data-key={arrayKey}
       data-index={index}
+      data-property-place={propertyRowPlace(path)}
+      data-complex-value
       data-error={error ?? undefined}
     >
       <ArrayItemBody
@@ -524,7 +529,7 @@ function ArrayItemBody({
           </Button>
         ) : null}
       </div>
-      <div className="mt-0.5">
+      <div className="mt-0.5" data-slot="property-value">
         <EditPlaceContext value={{ path, shown }}>
           <ObjectWidget
             keyName={`${arrayKey}[${index}]`}

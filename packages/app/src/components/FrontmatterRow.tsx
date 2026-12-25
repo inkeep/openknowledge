@@ -11,6 +11,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { AlertTriangle, ArrowDown, ArrowUp, GripVertical, Trash2, X } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { propertyRowPlace } from '@/comments/property-address';
 import { AddPropertyNameField } from '@/components/AddPropertyNameField';
 import { ArrayOfObjectsWidget } from '@/components/ArrayOfObjectsWidget';
 import { ObjectWidget } from '@/components/ObjectWidget';
@@ -132,6 +133,7 @@ export function FrontmatterRow({
     <SortableShell
       sortableId={sortableId}
       keyName={keyName}
+      place={propertyRowPlace(rowPath)}
       declared={declared}
       error={error}
       isDuplicate={isDuplicate}
@@ -189,6 +191,7 @@ export function FrontmatterRow({
               </span>
             ) : null}
             <div
+              data-slot="property-value"
               className={`min-w-0 flex-1 @max-[26rem]/prow:order-last ${PROPERTY_VALUE_WRAP_CLASS}`}
             >
               <Widget
@@ -244,9 +247,13 @@ export function FrontmatterRow({
   );
 }
 
+const ROW_CLASS =
+  'group group/property @container/prow relative rounded-sm py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
 function SortableShell({
   sortableId,
   keyName,
+  place,
   declared,
   error,
   isDuplicate,
@@ -259,6 +266,7 @@ function SortableShell({
 }: {
   sortableId: string | undefined;
   keyName: string;
+  place: string;
   declared: FrontmatterType;
   error?: string | null;
   isDuplicate: boolean;
@@ -274,6 +282,7 @@ function SortableShell({
       <SortableRowBody
         sortableId={sortableId}
         keyName={keyName}
+        place={place}
         declared={declared}
         error={error}
         isDuplicate={isDuplicate}
@@ -291,9 +300,10 @@ function SortableShell({
   return (
     <div
       tabIndex={-1}
-      className="group group/property @container/prow relative py-0.5 outline-none"
+      className={ROW_CLASS}
       data-testid="property-row"
       data-key={keyName}
+      data-property-place={place}
       data-widget-type={declared}
       data-read-only={readOnly || undefined}
       data-error={error ?? undefined}
@@ -315,6 +325,7 @@ const SORTABLE_ROW_BEING_DRAGGED = '[aria-roledescription="sortable"][aria-press
 function SortableRowBody({
   sortableId,
   keyName: rawKeyName,
+  place,
   declared,
   error,
   isDuplicate,
@@ -325,6 +336,7 @@ function SortableRowBody({
 }: {
   sortableId: string;
   keyName: string;
+  place: string;
   declared: FrontmatterType;
   error?: string | null;
   isDuplicate: boolean;
@@ -421,9 +433,10 @@ function SortableRowBody({
       ref={setNodeRef}
       style={style}
       tabIndex={-1}
-      className="group group/property @container/prow relative py-0.5 outline-none"
+      className={ROW_CLASS}
       data-testid="property-row"
       data-key={rawKeyName}
+      data-property-place={place}
       data-widget-type={declared}
       data-error={error ?? undefined}
       data-duplicate={isDuplicate || undefined}

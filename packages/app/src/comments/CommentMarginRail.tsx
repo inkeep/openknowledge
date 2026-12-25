@@ -355,7 +355,7 @@ function V1CommentMarginRail({
       };
       for (const thread of open.values()) {
         if (thread.target.kind !== 'property') continue;
-        const propertyRect = propertyRowRect(thread.target.key, container);
+        const propertyRect = propertyRowRect(thread.target, container);
         if (propertyRect === null) continue;
         addLine({
           id: thread.id,
@@ -451,7 +451,7 @@ function V1CommentMarginRail({
     const thread = snapshot.threads.find((candidate) => candidate.id === threadId);
     if (thread === undefined) return;
     if (thread.target.kind === 'property')
-      scrollPropertyRowIntoView(thread.target.key, { root: findScrollContainer(layerRef.current) });
+      scrollPropertyRowIntoView(thread.target, { root: findScrollContainer(layerRef.current) });
     else scrollAnchorIntoView(editor, commentThreadLocator(thread), documentPath);
   }
 

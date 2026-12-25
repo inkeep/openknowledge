@@ -360,7 +360,7 @@ export function ObjectWidget({
                   return (
                     <FrontmatterRow
                       key={childKey}
-                      sortableId={readOnly ? undefined : nestedRowId(childKey)}
+                      sortableId={viewOnly ? undefined : nestedRowId(childKey)}
                       keyName={childKey}
                       value={childValue}
                       declared={declared}
