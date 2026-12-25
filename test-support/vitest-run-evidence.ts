@@ -168,17 +168,14 @@ function failureRecord(root: string, fileRuns: FileRuns, ...[testModules, errors
 function writeProvenance(
   files: RunEvidenceFiles,
   identity: RunIdentity,
-  nativeRunner: boolean,
   unfiltered: boolean,
-  projects: string[],
   failure: ReturnType<typeof failureRecord> | null,
 ): void {
   const provenance = {
     report: files.report,
     unfiltered,
-    projects,
     ...identity,
-    ...testRunProvenance(nativeRunner ? process.platform : null),
+    ...testRunProvenance(),
     ...(failure === null ? {} : { failure }),
   };
   mkdirSync(files.directory, { recursive: true });
@@ -222,11 +219,6 @@ function evidenceReporter(
     },
     onTestRunEnd(testModules, errors, reason) {
       const identity = runIdentity(vitest, script);
-      const nativeRunner = testModules.every(
-        ({ project }) =>
-          !project.isBrowserEnabled() &&
-          ['forks', 'threads', 'vmForks', 'vmThreads'].includes(project.config.pool),
-      );
       const unfiltered =
         allCasesSelected &&
         reason !== 'interrupted' &&
@@ -240,9 +232,8 @@ function evidenceReporter(
         process.env.GITHUB_ACTIONS === 'true' && (reason !== 'passed' || errors.length > 0)
           ? failureRecord(root, fileRuns, testModules, errors, reason)
           : null;
-      const projects = [...new Set(testModules.map(({ project }) => project.name))];
       const record = (failed: typeof failure) =>
-        writeProvenance(evidence, identity, nativeRunner, unfiltered, projects, failed);
+        writeProvenance(evidence, identity, unfiltered, failed);
       record(failure);
       if (failure !== null) {
         process.once('uncaughtExceptionMonitor', (crash) =>

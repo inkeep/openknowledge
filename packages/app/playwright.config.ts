@@ -66,7 +66,7 @@ function resolveWorkerCount(logicalCpus: number): number {
 const EXPECT_TIMEOUT_MS = 15_000;
 
 export default defineConfig({
-  metadata: { okTestRun: testRunProvenance(process.platform) },
+  metadata: { okTestRun: testRunProvenance() },
   outputDir: 'test-results/e2e',
   testDir: './tests/stress',
   testMatch: /.*\.e2e\.ts$/,

@@ -38,7 +38,6 @@ const RUN_IDENTITY_ENV = [
   'GITHUB_STEP_SUMMARY',
   'GITHUB_RUN_ID',
   'GITHUB_RUN_ATTEMPT',
-  'GITHUB_JOB',
   'TURBO_HASH',
   'npm_lifecycle_event',
 ];
@@ -353,7 +352,6 @@ describe('each run names its report after the script that ran it and records whe
         TURBO_HASH: 'f00dfeedcafe0123',
         GITHUB_RUN_ID: '4242',
         GITHUB_RUN_ATTEMPT: '2',
-        GITHUB_JOB: 'test-shard',
       });
       expect(run.status, run.output).toBe(0);
       expect(reportDirectory(root)).toEqual([
@@ -364,9 +362,7 @@ describe('each run names its report after the script that ran it and records whe
         readJson(join(root, 'test-results', 'vitest-test-integration-shard1.provenance.json')),
       ).toEqual({
         report: 'vitest-test-integration-shard1.json',
-        platform: process.platform,
         unfiltered: true,
-        projects: [''],
         package: '@ok-fixture/provenance',
         script: 'test:integration:shard1',
         config: 'vitest.config.mjs',
@@ -374,7 +370,6 @@ describe('each run names its report after the script that ran it and records whe
         turboHash: 'f00dfeedcafe0123',
         runId: '4242',
         runAttempt: '2',
-        job: 'test-shard',
       });
       const report = readJson<VitestJsonReport>(
         join(root, 'test-results', 'vitest-test-integration-shard1.json'),
@@ -406,9 +401,7 @@ describe('each run names its report after the script that ran it and records whe
           readJson(join(root, 'test-results', report.replace(/\.json$/, '.provenance.json'))),
         ).toEqual({
           report,
-          platform: process.platform,
           unfiltered: true,
-          projects: [''],
           package: '@ok-fixture/direct',
           script: null,
           config: 'vitest.config.mjs',
@@ -416,7 +409,6 @@ describe('each run names its report after the script that ran it and records whe
           turboHash: null,
           runId: null,
           runAttempt: null,
-          job: null,
         });
       }
     },
