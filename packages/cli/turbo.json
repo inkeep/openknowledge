@@ -11,7 +11,8 @@
         "$TURBO_ROOT$/THIRD_PARTY_NOTICES.md",
         "$TURBO_ROOT$/LICENSE"
       ],
-      "outputs": ["dist/**", "project/**"]
+      "outputs": ["dist/**", "project/**"],
+      "outputLogs": "new-only"
     }
   }
 }

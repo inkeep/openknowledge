@@ -36,7 +36,8 @@
     },
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"],
+      "outputLogs": "new-only"
     },
     "@inkeep/openknowledge-core#generate:openapi-modules": {
       "cache": false,
@@ -57,6 +58,7 @@
         "$TURBO_ROOT$/test-support/test-only-source-file.d.mts"
       ],
       "outputs": ["dist/**"],
+      "outputLogs": "new-only",
       "command": ["node", "scripts/build-output.mjs", "produce"]
     },
     "@inkeep/openknowledge-core#build": {
@@ -334,6 +336,7 @@
     "@inkeep/openknowledge-docs#build": {
       "dependsOn": ["^build", "typecheck"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"],
+      "outputLogs": "new-only",
       "inputs": [
         "$TURBO_DEFAULT$",
         ".env",
