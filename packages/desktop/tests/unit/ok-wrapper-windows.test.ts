@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 
 const WRAPPER_SPAWN_TIMEOUT_MS = 65_000;
 
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +50,28 @@ function stageInstalledWrapper(sourceName: string, stagedName: string, executabl
   copyFileSync(process.execPath, join(root, executable));
   return staged;
 }
+
+const PE_HEADER_POINTER = 0x3c;
+const SUBSYSTEM_IN_PE_HEADER = 0x5c;
+const WINDOWED_SUBSYSTEM = 2;
+
+function markAsWindowedProgram(executable: string): void {
+  const image = readFileSync(executable);
+  const header = image.readUInt32LE(PE_HEADER_POINTER);
+  image.writeUInt16LE(WINDOWED_SUBSYSTEM, header + SUBSYSTEM_IN_PE_HEADER);
+  writeFileSync(executable, image);
+}
+
+function replaceMainCli(wrapper: string, program: readonly string[]): void {
+  writeFileSync(resolve(dirname(wrapper), '..', 'dist', 'cli.mjs'), program.join('\n'));
+}
+
+const ANSWER_WITH_ARGUMENTS_AND_INPUT = [
+  'const received = [];',
+  'for await (const chunk of process.stdin) received.push(chunk);',
+  "const input = Buffer.concat(received).toString('utf8');",
+  'console.log(JSON.stringify({ args: process.argv.slice(2), input }));',
+];
 
 function envWithoutChannel(): NodeJS.ProcessEnv {
   const { OPENKNOWLEDGE_CHANNEL: _ignored, ...rest } = process.env;
@@ -121,12 +143,13 @@ describe.skipIf(!WINDOWS)('Windows openknowledge wrapper entry', () => {
     expect(JSON.parse(result.stdout)).toEqual(['dist/cli.mjs', 'start']);
   });
 
-  test('openknowledge-cloud.ps1 runs the main CLI', () => {
+  test('openknowledge-cloud.ps1 runs the main CLI and leaves it its standard input', () => {
     const wrapper = stageInstalledWrapper(
       'ok.ps1',
       'openknowledge-cloud.ps1',
       'OpenKnowledge Cloud.exe',
     );
+    replaceMainCli(wrapper, ANSWER_WITH_ARGUMENTS_AND_INPUT);
     const result = spawnSync(
       'powershell.exe',
       [
@@ -139,11 +162,16 @@ describe.skipIf(!WINDOWS)('Windows openknowledge wrapper entry', () => {
         'start',
         '--help',
       ],
-      { encoding: 'utf8', env: envWithoutChannel(), timeout: WRAPPER_SPAWN_TIMEOUT_MS },
+      {
+        encoding: 'utf8',
+        env: envWithoutChannel(),
+        input: 'Café 山\n',
+        timeout: WRAPPER_SPAWN_TIMEOUT_MS,
+      },
     );
 
     expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual(['dist/cli.mjs', 'start', '--help']);
+    expect(JSON.parse(result.stdout)).toEqual({ args: ['start', '--help'], input: 'Café 山\n' });
   });
 
   test('openknowledge-cloud.cmd runs the main CLI without arguments', () => {
@@ -162,20 +190,39 @@ describe.skipIf(!WINDOWS)('Windows openknowledge wrapper entry', () => {
     expect(JSON.parse(result.stdout)).toEqual(['dist/cli.mjs']);
   });
 
-  test('openknowledge-cloud.ps1 runs the main CLI without arguments', () => {
+  test('openknowledge-cloud.ps1 waits for the app, hands it a piped page whole and returns its exit code', () => {
     const wrapper = stageInstalledWrapper(
       'ok.ps1',
       'openknowledge-cloud.ps1',
       'OpenKnowledge Cloud.exe',
     );
+    markAsWindowedProgram(resolve(dirname(wrapper), '..', '..', '..', 'OpenKnowledge Cloud.exe'));
+    replaceMainCli(wrapper, [
+      "import { setTimeout } from 'node:timers/promises';",
+      'await setTimeout(2_000);',
+      ...ANSWER_WITH_ARGUMENTS_AND_INPUT,
+      'process.exitCode = 7;',
+    ]);
     const result = spawnSync(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', wrapper],
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        [
+          '[Console]::InputEncoding = [System.Text.Encoding]::UTF8',
+          `1..4000 | ForEach-Object { "Café 山 $_" } | & '${wrapper.replaceAll("'", "''")}' exec -i`,
+          'exit $LASTEXITCODE',
+        ].join('; '),
+      ],
       { encoding: 'utf8', env: envWithoutChannel(), timeout: WRAPPER_SPAWN_TIMEOUT_MS },
     );
 
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual(['dist/cli.mjs']);
+    const page = Array.from({ length: 4000 }, (_, index) => `Café 山 ${index + 1}\r\n`).join('');
+    expect(result.status, result.stderr).toBe(7);
+    expect(JSON.parse(result.stdout)).toEqual({ args: ['exec', '-i'], input: page });
   });
 });
 

@@ -8,5 +8,22 @@ if (-not (Test-Path -LiteralPath $electron -PathType Leaf) -or -not (Test-Path -
 $env:OK_NODE_OPTIONS = $env:NODE_OPTIONS
 Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue
 $env:ELECTRON_RUN_AS_NODE = '1'
-& $electron $cli @args
+if ($MyInvocation.ExpectingInput -and $MyInvocation.Line) {
+  $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+  $consoleOutput = [Console]::OutputEncoding
+  try {
+    if ([Console]::InputEncoding.GetPreamble().Length -gt 0) { [Console]::InputEncoding = $OutputEncoding }
+    [Console]::OutputEncoding = $OutputEncoding
+  } catch {
+    $consoleOutput = $null
+  }
+  try {
+    $piped = Get-Variable input -ValueOnly
+    $piped | & $electron $cli @args | Write-Output
+  } finally {
+    if ($consoleOutput) { [Console]::OutputEncoding = $consoleOutput }
+  }
+} else {
+  & $electron $cli @args
+}
 exit $LASTEXITCODE
