@@ -216,7 +216,7 @@ For binary files, use [`read_asset`](#read-an-asset). The shell skips binary con
 
 ### Move or delete files
 
-Use [`links`](#link-reads) to check references first. Moving a page, folder or asset updates links where possible. Check `wrote` for rewritten pages and `warnings` for skipped links. Check relative links inside non-Markdown text documents yourself.
+Use [`links`](#link-reads) to check references first. Moving a page, folder or asset updates links where possible. Check `wrote` for rewritten pages and `warnings` for pages that couldn't be updated. If the new path contains `#`, `|`, `[` or `]`, some links, such as embeds and wiki links in headings, stay as written and aren't listed. Search for the old name to find them. Check relative links inside non-Markdown text documents yourself.
 
 - Above 5,000 candidate documents or 32 MiB of text, a page move can succeed without updating links. For `move_links_not_rewritten`, search for the old names and folder path.
 - An asset move above the limits can fail with `exec-budget-exceeded`. The 32 MiB limit applies per batch of up to 200 search terms.

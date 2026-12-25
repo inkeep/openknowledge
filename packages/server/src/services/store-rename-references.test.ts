@@ -1680,6 +1680,95 @@ describe('a page and the files beside it that move with their folder', () => {
   });
 });
 
+describe('files named in a reference definition', () => {
+  const use = '![Logo][logo] and [![Logo][logo]][site]\n\n[site]: https://example.com\n';
+  const files = ['notes/logo.png', 'notes/my logo.png'];
+  const pages = ['Hub.md', 'notes/a.md'];
+  const rewriterFor = (
+    renames: Readonly<Record<string, string>>,
+    folders: readonly { fromFolder: string; toFolder: string }[] = [],
+  ) => {
+    const pairs = Object.entries(renames);
+    return referenceRewriter(
+      createWikiRenameContext(pages, new Map(pairs.filter(([from]) => pages.includes(from)))),
+      pairs
+        .filter(([from]) => files.includes(from))
+        .map(([fromPath, toPath]) => ({ fromPath, toPath })),
+      folders,
+      files,
+    );
+  };
+  const folderMove = rewriterFor(
+    {
+      'notes/a.md': 'archive/notes/a.md',
+      'notes/logo.png': 'archive/notes/logo.png',
+      'notes/my logo.png': 'archive/notes/my logo.png',
+    },
+    [{ fromFolder: 'notes', toFolder: 'archive/notes' }],
+  );
+  const fileMove = rewriterFor({
+    'notes/logo.png': 'notes/mark.png',
+    'notes/my logo.png': 'pics/my logo.png',
+  });
+  const pageMove = rewriterFor({ 'notes/a.md': 'archive/2026/a.md' });
+
+  test.each([
+    ['/notes/logo.png', '/archive/notes/logo.png'],
+    ['./notes/logo.png "Our logo"', './archive/notes/logo.png "Our logo"'],
+    ['<notes/my logo.png>', '<archive/notes/my%20logo.png>'],
+  ])('a page outside the moved folder follows %s', (before, after) => {
+    expect(folderMove(`${use}[logo]: ${before}\n`, 'Hub.md', 'Hub.md')).toEqual({
+      markdown: `${use}[logo]: ${after}\n`,
+      rewrites: 1,
+    });
+  });
+
+  test.each([
+    ['/notes/logo.png', '/archive/notes/logo.png', 1],
+    ['./logo.png', './logo.png', 0],
+    ['<my logo.png>', '<my logo.png>', 0],
+  ])('a page that moves with the folder names %s as %s', (before, after, rewrites) => {
+    expect(folderMove(`${use}[logo]: ${before}\n`, 'notes/a.md', 'archive/notes/a.md')).toEqual({
+      markdown: `${use}[logo]: ${after}\n`,
+      rewrites,
+    });
+  });
+
+  test.each([
+    ['/notes/logo.png', '/notes/mark.png'],
+    ['./logo.png', './mark.png'],
+    ['<my logo.png>', '<../pics/my%20logo.png>'],
+  ])('a renamed file is followed from %s', (before, after) => {
+    expect(fileMove(`${use}[logo]: ${before}\n`, 'notes/a.md', 'notes/a.md')).toEqual({
+      markdown: `${use}[logo]: ${after}\n`,
+      rewrites: 1,
+    });
+  });
+
+  test.each([
+    ['/notes/logo.png', '/notes/logo.png', 0],
+    ['./logo.png', '../../notes/logo.png', 1],
+    ['<my logo.png>', '<../../notes/my%20logo.png>', 1],
+  ])('a page that moves alone names %s as %s', (before, after, rewrites) => {
+    expect(pageMove(`${use}[logo]: ${before}\n`, 'notes/a.md', 'archive/2026/a.md')).toEqual({
+      markdown: `${use}[logo]: ${after}\n`,
+      rewrites,
+    });
+  });
+
+  test('a definition that a link and an image share is moved once', () => {
+    const shared = (href: string) => `[a][x] ![b][x]\n\n> [x]: ${href}\n`;
+    expect(pageMove(shared('../Hub.md'), 'notes/a.md', 'archive/2026/a.md')).toEqual({
+      markdown: shared('../../Hub.md'),
+      rewrites: 1,
+    });
+    expect(pageMove(shared('logo.png'), 'notes/a.md', 'archive/2026/a.md')).toEqual({
+      markdown: shared('../../notes/logo.png'),
+      rewrites: 1,
+    });
+  });
+});
+
 describe('pages that link to a page that became a text document', () => {
   const rewriterFor = (
     from: string,

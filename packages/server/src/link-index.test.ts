@@ -105,6 +105,31 @@ const REFERENCES: readonly Case[] = [
     rename: { pages: new Map([['ideas:2024.md', 'ideas/y2024.md']]), assets: new Map() },
   },
   {
+    form: 'a definition that names a page',
+    markdown: '[n][r]\n\n[r]: /guides/cafe-notes.md',
+    rename: renamePage,
+  },
+  {
+    form: 'a definition of a picture',
+    markdown: '![l][r]\n\n[r]: /guides/img/logo.png',
+    rename: moveAsset(ASSETS.logo),
+  },
+  {
+    form: 'a definition of a picture inside a link',
+    markdown: '[![l][r]][s]\n\n[r]: /guides/img/logo.png\n[s]: https://example.com',
+    rename: moveAsset(ASSETS.logo),
+  },
+  {
+    form: 'a definition used in a list item four spaces in',
+    markdown: '- a\n    - ![l][r]\n\n[r]: /guides/img/logo.png',
+    rename: moveAsset(ASSETS.logo),
+  },
+  {
+    form: 'a definition used by a link over two lines',
+    markdown: '[the\nguide][r]\n\n[r]: /guides/files/guide.pdf',
+    rename: moveAsset(ASSETS.guide),
+  },
+  {
     form: 'a wiki embed of an asset',
     markdown: '![[guides/img/logo.png]]',
     rename: moveAsset(ASSETS.logo),

@@ -10,46 +10,64 @@ interface LineStart {
   readonly length: number;
 }
 
+interface QuoteLevel {
+  readonly items: readonly number[];
+  readonly atEmptyItem: boolean;
+}
+
 const TAB_COLUMNS = 4;
+const QUOTE_MARKER = '>';
 const DIVIDER_OF_LIST_MARKERS = /^\s*([-*])(?:[ \t]*\1){2,}\s*$/;
+const NO_ITEMS: QuoteLevel = { items: [], atEmptyItem: false };
 
 export function createCodeFenceTracker(): (line: string) => boolean {
   let open: CodeFence | null = null;
-  let items: number[] = [];
-  let atEmptyItem = false;
+  const levels: QuoteLevel[] = [NO_ITEMS];
+
+  const endBlocksIn = (depth: number) => {
+    levels.length = depth + 1;
+    open = null;
+  };
 
   return (line: string): boolean => {
-    if (line.trim() === '') {
-      if (atEmptyItem) items.pop();
-      atEmptyItem = false;
-      return open !== null;
+    let text = line;
+    for (let depth = 0; ; depth++) {
+      const { items, atEmptyItem } = levels[depth] ?? NO_ITEMS;
+      const start = readLineStart(text, depth === 0 ? 0 : QUOTE_MARKER.length);
+      const startsItem = start.itemColumns.length > 0;
+      const quoted = text[start.length] === QUOTE_MARKER;
+      if (depth < levels.length - 1 && (startsItem || !quoted)) endBlocksIn(depth);
+
+      if (start.length === text.length && !startsItem) {
+        levels[depth] = { items: atEmptyItem ? items.slice(0, -1) : items, atEmptyItem: false };
+        return open !== null;
+      }
+      const inItems = items.filter((column) => column <= start.column);
+      if (inItems.length < items.length) endBlocksIn(depth);
+      if (open && depth === levels.length - 1) {
+        const fence = startsItem ? null : parseCodeFence(text.slice(start.length));
+        if (fence && fence.char === open.char && fence.len >= open.len && !fence.hasInfo)
+          open = null;
+        return true;
+      }
+      levels[depth] = {
+        items: [...inItems, ...start.itemColumns],
+        atEmptyItem: start.length === text.length,
+      };
+      if (!quoted) {
+        open = parseCodeFence(text.slice(start.length));
+        return open !== null;
+      }
+      if (depth === levels.length - 1) levels.push(NO_ITEMS);
+      text = text.slice(start.length + QUOTE_MARKER.length);
     }
-    const start = readLineStart(line);
-    const inItems = items.filter((column) => column <= start.column);
-    if (open && inItems.length < items.length) open = null;
-    const fence = parseCodeFence(line.slice(start.length));
-    if (open) {
-      if (
-        fence &&
-        start.itemColumns.length === 0 &&
-        fence.char === open.char &&
-        fence.len >= open.len &&
-        !fence.hasInfo
-      )
-        open = null;
-      return true;
-    }
-    items = [...inItems, ...start.itemColumns];
-    atEmptyItem = start.length === line.length;
-    open = fence;
-    return fence !== null;
   };
 }
 
-function readLineStart(line: string): LineStart {
+function readLineStart(line: string, from: number): LineStart {
   const listMarker = /(?:[-+*]|\d{1,9}[.)])[ \t]+/y;
   let length = line.length - line.trimStart().length;
-  const column = columnAfter(line.slice(0, length), 0);
+  const column = columnAfter(line.slice(0, length), from);
   const itemColumns: number[] = [];
   if (DIVIDER_OF_LIST_MARKERS.test(line)) return { column, itemColumns, length };
   listMarker.lastIndex = length;

@@ -418,6 +418,30 @@ describe('a link to a target that is not there, in a page that moves', () => {
     ).toBe(markdown(after));
   });
 
+  test.each([
+    ['a page that moves deeper', 'archive/2026/a.md', '../other/', '../../other/'],
+    ['a query and a heading', 'archive/2026/a.md', '../other/?v=1#part', '../../other/?v=1#part'],
+    ['a folder above the page', 'archive/2026/a.md', '../notes/', '../../notes/'],
+    ['a page that moves up', 'a.md', '../other/', 'other/'],
+    ['a page that moves into the folder', 'other/a.md', '../other/', '../other/'],
+    [
+      'a page that moves into the folder from another depth',
+      'other/sub/a.md',
+      '../other/',
+      '../../other/',
+    ],
+    ['a folder that takes in the page', 'deep/other/a.md', '../deep/other/', '../other/'],
+    ['an address from the brain root', 'archive/2026/a.md', '/other/', '/other/'],
+  ])(
+    'a tag and a Markdown link to a folder that stays keep the last slash: %s',
+    (_, to, before, after) => {
+      const markdown = (href: string) => `<a href="${href}">o</a> [o](${href})`;
+      expect(move(markdown(before), 'notes/a.md', new Map([['notes/a.md', to]]))).toBe(
+        markdown(after),
+      );
+    },
+  );
+
   test('an image that stays behind in the old folder is still named there', () => {
     expect(moveNotes('![k](kept.png)', 'notes/a.md')).toBe('![k](../../notes/kept.png)');
   });
@@ -432,5 +456,44 @@ describe('a link to a target that is not there, in a page that moves', () => {
   test('a link from a page outside the folder stays as written', () => {
     const markdown = '[t](../notes/todo.md) [p](../notes/Plan.md)';
     expect(moveNotes(markdown, 'other/outside.md')).toBe(markdown);
+  });
+});
+
+test('a page that moves while its target takes a name a wiki link cannot hold links it from its new folder', () => {
+  const context = createWikiRenameContext(
+    ['notes/Hub.md', 'Before.md'],
+    new Map([
+      ['notes/Hub.md', 'archive/2026/Hub.md'],
+      ['Before.md', 'C# notes.md'],
+    ]),
+  );
+  expect(applyRenameMap('[[Before]] and [[Hub#Topic]]\n', 'notes/Hub.md', context)).toEqual({
+    markdown: '[Before](../../C%23%20notes.md) and [[Hub#Topic]]\n',
+    rewrites: 1,
+  });
+});
+
+test('a rename leaves the code in a quote as it was and follows the links around it', () => {
+  const page = (code: string, link: string, href: string) =>
+    [
+      `> \`\`\`md`,
+      `> ${code}`,
+      `> \`\`\``,
+      `> ${link}`,
+      '',
+      `> ~~~`,
+      `> ${code}`,
+      '',
+      href,
+      '',
+    ].join('\n');
+  const code = '[[Plan]] and [b](./Plan.md)';
+  const context = createWikiRenameContext(
+    ['Hub.md', 'Plan.md'],
+    new Map([['Plan.md', 'Roadmap.md']]),
+  );
+  expect(applyRenameMap(page(code, '[[Plan]]', '[c](./Plan.md)'), 'Hub.md', context)).toEqual({
+    markdown: page(code, '[[Roadmap|Plan]]', '[c](./Roadmap.md)'),
+    rewrites: 2,
   });
 });

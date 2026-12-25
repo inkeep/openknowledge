@@ -535,7 +535,6 @@ export {
   type RenameRewriteResult,
   rewriteAssetLinksForMoves,
   rewriteMarkdownLinksForDocumentRename,
-  rewriteWikiLinksForDocumentRename,
 } from './managed-rename-rewrite.ts';
 export type { MarkdownParseEmbedResolver } from './markdown-parse.ts';
 export {

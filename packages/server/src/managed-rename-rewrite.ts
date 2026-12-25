@@ -1,5 +1,7 @@
 import { posix } from 'node:path';
 import {
+  buildRelativeMarkdownHref,
+  classifyWikiLinkTarget,
   createCodeFenceTracker,
   createWikiEmbedResolver,
   createWikiLinkAssetResolver,
@@ -9,9 +11,11 @@ import {
   resolveName,
   resolveSkillBundleWikiTarget,
   resolveWikiLinkTargetPath,
+  toWikiLinkSlug,
   VFileMessage,
   type WikiLinkLookupIndex,
 } from '@inkeep/openknowledge-core';
+import { wikiLinkHoldsTarget } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import {
   encodeHrefPath,
   encodeMediaSrcPathSegment,
@@ -38,7 +42,7 @@ import {
   readWikiLinkAt,
   type WikiLinkMatch,
 } from './link-syntax.ts';
-import { markdownReferences } from './local-target-occurrences.ts';
+import { type DefinitionSite, markdownReferences } from './local-target-occurrences.ts';
 import { mdManager } from './md-manager.ts';
 import {
   type AttrQuote,
@@ -46,6 +50,7 @@ import {
   coverBrainPath,
   coverValuePath,
   finishLineWalk,
+  frontmatterRowCount,
   HTML_TAG_READING,
   htmlCommentEnd,
   isFileEmbedTag,
@@ -88,28 +93,39 @@ function renderMarkdownLink(link: MarkdownLinkMatch, nextHref: string): string {
   return `${link.image ? '!' : ''}[${link.label}](${href}${link.titleSuffix})`;
 }
 
-function gfmTableRows(markdown: string): ReadonlySet<number> {
-  const rows = new Set<number>();
-  if (!markdown.includes('|')) return rows;
+interface PageSyntax {
+  readonly tableRows: ReadonlySet<number>;
+  readonly replaceableWikiLinks: ReadonlySet<string>;
+}
+
+function readPageSyntax(markdown: string): PageSyntax {
+  const tableRows = new Set<number>();
+  const replaceableWikiLinks = new Set<string>();
   let root: MdastRoot;
   try {
     root = mdManager.parseToMdast(markdown);
   } catch (error) {
     if (!(error instanceof VFileMessage)) throw error;
     for (const [row, { line }] of splitLines(markdown).entries()) {
-      if (line.includes('|')) rows.add(row);
+      if (line.includes('|')) tableRows.add(row);
     }
-    return rows;
+    return { tableRows, replaceableWikiLinks };
   }
-  const visit = (node: MdastNodes): void => {
+  const visit = (node: MdastNodes, replaceable: boolean): void => {
     if (node.type === 'table' && node.position) {
       for (let line = node.position.start.line; line <= node.position.end.line; line++)
-        rows.add(line - 1);
+        tableRows.add(line - 1);
     }
-    if ('children' in node) for (const child of node.children) visit(child);
+    if (node.type === 'wikiLink' && node.position && replaceable) {
+      const { line, column } = node.position.start;
+      replaceableWikiLinks.add(`${line - 1}:${column - 1}`);
+    }
+    if (!('children' in node)) return;
+    const holdsLinks = !['heading', 'link', 'linkReference'].includes(node.type);
+    for (const child of node.children) visit(child, replaceable && holdsLinks);
   };
-  visit(root);
-  return rows;
+  visit(root, true);
+  return { tableRows, replaceableWikiLinks };
 }
 
 type WikiLinkRenameSegments = Pick<
@@ -121,7 +137,8 @@ function renderWikiLinkSegments(
   segments: WikiLinkRenameSegments,
   nextTarget: string,
   escapeAliasSeparator = false,
-): string {
+): string | null {
+  if (!wikiLinkHoldsTarget(nextTarget)) return null;
   let out = `[[${nextTarget}`;
   const anchorRaw = segments.anchorRaw;
   const anchorSegmentSurvived = anchorRaw !== null && anchorRaw.trim() !== '';
@@ -136,27 +153,48 @@ function renderWikiLinkSegments(
     : rawSegmentOr(segments.aliasRaw, '', 'alias');
   if (alias.length > 0) {
     if (!anchorSegmentSurvived && segments.targetRaw.trim().endsWith('\\')) out += '\\';
-    out += escapeAliasSeparator ? `\\|${alias.replaceAll('|', '\\|')}` : `|${alias}`;
+    if (escapeAliasSeparator && !out.endsWith('\\')) out += '\\';
+    out += `|${escapeAliasSeparator ? alias.replaceAll('|', '\\|') : alias}`;
   }
   return `${out}]]`;
 }
 
-function rewriteWikiLinksInLine(
-  line: string,
-  oldDocumentPath: string,
-  newDocumentPath: string,
-  rewriteTarget?: (
-    link: WikiLinkRenameSegments & { target: string },
-    inTable: () => boolean,
-  ) => string | null,
-  inTable: () => boolean = () => false,
-): RenameRewriteResult {
-  return rewriteWikiLinkSitesInLine(line, (wikiLink) => {
-    if (rewriteTarget) return rewriteTarget(wikiLink, inTable);
-    return wikiLink.target === oldDocumentPath
-      ? renderWikiLinkSegments(wikiLink, newDocumentPath)
-      : null;
+const LIVE_IN_LINK_TEXT = /([`<$]|==|%%|(?<!\S)#)/;
+
+function renderPlainTextLink(text: string, href: string): string {
+  const link = { type: 'link', attrs: { href } };
+  const content = text.split(LIVE_IN_LINK_TEXT).flatMap((run, at) => {
+    const marks = at % 2 === 1 ? [link, { type: 'escapeMark' }] : [link];
+    return run === '' ? [] : [{ type: 'text', text: run, marks }];
   });
+  return mdManager.serialize({ type: 'doc', content: [{ type: 'paragraph', content }] }).trimEnd();
+}
+
+interface WikiLinkSyntax {
+  readonly inTable: (row: number) => boolean;
+  readonly asMarkdownLink: (link: WikiLinkMatch, row: number, href: string) => string | null;
+}
+
+function wikiLinkSyntax(markdown: string): WikiLinkSyntax {
+  const mayHoldTable = markdown.includes('|');
+  let known: PageSyntax | undefined;
+  const syntax = () => {
+    known ??= readPageSyntax(markdown);
+    return known;
+  };
+  const inTable = (row: number) => mayHoldTable && syntax().tableRows.has(row);
+  const rendered = new Map<string, string>();
+  return {
+    inTable,
+    asMarkdownLink: (link, row, href) => {
+      if (!syntax().replaceableWikiLinks.has(`${row}:${link.start}`)) return null;
+      const text = getWikiLinkText(link);
+      const key = `${href}\n${text}`;
+      const markdownLink = rendered.get(key) ?? renderPlainTextLink(text, href);
+      rendered.set(key, markdownLink);
+      return inTable(row) ? markdownLink.replaceAll('|', '\\|') : markdownLink;
+    },
+  };
 }
 
 function splitHrefPathAndSuffix(href: string): {
@@ -462,31 +500,38 @@ export interface MarkdownLinkRenameOptions {
   readonly rebaseContainingDocImages?: boolean;
 }
 
+type HrefRewrite = (href: string) => string | null;
+
+function rewriteDefinitionLine(
+  line: string,
+  site: DefinitionSite | undefined,
+  linkHref: HrefRewrite,
+  imageHref: HrefRewrite,
+): RenameRewriteResult {
+  if (site === undefined) return { markdown: line, rewrites: 0 };
+  const { definition, column, linked } = site;
+  const next = linked ? linkHref(definition.href) : imageHref(definition.href);
+  if (next === null) return { markdown: line, rewrites: 0 };
+  return {
+    markdown:
+      line.slice(0, column) +
+      formatDestination(definition.hrefRaw, next) +
+      line.slice(column + definition.hrefRaw.length),
+    rewrites: 1,
+  };
+}
+
 function rewritePageLinkDestinations(
   markdown: string,
-  linkHref: (href: string) => string | null,
-  imageHref: (href: string) => string | null,
+  linkHref: HrefRewrite,
+  imageHref: HrefRewrite,
 ): RenameRewriteResult {
   const references = markdownReferences(markdown);
   const render = (link: MarkdownLinkMatch, next: string | null) =>
     next === null ? null : renderMarkdownLink(link, next);
   return rewriteLinesOutsideFences(markdown, (line, row) => {
-    if (references?.definitionLines.has(row)) {
-      const site = references.destinations.get(row);
-      if (site) {
-        const { definition, column } = site;
-        const next = linkHref(definition.href);
-        if (next !== null)
-          return {
-            markdown:
-              line.slice(0, column) +
-              formatDestination(definition.hrefRaw, next) +
-              line.slice(column + definition.hrefRaw.length),
-            rewrites: 1,
-          };
-      }
-      return { markdown: line, rewrites: 0 };
-    }
+    if (references?.definitionLines.has(row))
+      return rewriteDefinitionLine(line, references.destinations.get(row), linkHref, imageHref);
     return rewriteMarkdownLinkSitesInLine(line, {
       referenceUses: references?.uses.get(row),
       link: (link) => render(link, linkHref(link.href)),
@@ -521,8 +566,9 @@ function rewriteMarkdownLinks(
   );
 }
 
-function renderWikiLinkOrEmbed(link: WikiLinkMatch, target: string): string {
-  return `${link.embed ? '!' : ''}${renderWikiLinkSegments(link, target)}`;
+function renderWikiLinkOrEmbed(link: WikiLinkMatch, target: string): string | null {
+  const rendered = renderWikiLinkSegments(link, target);
+  return rendered !== null && link.embed ? `!${rendered}` : rendered;
 }
 
 const ATTR_VALUE_BREAKERS: Readonly<Record<AttrQuote, RegExp>> = {
@@ -602,10 +648,19 @@ function rewriteHtmlAssetAttrsInTag(tag: string, rewrite: AssetHrefRewrite): Ren
   return { markdown: withTarget, rewrites };
 }
 
+function readsAsFile(wikiTarget: string): boolean {
+  return classifyWikiLinkTarget(wikiTarget, null)?.kind === 'asset';
+}
+
+function wikiLinkStillReaches(link: WikiLinkMatch, nextTarget: string): boolean {
+  return wikiLinkHoldsTarget(nextTarget) && (readsAsFile(nextTarget) || !readsAsFile(link.target));
+}
+
 function rewriteAssetReferencesInLine(
   line: string,
   rewrite: AssetHrefRewrite,
-  referenceUses: ReferenceUses | undefined,
+  referenceUses?: ReferenceUses,
+  asMarkdownLink: (link: WikiLinkMatch, href: string) => string | null = () => null,
 ): RenameRewriteResult {
   const markdownHref = (link: MarkdownLinkMatch) => {
     const nextHref = rewriteAssetHrefForRename(link.href, rewrite, { literal: false });
@@ -616,8 +671,16 @@ function rewriteAssetReferencesInLine(
     wiki: (link) => {
       const nextTarget = rewriteWikiAssetTarget(link.target, rewrite, link.embed);
       if (nextTarget === null) return null;
+      const rendered =
+        link.embed || wikiLinkStillReaches(link, nextTarget.href)
+          ? renderWikiLinkOrEmbed(link, nextTarget.href)
+          : asMarkdownLink(
+              link,
+              buildRelativeMarkdownHref(rewrite.buildFrom, nextTarget.move.to, link.anchor),
+            );
+      if (rendered === null) return null;
       rewrite.rewritten.add(nextTarget.move.from);
-      return renderWikiLinkOrEmbed(link, nextTarget.href);
+      return rendered;
     },
     tag: (tag) => rewriteHtmlAssetAttrsInTag(tag, rewrite),
     image: markdownHref,
@@ -742,12 +805,12 @@ function resolveRenameWikiTarget(
 function wikiLinkRenameDestination(
   target: string,
   sourceDocumentPath: string,
+  nextSource: string,
   context: WikiRenameContext,
 ): string | null {
   const originalTarget = resolveRenameWikiTarget(target, sourceDocumentPath, context.before);
   if (originalTarget === undefined) return null;
   const desired = context.renames.get(originalTarget) ?? originalTarget;
-  const nextSource = context.renames.get(sourceDocumentPath) ?? sourceDocumentPath;
   return resolveRenameWikiTarget(target, nextSource, context.after) === desired ? null : desired;
 }
 
@@ -755,39 +818,29 @@ export function rewriteWikiLinksForRenameMap(
   markdown: string,
   sourceDocumentPath: string,
   context: WikiRenameContext,
+  nextSource = context.renames.get(sourceDocumentPath) ?? sourceDocumentPath,
 ): RenameRewriteResult {
-  const nextSource = context.renames.get(sourceDocumentPath) ?? sourceDocumentPath;
-  return rewriteWikiLinksForDocumentRename(markdown, '', '', (link, inTable) => {
-    const desired = wikiLinkRenameDestination(link.target, sourceDocumentPath, context);
+  const { inTable, asMarkdownLink } = wikiLinkSyntax(markdown);
+  const rewriteLink = (link: WikiLinkMatch, row: number): string | null => {
+    const desired = wikiLinkRenameDestination(link.target, sourceDocumentPath, nextSource, context);
     if (desired === null) return null;
     const authored = linkTextFor(link.target, desired);
     const nextTarget =
       resolveRenameWikiTarget(authored, nextSource, context.after) === desired ? authored : desired;
+    if (!wikiLinkHoldsTarget(nextTarget)) {
+      const heading = link.anchor && toWikiLinkSlug(link.anchor);
+      return asMarkdownLink(link, row, buildRelativeMarkdownHref(nextSource, desired, heading));
+    }
     if (link.alias) return renderWikiLinkSegments(link, nextTarget);
-    const display = getWikiLinkText({ target: link.target, alias: null, anchor: link.anchor });
+    const display = getWikiLinkText(link);
     return renderWikiLinkSegments(
       { ...link, alias: display, aliasRaw: display },
       nextTarget,
-      inTable(),
+      inTable(row),
     );
-  });
-}
-
-export function rewriteWikiLinksForDocumentRename(
-  markdown: string,
-  oldDocumentPath: string,
-  newDocumentPath: string,
-  rewriteTarget?: (
-    link: WikiLinkRenameSegments & { target: string },
-    inTable: () => boolean,
-  ) => string | null,
-): RenameRewriteResult {
-  let tableRows: ReadonlySet<number> | undefined;
+  };
   return rewriteLinesOutsideFences(markdown, (line, row) =>
-    rewriteWikiLinksInLine(line, oldDocumentPath, newDocumentPath, rewriteTarget, () => {
-      tableRows ??= gfmTableRows(markdown);
-      return tableRows.has(row);
-    }),
+    rewriteWikiLinkSitesInLine(line, (link) => rewriteLink(link, row)),
   );
 }
 
@@ -906,13 +959,20 @@ export function rewriteAssetReferencesForMoves(
     ...context,
   };
   const references = markdownReferences(markdown);
+  const { frontmatter, body } = stripFrontmatter(markdown);
+  const { asMarkdownLink } = wikiLinkSyntax(
+    `${'\n'.repeat(frontmatterRowCount(frontmatter))}${body}`,
+  );
+  const fileHref = (href: string) => rewriteAssetHrefForRename(href, rewrite, { literal: false });
   const rewritten = rewriteLinesOutsideFences(markdown, (line, row) =>
     references?.definitionLines.has(row)
-      ? { markdown: line, rewrites: 0 }
-      : rewriteAssetReferencesInLine(line, rewrite, references?.uses.get(row)),
+      ? rewriteDefinitionLine(line, references.destinations.get(row), fileHref, fileHref)
+      : rewriteAssetReferencesInLine(line, rewrite, references?.uses.get(row), (link, href) =>
+          asMarkdownLink(link, row, href),
+        ),
   );
   const readable = keepFrontmatterReadable(markdown, rewritten, (text) =>
-    rewriteAssetReferencesInLine(text, rewrite, undefined),
+    rewriteAssetReferencesInLine(text, rewrite),
   );
   return { ...readable, rewrittenAssets: rewrite.rewritten };
 }
@@ -1051,7 +1111,7 @@ function rewriteCoverValue(value: string, moves: AssetMoveLookup): CoverRewrite 
   }
   const targetAt = reference.indexOf(wiki.target, 2);
   const next = rewriteCoverReference(wiki.target, moves);
-  if (next === null || targetAt === -1) return null;
+  if (next === null || targetAt === -1 || !wikiLinkHoldsTarget(next.value)) return null;
   const after = reference.slice(targetAt + wiki.target.length);
   return {
     asset: next.asset,
@@ -1525,9 +1585,11 @@ function rebaseSourceMoveHref(
   });
   if (fromNewSource !== null && sameBrainPath(fromNewSource, nextTarget)) return null;
   const next =
-    movedFolder === undefined
-      ? buildAssetHrefFromSource(value, newSourcePath, nextTarget, options)
-      : recomputeRelativeFolderHref(value, newSourcePath, movedFolder);
+    movedFolder !== undefined
+      ? recomputeRelativeFolderHref(value, newSourcePath, movedFolder)
+      : movedTarget === undefined && endsWithSlash(value)
+        ? recomputeRelativeDocHref(value, newSourcePath, oldTarget, '/')
+        : buildAssetHrefFromSource(value, newSourcePath, nextTarget, options);
   return next === value ? null : next;
 }
 
@@ -1590,25 +1652,18 @@ function rebaseTagAttrsForSourceMove(
 
 function rebaseFileReferencesInLine(
   line: string,
-  oldSourcePath: string,
-  newSourcePath: string,
-  lookup: MoveLookup,
   referenceUses: ReferenceUses | undefined,
+  linkHref: HrefRewrite,
+  imageHref: HrefRewrite,
+  tag: (tag: string) => RenameRewriteResult,
 ): RenameRewriteResult {
-  const rebaseHref = (link: MarkdownLinkMatch) => {
-    const nextHref = rebaseSourceMoveHref(link.href, oldSourcePath, newSourcePath, lookup, {
-      literal: false,
-    });
-    return nextHref === null ? null : renderMarkdownLink(link, nextHref);
-  };
+  const render = (link: MarkdownLinkMatch, next: string | null) =>
+    next === null ? null : renderMarkdownLink(link, next);
   return rewriteSourceMoveFileSitesInLine(line, {
     referenceUses,
-    tag: (tag) => rebaseTagAttrsForSourceMove(tag, oldSourcePath, newSourcePath, lookup),
-    image: rebaseHref,
-    link: (markdownLink) =>
-      resolveInternalHrefPath(markdownLink.href, oldSourcePath) === null
-        ? rebaseHref(markdownLink)
-        : null,
+    tag,
+    image: (image) => render(image, imageHref(image.href)),
+    link: (link) => render(link, linkHref(link.href)),
   });
 }
 
@@ -1621,15 +1676,15 @@ export function rebaseFileReferencesForSourceMove(
   if (oldSourcePath === newSourcePath) return { markdown, rewrites: 0 };
   const lookup = moveLookup(targets);
   const references = markdownReferences(markdown);
+  const imageHref: HrefRewrite = (href) =>
+    rebaseSourceMoveHref(href, oldSourcePath, newSourcePath, lookup, { literal: false });
+  const linkHref: HrefRewrite = (href) =>
+    resolveInternalHrefPath(href, oldSourcePath) === null ? imageHref(href) : null;
+  const tag = (tag: string) =>
+    rebaseTagAttrsForSourceMove(tag, oldSourcePath, newSourcePath, lookup);
   return rewriteLinesOutsideFences(markdown, (line, row) =>
     references?.definitionLines.has(row)
-      ? { markdown: line, rewrites: 0 }
-      : rebaseFileReferencesInLine(
-          line,
-          oldSourcePath,
-          newSourcePath,
-          lookup,
-          references?.uses.get(row),
-        ),
+      ? rewriteDefinitionLine(line, references.destinations.get(row), linkHref, imageHref)
+      : rebaseFileReferencesInLine(line, references?.uses.get(row), linkHref, imageHref, tag),
   );
 }

@@ -27,7 +27,7 @@ const DESCRIPTION = [
   '- Shell: `wrote` landed; `unchanged` had no effect. Refused writes land nothing even at exit 0. Nonzero exits can keep writes.',
   '- No receipt: `error.data.appliedNothing` true proves no write. Else read before retrying a write.',
   '- `duplicateOf`: already ran here; `changedSince` files changed since; `rerun: true` overwrites them.',
-  '- `advisories`: links, diagrams, JSX props. `mv` relinks moved pages/uploads (in `wrote`); pages it cannot relink get `move_links_skipped`; past the link cap or on lost access, pages move unrelinked (`warnings`). `enrichedPaths`: page title/frontmatter, versions, backlinks, comments.',
+  '- `advisories`: links, diagrams, JSX props. `mv` relinks pages/uploads (in `wrote`), may silently miss names with #[]|; unsaved pages: `move_links_skipped`; past the link cap or lost access, links stay (`warnings`). `enrichedPaths`: page title/frontmatter, versions, backlinks, comments.',
   '- `brainSkills`: skills saved in this brain; when the user asks to use one, `cat` its `path`.',
   '',
   'Limits:',

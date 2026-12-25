@@ -65,10 +65,11 @@ interface ReferenceUse {
   definition: ReferenceDefinition;
 }
 
-interface DefinitionSite {
+export interface DefinitionSite {
   definition: ReferenceDefinition;
   row: number;
   column: number;
+  linked: boolean;
 }
 
 interface ReferenceDocument {
@@ -333,6 +334,7 @@ export function markdownReferences(markdown: string): ReferenceDocument | undefi
       },
       row: lineOffset + destinationRow,
       column,
+      linked: false,
     });
   }
 
@@ -343,15 +345,14 @@ export function markdownReferences(markdown: string): ReferenceDocument | undefi
     const site = definitions.get(node.identifier);
     if (site && node.type === 'linkReference') linkHrefs.add(site.definition.href);
     const pos = node.position;
-    if (!site || !pos || pos.start.line !== pos.end.line) continue;
+    if (!site || !pos) continue;
     const row = pos.start.line - 1;
     const column = pos.start.column - 1;
-    const text = lines[row]?.text;
     const image = node.type === 'imageReference';
-    if (
-      !text?.startsWith(image ? '![' : '[', column) ||
-      /^(?: {4}|\t)/.test(sourceLines[row]?.text ?? '')
-    )
+    if (!lines[row]?.text.startsWith(image ? '![' : '[', column)) continue;
+    site.linked ||= !image;
+    destinations.set(site.row, site);
+    if (pos.start.line !== pos.end.line || /^(?: {4}|\t)/.test(sourceLines[row]?.text ?? ''))
       continue;
     const useRow = row + lineOffset;
     let onLine = uses.get(useRow);
@@ -365,7 +366,6 @@ export function markdownReferences(markdown: string): ReferenceDocument | undefi
       end: pos.end.column - 1,
       definition: site.definition,
     });
-    if (!image) destinations.set(site.row, site);
   }
   return { uses, definitionLines, destinations, linkHrefs };
 }

@@ -70,12 +70,33 @@ describe('createCodeFenceTracker', () => {
     ['a line below a divider of spaced dashes', ['- - -', '  ```sh', '# inside', '  ```']],
     ['a line below a blank line after an empty item', ['- ', '', '  ```sh', '# inside', '  ```']],
     ['the line below an empty item', ['- ', '  ```sh', '  # inside', '']],
+    ['a quote line', ['> ```sh', '> # inside', '> ```']],
+    ['a quote line without a space', ['>```sh', '># inside', '>```']],
+    ['a quote line five spaces in', ['>      ```sh', '> # inside', '>      ```']],
+    ['a line of a callout', ['> [!NOTE]', '> ```sh', '>', '> # inside', '> ```']],
+    ['a quote that ends before the block does', ['> ```sh', '> # inside']],
+    ['a quote that a blank line ends', ['> ```sh', '> # inside', '']],
+    ['a quote in a quote', ['> > ~~~', '> > # inside', '> > ~~~']],
+    ['a quote in a quote that ends first', ['> > ```sh', '> > # inside', '> text']],
+    ['a quote in a list item', ['- a', '  > ```sh', '  > # inside', '  > ```']],
+    ['a quote on the line of a list item', ['- > ```sh', '  > # inside', '- b']],
+    ['a list item in a quote', ['> - ```sh', '>   # inside', '>   ```']],
+    ['a list item in a quote that ends first', ['> - ```sh', '>   # inside', '> - b']],
+    ['a line above a line that shows a quote', ['```md', '> ```', '> # inside', '```']],
   ])('hides only the block that opens on %s', (_, lines) => {
     const page = [...lines, '## After'];
     expect(collectNonFence(page).filter((line) => line.includes('#'))).toEqual(['## After']);
     expect([...codeLines(page.join('\n'))].map((row) => page[row])).toContain(
       lines.find((line) => line.includes('# inside')),
     );
+  });
+
+  test.each([
+    ['the next quote', ['> ```sh', '> inside', '', '> # Shown']],
+    ['the next item', ['- > ```sh', '  > inside', '- > # Shown']],
+    ['the outer quote', ['> > ```sh', '> > inside', '> # Shown']],
+  ])('an open block in a quote ends before %s', (_, lines) => {
+    expect(collectNonFence(lines).filter((line) => line !== '')).toEqual(lines.slice(-1));
   });
 
   test('unclosed fence swallows the rest of the document', () => {

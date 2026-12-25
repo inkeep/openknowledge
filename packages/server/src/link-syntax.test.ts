@@ -17,8 +17,9 @@ import {
 } from './link-syntax.ts';
 import { extractLocalTargetOccurrences } from './local-target-occurrences.ts';
 import {
+  createWikiRenameContext,
   rewriteMarkdownLinksForDocumentRename,
-  rewriteWikiLinksForDocumentRename,
+  rewriteWikiLinksForRenameMap,
 } from './managed-rename-rewrite.ts';
 import { mdManager } from './md-manager.ts';
 
@@ -589,9 +590,11 @@ describe('cross-consumer divergence ledger', () => {
   test('escape handling is a scanner concern, not a grammar concern', () => {
     const md = '\\[[not-wiki.png]]';
     expect(extractWikiLinksFromMarkdown(md, 'src')).toEqual([]);
-    expect(rewriteWikiLinksForDocumentRename(md, 'not-wiki.png', 'renamed')).toMatchObject({
-      rewrites: 0,
-    });
+    const rename = createWikiRenameContext(
+      ['not-wiki.png'],
+      new Map([['not-wiki.png', 'renamed']]),
+    );
+    expect(rewriteWikiLinksForRenameMap(md, 'src', rename)).toEqual({ markdown: md, rewrites: 0 });
     expect(extractLocalAssetHrefs(md)).toEqual(['not-wiki.png']);
   });
 

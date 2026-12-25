@@ -290,3 +290,28 @@ test('keeps every external wiki link in order on a single long line', () => {
     }),
   );
 });
+
+test('a code block in a quote holds no links, and the links after it are listed', () => {
+  const markdown = [
+    '> [!NOTE]',
+    '> ```md',
+    '> [[Plan]] [b](./Plan.md) [c](https://example.org/code)',
+    '> ```',
+    '> [[Shown]]',
+    '',
+    '> ~~~',
+    '> [[Plan]]',
+    '',
+    '[[After]] [d](./After.md)',
+    '',
+  ].join('\n');
+  expect(extractWikiLinksFromMarkdown(markdown).map(({ target }) => target)).toEqual([
+    'Shown',
+    'After',
+  ]);
+  expect(extractMarkdownHrefOccurrencesFromMarkdown(markdown).map(({ href }) => href)).toEqual([
+    './After.md',
+  ]);
+  expect(extractMarkdownLinkOccurrences(markdown, 'p.md', 0, 'none').externals).toEqual([]);
+  expect(extractRenameReferences(markdown).map(({ value }) => value)).not.toContain('Plan');
+});

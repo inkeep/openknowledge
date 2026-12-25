@@ -85,11 +85,9 @@ export function applyRenameMap(
   movedTo?: string,
   hasTargetBefore?: (path: string) => boolean,
 ): ManagedRenameRewriteSummary {
-  const { frontmatter, body } = stripFrontmatter(content);
-  const wikiRewrite = rewriteWikiLinksForRenameMap(body, currentPath, wikiContext);
   const canonical = canonicalPathBeforeRename(wikiContext);
-  let markdown = prependFrontmatter(frontmatter, wikiRewrite.markdown);
-  let rewrites = wikiRewrite.rewrites;
+  let markdown = content;
+  let rewrites = 0;
 
   const renamedTo = wikiContext.renames.get(currentPath) ?? movedTo;
   const selfRenamedTo =
@@ -114,9 +112,9 @@ export function applyRenameMap(
       ...(folders === undefined ? {} : { folder: folders.holding }),
       canonical,
     };
-    const { frontmatter: fm2, body: body2 } = stripFrontmatter(markdown);
+    const { frontmatter, body } = stripFrontmatter(markdown);
     const outboundPass = rewriteOutboundMarkdownLinksForSourceMove(
-      body2,
+      body,
       currentPath,
       selfRenamedTo,
       targets,
@@ -127,7 +125,7 @@ export function applyRenameMap(
       selfRenamedTo,
       targets,
     );
-    markdown = prependFrontmatter(fm2, filePass.markdown);
+    markdown = prependFrontmatter(frontmatter, filePass.markdown);
     rewrites += outboundPass.rewrites + filePass.rewrites;
   }
 
@@ -170,5 +168,15 @@ export function applyRenameMap(
     ).markdown;
   }
 
-  return { markdown, rewrites };
+  const { frontmatter, body } = stripFrontmatter(markdown);
+  const wikiRewrite = rewriteWikiLinksForRenameMap(
+    body,
+    currentPath,
+    wikiContext,
+    resolutionSourceName,
+  );
+  return {
+    markdown: prependFrontmatter(frontmatter, wikiRewrite.markdown),
+    rewrites: rewrites + wikiRewrite.rewrites,
+  };
 }

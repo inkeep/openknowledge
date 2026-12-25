@@ -681,7 +681,7 @@ function forEachLineOutsideFences(
   }
 }
 
-function frontmatterRowCount(frontmatter: string): number {
+export function frontmatterRowCount(frontmatter: string): number {
   if (frontmatter === '') return 0;
   const lines = splitLines(frontmatter);
   return lines.at(-1)?.line === '' ? lines.length - 1 : lines.length;
@@ -726,6 +726,8 @@ export function extractRenameReferences(markdown: string): RenameReference[] {
   const { frontmatter, body } = stripFrontmatter(markdown);
   const references = markdownReferences(markdown);
   const frontmatterRows = frontmatterRowCount(frontmatter);
+  for (const { definition } of references?.destinations.values() ?? [])
+    add('markdown-href', definition.href);
   forEachLineOutsideFences(body, (line, row) => {
     if (references?.definitionLines.has(row + frontmatterRows)) return;
     const referenceUses = references?.uses.get(row + frontmatterRows);

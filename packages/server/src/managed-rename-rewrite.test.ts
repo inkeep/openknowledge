@@ -19,73 +19,9 @@ import {
   rewriteJsxSrcRefsForDocumentRename,
   rewriteMarkdownLinksForDocumentRename,
   rewriteOutboundMarkdownLinksForSourceMove,
-  rewriteWikiLinksForDocumentRename,
   rewriteWikiLinksForRenameMap,
 } from './managed-rename-rewrite.ts';
 import { findWikiLinkAttrs, type PmJson } from './wiki-pm-json.test-helper.ts';
-
-describe('rewriteWikiLinksForDocumentRename', () => {
-  test('rewrites matching wiki-links while preserving alias and anchor', () => {
-    expect(
-      rewriteWikiLinksForDocumentRename(
-        'See [[old#install|Install Guide]] and [[other]].\n',
-        'old',
-        'new',
-      ),
-    ).toEqual({
-      markdown: 'See [[new#install|Install Guide]] and [[other]].\n',
-      rewrites: 1,
-    });
-  });
-
-  test('preserves padded alias bytes on rename', () => {
-    expect(
-      rewriteWikiLinksForDocumentRename('See [[old| Install Guide ]] here.\n', 'old', 'new'),
-    ).toEqual({
-      markdown: 'See [[new| Install Guide ]] here.\n',
-      rewrites: 1,
-    });
-  });
-
-  test('preserves escaped wiki-link brackets', () => {
-    expect(rewriteWikiLinksForDocumentRename('See \\[[old]] here.\n', 'old', 'new')).toEqual({
-      markdown: 'See \\[[old]] here.\n',
-      rewrites: 0,
-    });
-  });
-
-  test('ignores wiki-links inside tilde fences', () => {
-    const markdown = ['~~~md', '[[old]]', '~~~', ''].join('\n');
-    expect(rewriteWikiLinksForDocumentRename(markdown, 'old', 'new')).toEqual({
-      markdown,
-      rewrites: 0,
-    });
-  });
-
-  test('ignores wiki-links inside inline code spans', () => {
-    expect(rewriteWikiLinksForDocumentRename('Check `[[old]]` inline.\n', 'old', 'new')).toEqual({
-      markdown: 'Check `[[old]]` inline.\n',
-      rewrites: 0,
-    });
-  });
-
-  test('rewrites multiple wiki-links on the same line', () => {
-    expect(
-      rewriteWikiLinksForDocumentRename('[[old]] and [[old#s]] and [[old|alias]]\n', 'old', 'new'),
-    ).toEqual({
-      markdown: '[[new]] and [[new#s]] and [[new|alias]]\n',
-      rewrites: 3,
-    });
-  });
-
-  test('rewrites wiki-links after markdown prefixes', () => {
-    const markdown = ['- [[old]]', '> [[old]]', '## [[old]]', ''].join('\n');
-    expect(rewriteWikiLinksForDocumentRename(markdown, 'old', 'new')).toEqual({
-      markdown: ['- [[new]]', '> [[new]]', '## [[new]]', ''].join('\n'),
-      rewrites: 3,
-    });
-  });
-});
 
 describe('rewriteMarkdownLinksForDocumentRename', () => {
   test('rewrites matching internal inline markdown links while preserving text and title', () => {
@@ -1420,8 +1356,15 @@ describe('rewritten hrefs round-trip back through the canonical resolvers', () =
   });
 });
 
-describe('rewriteWikiLinksForDocumentRename — escaped alias separators inside GFM tables', () => {
+describe('rewriteWikiLinksForRenameMap — escaped alias separators inside GFM tables', () => {
   const mdManager = new MarkdownManager({ extensions: sharedExtensions });
+
+  const renamePage = (markdown: string) =>
+    rewriteWikiLinksForRenameMap(
+      markdown,
+      'index',
+      createWikiRenameContext(['Page'], new Map([['Page', 'NewPage']])),
+    );
 
   function dataRowCellCount(markdown: string): number {
     let count = -1;
@@ -1514,152 +1457,37 @@ describe('rewriteWikiLinksForDocumentRename — escaped alias separators inside 
     },
   );
 
-  test('no-anchor rename keeps the escape and the cell whole', () => {
-    const row = '| Link |\n| --- |\n| [[Page\\|Friendly label]] |';
-    const result = rewriteWikiLinksForDocumentRename(row, 'Page', 'NewPage');
-    expect(result).toEqual({
-      markdown: '| Link |\n| --- |\n| [[NewPage\\|Friendly label]] |',
-      rewrites: 1,
-    });
+  test.each([
+    ['[[Page\\|Friendly label]]', '[[NewPage\\|Friendly label]]', null, 'Friendly label'],
+    ['[[Page#sec\\|Alias]]', '[[NewPage#sec\\|Alias]]', 'sec', 'Alias'],
+    ['[[Page#\\|Alias]]', '[[NewPage#\\|Alias]]', null, 'Alias'],
+    ['[[Page\\|b\\|c]]', '[[NewPage\\|b\\|c]]', null, 'b|c'],
+    ['[[Page\\ |Alias]]', '[[NewPage\\|Alias]]', null, 'Alias'],
+    ['[[Page\\# |Alias]]', '[[NewPage\\|Alias]]', null, 'Alias'],
+    ['[[Page\\| ]]', '[[NewPage\\|Page]]', null, 'Page'],
+    ['[[Page#sec\\| ]]', '[[NewPage#sec\\|Page#sec]]', 'sec', 'Page#sec'],
+  ])('the escaped separator of %j keeps the cell whole', (before, after, anchor, alias) => {
+    const row = (link: string) => `| Link |\n| --- |\n| ${link} |`;
+    const result = renamePage(row(before));
+    expect(result).toEqual({ markdown: row(after), rewrites: 1 });
     expect(dataRowCellCount(result.markdown)).toBe(1);
     expect(findWikiLinkAttrs(mdManager.parse(result.markdown) as unknown as PmJson)).toMatchObject({
       target: 'NewPage',
-      alias: 'Friendly label',
+      anchor,
+      alias,
     });
   });
 
-  test('anchor rename keeps the escape and the cell whole', () => {
-    const row = '| Link |\n| --- |\n| [[Page#sec\\|Alias]] |';
-    const result = rewriteWikiLinksForDocumentRename(row, 'Page', 'NewPage');
-    expect(result).toEqual({
-      markdown: '| Link |\n| --- |\n| [[NewPage#sec\\|Alias]] |',
-      rewrites: 1,
-    });
-    expect(dataRowCellCount(result.markdown)).toBe(1);
-    expect(findWikiLinkAttrs(mdManager.parse(result.markdown) as unknown as PmJson)).toMatchObject({
-      target: 'NewPage',
-      anchor: 'sec',
-      alias: 'Alias',
-    });
+  test.each([
+    ['See [[Page# |Alias]] here.\n', 'See [[NewPage|Alias]] here.\n'],
+    ['| Link |\n| --- |\n| [[Page|Alias]] |', '| Link |\n| --- |\n| [[NewPage|Alias]] |'],
+  ])('an unescaped separator stays unescaped: %j', (before, after) => {
+    expect(renamePage(before)).toEqual({ markdown: after, rewrites: 1 });
   });
 
-  test('empty-anchor rename keeps the authored separator replay', () => {
-    const row = '| Link |\n| --- |\n| [[Page#\\|Alias]] |';
-    const result = rewriteWikiLinksForDocumentRename(row, 'Page', 'NewPage');
-    expect(result).toEqual({
-      markdown: '| Link |\n| --- |\n| [[NewPage#\\|Alias]] |',
-      rewrites: 1,
-    });
-    expect(dataRowCellCount(result.markdown)).toBe(1);
-    expect(findWikiLinkAttrs(mdManager.parse(result.markdown) as unknown as PmJson)).toMatchObject({
-      target: 'NewPage',
-      anchor: null,
-      alias: 'Alias',
-    });
-  });
-
-  test('folded-pipe alias rename keeps every escape and the cell whole', () => {
-    const row = '| Link |\n| --- |\n| [[a\\|b\\|c]] |';
-    const result = rewriteWikiLinksForDocumentRename(row, 'a', 'NewA');
-    expect(result).toEqual({
-      markdown: '| Link |\n| --- |\n| [[NewA\\|b\\|c]] |',
-      rewrites: 1,
-    });
-    expect(dataRowCellCount(result.markdown)).toBe(1);
-    expect(findWikiLinkAttrs(mdManager.parse(result.markdown) as unknown as PmJson)).toMatchObject({
-      target: 'NewA',
-      alias: 'b|c',
-    });
-  });
-
-  test('escape-then-whitespace target rename keeps the escape and the cell whole', () => {
-    const row = '| Link |\n| --- |\n| [[Page\\ |Alias]] |';
-    const result = rewriteWikiLinksForDocumentRename(row, 'Page', 'NewPage');
-    expect(result).toEqual({
-      markdown: '| Link |\n| --- |\n| [[NewPage\\|Alias]] |',
-      rewrites: 1,
-    });
-    expect(dataRowCellCount(result.markdown)).toBe(1);
-    expect(findWikiLinkAttrs(mdManager.parse(result.markdown) as unknown as PmJson)).toMatchObject({
-      target: 'NewPage',
-      alias: 'Alias',
-    });
-  });
-
-  test('whitespace-only anchor rename matches the serializer canonical form', () => {
-    const result = rewriteWikiLinksForDocumentRename(
-      'See [[Page# |Alias]] here.\n',
-      'Page',
-      'NewPage',
-    );
-    expect(result).toEqual({
-      markdown: 'See [[NewPage|Alias]] here.\n',
-      rewrites: 1,
-    });
-    expect(mdManager.serialize(mdManager.parse(result.markdown)).trim()).toBe(
-      result.markdown.trim(),
-    );
-    expect(findWikiLinkAttrs(mdManager.parse(result.markdown) as unknown as PmJson)).toMatchObject({
-      target: 'NewPage',
-      anchor: null,
-      alias: 'Alias',
-    });
-  });
-
-  test('whitespace-only alias rename is a serializer fixed point', () => {
-    const row = '| Link |\n| --- |\n| [[Page\\| ]] |';
-    const result = rewriteWikiLinksForDocumentRename(row, 'Page', 'NewPage');
-    expect(result).toEqual({
-      markdown: '| Link |\n| --- |\n| [[NewPage\\| ]] |',
-      rewrites: 1,
-    });
-    expect(mdManager.serialize(mdManager.parse(result.markdown)).trim()).toBe(result.markdown);
-    expect(findWikiLinkAttrs(mdManager.parse(result.markdown) as unknown as PmJson)).toMatchObject({
-      target: 'NewPage',
-      alias: null,
-    });
-  });
-
-  test('whitespace-only alias behind an anchor rename is a serializer fixed point', () => {
-    const row = '| L |\n| --- |\n| [[Page#sec\\| ]] |';
-    const result = rewriteWikiLinksForDocumentRename(row, 'Page', 'NewPage');
-    expect(result).toEqual({
-      markdown: '| L |\n| --- |\n| [[NewPage#sec\\| ]] |',
-      rewrites: 1,
-    });
-    expect(dataRowCellCount(result.markdown)).toBe(1);
-    expect(mdManager.serialize(mdManager.parse(result.markdown)).trim()).toBe(result.markdown);
-    expect(findWikiLinkAttrs(mdManager.parse(result.markdown) as unknown as PmJson)).toMatchObject({
-      target: 'NewPage',
-      anchor: 'sec',
-      alias: null,
-    });
-  });
-
-  test('escaped-target rename with a whitespace anchor repairs the table cell', () => {
-    const row = '| Link |\n| --- |\n| [[Page\\# |Alias]] |';
-    const result = rewriteWikiLinksForDocumentRename(row, 'Page', 'NewPage');
-    expect(result).toEqual({
-      markdown: '| Link |\n| --- |\n| [[NewPage\\|Alias]] |',
-      rewrites: 1,
-    });
-    expect(dataRowCellCount(result.markdown)).toBe(1);
-    expect(mdManager.serialize(mdManager.parse(result.markdown)).trim()).toBe(result.markdown);
-    expect(findWikiLinkAttrs(mdManager.parse(result.markdown) as unknown as PmJson)).toMatchObject({
-      target: 'NewPage',
-      anchor: null,
-      alias: 'Alias',
-    });
-  });
-
-  test('an unescaped separator stays unescaped on rename', () => {
-    expect(
-      rewriteWikiLinksForDocumentRename('| Link |\n| --- |\n| [[Page|Alias]] |', 'Page', 'NewPage'),
-    ).toEqual({
-      markdown: '| Link |\n| --- |\n| [[NewPage|Alias]] |',
-      rewrites: 1,
-    });
-    expect(dataRowCellCount('| Link |\n| --- |\n| [[NewPage|Alias]] |')).toBe(2);
+  test('a link in inline code stays as it was', () => {
+    const markdown = 'Check `[[Page]]` inline.\n';
+    expect(renamePage(markdown)).toEqual({ markdown, rewrites: 0 });
   });
 
   test('embed asset rename inside a table keeps the escape and the cell whole', () => {
@@ -1676,6 +1504,128 @@ describe('rewriteWikiLinksForDocumentRename — escaped alias separators inside 
       rewrites: 1,
     });
     expect(dataRowCellCount(result.markdown)).toBe(1);
+  });
+});
+
+describe('a page renamed to a name a wiki link cannot hold', () => {
+  const mdManager = new MarkdownManager({ extensions: sharedExtensions });
+  const rewriteFor = (markdown: string, to: string, source = 'Hub.md') =>
+    rewriteWikiLinksForRenameMap(
+      markdown,
+      source,
+      createWikiRenameContext(
+        ['Hub.md', 'notes/Hub.md', 'Before.md'],
+        new Map([['Before.md', to]]),
+      ),
+    );
+
+  test.each([
+    ['[[Before]]', '[Before](./C%23%20notes.md)'],
+    ['[[Before#Topic Two]]', '[Before#Topic Two](./C%23%20notes.md#topic-two)'],
+    ['[[Before|see here]]', '[see here](./C%23%20notes.md)'],
+    ['[[Before#Topic|see here]]', '[see here](./C%23%20notes.md#topic)'],
+    ['- **[[Before]]**, [[Hub]]', '- **[Before](./C%23%20notes.md)**, [[Hub]]'],
+    [
+      '| A | B |\n|---|---|\n| [[Before]] | c |',
+      '| A | B |\n|---|---|\n| [Before](./C%23%20notes.md) | c |',
+    ],
+    [
+      '| A | B |\n|---|---|\n| [[Before\\|a\\|b]] | c |',
+      '| A | B |\n|---|---|\n| [a\\|b](./C%23%20notes.md) | c |',
+    ],
+  ])('%j becomes a Markdown link with the same text', (before, after) => {
+    expect(rewriteFor(before, 'C# notes.md')).toEqual({ markdown: after, rewrites: 1 });
+  });
+
+  test.each([
+    ['an embed', '![[Before]]'],
+    ['the label of another link', '[see [[Before]] now](https://example.com)'],
+    ['the label of a reference link', '[see [[Before]] now][site]\n\n[site]: https://example.com'],
+    ['a table row the bar splits', '| A | B |\n|---|---|\n| [[Before|cut]] | c |'],
+    ['an attribute of a component', '<Callout title="[[Before]]">Text</Callout>'],
+    ['a heading, whose address counts the text of Markdown links', '## Plan [[Before]]\n\n## Plan'],
+    ['a page the parser rejects', '<Foo src=“/x.png” />\n\n[[Before]]'],
+  ])('%s stays as it was written', (_, markdown) => {
+    expect(rewriteFor(markdown, 'C# notes.md')).toEqual({ markdown, rewrites: 0 });
+  });
+
+  test.each(['C# notes.md', 'Plan [draft].md', 'A|B.mdx', 'C#/After.md', '100% (new) #1.md'])(
+    'the link opens %s',
+    (to) => {
+      const { markdown } = rewriteFor('[[Before#Topic]]', to, 'notes/Hub.md');
+      const href = /\]\((.*)\)$/.exec(markdown)?.[1] ?? '';
+      expect(resolveInternalHrefPath(href, 'notes/Hub.md')).toEqual({
+        documentPath: to,
+        anchor: 'topic',
+      });
+    },
+  );
+
+  test.each([
+    '`code`',
+    'a <T> b',
+    '<b>x</b>',
+    '$x$ and $y$',
+    '==hi==',
+    '50%% off%% now',
+    '#tag here',
+    '*x* _y_ ~~z~~',
+    '&amp; {x} \\',
+    'C# and F#',
+  ])('the text %j still reads as plain text', (label) => {
+    const { markdown } = rewriteFor(`[[Before|${label}]]`, 'C# notes.md');
+    const runs = mdManager.parse(markdown).content?.[0]?.content ?? [];
+    expect(runs.map(({ text }) => text).join('')).toBe(label);
+    for (const { marks = [] } of runs) {
+      expect(marks.map(({ type }) => type)).toContain('link');
+      expect(['link', 'escapeMark', 'sourceLiteral']).toEqual(
+        expect.arrayContaining(marks.map(({ type }) => type)),
+      );
+    }
+  });
+
+  test.each([
+    ['logo #2.png', './logo%20%232.png', 'logo.png', 2],
+    ['pics/what?.png', './pics/what%3F.png', 'what?.png', 3],
+  ])(
+    'a file renamed to %s keeps its links, and its embeds stay wiki',
+    (to, href, embed, rewrites) => {
+      const page = (link: string, embedded: string) =>
+        `---\nrelated:\n  - "[[logo.png]]"\n---\n\n| A | B |\n|---|---|\n| ${link} | ![[${embedded}]] |\n`;
+      expect(
+        rewriteAssetReferencesForRename(
+          page('[[logo.png]] and [[logo.png#page=2\\|the logo]]', 'logo.png'),
+          'Hub.md',
+          'logo.png',
+          to,
+          ['logo.png'],
+        ),
+      ).toEqual({
+        markdown: page(`[logo.png](${href}) and [the logo](${href}#page=2)`, embed),
+        rewrites,
+      });
+    },
+  );
+
+  test('embeds, covers and heading links of a file renamed to such a name stay as they were written', () => {
+    const markdown = '![[logo.png]] and ![Logo](logo.png)\n\n## The [[logo.png]]\n';
+    expect(
+      rewriteAssetReferencesForRename(markdown, 'Hub.md', 'logo.png', 'logo #2.png', ['logo.png']),
+    ).toEqual({
+      markdown: '![[logo.png]] and ![Logo](logo%20%232.png)\n\n## The [[logo.png]]\n',
+      rewrites: 1,
+    });
+    const cover = '---\ncover: "[[logo.png]]"\n---\n';
+    expect(rewriteAssetCoverForRename(cover, 'logo.png', 'logo #2.png')).toEqual({
+      markdown: cover,
+      rewrites: 0,
+    });
+  });
+
+  test('a link to a file without an extension stays a wiki link', () => {
+    expect(
+      rewriteAssetReferencesForRename('[[LICENSE]]\n', 'Hub.md', 'LICENSE', 'COPYING', ['LICENSE']),
+    ).toEqual({ markdown: '[[COPYING]]\n', rewrites: 1 });
   });
 });
 
