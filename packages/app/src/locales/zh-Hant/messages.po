@@ -11381,6 +11381,9 @@ msgstr "OpenKnowledge 未確認你的帳戶是否已重新啟用。可以放心�
 msgid "OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again."
 msgstr "OpenKnowledge 未確認你的工作區是否已建立。請先查看你的工作區，再試一次。"
 
+msgid "OpenKnowledge did not confirm whether your workspace was created. Try again. You won't get a second one."
+msgstr "OpenKnowledge 未確認你的工作區是否已建立。請再試一次。不會建立第二個工作區。"
+
 msgid "OpenKnowledge didn’t move the folder to the {trash}, so nothing was removed. The folder is still linked. Choose Stop syncing to keep its files where they are."
 msgstr "OpenKnowledge 沒有將資料夾移到{trash}，因此沒有移除任何內容。資料夾仍處於連結狀態。請選擇「停止同步」，將其檔案保留在原處。"
 

@@ -11381,6 +11381,9 @@ msgstr "O OpenKnowledge não confirmou se sua conta foi reativada. Pode tentar d
 msgid "OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again."
 msgstr "O OpenKnowledge não confirmou se o seu espaço de trabalho foi criado. Verifique seus espaços de trabalho antes de tentar de novo."
 
+msgid "OpenKnowledge did not confirm whether your workspace was created. Try again. You won't get a second one."
+msgstr "O OpenKnowledge não confirmou se o seu espaço de trabalho foi criado. Tente novamente. Um segundo espaço de trabalho não será criado."
+
 msgid "OpenKnowledge didn’t move the folder to the {trash}, so nothing was removed. The folder is still linked. Choose Stop syncing to keep its files where they are."
 msgstr "O OpenKnowledge não moveu a pasta para {trash}, então nada foi removido. A pasta continua vinculada. Escolha Parar de sincronizar para manter os arquivos dela onde estão."
 

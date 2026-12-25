@@ -11381,6 +11381,9 @@ msgstr "OpenKnowledge tidak mengonfirmasi apakah akun Anda sudah diaktifkan kemb
 msgid "OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again."
 msgstr "OpenKnowledge tidak mengonfirmasi apakah ruang kerja Anda sudah dibuat. Periksa ruang kerja Anda sebelum mencoba lagi."
 
+msgid "OpenKnowledge did not confirm whether your workspace was created. Try again. You won't get a second one."
+msgstr "OpenKnowledge tidak mengonfirmasi apakah ruang kerja Anda sudah dibuat. Coba lagi. Ruang kerja kedua tidak akan dibuat."
+
 msgid "OpenKnowledge didn’t move the folder to the {trash}, so nothing was removed. The folder is still linked. Choose Stop syncing to keep its files where they are."
 msgstr "OpenKnowledge tidak memindahkan folder ke {trash}, jadi tidak ada yang dihapus. Folder masih tertaut. Pilih Hentikan sinkronisasi untuk menyimpan file-filenya di tempatnya sekarang."
 

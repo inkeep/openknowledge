@@ -11383,6 +11383,9 @@ msgstr "Сервис OpenKnowledge не подтвердил, восстанов
 msgid "OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again."
 msgstr "Сервис OpenKnowledge не подтвердил создание рабочего пространства. Проверьте свои рабочие пространства, прежде чем повторить попытку."
 
+msgid "OpenKnowledge did not confirm whether your workspace was created. Try again. You won't get a second one."
+msgstr "Сервис OpenKnowledge не подтвердил создание рабочего пространства. Повторите попытку. Второе рабочее пространство создано не будет."
+
 msgid "OpenKnowledge didn’t move the folder to the {trash}, so nothing was removed. The folder is still linked. Choose Stop syncing to keep its files where they are."
 msgstr "OpenKnowledge не перемещал папку в системную папку «{trash}», поэтому ничего не удалено. Папка по-прежнему связана. Выберите «Остановить синхронизацию», чтобы оставить её файлы на месте."
 

@@ -11381,6 +11381,9 @@ msgstr "OpenKnowledge ने पुष्टि नहीं की कि आ�
 msgid "OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again."
 msgstr "OpenKnowledge ने पुष्टि नहीं की कि आपका कार्यक्षेत्र बना या नहीं। दोबारा कोशिश करने से पहले अपने कार्यक्षेत्र जाँचें।"
 
+msgid "OpenKnowledge did not confirm whether your workspace was created. Try again. You won't get a second one."
+msgstr "OpenKnowledge ने पुष्टि नहीं की कि आपका कार्यक्षेत्र बना या नहीं। फिर से कोशिश करें। दूसरा कार्यक्षेत्र नहीं बनेगा।"
+
 msgid "OpenKnowledge didn’t move the folder to the {trash}, so nothing was removed. The folder is still linked. Choose Stop syncing to keep its files where they are."
 msgstr "OpenKnowledge ने फ़ोल्डर को {trash} में नहीं ले जाया, इसलिए कुछ भी हटाया नहीं गया। फ़ोल्डर अब भी लिंक है। इसकी फ़ाइलें जहाँ हैं वहीं रखने के लिए सिंक बंद करें चुनें।"
 

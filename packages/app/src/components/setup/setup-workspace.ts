@@ -372,6 +372,7 @@ type RequestFailure =
 export type SetupRequestFailure =
   | RequestFailure
   | { readonly reason: 'offline' }
+  | { readonly reason: 'cannot-confirm' }
   | { readonly reason: 'invalid-name' }
   | { readonly reason: 'membership-limit' }
   | { readonly reason: 'ownership-limit' }
@@ -514,7 +515,7 @@ export async function createSetupWorkspace(
           ? { kind: 'team', name: input.teamName.trim(), idempotencyKey }
           : { kind: 'personal', idempotencyKey },
     });
-    if (created.workspace.kind !== input.kind) return { ok: false, reason: 'unconfirmed' };
+    if (created.workspace.kind !== input.kind) return { ok: false, reason: 'cannot-confirm' };
     return {
       ok: true,
       workspace: {
@@ -533,7 +534,7 @@ export async function createSetupWorkspace(
       if (reason === 'workspace_membership_limit') return { ok: false, reason: 'membership-limit' };
       if (reason === 'personal_workspace_limit')
         return { ok: false, reason: 'personal-workspace-limit' };
-      if (reason === 'idempotency_conflict') return { ok: false, reason: 'unconfirmed' };
+      if (reason === 'idempotency_conflict') return { ok: false, reason: 'cannot-confirm' };
     }
     if (failure.kind === 'invalid-request' && input.kind === 'team')
       return { ok: false, reason: 'invalid-name' };

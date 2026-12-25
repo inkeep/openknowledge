@@ -7,6 +7,7 @@ import {
   hasDetailsStep,
   initialCreateForm,
   readCreateSubmission,
+  shownCreateFailure,
   transitionCreateForm,
 } from './create-form-state';
 import { TEAM_NAME_MAX_LENGTH } from './setup-workspace';
@@ -32,6 +33,7 @@ const NOT_ABOUT_THE_TEAM: readonly CreateFailure[] = [
   { reason: 'offline' },
   { reason: 'unavailable' },
   { reason: 'unconfirmed' },
+  { reason: 'cannot-confirm' },
   { reason: 'failed' },
   { reason: 'membership-limit' },
 ];
@@ -47,6 +49,7 @@ describe('the create-workspace form', () => {
       personNameProblem: null,
       nameProblem: null,
       failure: null,
+      unconfirmedWorkspace: null,
     });
     expect(team.companyAccess).toEqual({ kind: 'offered', domain: 'acme.test', on: true });
   });
@@ -178,6 +181,52 @@ describe('the create-workspace form', () => {
       expect(run(refused, { kind: 'submitted' }).failure).toBeNull();
     },
   );
+
+  describe('after a create whose answer was lost', () => {
+    const lost = run(
+      team,
+      { kind: 'submitted' },
+      { kind: 'refused', refusal: { reason: 'unconfirmed' } },
+    );
+    const renamed: CreateFormEvent = { kind: 'name-edited', teamName: 'Acme Labs' };
+
+    test('offers the same workspace again, and no other until the form holds it again', () => {
+      expect(shownCreateFailure(lost)).toEqual({ reason: 'unconfirmed' });
+      const sameName = run(lost, { kind: 'name-edited', teamName: ' Acme ' });
+      expect(shownCreateFailure(sameName)).toEqual({ reason: 'unconfirmed' });
+
+      for (const change of [renamed, { kind: 'start-chosen', start: 'personal' }] as const)
+        expect(shownCreateFailure(run(lost, change))).toEqual({ reason: 'cannot-confirm' });
+
+      const changedBack = run(lost, renamed, { kind: 'name-edited', teamName: 'Acme' });
+      expect(shownCreateFailure(changedBack)).toEqual({ reason: 'unconfirmed' });
+    });
+
+    test('still says so after Create was pressed with nothing sent', () => {
+      const unsent = run(
+        lost,
+        { kind: 'person-name-edited', personName: '' },
+        { kind: 'submitted' },
+        { kind: 'person-name-edited', personName: 'Ada' },
+      );
+      expect(shownCreateFailure(unsent)).toEqual({ reason: 'unconfirmed' });
+    });
+
+    test.each([
+      ['offline', 'offline', 'cannot-confirm'],
+      ['unavailable', 'unavailable', 'cannot-confirm'],
+      ['failed', 'unconfirmed', 'cannot-confirm'],
+      ['ownership-limit', 'ownership-limit', 'ownership-limit'],
+      ['membership-limit', 'membership-limit', 'membership-limit'],
+    ] as const)(
+      'shows a second try refused as %s as %s, and as %s once the name changes',
+      (reason, shown, afterRename) => {
+        const again = run(lost, { kind: 'submitted' }, { kind: 'refused', refusal: { reason } });
+        expect(shownCreateFailure(again)).toEqual({ reason: shown });
+        expect(shownCreateFailure(run(again, renamed))).toEqual({ reason: afterRename });
+      },
+    );
+  });
 
   test('clears the personal workspace refusal once Team is chosen', () => {
     const limit: CreateFailure = { reason: 'personal-workspace-limit' };

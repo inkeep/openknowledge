@@ -11381,6 +11381,9 @@ msgstr "আপনার অ্যাকাউন্ট আবার সক্র
 msgid "OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again."
 msgstr "আপনার ওয়ার্কস্পেস তৈরি হয়েছে কি না, OpenKnowledge তা নিশ্চিত করেনি। আবার চেষ্টা করার আগে আপনার ওয়ার্কস্পেসগুলো দেখুন।"
 
+msgid "OpenKnowledge did not confirm whether your workspace was created. Try again. You won't get a second one."
+msgstr "আপনার ওয়ার্কস্পেস তৈরি হয়েছে কি না, OpenKnowledge তা নিশ্চিত করেনি। আবার চেষ্টা করুন। দ্বিতীয় কোনো ওয়ার্কস্পেস তৈরি হবে না।"
+
 msgid "OpenKnowledge didn’t move the folder to the {trash}, so nothing was removed. The folder is still linked. Choose Stop syncing to keep its files where they are."
 msgstr "OpenKnowledge ফোল্ডারটি {trash}-এ সরায়নি, তাই কিছুই সরিয়ে ফেলা হয়নি। ফোল্ডারটি এখনও লিংক করা আছে। এর ফাইলগুলো যেখানে আছে সেখানেই রাখতে সিঙ্ক বন্ধ করুন বাছুন।"
 

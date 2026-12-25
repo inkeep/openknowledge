@@ -27,6 +27,7 @@ export interface CreateFormState {
   readonly personNameProblem: PersonNameProblem | null;
   readonly nameProblem: CreateNameProblem | null;
   readonly failure: CreateFailure | null;
+  readonly unconfirmedWorkspace: string | null;
 }
 
 export type CreateFormEvent =
@@ -37,6 +38,7 @@ export type CreateFormEvent =
   | { readonly kind: 'newsletter-switched'; readonly on: boolean }
   | { readonly kind: 'submitted' }
   | { readonly kind: 'join-submitted' }
+  | { readonly kind: 'created' }
   | { readonly kind: 'refused'; readonly refusal: CreateRefusal };
 
 export type CreateSubmission =
@@ -76,6 +78,7 @@ export function initialCreateForm(input: {
     personNameProblem: null,
     nameProblem: null,
     failure: null,
+    unconfirmedWorkspace: null,
   };
 }
 
@@ -99,6 +102,40 @@ export function readCreateSubmission(state: CreateFormState): CreateSubmission {
         companyAccess.kind === 'offered' && companyAccess.on ? companyAccess.domain : null,
     },
   };
+}
+
+export function workspaceIdentity(input: {
+  readonly kind: WorkspaceKind;
+  readonly teamName: string;
+}): string {
+  return JSON.stringify([input.kind, input.kind === 'team' ? input.teamName.trim() : '']);
+}
+
+function formWorkspace(state: CreateFormState): string {
+  return workspaceIdentity({ kind: state.start, teamName: state.teamName });
+}
+
+export function shownCreateFailure(state: CreateFormState): CreateFailure | null {
+  if (state.unconfirmedWorkspace === null) return state.failure;
+  if (state.unconfirmedWorkspace !== formWorkspace(state)) return { reason: 'cannot-confirm' };
+  return state.failure ?? { reason: 'unconfirmed' };
+}
+
+function unconfirmedAfterRefusal(state: CreateFormState, refusal: CreateRefusal): string | null {
+  switch (refusal.reason) {
+    case 'unconfirmed':
+      return formWorkspace(state);
+    case 'cannot-confirm':
+    case 'offline':
+    case 'unavailable':
+    case 'failed':
+      return state.unconfirmedWorkspace;
+    case 'invalid-name':
+    case 'membership-limit':
+    case 'ownership-limit':
+    case 'personal-workspace-limit':
+      return null;
+  }
 }
 
 function failureAfterStart(
@@ -155,11 +192,18 @@ export function transitionCreateForm(
         ...state,
         personNameProblem: personNameProblem(state.personName),
       };
+    case 'created':
+      return { ...state, unconfirmedWorkspace: null };
     case 'refused': {
       const { refusal } = event;
-      return refusal.reason === 'invalid-name'
-        ? { ...state, nameProblem: 'rejected' }
-        : { ...state, failure: refusal };
+      const unconfirmedWorkspace = unconfirmedAfterRefusal(state, refusal);
+      const answered = { ...state, unconfirmedWorkspace };
+      if (refusal.reason === 'invalid-name') return { ...answered, nameProblem: 'rejected' };
+      const failure =
+        refusal.reason === 'failed' && unconfirmedWorkspace !== null
+          ? ({ reason: 'unconfirmed' } as const)
+          : refusal;
+      return { ...answered, failure };
     }
   }
 }

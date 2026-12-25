@@ -11381,6 +11381,9 @@ msgstr "OpenKnowledge에서 계정이 다시 활성화되었는지 확인하지 
 msgid "OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again."
 msgstr "OpenKnowledge에서 워크스페이스가 만들어졌는지 확인하지 못했습니다. 다시 시도하기 전에 워크스페이스를 확인하세요."
 
+msgid "OpenKnowledge did not confirm whether your workspace was created. Try again. You won't get a second one."
+msgstr "OpenKnowledge에서 워크스페이스가 만들어졌는지 확인하지 못했습니다. 다시 시도하세요. 워크스페이스가 하나 더 만들어지지는 않습니다."
+
 msgid "OpenKnowledge didn’t move the folder to the {trash}, so nothing was removed. The folder is still linked. Choose Stop syncing to keep its files where they are."
 msgstr "OpenKnowledge가 폴더를 {trash}으로 옮기지 않았으므로 아무것도 제거되지 않았습니다. 폴더는 여전히 연결되어 있습니다. 파일을 그대로 두려면 동기화 중지를 선택하세요."
 

@@ -11,6 +11,7 @@ import {
   type CreateFormState,
   hasDetailsStep,
   readCreateSubmission,
+  workspaceIdentity,
 } from './create-form-state';
 import type { SetupActionEvent } from './setup-action-state';
 import { runSetupFollowUps } from './setup-follow-up-runner';
@@ -56,10 +57,7 @@ export function useCreateWorkspace({
     null,
   );
   const creationKey = (input: { readonly kind: WorkspaceKind; readonly teamName: string }) => {
-    const workspace = JSON.stringify([
-      input.kind,
-      input.kind === 'team' ? input.teamName.trim() : '',
-    ]);
+    const workspace = workspaceIdentity(input);
     if (creation.current?.workspace !== workspace)
       creation.current = { workspace, idempotencyKey: crypto.randomUUID() };
     return creation.current.idempotencyKey;
@@ -84,6 +82,7 @@ export function useCreateWorkspace({
     const result = await createSetupWorkspace(api, submission.input, creationKey(submission.input));
     if (result.ok) {
       creation.current = null;
+      dispatch({ kind: 'created' });
       const { workspace } = result;
       const followUps: SetupFollowUps = {
         workspaceId: workspace.id,

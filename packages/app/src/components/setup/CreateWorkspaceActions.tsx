@@ -3,15 +3,11 @@ import { useFailureToast } from '@/components/failure-toast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
-import type { CreateFailure, CreateFormState } from './create-form-state';
+import { type CreateFailure, type CreateFormState, shownCreateFailure } from './create-form-state';
 import { isCreating, type SetupActionState } from './setup-action-state';
 
-function createUnconfirmed(form: CreateFormState): boolean {
-  return form.failure?.reason === 'unconfirmed';
-}
-
 export function mayCreate(form: CreateFormState, action: SetupActionState): boolean {
-  return action.kind === 'idle' && !createUnconfirmed(form);
+  return action.kind === 'idle' && shownCreateFailure(form)?.reason !== 'cannot-confirm';
 }
 
 export function CreateWorkspaceActions({
@@ -29,6 +25,8 @@ export function CreateWorkspaceActions({
       case 'unavailable':
         return t`OpenKnowledge is temporarily unavailable. Try again in a few minutes.`;
       case 'unconfirmed':
+        return t`OpenKnowledge did not confirm whether your workspace was created. Try again. You won't get a second one.`;
+      case 'cannot-confirm':
         return t`OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again.`;
       case 'failed':
         return t`Your workspace could not be created. Try again.`;
@@ -41,8 +39,9 @@ export function CreateWorkspaceActions({
     }
   };
 
-  const failureText = form.failure === null ? null : failureMessage(form.failure);
-  useFailureToast(failureText);
+  const failure = isCreating(action) ? null : shownCreateFailure(form);
+  const failureText = failure === null ? null : failureMessage(failure);
+  useFailureToast(form.failure === null ? null : failureMessage(form.failure));
 
   return (
     <>
@@ -52,7 +51,7 @@ export function CreateWorkspaceActions({
         </Alert>
       ) : null}
 
-      {createUnconfirmed(form) ? (
+      {failure?.reason === 'cannot-confirm' ? (
         <Button
           type="button"
           variant="outline-mono"

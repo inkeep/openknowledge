@@ -542,6 +542,9 @@ function droppedConnection(): Promise<unknown> {
   );
 }
 
+const UNCONFIRMED_MESSAGE =
+  "OpenKnowledge did not confirm whether your workspace was created. Try again. You won't get a second one.";
+
 const OFFLINE_MESSAGE = 'You appear to be offline. Check your connection and try again.';
 
 const ACME_JOINABLE = {
@@ -1484,9 +1487,20 @@ describe('SetupWorkspaceApp', () => {
       return calls;
     }
 
-    test('releases the completed Personal create after return', async () => {
-      signedIn(account);
+    test('releases a Personal create completed on its second try after return, for a Team too', async () => {
+      const calls = signedIn({
+        ...account,
+        create: async () => {
+          if (calls.create.mock.calls.length === 1) throw await droppedConnection();
+          return {
+            workspace: { id: 'w-personal', kind: 'personal', name: account.name, alias: 'setup' },
+            membershipState: 'applied',
+          };
+        },
+      });
       renderSetup();
+      await create();
+      await screen.findByTestId('setup-create-error');
       await create();
       await waitFor(() =>
         expect(navigations.urls()).toContain(
@@ -1498,6 +1512,11 @@ describe('SetupWorkspaceApp', () => {
       expectCreateControls(true);
       await pageTransition('pageshow');
       expectCreateControls(false);
+
+      await backToTypes();
+      await chooseTeam();
+      expectCreateControls(false);
+      expect(screen.queryByTestId('setup-create-error')).toBeNull();
     });
 
     const twoInvitations = {
@@ -1594,27 +1613,33 @@ describe('SetupWorkspaceApp', () => {
       },
     );
 
-    test('keeps the unconfirmed Team details and blocks retry on return', async () => {
+    test('keeps the unconfirmed Team details on return, and offers only the same create again', async () => {
+      toast.clearAll();
+      renderWithI18n(<BaseToaster />);
       const gateway = realClient(async () => new Response('Bad Gateway', { status: 502 }));
       const calls = await submitTeam(() => gateway.workspaces.create({ body: team }), 'false');
-      const warning =
-        'OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again.';
-      expect((await screen.findByTestId('setup-create-error')).textContent).toBe(warning);
-      await userEvent.click(screen.getByRole('button', { name: 'Check your workspaces' }));
-      expect(navigations.urls()).toContain(resolvedHref('/'));
+      expect((await screen.findByTestId('setup-create-error')).textContent).toBe(
+        UNCONFIRMED_MESSAGE,
+      );
       await pageTransition('pagehide');
       await pageTransition('pageshow');
-      expect(screen.getByTestId('setup-create-error').textContent).toBe(warning);
-      expect(screen.getByRole('button', { name: 'Check your workspaces' })).toBeVisible();
+      expect(screen.getByTestId('setup-create-error').textContent).toBe(UNCONFIRMED_MESSAGE);
       const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Team name' });
       expect(name.value).toBe(team.name);
       expect(companyAccess().getAttribute('aria-checked')).toBe('false');
+      expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(false);
+
+      await userEvent.fill(name, 'Paper Wren');
+      expect(screen.getByTestId('setup-create-error').textContent).toBe(
+        'OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again.',
+      );
+      expect(await noticeTitlesUntilNow()).toEqual([UNCONFIRMED_MESSAGE]);
       expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(true);
       await userEvent.click(name);
       await userEvent.keyboard('{Enter}');
-      expect(calls.create.mock.calls).toEqual([
-        [{ body: { ...team, idempotencyKey: CREATION_KEY } }],
-      ]);
+      expect(calls.create).toHaveBeenCalledTimes(1);
+      await userEvent.click(screen.getByRole('button', { name: 'Check your workspaces' }));
+      expect(navigations.urls()).toContain(resolvedHref('/'));
     });
   });
 
@@ -3393,23 +3418,32 @@ describe('SetupWorkspaceApp', () => {
     expect(navigations.urls()).toEqual([]);
   });
 
-  test('does not offer a retry when the create may already have happened', async () => {
+  test('sends a create whose answer was lost again with the same key and goes on with that workspace', async () => {
     const calls = signedIn({
-      create: async () => {
-        throw await droppedConnection();
+      create: async (input) => {
+        if (calls.create.mock.calls.length === 1) throw await droppedConnection();
+        return {
+          workspace: { id: 'w-team', kind: 'team', name: input.body.name, alias: 'acme-research' },
+          membershipState: 'applied',
+        };
       },
     });
     renderSetup();
-    await screen.findByTestId('setup-account');
+    await userEvent.fill(await chooseTeam(), 'Acme Research');
     await create();
-    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(
-      'OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again.',
+    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(UNCONFIRMED_MESSAGE);
+    expect(screen.queryByTestId('setup-check-workspaces')).toBeNull();
+
+    await create();
+    expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
+    const [first, second] = calls.create.mock.calls;
+    expect(second).toEqual(first);
+    await waitFor(() =>
+      expect(calls.approveDomain).toHaveBeenCalledWith({
+        workspaceId: 'w-team',
+        domain: 'inkeep.test',
+      }),
     );
-    expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(true);
-    fireEvent.submit(screen.getByTestId('setup-create-form'));
-    expect(calls.create).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByTestId('setup-check-workspaces'));
-    expect(navigations.urls()).toContain(resolvedHref('/'));
   });
 
   test('creates the workspace while the browser reports offline when OpenKnowledge Cloud answers', async () => {
@@ -3473,10 +3507,8 @@ describe('SetupWorkspaceApp', () => {
     await screen.findByTestId('setup-account');
     goOffline();
     await create();
-    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(
-      'OpenKnowledge did not confirm whether your workspace was created. Check your workspaces before you try again.',
-    );
-    expect(screen.getByTestId('setup-check-workspaces')).toBeTruthy();
+    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(UNCONFIRMED_MESSAGE);
+    expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(false);
   });
 
   test('sends someone whose session ended while creating back to sign in', async () => {
@@ -3821,7 +3853,7 @@ describe('SetupWorkspaceApp', () => {
     renderSetup();
     await screen.findByTestId('setup-account');
     await create();
-    await screen.findByTestId('setup-check-workspaces');
+    await screen.findByTestId('setup-create-error');
 
     await backToTypes();
     await chooseTeam();

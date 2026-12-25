@@ -231,14 +231,14 @@ describe('creating a workspace answered 503 under a code this build does not kno
     });
   }
 
-  test('leaves a creation whose key the server already spent unconfirmed', async () => {
+  test('says a repeat cannot confirm a creation whose key the server already spent', async () => {
     expect(
       await createSetupWorkspace(
         setupApi(() => publicApiError(409, 'IDEMPOTENCY_KEY_REUSED', 'IDEMPOTENCY_KEY_REUSED')),
         { kind: 'personal', teamName: '', companyAccessDomain: null },
         crypto.randomUUID(),
       ),
-    ).toEqual({ ok: false, reason: 'unconfirmed' });
+    ).toEqual({ ok: false, reason: 'cannot-confirm' });
   });
 
   test('leaves the creation unconfirmed', async () => {
