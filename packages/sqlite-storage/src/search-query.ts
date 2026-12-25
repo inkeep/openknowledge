@@ -6,6 +6,7 @@ import {
   DEFAULT_PATH_ONLY_RESULT_CAP,
   HIDDEN_CONFIG_BASENAMES,
   MAX_BRAIN_SEARCH_LIMIT,
+  NAMED_SKILL_FOLDER_SCORE,
   RETIRED_CONFIG_DIR,
   SEARCH_EXCERPT_BEFORE,
   SEARCH_EXCERPT_LENGTH,
@@ -139,9 +140,10 @@ function literal(value: string): string {
 const hiddenNames = [...HIDDEN_CONFIG_BASENAMES].map(literal).join(',');
 const skillRoot = "substr(path,2,instr(path,'/')-2)";
 const skillTail = "substr(path,instr(path,'/')+8)";
-const skillBundlePathSql = `(substr(path,1,1)='.' AND instr(path,'/')>2
+const underSkillsSql = `substr(path,1,1)='.' AND instr(path,'/')>2
   AND ${skillRoot} NOT GLOB '*[^A-Za-z0-9_-]*'
-  AND substr(path,instr(path,'/')+1,7)='skills/'
+  AND substr(path,instr(path,'/')+1,7)='skills/'`;
+const skillBundlePathSql = `(${underSkillsSql}
   AND instr(${skillTail},'/')>1 AND length(${skillTail})>instr(${skillTail},'/'))`;
 
 const skillEntry = `substr(${skillTail},instr(${skillTail},'/')+1)`;
@@ -187,14 +189,16 @@ const rankWindowOrderSql = 'lexical DESC,chunk_id IS NULL,path,id';
 
 const resultOrderSql = 'score DESC,path||path_suffix,id';
 
+const SKILL_FOLDER_MARK = 2;
+
 function lexicalScoreSql(row: string): string {
-  return `(CASE
+  return `CASE WHEN ${row}.hidden=${SKILL_FOLDER_MARK} AND lower(${row}.name)=q THEN ${NAMED_SKILL_FOLDER_SCORE} ELSE (CASE
       WHEN lower(${row}.title)=q OR lower(${row}.name)=q OR lower(${row}.name)=q||'.md' OR lower(${row}.name)=q||'.mdx' THEN 700
       WHEN lower(${row}.path)=q OR lower(${row}.path)=q||'.md' OR lower(${row}.path)=q||'.mdx' THEN 650
       WHEN substr(lower(${row}.title),1,length(q))=q OR substr(lower(${row}.name),1,length(q))=q THEN 600
       WHEN instr('/'||lower(${row}.path),'/'||q)>0 THEN 550
       WHEN instr(lower(${row}.title),q)>0 OR instr(lower(${row}.name),q)>0 THEN 500
-      WHEN instr(lower(${row}.path),q)>0 THEN 450 ELSE 0 END) * CASE WHEN ${row}.hidden=1 THEN 0.5 ELSE 1 END`;
+      WHEN instr(lower(${row}.path),q)>0 THEN 450 ELSE 0 END) * CASE WHEN ${row}.hidden=0 THEN 1 ELSE 0.5 END END`;
 }
 
 type SearchOperator = 'AND' | 'OR' | 'NOT';
@@ -343,7 +347,7 @@ export function buildSearchQuery(
     AND (m.doc_id IS NULL OR m.epoch=d.current_epoch)
     AND ${admittedPathSql}
     UNION ALL SELECT 'folder:'||p.folder_id,'folder',p.path,f.name,f.name,f.updated_at,'',
-    CASE WHEN ${skillBundlePathSql} THEN 0 WHEN p.path LIKE '.%' OR instr(p.path,'/.')>0 THEN 1 ELSE 0 END
+    CASE WHEN ${skillBundlePathSql} THEN 0 WHEN ${underSkillsSql} THEN ${SKILL_FOLDER_MARK} WHEN p.path LIKE '.%' OR instr(p.path,'/.')>0 THEN 1 ELSE 0 END
     FROM paths p JOIN folders f ON f.folder_id=p.folder_id
     WHERE p.brain_id=$2 AND ${admittedPathSql}
     ${
@@ -658,7 +662,7 @@ export function buildSearchQuery(
   const contiguous = bind(params.query.trim());
   ctes.push(`scored AS (SELECT *, lexical*1000+CASE WHEN chunk_id IS NULL THEN 0 WHEN EXISTS(SELECT 1 FROM doc_md_chunks b WHERE b.chunk_id=ranked.chunk_id AND (instr(b.md_text,${contiguous})>0 OR instr(b.overlap,${contiguous})>0)) THEN 2 ELSE 1 END AS score,
     ${categorySql} AS category FROM bounded AS ranked)`);
-  ctes.push(`numbered AS (SELECT *,row_number() OVER (PARTITION BY kind ORDER BY ${resultOrderSql}) AS kind_rank,
+  ctes.push(`numbered AS (SELECT *,row_number() OVER (PARTITION BY kind,kind='folder' AND lexical=${NAMED_SKILL_FOLDER_SCORE} ORDER BY ${resultOrderSql}) AS kind_rank,
     row_number() OVER (PARTITION BY category ORDER BY ${resultOrderSql}) AS category_rank FROM scored)`);
   const limit = Number.isFinite(params.limit)
     ? Math.max(

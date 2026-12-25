@@ -343,6 +343,55 @@ test('a hidden config name ranks below a visible match, as a text document or a 
   expect(answer.items.map(({ id }) => id)).toEqual(['opencode-notes', 'opencode', 'opencode-page']);
 });
 
+test("a skill's folder ranks above its side files for its exact name, and takes no ordinary folder's place", async () => {
+  await applyLocalBrainMigrations(db);
+  await db.query("INSERT INTO brains(brain_id,name) VALUES('p','Notes')");
+  await db.query(`INSERT INTO folders(folder_id,brain_id,parent_folder_id,name) VALUES
+    ('claude','p',NULL,'.claude'),('claude-skills','p','claude','skills'),
+    ('claude-skill','p','claude-skills','report-findings'),
+    ('agents','p',NULL,'.agents'),('agents-skills','p','agents','skills'),
+    ('agents-skill','p','agents-skills','report-findings'),
+    ('cursor','p',NULL,'.cursor'),('cursor-skills','p','cursor','skills'),
+    ('cursor-skill','p','cursor-skills','report-findings'),
+    ('opencode','p',NULL,'.opencode'),('opencode-skills','p','opencode','skills'),
+    ('opencode-skill','p','opencode-skills','report-findings'),
+    ('projects','p',NULL,'projects'),('project','p','projects','report-findings'),
+    ('first-year','p',NULL,'report-findings-2025'),('second-year','p',NULL,'report-findings-2026'),
+    ('archive','p',NULL,'skills-archive')`);
+  await db.query(`INSERT INTO docs(doc_id,brain_id,parent_folder_id,name,current_epoch) VALUES
+    ('changelog','p','claude-skill','_changelog.md','e')`);
+  const projection = new SearchProjection(db, 'p');
+  const search = async (query: string) =>
+    (
+      await projection.buildSearchResponse({
+        query,
+        intent: 'omnibar',
+        ranking: undefined,
+        scopes: undefined,
+        limit: 10,
+      })
+    ).items.map(({ path }) => path);
+
+  expect(await search('report-findings')).toEqual([
+    'projects/report-findings',
+    '.agents/skills/report-findings',
+    '.claude/skills/report-findings',
+    '.cursor/skills/report-findings',
+    'report-findings-2025',
+    'report-findings-2026',
+    '.claude/skills/report-findings/_changelog.md',
+  ]);
+  expect((await search('report')).slice(0, 3).sort()).toEqual([
+    'projects/report-findings',
+    'report-findings-2025',
+    'report-findings-2026',
+  ]);
+  expect(await search('report')).not.toContain('.agents/skills/report-findings');
+  const forSkills = await search('skills');
+  expect(forSkills[0]).toBe('skills-archive');
+  expect(forSkills).toContain('.claude/skills');
+});
+
 test('a page name adds no md or mdx typo term, while a text document name adds its extension', async () => {
   await seedFileNames();
   const expansions = async (query: string) => {

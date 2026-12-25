@@ -2,7 +2,7 @@ import { type AnyOrama, count, create, insertMultiple, removeMultiple, search } 
 import { tokenizer as oramaTokenizer } from '@orama/orama/components';
 import { boundedLevenshtein } from '@orama/orama/internals';
 import { stripFrontmatter } from '../extensions/frontmatter.ts';
-import { isHiddenPath } from '../util/doc-name.ts';
+import { isHiddenPath, isProjectSkillFolderPath } from '../util/doc-name.ts';
 
 export type BrainSearchKind = 'page' | 'folder' | 'file';
 export type BrainSearchIntent = 'omnibar' | 'autocomplete' | 'full_text';
@@ -338,6 +338,8 @@ function scopeAllows(document: BrainSearchDocument, scopes: ReadonlySet<BrainSea
   return document.kind === 'page' && scopes.has('content');
 }
 
+const EXACT_NAME_BRACKET = 700;
+
 function lexicalBracket(document: BrainSearchDocument, query: string): number {
   const normalizedQuery = normalize(query);
   if (!normalizedQuery) return 0;
@@ -348,7 +350,7 @@ function lexicalBracket(document: BrainSearchDocument, query: string): number {
   const path = normalize(document.path);
   const pathSegments = path.split('/');
 
-  if (title === q || name === q) return 700;
+  if (title === q || name === q) return EXACT_NAME_BRACKET;
   if (path === q) return 650;
   if (title.startsWith(q) || name.startsWith(q)) return 600;
   if (pathSegments.some((segment) => segment.startsWith(q))) return 550;
@@ -358,11 +360,18 @@ function lexicalBracket(document: BrainSearchDocument, query: string): number {
 }
 
 const HIDDEN_DOC_LEXICAL_PENALTY = 0.5;
+export const NAMED_SKILL_FOLDER_SCORE = 630;
 
 function lexicalScore(document: BrainSearchDocument, query: string): number {
   const bracket = lexicalBracket(document, query);
-  if (bracket <= 0) return bracket;
-  return isHiddenPath(document.path) ? bracket * HIDDEN_DOC_LEXICAL_PENALTY : bracket;
+  if (bracket <= 0 || !isHiddenPath(document.path)) return bracket;
+  if (
+    bracket === EXACT_NAME_BRACKET &&
+    document.kind === 'folder' &&
+    isProjectSkillFolderPath(document.path)
+  )
+    return NAMED_SKILL_FOLDER_SCORE;
+  return bracket * HIDDEN_DOC_LEXICAL_PENALTY;
 }
 
 const FILE_KIND_SCORE_DEMOTION = 60;
@@ -569,11 +578,14 @@ function finalizeResults(
   const categorized = applyCategoryCaps(ranked);
   const selected: BrainSearchResult[] = [];
   let folders = 0;
+  let namedSkillFolders = 0;
   let files = 0;
   for (const result of categorized) {
     if (result.document.kind === 'folder') {
-      if (folders >= DEFAULT_FOLDER_RESULT_CAP) continue;
-      folders += 1;
+      const isNamedSkill = result.signals.lexical === NAMED_SKILL_FOLDER_SCORE;
+      if ((isNamedSkill ? namedSkillFolders : folders) >= DEFAULT_FOLDER_RESULT_CAP) continue;
+      if (isNamedSkill) namedSkillFolders += 1;
+      else folders += 1;
     } else if (result.document.kind === 'file') {
       if (files >= DEFAULT_FILE_RESULT_CAP) continue;
       files += 1;

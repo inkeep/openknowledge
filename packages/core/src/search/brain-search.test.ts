@@ -208,6 +208,49 @@ describe('hidden / dot-path ranking — searchable but rank-deprioritized', () =
     expect(v?.signals.lexical).toBeGreaterThan(0);
     expect(h?.signals.lexical).toBe((v?.signals.lexical ?? 0) * 0.5);
   });
+
+  test("a skill's folder ranks above its side files for its exact name, and takes no ordinary folder's place", () => {
+    const folders = [
+      '.claude/skills',
+      '.claude/skills/report-findings',
+      '.agents/skills/report-findings',
+      '.cursor/skills/report-findings',
+      '.opencode/skills/report-findings',
+      'projects/report-findings',
+      'report-findings-2025',
+      'report-findings-2026',
+      'skills-archive',
+    ].map((path) => createBrainSearchDocument({ kind: 'folder', path, modifiedTs: 50 }));
+    const sideFile = createBrainSearchDocument({
+      kind: 'page',
+      path: '.claude/skills/report-findings/_changelog',
+      title: 'Changelog',
+      modifiedTs: 50,
+    });
+
+    const search = (query: string) =>
+      searchBrainDocuments([sideFile, ...folders], query, { intent: 'omnibar' }).map(
+        (result) => result.document.path,
+      );
+
+    expect(search('report-findings')).toEqual([
+      'projects/report-findings',
+      '.agents/skills/report-findings',
+      '.claude/skills/report-findings',
+      '.cursor/skills/report-findings',
+      'report-findings-2025',
+      'report-findings-2026',
+      '.claude/skills/report-findings/_changelog',
+    ]);
+    expect(search('report').slice(0, 3).sort()).toEqual([
+      'projects/report-findings',
+      'report-findings-2025',
+      'report-findings-2026',
+    ]);
+    expect(search('report')).not.toContain('.agents/skills/report-findings');
+    expect(search('skills')[0]).toBe('skills-archive');
+    expect(search('skills')).toContain('.claude/skills');
+  });
 });
 
 describe('canonical-kind ranking — markdown outranks a same-stem file (D5)', () => {

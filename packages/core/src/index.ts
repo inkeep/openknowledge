@@ -2014,6 +2014,7 @@ export {
   DEFAULT_PATH_ONLY_RESULT_CAP,
   defaultBrainSearchScopes,
   MAX_BRAIN_SEARCH_LIMIT,
+  NAMED_SKILL_FOLDER_SCORE,
   searchBrainCorpus,
   searchBrainDocuments,
   updateBrainSearchCorpus,

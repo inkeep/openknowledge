@@ -48,6 +48,12 @@ export function isProjectSkillBundlePath(name: string): boolean {
   return PROJECT_SKILL_BUNDLE_PATH_RE.test(name);
 }
 
+const PROJECT_SKILL_FOLDER_PATH_RE = /^\.[A-Za-z0-9_-]+\/skills\/[^/]+$/;
+
+export function isProjectSkillFolderPath(path: string): boolean {
+  return PROJECT_SKILL_FOLDER_PATH_RE.test(path);
+}
+
 export function isHiddenPath(name: string): boolean {
   if (isProjectSkillBundlePath(name)) return false;
   if (name.split('/').some((segment) => segment.startsWith('.'))) return true;
