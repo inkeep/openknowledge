@@ -318,7 +318,7 @@ describe('replay-outbox', () => {
     it(`a consume that timed out still reports the claim's real outcome when it ${late}`, async () => {
       const key = { branch: 'main', documentPath: `doc-late-${late}`, storageScope: SCOPE };
       await writeReplayOutboxEntry(key, { delta: bytes(1), fullState: bytes(2) });
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
       const listDatabases = indexedDB.databases.bind(indexedDB);
       const storage = Promise.withResolvers<void>();
       vi.spyOn(indexedDB, 'databases').mockImplementationOnce(async () => {
@@ -370,7 +370,7 @@ describe('replay-outbox', () => {
       let withdrawn: boolean | undefined;
       let outcome: Promise<unknown> | undefined;
       try {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         const timedOut = consumeReplayOutboxEntry(key).catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(REPLAY_OUTBOX_TIMEOUT_MS);
         const error = await timedOut;
@@ -403,7 +403,7 @@ describe('replay-outbox', () => {
       await storage.promise;
       return listDatabases();
     });
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const timedOut = consumeReplayOutboxEntry(key).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(REPLAY_OUTBOX_TIMEOUT_MS);
     const error = await timedOut;
