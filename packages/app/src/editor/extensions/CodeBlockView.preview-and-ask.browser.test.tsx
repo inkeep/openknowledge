@@ -8,6 +8,7 @@ import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { paneVisibilityStore } from '@/lib/pane-visibility-store';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { CodeBlockView } from './CodeBlockView';
+import { localPreviewRunStore, previewRunFingerprint } from './preview-run-guard';
 
 function makeEditor(): NodeViewProps['editor'] {
   return {
@@ -411,6 +412,32 @@ describe('CodeBlockView CSP-violation notice wiring', () => {
     });
     expect(blockedNotice(container)).toBeTruthy();
     fireEvent.load(iframe);
+    expect(blockedNotice(container)).toBeNull();
+  });
+
+  test('a report that arrives while a slow document still loads stays once it has loaded', () => {
+    const { iframe, container } = renderPreview();
+    fireEvent.load(iframe);
+    act(() => {
+      window.dispatchEvent(cspReport(iframe.contentWindow));
+    });
+    fireEvent.load(iframe);
+    expect(blockedNotice(container)).toBeTruthy();
+  });
+
+  test('changing to HTML that is held back clears the notice', ({ onTestFinished }) => {
+    const held = '<p>Froze the page before</p>';
+    localPreviewRunStore.writeStopped({ [previewRunFingerprint(held)]: Date.now() });
+    onTestFinished(() => {
+      localPreviewRunStore.writeStopped({});
+    });
+    const { iframe, container, rerender } = renderPreview();
+    act(() => {
+      window.dispatchEvent(cspReport(iframe.contentWindow));
+    });
+    expect(blockedNotice(container)).toBeTruthy();
+    rerender(<CodeBlockView {...makeProps(held)} />);
+    expect(within(container).getByRole('button', { name: 'Run preview' })).toBeTruthy();
     expect(blockedNotice(container)).toBeNull();
   });
 

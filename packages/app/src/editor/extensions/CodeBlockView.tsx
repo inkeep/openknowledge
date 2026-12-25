@@ -162,6 +162,7 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
   };
   const title = getMetaTitle(rawMeta);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const isEmbedded = useIsEmbedded();
 
@@ -202,6 +203,8 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
   });
 
   const editable = useEditorTakesEdits(editor);
+  if (!editable && languageMenuOpen) setLanguageMenuOpen(false);
+  if (!editable && settingsOpen) setSettingsOpen(false);
   const cursorInside = useCursorInside(editor, getPos);
 
   useEffect(() => {
@@ -309,9 +312,11 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
             frameRef={previewFrameRef}
             {...previewProps(node.textContent)}
             className="ok-codeblock-preview-frame"
-            onFrameReset={reset}
-            onLoad={() => {
+            onFrameReset={() => {
+              reset();
               setBlockedRequests(null);
+            }}
+            onLoad={() => {
               previewFrameRef.current?.contentWindow?.postMessage(
                 buildPreviewThemeMessage(appTheme),
                 '*',
@@ -405,7 +410,14 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
           onValueChange={(lang) => {
             if (lang === null) return;
             if (lang !== currentEntry) {
-              updateFenceInfo({ language: lang.value === PLAIN_TEXT ? null : lang.value });
+              updateFenceInfo(
+                lang.value === PLAIN_TEXT
+                  ? {
+                      language: null,
+                      meta: previewToggled ? removeMetaToken(rawMeta, 'preview') : rawMeta,
+                    }
+                  : { language: lang.value },
+              );
             }
             editor.commands.focus();
           }}
@@ -417,6 +429,8 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
           }
           autoHighlight
           disabled={!editable}
+          open={languageMenuOpen}
+          onOpenChange={setLanguageMenuOpen}
         >
           <ComboboxPrimitive.Trigger
             render={
@@ -558,17 +572,16 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
           </ChromeButton>
         ) : null}
       </div>
-      {editable && previewActive ? (
-        <LazyCodePreviewEditModal
-          open={editOpen}
-          onOpenChange={setEditOpen}
-          value={node.textContent}
-          language={normalized === 'xml' ? 'html' : 'plain'}
-          title={t`Edit source`}
-          renderPreview={(value) => <EditPreview {...previewProps(value)} />}
-          onSave={handleEditSave}
-        />
-      ) : null}
+      <LazyCodePreviewEditModal
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        value={node.textContent}
+        language={normalized === 'xml' ? 'html' : 'plain'}
+        title={t`Edit source`}
+        renderPreview={(value) => <EditPreview {...previewProps(value)} />}
+        onSave={handleEditSave}
+        saveDisabled={!editable}
+      />
     </NodeViewWrapper>
   );
 }

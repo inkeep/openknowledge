@@ -186,6 +186,7 @@ export function InlinePropText({
   const [editing, setEditing] = useState(false);
   const shown = value || fallback || '';
   const updateTextProp = host?.updateTextProp;
+  if (editing && !updateTextProp) setEditing(false);
   if (!host || !updateTextProp) {
     return shown ? (
       <span className={className} data-find-prop={propName}>

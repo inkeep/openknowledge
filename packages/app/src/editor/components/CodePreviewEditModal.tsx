@@ -121,6 +121,7 @@ interface CodePreviewEditorProps {
   renderSourcePicker?: (setValue: (value: string) => void) => ReactNode;
   previewDebounceMs?: number;
   onSave: (value: string) => void;
+  saveDisabled?: boolean;
 }
 
 export interface CodePreviewEditModalProps extends CodePreviewEditorProps {
@@ -147,6 +148,7 @@ function CodePreviewEditor({
   renderSourcePicker,
   previewDebounceMs = 300,
   onSave,
+  saveDisabled = false,
   onClose,
 }: CodePreviewEditorProps & { onClose: () => void }) {
   const { t } = useLingui();
@@ -164,6 +166,7 @@ function CodePreviewEditor({
   }, [draft, debouncedDraft, renderPreview, previewDebounceMs]);
 
   const save = (text: string) => {
+    if (saveDisabled) return;
     block.current = { text, typed: ChangeSet.empty(text.length) };
     onSave(text);
     onClose();
@@ -300,7 +303,12 @@ function CodePreviewEditor({
         <Button variant="ghost" onClick={onClose}>
           <Trans>Cancel</Trans>
         </Button>
-        <Button onClick={() => save(draft)} aria-label={t`Save changes`}>
+        <Button
+          disabled={saveDisabled}
+          focusableWhenDisabled
+          onClick={() => save(draft)}
+          aria-label={t`Save changes`}
+        >
           <Trans>Save</Trans>
         </Button>
       </DialogFooter>

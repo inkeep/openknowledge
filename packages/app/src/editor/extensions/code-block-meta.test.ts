@@ -26,6 +26,13 @@ describe('splitMetaTokens', () => {
   test('multiple whitespace-delimited tokens', () => {
     expect(splitMetaTokens('preview title="demo"')).toEqual(['preview', 'title="demo"']);
   });
+  test('keeps a quote that is never closed', () => {
+    expect(splitMetaTokens("preview title=Bob's h=200")).toEqual([
+      'preview',
+      "title=Bob's",
+      'h=200',
+    ]);
+  });
   test('collapses extra whitespace', () => {
     expect(splitMetaTokens('  preview\t\ttitle ')).toEqual(['preview', 'title']);
   });

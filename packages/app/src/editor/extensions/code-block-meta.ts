@@ -1,6 +1,6 @@
 import { codeFenceTitle } from '@inkeep/openknowledge-core/markdown/code-fence';
 
-const TOKEN_RE = /(?:"[^"]*"|'[^']*'|[^\s"'])+/g;
+const TOKEN_RE = /(?:"[^"]*"|'[^']*'|\S)+/g;
 
 export function splitMetaTokens(meta: string | null | undefined): string[] {
   if (!meta) return [];

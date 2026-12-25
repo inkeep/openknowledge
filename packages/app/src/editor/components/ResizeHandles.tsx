@@ -1,5 +1,5 @@
 import { useLingui } from '@lingui/react/macro';
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 
 interface ResizeBounds {
@@ -97,6 +97,8 @@ export function ResizeHandles({ targetRef, onResize, onResizeEnd, bounds }: Resi
     latestHeight: number;
     hasMoved: boolean;
   } | null>(null);
+  const cancelDragRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => cancelDragRef.current?.(), []);
 
   function clamp(px: number, axis: 'w' | 'h') {
     const min = axis === 'w' ? (bounds?.minWidth ?? 64) : (bounds?.minHeight ?? 64);
@@ -110,6 +112,7 @@ export function ResizeHandles({ targetRef, onResize, onResizeEnd, bounds }: Resi
     e.preventDefault();
     e.stopPropagation();
     const rect = target.getBoundingClientRect();
+    const { width: styleWidth, height: styleHeight } = target.style;
     dragRef.current = {
       handle,
       startX: e.clientX,
@@ -139,22 +142,29 @@ export function ResizeHandles({ targetRef, onResize, onResizeEnd, bounds }: Resi
       drag.hasMoved = true;
       onResize({ width: nextWidth, height: nextHeight });
     }
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    function endDrag() {
+      dragRef.current = null;
+      cancelDragRef.current = null;
+      listeners.abort();
+      document.body.style.removeProperty('cursor');
+      document.body.style.removeProperty('user-select');
+    }
     function onPointerUp() {
       const drag = dragRef.current;
       if (!drag) return;
-      const finalSize = { width: drag.latestWidth, height: drag.latestHeight };
-      const moved = drag.hasMoved;
-      dragRef.current = null;
-      document.body.style.removeProperty('cursor');
-      document.body.style.removeProperty('user-select');
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
-      if (moved) onResizeEnd?.(finalSize);
+      endDrag();
+      if (drag.hasMoved) onResizeEnd?.({ width: drag.latestWidth, height: drag.latestHeight });
     }
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
+    cancelDragRef.current = () => {
+      endDrag();
+      target.style.width = styleWidth;
+      target.style.height = styleHeight;
+    };
+    window.addEventListener('pointermove', onPointerMove, { signal });
+    window.addEventListener('pointerup', onPointerUp, { signal });
+    window.addEventListener('pointercancel', onPointerUp, { signal });
   }
 
   return (

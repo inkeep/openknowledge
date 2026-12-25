@@ -7,6 +7,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import realShotUrl from '../../../tests/stress/_fixtures/real-shot.png?url';
+import { DocumentEditsContext } from '../document-access';
 import { getDescriptor } from '../registry';
 import { focusInsertedComponent } from '../slash-command/component-items.tsx';
 import { JsxComponent } from './jsx-component';
@@ -20,7 +21,7 @@ const CALLOUT = '<Callout>\n\nInside the callout\n\n</Callout>\n';
 
 const manager = new MarkdownManager({ extensions: sharedExtensions });
 
-function mountEditor(source: string): Editor {
+function createEditor(source: string): Editor {
   const editor = new Editor({
     extensions: sharedExtensions.map((extension) =>
       extension.name === 'jsxComponent' ? JsxComponent : extension,
@@ -28,6 +29,11 @@ function mountEditor(source: string): Editor {
     content: manager.parse(source),
   });
   onTestFinished(() => editor.destroy());
+  return editor;
+}
+
+function mountEditor(source: string): Editor {
+  const editor = createEditor(source);
   renderWithI18n(<EditorContent editor={editor} />);
   return editor;
 }
@@ -209,4 +215,27 @@ describe('typing after a change to the properties of a block component', () => {
       expect(manager.serialize(editor.getJSON())).toBe(`Notes\n\n${diagram(label)}\nAfter\n`);
     },
   );
+});
+
+test('properties left open when the right to edit ends stay closed when it comes back', async () => {
+  const editor = createEditor(CALLOUT);
+  const document = (takesEdits: boolean) => (
+    <DocumentEditsContext value={takesEdits}>
+      <EditorContent editor={editor} />
+    </DocumentEditsContext>
+  );
+  const view = renderWithI18n(document(true));
+  const properties = page.getByRole('dialog', { name: 'Callout Properties' });
+  await userEvent.hover(await renderedCalloutParagraph());
+  await userEvent.click(page.getByRole('button', { name: 'Callout properties' }));
+  await expect.element(properties).toBeVisible();
+
+  view.rerender(document(false));
+  await expect.element(properties).not.toBeInTheDocument();
+
+  view.rerender(document(true));
+  await expect
+    .element(page.getByRole('button', { name: 'Callout properties' }))
+    .toBeInTheDocument();
+  expect(properties.query()).toBeNull();
 });

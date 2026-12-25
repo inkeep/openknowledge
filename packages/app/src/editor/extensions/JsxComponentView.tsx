@@ -319,6 +319,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   const [panelFocusProp, setPanelFocusProp] = useState<string | undefined>(undefined);
   const [panelClosedByActivation, setPanelClosedByActivation] = useState(false);
   if (popoverOpen && panelClosedByActivation) setPanelClosedByActivation(false);
+  if (popoverOpen && !editable) setPopoverOpen(false);
   const panelInteractedOutside = useRef(false);
   const placeholderRef = useRef<HTMLDivElement>(null);
   const wasSelected = useRef(false);
@@ -1325,8 +1326,9 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           />
         </JsxComponentHostProvider>
       ) : null}
-      {editable && editableSource && typeof pos === 'number' ? (
+      {editableSource && typeof pos === 'number' ? (
         <LazyCodePreviewEditModal
+          saveDisabled={!editable}
           open={editModalOpen}
           onOpenChange={setEditModalOpen}
           renderSourcePicker={
@@ -1373,7 +1375,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           }}
         />
       ) : null}
-      {editable && hasEditableProps && isActiveDocument && (
+      {hasEditableProps && isActiveDocument && (
         <PopoverContent
           anchor={showPlaceholder ? placeholderRef : undefined}
           side={showPlaceholder ? 'bottom' : 'right'}
@@ -1382,7 +1384,8 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           positionerClassName="z-60"
           className={cn(
             'block w-64 p-3 overflow-y-auto subtle-scrollbar max-h-(--available-height) overscroll-contain',
-            panelClosedByActivation && 'data-closed:invisible data-closed:animate-none!',
+            (panelClosedByActivation || !editable) &&
+              'data-closed:invisible data-closed:animate-none!',
           )}
           finalFocus={() => {
             const interactedOutside = panelInteractedOutside.current;

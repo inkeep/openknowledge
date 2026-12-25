@@ -1,7 +1,7 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { getSchema, type NodeViewProps } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import type { ReactNode } from 'react';
@@ -24,6 +24,7 @@ import {
 } from '@/lib/brain-role-principal.test-helper';
 import { toast } from '@/lib/toast';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { getEditorForDoc } from './active-editor';
 
 const poolEntries: unknown[] = [];
@@ -671,10 +672,15 @@ test('an open page follows brain permission changes without remounting or focusi
   await waitFor(() => expect(pageText(document)).toContain('restored'));
 });
 
-async function openPageWithBlocks(markdown: string, state: ClientState = 'Project Editor') {
+async function openPageWithBlocks(
+  markdown: string,
+  state: ClientState = 'Project Editor',
+): Promise<Y.Doc> {
   enter(state);
-  openEntry(state, PAGE, pageWithBlocksDocument(`${BODY}\n\n${markdown}\n`));
+  const document = pageWithBlocksDocument(`${BODY}\n\n${markdown}\n`);
+  openEntry(state, PAGE, document);
   await mount(state, PAGE);
+  return document;
 }
 
 test("an open page's Embed resize handles and block controls follow brain permission changes without remounting", async () => {
@@ -769,6 +775,191 @@ test('Inline Math Properties closes when a brain permission change makes the pag
 
   act(() => workspaceBecomesReadOnly());
   await waitFor(() => expect(screen.queryByText('Inline Math Properties')).toBeNull());
+});
+
+async function pointAtBlock(selector: string) {
+  await userEvent.hover(
+    await waitFor(
+      () => {
+        const block = window.document.querySelector(`.ProseMirror ${selector}`);
+        expect(block).not.toBeNull();
+        expect(block).not.toHaveTextContent('Loading preview');
+        return block as Element;
+      },
+      { timeout: 15_000 },
+    ),
+  );
+}
+
+describe('what is open on a page when the right to edit ends and comes back', () => {
+  withAppStylesheet();
+
+  test.each([
+    {
+      block: 'an HTML preview',
+      markdown: '```html preview w=480px h=200px\n<p>Harvest board</p>\n```',
+      point: '.ok-codeblock-preview',
+      title: 'Edit source',
+      saved: 'Harvest board',
+      typed: '<p>Autumn board</p>',
+    },
+    {
+      block: 'a Mermaid diagram',
+      markdown: '```mermaid\ngraph TD\n```',
+      point: '[data-component-name="MermaidFence"]',
+      title: /^Edit .+ source$/,
+      saved: 'graph TD',
+      typed: 'graph LR',
+    },
+    {
+      block: 'a formula',
+      markdown: '$$\nx^2\n$$',
+      point: '[data-component-name="DollarMath"]',
+      title: /^Edit .+ source$/,
+      saved: 'x^2',
+      typed: 'y^2',
+    },
+  ])(
+    'Edit source of $block keeps what was typed, refuses to save while the page takes no edits, and saves it afterwards',
+    async ({ markdown, point, title, saved, typed }) => {
+      const document = await openPageWithBlocks(markdown);
+      const stored = () =>
+        JSON.stringify(
+          document
+            .getXmlFragment('default')
+            .toArray()
+            .map((node) => [
+              node.toString(),
+              node instanceof Y.XmlElement ? node.getAttribute('props') : null,
+            ]),
+        );
+      await pointAtBlock(point);
+      await userEvent.click(screen.getByRole('button', { name: title }));
+      const source = await screen.findByRole('textbox', { name: title }, { timeout: 15_000 });
+      await userEvent.fill(source, typed);
+
+      act(() => workspaceBecomesReadOnly());
+      const save = await screen.findByRole('button', { name: 'Save changes' });
+      await waitFor(() => expect(save).toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(source);
+      await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}');
+      await nextFrame();
+      expect(screen.getByRole('textbox', { name: title })).toBe(source);
+      expect(source).toHaveTextContent(typed);
+      expect(stored()).toContain(saved);
+
+      act(() => workspaceBecomesEditable());
+      await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(save);
+      await waitFor(() => expect(stored()).toContain(typed));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).toBeNull());
+    },
+  );
+
+  test.each([
+    {
+      panel: 'the language menu of a code block',
+      control: () => screen.getByRole('combobox', { name: /^Code block language:/ }),
+      shown: () => screen.queryByRole('listbox', { name: 'Code block language' }),
+    },
+    {
+      panel: 'the settings of a code block',
+      control: () => screen.getByRole('button', { name: 'Code block settings' }),
+      shown: () => screen.queryByRole('dialog', { name: 'Code block settings' }),
+    },
+  ])('$panel closes and stays closed', async ({ control, shown }) => {
+    await openPageWithBlocks('```js\nconst a = 1;\n```');
+    await pointAtBlock('.ok-codeblock-pre');
+    await userEvent.click(control());
+    await waitFor(() => expect(shown()).not.toBeNull());
+
+    act(() => workspaceBecomesReadOnly());
+    await waitFor(() => expect(shown()).toBeNull());
+
+    act(() => workspaceBecomesEditable());
+    await waitFor(() =>
+      expect(window.document.querySelector('.ProseMirror')).toHaveAttribute(
+        'contenteditable',
+        'true',
+      ),
+    );
+    await nextFrame();
+    await nextFrame();
+    expect(shown()).toBeNull();
+  });
+
+  test.each([
+    {
+      name: 'a tab',
+      markdown:
+        '<Tabs>\n<Tab label="Mac">\nOn a Mac.\n</Tab>\n<Tab label="Web">\nIn a browser.\n</Tab>\n</Tabs>',
+      saved: 'Mac',
+      field: 'Tab label',
+    },
+    {
+      name: 'an accordion',
+      markdown: '<Accordion title="Supplies">\n\nTwo crates.\n\n</Accordion>',
+      saved: 'Supplies',
+      field: 'Title',
+    },
+  ])(
+    '$name being renamed goes back to its saved name and stays there',
+    async ({ markdown, saved, field }) => {
+      await openPageWithBlocks(markdown);
+      const renaming = () => screen.queryByRole('textbox', { name: field });
+      await userEvent.dblClick(await screen.findByText(saved));
+      await waitFor(() => expect(renaming()).toHaveFocus());
+      await userEvent.keyboard('Laptop');
+
+      act(() => workspaceBecomesReadOnly());
+      await waitFor(() => expect(renaming()).toBeNull());
+      expect(screen.getByText(saved)).toBeVisible();
+
+      act(() => workspaceBecomesEditable());
+      await nextFrame();
+      expect(renaming()).toBeNull();
+      expect(screen.getByText(saved)).toBeVisible();
+    },
+  );
+
+  test.each([
+    {
+      block: 'an embed',
+      markdown:
+        '<Embed src="http://127.0.0.1:9/embed" title="Harvest board" width="50%" height="200px" />',
+      frame: 'Harvest board',
+      box: '.ok-embed',
+      width: '50%',
+    },
+    {
+      block: 'an HTML preview',
+      markdown: '```html preview w=240px h=200px\n<p>Harvest board</p>\n```',
+      frame: 'HTML preview',
+      box: '.ok-codeblock-preview',
+      width: '240px',
+    },
+  ])(
+    '$block being resized goes back to its saved size and stops following the pointer',
+    async ({ markdown, frame, box, width }) => {
+      await openPageWithBlocks(markdown);
+      const resized = (await screen.findByTitle(frame)).closest<HTMLElement>(box);
+      if (resized === null) throw new Error(`${frame} has no box to resize`);
+      const saved = resized.getBoundingClientRect().width;
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Resize r', hidden: true }), {
+        clientX: 400,
+      });
+      fireEvent.pointerMove(window, { clientX: 440 });
+      expect(resized.getBoundingClientRect().width).toBe(saved + 40);
+
+      act(() => workspaceBecomesReadOnly());
+      fireEvent.pointerMove(window, { clientX: 470 });
+      fireEvent.pointerUp(window, { clientX: 470 });
+
+      expect(resized.style.width).toBe(width);
+      expect(resized.getBoundingClientRect().width).toBe(saved);
+      expect(window.document.body.style.cursor).toBe('');
+    },
+  );
 });
 
 test('an open source view follows brain permission changes', async () => {

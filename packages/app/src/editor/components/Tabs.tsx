@@ -97,7 +97,7 @@ export function Tabs({ id, children }: TabsProps) {
     if (!root) return;
     setLabels((shown) => slotsNow(root, shown));
     if (!renaming) return;
-    const tabOrdinal = renaming.tab.ordinal();
+    const tabOrdinal = trackChild ? renaming.tab.ordinal() : null;
     if (tabOrdinal === null) {
       if (host && stripRef.current?.contains(root.ownerDocument.activeElement)) {
         getEditorView(host.editor)?.focus();

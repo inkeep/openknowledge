@@ -340,6 +340,22 @@ describe('CodeBlockView on an indented block', () => {
     await vi.waitFor(() => expect(markdown.serialize(editor.getJSON())).toContain('```json\n'));
   });
 
+  test('choosing Plain for a previewed HTML block drops the preview and keeps the title as written', async () => {
+    const editor = await mountCodeBlock("```html preview title=Bob's\n<p>Harvest board</p>\n```\n");
+    await userEvent.hover(await screen.findByTitle('HTML preview'));
+    await userEvent.click(screen.getByRole('combobox', { name: /^Code block language:/ }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Filter languages' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('plain{Enter}');
+
+    await vi.waitFor(() =>
+      expect(markdown.serialize(editor.getJSON())).toBe(
+        "``` title=Bob's\n<p>Harvest board</p>\n```\n",
+      ),
+    );
+  });
+
   test.each([
     { block: 'an indented block', source: INDENTED_SOURCE },
     { block: 'a js block', source: '```js\nconsole.log(greeting);\n```\n' },
