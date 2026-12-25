@@ -36,10 +36,6 @@ function readPrecedentsIfPresent(absPath) {
   }
 }
 
-export function isUnvalidatedPrecedentRegistry(registry) {
-  return registry instanceof UnvalidatedPrecedentRegistry;
-}
-
 function unvalidatedRegistryFor(repoRoot, notify) {
   notify(
     `no-comments: ${repoRoot} carries no PRECEDENTS.md, so \`precedent #<name>\` citations there ` +

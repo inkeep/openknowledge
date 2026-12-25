@@ -66,7 +66,7 @@ describe('scope membership', () => {
     'packages/app/src/components/Foo.tsx',
     'packages/core/src/index.ts',
     'packages/desktop/tests/integration/a.ts',
-    'scripts/comment-fidelity.mjs',
+    'scripts/no-comments-sweep.mjs',
     '.github/scripts/bridge-public-pr-to-monorepo.mjs',
     'docs/tailwind.config.ts',
     'docs/vitest.real-source.config.mts',
