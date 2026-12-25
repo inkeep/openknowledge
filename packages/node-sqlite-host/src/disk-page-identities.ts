@@ -9,7 +9,8 @@ import {
   getLogger,
 } from '@inkeep/openknowledge-server/storage-runtime';
 
-const DISK_READ_CONCURRENCY = 16;
+const DISK_READ_CONCURRENCY = 64;
+const LARGE_PAGE_READ_CONCURRENCY = 16;
 const READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
 export interface DiskPageIdentity {
@@ -76,6 +77,19 @@ export function createDiskPageIdentityReader(
     DocumentPath,
     Pick<IdentitySample, 'signature' | 'identity'> & { readonly relPath: string }
   >();
+  let freeLargeReads = LARGE_PAGE_READ_CONCURRENCY;
+  const waitingLargeReads: (() => void)[] = [];
+  const whenLargeReadIsFree = async <T>(read: () => Promise<T>): Promise<T> => {
+    if (freeLargeReads > 0) freeLargeReads -= 1;
+    else await new Promise<void>((start) => waitingLargeReads.push(start));
+    try {
+      return await read();
+    } finally {
+      const next = waitingLargeReads.shift();
+      if (next === undefined) freeLargeReads += 1;
+      else next();
+    }
+  };
   const warned = new Set<DocumentPath>();
   const unreadable = (documentPath: DocumentPath, error: unknown): undefined => {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !warned.has(documentPath)) {
@@ -107,7 +121,10 @@ export function createDiskPageIdentityReader(
     if (cached?.relPath === relPath && cached.signature === signature) return cached.identity;
     let sample: IdentitySample | undefined;
     try {
-      sample = await readIdentity(path, documentPath);
+      const read = () => readIdentity(path, documentPath);
+      sample = await (isDocumentOverOpenByteLimit(Number(stats.size))
+        ? whenLargeReadIsFree(read)
+        : read());
     } catch (error) {
       cache.delete(documentPath);
       return unreadable(documentPath, error);

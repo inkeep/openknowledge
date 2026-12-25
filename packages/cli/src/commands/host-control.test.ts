@@ -185,9 +185,13 @@ function ownerReportingOnlyItself(pid: number) {
 }
 
 function drainingOwner(pid: number, failure: Error) {
+  return ownerFailingRequests(pid, failure, true);
+}
+
+function ownerFailingRequests(pid: number, failure: Error, draining = false) {
   return {
     kind: 'owner',
-    discovery: { pid, startedAt: '2026-01-01T00:00:00.000Z', draining: true },
+    discovery: { pid, startedAt: '2026-01-01T00:00:00.000Z', ...(draining && { draining }) },
     control: {
       request: (kind: string) =>
         kind === 'status' ? Promise.resolve({}) : Promise.reject(failure),
@@ -425,6 +429,48 @@ test('an ending process whose control socket closes during the inventory reads i
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test.each([
+  { cut: 'during the inventory reads', left: 'naming pid 4343 as stopping', answer: 'stopping' },
+  { cut: 'during the inventory reads', left: 'gone', answer: 'not-running' },
+  { cut: 'while connecting', left: 'naming pid 4343 as stopping', answer: 'stopping' },
+  { cut: 'while connecting', left: 'gone', answer: 'not-running' },
+] as const)(
+  'a background process that ends $cut, its record then $left, is reported as $answer',
+  async ({ cut, left, answer }) => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-host-control-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const cause = 'read ECONNRESET';
+    owner.answers = [
+      cut === 'while connecting'
+        ? { kind: 'unverified', pid: 4242, cause, category: 'control-failure' }
+        : ownerFailingRequests(4242, new ControlError('failed', cause)),
+      left === 'gone' ? { kind: 'none' } : { kind: 'stopping', pid: 4343 },
+      ...(cut === 'while connecting' ? [{ kind: 'stopping', pid: 4343 }] : []),
+    ];
+    const control = await loadHostControl(home, 'test', async () => ({ kind: 'started' }) as never);
+    expect(await control.inventory()).toEqual(
+      answer === 'stopping'
+        ? {
+            stopping: 'The OpenKnowledge background process (pid 4343) is stopping.',
+            pid: 4343,
+          }
+        : answer,
+    );
+  },
+);
+
+test('a serving background process that stops answering during the inventory reads surfaces the failure', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'ok-host-control-'));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  const timedOut = new ControlError('failed', 'The menu view took too long.');
+  owner.answers = [
+    ownerFailingRequests(4242, timedOut),
+    { kind: 'unverified', pid: 4242, cause: 'Hello timed out.', category: 'control-unanswered' },
+  ];
+  const control = await loadHostControl(home, 'test', async () => ({ kind: 'started' }) as never);
+  await expect(control.inventory()).rejects.toBe(timedOut);
 });
 
 test('an ending process that still answers after a failed inventory read surfaces the failure', async () => {

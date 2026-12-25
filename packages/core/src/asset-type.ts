@@ -313,7 +313,24 @@ function hasTiffSignature(head: Uint8Array): boolean {
   );
 }
 
+const GENERIC_HEIF_BRANDS: ReadonlySet<string> = new Set(['mif1', 'msf1']);
+
+const AVIF_BRANDS: ReadonlySet<string> = new Set(['avif', 'avis']);
+
+const FIRST_COMPATIBLE_BRAND = 16;
+
+export function isAvifWithGenericBrand(head: Uint8Array): boolean {
+  const fourCharsAt = (offset: number) => String.fromCharCode(...head.subarray(offset, offset + 4));
+  if (fourCharsAt(4) !== 'ftyp' || !GENERIC_HEIF_BRANDS.has(fourCharsAt(8))) return false;
+  const boxSize = new DataView(head.buffer, head.byteOffset).getUint32(0);
+  const end = Math.min(boxSize, head.byteLength);
+  for (let offset = FIRST_COMPATIBLE_BRAND; offset + 4 <= end; offset += 4)
+    if (AVIF_BRANDS.has(fourCharsAt(offset))) return true;
+  return false;
+}
+
 function candidateExt(detectedExt: string | undefined, head: Uint8Array): string | undefined {
+  if (isAvifWithGenericBrand(head)) return 'avif';
   if (detectedExt === undefined && hasTiffSignature(head)) return 'tiff';
   if (detectedExt === undefined || detectedExt === 'xml') {
     return sniffSvgHead(head) ? 'svg' : undefined;

@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { DOCUMENT_OPEN_BYTE_LIMIT, epochMillisToIso } from '@inkeep/openknowledge-core';
+import {
+  DOCUMENT_OPEN_BYTE_LIMIT,
+  epochMillisToIso,
+  parseDocumentVersion,
+} from '@inkeep/openknowledge-core';
 import {
   SKILL_FILE_ASSET_EXT,
   storedAssetMediaKind,
@@ -497,6 +501,7 @@ interface BuiltListing {
   readonly order: Uint32Array;
   readonly values?: Float64Array;
   readonly held?: ReadonlyMap<number, HeldEntry>;
+  readonly lagging: ReadonlySet<number>;
   readonly reasons?: ReadonlyMap<number, StoredFileReason | null>;
 }
 
@@ -514,6 +519,7 @@ async function buildListing(
       : undefined;
   const held = hold ? new Map<number, HeldEntry>() : undefined;
   const reasons = hold ? new Map<number, StoredFileReason | null>() : undefined;
+  const lagging = new Set<number>();
   const documents: number[] = [];
   const symlinks =
     held === undefined || (kinds !== undefined && !kinds.has('symlink'))
@@ -522,11 +528,22 @@ async function buildListing(
   const symlinkRows = symlinks.map((ordinal) => rowAt(index, ordinal));
   const readStats = async () => {
     const rows = documents.map((ordinal) => rowAt(index, ordinal));
-    const reads =
-      held === undefined && query.sortBy === 'updatedAt' ? { stats: options.stats } : options;
-    const items = await documentItemsOf(reads, documentFacts(rows));
-    for (const [i, { path: _path, ...item }] of items.entries()) {
+    const unread = new Set<string>();
+    const reader: FileItemOptions = sortsBySize(query)
+      ? options
+      : held === undefined
+        ? { stats: options.stats }
+        : {
+            ...options,
+            pageIdentityFallback: async (paths) => {
+              for (const path of paths) unread.add(path);
+              return new Map();
+            },
+          };
+    const items = await documentItemsOf(reader, documentFacts(rows));
+    for (const [i, { path, ...item }] of items.entries()) {
       const ordinal = documents[i];
+      if (unread.has(path)) lagging.add(ordinal);
       if (values !== undefined)
         values[ordinal] =
           query.sortBy === 'updatedAt'
@@ -574,7 +591,7 @@ async function buildListing(
   order.sort((a, b) =>
     compareFileOrder(index.files[a], index.files[b], query, values?.[a], values?.[b]),
   );
-  return { index, order, values, held, reasons };
+  return { index, order, values, held, lagging, reasons };
 }
 
 async function pageOf(
@@ -585,11 +602,11 @@ async function pageOf(
   next: (end: number) => string,
   view?: ListingRevision,
 ): Promise<FilePage> {
-  const { index, order, values, held, reasons } = built;
+  const { index, order, values, held, lagging, reasons } = built;
   const ordinals = order.subarray(offset, offset + query.limit);
   const rows: StoredFileRow[] = [];
   for (const ordinal of ordinals) {
-    if (held?.has(ordinal)) continue;
+    if (held?.has(ordinal) && !lagging.has(ordinal)) continue;
     const row = rowAt(index, ordinal);
     rows.push(
       view !== undefined && row.kind === 'asset' && row.state === 'uploading'
@@ -601,8 +618,14 @@ async function pageOf(
   let unheld = 0;
   const items = Array.from(ordinals, (ordinal) => {
     const entry = held?.get(ordinal);
-    if (entry !== undefined) return heldAt(index, ordinal, entry);
+    if (entry !== undefined && !lagging.has(ordinal)) return heldAt(index, ordinal, entry);
     const item = fresh[unheld++];
+    if (
+      entry?.kind === 'document' &&
+      item.kind === 'document' &&
+      parseDocumentVersion(item.version)?.epoch !== parseDocumentVersion(entry.version)?.epoch
+    )
+      return heldAt(index, ordinal, entry);
     const reason = reasons?.get(ordinal);
     return reason === undefined || item.kind !== 'asset' ? item : { ...item, assetReason: reason };
   });

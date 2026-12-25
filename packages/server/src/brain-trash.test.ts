@@ -22,7 +22,7 @@ function deleteWhileTheJournalFinds(found: unknown) {
   const local = {
     assertDeleteSource: () => {},
     resolveAssetPath: () => asset,
-    folderBranch: undefined,
+    folderBranch: { settled: async () => undefined, heldNow: () => undefined },
   } as unknown as Parameters<typeof deleteBrainPathThroughJournal>[2];
   return deleteBrainPathThroughJournal(
     write,

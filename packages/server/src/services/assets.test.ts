@@ -517,6 +517,21 @@ describe('a generic clipboard name takes a pasted name only from a clipboard pas
     },
   );
 
+  test('a pasted AVIF whose header names the generic mif1 brand is named and typed as AVIF', async () => {
+    const bytes = Buffer.concat([
+      Buffer.from([0, 0, 0, 24]),
+      Buffer.from('ftypmif1'),
+      Buffer.alloc(4),
+      Buffer.from('mif1avif'),
+      Buffer.alloc(64, 7),
+    ]);
+    expect(await store('image.png', 'clipboard_paste', bytes)).toMatchObject({
+      ok: true,
+      src: 'pasted-20261007-123456.avif',
+      mime: 'image/avif',
+    });
+  });
+
   test.each([
     ['image.png', 'image.png'],
     ['upload', 'upload'],

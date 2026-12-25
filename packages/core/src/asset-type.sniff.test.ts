@@ -36,6 +36,39 @@ function tiffWithLateDirectory(byteOrder: 'II' | 'MM'): Uint8Array {
   return bytes;
 }
 
+function imageFileHead(major: string, compatible: readonly string[], followedBy = ''): Uint8Array {
+  const ascii = new TextEncoder();
+  const brands = ascii.encode(compatible.join(''));
+  const bytes = new Uint8Array(16 + brands.byteLength + 64);
+  new DataView(bytes.buffer).setUint32(0, 16 + brands.byteLength);
+  bytes.set(ascii.encode(`ftyp${major}`), 4);
+  bytes.set(brands, 16);
+  bytes.set(ascii.encode(followedBy), 16 + brands.byteLength);
+  return bytes;
+}
+
+test.each([
+  ['mif1', ['mif1', 'avif', 'miaf'], 'avif'],
+  ['msf1', ['msf1', 'avis'], 'avif'],
+  ['mif1', ['mif1', 'heic'], 'heic'],
+  ['mif1', [], 'heic'],
+  ['heic', ['mif1', 'heic'], 'heic'],
+] as const)(
+  'an image whose header names %s, compatible with %j, is %s',
+  async (major, compatible, ext) => {
+    expect(await cloudAssetExtFor('upload', imageFileHead(major, compatible))).toBe(ext);
+  },
+);
+
+test.each([
+  ['past the end of the header', ['mif1', 'heic'], 'avif'],
+  ['that the end of the header cuts off', ['mif1', 'av'], 'if'],
+] as const)('an avif brand %s does not make an image avif', async (_, compatible, followedBy) => {
+  expect(await cloudAssetExtFor('upload', imageFileHead('mif1', compatible, followedBy))).toBe(
+    'heic',
+  );
+});
+
 test('a gzipped tarball is admitted under the gz kind the cloud stores', async () => {
   expect(await cloudAssetExtFor('upload', gzipSync(tarBytes()))).toBe('gz');
 });

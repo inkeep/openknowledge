@@ -10,6 +10,7 @@ import {
 import { dirname, extname, relative, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { ASSET_EXTENSIONS, INLINE_RENDERABLE_EXTENSIONS } from '@inkeep/openknowledge-core';
+import { isAvifWithGenericBrand } from '@inkeep/openknowledge-core/asset-type';
 import type { ReadFileHead } from '@inkeep/openknowledge-core/secret-paths';
 import { filesystemIdentity, statMtimeMs } from '@inkeep/openknowledge-core/server';
 import type { UploadIntake, UploadPlacement } from '@inkeep/openknowledge-core/uploads';
@@ -430,6 +431,10 @@ export function createAssetService(deps: AssetServiceDeps): AssetService {
     const fileTypeResult = await fileTypeFromBuffer(head);
     let detectedMime: string | undefined = fileTypeResult?.mime;
     let detectedExt: string | undefined = fileTypeResult?.ext;
+    if (isAvifWithGenericBrand(head)) {
+      detectedMime = 'image/avif';
+      detectedExt = 'avif';
+    }
     /*
      * STOP: this fallback is LOAD-BEARING — SVG must render via
      * <img>, never inline DOM. Do not remove without a compensating guard.

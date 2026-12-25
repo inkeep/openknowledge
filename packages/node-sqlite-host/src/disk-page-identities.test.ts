@@ -131,6 +131,71 @@ test('an oversized page appended to during the read keeps its sampled title, ico
   expect(identity).toMatchObject({ title: 'Growing page', icon: 'lucide:book', size });
 });
 
+test('two listings of many oversized pages keep at most 16 of them open at once and size every one', async ({
+  onTestFinished,
+}) => {
+  const size = DOCUMENT_OPEN_BYTE_LIMIT + 1;
+  const names = Array.from({ length: 80 }, (_, i) => storedDocumentPath(`${i}.md`));
+  await Promise.all(names.map((name) => writeFile(join(dir, name), 'a'.repeat(size))));
+  const { open } = await vi.importActual<typeof fsPromises>('node:fs/promises');
+  const opens = vi.mocked(fsPromises.open);
+  onTestFinished(() => {
+    opens.mockReset();
+  });
+  let held = 0;
+  let mostHeld = 0;
+  opens.mockImplementation(async (...args) => {
+    held += 1;
+    mostHeld = Math.max(mostHeld, held);
+    const handle = await open(...args);
+    const close = handle.close.bind(handle);
+    vi.spyOn(handle, 'close').mockImplementation(async () => {
+      await close();
+      held -= 1;
+    });
+    return handle;
+  });
+  const read = createDiskPageIdentityReader(dir, (path) => path);
+
+  const listings = await Promise.all([read(names.slice(0, 40)), read(names.slice(40))]);
+
+  expect(listings.flatMap((found) => [...found.values()].map((page) => page.size))).toEqual(
+    names.map(() => size),
+  );
+  expect(mostHeld).toBeGreaterThan(1);
+  expect(mostHeld).toBeLessThanOrEqual(16);
+});
+
+test('an oversized page whose read hangs, and one whose read fails, hold up no other oversized page', async ({
+  onTestFinished,
+}) => {
+  const size = DOCUMENT_OPEN_BYTE_LIMIT + 1;
+  const names = Array.from({ length: 40 }, (_, i) => storedDocumentPath(`${i}.md`));
+  await Promise.all(names.map((name) => writeFile(join(dir, name), 'a'.repeat(size))));
+  const { open } = await vi.importActual<typeof fsPromises>('node:fs/promises');
+  const opens = vi.mocked(fsPromises.open);
+  const slowDrive = Promise.withResolvers<void>();
+  onTestFinished(() => {
+    slowDrive.resolve();
+    opens.mockReset();
+  });
+  opens.mockImplementationOnce(async (...args) => {
+    await slowDrive.promise;
+    return open(...args);
+  });
+  const read = createDiskPageIdentityReader(dir, (path) => path);
+  const hanging = read(names.slice(0, 1));
+  await vi.waitFor(() => expect(opens).toHaveBeenCalledTimes(1));
+
+  opens.mockRejectedValueOnce(Object.assign(new Error('the read failed'), { code: 'EIO' }));
+  expect((await read(names.slice(1, 2))).size).toBe(0);
+  const others = await read(names.slice(2));
+
+  expect([...others.values()].map((page) => page.size)).toEqual(names.slice(2).map(() => size));
+  slowDrive.resolve();
+  expect((await hanging).get(names[0])?.size).toBe(size);
+});
+
 test('a file replaced by one of the same size with its modification time kept is read again', async () => {
   const path = join(dir, 'page.md');
   const keptSeconds = 1_700_000_000;

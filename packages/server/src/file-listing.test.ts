@@ -1053,6 +1053,87 @@ describe('createFileListing whole listings on a host without a revision', () => 
     expect(second.nextCursor).toBeNull();
   });
 
+  function laggingFolder(count: number) {
+    const paths = Array.from({ length: count }, (_, i) => `${i}.md`);
+    const lags = (path: string) => Number.parseInt(path, 10) % 2 === 1;
+    const asked: string[] = [];
+    const store = { title: 'Stored first', seq: 4, moved: '' };
+    const { listing } = listingOf(
+      paths.map((path) => page(path)),
+      {
+        stats: {
+          statStoredHeads: async (names) =>
+            new Map(
+              names
+                .filter((name) => name !== store.moved)
+                .map((name) => [
+                  name,
+                  {
+                    size: 1,
+                    modifiedAt: EDITED,
+                    version: { epoch: 'e1', seq: store.seq },
+                    title: store.title,
+                    ...(lags(name) && { lagging: true }),
+                  },
+                ]),
+            ),
+        },
+        pageIdentityFallback: async (names) => {
+          asked.push(...names);
+          return new Map(names.map((name) => [name, { title: `Read from ${name}`, size: 2 }]));
+        },
+      },
+    );
+    return { paths, lags, asked, store, listing };
+  }
+  const detailsOf = (items: readonly FileEntry[]) =>
+    items.map((item) =>
+      item.kind === 'document' ? [item.path, item.title, item.size, item.version] : item.kind,
+    );
+
+  test.each(['name', 'updatedAt'] as const)(
+    'a first page sorted by %s reads only its own lagging documents from the pages themselves',
+    async (sortBy) => {
+      const { paths, lags, asked, listing } = laggingFolder(1000);
+      await listPage(listing, { recursive: true, limit: 200, sortBy });
+      expect(asked).toEqual(paths.slice(0, 200).filter(lags));
+    },
+  );
+
+  test('sorting by size places a lagging document by the size of the page itself', async () => {
+    const { listing } = laggingFolder(4);
+    const query = { recursive: true, limit: 3, sortBy: 'size', sortOrder: 'desc' } as const;
+    const first = await listPage(listing, query);
+    const rest = await listPage(listing, { ...query, cursor: first.nextCursor ?? undefined });
+    expect(detailsOf([...first.items, ...rest.items])).toEqual([
+      ['3.md', 'Read from 3.md', 2, 'e1.4'],
+      ['1.md', 'Read from 1.md', 2, 'e1.4'],
+      ['2.md', 'Stored first', 1, 'e1.4'],
+      ['0.md', 'Stored first', 1, 'e1.4'],
+    ]);
+  });
+
+  test('a later page keeps the details stored when the snapshot was taken, and completes a lagging document from the page unless it moved since', async () => {
+    const { store, listing } = laggingFolder(6);
+    const first = await listPage(listing, { recursive: true, limit: 1 });
+
+    store.title = 'Stored later';
+    store.seq = 5;
+    store.moved = '3.md';
+    const rest = await listPage(listing, {
+      recursive: true,
+      limit: 5,
+      cursor: first.nextCursor ?? undefined,
+    });
+    expect(detailsOf(rest.items)).toEqual([
+      ['1.md', 'Read from 1.md', 2, 'e1.5'],
+      ['2.md', 'Stored first', 1, 'e1.4'],
+      ['3.md', 'Stored first', 1, 'e1.4'],
+      ['4.md', 'Stored first', 1, 'e1.4'],
+      ['5.md', 'Read from 5.md', 2, 'e1.5'],
+    ]);
+  });
+
   test('a snapshot continuation names an asset the reason it had when the snapshot was taken', async () => {
     let failed = new Set<string>();
     const { listing } = listingOf(

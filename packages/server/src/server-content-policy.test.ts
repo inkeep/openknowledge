@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import {
   mkdirSync,
   mkdtempSync,
@@ -26,6 +27,10 @@ import {
   contentPathAdmission,
   snapshotServerContentScope,
 } from './server-content-policy.ts';
+
+vi.mock('node:fs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:fs')>()),
+}));
 
 let root: string;
 beforeEach(() => {
@@ -150,6 +155,25 @@ describe('the source admission of a document rename or delete', () => {
       source: thrown(() => admit('page.md', 'source')),
       entry: thrown(() => admit('page.md', 'entry')),
     }).toEqual({ source: 'admitted', entry: SymlinkLoopError.name });
+  });
+
+  test('admits a linked page of a folder opened by its short Windows name, which plain realpath keeps and the native one expands', () => {
+    const long = join(root, 'runneradmin');
+    const short = join(root, 'SHORT~1');
+    mkdirSync(join(long, 'content', 'sub'), { recursive: true });
+    symlinkSync(long, short, 'junction');
+    symlinkSync(join(outside, 'page.md'), join(long, 'content', 'sub', 'page.md'));
+    const { realpathSync: plain } = fs;
+    const keepingShortNames = (path: fs.PathLike) => plain(path).replace(long, () => short);
+    vi.spyOn(fs, 'realpathSync').mockImplementation(
+      Object.assign(keepingShortNames, { native: plain.native }) as typeof plain,
+    );
+    fs.realpathSync.native = plain.native;
+    content = join(short, 'content');
+
+    expect(fs.realpathSync(content)).toBe(content);
+    expect(snapshotServerContentScope(content).path).toBe(plain.native(join(long, 'content')));
+    expect(thrown(() => admission()('sub/page.md', 'source'))).toBe('admitted');
   });
 
   test('admits a page under a file that sits where its folder should be', () => {

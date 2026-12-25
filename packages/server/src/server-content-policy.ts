@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import {
   assertBrainContentScope,
@@ -214,7 +214,7 @@ function admitSource(scope: ContentScope, contentDir: string, contentRelativePat
   }
   const folder = dirname(fullPath);
   assertNoSymlinkEscape(folder, resolve(contentDir));
-  assertCanonicalInScope(scope, join(realpathSync(folder), basename(fullPath)));
+  assertCanonicalInScope(scope, join(canonicalContentPath(folder), basename(fullPath)));
 }
 
 export function refuseEntryUnderFile(

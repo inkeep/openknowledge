@@ -131,8 +131,7 @@ async function deleteAssetThroughJournal(
   if (deleteAsset === undefined || asset === undefined) return deleteBrainPath(write, input);
   if (input.expectedId !== undefined && asset.assetId !== input.expectedId) throw assetMissing();
   const authority = await actionAccess?.require();
-  const toTrash = input.permanent !== true;
-  if (toTrash) await assertFolderWritable(local.folderBranch, DELETE_ATTACHMENT_ACTION);
+  await assertFolderWritable(local.folderBranch, DELETE_ATTACHMENT_ACTION);
   const outcome = await journal
     .deleteAsset(
       asset.path,
@@ -146,9 +145,7 @@ async function deleteAssetThroughJournal(
           ...(input.expectedId === undefined ? {} : { expectedAssetId: input.expectedId }),
           ...(input.beforeDelete && { beforeDelete: input.beforeDelete }),
         }),
-      toTrash
-        ? () => assertFolderWritableNow(local.folderBranch, DELETE_ATTACHMENT_ACTION)
-        : undefined,
+      () => assertFolderWritableNow(local.folderBranch, DELETE_ATTACHMENT_ACTION),
     )
     .catch((error: unknown) => {
       throw deleteFailure(error, { kind: 'asset', path: asset.path });

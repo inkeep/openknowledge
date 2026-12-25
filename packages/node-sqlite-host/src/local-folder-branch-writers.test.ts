@@ -159,9 +159,13 @@ async function uploadAsAgent(host: LocalFolderHost, name: string): Promise<unkno
   }
 }
 
-async function deleteAsset(host: LocalFolderHost, path: string): Promise<Response> {
+async function deleteAsset(
+  host: LocalFolderHost,
+  path: string,
+  query: '' | '?permanent=true' = '',
+): Promise<Response> {
   const assetId = await fileIdAt(host, 'asset', path);
-  return fetch(`${host.url}/v1/brains/local/assets/${encodeURIComponent(assetId)}`, {
+  return fetch(`${host.url}/v1/brains/local/assets/${encodeURIComponent(assetId)}${query}`, {
     method: 'DELETE',
     headers: { 'openknowledge-connection-type': 'cli' },
   });
@@ -207,13 +211,18 @@ test('while the folder is on another branch, attachment upload and delete and a 
     },
   });
 
-  const deleted = await deleteAsset(host, 'media/logo.png');
-  expect(deleted.status).toBe(409);
-  expect(await deleted.json()).toMatchObject({
-    code: 'GIT_OPERATION_IN_PROGRESS',
-    message: `Folder sync is paused. Deleting an attachment ${PAUSED}`,
-    data: { committed: false },
-  });
+  for (const query of ['', '?permanent=true'] as const) {
+    const deleted = await deleteAsset(host, 'media/logo.png', query);
+    expect({ query, status: deleted.status, body: await deleted.json() }).toMatchObject({
+      query,
+      status: 409,
+      body: {
+        code: 'GIT_OPERATION_IN_PROGRESS',
+        message: `Folder sync is paused. Deleting an attachment ${PAUSED}`,
+        data: { committed: false },
+      },
+    });
+  }
 
   const held = await fetch(`${host.url}/v1/brains/local/settings`, {
     headers: { 'openknowledge-connection-type': 'cli' },
@@ -373,12 +382,15 @@ test('a checkout that lands after the entry check still stops an attachment uplo
     problem: { title: expect.stringContaining("Adding an attachment isn't available.") },
   });
 
-  entryCheckPassed();
-  const deleted = await deleteAsset(host, 'media/logo.png');
-  expect(deleted.status).toBe(409);
-  expect(await deleted.json()).toMatchObject({
-    message: `Folder sync is paused. Deleting an attachment ${PAUSED}`,
-  });
+  for (const query of ['', '?permanent=true'] as const) {
+    entryCheckPassed();
+    const deleted = await deleteAsset(host, 'media/logo.png', query);
+    expect({ query, status: deleted.status, body: await deleted.json() }).toMatchObject({
+      query,
+      status: 409,
+      body: { message: `Folder sync is paused. Deleting an attachment ${PAUSED}` },
+    });
+  }
 
   expect(await folderBytes(folder)).toEqual(before);
   await switchTo(host, folder, 'main', false);

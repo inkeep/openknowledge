@@ -679,6 +679,8 @@ export async function loadHostControl(
         reportReadFailure: onReadFailure !== undefined,
       });
     let owner = await inspect(false);
+    if (owner.kind === 'unverified' && owner.category === 'control-failure')
+      owner = await inspect(false);
     if (owner.kind === 'read-failure')
       return onReadFailure ? onReadFailure(owner.message) : 'not-running';
     if (owner.kind === 'too-new') return 'too-new';
@@ -697,10 +699,12 @@ export async function loadHostControl(
     } catch (error) {
       if (error instanceof server.ControlError && error.code === 'ending')
         return stopping(owner.discovery.pid);
-      if (draining && error instanceof server.ControlError) {
-        const again = await inspect(true);
-        if (again.kind !== 'owner') return stopping(owner.discovery.pid);
-        again.control.close();
+      if (readsWhileEnding && error instanceof server.ControlError) {
+        const again = await inspect(draining);
+        if (again.kind === 'none') return 'not-running';
+        if (again.kind === 'owner') again.control.close();
+        else if (again.kind === 'stopping') return stopping(again.pid);
+        else if (draining) return stopping(owner.discovery.pid);
       }
       throw error;
     } finally {
