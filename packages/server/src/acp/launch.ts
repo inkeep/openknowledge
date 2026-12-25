@@ -885,6 +885,7 @@ async function probeNpmPackage(
   descriptor: string,
   cmd: string,
   exemptions: ReleaseAgeExemptions,
+  log: PinoLogger,
 ): Promise<{ code: number | null; stdout: string; detail: string }> {
   const child = spawnAcpAgent({
     ...launch,
@@ -908,8 +909,17 @@ async function probeNpmPackage(
     failure = { message, installReason };
     void terminateAgentTree(child, { graceMs: 100 });
   };
-  const timer = setTimeout(() => stop('npm package acquisition timed out.', 'timed-out'), 30_000);
-  timer.unref();
+  let cache: Promise<NpmCacheLookup> | undefined;
+  const endBound = boundDownload(child, descriptor, log, {
+    step: 'download',
+    pollMs: NPM_PACKAGE_PROBE_PROGRESS_POLL_MS,
+    observe: async () => {
+      cache ??= npmCacheRoot(launch);
+      return npmDownloadProgress(await cache);
+    },
+    silenceMs: NPM_PACKAGE_PROBE_SILENCE_MS,
+    onStop: (stopped) => stop(outlastedBound(`Downloading ${descriptor}`, stopped), 'timed-out'),
+  });
   child.stdout?.setEncoding('utf8');
   child.stderr?.setEncoding('utf8');
   child.stdout?.on('data', (chunk: string) => {
@@ -943,7 +953,7 @@ async function probeNpmPackage(
       });
     return { code, stdout, detail };
   } finally {
-    clearTimeout(timer);
+    endBound();
     await terminateAgentTree(child, { graceMs: 100 });
   }
 }
@@ -1313,10 +1323,7 @@ async function installNpmPackage(
   const detail = `${stderr}${spawnFailure ?? ''}`.trim() || (signal ?? `exit code ${code}`);
   if (stopped !== null) {
     const cleanup = await removeStoppedNpxInstall(npxEntry, acquired, log);
-    const stop =
-      stopped === 'stalled'
-        ? `Installing ${acquired} made no progress for ${NPM_PACKAGE_INSTALL_STALL_MS / 60_000} minutes.`
-        : `Installing ${acquired} did not finish within ${NPM_PACKAGE_INSTALL_CEILING_MS / 60_000} minutes.`;
+    const stop = outlastedBound(`Installing ${acquired}`, stopped);
     throw new AgentLaunchError('install-failed', `${stop}${leftoverNpxEntryNote(cleanup)}`, {
       machineDetail: detail,
       installReason: 'timed-out',
@@ -1936,6 +1943,13 @@ function npmCacheRoot(launch: ResolvedLaunch): Promise<NpmCacheLookup> {
   return lookup;
 }
 
+function unlocatedNpmCacheReason({
+  reason,
+  npmOutput,
+}: Extract<NpmCacheLookup, { located: false }>): string {
+  return npmOutput === '' ? reason : `${reason}: ${npmOutput}`;
+}
+
 async function launchNpmCacheDir(
   launch: ResolvedLaunch,
   spec: string,
@@ -1948,7 +1962,7 @@ async function launchNpmCacheDir(
   if (failedLaunchNpmCacheLookups.has(key)) return null;
   const cache = await npmCacheRoot(launch);
   if (cache.located) return cache.dir;
-  const reason = cache.npmOutput === '' ? cache.reason : `${cache.reason}: ${cache.npmOutput}`;
+  const reason = unlocatedNpmCacheReason(cache);
   if (!rememberFailure) {
     log.warn(
       { package: spec, reason },
@@ -2182,27 +2196,65 @@ async function treeBytes(dir: string, isRoot: boolean): Promise<number> {
   return total;
 }
 
-type NpxEntryObservation =
+type TreeObservation =
   | { state: 'present'; bytes: number }
   | { state: 'absent' }
   | { state: 'unreadable'; reason: string };
 
-async function observeNpxEntry(entry: string): Promise<NpxEntryObservation> {
+async function observeTree(dir: string): Promise<TreeObservation> {
   try {
-    return { state: 'present', bytes: await treeBytes(entry, true) };
+    return { state: 'present', bytes: await treeBytes(dir, true) };
   } catch (err) {
     if (isMissingPath(err)) return { state: 'absent' };
     return { state: 'unreadable', reason: err instanceof Error ? err.message : String(err) };
   }
 }
 
-type InstallStop = 'stalled' | 'ceiling';
+type DownloadProgress = { bytes: number } | { unobservable: string };
+
+async function npxEntryProgress(dir: string): Promise<DownloadProgress> {
+  const entry = await observeTree(dir);
+  switch (entry.state) {
+    case 'present':
+      return { bytes: entry.bytes };
+    case 'absent':
+      return { unobservable: 'the npx cache entry does not exist' };
+    case 'unreadable':
+      return { unobservable: `the npx cache entry could not be read: ${entry.reason}` };
+  }
+}
+
+async function npmDownloadProgress(cache: NpmCacheLookup): Promise<DownloadProgress> {
+  if (!cache.located) {
+    return {
+      unobservable: `the npm cache could not be located: ${unlocatedNpmCacheReason(cache)}`,
+    };
+  }
+  const downloading = await observeTree(join(cache.dir, '_cacache', 'tmp'));
+  switch (downloading.state) {
+    case 'present':
+      return { bytes: downloading.bytes };
+    case 'absent':
+      return { bytes: 0 };
+    case 'unreadable':
+      return { unobservable: `the npm cache could not be read: ${downloading.reason}` };
+  }
+}
+
+type DownloadStop = { reason: 'stalled' | 'ceiling'; limitMs: number };
+
+function outlastedBound(work: string, { reason, limitMs }: DownloadStop): string {
+  const limit = limitMs < 60_000 ? `${limitMs / 1000} seconds` : `${limitMs / 60_000} minutes`;
+  return reason === 'stalled'
+    ? `${work} made no progress for ${limit}.`
+    : `${work} did not finish within ${limit}.`;
+}
 
 interface InstallExit {
   code: number | null;
   signal: NodeJS.Signals | null;
   spawnFailure: string | undefined;
-  stopped: InstallStop | null;
+  stopped: DownloadStop | null;
 }
 
 type DiagnosticStderrCapture = ReturnType<typeof createDiagnosticStderrCapture>;
@@ -2211,6 +2263,91 @@ export const NPM_PACKAGE_INSTALL_STALL_MS = 10 * 60 * 1000;
 export const NPM_PACKAGE_INSTALL_CEILING_MS = 30 * 60 * 1000;
 export const NPM_PACKAGE_INSTALL_PROGRESS_POLL_MS = 60 * 1000;
 const NPM_PACKAGE_INSTALL_STOP_GRACE_MS = 5_000;
+export const NPM_PACKAGE_PROBE_SILENCE_MS = 30_000;
+export const NPM_PACKAGE_PROBE_PROGRESS_POLL_MS = 5_000;
+
+type DownloadBound = {
+  step: 'download' | 'install';
+  pollMs: number;
+  observe: (() => Promise<DownloadProgress>) | { unobservable: string };
+  silenceMs?: number;
+  onStop: (stopped: DownloadStop) => void;
+};
+
+function boundDownload(
+  child: ChildProcess,
+  acquired: string,
+  log: PinoLogger,
+  { step, pollMs, observe, silenceMs = NPM_PACKAGE_INSTALL_STALL_MS, onStop }: DownloadBound,
+): () => void {
+  let ended = false;
+  let pollTimer: NodeJS.Timeout | undefined;
+  let limitMs = silenceMs;
+  let lastBytes: number | null = null;
+  let unchangedMs = 0;
+  let unobservable: string | undefined;
+  const end = (): void => {
+    ended = true;
+    clearTimeout(pollTimer);
+    clearTimeout(ceilingTimer);
+  };
+  const stop = (stopped: DownloadStop): void => {
+    end();
+    log.warn(
+      {
+        package: acquired,
+        [`${step}Pid`]: child.pid,
+        ...stopped,
+        ...(lastBytes === null ? { unobservable } : {}),
+      },
+      `[acp-launch] stopping an agent package ${step} that outlasted its bound`,
+    );
+    onStop(stopped);
+  };
+  const noteUnobservable = (reason: string): void => {
+    if (unobservable === undefined) {
+      log.warn(
+        { package: acquired, reason, ceilingMs: NPM_PACKAGE_INSTALL_CEILING_MS },
+        `[acp-launch] cannot observe agent package ${step} progress; only the ceiling stops it while that lasts`,
+      );
+    }
+    unobservable = reason;
+    lastBytes = null;
+    unchangedMs = 0;
+  };
+  const noteBytes = (bytes: number): void => {
+    if (bytes === lastBytes) {
+      unchangedMs += pollMs;
+      return;
+    }
+    if (lastBytes !== null) limitMs = NPM_PACKAGE_INSTALL_STALL_MS;
+    lastBytes = bytes;
+    unchangedMs = 0;
+  };
+  const armPoll = (look: () => Promise<DownloadProgress>): void => {
+    pollTimer = setTimeout(async () => {
+      const progress = await look();
+      if (ended) return;
+      log.debug(
+        { package: acquired, ...progress },
+        `[acp-launch] observed the agent package ${step}`,
+      );
+      if ('unobservable' in progress) noteUnobservable(progress.unobservable);
+      else noteBytes(progress.bytes);
+      if (unchangedMs >= limitMs) stop({ reason: 'stalled', limitMs });
+      else armPoll(look);
+    }, pollMs);
+    pollTimer.unref();
+  };
+  if (typeof observe === 'function') armPoll(observe);
+  else noteUnobservable(observe.unobservable);
+  const ceilingTimer = setTimeout(
+    () => stop({ reason: 'ceiling', limitMs: NPM_PACKAGE_INSTALL_CEILING_MS }),
+    NPM_PACKAGE_INSTALL_CEILING_MS,
+  );
+  ceilingTimer.unref();
+  return end;
+}
 
 function awaitInstallExit(
   child: ChildProcess,
@@ -2219,87 +2356,27 @@ function awaitInstallExit(
   npxEntry: NpxInstallDirLookup,
 ): Promise<InstallExit> {
   let spawnFailure: string | undefined;
-  let stopped: InstallStop | null = null;
+  let stopped: DownloadStop | null = null;
   child.once('spawn', () => {
     log.info({ package: acquired, installPid: child.pid }, '[acp-launch] installing agent package');
   });
   child.once('error', (err) => {
     spawnFailure = err.message;
   });
-  let closed = false;
-  let pollTimer: NodeJS.Timeout | undefined;
-  const stop = (reason: InstallStop): void => {
-    stopped = reason;
-    clearTimeout(pollTimer);
-    clearTimeout(ceilingTimer);
-    log.warn(
-      {
-        package: acquired,
-        installPid: child.pid,
-        reason,
-        stallMs: NPM_PACKAGE_INSTALL_STALL_MS,
-        ceilingMs: NPM_PACKAGE_INSTALL_CEILING_MS,
-      },
-      '[acp-launch] stopping an agent package install that outlasted its bound',
-    );
-    void terminateAgentTree(child, { graceMs: NPM_PACKAGE_INSTALL_STOP_GRACE_MS });
-  };
-  let unobservableReported = false;
-  const reportUnobservable = (reason: string): void => {
-    if (unobservableReported) return;
-    unobservableReported = true;
-    log.warn(
-      { package: acquired, reason, ceilingMs: NPM_PACKAGE_INSTALL_CEILING_MS },
-      '[acp-launch] cannot observe agent package install progress; only the ceiling stops it while that lasts',
-    );
-  };
-  let lastBytes: number | null = null;
-  let unchangedMs = 0;
-  const pollProgress = async (entry: string): Promise<void> => {
-    const observation = await observeNpxEntry(entry);
-    if (closed || stopped !== null) return;
-    log.debug(
-      {
-        package: acquired,
-        state: observation.state,
-        bytes: observation.state === 'present' ? observation.bytes : null,
-      },
-      '[acp-launch] observed the agent package install npx cache entry',
-    );
-    if (observation.state === 'present') {
-      if (lastBytes === observation.bytes) unchangedMs += NPM_PACKAGE_INSTALL_PROGRESS_POLL_MS;
-      else {
-        lastBytes = observation.bytes;
-        unchangedMs = 0;
-      }
-      if (unchangedMs >= NPM_PACKAGE_INSTALL_STALL_MS) {
-        stop('stalled');
-        return;
-      }
-    } else {
-      lastBytes = null;
-      unchangedMs = 0;
-      reportUnobservable(
-        observation.state === 'absent'
-          ? 'the npx cache entry does not exist'
-          : `the npx cache entry could not be read: ${observation.reason}`,
-      );
-    }
-    armPoll(entry);
-  };
-  const armPoll = (entry: string): void => {
-    pollTimer = setTimeout(() => void pollProgress(entry), NPM_PACKAGE_INSTALL_PROGRESS_POLL_MS);
-    pollTimer.unref();
-  };
-  if (npxEntry.located) armPoll(npxEntry.dir);
-  else reportUnobservable(`the npx cache entry could not be located: ${npxEntry.reason}`);
-  const ceilingTimer = setTimeout(() => stop('ceiling'), NPM_PACKAGE_INSTALL_CEILING_MS);
-  ceilingTimer.unref();
+  const endBound = boundDownload(child, acquired, log, {
+    step: 'install',
+    pollMs: NPM_PACKAGE_INSTALL_PROGRESS_POLL_MS,
+    observe: npxEntry.located
+      ? () => npxEntryProgress(npxEntry.dir)
+      : { unobservable: `the npx cache entry could not be located: ${npxEntry.reason}` },
+    onStop: (bound) => {
+      stopped = bound;
+      void terminateAgentTree(child, { graceMs: NPM_PACKAGE_INSTALL_STOP_GRACE_MS });
+    },
+  });
   return new Promise((resolvePromise) =>
     child.once('close', (code, signal) => {
-      closed = true;
-      clearTimeout(pollTimer);
-      clearTimeout(ceilingTimer);
+      endBound();
       resolvePromise({ code, signal, spawnFailure, stopped });
     }),
   );
@@ -2475,12 +2552,12 @@ async function acquireNpmPackageUncached(
   }
   acquisition?.onAcquiring?.();
   const probeStartedAt = Date.now();
-  let result = await probeNpmPackage(launch, descriptor, npm, exemptions);
+  let result = await probeNpmPackage(launch, descriptor, npm, exemptions, log);
   let bounded = false;
   if (result.code !== 0 && datedNpmRefusal(result.detail)) {
     bounded = true;
     descriptor = `${name}@0.0.0 - ${ceiling}`;
-    result = await probeNpmPackage(launch, descriptor, npm, exemptions);
+    result = await probeNpmPackage(launch, descriptor, npm, exemptions, log);
   }
   if (result.code !== 0) {
     const policy = bounded && /\b(?:ETARGET|ENOVERSIONS)\b/.test(result.detail);

@@ -484,6 +484,7 @@ interface LaunchTicket {
   readonly prepared: PreparedLaunch;
   readonly cloudMcpCheck: Promise<CloudMcpCheck> | null;
   replyBy: number | null;
+  installing: boolean;
   timedOut: boolean;
 }
 
@@ -2894,6 +2895,7 @@ export class AcpThreadManager {
     runtimeKind: ManagedRuntimeKind,
   ): Promise<ManagedRuntime> {
     this.transition(record, 'acquire');
+    ticket.installing = true;
     let lastProgressAt = 0;
     return ensureManagedRuntime(runtimeKind, this.opts.log, {
       root: this.opts.runtimeInstall?.root,
@@ -2913,6 +2915,8 @@ export class AcpThreadManager {
           ts: now,
         });
       },
+    }).finally(() => {
+      ticket.installing = false;
     });
   }
 
@@ -7117,6 +7121,7 @@ function beginLaunch(
     prepared,
     cloudMcpCheck,
     replyBy,
+    installing: false,
     timedOut: false,
   };
   t.launchTicket = ticket;

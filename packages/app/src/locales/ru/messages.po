@@ -15723,6 +15723,9 @@ msgstr "Не удалось проверить репозитории Git в э�
 msgid "The Git repositories or branches in the folder changed."
 msgstr "Репозитории Git или ветки в папке изменились."
 
+msgid "The installation continues in the background."
+msgstr "Установка продолжается в фоновом режиме."
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "Интерфейс остался на прежнем языке. Проверьте соединение и перезагрузите страницу, чтобы повторить попытку."
 

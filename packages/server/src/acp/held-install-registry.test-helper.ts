@@ -16,6 +16,7 @@ export type HeldInstallRegistry = {
   uvxPackage: string;
   binaryTarget: RegistryBinaryTarget;
   requested: (artifact: HeldArtifact) => number;
+  sendPart: (artifact: HeldArtifact) => void;
   release: (artifact: HeldArtifact) => void;
   rearm: (artifact: HeldArtifact) => void;
   answerNotFound: (artifact: HeldArtifact) => void;
@@ -25,6 +26,7 @@ export type HeldInstallRegistry = {
 const AGENT_NAME = 'ok-held-install-agent';
 const DEPENDENCY_NAME = 'ok-held-install-dependency';
 const VERSION = '1.0.0';
+const PART_BYTES = 16;
 const PUBLISHED = '2020-01-01T00:00:00.000Z';
 const WHEEL_FILE = `ok_held_install_agent-${VERSION}-py3-none-any.whl`;
 
@@ -202,6 +204,7 @@ export async function withHeldInstallRegistry(
         released: boolean;
         notFound: boolean;
         corrupted: boolean;
+        sendPart: () => void;
         open: () => void;
         opened: Promise<void>;
       }
@@ -212,6 +215,9 @@ export async function withHeldInstallRegistry(
         released: false,
         notFound: false,
         corrupted: false,
+        sendPart: () => {
+          throw new Error(`${artifact} was not requested`);
+        },
         ...gate(),
       });
     }
@@ -242,12 +248,22 @@ export async function withHeldInstallRegistry(
           res.end();
           return;
         }
-        void entry.opened.then(() =>
-          send(
-            entry.corrupted ? Buffer.from(bytes.map((byte) => byte ^ 0xff)) : bytes,
-            contentType,
-          ),
-        );
+        let sent = 0;
+        entry.sendPart = () => {
+          if (sent === 0)
+            res.writeHead(200, { 'content-type': contentType, 'content-length': bytes.length });
+          if (sent + PART_BYTES >= bytes.length) throw new Error(`${artifact} has no part left`);
+          res.write(bytes.subarray(sent, sent + PART_BYTES));
+          sent += PART_BYTES;
+        };
+        void entry.opened.then(() => {
+          if (sent > 0) res.end(bytes.subarray(sent));
+          else
+            send(
+              entry.corrupted ? Buffer.from(bytes.map((byte) => byte ^ 0xff)) : bytes,
+              contentType,
+            );
+        });
       };
       if (path === `/${AGENT_NAME}`) {
         send(
@@ -322,6 +338,7 @@ export async function withHeldInstallRegistry(
           cmd: './agent/bin/agent',
         },
         requested: (artifact) => heldEntry(artifact).count,
+        sendPart: (artifact) => heldEntry(artifact).sendPart(),
         release,
         rearm: (artifact) => {
           const entry = heldEntry(artifact);

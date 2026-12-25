@@ -15721,6 +15721,9 @@ msgstr "इस फ़ोल्डर की Git रिपॉज़िटरी �
 msgid "The Git repositories or branches in the folder changed."
 msgstr "फ़ोल्डर की Git रिपॉज़िटरी या ब्रांच बदल गईं।"
 
+msgid "The installation continues in the background."
+msgstr "इंस्टॉलेशन बैकग्राउंड में जारी है।"
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "इंटरफ़ेस अब भी उसी भाषा में है जिसे आप पढ़ रहे थे। अपना कनेक्शन जाँचें, फिर दोबारा कोशिश करने के लिए फिर से लोड करें।"
 

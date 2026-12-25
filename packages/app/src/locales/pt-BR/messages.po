@@ -15721,6 +15721,9 @@ msgstr "Não foi possível verificar os repositórios Git desta pasta."
 msgid "The Git repositories or branches in the folder changed."
 msgstr "Os repositórios ou ramos Git da pasta mudaram."
 
+msgid "The installation continues in the background."
+msgstr "A instalação continua em segundo plano."
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "A interface continua no idioma que você estava lendo. Verifique sua conexão e recarregue para tentar de novo."
 

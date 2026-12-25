@@ -48,6 +48,8 @@ import type { AgentBrainCli, HarnessManagedMcpEntryHit } from './thread-manager.
 import { ThreadOpError } from './thread-op-error.ts';
 
 const PRE_LAUNCH_WINDOW_SPENT_MESSAGE = 'this attempt ran out of time before the agent started';
+const INSTALL_STILL_RUNNING_MESSAGE =
+  'The installation continues in the background. Try again in a moment.';
 const NPX_CACHE_CLEAR_COOLDOWN_MS = 5 * 60 * 1000;
 
 export type AcquisitionPolicy = 'reuse' | 'retry-remembered-install-failure' | 'reacquire';
@@ -90,6 +92,7 @@ export interface StartTicket {
   readonly openTimeline: OpenTimeline;
   readonly prepared: PreparedLaunch;
   replyBy: number | null;
+  installing: boolean;
 }
 
 export interface StartingChat<Ticket extends StartTicket> {
@@ -281,7 +284,7 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
         chats.emitInfo(chat);
       }
       try {
-        launch = await this.withinPreLaunchWindow(chat, ticket, () =>
+        const resolveLaunch = () =>
           ticket.prepared.launch(
             this.preparation(chat, ticket, consentBudgetMs, recheckedInterpreters, {
               reacquire: acquisition === 'reacquire',
@@ -301,6 +304,7 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
                 return decision === 'granted' && isCurrent(chat, ticket);
               },
               onAcquiring: () => {
+                ticket.installing = true;
                 if (isCurrent(chat, ticket)) chats.transition(chat, 'acquire');
               },
               onResolved: ({ acquired, outcome, source, elapsedMs, waitedMs }) => {
@@ -317,8 +321,10 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
                   '[acp-threads] agent package acquired',
                 );
               },
-              onInstallWaited: (elapsedMs) =>
-                ticket.openTimeline.ended('packageInstall', elapsedMs),
+              onInstallWaited: (elapsedMs) => {
+                ticket.installing = false;
+                ticket.openTimeline.ended('packageInstall', elapsedMs);
+              },
               onNpmCacheLookup: (elapsedMs) => ticket.openTimeline.ended('npmCache', elapsedMs),
               onLaunchingInstalledVersion: (version) => {
                 if (!isCurrent(chat, ticket)) return;
@@ -327,7 +333,9 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
               },
             }),
             manifest,
-          ),
+          );
+        launch = await this.withinPreLaunchWindow(chat, ticket, resolveLaunch, () =>
+          ticket.installing ? installStillRunning() : preLaunchWindowSpent(),
         );
       } catch (err) {
         if (
@@ -400,7 +408,7 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
     this.ensureOpen(chat, ticket);
     if (ticket.replyBy !== null && ticket.replyBy - performance.now() <= 0) {
       chats.abandonTimedOutLaunch(chat, ticket);
-      throw new ThreadOpError('spawn-failed', PRE_LAUNCH_WINDOW_SPENT_MESSAGE);
+      throw preLaunchWindowSpent();
     }
     chats.transition(chat, 'launch');
     const session = chats.sessionInputs(chat, ticket);
@@ -552,15 +560,20 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
     };
   }
 
-  private withinPreLaunchWindow<T>(chat: Chat, ticket: Ticket, work: () => Promise<T>): Promise<T> {
+  private withinPreLaunchWindow<T>(
+    chat: Chat,
+    ticket: Ticket,
+    work: () => Promise<T>,
+    spentDuringWork: () => ThreadOpError = preLaunchWindowSpent,
+  ): Promise<T> {
     if (ticket.replyBy === null) return work();
     const remainingMs = ticket.replyBy - performance.now();
-    const expired = () => {
+    const abandon = (reason: ThreadOpError): ThreadOpError => {
       this.chats.abandonTimedOutLaunch(chat, ticket);
-      return new ThreadOpError('spawn-failed', PRE_LAUNCH_WINDOW_SPENT_MESSAGE);
+      return reason;
     };
-    if (remainingMs <= 0) return Promise.reject(expired());
-    return settleWithin(work(), remainingMs, expired);
+    if (remainingMs <= 0) return Promise.reject(abandon(preLaunchWindowSpent()));
+    return settleWithin(work(), remainingMs, () => abandon(spentDuringWork()));
   }
 
   private async discardRefusedNpxLaunch(
@@ -653,6 +666,16 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
     }
     return 'removed';
   }
+}
+
+function preLaunchWindowSpent(): ThreadOpError {
+  return new ThreadOpError('spawn-failed', PRE_LAUNCH_WINDOW_SPENT_MESSAGE);
+}
+
+function installStillRunning(): ThreadOpError {
+  return new ThreadOpError('install-failed', INSTALL_STILL_RUNNING_MESSAGE, {
+    installReason: 'still-installing',
+  });
 }
 
 export function preLaunchBudgetMs(ticket: StartTicket, fallbackMs: number): number {

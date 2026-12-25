@@ -19,6 +19,7 @@ export function threadInstallFailureCopy(
     case 'not-approved':
       return t`${agentName} didn't start because running it without a published checksum wasn't approved. Try again to be asked again.`;
     case 'timed-out':
+    case 'still-installing':
       return t`Installing ${agentName} took too long. Try again.`;
     case 'checksum-mismatch':
       return t`${agentName} wasn't installed because its download was damaged or didn't match the published file. Try again, or wait for a new version if it keeps failing.`;
@@ -46,7 +47,9 @@ export function threadInstallFailureHeadline(
     : null;
 }
 
-export function sessionSetupExplanation(failure: ThreadFailureDetail | null): string | null {
+export function startFailureExplanation(failure: ThreadFailureDetail | null): string | null {
+  if (failure?.reason === 'connect' && failure.installReason === 'still-installing')
+    return t`The installation continues in the background.`;
   if (failure?.reason !== 'session-setup') return null;
   switch (failure.explanation) {
     case 'windows-runtime-omitted':

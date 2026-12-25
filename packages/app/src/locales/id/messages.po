@@ -15721,6 +15721,9 @@ msgstr "Repositori Git di folder ini tidak dapat diperiksa."
 msgid "The Git repositories or branches in the folder changed."
 msgstr "Repositori Git atau cabang di folder berubah."
 
+msgid "The installation continues in the background."
+msgstr "Pemasangan berlanjut di latar belakang."
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "Antarmuka masih dalam bahasa yang tadi Anda baca. Periksa koneksi Anda, lalu muat ulang untuk mencoba lagi."
 

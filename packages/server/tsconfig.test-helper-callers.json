@@ -6,6 +6,7 @@
     "src/acp/claude-runtime-retry.windows.test.ts",
     "src/acp/launch-package-acquisition.test.ts",
     "src/acp/launch.test.ts",
+    "src/acp/managed-runtime-flow.integration.test.ts",
     "src/acp/npx-install-teardown.integration.test.ts",
     "src/acp/superseded-launch.integration.test.ts",
     "src/acp/unclaimed-agent.integration.test.ts",

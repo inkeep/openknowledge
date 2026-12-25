@@ -32,6 +32,7 @@ const HELD_PROBE_GIVE_UP_MS = 10_000;
 import { ZipFile } from 'yazl';
 import type { AgentSessionManager } from '../agent-sessions.ts';
 import { getLogger } from '../logger.ts';
+import { waitWithinTestBudget } from '../wait-within-test-budget.test-helper.ts';
 import { withLocalAcquisitionRegistry } from './acquisition-contract.test-helper.ts';
 import { MINIMUM_NPX_NODE_MAJOR } from './launch.ts';
 import { LaunchPreparation } from './launch-preparation.ts';
@@ -127,7 +128,7 @@ async function packSelectedRuntime(
     }
     zip.end();
     const chunks: Buffer[] = [];
-    for await (const chunk of zip.outputStream) chunks.push(chunk);
+    for await (const chunk of zip.outputStream) chunks.push(chunk as Buffer);
     bytes = Buffer.concat(chunks);
   } else {
     const tarPath = join(home, 'runtime.tar.gz');
@@ -148,6 +149,7 @@ function makeManager(opts: {
   fetchImpl: typeof fetch;
   resolveLoginShellPath?: () => Promise<string | null>;
   downloadTiming?: { stallTimeoutMs?: number; retryDelayMs?: number };
+  retryReplyWithinMs?: number;
 }): AcpThreadManager {
   const manager = new AcpThreadManager({
     attachmentSources: 'project',
@@ -165,6 +167,7 @@ function makeManager(opts: {
       downloadTiming: opts.downloadTiming,
     },
     resolveLoginShellPath: opts.resolveLoginShellPath ?? (async () => null),
+    retryReplyWithinMs: opts.retryReplyWithinMs,
     log,
   });
   managers.push(manager);
@@ -1244,6 +1247,85 @@ describe('interpreter health probe', () => {
       'the retry to notice the interpreter broke',
     );
   }, 30_000);
+
+  test.each([
+    {
+      moment: 'its runtime still downloads',
+      held: 'download',
+      answer: 'The installation continues in the background. Try again in a moment.',
+    },
+    {
+      moment: 'its downloaded runtime is checked',
+      held: 'check',
+      answer: 'this attempt ran out of time before the agent started',
+    },
+  ] as const)(
+    'a retry that runs out of time while $moment answers "$answer"',
+    async ({ held, answer }) => {
+      const contentDir = tmp();
+      const windowMs = INTERPRETER_PROBE_TIMEOUT_MS - 1_000;
+      const probeStarted = join(contentDir, 'probe-started');
+      const { bytes, sha } = fakeNodeTarball(
+        contentDir,
+        `#!/bin/sh\n: > '${probeStarted}'\nn=0\nwhile [ -e '${probeStarted}' ] && [ $n -lt 600 ]; do n=$((n+1)); /bin/sleep 0.05; done\n`,
+      );
+      const answerFetch = fakeNodeFetch(bytes, sha);
+      let download: ReadableStreamDefaultController<Uint8Array> | undefined;
+      const manager = makeManager({
+        contentDir,
+        localDir: tmp(),
+        runtimeRoot: tmp(),
+        fetchImpl: async (url, init) => {
+          const response = await answerFetch(url, init);
+          if (held === 'check' || String(url).includes('agentclientprotocol')) return response;
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              download = controller;
+            },
+          });
+          return new Response(body, { headers: response.headers });
+        },
+        retryReplyWithinMs: windowMs,
+      });
+      const events: ThreadEvent[] = [];
+      const { threadId } = await manager.createThread({
+        agent: { source: 'registry', id: 'npxagent' },
+      });
+      await collect(manager, threadId, events);
+      const answerOffer = async (kind: 'granted' | 'declined', since = 0): Promise<void> => {
+        const offer = () => findConsentRequest(events.slice(since));
+        await waitWithinTestBudget('the runtime offer', () => offer() !== undefined, {
+          timeoutMs: 10_000,
+        });
+        manager.respondRuntimeConsent(threadId, String(offer()?.requestId), { kind });
+      };
+      await answerOffer('declined');
+      await waitFor(() => manager.getInfo(threadId)?.status === 'error', 10_000, 'the decline');
+
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const shownBefore = events.length;
+        const retried = manager.retryThread(threadId).then(
+          () => null,
+          (err: unknown) => err,
+        );
+        await answerOffer('granted', shownBefore);
+        await waitWithinTestBudget(
+          `the runtime ${held}`,
+          () => (held === 'check' ? existsSync(probeStarted) : download !== undefined),
+          { timeoutMs: 20_000 },
+        );
+        expect(manager.getInfo(threadId)?.status).toBe('installing');
+        await vi.advanceTimersByTimeAsync(windowMs);
+        expect(await retried).toMatchObject({ message: answer });
+      } finally {
+        vi.useRealTimers();
+        rmSync(probeStarted, { force: true });
+        download?.error(new Error('the test is over'));
+      }
+    },
+    60_000,
+  );
 
   test('Retry gives the runtime offer the budget the caller is waiting on', async () => {
     const contentDir = tmp();

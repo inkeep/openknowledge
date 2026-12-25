@@ -15721,6 +15721,9 @@ msgstr "이 폴더의 Git 저장소를 확인할 수 없습니다."
 msgid "The Git repositories or branches in the folder changed."
 msgstr "폴더의 Git 저장소나 브랜치가 변경되었습니다."
 
+msgid "The installation continues in the background."
+msgstr "설치는 백그라운드에서 계속됩니다."
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "인터페이스가 아직 읽고 있던 언어로 표시됩니다. 연결을 확인한 다음 다시 로드하여 시도하세요."
 

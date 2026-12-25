@@ -185,6 +185,7 @@ function startHost({
       openTimeline: new OpenTimeline(() => performance.now()),
       prepared,
       replyBy: null,
+      installing: false,
     };
     const chat: Chat = {
       info: {

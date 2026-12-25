@@ -1,7 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs';
 import { delimiter, join } from 'node:path';
 import type {
   ThreadEvent,
+  ThreadInfo,
   ThreadServerFrame,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -12,7 +21,11 @@ import {
   type HeldInstallRegistry,
   withHeldInstallRegistry,
 } from './held-install-registry.test-helper.ts';
-import { NPM_PACKAGE_INSTALL_CEILING_MS, NPM_PACKAGE_INSTALL_PROGRESS_POLL_MS } from './launch.ts';
+import {
+  NPM_PACKAGE_INSTALL_CEILING_MS,
+  NPM_PACKAGE_INSTALL_PROGRESS_POLL_MS,
+  NPM_PACKAGE_PROBE_PROGRESS_POLL_MS,
+} from './launch.ts';
 import {
   descendantsOf,
   entryOutcome,
@@ -21,6 +34,7 @@ import {
   processEnded,
 } from './npx-cache-entry.test-helper.ts';
 import {
+  DOWNLOAD_OBSERVED_MESSAGE,
   INSTALL_OBSERVED_MESSAGE,
   INSTALL_STOPPING_MESSAGE,
   InstallProgressLog,
@@ -352,3 +366,161 @@ describe.skipIf(process.platform === 'win32')('an npx install that outlasts its 
     });
   }, 240_000);
 });
+
+describe.skipIf(process.platform === 'win32')(
+  'an agent download that outlasts the time the app waits for an answer',
+  () => {
+    const until = (
+      manager: AcpThreadManager,
+      threadId: string,
+      wanted: ThreadInfo['status'],
+    ): Promise<void> =>
+      waitWithinTestBudget(
+        `the chat to be ${wanted}`,
+        () => manager.getInfo(threadId)?.status === wanted,
+        WAIT,
+      );
+
+    const failedStart = async (
+      manager: AcpThreadManager,
+      held: HeldInstallRegistry,
+    ): Promise<string> => {
+      held.answerCorrupted('npm-package', true);
+      const { threadId } = await manager.createThread({
+        agent: { source: 'registry', id: REGISTRY_AGENT_ID },
+      });
+      await until(manager, threadId, 'error');
+      held.answerCorrupted('npm-package', false);
+      return threadId;
+    };
+
+    const savedChatWithoutItsAgent = async (
+      manager: AcpThreadManager,
+      held: HeldInstallRegistry,
+    ): Promise<string> => {
+      const { threadId } = await manager.createThread({
+        agent: { source: 'registry', id: REGISTRY_AGENT_ID },
+        prompt: 'hello',
+      });
+      await until(manager, threadId, 'ready');
+      await manager.closeThread(threadId);
+      for (const dir of ['_npx', '_cacache'])
+        rmSync(join(held.home, 'npm-cache', dir), { recursive: true, force: true });
+      return threadId;
+    };
+
+    const downloadedBytes = (held: HeldInstallRegistry): number => {
+      const dir = join(held.home, 'npm-cache', '_cacache', 'tmp');
+      if (!existsSync(dir)) return 0;
+      return readdirSync(dir).reduce((total, file) => total + statSync(join(dir, file)).size, 0);
+    };
+
+    test.each([
+      {
+        way: 'Try again',
+        chat: failedStart,
+        start: (manager: AcpThreadManager, threadId: string) => manager.retryThread(threadId),
+        refusal: 'spawn-failed',
+      },
+      {
+        way: 'a resume',
+        chat: savedChatWithoutItsAgent,
+        start: (manager: AcpThreadManager, threadId: string) => manager.resumeThread(threadId),
+        refusal: 'install-failed',
+      },
+    ])(
+      'reads as an install that takes long after $way, and the next one joins the download and starts the agent',
+      async ({ chat, start, refusal }) => {
+        await withHeldInstallRegistry(async (held) => {
+          const preexisting = new Set(descendantsOf(process.pid));
+          held.release('npm-dependency');
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'performance'],
+            shouldAdvanceTime: true,
+          });
+          onTestFinished(() => {
+            vi.useRealTimers();
+          });
+          const downloadLog = new InstallProgressLog('npx-download-window-test');
+          const manager = heldManager(held, downloadLog);
+          try {
+            const threadId = await chat(manager, held);
+            const events: ThreadEvent[] = [];
+            await manager.subscribe(threadId, 0, (frame: ThreadServerFrame) => {
+              if (frame.op === 'event') events.push(frame.event);
+              else if (frame.op === 'events') events.push(...frame.events);
+            });
+            held.rearm('npm-package');
+            const requestedBefore = held.requested('npm-package');
+
+            const shownBefore = events.length;
+            const failureShown = () =>
+              events.slice(shownBefore).findLast((e) => e.kind === 'status' && e.failure);
+            let answered = false;
+            const first = start(manager, threadId)
+              .then(
+                () => null,
+                (err: unknown) => err,
+              )
+              .finally(() => {
+                answered = true;
+              });
+            await waitWithinTestBudget(
+              'npm to request the agent package',
+              () => held.requested('npm-package') === requestedBefore + 1,
+              WAIT,
+            );
+            while (!answered) {
+              const arrived = downloadedBytes(held);
+              held.sendPart('npm-package');
+              await waitWithinTestBudget(
+                'npm to store the part that arrived',
+                () => downloadedBytes(held) > arrived || answered,
+                WAIT,
+              );
+              const observed = downloadLog.count(DOWNLOAD_OBSERVED_MESSAGE);
+              await vi.advanceTimersByTimeAsync(NPM_PACKAGE_PROBE_PROGRESS_POLL_MS);
+              await waitWithinTestBudget(
+                'the progress check to finish',
+                () => downloadLog.count(DOWNLOAD_OBSERVED_MESSAGE) > observed || answered,
+                WAIT,
+              );
+            }
+            expect(await first).toMatchObject({ code: refusal });
+            await waitWithinTestBudget(
+              'the chat to show why it did not start',
+              () => failureShown() !== undefined,
+              WAIT,
+            );
+            expect(failureShown()).toMatchObject({
+              failure: {
+                reason: 'connect',
+                installReason: 'still-installing',
+                agentMessage:
+                  'The installation continues in the background. Try again in a moment.',
+              },
+            });
+
+            const next = start(manager, threadId);
+            await until(manager, threadId, 'installing');
+            held.release('npm-package');
+            expect(await next).toMatchObject({ status: 'ready' });
+            expect(
+              held.requested('npm-package'),
+              'both tries together downloaded the agent package once',
+            ).toBe(requestedBefore + 1);
+          } finally {
+            held.release('npm-package');
+            await manager.destroy();
+            await waitWithinTestBudget(
+              'every process the test started to exit',
+              () => descendantsOf(process.pid).every((pid) => preexisting.has(pid)),
+              WAIT,
+            );
+          }
+        });
+      },
+      150_000,
+    );
+  },
+);

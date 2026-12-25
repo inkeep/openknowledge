@@ -15721,6 +15721,9 @@ msgstr "اس فولڈر کی Git ریپازٹریز کی جانچ نہیں ہو 
 msgid "The Git repositories or branches in the folder changed."
 msgstr "فولڈر کی Git ریپازٹریز یا برانچیں بدل گئیں۔"
 
+msgid "The installation continues in the background."
+msgstr "انسٹالیشن بیک گراؤنڈ میں جاری ہے۔"
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "انٹرفیس اب بھی اسی زبان میں ہے جو آپ پڑھ رہے تھے۔ اپنا کنکشن دیکھیں، پھر دوبارہ کوشش کے لیے ری لوڈ کریں۔"
 

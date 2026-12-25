@@ -15721,6 +15721,9 @@ msgstr "無法檢查這個資料夾中的 Git 儲存庫。"
 msgid "The Git repositories or branches in the folder changed."
 msgstr "資料夾中的 Git 儲存庫或分支已變更。"
 
+msgid "The installation continues in the background."
+msgstr "安裝仍在背景繼續進行。"
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "介面仍是你先前閱讀的語言。請檢查網路連線，然後重新載入再試一次。"
 

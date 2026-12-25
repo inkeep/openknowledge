@@ -46,6 +46,16 @@ test('an install that failed for a named reason says why, and keeps the raw mess
   expect(notice.textContent).toContain(RAW);
 });
 
+test('an install that continues in the background says so in place of the raw message', async () => {
+  mountThread(echoThread({ status: 'error' }), [installFailure('still-installing')]);
+
+  const notice = await screen.findByTestId('agent-thread-notice');
+  expect(notice.textContent).toContain(
+    'Installing Echo took too long. Try again.The installation continues in the background.',
+  );
+  expect(notice.textContent).not.toContain(RAW);
+});
+
 test('an install reason this app does not know reads as the plain start failure', async () => {
   mountThread(echoThread({ status: 'error' }), [installFailure('a-reason-from-a-newer-server')]);
 
@@ -54,23 +64,35 @@ test('an install reason this app does not know reads as the plain start failure'
   expect(notice.textContent).toContain(RAW);
 });
 
-test('a start that fails to install announces the same reason the notice shows', async () => {
-  const info = echoThread({ status: 'installing' });
-  mountThread(info);
-  await receive({
-    op: 'events',
-    threadId: info.threadId,
-    fromSeq: 0,
-    events: [installFailure('download-failed')],
-  });
-  await receive({ op: 'info', info: { ...info, status: 'error', lastSeq: 0 } });
+test.each([
+  [
+    'download-failed',
+    ["Echo couldn't be downloaded. Check your internet connection and try again."],
+  ],
+  [
+    'still-installing',
+    ['Installing Echo took too long. Try again.', 'The installation continues in the background.'],
+  ],
+] as const)(
+  'a start that fails with %s announces everything the notice says about it',
+  async (installReason, said) => {
+    const info = echoThread({ status: 'installing' });
+    mountThread(info);
+    await receive({
+      op: 'events',
+      threadId: info.threadId,
+      fromSeq: 0,
+      events: [installFailure(installReason)],
+    });
+    await receive({ op: 'info', info: { ...info, status: 'error', lastSeq: 0 } });
 
-  const copy = "Echo couldn't be downloaded. Check your internet connection and try again.";
-  expect((await screen.findByTestId('agent-thread-notice')).textContent).toContain(copy);
-  await waitFor(() =>
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(copy),
-  );
-});
+    const notice = await screen.findByTestId('agent-thread-notice');
+    for (const sentence of said) expect(notice.textContent).toContain(sentence);
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(said.join(' ')),
+    );
+  },
+);
 
 test('a failure reason this app does not know reads as the plain start failure', async () => {
   mountThread(echoThread({ status: 'error' }), [
@@ -254,25 +276,34 @@ test.each([
   expectNoRepairAdvice(notice);
 });
 
-test('a resume that could not install the agent says why, and keeps the raw message', async () => {
-  const info = echoThread({ status: 'exited', archived: true, resumable: true });
-  mountThread(info);
+test.each([
+  [
+    'download-failed',
+    "Echo couldn't be downloaded. Check your internet connection and try again. Could not install echo@1.0.0.",
+  ],
+  [
+    'still-installing',
+    'Installing Echo took too long. Try again. The installation continues in the background.',
+  ],
+] as const)(
+  'a resume that could not install the agent says why: %s',
+  async (installReason, copy) => {
+    const info = echoThread({ status: 'exited', archived: true, resumable: true });
+    mountThread(info);
 
-  await typeDraft(info.threadId, 'carry on');
-  await userEvent.click(screen.getByTestId('agent-thread-send'));
-  const resume = await nextFrame('resume', 1);
-  await receive({
-    op: 'error',
-    code: 'install-failed',
-    installReason: 'download-failed',
-    message: 'Could not install echo@1.0.0.',
-    reqId: resume,
-    threadId: info.threadId,
-  });
+    await typeDraft(info.threadId, 'carry on');
+    await userEvent.click(screen.getByTestId('agent-thread-send'));
+    const resume = await nextFrame('resume', 1);
+    await receive({
+      op: 'error',
+      code: 'install-failed',
+      installReason,
+      message: 'Could not install echo@1.0.0.',
+      reqId: resume,
+      threadId: info.threadId,
+    });
 
-  const banner = await screen.findByTestId('agent-thread-resume-failed');
-  expect(banner.textContent).toContain(
-    "Couldn't resume this chat: Echo couldn't be downloaded. Check your internet connection and try again.",
-  );
-  expect(banner.textContent).toContain('Could not install echo@1.0.0.');
-});
+    const banner = await screen.findByTestId('agent-thread-resume-failed');
+    expect(banner.textContent).toContain(`Couldn't resume this chat: ${copy}`);
+  },
+);

@@ -15721,6 +15721,9 @@ msgstr "تعذّر فحص مستودعات Git في هذا المجلد."
 msgid "The Git repositories or branches in the folder changed."
 msgstr "تغيّرت مستودعات Git أو فروعها في المجلد."
 
+msgid "The installation continues in the background."
+msgstr "يستمر التثبيت في الخلفية."
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "لا تزال الواجهة باللغة التي كنت تقرأ بها. تحقّق من اتصالك، ثم أعد التحميل للمحاولة مرة أخرى."
 

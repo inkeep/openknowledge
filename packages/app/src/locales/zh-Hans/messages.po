@@ -15721,6 +15721,9 @@ msgstr "无法检查此文件夹中的 Git 仓库。"
 msgid "The Git repositories or branches in the folder changed."
 msgstr "文件夹中的 Git 仓库或分支已更改。"
 
+msgid "The installation continues in the background."
+msgstr "安装仍在后台继续。"
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "界面仍是你当时阅读的语言。请检查网络连接，然后重新加载再试一次。"
 

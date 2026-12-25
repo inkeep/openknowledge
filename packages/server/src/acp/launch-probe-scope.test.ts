@@ -10,6 +10,7 @@ import {
   resolveRegistryLaunch,
 } from './launch.ts';
 import {
+  ANSWER_NPM_CACHE_LOOKUP,
   installNodeFixture,
   npmNative,
   probedDescriptors,
@@ -39,7 +40,8 @@ function releaseAgeNpmBin(home: string, admitted: string): { bin: string; probeL
   const { bin, probeLog } = acquisitionBin(home);
   writeExecutable(
     join(bin, 'npm'),
-    `require('node:fs').appendFileSync(${JSON.stringify(probeLog)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+    `${ANSWER_NPM_CACHE_LOOKUP}
+     require('node:fs').appendFileSync(${JSON.stringify(probeLog)}, JSON.stringify(process.argv.slice(2)) + '\\n');
      const spec = process.argv[3];
      const at = spec.lastIndexOf('@');
      const name = spec.slice(0, at);
@@ -63,7 +65,8 @@ function gatedNpmBin(
   const release = join(home, 'release');
   writeExecutable(
     join(bin, 'npm'),
-    `const fs = require('node:fs');
+    `${ANSWER_NPM_CACHE_LOOKUP}
+     const fs = require('node:fs');
      let gated = false;
      try {
        fs.writeFileSync(${JSON.stringify(entered)}, '', { flag: 'wx' });
@@ -103,7 +106,8 @@ function retryRefusingNpmBin(home: string): {
   const release = join(home, 'release');
   writeExecutable(
     join(bin, 'npm'),
-    `const fs = require('node:fs');
+    `${ANSWER_NPM_CACHE_LOOKUP}
+     const fs = require('node:fs');
      fs.appendFileSync(${JSON.stringify(probeLog)}, JSON.stringify(process.argv.slice(2)) + '\\n');
      const spec = process.argv[3];
      const at = spec.lastIndexOf('@');

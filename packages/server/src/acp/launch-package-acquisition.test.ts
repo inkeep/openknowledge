@@ -40,6 +40,8 @@ import {
   NPM_PACKAGE_INSTALL_CEILING_MS,
   NPM_PACKAGE_INSTALL_PROGRESS_POLL_MS,
   NPM_PACKAGE_INSTALL_STALL_MS,
+  NPM_PACKAGE_PROBE_PROGRESS_POLL_MS,
+  NPM_PACKAGE_PROBE_SILENCE_MS,
   npxInstallRefused,
   type RegistryLaunchOptions,
   type ResolvedLaunch,
@@ -52,7 +54,11 @@ import type { ManagedRuntime } from './managed-runtime.ts';
 import { npmOutputs } from './npm-json.test-helper.ts';
 import { entryOutcome, npxEntries } from './npx-cache-entry.test-helper.ts';
 import {
+  ANSWER_NPM_CACHE_LOOKUP,
   captureChild,
+  DOWNLOAD_OBSERVED_MESSAGE,
+  DOWNLOAD_STOPPING_MESSAGE,
+  DOWNLOAD_UNOBSERVABLE_MESSAGE,
   INSTALL_OBSERVED_MESSAGE,
   INSTALL_STOPPING_MESSAGE,
   INSTALL_UNOBSERVABLE_MESSAGE,
@@ -89,6 +95,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 const log = getLogger('package-acquisition-test');
+
+function recordPid(path: string): string {
+  return `require('node:fs').writeFileSync(${JSON.stringify(`${path}.partial`)}, String(process.pid));
+        require('node:fs').renameSync(${JSON.stringify(`${path}.partial`)}, ${JSON.stringify(path)});`;
+}
 
 acquisitionFailureContract(withLocalAcquisitionRegistry, {
   uvxOnAgentSpawnPath: findExecutable('uvx', agentSpawnPath(), executableFacts),
@@ -1396,7 +1407,8 @@ describe('hermetic package acquisition and native dispatch', () => {
               : `setTimeout(() => process.exit(0), ${HUNG_NPM_SELF_EXIT_MS});`;
         writeExecutable(
           join(bin, 'npm'),
-          `require('node:fs').writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+          `${ANSWER_NPM_CACHE_LOOKUP}
+        ${recordPid(pidPath)}
         require('node:fs').writeFileSync(${JSON.stringify(observed)}, JSON.stringify({cwd:process.cwd(),args:process.argv.slice(2)}));
         ${response}`,
         );
@@ -1452,7 +1464,7 @@ describe('the npx install bound', () => {
       `const fs = require('node:fs');
       const path = require('node:path');
       if (${createsEntry}) fs.mkdirSync(path.dirname(${JSON.stringify(blob)}), { recursive: true });
-      fs.writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+      ${recordPid(pidPath)}
       let written = 0;
       setInterval(() => {
         if (fs.existsSync(${JSON.stringify(donePath)})) process.exit(0);
@@ -1686,4 +1698,206 @@ describe('the npx install bound', () => {
     },
     120_000,
   );
+});
+
+describe('the npm package download bound before an install', () => {
+  const STEP_BYTES = 1_024;
+  const HUNG_DOWNLOAD_SELF_EXIT_MS = 120_000;
+  type NpmCache = 'used before' | 'fresh' | 'not located';
+
+  const driveDownload = async (
+    home: string,
+    {
+      npmCache,
+      pollLimit,
+      growsAtPoll,
+    }: { npmCache: NpmCache; pollLimit: number; growsAtPoll: (poll: number) => boolean },
+  ) => {
+    const bin = join(home, 'bin');
+    mkdirSync(bin);
+    installNodeFixture(bin);
+    const cache = join(home, 'download-npm-cache');
+    const downloading = join(cache, '_cacache', 'tmp');
+    const blob = join(downloading, 'tarball');
+    const pidPath = join(home, 'download.pid');
+    const stepsPath = join(home, 'download.steps');
+    const donePath = join(home, 'download.done');
+    if (npmCache === 'used before') {
+      mkdirSync(downloading, { recursive: true });
+      writeFileSync(join(downloading, 'left-by-an-earlier-try'), 'x'.repeat(STEP_BYTES));
+    }
+    writeExecutable(join(bin, 'npx'), 'process.exit(0);');
+    writeExecutable(
+      join(bin, 'npm'),
+      `const fs = require('node:fs');
+      if (process.argv[2] === 'config') {
+        if (${npmCache === 'not located'}) process.exit(3);
+        process.stdout.write(${JSON.stringify(`${cache}\n`)});
+      } else {
+        ${recordPid(pidPath)}
+        let written = 0;
+        setInterval(() => {
+          if (fs.existsSync(${JSON.stringify(donePath)})) {
+            process.stdout.write(${JSON.stringify(JSON.stringify([{ name: 'is-number', version: '7.0.0' }]))}, () => process.exit(0));
+          }
+          const steps = fs.existsSync(${JSON.stringify(stepsPath)}) ? fs.readFileSync(${JSON.stringify(stepsPath)}, 'utf8').length : 0;
+          if (written < steps) fs.mkdirSync(${JSON.stringify(downloading)}, { recursive: true });
+          for (; written < steps; written += 1) fs.appendFileSync(${JSON.stringify(blob)}, 'x'.repeat(${STEP_BYTES}));
+        }, 20);
+        setTimeout(() => process.exit(1), ${HUNG_DOWNLOAD_SELF_EXIT_MS});
+      }`,
+    );
+    const downloadLog = new InstallProgressLog('npm-download-bound-test');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let outcome: unknown;
+    let settled = false;
+    let polls = 0;
+    let steps = 0;
+    const stopping = (): boolean => downloadLog.count(DOWNLOAD_STOPPING_MESSAGE) > 0;
+    try {
+      void resolveRegistryLaunch(
+        registryPackage('is-number@7.0.0', 'npx', { PATH: bin }),
+        null,
+        downloadLog,
+        undefined,
+        async (launch) => launch,
+        { install: true },
+      )
+        .then(
+          (launch) => {
+            outcome = launch;
+          },
+          (error: unknown) => {
+            outcome = error;
+          },
+        )
+        .finally(() => {
+          settled = true;
+        });
+      await waitWithinTestBudget('the download to start', () => existsSync(pidPath) || settled, {
+        timeoutMs: 30_000,
+      });
+      const pid = Number(readFileSync(pidPath, 'utf8'));
+      while (polls < pollLimit && !stopping() && !settled) {
+        if (growsAtPoll(polls)) {
+          steps += 1;
+          appendFileSync(stepsPath, '.');
+          await waitWithinTestBudget(
+            `the download to grow before check ${polls + 1}`,
+            () => (existsSync(blob) && statSync(blob).size === steps * STEP_BYTES) || settled,
+            { timeoutMs: 30_000 },
+          );
+        }
+        const observed = downloadLog.count(DOWNLOAD_OBSERVED_MESSAGE);
+        await vi.advanceTimersByTimeAsync(NPM_PACKAGE_PROBE_PROGRESS_POLL_MS);
+        polls += 1;
+        await waitWithinTestBudget(
+          `progress check ${polls} to finish`,
+          () => downloadLog.count(DOWNLOAD_OBSERVED_MESSAGE) > observed || stopping() || settled,
+          { timeoutMs: 30_000 },
+        );
+      }
+      const stoppedAfterMs = stopping() ? polls * NPM_PACKAGE_PROBE_PROGRESS_POLL_MS : null;
+      writeFileSync(donePath, '');
+      await waitWithinTestBudget('the start to settle', () => settled, { timeoutMs: 30_000 });
+      return { outcome, pid, downloadLog, stoppedAfterMs };
+    } finally {
+      writeFileSync(donePath, '');
+      vi.useRealTimers();
+    }
+  };
+
+  const POLLS_OF_SILENCE = NPM_PACKAGE_PROBE_SILENCE_MS / NPM_PACKAGE_PROBE_PROGRESS_POLL_MS;
+
+  test.each([
+    { arrives: 'from the start', npmCache: 'used before' as const, firstGrowth: 0 },
+    {
+      arrives: 'only just before the silence limit, into a fresh npm cache',
+      npmCache: 'fresh' as const,
+      firstGrowth: POLLS_OF_SILENCE,
+    },
+  ])(
+    'waits for a slow download that arrives $arrives, then starts the agent',
+    async ({ npmCache, firstGrowth }) => {
+      await withAcquisitionHome(async (home) => {
+        const { outcome, stoppedAfterMs } = await driveDownload(home, {
+          npmCache,
+          pollLimit: 4 * POLLS_OF_SILENCE,
+          growsAtPoll: (poll) => poll >= firstGrowth && (poll - firstGrowth) % 3 === 0,
+        });
+        expect(stoppedAfterMs).toBeNull();
+        expect(outcome).toMatchObject({ kind: 'npx' });
+      });
+    },
+    120_000,
+  );
+
+  test('gives up on a download that stops in the middle once the no-progress window passes', async () => {
+    await withAcquisitionHome(async (home) => {
+      const { outcome, pid, stoppedAfterMs } = await driveDownload(home, {
+        npmCache: 'used before',
+        pollLimit: NPM_PACKAGE_INSTALL_CEILING_MS / NPM_PACKAGE_PROBE_PROGRESS_POLL_MS,
+        growsAtPoll: (poll) => poll < 2,
+      });
+      expect(outcome).toMatchObject({
+        code: 'install-failed',
+        installReason: 'timed-out',
+        message: 'Downloading is-number@7.0.0 made no progress for 10 minutes.',
+      });
+      expect(stoppedAfterMs).toBe(
+        NPM_PACKAGE_INSTALL_STALL_MS + 2 * NPM_PACKAGE_PROBE_PROGRESS_POLL_MS,
+      );
+      expect(() => process.kill(pid, 0)).toThrow();
+    });
+  }, 120_000);
+
+  test.each(['used before', 'fresh'] as const)(
+    'still gives up early when nothing ever arrives in an npm cache that is %s',
+    async (npmCache) => {
+      await withAcquisitionHome(async (home) => {
+        const { outcome, pid, downloadLog, stoppedAfterMs } = await driveDownload(home, {
+          npmCache,
+          pollLimit: 4 * POLLS_OF_SILENCE,
+          growsAtPoll: () => false,
+        });
+        expect(outcome).toMatchObject({
+          code: 'install-failed',
+          installReason: 'timed-out',
+          message: 'Downloading is-number@7.0.0 made no progress for 30 seconds.',
+        });
+        expect(stoppedAfterMs).toBe(
+          NPM_PACKAGE_PROBE_SILENCE_MS + NPM_PACKAGE_PROBE_PROGRESS_POLL_MS,
+        );
+        expect(downloadLog.dataOf(DOWNLOAD_STOPPING_MESSAGE)).toEqual([
+          expect.objectContaining({ limitMs: NPM_PACKAGE_PROBE_SILENCE_MS }),
+        ]);
+        expect(() => process.kill(pid, 0)).toThrow();
+      });
+    },
+    120_000,
+  );
+
+  test('gives up only at the ceiling, and says why it saw no progress, when the npm cache cannot be located', async () => {
+    await withAcquisitionHome(async (home) => {
+      const { outcome, pid, downloadLog, stoppedAfterMs } = await driveDownload(home, {
+        npmCache: 'not located',
+        pollLimit: NPM_PACKAGE_INSTALL_CEILING_MS / NPM_PACKAGE_PROBE_PROGRESS_POLL_MS,
+        growsAtPoll: () => false,
+      });
+      const reason = 'the npm cache could not be located: npm config get cache exited with code 3';
+      expect(outcome).toMatchObject({
+        code: 'install-failed',
+        installReason: 'timed-out',
+        message: 'Downloading is-number@7.0.0 did not finish within 30 minutes.',
+      });
+      expect(stoppedAfterMs).toBe(NPM_PACKAGE_INSTALL_CEILING_MS);
+      expect(downloadLog.dataOf(DOWNLOAD_UNOBSERVABLE_MESSAGE)).toEqual([
+        expect.objectContaining({ reason }),
+      ]);
+      expect(downloadLog.dataOf(DOWNLOAD_STOPPING_MESSAGE)).toEqual([
+        expect.objectContaining({ limitMs: NPM_PACKAGE_INSTALL_CEILING_MS, unobservable: reason }),
+      ]);
+      expect(() => process.kill(pid, 0)).toThrow();
+    });
+  }, 120_000);
 });

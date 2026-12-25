@@ -15721,6 +15721,9 @@ msgstr "Les dépôts Git de ce dossier n’ont pas pu être vérifiés."
 msgid "The Git repositories or branches in the folder changed."
 msgstr "Les dépôts ou les branches Git du dossier ont changé."
 
+msgid "The installation continues in the background."
+msgstr "L’installation se poursuit en arrière-plan."
+
 msgid "The interface is still in the language you were reading. Check your connection, then reload to try again."
 msgstr "L'interface est restée dans la langue que vous lisiez. Vérifiez votre connexion, puis rechargez pour réessayer."
 

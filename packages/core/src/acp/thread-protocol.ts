@@ -171,6 +171,7 @@ export const THREAD_INSTALL_FAILURE_REASONS = [
   'release-too-new',
   'not-approved',
   'timed-out',
+  'still-installing',
   'checksum-mismatch',
   'archive-unusable',
   'disk-or-permission',

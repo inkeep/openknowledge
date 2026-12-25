@@ -217,7 +217,7 @@ import {
   threadHasUserMessage,
 } from '@/lib/acp/thread-event-model';
 import {
-  sessionSetupExplanation,
+  startFailureExplanation,
   threadInstallFailureCopy,
   threadInstallFailureHeadline,
 } from '@/lib/acp/thread-install-failure-copy';
@@ -430,7 +430,7 @@ function describeFailure(err: unknown, agentName: string): string {
   const installReason = threadInstallFailureOf(err);
   return installReason === null
     ? errorText(err)
-    : `${threadInstallFailureCopy(installReason, agentName)} ${errorText(err)}`;
+    : `${threadInstallFailureCopy(installReason, agentName)} ${startFailureExplanation({ reason: 'connect', installReason }) ?? errorText(err)}`;
 }
 
 function isAgentExitedError(err: unknown): boolean {
@@ -585,10 +585,12 @@ function latestStartFailureHeadline(
   const notice = items.findLast(
     (item) => item.kind === 'notice' && item.superseded !== true && item.failure !== null,
   );
-  return notice?.kind === 'notice' && notice.failure !== null
-    ? (sessionSetupExplanation(notice.failure) ??
-        threadInstallFailureHeadline(notice.failure, agentName))
-    : null;
+  if (notice?.kind !== 'notice' || notice.failure === null) return null;
+  const headline = threadInstallFailureHeadline(notice.failure, agentName);
+  const explanation = startFailureExplanation(notice.failure);
+  return headline !== null && explanation !== null
+    ? `${headline} ${explanation}`
+    : (headline ?? explanation);
 }
 
 function latestCrashExit(items: readonly RenderedItem[]): ThreadExitDiagnosis | null {
@@ -3909,7 +3911,7 @@ function ThreadNotice({
     }
   };
   const headline = failure === null ? null : failureHeadline(failure);
-  const explanation = sessionSetupExplanation(failure);
+  const explanation = startFailureExplanation(failure);
   const rootCauseLine =
     explanation === null && failure?.machineDetail !== undefined && failure.machineDetail !== ''
       ? extractRootCauseLine(

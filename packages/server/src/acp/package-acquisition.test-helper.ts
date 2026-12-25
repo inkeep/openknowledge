@@ -53,13 +53,15 @@ export function installNodeFixture(bin: string): void {
   else symlinkSync(process.execPath, join(bin, 'node'));
 }
 
+export const ANSWER_NPM_CACHE_LOOKUP = `if (process.argv[2] === 'config') {
+       process.stdout.write((process.env.npm_config_cache ?? '') + '\\n');
+       process.exit(0);
+     }`;
+
 export function writeRecordingNpm(bin: string, probeLog: string): void {
   writeExecutable(
     join(bin, 'npm'),
-    `if (process.argv[2] === 'config') {
-       process.stdout.write((process.env.npm_config_cache ?? '') + '\\n');
-       process.exit(0);
-     }
+    `${ANSWER_NPM_CACHE_LOOKUP}
      require('node:fs').appendFileSync(${JSON.stringify(probeLog)}, JSON.stringify(process.argv.slice(2)) + '\\n');
      const spec = process.argv[3];
      const at = spec.lastIndexOf('@');
@@ -335,12 +337,16 @@ export function spawnNpxWithBrainCwd(
   return spawnAcpAgent(launch, brainCwd);
 }
 
-export const INSTALL_OBSERVED_MESSAGE =
-  '[acp-launch] observed the agent package install npx cache entry';
+export const INSTALL_OBSERVED_MESSAGE = '[acp-launch] observed the agent package install';
 export const INSTALL_STOPPING_MESSAGE =
   '[acp-launch] stopping an agent package install that outlasted its bound';
 export const INSTALL_UNOBSERVABLE_MESSAGE =
   '[acp-launch] cannot observe agent package install progress; only the ceiling stops it while that lasts';
+export const DOWNLOAD_OBSERVED_MESSAGE = '[acp-launch] observed the agent package download';
+export const DOWNLOAD_STOPPING_MESSAGE =
+  '[acp-launch] stopping an agent package download that outlasted its bound';
+export const DOWNLOAD_UNOBSERVABLE_MESSAGE =
+  '[acp-launch] cannot observe agent package download progress; only the ceiling stops it while that lasts';
 
 export class InstallProgressLog extends PinoLogger {
   readonly records: Array<{ data: unknown; message: string }> = [];
