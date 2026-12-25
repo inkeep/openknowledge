@@ -326,6 +326,123 @@ test('attach upgrades a stored unknown component and leaves the stored empty par
   expect(document.getText('source').toString()).toBe(source);
 });
 
+function storeAsLinks(stored: Y.Doc, source: string, prepare = (page: PmNode) => page) {
+  const page = new Transform(schema.nodeFromJSON(mdManager.parse(source)));
+  page.doc.descendants((node, at) => {
+    if (node.attrs.componentName !== 'WikiEmbedImage' || !node.isInline) return;
+    const { src, target, anchor, alias, sourceTarget, sourceAnchor, sourceAlias } =
+      node.attrs.props;
+    const link = schema.marks.link.create({
+      href: src,
+      sourceForm: 'wikiembed',
+      target,
+      anchor,
+      alias,
+      sourceTarget,
+      sourceAnchor,
+      sourceAlias,
+    });
+    const from = page.mapping.map(at);
+    const label = schema.text(alias ?? target, link.addToSet(node.marks));
+    page.replaceWith(from, from + node.nodeSize, label);
+  });
+  writeFragment(stored, prepare(page.doc));
+}
+
+function inlinePictures(document: Y.Doc) {
+  const pictures: Record<string, unknown>[] = [];
+  yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema).descendants(
+    ({ type, attrs, marks }) => {
+      if (type.name !== 'jsxInline') return;
+      const { src, target, alias } = attrs.props;
+      pictures.push({ src, target, alias, marks: marks.map((mark) => mark.type.name) });
+    },
+  );
+  return pictures;
+}
+
+test('attach shows the pictures that a page stored as links, and leaves the rest of the page as it was', async () => {
+  const source =
+    'Intro.\n\nSee **![[hill.png|200]]** and ![[plan.pdf]] here.\n\n| a | b |\n| - | - |\n| ![[lake.png\\|A lake]] | d |\n';
+  let storedParagraph: Y.XmlElement | undefined;
+  const { document, updates } = await load(
+    source,
+    source,
+    'notes',
+    mdManager,
+    { resolveEmbed: (name) => `media/${name}` },
+    (stored) => {
+      storeAsLinks(stored, source, (page) => withThread(page, '200', 'on-the-picture'));
+      expect(inlinePictures(stored)).toEqual([]);
+      expect(rendered(stored)).toBe(source);
+      firstElementNamed(stored, 'tableCell').setAttribute('colwidth', [120] as unknown as string);
+      const blank = new Y.XmlElement('paragraph');
+      stored.getXmlFragment('default').push([blank]);
+      storedParagraph = firstElementNamed(stored, 'paragraph');
+    },
+  );
+  expect(inlinePictures(document)).toEqual([
+    {
+      src: '/media/hill.png',
+      target: 'hill.png',
+      alias: '200',
+      marks: expect.arrayContaining(['strong', COMMENT_THREAD_MARK_NAME]),
+    },
+    { src: '/media/lake.png', target: 'lake.png', alias: 'A lake', marks: [] },
+  ]);
+  expect(firstElementNamed(document, 'paragraph')).toBe(storedParagraph);
+  expect(firstElementNamed(document, 'tableCell').getAttribute('colwidth')).toEqual([120]);
+  expect(blockNames(document)).toEqual(['paragraph', 'paragraph', 'table', 'paragraph']);
+  expect(readBridgeAttachCheck(document)).toBe('bytes-match');
+  expect(document.getText('source').toString()).toBe(source);
+  expect(updates.filter((origin) => origin === OBSERVER_SYNC_ORIGIN)).toHaveLength(1);
+});
+
+test.each([
+  [
+    'an embed whose words are partly commented on',
+    'See ![[hill.png|A green hill]] here.\n',
+    (page: PmNode) => withThread(page, 'green', 'on-a-word'),
+    'on-a-word',
+  ],
+  [
+    'more pictures than it can read while the page opens',
+    `${'![[a.png]] '.repeat(1_001).trim()}\n`,
+    undefined,
+    undefined,
+  ],
+])('attach leaves %s as links', async (_what, source, prepare, threadId) => {
+  const { document, updates } = await load(source, source, 'notes', mdManager, {}, (stored) =>
+    storeAsLinks(stored, source, prepare),
+  );
+  expect(inlinePictures(document)).toEqual([]);
+  expect(threadPassages(document)).toEqual(threadId === undefined ? {} : { [threadId]: ['green'] });
+  expect(readBridgeAttachCheck(document)).toBe('bytes-match');
+  expect(updates).not.toContain(OBSERVER_SYNC_ORIGIN);
+});
+
+test('attach gives a stored Windows page its pictures and its blank lines in one step', async () => {
+  const source = 'See ![[hill.png]] here.\r\n\r\n\r\n\r\nLast.\r\n';
+  const { document, updates } = await load(source, source, 'notes', mdManager, {}, (stored) =>
+    storeAsLinks(stored, 'See ![[hill.png]] here.\n\nLast.\n'),
+  );
+  expect(inlinePictures(document)).toHaveLength(1);
+  expect(
+    yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema).children.map(
+      ({ childCount }) => childCount > 0,
+    ),
+  ).toEqual([true, false, false, true]);
+  expect(document.getText('source').toString()).toBe(source);
+  expect(updates.filter((origin) => origin === OBSERVER_SYNC_ORIGIN)).toHaveLength(1);
+});
+
+test('attach leaves a page whose embeds are all shown as they should be untouched', async () => {
+  const source = 'See ![[hill.png|200]] and ![[plan.pdf]] here.\n\n![[lake.png]]\n';
+  const { document, updates } = await load(source, source);
+  expect(inlinePictures(document)).toHaveLength(1);
+  expect(updates).toEqual([]);
+});
+
 const blankLine = '\r\n';
 
 test.each([

@@ -280,9 +280,9 @@ export const defaultComponents = {
    *
    * Save the image file in the brain. Give the image alt text that says what it shows.
    *
-   * When the Markdown image `![Architecture diagram](./images/diagram.png)` or the wiki embed
-   * `![[diagram.png]]` is alone in its paragraph, it shows the same image, with fewer props than
-   * the tag.
+   * The wiki embed `![[diagram.png]]` shows the same image, with fewer props than the tag. So does
+   * the Markdown image `![Architecture diagram](./images/diagram.png)` when it is alone in its
+   * paragraph.
    *
    * @example
    * ```mdx

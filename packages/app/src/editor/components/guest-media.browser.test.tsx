@@ -137,3 +137,18 @@ test('media that loads by itself after a failed Retry leaves the focus where the
   for (const tag of TAGS) await expectPlaying(tag);
   expect(outside).toHaveFocus();
 });
+
+test('a file is asked for by the name the page writes, which the server reads', async () => {
+  linksWork();
+  renderWithI18n(
+    <FileAccessContext value={GUEST}>
+      <BareImg src="/media/photo%20draft.png" />
+      <BareImg src="photo%20draft.png" />
+    </FileAccessContext>,
+  );
+  await waitFor(() => expect(lookup).toHaveBeenCalledTimes(2));
+  expect(lookup.mock.calls.map(([input]) => input)).toEqual([
+    expect.objectContaining({ path: 'media/photo%20draft.png' }),
+    expect.objectContaining({ reference: 'photo%20draft.png' }),
+  ]);
+});

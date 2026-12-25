@@ -1,5 +1,7 @@
+import { createWikiEmbedResolver } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
 import { documentEmbeddedMedia } from './document-embedded-media.ts';
+import { mdManager } from './md-manager.ts';
 
 describe('shared document media', () => {
   test('resolves rendered images and videos relative to the document', () => {
@@ -173,4 +175,44 @@ test('editor-written embeds with a root-relative source are shared', () => {
   ]);
   expect(result.references.get('/files/pv bundle.zip')).toBe('files/pv bundle.zip');
   expect(result.references.get('/payload.bin')).toBe('payload.bin');
+});
+
+const NEAR = 'notes/page';
+
+function pageShows(source: string, resolveEmbed: ReturnType<typeof createWikiEmbedResolver>) {
+  const [node] = mdManager.parse(source, { resolveEmbed, sourcePath: NEAR }).content ?? [];
+  const embed = node?.type === 'paragraph' ? node.content?.[1] : node;
+  return embed?.attrs?.props?.src ?? embed?.marks?.[0]?.attrs?.href;
+}
+
+describe.each([
+  ['picture', 'png'],
+  ['video', 'mp4'],
+  ['other file', 'pdf'],
+])('an embedded %s', (_kind, ext) => {
+  test.each([
+    ['/logo', ['logo', 'notes/logo'], 'logo'],
+    ['/logo', ['notes/logo'], null],
+    ['/media/logo', ['logo', 'media/logo', 'notes/logo'], 'media/logo'],
+    ['/media/logo', ['logo', 'notes/logo'], null],
+    ['/my%20logo', ['my%20logo', 'my logo'], 'my%20logo'],
+    ['/my%20logo', ['my logo', 'notes/my%20logo'], 'my logo'],
+    ['/media/my%20logo', ['media/my%20logo', 'media/my logo'], 'media/my%20logo'],
+    ['/media/my%20logo', ['media/my logo'], 'media/my logo'],
+    ['media/my%20logo', ['media/my logo'], 'media/my logo'],
+    ['my%20logo', ['media/my%20logo', 'notes/my logo'], 'media/my%20logo'],
+    ['my%20logo', ['media/my logo'], 'media/my logo'],
+  ])('written as %s among %j is %s, on the page and for access', (name, names, expected) => {
+    const files = names.map((file) => `${file}.${ext}`);
+    const target = `${name}.${ext}`;
+    const file = expected === null ? null : `${expected}.${ext}`;
+    for (const source of [`![[${target}]]`, `See ![[${target}]] here.`]) {
+      expect(pageShows(source, createWikiEmbedResolver(files))).toBe(
+        file === null ? target : `/${file}`,
+      );
+      const { paths, references } = documentEmbeddedMedia(source, NEAR, files);
+      expect([...paths]).toEqual(file === null ? [] : [file]);
+      expect(references.get(target)).toBe(file ?? undefined);
+    }
+  });
 });

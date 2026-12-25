@@ -81,10 +81,11 @@ export function documentEmbeddedMedia(
           if (poster !== undefined) add(poster, localBrainPath(documentName, poster, false));
         }
         const src = literalSource(node, component);
+        const isEmbed = component.startsWith('WikiEmbed') && !node.attrs?.attributes?.length;
         if (src !== undefined)
           add(
             src,
-            component.startsWith('WikiEmbed') && !src.startsWith('/')
+            isEmbed || (component.startsWith('WikiEmbed') && !src.startsWith('/'))
               ? resolveWiki(src, documentName)
               : localBrainPath(documentName, src, false),
           );

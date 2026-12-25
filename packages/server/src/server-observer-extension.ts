@@ -1,6 +1,8 @@
 import type { Extension } from '@hocuspocus/server';
 import {
   composeWithDerivedBody,
+  extensionOf,
+  IMAGE_EXTENSIONS,
   isParseEquivalentBridge,
   type MarkdownManager,
   normalizeBridge,
@@ -8,7 +10,7 @@ import {
   stripFrontmatter,
 } from '@inkeep/openknowledge-core';
 import { createRegistry } from '@inkeep/openknowledge-core/registry';
-import { Fragment, type Node, type Schema } from '@tiptap/pm/model';
+import { Fragment, type Mark, type Node, type Schema } from '@tiptap/pm/model';
 import {
   initProseMirrorDoc,
   updateYFragment,
@@ -234,23 +236,79 @@ function withParsedSourceBlocks(stored: Node, parsed: Node): Node {
   return unchanged ? stored : stored.copy(Fragment.from(children));
 }
 
+function storedPictureLink(node: Node): Mark | undefined {
+  return node.marks.find(
+    ({ type, attrs }) =>
+      type.name === 'link' &&
+      attrs.sourceForm === 'wikiembed' &&
+      IMAGE_EXTENSIONS.has(extensionOf(String(attrs.target))),
+  );
+}
+
+function readPictureAnew(
+  label: Node,
+  link: Mark,
+  documentName: string,
+  { mdManager, schema, resolveEmbed, resolveSize }: FragmentSourceCheck,
+): Node | undefined {
+  const line = schema.node('paragraph', null, [schema.text('See '), label.mark([link])]);
+  const read = mdManager.parseWithFallback(
+    mdManager.serialize(schema.node('doc', null, [line]).toJSON()),
+    resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
+  ).content?.[0]?.content?.[1];
+  return read?.type === 'jsxInline'
+    ? schema.nodeFromJSON(read).mark(link.removeFromSet(label.marks))
+    : undefined;
+}
+
+const MAX_STORED_PICTURES = 1_000;
+
+function holdsReadableAmountOfPictures(stored: Node): boolean {
+  let pictures = 0;
+  stored.descendants((node) => {
+    if (storedPictureLink(node) !== undefined) pictures++;
+  });
+  return pictures <= MAX_STORED_PICTURES;
+}
+
+function withStoredPictures(stored: Node, documentName: string, check: FragmentSourceCheck): Node {
+  const children: Node[] = [];
+  let changed = false;
+  stored.forEach((child, _at, index) => {
+    const link = storedPictureLink(child);
+    const isWholeLabel = ![index - 1, index + 1].some((beside) =>
+      link?.isInSet(stored.maybeChild(beside)?.marks ?? []),
+    );
+    const next =
+      link !== undefined && isWholeLabel
+        ? (readPictureAnew(child, link, documentName, check) ?? child)
+        : withStoredPictures(child, documentName, check);
+    if (next !== child) changed = true;
+    children.push(next);
+  });
+  return changed ? stored.copy(Fragment.from(children)) : stored;
+}
+
 function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentSourceCheck): Node {
   const { mdManager, schema, resolveEmbed, resolveSize } = check;
   const xmlFragment = doc.getXmlFragment('default');
   const { doc: stored, meta } = initProseMirrorDoc(xmlFragment, schema);
   const source = doc.getText('source').toString();
+  let upgraded = holdsReadableAmountOfPictures(stored)
+    ? withStoredPictures(stored, documentName, check)
+    : stored;
   if (
-    !holdsStructuralUnknownComponent(stored, check) &&
-    !lacksWindowsBlankLines(stored, source, check)
-  )
-    return stored;
-  const parsed = schema.nodeFromJSON(
-    mdManager.parseWithFallback(
-      parsedBodyOf(source),
-      resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
-    ),
-  );
-  const upgraded = withParsedSourceBlocks(stored, parsed);
+    holdsStructuralUnknownComponent(stored, check) ||
+    lacksWindowsBlankLines(stored, source, check)
+  ) {
+    const parsed = schema.nodeFromJSON(
+      mdManager.parseWithFallback(
+        parsedBodyOf(source),
+        resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
+      ),
+    );
+    upgraded = withParsedSourceBlocks(upgraded, parsed);
+  }
   if (upgraded === stored) return stored;
   doc.transact(() => {
     updateYFragment(doc, xmlFragment, upgraded, meta);

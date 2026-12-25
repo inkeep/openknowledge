@@ -1,5 +1,7 @@
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { describe, expect, test } from 'vitest';
+import { sharedExtensions } from '../extensions/shared.ts';
+import { MarkdownManager } from '../markdown/index.ts';
 import { builtInComponents } from './index.ts';
 import type { CompatMeta } from './types.ts';
 
@@ -8,6 +10,8 @@ function makeMockNode(componentName: string, props: Record<string, unknown>): Pm
     attrs: { props, componentName },
   } as unknown as PmNode;
 }
+
+const manager = new MarkdownManager({ extensions: sharedExtensions });
 
 const wikiEmbedImage = builtInComponents.find(
   (m): m is CompatMeta => m.surface === 'compat' && m.name === 'WikiEmbedImage',
@@ -51,6 +55,47 @@ describe('WikiEmbedImage.translateProps — render-time prop translation', () =>
     });
     expect(out.src).toBe('/photo.png');
     expect(out.alt).toBe('a cute cat');
+  });
+
+  test.each(['200', '200x100'])(
+    'a size after the bar (%s) is the width, not the alt text',
+    (alias) => {
+      if (!wikiEmbedImage) throw new Error('descriptor missing');
+      expect(
+        wikiEmbedImage.translateProps({ src: '/photo.png', target: 'photo.png', alias }),
+      ).toEqual({ src: '/photo.png', alt: 'photo.png', width: 200 });
+    },
+  );
+
+  test.each(['0', '200px', 'x100', 'Room 200'])(
+    'words after the bar (%s) stay the alt text',
+    (alias) => {
+      if (!wikiEmbedImage) throw new Error('descriptor missing');
+      expect(
+        wikiEmbedImage.translateProps({ src: '/photo.png', target: 'photo.png', alias }),
+      ).toEqual({ src: '/photo.png', alt: alias });
+    },
+  );
+
+  test.each([
+    ['its own description', '<WikiEmbedImage src="/a.png" alt="A hill" />', 'A hill'],
+    [
+      'its own description beside a target',
+      '<WikiEmbedImage src="/a.png" target="a.png" alt="A hill" />',
+      'A hill',
+    ],
+    ['its target', '<WikiEmbedImage src="/a.png" target="a.png" />', 'a.png'],
+  ])('a tag in a line is described by %s', (_what, tag, alt) => {
+    if (!wikiEmbedImage) throw new Error('descriptor missing');
+    const [, picture] = manager.parse(`See ${tag} here.`).content?.[0]?.content ?? [];
+    expect(wikiEmbedImage.translateProps(picture?.attrs?.props)).toEqual({ src: '/a.png', alt });
+  });
+
+  test('words changed after the bar replace the description read from the old ones', () => {
+    if (!wikiEmbedImage) throw new Error('descriptor missing');
+    const [, picture] = manager.parse('See ![[a.png|old]] here.').content?.[0]?.content ?? [];
+    const props = { ...picture?.attrs?.props, alias: 'new' };
+    expect(wikiEmbedImage.translateProps(props)).toEqual({ src: 'a.png', alt: 'new' });
   });
 
   test('alias empty string → alt = target (filename fallback)', () => {

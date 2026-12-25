@@ -115,7 +115,7 @@ export const DEFAULT_COMPONENTS: readonly CustomComponentManifestEntry[] = [
       label: 'Add an image',
     },
     description:
-      'An image that readers can click to zoom.\n\nSave the image file in the brain. Give the image alt text that says what it shows.\n\nWhen the Markdown image `![Architecture diagram](./images/diagram.png)` or the wiki embed `![[diagram.png]]` is alone in its paragraph, it shows the same image, with fewer props than the tag.',
+      'An image that readers can click to zoom.\n\nSave the image file in the brain. Give the image alt text that says what it shows.\n\nThe wiki embed `![[diagram.png]]` shows the same image, with fewer props than the tag. So does the Markdown image `![Architecture diagram](./images/diagram.png)` when it is alone in its paragraph.',
     example: '<img src="./images/diagram.png" alt="Architecture diagram" />',
     props: [
       {

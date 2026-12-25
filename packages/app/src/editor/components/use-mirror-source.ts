@@ -1,5 +1,9 @@
+import { IMAGE_EXTENSIONS } from '@inkeep/openknowledge-core/constants/upload';
 import { mdastToHtml } from '@inkeep/openknowledge-core/markdown/mdast-to-html';
-import { normalizeDocRelativeAssetUrl } from '@inkeep/openknowledge-core/markdown/resolve-image-url';
+import {
+  normalizeDocRelativeAssetUrl,
+  readWikiImageAlias,
+} from '@inkeep/openknowledge-core/markdown/resolve-image-url';
 import {
   builtInComponents,
   type JsxAttributeValueSource,
@@ -8,12 +12,14 @@ import {
 } from '@inkeep/openknowledge-core/registry';
 import type { PropDef } from '@inkeep/openknowledge-core/registry/types';
 import { toDesktopAssetHref } from '@inkeep/openknowledge-core/utils/asset-href';
+import { extensionOf } from '@inkeep/openknowledge-core/utils/extension';
 import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { useEffect, useRef, useState } from 'react';
 import { useCollaborationSession } from '@/lib/collaboration-session-context';
 import { normalizeDocRelativeMediaRenderProps } from '../extensions/media-render-props.ts';
 import { authoredText } from '../utils/authored-text.ts';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
+import { resolveUnresolvedWikiEmbedSrc } from '../wiki-embed-target.ts';
 import {
   type AcquireLiveDocResult,
   LIVE_DOC_OBSERVE_DEBOUNCE_MS,
@@ -43,9 +49,20 @@ interface MdastRootLike extends MdastNodeLike {
   children: MdastNodeLike[];
 }
 
+interface MirroredPicture {
+  readonly target: string;
+  readonly address: string;
+}
+
 type MirrorSourceStatus =
   | { kind: 'loading' }
-  | { kind: 'ready'; html: string; src: string; name: string }
+  | {
+      kind: 'ready';
+      html: string;
+      src: string;
+      name: string;
+      pictures: readonly MirroredPicture[];
+    }
   | { kind: 'source-removed' }
   | { kind: 'name-not-found' }
   | { kind: 'empty-props' }
@@ -181,13 +198,66 @@ function definitionsIn(node: MdastNodeLike): MdastNodeLike[] {
   return (node.children ?? []).flatMap(definitionsIn);
 }
 
+interface PictureEmbedLike extends MdastNodeLike {
+  readonly data: { readonly target: string; readonly alias: string | null };
+}
+
+function isPictureEmbed(node: MdastNodeLike): node is PictureEmbedLike {
+  if (node.type !== 'wikiLinkEmbed') return false;
+  const { target } = node.data as PictureEmbedLike['data'];
+  return IMAGE_EXTENSIONS.has(extensionOf(target));
+}
+
+function pictureAddress(
+  target: string,
+  sourceDocumentPath: string,
+  assetPaths: ReadonlySet<string> | undefined,
+): string {
+  const listing = assetPaths === undefined ? null : { assetPaths };
+  return (
+    resolveUnresolvedWikiEmbedSrc(target, target, sourceDocumentPath, listing) ??
+    `/${target.replace(/^\//, '')}`
+  );
+}
+
+function pictureTargetsIn(node: MdastNodeLike): string[] {
+  return isPictureEmbed(node)
+    ? [node.data.target]
+    : (node.children ?? []).flatMap(pictureTargetsIn);
+}
+
+function pictureOfEmbed(
+  { data: { target, alias } }: PictureEmbedLike,
+  sourceDocumentPath: string,
+  assetPaths: ReadonlySet<string> | undefined,
+): MdxJsxElementLike {
+  const { alt = target, width } = readWikiImageAlias(alias);
+  const props = {
+    src: pictureAddress(target, sourceDocumentPath, assetPaths),
+    alt,
+    ...(width === undefined ? {} : { width: String(width) }),
+  };
+  return {
+    type: 'mdxJsxTextElement',
+    name: 'img',
+    attributes: Object.entries(props).map(([name, value]) => ({
+      type: 'mdxJsxAttribute',
+      name,
+      value,
+    })),
+    children: [],
+  };
+}
+
 function withSourceMediaAddresses(
   node: MdastNodeLike,
   sourceDocumentPath: string,
   imageReferences: ReadonlySet<string>,
+  assetPaths: ReadonlySet<string> | undefined,
 ): MdastNodeLike {
+  if (isPictureEmbed(node)) return pictureOfEmbed(node, sourceDocumentPath, assetPaths);
   const children = node.children?.map((child) =>
-    withSourceMediaAddresses(child, sourceDocumentPath, imageReferences),
+    withSourceMediaAddresses(child, sourceDocumentPath, imageReferences, assetPaths),
   );
   const copy = children === undefined ? { ...node } : { ...node, children };
   const imageAddress =
@@ -203,13 +273,14 @@ export function renderMirrorSubtree(
   node: MdxJsxFlowElementLike,
   sourceDocumentPath: string,
   sourceTree: MdastNodeLike,
+  assetPaths: ReadonlySet<string> | undefined,
 ): string {
   const blockChildren = (node.children ?? []).map(withoutHostPageAttributes);
   const imageReferences = new Set(imageReferenceIdentifiers(blockChildren));
   const synthRoot: MdastRootLike = {
     type: 'root',
     children: [...definitionsIn(sourceTree), ...blockChildren].map((child) =>
-      withSourceMediaAddresses(child, sourceDocumentPath, imageReferences),
+      withSourceMediaAddresses(child, sourceDocumentPath, imageReferences, assetPaths),
     ),
   };
   // biome-ignore lint/suspicious/noExplicitAny: structural type match across the core boundary
@@ -229,13 +300,29 @@ function refusedMirrorStatus(
   }
 }
 
-export function useMirrorSource(src: string, name: string, retryToken = 0): MirrorSourceStatus {
+export function useMirrorSource(
+  src: string,
+  name: string,
+  retryToken = 0,
+  assetPaths?: ReadonlySet<string>,
+): MirrorSourceStatus {
   const collaborationSession = useCollaborationSession();
   const acquireLiveDoc = useLiveDocAcquirer();
   const [status, setStatus] = useState<MirrorSourceStatus>({ kind: 'loading' });
   const nameRef = useRef(name);
+  const assetPathsRef = useRef(assetPaths);
   const recomputeRef = useRef<(() => void) | null>(null);
   const hasName = name !== '';
+
+  useEffect(() => {
+    assetPathsRef.current = assetPaths;
+    const holdsMovedPicture =
+      status.kind === 'ready' &&
+      status.pictures.some(
+        ({ target, address }) => pictureAddress(target, status.src, assetPaths) !== address,
+      );
+    if (holdsMovedPicture) recomputeRef.current?.();
+  }, [assetPaths, status]);
 
   useEffect(() => {
     nameRef.current = name;
@@ -266,6 +353,7 @@ export function useMirrorSource(src: string, name: string, retryToken = 0): Mirr
 
     const recomputeNow = () => {
       const currentName = nameRef.current;
+      const currentAssetPaths = assetPathsRef.current;
       const markdown = entry.ySource.toString();
       if (!markdown) {
         const synced = entry.synced;
@@ -292,16 +380,25 @@ export function useMirrorSource(src: string, name: string, retryToken = 0): Mirr
       }
       let html: string;
       try {
-        html = renderMirrorSubtree(node, src, tree);
+        html = renderMirrorSubtree(node, src, tree, currentAssetPaths);
       } catch (err) {
         console.warn('[Mirror] renderMirrorSubtree failed', { src, name: currentName, err });
         setStatus({ kind: 'name-not-found' });
         return;
       }
+      const pictures = (node.children ?? []).flatMap(pictureTargetsIn).map((target) => ({
+        target,
+        address: pictureAddress(target, src, currentAssetPaths),
+      }));
       setStatus((prev) =>
-        prev.kind === 'ready' && prev.html === html && prev.src === src && prev.name === currentName
+        prev.kind === 'ready' &&
+        prev.html === html &&
+        prev.src === src &&
+        prev.name === currentName &&
+        prev.pictures.length === pictures.length &&
+        prev.pictures.every(({ target }, index) => target === pictures[index].target)
           ? prev
-          : { kind: 'ready', html, src, name: currentName },
+          : { kind: 'ready', html, src, name: currentName, pictures },
       );
     };
 

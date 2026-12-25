@@ -42,7 +42,7 @@ Opening a vault leaves your Markdown files in place. Editing a page can tidy min
 | Math | `$inline$`, `$$block$$` | Rendered as LaTeX math. |
 | Mermaid | ` ```mermaid ` fenced blocks | Rendered as diagrams. |
 | Footnotes | `[^1]` with `[^1]: …` | Supported, including named footnotes. |
-| Asset embeds | `![[image.png]]`, `![[file.pdf]]` | On their own line, images render inline and PDFs appear as attachment cards. Use a [**PDF** block](/docs/features/assets-and-embeds#how-assets-render) to render PDF pages inline. |
+| Asset embeds | `![[image.png]]`, `![[image.png\|200]]`, `![[file.pdf]]` | Images render inline, on their own line or beside text, and a number after the bar sets the width in pixels. The second number in `![[image.png\|200x100]]` isn't used; the height follows from the image. On their own line, PDFs appear as attachment cards. Use a [**PDF** block](/docs/features/assets-and-embeds#how-assets-render) to render PDF pages inline. |
 
 ## What differs
 

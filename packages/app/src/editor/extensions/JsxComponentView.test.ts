@@ -217,6 +217,18 @@ describe('attrsWithChangedProp', () => {
     expect(effectiveWikiEmbedSrc('WikiEmbedFile', next.props, 'page', null)).toBe('/second.csv');
   });
 
+  test('choosing another file for a picture written as a tag keeps its own description', () => {
+    const [embed] =
+      getSharedMarkdownManager().parse('<WikiEmbedImage src="/a.png" alt="A hill" />\n').content ??
+      [];
+    const attrs = getElementJsxAttrs(embed?.attrs ?? {});
+    if (attrs === null) throw new Error('expected a picture tag');
+    const next = attrsWithChangedProp(attrs, componentMeta('WikiEmbedImage'), 'target', 'b.png');
+    const picture = componentMeta('WikiEmbedImage');
+    if (picture.surface !== 'compat') throw new Error('expected a compat component');
+    expect(picture.translateProps(next.props)).toEqual({ src: '/b.png', alt: 'A hill' });
+  });
+
   test('an image keeps the URL it was authored with until its src changes', () => {
     const authored = authoredElement('CommonMarkImage', { src: '/notes/chart.png', alt: 'Chart' });
     const edited = (propName: string, value: string) =>

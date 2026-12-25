@@ -90,7 +90,11 @@ describe('findMirrorSource', () => {
 });
 
 describe('renderMirrorSubtree', () => {
-  function renderSource(lines: readonly string[], before: readonly string[] = []): string {
+  function renderSource(
+    lines: readonly string[],
+    before: readonly string[] = [],
+    files: readonly string[] = [],
+  ): string {
     const source = [
       ...before,
       '',
@@ -104,7 +108,7 @@ describe('renderMirrorSubtree', () => {
     const tree = getSharedMarkdownManager().parseToMdast(source.join('\n'));
     const node = findMirrorSource(tree as MdastNodeLike, 'shared');
     if (node === null) throw new Error('the parsed source holds no MirrorSource named shared');
-    return renderMirrorSubtree(node, SOURCE_DOC, tree as MdastNodeLike);
+    return renderMirrorSubtree(node, SOURCE_DOC, tree as MdastNodeLike, new Set(files));
   }
 
   function elementAttributes(html: string, tagName: string): Array<Record<string, string>> {
@@ -187,6 +191,39 @@ describe('renderMirrorSubtree', () => {
     ]);
     expect(elementAttributes(html, 'video')).toEqual([
       { src: '/clip.mp4', poster: '/notes/source.assets/poster.png?v=a/../b#t=1' },
+    ]);
+  });
+
+  test('embedded pictures show as in the page that holds them, and other embeds stay links', () => {
+    const html = renderSource(
+      [
+        '![[twin.png|A twin]]',
+        '',
+        'See ![[media/lake.png|200x100]] and ![[absent.png]].',
+        '',
+        '| a |',
+        '| - |',
+        '| ![[twin.png\\|60]] |',
+        '',
+        '![[/twin.png]] ![[/media/lake.png]]',
+        '',
+        '![[plan.pdf]] and ![[Release Plan]]',
+      ],
+      [],
+      ['zz/twin.png', 'notes/twin.png', 'media/lake.png', 'plan.pdf'],
+    );
+
+    expect(elementAttributes(html, 'img')).toEqual([
+      { src: '/notes/twin.png', alt: 'A twin' },
+      { src: '/media/lake.png', alt: 'media/lake.png', width: '200' },
+      { src: '/absent.png', alt: 'absent.png' },
+      { src: '/notes/twin.png', alt: 'twin.png', width: '60' },
+      { src: '/twin.png', alt: '/twin.png' },
+      { src: '/media/lake.png', alt: '/media/lake.png' },
+    ]);
+    expect(elementAttributes(html, 'a')).toEqual([
+      expect.objectContaining({ class: 'wiki-embed', 'data-target': 'plan.pdf' }),
+      expect.objectContaining({ class: 'wiki-embed', 'data-target': 'Release Plan' }),
     ]);
   });
 

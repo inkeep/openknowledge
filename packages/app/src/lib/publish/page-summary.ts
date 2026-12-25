@@ -151,7 +151,7 @@ function visibleText(node: JSONContent): string {
 
 function componentText(node: JSONContent, nameOf: NameOf): string {
   const name = attrText(node, 'componentName');
-  if (name === 'img') return '';
+  if (name === 'img' || name === 'WikiEmbedImage') return '';
   if (name === '') return withoutComments(rawComponentChildren(rawText(node)));
   if ((node.content?.length ?? 0) > 0) return childrenText(node, nameOf);
   return withoutComments(plainComponentChildren(node.attrs?.props?.children));
@@ -188,12 +188,20 @@ function inlineText(node: JSONContent, nameOf: NameOf): string {
   return collapse(withNames(childrenText(node, nameOf), nameOf, '@'));
 }
 
+function wikiLabelPiece(label: string): string {
+  return withoutComments(label).replaceAll('%', LITERAL);
+}
+
 function detectionPiece(child: JSONContent): string {
   if (child.type === 'hardBreak') return '\n';
+  if (child.attrs?.componentName === 'WikiEmbedImage') {
+    const embed = { attrs: child.attrs.props };
+    return wikiLabelPiece(attrText(embed, 'alias') || wikiTargetLabel(embed));
+  }
   if (child.type !== 'text') return LITERAL;
   const text = child.text ?? '';
   if (hasMark(child, 'code') || hasMark(child, 'escapeMark')) return LITERAL.repeat(text.length);
-  return holdsWikiLabel(child) ? withoutComments(text).replaceAll('%', LITERAL) : text;
+  return holdsWikiLabel(child) ? wikiLabelPiece(text) : text;
 }
 
 function opensComment(node: JSONContent): boolean {

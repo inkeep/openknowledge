@@ -51,6 +51,8 @@ export function isCommentMediaNode(node: PMNode): boolean {
 }
 
 function componentText(node: PMNode, media: MediaLeafText): string {
+  const written = media === 'markup' ? prop(node, 'alias') : '';
+  if (written.length > 0) return written;
   for (const name of TEXT_BEARING_PROPS) {
     const value = prop(node, name);
     if (value.length > 0) return value;

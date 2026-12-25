@@ -180,6 +180,29 @@ test('a copied table keeps the two lines of a cell inside that cell', async () =
   expect(cell?.innerText).toBe('left\nright');
 });
 
+test('a picture in copied table cells is pasted with the file and width it had on screen', async () => {
+  const table = (cell: string) => `| a | b |\n| --- | --- |\n| ${cell} | d |\n`;
+  const editor = await mountClipboardEditor(table('![[old.png\\|200]]'));
+  editor.state.doc.descendants((node, at) => {
+    if (node.type.name !== 'jsxInline') return;
+    const props = { ...node.attrs.props, src: '/new.png', target: 'new.png', alias: '300' };
+    const attrs = { ...node.attrs, sourceDirty: true, props };
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(at, null, attrs));
+  });
+  const last = editor.state.doc.resolve(textPosition(editor, 'd')).before(-1);
+  const first = last - (editor.state.doc.resolve(last).nodeBefore?.nodeSize ?? 0);
+  select(editor, CellSelection.create(editor.state.doc, first, last));
+  const copied = take(editor);
+
+  const target = await mountClipboardEditor(table('c'));
+  target.view.focus();
+  target.commands.setTextSelection(textPosition(target, 'c'));
+  dispatchClipboardEvent(target, 'paste', copied);
+
+  expect(markdown.serialize(target.getJSON())).toBe(table('![[new.png\\|300]]'));
+  await expect.poll(() => target.view.dom.querySelector('img')?.width).toBe(300);
+});
+
 test('a copied code block keeps its newlines as text, for an app that reads it as code', async () => {
   const editor = await mountClipboardEditor('```\nalpha\nbeta\n```');
   editor.commands.selectAll();

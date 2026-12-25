@@ -61,6 +61,18 @@ describe('PRD-9309 wiki asset rename semantics', () => {
     }
   });
 
+  test('an embed with a leading slash follows its file out of the first folder', () => {
+    const { markdown } = rewriteAssetReferencesForMoves(
+      '![[/pic.png|Hero]]\n',
+      { from: 'notes/deep/page', to: 'notes/deep/page' },
+      createAssetMoveRewriteContext(new Map([['pic.png', 'archive/pic.png']]), [
+        'pic.png',
+        'notes/deep/pic.png',
+      ]),
+    );
+    expect(markdown).toBe('![[/archive/pic.png|Hero]]\n');
+  });
+
   test.each(['assets/final.pdf', 'archive/spec.pdf'])(
     'file block brain targets follow %s',
     (destination) => {

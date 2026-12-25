@@ -56,6 +56,8 @@ import {
   type StructuralFreshnessChecker,
 } from '../bridge/structural-freshness.ts';
 import type { LinkStyle } from '../extensions/link-fidelity.ts';
+import { renderWikiLink } from '../extensions/wiki-link.ts';
+import { serializeWikiEmbed } from '../registry/built-ins.ts';
 import {
   createRegistry,
   jsxAttributeValue,
@@ -89,7 +91,11 @@ import {
   readRespelledMarkup,
   serializeMd,
 } from './pipeline.ts';
-import { authoredImageUrl, normalizeDocRelativeAssetUrl } from './resolve-image-url.ts';
+import {
+  authoredImageUrl,
+  normalizeDocRelativeAssetUrl,
+  readWikiImageAlias,
+} from './resolve-image-url.ts';
 import type { SerializeBlockMemo } from './serialize-block-memo.ts';
 import { emitMdxJsxTextFromNode } from './serialize-helpers.ts';
 import { splitSourceLiteral } from './source-literal.ts';
@@ -1015,21 +1021,17 @@ function buildMdastToPmHandlers(
         Array.isArray(parent.children) &&
         parent.children.length === 1;
 
-      if (
-        isBlockContext &&
-        WIKI_EMBED_IMAGE_EXTS.has(ext) &&
-        n.jsxComponent &&
-        registry.has('WikiEmbedImage')
-      ) {
-        return n.jsxComponent.createAndFill({
+      const imageNode = isBlockContext ? n.jsxComponent : n.jsxInline;
+      if (WIKI_EMBED_IMAGE_EXTS.has(ext) && imageNode && registry.has('WikiEmbedImage')) {
+        return imageNode.createAndFill({
           componentName: 'WikiEmbedImage',
           kind: 'element',
           attributes: [],
-          sourceRaw: '',
+          sourceRaw: isBlockContext ? '' : `!${renderWikiLink({ target, anchor, alias })}`,
           sourceDirty: false,
           props: {
             src: srcOrTarget,
-            alt: alias ?? target,
+            alt: readWikiImageAlias(alias).alt ?? target,
             target,
             anchor,
             alias,
@@ -1582,11 +1584,14 @@ function buildPmToMdastHandlers(
       const storedName = (pmNode.attrs.componentName as string) || '';
       const meta = storedName ? registry.get(storedName) : undefined;
       const componentName = meta?.name ?? storedName;
+      const raw = (pmNode.attrs.sourceRaw as string) || pmNode.textContent || '';
+      if (raw.startsWith('![[') && pmNode.attrs.props?.target) {
+        return serializeWikiEmbed(pmNode);
+      }
       if (componentName && pmNode.attrs.sourceDirty) {
         return emitMdxJsxTextFromNode(componentName, pmNode, meta?.props);
       }
       const attrsFromNode = pmNode.attrs.attributes;
-      const raw = (pmNode.attrs.sourceRaw as string) || pmNode.textContent || '';
       return {
         type: 'mdxJsxTextElement' as const,
         name: componentName || null,

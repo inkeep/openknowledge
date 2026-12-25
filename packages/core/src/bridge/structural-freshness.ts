@@ -31,7 +31,10 @@ function withAuthoredImageUrl(attrs: Record<string, unknown>): Record<string, un
 }
 
 function stripResolverDerivedAttrs(node: PmStructuralNode): PmStructuralNode {
-  const componentName = node.type === 'jsxComponent' ? node.attrs?.componentName : undefined;
+  const componentName =
+    node.type === 'jsxComponent' || node.type === 'jsxInline'
+      ? node.attrs?.componentName
+      : undefined;
   if (typeof componentName === 'string' && WIKI_EMBED_COMPONENTS.has(componentName)) {
     return deepDropResolverKeys(node);
   }

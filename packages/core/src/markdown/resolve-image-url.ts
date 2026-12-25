@@ -30,6 +30,25 @@ function posixNormalizeJoin(dir: string, rel: string): string {
   return isAbsolute ? `/${joined}` : joined;
 }
 
+const WIKI_IMAGE_SIZE_RE = /^([1-9]\d*)(?:x[1-9]\d*)?$/;
+
+interface WikiImageLabel {
+  readonly alt?: string;
+  readonly width?: number;
+}
+
+export function readWikiImageAlias(alias: unknown): WikiImageLabel {
+  if (typeof alias !== 'string' || alias.trim() === '') return {};
+  const width = WIKI_IMAGE_SIZE_RE.exec(alias.trim())?.[1];
+  return width === undefined ? { alt: alias } : { width: Number(width) };
+}
+
+export function readWikiImageLabel(props: Readonly<Record<string, unknown>>): WikiImageLabel {
+  const label = readWikiImageAlias(props.alias);
+  const isWrittenAsTag = !('sourceTarget' in props);
+  return isWrittenAsTag && typeof props.alt === 'string' ? { ...label, alt: props.alt } : label;
+}
+
 export function authoredImageUrl<Url>(src: Url, sourceUrl: Url | null | undefined): Url {
   return sourceUrl ?? src;
 }

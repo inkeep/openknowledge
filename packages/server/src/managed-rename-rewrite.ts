@@ -884,8 +884,8 @@ export function createAssetMoveRewriteContext(
   const after = new Set(afterPaths ?? [...before].map((path) => move(path)?.to ?? path));
   return {
     move,
-    resolveWikiBefore: createWikiEmbedResolver(before),
-    resolveWikiAfter: createWikiEmbedResolver(after),
+    resolveWikiBefore: createWikiEmbedResolver(before, { exactNamesOnly: true }),
+    resolveWikiAfter: createWikiEmbedResolver(after, { exactNamesOnly: true }),
     resolveWikiLinkBefore: createWikiLinkAssetResolver(before),
     resolveWikiLinkAfter: createWikiLinkAssetResolver(after),
     wikiFilesBefore: before,

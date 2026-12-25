@@ -7,6 +7,7 @@ import { NodeViewContent, NodeViewWrapper } from '@tiptap/react';
 import { Settings2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
+import { useOptionalPageList } from '@/components/PageListContext';
 import { ChromeButton } from '@/components/ui/chrome-button';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -29,11 +30,11 @@ import {
 } from './JsxComponentView.tsx';
 import { type JsxElementTarget, type JsxTargetLoss, resolveJsxElement } from './jsx-node-target.ts';
 import { usePeerRemoval, usePropUploadTargets } from './jsx-panel-subject.ts';
-import { extractPrimitiveProps, resolveJsxSourcePath } from './jsx-render-contract.ts';
 import {
-  normalizeDocRelativeMediaRenderProps,
-  resolveWikiEmbedRenderProps,
-} from './media-render-props.ts';
+  extractPrimitiveProps,
+  resolveJsxRenderProps,
+  resolveJsxSourcePath,
+} from './jsx-render-contract.ts';
 
 function subjectKeyOf(element: PmNode): string {
   return `${element.attrs.componentName}::${jsxPropsKey(element)}`;
@@ -66,6 +67,7 @@ function RegisteredInlineView({
   const descriptor = getDescriptor(name);
   const { Component } = descriptor;
   const editable = useEditorTakesEdits(editor);
+  const pageList = useOptionalPageList();
   const [popoverOpen, setPopoverOpen] = useState(false);
   const wasSelected = useRef(false);
   const panelLeftForOutside = useRef(false);
@@ -76,14 +78,12 @@ function RegisteredInlineView({
   if (typeof bodyText === 'string' && bodyText !== '') {
     (primitiveProps as Record<string, unknown>).children = bodyText;
   }
-  const renderProps =
-    descriptor.name === 'WikiEmbedImage'
-      ? resolveWikiEmbedRenderProps(descriptor.name, primitiveProps, primitiveProps, null, null)
-      : normalizeDocRelativeMediaRenderProps(
-          descriptor.name,
-          primitiveProps,
-          resolveJsxSourcePath(extension.options, editor),
-        );
+  const renderProps = resolveJsxRenderProps(
+    descriptor,
+    primitiveProps,
+    resolveJsxSourcePath(extension.options, editor),
+    pageList,
+  );
   const resetKey = `${descriptor.name}::${stableHash(primitiveProps)}`;
 
   useEffect(() => {

@@ -196,7 +196,8 @@ test('a note opened on its own says which image files are missing and which cann
       `![absent](${at('absent').slice(1)})`,
       `![native route](${native})`,
       `![[${at('stored')}|Wiki map]]`,
-      `See <WikiEmbedImage src="${at('stored')}" alt="Inline image" /> and ![[${at('stored')}|Inline link]] here.`,
+      `See <WikiEmbedImage src="${at('stored')}" alt="Inline image" /> and ![[${at('stored')}|Inline map]] here.`,
+      `See ![[${dir}/plan.pdf|Inline plan]] here.`,
       `<img src="/beach.png" srcset="${at('absent')} 1x" alt="selected file" />`,
       `<img src="${at('stored')}" srcset="/missing-sibling.png 1x" alt="selected sibling" />`,
       `<img src="/beach.png" srcset="${at('stored')} 0.1x, ${at('absent')} 1x" alt="" />`,
@@ -213,6 +214,7 @@ test('a note opened on its own says which image files are missing and which cann
     'native route',
     'Wiki map',
     'Inline image',
+    'Inline map',
     'selected file',
     'selected sibling',
     'broken data',
@@ -221,8 +223,8 @@ test('a note opened on its own says which image files are missing and which cann
     await expectImageOutcome(alt, 'missing');
   await expectImageOutcome('undecodable', 'undisplayable');
   await expectImageOutcome('refused', 'undisplayable');
-  await expect.element(page.getByText('Inline link', { exact: true })).toBeVisible();
-  expect(page.getByRole('img', { name: /Inline link$/ }).elements()).toHaveLength(0);
+  await expect.element(page.getByText('Inline plan', { exact: true })).toBeVisible();
+  expect(page.getByRole('img', { name: /Inline plan$/ }).elements()).toHaveLength(0);
 
   expect(captionOf('Image not found: selected sibling')).toHaveAttribute(
     'title',

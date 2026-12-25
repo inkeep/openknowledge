@@ -1,10 +1,11 @@
 import { cleanup, waitFor } from '@testing-library/react';
 import type { NodeViewProps } from '@tiptap/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commands } from 'vitest/browser';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
+import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 
@@ -14,6 +15,10 @@ vi.doMock('@/lib/brain-listing', () => ({ listBrainEntries }));
 
 const CAFE_NFD = 'media/Café.png';
 const CAFE_NFC = 'media/Café.png';
+
+beforeAll(async () => {
+  await loadBrainListing();
+});
 
 beforeEach(() => {
   __resetPageListCacheForTests();
@@ -97,17 +102,18 @@ function embedProps(componentName: string, target: string, src = target, documen
 
 const { PageListProvider } = await import('@/components/PageListContext');
 const { JsxComponentView } = await import('./JsxComponentView.tsx');
+const { JsxInlineView } = await import('./JsxInlineView.tsx');
 
-function renderEmbed(props: NodeViewProps) {
+function renderEmbed(props: NodeViewProps, View = JsxComponentView) {
   return render(
     <PageListProvider>
-      <JsxComponentView {...props} />
+      <View {...props} />
     </PageListProvider>,
   );
 }
 
-async function imageSrc(props: NodeViewProps): Promise<string | null> {
-  const { container } = renderEmbed(props);
+async function imageSrc(props: NodeViewProps, View = JsxComponentView): Promise<string | null> {
+  const { container } = renderEmbed(props, View);
   let src: string | null = null;
   await waitFor(() => {
     const img = container.querySelector('img');
@@ -191,6 +197,11 @@ describe('a block wiki embed of a bare file name renders the file the server rul
 
   test('an NFC file name loads the NFD-named file', async () => {
     expect(await imageSrc(embedProps('WikiEmbedImage', 'Caf\u00e9.png'))).toBe(`/${CAFE_NFD}`);
+  });
+
+  test('a picture beside words loads the copy nearest to its page', async () => {
+    const beside = embedProps('WikiEmbedImage', 'twin.png', undefined, 'a/Near');
+    expect(await imageSrc(beside, JsxInlineView)).toBe('/a/b/twin.png');
   });
 });
 

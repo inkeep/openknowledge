@@ -622,7 +622,7 @@ export const toMarkdownHandlers = {
         phrasingExit();
         cellExit();
         const column = cell.data?.column ?? cells.length;
-        cells[column] = value;
+        cells[column] = escapeTableCellPipes(value);
         const pad = cell.data?.sourcePadding;
         cellPaddings[column] =
           pad &&

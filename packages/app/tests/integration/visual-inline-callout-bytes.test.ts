@@ -200,6 +200,8 @@ describe('Visual edits on mixed-ending pages', () => {
     ],
     ['after it with an escaped character before it', `\\!${CALLOUT} Ready.`, 1, 'Ready.'],
     ['after it with an entity before it', `&amp;${CALLOUT} Ready.`, 1, 'Ready.'],
+    ['after it with a picture before it', `See ![[pic.png]] and ${CALLOUT} Ready.`, 1, 'Ready.'],
+    ['between it and a picture', `See ${CALLOUT} Ready. ![[pic.png]]`, 1, 'Ready.'],
   ])('typing %s preserves the Callout LF', async (_layout, paragraph, blankLines, prose) => {
     const above = Array.from({ length: blankLines }, () => '');
     const source = ['Intro.', ...above, paragraph, '', 'Plain paragraph.', ''].join('\r\n');

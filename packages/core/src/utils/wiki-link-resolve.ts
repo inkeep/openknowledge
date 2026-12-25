@@ -275,17 +275,23 @@ export function createWikiAssetResolver(
 
 export function createWikiEmbedResolver(
   paths: Iterable<string>,
+  { exactNamesOnly = false } = {},
 ): (target: string, sourcePath: string) => string | null {
   const files = [...paths];
   const basenames = createBasenameIndex();
   for (const path of files) basenames.add(path);
   const resolvePath = createWikiAssetResolver(files);
   return (target, sourcePath) => {
-    const wikiPath = resolveAssetBrainPath(target, '', { literal: true });
-    if (wikiPath === null || !wikiPath.includes('/')) {
-      return basenames.resolveEmbed(target, sourcePath);
-    }
-    return resolvePath(wikiPath) ?? null;
+    const exact = resolveAssetBrainPath(target, '', { literal: true });
+    const decoded = resolveAssetBrainPath(target, '', { literal: false });
+    const namesPlace = target.trim().startsWith('/') || exact?.includes('/') === true;
+    const fileNamed = namesPlace
+      ? resolvePath
+      : (name: string) => basenames.resolveEmbed(name, sourcePath);
+    const written = namesPlace && exact !== null ? exact : target;
+    const exactFile = fileNamed(written) ?? null;
+    if (exactFile !== null || exactNamesOnly) return exactFile;
+    return fileNamed(decoded ?? target) ?? null;
   };
 }
 

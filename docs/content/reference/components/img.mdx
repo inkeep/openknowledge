@@ -6,7 +6,7 @@ keywords: "image, zoom, picture, photo"
 
 Save the image file in the brain. Give the image alt text that says what it shows.
 
-When the Markdown image `![Architecture diagram](./images/diagram.png)` or the wiki embed `![[diagram.png]]` is alone in its paragraph, it shows the same image, with fewer props than the tag.
+The wiki embed `![[diagram.png]]` shows the same image, with fewer props than the tag. So does the Markdown image `![Architecture diagram](./images/diagram.png)` when it is alone in its paragraph.
 
 ## Example
 
@@ -32,4 +32,4 @@ When the Markdown image `![Architecture diagram](./images/diagram.png)` or the w
 
 Type `/image` in the editor or write the block in source mode. You can also search the slash menu for `zoom`, `picture` or `photo`. To see which fields you can edit, select the block and click its properties button at the top right. The fields depend on the syntax and source.
 
-An embed written as `![[photo.png]]` in its own paragraph, with a blank line between it and other text, has its own Properties panel. There, `target` lists the files that this form can show, so you can point the embed at another file, and `alias` is its alt text.
+An embed written as `![[photo.png]]` has its own Properties panel. There, `target` lists the files that this form can show, so you can point the embed at another file, and `alias` is its alt text or, when it is a number such as `200`, its width in pixels. In `200x100`, only the first number, the width, counts.

@@ -704,6 +704,11 @@ describe('wiki embed targets with a folder', () => {
     expect(resolve('sub/media/photo.png', 'sub/Doc')).toBeNull();
   });
 
+  test('a leading slash names a file in the first folder, never one of that name elsewhere', () => {
+    expect(createWikiEmbedResolver(['a.png', 'sub/a.png'])('/a.png', 'sub/Doc')).toBe('a.png');
+    expect(createWikiEmbedResolver(['sub/a.png'])('/a.png', 'sub/Doc')).toBeNull();
+  });
+
   test('an identity match beats a folder-case match, and folder-case twins pick one winner', () => {
     const twins = ['assets/a.png', 'Assets/a.png'];
     for (const order of [twins, [...twins].reverse()]) {

@@ -886,7 +886,7 @@ describe('a link inside a brain', () => {
       ],
       {
         folders: ['notes', 'media', 'a', 'a/b', 'zz'],
-        files: ['media/photo.png', 'files/meeting.pdf', 'a/b/twin.png', 'zz/twin.png'],
+        files: ['media/photo.png', 'files/meeting.pdf', 'a/b/twin.pdf', 'zz/twin.pdf'],
       },
     );
 
@@ -897,7 +897,7 @@ describe('a link inside a brain', () => {
       [markdownLink('packing-list.md'), '#/packing-list.md'],
       [markdownLink('./board.excalidraw'), '#/board.excalidraw'],
       [markdownLink('media/photo.png'), '#/__asset__/media/photo.png'],
-      ['![[photo.png]]', '#/__asset__/media/photo.png'],
+      ['![[meeting.pdf]]', '#/__asset__/files/meeting.pdf'],
       [pastedEmbed('itinerary.pdf'), '#/__asset__/itinerary.pdf'],
       [wikiLink('packing-list'), '#/packing-list.md'],
       [wikiLink('acp.daemon'), '#/notes/acp.daemon.md'],
@@ -959,11 +959,11 @@ describe('a link inside a brain', () => {
 
   test('embeds the file nearest its own page when two have the name', async () => {
     listBrain();
-    const { element } = mountLink('![[twin.png]]', 'a/Near.md');
+    const { element } = mountLink('![[twin.pdf]]', 'a/Near.md');
 
     await userEvent.click(element);
 
-    await waitFor(() => expect(window.location.hash).toBe('#/__asset__/a/b/twin.png'));
+    await waitFor(() => expect(window.location.hash).toBe('#/__asset__/a/b/twin.pdf'));
   });
 
   test('to a section opens a new tab at its heading on a Cmd/Ctrl-click, decoded once', async () => {

@@ -312,7 +312,7 @@ export function useFileMedia(src: string | undefined): FileMedia | null {
   const path =
     access === null || src === undefined
       ? null
-      : resolveAssetBrainPath(src.trim(), access.documentPath, { literal: false });
+      : resolveAssetBrainPath(src.trim(), access.documentPath, { literal: true });
   const target =
     access === null || src === undefined || path === null
       ? null

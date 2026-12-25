@@ -420,3 +420,15 @@ describe('createAnchorResolver — media with no alt text', () => {
     },
   );
 });
+
+test.each([
+  ['its name', 'lake.png'],
+  ['its width, as a comment from before it was a picture does', '200'],
+])('finds a comment that quotes a sized picture by %s, in a line like another', (_what, quote) => {
+  const doc = schema.nodeFromJSON(
+    mdManager.parse('See ![[hill.png|300]] here.\n\nSee ![[lake.png|200]] here.\n'),
+  );
+  const at = doc.child(0).nodeSize + 1 + 'See '.length;
+  const resolve = createAnchorResolver(doc, { onAmbiguous: 'reject', evidence: 'full' });
+  expect(resolve(quote, { prefix: 'See ', suffix: ' here.' })).toEqual({ from: at, to: at + 2 });
+});

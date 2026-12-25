@@ -3,7 +3,7 @@ import { createTargetNamespace } from '@inkeep/openknowledge-core';
 import { act, cleanup } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { Activity, type ReactNode } from 'react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { PageListContextBridge } from '@/components/PageListContext';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
@@ -14,7 +14,8 @@ import { CollaborationSessionContext } from '@/lib/collaboration-session-context
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import realShotUrl from '../../../tests/stress/_fixtures/real-shot.png?url';
 import { openPropertyPage } from '../extensions/property-page.test-helper';
-import { disposeLiveDocPool } from './live-doc-pool.ts';
+import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
+import { disposeLiveDocPool, LIVE_DOC_SYNC_WATCHDOG_MS } from './live-doc-pool.ts';
 import { Mirror } from './Mirror.tsx';
 import { MirrorSource } from './MirrorSource.tsx';
 
@@ -132,6 +133,59 @@ test('a Mirror keeps its media and their settings while its page is hidden and i
   view.rerender(shown('visible', 'notes/other.md'));
   await expect.element(page.getByText(/^Mirror loading/)).toBeVisible();
   expect(view.container.querySelector('video')).toBeNull();
+});
+
+const mirrorAmongFiles = (files: readonly string[]) => (
+  <PageListContextBridge
+    value={pageListDouble({ assetPaths: new Set(files) })}
+    listedFilenames={undefined}
+  >
+    {inSession(<Mirror src="notes/trip.md" name="lake" />)}
+  </PageListContextBridge>
+);
+
+test('a mirrored embed shows its picture once the files of the brain are listed, and other files do not render it again', async () => {
+  const view = renderWithI18n(mirrorAmongFiles([]));
+  sourceHolds('notes/trip.md', block('lake', 'Morning ![[lake.png|A lake]] light'));
+  await expect
+    .poll(() => view.container.querySelector('img')?.getAttribute('src'))
+    .toBe('/lake.png');
+
+  const readings = vi.spyOn(getSharedMarkdownManager(), 'parseToMdast');
+  view.rerender(mirrorAmongFiles(['media/lake.png']));
+  await expect
+    .poll(() => view.container.querySelector('img')?.getAttribute('src'))
+    .toBe('/media/lake.png');
+  expect(readings).toHaveBeenCalledTimes(1);
+
+  view.rerender(mirrorAmongFiles(['media/lake.png', 'media/hill.png']));
+  expect(readings).toHaveBeenCalledTimes(1);
+});
+
+test('a mirrored embed that names its picture in another way now follows the new name', async () => {
+  const view = renderWithI18n(mirrorAmongFiles(['media/lake.png']));
+  const shown = () => view.container.querySelector('img')?.getAttribute('src');
+  sourceHolds('notes/trip.md', block('lake', 'Morning ![[media/lake.png|A lake]] light'));
+  await expect.poll(shown).toBe('/media/lake.png');
+  const readings = vi.spyOn(getSharedMarkdownManager(), 'parseToMdast');
+  sourceHolds('notes/trip.md', block('lake', 'Morning ![[lake.png|A lake]] light'));
+  await expect.poll(() => readings.mock.calls.length).toBe(1);
+  expect(shown()).toBe('/media/lake.png');
+
+  view.rerender(mirrorAmongFiles(['media/lake.png', 'notes/lake.png']));
+
+  await expect.poll(shown).toBe('/notes/lake.png');
+});
+
+test('a Mirror whose source did not answer in time still says so after a new list of files', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const view = renderWithI18n(mirrorAmongFiles([]));
+  act(() => void vi.advanceTimersByTime(LIVE_DOC_SYNC_WATCHDOG_MS));
+  expect(view.container).toMatchTextContent('Mirror source removed.');
+
+  view.rerender(mirrorAmongFiles(['media/lake.png']));
+  expect(view.container).toMatchTextContent('Mirror source removed.');
 });
 
 test('a Mirror Source whose name has no value is labelled as unnamed', async () => {

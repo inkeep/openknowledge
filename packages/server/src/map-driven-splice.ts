@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   documentBodyLineEnding,
+  extensionOf,
+  IMAGE_EXTENSIONS,
   type LfProjection,
   type LineEnding,
   type MarkdownManager,
@@ -14,7 +16,7 @@ import {
 import { trimTrailingSpacesAndTabs } from '@inkeep/openknowledge-core/markdown/strip-trailing-edge';
 import type { JSONContent } from '@tiptap/core';
 import { diffChars } from 'diff';
-import type { Nodes, PhrasingContent, RootContent } from 'mdast';
+import type { Nodes, RootContent } from 'mdast';
 import { copyDetachedFromSource } from './detached-string.ts';
 import type { MapDrivenSpliceMemoSkipReason } from './metrics.ts';
 
@@ -1124,8 +1126,10 @@ function matchFilledBlocks(
   return next === filled.length ? editorBlockOf : null;
 }
 
-function inlineTextLength(node: PhrasingContent): number {
-  return node.type === 'mdxJsxTextElement' ? 0 : plainTextOf(node).length;
+function inlineTextLength(node: Nodes): number {
+  const isPicture =
+    node.type === 'wikiLinkEmbed' && IMAGE_EXTENSIONS.has(extensionOf(node.data.target));
+  return isPicture || node.type === 'mdxJsxTextElement' ? 0 : plainTextOf(node).length;
 }
 
 function locateTextEdit(

@@ -277,6 +277,8 @@ export function attrsWithChangedProp(
     value !== elementAttrs.props.target
   ) {
     Object.assign(nextProps, wikiEmbedPropsFor(value));
+    const isWrittenAsTag = !('sourceTarget' in elementAttrs.props);
+    if (isWrittenAsTag) delete nextProps.sourceTarget;
   }
   const attributes = Array.isArray(elementAttrs.attributes) ? elementAttrs.attributes : [];
   const kept =

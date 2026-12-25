@@ -163,7 +163,7 @@ export function Mirror(props: MirrorProps) {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const pageList = useOptionalPageList();
   const sourcePath = mirrorSourcePath(src, pageList?.pages) ?? src;
-  const status = useMirrorSource(sourcePath, name, loadAttempt);
+  const status = useMirrorSource(sourcePath, name, loadAttempt, pageList?.assetPaths);
   const takesEdits = useEmbeddingDocumentTakesEdits();
 
   if (status.kind === 'empty-props') {

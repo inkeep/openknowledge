@@ -1,7 +1,7 @@
 import type { Code, Nodes as MdastNodes } from 'mdast';
 import { selectFenceChar } from '../markdown/code-fence.ts';
 import { setHtmlAttribute } from '../markdown/html-attribute.ts';
-import { authoredImageUrl } from '../markdown/resolve-image-url.ts';
+import { authoredImageUrl, readWikiImageLabel } from '../markdown/resolve-image-url.ts';
 import type { CompatMeta, JsxComponentMeta, PropDef, PropDefString } from './types.ts';
 
 export type CanonicalProps = (component: string, names: readonly string[]) => PropDef[];
@@ -36,7 +36,7 @@ function infoFence(lang: 'mermaid' | 'math', meta: unknown, value: string): Code
   };
 }
 
-function serializeWikiEmbed(node: { attrs: { props?: unknown } }): MdastNodes {
+export function serializeWikiEmbed(node: { attrs: { props?: unknown } }): MdastNodes {
   const p = node.attrs.props as
     | {
         target?: string;
@@ -219,17 +219,13 @@ export function markdownCompatComponents(canonicalProps: CanonicalProps): Compat
       icon: 'ZoomIn',
       category: 'media',
       description:
-        '`![[file.png]]` wiki-embed, a compat form. Keeps the `![[…]]` syntax on round-trip, and Properties edits its file and its alt text (the alias slot).',
+        '`![[file.png]]` wiki-embed, a compat form. Keeps the `![[…]]` syntax on round-trip, and Properties edits its file and its alt text or its width, such as `200` (the alias slot).',
       rendersAs: 'img',
-      translateProps: (props) => {
-        const alias =
-          typeof props.alias === 'string' && props.alias.length > 0 ? props.alias : null;
-        const target = typeof props.target === 'string' ? props.target : '';
-        return {
-          src: props.src,
-          alt: alias ?? target,
-        };
-      },
+      translateProps: (props) => ({
+        src: props.src,
+        alt: typeof props.target === 'string' ? props.target : '',
+        ...readWikiImageLabel(props),
+      }),
       serialize: serializeWikiEmbed,
     },
     {

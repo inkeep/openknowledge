@@ -290,16 +290,16 @@ describe('an alias edited to hold a backslash before a pipe keeps the backslash 
 
   test('an embed in a table cell behaves the same, reached through its link mark rather than a node type', () => {
     const emitted = emitEditedEmbedAlias(
-      '| L |\n| --- |\n| ![[pic.png\\|alt]] |\n',
+      '| L |\n| --- |\n| ![[file.pdf\\|alt]] |\n',
       String.raw`a\|b`,
     );
-    expect(emitted).toBe('| L |\n| --- |\n| ![[pic.png\\|a\\|b]] |\n');
+    expect(emitted).toBe('| L |\n| --- |\n| ![[file.pdf\\|a\\|b]] |\n');
     expect(reparsedEmbedAlias(emitted)).toBe('a|b');
   });
 
   test('an embed outside a cell loses the backslash the same way', () => {
-    const emitted = emitEditedEmbedAlias('see ![[pic.png\\|alt]] here\n', String.raw`a\|b`);
-    expect(emitted).toBe('see ![[pic.png|a\\|b]] here\n');
+    const emitted = emitEditedEmbedAlias('see ![[file.pdf\\|alt]] here\n', String.raw`a\|b`);
+    expect(emitted).toBe('see ![[file.pdf|a\\|b]] here\n');
     expect(reparsedEmbedAlias(emitted)).toBe('a|b');
   });
 });
@@ -335,8 +335,8 @@ describe('inline embeds with escaped alias separators round-trip through the lin
     });
   }
 
-  test('an inline embed parses to the link-mark representation, not a component', () => {
-    const pmNode = schema.nodeFromJSON(mdManager.parse('see ![[pic.png\\|alt]] here\n'));
+  test('an inline file embed parses to the link-mark representation, not a component', () => {
+    const pmNode = schema.nodeFromJSON(mdManager.parse('see ![[file.pdf\\|alt]] here\n'));
     const linkMarks: Array<Record<string, unknown>> = [];
     pmNode.descendants((child) => {
       for (const mark of child.marks) {
@@ -346,8 +346,8 @@ describe('inline embeds with escaped alias separators round-trip through the lin
     expect(linkMarks).toHaveLength(1);
     expect(linkMarks[0]).toMatchObject({
       sourceForm: 'wikiembed',
-      target: 'pic.png',
-      sourceTarget: 'pic.png\\',
+      target: 'file.pdf',
+      sourceTarget: 'file.pdf\\',
       alias: 'alt',
     });
   });
