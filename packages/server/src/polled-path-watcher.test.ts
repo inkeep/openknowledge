@@ -150,15 +150,7 @@ interface PrimitiveLogRecord {
 function runChild(script: string, args: readonly string[]): Promise<ChildOutcome> {
   const child = spawn(
     process.execPath,
-    [
-      '--import',
-      'tsx',
-      '--conditions=@inkeep/source',
-      '--input-type=module',
-      '--eval',
-      script,
-      ...args,
-    ],
+    ['--conditions=@inkeep/source', '--input-type=module', '--eval', script, ...args],
     {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, OK_CONSOLE_LEVEL: 'silent', OK_FILE_LEVEL: 'trace' },

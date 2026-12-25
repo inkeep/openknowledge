@@ -680,8 +680,6 @@ async function runCloudChecker(
   });
   writeSync(2, `${JSON.stringify({ event: 'checker-start', ...invocation })}\n`);
   const commandArgs = [
-    '--import',
-    'tsx',
     '--conditions=development',
     ...(preload ? ['--import', preload] : []),
     script,

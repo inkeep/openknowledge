@@ -9,8 +9,6 @@ test('plain Node imports the actual lean entry without boot or app lifecycle sid
   const result = spawnSync(
     process.execPath,
     [
-      '--import',
-      'tsx',
       '--conditions=development',
       '--input-type=module',
       '-e',

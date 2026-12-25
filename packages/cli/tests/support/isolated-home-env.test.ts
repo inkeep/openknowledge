@@ -84,7 +84,7 @@ process.stdout.write(JSON.stringify({
 async function spawnedToolPaths(home: string): Promise<SpawnedToolPaths> {
   const child = spawn(
     process.execPath,
-    ['--import', 'tsx', '--conditions=development', '--input-type=module', '-e', READ_TOOL_PATHS],
+    ['--conditions=development', '--input-type=module', '-e', READ_TOOL_PATHS],
     {
       cwd: CLI_PACKAGE_ROOT,
       env: { ...process.env, HOME: home, NO_COLOR: '1' },

@@ -466,6 +466,10 @@ async function thisComputersBrains(value: LocalEndpointValue) {
   return (await brainsPage(value)).items;
 }
 
+async function anyRunningListingEnds(value: LocalEndpointValue): Promise<void> {
+  await thisComputersBrains(value);
+}
+
 async function eventStream(value: LocalEndpointValue) {
   const opened = await openPageSocket(value, { path: LOCAL_ENDPOINT_EVENTS_PATH });
   if (opened.kind !== 'open') throw new Error(`the event stream was refused (${opened.status})`);
@@ -532,6 +536,7 @@ test('a visited folder brain whose folder goes away keeps its last open in this 
   await folderHost.close();
 
   renameSync(folder, `${folder}-moved`);
+  await anyRunningListingEnds(value);
 
   expect(await thisComputersBrains(value)).toEqual([
     listedFolder(wiki, { kind: 'unavailable', reason: 'folder-missing' }, openedAt),

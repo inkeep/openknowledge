@@ -94,8 +94,6 @@ describe('banner NO_COLOR behavior', () => {
     const output = spawnSync(
       process.execPath,
       [
-        '--import',
-        'tsx',
         '-e',
         `
         process.env.NO_COLOR = '1';

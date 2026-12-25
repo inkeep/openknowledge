@@ -1,13 +1,11 @@
-#!/usr/bin/env -S npx tsx
+#!/usr/bin/env node
 
 import type { ProcessLockHandle } from '../../../../server/src/process-lock.ts';
 
 const [, , lockDirArg, serverPortArg] = process.argv;
 
 if (!lockDirArg || !serverPortArg) {
-  process.stderr.write(
-    'lock-worker: usage: node --import tsx lock-worker.ts <lockDir> <serverPort>\n',
-  );
+  process.stderr.write('lock-worker: usage: node lock-worker.ts <lockDir> <serverPort>\n');
   process.exit(64);
 }
 

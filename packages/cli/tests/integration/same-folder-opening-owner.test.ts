@@ -51,8 +51,6 @@ function startCli(cwd: string, home: string): StartRun {
   const child = spawn(
     process.execPath,
     [
-      '--import',
-      import.meta.resolve('tsx'),
       '--conditions=development',
       fileURLToPath(new URL('../../src/cli.ts', import.meta.url)),
       'start',
@@ -138,7 +136,7 @@ async function holdAuthorityInChild(folder: string, home: string): Promise<Child
     fileURLToPath(new URL('./_helpers/authority-holder-worker.ts', import.meta.url)),
     [folder],
     {
-      execArgv: ['--import', import.meta.resolve('tsx'), '--conditions=development'],
+      execArgv: ['--conditions=development'],
       env: { ...process.env, HOME: home, USERPROFILE: home },
       stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
     },

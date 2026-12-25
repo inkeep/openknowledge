@@ -1,10 +1,9 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { Socket } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { aroundAll } from 'vitest';
 import { TOOL_HOME_ENV_VARIABLES } from '../../tests/support/tool-home-env.test-helper.ts';
 
@@ -110,11 +109,7 @@ function subprocesses(entryArgs: () => readonly string[]) {
   };
 }
 
-const sourceArgs = [
-  '--import',
-  pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,
-  join(cliRoot, 'src/brain-bin.ts'),
-];
+const sourceArgs = [join(cliRoot, 'src/brain-bin.ts')];
 
 export const { runBrainCliProcess, startBrainCliProcess } = subprocesses(() => sourceArgs);
 

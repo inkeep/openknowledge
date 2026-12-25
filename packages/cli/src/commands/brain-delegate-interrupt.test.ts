@@ -9,7 +9,7 @@ const fixture = (file: string) =>
   fileURLToPath(new URL(`../../tests/fixtures/${file}`, import.meta.url));
 const timeout = 30_000;
 const handoffEnv = () => ({
-  NODE_OPTIONS: `--conditions=development --import=${import.meta.resolve('tsx')}`,
+  NODE_OPTIONS: '--conditions=development',
   PATH: dirname(process.execPath),
   HOME: process.env.HOME,
   HANDOFF_TEST_TIMEOUT: String(timeout / 2),

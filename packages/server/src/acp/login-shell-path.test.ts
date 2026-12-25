@@ -58,20 +58,16 @@ async function startProbeSpawner(
   shell: string,
   exitAfterMs?: number,
 ): Promise<{ child: ChildProcess; closed: Promise<void> }> {
-  const child = spawn(
-    process.execPath,
-    ['--import', 'tsx', '--input-type=module', '-e', spawnerScript],
-    {
-      cwd: fileURLToPath(new URL('../..', import.meta.url)),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        PROBE_MODULE: new URL('./login-shell-path.ts', import.meta.url).href,
-        PROBE_SHELL: shell,
-        EXIT_AFTER_MS: exitAfterMs === undefined ? '' : String(exitAfterMs),
-      },
+  const child = spawn(process.execPath, ['--input-type=module', '-e', spawnerScript], {
+    cwd: fileURLToPath(new URL('../..', import.meta.url)),
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      PROBE_MODULE: new URL('./login-shell-path.ts', import.meta.url).href,
+      PROBE_SHELL: shell,
+      EXIT_AFTER_MS: exitAfterMs === undefined ? '' : String(exitAfterMs),
     },
-  );
+  });
   const closed = new Promise<void>((resolveClosed) => {
     child.once('close', () => resolveClosed());
   });

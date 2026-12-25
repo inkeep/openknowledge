@@ -293,7 +293,7 @@ export function forkWatcherProcess(
   { modulePath = WATCHER_PROCESS, onCloseStall }: ForkWatcherProcessOptions = {},
 ): ForkedContractProcess {
   const child = fork(modulePath, [JSON.stringify(spec)], {
-    execArgv: ['--import', 'tsx', '--conditions=@inkeep/source'],
+    execArgv: ['--conditions=@inkeep/source'],
     silent: true,
     env: { ...process.env, UV_THREADPOOL_SIZE: '1' },
   });

@@ -10,13 +10,11 @@ import {
   watch,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 
-const require_ = createRequire(import.meta.url);
 const APP_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SOURCE = fileURLToPath(new URL('../stress/_helpers/global-warm-cache.ts', import.meta.url));
 const HOLDER = fileURLToPath(
@@ -25,7 +23,6 @@ const HOLDER = fileURLToPath(
 const GUARD = fileURLToPath(
   new URL('../stress/_helpers/warm-cache-owner-loss-guard.cjs', import.meta.url),
 );
-const TSX = require_.resolve('tsx');
 const TERMINAL_WINDOW_MS = 5_000;
 const TEST_BUDGET_MS = 28_000;
 
@@ -94,7 +91,7 @@ test('warm-cache chain terminates when its setup owner exits', async () => {
     TMPDIR: runtimeTmp,
     OTEL_SDK_DISABLED: 'true',
   };
-  const holder = spawn(process.execPath, ['--conditions=@inkeep/source', '--import', TSX, HOLDER], {
+  const holder = spawn(process.execPath, ['--conditions=@inkeep/source', HOLDER], {
     cwd: APP_ROOT,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],

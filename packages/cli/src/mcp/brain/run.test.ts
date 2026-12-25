@@ -1,9 +1,8 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { DESKTOP_PRODUCTS, OK_HOSTED_AGENT_ENV } from '@inkeep/openknowledge-core';
 import {
   backgroundHostPaths,
@@ -31,7 +30,6 @@ import { createLocalFolderBrain } from '../../background-host/testing/local-fold
 const gatewayLock = { assess: assessLockHolder, holds: verdictHoldsLock };
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const cleanups: (() => Promise<void>)[] = [];
 
 async function stopHost(
@@ -71,8 +69,6 @@ const plantSkill = [
 ].join('\n');
 
 const sourceMcpBridge = [
-  '--import',
-  tsx,
   '--conditions=development',
   join(packageRoot, 'src/cli.ts'),
   'mcp',
@@ -171,10 +167,7 @@ function jsonLine(line: string): unknown {
 }
 
 test.each([
-  [
-    'the source entry',
-    ['--import', tsx, '--conditions=development', join(packageRoot, 'src/cli.ts'), 'mcp'],
-  ],
+  ['the source entry', ['--conditions=development', join(packageRoot, 'src/cli.ts'), 'mcp']],
   ['the built entry', [CLI_ENTRY, 'mcp']],
 ])(
   'through %s, the brain pipe keeps stdout to JSON-RPC lines and sends its logs and failing calls to stderr',

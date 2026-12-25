@@ -43,8 +43,6 @@ try {
       electron,
       [
         '--conditions=development',
-        '--import',
-        'tsx',
         join(okRoot, 'packages/node-sqlite-host/scripts/probe-full-server.mjs'),
         nativeRoot,
       ],

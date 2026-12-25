@@ -25,7 +25,7 @@ export async function startHostProcess(
   env: Readonly<Record<string, string>> = {},
 ): Promise<{ readonly hostProcess: HostProcess; readonly url: string }> {
   const child = fork(HOST_PROCESS, [root], {
-    execArgv: ['--import', 'tsx', '--conditions=@inkeep/source'],
+    execArgv: ['--conditions=@inkeep/source'],
     silent: true,
     env: { ...process.env, ...env },
   });

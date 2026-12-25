@@ -81,8 +81,6 @@ it('releases refresh ownership when its process crashes', async () => {
     process.execPath,
     [
       '--expose-gc',
-      '--import',
-      'tsx',
       '--input-type=module',
       '-e',
       `
@@ -123,8 +121,6 @@ it('ends a wait for the lock another process holds when its signal aborts, witho
   const child = spawn(
     process.execPath,
     [
-      '--import',
-      'tsx',
       '--input-type=module',
       '-e',
       `
@@ -1385,8 +1381,6 @@ it.each([false, true])(
         await promisify(execFile)(
           process.execPath,
           [
-            '--import',
-            'tsx',
             '--input-type=module',
             '-e',
             `

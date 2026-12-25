@@ -408,8 +408,6 @@ describe('probeOwnManagedEditorMcpEntry', () => {
           'ulimit -n 1024 2>/dev/null; exec "$@"',
           'sh',
           process.execPath,
-          '--import',
-          import.meta.resolve('tsx'),
           '--conditions=development',
           noDescriptorsProbe,
           cwd,
@@ -421,7 +419,6 @@ describe('probeOwnManagedEditorMcpEntry', () => {
             PATH: binWithEarlierCommand(),
             HOME: home,
             TMPDIR: tmpdir(),
-            TSX_DISABLE_CACHE: '1',
           },
           stdio: ['ignore', 'pipe', 'pipe'],
           timeout: 25_000,
@@ -506,22 +503,11 @@ describe('probeOwnManagedEditorMcpEntry', () => {
       const home = tmp();
       writeRetiredV6Entry(home);
       const { readProfileCommandPipe, closeOurWriter } = hangLoginProfile(home);
-      const host = spawn(
-        process.execPath,
-        [
-          '--import',
-          import.meta.resolve('tsx'),
-          '--conditions=development',
-          hostExitProbe,
-          cwd,
-          home,
-        ],
-        {
-          env: { PATH: tmp(), HOME: home, TMPDIR: tmpdir(), TSX_DISABLE_CACHE: '1' },
-          stdio: ['pipe', 'ignore', 'pipe'],
-          windowsHide: true,
-        },
-      );
+      const host = spawn(process.execPath, ['--conditions=development', hostExitProbe, cwd, home], {
+        env: { PATH: tmp(), HOME: home, TMPDIR: tmpdir() },
+        stdio: ['pipe', 'ignore', 'pipe'],
+        windowsHide: true,
+      });
       onTestFinished(() => {
         if (host.exitCode === null && host.signalCode === null) host.kill('SIGKILL');
       });

@@ -7,7 +7,7 @@ const ANSI_RE = /\x1b\[[0-9;]*m/;
 const CLI_PACKAGE_ROOT = join(import.meta.dirname, '..', '..');
 
 function runScript(script: string, env: NodeJS.ProcessEnv): string {
-  return spawnSync(process.execPath, ['--import', 'tsx', '-e', script], {
+  return spawnSync(process.execPath, ['-e', script], {
     cwd: CLI_PACKAGE_ROOT,
     env: { ...process.env, ...env },
     encoding: 'utf8',

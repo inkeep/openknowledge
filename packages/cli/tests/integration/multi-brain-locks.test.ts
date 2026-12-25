@@ -138,11 +138,9 @@ function launchLockWorker(
   lockDir: string,
   serverPort: number,
 ): WorkerHandle {
-  const proc = nativeSpawn(
-    process.execPath,
-    ['--import', 'tsx', LOCK_WORKER_PATH, lockDir, String(serverPort)],
-    { stdio: 'pipe' },
-  );
+  const proc = nativeSpawn(process.execPath, [LOCK_WORKER_PATH, lockDir, String(serverPort)], {
+    stdio: 'pipe',
+  });
   const closed = new Promise<void>((resolveClose) => {
     proc.once('close', () => resolveClose());
   });

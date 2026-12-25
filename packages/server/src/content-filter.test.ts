@@ -204,8 +204,6 @@ describe('ContentFilter', () => {
           process.execPath,
           [
             '--conditions=@inkeep/source',
-            '--import',
-            'tsx',
             '--input-type=module',
             '-e',
             driver,

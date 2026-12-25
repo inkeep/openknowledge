@@ -458,8 +458,6 @@ describe('RotatingAppender (shared rotation primitive)', () => {
     execFileSync(
       process.execPath,
       [
-        '--import',
-        'tsx',
         '--conditions=@inkeep/source',
         fileURLToPath(
           new URL('../tests/fixtures/pino-file-sink-drain.test-helper.mjs', import.meta.url),

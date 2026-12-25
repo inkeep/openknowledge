@@ -48,8 +48,6 @@ async function verifyParentStop(stopDuringBoot: boolean): Promise<void> {
   const child = spawn(
     process.execPath,
     [
-      '--import',
-      import.meta.resolve('tsx'),
       '--conditions=development',
       fileURLToPath(new URL('../../src/cli.ts', import.meta.url)),
       'start',

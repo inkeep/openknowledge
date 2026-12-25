@@ -162,7 +162,7 @@ async function startWorker(scope: ContentScope) {
   let stderr = '';
   const child = spawn(
     process.execPath,
-    ['--import', 'tsx', '--input-type=module', '-e', driver],
+    ['--input-type=module', '-e', driver],
     withHiddenWindowsConsole({
       cwd: fileURLToPath(new URL('..', import.meta.url)),
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],

@@ -64,7 +64,7 @@ test('late released CLI setup names the next release and operation after a prepa
   const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
   const result = await new Promise<{ readonly code: number | null; readonly stderr: string }>(
     (resolve) => {
-      const child = spawn(process.execPath, ['--import', 'tsx', entrypoint], {
+      const child = spawn(process.execPath, [entrypoint], {
         cwd: packageRoot,
         env: {
           ...process.env,

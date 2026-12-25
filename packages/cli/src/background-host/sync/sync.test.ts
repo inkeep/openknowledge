@@ -721,8 +721,13 @@ test('a binding whose folder has no saved sync state is not resumed and says why
   expect(added).toEqual([]);
 });
 
-function childEnvironment(pid: number): string[] {
-  if (process.platform === 'linux') return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
+async function childEnvironment(pid: number): Promise<string[]> {
+  if (process.platform === 'linux') {
+    const environment = await vi.waitUntil(() => readFileSync(`/proc/${pid}/environ`, 'utf8'), {
+      timeout: 10_000,
+    });
+    return environment.split('\0');
+  }
   return execFileSync('ps', ['eww', '-o', 'command=', '-p', String(pid)], {
     encoding: 'utf8',
   }).split(' ');
@@ -751,7 +756,7 @@ test.skipIf(process.platform === 'win32')(
     );
     await started.start();
     await vi.waitFor(() => expect(added).toHaveLength(1), { timeout: 15_000 });
-    const environment = childEnvironment(added[0] as number);
+    const environment = await childEnvironment(added[0] as number);
     expect(environment).toContain('OK_DESKTOP_VERSION=0.9.0-cloud.1');
     expect(environment).not.toContain('OK_DESKTOP_VERSION=0.1.0-stale');
   },

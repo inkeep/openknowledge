@@ -84,7 +84,7 @@ test.skipIf(process.platform === 'win32')(
 
     await promisify(execFile)(
       process.execPath,
-      ['--import', 'tsx', '--conditions=development', '--input-type=module', '-e', script],
+      ['--conditions=development', '--input-type=module', '-e', script],
       {
         env: { ...process.env, PATH: bin },
         timeout: 45_000,

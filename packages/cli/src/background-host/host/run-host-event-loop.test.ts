@@ -347,7 +347,7 @@ test.skipIf(process.platform !== 'linux')(
           INKEEP_SKIP_SHARED_ENV: '1',
           GIT_CONFIG_GLOBAL: '/dev/null',
           GIT_CONFIG_NOSYSTEM: '1',
-          NODE_OPTIONS: `--conditions=@inkeep/source --import ${import.meta.resolve('tsx')}`,
+          NODE_OPTIONS: '--conditions=@inkeep/source',
         },
         stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       },

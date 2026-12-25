@@ -1,13 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, expect, test } from 'vitest';
 
 const CLI_SOURCE = resolve(import.meta.dirname, 'cli.ts');
-const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const BRIDGE_LOG_PROBE = pathToFileURL(
   resolve(import.meta.dirname, '../tests/support/cloud-bridge-log-probe.test-helper.ts'),
 ).href;
@@ -43,8 +41,6 @@ test(
     const result = spawnSync(
       process.execPath,
       [
-        '--import',
-        TSX,
         '--import',
         BRIDGE_LOG_PROBE,
         '--conditions=development',

@@ -39,7 +39,7 @@ function startServerProcess(held: HeldInstallRegistry): ServerProcess {
   };
   const root = mkdtempSync(join(held.home, 'host-'));
   const child = fork(SERVER_PROCESS, [root, JSON.stringify(agent)], {
-    execArgv: ['--import', 'tsx', '--conditions=@inkeep/source'],
+    execArgv: ['--conditions=@inkeep/source'],
     silent: true,
   });
   let output = '';

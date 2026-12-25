@@ -80,8 +80,6 @@ describe.each(['async', 'sync'] as const)('Pi trust lock (%s)', (mode) => {
     const child = spawn(
       process.execPath,
       [
-        '--import',
-        'tsx',
         '--conditions=development',
         '--input-type=module',
         '-e',
