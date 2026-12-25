@@ -5,7 +5,6 @@ import { getLogger } from '../logger.ts';
 import { acquisitionFailureContract } from './acquisition-contract.test-helper.ts';
 import { resolveRegistryLaunch, spawnAcpAgent } from './launch.ts';
 import {
-  admissibleVersions,
   captureChild,
   freezeNpmClock,
   native,
@@ -39,11 +38,8 @@ async function npmTimes() {
 acquisitionFailureContract(withLiveAcquisitionHome);
 
 describe('live package acquisition policy and native dispatch', () => {
-  test.each([
-    { policy: 'before', role: 'compatibility control' },
-    { policy: 'excluded', role: 'known npm pack exclusion limitation' },
-  ] as const)(
-    '$role: the launch respects native $policy selection',
+  test.each([{ policy: 'before' }, { policy: 'excluded' }] as const)(
+    'the release chosen before any install is the catalog one that npm pack allows under the $policy setting',
     async ({ policy }) => {
       await withLiveAcquisitionHome(async (home) => {
         const times = await npmTimes();
@@ -56,27 +52,16 @@ describe('live package acquisition policy and native dispatch', () => {
             join(home, '.npmrc'),
             `min-release-age=7\nmin-release-age-exclude[]=${packageName}\n`,
           );
-        let control = await packAdapter(ceiling);
-        const admissible =
-          policy === 'before'
-            ? [ceiling]
-            : admissibleVersions(times, ceiling, now - 7 * 86_400_000);
-        if (policy === 'excluded') {
-          expect(control.code, control.stderr).toBe(1);
-          expect(control.stderr).toMatch(/ETARGET[\s\S]*with a date before/);
-          expect(admissible).not.toContain(ceiling);
-          control = await packAdapter(`0.0.0 - ${ceiling}`);
-        }
+        const control = await packAdapter(ceiling);
         expect(control.code, control.stderr).toBe(0);
-        const selected = npmPackedVersion(control.stdout);
-        expect(admissible).toContain(selected);
+        expect(npmPackedVersion(control.stdout)).toBe(ceiling);
         const launch = await resolveRegistryLaunch(
           registryPackage(`${packageName}@${ceiling}`),
           null,
           log,
         );
         const descriptor = launch.args.find((arg) => arg.startsWith(`${packageName}@`));
-        expect(descriptor).toBe(`${packageName}@${selected}`);
+        expect(descriptor).toBe(`${packageName}@${ceiling}`);
       });
     },
     120_000,
