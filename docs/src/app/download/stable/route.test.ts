@@ -18,6 +18,11 @@ vi.mock(import('@/lib/track'), async (original) => ({
 
 const stable = 'https://docs.example/download/stable';
 
+const setupSeenToOpen = (arch: string) =>
+  expect.stringMatching(
+    new RegExp(`/releases/download/v\\d+\\.\\d+\\.\\d+/OpenKnowledge-Setup-${arch}\\.exe$`),
+  );
+
 beforeEach(() => {
   vi.mocked(captureServerEvent).mockClear();
 });
@@ -42,7 +47,7 @@ describe('GET /download/stable', () => {
 
   test.each([
     ['utm_source=docs', STABLE_DMG_URL],
-    ['os=windows', STABLE_WINDOWS_SETUP_X64_URL],
+    ['os=windows', setupSeenToOpen('x64')],
     ['os=linux&arch=arm64', LINUX_DEB_ARM64_URL],
     ['os=linux&format=rpm', LINUX_RPM_X64_URL],
   ])('retains matching defaults and attribution for %s', (query, asset) => {
@@ -52,7 +57,7 @@ describe('GET /download/stable', () => {
       }),
     );
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe(asset);
+    expect(res.headers.get('location')).toEqual(asset);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(captureServerEvent).toHaveBeenCalledExactlyOnceWith({
       event: 'dmg_downloaded',
@@ -119,6 +124,23 @@ describe('GET /download/stable', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('location')).toBe(`https://openknowledge.com/download${suffix}`);
     expect(captureServerEvent).not.toHaveBeenCalled();
+  });
+
+  test.each(['x64', 'arm64'])(
+    'gives a new person on Windows %s a named version instead of the newest',
+    (arch) => {
+      const res = GET(
+        new Request(`${stable}?utm_content=landing-hero&os=windows&arch=${arch}&format=exe`),
+      );
+      expect(res.headers.get('location')).toEqual(setupSeenToOpen(arch));
+    },
+  );
+
+  test('gives Windows the newest Setup on the download page, where people update by hand', () => {
+    const res = GET(
+      new Request(`${stable}?utm_content=landing-download-page&os=windows&arch=x64&format=exe`),
+    );
+    expect(res.headers.get('location')).toBe(STABLE_WINDOWS_SETUP_X64_URL);
   });
 
   test('a prefetch still redirects but is NOT counted', () => {
