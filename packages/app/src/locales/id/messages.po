@@ -14991,6 +14991,9 @@ msgstr "Menyinkronkan"
 msgid "Syncing {pending}"
 msgstr "Menyinkronkan {pending}"
 
+msgid "Syncing files. They'll show up here."
+msgstr "Menyinkronkan berkas. Berkas akan muncul di sini."
+
 msgid "Syncing was stopped for this folder"
 msgstr "Sinkronisasi folder ini telah dihentikan"
 

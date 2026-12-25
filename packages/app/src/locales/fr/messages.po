@@ -14991,6 +14991,9 @@ msgstr "Synchronisation en cours"
 msgid "Syncing {pending}"
 msgstr "Synchronisation de {pending}"
 
+msgid "Syncing files. They'll show up here."
+msgstr "Synchronisation des fichiers en cours. Ils apparaîtront ici."
+
 msgid "Syncing was stopped for this folder"
 msgstr "La synchronisation de ce dossier a été arrêtée"
 

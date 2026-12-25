@@ -1,9 +1,13 @@
 import type { CloudFolderState } from '@inkeep/openknowledge-core/desktop-bridge';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { getCloudBrain } from '@/lib/brain-capabilities';
 import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
+import { cloudFolderBridgeAvailable, useCloudFolderState } from '@/lib/cloud-folder-state';
 import {
+  type FolderArrival,
   firstFolderSyncSettlesAt,
   firstFolderSyncShown,
+  folderArrival,
   nextFirstFolderSync,
   parseFirstFolderSyncRecord,
 } from '@/lib/first-folder-sync';
@@ -74,4 +78,11 @@ export function useFirstFolderSync(
   const raw = useSyncExternalStore(subscribe, storedRecord, () => null);
   if (state == null || status === null) return null;
   return firstFolderSyncShown(parseFirstFolderSyncRecord(raw), state, status);
+}
+
+export function useFolderArrival(): FolderArrival {
+  const brainUrl = cloudFolderBridgeAvailable() ? (getCloudBrain()?.projectUrl ?? null) : null;
+  const state = useCloudFolderState(brainUrl);
+  const raw = useSyncExternalStore(subscribe, storedRecord, () => null);
+  return folderArrival(parseFirstFolderSyncRecord(raw), state);
 }

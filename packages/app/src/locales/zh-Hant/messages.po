@@ -14991,6 +14991,9 @@ msgstr "正在同步"
 msgid "Syncing {pending}"
 msgstr "正在同步 {pending}"
 
+msgid "Syncing files. They'll show up here."
+msgstr "正在同步檔案。檔案會顯示在這裡。"
+
 msgid "Syncing was stopped for this folder"
 msgstr "這個資料夾已停止同步"
 

@@ -14991,6 +14991,9 @@ msgstr "تجري المزامنة"
 msgid "Syncing {pending}"
 msgstr "تجري مزامنة {pending}"
 
+msgid "Syncing files. They'll show up here."
+msgstr "تجري مزامنة الملفات. ستظهر هنا."
+
 msgid "Syncing was stopped for this folder"
 msgstr "أُوقفت مزامنة هذا المجلد"
 

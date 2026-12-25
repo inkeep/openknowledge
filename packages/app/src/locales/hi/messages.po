@@ -14991,6 +14991,9 @@ msgstr "सिंक हो रहा है"
 msgid "Syncing {pending}"
 msgstr "{pending} सिंक हो रहे हैं"
 
+msgid "Syncing files. They'll show up here."
+msgstr "फ़ाइलें सिंक हो रही हैं। वे यहाँ दिखेंगी।"
+
 msgid "Syncing was stopped for this folder"
 msgstr "इस फ़ोल्डर का सिंक बंद कर दिया गया"
 

@@ -8,6 +8,7 @@ import * as z from 'zod';
 import {
   type FirstFolderSync,
   type FolderLinkStatus,
+  folderLinkOfCloud,
   folderProgressLabel,
   folderStatusLabel,
 } from './folder-link';
@@ -107,6 +108,36 @@ export function firstFolderSyncShown(
   return status.kind === 'working' || status.kind === 'offline'
     ? firstSyncStep(state, status)
     : null;
+}
+
+export type FolderArrival = 'unknown' | 'arriving' | 'settled';
+
+export function folderArrival(
+  record: FirstFolderSyncRecord | null,
+  state: CloudFolderState | null | undefined,
+): FolderArrival {
+  if (state === undefined) return 'unknown';
+  const link = folderLinkOfCloud(state);
+  if (state === null || link.folder === null || firstSyncOver(record, state)) return 'settled';
+  if (link.status.kind === 'working') return 'arriving';
+  return link.status.kind === 'in-sync' && firstTransferLanding(record, state)
+    ? 'arriving'
+    : 'settled';
+}
+
+function firstSyncOver(record: FirstFolderSyncRecord | null, state: CloudFolderState): boolean {
+  if (record?.stage !== 'settled') return false;
+  const match = bindingMatch(record, state);
+  return match === 'same' || (match === 'undecided' && record.folder === state.folder);
+}
+
+function firstTransferLanding(
+  record: FirstFolderSyncRecord | null,
+  state: CloudFolderState,
+): boolean {
+  if (record?.stage !== 'running' || bindingMatch(record, state) !== 'same') return false;
+  const transfer = state.transfer ?? null;
+  return transfer !== null && transfer.documents.total + transfer.assets.total > 0;
 }
 
 export function parseFirstFolderSyncRecord(raw: string | null): FirstFolderSyncRecord | null {

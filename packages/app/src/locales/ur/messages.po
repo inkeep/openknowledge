@@ -14991,6 +14991,9 @@ msgstr "مطابقت پذیری جاری ہے"
 msgid "Syncing {pending}"
 msgstr "{pending} مطابق ہو رہے ہیں"
 
+msgid "Syncing files. They'll show up here."
+msgstr "فائلوں کی مطابقت پذیری جاری ہے۔ وہ یہاں دکھائی دیں گی۔"
+
 msgid "Syncing was stopped for this folder"
 msgstr "اس فولڈر کی مطابقت پذیری روک دی گئی"
 

@@ -358,6 +358,7 @@ import {
   subscribeToFileTreeMenuActionDuplicate,
   subscribeToFileTreeMenuActionRename,
 } from '@/lib/file-tree-menu-action-events';
+import type { FolderArrival } from '@/lib/first-folder-sync';
 import { deepActiveElement } from '@/lib/focus-return';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
@@ -397,6 +398,7 @@ import { revealSyncedItem, useSyncedFolderActive } from '@/lib/synced-folder';
 import { type NoticeGroup, toast } from '@/lib/toast';
 import { showUnconfirmedChange } from '@/lib/unconfirmed-change-toast';
 import { advertisedOrCompiledUploadLimits, useUploadLimits } from '@/lib/upload-limits-store';
+import { useFolderArrival } from '@/lib/use-first-folder-sync';
 import { cn } from '@/lib/utils';
 import { useSettingValue } from '@/settings/root/use-setting';
 import { useFileSidebar } from './FileSidebarProvider';
@@ -5296,7 +5298,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       );
     }
     return (
-      <FileTreeEmptyState
+      <EmptyFileTree
         active={emptyExternalFileDropActive}
         onDragOver={handleEmptyExternalFileDragOver}
         onDragLeave={handleEmptyExternalFileDragLeave}
@@ -5497,39 +5499,63 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   );
 }
 
-export function FileTreeEmptyState({
-  active,
-  onDragOver,
-  onDragLeave,
-  onDrop,
-  onCreate,
-}: {
+interface FileTreeEmptyStateProps {
   active: boolean;
   onDragOver: (event: ReactDragEvent<HTMLElement>) => void;
   onDragLeave: (event: ReactDragEvent<HTMLElement>) => void;
   onDrop: (event: ReactDragEvent<HTMLElement>) => void;
   onCreate: (() => void) | undefined;
-}) {
+}
+
+function EmptyFileTree(props: FileTreeEmptyStateProps) {
+  return <FileTreeEmptyState {...props} arrival={useFolderArrival()} />;
+}
+
+export function FileTreeEmptyState({
+  active,
+  arrival = 'settled',
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onCreate,
+}: FileTreeEmptyStateProps & { arrival?: FolderArrival }) {
   const { t } = useLingui();
   return (
     <section
       aria-label={t`File drop zone`}
       className={cn(
-        'flex flex-1 flex-col items-center justify-center gap-3 rounded-md py-8',
+        'flex flex-1 flex-col rounded-md',
+        arrival !== 'unknown' && 'items-center justify-center gap-3 py-8',
         active && 'bg-primary/5 ring-2 ring-primary/70 ring-inset',
       )}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <span className="file-tree-empty-text select-none text-sidebar-foreground/30 text-sm">
-        <Trans>No files yet.</Trans>
-      </span>
-      {onCreate === undefined ? null : (
-        <Button variant="link" size="sm" className="font-mono uppercase" onClick={onCreate}>
-          <Trans>Create your first file</Trans>
-        </Button>
-      )}
+      {arrival === 'unknown' ? <FileTreeSkeleton /> : null}
+      {arrival === 'arriving' ? (
+        <>
+          <Spinner aria-hidden="true" className="text-muted-foreground" />
+          <span
+            role="status"
+            className="select-none text-balance px-4 text-center text-muted-foreground text-sm"
+          >
+            <Trans>Syncing files. They'll show up here.</Trans>
+          </span>
+        </>
+      ) : null}
+      {arrival === 'settled' ? (
+        <>
+          <span className="file-tree-empty-text select-none text-sidebar-foreground/30 text-sm">
+            <Trans>No files yet.</Trans>
+          </span>
+          {onCreate === undefined ? null : (
+            <Button variant="link" size="sm" className="font-mono uppercase" onClick={onCreate}>
+              <Trans>Create your first file</Trans>
+            </Button>
+          )}
+        </>
+      ) : null}
     </section>
   );
 }

@@ -7,6 +7,7 @@ import {
   FIRST_SYNC_SETTLE_MS,
   type FirstFolderSyncRecord,
   firstFolderSyncShown,
+  folderArrival,
   nextFirstFolderSync,
   parseFirstFolderSyncRecord,
 } from './first-folder-sync';
@@ -242,6 +243,29 @@ describe('what finishes a first sync', () => {
     const next = nextFirstFolderSync(held1, state, link.status, 1_000 + FIRST_SYNC_SETTLE_MS);
     expect(next.stage).toBe('running');
     expect(firstFolderSyncShown(next, state, link.status)).toBeNull();
+  });
+});
+
+describe('whether a synced folder may still bring files', () => {
+  test('stays arriving until an import has stayed in sync, then settles even if its files are never listed', () => {
+    const uploading = firstSync({ phase: 'downloading', transfer: transfer('upload', 3) });
+    const uploaded = folder({ transfer: transfer('upload', 10) });
+    const running = play([[0, uploading]]).record;
+    expect(folderArrival(running, uploading)).toBe('arriving');
+
+    const landing = play([[1_000, uploaded]], running).record;
+    expect(folderArrival(landing, uploaded)).toBe('arriving');
+
+    const settled = play([[1_000 + FIRST_SYNC_SETTLE_MS, uploaded]], landing).record;
+    expect(folderArrival(settled, uploaded)).toBe('settled');
+  });
+
+  test.each([
+    ['the folder that already synced starts again', FOLDER, 'settled'],
+    ['another folder is linked in its place', '/Users/sam/Research', 'arriving'],
+  ])('before the binding is known, when %s', (_case, started, expected) => {
+    const starting = firstSync({ folder: started, phase: 'starting', safety: null });
+    expect(folderArrival(finished(), starting)).toBe(expected);
   });
 });
 

@@ -14991,6 +14991,9 @@ msgstr "Syncing"
 msgid "Syncing {pending}"
 msgstr "Syncing {pending}"
 
+msgid "Syncing files. They'll show up here."
+msgstr "Syncing files. They'll show up here."
+
 msgid "Syncing was stopped for this folder"
 msgstr "Syncing was stopped for this folder"
 
