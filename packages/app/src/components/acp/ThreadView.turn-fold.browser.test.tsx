@@ -1,7 +1,7 @@
 import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { MIN_SPLIT_PANE_WIDTH } from '@/components/agents-split-layout';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { dynamicActivate } from '@/lib/activate-locale';
@@ -101,6 +101,13 @@ function workedTurn(ts: number): ThreadEvent[] {
 
 function endLine(): HTMLElement {
   return screen.getByTestId('agent-thread-turn-end');
+}
+
+async function unfoldTurn(): Promise<void> {
+  await userEvent.click(endLine());
+  await expect
+    .element(page.getByTestId('agent-thread-turn-steps'))
+    .toHaveAttribute('style', expect.stringContaining('--collapsible-panel-height: auto'));
 }
 
 function endLines(): HTMLElement[] {
@@ -680,7 +687,7 @@ describe('disclosures opened inside a run', () => {
 
     await userEvent.click(endLine());
     await expect.poll(stepRows).toEqual([]);
-    await userEvent.click(endLine());
+    await unfoldTurn();
     expectOpenedSteps();
 
     await userEvent.click(runToggle());
@@ -739,7 +746,7 @@ describe('disclosures opened inside a run', () => {
     ];
     mountThread(info, events);
 
-    await userEvent.click(endLine());
+    await unfoldTurn();
     await userEvent.click(screen.getByTestId('agent-thread-step-run-toggle'));
 
     expect(screen.getByTestId('agent-thread-thought-toggle').getAttribute('aria-expanded')).toBe(

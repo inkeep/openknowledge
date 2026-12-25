@@ -155,15 +155,15 @@ test('on the Cloud web the language and theme of the account replace the copies 
   await account.reached;
   account.release();
   await settings.reached;
-  await expect.poll(() => [documentElement.lang, documentElement.dir]).toEqual(['ar', 'rtl']);
   await expect.element(page.getByRole('link', { name: ARABIC_HOME, exact: true })).toBeVisible();
+  await expect.poll(() => [documentElement.lang, documentElement.dir]).toEqual(['ar', 'rtl']);
   expect(documentElement).not.toHaveClass('dark');
   expect(copies()).toEqual(kept);
   expect(languagesCopied().filter(({ locale }) => locale !== 'ar')).toEqual([]);
 
   settings.release();
-  await expect.poll(() => [documentElement.lang, documentElement.dir]).toEqual(['fr', 'ltr']);
   await expect.element(page.getByRole('link', { name: 'Accueil', exact: true })).toBeVisible();
+  await expect.poll(() => [documentElement.lang, documentElement.dir]).toEqual(['fr', 'ltr']);
   await expect.element(page.getByRole('link', { name: ARABIC_HOME })).not.toBeInTheDocument();
   await expect.element(documentElement).toHaveClass('dark');
   expect(copies()).toMatchObject({
@@ -207,8 +207,8 @@ test('a kept language that is still loading when the account answers changes nei
   );
   const { documentElement } = document;
   const frenchHome = page.getByRole('link', { name: 'Accueil', exact: true });
-  await expect.poll(() => [documentElement.lang, documentElement.dir]).toEqual(['fr', 'ltr']);
   await expect.element(frenchHome).toBeVisible();
+  await expect.poll(() => [documentElement.lang, documentElement.dir]).toEqual(['fr', 'ltr']);
 
   arrival.resolve();
   await import('@/locales/ur/messages.json');
