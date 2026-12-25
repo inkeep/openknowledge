@@ -79,7 +79,7 @@ describe('the upload tool an MCP client lists names the app it runs in, its comm
       const { brainToolJsonSchemas: listed } = await import('./definitions.ts');
       const upload = listed().find((tool) => tool.name === 'upload');
       expect(upload?.description).toContain(
-        `with the ${productName} app on this computer, pass the file's absolute \`path\` through its local OpenKnowledge MCP; in a shell where \`${command}\` is installed, run \`${command} upload FILE --brain SCOPE/NAME\``,
+        `Doors, best first: with the local OpenKnowledge MCP on this computer, pass it the file's absolute \`path\`; in a shell where \`${command}\` is installed, run \`${command} upload FILE --brain SCOPE/NAME\``,
       );
       const path = upload?.inputSchema.properties?.path;
       expect(typeof path === 'object' ? path.description : undefined).toContain(

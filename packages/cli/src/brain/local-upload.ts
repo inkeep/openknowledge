@@ -118,7 +118,7 @@ const MOVED_AWAY: ReadonlySet<string> = new Set(['ENOENT', 'ELOOP']);
 const LINK_HOPS = 32;
 const IMPORT_TIMEOUT_MS = 5 * 60_000;
 
-interface LocalUploadFence {
+export interface LocalUploadFence {
   folders(brainUrl: string): Promise<AgentUploadFoldersResult>;
 }
 
@@ -137,6 +137,7 @@ interface LocalUploadBrain {
   readonly brainId: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly fetch?: typeof fetch;
+  readonly signInRefused: (retryable: boolean) => CallToolResult;
   credential(): Promise<LocalUploadCredential>;
 }
 
@@ -299,7 +300,7 @@ function foldersUnavailable(
     case 'unavailable':
       return backgroundUnanswered('could not answer', true);
     case 'no-app':
-      return backgroundUnanswered('is not running', false);
+      return backgroundUnanswered('is not running', true);
     case 'bad-request':
     case 'invalid-response':
     case 'signed-out':
@@ -558,21 +559,17 @@ const TARGET_FIELD_ARGUMENTS: ReadonlyMap<string, keyof LocalUploadArgs> = new M
   } satisfies Readonly<Record<string, keyof LocalUploadArgs>>),
 );
 
-function signInRefused(status: number, code: ErrorName, retryable: boolean): CallToolResult {
-  return toolError(
-    code,
-    `${CLOUD} refused this computer's sign-in for the brain (HTTP ${status}). Tell the user to open ${brainCliProduct().productName} and sign in, then retry.`,
-    retryable,
-  );
-}
-
-function failureResult(failure: UploadCallFailure, fileName: string): CallToolResult {
+function failureResult(
+  failure: UploadCallFailure,
+  fileName: string,
+  { signInRefused }: LocalUploadBrain,
+): CallToolResult {
   const code = uploadFailureCode(failure);
   const retryable = isRetryableUploadFailure(failure);
   switch (failure.kind) {
     case 'problem': {
       const { type } = failure.problem;
-      if (failure.status === 401) return signInRefused(failure.status, code, retryable);
+      if (failure.status === 401) return signInRefused(retryable);
       if (!isLifecycleProblemType(type))
         return toolError(
           code,
@@ -618,7 +615,7 @@ function failureResult(failure: UploadCallFailure, fileName: string): CallToolRe
       );
     case 'unexpected': {
       if (failure.clientOutdated !== undefined) return clientOutdated(failure.clientOutdated);
-      if (failure.status === 401) return signInRefused(failure.status, code, retryable);
+      if (failure.status === 401) return signInRefused(retryable);
       if (failure.status === 403) return toolError(code, uploadForbiddenMessage(), retryable);
       return cloudUnavailable(
         retryable
@@ -799,6 +796,7 @@ function cloudRefusal(
   failure: PublicApiErrorClassification,
   error: unknown,
   fileName: string,
+  { signInRefused }: LocalUploadBrain,
 ): CallToolResult | undefined {
   const outdated = ClientOutdatedRefusalSchema.safeParse(
     failure.defined ? failure.data : undefined,
@@ -825,12 +823,9 @@ function cloudRefusal(
       relayedApiRetryable(error, false),
     );
   }
-  if (failure.kind === 'unauthorized' || failure.kind === 'forbidden')
-    return toolError(
-      'cloud-sign-in-refused',
-      `${CLOUD} refused this computer's sign-in for the brain, so '${escapeNameForDisplay(fileName)}' was not uploaded. Tell the user to open ${brainCliProduct().productName} and sign in, then retry.`,
-      false,
-    );
+  if (failure.kind === 'unauthorized') return signInRefused(false);
+  if (failure.kind === 'forbidden')
+    return toolError('brain-access-denied', uploadForbiddenMessage(), false);
   return undefined;
 }
 
@@ -855,14 +850,18 @@ function lastingFailure(
   );
 }
 
-function settingsFailure(error: unknown, fileName: string): CallToolResult {
+function settingsFailure(
+  error: unknown,
+  fileName: string,
+  brain: LocalUploadBrain,
+): CallToolResult {
   const file = `'${escapeNameForDisplay(fileName)}'`;
   if (error instanceof AttachmentFolderUnansweredError)
     return cloudUnavailable(
       `${CLOUD} did not say which folder this brain keeps uploaded files in, so ${file} was not uploaded. Pass \`folder\` to choose the folder yourself, which skips that lookup.`,
       false,
     );
-  const refused = cloudRefusal(classifyPublicApiError(error), error, fileName);
+  const refused = cloudRefusal(classifyPublicApiError(error), error, fileName, brain);
   if (refused !== undefined) return refused;
   return relayedApiRetryable(error, true)
     ? cloudUnavailable(
@@ -878,8 +877,8 @@ function settingsFailure(error: unknown, fileName: string): CallToolResult {
       );
 }
 
-function limitsFailure(error: unknown, fileName: string): CallToolResult {
-  const refused = cloudRefusal(classifyPublicApiError(error), error, fileName);
+function limitsFailure(error: unknown, fileName: string, brain: LocalUploadBrain): CallToolResult {
+  const refused = cloudRefusal(classifyPublicApiError(error), error, fileName, brain);
   if (refused !== undefined) return refused;
   return relayedApiRetryable(error, true)
     ? cloudUnavailable(
@@ -913,7 +912,12 @@ function brainApi(
   });
 }
 
-function importFailure(error: unknown, fileName: string, path: string): CallToolResult {
+function importFailure(
+  error: unknown,
+  fileName: string,
+  path: string,
+  brain: LocalUploadBrain,
+): CallToolResult {
   const failure = classifyPublicApiError(error);
   const file = `'${escapeNameForDisplay(fileName)}'`;
   if (failure.defined && publicApiRefusalSavedChanges(failure.data))
@@ -921,9 +925,7 @@ function importFailure(error: unknown, fileName: string, path: string): CallTool
       `${CLOUD} saved ${file} but could not confirm its final path. Check the brain for '${escapeNameForDisplay(path)}' or a numbered copy beside it. Do not upload it again.`,
       false,
     );
-  if (failure.source === 'api' && failure.kind === 'forbidden')
-    return toolError('brain-access-denied', uploadForbiddenMessage(), false);
-  const refused = cloudRefusal(failure, error, fileName);
+  const refused = cloudRefusal(failure, error, fileName, brain);
   if (refused !== undefined) return refused;
   if (publicApiChangeMayHaveApplied(failure))
     return cloudUnavailable(
@@ -1102,7 +1104,7 @@ export function createLocalUploads(options: {
                         `${escapeNameForDisplay(file.real)} changed while it was sent, so it was not uploaded. Upload it again once it stops changing.`,
                         true,
                       )
-                    : failureResult(outcome.failure, request.target.name);
+                    : failureResult(outcome.failure, request.target.name, brain);
             const ended = await endEarly(client, outcome);
             if (ended.kind === 'landed') {
               report.changedPart = undefined;
@@ -1187,7 +1189,7 @@ export function createLocalUploads(options: {
       );
     } catch (error) {
       failedStep('folder lookup', error);
-      return settingsFailure(error, name);
+      return settingsFailure(error, name, brain);
     }
     if (folder === undefined)
       return toolError(
@@ -1206,7 +1208,7 @@ export function createLocalUploads(options: {
       return toolResult(importedAnswer(imported, located));
     } catch (error) {
       failedStep('import', error);
-      return importFailure(error, name, path);
+      return importFailure(error, name, path, brain);
     }
   };
 
@@ -1356,7 +1358,7 @@ export function createLocalUploads(options: {
               `${CLOUD} did not say in time how it takes uploads into this brain, so '${escapeNameForDisplay(name)}' was not sent and nothing was reserved.`,
               true,
             )
-          : limitsFailure(error, name);
+          : limitsFailure(error, name, brain);
       } finally {
         cancelReadWindow?.();
       }

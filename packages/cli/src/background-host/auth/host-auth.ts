@@ -27,7 +27,6 @@ import {
   type CallAdmission,
   type ControlConnection,
   type ControlHandler,
-  cloudBrainBoundFolders,
   credentialPersistence,
   ensureUploadsFolder,
   type FederatedMcpPointer,
@@ -53,6 +52,7 @@ import {
   readShipItJob,
   shipItTarget,
 } from '../ship-it.ts';
+import { hostUploadFolders } from './agent-upload-folders.ts';
 import { type TerminalSignInEnd, terminalSignInEnding } from './terminal-sign-in.ts';
 
 const appNotReadyMessage = (product: DesktopProduct): string =>
@@ -329,6 +329,11 @@ export async function startHostCloudAuth(options: HostCloudAuthOptions): Promise
   const uploadsState = await ensureUploadsFolder(uploads);
   if (uploadsState.kind !== 'usable')
     logger.warn({ cause: uploadsState }, 'cloud.uploads-folder.unusable');
+  const uploadFolders = hostUploadFolders({
+    product: options.product,
+    home: options.home,
+    unreadable: (registry) => logger.warn(registry, 'cloud.folder-bindings.unreadable'),
+  });
   const passedOver: StartStep[] = [];
   let tokenSocket: Server | undefined;
   const serveTokenSocket = async () => {
@@ -376,15 +381,10 @@ export async function startHostCloudAuth(options: HostCloudAuthOptions): Promise
             throw error;
           }),
         agentUploadFolders: async (resource) => {
-          const bound = cloudBrainBoundFolders(resource, hostPaths.stateRoot);
-          if (bound.kind === 'unreadable') {
-            logger.warn(
-              { registryPath: bound.registryPath, detail: bound.detail },
-              'cloud.folder-bindings.unreadable',
-            );
+          const folders = uploadFolders(resource);
+          if (folders.kind === 'unavailable')
             throw new Error('the folder bindings list could not be read');
-          }
-          return { synced: bound.folders, uploads };
+          return folders;
         },
         ...(options.admitCall === undefined ? {} : { admitCall: options.admitCall }),
       },

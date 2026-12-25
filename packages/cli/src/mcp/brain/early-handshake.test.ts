@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   type FederatedBrains,
   type FederatedRelay,
@@ -25,6 +25,7 @@ import {
   createLocalFolderBrain,
   startFolderBrainHost,
 } from '../../background-host/testing/local-folder-brain.test-helper.ts';
+import { ossInstall } from '../../brain/oss-install.test-helper.ts';
 import { mcpCommand } from '../../commands/mcp.ts';
 import { detectEarlierVersionSignal } from './earlier-version-guidance.ts';
 import {
@@ -548,4 +549,25 @@ test('the first handshake resolves --cwd through symlinks before checking ancest
     }),
   );
   expect(client.getInstructions()).toBeUndefined();
+});
+
+test('in the OSS edition, a call refused while the tools are still starting reaches the client as its answer alone', async () => {
+  const home = ossInstall();
+  symlinkSync(dirname(CLI_ENTRY), join(home, 'resources', 'cli', 'dist'), 'junction');
+  const client = new Client({ name: 'oss-refused-call-test', version: '1' });
+  const strays: Error[] = [];
+  client.onerror = (error) => strays.push(error);
+  onTestFinished(() => client.close());
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [join(home, 'resources', 'cli', 'dist', 'cli.mjs'), 'mcp'],
+      cwd: home,
+      env: { HOME: home, USERPROFILE: home, OPENKNOWLEDGE_CHANNEL: 'oss' },
+      stderr: 'ignore',
+    }),
+  );
+  expect(await client.callTool({ name: 'exec', arguments: {} })).toMatchObject({ isError: true });
+  await client.callTool({ name: 'brains', arguments: {} });
+  expect(strays).toEqual([]);
 });

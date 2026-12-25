@@ -41,7 +41,7 @@ const REQUEST_DOOR = '`op.kind: "request"` gives the user a page to add it';
 
 const INLINE_DOOR = `the whole file as base64 in \`content\`, practical only up to ${PRACTICAL_INLINE_LIMIT}`;
 
-export const LARGE_FILE_DOOR = `Doors, best first: with the ${APP} app on this computer, pass the file's absolute \`path\` through its local OpenKnowledge MCP; in a shell where \`${APP_CLI}\` is installed, run \`${APP_CLI} upload FILE --brain SCOPE/NAME\`; in another shell that can reach OpenKnowledge Cloud, \`op.kind: "create"\` up to ${formatFileSize(CLOUD_UPLOAD_LIMITS.singlePartMaxSize)}; for a larger file or without its bytes, ${REQUEST_DOOR}; with no such shell, as in a claude.ai or Claude app chat whose sandbox cannot reach OpenKnowledge, call \`op.kind: "request"\` first; last, ${INLINE_DOOR}.`;
+export const LARGE_FILE_DOOR = `Doors, best first: with the local OpenKnowledge MCP on this computer, pass it the file's absolute \`path\`; in a shell where \`${APP_CLI}\` is installed, run \`${APP_CLI} upload FILE --brain SCOPE/NAME\`; in another shell that can reach OpenKnowledge Cloud, \`op.kind: "create"\` up to ${formatFileSize(CLOUD_UPLOAD_LIMITS.singlePartMaxSize)}; for a larger file or without its bytes, ${REQUEST_DOOR}; with no such shell, as in a claude.ai or Claude app chat whose sandbox cannot reach OpenKnowledge, call \`op.kind: "request"\` first; last, ${INLINE_DOOR}.`;
 
 export const CLAUDE_AI_CLIENT_NAME = 'Anthropic/ClaudeAI';
 

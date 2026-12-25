@@ -1,3 +1,4 @@
+import { Console } from 'node:console';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { resolveDesktopProductName } from '@inkeep/openknowledge-core/constants/product';
@@ -63,6 +64,11 @@ export function servesCloudPipe(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
   return earlyPipeLaunch(argv, env) !== undefined;
+}
+
+export function keepLogsOffAnswerPipe(): void {
+  globalThis.console = new Console(process.stderr);
+  process.env.OK_CONSOLE_LEVEL = 'silent';
 }
 
 export function earlyPipeLaunch(argv: readonly string[], env: Record<string, string | undefined>) {

@@ -25,6 +25,12 @@ if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND) {
     const { relayLaunch } = await import('./mcp/brain/relay/launch.ts');
     relay = fullMcp ? undefined : relayLaunch(process.argv.slice(2));
   }
+  if (!relay && !handsOver) {
+    const { keepLogsOffAnswerPipe, servesCloudPipe } = await import(
+      './mcp/brain/early-handshake.ts'
+    );
+    if (servesCloudPipe(process.argv.slice(2))) keepLogsOffAnswerPipe();
+  }
   if (!relay) await admitOssProcess();
   if (await settleRetiredHomesAtStart(process.argv.slice(2))) {
     if (relay) await relay();

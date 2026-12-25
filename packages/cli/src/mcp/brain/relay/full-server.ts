@@ -49,6 +49,15 @@ export function onLines(
   });
 }
 
+function protocolMessage(line: string): McpMessage | undefined {
+  try {
+    const message: (McpMessage & { readonly jsonrpc?: unknown }) | null = JSON.parse(line);
+    return message?.jsonrpc === '2.0' ? message : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface FullServer {
   readonly exited: Promise<void>;
   busy(): boolean;
@@ -105,7 +114,8 @@ export function startFullServer(options: {
   child.once('close', (code, signal) => gone(signal ?? `exit status ${code}`));
   child.stdin.on('error', () => undefined);
   onLines(child.stdout, (line) => {
-    const message = JSON.parse(line) as McpMessage;
+    const message = protocolMessage(line);
+    if (message === undefined) return void process.stderr.write(`[openknowledge mcp] ${line}\n`);
     if (message.id === replayId) return;
     if (message.id === undefined || message.method !== undefined)
       return options.answered(line, undefined);

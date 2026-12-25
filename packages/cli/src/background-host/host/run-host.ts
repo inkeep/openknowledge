@@ -167,6 +167,7 @@ import { asBrainCall } from '../../mcp/brain/federated-brains.ts';
 import { createGatewayBrains } from '../../mcp/brain/gateway-brains.ts';
 import { createLocalBrains, liveHost } from '../../mcp/brain/local-brains.ts';
 import { createCloudBrains, refuseOtherChatAccount } from '../../mcp/brain/sqlite-bridge/cloud.ts';
+import { hostUploadFolders } from '../auth/agent-upload-folders.ts';
 import { type HostCloudAuth, hostCloudOrigin, startHostCloudAuth } from '../auth/host-auth.ts';
 import {
   createBrainServerOperation,
@@ -1101,6 +1102,11 @@ export async function runBackgroundHost(
       );
     }
   };
+  const uploadFolders = hostUploadFolders({
+    product,
+    home: paths.home,
+    unreadable: (registry) => logger.warn(registry, 'cloud.folder-bindings.unreadable'),
+  });
   const cloudBrains = device
     ? undefined
     : createCloudBrains({
@@ -1110,6 +1116,7 @@ export async function runBackgroundHost(
         onListed: refreshDiscoverySkill,
         onBrainDeleted: (brainUrl) => credentials?.brainDeleted(brainUrl),
         holdUpload: () => holds.take('upload'),
+        uploadFolders: async (brainUrl) => uploadFolders(brainUrl),
         syncedFolder(brainUrl, principal): SyncedFolder | undefined {
           const target = sync?.manager.forBrainDeletion(brainUrl, principal);
           if (target === undefined) return undefined;

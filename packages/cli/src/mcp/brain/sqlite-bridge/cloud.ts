@@ -68,6 +68,7 @@ import { isLocalPathUpload } from '../../../brain/is-local-path-upload.ts';
 import {
   type AnswerTimer,
   createLocalUploads,
+  type LocalUploadFence,
   type PathUploadReports,
 } from '../../../brain/local-upload.ts';
 import { brainCliProduct, brainCliUpdateAdvice } from '../../../brain/running-product.ts';
@@ -151,6 +152,7 @@ export interface CloudBrainsOptions {
   readonly localUploadClock?: () => number;
   readonly localUploadSleep?: UploadSleep;
   readonly holdUpload?: () => () => void;
+  readonly uploadFolders?: LocalUploadFence['folders'];
   readonly syncedFolder?: (brainUrl: string, principal: string) => SyncedFolder | undefined;
   readonly folderFor?: (
     brainId: string,
@@ -442,14 +444,16 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
   };
   const localUploads = createLocalUploads({
     fence: {
-      folders: async (brainUrl) => {
-        const answer = await requestAgentUploadFolders(home, brainUrl, {
-          timeoutMs: LOCAL_UPLOAD_FOLDERS_MS,
-        });
-        if (answer.kind !== 'folders')
-          options.log?.(`agent upload folders unavailable (${answer.kind})`);
-        return answer;
-      },
+      folders:
+        options.uploadFolders ??
+        (async (brainUrl) => {
+          const answer = await requestAgentUploadFolders(home, brainUrl, {
+            timeoutMs: LOCAL_UPLOAD_FOLDERS_MS,
+          });
+          if (answer.kind !== 'folders')
+            options.log?.(`agent upload folders unavailable (${answer.kind})`);
+          return answer;
+        }),
     },
     log: options.log,
     ...(options.localUploadAnswerTimer === undefined
@@ -468,14 +472,14 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       signedIn: { readonly cli: boolean },
       toolError: Awaited<ReturnType<typeof loadFederatedTools>>['toolError'],
     ) =>
-    () => {
+    (retryable = true) => {
       reusable = undefined;
       return toolError(
         'cloud-sign-in-refused',
         signedIn.cli
           ? `${CLOUD} refused the CLI sign-in (HTTP 401), so nothing ran. ${cliLoginAdvice()}`
           : `${CLOUD} refused this computer's sign-in (HTTP 401), so nothing ran. Signing in again in ${app()} renews it.`,
-        true,
+        retryable,
       );
     };
   const callCloudApi = async (
@@ -510,6 +514,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
     refusals: {
       readonly refused: (error: unknown, attempt: { key?: string | undefined }) => CallToolResult;
       readonly signInRequired: () => CallToolResult;
+      readonly signInRefused: (retryable: boolean) => CallToolResult;
     },
     reports: PathUploadReports | undefined,
   ) => {
@@ -533,6 +538,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
           ...identity.headers,
           ...cloudAppVersionHeaders(),
         },
+        signInRefused: refusals.signInRefused,
         credential: async () => {
           const attempt: { key?: string | undefined } = {};
           try {
@@ -1119,6 +1125,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       const scope = callOptions?.callerScope;
       const owner = scope && !scope.aborted ? scope : undefined;
       let reports = owner && reportsByCaller.get(owner);
+      const signInRefused = signInRefusedFor(signedIn, toolError);
       if (isLocalPathUpload(call.tool, call.arguments)) {
         if (owner && !reports) {
           reports = new Map();
@@ -1128,11 +1135,10 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
           brainId,
           call,
           { ...signedIn, selectionIdentity: identity },
-          { refused, signInRequired },
+          { refused, signInRequired, signInRefused },
           reports,
         );
       }
-      const signInRefused = signInRefusedFor(signedIn, toolError);
       if (isCloudMcpWithheldCall(call.tool, call.arguments))
         return callCloudApi(brainId, call, signedIn, signInRefused, (error) =>
           wasNotSent(error) ? offline() : undefined,

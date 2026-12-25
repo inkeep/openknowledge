@@ -12,6 +12,7 @@ import {
   stopHostAndServers,
 } from '../../../background-host/testing/host-process.test-helper.ts';
 import { createLocalFolderBrain } from '../../../background-host/testing/local-folder-brain.test-helper.ts';
+import { FULL_MCP_COMMAND } from './full-mcp-command.ts';
 import { childrenOf, MODERN, openSession } from './relay-session.test-helper.ts';
 
 const SESSION_MEMORY_LIMIT_MIB = 90;
@@ -102,6 +103,25 @@ test('with the background app closed the session still works and does not start 
   expect(existsSync(hostHome.paths.discoveryPath)).toBe(false);
   if (process.platform !== 'win32') expect(childrenOf(session.pid)).toHaveLength(1);
 }, 120_000);
+
+test.each([
+  ['the session', []],
+  ['its own server', [FULL_MCP_COMMAND, 'relay-test']],
+])(
+  'a call refused while the tools are still starting gets nothing but its answer from %s, and the next call works',
+  async (_, command) => {
+    const session = openSession(hostHome, ...command);
+    const refused = await session.request('tools/call', {
+      name: 'exec',
+      arguments: {},
+      _meta: MODERN,
+    });
+    expect(refused.result?.isError).toBe(true);
+    expect(await session.run('cat note.md', MODERN)).toBe('# notes\n');
+    expect(session.received.map(({ id }) => id)).toEqual([1, 2]);
+  },
+  120_000,
+);
 
 test('a session listening for tool changes moves between the closed and running app and loses no write', async () => {
   const session = openSession(hostHome);
