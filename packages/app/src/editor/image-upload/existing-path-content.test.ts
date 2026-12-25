@@ -286,13 +286,19 @@ describe('a sidebar drop of a page whose name reads as a link scheme', () => {
       label: 'a top-level page named Re: Meeting',
       fromDoc: FROM_DOC,
       reference: { kind: 'page', documentPath: 'Re: Meeting.md' },
-      saved: { target: 'Re: Meeting.md', text: 'Re: Meeting' },
+      saved: { target: 'Re: Meeting', text: null },
     },
     {
-      label: 'a top-level page named Re: Meeting dropped into a top-level page',
+      label: 'a top-level page named Re:Meeting',
+      fromDoc: FROM_DOC,
+      reference: { kind: 'page', documentPath: 'Re:Meeting.md' },
+      saved: { target: 'Re:Meeting.md', text: 'Re:Meeting' },
+    },
+    {
+      label: 'a top-level page named Re:Meeting dropped into a top-level page',
       fromDoc: 'today.md',
-      reference: { kind: 'page', documentPath: 'Re: Meeting.md' },
-      saved: { target: 'Re: Meeting.md', text: 'Re: Meeting' },
+      reference: { kind: 'page', documentPath: 'Re:Meeting.md' },
+      saved: { target: 'Re:Meeting.md', text: 'Re:Meeting' },
     },
     {
       label: 'a page named Re: Meeting inside a folder',

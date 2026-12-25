@@ -56,7 +56,7 @@ export function replayIntoProseMirror(view: ProseMirrorView, input: readonly Hel
       continue;
     }
     const { from, to } = view.state.selection;
-    const insert = () => view.state.tr.insertText(item.text, from, to);
+    const insert = () => view.state.tr.insertText(item.text);
     const handled = view.someProp('handleTextInput', (handler) =>
       handler(view, from, to, item.text, insert),
     );

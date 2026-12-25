@@ -1,4 +1,5 @@
 import { screen, waitFor } from '@testing-library/react';
+import { Fragment } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { commands } from 'vitest/browser';
 import type { AssetVersion } from '@/editor/components/asset-upload-view';
@@ -60,6 +61,41 @@ describe('an image with both width and height set', () => {
       column.getBoundingClientRect().right,
     );
     expect(column.scrollWidth).toBe(column.clientWidth);
+  });
+
+  test('in a page, shows whole and leaves the text around it where it was while it loads', async () => {
+    const pageWith = (image: { src?: string; awaitingSource?: boolean }) => (
+      <div className="ProseMirror">
+        {[80, 20].map((size) => (
+          <Fragment key={size}>
+            <div className="jsx-component-wrapper" data-component-type="img" data-align="center">
+              <LoadingImage {...image} alt={`On its own, ${size}`} width={size} height={size} />
+            </div>
+            <p>
+              Before{' '}
+              <LoadingImage {...image} alt={`In a line, ${size}`} width={size} height={size} />
+            </p>
+          </Fragment>
+        ))}
+        <p>Below</p>
+      </div>
+    );
+    const below = () => screen.getByText('Below').getBoundingClientRect().top;
+    const { rerender } = renderWithI18n(pageWith({ awaitingSource: true }));
+    expect(screen.getAllByRole('status', { name: 'Loading image' })).toHaveLength(4);
+    await document.fonts.ready;
+    const belowWhileLoading = below();
+
+    rerender(pageWith({ src: PIXEL }));
+    await waitFor(() => expect(screen.queryAllByRole('status')).toHaveLength(0));
+
+    for (const alt of ['On its own, 80', 'In a line, 80', 'On its own, 20', 'In a line, 20']) {
+      const image = screen.getByAltText(alt);
+      const { top, bottom } = image.getBoundingClientRect();
+      const frame = image.closest('[data-testid="image-slot"]')?.getBoundingClientRect();
+      expect({ alt, top, bottom }).toEqual({ alt, top: frame?.top, bottom: frame?.bottom });
+    }
+    expect(below()).toBe(belowWhileLoading);
   });
 });
 

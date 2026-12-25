@@ -26,11 +26,29 @@ export function selectionShowsBubbleMenu({
   if (editor.isActive('codeBlock')) return false;
   if (isImageNodeSelected(editor)) return true;
   if (isFileNodeSelected(editor)) return true;
-  const { doc, selection } = editor.state;
+  return selectionHasQuotableText(editor) || selectionHoldsMention(editor);
+}
+
+function selectionHasQuotableText({ state: { doc, selection } }: Editor): boolean {
   return selection.ranges.some(
     ({ $from, $to }) =>
       commentQuoteText(doc, $from.pos, $to.pos, ' ', { inlineOnly: true }).trim() !== '',
   );
+}
+
+function selectionHoldsMention({ state: { doc, selection } }: Editor): boolean {
+  let found = false;
+  for (const { $from, $to } of selection.ranges) {
+    doc.nodesBetween($from.pos, $to.pos, (node) => {
+      found ||= node.type.name === 'userMention';
+      return !found;
+    });
+  }
+  return found;
+}
+
+export function onlyMentionsSelected(editor: Editor): boolean {
+  return selectionHoldsMention(editor) && !selectionHasQuotableText(editor);
 }
 
 export function editorOrMenuHasFocus(view: EditorView, element: HTMLElement | undefined): boolean {
@@ -53,7 +71,7 @@ function menuPopupHolds(element: HTMLElement, activeElement: Element): boolean {
 
 export function shouldShowCommentOnlyBubble(props: BubbleMenuShowProps): boolean {
   if (isImageNodeSelected(props.editor) || isFileNodeSelected(props.editor)) return false;
-  return shouldShowBubbleMenu(props);
+  return !onlyMentionsSelected(props.editor) && shouldShowBubbleMenu(props);
 }
 
 export type AddLinkShortcutAction =

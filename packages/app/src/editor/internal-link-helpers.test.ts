@@ -337,6 +337,12 @@ describe('activateAssetLink', () => {
       'notes/c#-notes.pdf',
       '/v1/brains/local/assets/download?path=notes%2Fc%23-notes.pdf#page=2',
     ],
+    [
+      'a name a browser would run as an address inside the brain',
+      'javascript: x.pdf',
+      'javascript: x.pdf',
+      './javascript:%20x.pdf',
+    ],
   ])('Cmd/Ctrl-click keeps %s', (_label, url, brainRelPath, opens) => {
     const open = vi.fn(() => null);
     Object.defineProperty(globalThis, 'window', {

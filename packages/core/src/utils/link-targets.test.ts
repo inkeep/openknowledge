@@ -215,6 +215,23 @@ describe('classifyWikiLinkTarget', () => {
     });
   });
 
+  test.each(['re: invoice', 'Note: buy milk', 'mailto: the team'])(
+    'takes %s, with a space after its colon, for a name and not for an address',
+    (documentPath) => {
+      expect(classifyWikiLinkTarget(documentPath, 'due')).toEqual({
+        kind: 'doc',
+        documentPath,
+        anchor: 'due',
+      });
+    },
+  );
+
+  test('a file name with a space after its colon stays in the brain', () => {
+    const wiki = classifyWikiLinkTarget('re: invoice.pdf', null);
+    if (wiki?.kind !== 'asset') throw new Error('expected an asset');
+    expect(resolveAssetBrainPath(wiki.url, '', { literal: wiki.literal })).toBe('re: invoice.pdf');
+  });
+
   test('classifies image wiki targets as assets', () => {
     expect(classifyWikiLinkTarget('/docs/public/Wide.png', null)).toEqual({
       kind: 'asset',

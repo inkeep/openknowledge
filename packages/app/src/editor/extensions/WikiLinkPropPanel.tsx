@@ -2,6 +2,7 @@ import {
   getWikiLinkText,
   normalizeNullableString,
 } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import {
   resolveWikiLinkTarget,
   wikiLinkTargetForPage,
@@ -174,6 +175,7 @@ function EditWikiLinkDialog({
                 pages={pages}
                 assetPaths={assetPaths}
                 loading={loading}
+                isAddress={isExternalWikiTarget}
                 onValueChange={setEditTarget}
                 onSuggestionSelect={handlePathSuggestionSelect}
                 placeholder={t`page-name`}

@@ -25,6 +25,7 @@ import { CellInsertionGate } from './cell-insertion-gate';
 import { chunkWrapperDecorationPlugin } from './chunk-wrapper-decoration';
 import { DocumentCodeBlockFidelity } from './code-block';
 import { CodeExitCaret } from './code-exit-caret';
+import { CrossBlockNativeEdit } from './cross-block-native-edit';
 import { BlockDragHandle } from './drag-handle';
 import { FootnoteAnchorScroll } from './footnote-anchor-scroll';
 import { FormattingShortcuts } from './formatting-shortcuts';
@@ -137,6 +138,7 @@ export const sharedExtensions = [
   RetargetedPressCaret,
   ReadOnlyPointerSelection,
   CodeExitCaret,
+  CrossBlockNativeEdit,
   BlockMover,
   TrailingAffordance,
   MarkdownCheckboxes,

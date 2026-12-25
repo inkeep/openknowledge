@@ -107,6 +107,7 @@ import { setEditorSingleFileMode, setEditorSourceMode } from './extensions/edito
 import { FrozenTableHeaders } from './extensions/frozen-table-headers.ts';
 import { LineNavigation } from './extensions/line-navigation.ts';
 import { takePastedImageFiles } from './extensions/pasted-file-upload.ts';
+import { RedoKeys } from './extensions/redo-keys.ts';
 import { scopeExtensionsToDocument, sharedExtensions } from './extensions/shared.ts';
 import { SidebarDropInsert } from './extensions/sidebar-drop-insert';
 import { SkillPathLinks } from './extensions/skill-path-links';
@@ -386,6 +387,7 @@ export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[]
       },
     }),
     ...guard,
+    RedoKeys,
     FrozenTableHeaders,
     LineNavigation.configure({
       documentPath: provider.configuration.name ?? '',

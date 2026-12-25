@@ -113,6 +113,13 @@ describe('admitted HTML img forms', () => {
 });
 
 describe('admitted wiki forms', () => {
+  test('a name with a space after its colon is a target in the brain, an address is not', () => {
+    const occurrences = extractLocalTargetOccurrences(
+      '[[re: invoice]] ![[Plan: beds.pdf]] [[https://example.com]] [[mailto:ann@example.com]]',
+    );
+    expect(occurrences.map(({ href }) => href)).toEqual(['re: invoice', 'Plan: beds.pdf']);
+  });
+
   test('wiki link and wiki embed', () => {
     const md = 'A [[Some Page]] and an embed ![[photo.png]] here';
     const occ = extractLocalTargetOccurrences(md);

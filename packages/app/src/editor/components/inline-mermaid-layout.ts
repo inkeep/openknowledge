@@ -19,12 +19,14 @@ function openSurface(doc: Document) {
   frame.tabIndex = -1;
   frame.setAttribute('aria-hidden', 'true');
   frame.className = 'invisible pointer-events-none fixed inset-0 size-full border-0 print:hidden';
+  const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
   doc.body.append(frame);
   const lifetime = new AbortController();
   const ready = (async () => {
+    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(SETUP_LIMIT_MS)]);
+    await until(loaded, signal);
     const surface = frame.contentDocument;
     if (!surface) throw new Error('Diagram layout document unavailable');
-    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(SETUP_LIMIT_MS)]);
     const sheets = Array.from(
       doc.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
       (css) => loadLayoutStylesheet(surface, css, signal),

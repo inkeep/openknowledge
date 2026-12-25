@@ -198,10 +198,10 @@ interface ActivateAssetLinkDeps {
   dispatch?: typeof dispatchAssetClick;
 }
 
-const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i;
+const ABSOLUTE_URL = /^[a-z][a-z\d+.-]*:\/\//i;
 
 function isRelativePathReference(url: string): boolean {
-  return !URL_SCHEME.test(url) && !url.startsWith('/') && !url.startsWith('#');
+  return !ABSOLUTE_URL.test(url) && !url.startsWith('/') && !url.startsWith('#');
 }
 
 function servedFileHref(brainRelPath: string, url: string): string {

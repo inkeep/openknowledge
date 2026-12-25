@@ -24,6 +24,7 @@ import { BlockTypeSelector } from './BlockTypeSelector';
 import { EDITOR_BUBBLE_MENU_KEY } from './bubble-menu-key';
 import {
   editorOrMenuHasFocus,
+  onlyMentionsSelected,
   shouldShowBubbleMenu,
   shouldShowCommentOnlyBubble,
 } from './bubble-menu-state';
@@ -73,9 +74,10 @@ export function BubbleMenuBar({
       if (ctx.editor.state.selection.empty) return 'caret';
       if (isImageNodeSelected(ctx.editor)) return 'image';
       if (isFileNodeSelected(ctx.editor)) return 'file';
-      return 'text';
+      return onlyMentionsSelected(ctx.editor) ? 'mention' : 'text';
     },
   });
+  const formatsSelection = mode === 'text' || mode === 'mention';
 
   useLayoutEffect(() => {
     const bar = menuRef.current;
@@ -188,7 +190,7 @@ export function BubbleMenuBar({
       className={cn(
         'z-50 flex flex-wrap items-center gap-0.5 rounded-lg border bg-background p-1 shadow-md empty:hidden',
         !commentOnly &&
-          mode === 'text' &&
+          formatsSelection &&
           'max-sm:pointer-coarse:[&_button]:[--btn-size:--spacing(7)] max-sm:pointer-coarse:[&_button]:[--btn-h:--spacing(7)]',
       )}
     >
@@ -200,7 +202,7 @@ export function BubbleMenuBar({
         <FileBubbleButtons key={`${tooltipKey}-file`} editor={editor} />
       ) : (
         <>
-          {mode === 'text' && (
+          {formatsSelection && (
             <>
               <BlockTypeSelector editor={editor} />
               <Separator orientation="vertical" className="mx-0.5 h-5 data-vertical:self-center" />
@@ -215,7 +217,9 @@ export function BubbleMenuBar({
           />
           <FootnoteBubbleButton key={`${tooltipKey}-footnote`} editor={editor} />
           <ViewInSourceBubbleButton key={`${tooltipKey}-view-source`} editor={editor} />
-          <CommentBubbleButton key={`${tooltipKey}-comment`} editor={editor} />
+          {mode !== 'mention' && (
+            <CommentBubbleButton key={`${tooltipKey}-comment`} editor={editor} />
+          )}
           <AskAiBubbleButton key={`${tooltipKey}-ask-ai`} />
         </>
       )}

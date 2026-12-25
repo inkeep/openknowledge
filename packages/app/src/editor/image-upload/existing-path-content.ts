@@ -1,5 +1,5 @@
 import { wikiLinkHoldsTarget } from '@inkeep/openknowledge-core/extensions/wiki-link';
-import { isExternalHref } from '@inkeep/openknowledge-core/utils/link-targets';
+import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import { encodeHrefPath } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import { wikiLinkTargetForPage } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import type { JSONContent } from '@tiptap/core';
@@ -91,7 +91,7 @@ export function existingPathInsertContent(
 function insertKindFor(kind: InsertKind, wikiTarget: string, fromDocumentPath: string): InsertKind {
   switch (kind) {
     case 'wiki-link':
-      return wikiLinkHoldsTarget(wikiTarget) && !isExternalHref(wikiTarget)
+      return wikiLinkHoldsTarget(wikiTarget) && !isExternalWikiTarget(wikiTarget)
         ? kind
         : 'markdown-link';
     case 'jsx-file':

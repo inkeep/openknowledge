@@ -318,6 +318,16 @@ test.each(EDITORS.flatMap((editor) => REDO_KEYS.map((redo) => ({ ...editor, ...r
   },
 );
 
+test('Redo in the visual editor with Caps Lock on and nothing to redo leaves the page as it is', async () => {
+  const opened = openVisualEditor();
+  await typeAtEnd(opened, ' mine');
+  const typed = opened.read();
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+
+  expect(opened.read()).toEqual(typed);
+});
+
 test.each(EDITORS)(
   'Undo and Redo in the $name editor bring back nothing a restored version replaced',
   async ({ open }) => {

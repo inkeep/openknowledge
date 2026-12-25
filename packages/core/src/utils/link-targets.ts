@@ -63,6 +63,12 @@ export function isExternalHref(value: string): boolean {
   return URI_SCHEME_RE.test(trimmed) || trimmed.startsWith('//');
 }
 
+const COLON_BEFORE_SPACE_RE = /^[^:/]*:\s/;
+
+export function isExternalWikiTarget(target: string): boolean {
+  return isExternalHref(target) && !COLON_BEFORE_SPACE_RE.test(target.trim());
+}
+
 const IDE_LINKS: readonly { readonly protocol: string; readonly navigation: RegExp }[] = [
   {
     protocol: 'jetbrains',
@@ -143,7 +149,7 @@ export function classifyWikiLinkTarget(
   const trimmed = target.trim();
   if (!trimmed) return null;
 
-  if (isExternalHref(trimmed)) {
+  if (isExternalWikiTarget(trimmed)) {
     return {
       kind: 'external',
       url: anchor ? `${trimmed}#${anchor}` : trimmed,
@@ -182,8 +188,7 @@ export function resolveAssetBrainPath(
   const trimmed = href.trim();
   if (!trimmed) return null;
 
-  if (URI_SCHEME_RE.test(trimmed)) return null;
-  if (trimmed.startsWith('//')) return null;
+  if (options.literal ? isExternalWikiTarget(trimmed) : isExternalHref(trimmed)) return null;
   if (trimmed.startsWith('#')) return null;
 
   const hashIdx = href.indexOf('#');

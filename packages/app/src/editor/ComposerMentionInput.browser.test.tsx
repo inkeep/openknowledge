@@ -627,6 +627,26 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
   });
 });
 
+describe('ComposerMentionInput — redo keys', () => {
+  test('with Caps Lock on and nothing to redo, Redo keeps what was typed', async () => {
+    render(
+      <ComposerMentionInput
+        attachmentDrop={{ kind: 'host' }}
+        ariaLabel="Ask AI"
+        onEmptyChange={() => {}}
+        onSubmit={() => {}}
+      />,
+    );
+    const box = screen.getByRole('textbox', { name: 'Ask AI' });
+    await userEvent.click(box);
+    await userEvent.keyboard('Plan the garden');
+
+    await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+
+    expect(box.textContent).toBe('Plan the garden');
+  });
+});
+
 describe('ComposerMentionInput — Enter during IME composition', () => {
   test('neither guard half lets a composition Enter submit; a plain Enter does', () => {
     const onSubmit = vi.fn(() => {});

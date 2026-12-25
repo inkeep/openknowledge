@@ -4,7 +4,11 @@ import { NodeSelection } from '@tiptap/pm/state';
 import { describe, expect, test } from 'vitest';
 import { markIdentityKey, markIdentityPlugin } from '../extensions/mark-identity';
 import { headlessEditor } from '../headless-editor.test-helper';
-import { resolveAddLinkShortcutAction, shouldShowBubbleMenu } from './bubble-menu-state';
+import {
+  resolveAddLinkShortcutAction,
+  shouldShowBubbleMenu,
+  shouldShowCommentOnlyBubble,
+} from './bubble-menu-state';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 
@@ -90,6 +94,18 @@ describe('shouldShowBubbleMenu — text held in attributes', () => {
     const editor = editorWith('A [[page]] word.');
     selectNode(editor, 'wikiLink');
     expect(shouldShowBubbleMenu({ editor })).toBe(true);
+  });
+
+  test.each([
+    ['clicked', (editor: Editor) => selectNode(editor, 'userMention')],
+    ['dragged over', (editor: Editor) => select(editor, 5, 6)],
+  ])('opens over nothing but a %s mention, with no comment to offer', (_, selectMention) => {
+    const editor = editorWith('Ask <@usr_7km2xp9qa4ls> today.');
+    selectMention(editor);
+    const { from, to } = editor.state.selection;
+    expect(editor.state.doc.textBetween(from, to, '', '@')).toBe('@');
+    expect(shouldShowBubbleMenu({ editor })).toBe(true);
+    expect(shouldShowCommentOnlyBubble({ editor })).toBe(false);
   });
 
   test('does NOT open over a mermaid diagram', () => {

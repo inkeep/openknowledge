@@ -5,7 +5,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { history, redo, undo } from '@tiptap/pm/history';
 import { keymap } from '@tiptap/pm/keymap';
 import type { Node as PmNode } from '@tiptap/pm/model';
-import { type EditorState, type Plugin, PluginKey } from '@tiptap/pm/state';
+import { type Command, type EditorState, type Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { exitSuggestion } from '@tiptap/suggestion';
 import { X } from 'lucide-react';
@@ -223,12 +223,20 @@ const ComposerHardBreak = Node.create({
 
 const composerHistories = new WeakSet<Plugin>();
 
+const redoAsHandled: Command = (state, dispatch) => {
+  redo(state, dispatch);
+  return true;
+};
+
 const ComposerHistory = Extension.create({
   name: 'composerHistory',
   addProseMirrorPlugins() {
     const undoHistory = history();
     composerHistories.add(undoHistory);
-    return [undoHistory, keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo })];
+    return [
+      undoHistory,
+      keymap({ 'Mod-z': undo, 'Mod-y': redoAsHandled, 'Shift-Mod-z': redoAsHandled }),
+    ];
   },
 });
 

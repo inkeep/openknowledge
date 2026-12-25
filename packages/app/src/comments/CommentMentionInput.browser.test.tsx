@@ -165,6 +165,17 @@ test.each([
   expect(field.textContent).toBe(kept);
 });
 
+test('with Caps Lock on and nothing to redo, Redo keeps what was typed', async () => {
+  renderWithI18n(<UnsharedComment />);
+  const field = await screen.findByRole('textbox', { name: 'Unshared comment' });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  await userEvent.keyboard('Trim the hedge');
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+
+  expect(field.textContent).toBe('Trim the hedge');
+});
+
 const LOAD_FAILED = "Couldn't load every mention. Type @ again to retry.";
 const PRIVATE_HINT = /People can only be mentioned in comments visible to Everyone\./;
 

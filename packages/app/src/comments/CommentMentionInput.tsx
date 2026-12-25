@@ -24,6 +24,7 @@ import { focusComposerInputOnCardPointer } from '@/components/focus-composer-on-
 import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { insertEmojiAtCaret } from '@/editor/components/EmojiInsertPopover';
+import { RedoKeys } from '@/editor/extensions/redo-keys';
 import { SuggestionCompositionEnd } from '@/editor/extensions/suggestion-ime';
 import { ARRIVED_WHOLE_META } from '@/editor/suggestion-menu/suggestion-trigger';
 import {
@@ -252,6 +253,7 @@ export function CommentMentionInput({
     immediatelyRender: false,
     extensions: [
       ...commentMarkdownExtensions,
+      RedoKeys,
       Placeholder.configure({ placeholder }),
       CommentFileMark,
       CommentPersonMark,

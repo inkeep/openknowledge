@@ -1207,4 +1207,15 @@ describe('the edit dialog of a link', () => {
     await toolbarClosed();
     expect(savedText(editor)).toBe('See [[guides/install#advanced-set-up|Supplies]] today');
   });
+
+  test('offers the page a wiki link names with a space after its colon', async () => {
+    listPages([NOTE, 're: invoice.md']);
+    const { editor } = mountNote(`See ${wikiLink('packing-list')} today`);
+    activate(editor);
+    await page.getByRole('button', { name: 'Edit' }).click();
+
+    await page.getByRole('combobox', { name: /^Page/ }).fill('re: inv');
+
+    await expect.element(page.getByRole('option', { name: /re: invoice/ })).toBeVisible();
+  });
 });

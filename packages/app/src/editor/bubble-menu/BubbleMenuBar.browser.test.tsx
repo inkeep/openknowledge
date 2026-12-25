@@ -1,3 +1,4 @@
+import { UserMention } from '@inkeep/openknowledge-core/extensions/user-mention';
 import { screen } from '@testing-library/react';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -18,6 +19,7 @@ import { BubbleMenuBar } from './BubbleMenuBar';
 const selectedText = 'Selection focus witness';
 const otherParagraph = 'Another passage.';
 const editorLabel = 'Document content';
+const MENTIONED_ID = 'usr_7km2xp9qa4ls';
 const composerLabel = 'Message assistant';
 
 type FocusDestination = 'composer' | 'properties';
@@ -33,7 +35,7 @@ function DocumentWithToolbar({
 }) {
   const [mountedEditor, setMountedEditor] = useState<Editor | null>(null);
   const editor = useEditor({
-    extensions: [StarterKit],
+    extensions: [StarterKit, UserMention],
     content: `<p>${selectedText}</p><p>Some intervening text.</p><p>Another line of text.</p><p>${otherParagraph}</p>`,
     immediatelyRender: true,
     editorProps: { attributes: { role: 'textbox', 'aria-label': editorLabel } },
@@ -181,6 +183,27 @@ test('shows the Comment-only toolbar for a selection while a find query is activ
   await expect.poll(() => toolbarIsVisible(toolbar)).toBe(true);
   await expect.element(toolbar.getByRole('button', { name: 'Comment' })).toBeVisible();
   expect(getFindReplaceState(editor.state).query).toBe('passage');
+});
+
+test('offers the formats but no Comment for a selection that is nothing but a mention', async ({
+  onTestFinished,
+}) => {
+  setCommentsAvailable(true);
+  onTestFinished(() => setCommentsAvailable(false));
+  await page.viewport(1000, 800);
+  const ready = Promise.withResolvers<Editor>();
+  renderWithI18n(<DocumentWithToolbar onEditor={ready.resolve} />);
+  const editor = await ready.promise;
+  editor.commands.insertContentAt(1, { type: 'userMention', attrs: { userId: MENTIONED_ID } });
+  await selectFormattingText();
+  const toolbar = page.getByTestId('bubble-menu-bar');
+  await expect.element(toolbar.getByRole('button', { name: 'Comment' })).toBeVisible();
+
+  await userEvent.click(page.getByText(MENTIONED_ID, { exact: true }));
+
+  await expect.element(toolbar.getByRole('button', { name: 'Comment' })).not.toBeInTheDocument();
+  await expect.poll(() => toolbarIsVisible(toolbar)).toBe(true);
+  await expect.element(toolbar.getByRole('button', { name: 'bold' })).toBeVisible();
 });
 
 async function openLinkField(toolbar: Locator) {

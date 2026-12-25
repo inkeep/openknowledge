@@ -235,6 +235,7 @@ export function LoadingImage({
           hidden={checking || errorKind ? true : undefined}
           className={cn(
             'block max-w-full transition-opacity motion-reduce:transition-none',
+            intrinsic && 'my-0! align-top',
             loaded ? 'opacity-100' : 'opacity-0',
             className,
           )}

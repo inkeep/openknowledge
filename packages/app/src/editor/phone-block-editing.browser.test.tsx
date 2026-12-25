@@ -1,13 +1,15 @@
-import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
 import { act } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
+import { AllSelection, NodeSelection, type Selection } from '@tiptap/pm/state';
 import { EditorContent } from '@tiptap/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { PageListProvider } from '@/components/PageListContext';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { DocumentCodeBlockFidelity } from './extensions/code-block';
-import { JsxComponent } from './extensions/jsx-component';
+import { textPosition } from './editor-rig.test-helper';
+import { sharedExtensions } from './extensions/shared';
+import { buildAxisSelection } from './table-controls/table-axis-selection';
 
 const ANDROID = vi.hoisted(() => {
   const identity = {
@@ -37,12 +39,7 @@ const DESKTOP = {
 
 const RUNAWAY_REBUILDS = 200;
 
-const manager = new MarkdownManager({ extensions: sharedExtensions });
-
-const APP_BLOCKS = [JsxComponent, DocumentCodeBlockFidelity];
-const extensions = sharedExtensions.map(
-  (extension) => APP_BLOCKS.find(({ name }) => name === extension.name) ?? extension,
-);
+const manager = new MarkdownManager({ extensions: coreExtensions });
 
 function openOnPhone(phone: typeof ANDROID) {
   const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(phone.platform);
@@ -51,7 +48,7 @@ function openOnPhone(phone: typeof ANDROID) {
     platform.mockRestore();
     userAgent.mockRestore();
   });
-  const editor = new Editor({ extensions, content: manager.parse('Start\n') });
+  const editor = new Editor({ extensions: sharedExtensions, content: manager.parse('Start\n') });
   onTestFinished(() => editor.destroy());
   renderWithI18n(
     <PageListProvider enabled={false}>
@@ -131,6 +128,88 @@ for (const [name, phone] of Object.entries(PHONES)) {
 
     await vi.waitFor(() => expect(markdown()).toBe('```\nfirst\nX second\nthird\n```\n'));
   });
+
+  test.each([
+    ['Delete', '> [!NOTE]\n>\n> Bring for a day\n', { command: 'Delete' }],
+    ['typed text', '> [!NOTE]\n>\n> Bring Xfor a day\n', { text: 'X' }],
+  ])(
+    `${name} native %s from a callout into the text below keeps one callout`,
+    async (_, expected, edit) => {
+      const { editor, show, markdown } = openOnPhone(phone);
+      show('> [!NOTE]\n> Bring warm boots\n\nThe plan for a day\n');
+      await expect.element(page.getByText('The plan for a day')).toBeVisible();
+      act(() => {
+        editor.commands.setTextSelection({
+          from: textPosition(editor, 'warm boots'),
+          to: textPosition(editor, 'for a day'),
+        });
+        editor.view.focus();
+      });
+
+      await editThroughTheBrowser(edit);
+
+      await vi.waitFor(() => expect(markdown()).toBe(expected));
+    },
+  );
+}
+
+const CALLOUT_AND_TEXT = '> [!NOTE]\n> Bring warm boots\n\nThe plan for a day\n';
+
+function selectNodeAround(editor: Editor, text: string, typeName: string): Selection {
+  const $inside = editor.state.doc.resolve(textPosition(editor, text));
+  for (let depth = $inside.depth; depth > 0; depth -= 1)
+    if ($inside.node(depth).type.name === typeName)
+      return NodeSelection.create(editor.state.doc, $inside.before(depth));
+  throw new Error(`No ${typeName} around ${text}`);
+}
+
+test.each<[string, string, (editor: Editor) => Selection | null]>([
+  ['the whole page', CALLOUT_AND_TEXT, ({ state }) => new AllSelection(state.doc)],
+  [
+    'a row of table cells',
+    '| Item | Count |\n| --- | --- |\n| Boots | 2 |\n| Hats | 3 |\n',
+    (editor) => buildAxisSelection(editor.state.doc, textPosition(editor, 'Boots'), 'row'),
+  ],
+  [
+    'a selected callout',
+    CALLOUT_AND_TEXT,
+    (editor) => selectNodeAround(editor, 'Bring warm boots', 'jsxComponent'),
+  ],
+])(
+  'two texts in a row from an emoji panel or dictation over %s do what the same key presses do',
+  async (_, source, selectionIn) => {
+    const { editor, show, markdown } = openOnPhone(ANDROID);
+    const selectAfresh = () => {
+      show(source);
+      act(() => {
+        const selection = selectionIn(editor);
+        if (selection === null) throw new Error('Nothing to select');
+        editor.view.dispatch(editor.state.tr.setSelection(selection));
+        editor.view.focus();
+      });
+    };
+    selectAfresh();
+    await userEvent.keyboard('Hey you');
+    const typed = { markdown: markdown(), selection: editor.state.selection.toJSON() };
+    expect(typed.markdown).not.toBe(source);
+
+    selectAfresh();
+    await editThroughTheBrowser({ text: 'Hey' });
+    await editThroughTheBrowser({ text: ' you' });
+
+    await vi.waitFor(() =>
+      expect({ markdown: markdown(), selection: editor.state.selection.toJSON() }).toEqual(typed),
+    );
+  },
+);
+
+async function editThroughTheBrowser(edit: { command: string } | { text: string }): Promise<void> {
+  if ('text' in edit) {
+    await cdp().send('Input.insertText', edit);
+    return;
+  }
+  await cdp().send('Input.dispatchKeyEvent', { type: 'rawKeyDown', commands: [edit.command] });
+  await cdp().send('Input.dispatchKeyEvent', { type: 'keyUp' });
 }
 
 function editNatively(command: 'insertParagraph' | 'insertText', value?: string): void {

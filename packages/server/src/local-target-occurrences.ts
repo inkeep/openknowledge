@@ -1,4 +1,5 @@
 import {
+  classifyWikiLinkTarget,
   isExternalHref,
   maskNonRenderingContextLines,
   stripFrontmatter,
@@ -84,6 +85,12 @@ function isLocalTargetCandidateHref(rawHref: string): boolean {
   return !isExternalHref(trimmed);
 }
 
+function isLocalWikiTarget(target: string): boolean {
+  if (target.trim().startsWith('#')) return false;
+  const kind = classifyWikiLinkTarget(target, null)?.kind;
+  return kind === 'doc' || kind === 'asset';
+}
+
 function splitLinesWithOffsets(body: string): BodyLine[] {
   const lines: BodyLine[] = [];
   let start = 0;
@@ -139,7 +146,7 @@ function pushOccurrence(
 }
 
 function emitWiki(ctx: ScanContext, match: WikiLinkMatch, startCol: number): void {
-  if (!isLocalTargetCandidateHref(match.target)) return;
+  if (!isLocalWikiTarget(match.target)) return;
   pushOccurrence(ctx, {
     role: match.embed ? 'image' : 'link',
     sourceForm: match.embed ? 'wiki-embed' : 'wiki-link',

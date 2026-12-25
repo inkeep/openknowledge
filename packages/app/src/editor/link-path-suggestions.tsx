@@ -47,6 +47,7 @@ interface LinkPathSuggestionInputProps
   folderPaths?: ReadonlySet<string>;
   assetPaths?: ReadonlySet<string>;
   loading?: boolean;
+  isAddress?: (value: string) => boolean;
   onSuggestionSelect: (suggestion: LinkPathSuggestion) => void;
 }
 
@@ -55,6 +56,7 @@ export function LinkPathSuggestionInput({
   folderPaths,
   assetPaths,
   loading = false,
+  isAddress = isExternalHref,
   onSuggestionSelect,
   ...fieldProps
 }: LinkPathSuggestionInputProps): ReactNode {
@@ -62,7 +64,7 @@ export function LinkPathSuggestionInput({
   const kindLabels = { page: t`Page`, folder: t`Folder`, asset: t`Asset` };
 
   const held = fieldProps.value.trim();
-  const holdsAddress = isExternalHref(held) || held.startsWith('#');
+  const holdsAddress = isAddress(held) || held.startsWith('#');
 
   const suggestionsFor = (query: string): readonly LinkPathItem[] =>
     !holdsAddress

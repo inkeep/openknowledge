@@ -50,7 +50,8 @@ export const COMMENT_CARD_CLASS =
 export const COMMENT_ANCHOR_RULE_CLASS = 'border-s-2 border-s-muted-foreground/30';
 
 const HOVER_TOOLBAR_PLACEMENT = {
-  thread: 'end-1.5 top-1.5 group-hover/thread-card:opacity-100 [@media(hover:none)]:-my-2',
+  thread:
+    'end-1.5 top-1.5 group-hover/thread-card:opacity-100 [@media(hover:none)_or_(any-pointer:coarse)]:-my-2',
   message: '-top-1 end-0 group-hover/comment-message:opacity-100',
   agent: '-top-1 end-0 group-hover/comment-agent:opacity-100',
 } as const;
@@ -66,7 +67,7 @@ export function CommentHoverToolbar({
     <div
       className={cn(
         'absolute z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 opacity-0 shadow-[-16px_0_10px_-4px_var(--color-card)] transition-opacity focus-within:opacity-100 motion-reduce:transition-none',
-        '[@media(hover:none)]:static [@media(hover:none)]:order-last [@media(hover:none)]:-my-1 [@media(hover:none)]:ms-auto [@media(hover:none)]:shrink-0 [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none [@media(hover:none)]:not-group-data-selected/thread-card:not-group-data-unopened-edit/thread-card:not-focus-within:sr-only',
+        '[@media(hover:none)_or_(any-pointer:coarse)]:static [@media(hover:none)_or_(any-pointer:coarse)]:order-last [@media(hover:none)_or_(any-pointer:coarse)]:-my-1 [@media(hover:none)_or_(any-pointer:coarse)]:ms-auto [@media(hover:none)_or_(any-pointer:coarse)]:shrink-0 [@media(hover:none)_or_(any-pointer:coarse)]:bg-transparent [@media(hover:none)_or_(any-pointer:coarse)]:p-0 [@media(hover:none)_or_(any-pointer:coarse)]:opacity-100 [@media(hover:none)_or_(any-pointer:coarse)]:shadow-none [@media(hover:none)_or_(any-pointer:coarse)]:not-group-data-selected/thread-card:not-group-data-unopened-edit/thread-card:not-focus-within:sr-only',
         HOVER_TOOLBAR_PLACEMENT[on],
       )}
     >
@@ -211,7 +212,7 @@ export function CommentCardTopRow({
   if (!anchor && !corner) {
     return (
       tools && (
-        <div className="contents [@media(hover:none)]:group-data-selected/thread-card:flex [@media(hover:none)]:group-data-unopened-edit/thread-card:flex [@media(hover:none)]:focus-within:flex">
+        <div className="contents [@media(hover:none)_or_(any-pointer:coarse)]:group-data-selected/thread-card:flex [@media(hover:none)_or_(any-pointer:coarse)]:group-data-unopened-edit/thread-card:flex [@media(hover:none)_or_(any-pointer:coarse)]:focus-within:flex">
           {tools}
         </div>
       )

@@ -69,6 +69,7 @@ const INPUT_PROFILE_BROWSER_FILE =
 const INPUT_PROFILE_BROWSER_INSTANCES = [
   {
     name: 'chromium-input-touchscreen-laptop',
+    alsoRuns: ['src/comments/V1ThreadCard.touch.browser.test.tsx'],
     blinkSettings:
       'primaryPointerType=4,availablePointerTypes=6,primaryHoverType=2,availableHoverTypes=2',
   },
@@ -189,10 +190,10 @@ const browserOptions = {
           name: `chromium-${basename(file).replace(/\.browser\.test\.tsx?$/, '')}`,
           include: [file],
         })),
-        ...INPUT_PROFILE_BROWSER_INSTANCES.map(({ name, blinkSettings }) => ({
+        ...INPUT_PROFILE_BROWSER_INSTANCES.map(({ name, blinkSettings, alsoRuns = [] }) => ({
           browser: 'chromium' as const,
           name,
-          include: [INPUT_PROFILE_BROWSER_FILE],
+          include: [INPUT_PROFILE_BROWSER_FILE, ...alsoRuns],
           setupFiles: [PARK_POINTER_SETUP_FILE],
           provider: playwright({
             launchOptions: {
