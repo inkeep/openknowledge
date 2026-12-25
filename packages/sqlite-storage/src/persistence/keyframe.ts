@@ -71,7 +71,6 @@ interface KeyframeWriterOptions {
   readonly db: BrainDb;
   readonly cadence?: number;
   readonly log?: KeyframeLogger;
-  readonly now?: () => number;
 }
 
 export type KeyframeOutcome =
@@ -235,7 +234,6 @@ export class KeyframeWriter {
   private readonly db: BrainDb;
   private readonly cadence: number;
   private readonly log: KeyframeLogger;
-  private readonly now: () => number;
   private readonly tails = new Map<string, TailEstimate>();
   private readonly assessing = new Map<string, Promise<KeyframeOutcome>>();
   private readonly landedWhileAssessing = new Map<string, LandedRows>();
@@ -245,7 +243,6 @@ export class KeyframeWriter {
     this.db = options.db;
     this.cadence = options.cadence ?? DEFAULT_KEYFRAME_CADENCE;
     this.log = options.log ?? defaultLog;
-    this.now = options.now ?? (() => this.db.now());
   }
 
   recordAppend(input: RecordAppendInput): Promise<KeyframeOutcome> {

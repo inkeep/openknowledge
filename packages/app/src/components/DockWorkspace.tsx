@@ -529,6 +529,7 @@ export function DockWorkspace({
       <div
         key="seam"
         role="separator"
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a separator that can be focused and moved is a control: the arrow keys resize it.
         tabIndex={0}
         aria-orientation={row ? 'vertical' : 'horizontal'}
         aria-valuenow={value.now}

@@ -537,13 +537,13 @@ export default defineConfig({
     'oxc/erasing-op': 'off',
     'typescript/no-useless-default-assignment': 'off',
     'typescript/prefer-as-const': 'off',
-    // UPSTREAM(oxlint@1.80.0): flags async loaders whose setState runs only after an await.
+    // UPSTREAM(oxlint@1.99.0): flags async loaders whose setState runs only after an await.
     'react/set-state-in-effect': 'off',
     'react-hooks/exhaustive-deps': 'off',
-    // UPSTREAM(oxlint@1.80.0): reads react-hook-form callback refs as ref reads.
+    // UPSTREAM(oxlint@1.99.0): reads a ref handed to createElement as a ref read.
     'react/refs': 'off',
     'react/globals': 'off',
-    // UPSTREAM(oxlint@1.80.0): flags icon lookups such as resolveLucideIcon(name), which create no component during render.
+    // UPSTREAM(oxlint@1.99.0): flags icon lookups such as resolveLucideIcon(name), which create no component during render.
     'react/static-components': 'off',
     'react/immutability': 'off',
     'jsx-a11y/anchor-ambiguous-text': 'error',

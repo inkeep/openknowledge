@@ -53,7 +53,6 @@ export class PinoLogger {
   private consoleFormat: 'pretty' | 'json' = 'pretty';
   private transportConfigs: TransportSingleOptions[] = [];
   private fileSinkOpts: PinoFileSinkOpts | undefined;
-  private redactPaths: readonly string[] | undefined;
   private consoleDestination = defaultConsoleDestination();
   private recordingEnabled?: () => boolean;
   private activeFileSink: PinoFileSink | undefined;
@@ -91,7 +90,6 @@ export class PinoLogger {
       this.consoleDestination = config.consoleDestination;
     }
     if (config.redactPaths && config.redactPaths.length > 0) {
-      this.redactPaths = config.redactPaths;
       this.options = {
         ...this.options,
         redact: { paths: [...config.redactPaths], censor: '[REDACTED]' },
@@ -236,7 +234,6 @@ export class PinoLogger {
       this.consoleDestination = config.consoleDestination;
     }
     if (config.redactPaths && config.redactPaths.length > 0) {
-      this.redactPaths = config.redactPaths;
       this.options = {
         ...this.options,
         redact: { paths: [...config.redactPaths], censor: '[REDACTED]' },

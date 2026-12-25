@@ -9,6 +9,7 @@ function firstName(name: string): string | null {
 
 export function useGreeting(name: string) {
   const { t } = useLingui();
+  // oxlint-disable-next-line react/purity -- the greeting follows the hour of each render; an hour kept in state would go stale.
   const hour = new Date().getHours();
   const first = firstName(name);
   if (hour < 12)

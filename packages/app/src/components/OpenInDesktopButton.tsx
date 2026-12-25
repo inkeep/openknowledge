@@ -147,7 +147,7 @@ export function OpenInDesktopButton({ doc }: { doc: string | null }) {
               onKeyDown={leaveSpaceToTheLink}
               onKeyUp={leaveSpaceToTheLink}
               render={
-                <a // oxlint-disable-line jsx-a11y/anchor-has-content -- Base UI's render merges the tooltip trigger's children into this anchor.
+                <a
                   href={href}
                   data-variant={DESKTOP_LINK_STYLE.variant}
                   className={cn(
