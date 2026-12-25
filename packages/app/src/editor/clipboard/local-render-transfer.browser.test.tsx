@@ -198,8 +198,11 @@ function caretAtEnd(editor: Editor): void {
 }
 
 function dropInto(editor: Editor, transfer: TransferStandIn): boolean {
+  const { left, top } = editor.view.coordsAtPos(editor.state.selection.from);
   const event = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
     dataTransfer: transfer,
+    clientX: left,
+    clientY: top + 1,
   }) as unknown as DragEvent;
   return (
     editor.view.someProp('handleDrop', (handle) =>

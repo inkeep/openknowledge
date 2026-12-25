@@ -1,13 +1,18 @@
 import { sharedExtensions as coreExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import type { Slice } from '@tiptap/pm/model';
+import { GapCursor } from '@tiptap/pm/gapcursor';
+import { type ResolvedPos, Slice } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
 import type { EditorProps, EditorView } from '@tiptap/pm/view';
+import { positionOutsideSelfClosingComponent } from '../extensions/self-closing-component-selection.ts';
+import { isShownSelection } from '../selection/place-caret.ts';
 import { sliceContainsClipboardOmitted } from './comment-scrub.ts';
 import { createCopyCutHandler } from './handle-copy.ts';
-import { createHandleDrop, createHandlePaste } from './handle-paste.ts';
+import { canLinkSelection, createHandleDrop, createHandlePaste } from './handle-paste.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
 import { watchClipboardCopies } from './own-clipboard-text.ts';
 import {
+  codeOfOneBlock,
   createClipboardHtmlSerializer,
   createClipboardTextSerializer,
   projectComponentCopySlice,
@@ -28,6 +33,62 @@ type EditorClipboardProps = Pick<
 export interface EditorClipboard {
   readonly attach: (view: EditorView) => void;
   readonly editorProps: EditorClipboardProps;
+}
+
+function gapThatTakesBlocks(view: EditorView, $point: ResolvedPos): GapCursor {
+  const gap = new GapCursor($point);
+  const { name } = $point.parent.type;
+  const isBeforeItemWords = name === 'listItem' && $point.index() === 0;
+  const isBetweenTableParts = name === 'table' || name === 'tableRow';
+  if (!isBeforeItemWords && !isBetweenTableParts && isShownSelection(view, gap)) return gap;
+  return gapThatTakesBlocks(view, $point.doc.resolve($point.before()));
+}
+
+function isOverSelection(view: EditorView, { clientX }: DragEvent, pos: number): boolean {
+  const { from, to } = view.state.selection;
+  const start = view.domAtPos(from);
+  const end = view.domAtPos(to);
+  const range = document.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  const line = view.coordsAtPos(pos);
+  const middle = (line.top + line.bottom) / 2;
+  return [...range.getClientRects()].some(
+    ({ left, right, top, bottom }) =>
+      left <= clientX && clientX <= right && top <= middle && middle <= bottom,
+  );
+}
+
+function linksSelectedWords(view: EditorView, event: DragEvent, pos: number): boolean {
+  if (event.shiftKey || !canLinkSelection(view.state)) return false;
+  if (!detectLoneTrustedUrl(event.dataTransfer?.getData('text/plain') ?? '')) return false;
+  return isOverSelection(view, event, pos);
+}
+
+function selectDropPoint(view: EditorView, event: DragEvent): void {
+  const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+  if (!hit || linksSelectedWords(view, event, hit.pos)) return;
+  const { doc, tr } = view.state;
+  const $point = doc.resolve(positionOutsideSelfClosingComponent(doc, hit.pos));
+  const selection = $point.parent.inlineContent
+    ? new TextSelection($point)
+    : gapThatTakesBlocks(view, $point);
+  view.dispatch(tr.setSelection(selection));
+  const placed = view.state.selection;
+  if (!placed.empty) {
+    view.dispatch(view.state.tr.setSelection(new GapCursor(placed.$from)));
+  }
+  view.focus();
+}
+
+function carryCodeAsWords(view: EditorView, event: DragEvent): void {
+  const { dragging } = view;
+  const code = dragging && codeOfOneBlock(dragging.slice);
+  const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+  if (!code || !hit) return;
+  const { parent } = view.state.doc.resolve(hit.pos);
+  if (!parent.inlineContent || parent.content.size === 0) return;
+  view.dragging = { ...dragging, slice: new Slice(code.content, 0, 0) };
 }
 
 function hasDifferentLinkTarget(slice: Slice, pasteHref: string): boolean {
@@ -107,10 +168,14 @@ export function createEditorClipboard(deps: {
       },
       clipboardSerializer: html.serializer,
       handlePaste: renewingCaret(paste),
-      handleDrop: renewingCaret(createHandleDrop({ mdManager })),
+      handleDrop: renewingCaret(createHandleDrop({ mdManager, selectDropPoint })),
       handleDOMEvents: {
         copy: (view, event) => copy(view, event, false),
         cut: (view, event) => copy(view, event, true),
+        drop: (view, event) => {
+          carryCodeAsWords(view, event);
+          return false;
+        },
       },
     },
   };

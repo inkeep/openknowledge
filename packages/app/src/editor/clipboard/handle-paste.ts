@@ -41,6 +41,7 @@ import { pasteShiftHeld } from './shift-tracker.ts';
 interface PasteDispatcherDeps {
   mdManager: MarkdownManager;
   takePastedImageFiles?: (view: EditorView, files: readonly File[]) => boolean;
+  selectDropPoint?: (view: EditorView, event: DragEvent) => void;
 }
 
 type ClipboardMdast = ReturnType<typeof htmlToMdast>;
@@ -88,6 +89,7 @@ function handleDropOrPaste(
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'drag', source });
     return false;
   }
+  if (surface === 'drop') deps.selectDropPoint?.(view, event as DragEvent);
 
   if (isPlainPasteForSurface(event, surface)) {
     if (plain) {
@@ -102,7 +104,7 @@ function handleDropOrPaste(
   }
 
   if (isCursorInCodeBlock(view)) {
-    if (plain) insertPlainText(view, plain);
+    insertPlainText(view, plain || dt.getData('text/uri-list'));
     logSourceDetected({ view: 'wysiwyg', branch: 'codeblock', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'codeblock', source });
     return true;
@@ -188,6 +190,7 @@ function handleDropOrPaste(
     return true;
   }
 
+  const docBefore = view.state.doc;
   if (mdast && tryBranchHtml(view, mdast, html, deps, source)) {
     logSourceDetected({
       view: 'wysiwyg',
@@ -201,7 +204,7 @@ function handleDropOrPaste(
       source,
       htmlBytes: html.length,
     });
-    return true;
+    return plain !== '' || view.state.doc !== docBefore;
   }
 
   if (plain) {
@@ -279,19 +282,22 @@ function isNumberedLineOfNoList(plain: string, html: string): boolean {
   return /^\d+[.)] .+$/.test(plain.trim()) && !/<li[\s>]/i.test(html);
 }
 
+export function canLinkSelection({ doc, schema, selection }: EditorState): boolean {
+  const { $from, $to, from, to } = selection;
+  if (!(selection instanceof TextSelection) || !$from.sameParent($to)) return false;
+  const { link, code } = schema.marks;
+  if (!link || !$from.parent.type.allowsMarkType(link)) return false;
+  return !code || !doc.rangeHasMark(from, to, code);
+}
+
 function linkifySelection(view: EditorView, href: string, source: ClipboardSource): boolean {
   try {
     const { state } = view;
-    const selection = state.selection;
-    if (!(selection instanceof TextSelection)) return false;
-    if (!selection.$from.sameParent(selection.$to)) return false;
-    const linkType = state.schema.marks.link;
-    if (!linkType) return false;
-    const codeType = state.schema.marks.code;
-    if (codeType && state.doc.rangeHasMark(selection.from, selection.to, codeType)) return false;
+    if (!canLinkSelection(state)) return false;
+    const { from, to } = state.selection;
     view.dispatch(
       state.tr
-        .addMark(selection.from, selection.to, linkType.create({ href }))
+        .addMark(from, to, state.schema.marks.link.create({ href }))
         .setMeta(PREVENT_AUTOLINK_META, true),
     );
     return true;
