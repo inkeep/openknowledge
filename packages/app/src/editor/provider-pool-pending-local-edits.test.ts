@@ -1144,6 +1144,7 @@ test('a page downloaded in the background is let go although the server never ac
   const documentPath = await createPage('# Downloaded\n');
   const pool = await openTab('A', sharedLocalStorage());
   unacknowledgedPaths.add(documentPath);
+  await editsBeingKeptSettled();
 
   const downloading = pool.cacheDocumentForOffline(documentPath);
   const downloaded = pool.peek(documentPath);
@@ -1251,7 +1252,7 @@ test.each([
     const documentPath = await createPage('# Downloaded\n');
     const storedCopyLookup = Promise.withResolvers<void>();
     const before = await openTab('A', storage, storedCopyLookup.promise);
-    const downloading = before.cacheDocumentForOffline(documentPath);
+    const downloading = before.cacheDocumentForOffline(documentPath, SCENARIO_BUDGET_MS);
     const entry = before.peek(documentPath);
     if (entry?.kind !== 'active') throw new Error('expected an active entry');
 

@@ -171,6 +171,7 @@ test.describe('with another edit that arrives before the commit', () => {
 
       await commitComposition(cdp);
 
+      await expect.poll(() => readYtext(page)).toContain(GLYPH);
       await expect
         .poll(async () => occurrences(await readYtext(page), GLYPH))
         .toBe(occurrences(await readEditorText(page), GLYPH));
