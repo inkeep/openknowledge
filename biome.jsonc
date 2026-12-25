@@ -165,7 +165,6 @@
       "!turbo-cache-key.json",
       "!packages/app/src/locales/*/messages.json",
       "!packages/app/src/routeTree.gen.ts",
-      "!packages/*/test-durations*.json",
       "!**/tmp",
       "!**/test-results",
       "!**/test-results-packaged",

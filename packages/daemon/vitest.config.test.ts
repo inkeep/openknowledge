@@ -1,42 +1,21 @@
-import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, test } from 'vitest';
-import {
-  type PackageSlice,
-  packageShards,
-  packageSlice,
-} from '../../test-support/package-slices.test-helper';
-import { durationCosts, readTestDurations } from '../../test-support/unit-test-durations.mjs';
+import { expect, test } from 'vitest';
+import { packageShares } from '../../test-support/package-slices.test-helper';
 
 const PACKAGE = new URL('./', import.meta.url);
-const UNRECORDED = 'src/added-after-the-record.test.ts';
-const recorded = readTestDurations(fileURLToPath(PACKAGE)).seconds;
-const shards = packageShards(PACKAGE);
+const UNRECORDED = 'src/added-after-the-times.test.ts';
 
-describe("the daemon's --shard slices, as its package scripts run them", () => {
-  const slices: PackageSlice[] = [];
-
-  beforeAll(async () => {
-    expect(shards.length).toBeGreaterThan(1);
-    for (const shard of shards) slices.push(await packageSlice(PACKAGE, shard, [UNRECORDED]));
-  }, 120_000);
-
-  test('every daemon test file runs in exactly one slice, a file the record does not hold included', () => {
-    expect(recorded.has(UNRECORDED)).toBe(false);
-    const { listed } = slices[0];
-    expect(listed).toContain(UNRECORDED);
-    expect(listed.length).toBeGreaterThan(shards.length);
-    for (const slice of slices) expect(slice.listed).toEqual(listed);
-    const ran = slices.flatMap((slice) => slice.ran);
-    expect(ran.toSorted()).toEqual(listed);
-    expect(new Set(ran).size).toBe(ran.length);
-  });
-
-  test('no single file can move from the slice with the most recorded time to the one with the least and lower it', () => {
-    const { costOf } = durationCosts(recorded);
-    const loads = slices.map(({ ran }) => ran.reduce((sum, path) => sum + costOf(path), 0));
-    const heaviest = loads.indexOf(Math.max(...loads));
-    const lightest = loads.indexOf(Math.min(...loads));
-    for (const path of slices[heaviest].ran)
-      expect(loads[lightest] + costOf(path), path).toBeGreaterThanOrEqual(loads[heaviest]);
-  });
-});
+test('every daemon test file runs in exactly one share, divided by the times the shares were given', async () => {
+  const [{ listed }] = await packageShares(PACKAGE, { count: 1, times: {}, added: [UNRECORDED] });
+  const [a, b, c, d, e, f] = listed.filter((path) => path !== UNRECORDED);
+  const times = { [a]: 60, [b]: 50, [c]: 40, [d]: 30, [e]: 20, [f]: 10 };
+  const shares = await packageShares(PACKAGE, { count: 3, times, added: [UNRECORDED] });
+  for (const share of shares) expect(share.listed).toEqual(listed);
+  const ran = shares.flatMap((share) => share.ran);
+  expect(ran.toSorted()).toEqual(listed);
+  expect(new Set(ran).size).toBe(ran.length);
+  expect(shares.map((share) => share.ran.filter((path) => path in times).toSorted())).toEqual([
+    [a, f],
+    [b, e],
+    [c, d],
+  ]);
+}, 120_000);

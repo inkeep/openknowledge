@@ -13,7 +13,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import { type ChildRun, runChildWithSilenceBound } from './child-silence-bound.test-helper';
-import { UNIT_TEST_DURATIONS_SCHEMA } from './unit-test-durations.mjs';
+import { timesDigest, timesFileName } from './unit-test-durations.mjs';
 import { VITEST_RUN_EVIDENCE_OWNER_ENV } from './vitest-run-evidence';
 
 const VITEST_CLI = resolve(
@@ -656,6 +656,8 @@ const RECORDED_SECONDS = {
   'medium.fixture.test.mjs': 100,
   'small.fixture.test.mjs': 5,
 };
+const TIMES = JSON.stringify(RECORDED_SECONDS);
+const TIMES_DIGEST = timesDigest(TIMES);
 const SUITE = [...Object.keys(RECORDED_SECONDS), 'added-since.fixture.test.mjs'].sort();
 const DURATION_SEQUENCE_CONFIG = [
   `import { okVitestBase } from ${JSON.stringify(BASE_MODULE)};`,
@@ -678,11 +680,7 @@ function timedSuite(): string {
     '@ok-fixture/shares',
     {
       ...Object.fromEntries(SUITE.map((file) => [file, passing])),
-      'test-durations.json': JSON.stringify({
-        schema: UNIT_TEST_DURATIONS_SCHEMA,
-        runs: [1],
-        files: RECORDED_SECONDS,
-      }),
+      [timesFileName(TIMES_DIGEST)]: TIMES,
     },
     DURATION_SEQUENCE_CONFIG,
   );
@@ -702,6 +700,8 @@ async function runShare(
 ): Promise<{ split: unknown; ran: string[] }> {
   const run = await runVitest(signal, root, ['run', `--shard=${share}`, ...filters], {
     npm_lifecycle_event: 'test:share',
+    OK_TEST_SHARE: share,
+    OK_TEST_TIMES: join(root, timesFileName(TIMES_DIGEST)),
   });
   expect(run.status, run.output).toBe(0);
   const results = join(root, 'test-results');
@@ -724,7 +724,12 @@ describe('the provenance of a sharded run records how the suite was split', () =
       const ran: string[] = [];
       for (const share of ['1/3', '2/3', '3/3']) {
         const ranHere = await runShare(signal, root, share);
-        expect(ranHere.split).toEqual({ share, found: SUITE.length, files: ranHere.ran });
+        expect(ranHere.split).toEqual({
+          share,
+          times: TIMES_DIGEST,
+          found: SUITE.length,
+          files: ranHere.ran,
+        });
         ran.push(...ranHere.ran);
       }
       expect(ran.sort()).toEqual(everyFile);
@@ -738,7 +743,12 @@ describe('the provenance of a sharded run records how the suite was split', () =
       const root = timedSuite();
       const { split, ran } = await runShare(signal, root, '1/1', ['large']);
       expect(ran).toEqual([inWorkspace(root, 'large.fixture.test.mjs')]);
-      expect(split).toEqual({ share: '1/1', found: SUITE.length, files: ran });
+      expect(split).toEqual({
+        share: '1/1',
+        times: TIMES_DIGEST,
+        found: SUITE.length,
+        files: ran,
+      });
     },
     BOUNDED_BY_CHILD_SILENCE,
   );
