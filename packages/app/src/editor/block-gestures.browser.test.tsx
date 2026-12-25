@@ -194,6 +194,7 @@ async function selectWithHandle(at: Point, name: string | RegExp) {
 }
 
 const toolbar = page.getByTestId('bubble-menu-bar');
+const TOOLBAR_UPDATE_DELAY_MS = 250;
 
 test('the handle of a paragraph, a component and an image selects that block', async () => {
   await open(
@@ -222,6 +223,46 @@ test('the handle of a paragraph, a component and an image selects that block', a
   await userEvent.keyboard('{Delete}');
   expect(saved()).toBe('Last\n');
 });
+
+test.for([
+  { block: 'a paragraph', markdown: 'Gone' },
+  {
+    block: 'a component',
+    markdown: '<Callout type="note">\n\nGone\n\n</Callout>',
+  },
+  {
+    block: 'a raw block whose box was left with the caret behind a letter',
+    markdown: '<Odd>\n\nGone\n\n</Odd>',
+    caretInBox: true,
+  },
+])(
+  'Backspace right after a click on the handle removes $block, before the next frame is drawn',
+  async ({ markdown, caretInBox }, { task }) => {
+    await open(`Before\n\n${markdown}\n\nAfter\n`);
+    if (caretInBox) {
+      const source = page.getByRole('textbox', { name: /source/ });
+      await expect.element(source, { timeout: task.timeout / 2 }).toBeVisible();
+      await click(endOf('Gone'));
+      await expect.element(source).toHaveFocus();
+    }
+    await click(middle(boxOf('Before')));
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+    const handle = await handleOver(middle(boxOf('Gone')), /^Select /);
+
+    const nextFrame: FrameRequestCallback[] = [];
+    const frames = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback) => nextFrame.push(callback));
+    onTestFinished(() => frames.mockRestore());
+    await click(handle);
+    await userEvent.keyboard('{Backspace}');
+    expect(saved()).toBe('Before\n\nAfter\n');
+
+    frames.mockRestore();
+    for (const callback of nextFrame) callback(performance.now());
+    expect(editor.view.hasFocus()).toBe(true);
+  },
+);
 
 test('Backspace and Delete remove a selected component from anywhere in it, and only text from one that is not selected', async ({
   task,
@@ -433,7 +474,9 @@ test('a paragraph dragged by its handle lands where it is dropped, and a drag gi
   await select('Second');
   await expect.element(toolbar).toBeVisible();
   await drag(await handleOver(middle(boxOf('Second')), 'Select paragraph'), below, async () => {
+    await expect.poll(() => editor.view.dragging).toBeTruthy();
     await expect.element(toolbar).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, TOOLBAR_UPDATE_DELAY_MS));
     await giveUp();
   });
   await expect.element(toolbar).toBeVisible();

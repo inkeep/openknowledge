@@ -150,6 +150,7 @@ export const BlockDragHandle = Extension.create({
       const nodeType = targetNode?.type.name ?? 'unknown';
       try {
         const dispatched = editor.chain().focus().setNodeSelection(currentNodePos).run();
+        if (dispatched) editor.view.focus();
         if (!dispatched) {
           incrementBlockGripClickSelectFailed(nodeType);
           console.warn(
