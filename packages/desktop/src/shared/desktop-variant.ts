@@ -2,7 +2,7 @@ import { DESKTOP_PRODUCTS, type PackagedDesktopProductName } from '@inkeep/openk
 import { ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
 import {
   DESKTOP_VARIANT_NAMES,
-  EXPECTED_DESKTOP_VARIANTS,
+  expectedDesktopVariants,
 } from '@inkeep/openknowledge-core/desktop-build';
 
 type OfficialDesktopVariantName = (typeof DESKTOP_VARIANT_NAMES)[number];
@@ -127,7 +127,7 @@ export function parseDesktopVariantName(raw: string | undefined): OfficialDeskto
     return normalized as OfficialDesktopVariantName;
   }
   throw new Error(
-    `Unsupported OK_DESKTOP_VARIANT=${JSON.stringify(raw)}. Expected ${EXPECTED_DESKTOP_VARIANTS}.`,
+    `Unsupported OK_DESKTOP_VARIANT=${JSON.stringify(raw)}. Expected ${expectedDesktopVariants()}.`,
   );
 }
 

@@ -8,7 +8,11 @@ import {
   requiredGeneratedTool,
 } from './generated/tools/assemble.ts';
 import type { BrainGeneratedTool } from './generated/tools/registry.ts';
-import { advertisedInputJsonSchema, advertisedOutputJsonSchema } from './shared/open-output.ts';
+import {
+  advertisedInputJsonSchema,
+  advertisedOutputJsonSchema,
+  lazily,
+} from './shared/open-output.ts';
 import type { TitledToolAnnotations } from './shared/result.ts';
 
 export { EXEC_REFUSAL_CODES } from './definitions/exec-refusals.ts';
@@ -73,13 +77,18 @@ export interface BrainToolJsonSchema {
 }
 
 function jsonSchemasOf(tools: readonly NamedToolDefinition[]): readonly BrainToolJsonSchema[] {
-  return tools.map(({ name, config }) => ({
-    name,
-    description: config.description,
-    inputSchema: advertisedInputJsonSchema(config.inputSchema),
-    outputSchema: advertisedOutputJsonSchema(config.outputSchema),
-    annotations: config.annotations,
-  }));
+  return tools.map(({ name, config }) => {
+    const outputSchema = lazily(() => advertisedOutputJsonSchema(config.outputSchema));
+    return {
+      name,
+      description: config.description,
+      inputSchema: advertisedInputJsonSchema(config.inputSchema),
+      get outputSchema() {
+        return outputSchema();
+      },
+      annotations: config.annotations,
+    };
+  });
 }
 
 let jsonSchemas: readonly BrainToolJsonSchema[] | undefined;

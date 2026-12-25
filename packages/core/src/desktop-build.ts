@@ -4,9 +4,9 @@ import { INSTALLED_DESKTOP_PRODUCT_NAMES } from './constants/product.ts';
 import { parseCloudServer } from './names/references.ts';
 
 export const DESKTOP_VARIANT_NAMES = ['stable', 'beta', 'cloud'] as const;
-export const EXPECTED_DESKTOP_VARIANTS = new Intl.ListFormat('en', { type: 'disjunction' }).format(
-  DESKTOP_VARIANT_NAMES,
-);
+export function expectedDesktopVariants(): string {
+  return new Intl.ListFormat('en', { type: 'disjunction' }).format(DESKTOP_VARIANT_NAMES);
+}
 const namedVariant = z.enum(DESKTOP_VARIANT_NAMES);
 export const cloudOriginSchema = z
   .string()
@@ -127,7 +127,7 @@ export function compile(recipe: Recipe, inputs: BuildInputs): CheckedBuild {
     return {
       kind: 'refused',
       reason: 'variant',
-      message: `Unsupported OK_DESKTOP_VARIANT. Expected ${EXPECTED_DESKTOP_VARIANTS}.`,
+      message: `Unsupported OK_DESKTOP_VARIANT. Expected ${expectedDesktopVariants()}.`,
     };
   const rawVariant = parsed.data;
   const origin = inputs.embeddedOrigin?.trim();

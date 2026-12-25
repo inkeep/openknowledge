@@ -57,7 +57,7 @@ const toolSchemas = (tools: readonly BrainToolJsonSchema[], name: string) => {
 
 test('hosted Cloud settings never advertises the folder-only unreadable and problem fields', () => {
   const hosted = toolSchemas(cloudMcpToolJsonSchemas(), 'settings');
-  const hostedOutputs = Object.values(cloudMcpTool('settings').outputs);
+  const hostedOutputs = Object.values(cloudMcpTool('settings').outputs());
   expect(hostedOutputs).toHaveLength(2);
   for (const schema of hostedOutputs) expect(propertyNames(schema)).toContain('settings');
   for (const schema of [hosted.outputSchema, ...hostedOutputs]) {

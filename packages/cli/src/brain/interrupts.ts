@@ -1,4 +1,4 @@
-import { EXIT } from './generator/exit-codes.ts';
+import { EXIT } from './generator/exit.ts';
 
 const INTERRUPTS = ['SIGINT', 'SIGTERM'] as const satisfies readonly NodeJS.Signals[];
 

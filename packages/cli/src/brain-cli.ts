@@ -1,9 +1,7 @@
-import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import {
-  exportReleaseVersion,
   findCloudFolderBinding,
   selectedCloudServer,
 } from '@inkeep/openknowledge-core/brain-discovery';
@@ -11,12 +9,10 @@ import {
   DESKTOP_PRODUCTS,
   type DesktopProductName,
 } from '@inkeep/openknowledge-core/constants/product';
-import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import { toolError } from '@inkeep/openknowledge-server/brain-forwarding';
 import { trustSystemCertificates } from '@inkeep/openknowledge-server/trust-system-ca';
 import pkg from '../package.json' with { type: 'json' };
 import type { GatewayStart } from './background-host/host/gateway-client.ts';
-import type { OssAdmission } from './brain/cli-install-kind.ts';
 import { blockedConnectionMessage } from './brain/connection-errors.ts';
 import { installDeviceSettings } from './brain/device-settings-route.ts';
 import { runLocalCommand } from './brain/folder.ts';
@@ -24,6 +20,7 @@ import { cliInstallKind } from './brain/gateway-route.ts';
 import { EXIT, exitWith } from './brain/generator/exit-codes.ts';
 import { createBrainCommand } from './brain/generator/index.ts';
 import { cloudUploadCommand } from './brain/generator/upload.ts';
+import type { OssAdmission } from './brain/oss-admission.ts';
 import { type BrainIo, printBrainResult } from './brain/output.ts';
 import {
   createBrainDispatcher,
@@ -39,7 +36,6 @@ import {
 import { UsageError } from './brain/schema.ts';
 import { terminalSignInAdvice } from './brain/sign-in-advice.ts';
 import { assertRequestSize, prepareExecStdin } from './brain/stdin.ts';
-import { delegateToMainCli } from './commands/brain-delegate.ts';
 import { cloudFolderSyncCommands } from './commands/folder-sync.ts';
 import { cloudBackgroundCommands } from './commands/host.ts';
 import { cloudOpenCommand } from './commands/open-in-app.ts';
@@ -225,7 +221,7 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
         { gatewayConflictRefusal },
       ] = await Promise.all([
         import('@inkeep/openknowledge-core/server'),
-        import('@inkeep/openknowledge-server'),
+        import('@inkeep/openknowledge-server/process-identity'),
         import('./background-host/host/gateway-client.ts'),
       ]);
       const entry = process.argv[1] ?? '';
@@ -612,30 +608,18 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
   return cli;
 }
 
-if (
-  process.argv[1] &&
-  pathToFileURL(realpathSync(resolve(process.argv[1]))).href === import.meta.url
-) {
-  excludeWorkingDirectoryFromProgramLookup();
-  exportReleaseVersion(process.env, fileURLToPath(import.meta.url));
-  const argv = process.argv.slice(2);
-  const { admitOssProcess } = await import('./brain/cli-install-kind.ts');
-  const admission = await admitOssProcess();
-  const { settleRetiredHomesAtStart } = await import('./retired-homes-at-start.ts');
-  const delegated = (await settleRetiredHomesAtStart(argv)) ? await delegateToMainCli(argv) : 1;
-  if (delegated === null) {
-    trustSystemCertificates();
-    registerWindowsProcessStartReader();
-    const reachesApp = brainCliProductName() === 'oss' || process.env.OK_NO_BACKGROUND_HOST !== '1';
-    process.exitCode = await runBrainCli(argv, {
-      gateway: reachesApp,
-      admission,
-      ...(reachesApp
-        ? {
-            openSignIn: async (launchEnv) =>
-              (await import('./brain/app-sign-in.ts')).openCloudAppSignIn(launchEnv),
-          }
-        : {}),
-    });
-  } else process.exitCode = delegated;
+export function startBrainCli(argv: string[], admission: OssAdmission): Promise<number> {
+  trustSystemCertificates();
+  registerWindowsProcessStartReader();
+  const reachesApp = brainCliProductName() === 'oss' || process.env.OK_NO_BACKGROUND_HOST !== '1';
+  return runBrainCli(argv, {
+    gateway: reachesApp,
+    admission,
+    ...(reachesApp
+      ? {
+          openSignIn: async (launchEnv) =>
+            (await import('./brain/app-sign-in.ts')).openCloudAppSignIn(launchEnv),
+        }
+      : {}),
+  });
 }

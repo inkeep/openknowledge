@@ -1,7 +1,11 @@
 import type { z } from 'zod';
 import { toolOperationReads } from '../definitions/derive.ts';
 import { type BrainToolDefinition, brainToolDefinitions } from '../definitions.ts';
-import { advertisedInputJsonSchema, advertisedOutputJsonSchema } from '../shared/open-output.ts';
+import {
+  advertisedInputJsonSchema,
+  advertisedOutputJsonSchema,
+  lazily,
+} from '../shared/open-output.ts';
 import { toolResult } from '../shared/tool-result.ts';
 import { listsWorkspaceBrains } from './extras/brains-list.ts';
 import {
@@ -136,11 +140,16 @@ export function isAccountApiTool(name: string, args: Record<string, unknown> = {
 let cloudApiJsonSchemas: readonly CommandToolJsonSchema[] | undefined;
 
 export function cloudApiToolJsonSchemas(): readonly CommandToolJsonSchema[] {
-  cloudApiJsonSchemas ??= federatedApiTools.map(({ name, config }) => ({
-    name,
-    inputSchema: advertisedInputJsonSchema(config.inputSchema),
-    outputSchema: advertisedOutputJsonSchema(config.outputSchema),
-  }));
+  cloudApiJsonSchemas ??= federatedApiTools.map(({ name, config }) => {
+    const outputSchema = lazily(() => advertisedOutputJsonSchema(config.outputSchema));
+    return {
+      name,
+      inputSchema: advertisedInputJsonSchema(config.inputSchema),
+      get outputSchema() {
+        return outputSchema();
+      },
+    };
+  });
   return cloudApiJsonSchemas;
 }
 

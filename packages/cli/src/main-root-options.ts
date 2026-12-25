@@ -15,6 +15,16 @@ export const MAIN_ROOT_OPTIONS: readonly MainRootOption[] = [
   { flags: '--color', description: 'Force color output' },
 ];
 
+export function applyColorFlags(argv: readonly string[], env: NodeJS.ProcessEnv): void {
+  if (argv.includes('--no-color')) {
+    env.NO_COLOR = '1';
+    delete env.FORCE_COLOR;
+  } else if (argv.includes('--color')) {
+    env.FORCE_COLOR = '1';
+    delete env.NO_COLOR;
+  }
+}
+
 const longName = (option: MainRootOption) => option.flags.split(' ')[0] ?? option.flags;
 const takesValue = (option: MainRootOption) => option.flags.includes(' <');
 

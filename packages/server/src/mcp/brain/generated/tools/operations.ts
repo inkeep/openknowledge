@@ -13,7 +13,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { z } from 'zod';
 import { toolOperationReads } from '../../definitions/derive.ts';
-import { operationOutputJsonSchema } from '../../shared/open-output.ts';
+import { lazily, operationOutputJsonSchema } from '../../shared/open-output.ts';
 import { UNEXPOSED_OPERATIONS } from '../../unexposed-operations.ts';
 import { BUDGETED_ANSWERS } from '../extras/budgeted-answers.ts';
 import { RECORD_ID_ANSWERS, UploadReadSchema } from '../extras/record-ids.ts';
@@ -95,7 +95,7 @@ export interface FederatedApiOperation {
   readonly keyedOperation: KeyedOperation | undefined;
   readonly unknownOutcomeAdvice?: string;
   readonly branch: z.ZodObject;
-  readonly output: z.core.JSONSchema.JSONSchema;
+  readonly output: () => z.core.JSONSchema.JSONSchema;
   readonly fitAnswer: (answer: Record<string, unknown>) => Record<string, unknown>;
   readonly joined?: JoinedSelection;
 }
@@ -129,10 +129,9 @@ export function apiOperation(
   const retired = withoutRetiredFields(mcp?.retired);
   const fit = retired ? (answer: Record<string, unknown>) => budgetFit(retired(answer)) : budgetFit;
   const takesBrain = 'brainId' in shape && !omit.includes('brainId');
-  const output = operationOutputJsonSchema(
-    variant?.output ?? budgeted?.output ?? hostedOutput(entry),
-  );
-  const answersAppliedAt = output.properties !== undefined && 'appliedAt' in output.properties;
+  const answered = variant?.output ?? budgeted?.output ?? hostedOutput(entry);
+  const output = lazily(() => operationOutputJsonSchema(answered));
+  const answersAppliedAt = () => 'appliedAt' in (output().properties ?? {});
   const fields = { kind: z.literal(op), ...opFields(shape, omit, keyHelp) };
   const description = variant?.summary ?? mcp?.summary ?? entry.meta.description;
   return {
@@ -156,7 +155,7 @@ export function apiOperation(
           })
         : z.strictObject(fields).meta({ description }),
     output,
-    fitAnswer: answersAppliedAt ? (answer) => fit(timestampNamed('appliedAt', answer)) : fit,
+    fitAnswer: (answer) => fit(answersAppliedAt() ? timestampNamed('appliedAt', answer) : answer),
   };
 }
 

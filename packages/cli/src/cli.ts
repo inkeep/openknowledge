@@ -1,13 +1,6 @@
 #!/usr/bin/env node
 
-if (process.argv.includes('--no-color')) {
-  process.env.NO_COLOR = '1';
-  delete process.env.FORCE_COLOR;
-} else if (process.argv.includes('--color')) {
-  process.env.FORCE_COLOR = '1';
-  delete process.env.NO_COLOR;
-}
-
+applyColorFlags(process.argv, process.env);
 logCliPhase('modules-loaded');
 trustSystemCertificates();
 logCliPhase('system-certificates-trusted');
@@ -28,7 +21,7 @@ import { Command } from 'commander';
 import { DEVICE_ADVICE } from './brain/running-product.ts';
 import { resolveBrainAnchor } from './brain-anchor.ts';
 import { getCliLogger, initCliLogger, logCliPhase } from './cli-logger.ts';
-import { delegateToBrainCli, helpTopic, isRootHelpRequest } from './commands/brain-delegate.ts';
+import { helpTopic, isRootHelpRequest } from './commands/brain-delegate.ts';
 import { bugReportCommand } from './commands/bug-report.ts';
 import {
   createRealDetectDeps,
@@ -56,7 +49,7 @@ import {
 } from './config/brain-settings-problems.ts';
 import { PACKAGE_VERSION } from './constants.ts';
 import { formatLaunchExamples } from './launch-examples.ts';
-import { MAIN_ROOT_OPTIONS } from './main-root-options.ts';
+import { applyColorFlags, MAIN_ROOT_OPTIONS } from './main-root-options.ts';
 import { buildVersionNotice } from './version-notice.ts';
 import { earlyHandshakeAnswers, WorkingDirectoryError } from './working-directory.ts';
 
@@ -193,9 +186,6 @@ program.addCommand(hostCommand(), { hidden: true });
 program.addHelpText('after', formatLaunchExamples(program.name()));
 
 const argv = process.argv.slice(2);
-const delegated = await delegateToBrainCli(argv);
-if (delegated !== null) process.exit(delegated);
-
 if (isRootHelpRequest(argv)) {
   if (program.parseOptions(argv).unknown.length === 0) program.help();
 } else {

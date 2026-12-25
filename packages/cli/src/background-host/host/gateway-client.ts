@@ -13,7 +13,7 @@ import {
   pinnedHostExpectation,
   waitForProcessExit,
 } from '@inkeep/openknowledge-core/server';
-import { assessLockHolder, verdictHoldsLock } from '@inkeep/openknowledge-server';
+import { assessLockHolder, verdictHoldsLock } from '@inkeep/openknowledge-server/process-identity';
 import { GatewayRefusedError } from '../../brain/connection-errors.ts';
 import { earlierBackgroundProcessAdvice } from '../../brain/running-product.ts';
 import type { LaunchedHost } from './launch.ts';

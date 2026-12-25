@@ -125,7 +125,7 @@ export function brainToolCommands(deviceSettings?: FederatedDeviceSettings): {
       ...brainToolJsonSchemas().map((schema) =>
         deviceSettings && schema.name === 'settings'
           ? {
-              ...schema,
+              name: schema.name,
               inputSchema: deviceSettings.inputJsonSchema,
               outputSchema: deviceSettings.outputJsonSchema,
             }

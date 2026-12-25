@@ -255,6 +255,14 @@ export function execReceiptOutput<T extends z.ZodObject>(receipt: T): T {
   });
 }
 
+export function lazily<T>(make: () => T): () => T {
+  let made: { readonly value: T } | undefined;
+  return () => {
+    made ??= { value: make() };
+    return made.value;
+  };
+}
+
 export function operationOutputJsonSchema(output: z.ZodType | undefined): Json {
   if (output === undefined) return { type: 'object' };
   const { $schema: _dialect, ...json } = z.toJSONSchema(output, {
@@ -265,17 +273,17 @@ export function operationOutputJsonSchema(output: z.ZodType | undefined): Json {
   return openJsonSchema(portableJsonSchema(json)) as Json;
 }
 
-const ERROR_RESULT = operationOutputJsonSchema(z.object({ error: toolErrorSchema }));
+const errorResult = lazily(() => operationOutputJsonSchema(z.object({ error: toolErrorSchema })));
 
 export function outputOfOperations<T extends z.ZodObject>(
   schema: T,
-  operations: readonly Json[],
+  operations: () => readonly Json[],
   fit: (json: Json) => Json = (json) => json,
 ): T {
   return advertising(schema, (json) =>
     fit({
       ...(openJsonSchema(json) as Node),
-      anyOf: [...operations, ERROR_RESULT],
+      anyOf: [...operations(), errorResult()],
     }),
   );
 }

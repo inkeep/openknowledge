@@ -83,7 +83,8 @@ export function defineCause<
     ...(facts.capability === true ? { reasons: CapabilityReasonsSchema.optional() } : {}),
   };
   const object = Object.keys(shape).length === 0 ? undefined : z.object(shape);
-  const data = object?.safeParse({}).success === true ? object.optional() : object;
+  const noneRequired = Object.values(shape).every((field) => field._zod.optin !== undefined);
+  const data = noneRequired ? object?.optional() : object;
   return Object.freeze({
     code,
     status: facts.status,

@@ -1,0 +1,18 @@
+import { enableCompileCache } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { exportReleaseVersion } from '@inkeep/openknowledge-core/release-version';
+import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
+import { admitOssProcess } from './brain/oss-admission.ts';
+import { delegateToMainCli } from './commands/brain-delegate.ts';
+import { settleRetiredHomesAtStart } from './retired-homes-at-start.ts';
+
+excludeWorkingDirectoryFromProgramLookup();
+enableCompileCache();
+exportReleaseVersion(process.env, fileURLToPath(import.meta.url));
+const argv = process.argv.slice(2);
+const admission = await admitOssProcess();
+const delegated = (await settleRetiredHomesAtStart(argv)) ? await delegateToMainCli(argv) : 1;
+if (delegated === null) {
+  const { startBrainCli } = await import('./brain-cli.ts');
+  process.exitCode = await startBrainCli(argv, admission);
+} else process.exitCode = delegated;

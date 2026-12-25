@@ -11,6 +11,7 @@ import {
   statSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
+import { flushCompileCache } from 'node:module';
 import { createServer as createNetServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2533,7 +2534,11 @@ export async function runBackgroundHost(
   );
   startRetries.begin();
 
-  if (options.exitProcess) void stopped.then(() => exitWithoutWaitingForNativeCalls(0));
+  if (options.exitProcess)
+    void stopped.then(() => {
+      flushCompileCache();
+      exitWithoutWaitingForNativeCalls(0);
+    });
   if (options.exitProcess) {
     const onSignal = () => requestStop('signal');
     process.on('SIGTERM', onSignal);

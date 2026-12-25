@@ -4,7 +4,10 @@ import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:f
 import { Socket } from 'node:net';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { DESKTOP_PRODUCTS, resolveDesktopProductName } from '@inkeep/openknowledge-core';
+import {
+  DESKTOP_PRODUCTS,
+  resolveDesktopProductName,
+} from '@inkeep/openknowledge-core/constants/product';
 import {
   helperBundleInApp,
   helperBundleStartArgs,

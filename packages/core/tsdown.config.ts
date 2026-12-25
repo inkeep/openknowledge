@@ -7,6 +7,7 @@ const entry = {
   'chat-gateway-token': 'src/chat-gateway-token.ts',
   'cloud-token-client': 'src/cloud-token-client.ts',
   'brain-tool-schemas': 'src/brain-tool-schemas.ts',
+  'release-version': 'src/release-version.ts',
   'resource-ids': 'src/resource-ids.ts',
   'cloud-auth': 'src/cloud-auth.ts',
   'case-fold': 'src/case-fold.ts',

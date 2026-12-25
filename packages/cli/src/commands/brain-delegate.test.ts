@@ -9,7 +9,7 @@ import { brainToolDefinitions } from '@inkeep/openknowledge-server/brain-tool-de
 import { afterAll, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createBrainCommand } from '../brain/generator/index.ts';
 import { runBrainCli } from '../brain-cli.ts';
-import { brainCliCommands, delegateToBrainCli, delegateToMainCli } from './brain-delegate.ts';
+import { BRAIN_CLI_COMMANDS, delegateToBrainCli, delegateToMainCli } from './brain-delegate.ts';
 import { bugReportCommand } from './bug-report.ts';
 import { diagnoseCommand } from './diagnose.ts';
 import { buildManagedServerEntry } from './editors.ts';
@@ -63,8 +63,7 @@ async function handedArgv(delegate: Delegate, argv: readonly string[]) {
 }
 
 describe('command ownership across CLI entry points', () => {
-  test('brain tools and the Cloud app commands are brain commands', async () => {
-    const commands = await brainCliCommands();
+  test('brain tools and the Cloud app commands are brain commands', () => {
     for (const name of [
       'exec',
       'skills',
@@ -77,7 +76,7 @@ describe('command ownership across CLI entry points', () => {
       'upload',
       'rotate-token',
     ])
-      expect(commands).toContain(name);
+      expect(BRAIN_CLI_COMMANDS).toContain(name);
     for (const name of [
       'mcp',
       'cloud',
@@ -87,10 +86,10 @@ describe('command ownership across CLI entry points', () => {
       'suspend_project',
       'resume_project',
     ])
-      expect(commands).not.toContain(name);
+      expect(BRAIN_CLI_COMMANDS).not.toContain(name);
   });
 
-  test('every brain command that reaches the Cloud API is named after the agent tool that serves it', async () => {
+  test('every brain command that reaches the Cloud API is named after the agent tool that serves it', () => {
     const tools = new Set(
       [...brainToolDefinitions(), ...cloudApiToolDefinitions()].map(({ name }) => name),
     );
@@ -109,7 +108,7 @@ describe('command ownership across CLI entry points', () => {
     ]);
     expect(tools.has('brains')).toBe(true);
     expect(
-      [...(await brainCliCommands())].filter((name) => !tools.has(name) && !appCommands.has(name)),
+      [...BRAIN_CLI_COMMANDS].filter((name) => !tools.has(name) && !appCommands.has(name)),
     ).toEqual([]);
   });
 
@@ -129,7 +128,7 @@ describe('command ownership across CLI entry points', () => {
       .filter((name) => name !== 'help');
     expect(registered).toContain('exec');
     expect(registered).not.toContain('version');
-    expect([...(await brainCliCommands())].sort()).toEqual([...registered, 'version'].sort());
+    expect([...BRAIN_CLI_COMMANDS].sort()).toEqual([...registered, 'version'].sort());
   });
 
   test('uninstall is handed to the main CLI, which removes what the running product wrote', async () => {
@@ -156,7 +155,7 @@ describe('command ownership across CLI entry points', () => {
       .flatMap((line) => /^ {2}(\S+)/.exec(line)?.[1] ?? [])
       .filter((name) => name !== 'help');
     expect(help).toMatch(/^ {2}uninstall {2}/m);
-    expect([...(await brainCliCommands())].sort()).toEqual([...registered, 'version'].sort());
+    expect([...BRAIN_CLI_COMMANDS].sort()).toEqual([...registered, 'version'].sort());
   });
 
   test.each(['stable', 'beta', 'cloud', 'dev'] as const)(

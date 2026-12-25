@@ -131,6 +131,12 @@
       "types": "./dist/storage-core.d.mts",
       "default": "./dist/storage-core.mjs"
     },
+    "./process-identity": {
+      "@inkeep/source": "./src/process-identity.ts",
+      "development": "./src/process-identity.ts",
+      "types": "./dist/process-identity.d.mts",
+      "default": "./dist/process-identity.mjs"
+    },
     "./operation-tracing": {
       "@inkeep/source": "./src/operation-tracing.ts",
       "development": "./src/operation-tracing.ts",

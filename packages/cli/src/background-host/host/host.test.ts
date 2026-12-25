@@ -1,6 +1,13 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -484,6 +491,25 @@ describe('headless background host', () => {
     expect(existsSync(hostHome.paths.discoveryPath)).toBe(false);
     expect([readServerLock(childLockDir)?.pid, isProcessAlive(childPid)]).toEqual([childPid, true]);
   }, 120_000);
+
+  test('a host that stops leaves its compiled code for the next start', async () => {
+    const cache = join(hostHome.home, 'compile-cache');
+    const host = startHostProcess(hostHome, ['--port', '0'], {
+      env: {
+        ...hostHome.env,
+        NODE_COMPILE_CACHE: cache,
+        NODE_DISABLE_COMPILE_CACHE: undefined,
+      },
+    });
+    hosts.push(host);
+    const { control } = await host.confirmed();
+    await control.request('stop');
+    expect(await host.exited).toBe(0);
+    const files = readdirSync(cache, { recursive: true, withFileTypes: true }).filter((entry) =>
+      entry.isFile(),
+    );
+    expect(files).not.toEqual([]);
+  }, 60_000);
 
   test('a drain before an app update exits the host, keeps brain servers, and the next host reports its version', async () => {
     const notes = await folderBrain('notes', { stateRoot: hostHome.paths.stateRoot });

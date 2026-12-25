@@ -159,7 +159,10 @@ function operationOutputsOf(outputs: Readonly<Record<string, unknown>>): Record<
 
 const OPERATION_OUTPUTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
   Object.fromEntries(
-    [cloudMcpTool(brainsTool.name), ...cloudMcpApiTools()].map((tool) => [tool.name, tool.outputs]),
+    [cloudMcpTool(brainsTool.name), ...cloudMcpApiTools()].map((tool) => [
+      tool.name,
+      tool.outputs(),
+    ]),
   );
 
 export function wordingDigest(...described: readonly unknown[]): string {
@@ -183,13 +186,15 @@ export interface DescribedToolContract extends CloudToolContract {
 export function buildLocalToolContract(): DescribedToolContract {
   const device = deviceSettingsTool().definition;
   const brains = localBrainsTool();
-  const outputs = new Map([brains, ...federatedApiTools].map((tool) => [tool.name, tool.outputs]));
+  const outputs = new Map(
+    [brains, ...federatedApiTools].map((tool) => [tool.name, tool.outputs()]),
+  );
   const tools: Record<string, ToolContract> = {};
   const descriptions: Record<string, string> = {};
   const add = (
     key: string,
     config: FederatedApiTool['config'],
-    operationOutputs?: FederatedApiTool['outputs'],
+    operationOutputs?: ReturnType<FederatedApiTool['outputs']>,
   ): void => {
     const input = advertisedInputJsonSchema(config.inputSchema);
     const output = advertisedOutputJsonSchema(config.outputSchema);
@@ -218,7 +223,7 @@ export function buildLocalToolContract(): DescribedToolContract {
     add(`mcp ${name}`, config, outputs.get(name));
   for (const { name } of TOOL_TABLE) {
     const hosted = brainHostTool(name);
-    if (hosted !== undefined) add(`mcp single-brain ${name}`, hosted.config, hosted.outputs);
+    if (hosted !== undefined) add(`mcp single-brain ${name}`, hosted.config, hosted.outputs());
   }
   return { tools, descriptions };
 }

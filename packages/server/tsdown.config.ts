@@ -53,6 +53,7 @@ export default defineConfig({
     'fs-traced': 'src/fs-traced.ts',
     'stat-signature': 'src/stat-signature.ts',
     'operation-tracing': 'src/operation-tracing.ts',
+    'process-identity': 'src/process-identity.ts',
     'storage-core': 'src/storage-core.ts',
     'storage-runtime': 'src/storage-runtime.ts',
     'text-only-write': 'src/text-only-write.ts',

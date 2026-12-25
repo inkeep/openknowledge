@@ -122,7 +122,7 @@ const TRANSFER = {
 
 test('upload creation advertises an optional warnings list on every answer', () => {
   const create = apiOperationsOf('upload').find((operation) => operation.op === 'create');
-  const branches = create?.output.oneOf ?? [];
+  const branches = create?.output().oneOf ?? [];
   expect(branches.length).toBeGreaterThan(1);
   for (const branch of branches) {
     expect(branch.properties).toHaveProperty('warnings');
@@ -1931,7 +1931,7 @@ test('fails closed for a fixed-field operation without an output and preserves o
   const moved = { ...entry, path: ['workspaces', 'invitations', 'moved'] };
   expect(() => apiOperation(moved, 'create')).toThrow('has no output schema mapping');
   const renamed = { ...entry, route: { ...entry.route, operationId: 'renamedInvitationCreation' } };
-  expect(apiOperation(renamed, 'create').output).toEqual(apiOperation(entry, 'create').output);
+  expect(apiOperation(renamed, 'create').output()).toEqual(apiOperation(entry, 'create').output());
 });
 
 test('scoped read_asset preserves upload retryability', async () => {

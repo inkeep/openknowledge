@@ -10,20 +10,9 @@ import {
   type UploadProblemType,
 } from '@inkeep/openknowledge-core/uploads';
 import { CommanderError } from 'commander';
+import { COMMAND_EXIT, EXIT } from './exit.ts';
 
-export const COMMAND_EXIT = 'openknowledge.open.failed';
-
-export const EXIT = {
-  ok: 0,
-  failed: 1,
-  usage: 64,
-  refused: 65,
-  service: 69,
-  retry: 75,
-  outdated: 78,
-  cancelled: 130,
-  terminated: 143,
-} as const;
+export { COMMAND_EXIT, EXIT };
 
 export const PUBLIC_API_EXIT_CODES: Readonly<Record<PublicApiErrorKind, number>> = {
   'invalid-request': EXIT.usage,

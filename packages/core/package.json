@@ -1523,6 +1523,12 @@
       "types": "./dist/settings.d.mts",
       "default": "./dist/settings.mjs"
     },
+    "./release-version": {
+      "@inkeep/source": "./src/release-version.ts",
+      "development": "./src/release-version.ts",
+      "types": "./dist/release-version.d.mts",
+      "default": "./dist/release-version.mjs"
+    },
     "./resource-ids": {
       "@inkeep/source": "./src/resource-ids.ts",
       "development": "./src/resource-ids.ts",

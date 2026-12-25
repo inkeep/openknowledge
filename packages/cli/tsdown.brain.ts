@@ -7,7 +7,7 @@ if (!standalone) throw new Error('The standalone CLI bundler configuration is mi
 
 export default defineConfig({
   ...standalone,
-  entry: { openknowledge: 'src/brain-cli.ts' },
+  entry: { openknowledge: 'src/brain-bin.ts' },
   outDir: 'project',
   clean: true,
   inputOptions(options, format, context) {
@@ -19,5 +19,5 @@ export default defineConfig({
     };
     return options;
   },
-  plugins: [standalone.plugins, brainBundleGuard()],
+  plugins: [brainBundleGuard(), standalone.plugins],
 });

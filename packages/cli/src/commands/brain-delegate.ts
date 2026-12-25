@@ -3,36 +3,48 @@ import { existsSync } from 'node:fs';
 import { constants } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { currentDesktopProduct } from '@inkeep/openknowledge-core/constants/product';
-import { EXIT } from '../brain/generator/exit-codes.ts';
+import { EXIT } from '../brain/generator/exit.ts';
 import { uploadHandoff } from '../brain/interrupts.ts';
 import { MAIN_ROOT_FLAGS, MAIN_ROOT_VALUE_OPTIONS, optionLength } from '../main-root-options.ts';
 import { brainCliEntryPath, bundledBrainCli } from './bundled-brain-cli.ts';
 
-const BRAIN_CLI_COMMANDS = [
+export const BRAIN_CLI_COMMANDS: ReadonlySet<string> = new Set([
+  'account',
+  'brains',
+  'bug_report',
+  'comments',
+  'exec',
   'folder-sync',
+  'invitations',
+  'links',
   'login',
   'logout',
+  'members',
   'open',
+  'properties',
   'ps',
+  'publish',
+  'read_asset',
   'rotate-token',
+  'search',
+  'settings',
+  'share',
+  'shared_with_me',
+  'skill_registry',
+  'skills',
   'start-at-login',
   'status',
   'stop',
+  'trash',
   'update',
   'upload',
   'version',
-];
+  'versions',
+  'workspaces',
+]);
 const LEADING_VALUE_OPTIONS = [...MAIN_ROOT_VALUE_OPTIONS, '--brain'];
 const VERSION_REQUESTS = ['--version', '-V'];
 const RELAYED_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-
-export async function brainCliCommands(): Promise<ReadonlySet<string>> {
-  const { brainToolCommands } = await import('../brain/generator/index.ts');
-  return new Set([
-    ...brainToolCommands().definitions.map((tool) => tool.name),
-    ...BRAIN_CLI_COMMANDS,
-  ]);
-}
 
 function bundledMainCli(brainCli: string | URL = import.meta.url): string | null {
   const path = fileURLToPath(new URL('../dist/cli.mjs', brainCli));
@@ -142,14 +154,13 @@ export function isRootHelpRequest(argv: readonly string[]): boolean {
   return topic === undefined || topic.startsWith('-');
 }
 
-async function owner(argv: readonly string[]): Promise<'main' | 'project' | 'root-help' | null> {
+function owner(argv: readonly string[]): 'main' | 'project' | 'root-help' | null {
   const index = commandIndex(argv);
   if (index === -1) return null;
   if (isRootHelpRequest(argv)) return 'root-help';
   const token = argv[index] as string;
-  const brainCommands = await brainCliCommands();
   const command = token === 'help' ? (helpTopic(argv, index) as string) : token;
-  if (brainCommands.has(command)) return 'project';
+  if (BRAIN_CLI_COMMANDS.has(command)) return 'project';
   if (VERSION_REQUESTS.includes(token)) return 'main';
   return command.startsWith('-') ? null : 'main';
 }
@@ -160,8 +171,15 @@ export async function delegateToMainCli(
   handOff: HandOff = { spawn, parent: process },
 ): Promise<number | null> {
   if (mainCli === null) return null;
-  const target = await owner(argv);
-  return target === 'main' ? run(mainCli, argv, handOff) : null;
+  return owner(argv) === 'main' ? run(mainCli, argv, handOff) : null;
+}
+
+export function handsToBrainCli(
+  argv: readonly string[],
+  brainCli: string | null = bundledBrainCli(),
+): boolean {
+  const target = owner(argv);
+  return target === 'project' || (target === 'root-help' && brainCli !== null);
 }
 
 export async function delegateToBrainCli(
@@ -169,12 +187,8 @@ export async function delegateToBrainCli(
   brainCli: string | null = bundledBrainCli(),
   handOff: HandOff = { spawn, parent: process },
 ): Promise<number | null> {
-  const target = await owner(argv);
-  if (target !== 'project' && target !== 'root-help') return null;
-  if (brainCli !== null) {
-    return run(brainCli, argv, handOff);
-  }
-  if (target === 'root-help') return null;
+  if (!handsToBrainCli(argv, brainCli)) return null;
+  if (brainCli !== null) return run(brainCli, argv, handOff);
   handOff.parent.stderr.write(
     `The project CLI entry ${brainCliEntryPath()} is unavailable. Reinstall ${currentDesktopProduct().productName} to restore it.\n`,
   );

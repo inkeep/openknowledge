@@ -113,7 +113,7 @@ function subprocesses(entryArgs: () => readonly string[]) {
 const sourceArgs = [
   '--import',
   pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,
-  join(cliRoot, 'src/brain-cli.ts'),
+  join(cliRoot, 'src/brain-bin.ts'),
 ];
 
 export const { runBrainCliProcess, startBrainCliProcess } = subprocesses(() => sourceArgs);

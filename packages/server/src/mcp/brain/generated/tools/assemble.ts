@@ -8,6 +8,7 @@ import {
 } from '../../definitions/derive.ts';
 import type { BrainToolDefinition } from '../../definitions.ts';
 import {
+  lazily,
   operationOutputJsonSchema,
   outputOfOperations,
   portableInput,
@@ -31,7 +32,7 @@ export interface FederatedApiTool {
   readonly flat: boolean;
   readonly takesProject: boolean;
   readonly operations: ToolOperations;
-  readonly outputs: Readonly<Record<string, z.core.JSONSchema.JSONSchema>>;
+  readonly outputs: () => Readonly<Record<string, z.core.JSONSchema.JSONSchema>>;
   readonly config: {
     readonly description: string;
     readonly inputSchema: z.ZodObject;
@@ -91,11 +92,11 @@ function alternatives(output: z.core.JSONSchema.JSONSchema): z.core.JSONSchema.J
 
 function groupOutput({ members }: OpGroup): z.core.JSONSchema.JSONSchema {
   const [first, ...rest] = members;
-  if (rest.length === 0) return first.output;
+  if (rest.length === 0) return first.output();
   const outputs = [
     ...new Map(
       members
-        .flatMap(({ output }) => alternatives(output))
+        .flatMap(({ output }) => alternatives(output()))
         .map((output) => [JSON.stringify(output), output]),
     ).values(),
   ];
@@ -181,10 +182,12 @@ export function assembleApiTool(
   const thisMacOnly = new Set(surface === 'cloud' ? row.thisMacOnlyOutputFields : []);
   const hosted = (json: z.core.JSONSchema.JSONSchema) =>
     thisMacOnly.size === 0 ? json : (withoutFields(json, thisMacOnly) as typeof json);
-  const outputs = Object.fromEntries([
-    ...extras.map(({ op, output }) => [op, hosted(operationOutputJsonSchema(output))] as const),
-    ...groups.map((group) => [group.op, hosted(groupOutput(group))] as const),
-  ]);
+  const outputs = lazily(() =>
+    Object.fromEntries([
+      ...extras.map(({ op, output }) => [op, hosted(operationOutputJsonSchema(output))] as const),
+      ...groups.map((group) => [group.op, hosted(groupOutput(group))] as const),
+    ]),
+  );
   const brainId = ResourceIdSchemas.brain.describe(
     'The Cloud brain ID: the `brainId` that `list_my_shared` gives for a shared document. Brain names and aliases are not accepted.',
   );
@@ -250,7 +253,10 @@ export function assembleApiTool(
               ...(row.projectSkills ? { brainSkills: brainSkillsField } : {}),
               ...row.outputFields,
             }),
-        [...Object.values(outputs), ...(door?.answers ?? []).map(operationOutputJsonSchema)],
+        lazily(() => [
+          ...Object.values(outputs()),
+          ...(door?.answers ?? []).map(operationOutputJsonSchema),
+        ]),
         hosted,
       ),
       annotations: toolAnnotations(toolTitle(name), operations, row.hints),

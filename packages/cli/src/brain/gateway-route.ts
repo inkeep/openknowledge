@@ -18,7 +18,12 @@ import type {
   GatewayStart,
   LiveGateway,
 } from '../background-host/host/gateway-client.ts';
-import { envForGatewayExpectation, ossBuildFor, ossHostOrigin } from './cli-install-kind.ts';
+import {
+  envForGatewayExpectation,
+  hostKindFor,
+  ossBuildFor,
+  ossHostOrigin,
+} from './cli-install-kind.ts';
 import { blockedConnection, blockedConnectionError } from './connection-errors.ts';
 import { deviceRequestInterrupted } from './device-settings-route.ts';
 import { brainCliProductName } from './running-product.ts';
@@ -108,7 +113,6 @@ export function createGatewayRoute(options: {
 }
 
 export async function cliInstallKind(brainEntry: string): Promise<'app' | 'cli'> {
-  const { hostKindFor } = await import('../background-host/host/launch.ts');
   return hostKindFor(mainCliEntry(brainEntry));
 }
 
@@ -124,15 +128,15 @@ export async function loadGatewayClient(options: {
   readonly brainHeader: string;
   readonly brainIdHeader: string;
 }> {
-  const [core, { createGatewayClient }, { launchBackgroundHost }, server] = await Promise.all([
-    import('@inkeep/openknowledge-core'),
+  const [products, { createGatewayClient }, { launchBackgroundHost }, server] = await Promise.all([
+    import('@inkeep/openknowledge-core/constants/product'),
     import('../background-host/host/gateway-client.ts'),
     import('../background-host/host/launch.ts'),
     import('@inkeep/openknowledge-core/server'),
   ]);
   const env = options.env ?? process.env;
   const productName = brainCliProductName(process.execPath, env);
-  const product = core.DESKTOP_PRODUCTS[productName];
+  const product = products.DESKTOP_PRODUCTS[productName];
   const paths = server.backgroundHostPaths(product, options.home);
   const cliEntry = mainCliEntry(options.cliEntry ?? options.brainEntry);
   const expectation =
@@ -150,7 +154,7 @@ export async function loadGatewayClient(options: {
         cliEntry,
         trigger: 'cli',
         env: envForGatewayExpectation(
-          { ...env, [core.OK_CHANNEL_ENV]: productName },
+          { ...env, [products.OK_CHANNEL_ENV]: productName },
           pinned ?? expectation,
         ),
       }),

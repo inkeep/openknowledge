@@ -155,6 +155,7 @@ import * as recordingInputLogSubpath from '@inkeep/openknowledge-core/recording-
 import * as recordingPerformanceSubpath from '@inkeep/openknowledge-core/recording-performance';
 import * as registrySubpath from '@inkeep/openknowledge-core/registry';
 import * as registryTypesSubpath from '@inkeep/openknowledge-core/registry/types';
+import * as releaseVersionSubpath from '@inkeep/openknowledge-core/release-version';
 import * as resourceIdsSubpath from '@inkeep/openknowledge-core/resource-ids';
 import * as routeAdmitSubpath from '@inkeep/openknowledge-core/route-admit';
 import * as schemasApiSubpath from '@inkeep/openknowledge-core/schemas/api';
@@ -484,17 +485,26 @@ const SERVER_MODULE_SUBPATHS: Record<string, object> = {
   './util/windows-program-lookup': utilWindowsProgramLookupSubpath,
 };
 
+const BRAIN_DISCOVERY_MODULE_SUBPATHS: Record<string, object> = {
+  './release-version': releaseVersionSubpath,
+};
+
 const CONDITION_ORDER = ['@inkeep/source', 'development', 'types', 'default'];
 
 const packageJson: { exports: Record<string, Record<string, string>> } = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
 );
 
-const MODULE_SUBPATH_KEYS = Object.keys({ ...MODULE_SUBPATHS, ...SERVER_MODULE_SUBPATHS });
+const MODULE_SUBPATH_KEYS = Object.keys({
+  ...MODULE_SUBPATHS,
+  ...SERVER_MODULE_SUBPATHS,
+  ...BRAIN_DISCOVERY_MODULE_SUBPATHS,
+});
 
 const rootBindings = new Map(Object.entries(root));
 const publicApiBindings = new Map(Object.entries(publicApi));
 const serverBindings = new Map(Object.entries(serverBarrel));
+const brainDiscoveryBindings = new Map(Object.entries(brainDiscoverySubpath));
 
 describe('per-module core subpaths', () => {
   test('every export key beside the pre-existing entries is imported by this contract', () => {
@@ -558,12 +568,19 @@ describe('per-module core subpaths', () => {
     },
   );
 
-  test.each(Object.entries(SERVER_MODULE_SUBPATHS))(
-    '%s serves the same runtime bindings as the ./server barrel',
-    (_key, namespace) => {
-      const shared = Object.entries(namespace).filter(([name]) => serverBindings.has(name));
+  test.each([
+    ...Object.entries(SERVER_MODULE_SUBPATHS).map(
+      ([key, namespace]) => [key, './server', namespace, serverBindings] as const,
+    ),
+    ...Object.entries(BRAIN_DISCOVERY_MODULE_SUBPATHS).map(
+      ([key, namespace]) => [key, './brain-discovery', namespace, brainDiscoveryBindings] as const,
+    ),
+  ])(
+    '%s serves the same runtime bindings as the %s barrel',
+    (_key, _barrel, namespace, barrelBindings) => {
+      const shared = Object.entries(namespace).filter(([name]) => barrelBindings.has(name));
       const divergent = shared
-        .filter(([name, value]) => value !== serverBindings.get(name))
+        .filter(([name, value]) => value !== barrelBindings.get(name))
         .map(([name]) => name);
       expect(divergent).toEqual([]);
       expect(shared.length).toBeGreaterThan(0);

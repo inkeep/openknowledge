@@ -23,7 +23,8 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { readProcessLockDetailed } from '@inkeep/openknowledge-server';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { admitOssCli, ossHostOrigin } from '../../brain/cli-install-kind.ts';
+import { ossHostOrigin } from '../../brain/cli-install-kind.ts';
+import { admitOssCli } from '../../brain/oss-admission.ts';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { createHostHome } from '../testing/host-process.test-helper.ts';
 import { startedForCall } from './holds.ts';

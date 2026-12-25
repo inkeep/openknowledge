@@ -607,6 +607,11 @@ export type {
   PropDefString,
 } from '@inkeep/openknowledge-core/registry/types';
 export type {
+  exportReleaseVersion,
+  RELEASE_VERSION_FILE,
+  readReleaseVersion,
+} from '@inkeep/openknowledge-core/release-version';
+export type {
   FileRoute,
   fileRouteOfName,
   isWholeFileUtf8,
