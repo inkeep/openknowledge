@@ -74,6 +74,7 @@ import { notePageCreateSettled } from '../lib/page-create-refusals';
 import { readNumericOverride } from '../lib/perf/env-override';
 import { mark } from '../lib/perf/mark';
 import { emitColdMountChild } from '../lib/perf/otel-spans';
+import { withResponsiveDeadline } from '../lib/responsive-deadline';
 import { createUnfinishedSteps } from '../lib/unfinished-steps';
 import type { UnsavedWorkReport, UnsavedWorkSourceKind } from '../lib/unsaved-work';
 import {
@@ -1057,7 +1058,8 @@ export class ProviderPool {
       this._entries.get(documentPath) === entry &&
       entry.kind === 'active' &&
       entry.persistence === null &&
-      !this.pendingClears.has(documentPath);
+      !this.pendingClears.has(documentPath) &&
+      !this.clearFailures.has(documentPath);
     if (!entryIsCurrent()) return;
     let storedEpoch: string | null;
     try {
@@ -1374,19 +1376,7 @@ export class ProviderPool {
   }
 
   private withStorageDeadline<T>(work: Promise<T>, overdue: () => Error): Promise<T> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(overdue()), this.clearDataTimeoutMs);
-      work.then(
-        (value) => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        (err: unknown) => {
-          clearTimeout(timer);
-          reject(err);
-        },
-      );
-    });
+    return withResponsiveDeadline(work, this.clearDataTimeoutMs, overdue);
   }
 
   private withClearDataTimeout(documentPath: string, clear: Promise<void>): Promise<void> {
@@ -3700,17 +3690,26 @@ export class ProviderPool {
   ): Promise<void> {
     try {
       const entry = this.entries.get(documentPath);
-      if (entry?.kind === 'active') entry.reopensOnceCleared = true;
-      await this.runCloseAndClearPersistence(documentPath, {
-        reason,
-        replacedLineage: entry?.kind === 'active' ? entry.replacedLineage : undefined,
-      });
-      const reopened = this.open(documentPath, backgroundOnly);
-      if (reopened !== null && wasActive && this.activePath === null) this.setActive(documentPath);
+      const earlierClear = this.pendingClears.get(documentPath);
+      if (earlierClear !== undefined)
+        await earlierClear.catch((error: unknown) => {
+          if (this.entries.get(documentPath) !== entry) throw error;
+        });
+      if (this.entries.get(documentPath) === entry) {
+        if (entry?.kind === 'active') entry.reopensOnceCleared = true;
+        await this.runCloseAndClearPersistence(documentPath, {
+          reason,
+          replacedLineage: entry?.kind === 'active' ? entry.replacedLineage : undefined,
+        });
+      }
     } catch (error) {
       await this.offerCopiesThePageLacks(documentPath, null);
       onFailure(error);
+      if (this.entries.has(documentPath) || !this.clearFailures.has(documentPath)) return;
     }
+    if (this.disposed) return;
+    const reopened = this.open(documentPath, backgroundOnly);
+    if (reopened !== null && wasActive && this.activePath === null) this.setActive(documentPath);
   }
 
   private recoveryScope(): RecoveryScope {
@@ -4757,12 +4756,11 @@ export class ProviderPool {
           : persistence.clearData(rowsRead),
       );
     } catch (err) {
-      if (err instanceof StoredCopyChangedError) {
-        if (request.alreadyKept !== undefined) throw err;
-        return this.executeCloseAndClearPersistence(documentPath, entry, request);
-      }
-      console.warn(`[ProviderPool] deleting the stored copy of ${documentPath} failed:`, err);
+      const changed = err instanceof StoredCopyChangedError;
+      if (changed && request.alreadyKept !== undefined) throw err;
       this.clearFailures.set(documentPath, movedLineage);
+      if (changed) return this.executeCloseAndClearPersistence(documentPath, entry, request);
+      console.warn(`[ProviderPool] deleting the stored copy of ${documentPath} failed:`, err);
       throw err;
     }
   }

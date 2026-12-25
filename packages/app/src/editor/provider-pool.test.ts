@@ -25,15 +25,20 @@ import {
   brainPrincipalFor,
   brainPrincipalInReadOnlyWorkspace,
 } from '../lib/brain-role-principal.test-helper';
+import { switchBrainScope } from '../lib/brain-scope';
 import { isDocRefusedForStorage, resetBrainStorageStoreForTests } from '../lib/brain-storage-store';
 import { __resetCardinalityWarnings, getCollector } from '../lib/perf/collector';
 import { writeRowsAsAnotherTab } from './another-tab-copy.test-helper';
+import * as clientPersistence from './client-persistence';
 import { type ClientPersistenceProvider, UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { canEditDocument } from './document-access';
 import { SyncCapacityError } from './document-refusals';
 import { dismissDocumentSaveNotice, showDocumentSaveNotice } from './document-save-notices';
 import { holdPage } from './page-holds';
 import { ProviderPool } from './provider-pool.test-helper';
+import * as recoveredEdits from './recovered-edits';
+import { currentRecoveryFailure } from './recovery-failure';
+import * as replayOutbox from './replay-outbox';
 import {
   installWebStorageInNode,
   localBrainScope,
@@ -67,10 +72,11 @@ async function waitFor(predicate: () => boolean, timeoutMs = 1_000): Promise<boo
   return predicate();
 }
 
-async function awaitAttachedPersistence(entry: {
-  persistence: ClientPersistenceProvider | null;
-}): Promise<ClientPersistenceProvider> {
-  await waitFor(() => entry.persistence !== null, 2_000);
+async function awaitAttachedPersistence(
+  entry: { persistence: ClientPersistenceProvider | null },
+  timeoutMs = 2_000,
+): Promise<ClientPersistenceProvider> {
+  await waitFor(() => entry.persistence !== null, timeoutMs);
   const persistence = entry.persistence;
   if (persistence === null) throw new Error('expected persistence to attach');
   return persistence;
@@ -1627,7 +1633,7 @@ describe('ProviderPool stored-state validation spine', () => {
       pool = new ProviderPool(3, DUMMY_WS, {
         persistenceFactory,
         peekStoredLineageEpoch: peek,
-        clearDataTimeoutMs: 20,
+        clearDataTimeoutMs: 200,
       });
       pool.setExpectedServerInstanceId(TEST_SERVER_INSTANCE_ID);
       const documentPath = uniquePath('pp-spine-peek-wedge');
@@ -2057,6 +2063,37 @@ describe("ProviderPool authenticationFailed handling (US-002 / 'server-instance-
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  test('a page frozen for longer than the limit while its stored copy is cleared takes the answer the storage gave meanwhile', async () => {
+    const limitMs = 100;
+    const answeredAfterMs = 150;
+    const frozenMs = 300;
+    pool = new ProviderPool(3, DUMMY_WS, { clearDataTimeoutMs: limitMs });
+    pool.setExpectedServerInstanceId('server-old');
+    const entry = pool.open('doc1');
+    if (!entry) throw new Error('expected entry');
+    const persistence = await awaitAttachedPersistence(entry);
+    pool.setActive('doc1');
+    const asked = Promise.withResolvers<void>();
+    persistence.clearData = vi.fn(() => {
+      asked.resolve();
+      return wait(answeredAfterMs);
+    });
+
+    emitProviderEvent(entry.provider, 'authenticationFailed', {
+      reason: 'server-instance-mismatch',
+    });
+    await asked.promise;
+    const thawsAt = performance.now() + frozenMs;
+    while (performance.now() < thawsAt);
+    await pool.awaitMismatchSettled();
+
+    expect(pool.getServerRestartRecoveryState()).toMatchObject({
+      kind: 'recovering',
+      phase: 'reconnecting',
+      failedPaths: [],
+    });
   });
 });
 
@@ -4565,11 +4602,17 @@ test.each([
 describe('a socket closed because a message was too large', () => {
   const MESSAGE_TOO_BIG = 1009;
 
-  function openPage(prefix: string) {
+  afterEach(() => {
+    pool.dispose();
+    switchBrainScope({ brainPath: null });
+  });
+
+  function openPage(prefix: string, options: { clearDataTimeoutMs?: number } = {}) {
     const namespace = `/projects/${prefix}-${randomUUID()}`;
     pool = new ProviderPool(3, DUMMY_WS, {
       storageNamespace: namespace,
       storageScope: brainOf(namespace),
+      ...options,
     });
     const documentPath = uniquePath(prefix);
     const entry = pool.open(documentPath);
@@ -4685,6 +4728,200 @@ describe('a socket closed because a message was too large', () => {
     expect(pool.entries.get(documentPath)?.provider).toBe(entry.provider);
     expect(await recoveryCopiesOf(namespace, documentPath)).toEqual([]);
   });
+
+  async function pasteOverTheLimit(prefix: string, options?: { clearDataTimeoutMs?: number }) {
+    const page = openPage(prefix, options);
+    await Promise.resolve();
+    emitProviderEvent(page.entry.provider, 'synced', { state: true });
+    const pasted = 'r'.repeat(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT + 1);
+    page.entry.provider.document.getText('source').insert(0, pasted);
+    const refuse = () =>
+      emitProviderEvent(page.entry.provider, 'close', {
+        event: { code: MESSAGE_TOO_BIG, reason: '' },
+      });
+    return { ...page, pasted, refuse };
+  }
+
+  async function pasteStoredOverTheLimit(prefix: string) {
+    const page = await pasteOverTheLimit(prefix);
+    pool.setExpectedServerInstanceId(TEST_SERVER_INSTANCE_ID);
+    const persistence = await awaitAttachedPersistence(page.entry);
+    await persistence.whenSynced;
+    await persistence.flushFullState();
+    return { ...page, persistence };
+  }
+
+  async function expectBackAsSaved({
+    documentPath,
+    entry,
+  }: {
+    documentPath: string;
+    entry: { provider: HocuspocusProvider };
+  }) {
+    await expect
+      .poll(() => pool.getActive()?.provider ?? entry.provider, { timeout: 10_000 })
+      .not.toBe(entry.provider);
+    const reopened = pool.getActive();
+    if (reopened === null) throw new Error('Expected the page to be shown again');
+    expect(reopened.documentPath).toBe(documentPath);
+    expect(reopened.provider.document.getText('source').toString()).toBe('');
+    return reopened;
+  }
+
+  const storageFailure = () => new DOMException('storage failed', 'UnknownError');
+
+  test.each([
+    {
+      failure: 'its stored copy cannot be deleted',
+      fail: () =>
+        vi.spyOn(clientPersistence, 'deleteCopyDatabase').mockRejectedValue(storageFailure()),
+    },
+    {
+      failure: 'the deletion of its stored copy is never answered',
+      fail: () =>
+        vi.spyOn(clientPersistence, 'deleteCopyDatabase').mockReturnValue(new Promise(() => {})),
+    },
+  ])(
+    'a page comes back as saved with the paste in its recovery copy when $failure',
+    async ({ fail }) => {
+      const page = await pasteOverTheLimit('storage-fails', { clearDataTimeoutMs: 500 });
+      const failing = fail();
+      onTestFinished(() => failing.mockRestore());
+
+      page.refuse();
+
+      await expectBackAsSaved(page);
+      expect(failing).toHaveBeenCalled();
+      expect(currentRecoveryFailure()).toBeNull();
+      expect(await recoveryCopiesOf(page.namespace, page.documentPath)).toEqual([
+        { id: expect.any(String), markdown: page.pasted, reason: 'edit-refused' },
+      ]);
+    },
+  );
+
+  test('a page whose stored copy could not be deleted and then not be read does not take the paste back from it', async () => {
+    const page = await pasteStoredOverTheLimit('copy-unreadable');
+    const readStored = recoveredEdits.readStoredDocument;
+    const read = vi.spyOn(recoveredEdits, 'readStoredDocument');
+    onTestFinished(() => read.mockRestore());
+    page.persistence.clearData = vi.fn(() => {
+      read.mockClear().mockRejectedValue(storageFailure());
+      return Promise.reject(storageFailure());
+    });
+
+    page.refuse();
+
+    const reopened = await expectBackAsSaved(page);
+    await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
+    for (let turn = 0; turn < 10; turn += 1) {
+      const stored = await readStored({
+        branch: UNKNOWN_BRANCH_SENTINEL,
+        documentPath: page.documentPath,
+        storageScope: brainOf(page.namespace),
+      });
+      expect(stored?.document.getText('source').toString()).toBe(page.pasted);
+    }
+    expect(reopened.provider.document.getText('source').toString()).toBe('');
+  });
+
+  test('a page whose stored copy another window wrote to comes back as saved when that text cannot be kept at first', async () => {
+    const page = await pasteStoredOverTheLimit('copy-changed');
+    const queueRead = vi.spyOn(replayOutbox, 'readReplayOutboxEntry');
+    onTestFinished(() => queueRead.mockRestore());
+    page.persistence.clearData = vi.fn(() => {
+      queueRead.mockRejectedValueOnce(storageFailure());
+      return Promise.reject(new clientPersistence.StoredCopyChangedError('stored copy'));
+    });
+
+    page.refuse();
+
+    const reopened = await expectBackAsSaved(page);
+    await (await awaitAttachedPersistence(reopened, 10_000)).whenSynced;
+    expect(reopened.provider.document.getText('source').toString()).toBe('');
+  });
+
+  test('a page whose tab was closed while its recovery copy was being saved stays closed when that fails', async () => {
+    const page = await pasteOverTheLimit('tab-closed');
+    const asked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<never>();
+    const save = vi.spyOn(recoveredEdits, 'saveRecoveredEdit').mockImplementation(() => {
+      asked.resolve();
+      return answer.promise;
+    });
+    onTestFinished(() => save.mockRestore());
+    page.refuse();
+    await asked.promise;
+
+    pool.closeTab(page.documentPath);
+    answer.reject(new DOMException('quota', 'QuotaExceededError'));
+    await expect.poll(() => currentRecoveryFailure()).not.toBeNull();
+    await wait(0);
+
+    expect(pool.has(page.documentPath)).toBe(false);
+  });
+
+  test.each([
+    { outcome: 'then works', fails: false },
+    { outcome: 'then fails too', fails: true },
+  ])(
+    'a second refused paste, made while the old copy is being deleted again, is kept in a recovery copy and the page comes back once more when that deletion $outcome',
+    async ({ fails }) => {
+      const page = await pasteOverTheLimit('second-paste');
+      const deletingAgain = Promise.withResolvers<void>();
+      const deletion = Promise.withResolvers<void>();
+      const deleting = vi
+        .spyOn(clientPersistence, 'deleteCopyDatabase')
+        .mockRejectedValueOnce(storageFailure())
+        .mockImplementationOnce(() => {
+          deletingAgain.resolve();
+          return deletion.promise;
+        });
+      onTestFinished(() => deleting.mockRestore());
+      page.refuse();
+      const reopened = await expectBackAsSaved(page);
+      await deletingAgain.promise;
+
+      emitProviderEvent(reopened.provider, 'synced', { state: true });
+      const pastedAgain = 's'.repeat(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT + 1);
+      reopened.provider.document.getText('source').insert(0, pastedAgain);
+      emitProviderEvent(reopened.provider, 'close', {
+        event: { code: MESSAGE_TOO_BIG, reason: '' },
+      });
+      if (fails) deletion.reject(storageFailure());
+      else deletion.resolve();
+
+      await expectBackAsSaved({ documentPath: page.documentPath, entry: reopened });
+      const copies = await recoveryCopiesOf(page.namespace, page.documentPath);
+      expect(copies.map(({ markdown }) => markdown).sort()).toEqual([page.pasted, pastedAgain]);
+    },
+  );
+
+  test.each([
+    { outcome: 'was deleted', fails: false },
+    { outcome: 'could not be deleted', fails: true },
+  ])(
+    'a page is not opened again when the app was closed before its stored copy $outcome',
+    async ({ fails }) => {
+      const page = await pasteOverTheLimit('closed-meanwhile');
+      const asked = Promise.withResolvers<void>();
+      const deletion = Promise.withResolvers<void>();
+      const deleting = vi.spyOn(clientPersistence, 'deleteCopyDatabase').mockImplementation(() => {
+        asked.resolve();
+        return deletion.promise;
+      });
+      onTestFinished(() => deleting.mockRestore());
+      page.refuse();
+      await asked.promise;
+      const opened = vi.spyOn(pool, 'open');
+
+      pool.dispose();
+      if (fails) deletion.reject(storageFailure());
+      else deletion.resolve();
+      await wait(0);
+
+      expect(opened).not.toHaveBeenCalled();
+    },
+  );
 
   function onCloudBrain() {
     vi.stubGlobal(

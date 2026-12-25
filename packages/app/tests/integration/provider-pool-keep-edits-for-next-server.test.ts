@@ -774,7 +774,7 @@ describe('a file opened on its own, whose next server knows nothing of its histo
   );
 
   test(
-    'typing its last server never took is offered though the page cannot reopen, its old copy being stuck',
+    'typing its last server never took is offered, once, and the page reopens as saved, though its old copy cannot be cleared',
     async () => {
       const name = 'copy-not-cleared.md';
       const server = await serverFor(name, SEED_MD);
@@ -798,8 +798,10 @@ describe('a file opened on its own, whose next server knows nothing of its histo
       after.setActive(name);
 
       await pollUntil(() => noticesShown() > 0, 10_000, 25, 'the unsent typing to be offered');
+      await everythingKeptHasReachedTheServer(after);
       expect(await copiesKept(name)).toEqual([`${SEED_MD}\nKEPT-BESIDE-A-STUCK-COPY-1a9f\n`]);
-      expect(after.has(name)).toBe(false);
+      expect(noticesShown()).toBe(1);
+      expect(shownText(after)).toBe(SEED_MD);
     },
     TWO_SERVERS_TWO_WINDOWS_MS,
   );

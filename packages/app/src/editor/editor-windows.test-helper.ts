@@ -318,7 +318,9 @@ export class EditorStage {
           }
         : { namespace: NAMESPACE, storageScope: localBrainScope(randomUUID()) };
     installWebStorageInNode();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'],
+    });
     this.attributed = attributeStorageToWindows();
     onTestFinished(() => this.close());
   }

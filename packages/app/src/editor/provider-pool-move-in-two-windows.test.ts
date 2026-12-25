@@ -550,7 +550,7 @@ describe.each<Host>(['desktop', 'cloud'])('a page open in two windows is moved, 
         () => 'gave up',
       );
       await stage.answer(second);
-      await vi.runOnlyPendingTimersAsync();
+      await vi.advanceTimersByTimeAsync(10_000);
       expect(await following).toBe('gave up');
       stalled.close();
       await followAndOpen(first, stage);
