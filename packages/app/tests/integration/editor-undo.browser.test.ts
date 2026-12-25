@@ -13,9 +13,10 @@ import { AddPropertiesButton } from '../../src/components/AddPropertiesButton';
 import { PropertyProvider } from '../../src/components/PropertyContext';
 import { PropertyPanel } from '../../src/components/PropertyPanel';
 import { OK_INTERNAL_CLIPBOARD_MIME } from '../../src/editor/clipboard/comment-scrub';
-import { readUndoManager } from '../../src/editor/editor-rig.test-helper';
+import { readUndoManager, textPosition } from '../../src/editor/editor-rig.test-helper';
 import { getMarkdownSourceViewForDoc } from '../../src/editor/full-page-cm-views';
 import {
+  appendToParagraph,
   applyRemoteChange,
   buildSeededPatternDProvider,
   fakeClipboard,
@@ -466,6 +467,84 @@ describe('Undo and Redo pressed while the keyboard is in Properties', () => {
     await userEvent.keyboard(UNDO);
 
     expect(opened.read()).toEqual(typed);
+  });
+});
+
+describe('Undo of older steps after a change to the line was taken back', () => {
+  function openWithSteps() {
+    const { page, editor, surface, read } = openVisualEditor();
+    const undoManager = readUndoManager(editor);
+    if (undoManager === null) throw new Error('The visual editor has no Undo');
+    undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+    return {
+      page,
+      read,
+      click: () => userEvent.click(surface),
+      caretBefore: (words: string) => editor.commands.setTextSelection(textPosition(editor, words)),
+      async step(keys: string) {
+        await userEvent.keyboard(keys);
+        undoManager.stopCapturing();
+      },
+    };
+  }
+
+  test('brings back every letter of the line', async () => {
+    const { read, click, caretBefore, step } = openWithSteps();
+    await click();
+    caretBefore('ing notes');
+    await step('s and greet');
+    await step('{Delete}');
+    await userEvent.keyboard(UNDO);
+    await step('{Home}## ');
+
+    await userEvent.keyboard(UNDO);
+    expect(read()).toEqual({
+      shown: 'Meets and greeting notes',
+      shared: 'Meets and greeting notes',
+    });
+    await userEvent.keyboard(UNDO);
+
+    expect(read()).toEqual({ shown: 'Meeting notes', shared: 'Meeting notes' });
+  });
+
+  test('leaves the word that someone else typed right behind', async () => {
+    const { page, read, click, step } = openWithSteps();
+    await click();
+    await step('{End} tomorrow');
+    applyRemoteChange(page.ydoc, (remote) =>
+      appendToParagraph(remote.getXmlFragment('default'), 0, ' at noon'),
+    );
+    await step('{Home}## ');
+    await userEvent.keyboard(UNDO);
+    expect(read().shown).toBe('Meeting notes tomorrow at noon');
+
+    await userEvent.keyboard(UNDO);
+
+    expect(read()).toEqual({ shown: 'Meeting notes at noon', shared: 'Meeting notes at noon' });
+  });
+
+  test('saves the page that the screen shows', async () => {
+    const { page, read, click, caretBefore, step } = openWithSteps();
+    applyRemoteChange(page.ydoc, (remote) =>
+      serverRewrites(remote, 'Meeting notes\n\nTickets until noon\n'),
+    );
+    const before = read();
+    await click();
+    caretBefore('noon');
+    await step('{Shift>}{ArrowRight>4}{/Shift}{Backspace}');
+    await userEvent.keyboard(UNDO);
+    caretBefore('on');
+    await step('{Shift>}{ArrowRight>2}{/Shift}{Backspace}');
+    expect(read().shown).toBe('Meeting notes\nTickets until no');
+    await step('{Home}## ');
+
+    await userEvent.keyboard(UNDO);
+    await userEvent.keyboard(UNDO);
+
+    const saved = new Y.Doc();
+    Y.applyUpdate(saved, Y.encodeStateAsUpdate(page.ydoc));
+    expect(read()).toEqual(before);
+    expect(String(saved.getXmlFragment('default'))).toBe(String(page.fragment));
   });
 });
 

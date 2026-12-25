@@ -17931,6 +17931,7 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `sirv@3.0.2` | `patches/sirv@3.0.2.patch` |
 | `unist-util-visit-parents@6.1.0` | `patches/unist-util-visit-parents@6.1.0.patch` |
 | `y-indexeddb@9.0.12` | `patches/y-indexeddb@9.0.12.patch` |
+| `yjs@13.6.31` | `patches/yjs@13.6.31.patch` |
 
 ---
 
