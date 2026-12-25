@@ -342,6 +342,41 @@ describe('version derivation', () => {
     ).toBe('0.37.0-beta.0');
   });
 
+  test('a linked public commit follows its primary origin even with included revisions', () => {
+    const linked = 'd'.repeat(40);
+    const included = 'b'.repeat(40);
+    const message = `GitOrigin-Included-RevId: ${included}\nGitOrigin-RevId: ${PRIVATE_SHA}`;
+    const versionFor = createVersionFor({
+      selfRepo: 'inkeep/openknowledge',
+      stableTags: STABLE_TAGS,
+      readCommitMessage: () => message,
+      findMirroredCommits: (sha) => (sha === PRIVATE_SHA ? [{ sha: MIRRORED_SHA, message }] : []),
+      contains: containsFrom({ [MIRRORED_SHA]: ['v0.36.0'] }),
+    });
+    expect(
+      versionFor({
+        attachmentUrls: [`https://github.com/inkeep/openknowledge/commit/${linked}`],
+      }),
+    ).toBe('0.36.0');
+  });
+
+  test('a linked public commit that this clone lacks derives no version', () => {
+    const versionFor = createVersionFor({
+      selfRepo: 'inkeep/openknowledge',
+      stableTags: STABLE_TAGS,
+      readCommitMessage: () => null,
+      findMirroredCommits: () => [],
+      contains: () => {
+        throw new Error('git cannot look for a commit it does not have');
+      },
+    });
+    expect(
+      versionFor({
+        attachmentUrls: [`https://github.com/inkeep/openknowledge/commit/${'d'.repeat(40)}`],
+      }),
+    ).toBeNull();
+  });
+
   test('a mirror pull request in this repo resolves through its merge commit trailer', () => {
     const mirrorMain = 'd'.repeat(40);
     const cherryPick = 'e'.repeat(40);

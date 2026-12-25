@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { preMovePath } from '../../scripts/pre-move-path.mjs';
@@ -13,6 +13,8 @@ import {
   firstContainingStableTag,
   parseFixRef,
   parseGitOriginRevIds,
+  realFindMirroredCommits,
+  realReadCommitMessage,
   resolveShippedVersion,
   sortStableTagsAscending,
 } from './resolve-shipped-version.mjs';
@@ -267,7 +269,9 @@ export function deriveVersionForFixRefs({
       return null;
     }
     if (parsed.kind === 'sha') {
-      mergedRefs.push({ ref, parsed, sha: parsed.sha, baseRef: null, selfPr: false });
+      const selfCommit =
+        isPublicMirrorRepository(selfRepo) && isPublicMirrorRepository(`${ref.owner}/${ref.repo}`);
+      mergedRefs.push({ ref, parsed, sha: parsed.sha, baseRef: null, selfCommit });
       continue;
     }
     const selfPr = isSelfRepoPr(parsed, selfRepo, defaultRepo);
@@ -290,12 +294,12 @@ export function deriveVersionForFixRefs({
       parsed,
       sha: pr.sha,
       baseRef: pr.baseRef,
-      selfPr,
+      selfCommit: selfPr,
     });
   }
 
   const primaryRefs = mergedRefs.filter((entry) =>
-    isPrimaryFixRef({ selfPr: entry.selfPr, kind: entry.parsed.kind, baseRef: entry.baseRef }),
+    isPrimaryFixRef({ selfPr: entry.selfCommit, kind: entry.parsed.kind, baseRef: entry.baseRef }),
   );
   const blockingOpen =
     primaryRefs.length > 0 ? openRefs.find((entry) => entry.primary) : openRefs[0];
@@ -311,10 +315,11 @@ export function deriveVersionForFixRefs({
   const authoritative = primaryRefs.length > 0 ? primaryRefs : mergedRefs;
 
   let highest = null;
-  for (const { ref, parsed, sha, baseRef, selfPr } of authoritative) {
+  for (const { ref, parsed, sha, baseRef, selfCommit } of authoritative) {
     let result;
-    if (selfPr) {
-      const revIds = parseGitOriginRevIds(readCommitMessage(sha) ?? '');
+    const message = selfCommit ? readCommitMessage(sha) : null;
+    if (message !== null) {
+      const revIds = parseGitOriginRevIds(message);
       if (revIds.length === 1) {
         result = resolveShippedVersion({
           privateSha: revIds[0],
@@ -1267,42 +1272,6 @@ async function paginate({ apiKey, query, variables, log, fetchImpl, toItem = toN
     after = page.pageInfo?.hasNextPage ? page.pageInfo.endCursor : null;
   } while (after);
   return collected;
-}
-
-function runGit(args) {
-  const res = spawnSync('git', args, { encoding: 'utf8' });
-  if (res.status !== 0) {
-    throw new Error(
-      `git ${args.join(' ')} failed (exit ${res.status}): ${String(res.stderr || '').trim()}`,
-    );
-  }
-  return String(res.stdout || '');
-}
-
-function realReadCommitMessage(sha) {
-  return runGit(['show', '-s', '--format=%B', sha]);
-}
-
-const REC_SEP = '\x1e';
-const UNIT_SEP = '\x1f';
-
-function realFindMirroredCommits(privateSha) {
-  const out = runGit([
-    'log',
-    '--all',
-    '--fixed-strings',
-    `--grep=GitOrigin-RevId: ${privateSha}`,
-    `--format=%H${UNIT_SEP}%B${REC_SEP}`,
-  ]);
-  const commits = [];
-  for (const record of out.split(REC_SEP)) {
-    const trimmed = record.replace(/^\n+/, '');
-    if (!trimmed.trim()) continue;
-    const sep = trimmed.indexOf(UNIT_SEP);
-    if (sep === -1) continue;
-    commits.push({ sha: trimmed.slice(0, sep).trim(), message: trimmed.slice(sep + 1) });
-  }
-  return commits;
 }
 
 export function selectGhToken({ owner, repo, env }) {

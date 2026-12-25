@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, test } from 'vitest';
 import { gitCleanEnv } from '../../scripts/git-clean-env.mjs';
 import { configureTestGitRepository } from '../../test-support/configure-git-fixture.test-helper.ts';
@@ -27,7 +27,7 @@ test('the operator CLI resolves only published desktop releases and fails closed
       'commit',
       '--allow-empty',
       '-m',
-      `fix\n\nGitOrigin-RevId: ${'a'.repeat(40)}`,
+      `fix\n\nGitOrigin-Included-RevId: ${'b'.repeat(40)}\nGitOrigin-RevId: ${'a'.repeat(40)}`,
     );
     for (const tag of ['v0.77.9', 'v0.77.10']) git('-c', 'tag.gpgsign=false', 'tag', tag);
     const bin = join(cwd, 'bin');
@@ -48,8 +48,8 @@ console.log(${JSON.stringify(releases.map((r) => JSON.stringify(r)).join('\n'))}
     chmodSync(join(bin, 'gh'), 0o755);
     const script = fileURLToPath(new URL('./resolve-shipped-version.mjs', import.meta.url));
     const output = join(cwd, 'output');
-    const run = (extra = {}) =>
-      spawnSync(process.execPath, [script, 'a'.repeat(40)], {
+    const run = (extra = {}, sha = 'a'.repeat(40)) =>
+      spawnSync(process.execPath, [script, sha], {
         cwd,
         encoding: 'utf8',
         env: { ...env, PATH: `${bin}:${env.PATH}`, GITHUB_OUTPUT: output, ...extra },
@@ -58,6 +58,27 @@ console.log(${JSON.stringify(releases.map((r) => JSON.stringify(r)).join('\n'))}
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({ shipped: true, tag: 'v0.77.10' });
     expect(readFileSync(output, 'utf8')).toContain('version=0.77.10');
+    const included = run({}, 'b'.repeat(40));
+    expect(included.status, included.stderr).toBe(0);
+    expect(JSON.parse(included.stdout)).toMatchObject({
+      shipped: true,
+      tag: 'v0.77.10',
+      mirroredShas: [git('rev-parse', 'HEAD')],
+    });
+    const reads = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { realReadCommitMessage } from ${JSON.stringify(pathToFileURL(script).href)};
+console.log(JSON.stringify(process.argv.slice(1).map((sha) => realReadCommitMessage(sha))));`,
+        git('rev-parse', 'HEAD'),
+        'c'.repeat(40),
+      ],
+      { cwd, encoding: 'utf8', env },
+    );
+    expect(reads.status, reads.stderr).toBe(0);
+    expect(JSON.parse(reads.stdout)).toEqual([expect.stringMatching(/^fix\n/), null]);
     const failure = run({ TEST_API_FAILURE: 'true' });
     expect(failure.status).toBe(1);
     expect(failure.stdout).toBe('');

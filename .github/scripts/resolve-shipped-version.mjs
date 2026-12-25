@@ -3,11 +3,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { realPublishedReleaseTags, sortReleaseTagsAscending } from './published-release-tags.mjs';
+import squashedOrigins from './squashed-origin-revs.json' with { type: 'json' };
 import { createTagContainment } from './tag-containment.mjs';
 
 const STABLE_TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
 const FULL_SHA_RE = /^[0-9a-f]{40}$/i;
 const REV_ID_RE = /^[ \t]*GitOrigin-RevId:[ \t]*([0-9a-f]{7,40})[ \t]*$/gim;
+const INCLUDED_REV_ID_RE = /^GitOrigin-Included-RevId: ([0-9a-f]{40})[ \t]*$/gim;
 const PR_URL_RE = /^https?:\/\/[^/]*github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:[/?#].*)?$/i;
 const PR_NUMBER_RE = /^#?(\d+)$/;
 
@@ -23,6 +25,20 @@ export function parseGitOriginRevIds(commitMessage) {
     ids.push(m[1].toLowerCase());
   }
   return ids;
+}
+
+export function parseIncludedOriginRevIds(commitMessage) {
+  return Array.from(String(commitMessage ?? '').matchAll(INCLUDED_REV_ID_RE), (match) =>
+    match[1].toLowerCase(),
+  );
+}
+
+export function parseAllOriginRevIds(commitMessage, commitSha) {
+  return [
+    ...parseGitOriginRevIds(commitMessage),
+    ...parseIncludedOriginRevIds(commitMessage),
+    ...(squashedOrigins[commitSha] ?? []),
+  ];
 }
 
 export function parseFixRef(raw, { defaultRepo = DEFAULT_PRIVATE_REPO } = {}) {
@@ -80,7 +96,7 @@ export function resolveShippedVersion({
 
   const mirroredShas = [];
   for (const commit of findMirroredCommits(wanted) ?? []) {
-    if (parseGitOriginRevIds(commit.message).includes(wanted)) {
+    if (parseAllOriginRevIds(commit.message, commit.sha).includes(wanted)) {
       mirroredShas.push(String(commit.sha).toLowerCase());
     }
   }
@@ -115,8 +131,8 @@ export function resolveShippedVersion({
   };
 }
 
-function runGit(args) {
-  const res = spawnSync('git', args, { encoding: 'utf8' });
+function runGit(args, input) {
+  const res = spawnSync('git', args, { encoding: 'utf8', input });
   if (res.status !== 0) {
     throw new Error(
       `git ${args.join(' ')} failed (exit ${res.status}): ${String(res.stderr || '').trim()}`,
@@ -135,12 +151,19 @@ export function parseTagLines(raw) {
 const REC_SEP = '\x1e';
 const UNIT_SEP = '\x1f';
 
+export function realReadCommitMessage(sha) {
+  const object = runGit(['cat-file', '--batch-check'], `${sha}\n`).trim();
+  return object === `${sha} missing` ? null : runGit(['show', '-s', '--format=%B', sha]);
+}
+
 export function realFindMirroredCommits(privateSha) {
   const out = runGit([
     'log',
     '--all',
     '--fixed-strings',
+    '--regexp-ignore-case',
     `--grep=GitOrigin-RevId: ${privateSha}`,
+    `--grep=GitOrigin-Included-RevId: ${privateSha}`,
     `--format=%H${UNIT_SEP}%B${REC_SEP}`,
   ]);
   const commits = [];
@@ -150,6 +173,11 @@ export function realFindMirroredCommits(privateSha) {
     const sep = trimmed.indexOf(UNIT_SEP);
     if (sep === -1) continue;
     commits.push({ sha: trimmed.slice(0, sep).trim(), message: trimmed.slice(sep + 1) });
+  }
+  for (const [sha, origins] of Object.entries(squashedOrigins)) {
+    if (!origins.includes(privateSha) || commits.some((commit) => commit.sha === sha)) continue;
+    const message = realReadCommitMessage(sha);
+    if (message !== null) commits.push({ sha, message });
   }
   return commits;
 }
@@ -208,7 +236,7 @@ function main() {
       `Shipped: ${result.privateSha.slice(0, 12)} -> mirrored ${result.mirroredSha.slice(0, 12)} -> ${result.tag}.`,
     );
   } else if (result.reason === 'not-mirrored') {
-    log(`Not shipped: no mirrored commit carries GitOrigin-RevId ${result.privateSha} yet.`);
+    log(`Not shipped: no mirrored commit includes ${result.privateSha} yet.`);
   } else {
     log(
       `Not shipped: mirrored as ${result.mirroredShas.join(', ')}, but no stable tag contains it yet.`,
