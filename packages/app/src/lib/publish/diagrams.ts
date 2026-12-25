@@ -23,6 +23,15 @@ function mermaidSourceHash(chart: string): Promise<string> {
   return sha256Hex(new TextEncoder().encode(chart.replace(/\r\n?/g, '\n').trim()));
 }
 
+// precedent #project-scope-as-one-unit app-wide: only the order of drawing with the page's one renderer, no brain's data.
+let lastTurn: Promise<unknown> = Promise.resolve();
+
+function inTurn<T>(draw: () => Promise<T>): Promise<T> {
+  const turn = lastTurn.then(draw);
+  lastTurn = turn.catch(() => undefined);
+  return turn;
+}
+
 async function drawOne(
   mermaid: MermaidModule,
   mode: 'light' | 'dark',
@@ -30,8 +39,10 @@ async function drawOne(
   index: number,
 ): Promise<string | undefined> {
   try {
-    mermaid.initialize(mermaidConfigFor(mode) as Parameters<MermaidModule['initialize']>[0]);
-    const { svg } = await mermaid.render(`ok-publish-${mode}-${index}-${Date.now()}`, chart);
+    const { svg } = await inTurn(() => {
+      mermaid.initialize(mermaidConfigFor(mode) as Parameters<MermaidModule['initialize']>[0]);
+      return mermaid.render(`ok-publish-${mode}-${index}-${Date.now()}`, chart);
+    });
     return svg;
   } catch (error) {
     console.warn(

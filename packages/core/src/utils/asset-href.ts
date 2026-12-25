@@ -183,7 +183,7 @@ function downloadRouteQuery(query: string, hasFragment: boolean): string {
  * spans, and `redact_query_string` strips only the query, so a file name in the path leaves the
  * platform.
  */
-function cloudQuerySrc(address: BrainOrigin, src: string): string {
+function downloadRouteSrc(address: BrainOrigin, src: string): string {
   const hashAt = src.indexOf('#');
   const fragment = hashAt === -1 ? '' : src.slice(hashAt);
   const beforeFragment = hashAt === -1 ? src : src.slice(0, hashAt);
@@ -194,16 +194,22 @@ function cloudQuerySrc(address: BrainOrigin, src: string): string {
   return `${assetDownloadHrefAt(address, PATH_DOWNLOAD)}?path=${encodeURIComponent(decodedOnce(path))}${query}${fragment}`;
 }
 
+function isLocalApiPath(path: string): boolean {
+  return /^\/(?:api|v1)\//.test(path) && assetDownloadRoute('GET', path) === undefined;
+}
+
 export function toDesktopAssetHref(src: string): string {
   if (typeof src !== 'string' || !src.startsWith('/')) return src;
   if (/^\/[\t\r\n]*[\\/]/.test(src)) return src;
   const address = brainOrigin();
-  if (address !== null && typeof address === 'object')
+  if (address !== null && typeof address === 'object') {
+    if (isLocalApiPath(src.replace(/[?#].*$/s, ''))) return downloadRouteSrc(address, src.slice(1));
     return (address.origin ?? '') + namedAssetHref(encodeNameForLink(src), address.brainId);
+  }
   const prefix = prefixAt(address);
   if (prefix === null) return encodeNameForLink(src);
   if (cloudPathAt(address) !== null && !isContentHashLeafPath(src.replace(/[?#].*$/s, '')))
-    return cloudQuerySrc(address, src);
+    return downloadRouteSrc(address, src);
   return prefix + encodeNameForLink(src);
 }
 

@@ -10,6 +10,7 @@ import {
   attachmentAssetHref,
   installBrainOriginSource,
   namedAttachmentAssetHref,
+  toDesktopAssetHref,
   versionedAssetHref,
 } from '@inkeep/openknowledge-core/utils/asset-href';
 import { setRuntimeLoggerFactory } from '@inkeep/openknowledge-server/runtime-logger';
@@ -46,6 +47,10 @@ beforeAll(async () => {
     sandbox = await makeFolderHostSandbox({ 'welcome.md': '# Welcome\n' });
     await mkdir(join(sandbox.folder, 'images'), { recursive: true });
     await writeFile(join(sandbox.folder, 'images', 'logo.png'), PNG);
+    for (const folder of ['api', 'v1']) {
+      await mkdir(join(sandbox.folder, folder));
+      await writeFile(join(sandbox.folder, folder, 'logo.png'), PNG);
+    }
     await writeFile(join(sandbox.root, 'outside.png'), PNG);
     const host = await sandbox.start();
     rig = { ...sandbox, host, url: host.url, port: host.port };
@@ -103,6 +108,24 @@ test('the path form answers the whole file with its type, nosniff, its dispositi
   });
   expect(download.headers['content-range']).toBeUndefined();
 });
+
+test.each(['images', 'api', 'v1'])(
+  'the address a page gives a picture in a top-level %s folder answers the picture inline',
+  async (folder) => {
+    installBrainOriginSource(() => ({
+      origin: null,
+      brainId: rig.host.localBrain.project.projectId,
+    }));
+    onTestFinished(() => installBrainOriginSource(() => null));
+    const picture = await served(toDesktopAssetHref(`/${folder}/logo.png`));
+    expect(picture.status).toBe(200);
+    expect(picture.body).toEqual(PNG);
+    expect(picture.headers).toMatchObject({
+      'content-type': 'image/png',
+      'content-disposition': 'inline',
+    });
+  },
+);
 
 test('the ID form answers the same bytes and headers as the path form for that file', async () => {
   expect(withoutRequestId(await served(byId()))).toEqual(withoutRequestId(await served(byPath())));

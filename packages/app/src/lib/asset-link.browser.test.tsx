@@ -247,6 +247,38 @@ describe('a Cloud brain in a desktop window loads its media from the link /v1 an
     expect(audio.getAttribute('src')).toBe(sound);
   });
 
+  test.each([
+    { outcome: 'plays on', search: '', plays: 1 },
+    { outcome: 'stays paused behind Brain settings', search: '?settings=general', plays: 0 },
+  ])(
+    'a playing file whose link has expired comes back at its place and $outcome',
+    async ({ search, plays }) => {
+      const address = location.href;
+      const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+      onTestFinished(() => {
+        play.mockRestore();
+        window.history.replaceState(null, '', address);
+      });
+      showCloudBrainInDesktopWindow().answerLinks(() => objectLink(wavBytes(), 'audio/wav'));
+      const view = renderWithI18n(<AssetPreview assetPath="media/clip.wav" mediaKind="video" />);
+      const expired = await mediaShown(view.container, 'video');
+      expired.currentTime = 0.05;
+      Object.defineProperty(expired, 'paused', { value: false });
+      window.history.replaceState(null, '', `${location.pathname}${search}`);
+
+      act(() => {
+        expired.dispatchEvent(new Event('error'));
+      });
+
+      await waitFor(() => {
+        const again = element<HTMLVideoElement>(view.container, 'video');
+        expect(again).not.toBe(expired);
+        expect(again.currentTime).toBeCloseTo(0.05);
+      });
+      expect(play).toHaveBeenCalledTimes(plays);
+    },
+  );
+
   test('a PDF opens from its link', async () => {
     const window = showCloudBrainInDesktopWindow();
     const host = stubContentHost();

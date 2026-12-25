@@ -351,6 +351,23 @@ describe('toDesktopAssetHref', () => {
     );
   });
 
+  test.each(['api', 'v1'])(
+    'a document src in a top-level %s folder of a brain on this computer is read from the download route, not from the API at that path',
+    (folder) => {
+      installBrainOriginSource(() => ({ origin: 'http://127.0.0.1:52001', brainId: 'brn_a' }));
+      const href = toDesktopAssetHref(`/${folder}/spec.pdf?download=1#page=2`);
+      expect(href).toBe(
+        `http://127.0.0.1:52001/v1/brains/brn_a/assets/download?path=${folder}%2Fspec.pdf&disposition=attachment#page=2`,
+      );
+      const downloadRoute = '/v1/brains/brn_a/assets/download?path=notes%2Fspec.pdf';
+      const again = new URL(toDesktopAssetHref(downloadRoute));
+      expect(again.searchParams.getAll('path')).toEqual(['notes/spec.pdf']);
+      expect(new URL(toDesktopAssetHref(`/docs/${folder}/spec.pdf`)).pathname).toBe(
+        `/docs/${folder}/spec.pdf`,
+      );
+    },
+  );
+
   test('a local desktop window keeps a document asset src on its path', () => {
     g.window = desktopWindow('http://127.0.0.1:52001');
     expect(toDesktopAssetHref('/notes/passport.png')).toBe(

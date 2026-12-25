@@ -79,6 +79,7 @@ interface Player {
   tag: 'video' | 'audio';
   src: string;
   element: ReactElement;
+  behindSettings: 'plays' | 'stays paused';
   giveUpNotice: string;
 }
 
@@ -88,6 +89,7 @@ const players: Player[] = [
     tag: 'video',
     src: '/v1/brains/p1/assets/download?path=%2Fdocs%2Fclip.mp4',
     element: <Video src="/docs/clip.mp4" />,
+    behindSettings: 'plays',
     giveUpNotice: "alert: Couldn't load this media.Retry",
   },
   {
@@ -95,6 +97,7 @@ const players: Player[] = [
     tag: 'audio',
     src: '/v1/brains/p1/assets/download?path=%2Fdocs%2Fclip.mp3',
     element: <Audio src="/docs/clip.mp3" />,
+    behindSettings: 'plays',
     giveUpNotice: "alert: Couldn't load this media.Retry",
   },
   {
@@ -102,6 +105,7 @@ const players: Player[] = [
     tag: 'video',
     src: '/v1/brains/p1/assets/download?path=docs%2Fclip.mp4',
     element: <AssetPreview assetPath="docs/clip.mp4" mediaKind="video" />,
+    behindSettings: 'stays paused',
     giveUpNotice: 'file card clip.mp4: Retry, Open file, Download',
   },
   {
@@ -109,6 +113,7 @@ const players: Player[] = [
     tag: 'audio',
     src: '/v1/brains/p1/assets/download?path=docs%2Fclip.mp3',
     element: <AssetPreview assetPath="docs/clip.mp3" mediaKind="audio" />,
+    behindSettings: 'stays paused',
     giveUpNotice: 'file card clip.mp3: Retry, Open file, Download',
   },
 ];
@@ -248,6 +253,17 @@ describe.each(players)('$name media recovery', (player) => {
       paused: state.paused,
       loads: state.loads,
     }).toEqual({ src: player.src, currentTime: 30, paused: false, loads: 1 });
+  });
+
+  test(`a playing source that finishes its reload behind Brain settings keeps its position and ${player.behindSettings}`, () => {
+    const { element, state } = mount(player, { currentTime: 30, paused: false });
+    signalAfter(element, 'stalled', OLD);
+    window.history.replaceState(null, '', `${CLOUD_BRAIN_TAB}?settings=general`);
+    fireEvent.loadedMetadata(element);
+    expect({ currentTime: state.currentTime, paused: state.paused }).toEqual({
+      currentTime: 30,
+      paused: player.behindSettings === 'stays paused',
+    });
   });
 
   test('a reload of a paused source restores the position and stays paused', () => {

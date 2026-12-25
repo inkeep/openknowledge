@@ -2,6 +2,7 @@ import { isShownBrainAssetHref } from '@inkeep/openknowledge-core/utils/asset-hr
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { AssetLinkSource } from '@/lib/asset-link';
 import { getControlPlane } from '@/lib/brain-capabilities';
+import { brainSettingsSectionOf } from '@/lib/brain-settings-address';
 import {
   classifyLinkedMediaSignal,
   classifyMediaSignal,
@@ -17,6 +18,13 @@ interface ResumePoint {
   readonly paused: boolean;
 }
 
+function isPausedByBrainSettings(element: HTMLMediaElement): boolean {
+  return (
+    element.closest('[data-standalone-asset-preview]') !== null &&
+    brainSettingsSectionOf(window.location.search) !== null
+  );
+}
+
 function resumeOnceLoaded(
   element: HTMLMediaElement,
   at: ResumePoint,
@@ -26,7 +34,7 @@ function resumeOnceLoaded(
     'loadedmetadata',
     () => {
       element.currentTime = at.time;
-      if (at.paused) element.pause();
+      if (at.paused || isPausedByBrainSettings(element)) element.pause();
       else void element.play().catch(() => undefined);
     },
     { once: true, signal: listeners },

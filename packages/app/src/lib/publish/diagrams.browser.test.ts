@@ -47,3 +47,30 @@ test('publish draws both themes with one host renderer and omits only invalid di
   }
   expect(loads).toHaveLength(1);
 });
+
+test('overlapping publishes draw the light picture of a chart in light colors', async ({
+  onTestFinished,
+}) => {
+  const manager = new MarkdownManager({ extensions: sharedExtensions });
+  const open = () => {
+    const editor = new Editor({
+      extensions: sharedExtensions,
+      content: manager.parse('```mermaid\npie\n"North" : 5\n"South" : 3\n"East" : 2\n```'),
+    });
+    onTestFinished(() => editor.destroy());
+    return editor;
+  };
+  const fillsOf = (svg: string | undefined) =>
+    Array.from(
+      new DOMParser().parseFromString(svg ?? '', 'image/svg+xml').querySelectorAll('.pieCircle'),
+      (slice) => slice.getAttribute('fill'),
+    );
+  const [alone] = await drawDiagrams(open());
+  const light = fillsOf(alone?.light);
+  expect(light).toHaveLength(3);
+  expect(fillsOf(alone?.dark)).not.toEqual(light);
+
+  const overlapping = await Promise.all([1, 2, 3].map(() => drawDiagrams(open())));
+
+  expect(overlapping.map(([drawn]) => fillsOf(drawn?.light))).toEqual([light, light, light]);
+});
