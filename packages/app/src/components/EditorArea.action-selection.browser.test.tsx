@@ -36,6 +36,7 @@ async function openActionPages() {
   await openBrainWindow({
     viewport: { width: 1440, height: 900 },
     documents: ['first.md', 'second.md'],
+    documentText: (path) => (path === 'second.md' ? secondText : BRAIN_NOTE_TEXT),
     members: { clipboard: { writeText: written, copyImage: vi.fn() } },
   });
 
@@ -46,8 +47,7 @@ async function openActionPages() {
     return written.mock.calls.map(([text]) => text);
   };
   await page.getByRole('treeitem', { name: 'second.md', exact: true }).dblClick();
-  await expect.element(source).toHaveTextContent(BRAIN_NOTE_TEXT);
-  await source.fill(secondText);
+  await expect.element(source).toHaveTextContent(secondText);
   expect(await copyMarkdown()).toEqual([secondText]);
 
   await page.getByRole('treeitem', { name: 'first.md', exact: true }).dblClick();

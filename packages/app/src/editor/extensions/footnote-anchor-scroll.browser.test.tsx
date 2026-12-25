@@ -12,6 +12,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { startHeadingLanding } from '../heading-landing';
 import { startLanding } from '../landing-controller';
+import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
 import { __resetScrollRestoreCoordination } from '../scroll-restore-coordination';
 import { setEditorDocument, setEditorPath } from './doc-context';
 import { sharedExtensions } from './shared';
@@ -343,11 +344,6 @@ function tellScrollendOnlyAwayFromFootnote(): void {
   };
   window.addEventListener('scrollend', holdOnFootnote, true);
   onTestFinished(() => window.removeEventListener('scrollend', holdOnFootnote, true));
-}
-
-function layOutEveryBlock(): void {
-  document.documentElement.toggleAttribute('data-text-read-by-line', true);
-  onTestFinished(() => document.documentElement.removeAttribute('data-text-read-by-line'));
 }
 
 function addAbove(label: string): void {

@@ -15,6 +15,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { scopeExtensionsToDocument, sharedExtensions } from './extensions/shared';
 import { InteractionLayerView } from './interaction-layer';
 import { getInteractionLayer } from './interaction-layer-host';
+import { layOutEveryBlock } from './lay-out-every-block.test-helper';
 import { __resetPageListCacheForTests } from './page-list-cache';
 
 const DOC_NAME = 'notes/today.md';
@@ -122,6 +123,7 @@ test.each([
 ])(
   'the toolbar of $link comes and goes with the pointer and moves neither the page nor the focus',
   async ({ markdown }) => {
+    layOutEveryBlock();
     const filler = Array.from({ length: 60 }, (_, index) => `Paragraph ${index}`).join('\n\n');
     await openPage(`${filler}\n\n${markdown}\n\n${filler}`);
     const files = page.getByRole('button', { name: 'Files' });
@@ -129,14 +131,7 @@ test.each([
     const link = page.getByText('Plans');
     link.element().scrollIntoView({ block: 'center' });
     const linkTop = () => link.element().getBoundingClientRect().top;
-    let reading = Number.NaN;
-    await expect
-      .poll(() => {
-        const settled = linkTop() === reading;
-        reading = linkTop();
-        return settled;
-      })
-      .toBe(true);
+    const topBefore = linkTop();
 
     await userEvent.hover(link);
     await expect.poll(toolbar).not.toBeNull();
@@ -148,7 +143,7 @@ test.each([
       await new Promise(requestAnimationFrame);
       seen.add(linkTop());
     }
-    expect([...seen]).toEqual([reading]);
+    expect([...seen]).toEqual([topBefore]);
     await expect.element(files).toHaveFocus();
   },
 );
