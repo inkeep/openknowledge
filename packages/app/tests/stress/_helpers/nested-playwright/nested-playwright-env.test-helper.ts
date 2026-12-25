@@ -6,5 +6,6 @@ export function createNestedPlaywrightEnv(overrides: NodeJS.ProcessEnv): NodeJS.
   delete env.PLAYWRIGHT_JSON_OUTPUT_FILE;
   delete env.PLAYWRIGHT_JSON_OUTPUT_NAME;
   delete env.PLAYWRIGHT_JSON_OUTPUT_DIR;
+  delete env.GITHUB_OUTPUT;
   return env;
 }

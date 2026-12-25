@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -22,10 +22,10 @@ const FIXTURE_FROM_DESKTOP = 'tests/support/fixtures/final-failure-annotations';
 const FIXTURE_FROM_OK_ROOT = `packages/desktop/${FIXTURE_FROM_DESKTOP}`;
 const RUN_TIMEOUT_MS = 120_000;
 const TEST_TIMEOUT_MS = RUN_TIMEOUT_MS + 30_000;
-const outputDirs: string[] = [];
+const scratchDirs: string[] = [];
 
 afterEach(() => {
-  for (const dir of outputDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 interface FixtureRun {
@@ -34,8 +34,11 @@ interface FixtureRun {
 }
 
 function runFixture(specs: string[], { args = [], env = {} }: FixtureRun = {}) {
-  const outputDir = mkdtempSync(path.join(tmpdir(), 'final-failure-annotations-'));
-  outputDirs.push(outputDir);
+  const scratchDir = mkdtempSync(path.join(tmpdir(), 'final-failure-annotations-'));
+  scratchDirs.push(scratchDir);
+  const outputDir = path.join(scratchDir, 'artifacts');
+  const stepOutput = path.join(scratchDir, 'step-output');
+  writeFileSync(stepOutput, '');
   const { OK_ANNOTATION_SOURCE_ROOT: _inherited, ...inherited } = process.env;
   const run = spawnSync(
     process.execPath,
@@ -56,24 +59,36 @@ function runFixture(specs: string[], { args = [], env = {} }: FixtureRun = {}) {
         CI: '1',
         FORCE_COLOR: '0',
         GITHUB_WORKSPACE: OK_ROOT,
+        GITHUB_OUTPUT: stepOutput,
         FINAL_FAILURE_FIXTURE_OUTPUT_DIR: outputDir,
         ...env,
       },
     },
   );
-  return { ...run, outputDir, commands: parseWorkflowCommands(run.stdout) };
+  return {
+    ...run,
+    outputDir,
+    commands: parseWorkflowCommands(run.stdout),
+    stepOutput: readFileSync(stepOutput, 'utf8'),
+  };
 }
 
 const fullTitleOf = (message: string) => message.split('\n')[0].replace(/^\d+\) /, '');
 
 describe('a Playwright run under the final-failure reporter', () => {
   test(
-    'gets one error per finally failed test, keyed on the spec, and nothing for a pass or a test that passed on retry',
+    'gets one error per finally failed test, keyed on the spec, one warning per test that passed on retry, and nothing for a pass',
     () => {
       const run = runFixture(['always-fails', 'helper-fails', 'two-errors', 'flaky', 'passes']);
       expect(run.signal, run.stderr).toBeNull();
       expect(run.status, run.stdout).toBe(1);
-      expect(run.commands.map(({ command }) => command)).toEqual(['error', 'error', 'error']);
+      expect(run.commands.map(({ command }) => command)).toEqual([
+        'error',
+        'error',
+        'error',
+        'warning',
+        'warning',
+      ]);
       const byFile = new Map(run.commands.map((command) => [command.properties.file, command]));
 
       const always = byFile.get(`${FIXTURE_FROM_OK_ROOT}/always-fails.fixture-spec.ts`);
@@ -107,12 +122,52 @@ describe('a Playwright run under the final-failure reporter', () => {
   );
 
   test(
-    'writes no workflow command when every test passed, one of them on retry',
+    'stays green when tests passed only on retry, names each with the first line of its first failure, and tells the steps after it',
     () => {
       const run = runFixture(['flaky', 'passes']);
       expect(run.signal, run.stderr).toBeNull();
       expect(run.status, run.stdout).toBe(0);
+      const file = `${FIXTURE_FROM_OK_ROOT}/flaky.fixture-spec.ts`;
+      const title = 'Passed only on a second try';
+      expect(run.commands).toEqual([
+        {
+          command: 'warning',
+          properties: { file, line: '3', title },
+          message: 'fails its first try, then passes\nFirst failure: Error: the first try fails',
+        },
+        {
+          command: 'warning',
+          properties: { file, line: '8', title },
+          message:
+            'fails two tries, then passes\nFirst failure: Error: try 1 fails\nIt failed 2 tries before it passed.',
+        },
+      ]);
+      expect(run.stepOutput).toBe('passed-on-second-try=true\n');
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'does not name a test that passed at once, though the repeat of its serial group failed in it',
+    () => {
+      const run = runFixture(['serial-group']);
+      expect(run.signal, run.stderr).toBeNull();
+      expect(run.status, run.stdout).toBe(0);
+      expect(run.commands.map(({ message }) => message.split('\n')[0])).toEqual([
+        'fails its first try, then passes',
+      ]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'writes no workflow command and no step output when every test passed on its first try',
+    () => {
+      const run = runFixture(['passes']);
+      expect(run.signal, run.stderr).toBeNull();
+      expect(run.status, run.stdout).toBe(0);
       expect(run.commands).toEqual([]);
+      expect(run.stepOutput).toBe('');
     },
     TEST_TIMEOUT_MS,
   );
