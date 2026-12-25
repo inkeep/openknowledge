@@ -17,6 +17,7 @@ import {
   type McpEntryClassification,
   prepareUserSkillSetup,
 } from '@inkeep/openknowledge';
+import { EDITOR_LABELS } from '@inkeep/openknowledge-core/constants/editors';
 import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import type { BackgroundHostIconPlace } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { StartAtLogin, StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
@@ -148,11 +149,13 @@ export function writeMcpStatusMarker(
 }
 
 function formatPartialFailureMessage(
-  failures: ReadonlyArray<{ editorId: string; error?: string }>,
+  failures: ReadonlyArray<{ editorId: McpWiringEditorId; error?: string }>,
   totalCount: number,
 ): string {
   const okCount = totalCount - failures.length;
-  const detail = failures.map((f) => `${f.editorId}${f.error ? `: ${f.error}` : ''}`).join('; ');
+  const detail = failures
+    .map(({ editorId, error }) => `${EDITOR_LABELS[editorId]}${error ? `: ${error}` : ''}`)
+    .join('; ');
   const summary =
     failures.length === 1
       ? `Couldn't add MCP to ${detail}.`

@@ -1,5 +1,6 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { cleanup } from '@testing-library/react';
 import { afterEach, expect, onTestFinished } from 'vitest';
@@ -43,6 +44,7 @@ export interface BrainWindowOptions {
   readonly items?: readonly StoredItem[];
   readonly documentText?: (path: string) => string;
   readonly reloadSearch?: URLSearchParams;
+  readonly address?: DocumentPath;
   readonly threads?: readonly ThreadInfo[];
   readonly threadServer?: BrainThreadServer;
   readonly trashRetentionDays?: number;
@@ -178,7 +180,15 @@ export async function openBrainWindow(options: BrainWindowOptions) {
   const brainPath = localBrainHref(brainId);
   const start: Pick<DesktopWindowOptions, 'startAddress' | 'startTarget'> =
     options.reloadSearch === undefined
-      ? { startTarget: { kind: 'brain', brain: { host: 'device', brainId } } }
+      ? {
+          startTarget: {
+            kind: 'brain',
+            brain: { host: 'device', brainId },
+            ...(options.address === undefined
+              ? {}
+              : { destination: { kind: 'doc', path: options.address } }),
+          },
+        }
       : { startAddress: `${brainPath}?${options.reloadSearch}` };
   const pools = trackPublishedPools();
   let openingCompleted = false;

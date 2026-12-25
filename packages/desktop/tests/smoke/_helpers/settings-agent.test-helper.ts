@@ -4,7 +4,7 @@ import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import type { Page } from '@playwright/test';
 
 export const SETTINGS_AGENT_ID = 'settings-echo';
-export const SETTINGS_AGENT_NAME = 'Settings Echo';
+const SETTINGS_AGENT_NAME = 'Settings Echo';
 
 const CONFIG_OPTIONS = [
   {
@@ -33,12 +33,8 @@ const CONFIG_OPTIONS = [
   },
 ];
 
-export interface SettingsAgentSession {
+interface SettingsAgentSession {
   readonly values?: Readonly<Record<string, string>>;
-  readonly modes?: {
-    readonly currentModeId: string;
-    readonly availableModes: readonly { readonly id: string; readonly name: string }[];
-  };
 }
 
 export interface SeededSettingsAgent {
@@ -65,7 +61,6 @@ import { createInterface } from 'node:readline';
 const write = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
 const startingOptions = ${JSON.stringify(CONFIG_OPTIONS)};
 let configOptions = startingOptions;
-let modes;
 const sessionId = 'settings-session-' + process.pid;
 for await (const line of createInterface({ input: process.stdin })) {
   const message = JSON.parse(line);
@@ -78,15 +73,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       ...option,
       currentValue: session.values?.[option.id] ?? option.currentValue,
     }));
-    modes = session.modes;
-    reply({ sessionId, configOptions, ...(modes === undefined ? {} : { modes }) });
+    reply({ sessionId, configOptions });
   } else if (message.method === 'session/set_config_option') {
     const option = configOptions.find((entry) => entry.id === message.params.configId);
     if (option) option.currentValue = message.params.value;
     reply({ configOptions });
-  } else if (message.method === 'session/set_mode') {
-    if (modes !== undefined) modes = { ...modes, currentModeId: message.params.modeId };
-    reply({});
   } else if (message.method === 'session/prompt') {
     appendFileSync(${JSON.stringify(prompts)}, '.');
     write({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: {

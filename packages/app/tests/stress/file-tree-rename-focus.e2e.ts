@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from './_helpers';
+
+test.use({ workerServerEnv: { OK_TEST_PRODUCTION_SHELL: '1' } });
 
 test('new files receive editor focus after committing their inline names', async ({
   page,
   api,
+  workerServer,
 }) => {
   const prefix = `rename-focus-${randomUUID()}`;
   await api.seedDocs([{ name: `${prefix}-start`, markdown: '# Start\n' }]);
@@ -28,5 +33,9 @@ test('new files receive editor focus after committing their inline names', async
     const body = `Text entered after naming the ${suffix} page`;
     await page.keyboard.type(body);
     await expect(editor).toContainText(body);
+    const file = join(workerServer.contentDir, `${documentPath}.md`);
+    await expect
+      .poll(() => (existsSync(file) ? readFileSync(file, 'utf8') : ''), { timeout: 10_000 })
+      .toContain(body);
   }
 });

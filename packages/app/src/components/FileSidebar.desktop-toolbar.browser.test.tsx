@@ -3,7 +3,7 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { cleanup, screen } from '@testing-library/react';
 import { type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { holdDesktopWindowRouter } from '@/cloud-web/desktop-window/window-router';
 import { createShellRouter } from '@/cloud-web/router';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -118,14 +118,13 @@ describe('the file sidebar in a desktop window', () => {
     expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
   });
 
-  test('empty-space Reveal of a missing synced folder offers Folder sync settings and opens nothing', async () => {
+  test('empty-space Reveal asks for the synced folder itself, and offers Folder sync settings only when the folder is missing', async () => {
     const sidebarBridge = window.okDesktop;
     const showItemInFolder = vi.fn(async (_path: string) => {});
     const brainPath = '/team/field-notes';
     switchBrainScope({ brainPath });
     const cloud = installDesktopCloudHost({ bound: true, agent: 'running', platform: 'darwin' });
     onTestFinished(cloud.uninstall);
-    cloud.answerSyncedReveal({ ok: false, reason: 'folder-missing' });
     Object.defineProperty(window, 'okDesktop', {
       configurable: true,
       value: {
@@ -140,13 +139,23 @@ describe('the file sidebar in a desktop window', () => {
     holdDesktopWindowRouter(createShellRouter({ clients: clients(), history, windowKind: 'main' }));
     mountSidebar();
 
-    await userEvent.click(screen.getByText('Project tree'), { button: 'right' });
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Reveal in Finder' }));
+    const revealFromEmptySpace = async () => {
+      await userEvent.click(screen.getByText('Project tree'), { button: 'right' });
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Reveal in Finder' }));
+    };
+    await revealFromEmptySpace();
+    await expect.poll(() => cloud.syncedReveals).toEqual([{ kind: 'root' }]);
+
+    cloud.answerSyncedReveal({ ok: false, reason: 'folder-missing' });
+    await revealFromEmptySpace();
 
     const notice = await screen.findByText('Folder not found. Locate it in Folder sync settings.');
     expect(notice).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Open settings' })).toBeTruthy();
-    expect(cloud.syncedReveals).toEqual([{ kind: 'root' }]);
+    await expect
+      .element(page.getByRole('region', { name: 'Notifications' }).getByRole('dialog'))
+      .toHaveLength(1);
+    expect(cloud.syncedReveals).toEqual([{ kind: 'root' }, { kind: 'root' }]);
     expect(cloud.syncedOpens).toEqual([]);
     expect(showItemInFolder).not.toHaveBeenCalled();
   });

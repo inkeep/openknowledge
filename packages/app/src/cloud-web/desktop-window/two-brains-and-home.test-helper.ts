@@ -49,6 +49,7 @@ import {
   type OpenedDesktopWindow,
   openDesktopWindow,
 } from './desktop-window.test-helper';
+import { terminalPaneAnswers } from './terminal-pane-answers.test-helper';
 
 export type ChatPlace = 'p' | 'q' | 'home';
 
@@ -91,6 +92,7 @@ export interface TwoBrainsAndHome {
   readonly refusePListings: () => void;
   readonly cutOffCloudP: (cutOff?: { readonly retryAfter: string }) => () => void;
   readonly reportedTabs: () => readonly OkAgentPanelTabs[];
+  readonly reportedPlacement: () => OkAgentsPlacement | undefined;
   readonly chatAddressRequests: () => readonly string[];
   readonly openedPlaces: () => readonly string[];
   readonly answerPlaces: (answer: PlaceAnswer) => void;
@@ -122,6 +124,7 @@ export interface TwoBrainsAndHomeOptions {
   readonly start?: Exclude<ChatPlace, 'home'> | 'doorway';
   readonly agentTabs?: OkAgentPanelTabs;
   readonly agentsPlacement?: OkAgentsPlacement;
+  readonly terminalsOpenIn?: readonly ChatPlace[];
   readonly holdChatAddress?: ChatPlace;
   readonly refuseHeldChatAddress?: ChatPlace;
   readonly listsEveryBrain?: true;
@@ -531,7 +534,10 @@ export async function openTwoBrainsAndHome(
   const heldDockReads = Promise.withResolvers<void>();
   onTestFinished(() => heldDockReads.resolve());
   const answeredReads: Record<ChatPlace, number> = { p: 0, q: 0, home: 0 };
+  const { terminalsOpenIn } = options;
+  let reportedPlacement: OkAgentsPlacement | undefined;
   const terminal = {
+    ...(terminalsOpenIn === undefined ? {} : terminalPaneAnswers()),
     getDockState: async (host?: string): Promise<OkTerminalDockState> => {
       const place = host === undefined ? shownPlace() : placeOfHost(host);
       const reads = place === null ? undefined : chats[place].dockReads;
@@ -546,7 +552,7 @@ export async function openTwoBrainsAndHome(
             : storedTabs[place];
       if (place !== null) answeredReads[place] += 1;
       return {
-        terminalVisible: false,
+        terminalVisible: place !== null && terminalsOpenIn?.includes(place) === true,
         agentPanelVisible: place !== null && chats[place].panelOpen === true,
         ...(options.agentTabs === undefined ? {} : { agentTabs: options.agentTabs }),
         ...(options.agentsPlacement === undefined
@@ -563,6 +569,7 @@ export async function openTwoBrainsAndHome(
           ? placeOfHost(state.host)
           : shownPlace();
       if (state.surface === 'agents-tabs') reportedTabs.push(structuredClone(state.tabs));
+      if (state.surface === 'agents-placement') reportedPlacement = state.placement;
       if (place === null) return { ok: true };
       if (state.surface === 'agents' && state.host !== undefined && reachedOnly.has(place)) {
         reachedTabs.set(place, [...state.order]);
@@ -664,6 +671,7 @@ export async function openTwoBrainsAndHome(
   const pools = trackPublishedPools();
   const desktop = await openDesktopWindow({
     windowKind: 'main',
+    ...(terminalsOpenIn === undefined ? {} : { terminal }),
     ...(options.start === 'doorway'
       ? {}
       : {
@@ -831,6 +839,7 @@ export async function openTwoBrainsAndHome(
       };
     },
     reportedTabs: () => [...reportedTabs],
+    reportedPlacement: () => reportedPlacement,
     chatAddressRequests: () => [...chatAddressRequests],
     openedPlaces: () => [...openedPlaces],
     answerPlaces: (answer) => {

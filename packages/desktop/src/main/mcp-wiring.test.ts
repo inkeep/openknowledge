@@ -653,7 +653,7 @@ describe('runMcpWiringOnFirstLaunch — dev channel', () => {
       const result = await confirm?.({ sender: { id: 11 } }, { editorIds: ['claude'] });
       expect(result).toMatchObject({ ok: false });
       expect((result as { error: string }).error).toContain(
-        "Couldn't add MCP to claude: A dev build registers no OpenKnowledge MCP entry in user-level editor config. To use this checkout, point your AI tool at `node <checkout>/packages/cli/dist/cli.mjs mcp` with OPENKNOWLEDGE_CHANNEL=dev in its environment, or set OPENKNOWLEDGE_CHANNEL=stable. The dialog will reappear on next launch so you can retry.",
+        "Couldn't add MCP to Claude: A dev build registers no OpenKnowledge MCP entry in user-level editor config. To use this checkout, point your AI tool at `node <checkout>/packages/cli/dist/cli.mjs mcp` with OPENKNOWLEDGE_CHANNEL=dev in its environment, or set OPENKNOWLEDGE_CHANNEL=stable. The dialog will reappear on next launch so you can retry.",
       );
       expect(readMcpStatusMarker('/home/u', fs)).toBeNull();
     } finally {

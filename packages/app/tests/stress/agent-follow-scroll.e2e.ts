@@ -264,7 +264,7 @@ test('with automatic following off, only the agent you follow is followed toward
     .toBe(true);
 });
 
-test('an agent that edits the page you are typing in does not start following it', async ({
+test('an agent that edits the page you are typing in does not start following it, and no letter is lost', async ({
   page,
   api,
 }) => {
@@ -281,7 +281,12 @@ test('an agent that edits the page you are typing in does not start following it
     agentId: 'typing-probe',
     agentName: 'TypingProbe',
   });
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as FlashWindow).__okFlashSeen))
+    .toBe(true);
+  await page.keyboard.type(' still typing');
   await drainFlash(page, 'the write made while you type');
+  await expect(page.locator(WYSIWYG)).toContainText(' still typing');
 
   await expect(page.locator('[data-follow-pill]')).toHaveCount(0);
 });

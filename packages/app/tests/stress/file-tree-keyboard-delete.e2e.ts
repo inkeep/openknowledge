@@ -126,12 +126,21 @@ test('Delete distinguishes an automatic Files highlight from a deliberate select
     await guide.focus();
     await expect(guide).toBeFocused();
     const multipleSelection = await trashConfirmationTitle(page);
+    await expect(guide).toBeFocused();
+    const multipleSelectionAfterCancel = await trashConfirmationTitle(page);
 
-    expect({ beforeArrival, automaticHighlight, deliberateSelection, multipleSelection }).toEqual({
+    expect({
+      beforeArrival,
+      automaticHighlight,
+      deliberateSelection,
+      multipleSelection,
+      multipleSelectionAfterCancel,
+    }).toEqual({
       beforeArrival: 'Move first-folder/ to the Trash',
       automaticHighlight: 'Move first-folder/ to the Trash',
       deliberateSelection: 'Move restored.md to the Trash',
       multipleSelection: 'Move selected items to the Trash',
+      multipleSelectionAfterCancel: 'Move selected items to the Trash',
     });
   } finally {
     listing.resolve();

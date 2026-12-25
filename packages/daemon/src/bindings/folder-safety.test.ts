@@ -80,7 +80,16 @@ describe('the legacy pause reason a set of holds projects to', () => {
 
 describe('safety answers from the folder host', () => {
   test('a bare status, a success and a typed refusal are each read with their status', () => {
-    const status = { ...safety([{ kind: 'root-missing', since: 1, detail: { cause: 'absent' } }]) };
+    const status = {
+      ...safety([
+        { kind: 'root-missing', since: 1, detail: { cause: 'absent' } },
+        {
+          kind: 'access-unavailable',
+          since: 2,
+          detail: { cause: 'folder-sync-forbidden', requiresEditAccess: true },
+        },
+      ]),
+    };
     expect(normalizeSafetyCommandResult(status)).toEqual({ ok: true, status });
     expect(normalizeSafetyCommandResult({ ok: true, status })).toEqual({ ok: true, status });
     expect(

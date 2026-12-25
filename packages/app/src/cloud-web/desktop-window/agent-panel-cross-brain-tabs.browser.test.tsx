@@ -624,6 +624,46 @@ test("P's tab while Q is shown offers none of Q's pages to mention, while Q's ow
   expect(mentionMenus()).toEqual([]);
 });
 
+test("commands P's agent announces while Q is shown are offered to a new chat on P, and to none on Q or Home", async () => {
+  const window = await openTwoBrainsAndHome(EVERY_PLACE);
+  await paneButton('Agents').click();
+  await expect.element(chatTab('p')).toBeVisible();
+  const commands = page.getByRole('menuitem', { name: 'Commands', exact: true });
+  const openAddMenu = async (composer: 'create-prompt-card' | 'home-composer') => {
+    await page.getByTestId(composer).getByTestId('create-add-to-prompt').click();
+    await expect
+      .element(page.getByRole('menuitem', { name: 'Attach files', exact: true }))
+      .toBeVisible();
+  };
+  const [chatOfP] = window.servers.p.threads;
+  if (chatOfP === undefined) throw new Error('P has no chat');
+
+  await window.goTo('q');
+  await expect.element(chatTab('q')).toBeVisible();
+  window.servers.p.push({
+    op: 'info',
+    info: {
+      ...chatOfP,
+      availableCommands: [{ name: 'review', description: 'Review the page', input: null }],
+    },
+  });
+
+  await window.goTo('p');
+  await openAddMenu('create-prompt-card');
+  await commands.click();
+  await expect.element(page.getByTestId('composer-slash-menu')).toMatchTextContent('review');
+  await userEvent.keyboard('{Escape}');
+
+  await window.goTo('q');
+  await openAddMenu('create-prompt-card');
+  await expect.element(commands).not.toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+
+  await window.goTo('home');
+  await openAddMenu('home-composer');
+  await expect.element(commands).not.toBeInTheDocument();
+});
+
 test("a reply in P's tab while Q is shown links P's pages it names and none of Q's", async () => {
   const window = await openTwoBrainsAndHome(EVERY_PLACE);
   await paneButton('Agents').click();

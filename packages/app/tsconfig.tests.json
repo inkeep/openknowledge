@@ -174,7 +174,6 @@
     "src/components/command-palette-search.test.ts",
     "src/components/document-editor-kind.test.ts",
     "src/components/editor-tabs-chrome.test.ts",
-    "src/components/empty-state/CreatePromptComposer.arrival.browser.test.tsx",
     "src/components/empty-state/CreatePromptComposer.early-start.browser.test.tsx",
     "src/components/file-history-state.test.ts",
     "src/components/file-restore-state.test.ts",

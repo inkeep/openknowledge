@@ -29,6 +29,98 @@ function typeParagraph(client: TestClient, text: string): void {
   client.fragment.push([paragraph]);
 }
 
+const typeAtItsEnd = (paragraph: Y.XmlText) => paragraph.insert(paragraph.length, ' Then rest.');
+
+const BREAKFAST = 'Eat a BANANA with breakfast.\n\nWalk to work.\n';
+
+export const EDITS_BESIDE_A_PATCH = [
+  {
+    edit: 'words typed at the end of the patched paragraph',
+    before: BREAKFAST,
+    paragraph: 0,
+    make: typeAtItsEnd,
+    merged: 'Eat a CHERRY with breakfast. Then rest.\n\nWalk to work.\n',
+  },
+  {
+    edit: 'words typed at the end of the next paragraph',
+    before: BREAKFAST,
+    paragraph: 1,
+    make: typeAtItsEnd,
+    merged: 'Eat a CHERRY with breakfast.\n\nWalk to work. Then rest.\n',
+  },
+  {
+    edit: 'words typed at the end of the patched paragraph, which is bold,',
+    before: `**${BREAKFAST.replace('.', '.**')}`,
+    paragraph: 0,
+    make: typeAtItsEnd,
+    merged: '**Eat a CHERRY with breakfast. Then rest.**\n\nWalk to work.\n',
+  },
+  {
+    edit: 'bold put over the patched paragraph',
+    before: BREAKFAST,
+    paragraph: 0,
+    make: (paragraph: Y.XmlText) => paragraph.format(0, paragraph.length, { strong: {} }),
+    merged: '**Eat a CHERRY with breakfast.**\n\nWalk to work.\n',
+  },
+] as const;
+
+function madeBeforeHearingOfThePatch(
+  client: TestClient,
+  { paragraph, make }: (typeof EDITS_BESIDE_A_PATCH)[number],
+): Uint8Array {
+  const page = new Y.Doc();
+  Y.applyUpdate(page, Y.encodeStateAsUpdate(client.doc));
+  const before = Y.encodeStateVector(page);
+  const block = page.getXmlFragment('default').get(paragraph);
+  const text = block instanceof Y.XmlElement ? block.get(0) : undefined;
+  if (!(text instanceof Y.XmlText)) throw new Error(`The page has no paragraph ${paragraph}`);
+  make(text);
+  const edit = Y.encodeStateAsUpdate(page, before);
+  page.destroy();
+  return edit;
+}
+
+export async function editAPageWhileAnAgentPatchesIt(
+  base: BrainApiBase | TestServer,
+  port: number,
+  documentPath: string,
+  row: (typeof EDITS_BESIDE_A_PATCH)[number],
+): Promise<void> {
+  const clients = await createTestClients(port, {
+    count: 2,
+    documentPath,
+    perClientOptions: { skipInvariantWatcher: true, resetOnCleanup: false },
+  });
+  const everyClientHolds = (markdown: string) =>
+    expect
+      .poll(
+        () =>
+          clients.map((client) => ({
+            source: client.ytext.toString(),
+            page: serializeFragment(client.fragment),
+          })),
+        { timeout: STEP_TIMEOUT_MS },
+      )
+      .toEqual(clients.map(() => ({ source: markdown, page: markdown })));
+  try {
+    const [typist] = clients;
+    await agentWriteMd(base, row.before, { documentPath, position: 'replace' });
+    await everyClientHolds(row.before);
+    const edit = madeBeforeHearingOfThePatch(typist, row);
+
+    expect(await agentPatch(base, 'BANANA', 'CHERRY', documentPath)).toEqual({ ok: true });
+    await everyClientHolds(row.before.replace('BANANA', 'CHERRY'));
+
+    Y.applyUpdate(typist.doc, edit);
+    await everyClientHolds(row.merged);
+
+    expect(await agentPatch(base, 'CHERRY', 'PEAR', documentPath)).toEqual({ ok: true });
+    await everyClientHolds(row.merged.replace('CHERRY', 'PEAR'));
+  } finally {
+    await Promise.all(clients.map((client) => client.cleanup()));
+  }
+}
+
 function markerLines(markdown: string): string[] {
   return markdown.split('\n').filter((line) => line.startsWith('M'));
 }

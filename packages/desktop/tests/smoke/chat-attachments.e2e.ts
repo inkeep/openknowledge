@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -6,11 +6,11 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { documentLinkHash } from '@inkeep/openknowledge-core/doc-route';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { DeviceBrainId } from '@inkeep/openknowledge-core/names';
@@ -29,6 +29,7 @@ import {
   SCREENSHOT_BYTES,
   seedAttachmentAgent,
   sessionAttachmentDirectory,
+  stagedCopyIn,
   stagedCopyOf,
 } from './_helpers/chat-attachments.test-helper';
 import { captureAppProcess, closeAppBounded } from './_helpers/electron-cleanup';
@@ -62,12 +63,14 @@ function seed() {
   const pdf = join(fixtures, 'outside-report.pdf');
   const png = join(fixtures, 'outside-image.png');
   const txt = join(fixtures, 'outside-notes.txt');
+  const picked = join(fixtures, 'home-notes.txt');
   writeFileSync(pdf, '%PDF-1.4\nattachment smoke\n%%EOF\n');
   writeFileSync(png, SCREENSHOT_BYTES);
   writeFileSync(txt, 'Outside text attachment\n');
+  writeFileSync(picked, 'Notes picked on Home\n');
   seedMcpConsentComplete(home);
   const agentsFile = join(agentDefinitionsDir, 'acp-agents.json');
-  return { root, home, project: brain, receiptPath, agentsFile, pdf, png, txt };
+  return { root, home, project: brain, receiptPath, agentsFile, pdf, png, txt, picked };
 }
 
 type Seed = ReturnType<typeof seed>;
@@ -142,10 +145,25 @@ function prompts(receiptPath: string) {
   return attachmentReceipts(receiptPath).filter((row) => row.method === 'session/prompt');
 }
 
-async function sendFromAskAi(page: Page, composer: Locator, text: string) {
-  await composer.pressSequentially(text);
-  await page.getByTestId('ask-ai-send').click();
-  await expect(page.getByTestId('agent-thread-transcript')).toContainText('attachment-received');
+function grantOfNewestSession(receiptPath: string): string {
+  const grant = sessionsStarted(receiptPath).at(-1)?.params.additionalDirectories ?? [];
+  const [directory] = grant;
+  if (grant.length !== 1 || directory === undefined)
+    throw new Error(`The newest agent session has ${grant.length} attachment directories`);
+  return directory;
+}
+
+function filesNamed(directory: string, name: string): string[] {
+  return readdirSync(directory, { recursive: true, encoding: 'utf8' }).filter(
+    (path) => basename(path) === name,
+  );
+}
+
+async function pickFile(page: Page, addToPrompt: Locator, path: string): Promise<void> {
+  const chooser = page.waitForEvent('filechooser');
+  await addToPrompt.press('Enter');
+  await page.getByRole('menuitem', { name: 'Attach files', exact: true }).click();
+  await (await chooser).setFiles(path);
 }
 
 async function send(scope: Page | Locator, receiptPath: string) {
@@ -181,18 +199,16 @@ async function waitForRestoredChatPanel(page: Page) {
 const DAY = 24 * 60 * 60 * 1000;
 const AGENT_HOST_WAIT = { timeout: 30_000 };
 
-function rewriteStoredGrant(channelHome: string, from: string, to: string) {
-  const threads = join(channelHome, 'threads');
-  const metaPaths = readdirSync(threads)
-    .filter((name) => name.endsWith('.meta.json'))
-    .map((name) => join(threads, name))
-    .filter((path) => readFileSync(path, 'utf8').includes(JSON.stringify(from)));
-  expect(metaPaths).toHaveLength(1);
-  const metaPath = metaPaths[0] ?? 'missing-meta';
-  const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
-  expect(meta.additionalDirectories).toEqual([from]);
-  meta.additionalDirectories = [to];
-  writeFileSync(metaPath, JSON.stringify(meta));
+function addExpiredFolderBeside(directory: string): string {
+  const expired = join(dirname(directory), randomUUID());
+  const record = JSON.parse(readFileSync(join(directory, '.record.json'), 'utf8'));
+  mkdirSync(expired, { mode: 0o700 });
+  writeFileSync(
+    join(expired, '.record.json'),
+    JSON.stringify({ ...record, threadId: randomUUID(), touchedAt: Date.now() - 31 * DAY }),
+    { mode: 0o600 },
+  );
+  return expired;
 }
 
 test.describe.configure({ lock: '-exclusive-' });
@@ -202,232 +218,163 @@ test.describe('Desktop chat attachments', () => {
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('path-backed drop and pathless screenshot survive relaunch in the same home', async ({
+  test('files dropped, pasted from a file manager and pasted as a screenshot reach the agent as copies, show again after a relaunch, and the reopened chat takes another', async ({
     captureStderrFor,
-  }, testInfo) => {
-    test.setTimeout(420_000);
+  }) => {
     const seeded = seed();
     const { app, page, brainId } = await launch(seeded, captureStderrFor);
     await startChat(page);
     const composer = page.getByTestId('agent-thread-composer');
-    await dropPathFile(page, composer, seeded.pdf);
-    await expect(
-      page.getByRole('button', { name: 'Remove outside-report.pdf', exact: true }),
-    ).toBeVisible();
-    const dropped = await send(page, seeded.receiptPath);
+    const directory = sessionAttachmentDirectory(seeded.receiptPath);
+    expect(dirname(directory)).toBe(join(smokeUserHomeDir(seeded.home), 'uploads'));
+    const removeButton = (scope: Page | Locator, name: string) =>
+      scope.getByRole('button', { name: `Remove ${name}`, exact: true });
 
-    const source = await pasteScreenshot(app, page, composer);
-    expect(source.path).toBeNull();
-    expect(source.bytes.length).toBeGreaterThan(0);
-    await expect(
-      page.getByRole('button', { name: `Remove ${source.name}`, exact: true }),
-    ).toBeVisible();
-    const screenshot = await send(page, seeded.receiptPath);
-    const session = attachmentReceipts(seeded.receiptPath).find(
-      (row) => row.method === 'session/new',
-    );
-    expect(session?.params.additionalDirectories).toHaveLength(1);
-    const directory = session?.params.additionalDirectories?.[0];
-    expect(directory).toContain(join(smokeUserHomeDir(seeded.home), 'uploads'));
-    if (!directory) throw new Error('The agent session has no attachment directory');
-    const text = screenshot?.params.prompt?.[0]?.text;
-    expect(text).toContain(directory);
-    const names = readdirSync(directory, { recursive: true, encoding: 'utf8' }).filter((name) =>
-      name.endsWith('.png'),
-    );
-    expect(names).toHaveLength(1);
-    const staged = join(directory, names[0] ?? 'missing-screenshot');
-    expect(text).toContain(staged);
-    expect(createHash('sha256').update(readFileSync(staged)).digest('hex')).toBe(
-      createHash('sha256').update(Uint8Array.from(source.bytes)).digest('hex'),
-    );
-    expect(screenshot?.params.prompt?.some((block) => block.type === 'image')).toBe(true);
-    stagedCopyOf(directory, dropped?.params.prompt, seeded.pdf);
-    await testInfo.attach('attachment-delivery', {
-      body: JSON.stringify({ dropped, screenshot, session }),
-      contentType: 'application/json',
+    await test.step('a dropped file is delivered as a copy', async () => {
+      await dropPathFile(page, composer, seeded.pdf);
+      await expect(removeButton(page, basename(seeded.pdf))).toBeVisible();
+      const delivered = await send(page, seeded.receiptPath);
+      stagedCopyOf(directory, delivered?.params.prompt, seeded.pdf);
     });
+
+    const screenshot =
+      await test.step('a pasted screenshot, which has no path, is saved and delivered as an image', async () => {
+        const source = await pasteScreenshot(app, page, composer);
+        expect(source.path).toBeNull();
+        expect(source.bytes.length).toBeGreaterThan(0);
+        await expect(removeButton(page, source.name)).toBeVisible();
+        const delivered = await send(page, seeded.receiptPath);
+        const copy = stagedCopyIn(directory, delivered?.params.prompt?.[0]?.text);
+        expect(readFileSync(copy)).toEqual(Buffer.from(source.bytes));
+        expect(delivered?.params.prompt?.some((block) => block.type === 'image')).toBe(true);
+        return { name: source.name, bytes: source.bytes, copy };
+      });
+
+    await test.step('files copied in a file manager are delivered as copies', async () => {
+      await preservingClipboard(app, async () => {
+        for (const path of [seeded.pdf, seeded.png, seeded.txt]) {
+          await pasteNativeFile(app, page, composer, path);
+          await expect(removeButton(page, basename(path))).toBeVisible();
+          await expect(composer).toBeEmpty();
+          await expect(composer.locator('img')).toHaveCount(0);
+          const delivered = await send(page, seeded.receiptPath);
+          stagedCopyOf(directory, delivered?.params.prompt, path);
+        }
+      });
+      await expect(page.getByTestId('agent-thread-transcript')).toContainText(basename(seeded.txt));
+    });
+
     await quit(app);
+    const expired = addExpiredFolderBeside(directory);
     const reopened = await relaunch(seeded, captureStderrFor, brainId);
     const savedPanel = await waitForRestoredChatPanel(reopened.page);
-    const transcript = savedPanel.getByTestId('agent-thread-transcript');
-    await expect(transcript).toContainText('outside-report.pdf');
-    const thumbnail = transcript.getByRole('img', { name: source.name });
-    await expect(thumbnail).toBeVisible();
-    await expect
-      .poll(() =>
-        thumbnail.evaluate(
-          (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
-        ),
-      )
-      .toBe(true);
-    expect(createHash('sha256').update(readFileSync(staged)).digest('hex')).toBe(
-      createHash('sha256').update(Uint8Array.from(source.bytes)).digest('hex'),
-    );
-  });
 
-  for (const origin of ['swept', 'renamed'] as const) {
-    test(`a screenshot pasted into a reopened thread whose staging folder Desktop no longer holds lands inside its session grant (${origin})`, async ({
-      captureStderrFor,
-    }) => {
-      test.setTimeout(420_000);
-      const seeded = seed();
-      const channelHome = smokeUserHomeDir(seeded.home);
-      const { app, page, brainId } = await launch(seeded, captureStderrFor);
-      await startChat(page);
-      const granted = sessionAttachmentDirectory(seeded.receiptPath);
-      expect(dirname(granted)).toBe(join(channelHome, 'uploads'));
-      const composer = page.getByTestId('agent-thread-composer');
-      const earlier = await pasteScreenshot(app, page, composer);
-      await expect(
-        page.getByRole('button', { name: `Remove ${earlier.name}`, exact: true }),
-      ).toBeVisible();
-      await send(page, seeded.receiptPath);
-      const earlierNames = readdirSync(granted, { recursive: true, encoding: 'utf8' }).filter(
-        (name) => name.endsWith('.png'),
-      );
-      expect(earlierNames).toHaveLength(1);
-      await quit(app);
+    await test.step('after a relaunch the chat shows its files, and only the expired folder is gone', async () => {
+      const transcript = savedPanel.getByTestId('agent-thread-transcript');
+      await expect(transcript).toContainText(basename(seeded.pdf));
+      const thumbnail = transcript.getByRole('img', { name: screenshot.name, exact: true });
+      await expect(thumbnail).toBeVisible();
+      await expect
+        .poll(() =>
+          thumbnail.evaluate(
+            (image) =>
+              image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+          ),
+        )
+        .toBe(true);
+      await expect.poll(() => existsSync(expired), AGENT_HOST_WAIT).toBe(false);
+      expect(readFileSync(screenshot.copy)).toEqual(Buffer.from(screenshot.bytes));
+    });
 
-      let earlierFolder = granted;
-      if (origin === 'swept') {
-        const recordPath = join(granted, '.record.json');
-        const record = JSON.parse(readFileSync(recordPath, 'utf8'));
-        writeFileSync(recordPath, JSON.stringify({ ...record, touchedAt: Date.now() - 31 * DAY }));
-      } else {
-        earlierFolder = join(channelHome, 'chat-attachments', basename(granted));
-        mkdirSync(dirname(earlierFolder), { mode: 0o700 });
-        renameSync(granted, earlierFolder);
-        rewriteStoredGrant(channelHome, granted, earlierFolder);
-      }
-      const receiptsBeforeRelaunch = attachmentReceipts(seeded.receiptPath).length;
-
-      const reopened = await relaunch(seeded, captureStderrFor, brainId);
-      if (origin === 'swept') await expect.poll(() => existsSync(granted)).toBe(false);
-      const panel = await waitForRestoredChatPanel(reopened.page);
-      const source = await pasteScreenshot(
+    await test.step('a screenshot pasted into the reopened chat lands in the folder its agent is granted again', async () => {
+      rmSync(directory, { recursive: true });
+      const receiptsBefore = attachmentReceipts(seeded.receiptPath).length;
+      const later = await pasteScreenshot(
         reopened.app,
         reopened.page,
-        panel.getByTestId('agent-thread-composer'),
+        savedPanel.getByTestId('agent-thread-composer'),
       );
-      await expect(
-        panel.getByRole('button', { name: `Remove ${source.name}`, exact: true }),
-      ).toBeVisible();
-      const delivered = await send(panel, seeded.receiptPath);
-
+      await expect(removeButton(savedPanel, later.name)).toBeVisible();
+      const delivered = await send(savedPanel, seeded.receiptPath);
       const reestablished = attachmentReceipts(seeded.receiptPath)
-        .slice(receiptsBeforeRelaunch)
-        .filter((row) => ['session/new', 'session/resume', 'session/load'].includes(row.method));
-      expect(reestablished.length).toBeGreaterThan(0);
-      const grant = reestablished.at(-1)?.params.additionalDirectories ?? [];
-      if (origin === 'renamed') {
-        expect(grant).toContain(earlierFolder);
-        expect(
-          readdirSync(earlierFolder, { recursive: true, encoding: 'utf8' }).filter((name) =>
-            name.endsWith('.png'),
-          ),
-        ).toEqual(earlierNames);
-      }
-      const text = delivered?.params.prompt?.[0]?.text ?? '';
-      const uploads = join(channelHome, 'uploads');
-      const stagedNow = readdirSync(uploads, { recursive: true, encoding: 'utf8' })
-        .filter((name) => name.endsWith('.png'))
-        .map((name) => join(uploads, name))
-        .filter((path) => text.includes(path));
-      expect(stagedNow).toHaveLength(1);
-      const staged = stagedNow[0] ?? 'missing-screenshot';
-      expect(createHash('sha256').update(readFileSync(staged)).digest('hex')).toBe(
-        createHash('sha256').update(Uint8Array.from(source.bytes)).digest('hex'),
+        .slice(receiptsBefore)
+        .findLast(({ method }) => method !== 'session/prompt');
+      expect(reestablished?.params.additionalDirectories).toEqual([directory]);
+      const copy = stagedCopyIn(directory, delivered?.params.prompt?.[0]?.text);
+      expect(readFileSync(copy)).toEqual(Buffer.from(later.bytes));
+    });
+  });
+
+  test('files put in a composer before its chat starts go with that chat alone: from Ask AI, not from one that closed, and from Home', async ({
+    captureStderrFor,
+  }) => {
+    const seeded = seed();
+    const { page, brainId } = await launch(seeded, captureStderrFor);
+    const uploads = join(smokeUserHomeDir(seeded.home), 'uploads');
+    const composer = await focusAskAi(page);
+    await expect.poll(() => sessionsStarted(seeded.receiptPath), AGENT_HOST_WAIT).toHaveLength(1);
+    const leftBehind = grantOfNewestSession(seeded.receiptPath);
+
+    await test.step('a file dropped in Ask AI goes with its folder when Ask AI closes', async () => {
+      await dropPathFile(page, composer, seeded.pdf);
+      await expect(
+        page.getByRole('button', { name: 'Remove outside-report.pdf', exact: true }),
+      ).toBeVisible();
+      await page.getByRole('main').getByTestId('editor-new-tab-button').click();
+      await expect(composer).toHaveCount(0);
+      await expect.poll(() => existsSync(leftBehind), AGENT_HOST_WAIT).toBe(false);
+    });
+
+    await test.step('a file dropped after Ask AI opens again reaches the agent that started early for it, alone', async () => {
+      await page.evaluate(
+        (hash) => {
+          window.location.hash = hash;
+        },
+        documentLinkHash(storedDocumentPath('start.md')),
       );
-      expect(grant.filter((directory) => staged.startsWith(directory + sep))).toHaveLength(1);
+      await composer.click();
+      await expect.poll(() => sessionsStarted(seeded.receiptPath), AGENT_HOST_WAIT).toHaveLength(2);
+      const directory = grantOfNewestSession(seeded.receiptPath);
+      expect(directory).not.toBe(leftBehind);
+      await dropPathFile(page, composer, seeded.txt);
+      await expect(
+        page.getByRole('button', { name: 'Remove outside-notes.txt', exact: true }),
+      ).toBeVisible();
+      await composer.pressSequentially('After the composer closed');
+      await page.getByTestId('ask-ai-send').click();
+      await expect(page.getByTestId('agent-thread-transcript')).toContainText(
+        'attachment-received',
+      );
+
+      expect(sessionsStarted(seeded.receiptPath), 'Send used the early agent').toHaveLength(2);
+      expect(prompts(seeded.receiptPath)).toHaveLength(1);
+      stagedCopyOf(directory, prompts(seeded.receiptPath)[0]?.params.prompt, seeded.txt);
+      expect(filesNamed(uploads, 'outside-report.pdf')).toEqual([]);
     });
-  }
 
-  test('file-manager OS paste delivers PDF, PNG and TXT by staged copies', async ({
-    captureStderrFor,
-  }) => {
-    const seeded = seed();
-    const { app, page } = await launch(seeded, captureStderrFor);
-    await startChat(page);
-    const directory = sessionAttachmentDirectory(seeded.receiptPath);
-    expect(directory).toContain(join(smokeUserHomeDir(seeded.home), 'uploads'));
-    await preservingClipboard(app, async () => {
-      for (const path of [seeded.pdf, seeded.png, seeded.txt]) {
-        const composer = page.getByTestId('agent-thread-composer');
-        await pasteNativeFile(app, page, composer, path);
-        await expect(
-          page.getByRole('button', { name: `Remove ${basename(path)}`, exact: true }),
-        ).toBeVisible();
-        await expect(composer).toBeEmpty();
-        await expect(composer.locator('img')).toHaveCount(0);
-        const delivered = await send(page, seeded.receiptPath);
-        stagedCopyOf(directory, delivered?.params.prompt, path);
-      }
+    await test.step('a file picked on Home reaches the chat the chosen brain starts, and Home keeps no copy', async () => {
+      await page.getByRole('link', { name: 'Home', exact: true }).click();
+      const home = page.getByTestId('home-composer');
+      await expect(home).toBeVisible({ timeout: 60_000 });
+      await home.getByTestId('home-brain-picker').click();
+      await page
+        .getByRole('menuitemradio', { name: basename(seeded.project), exact: true })
+        .click();
+      await pickFile(page, home.getByTestId('create-add-to-prompt'), seeded.picked);
+      await expect(
+        home.getByRole('button', { name: `Remove ${basename(seeded.picked)}`, exact: true }),
+      ).toBeVisible({ timeout: 20_000 });
+      await home.getByRole('textbox').fill('Summarize the attached notes');
+      await home.getByRole('textbox').press('Enter');
+      expect(await waitForLocalBrainRoute(page)).toBe(brainId);
+
+      await expect.poll(() => prompts(seeded.receiptPath), { timeout: 120_000 }).toHaveLength(2);
+      stagedCopyOf(
+        grantOfNewestSession(seeded.receiptPath),
+        prompts(seeded.receiptPath)[1]?.params.prompt,
+        seeded.picked,
+      );
+      await expect.poll(() => filesNamed(uploads, basename(seeded.picked))).toHaveLength(1);
     });
-    await expect(page.getByTestId('agent-thread-transcript')).toContainText('outside-notes.txt');
-  });
-
-  test('a file dropped after focus on Ask AI goes to the early agent, and Send uses that agent', async ({
-    captureStderrFor,
-  }) => {
-    const seeded = seed();
-    const { page } = await launch(seeded, captureStderrFor);
-    const composer = await focusAskAi(page);
-    await expect.poll(() => sessionsStarted(seeded.receiptPath), AGENT_HOST_WAIT).toHaveLength(1);
-    const directory = sessionAttachmentDirectory(seeded.receiptPath);
-
-    await dropPathFile(page, composer, seeded.txt);
-    await expect(
-      page.getByRole('button', { name: 'Remove outside-notes.txt', exact: true }),
-    ).toBeVisible();
-    await sendFromAskAi(page, composer, 'Early start with a file');
-
-    expect(sessionsStarted(seeded.receiptPath)).toHaveLength(1);
-    const delivered = prompts(seeded.receiptPath);
-    expect(delivered).toHaveLength(1);
-    stagedCopyOf(directory, delivered[0]?.params.prompt, seeded.txt);
-  });
-
-  test('a file dropped in Ask AI before it closes is removed, and the next chat cannot reach it', async ({
-    captureStderrFor,
-  }) => {
-    const seeded = seed();
-    const { page } = await launch(seeded, captureStderrFor);
-    const composer = await focusAskAi(page);
-    await expect.poll(() => sessionsStarted(seeded.receiptPath), AGENT_HOST_WAIT).toHaveLength(1);
-    const leftBehind = sessionAttachmentDirectory(seeded.receiptPath);
-    await dropPathFile(page, composer, seeded.pdf);
-    await expect(
-      page.getByRole('button', { name: 'Remove outside-report.pdf', exact: true }),
-    ).toBeVisible();
-
-    await page.getByRole('main').getByTestId('editor-new-tab-button').click();
-    await expect(composer).toHaveCount(0);
-    await expect.poll(() => existsSync(leftBehind), AGENT_HOST_WAIT).toBe(false);
-    await page.evaluate(
-      (hash) => {
-        window.location.hash = hash;
-      },
-      documentLinkHash(storedDocumentPath('start.md')),
-    );
-    await composer.click();
-    await dropPathFile(page, composer, seeded.txt);
-    await expect(
-      page.getByRole('button', { name: 'Remove outside-notes.txt', exact: true }),
-    ).toBeVisible();
-    await sendFromAskAi(page, composer, 'After the composer closed');
-
-    const delivered = prompts(seeded.receiptPath);
-    expect(delivered).toHaveLength(1);
-    const grant = sessionsStarted(seeded.receiptPath).at(-1)?.params.additionalDirectories ?? [];
-    expect(grant).toHaveLength(1);
-    const directory = grant[0] ?? 'missing-directory';
-    expect(directory).not.toBe(leftBehind);
-    stagedCopyOf(directory, delivered[0]?.params.prompt, seeded.txt);
-    expect(
-      readdirSync(directory, { recursive: true, encoding: 'utf8' }).filter((name) =>
-        name.endsWith('outside-report.pdf'),
-      ),
-    ).toEqual([]);
   });
 });

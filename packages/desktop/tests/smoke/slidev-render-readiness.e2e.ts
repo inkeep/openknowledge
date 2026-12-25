@@ -20,7 +20,6 @@ import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { BOOT_LOG_CAP_MS, waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
 import {
-  homeEnv,
   PLATFORM_SKIP_REASON,
   PLATFORM_SUPPORTED,
   SMOKE_ENABLED,
@@ -100,38 +99,7 @@ test.describe('Slidev renderer readiness smoke', () => {
   test.skip(!PLATFORM_SUPPORTED, PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('turning on Slidev in Plugins updates another open main window', async ({
-    captureStderrFor,
-  }) => {
-    const home = mkdtempSync(join(tmpdir(), 'ok-slidev-settings-'));
-    const app = await launchDesktopInHome(
-      home,
-      desktopLaunchOptions({
-        target: TARGET,
-        args: [`--user-data-dir=${userDataDirFor(home)}`],
-        localHostSandbox: true,
-        env: homeEnv(home),
-      }),
-    );
-    captureStderrFor(app, { home, cleanupDirs: [home] });
-    try {
-      const first = await waitForMainWithDeviceEndpoint(app);
-      const second = await openNewMainWindow(app, first);
-      const plugins = `${APP_SHELL_ORIGIN}/~/account/plugins`;
-      for (const page of [first, second]) {
-        await page.goto(plugins);
-        const toggle = page.getByRole('switch', { name: /^Slidev/ });
-        await expect(toggle).toBeVisible();
-        await expect(toggle).not.toBeChecked();
-      }
-      await first.getByRole('switch', { name: /^Slidev/ }).click();
-      await expect(second.getByRole('switch', { name: /^Slidev/ })).toBeChecked();
-    } finally {
-      await closeElectronAppBounded(app);
-    }
-  });
-
-  test('a local brain deck presents through the managed Slidev and shows once its slide renders', async ({
+  test('turning on Slidev in Plugins reaches the other open window, where a local brain deck then presents in a window that shows once its slide renders', async ({
     captureStderrFor,
   }) => {
     const { tmpHome, projectDir: brainDir, marker } = seedDeckFolder();
@@ -141,11 +109,14 @@ test.describe('Slidev renderer readiness smoke', () => {
     try {
       const mainWindow = await waitForMainWithDeviceEndpoint(app);
       const settings = await openNewMainWindow(app, mainWindow);
-      await settings.goto(`${APP_SHELL_ORIGIN}/~/account/plugins`);
-      const toggle = settings.getByRole('switch', { name: /^Slidev/ });
-      await expect(toggle).not.toBeChecked();
-      await toggle.click();
-      await expect(toggle).toBeChecked();
+      const slidev = { name: /^Slidev/ };
+      for (const page of [mainWindow, settings]) {
+        await page.goto(`${APP_SHELL_ORIGIN}/~/account/plugins`);
+        await expect(page.getByRole('switch', slidev)).not.toBeChecked();
+      }
+      await settings.getByRole('switch', slidev).click();
+      await expect(settings.getByRole('switch', slidev)).toBeChecked();
+      await expect(mainWindow.getByRole('switch', slidev)).toBeChecked();
       await openFolderInWindow(mainWindow, brainDir, DECK);
       await expect(mainWindow.getByTestId('slide-deck-editor')).toBeVisible({ timeout: 60_000 });
 

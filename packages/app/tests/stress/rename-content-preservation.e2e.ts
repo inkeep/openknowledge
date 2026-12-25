@@ -17,6 +17,8 @@ const sidebar = (page: Page) => page.locator('[data-slot="sidebar-container"]');
 const folderRow = (page: Page, folderName: string) =>
   sidebar(page).getByRole('treeitem', { name: folderName, exact: true });
 
+test.use({ workerServerEnv: { OK_TEST_PRODUCTION_SHELL: '1' } });
+
 test.describe('FileTree sidebar rename — content preservation', () => {
   test.afterEach(({ workerServer }) => {
     for (const path of ['renamed-doc.md', 'bar/something.md', 'source-mode-renamed.md']) {

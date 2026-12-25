@@ -1,6 +1,7 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   type CreateScenario,
+  type HandoffOutcome,
   TERMINAL_CLI_IDS,
   type TerminalCli,
 } from '@inkeep/openknowledge-core/handoff';
@@ -71,7 +72,7 @@ vi.mock('@/lib/use-brain', async () => {
   return { useBrain: () => useSyncExternalStore(brainFolder.subscribe, brainFolder.get) };
 });
 const { dispatch } = vi.hoisted(() => ({
-  dispatch: vi.fn(async (..._args: unknown[]) => ({ ok: true })),
+  dispatch: vi.fn(async (..._args: unknown[]): Promise<HandoffOutcome> => ({ ok: true })),
 }));
 vi.mock('@/components/handoff/useHandoffDispatch', async () => ({
   ...(await vi.importActual('@/components/handoff/useHandoffDispatch')),
@@ -785,7 +786,7 @@ describe('a prompt sent from Home', () => {
   test('hands a prompt from Home to the external app only once while the app is opening', async () => {
     enterCloudBrainOnDesktop();
     saveStickyAgent('codex');
-    let finish: (outcome: { ok: boolean; reason?: string }) => void = () => {};
+    let finish: (outcome: HandoffOutcome) => void = () => {};
     dispatch.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
     arriveFromHome({
       prompt: 'Draft the launch post',
@@ -812,7 +813,7 @@ describe('a prompt sent from Home', () => {
 
   test('keeps what was typed while the external app opened, and Home lets the prompt go', async () => {
     enterCloudBrainOnDesktop();
-    let finish: (outcome: { ok: boolean }) => void = () => {};
+    let finish: (outcome: HandoffOutcome) => void = () => {};
     dispatch.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
     arriveFromHome({
       prompt: 'Draft the launch post',
@@ -912,7 +913,7 @@ describe('a prompt sent from Home', () => {
   ])('a prompt whose new tab went away before its app opened %s', async (_, writtenSince) => {
     enterCloudBrainOnDesktop();
     saveStickyAgent('codex');
-    const opening = Promise.withResolvers<{ ok: boolean }>();
+    const opening = Promise.withResolvers<HandoffOutcome>();
     dispatch.mockReturnValueOnce(opening.promise);
     renderComposer();
     await waitFor(() =>
@@ -1156,6 +1157,29 @@ describe('a prompt sent from Home', () => {
       "Not sent: the files you picked on Home didn't come through. Attach them again, then send.",
     );
     expect(screen.getByText('Summarize these notes')).toBeVisible();
+    expect(launches).toEqual([]);
+  });
+
+  test('stays unsent with a reason, keeping the file that came, when only some of the files picked on Home came through', async () => {
+    rememberHomeAsk(
+      {
+        brainPath: window.location.pathname,
+        prompt: 'Compare the notes and the plan',
+        agent: CODEX,
+        agentName: 'Codex',
+      },
+      [new File(['# Plan'], 'plan.md', { type: 'text/markdown' })],
+      ['notes.md'],
+    );
+    queueHomeArrival();
+    renderComposer();
+
+    await expect
+      .element(page.getByRole('alert'))
+      .toHaveTextContent(
+        "Not sent: the files you picked on Home didn't come through. Attach them again, then send.",
+      );
+    await expect.element(page.getByRole('button', { name: 'Remove plan.md' })).toBeVisible();
     expect(launches).toEqual([]);
   });
 

@@ -2133,6 +2133,23 @@ describe('Folder sync settings: held files', () => {
     expect((await screen.findByTestId('cloud-folder-phase')).textContent).toBe('2 files need you');
   });
 
+  test('dismissing the row beside a conflict moves focus to its Resolve link', async () => {
+    installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [stuckDoc({ incidentId: 'incident-conflict' }), linkDoc('linked-notes.txt')],
+      }),
+    );
+    renderFolderSync();
+
+    await page.getByRole('button', { name: 'Dismiss linked-notes.txt' }).click();
+
+    const resolve = page.getByRole('link', { name: 'Resolve notes/plan.md' });
+    await expect.element(resolve).toHaveFocus();
+    await expect.element(resolve).toHaveAttribute('href', '/team/field-notes#/notes/plan.md');
+    await expect.element(resolve).not.toHaveAttribute('aria-current');
+  });
+
   test('a conflict row offers no Dismiss', async () => {
     installDesktop(folderState({ phase: 'needs-attention', stuck: [stuckDoc()] }), {
       assetStatuses: [heldStatus('notes/plan.md')],

@@ -379,7 +379,7 @@ describe('Cloud first-run Finish', () => {
     const result = await confirm({ editorIds: ['claude', 'cursor'], pathInstall: false });
 
     expect(result.ok).toBe(false);
-    expect(result.error).toContain("Couldn't add MCP to cursor");
+    expect(result.error).toContain("Couldn't add MCP to Cursor");
     expect(readExistingMcpEntry(userMcpTarget('claude', 'cloud'), '', home)).not.toBeNull();
     expect(readFileSync(dirname(cursorConfig), 'utf8')).toBe('occupied');
     expect(readMcpStatusMarker(home)).toBeNull();

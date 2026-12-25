@@ -1,6 +1,7 @@
 import { ASSET_TEXT_MAX_BYTES } from '@inkeep/openknowledge-core/schemas/api';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { PageListProvider, usePageList } from '@/components/PageListContext';
 import { BaseToaster } from '@/components/ui/base-toast';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
@@ -258,6 +259,21 @@ describe('Cloud Desktop with folder sync running: clicking a file card', () => {
       );
       await nextTask();
       expect({ downloads: host.downloads, tabs }).toEqual({ downloads: [], tabs: [] });
+    },
+  );
+
+  test.each(['not-in-folder', 'folder-missing', 'not-running'] as const)(
+    'refused as %s, it downloads the file from the cloud and reveals nothing',
+    async (reason) => {
+      const { host, tabs, chip } = await renderSyncedChip('/data/archive.zip');
+      host.answerSyncedOpen({ ok: false, reason });
+
+      await page.elementLocator(chip).click();
+
+      await expect
+        .poll(() => host.downloads)
+        .toEqual([{ name: 'archive.zip', source: { host: 'cloud', path: 'data/archive.zip' } }]);
+      expect({ reveals: host.syncedReveals, tabs }).toEqual({ reveals: [], tabs: [] });
     },
   );
 });

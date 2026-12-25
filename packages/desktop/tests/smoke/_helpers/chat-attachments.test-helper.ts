@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { expect } from './smoke-test';
 
 export const ATTACHMENT_AGENT_ID = 'attachment-echo';
-export const ATTACHMENT_AGENT_NAME = 'Attachment Echo';
+const ATTACHMENT_AGENT_NAME = 'Attachment Echo';
 export const SCREENSHOT_BYTES = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC',
   'base64',
@@ -83,44 +83,24 @@ const AGENT_LIST_READ_BOUND_MS = 40_000;
 
 export interface WithdrawnAgents {
   readonly listReadsOpen: () => number;
-  readonly lastListReadWasEmpty: (inScope: (pathname: string) => boolean) => boolean;
   readonly restore: () => void;
-}
-
-interface AgentListRead {
-  readonly pathname: string;
-  readonly empty: boolean;
 }
 
 export function withdrawAgents(page: Page, agentsFile: string): WithdrawnAgents {
   const listed = readFileSync(agentsFile, 'utf8');
   const open = new Set<Request>();
-  const reads = new Map<Request, AgentListRead>();
-  const answered: AgentListRead[] = [];
   let restored = false;
-  const opened = (request: Request) => {
-    if (!AGENT_LIST_READ.test(new URL(request.url()).pathname)) return;
-    if (!restored) open.add(request);
-    reads.set(request, { pathname: new URL(page.url()).pathname, empty: !restored });
-  };
-  const finished = async (request: Request) => {
-    const read = reads.get(request);
+  page.on('request', (request) => {
+    if (!restored && AGENT_LIST_READ.test(new URL(request.url()).pathname)) open.add(request);
+  });
+  const ended = (request: Request) => {
     open.delete(request);
-    reads.delete(request);
-    if (read !== undefined && (await request.response())?.ok() === true) answered.push(read);
   };
-  const failed = (request: Request) => {
-    open.delete(request);
-    reads.delete(request);
-  };
-  page.on('request', opened);
-  page.on('requestfinished', finished);
-  page.on('requestfailed', failed);
+  page.on('requestfinished', ended);
+  page.on('requestfailed', ended);
   writeFileSync(agentsFile, '[]');
   return {
     listReadsOpen: () => open.size,
-    lastListReadWasEmpty: (inScope) =>
-      answered.findLast((read) => inScope(read.pathname))?.empty === true,
     restore: () => {
       restored = true;
       writeFileSync(agentsFile, listed);
@@ -133,20 +113,6 @@ async function attachmentAgentRegistered(page: Page): Promise<boolean> {
     (id) => (localStorage.getItem('ok-acp-registered-agents-v1') ?? '').includes(id),
     ATTACHMENT_AGENT_ID,
   );
-}
-
-export async function keepAttachmentAgentAfterReturn(
-  page: Page,
-  emptyListReapplied: boolean,
-): Promise<void> {
-  if (emptyListReapplied) await registerAttachmentAgent(page);
-  await expect
-    .poll(() => attachmentAgentRegistered(page), {
-      message: emptyListReapplied
-        ? 'the agent is registered again after the page reapplied a list read while the agents file was empty'
-        : 'the agent stays registered where no list read while the agents file was empty is kept',
-    })
-    .toBe(true);
 }
 
 export async function putAgentsBack(page: Page, withdrawn: WithdrawnAgents): Promise<void> {
@@ -200,28 +166,6 @@ export function sessionAttachmentDirectory(receiptPath: string): string {
 }
 
 type ReceiptPrompt = z.infer<typeof ReceiptSchema>['params']['prompt'];
-
-const SESSION_METHODS = new Set(['session/new', 'session/resume', 'session/load']);
-
-export function firstPromptAndItsSession(receiptPath: string): {
-  readonly prompt: ReceiptPrompt;
-  readonly directory: string;
-} {
-  const receipts = attachmentReceipts(receiptPath);
-  const at = receipts.findIndex((row) => row.method === 'session/prompt');
-  const session = receipts
-    .slice(0, Math.max(at, 0))
-    .findLast((row) => SESSION_METHODS.has(row.method));
-  const directories = session?.params.additionalDirectories ?? [];
-  const [directory] = directories;
-  if (at < 0 || directories.length !== 1 || directory === undefined)
-    throw new Error(
-      `The prompt's session has ${directories.length} attachment directories. Receipts: ${receipts
-        .map((row) => `${row.method} ${JSON.stringify(row.params.additionalDirectories ?? [])}`)
-        .join('; ')}`,
-    );
-  return { prompt: receipts[at]?.params.prompt, directory };
-}
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 

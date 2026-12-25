@@ -20,6 +20,7 @@ import * as binding from '@inkeep/openknowledge-sqlite-storage/db/native-binding
 import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import type { IpcMainInvokeEvent } from 'electron';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { probeCaseInsensitiveTmp } from '../../../../../local-brain/src/case-insensitive-tmp.test-helper.ts';
 import type { ConvertHostIncoming } from '../../../shared/convert-host-protocol.ts';
 import { setupConvertHost } from '../../../utility/convert-host.ts';
 import { createDesktopConvertCoordinator, createFileConversionJournal } from './desktop-convert.ts';
@@ -386,15 +387,16 @@ test('an account refused after review stops the confirmed move before create', a
   expect(rig.requests).toEqual([`GET ${CLOUD_RELEASE_PATH}`, 'GET /v1/me']);
 });
 
-test('a name collision with a file the brain does not hold, introduced after review, waits instead of refusing, so the confirmed move goes on to create', async ({
-  task,
-}) => {
-  const within = testDeadline(task.timeout);
-  const rig = await openFolder();
-  await rig.review();
-  await writeFile(join(rig.folder, 'NOTE.mdx'), '# Collision\n');
-  await confirmToCreate(rig, within);
-});
+test.skipIf(probeCaseInsensitiveTmp())(
+  'a name collision with a file the brain does not hold, introduced after review, waits instead of refusing, so the confirmed move goes on to create',
+  async ({ task }) => {
+    const within = testDeadline(task.timeout);
+    const rig = await openFolder();
+    await rig.review();
+    await writeFile(join(rig.folder, 'NOTE.md'), '# Collision\n');
+    await confirmToCreate(rig, within);
+  },
+);
 
 test('a failed folder read at confirmation releases the helper and creates nothing', async ({
   task,

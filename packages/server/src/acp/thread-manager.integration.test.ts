@@ -1735,6 +1735,7 @@ process.stdin.on('data', (chunk) => {
     manager.sendPrompt(info.threadId, 'second hello');
     await waitFor(() => receivedTexts().length === 4, 15_000);
     expect(receivedTexts()[3]).toBe('received:second hello');
+    expect(manager.getInfo(info.threadId)?.createdAt).toBe(info.createdAt);
 
     await manager.closeThread(info.threadId);
   }, 30_000);

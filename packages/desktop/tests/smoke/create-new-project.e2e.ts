@@ -2,12 +2,13 @@ import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { configureTestGitRepository } from '../../../../test-support/configure-git-fixture.test-helper.ts';
 import { openBrainOfFolder, waitForLocalBrainRoute } from './_helpers/brain-window';
 import {
-  homeNewBrainButton,
-  THIS_MAC_HOME_ADDRESS,
+  launchWithPicks,
+  pickLocation,
+  showNewBrainDialog,
   typeBrainName,
 } from './_helpers/create-new-dialog';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
@@ -20,34 +21,15 @@ import {
   SMOKE_ENABLED,
   userDataDirFor,
 } from './_helpers/platform-gate';
+import { editorBody } from './_helpers/settings-surface';
 import { expect, test } from './_helpers/smoke-test';
 
 const TARGET = resolveDesktopTarget();
 
+const AI_TOOL_SETUP = ['.agents', '.claude', '.codex', '.cursor', '.mcp.json'];
+
 function newHome(prefix: string): string {
   return realpathSync(mkdtempSync(join(tmpdir(), `ok-create-new-${prefix}-`)));
-}
-
-function launchInHome(
-  home: string,
-  firstPick: string,
-  ...laterPicks: readonly string[]
-): Promise<ElectronApplication> {
-  return launchDesktopInHome(
-    home,
-    desktopLaunchOptions({
-      target: TARGET,
-      args: [`--user-data-dir=${userDataDirFor(home)}`],
-      timeout: 30_000,
-      env: { OK_DESKTOP_E2E_SMOKE: '1', ...pickedFoldersEnv(firstPick, ...laterPicks) },
-    }),
-  );
-}
-
-async function showNewBrainDialog(page: Page): Promise<void> {
-  await page.goto(THIS_MAC_HOME_ADDRESS, { timeout: 30_000 });
-  await homeNewBrainButton(page).click({ timeout: 30_000 });
-  await expect(page.getByTestId('create-project-dialog')).toBeVisible({ timeout: 15_000 });
 }
 
 async function writeNewDocument(page: Page, name: string, text: string): Promise<void> {
@@ -82,7 +64,7 @@ test.describe('Create-new-project smoke', () => {
     const brainName = 'MySmokeProject';
     const expectedTarget = join(parent, brainName);
 
-    const app = await launchInHome(home, parent);
+    const app = await launchWithPicks(home, parent);
     captureStderrFor(app, { home, cleanupDirs: [home] });
     const page = await waitForWindowByMode(app, 'main');
 
@@ -115,7 +97,7 @@ test.describe('Create-new-project smoke', () => {
     const subFolder = join(rootPath, 'sub');
     mkdirSync(subFolder, { recursive: true });
 
-    const app = await launchInHome(home, rootPath, subFolder);
+    const app = await launchWithPicks(home, rootPath, subFolder);
     captureStderrFor(app, { home, cleanupDirs: [home] });
     const page = await waitForWindowByMode(app, 'main');
     await openBrainOfFolder(page, rootPath);
@@ -134,45 +116,60 @@ test.describe('Create-new-project smoke', () => {
     await expect(page.getByTestId('create-submit')).toBeDisabled();
   });
 
-  test('creates the named project inside a Git repository without widening its folder', async ({
+  test('a brain made inside a Git repository keeps its files in the folder it was named for, not in the repository around it', async ({
     captureStderrFor,
   }) => {
-    const home = newHome('git-subfolder');
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-create-new-')));
     const repoRoot = join(home, 'website');
-    mkdirSync(repoRoot, { recursive: true });
+    const parent = join(repoRoot, 'notes');
+    mkdirSync(parent, { recursive: true });
     execSync('git init -q', { cwd: repoRoot });
     configureTestGitRepository(repoRoot);
-    const pickedParent = join(repoRoot, 'notes');
-    mkdirSync(pickedParent, { recursive: true });
-    const target = join(pickedParent, 'MyProj');
+    const brainFolder = join(parent, 'MyProj');
 
-    const app = await launchInHome(home, pickedParent);
+    const app = await launchDesktopInHome(
+      home,
+      desktopLaunchOptions({
+        target: TARGET,
+        args: [`--user-data-dir=${userDataDirFor(home)}`],
+        timeout: 30_000,
+        env: {
+          OK_DESKTOP_E2E_SMOKE: '1',
+          OK_DESKTOP_TEST_SCHEME_HANDLERS: 'cursor',
+          ...pickedFoldersEnv(parent),
+        },
+      }),
+    );
     captureStderrFor(app, { home, cleanupDirs: [home] });
     const page = await waitForWindowByMode(app, 'main');
 
     await showNewBrainDialog(page);
-    await page.getByTestId('create-browse').click();
-    await expect(page.getByTestId('create-location-display')).toContainText(pickedParent, {
-      timeout: 15_000,
-    });
     await typeBrainName(page, 'MyProj');
-    await expect(page.getByTestId('create-target-caption')).toContainText(target, {
+    await pickLocation(page, parent);
+    await expect(page.getByTestId('create-target-caption')).toContainText(brainFolder, {
       timeout: 15_000,
     });
-
-    const submit = page.getByTestId('create-submit');
-    await expect(submit).toBeEnabled({ timeout: 15_000 });
-    await submit.click();
+    await page.getByTestId('create-submit').click();
     await waitForLocalBrainRoute(page);
 
-    await writeNewDocument(page, 'scope-check', 'Saved in the named folder.');
+    await page
+      .getByTestId('sidebar-toolbar')
+      .getByRole('button', { name: 'New file', exact: true })
+      .click({ timeout: 30_000 });
+    const rename = page.getByRole('textbox', { name: 'Rename Untitled.md' });
+    await rename.fill('scope-check');
+    await rename.press('Enter');
+    await editorBody(page).fill('Saved in the named folder.');
+    const saved = join(brainFolder, 'scope-check.md');
     await expect
-      .poll(() => fileText(join(target, 'scope-check.md')), { timeout: 15_000 })
+      .poll(() => (existsSync(saved) ? readFileSync(saved, 'utf8') : ''), { timeout: 15_000 })
       .toContain('Saved in the named folder.');
+
     expect(existsSync(join(repoRoot, 'scope-check.md'))).toBe(false);
-    expect(existsSync(join(pickedParent, 'scope-check.md'))).toBe(false);
-    expect(existsSync(join(target, '.git'))).toBe(false);
+    expect(existsSync(join(parent, 'scope-check.md'))).toBe(false);
+    expect(existsSync(join(brainFolder, '.git'))).toBe(false);
     expect(existsSync(join(repoRoot, '.git'))).toBe(true);
+    expect(AI_TOOL_SETUP.filter((entry) => existsSync(join(brainFolder, entry)))).toEqual([]);
   });
 
   test('PRD-6649: cascade banner DOM node survives a verdict-content change of the same kind (no flicker, real Electron renderer)', async ({
@@ -186,7 +183,7 @@ test.describe('Create-new-project smoke', () => {
     const sub2 = join(proj2Root, 'sub');
     mkdirSync(sub2, { recursive: true });
 
-    const app = await launchInHome(home, proj1Root, proj2Root, sub1, sub2);
+    const app = await launchWithPicks(home, proj1Root, proj2Root, sub1, sub2);
     captureStderrFor(app, { home, cleanupDirs: [home] });
     const page = await waitForWindowByMode(app, 'main');
     await openBrainOfFolder(page, proj1Root);

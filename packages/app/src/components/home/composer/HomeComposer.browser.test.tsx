@@ -161,6 +161,34 @@ function renderComposer(
 
 const askBox = () => page.getByRole('textbox', { name: 'Ask an agent' });
 
+const markdownFile = (name: string) => new File([`# ${name}`], name, { type: 'text/markdown' });
+
+const attached = (name: string) =>
+  page.getByRole('button', { name: `Remove ${name}`, exact: true });
+
+async function dropOnAskBox(...files: readonly File[]) {
+  const dataTransfer = new DataTransfer();
+  for (const file of files) dataTransfer.items.add(file);
+  const box = askBox().element();
+  act(() => {
+    for (const type of ['dragenter', 'dragover', 'drop'])
+      box.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  for (const file of files) await expect.element(attached(file.name)).toBeVisible();
+}
+
+async function chooseBrain(from: string, to: string) {
+  await page.getByRole('button', { name: from }).click();
+  await page.getByRole('menuitemradio', { name: to }).click();
+}
+
+function askCarriedToLaunchPlan() {
+  const ask = peekHomeAsk('/acme/launch-plan/');
+  if (ask === null) return null;
+  const { prompt, fileCount, fileNames, files } = ask;
+  return { prompt, fileCount, fileNames, files: files.map(({ name }) => name) };
+}
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -751,6 +779,185 @@ describe('Home composer', () => {
     expect(peekHomeAsk()).toBeNull();
   });
 
+  test('an ask its brain did not send is back with its files each time Home opens, and goes without a file taken out of it', async () => {
+    installDesktopWithCodex();
+    const onOpen = vi.fn<(brain: HomeComposerBrain) => void>();
+    renderComposer(BRAINS, onOpen);
+    await chooseBrain('Choose a brain', 'launch-plan');
+    await dropOnAskBox(markdownFile('notes.md'), markdownFile('plan.md'));
+    await askBox().fill('Compare the notes and the plan');
+    await page.getByRole('button', { name: 'Ask Codex' }).click();
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(BRAINS[1]);
+    expect(askCarriedToLaunchPlan()).toEqual({
+      prompt: 'Compare the notes and the plan',
+      fileCount: 2,
+      fileNames: ['notes.md', 'plan.md'],
+      files: ['notes.md', 'plan.md'],
+    });
+
+    for (const _visit of ['first', 'second']) {
+      cleanup();
+      renderComposer(BRAINS, onOpen);
+      await expect.element(page.getByRole('button', { name: 'Brain: launch-plan' })).toBeVisible();
+      await expect.element(askBox()).toHaveTextContent('Compare the notes and the plan');
+      await expect.element(attached('notes.md')).toBeVisible();
+      await expect.element(attached('plan.md')).toBeVisible();
+    }
+
+    await attached('plan.md').click();
+    await expect.element(attached('plan.md')).not.toBeInTheDocument();
+    cleanup();
+    renderComposer(BRAINS, onOpen);
+    await expect.element(attached('notes.md')).toBeVisible();
+    expect(attached('plan.md').query()).toBeNull();
+    await page.getByRole('button', { name: 'Ask Codex' }).click();
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(askCarriedToLaunchPlan()).toEqual({
+      prompt: 'Compare the notes and the plan',
+      fileCount: 1,
+      fileNames: ['notes.md'],
+      files: ['notes.md'],
+    });
+  });
+
+  test('a recovered ask edited on Home keeps its words on the next visit, and asks for its files until they are attached again', async () => {
+    installDesktopWithCodex();
+    const onOpen = vi.fn<(brain: HomeComposerBrain) => void>();
+    rememberHomeAsk(
+      {
+        brainPath: '/acme/launch-plan/',
+        prompt: 'Summarize the notes',
+        agent: 'registry:codex-acp',
+        agentName: 'Codex',
+      },
+      [markdownFile('notes.md')],
+    );
+    renderComposer(BRAINS, onOpen);
+    await expect.element(attached('notes.md')).toBeVisible();
+    await askBox().click();
+    await userEvent.keyboard('{End} in three bullets');
+    await expect.element(askBox()).toHaveTextContent('Summarize the notes in three bullets');
+
+    cleanup();
+    renderComposer(BRAINS, onOpen);
+    await expect.element(page.getByRole('button', { name: 'Brain: launch-plan' })).toBeVisible();
+    await expect.element(askBox()).toHaveTextContent('Summarize the notes in three bullets');
+    expect(attached('notes.md').query()).toBeNull();
+    await page.getByRole('button', { name: 'Ask Codex' }).click();
+    expect(askCarriedToLaunchPlan()).toEqual({
+      prompt: 'Summarize the notes in three bullets',
+      fileCount: 1,
+      fileNames: ['notes.md'],
+      files: [],
+    });
+
+    cleanup();
+    renderComposer(BRAINS, onOpen);
+    await expect.element(askBox()).toHaveTextContent('Summarize the notes in three bullets');
+    expect(attached('notes.md').query()).toBeNull();
+    await dropOnAskBox(markdownFile('notes.md'));
+    await page.getByRole('button', { name: 'Ask Codex' }).click();
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(askCarriedToLaunchPlan()).toMatchObject({ fileCount: 1, files: ['notes.md'] });
+  });
+
+  test('an ask whose files a reload dropped asks for them until they are attached again, beside a file added since', async () => {
+    installDesktopWithCodex();
+    const onOpen = vi.fn<(brain: HomeComposerBrain) => void>();
+    rememberHomeAsk(
+      {
+        brainPath: '/acme/launch-plan/',
+        prompt: 'Summarize the notes again',
+        agent: 'registry:codex-acp',
+        agentName: 'Codex',
+      },
+      [],
+      ['notes.md'],
+    );
+    renderComposer(BRAINS, onOpen);
+    await expect.element(page.getByRole('button', { name: 'Brain: launch-plan' })).toBeVisible();
+    await expect.element(askBox()).toHaveTextContent('Summarize the notes again');
+    expect(page.getByRole('button', { name: /^Remove / }).elements()).toEqual([]);
+
+    await dropOnAskBox(markdownFile('plan.md'));
+    await page.getByRole('button', { name: 'Ask Codex' }).click();
+    expect(askCarriedToLaunchPlan()).toEqual({
+      prompt: 'Summarize the notes again',
+      fileCount: 2,
+      fileNames: ['plan.md', 'notes.md'],
+      files: ['plan.md'],
+    });
+
+    cleanup();
+    renderComposer(BRAINS, onOpen);
+    await expect.element(askBox()).toHaveTextContent('Summarize the notes again');
+    await expect.element(attached('plan.md')).toBeVisible();
+    await dropOnAskBox(markdownFile('notes.md'));
+    await page.getByRole('button', { name: 'Ask Codex' }).click();
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(askCarriedToLaunchPlan()).toEqual({
+      prompt: 'Summarize the notes again',
+      fileCount: 2,
+      fileNames: ['plan.md', 'notes.md'],
+      files: ['plan.md', 'notes.md'],
+    });
+  });
+
+  test('a recovered ask emptied on Home stays gone, with its files, when its brain is chosen again and on the next visit', async () => {
+    installDesktopWithCodex();
+    rememberHomeAsk(
+      {
+        brainPath: '/acme/launch-plan/',
+        prompt: 'Summarize the notes',
+        agent: 'registry:codex-acp',
+        agentName: 'Codex',
+      },
+      [markdownFile('notes.md')],
+    );
+    renderComposer(BRAINS, vi.fn());
+    await expect.element(attached('notes.md')).toBeVisible();
+    await askBox().fill('');
+    await expect.element(attached('notes.md')).not.toBeInTheDocument();
+    expect(peekHomeAsk()).toBeNull();
+
+    await chooseBrain('Brain: launch-plan', 'None');
+    await expect.element(page.getByRole('button', { name: 'Choose a brain' })).toBeVisible();
+    await expect.element(askBox()).toHaveTextContent('');
+    await chooseBrain('Choose a brain', 'launch-plan');
+    await expect.element(page.getByRole('button', { name: 'Brain: launch-plan' })).toBeVisible();
+    await expect.element(askBox()).toHaveTextContent('');
+
+    cleanup();
+    renderComposer(BRAINS, vi.fn());
+    await expect.element(page.getByRole('button', { name: 'Choose a brain' })).toBeVisible();
+    await expect.element(askBox()).toHaveTextContent('');
+    expect(attached('notes.md').query()).toBeNull();
+  });
+
+  test('files on Home are refused for an outside app, and stay, before its brain opens', async () => {
+    installDesktopWithCodex({ installedApp: 'cursor' });
+    const onOpen = vi.fn<(brain: HomeComposerBrain) => void>();
+    renderComposer(BRAINS, onOpen);
+    await chooseBrain('Choose a brain', 'launch-plan');
+    await dropOnAskBox(markdownFile('notes.md'));
+    await askBox().fill('Open the notes in Cursor');
+    await page.getByRole('button', { name: 'Choose agent' }).click();
+    await page.getByRole('menuitem', { name: 'Cursor Desktop' }).click();
+    await page.getByRole('button', { name: 'Open Cursor Desktop' }).click();
+
+    await expect
+      .element(
+        page.getByText(
+          "This agent doesn't accept attachments — remove them or choose an in-app agent.",
+        ),
+      )
+      .toBeVisible();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(peekHomeAsk()).toBeNull();
+    await expect.element(attached('notes.md')).toBeVisible();
+    await expect.element(askBox()).toHaveTextContent('Open the notes in Cursor');
+  });
+
   test('the Stable app offers the composer on Home', async () => {
     installDesktopWithCodex({ mcpLauncher: 'standard' });
     renderComposer(BRAINS, vi.fn());
@@ -849,25 +1056,13 @@ describe("Home's Ask box with no brain chosen, where Home has a terminal", () =>
     expect(launches).toHaveLength(0);
   });
 
-  function dropImageOnAskBox() {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(makeImageFile());
-    const box = askBox().element();
-    act(() => {
-      for (const type of ['dragenter', 'dragover', 'drop']) {
-        box.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
-      }
-    });
-  }
-
   test('a send the terminal CLI cannot take stays in the box: an empty prompt, then pending attachments, until they are removed', async () => {
     installDesktopWithCodex({ installedCli: 'claude' });
     const terminalLaunches = recordTerminalLaunches();
     openThisMacHome();
     await expect.element(askBox()).toBeVisible();
-    dropImageOnAskBox();
-    const attachment = page.getByRole('button', { name: `Remove ${DROP_TEST_FILE_NAME}` });
-    await expect.element(attachment).toBeVisible();
+    await dropOnAskBox(makeImageFile());
+    const attachment = attached(DROP_TEST_FILE_NAME);
     await chooseClaudeCli();
 
     await page.getByRole('button', { name: 'Ask Claude CLI' }).click();

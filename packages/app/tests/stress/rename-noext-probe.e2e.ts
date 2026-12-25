@@ -17,6 +17,8 @@ Paragraph three.
 const YDOC_REHYDRATE_BUDGET_MS = 15_000;
 const YDOC_POLL_INTERVAL_MS = 250;
 
+test.use({ workerServerEnv: { OK_TEST_PRODUCTION_SHELL: '1' } });
+
 test.describe('PROBE: sidebar rename — no-extension typed', () => {
   const ownedContentPaths: string[] = [];
 
