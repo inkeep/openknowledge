@@ -10,13 +10,20 @@ import { SLIDEV_RENDERED_CHECK, waitForSlidevRenderer } from '../slides-window.t
 import { deckWith, deviceBrain } from './device-brain.test-helper.ts';
 import { managedSlidevShell, sessionUrl } from './device-deck-slidev.test-helper.ts';
 
+declare module 'vitest' {
+  interface TaskMeta {
+    couldNotCheck?: string;
+  }
+}
+
 vi.mock('electron', () => ({ ipcMain: {} }));
 
 const INSTALL_MS = 240_000;
 const SETTLE_MS = 20_000;
 const RIG_MS = INSTALL_MS + 150_000;
+const OPENING_LINE = 'A quick guide to what goes on a pizza.';
 const DECK = deckWith(
-  '# Pizza\n\nA quick guide to what goes on a pizza.\n\nMenu i-carbon-restaurant icon\n\n---\n\n# Three pizza styles\n\n- Neapolitan\n- New York\n- Detroit',
+  `# Pizza\n\n${OPENING_LINE}\n\nMenu i-carbon-restaurant icon\n\n---\n\n# Three pizza styles\n\n- Neapolitan\n- New York\n- Detroit`,
 );
 
 async function managedRuntimeLayout(): Promise<string> {
@@ -39,7 +46,7 @@ async function managedRuntimeLayout(): Promise<string> {
 
 test('a device deck renders in a real browser through the gateway on the plugin the product installs from the shipped lockfile', {
   timeout: RIG_MS,
-}, async () => {
+}, async ({ task }) => {
   const brain = await deviceBrain({ 'decisions/index.md': DECK });
   const shell = await managedSlidevShell(brain, {
     runtimeBinDir: await managedRuntimeLayout(),
@@ -54,13 +61,14 @@ test('a device deck renders in a real browser through the gateway on the plugin 
   await expect
     .poll(() => shell.plugin.status(), { timeout: INSTALL_MS + SETTLE_MS, interval: 500 })
     .not.toEqual({ state: 'installing' });
-  expect(
-    await shell.plugin.status(),
-    inspect(
-      pluginWarnings.mock.calls.map(([fields]) => fields),
-      { depth: 4 },
-    ),
-  ).toEqual({ state: 'ready' });
+  const installed = await shell.plugin.status();
+  const warnings = inspect(
+    pluginWarnings.mock.calls.map(([fields]) => fields),
+    { depth: 4 },
+  );
+  if (installed.state === 'failed' && installed.reason === 'network')
+    task.meta.couldNotCheck = `The npm registry did not deliver the slides plugin, so no deck was rendered: ${warnings}`;
+  expect(installed, warnings).toEqual({ state: 'ready' });
 
   const leaseId = 'e'.repeat(48);
   const deck = sessionUrl(
@@ -109,8 +117,14 @@ test('a device deck renders in a real browser through the gateway on the plugin 
 
   expect(
     { outcome, refused },
-    JSON.stringify({ pageErrors, consoleErrors, failedRequests }),
+    JSON.stringify({ outcome, refused, pageErrors, consoleErrors, failedRequests }),
   ).toEqual({ outcome: { kind: 'rendered' }, refused: [] });
+  await expect
+    .poll(() => page.getByText(OPENING_LINE).isVisible(), {
+      timeout: SETTLE_MS,
+      message: `The deck mounted, but its first line of text is not visible: ${JSON.stringify({ pageErrors, consoleErrors })}`,
+    })
+    .toBe(true);
 
   expect(await main.preview({ operation: 'renew', leaseId })).toMatchObject({ ok: true });
   const css = await page.evaluate(async () => {
