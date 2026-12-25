@@ -15,6 +15,7 @@ import { DocumentPageActions } from '@/components/DocumentPageActions';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { DocumentExport } from '@/components/publish/PageExportActions';
 import { PublishSiteProvider } from '@/components/publish/PublishSite';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -126,15 +127,17 @@ function nextAnnouncement() {
 function sharePage(document: Y.Doc, labelled: boolean | 'menu') {
   return (
     <I18nProvider i18n={i18n}>
-      <PublishSiteProvider>
-        <DocumentShare
-          documentPath="launch-plan.md"
-          provider={{ document } as unknown as HocuspocusProvider}
-          labelled={labelled === true}
-        >
-          {labelled === 'menu' ? shareMenu : undefined}
-        </DocumentShare>
-      </PublishSiteProvider>
+      <TooltipProvider>
+        <PublishSiteProvider>
+          <DocumentShare
+            documentPath="launch-plan.md"
+            provider={{ document } as unknown as HocuspocusProvider}
+            labelled={labelled === true}
+          >
+            {labelled === 'menu' ? shareMenu : undefined}
+          </DocumentShare>
+        </PublishSiteProvider>
+      </TooltipProvider>
     </I18nProvider>
   );
 }

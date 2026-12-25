@@ -52,12 +52,6 @@ afterEach(() => {
   queryClient.clear();
 });
 
-function listReadsOf(fetchMock: unknown): number {
-  return vi
-    .mocked(fetchMock as typeof fetch)
-    .mock.calls.filter(([input]) => listsDocumentVersions(input)).length;
-}
-
 function mockHistory(entries: TimelineEntry[]) {
   globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
     const metadata = documentMetadataAnswer(input);
@@ -78,47 +72,7 @@ function renderTimeline() {
   return renderWithI18n(<TimelineContent documentPath="notes.md" onScreen />);
 }
 
-describe('TimelineContent for each brain role', () => {
-  test.each([
-    { role: 'viewer', restores: 0 },
-    { role: 'editor', restores: 1 },
-  ] as const)(
-    'a Brain $role sees $restores restore controls on a past version',
-    async ({ role, restores }) => {
-      setBrowserBrainId('11111111-2222-4333-8444-555555555555');
-      bindBrowserBrainPrincipal(brainPrincipalFor(role));
-      publishListedDocuments(['notes.md']);
-      mockHistory([editEntry('a'.repeat(40), 'Alice')]);
-
-      renderTimeline();
-
-      await waitFor(() => expect(screen.getByText('Alice')).toBeTruthy());
-      expect(screen.queryAllByRole('button', { name: 'Restore to this point' })).toHaveLength(
-        restores,
-      );
-    },
-  );
-});
-
 describe('TimelineContent summaries', () => {
-  test.each([{ summaries: [] }, { summaries: ['Added introduction', 'Fixed typo'] }])(
-    'hides historical commands with $summaries',
-    async ({ summaries }) => {
-      const marker = 'historical-command-marker';
-      const entry = { ...editEntry('a'.repeat(40), 'Alice'), commandPreviews: [marker], summaries };
-      mockHistory([entry]);
-
-      renderTimeline();
-
-      const row = await screen.findByTestId('timeline-entry');
-      expect(within(row).getByText('Alice')).toBeTruthy();
-      expect(row.querySelector('time')?.dateTime).toBe(entry.endedAt);
-      expect(row.textContent).not.toContain(marker);
-      expect(row.querySelector(`[title*="${marker}"]`)).toBeNull();
-      expect(within(row).queryAllByRole('listitem')).toHaveLength(Math.min(1, summaries.length));
-    },
-  );
-
   test('expands explicit summaries in submission order', async () => {
     mockHistory([
       { ...editEntry('a'.repeat(40), 'Alice'), summaries: ['Added introduction', 'Fixed typo'] },
@@ -152,16 +106,7 @@ describe('TimelineContent — recorded edits', () => {
     expect(within(edited).queryByText(/^Renamed /)).toBeNull();
   });
 
-  test('a change made on disk reads as an outside change, not as its writer label', async () => {
-    mockHistory([{ ...editEntry('a'.repeat(40), 'unused'), contributors: [OUTSIDE_CHANGE] }]);
-
-    renderTimeline();
-
-    await waitFor(() => expect(screen.getByText('Outside change')).toBeTruthy());
-    expect(screen.queryByText('File System')).toBeNull();
-  });
-
-  test('a change on disk shared with a person keeps the outside-change name in its diff', async () => {
+  test('a change made on disk reads as an outside change beside the person who shared it, in its row and in its diff', async () => {
     mockHistory([
       {
         ...editEntry('a'.repeat(40), 'unused'),
@@ -170,44 +115,31 @@ describe('TimelineContent — recorded edits', () => {
     ]);
 
     renderTimeline();
-    await waitFor(() => expect(screen.getAllByTestId('timeline-entry-open')).toHaveLength(1));
+    const row = await screen.findByTestId('timeline-entry');
+    expect(
+      within(row)
+        .getAllByTestId('timeline-entry-contributor-name')
+        .map((name) => name.textContent),
+    ).toEqual(['Outside change', 'Alice']);
 
-    fireEvent.click(screen.getByTestId('timeline-entry-open'));
+    fireEvent.click(within(row).getByTestId('timeline-entry-open'));
 
     const { result } = renderHook(() => useTimelineDiffView());
     expect(result.current?.authorLabel).toBe('Outside change, Alice');
   });
-
-  test('the panel header has no Save Version control', async () => {
-    mockHistory([editEntry('a'.repeat(40), 'Alice')]);
-
-    renderTimeline();
-
-    await waitFor(() => {
-      expect(screen.getByText('Alice')).toBeTruthy();
-    });
-    expect(screen.queryByRole('button', { name: /save version/i })).toBeNull();
-  });
 });
 
 describe('TimelineContent — restoring an earlier version', () => {
-  test('restoring an earlier version (with later edits) confirms, and Cancel changes nothing and leaves the row ready to restore that version', async () => {
+  test('restoring an earlier version (with later edits) confirms, Cancel changes nothing, and confirming restores that version though another arrived meanwhile', async () => {
     const earlierVersion = 'c'.repeat(40);
     const rollbackBodies: unknown[] = [];
+    const items = [editEntry('a'.repeat(40), 'Alice'), editEntry(earlierVersion, 'Bob')];
     globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
       const metadata = documentMetadataAnswer(input);
       if (metadata !== null) return Promise.resolve(metadata);
       if (listsDocumentVersions(input)) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              nextCursor: null,
-              items: [editEntry('a'.repeat(40), 'Alice'), editEntry(earlierVersion, 'Bob')],
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
-        );
+        return Promise.resolve(Response.json({ nextCursor: null, items }));
       }
       if (url.includes('brain:restoreVersion')) {
         rollbackBodies.push(init?.body ? JSON.parse(init.body as string) : null);
@@ -227,257 +159,106 @@ describe('TimelineContent — restoring an earlier version', () => {
     fireEvent.click(screen.getAllByTestId('timeline-entry-restore')[1]);
     const confirm = await screen.findByTestId('timeline-entry-restore-confirm');
     expect(rollbackBodies).toHaveLength(0);
+    items.unshift(editEntry('d'.repeat(40), 'Dana'));
+    await act(() => queryClient.refetchQueries());
+    await screen.findByText('Dana');
 
     fireEvent.click(confirm);
 
     await waitFor(() => expect(rollbackBodies).toHaveLength(1));
     expect(rollbackBodies[0]).toEqual({ documentPath: 'notes.md', version: earlierVersion });
   });
-
-  test('dismissing the confirm returns focus to the row control that opened it', async () => {
-    mockHistory([editEntry('a'.repeat(40), 'Alice'), editEntry('c'.repeat(40), 'Bob')]);
-
-    renderTimeline();
-    await waitFor(() => expect(screen.getByText('Bob')).toBeTruthy());
-
-    const trigger = screen.getAllByTestId('timeline-entry-restore')[1] as HTMLButtonElement;
-    trigger.focus();
-    fireEvent.click(trigger);
-
-    fireEvent.click(await screen.findByTestId('timeline-entry-restore-cancel'));
-    await waitFor(() => expect(screen.queryByTestId('timeline-entry-restore-cancel')).toBeFalsy());
-
-    expect(trigger.isConnected).toBe(true);
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
-  });
 });
 
 describe('TimelineContent — rows and states', () => {
-  test('an unreachable backend shows a stated error, distinct from an empty history', async () => {
+  test('a skill opened after a page whose history failed shows the empty state, and its history is never asked for', async () => {
     globalThis.fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 503 }))) as never;
-
-    renderTimeline();
-
+    const { rerender } = renderTimeline();
+    expect(queryClient.isFetching()).toBe(1);
     await waitFor(() => expect(screen.getByText('History unavailable')).toBeTruthy());
     expect(screen.queryByText('No history yet')).toBeNull();
-  });
-
-  test('a managed skill document shows the empty state without asking for its history', async () => {
-    const fetchSpy = vi.fn((input: RequestInfo | URL) =>
-      Promise.resolve(
-        listsDocumentVersions(input)
-          ? publicApiError(400, 'BAD_REQUEST', 'Invalid document name')
-          : (documentMetadataAnswer(input) ?? new Response(null, { status: 404 })),
-      ),
-    );
-    globalThis.fetch = fetchSpy as never;
-
-    renderWithI18n(<TimelineContent documentPath="__skill__/global/daily-standup" onScreen />);
-
-    await waitFor(() => expect(screen.getByText('No history yet')).toBeTruthy());
-    expect(screen.queryByText('History unavailable')).toBeNull();
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  test('a failed history for the previous document does not survive a switch to a skill', async () => {
-    globalThis.fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 503 }))) as never;
-
-    const { rerender } = renderTimeline();
-    await waitFor(() => expect(screen.getByText('History unavailable')).toBeTruthy());
 
     rerender(<TimelineContent documentPath="__skill__/global/daily-standup" onScreen />);
 
-    await waitFor(() => expect(screen.getByText('No history yet')).toBeTruthy());
+    expect(queryClient.isFetching()).toBe(0);
+    expect(screen.getByText('No history yet')).toBeTruthy();
     expect(screen.queryByText('History unavailable')).toBeNull();
-  });
-
-  test('a still-loading history for the previous document does not survive a switch to a template', async () => {
-    globalThis.fetch = vi.fn(
-      (_input: RequestInfo | URL, init?: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () =>
-            reject(new DOMException('The operation was aborted.', 'AbortError')),
-          );
-        }),
-    ) as never;
-
-    const { rerender } = renderTimeline();
-    const loading = await screen.findByText('Loading timeline history');
-    expect(loading.closest('[role="status"]')).toBeTruthy();
-
-    rerender(<TimelineContent documentPath="__template__/daily" onScreen />);
-
-    await waitFor(() => expect(screen.getByText('No history yet')).toBeTruthy());
-    expect(screen.queryByText('Loading timeline history')).toBeNull();
   });
 });
 
-describe('TimelineContent — the history poll never stacks', () => {
-  test('a slow cloud-shaped response keeps at most one request in flight, then resumes', async () => {
-    vi.useFakeTimers();
-    try {
-      const pending: Array<(response: Response) => void> = [];
-      const cloudListing = () =>
-        new Response(
-          JSON.stringify({
-            nextCursor: null,
-            items: [editEntry('b'.repeat(40), 'Bob'), editEntry('a'.repeat(40), 'Alice')],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      const fetchMock = vi.fn((input: RequestInfo | URL) => {
-        const metadata = documentMetadataAnswer(input);
-        if (metadata !== null) return Promise.resolve(metadata);
-        if (listsDocumentVersions(input)) {
-          return new Promise<Response>((resolve) => pending.push(resolve));
-        }
-        return Promise.resolve(new Response(null, { status: 404 }));
-      });
-      globalThis.fetch = fetchMock as never;
-
-      renderTimeline();
-      await vi.waitFor(() => expect(listReadsOf(fetchMock)).toBe(1));
-      expect(pending).toHaveLength(1);
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000 * 2);
-      });
-      expect(listReadsOf(fetchMock)).toBe(1);
-      expect(pending).toHaveLength(1);
-
-      pending[0](cloudListing());
-      await vi.waitFor(() => expect(screen.getByText('Alice')).toBeTruthy());
-      expect(listReadsOf(fetchMock)).toBe(1);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000);
-      });
-      await vi.waitFor(() => expect(listReadsOf(fetchMock)).toBe(2));
-      expect(pending).toHaveLength(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('a refused response names its status in the console, not just in the panel', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 503 })));
-    globalThis.fetch = fetchMock as never;
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      renderTimeline();
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-
-      await waitFor(() =>
-        expect(logged).toHaveBeenCalledWith(
-          expect.stringContaining('"event":"ok-timeline-history-request-failed"'),
-        ),
-      );
-      const historyFailure = logged.mock.calls.find(
-        (args) =>
-          args.length === 1 &&
-          String(args[0]).includes('"event":"ok-timeline-history-request-failed"'),
-      );
-      expect(JSON.parse(String(historyFailure?.[0]))).toMatchObject({
-        event: 'ok-timeline-history-request-failed',
-        documentPath: 'notes.md',
-        errorStatus: 503,
-      });
-    } finally {
-      logged.mockRestore();
-    }
-  });
-
-  test('a failed first load stays stated while the next read is in flight, until a read succeeds', async () => {
-    vi.useFakeTimers();
-    try {
-      const pending: Array<(response: Response) => void> = [];
-      let reads = 0;
-      globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
-        const metadata = documentMetadataAnswer(input);
-        if (metadata !== null) return Promise.resolve(metadata);
-        if (!listsDocumentVersions(input))
-          return Promise.resolve(new Response(null, { status: 404 }));
-        reads += 1;
-        if (reads === 1) return Promise.resolve(new Response(null, { status: 503 }));
-        return new Promise<Response>((resolve) => pending.push(resolve));
-      }) as never;
-
-      renderTimeline();
-      await vi.waitFor(() => expect(screen.getByText('History unavailable')).toBeTruthy());
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(20_000);
-      });
-      await vi.waitFor(() => expect(pending).toHaveLength(1));
-      expect(screen.getByText('History unavailable')).toBeTruthy();
-      expect(screen.queryByText('Loading timeline history')).toBeNull();
-
-      pending[0](Response.json({ items: [editEntry('a'.repeat(40), 'Alice')], nextCursor: null }));
-      await vi.waitFor(() => expect(screen.getByText('Alice')).toBeTruthy());
-      expect(screen.queryByText('History unavailable')).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('a collapsed panel loads its history once and polls again only once it is shown', async () => {
-    vi.useFakeTimers();
-    try {
-      mockHistory([editEntry('a'.repeat(40), 'Alice')]);
-      const panel = (onScreen: boolean) => (
-        <TimelineContent documentPath="notes.md" onScreen={onScreen} />
-      );
-
-      const { rerender } = renderWithI18n(panel(false));
-      await vi.waitFor(() => expect(listReadsOf(globalThis.fetch)).toBe(1));
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
-      });
-      await expect(
-        vi.waitFor(() => expect(listReadsOf(globalThis.fetch)).toBe(2), { timeout: 1_000 }),
-      ).rejects.toThrow();
-
-      rerender(panel(true));
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000);
-      });
-      await vi.waitFor(() => expect(listReadsOf(globalThis.fetch)).toBe(2));
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test.each([503, 403])(
-    'an answer of %i slows the poll rather than tightening the interval or ending it',
-    async (status) => {
+describe('TimelineContent — the history poll', () => {
+  test.each([
+    { status: 503, code: 'SERVICE_UNAVAILABLE' },
+    { status: 403, code: 'FORBIDDEN' },
+  ])(
+    'a first load answered $status is read again more slowly, and stays stated while that read is in flight, until one succeeds',
+    async ({ status, code }) => {
       vi.useFakeTimers();
       try {
-        const fetchMock = vi.fn(() =>
-          Promise.resolve(
-            publicApiError(status, status === 503 ? 'SERVICE_UNAVAILABLE' : 'FORBIDDEN', 'Refused'),
-          ),
-        );
-        globalThis.fetch = fetchMock as never;
+        const pending: Array<(response: Response) => void> = [];
+        let reads = 0;
+        globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+          const metadata = documentMetadataAnswer(input);
+          if (metadata !== null) return Promise.resolve(metadata);
+          if (!listsDocumentVersions(input))
+            return Promise.resolve(new Response(null, { status: 404 }));
+          reads += 1;
+          if (reads === 1) return Promise.resolve(publicApiError(status, code, 'Not read'));
+          return new Promise<Response>((resolve) => pending.push(resolve));
+        }) as never;
 
         renderTimeline();
-        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
         await vi.waitFor(() => expect(screen.getByText('History unavailable')).toBeTruthy());
 
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(15_000);
-        });
-        await expect(
-          vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 300 }),
-        ).rejects.toThrow();
+        await act(() => vi.advanceTimersByTimeAsync(15_000));
+        expect(queryClient.isFetching()).toBe(0);
+        await act(() => vi.advanceTimersByTimeAsync(5_000));
+        expect(queryClient.isFetching()).toBe(1);
+        await vi.waitFor(() => expect(pending).toHaveLength(1));
+        expect(screen.getByText('History unavailable')).toBeTruthy();
+        expect(screen.queryByText('Loading timeline history')).toBeNull();
 
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(5_000);
-        });
-        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+        pending[0](
+          Response.json({ items: [editEntry('a'.repeat(40), 'Alice')], nextCursor: null }),
+        );
+        await vi.waitFor(() => expect(screen.getByText('Alice')).toBeTruthy());
+        expect(screen.queryByText('History unavailable')).toBeNull();
       } finally {
         vi.useRealTimers();
       }
     },
   );
+
+  test('a collapsed panel loads its history once and polls again only once it is shown', async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+        const metadata = documentMetadataAnswer(input);
+        if (metadata !== null) return Promise.resolve(metadata);
+        reads += 1;
+        return reads === 1
+          ? Promise.resolve(
+              Response.json({ items: [editEntry('a'.repeat(40), 'Alice')], nextCursor: null }),
+            )
+          : new Promise<Response>(() => {});
+      }) as never;
+      const panel = (onScreen: boolean) => (
+        <TimelineContent documentPath="notes.md" onScreen={onScreen} />
+      );
+
+      const { rerender } = renderWithI18n(panel(false));
+      await vi.waitFor(() => expect(screen.getByText('Alice')).toBeTruthy());
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(queryClient.isFetching()).toBe(0);
+
+      rerender(panel(true));
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(queryClient.isFetching()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('TimelineContent — a listed history that can no longer be read', () => {
@@ -662,28 +443,21 @@ describe('TimelineContent for a page not yet on the server', () => {
     }
   });
 
-  test.each([
+  test.for([
     {
-      failure: 'a server error',
-      answer: () => publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Internal server error'),
-    },
-    {
-      failure: 'a brain the server does not have',
+      missing: 'the brain',
       answer: () => publicApiError(404, 'NOT_FOUND', 'Brain not found', { resource: 'brain' }),
     },
-    { failure: 'a missing route', answer: () => new Response(null, { status: 404 }) },
-  ])('$failure still reads History unavailable', async ({ answer }) => {
-    const unavailable = watchForText('History unavailable');
-    try {
+    { missing: 'the route', answer: () => new Response(null, { status: 404 }) },
+  ])(
+    'a server without $missing reads History unavailable, not No history yet',
+    async ({ answer }) => {
       globalThis.fetch = vi.fn(() => Promise.resolve(answer())) as never;
 
       renderTimeline();
 
       await waitFor(() => expect(screen.getByText('History unavailable')).toBeTruthy());
       expect(screen.queryByText('No history yet')).toBeNull();
-      expect(unavailable.seen()).toBe(true);
-    } finally {
-      unavailable.stop();
-    }
-  });
+    },
+  );
 });

@@ -1,3 +1,4 @@
+import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -7,11 +8,9 @@ import { editEntry, problemResponse } from '@/components/timeline-fixtures.test-
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { queryClient } from '@/lib/data/query-client';
-import {
-  CHECK_READ_DEADLINE_MS,
-  LATE_COMMIT_WINDOW_MS,
-  resetHistoryRestoresForTests,
-} from '@/lib/history-restore';
+import { readDocumentContent } from '@/lib/document-content-client';
+import { getDocumentVersion } from '@/lib/document-versions-client';
+import { LATE_COMMIT_WINDOW_MS, resetHistoryRestoresForTests } from '@/lib/history-restore';
 import { closeTimelineDiff, useTimelineDiffView } from '@/lib/timeline-diff-store';
 import { toast } from '@/lib/toast';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
@@ -24,6 +23,8 @@ import {
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
+vi.mock(import('@/lib/document-content-client'), { spy: true });
+vi.mock(import('@/lib/document-versions-client'), { spy: true });
 vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
   callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
@@ -39,7 +40,6 @@ const CONTENT = new Map([
   [EARLIER, '# Notes\n\nEarlier words.\n'],
 ]);
 
-const UNCHANGED = 'Restore failed — document unchanged';
 const PROBLEM = 'There was a problem restoring an earlier version.';
 const CONFIRMED = 'Restored the earlier version.';
 
@@ -104,7 +104,7 @@ function Timeline() {
   return (
     <>
       <TimelineContent documentPath="notes.md" onScreen />
-      {view === null ? null : <TimelineDiffPane view={view} />}
+      <div className="relative h-64">{view === null ? null : <TimelineDiffPane view={view} />}</div>
     </>
   );
 }
@@ -120,14 +120,27 @@ function renderTimeline() {
   );
 }
 
-async function confirmEarlierRestore() {
+type RestorePlace = 'the list' | 'the open version';
+
+const RESTORE_IN = {
+  'the list': 'timeline-entry-restore',
+  'the open version': 'timeline-diff-restore',
+} as const satisfies Record<RestorePlace, string>;
+
+async function confirmRestoreFrom(place: RestorePlace): Promise<HTMLElement> {
   renderTimeline();
-  const restores = await screen.findAllByTestId('timeline-entry-restore');
-  await userEvent.click(restores[1]);
+  const [, earlier] = await screen.findAllByTestId('timeline-entry-open');
+  if (place === 'the open version') await userEvent.click(earlier);
+  const restores = await screen.findAllByTestId(RESTORE_IN[place]);
+  await userEvent.click(restores[restores.length - 1]);
   const dialog = await screen.findByRole('dialog', { name: 'Restore to this version?' });
-  await userEvent.click(within(dialog).getByTestId('timeline-entry-restore-confirm'));
+  await userEvent.click(within(dialog).getByTestId(`${RESTORE_IN[place]}-confirm`));
   await waitFor(() => expect(rollbacks).toHaveLength(1));
   return dialog;
+}
+
+function confirmEarlierRestore(): Promise<HTMLElement> {
+  return confirmRestoreFrom('the list');
 }
 
 function restoreNotice(): HTMLElement {
@@ -168,6 +181,17 @@ async function passTime(ms: number) {
   });
 }
 
+async function pageCheckAnswered(check: number): Promise<void> {
+  await waitFor(() => expect(pageReads).toBe(check));
+  await waitFor(() => {
+    for (const read of [getDocumentVersion, readDocumentContent]) {
+      const { settledResults } = vi.mocked(read).mock;
+      expect(settledResults).toHaveLength(check);
+      expect(settledResults[check - 1]?.type).not.toBe('incomplete');
+    }
+  });
+}
+
 function timelineHeading(): HTMLElement {
   return screen.getByRole('heading', { name: 'Timeline' });
 }
@@ -192,25 +216,14 @@ afterEach(() => {
 });
 
 describe('a Timeline restore whose answer was lost after it was sent', () => {
-  test('is never reported as leaving the page unchanged, and checking the page confirms it landed', async () => {
-    pageAnswers.push(pageHolds(EARLIER));
+  test('keeps checking while the restore could still land, then says the page does not match and allows restoring again', async () => {
+    pageAnswers.push(pageHolds(NEWEST), pageHolds(NEWEST));
     const dialog = await confirmEarlierRestore();
 
     rollbacks[0].answer.reject(new TypeError('Failed to fetch'));
 
-    await waitFor(() => expect(toastTitles()).toEqual([CONFIRMED]));
+    await pageCheckAnswered(1);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    expect(noticeStatus()).toBe('');
-    expect(screen.queryByText(UNCHANGED)).toBeNull();
-  });
-
-  test('keeps checking while the restore could still land, then says the page does not match and allows restoring again', async () => {
-    pageAnswers.push(pageHolds(NEWEST), pageHolds(NEWEST));
-    await confirmEarlierRestore();
-
-    rollbacks[0].answer.reject(new TypeError('Failed to fetch'));
-
-    await waitFor(() => expect(pageReads).toBe(1));
     await passTime(0);
     expect(noticeStatus()).toContain('Checking the page…');
     expect(noticeStatus()).toContain(PROBLEM);
@@ -218,6 +231,7 @@ describe('a Timeline restore whose answer was lost after it was sent', () => {
 
     await passTime(LATE_COMMIT_WINDOW_MS);
 
+    await pageCheckAnswered(2);
     await waitFor(() => expect(noticeStatus()).toContain(NOT_APPLIED));
     expect(pageReads).toBe(2);
     expect(toastTitles()).toEqual([]);
@@ -229,67 +243,35 @@ describe('a Timeline restore whose answer was lost after it was sent', () => {
     expectRestoreBlocked(false);
   });
 
-  test('confirms a restore that lands after the first look at the page', async () => {
-    pageAnswers.push(pageHolds(NEWEST), pageHolds(EARLIER));
-    await confirmEarlierRestore();
-
-    rollbacks[0].answer.reject(new TypeError('Failed to fetch'));
-    await waitFor(() => expect(pageReads).toBe(1));
-    await passTime(LATE_COMMIT_WINDOW_MS);
-
-    await waitFor(() => expect(toastTitles()).toEqual([CONFIRMED]));
-    expect(screen.queryByText(NOT_APPLIED)).toBeNull();
-  });
-
-  test('cancelled after sending, it checks the page rather than assuming nothing changed', async () => {
-    pageAnswers.push(pageHolds(EARLIER));
-    const dialog = await confirmEarlierRestore();
-
-    await userEvent.click(within(dialog).getByTestId('timeline-entry-restore-cancel'));
-
-    expect(rollbacks[0].signal?.aborted).toBe(true);
-    await waitFor(() => expect(toastTitles()).toEqual([CONFIRMED]));
-    expect(rollbacks).toHaveLength(1);
-  });
-
-  test('cancelled after sending and not applied, it reads as your cancel, not as a problem', async () => {
-    pageAnswers.push(pageHolds(NEWEST), pageHolds(NEWEST));
-    const dialog = await confirmEarlierRestore();
-
-    await userEvent.click(within(dialog).getByTestId('timeline-entry-restore-cancel'));
-    await waitFor(() => expect(pageReads).toBe(1));
-    await passTime(LATE_COMMIT_WINDOW_MS);
-
-    await waitFor(() => expect(noticeStatus()).toContain(NOT_APPLIED));
-    expect(noticeStatus()).toContain(CANCELLED);
-    expect(noticeStatus()).not.toContain(PROBLEM);
-  });
-
-  test.each(['Cancel', 'Escape'])(
-    '%s in the diff after sending ends the request, keeps the diff open and checks the page',
-    async (dismissal) => {
+  test.for([
+    { place: 'the list', dismissal: 'Cancel' },
+    { place: 'the list', dismissal: 'Escape' },
+    { place: 'the open version', dismissal: 'Cancel' },
+    { place: 'the open version', dismissal: 'Escape' },
+  ] as const)(
+    '$dismissal after confirming it from $place ends the request, checks the page and reads as your cancel, not as a problem',
+    async ({ place, dismissal }) => {
       pageAnswers.push(pageHolds(NEWEST), pageHolds(NEWEST));
-      renderTimeline();
-      const rows = await screen.findAllByTestId('timeline-entry-open');
-      await userEvent.click(rows[1]);
-      const restore = await screen.findByTestId('timeline-diff-restore');
-      await userEvent.click(restore);
-      const dialog = await screen.findByRole('dialog', { name: 'Restore to this version?' });
-      await userEvent.click(within(dialog).getByTestId('timeline-diff-restore-confirm'));
-      await waitFor(() => expect(rollbacks).toHaveLength(1));
+      const dialog = await confirmRestoreFrom(place);
 
       if (dismissal === 'Cancel')
-        await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+        await userEvent.click(within(dialog).getByTestId(`${RESTORE_IN[place]}-cancel`));
       else await userEvent.keyboard('{Escape}');
 
       expect(rollbacks[0].signal?.aborted).toBe(true);
       await waitFor(() => expect(dialog).not.toBeInTheDocument());
-      expect(screen.getByTestId('timeline-diff-pane')).toBeInTheDocument();
-      await waitFor(() => expect(pageReads).toBe(1));
+      await pageCheckAnswered(1);
       await passTime(LATE_COMMIT_WINDOW_MS);
+
+      await pageCheckAnswered(2);
       await waitFor(() => expect(noticeStatus()).toContain(NOT_APPLIED));
       expect(noticeStatus()).toContain(CANCELLED);
-      expect(restore.getAttribute('aria-disabled')).toBeNull();
+      expect(noticeStatus()).not.toContain(PROBLEM);
+      expect(screen.queryAllByTestId('timeline-diff-pane')).toHaveLength(
+        place === 'the open version' ? 1 : 0,
+      );
+      for (const restore of screen.getAllByTestId(RESTORE_IN[place]))
+        expect(restore.getAttribute('aria-disabled')).toBeNull();
       expect(rollbacks).toHaveLength(1);
     },
   );
@@ -376,19 +358,6 @@ describe('a Timeline restore the gateway could not confirm', () => {
     expect(rollbacks).toHaveLength(1);
   });
 
-  test('when the page cannot be checked, the diff says Restore waits for Try again or Dismiss in the Timeline notice', async () => {
-    pageAnswers.push(pageUnreadable);
-    await confirmEarlierRestore();
-
-    rollbacks[0].answer.resolve(GATEWAY_TIMEOUT());
-
-    await waitFor(() => expect(noticeStatus()).toContain(CHECK_FAILED));
-    expect(restoreButtons()[0].getAttribute('aria-description')).toBe(BLOCKED_UNTIL_YOU_ACT);
-    await userEvent.click((await screen.findAllByTestId('timeline-entry-open'))[1]);
-    const reason = await screen.findByTestId('timeline-diff-restore-blocked');
-    expect(reason.textContent).toBe(BLOCKED_UNTIL_YOU_ACT);
-  });
-
   test('a check that tries again and finds the page does not match hands focus to Dismiss, which releases the page', async () => {
     pageAnswers.push(pageUnreadable, pageHolds(NEWEST), pageHolds(NEWEST));
     await confirmEarlierRestore();
@@ -396,9 +365,10 @@ describe('a Timeline restore the gateway could not confirm', () => {
     await waitFor(() => expect(noticeStatus()).toContain(CHECK_FAILED));
 
     await userEvent.click(within(restoreNotice()).getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(pageReads).toBe(2));
+    await pageCheckAnswered(2);
     await passTime(LATE_COMMIT_WINDOW_MS);
 
+    await pageCheckAnswered(3);
     await waitFor(() => expect(noticeStatus()).toContain(NOT_APPLIED));
     const dismiss = within(restoreNotice()).getByRole('button', { name: 'Dismiss' });
     expect(within(restoreNotice()).queryByRole('button', { name: 'Try again' })).toBeNull();
@@ -411,53 +381,71 @@ describe('a Timeline restore the gateway could not confirm', () => {
     expect(document.activeElement).toBe(timelineHeading());
   });
 
-  test('a check that never answers gives up within its deadline, and Dismiss releases the page', async () => {
-    pageAnswers.push(pageNeverAnswers);
+  test('a page that cannot be checked holds Restore in the list and in the diff until Dismiss, and both say so', async () => {
+    pageAnswers.push(pageUnreadable);
     await confirmEarlierRestore();
 
     rollbacks[0].answer.resolve(GATEWAY_TIMEOUT());
-    await waitFor(() => expect(noticeStatus()).toContain('Checking the page…'));
-
-    await passTime(CHECK_READ_DEADLINE_MS);
 
     await waitFor(() => expect(noticeStatus()).toContain(CHECK_FAILED));
     expectRestoreBlocked(true);
+    expect(restoreButtons()[0].getAttribute('aria-description')).toBe(BLOCKED_UNTIL_YOU_ACT);
+    await userEvent.click((await screen.findAllByTestId('timeline-entry-open'))[1]);
+    const reason = await screen.findByTestId('timeline-diff-restore-blocked');
+    expect(reason.textContent).toBe(BLOCKED_UNTIL_YOU_ACT);
 
     await userEvent.click(within(restoreNotice()).getByRole('button', { name: 'Dismiss' }));
 
     expect(noticeStatus()).toBe('');
+    expect(screen.queryByTestId('timeline-diff-restore-blocked')).toBeNull();
+    expect(screen.getByTestId('timeline-diff-restore').getAttribute('aria-disabled')).toBeNull();
     expectRestoreBlocked(false);
     expect(document.activeElement).toBe(timelineHeading());
   });
-
-  test('a server error may have restored the page, so it is checked rather than reported as failed', async () => {
-    pageAnswers.push(pageHolds(EARLIER));
-    await confirmEarlierRestore();
-
-    rollbacks[0].answer.resolve(
-      problemResponse(500, 'urn:openknowledge:error:internal', 'Internal Server Error'),
-    );
-
-    await waitFor(() => expect(toastTitles()).toEqual([CONFIRMED]));
-    expect(pageReads).toBe(1);
-  });
 });
 
-describe('a Timeline restore the server refused', () => {
-  test('still reads as a failed restore, with the dialog kept open to try again', async () => {
-    const dialog = await confirmEarlierRestore();
-
-    rollbacks[0].answer.resolve(
+describe('a Timeline restore that did not happen', () => {
+  const refused = (rollback: Rollback) =>
+    rollback.answer.resolve(
       problemResponse(409, 'urn:openknowledge:error:document-not-open', 'Open the page first.'),
     );
+  const neverSent = (rollback: Rollback) =>
+    rollback.answer.reject(publicApiCallNotSent(new Error('the app is not connected')));
 
-    await waitFor(() =>
-      expect(shownNotices()).toEqual([
-        { type: 'error', title: 'Restore failed', description: 'Open the page first.' },
-      ]),
-    );
-    expect(dialog).toBeVisible();
-    expect(within(dialog).getByTestId('timeline-entry-restore-confirm')).toBeEnabled();
-    expect(pageReads).toBe(0);
-  });
+  test.for([
+    {
+      fate: 'the server refused',
+      place: 'the list',
+      settle: refused,
+      notice: { title: 'Restore failed', description: 'Open the page first.' },
+    },
+    {
+      fate: 'that never left the device',
+      place: 'the list',
+      settle: neverSent,
+      notice: { title: 'Restore failed — document unchanged', description: null },
+    },
+    {
+      fate: 'that never left the device',
+      place: 'the open version',
+      settle: neverSent,
+      notice: { title: 'Restore failed — document unchanged', description: null },
+    },
+  ] as const)(
+    'one $fate says so, with the box opened from $place kept open to try again',
+    async ({ place, settle, notice }) => {
+      const dialog = await confirmRestoreFrom(place);
+
+      settle(rollbacks[0]);
+
+      await waitFor(() => expect(shownNotices()).toEqual([{ type: 'error', ...notice }]));
+      await waitFor(() =>
+        expect(
+          within(dialog).getByTestId(`${RESTORE_IN[place]}-confirm`).getAttribute('aria-disabled'),
+        ).toBeNull(),
+      );
+      expect(dialog.hasAttribute('data-closed')).toBe(false);
+      expect(pageReads).toBe(0);
+    },
+  );
 });

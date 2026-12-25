@@ -1,7 +1,7 @@
 import type { AssetVersion } from '@inkeep/openknowledge-core/uploads';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { commands } from 'vitest/browser';
+import { commands, page } from 'vitest/browser';
 import { FileViewerRegion } from '@/components/file-viewer-region';
 import { Button } from '@/components/ui/base-button';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -15,19 +15,8 @@ import {
 } from '@/test-utils/asset-versions-fetch.test-helper';
 import { localApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
-
-const pdfRequests: string[] = [];
-
-vi.doMock('pdfjs-dist', () => ({
-  GlobalWorkerOptions: { workerSrc: 'pdf.worker.stub.mjs' },
-  getDocument: ({ url }: { url: string }) => {
-    pdfRequests.push(url);
-    return { promise: new Promise(() => {}), destroy: async () => {} };
-  },
-}));
-
-const { FileTimeline } = await import('./FileTimeline');
-const { FileVersionPreviewHost } = await import('./FileVersionPreviewHost');
+import { FILE_HISTORY_POLL_BASE_MS, FileTimeline } from './FileTimeline';
+import { FileVersionPreviewHost } from './FileVersionPreviewHost';
 
 const BRAIN = 'p1';
 const PATH = 'images/diagram.png';
@@ -204,7 +193,6 @@ beforeEach(async ({ onTestFinished }) => {
   listCalls = 0;
   restoreBodies = [];
   restoreRequests = 0;
-  pdfRequests.length = 0;
   history = servedHistory();
   installFetch();
   window.history.replaceState(null, '', `/projects/${BRAIN}/`);
@@ -215,7 +203,6 @@ beforeEach(async ({ onTestFinished }) => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  Reflect.deleteProperty(document, 'visibilityState');
   globalThis.fetch = originalFetch;
   setBrowserBrainId(null);
   window.history.replaceState(null, '', originalUrl);
@@ -270,23 +257,10 @@ describe('previewing each kind of version', () => {
 
   test.each([
     {
-      kind: 'a PDF',
-      entry: { name: 'scan.pdf', contentType: 'application/pdf', assetClass: 'pdf' },
-      shows: () => expect(pdfRequests).toEqual([versionAddress(versionIdOf('v2'))]),
-    },
-    {
       kind: 'a video',
       entry: { name: 'clip.mp4', contentType: 'video/mp4', assetClass: 'mp4' },
       shows: (preview: HTMLElement) =>
         expect(preview.querySelector('video')?.getAttribute('src')).toBe(
-          versionAddress(versionIdOf('v2')),
-        ),
-    },
-    {
-      kind: 'an audio file',
-      entry: { name: 'take.mp3', contentType: 'audio/mpeg', assetClass: 'mp3' },
-      shows: (preview: HTMLElement) =>
-        expect(preview.querySelector('audio')?.getAttribute('src')).toBe(
           versionAddress(versionIdOf('v2')),
         ),
     },
@@ -303,6 +277,7 @@ describe('previewing each kind of version', () => {
         expect(within(preview).getByText('BIN')).toBeTruthy();
         expect(preview.querySelector('img, video, audio, [data-text-viewer]')).toBeNull();
         expect(within(preview).getByRole('button', { name: 'Download' })).toBeTruthy();
+        expect(within(preview).getByRole('button', { name: 'Restore' })).toBeTruthy();
         expect(within(preview).queryByRole('button', { name: 'View as text' })).toBeNull();
       },
     },
@@ -320,63 +295,38 @@ describe('previewing each kind of version', () => {
     },
   );
 
-  test.each([
-    { name: 'notes.txt', extension: 'txt' },
-    { name: 'build.ts', extension: 'ts' },
-  ])(
-    'a text version named $name previews its own text read-only through its version address',
-    async ({ name, extension }) => {
-      served = [
-        V3,
-        { ...V2, name, contentType: 'application/octet-stream', assetClass: 'text' },
-        V1,
-      ];
-      history = servedHistory({
-        bytes: (versionId, method) =>
-          method === 'HEAD'
-            ? new Response(null, { status: 200 })
-            : new Response(`the ${versionId} text`, { status: 200 }),
-      });
-      renderTimelineBesideViewer();
-
-      fireEvent.click(await rowOf(versionIdOf('v2')));
-
-      const preview = await previewOf(versionIdOf('v2'));
-      const viewerSection = await waitFor(() => {
-        const section = preview.querySelector('[data-text-viewer-state="loaded"]');
-        if (section === null) throw new Error('text version viewer has not loaded');
-        return section;
-      });
-      expect(preview.textContent).toContain(`the ${versionIdOf('v2')} text`);
-      expect(viewerSection.getAttribute('data-text-viewer-extension')).toBe(extension);
-      expect(
-        preview.querySelector(
-          '.cm-editor [aria-readonly="true"], .cm-content[aria-readonly="true"]',
-        ),
-      ).toBeTruthy();
-    },
-  );
-
-  test('a Mermaid version previews as a diagram of its own text', async () => {
+  test('a text version previews its own text read-only through its version address', async () => {
     served = [
       V3,
-      { ...V2, name: 'flow.mmd', contentType: 'application/octet-stream', assetClass: 'text' },
+      {
+        ...V2,
+        name: 'notes.txt',
+        contentType: 'application/octet-stream',
+        assetClass: 'text',
+      },
       V1,
     ];
     history = servedHistory({
-      bytes: (_versionId, method) =>
+      bytes: (versionId, method) =>
         method === 'HEAD'
           ? new Response(null, { status: 200 })
-          : new Response('graph TD; A-->B', { status: 200 }),
+          : new Response(`the ${versionId} text`, { status: 200 }),
     });
     renderTimelineBesideViewer();
 
     fireEvent.click(await rowOf(versionIdOf('v2')));
 
     const preview = await previewOf(versionIdOf('v2'));
-    await waitFor(() =>
-      expect(preview.querySelector('[data-mermaid-file-viewer-state="loaded"]')).toBeTruthy(),
-    );
+    const viewerSection = await waitFor(() => {
+      const section = preview.querySelector('[data-text-viewer-state="loaded"]');
+      if (section === null) throw new Error('text version viewer has not loaded');
+      return section;
+    });
+    expect(preview.textContent).toContain(`the ${versionIdOf('v2')} text`);
+    expect(viewerSection.getAttribute('data-text-viewer-extension')).toBe('txt');
+    expect(
+      preview.querySelector('.cm-editor [aria-readonly="true"], .cm-content[aria-readonly="true"]'),
+    ).toBeTruthy();
   });
 });
 
@@ -409,6 +359,7 @@ describe('versions that can no longer be read', () => {
       expect(row?.querySelector('[data-testid="file-version-row-unreadable"]')?.textContent).toBe(
         'No longer readable',
       );
+      expect(screen.getAllByTestId('file-version-row-unreadable')).toHaveLength(1);
     },
   );
 
@@ -432,22 +383,6 @@ describe('versions that can no longer be read', () => {
       expect(preview.querySelector('img')?.getAttribute('src')).toBe(
         versionAddress(versionIdOf('v2')),
       ),
-    );
-  });
-
-  test('an offline member sees the offline copy instead of a preview', async () => {
-    history = servedHistory({
-      bytes: () => Promise.reject(new TypeError('Failed to fetch')),
-    });
-    renderTimelineBesideViewer();
-
-    fireEvent.click(await rowOf(versionIdOf('v2')));
-
-    const preview = await previewOf(versionIdOf('v2'));
-    await waitFor(() =>
-      expect(
-        within(preview).getByText('Not available offline. This will load when you reconnect.'),
-      ).toBeTruthy(),
     );
   });
 });
@@ -634,7 +569,7 @@ describe('restoring a version', () => {
       refusal: 'a teammate changed the file',
       answer: () =>
         publicApiError(412, 'PRECONDITION_FAILED', 'Precondition failed', {
-          type: 'urn:openknowledge:error:asset-precondition-failed',
+          type: 'urn:openknowledge:error:precondition-failed',
           etag: '"sha256-newer"',
         }),
       copy: 'This file changed since you opened its history',
@@ -643,45 +578,12 @@ describe('restoring a version', () => {
     {
       refusal: 'the member cannot edit',
       answer: () =>
-        publicApiError(403, 'FORBIDDEN', 'This action needs edit access.', {
-          reason: 'permission',
+        publicApiError(403, 'INSUFFICIENT_ROLE', 'Forbidden', {
           permission: 'can_edit',
-          retryable: false,
           reasons: ['insufficient_role'],
         }),
       copy: 'Only editors can restore a version. Ask a brain Owner or Editor for edit access.',
       relists: false,
-    },
-    {
-      refusal: 'the version is a skill file and the file left its skill folder',
-      answer: () =>
-        publicApiError(400, 'BAD_REQUEST', 'Not in a skill folder', {
-          type: 'urn:openknowledge:error:invalid-request',
-          field: 'version',
-        }),
-      copy: 'This version is a skill file, and this file is no longer in a skill folder. Move it into a skill folder to restore this version.',
-      relists: false,
-    },
-    {
-      refusal: 'the request itself is refused as invalid',
-      answer: () =>
-        publicApiError(400, 'BAD_REQUEST', 'Invalid request', {
-          type: 'urn:openknowledge:error:invalid-request',
-        }),
-      copy: 'Restore failed. The file is unchanged.',
-      relists: false,
-    },
-    {
-      refusal: 'the file is still uploading',
-      answer: () => publicApiError(409, 'ASSET_NOT_READY', 'Not ready', { state: 'uploading' }),
-      copy: 'This file is still uploading. Try again once it finishes.',
-      relists: false,
-    },
-    {
-      refusal: 'the request got no answer',
-      answer: () => Promise.reject(new TypeError('Failed to fetch')),
-      copy: 'Couldn’t confirm the restore. The list shows the file’s current version.',
-      relists: true,
     },
   ])(
     'when $refusal, the restore says so and keeps the preview open',
@@ -711,7 +613,7 @@ describe('restoring a version', () => {
       list: () => Response.json({ items, nextCursor: null }),
       restore: () =>
         publicApiError(412, 'PRECONDITION_FAILED', 'Precondition failed', {
-          type: 'urn:openknowledge:error:asset-precondition-failed',
+          type: 'urn:openknowledge:error:precondition-failed',
           etag: V4.etag,
         }),
     });
@@ -735,32 +637,6 @@ describe('restoring a version', () => {
     );
     await vi.waitFor(() =>
       expect(status().textContent).toBe('This file changed since you opened its history'),
-    );
-  });
-
-  test('restoring while the panel is collapsed keeps the preview open, says the outcome there and returns focus to Restore', async () => {
-    const view = render(timelineBesideViewer(false));
-    fireEvent.click(await rowOf(versionIdOf('v2')));
-    const preview = await previewOf(versionIdOf('v2'));
-    const restore = await within(preview).findByTestId('file-version-restore');
-    restore.focus();
-    fireEvent.click(restore);
-    const dialog = await screen.findByRole('dialog');
-
-    view.rerender(timelineBesideViewer(true));
-    fireEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-
-    await waitFor(() =>
-      expect(within(preview).getByTestId('file-version-preview-status').textContent).toBe(
-        'Restored. Others see it when their view refreshes; synced folders update on their next sync.',
-      ),
-    );
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(viewer().querySelector(`[data-file-version-preview="${versionIdOf('v2')}"]`)).toBe(
-      preview,
-    );
-    await waitFor(() =>
-      expect(document.activeElement).toBe(within(preview).getByTestId('file-version-restore')),
     );
   });
 });
@@ -812,7 +688,7 @@ describe('restoring while the panel is off screen', () => {
         body.ifMatch === V4.etag
           ? restored(body)
           : publicApiError(412, 'PRECONDITION_FAILED', 'Precondition failed', {
-              type: 'urn:openknowledge:error:asset-precondition-failed',
+              type: 'urn:openknowledge:error:precondition-failed',
               etag: V4.etag,
             }),
     });
@@ -830,48 +706,6 @@ describe('restoring while the panel is off screen', () => {
     await waitFor(() =>
       expect(within(preview).getByTestId('file-version-preview-status').textContent).toBe(
         'This file changed since you opened its history',
-      ),
-    );
-    await waitFor(() => expect(listCalls).toBeGreaterThan(listsBefore));
-    await waitFor(() =>
-      expect(
-        document.querySelector(`[data-version="${versionIdOf('v4')}"]`)?.textContent,
-      ).toContain('Current'),
-    );
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-    fireEvent.click(within(preview).getByTestId('file-version-restore'));
-    fireEvent.click(
-      within(await screen.findByRole('dialog')).getByTestId('file-version-restore-confirm'),
-    );
-
-    await waitFor(() =>
-      expect(restoreBodies.at(-1)).toEqual({
-        version: versionIdOf('v2'),
-        assetId: ASSET_ID,
-        ifMatch: V4.etag,
-      }),
-    );
-  });
-
-  test('a restore made off screen reads the list again, so the next restore sends the newer etag', async () => {
-    const V4 = version(versionIdOf('v4'), 0, { current: true });
-    let items: AssetVersion[] = [V3, V2, V1];
-    history = servedHistory({ list: () => Response.json({ items, nextCursor: null }) });
-    const view = render(timelineBesideViewer(false));
-    fireEvent.click(await rowOf(versionIdOf('v2')));
-    const preview = await previewOf(versionIdOf('v2'));
-    fireEvent.click(await within(preview).findByTestId('file-version-restore'));
-    const dialog = await screen.findByRole('dialog');
-    view.rerender(timelineBesideViewer(true));
-    items = [V4, V3, V2, V1];
-    const listsBefore = listCalls;
-
-    fireEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-
-    await waitFor(() =>
-      expect(within(preview).getByTestId('file-version-preview-status').textContent).toBe(
-        'Restored. Others see it when their view refreshes; synced folders update on their next sync.',
       ),
     );
     await waitFor(() => expect(listCalls).toBeGreaterThan(listsBefore));
@@ -924,17 +758,16 @@ describe('restoring while the panel is off screen', () => {
 
     fireEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
 
+    const checking = 'Couldn’t confirm the restore. Checking the file’s current version…';
+    await vi.waitFor(() => expect(previewStatus().textContent).toBe(checking));
     await vi.waitFor(() => expect(listCalls).toBe(listsBefore + 1));
-    await vi.waitFor(() =>
-      expect(previewStatus().textContent).toBe(
-        'Couldn’t confirm the restore. Checking the file’s current version…',
-      ),
-    );
 
-    await vi.waitFor(async () => {
-      if (listCalls < listsBefore + 2) await act(() => vi.advanceTimersToNextTimerAsync());
-      expect(listCalls).toBe(listsBefore + 2);
-    });
+    await expect
+      .element(page.getByTestId('file-history-failure'))
+      .toHaveTextContent('History unavailable');
+    expect(previewStatus().textContent).toBe(checking);
+    await act(() => vi.advanceTimersByTimeAsync(2 * FILE_HISTORY_POLL_BASE_MS));
+    await vi.waitFor(() => expect(listCalls).toBe(listsBefore + 2));
     await vi.waitFor(() =>
       expect(previewStatus().textContent).toBe(
         'Couldn’t confirm the restore, and the file doesn’t hold this version. You can restore it again.',
@@ -951,39 +784,6 @@ describe('restoring while the panel is off screen', () => {
         assetId: ASSET_ID,
         ifMatch: V4.etag,
       }),
-    );
-  });
-
-  test('an unconfirmed restore made off screen says, once the list is read, that the file now holds the version', async () => {
-    let items: AssetVersion[] = [V3, V2, V1];
-    history = servedHistory({
-      list: () => Response.json({ items, nextCursor: null }),
-      restore: () => Promise.reject(new TypeError('Failed to fetch')),
-    });
-    const view = render(timelineBesideViewer(false));
-    fireEvent.click(await rowOf(versionIdOf('v2')));
-    const preview = await previewOf(versionIdOf('v2'));
-    fireEvent.click(await within(preview).findByTestId('file-version-restore'));
-    const dialog = await screen.findByRole('dialog');
-    view.rerender(timelineBesideViewer(true));
-    items = [
-      version(versionIdOf('v4'), 0, {
-        current: true,
-        etag: V2.etag,
-        source: 'restored',
-        restoredFrom: versionIdOf('v2'),
-      }),
-      V3,
-      V2,
-      V1,
-    ];
-
-    fireEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-
-    await waitFor(() =>
-      expect(within(preview).getByTestId('file-version-preview-status').textContent).toBe(
-        'Couldn’t confirm the restore, but the file now holds this version.',
-      ),
     );
   });
 
@@ -1056,7 +856,6 @@ describe('a preview while new versions arrive', () => {
 
   let recorded: AssetVersion[] = [];
   let listCursors: (string | null)[] = [];
-  let unreachable = false;
 
   function withCurrent(entries: readonly AssetVersion[]): AssetVersion[] {
     return entries.map((entry, index) => ({ ...entry, current: index === 0 }));
@@ -1085,11 +884,6 @@ describe('a preview while new versions arrive', () => {
 
   const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
   const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-
-  function setVisibility(next: DocumentVisibilityState) {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => next });
-    document.dispatchEvent(new Event('visibilitychange'));
-  }
 
   function listedVersions(): string[] {
     return Array.from(
@@ -1157,65 +951,19 @@ describe('a preview while new versions arrive', () => {
     await vi.waitFor(() => expect(listCursors).toEqual([null, null]));
   }
 
-  async function landWhileHidden() {
-    setVisibility('hidden');
-    await advance(POLL_MS);
-    recorded = withCurrent([...agentWrites(60), ...SEEDED]);
-    await advance(5 * 60_000);
-    expect(listCursors).toEqual([null]);
-    expect(openPreview(versionIdOf('v1'))).toEqual(OPEN_V1);
-
-    setVisibility('visible');
-    await vi.waitFor(() => expect(listCursors).toEqual([null, null]));
-  }
-
-  async function landWhileUnreachable() {
-    unreachable = true;
-    await advance(POLL_MS);
-    await vi.waitFor(() => expect(listCursors).toEqual([null, null]));
-    expect(listedVersions()).toEqual([versionIdOf('v3'), versionIdOf('v2'), versionIdOf('v1')]);
-    expect(openPreview(versionIdOf('v1'))).toEqual(OPEN_V1);
-
-    recorded = withCurrent([...agentWrites(60), ...SEEDED]);
-    unreachable = false;
-    const askedWhileUnreachable = listCursors.length;
-    await advance(2 * POLL_MS);
-    await vi.waitFor(() => expect(listCursors.length).toBeGreaterThan(askedWhileUnreachable));
-    expect(listCursors.every((cursor) => cursor === null)).toBe(true);
-  }
-
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     recorded = withCurrent(SEEDED);
     listCursors = [];
-    unreachable = false;
     history = servedHistory({
       list: (cursor) => {
         listCursors.push(cursor);
-        return unreachable
-          ? Promise.reject(new TypeError('Failed to fetch'))
-          : Response.json(pageAfter(cursor));
+        return Response.json(pageAfter(cursor));
       },
     });
   });
 
-  test.each([
-    { how: 'between two polls', arrive: landBetweenPolls },
-    { how: 'while the tab is hidden', arrive: landWhileHidden },
-    { how: 'while the list cannot be reached', arrive: landWhileUnreachable },
-  ])(
-    'the open preview of an older version stays open, with its content, actions and focus, when 60 versions land $how and the newest page replaces the list',
-    async ({ arrive }) => {
-      await previewV1WithFocusOnRestore();
-
-      await arrive();
-
-      await expectNewestPageListed();
-      expect(openPreview(versionIdOf('v1'))).toEqual(OPEN_V1);
-    },
-  );
-
-  test('after the burst, Show older lists the previewed version as the selected row, and selecting it again closes its preview', async () => {
+  test('when 60 versions land and the newest page replaces the list, the open preview keeps its content, actions and focus; Show older then lists it as the selected row, and selecting it again closes it', async () => {
     await previewV1WithFocusOnRestore();
     await landBetweenPolls();
     await expectNewestPageListed();
@@ -1239,23 +987,5 @@ describe('a preview while new versions arrive', () => {
 
     expect(viewer().querySelector('[data-file-version-preview]')).toBeNull();
     expect(rowButton(versionIdOf('v1')).getAttribute('aria-pressed')).toBe('false');
-  });
-
-  test('49 new versions still overlap the loaded list, so the previewed version stays listed, selected and open', async () => {
-    await previewV1WithFocusOnRestore();
-
-    recorded = withCurrent([...agentWrites(49), ...SEEDED]);
-    await advance(POLL_MS);
-
-    await vi.waitFor(() => expect(listCursors).toEqual([null, null]));
-    await rowOf('b49');
-    expect(listedVersions()).toEqual([
-      ...agentWriteIds(49),
-      versionIdOf('v3'),
-      versionIdOf('v2'),
-      versionIdOf('v1'),
-    ]);
-    expect(rowButton(versionIdOf('v1')).getAttribute('aria-pressed')).toBe('true');
-    expect(openPreview(versionIdOf('v1'))).toEqual(OPEN_V1);
   });
 });

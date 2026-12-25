@@ -6,6 +6,7 @@ import { CommentsBoundary } from '@/comments/CommentsBoundary';
 import { CommentsPanelBoundary } from '@/comments/CommentsPanelBoundary';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { DocumentErrorBoundary } from '@/components/DocumentErrorBoundary';
+import { LazyPanel } from '@/components/LazySurface';
 import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { renderWithI18n } from './render-with-i18n.test-helper';
@@ -139,6 +140,11 @@ const BOUNDARIES: readonly { id: string; reloads: boolean; wrap: Wrap }[] = [
     ),
   },
   {
+    id: 'lazy-panel',
+    reloads: true,
+    wrap: (children) => underAppRoot(<LazyPanel>{children}</LazyPanel>),
+  },
+  {
     id: 'comments',
     reloads: false,
     wrap: (children) => <CommentsBoundary>{children}</CommentsBoundary>,
@@ -172,6 +178,10 @@ async function mountThrowingChild(wrap: Wrap, message: string): Promise<Element>
   const alert = page.getByRole('alert');
   await expect.element(alert).toBeInTheDocument();
   return alert.element();
+}
+
+function caughtByAppShell(alert: Element): boolean {
+  return alert.getAttribute('data-slot') === 'app-error-boundary';
 }
 
 function templateOf(alert: Element, rawMessage: string): string {
@@ -282,10 +292,11 @@ describe('a rejected build-chunk import', () => {
 
 describe('chunk-error classification across every mountable boundary', () => {
   test.each(BOUNDARIES)(
-    '$id: a stale chunk reads differently from an ordinary crash',
-    async ({ wrap }) => {
+    '$id: a stale chunk is caught there and reads differently from an ordinary crash',
+    async ({ id, wrap }) => {
       const chunkError = makeStaleChunkError();
       const chunkAlert = await mountRejectingChunk(wrap, () => chunkError);
+      expect(caughtByAppShell(chunkAlert)).toBe(id === 'app-root');
       const chunkTemplate = templateOf(chunkAlert, chunkError.message);
       cleanup();
 
@@ -310,7 +321,7 @@ describe('chunk-error classification across every mountable boundary', () => {
 
   test.each(BOUNDARIES)(
     '$id: the WebKit SPA-fallback chunk failure reads the same as any other stale chunk',
-    async ({ wrap }) => {
+    async ({ id, wrap }) => {
       const staleError = makeStaleChunkError();
       const staleAlert = await mountRejectingChunk(wrap, () => staleError);
       const staleTemplate = templateOf(staleAlert, staleError.message);
@@ -323,6 +334,7 @@ describe('chunk-error classification across every mountable boundary', () => {
 
       const mimeError = makeWebkitSpaFallbackError();
       const mimeAlert = await mountRejectingChunk(wrap, () => mimeError);
+      expect(caughtByAppShell(mimeAlert)).toBe(id === 'app-root');
       const mimeTemplate = templateOf(mimeAlert, mimeError.message);
 
       expect(mimeTemplate).not.toBe(genericTemplate);

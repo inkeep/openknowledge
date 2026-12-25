@@ -1,6 +1,7 @@
 import { language } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { cloudAssetContentType, storedAssetMediaKind } from '@inkeep/openknowledge-core/asset-type';
+import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core/constants/document-open';
 import { isTextDocumentName } from '@inkeep/openknowledge-core/constants/upload';
 import type { AssetVersion } from '@inkeep/openknowledge-core/uploads';
 import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -29,16 +30,24 @@ const OLDER_HASH = 'b'.repeat(64);
 
 type ExpectedPreview =
   | { kind: 'text'; syntax?: 'yaml' | 'json' }
-  | { kind: 'mermaid'; nodes: readonly string[] }
+  | { kind: 'mermaid' }
   | { kind: 'card'; label: string; retry: boolean };
 
-interface DotfileCase {
+interface StoredFile {
   readonly name: string;
-  readonly presentation: string;
   readonly assetClass: string;
   readonly liveBody: string;
   readonly olderBody: string;
+}
+
+interface DotfileCase extends StoredFile {
+  readonly presentation: string;
   readonly expected: ExpectedPreview;
+}
+
+function overDocumentLimit(diagram: string): string {
+  const comment = '%% padding\n';
+  return `${diagram}\n${comment.repeat(Math.ceil(DOCUMENT_OPEN_BYTE_LIMIT / comment.length))}`;
 }
 
 const DOTFILES: readonly DotfileCase[] = [
@@ -68,11 +77,11 @@ const DOTFILES: readonly DotfileCase[] = [
   },
   {
     name: '.mmd',
-    presentation: 'a Mermaid diagram',
+    presentation: 'a Mermaid diagram, though too large to open as a document',
     assetClass: 'text',
-    liveBody: 'graph TD; A[Alpha]-->B[Bravo]',
-    olderBody: 'graph LR; A[Alpha]-->B[Bravo]',
-    expected: { kind: 'mermaid', nodes: ['Alpha', 'Bravo'] },
+    liveBody: overDocumentLimit('graph TD; A[Alpha]-->B[Bravo]'),
+    olderBody: overDocumentLimit('graph LR; A[Charlie]-->B[Delta]'),
+    expected: { kind: 'mermaid' },
   },
   {
     name: '.thumbs',
@@ -112,7 +121,7 @@ function serveBytes(path: string, assetClass: string, liveBody: string, olderBod
   );
 }
 
-async function mountFileWithHistory({ name, assetClass, liveBody, olderBody }: DotfileCase) {
+async function mountFileWithHistory({ name, assetClass, liveBody, olderBody }: StoredFile) {
   const path = `settings/${name}`;
   const mediaKind = storedAssetMediaKind({ assetClass, name: path });
   const originalLocation = location.href;
@@ -193,25 +202,34 @@ async function mountFileWithHistory({ name, assetClass, liveBody, olderBody }: D
   );
 }
 
+async function openedText(region: Locator, name: string) {
+  const editor = region.getByRole('textbox', { name, exact: true });
+  await expect.element(editor).toBeVisible();
+  const textbox = editor.element();
+  assert(textbox instanceof HTMLElement, 'Text editor did not render an HTML textbox');
+  const view = EditorView.findFromDOM(textbox) ?? expect.unreachable('Text editor did not mount');
+  return view.state;
+}
+
 async function expectPreview(region: Locator, { name, expected }: DotfileCase, body: string) {
   switch (expected.kind) {
     case 'text': {
-      const editor = region.getByRole('textbox', { name, exact: true });
-      await expect.element(editor).toBeVisible();
-      const textbox = editor.element();
-      assert(textbox instanceof HTMLElement, 'Text editor did not render an HTML textbox');
-      const view =
-        EditorView.findFromDOM(textbox) ?? expect.unreachable('Text editor did not mount');
-      expect(view.state.doc.toString()).toBe(body);
-      expect(view.state.facet(language)?.name).toBe(expected.syntax);
+      const text = await openedText(region, name);
+      expect(text.doc.toString()).toBe(body);
+      expect(text.facet(language)?.name).toBe(expected.syntax);
       break;
     }
-    case 'mermaid':
+    case 'mermaid': {
       await expect.element(region.getByRole('radio', { name: 'Show diagram' })).toBeChecked();
-      for (const node of expected.nodes) {
+      const nodes = Array.from(body.matchAll(/\[(\w+)\]/g), ([, label = '']) => label);
+      expect(nodes).toHaveLength(2);
+      for (const node of nodes) {
         await expect.element(region.getByText(node, { exact: true })).toBeVisible();
       }
+      await region.getByRole('radio', { name: 'Show source' }).click();
+      expect((await openedText(region, name)).doc.toString()).toBe(body);
       break;
+    }
     case 'card': {
       await expect.element(region.getByText(expected.label, { exact: true })).toBeVisible();
       await expect.element(region.getByRole('button', { name: 'Download' })).toBeVisible();
@@ -226,20 +244,98 @@ async function expectPreview(region: Locator, { name, expected }: DotfileCase, b
   }
 }
 
+function liveView({ name }: StoredFile): Locator {
+  return page.getByRole('region', { name, exact: true });
+}
+
+async function openOlderVersion(): Promise<Locator> {
+  await page
+    .getByRole('list', { name: 'Versions' })
+    .getByRole('button', { name: /^(?!.*\bCurrent\b).*Uploaded/ })
+    .click();
+  return page.getByRole('region', { name: /^Version from / });
+}
+
 describe('live and historical file previews agree for dotfiles', () => {
   test.each(DOTFILES)('$name opens as $presentation in both views', async (file) => {
     await mountFileWithHistory(file);
-    await expectPreview(
-      page.getByRole('region', { name: file.name, exact: true }),
-      file,
-      file.liveBody,
-    );
+    await expectPreview(liveView(file), file, file.liveBody);
 
-    await page
-      .getByRole('list', { name: 'Versions' })
-      .getByRole('button', { name: /^(?!.*\bCurrent\b).*Uploaded/ })
-      .click();
+    await expectPreview(await openOlderVersion(), file, file.olderBody);
+  });
+});
 
-    await expectPreview(page.getByRole('region', { name: /^Version from / }), file, file.olderBody);
+function pdfFilledWith(rgb: string): string {
+  const fill = `${rgb} rg 0 0 200 200 re f`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>',
+    `<< /Length ${fill.length} >>\nstream\n${fill}\nendstream`,
+  ];
+  let file = '%PDF-1.4\n';
+  const offsets = objects.map((body, index) => {
+    const offset = file.length;
+    file += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  const size = objects.length + 1;
+  return `${file}xref\n0 ${size}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${file.length}\n%%EOF\n`;
+}
+
+function drawnPageColor(region: Locator): readonly number[] | null {
+  const canvas = region.query()?.querySelector<HTMLCanvasElement>('canvas.ok-pdf-page');
+  if (!canvas || canvas.width === 0) return null;
+  const middle = canvas.getContext('2d')?.getImageData(canvas.width / 2, canvas.height / 2, 1, 1);
+  return middle === undefined ? null : [...middle.data];
+}
+
+const WAV_SAMPLES_PER_SECOND = 8_192;
+
+function silentWav(samples: number): string {
+  const little = (value: number, bytes: number) =>
+    Array.from({ length: bytes }, (_, index) =>
+      String.fromCharCode(Math.floor(value / 256 ** index) % 256),
+    ).join('');
+  const format = `${little(1, 2)}${little(1, 2)}${little(WAV_SAMPLES_PER_SECOND, 4)}${little(WAV_SAMPLES_PER_SECOND, 4)}${little(1, 2)}${little(8, 2)}`;
+  return `RIFF${little(36 + samples, 4)}WAVEfmt ${little(16, 4)}${format}data${little(samples, 4)}${'\0'.repeat(samples)}`;
+}
+
+function playableSeconds(region: Locator): number | null {
+  const audio = region.query()?.querySelector('audio');
+  return audio && audio.readyState >= HTMLMediaElement.HAVE_METADATA ? audio.duration : null;
+}
+
+describe('live and historical file previews each play or draw their own bytes', () => {
+  test('a PDF is drawn from the file in the live view and from the version in its preview', async () => {
+    const report: StoredFile = {
+      name: 'report.pdf',
+      assetClass: 'pdf',
+      liveBody: pdfFilledWith('0 0 1'),
+      olderBody: pdfFilledWith('1 0 0'),
+    };
+    await mountFileWithHistory(report);
+    await expect
+      .poll(() => drawnPageColor(liveView(report)), { timeout: 10_000 })
+      .toEqual([0, 0, 255, 255]);
+
+    const preview = await openOlderVersion();
+
+    await expect.poll(() => drawnPageColor(preview), { timeout: 10_000 }).toEqual([255, 0, 0, 255]);
+  });
+
+  test('audio loads from the file in the live view and from the version in its preview', async () => {
+    const sound: StoredFile = {
+      name: 'sound.wav',
+      assetClass: 'wav',
+      liveBody: silentWav(2 * WAV_SAMPLES_PER_SECOND),
+      olderBody: silentWav(WAV_SAMPLES_PER_SECOND),
+    };
+    await mountFileWithHistory(sound);
+    await expect.poll(() => playableSeconds(liveView(sound)), { timeout: 10_000 }).toBe(2);
+
+    const preview = await openOlderVersion();
+
+    await expect.poll(() => playableSeconds(preview), { timeout: 10_000 }).toBe(1);
   });
 });

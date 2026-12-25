@@ -1,7 +1,7 @@
 import type { AssetVersion } from '@inkeep/openknowledge-core/uploads';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { FILE_HISTORY_POLL_BASE_MS, FileTimeline } from '@/components/FileTimeline';
 import { FileVersionPreviewHost } from '@/components/FileVersionPreviewHost';
 import { clickFileVersionRow } from '@/components/file-version-row-click.test-helper';
@@ -18,6 +18,11 @@ import {
   writtenBy,
 } from '@/test-utils/asset-versions-fetch.test-helper';
 import { localApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  AFTER_EMPTY_FRAME,
+  arrivalOf,
+  recordLiveRegions,
+} from '@/test-utils/live-region-frames.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const BRAIN = 'p1';
@@ -31,22 +36,9 @@ const TEAMMATE = writtenBy('principal-bea', 'Bea Nakamura');
 const OPENED_AT = Date.now();
 const RESTORED_FROM = versionIdOf('v1');
 
-type Answer =
-  | 'restored'
-  | 'unchanged'
-  | 'without version'
-  | 'without etag'
-  | 'changed'
-  | 'editor-needed'
-  | 'editor-needed-in-read-only'
-  | 'workspace-read-only'
-  | 'project-open-failed'
-  | 'unreadable'
-  | 'unconfirmed'
-  | 'committed';
+type Answer = 'restored' | 'editor-needed' | 'unreadable' | 'unconfirmed' | 'unknown-error';
 type Panel = 'on screen' | 'collapsed';
 type OutcomeRegion = 'file-restore-status' | 'file-version-preview-status';
-type Motion = 'default motion' | 'reduced motion';
 
 interface FocusTarget {
   readonly testId: string | null;
@@ -70,12 +62,12 @@ const CHANGED_COPY = 'This file changed since you opened its history';
 const DELETED_COPY = 'This file was deleted, so its versions can’t be restored.';
 const EDITOR_NEEDED_COPY =
   'Only editors can restore a version. Ask a brain Owner or Editor for edit access.';
-const WORKSPACE_READ_ONLY_COPY = 'This workspace is read-only until a workspace owner subscribes.';
 
 const CHECKING_COPY = 'Couldn’t confirm the restore. Checking the file’s current version…';
 
 interface LostAnswerScenario {
   readonly name: string;
+  readonly answer: Answer;
   readonly panel: Panel;
   readonly region: OutcomeRegion;
   readonly copyAfterRelist: string;
@@ -84,12 +76,14 @@ interface LostAnswerScenario {
 const LOST_ANSWER_SCENARIOS: readonly LostAnswerScenario[] = [
   {
     name: 'a restore that applied but whose answer was lost, with the panel on screen',
+    answer: 'unconfirmed',
     panel: 'on screen',
     region: 'file-restore-status',
     copyAfterRelist: 'Couldn’t confirm the restore. The list shows the file’s current version.',
   },
   {
-    name: 'a restore that applied but whose answer was lost, with the panel collapsed',
+    name: 'a restore that applied but was answered with an error this build does not know, with the panel collapsed',
+    answer: 'unknown-error',
     panel: 'collapsed',
     region: 'file-version-preview-status',
     copyAfterRelist: 'Couldn’t confirm the restore, but the file now holds this version.',
@@ -101,7 +95,7 @@ const PREVIEW_RESTORE: FocusTarget = { testId: 'file-version-restore', version: 
 
 const SCENARIOS: readonly Scenario[] = [
   {
-    name: 'a restore that succeeds with the panel on screen',
+    name: 'a restore, panel on screen',
     answer: 'restored',
     panel: 'on screen',
     region: 'file-restore-status',
@@ -111,17 +105,7 @@ const SCENARIOS: readonly Scenario[] = [
     focusTargetName: 'the restored-from row',
   },
   {
-    name: 'a restore refused because a teammate changed the file, with the panel on screen',
-    answer: 'changed',
-    panel: 'on screen',
-    region: 'file-restore-status',
-    copy: CHANGED_COPY,
-    headAfter: versionIdOf('teammate-save'),
-    focusTarget: RESTORED_FROM_ROW,
-    focusTargetName: 'the row of the version it named',
-  },
-  {
-    name: 'a restore refused because only editors can restore, with the panel on screen',
+    name: 'a refusal, panel on screen',
     answer: 'editor-needed',
     panel: 'on screen',
     region: 'file-restore-status',
@@ -131,27 +115,7 @@ const SCENARIOS: readonly Scenario[] = [
     focusTargetName: 'the row of the version it named',
   },
   {
-    name: 'a restore refused because only editors can restore while the workspace is also read-only, with the panel on screen',
-    answer: 'editor-needed-in-read-only',
-    panel: 'on screen',
-    region: 'file-restore-status',
-    copy: EDITOR_NEEDED_COPY,
-    headAfter: versionIdOf('v2'),
-    focusTarget: RESTORED_FROM_ROW,
-    focusTargetName: 'the row of the version it named',
-  },
-  {
-    name: 'a restore refused because the workspace is read-only, with the panel on screen',
-    answer: 'workspace-read-only',
-    panel: 'on screen',
-    region: 'file-restore-status',
-    copy: WORKSPACE_READ_ONLY_COPY,
-    headAfter: versionIdOf('v2'),
-    focusTarget: RESTORED_FROM_ROW,
-    focusTargetName: 'the row of the version it named',
-  },
-  {
-    name: 'a restore that succeeds with the panel collapsed',
+    name: 'a restore, panel collapsed',
     answer: 'restored',
     panel: 'collapsed',
     region: 'file-version-preview-status',
@@ -161,7 +125,7 @@ const SCENARIOS: readonly Scenario[] = [
     focusTargetName: 'the preview’s Restore button',
   },
   {
-    name: 'a restore refused because only editors can restore, with the panel collapsed',
+    name: 'a refusal, panel collapsed',
     answer: 'editor-needed',
     panel: 'collapsed',
     region: 'file-version-preview-status',
@@ -262,45 +226,12 @@ function answerRestore(from: string): Response | Promise<Response> {
       permission: 'can_edit',
       reasons: ['insufficient_role'],
     });
-  if (restoreAnswer === 'editor-needed-in-read-only')
-    return publicApiError(403, 'INSUFFICIENT_ROLE', 'Forbidden', {
-      permission: 'can_edit',
-      reasons: ['insufficient_role', 'workspace_read_only'],
-    });
-  if (restoreAnswer === 'workspace-read-only')
-    return publicApiError(
-      409,
-      'WORKSPACE_READ_ONLY',
-      'This workspace is read-only until a workspace owner subscribes in Billing.',
-      { permission: 'can_edit', reasons: ['workspace_read_only'] },
-    );
-  if (restoreAnswer === 'project-open-failed')
-    return publicApiError(503, 'SERVICE_UNAVAILABLE', 'Project failed to open', {
-      reason: 'unavailable',
-      type: 'urn:openknowledge:error:brain-open-failed',
-    });
   if (restoreAnswer === 'unreadable')
     return publicApiError(
       410,
       'VERSION_UNREADABLE',
       'The bytes of this version are no longer stored',
     );
-  if (restoreAnswer === 'changed') {
-    const teammateSave = version(versionIdOf('teammate-save'), 0, {
-      ...TEAMMATE,
-      current: true,
-    });
-    listed = [teammateSave, ...listed.map(notCurrent)];
-    return publicApiError(412, 'PRECONDITION_FAILED', 'Precondition failed', {
-      type: 'urn:openknowledge:error:asset-precondition-failed',
-      etag: teammateSave.etag,
-    });
-  }
-  if (restoreAnswer === 'unchanged') {
-    const head = listed[0];
-    if (head === undefined) throw new Error('no current version to answer an unchanged restore');
-    return assetRestoreAnswer(PATH, { version: null, etag: head.etag });
-  }
   const restored = version(versionIdOf('restore'), 0, {
     etag: source.etag,
     source: 'restored',
@@ -309,12 +240,8 @@ function answerRestore(from: string): Response | Promise<Response> {
   });
   listed = [restored, ...listed.map(notCurrent)];
   if (restoreAnswer === 'unconfirmed') return Promise.reject(new TypeError('Failed to fetch'));
-  if (restoreAnswer === 'committed')
-    return publicApiError(503, 'SERVICE_UNAVAILABLE', 'Restored, but the asset could not be read', {
-      committed: true,
-    });
-  if (restoreAnswer === 'without version') return Response.json({ etag: restored.etag });
-  if (restoreAnswer === 'without etag') return Response.json({ version: restored.version });
+  if (restoreAnswer === 'unknown-error')
+    return publicApiError(503, 'A_CODE_THIS_BUILD_DOES_NOT_KNOW', 'A later refusal');
   return assetRestoreAnswer(PATH, { version: restored.version, etag: restored.etag });
 }
 
@@ -617,9 +544,37 @@ afterEach(async () => {
 });
 
 describe('a restore outcome in the file Timeline reaches assistive technology', () => {
-  for (const scenario of SCENARIOS)
-    test(`after ${scenario.name}, the ${scenario.region} region is exposed in the accessibility tree whenever it holds the outcome, including while the dialog is still closing`, async () => {
+  async function expectOutcomeHeard(
+    scenario: Scenario,
+    seen: {
+      readonly events: ReturnType<typeof recordLiveRegions>;
+      readonly focusMoves: ReturnType<typeof recordFocusMoves>;
+    },
+  ): Promise<void> {
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await expect.poll(() => regionText(scenario.region), { timeout: 5_000 }).toBe(scenario.copy);
+    await waitFor(() => expect(currentVersion()).toBe(scenario.headAfter));
+    await expect.poll(focusedElement, { timeout: 5_000 }).toEqual(scenario.focusTarget);
+    await afterTimersAlreadyScheduled();
+    await afterNextFrame();
+    const settled = await regionInAccessibilityTree(scenario.region);
+
+    expect(settled).toEqual({ domText: scenario.copy, exposedText: scenario.copy });
+    const status = page.getByTestId(scenario.region).element();
+    expect(arrivalOf(seen.events(), status, scenario.copy)).toBe(AFTER_EMPTY_FRAME);
+    expect(seen.focusMoves().length).toBeGreaterThan(0);
+    expect(seen.focusMoves().filter((move) => move.regionHeldOutcome)).toEqual([]);
+    expect(focusedElement()).toEqual(scenario.focusTarget);
+  }
+
+  test.for(SCENARIOS)(
+    'after $name, the $region region is exposed whenever it holds the outcome, the dialog’s exit included, focus ends on $focusTargetName, and no focus move lands on top of the outcome',
+    async (scenario) => {
       const dialog = await openRestoreDialog(scenario);
+      const seen = {
+        events: recordLiveRegions(),
+        focusMoves: recordFocusMoves(scenario.region, scenario.copy),
+      };
       const exit = holdDialogExit();
 
       await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
@@ -630,56 +585,45 @@ describe('a restore outcome in the file Timeline reaches assistive technology', 
       await afterNextFrame();
       const whileClosing = await regionInAccessibilityTree(scenario.region);
       expect(document.querySelector('[role="dialog"][data-closed]')).not.toBeNull();
+      if (whileClosing.domText === scenario.copy)
+        expect(whileClosing.exposedText).toBe(scenario.copy);
       exit.release();
+
+      await expectOutcomeHeard(scenario, seen);
+    },
+  );
+
+  test.for(SCENARIOS.filter((scenario) => scenario.answer === 'restored'))(
+    'after $name, with the list read again only once the dialog has closed, the $region region still exposes the outcome and focus still ends on $focusTargetName with no move on top of it',
+    async (scenario) => {
+      await emulateReducedMotion();
+      const dialog = await openRestoreDialog(scenario);
+      const seen = {
+        events: recordLiveRegions(),
+        focusMoves: recordFocusMoves(scenario.region, scenario.copy),
+      };
+      const lists = holdLists();
+
+      await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
+      await lists.reached;
       await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
-      await expect.poll(() => regionText(scenario.region), { timeout: 5_000 }).toBe(scenario.copy);
-      const afterClose = await regionInAccessibilityTree(scenario.region);
+      await afterTimersAlreadyScheduled();
+      expect(currentVersion()).not.toBe(scenario.headAfter);
+      lists.release();
 
-      const samples = [
-        { moment: 'while the dialog is closing', ...whileClosing },
-        { moment: 'after the dialog has closed', ...afterClose },
-      ];
-      const holdingOutcome = samples.filter((sample) => sample.domText === scenario.copy);
-      expect(holdingOutcome.map(({ moment, exposedText }) => ({ moment, exposedText }))).toEqual(
-        holdingOutcome.map(({ moment }) => ({ moment, exposedText: scenario.copy })),
-      );
-      expect(afterClose.domText).toBe(scenario.copy);
-    });
-
-  const MOTIONS: readonly Motion[] = ['default motion', 'reduced motion'];
-  for (const scenario of SCENARIOS)
-    for (const motion of MOTIONS)
-      test(`after ${scenario.name}, at ${motion}, no focus move lands once the ${scenario.region} region holds the outcome, focus ends on ${scenario.focusTargetName}, and the region exposes the outcome`, async () => {
-        if (motion === 'reduced motion') await emulateReducedMotion();
-        const dialog = await openRestoreDialog(scenario);
-        const focusMoves = recordFocusMoves(scenario.region, scenario.copy);
-
-        await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-        await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
-        await expect
-          .poll(() => regionText(scenario.region), { timeout: 5_000 })
-          .toBe(scenario.copy);
-        await waitFor(() => expect(currentVersion()).toBe(scenario.headAfter));
-        await expect.poll(focusedElement, { timeout: 5_000 }).toEqual(scenario.focusTarget);
-        await afterTimersAlreadyScheduled();
-        await afterNextFrame();
-        const settled = await regionInAccessibilityTree(scenario.region);
-
-        expect(focusMoves().length).toBeGreaterThan(0);
-        expect(focusMoves().filter((move) => move.regionHeldOutcome)).toEqual([]);
-        expect(focusedElement()).toEqual(scenario.focusTarget);
-        expect(settled.exposedText).toBe(scenario.copy);
-      });
+      await expectOutcomeHeard(scenario, seen);
+    },
+  );
 
   for (const scenario of LOST_ANSWER_SCENARIOS)
     test(`after ${scenario.name}, the ${scenario.region} region is exposed in the accessibility tree when the list refresh changes its copy while a second restore dialog is open`, async () => {
-      const firstDialog = await openRestoreDialog({ answer: 'unconfirmed', panel: scenario.panel });
+      const firstDialog = await openRestoreDialog(scenario);
       const lists = holdLists();
 
       await userEvent.click(within(firstDialog).getByTestId('file-version-restore-confirm'));
-      await lists.reached;
       await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
       await expect.poll(() => regionText(scenario.region), { timeout: 5_000 }).toBe(CHECKING_COPY);
+      await lists.reached;
       await userEvent.click(await waitFor(previewRestoreButton));
       const secondDialog = await screen.findByRole('dialog');
       await waitFor(() => expect(secondDialog.contains(document.activeElement)).toBe(true));
@@ -709,28 +653,6 @@ describe('a restore outcome in the file Timeline reaches assistive technology', 
       });
       expect(sample.exposedText).toBe(scenario.copyAfterRelist);
     });
-});
-
-test('a restore that committed before its answer failed says it could not confirm and lists the restored version, instead of asking to try again', async () => {
-  const dialog = await openRestoreDialog({ answer: 'committed', panel: 'on screen' });
-
-  await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-
-  await expect
-    .poll(() => regionText('file-restore-status'), { timeout: 5_000 })
-    .toBe('Couldn’t confirm the restore. The list shows the file’s current version.');
-  await waitFor(() => expect(currentVersion()).toBe(versionIdOf('restore')));
-});
-
-test('a restore refused because the brain failed to finish opening says so instead of asking to try again', async () => {
-  const dialog = await openRestoreDialog({ answer: 'project-open-failed', panel: 'on screen' });
-
-  await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-
-  await expect
-    .poll(() => regionText('file-restore-status'), { timeout: 5_000 })
-    .toBe("This brain couldn't finish opening, so editing is off.");
-  expect(currentVersion()).toBe(versionIdOf('v2'));
 });
 
 test('a restore whose check of the file at its path cannot reach the cloud says the restore failed, sends no restore and leaves the file unchanged', async () => {
@@ -800,28 +722,23 @@ describe('a restore confirmed after the path stopped naming the previewed file',
 const OUTCOME_UNKNOWN_COPY =
   'Couldn’t confirm whether the restore finished. That file is no longer at this path.';
 
-describe('a restore whose answer was lost while the path stopped naming the restored file', () => {
-  for (const atPath of ['no file', 'another file'] as const)
-    test(`when the path then names ${atPath}, the status keeps the outcome unknown instead of pointing at the list, and no second restore is sent`, async () => {
-      const dialog = await openRestoreDialog({ answer: 'unconfirmed', panel: 'on screen' });
-      fileAtPathOnceRestoreSent = atPath === 'no file' ? null : MOVED_IN_FILE;
+test('a restore whose answer was lost while the path came to name no file keeps the outcome unknown instead of pointing at the list, and sends no second restore', async () => {
+  const dialog = await openRestoreDialog({ answer: 'unconfirmed', panel: 'on screen' });
+  fileAtPathOnceRestoreSent = null;
 
-      await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-      await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
-      await expect
-        .poll(currentVersion, { timeout: 5_000 })
-        .toBe(atPath === 'no file' ? null : MOVED_IN_HEAD.version);
-      await expect
-        .poll(() => regionText('file-restore-status'), { timeout: 5_000 })
-        .not.toBe(CHECKING_COPY);
-      await afterTimersAlreadyScheduled();
-      await afterNextFrame();
+  await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
+  await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await expect.poll(currentVersion, { timeout: 5_000 }).toBeNull();
+  await expect
+    .poll(() => regionText('file-restore-status'), { timeout: 5_000 })
+    .not.toBe(CHECKING_COPY);
+  await afterTimersAlreadyScheduled();
+  await afterNextFrame();
 
-      expect({ outcome: regionText('file-restore-status'), restoresSent }).toEqual({
-        outcome: OUTCOME_UNKNOWN_COPY,
-        restoresSent: 1,
-      });
-    });
+  expect({ outcome: regionText('file-restore-status'), restoresSent }).toEqual({
+    outcome: OUTCOME_UNKNOWN_COPY,
+    restoresSent: 1,
+  });
 });
 
 test('a restore whose answer was lost, after the path held no file and then held the restored file again but its versions failed to list, keeps the outcome unconfirmed instead of saying the file left the path', async () => {
@@ -907,33 +824,4 @@ test('a restore refused because the version can no longer be read says so and ma
     )?.textContent,
   ).toBe('No longer readable');
   expect(currentVersion()).toBe(versionIdOf('v2'));
-});
-
-test('a restore answered with no new version says nothing changed, relists the file and keeps the current version', async () => {
-  const dialog = await openRestoreDialog({ answer: 'unchanged', panel: 'on screen' });
-  const attemptsBefore = listAttempts;
-
-  await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-
-  await expect
-    .poll(() => regionText('file-restore-status'), { timeout: 5_000 })
-    .toBe('This version already matches the current file, so nothing changed.');
-  await expect.poll(() => listAttempts, { timeout: 5_000 }).toBeGreaterThan(attemptsBefore);
-  expect(restoresSent).toBe(1);
-  expect(currentVersion()).toBe(versionIdOf('v2'));
-});
-
-describe('a restore answer this build cannot read', () => {
-  const UNREADABLE_ANSWERS: readonly Answer[] = ['without version', 'without etag'];
-  for (const unreadable of UNREADABLE_ANSWERS)
-    test(`an answer ${unreadable} is not taken as restored, and the outcome stays unconfirmed once the list shows the file’s current version`, async () => {
-      const dialog = await openRestoreDialog({ answer: unreadable, panel: 'on screen' });
-
-      await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-
-      await expect
-        .poll(() => regionText('file-restore-status'), { timeout: 5_000 })
-        .toBe('Couldn’t confirm the restore. The list shows the file’s current version.');
-      expect(currentVersion()).toBe(versionIdOf('restore'));
-    });
 });

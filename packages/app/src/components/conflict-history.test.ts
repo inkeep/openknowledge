@@ -7,107 +7,66 @@ function snap(contents: string): ConflictSnapshot {
   return { file: { name: 'f.md', contents } };
 }
 
+function historyOf(first: string, ...pushed: readonly string[]): ConflictHistory {
+  const history = new ConflictHistory(snap(first));
+  for (const contents of pushed) history.push(snap(contents));
+  return history;
+}
+
 describe('ConflictHistory', () => {
-  test('undo on the initial entry returns null — no-op on empty history', () => {
-    const h = new ConflictHistory(snap('initial'));
-    expect(h.undo()).toBeNull();
+  test('undo steps back most recent first to the conflict as it opened, and no further', () => {
+    const h = historyOf('initial', 'partial', 'all-done');
+
+    expect(h.undo()?.file.contents).toBe('partial');
+    expect([h.canUndo, h.canRedo]).toEqual([true, true]);
+    expect(h.undo()?.file.contents).toBe('initial');
     expect(h.canUndo).toBe(false);
+    expect(h.undo()).toBeNull();
     expect(h.current.file.contents).toBe('initial');
   });
 
-  test('undo after a push restores the previous snapshot — accept becomes undoable', () => {
-    const h = new ConflictHistory(snap('initial'));
-    h.push(snap('resolved'));
-
-    const prev = h.undo();
-    expect(prev?.file.contents).toBe('initial');
-    expect(h.canUndo).toBe(false);
-  });
-
-  test('undo after an incoming resolution still works', () => {
-    const h = new ConflictHistory(snap('initial'));
-    h.push(snap('after-incoming'));
-
-    const prev = h.undo();
-    expect(prev?.file.contents).toBe('initial');
-  });
-
-  test('resolving every conflict then undoing brings back the last unresolved snapshot', () => {
-    const h = new ConflictHistory(snap('initial'));
-    h.push(snap('partial'));
-    h.push(snap('all-done'));
-
-    const prev = h.undo();
-    expect(prev?.file.contents).toBe('partial');
-    expect(h.canUndo).toBe(true);
-    expect(h.canRedo).toBe(true);
-  });
-
-  test('undo is most-recent-first when mixing resolution types', () => {
-    const h = new ConflictHistory(snap('initial'));
-    h.push(snap('after-current'));
-    h.push(snap('after-incoming'));
-
-    const first = h.undo();
-    expect(first?.file.contents).toBe('after-current');
-
-    const second = h.undo();
-    expect(second?.file.contents).toBe('initial');
-    expect(h.canUndo).toBe(false);
-  });
-
-  test('redo re-applies the undone resolution', () => {
-    const h = new ConflictHistory(snap('initial'));
-    h.push(snap('resolved'));
+  test('redo brings back the undone resolution byte for byte', () => {
+    const bytes = 'content\x00\x01\nbyte-exact\r\n\tleading-tab   \n';
+    const h = historyOf('initial', bytes);
     h.undo();
     expect(h.canRedo).toBe(true);
 
-    const redone = h.redo();
-    expect(redone?.file.contents).toBe('resolved');
-    expect(h.canRedo).toBe(false);
-  });
-
-  test('push after undo truncates the redo stack', () => {
-    const h = new ConflictHistory(snap('initial'));
-    h.push(snap('first'));
-    h.undo();
-    h.push(snap('alternate'));
-
+    expect(h.redo()?.file.contents).toBe(bytes);
+    expect(h.current.file.contents).toBe(bytes);
     expect(h.canRedo).toBe(false);
     expect(h.redo()).toBeNull();
   });
 
-  test('restored state is byte-identical to the pushed snapshot', () => {
-    const h = new ConflictHistory(snap('initial'));
-    const bytes = 'content\x00\x01\nbyte-exact\r\n\tleading-tab   \n';
-    h.push(snap(bytes));
-
+  test('a resolution made after an undo replaces what could be redone', () => {
+    const h = historyOf('initial', 'first');
     h.undo();
-    h.redo();
-    expect(h.current.file.contents).toBe(bytes);
+    h.push(snap('alternate'));
+
+    expect(h.canRedo).toBe(false);
+    expect(h.current.file.contents).toBe('alternate');
+    expect(h.undo()?.file.contents).toBe('initial');
   });
 
-  test('depth cap preserves the initial entry and the most-recent MAX_DEPTH entries', () => {
-    const h = new ConflictHistory(snap('initial'));
-    for (let i = 0; i < 55; i++) {
-      h.push(snap(`step-${i}`));
-    }
-    expect(h.canUndo).toBe(true);
+  test('past its depth it drops the oldest resolutions, never the newest or the conflict as it opened', () => {
+    const steps = Array.from({ length: 55 }, (_, index) => `step-${index}`);
+    const h = historyOf('initial', ...steps);
     expect(h.current.file.contents).toBe('step-54');
+
+    const undone: string[] = [];
+    for (let back = h.undo(); back !== null; back = h.undo()) undone.push(back.file.contents);
+
+    expect(undone.at(0)).toBe('step-53');
+    expect(undone.at(-1)).toBe('initial');
+    expect(undone.slice(0, -1)).toEqual(steps.slice(-undone.length, -1).reverse());
+    expect(undone.length).toBeLessThan(steps.length);
   });
 
-  test('reset backfills the initial entry so undo returns a snapshot with fileDiff', () => {
-    const h = new ConflictHistory(snap('initial'));
-    h.push(snap('resolved'));
-    const fullInitial: ConflictSnapshot = {
-      file: { name: 'f.md', contents: 'initial' },
-      // biome-ignore lint/suspicious/noExplicitAny: partial stub of Pierre's FileDiffMetadata for this test
-      fileDiff: { additionLines: ['resolved\n'], deletionLines: ['initial\n'] } as any,
-    };
-    h.reset(fullInitial);
-    const prev = h.undo();
-    expect(prev?.fileDiff).toBeDefined();
-    expect(prev?.file.contents).toBe('initial');
+  test('reset gives the conflict as it opened its diff, so undoing to it can show one', () => {
+    const h = historyOf('initial', 'resolved');
+    const [actions, markerRows] = [[], []];
+    h.reset({ ...snap('initial'), actions, markerRows });
+
+    expect(h.undo()).toEqual({ ...snap('initial'), actions, markerRows });
     expect(h.undo()).toBeNull();
   });
 });

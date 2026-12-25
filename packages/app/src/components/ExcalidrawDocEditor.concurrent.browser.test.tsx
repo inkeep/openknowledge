@@ -23,12 +23,12 @@ function closeBoards(): void {
 afterEach(closeBoards);
 
 function seedBoard(): string {
-  const elements = excalidraw.restoreElements(
+  const elements = excalidraw.convertToExcalidrawElements(
     [
       { id: 'left', type: 'rectangle', x: 20, y: 300, width: 60, height: 40 },
       { id: 'right', type: 'rectangle', x: 460, y: 300, width: 60, height: 40 },
     ],
-    null,
+    { regenerateIds: false },
   );
   return serializeScene(excalidraw, elements, excalidraw.restoreAppState({}, null), {});
 }
@@ -124,9 +124,9 @@ function peerDraws(member: Y.Doc, ellipse: { width: number; height: number }): v
     const previous = elements.find((element) => element.id === 'peer-ellipse');
     const drawn =
       previous === undefined
-        ? excalidraw.restoreElements(
+        ? excalidraw.convertToExcalidrawElements(
             [{ id: 'peer-ellipse', type: 'ellipse', x: 400, y: 100, ...ellipse }],
-            null,
+            { regenerateIds: false },
           )
         : [excalidraw.newElementWith(previous, ellipse)];
     return [...elements.filter((element) => element.id !== 'peer-ellipse'), ...drawn];

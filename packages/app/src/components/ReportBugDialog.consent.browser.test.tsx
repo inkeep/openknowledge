@@ -1486,17 +1486,18 @@ describe('bug report consent on the Cloud transport', () => {
     expect(posts[0]?.metadata.documentHistory).toBeUndefined();
   });
 
-  test('on a touch device the dialog offers shake reporting and changes it through the page', async () => {
+  test('on a touch device the dialog offers shake reporting, changes it through the page and says when a choice lasts only for this visit', async () => {
     installCloud();
     const requests: boolean[] = [];
     const listeners = new Set<() => void>();
     let state: 'off' | 'on' | 'needs-permission' | 'denied' = 'needs-permission';
+    let saves = false;
     const bridge = Reflect.get(window, CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY);
     Reflect.set(window, CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY, {
       ...bridge,
       shake: {
         state: () => state,
-        persistent: () => true,
+        persistent: () => saves,
         subscribe: (listener: () => void) => {
           listeners.add(listener);
           return () => listeners.delete(listener);
@@ -1510,14 +1511,24 @@ describe('bug report consent on the Cloud transport', () => {
       },
     });
     await openDialog();
-    const shake = screen.getByRole('switch', { name: 'Shake to report a bug' });
-    expect(
-      screen.getByText('Turn on to allow motion access. Nothing is sent by shaking.'),
-    ).not.toBeNull();
-    await userEvent.click(shake);
-    await vi.waitFor(() => expect(shake.getAttribute('aria-checked')).toBe('true'));
-    expect(requests).toEqual([true]);
-    expect(screen.getByText('Shake your device to open this report from anywhere.')).not.toBeNull();
+    const shake = page.getByRole('switch', { name: 'Shake to report a bug' });
+    const described = (message: string) =>
+      expect.element(shake).toHaveAccessibleDescription(message);
+    await described('Turn on to allow motion access. Nothing is sent by shaking.');
+    await shake.click();
+    await expect.element(shake).toBeChecked();
+    await described('Shake your device to open this report from anywhere. For this visit only.');
+    await shake.click();
+    await described('Shake reporting is off. For this visit only.');
+    saves = true;
+    await shake.click();
+    await described('Shake your device to open this report from anywhere.');
+    await expect
+      .element(page.getByRole('status').filter({ hasText: 'Shake your device' }))
+      .toBeVisible();
+    await shake.click();
+    await described('Shake reporting is off.');
+    expect(requests).toEqual([true, false, true, false]);
   });
 
   test('without motion support the dialog offers no shake setting', async () => {

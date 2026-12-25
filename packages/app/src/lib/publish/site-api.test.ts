@@ -4,7 +4,11 @@ import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 
 const publish = vi.hoisted(() => vi.fn());
 const listPages = vi.hoisted(() => vi.fn());
-const answers = vi.hoisted(() => ({ states: [] as string[], rest: 'ready' }));
+const answers = vi.hoisted(() => ({
+  states: [] as string[],
+  rest: 'ready',
+  failures: [] as unknown[],
+}));
 
 vi.mock('@/lib/public-api-client', () => ({
   connectPublicApi: async () => ({
@@ -12,17 +16,20 @@ vi.mock('@/lib/public-api-client', () => ({
       site: {
         pages: { list: listPages, publish },
         snapshots: {
-          get: async ({ snapshotId }: { brainId: string; snapshotId: string }) => ({
-            id: snapshotId,
-            siteId: 'site-handbook',
-            pageId: '5d0c2f53-9a54-4d5e-8f0e-6b7a2c1d9e88',
-            status: answers.states.shift() ?? answers.rest,
-            url: null,
-            errorCode: null,
-            warnings: [],
-            startedAt: '2026-10-20T09:00:00.000Z',
-            endedAt: null,
-          }),
+          get: async ({ snapshotId }: { brainId: string; snapshotId: string }) => {
+            if (answers.failures.length > 0) throw answers.failures.shift();
+            return {
+              id: snapshotId,
+              siteId: 'site-handbook',
+              pageId: '5d0c2f53-9a54-4d5e-8f0e-6b7a2c1d9e88',
+              status: answers.states.shift() ?? answers.rest,
+              url: null,
+              errorCode: null,
+              warnings: [],
+              startedAt: '2026-10-20T09:00:00.000Z',
+              endedAt: null,
+            };
+          },
         },
       },
     },
@@ -36,6 +43,7 @@ afterEach(() => {
   vi.useRealTimers();
   listPages.mockClear();
   answers.states = [];
+  answers.failures = [];
   answers.rest = 'ready';
 });
 
@@ -180,6 +188,27 @@ test('a wait on a long-lived signal releases the abort listener of every poll', 
   expect(await waited).toMatchObject({ ok: true, value: { status: 'ready' } });
   expect(abortCalls(added.mock.calls)).toBe(3);
   expect(abortCalls(removed.mock.calls)).toBe(3);
+});
+
+test('a build status that cannot be read for a moment does not end the wait', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const client = createPublicApiClient({
+    connection: { connectionType: 'cli' },
+    origin: 'https://cloud.example.test',
+    validation: 'except-outputs',
+    fetch: async () => publicApiError(503, 'SERVICE_UNAVAILABLE', 'Try again later'),
+  });
+  answers.failures = [
+    await client.brains.site.snapshots
+      .get({ brainId: 'brn_handbook', snapshotId: 'n1' })
+      .catch((error: unknown) => error),
+  ];
+
+  const waited = waitForSnapshot('brn_handbook', 'n1');
+  await vi.runAllTimersAsync();
+
+  expect(await waited).toMatchObject({ ok: true, value: { status: 'ready' } });
+  expect(answers.failures).toEqual([]);
 });
 
 test('a snapshot in a state the app does not know is polled until it reaches a known state', async () => {

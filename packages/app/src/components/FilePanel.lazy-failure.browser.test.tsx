@@ -1,6 +1,8 @@
 import { screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { BRAIN_SERVER_STATUS, refusedStatus } from '@/test-utils/brain-server-reads.test-helper';
 import {
   CHUNK_FAILURE,
@@ -67,7 +69,7 @@ test('a file Timeline whose chunk fails to load while online keeps the failure i
   expect(screen.getByText('The rest of the app')).toBeTruthy();
 });
 
-test('after the file Timeline failed to load, a file opened while the device reads offline says so as a hint, keeps Reload available, and names the online causes once the connection is back', async () => {
+test('after the file Timeline failed to load, a file opened while the device reads offline says so as a hint, still reloads from Reload, and names the online causes once the connection is back', async () => {
   readsOnline(true);
   const { open } = await renderAppWithFreshFilePanel(REST_OF_APP);
   const shownOnline = await screen.findByRole('alert');
@@ -79,9 +81,9 @@ test('after the file Timeline failed to load, a file opened while the device rea
   expect(alert).not.toBe(shownOnline);
   expect(alert.textContent).toContain(CHUNK_FAILURE);
   expect(alert.textContent).toContain(OFFLINE_FAILURE);
-  const reload = screen.getByRole('button', { name: 'Reload' });
-  expect(reload.getAttribute('aria-disabled')).toBeNull();
-  expect(reload.matches(':disabled')).toBe(false);
+  const navigations = catchPageNavigations();
+  await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['reload']);
 
   comeOnline();
 

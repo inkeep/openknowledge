@@ -61,10 +61,31 @@ test('tells the publisher that callouts with a custom color take their type colo
   );
 });
 
-test('names the withheld file in English', () => {
-  renderLive([CLIP_REFUSED]);
+test('explains each change in a sentence, in the order the build found them, in the reader’s language', () => {
+  const changes = [
+    {
+      code: 'site_html_hidden',
+      detail:
+        'HTML tags are left out of the published page, and a whole HTML block shows a short note instead.',
+    },
+    {
+      code: 'site_component_unsupported',
+      detail: 'Some components show only their text on the published page.',
+    },
+    { code: 'site_comment_hidden', detail: 'Comments are not published.' },
+    CLIP_REFUSED,
+    LINK,
+  ] as const;
+  const lines = () =>
+    within(screen.getByTestId('publish-warnings'))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+  renderLive([...changes]);
+  expect(lines()).toEqual(changes.map(({ detail }) => detail));
 
-  expect(screen.getByTestId('publish-warnings')).toHaveTextContent(CLIP_REFUSED.detail);
+  inFrench();
+  expect(lines()).toHaveLength(changes.length);
+  for (const { detail } of changes) expect(lines()).not.toContain(detail);
 });
 
 test('names every withheld file of a page with many', () => {

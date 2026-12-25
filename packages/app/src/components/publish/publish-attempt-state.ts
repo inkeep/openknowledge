@@ -104,7 +104,7 @@ export function publishRecoveryOf(failure: PublishFailure): PublishRecovery {
   }
 }
 
-export function endedWaitOf(attempt: PublishAttempt): EndedWait | null {
+function endedWaitOf(attempt: PublishAttempt): EndedWait | null {
   switch (attempt.kind) {
     case 'idle':
     case 'failed':

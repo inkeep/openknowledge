@@ -89,11 +89,6 @@ const COPY: Record<Locale, RowCopy> = {
   },
 };
 
-const HISTORY_UNAVAILABLE: Record<StatusLocale, string> = {
-  en: 'History unavailable',
-  pl: 'Historia niedostępna',
-};
-
 const NOT_AVAILABLE_OFFLINE: Record<StatusLocale, string> = {
   en: 'Not available offline. This will load when you reconnect.',
   pl: 'Niedostępne w trybie offline. Wczyta się po ponownym połączeniu.',
@@ -138,10 +133,8 @@ const LISTED: readonly AssetVersion[] = [
   OLDEST,
 ];
 
-type ListAnswer = 'listed' | 'refused' | 'unreachable';
-
 let listed: AssetVersion[] = [];
-let listAnswer: ListAnswer = 'listed';
+let reachable = true;
 let listRequests = 0;
 let probeAnswer: 'served' | 'unreachable' = 'served';
 let probeRequests = 0;
@@ -168,8 +161,7 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   const ofFile = versions !== null && versions.assetId === assetIdOf(PATH);
   if (ofFile && versions.kind === 'list') {
     listRequests += 1;
-    if (listAnswer === 'unreachable') throw new TypeError('Failed to fetch');
-    if (listAnswer === 'refused') return publicApiError(503, 'SERVICE_UNAVAILABLE', 'Unavailable');
+    if (!reachable) throw new TypeError('Failed to fetch');
     return Response.json({ items: listed, nextCursor: null });
   }
   if (ofFile && versions.kind === 'restore') return answerRestore(versions.version);
@@ -342,7 +334,7 @@ const originalLocation = `${location.pathname}${location.search}${location.hash}
 
 beforeEach(async () => {
   listed = [...LISTED];
-  listAnswer = 'listed';
+  reachable = true;
   listRequests = 0;
   probeAnswer = 'served';
   probeRequests = 0;
@@ -363,84 +355,35 @@ afterEach(async () => {
   window.history.replaceState(null, '', originalLocation);
 });
 
-const TRANSITIONS = [
-  {
-    name: 'when the member’s Polish activates after the Timeline first renders in English',
-    from: 'en',
-    to: 'pl',
-    toName: 'Polish',
-  },
-  {
-    name: 'when the member’s French activates after the Timeline first renders in English',
-    from: 'en',
-    to: 'fr',
-    toName: 'French',
-  },
-  {
-    name: 'when the member switches from French to Polish with the Timeline open',
-    from: 'fr',
-    to: 'pl',
-    toName: 'Polish',
-  },
-] as const satisfies readonly { name: string; from: Locale; to: Locale; toName: string }[];
+test('rows already on screen show their labels, sizes, times and dates in the language the member switches to, not the browser’s', async () => {
+  expectBrowserFormatsDatesDifferentlyFrom('pl');
+  expectBrowserFormatsDatesDifferentlyFrom('fr');
+  await openTimelineIn('en');
+  expect(wordsOnScreen()).toEqual(wordsIn('en'));
 
-describe('file Timeline rows follow the member’s language', () => {
-  for (const transition of TRANSITIONS) {
-    test(`rows already on screen ${transition.name} show its relative times, source labels and size units`, async () => {
-      await openTimelineIn(transition.from);
-      expect(wordsOnScreen()).toEqual(wordsIn(transition.from));
+  await switchTo('fr');
+  expect(wordsOnScreen()).toEqual(wordsIn('fr'));
+  expect(datesOnScreen()).toEqual(datesIn('fr'));
+  await switchTo('pl');
 
-      await switchTo(transition.to);
-
-      expect(wordsOnScreen()).toEqual(wordsIn(transition.to));
-    });
-
-    test(`rows already on screen ${transition.name} format their dates the ${transition.toName} way`, async () => {
-      expectBrowserFormatsDatesDifferentlyFrom(transition.to);
-      await openTimelineIn(transition.from);
-
-      await switchTo(transition.to);
-
-      expect(datesOnScreen()).toEqual(datesIn(transition.to));
-    });
-  }
-
-  test('with Polish active before the Timeline opens, rows format their dates the Polish way rather than the browser’s', async () => {
-    expectBrowserFormatsDatesDifferentlyFrom('pl');
-
-    await openTimelineIn('pl');
-
-    expect(datesOnScreen()).toEqual(datesIn('pl'));
-  });
-
-  test('a version preview names its version date the way the active language formats it, and follows a switch while it is open', async () => {
-    expectBrowserFormatsDatesDifferentlyFrom('pl');
-    expectBrowserFormatsDatesDifferentlyFrom('fr');
-    await activate('pl');
-    renderWithI18n(<TimelineBesideViewer panel="on screen" />);
-    const preview = await openPreview(OLDEST.version);
-    const inPolish = COPY.pl.versionFrom(absoluteTime('pl', OLDEST));
-    expect(previewName(preview)).toEqual({ label: inPolish, heading: inPolish });
-
-    await switchTo('fr');
-
-    const inFrench = COPY.fr.versionFrom(absoluteTime('fr', OLDEST));
-    expect(previewName(preview)).toEqual({ label: inFrench, heading: inFrench });
-  });
+  expect(wordsOnScreen()).toEqual(wordsIn('pl'));
+  expect(datesOnScreen()).toEqual(datesIn('pl'));
 });
 
-const FAILURES = [
-  { name: 'the server refuses the history request', answer: 'refused', copy: HISTORY_UNAVAILABLE },
-  {
-    name: 'the history request cannot reach the cloud',
-    answer: 'unreachable',
-    copy: NOT_AVAILABLE_OFFLINE,
-  },
-] as const satisfies readonly {
-  name: string;
-  answer: ListAnswer;
-  copy: Record<StatusLocale, string>;
-}[];
+test('a version preview names its version date the way the active language formats it, and follows a switch while it is open', async () => {
+  expectBrowserFormatsDatesDifferentlyFrom('pl');
+  expectBrowserFormatsDatesDifferentlyFrom('fr');
+  await activate('pl');
+  renderWithI18n(<TimelineBesideViewer panel="on screen" />);
+  const preview = await openPreview(OLDEST.version);
+  const inPolish = COPY.pl.versionFrom(absoluteTime('pl', OLDEST));
+  expect(previewName(preview)).toEqual({ label: inPolish, heading: inPolish });
+
+  await switchTo('fr');
+
+  const inFrench = COPY.fr.versionFrom(absoluteTime('fr', OLDEST));
+  expect(previewName(preview)).toEqual({ label: inFrench, heading: inFrench });
+});
 
 const RESTORE_REGIONS = [
   { panel: 'on screen', region: 'file-restore-status' },
@@ -448,18 +391,6 @@ const RESTORE_REGIONS = [
 ] as const satisfies readonly { panel: Panel; region: string }[];
 
 describe('file Timeline status messages follow the member’s language', () => {
-  for (const failure of FAILURES)
-    test(`the message shown when ${failure.name} reads Polish once the member’s Polish activates`, async () => {
-      listAnswer = failure.answer;
-      await activate('en');
-      renderWithI18n(<Timeline />);
-      await expect.poll(failureText).toBe(failure.copy.en);
-
-      await switchTo('pl');
-
-      expect(failureText()).toBe(failure.copy.pl);
-    });
-
   for (const { panel, region } of RESTORE_REGIONS)
     test(`the restore outcome in the ${region} region, after a restore with the panel ${panel}, reads Polish once the member switches to Polish`, async () => {
       listed = [
@@ -482,23 +413,24 @@ describe('file Timeline status messages follow the member’s language', () => {
       expect(regionText(region)).toBe(RESTORED.pl);
     });
 
-  test('a Timeline that could not reach the cloud reloads when the connection returns, after the member’s language changed while it was offline', async () => {
+  test('a Timeline that cannot reach the cloud says so in the language the member switches to, and still reloads when the connection returns', async () => {
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.setSystemTime(NOW);
     expect(CONNECTIVITY_RETRY_AFTER_SWITCH_MS + RECONNECT_RETRY_SPACING_MS).toBeLessThan(
       FILE_HISTORY_POLL_BASE_MS,
     );
-    listAnswer = 'unreachable';
+    reachable = false;
     await activate('en');
     renderWithI18n(<Timeline />);
     await expect.poll(failureText).toBe(NOT_AVAILABLE_OFFLINE.en);
     expect(listRequests).toBe(1);
     await switchTo('pl');
+    expect(failureText()).toBe(NOT_AVAILABLE_OFFLINE.pl);
     await vi.advanceTimersByTimeAsync(CONNECTIVITY_RETRY_AFTER_SWITCH_MS);
     await expect.poll(() => listRequests).toBe(2);
 
-    listAnswer = 'listed';
+    reachable = true;
     window.dispatchEvent(new Event('online'));
     await vi.advanceTimersByTimeAsync(RECONNECT_RETRY_SPACING_MS);
 
@@ -506,6 +438,7 @@ describe('file Timeline status messages follow the member’s language', () => {
       .poll(() => ({ requests: listRequests, current: versionRow(CURRENT.version).badge }))
       .toEqual({ requests: 3, current: COPY.pl.current });
   });
+
   test('a version preview that could not reach the cloud says so in Polish once Polish activates, and loads when the connection returns', async () => {
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });

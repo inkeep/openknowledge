@@ -31,7 +31,18 @@ const ENTRY: TimelineEntry = {
   summaries: [],
 };
 
-let currentEntry: TimelineEntry;
+const DAY_MS = 86_400_000;
+const LAST_WEEK: TimelineEntry = {
+  ...ENTRY,
+  version: 'e'.repeat(40),
+  startedAt: new Date(NOW - 10 * DAY_MS - 60_000).toISOString(),
+  endedAt: new Date(NOW - 10 * DAY_MS).toISOString(),
+  contributors: [{ createdBy: { id: 'bea', name: 'Bea', image: null, email: '' }, actor: null }],
+};
+
+function calendarDate(locale: 'pl' | undefined): string {
+  return new Intl.DateTimeFormat(locale).format(new Date(LAST_WEEK.endedAt));
+}
 
 function Timeline() {
   const view = useTimelineDiffView();
@@ -44,7 +55,6 @@ function Timeline() {
 }
 
 beforeEach(() => {
-  currentEntry = ENTRY;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(NOW);
@@ -52,7 +62,7 @@ beforeEach(() => {
     const metadata = documentMetadataAnswer(input);
     if (metadata !== null) return metadata;
     if (listsDocumentVersions(input))
-      return Response.json({ items: [currentEntry], nextCursor: null });
+      return Response.json({ items: [ENTRY, LAST_WEEK], nextCursor: null });
     if (readsDocumentVersion(input) === ENTRY.version)
       return Response.json({
         version: ENTRY.version,
@@ -75,12 +85,12 @@ afterEach(async () => {
 
 async function openDiff() {
   renderWithI18n(<Timeline />);
-  await userEvent.click(await screen.findByTestId('timeline-entry-open'));
+  await userEvent.click(await screen.findByRole('button', { name: /Ada/ }));
   const pane = await screen.findByTestId('timeline-diff-pane');
   return within(pane).getByText((_, element) => element?.textContent === 'Ada · now');
 }
 
-describe('an open page Timeline diff formats its timestamp live', () => {
+describe('an open page Timeline diff and its list format their times live', () => {
   test('the relative time advances while the same diff stays open', async () => {
     const header = await openDiff();
 
@@ -88,11 +98,12 @@ describe('an open page Timeline diff formats its timestamp live', () => {
 
     expect(header.textContent).toBe('Ada · 2 minutes ago');
     expect(
-      within(screen.getByTestId('timeline-entry-open')).getByText('2 minutes ago'),
+      within(screen.getByRole('button', { name: /Ada/ })).getByText('2 minutes ago'),
     ).toBeTruthy();
   });
 
-  test('the header changes language without reopening the diff', async () => {
+  test('the header and the listed versions change language without reopening the diff, a version older than a week included', async () => {
+    expect(calendarDate(undefined)).not.toBe(calendarDate('pl'));
     const header = await openDiff();
     const absoluteTime = header.querySelector('time')?.title;
 
@@ -101,5 +112,9 @@ describe('an open page Timeline diff formats its timestamp live', () => {
     expect(header.textContent).toBe('Ada · teraz');
     expect(header.querySelector('time')?.dateTime).toBe(ENTRY.endedAt);
     expect(header.querySelector('time')?.title).not.toBe(absoluteTime);
+    expect(screen.getByRole('heading', { name: 'Oś czasu' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('button', { name: /Bea/ })).getByText(calendarDate('pl')),
+    ).toBeTruthy();
   });
 });

@@ -216,7 +216,7 @@ function inviteeRows(dialog: HTMLElement): string[] {
 
 async function openBrains(h: Harness, dialog: HTMLElement, email: string): Promise<HTMLElement> {
   const row = inviteeRow(dialog, email);
-  await h.user.click(within(row).getByRole('button', { name: /Add to brains|Added to/ }));
+  await h.user.click(await within(row).findByRole('button', { name: /Add to brains|Added to/ }));
   return screen.findByRole('dialog', { name: `Brains for ${email}` });
 }
 
@@ -243,6 +243,9 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     const dialog = await openInvite(h);
 
     await addPeople(h, dialog, 'dana@northwind.test');
+    expect(emailField(dialog), 'a report’s screenshot leaves these words out').toHaveAttribute(
+      'data-bug-report-draft',
+    );
     pasteText(emailField(dialog), 'lee@harbor.test, sam.ortiz@northwind.test');
     await vi.waitFor(() => expect(inviteeRows(dialog)).toHaveLength(3));
     expect(within(dialog).getByText('3 people')).toBeVisible();
@@ -268,9 +271,9 @@ describe('Invite people to a workspace: Owners and Admins', () => {
 
     await h.user.click(within(dialog).getByRole('button', { name: 'Send 3 invites' }));
 
-    await vi.waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Invite people to Acme' })).toBeNull(),
-    );
+    await expect
+      .element(page.getByRole('dialog', { name: 'Invite people to Acme' }))
+      .not.toBeInTheDocument();
     expect(created(h.fake)).toEqual([
       expect.objectContaining({
         email: 'dana@northwind.test',
@@ -853,7 +856,7 @@ describe('Invite people to a workspace: Members under company access', () => {
     const picker = await openBrains(h, dialog, 'kim@example.com');
     await pickAccess(picker, 'Launch Plan', 'Viewer');
     await h.user.click(within(picker).getByRole('button', { name: 'Done' }));
-    await h.user.click(within(dialog).getByRole('button', { name: 'Send 1 invite' }));
+    await h.user.click(await within(dialog).findByRole('button', { name: 'Send 1 invite' }));
 
     await vi.waitFor(() =>
       expect(created(h.fake)).toEqual([
@@ -873,7 +876,7 @@ describe('Invite people to a workspace: Members under company access', () => {
     });
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'kim@example.com');
-    await h.user.click(within(dialog).getByRole('button', { name: 'Send 1 invite' }));
+    await h.user.click(await within(dialog).findByRole('button', { name: 'Send 1 invite' }));
     await vi.waitFor(() =>
       expect(
         within(inviteeRow(dialog, 'kim@example.com')).getByText('Already invited.'),
@@ -887,7 +890,7 @@ describe('Invite people to a workspace: Members under company access', () => {
     const h = mountDirectory();
     const first = await openInvite(h);
     await addPeople(h, first, 'kim@example.com');
-    await h.user.click(within(first).getByRole('button', { name: 'Send 1 invite' }));
+    await h.user.click(await within(first).findByRole('button', { name: 'Send 1 invite' }));
     await vi.waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Invite people to Acme' })).toBeNull(),
     );

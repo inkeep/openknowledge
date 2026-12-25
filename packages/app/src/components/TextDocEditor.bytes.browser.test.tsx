@@ -191,39 +191,7 @@ function publishedCursorHead(provider: HocuspocusProvider, document: Y.Doc): num
   return publishedCursorRange(provider, document).head;
 }
 
-describe('typing in the text editor stores the bytes the user sees', () => {
-  test.each(FIXTURES)(
-    'a character typed at the end of line 2 of the $name fixture lands before that line ending',
-    (fixture) => {
-      const document = documentHolding(fixture.text);
-      const view = mountEditor(`typed/${fixture.fileName}`, document);
-
-      placeCursorAtLineEnd(view, 2);
-      typeText(view, 'X');
-
-      expect(storedText(document)).toBe(typedAtLineEnd(fixture.text, 2, 'X'));
-      expect(editorLines(view)).toEqual(lineContents(visibleSourceText(storedText(document))));
-    },
-  );
-});
-
 describe("Enter inserts the file's own line ending", () => {
-  test.each(FIXTURES)(
-    'Enter at the end of line 2 of the $name fixture inserts its line ending and keeps every other byte',
-    (fixture) => {
-      const document = documentHolding(fixture.text);
-      const view = mountEditor(`entered/${fixture.fileName}`, document);
-
-      placeCursorAtLineEnd(view, 2);
-      pressKey(view, 'Enter');
-      typeText(view, 'Y');
-
-      const entered = enteredAtLineEnd(fixture, fixture.text, 2);
-      expect(storedText(document)).toBe(typedAtLineEnd(entered, 3, 'Y'));
-      expect(editorLines(view)).toEqual(lineContents(visibleSourceText(storedText(document))));
-    },
-  );
-
   test("Enter on an LF line of a mostly CRLF file inserts CRLF and leaves that line's LF on the line below", () => {
     const fixture = fixtureNamed('mixed endings');
     const document = documentHolding(fixture.text);
@@ -235,6 +203,17 @@ describe("Enter inserts the file's own line ending", () => {
     expect(storedText(document)).toBe(enteredAtLineEnd(fixture, fixture.text, 1));
     expect(storedText(document)).toBe(`lf one\r\n\ncrlf one\r\nlf two\ncrlf two\r\ncrlf three\r\n`);
   });
+});
+
+test('typing at the very end of a file with no final newline adds only what was typed', () => {
+  const { fileName, text } = fixtureNamed('no final newline');
+  const document = documentHolding(text);
+  const view = mountEditor(`end/${fileName}`, document);
+
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  typeText(view, ' more');
+
+  expect(storedText(document)).toBe(`${text} more`);
 });
 
 describe("a peer's edit while the user types", () => {

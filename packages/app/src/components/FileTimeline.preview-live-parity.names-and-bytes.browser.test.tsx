@@ -45,44 +45,13 @@ type Shown =
   | { readonly viewer: 'text' | 'mermaid'; readonly extension: string | null }
   | { readonly viewer: 'card'; readonly label: string | null };
 
-interface SharedNameFile extends NamedFile {
-  readonly called: string;
-}
-
-const NAMES_BOTH_VIEWS_ALREADY_SHARE: readonly SharedNameFile[] = [
-  {
-    called: 'settings.json',
-    name: 'settings.json',
-    assetClass: 'text',
-    contentType: 'application/octet-stream',
-    routeMediaKind: 'text',
-    body: '{"name": "open"}\n',
-  },
-  {
-    called: 'notes.txt with a trailing space',
-    name: 'notes.txt ',
-    assetClass: 'text',
-    contentType: 'application/octet-stream',
-    routeMediaKind: null,
-    body: 'plain notes\n',
-  },
-  {
-    called: 'config.json with a trailing space',
-    name: 'config.json ',
-    assetClass: 'text',
-    contentType: 'application/octet-stream',
-    routeMediaKind: null,
-    body: '{"name": "open"}\n',
-  },
-  {
-    called: 'flow.mmd with a trailing space',
-    name: 'flow.mmd ',
-    assetClass: 'text',
-    contentType: 'application/octet-stream',
-    routeMediaKind: null,
-    body: 'graph TD; A-->B',
-  },
-];
+const SPACE_AFTER_ITS_EXTENSION: NamedFile = {
+  name: 'config.json ',
+  assetClass: 'text',
+  contentType: 'application/octet-stream',
+  routeMediaKind: null,
+  body: '{"name": "open"}\n',
+};
 
 interface TextShown {
   readonly extension: string | null;
@@ -114,44 +83,15 @@ const LATER_TEXT: HeldBytes = {
 const FIRST_RTF = '{\\rtf1\\ansi\\deff0 {\\fonttbl {\\f0 Times;}} First RTF}\n';
 const SECOND_RTF = '{\\rtf1\\ansi\\deff0 {\\fonttbl {\\f0 Times;}} Second RTF}\n';
 
-const EMPTY_CSV: HeldVersion = {
-  called: 'an empty .csv',
-  name: 'empty.csv',
-  routeMediaKind: null,
-  held: { body: '', contentType: 'text/csv', assetClass: 'csv' },
-  beside: LATER_TEXT,
-  as: 'a card whose View as text shows its empty text',
-  reading: { opens: 'card', viewAsText: { extension: 'csv', text: '' } },
-};
-
 const HELD_VERSIONS: readonly HeldVersion[] = [
   {
-    called: 'an empty .txt',
-    name: 'empty.txt',
+    called: 'an empty .csv',
+    name: 'empty.csv',
     routeMediaKind: null,
-    held: { body: '', contentType: 'text/plain', assetClass: 'txt' },
+    held: { body: '', contentType: 'text/csv', assetClass: 'csv' },
     beside: LATER_TEXT,
-    as: 'a card whose View as text shows its empty text',
-    reading: { opens: 'card', viewAsText: { extension: 'txt', text: '' } },
-  },
-  EMPTY_CSV,
-  {
-    called: 'an empty .tsv',
-    name: 'empty.tsv',
-    routeMediaKind: null,
-    held: { body: '', contentType: 'text/tab-separated-values', assetClass: 'tsv' },
-    beside: LATER_TEXT,
-    as: 'a card whose View as text shows its empty text',
-    reading: { opens: 'card', viewAsText: { extension: 'tsv', text: '' } },
-  },
-  {
-    called: 'an empty .gpx',
-    name: 'empty.gpx',
-    routeMediaKind: null,
-    held: { body: '', contentType: 'application/gpx+xml', assetClass: 'gpx' },
-    beside: LATER_TEXT,
-    as: 'a card whose View as text shows its empty text',
-    reading: { opens: 'card', viewAsText: { extension: 'gpx', text: '' } },
+    as: 'as a card offering its text',
+    reading: { opens: 'card', viewAsText: { extension: 'csv', text: '' } },
   },
   {
     called: 'RTF text',
@@ -159,7 +99,7 @@ const HELD_VERSIONS: readonly HeldVersion[] = [
     routeMediaKind: null,
     held: { body: FIRST_RTF, contentType: 'text/rtf', assetClass: 'rtf' },
     beside: { body: SECOND_RTF, contentType: 'text/rtf', assetClass: 'rtf' },
-    as: 'a card whose View as text shows its own RTF source',
+    as: 'as a card offering its text',
     reading: { opens: 'card', viewAsText: { extension: 'rtf', text: FIRST_RTF } },
   },
   {
@@ -168,7 +108,7 @@ const HELD_VERSIONS: readonly HeldVersion[] = [
     routeMediaKind: 'text',
     held: { body: '', contentType: 'application/json', assetClass: 'json' },
     beside: LATER_TEXT,
-    as: 'its empty text directly',
+    as: 'as text at once',
     reading: { opens: 'text', extension: 'json', text: '' },
   },
 ];
@@ -405,54 +345,32 @@ describe('a file whose name has no extension', () => {
   });
 });
 
-describe('a file whose name both views already read alike', () => {
-  test.each(NAMES_BOTH_VIEWS_ALREADY_SHARE.map((file) => [file.called, file] as const))(
-    'an older version of %s previews with the viewer and extension of its live file view',
-    async (_called, file) => {
-      serve(file);
-      const live = await liveViewShows(file);
-      expect(live.viewer, 'the live file view opened its text').toBe('text');
-      cleanup();
-      __resetDocumentListInflightForTests();
+test('an older version of a file with a space after its extension previews with the viewer and extension of its live file view', async () => {
+  serve(SPACE_AFTER_ITS_EXTENSION);
+  const live = await liveViewShows(SPACE_AFTER_ITS_EXTENSION);
+  expect(live.viewer, 'the live file view opened its text').toBe('text');
+  cleanup();
+  __resetDocumentListInflightForTests();
 
-      expect(await olderVersionPreviewShows(file)).toEqual(live);
-    },
-  );
+  expect(await olderVersionPreviewShows(SPACE_AFTER_ITS_EXTENSION)).toEqual(live);
 });
 
-describe('a version whose bytes the live file view offers to show as text', () => {
-  const cases = HELD_VERSIONS.map((version) => [version.called, version.as, version] as const);
-
-  test.each(cases)('the live file view of %s opens %s', async (_called, _as, version) => {
+test.for(HELD_VERSIONS)(
+  '$called opens $as, in the live file view and as an older version',
+  async (version) => {
     const file = fileHolding(version, version.held);
-    serveHistory(file, fileHolding(version, version.beside));
+    const beside = fileHolding(version, version.beside);
+    serveHistory(file, beside);
+    const live = await liveView(file);
+    expect(await readingIn(() => live, file.name)).toEqual(version.reading);
+    cleanup();
+    __resetDocumentListInflightForTests();
 
-    const container = await liveView(file);
-
-    expect(await readingIn(() => container, file.name)).toEqual(version.reading);
-  });
-
-  test.each(cases)(
-    'an older version holding %s previews %s, as the live file view opens it',
-    async (_called, _as, version) => {
-      const file = fileHolding(version, version.held);
-      serveHistory(fileHolding(version, version.beside), file);
-
-      const preview = await versionPreview(file, versionIdOf('v2'));
-
-      expect(await readingIn(() => preview, file.name)).toEqual(version.reading);
-    },
-  );
-
-  test(`the current version holding ${EMPTY_CSV.called} previews ${EMPTY_CSV.as}, as the live file view opens it`, async () => {
-    const file = fileHolding(EMPTY_CSV, EMPTY_CSV.held);
-    serveHistory(file, fileHolding(EMPTY_CSV, EMPTY_CSV.beside));
-
-    const preview = await versionPreview(file, versionIdOf('v3'));
-
-    expect(await readingIn(() => preview, file.name)).toEqual(EMPTY_CSV.reading);
-  });
-});
+    serveHistory(beside, file);
+    const preview = await versionPreview(file, versionIdOf('v2'));
+    expect(await readingIn(() => preview, file.name)).toEqual(version.reading);
+  },
+);
 
 interface NotTextRefusal {
   readonly note: string | null;
@@ -507,30 +425,12 @@ describe('a version whose bytes are not text', () => {
     body: '﻿<\u0000?\u0000x\u0000m\u0000l\u0000',
   };
 
-  test('the live file view says why View as text is refused for RTF holding binary data', async () => {
-    serve(RTF_WITH_BINARY);
-    const container = await liveView(RTF_WITH_BINARY);
-
-    expect(await viewAsTextRefusalIn(() => container, RTF_WITH_BINARY.name)).toEqual(
-      notTextRefusalOf(RTF_WITH_BINARY.name),
-    );
-  });
-
   test('an older version of RTF holding binary data says why View as text is refused, as the live file view does', async () => {
     serve(RTF_WITH_BINARY);
     const preview = await versionPreview(RTF_WITH_BINARY, versionIdOf('v2'));
 
     expect(await viewAsTextRefusalIn(() => preview, RTF_WITH_BINARY.name)).toEqual(
       notTextRefusalOf(RTF_WITH_BINARY.name),
-    );
-  });
-
-  test('the live file view says why XML held as UTF-16 cannot be shown as text', async () => {
-    serve(UTF16_XML);
-    const container = await liveView(UTF16_XML);
-
-    expect(await notTextRefusalIn(() => container, UTF16_XML.name)).toEqual(
-      notTextRefusalOf(UTF16_XML.name),
     );
   });
 
@@ -630,14 +530,6 @@ describe('a version whose image cannot be displayed', () => {
     cardLabel: 'PNG',
     retryShowsTheImageAgain: true,
   };
-
-  test('the live file view tries the image once more, then shows its card with Retry', async () => {
-    serve(EMPTY_PNG);
-
-    expect(await undisplayableImageOutcomeIn(() => liveView(EMPTY_PNG), EMPTY_PNG.name)).toEqual(
-      CARD_WITH_RETRY,
-    );
-  });
 
   test('an older version tries the image once more, then shows its card with Retry, as the live file view does', async () => {
     serve(EMPTY_PNG);

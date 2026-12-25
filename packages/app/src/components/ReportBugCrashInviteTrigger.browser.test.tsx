@@ -28,6 +28,7 @@ const SUMMARY: ReportBundleSummary = {
   level: 'full',
   systemWide: false,
   projectSlug: 'demo-project',
+  logSelection: 'matched',
   files: ['sysinfo.json'],
   redactions: [],
   redactedLineCount: 0,

@@ -245,7 +245,9 @@ describe('a press while Desktop is busy with another report', () => {
     enterDesktop();
     const { okDesktop: bridge } = window;
     if (bridge === undefined) throw new Error('This test needs the desktop bridge');
-    onTestFinished(crashInviteStore.install({ bridge }) ?? expect.unreachable);
+    const uninstall = crashInviteStore.install({ bridge });
+    if (uninstall === undefined) throw new Error('This test needs crash invitations');
+    onTestFinished(uninstall);
     form.become('loading');
     renderPage(<ReportBugCrashInviteTrigger bridge={bridge} />);
     await report.click();

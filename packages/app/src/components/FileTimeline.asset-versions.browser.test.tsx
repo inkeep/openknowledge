@@ -25,7 +25,6 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 const PROJECT = 'p1';
 const PATH = 'files/report.pdf';
 const OPENED_AT = Date.now();
-const BACKED_OFF_POLL_MS = 60_000;
 const LOADING_ANNOUNCED_BY_MS = 1_000;
 const OFFLINE_COPY = 'Not available offline. This will load when you reconnect.';
 const ADA = writtenBy('principal-ada', 'Ada Lovelace');
@@ -340,21 +339,6 @@ describe('a version previewed from one file', () => {
     );
     expect(previewedVersions()).toEqual([]);
   });
-
-  test('stays closed once the path names no file and then the first file again', async () => {
-    await openWithOlderVersionPreviewed();
-
-    history.lookup = NO_FILE_AT_PATH;
-    await settle(FILE_HISTORY_POLL_BASE_MS);
-    await vi.waitFor(() => expect(previewedVersions()).toEqual([]));
-
-    history.lookup = (path) => assetLookupAnswer(path);
-    await settle(FILE_HISTORY_POLL_BASE_MS * 2);
-    await vi.waitFor(() =>
-      expect(listedVersions()).toEqual([versionIdOf('v2'), versionIdOf('v1')]),
-    );
-    expect(previewedVersions()).toEqual([]);
-  });
 });
 
 describe('a refresh that finds no file at the path', () => {
@@ -365,6 +349,7 @@ describe('a refresh that finds no file at the path', () => {
     'drops the listed versions and the open preview within one refresh cycle when the $call answers that no file is there, and says the history is unavailable rather than loading',
     async ({ answer }) => {
       await openWithOlderVersionPreviewed();
+      const { lookup, list } = history;
 
       answer(history);
       await settle(FILE_HISTORY_POLL_BASE_MS);
@@ -377,6 +362,11 @@ describe('a refresh that finds no file at the path', () => {
         failure: screen.getByTestId('file-history-failure').textContent,
         loadingAnnounced: screen.queryByText('Loading timeline history') !== null,
       }).toEqual({ previewed: [], failure: 'History unavailable', loadingAnnounced: false });
+
+      Object.assign(history, { lookup, list });
+      await settle(FILE_HISTORY_POLL_BASE_MS * 2);
+      await vi.waitFor(() => expect(listedVersions()).toHaveLength(2));
+      expect(previewedVersions()).toEqual([]);
     },
   );
 });
@@ -415,14 +405,21 @@ describe('a refresh the server refuses because of who asks', () => {
       history.lookup = () => publicApiError(503, 'SERVICE_UNAVAILABLE', 'Unavailable');
       history.list = history.lookup;
       const lookupsWhenRefused = lookups.length;
-      await settle(BACKED_OFF_POLL_MS);
+      using scheduled = vi.spyOn(window, 'setTimeout');
+      await settle(FILE_HISTORY_POLL_BASE_MS * 2);
       await vi.waitFor(() => expect(lookups.length).toBeGreaterThan(lookupsWhenRefused));
+      await vi.waitFor(() =>
+        expect(scheduled).toHaveBeenCalledWith(expect.any(Function), FILE_HISTORY_POLL_BASE_MS * 4),
+      );
       await settle();
       expect(shown()).toEqual(nothing);
 
       history = served;
+      const listsBeforeServed = lists.length;
+      await settle(FILE_HISTORY_POLL_BASE_MS * 4);
+      await vi.waitFor(() => expect(lists.length).toBeGreaterThan(listsBeforeServed));
       await vi.waitFor(async () => {
-        await settle(BACKED_OFF_POLL_MS);
+        await settle();
         expect(shown()).toEqual({
           listed: [versionIdOf('v2'), versionIdOf('v1')],
           previewed: [],
@@ -603,6 +600,22 @@ describe('each file version row credits who made it', () => {
 });
 
 describe('each file version row says how the version was made', () => {
+  test('and how long ago, counting on while the row stays on screen', async () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
+    const made = version('v1', 0, { current: true, createdAt: new Date().toISOString() });
+    history.list = () => listed([made]);
+    await openTimeline();
+    await vi.waitFor(() => expect(versionRows()).toHaveLength(1));
+
+    await settle(2 * 60_000);
+
+    await vi.waitFor(() =>
+      expect(versionRows()[0]?.querySelector('time')?.textContent).toBe('2 minutes ago'),
+    );
+  });
+
   test('a synced-folder version and an editor save show their labels, and a source the app does not know shows as a change', async () => {
     history.list = () =>
       listed([

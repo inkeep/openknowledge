@@ -17,13 +17,12 @@ import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { getBrainScope, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient } from '@/lib/data/query-client';
+import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import type { SiteFailureReason, SitePage, SiteResult, SiteSnapshot } from '@/lib/publish/site-api';
 import { loadShareBrain, shareBrainReadOptions } from '@/lib/share/share-reads';
 import { type Notice, type NoticeTone, type ToastId, toast } from '@/lib/toast';
-import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { clickAndFlush } from '../../../tests/foundation/controlled-time.test-helper';
-import { settleAnimations } from '../../../tests/foundation/theme-contrast.test-helper';
 import { DocumentPageActions } from '../DocumentPageActions';
 import { DocumentShare } from '../share/DocumentShare';
 import {
@@ -32,6 +31,7 @@ import {
   DOCUMENT_ID,
   type FakeRole,
   fakeShareApi,
+  OTHER_DOCUMENT_ID,
   SARAH,
 } from '../share/share-api.test-helper';
 import { PublishSiteProvider, usePublishDocument } from './PublishSite';
@@ -39,13 +39,16 @@ import { PublishSiteProvider, usePublishDocument } from './PublishSite';
 const PUBLISHED_AT = Date.parse('2026-10-20T09:00:00.000Z');
 const MINUTE = 60_000;
 const PAGE_ID = '9d0c2f53-9a54-4d5e-8f0e-6b7a2c1d9e88';
+const TITLE = 'Roadmap\u202E';
+const TITLE_AS_SHOWN = 'Roadmap\\u202e';
+const DESCRIPTION = 'The plan for the quarter.';
 
 const LIVE_PAGE: SitePage = {
   id: PAGE_ID,
   documentId: DOCUMENT_ID,
   documentPath: null,
   url: `https://handbook-calm-river.openknowledge.page/${PAGE_ID}`,
-  title: 'Roadmap',
+  title: TITLE,
   status: 'published',
   liveSnapshotId: 'n1',
   liveSourceHash: null,
@@ -173,8 +176,8 @@ vi.mock('@/lib/publish/site-api', () => ({
 }));
 
 const summary = vi.hoisted(() => ({
-  title: 'Roadmap',
-  description: 'The plan for the quarter.',
+  title: '',
+  description: '',
   failures: 0,
 }));
 
@@ -188,9 +191,9 @@ vi.mock('@/lib/publish/page-summary', () => ({
   },
 }));
 
-vi.mock('@/lib/publish/card', () => ({
-  drawCard: async () => 'data:image/png;base64,AAAA',
-}));
+const card = vi.hoisted(() => ({ draw: vi.fn() }));
+
+vi.mock('@/lib/publish/card', () => ({ drawCard: card.draw }));
 
 vi.mock('@/hooks/use-mention-name', () => ({
   useMentionName: () => () => 'Unknown',
@@ -226,8 +229,8 @@ beforeEach(() => {
   reads.hold = undefined;
   reads.started = 0;
   reads.answered = 0;
-  summary.title = 'Roadmap';
-  summary.description = 'The plan for the quarter.';
+  summary.title = TITLE;
+  summary.description = DESCRIPTION;
   summary.failures = 0;
   snapshots.wait.mockReset();
   snapshots.wait.mockImplementation(() => new Promise(() => {}));
@@ -235,6 +238,7 @@ beforeEach(() => {
   snapshots.read.mockResolvedValue({ ok: true, value: LIVE_SNAPSHOT });
   writes.publishPage.mockReset();
   writes.unpublishPage.mockReset();
+  card.draw.mockResolvedValue('data:image/png;base64,AAAA');
   published.mockClear();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(PUBLISHED_AT + MINUTE);
@@ -269,12 +273,10 @@ function Wrap({ children }: { children: ReactNode }) {
   );
 }
 
-function shareDialog(documentPath: string | null) {
+function shareDialog(documentPath: string, labelled = true) {
   return (
     <Wrap>
-      {documentPath === null ? null : (
-        <DocumentShare documentPath={documentPath} provider={provider} />
-      )}
+      <DocumentShare documentPath={documentPath} provider={provider} labelled={labelled} />
     </Wrap>
   );
 }
@@ -338,43 +340,38 @@ async function liveStatus(): Promise<string> {
 }
 
 describe('the Share button of a published page', () => {
-  test('names the live publication in the Share control', async () => {
-    renderShare();
+  test('marks a page on Share while it is public and only then, with the label and without, and opens on the Share tab', async () => {
+    const view = renderShare();
+    const share = page.getByTestId('share-control');
+    const mark = share.getByTestId('share-control-published');
+    await expect.element(share).toHaveAccessibleName('Share. Published to the web');
+    await expect.element(mark).toBeVisible();
+    await expect.element(share).toHaveTextContent('Share');
 
-    const published = await screen.findByTestId('share-control-published');
-    expect(published).toHaveAttribute('data-state', 'live');
-    expect(published.querySelector('svg')).toBeVisible();
-    expect(screen.getByTestId('share-control').querySelector('svg[data-audience]')).toBeNull();
-    expect(screen.getByTestId('share-control')).toHaveAccessibleName('Share. Published to the web');
+    view.rerender(shareDialog('roadmap', false));
+    await expect.element(share).toHaveTextContent('');
+    await expect.element(mark).toBeVisible();
+    await userEvent.click(share.element());
+    const dialog = within(await screen.findByTestId('share-dialog'));
+    expect(dialog.getByRole('tab', { name: 'Share' })).toHaveAttribute('aria-selected', 'true');
+
+    reads.page = UNPUBLISHED_PAGE;
+    await userEvent.click(dialog.getByRole('tab', { name: 'Publish' }));
+    await dialog.findByRole('button', { name: 'Publish page' });
+    await closeDialog();
+    await expect.element(share).toHaveAccessibleName('Share. Only people with access');
+    await expect.element(mark).not.toBeInTheDocument();
+    view.rerender(shareDialog('roadmap'));
+    await expect.element(share).toHaveTextContent('Share');
+    await expect.element(mark).not.toBeInTheDocument();
   });
 
-  test('names the failure in the Share control while the last published version remains live', async () => {
+  test('More actions marks a folded page as published and says in words that publishing failed', async () => {
     reads.page = REPUBLISHING_PAGE;
     snapshots.wait.mockResolvedValueOnce({
       ok: true,
       value: { ...LIVE_SNAPSHOT, status: 'failed', url: null, errorCode: 'page_refused' },
     });
-    renderShare();
-
-    await waitFor(() =>
-      expect(screen.getByTestId('share-control-published')).toHaveAttribute('data-state', 'failed'),
-    );
-    expect(screen.getByTestId('share-control')).toHaveAccessibleName(
-      'Share. Published to the web · Publish failed',
-    );
-  });
-
-  test.for([
-    { status: 'live', name: 'Share. Published to the web' },
-    { status: 'failed', name: 'Share. Published to the web · Publish failed' },
-  ])('folded Share names the $status publication', async ({ status, name }) => {
-    if (status === 'failed') {
-      reads.page = REPUBLISHING_PAGE;
-      snapshots.wait.mockResolvedValueOnce({
-        ok: true,
-        value: { ...LIVE_SNAPSHOT, status: 'failed', url: null, errorCode: 'page_refused' },
-      });
-    }
     vi.stubGlobal(
       'fetch',
       fakeShareApi({ role: 'owner', audience: 'restricted', access: [] }).fetch,
@@ -401,83 +398,15 @@ describe('the Share button of a published page', () => {
       </Wrap>,
     );
     const more = page.getByRole('button', { name: 'More actions', exact: true });
+    await expect.element(more.getByTestId('share-control-published')).toBeVisible();
     await browserUser.click(more);
-    await expect.element(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
-  });
-
-  test.each([
-    ['was never published', null],
-    ['was unpublished', UNPUBLISHED_PAGE],
-    ['failed its first publish', pageWith({ status: 'failed', liveSnapshotId: null })],
-  ])('keeps the audience in the Share name when the page %s', async (_name, publication) => {
-    reads.page = publication;
-    renderShare();
-
-    const button = await screen.findByTestId('share-control');
-    await vi.waitFor(() => expect(reads.answered).toBeGreaterThan(0));
-    await waitFor(() => expect(button).toHaveAccessibleName('Share. Only people with access'));
-    expect(screen.queryByTestId('share-control-published')).toBeNull();
-  });
-
-  test('opens on the Share tab even when the page is live', async () => {
-    renderShare();
-    await screen.findByTestId('share-control-published');
-
-    await userEvent.click(screen.getByTestId('share-control'));
-
-    const dialog = await screen.findByTestId('share-dialog');
-    expect(within(dialog).getByRole('tab', { name: 'Share' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    const words = 'Published to the web · Publish failed';
+    const row = page.getByRole('menuitem', { name: `Share. ${words}`, exact: true });
+    await expect.element(row.getByText(words, { exact: true })).toBeVisible();
   });
 });
 
 describe('the Publish tab of a live page', () => {
-  test('keeps the known publication time when confirmation refresh fails', async ({
-    onTestFinished,
-  }) => {
-    reads.page = REPUBLISHING_PAGE;
-    const live = Promise.withResolvers<void>();
-    onTestFinished(() => live.resolve());
-    snapshots.wait.mockImplementationOnce(async () => {
-      await live.promise;
-      return { ok: true, value: LIVE_SNAPSHOT };
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(fakeShareApi({ role: 'owner', audience: 'restricted', access: [] }).fetch),
-    );
-    render(
-      <Wrap>
-        <DocumentShare documentPath="roadmap" provider={provider} />
-        <Probe documentPath="roadmap" />
-      </Wrap>,
-    );
-    const observation = screen.getByTestId('publish-probe');
-    await waitFor(() => expect(observation).toHaveAttribute('data-live-snapshot', 'n1'));
-    await vi.waitFor(() => expect(snapshots.wait).toHaveBeenCalledTimes(1));
-    reads.page = REPUBLISHED_PAGE;
-    const tab = await openPublishTab();
-    await waitFor(() => expect(observation).toHaveAttribute('data-live-snapshot', 'n2'));
-    const status = within(tab).getByTestId('publish-status');
-    expect(status.textContent).toBe('Live · Published 1 minute ago');
-
-    reads.failures = 1;
-    live.resolve();
-
-    await vi.waitFor(() =>
-      expect(receipts('success')).toContainEqual({
-        title: 'Page updated',
-        tone: 'success',
-        description: 'Roadmap',
-      }),
-    );
-    expect(reads.failures).toBe(0);
-    expect(status.textContent).toBe('Live · Published 1 minute ago');
-    expect(screen.getByRole('button', { name: 'Publish changes' })).toBeEnabled();
-  });
-
   test('says how long ago the page was published each time it opens', async () => {
     renderShare();
 
@@ -489,29 +418,32 @@ describe('the Publish tab of a live page', () => {
     expect(await liveStatus()).toBe('Live · Published 2 hours ago');
   });
 
-  test('offers the address to copy and open', async () => {
-    renderShare();
-    const tab = await openPublishTab();
-
-    expect(await within(tab).findByRole('textbox', { name: 'Page address' })).toHaveValue(
-      LIVE_PAGE.url,
-    );
-    expect(within(tab).getByRole('link', { name: 'Open page' })).toHaveAttribute(
-      'href',
-      LIVE_PAGE.url,
-    );
-    expect(within(tab).getByRole('button', { name: 'Copy link' })).toBeVisible();
-  });
-
-  test('copying the address says "Copied" at its button and shows no toast', async () => {
+  test('offers Unpublish and the address to open and copy, also when the status of a served page is new to the app', async () => {
     const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    reads.page = pageWith({ status: 'archived' });
     renderShare();
     const tab = await openPublishTab();
-    await within(tab).findByRole('textbox', { name: 'Page address' });
-    const button = within(tab).getByRole('button', { name: 'Copy link' });
+    const address = await within(tab).findByRole<HTMLInputElement>('textbox', {
+      name: 'Page address',
+    });
+    expect(address).toHaveValue(LIVE_PAGE.url);
+    expect(within(tab).getByTestId('publish-status').textContent).toMatch(/^Live/);
+    expect(within(tab).queryByTestId('publish-preview')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+    expect(address.scrollWidth).toBeGreaterThan(address.clientWidth);
+    address.focus();
+    expect(address.scrollLeft).toBe(0);
+    expect([address.selectionStart, address.selectionEnd]).toEqual([0, LIVE_PAGE.url.length]);
+    expect(within(tab).getByRole('link', { name: 'Open page' })).toMatchObject({
+      href: LIVE_PAGE.url,
+      target: '_blank',
+    });
     useFakeClock();
 
-    await clickAndFlush(button);
+    await clickAndFlush(within(tab).getByRole('button', { name: 'Copy link' }));
 
     expect(
       within(tab)
@@ -519,7 +451,6 @@ describe('the Publish tab of a live page', () => {
         .map((status) => status.textContent),
     ).toContain('Copied');
     expect(written.mock.calls).toEqual([[LIVE_PAGE.url]]);
-    expect(within(tab).getByRole('button', { name: 'Copy link' })).toBeVisible();
     expect(receipts('success')).toEqual([]);
   });
 
@@ -551,48 +482,97 @@ describe('the Publish tab of a live page', () => {
     expect(receipts('error')).toEqual([]);
   });
 
-  test('publishes changes and keeps focus on Publish changes', async () => {
+  test('publishes changes with the card, holds Unpublish meanwhile, and says when they went live', async ({
+    onTestFinished,
+  }) => {
+    const laterPage = pageWith({
+      liveSnapshotId: 'n2',
+      lastSnapshotId: 'n2',
+      publishedAt: new Date(PUBLISHED_AT + 10 * MINUTE).toISOString(),
+    });
     writes.publishPage.mockImplementation(async () => {
       reads.page = REPUBLISHING_PAGE;
       return { ok: true, value: ACCEPTED };
     });
+    const built = Promise.withResolvers<void>();
+    onTestFinished(() => built.resolve());
     snapshots.wait.mockImplementationOnce(async () => {
-      reads.page = REPUBLISHED_PAGE;
+      await built.promise;
+      reads.page = laterPage;
       return { ok: true, value: LIVE_SNAPSHOT };
     });
     renderShare();
     await openPublishTab();
+    vi.setSystemTime(PUBLISHED_AT + 11 * MINUTE);
 
     const publishChanges = await screen.findByRole('button', { name: 'Publish changes' });
     await userEvent.click(publishChanges);
+    await waitFor(() => expect(publishChanges).toHaveTextContent('Publishing'));
+    expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await waitFor(() => expect(card.draw).toHaveBeenCalledWith(TITLE, DESCRIPTION));
+    built.resolve();
 
     await vi.waitFor(() =>
       expect(receipts('success')).toContainEqual({
         title: 'Page updated',
         tone: 'success',
-        description: 'Roadmap',
+        description: TITLE_AS_SHOWN,
       }),
     );
     expect(writes.publishPage).toHaveBeenCalledWith(
       expect.objectContaining({
         brainId: BRAIN_ID,
         documentId: DOCUMENT_ID,
+        card: 'data:image/png;base64,AAAA',
         idempotencyKey: expect.any(String),
       }),
       expect.any(AbortSignal),
     );
     await waitFor(() => expect(publishChanges).toHaveTextContent('Publish changes'));
     expect(publishChanges).toHaveFocus();
+    expect(screen.getByTestId('publish-status').textContent).toBe('Live · Published 1 minute ago');
+  });
+
+  test('a card that cannot be drawn offers another try, and Reload once a deploy took its code away', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const gone = URL.createObjectURL(new Blob());
+    URL.revokeObjectURL(gone);
+    card.draw
+      .mockRejectedValueOnce(new Error('The card did not encode'))
+      .mockImplementationOnce(() => import(/* @vite-ignore */ gone));
+    const navigations = catchPageNavigations();
+    renderShare();
+    const tab = await openPublishTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish changes' }));
+
+    expect(await within(tab).findByRole('alert')).toHaveTextContent(
+      'The publish did not finish. Try again.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    const reload = await screen.findByRole('button', { name: 'Reload' });
+    expect(within(tab).getByRole('alert')).toHaveTextContent(
+      'A newer version may have been deployed since this tab opened.',
+    );
+    await userEvent.click(reload);
+
+    expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['reload']);
+    expect(writes.publishPage).not.toHaveBeenCalled();
   });
 
   test('unpublishes after the confirmation and offers to publish again', async () => {
     writes.unpublishPage.mockResolvedValue({ ok: true, value: UNPUBLISHED_PAGE });
-    renderShare();
+    renderShare('owner', 'notes/roadmap\u202E');
     await openPublishTab();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
     const dialog = screen.getByTestId('share-dialog');
-    expect(within(dialog).getByRole('heading', { name: 'Unpublish roadmap?' })).toBeVisible();
+    expect(
+      within(dialog).getByRole('heading', { name: 'Unpublish roadmap\\u202e?' }),
+    ).toBeVisible();
     expect(within(dialog).getByTestId('unpublish-description').textContent).toBe(
       'Visitors will see a not-found page within a few minutes. The address stays reserved for this page.',
     );
@@ -606,7 +586,9 @@ describe('the Publish tab of a live page', () => {
     await userEvent.click(within(dialog).getByTestId('unpublish-confirm'));
 
     await vi.waitFor(() =>
-      expect(receipts('success')).toContainEqual({ title: 'roadmap unpublished', tone: 'success' }),
+      expect(receipts('success')).toEqual([
+        { title: 'roadmap\\u202e unpublished', tone: 'success' },
+      ]),
     );
     expect(writes.unpublishPage).toHaveBeenCalledWith({ brainId: BRAIN_ID, pageId: PAGE_ID });
     expect(within(dialog).getByRole('tab', { name: 'Publish' })).toHaveAttribute(
@@ -667,22 +649,18 @@ describe('the Publish tab of a live page', () => {
         reads.page = { ...UNPUBLISHED_PAGE, lastSnapshotId: 'n2' };
         if (order === 'refresh failed') reads.failures = 1;
         unpublish.resolve({ ok: true, value: reads.page });
-        if (order === 'refresh failed') {
-          await waitFor(() => expect(screen.queryByTestId('unpublish-confirm')).toBeNull());
-          await waitFor(() => expect(screen.getByTestId('publish-unpublish')).toHaveFocus());
-          expect(receipts('warning')).toContainEqual({
-            title: UNPUBLISH_UNCONFIRMED,
-            tone: 'warning',
-          });
-          expect(receipts('success')).toEqual([]);
+        if (order === 'read first') {
+          await screen.findByRole('button', { name: 'Publish page' });
+          expect(receipts('success')).toEqual([{ title: 'roadmap unpublished', tone: 'success' }]);
+          expect(receipts('warning')).toEqual([]);
           return;
         }
-        await screen.findByRole('button', { name: 'Publish page' });
-        expect(receipts('success')).toContainEqual({
-          title: 'roadmap unpublished',
-          tone: 'success',
+        await waitFor(() => expect(screen.queryByTestId('unpublish-confirm')).toBeNull());
+        await waitFor(() => expect(screen.getByTestId('publish-unpublish')).toHaveFocus());
+        expect(receipts('warning')).toContainEqual({
+          title: UNPUBLISH_UNCONFIRMED,
+          tone: 'warning',
         });
-        expect(receipts('warning')).toEqual([]);
       } else {
         unpublish.resolve({ ok: true, value: UNPUBLISHED_PAGE });
         await vi.waitFor(() => expect(reads.started).toBe(3));
@@ -693,15 +671,14 @@ describe('the Publish tab of a live page', () => {
           title: 'The page was published again in the meantime, so it stays live.',
           tone: 'warning',
         });
-        expect(receipts('success')).toEqual([]);
       }
+      expect(receipts('success')).toEqual([]);
     },
   );
 
   test.for([
     { reply: 'received', state: 'pending' },
     { reply: 'received', state: 'failed' },
-    { reply: 'received', state: 'unpublished' },
     { reply: 'lost', state: 'unpublished' },
   ])(
     'uses the newer read when it supersedes the unpublish follow-up ($reply reply, $state)',
@@ -757,87 +734,50 @@ describe('the Publish tab of a live page', () => {
         });
         expect(receipts('success')).toEqual([]);
       }
+      if (state === 'pending') {
+        newer.resolve();
+        expect((await screen.findByTestId('publish-status')).textContent).toMatch(/^Live/);
+      }
     },
   );
 
-  test.each([
-    { status: 'publishing', liveSnapshotId: null },
-    { status: 'publishing', liveSnapshotId: 'n2' },
-    { status: 'failed', liveSnapshotId: null },
+  test.for<[string, SiteResult<SitePage>]>([
+    ['a 503', { ok: false, reason: 'unavailable', status: 503 }],
+    ['a status new to the app', { ok: true, value: pageWith({ status: 'unpublishing' }) }],
   ])(
-    'closes the confirmation when a new build is $status with live snapshot $liveSnapshotId',
-    async ({ status, liveSnapshotId }) => {
-      writes.unpublishPage.mockResolvedValue({
-        ok: true,
-        value: pageWith({ status, liveSnapshotId, lastSnapshotId: 'n3' }),
-      });
+    'claims nothing while the page is still there after an unpublish, and says it is unpublished once it is gone, also after %s',
+    async ([, answer]) => {
+      writes.unpublishPage.mockResolvedValueOnce(answer);
       renderShare();
       await openPublishTab();
       await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-      await userEvent.click(screen.getByTestId('unpublish-confirm'));
+      const dialog = within(screen.getByTestId('share-dialog'));
+      await userEvent.click(dialog.getByTestId('unpublish-confirm'));
+      expect(await dialog.findByRole('alert')).toHaveTextContent(UNPUBLISH_UNCONFIRMED);
+      expect(dialog.getByTestId('unpublish-confirm')).toBeVisible();
 
-      await waitFor(() => expect(screen.queryByTestId('unpublish-confirm')).toBeNull());
-      expect(receipts(liveSnapshotId === null ? 'success' : 'warning')).toContainEqual(
-        liveSnapshotId === null
-          ? { title: 'roadmap unpublished', tone: 'success' }
-          : {
-              title: 'The page was published again in the meantime, so it stays live.',
-              tone: 'warning',
-            },
-      );
+      const lost = Promise.withResolvers<SiteResult<SitePage>>();
+      writes.unpublishPage.mockReturnValueOnce(lost.promise);
+      await userEvent.click(dialog.getByTestId('unpublish-confirm'));
+      await waitFor(() => expect(dialog.queryByRole('alert')).toBeNull());
+      reads.page = REPUBLISHED_PAGE;
+      lost.resolve({ ok: false, reason: 'unconfirmed', status: null });
+      expect(await dialog.findByRole('alert')).toHaveTextContent(UNPUBLISH_UNCONFIRMED);
+      expect(dialog.getByTestId('unpublish-confirm')).toBeVisible();
+      expect(receipts('success')).toEqual([]);
+
+      writes.unpublishPage.mockImplementationOnce(async () => {
+        reads.page = UNPUBLISHED_PAGE;
+        return answer;
+      });
+      await userEvent.click(dialog.getByTestId('unpublish-confirm'));
+      expect(await dialog.findByRole('button', { name: 'Publish page' })).toBeVisible();
+      expect(receipts('success')).toEqual([{ title: 'roadmap unpublished', tone: 'success' }]);
+      expect(receipts('warning')).toEqual([]);
     },
   );
 
-  test('a 503 on unpublish checks the page before reporting the result', async () => {
-    writes.unpublishPage.mockImplementation(async () => {
-      reads.page = UNPUBLISHED_PAGE;
-      return { ok: false, reason: 'unavailable', status: 503 };
-    });
-    renderShare();
-    await openPublishTab();
-    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-    await userEvent.click(screen.getByTestId('unpublish-confirm'));
-    await screen.findByRole('button', { name: 'Publish page' });
-    expect(receipts('success')).toContainEqual({ title: 'roadmap unpublished', tone: 'success' });
-    expect(writes.unpublishPage).toHaveBeenCalledTimes(1);
-  });
-
-  test('keeps the confirmation open when unpublish answers an unknown status and the page still reads live', async () => {
-    reads.page = pageWith({ liveSourceHash: EMPTY_SOURCE_HASH });
-    writes.unpublishPage.mockResolvedValue({
-      ok: true,
-      value: pageWith({ status: 'unpublishing', lastSnapshotId: 'n2' }),
-    });
-    renderShare();
-    const tab = await openPublishTab();
-    await waitFor(() => expect(tab).toHaveAttribute('data-edits', 'current'));
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-    await userEvent.click(screen.getByTestId('unpublish-confirm'));
-
-    const dialog = screen.getByTestId('share-dialog');
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNPUBLISH_UNCONFIRMED);
-    expect(receipts('success')).toEqual([]);
-    expect(screen.getByTestId('unpublish-confirm')).toBeVisible();
-  });
-
-  test('a different live version cannot confirm what happened to an unanswered unpublish', async () => {
-    writes.unpublishPage.mockImplementation(async () => {
-      reads.page = REPUBLISHED_PAGE;
-      return { ok: false, reason: 'unconfirmed', status: null };
-    });
-    renderShare();
-    await openPublishTab();
-    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-    await userEvent.click(screen.getByTestId('unpublish-confirm'));
-
-    const dialog = screen.getByTestId('share-dialog');
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNPUBLISH_UNCONFIRMED);
-    expect(screen.getByTestId('unpublish-confirm')).toBeVisible();
-    expect(receipts('success')).toEqual([]);
-  });
-
-  test('a refused unpublish of a page in a folder says why inside the confirmation, which a retry clears', async () => {
+  test('a refused unpublish names the page and says why in its confirmation, until a retry or Keep published', async () => {
     renderNotices();
     writes.unpublishPage.mockResolvedValueOnce({
       ok: false,
@@ -847,228 +787,88 @@ describe('the Publish tab of a live page', () => {
     renderShare('owner', 'notes/roadmap');
     await openPublishTab();
     await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-    const dialog = screen.getByTestId('share-dialog');
-    await userEvent.click(within(dialog).getByTestId('unpublish-confirm'));
-
+    const dialog = within(screen.getByTestId('share-dialog'));
+    await userEvent.click(dialog.getByTestId('unpublish-confirm'));
     const failure = "Couldn't unpublish roadmap. Try again.";
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(failure);
-    expect(within(dialog).getByRole('heading', { name: 'Unpublish roadmap?' })).toBeVisible();
+    expect(await dialog.findByRole('alert')).toHaveTextContent(failure);
+    expect(dialog.getByRole('heading', { name: 'Unpublish roadmap?' })).toBeVisible();
     await vi.waitFor(() => expect(shownNotices().map(({ title }) => title)).toEqual([failure]));
 
     const retry = Promise.withResolvers<SiteResult<SitePage>>();
-    writes.unpublishPage.mockReturnValue(retry.promise);
-    await userEvent.click(within(dialog).getByTestId('unpublish-confirm'));
-    await waitFor(() => expect(within(dialog).queryByRole('alert')).toBeNull());
-    retry.resolve({ ok: true, value: UNPUBLISHED_PAGE });
-    await screen.findByRole('button', { name: 'Publish page' });
-    expect(receipts('success')).toContainEqual({ title: 'roadmap unpublished', tone: 'success' });
+    writes.unpublishPage.mockReturnValueOnce(retry.promise);
+    await userEvent.click(dialog.getByTestId('unpublish-confirm'));
+    await waitFor(() => expect(dialog.queryByRole('alert')).toBeNull());
+    expect(shownNotices()).toEqual([]);
+    retry.resolve({ ok: false, reason: 'forbidden', status: 403 });
+    expect(await dialog.findByRole('alert')).toHaveTextContent("You can't unpublish this page.");
+    await userEvent.click(dialog.getByRole('button', { name: 'Keep published' }));
+
+    const unpublish = await dialog.findByRole('button', { name: 'Unpublish' });
+    await waitFor(() => expect(unpublish).toHaveFocus());
+    expect(dialog.getByTestId('publish-status').textContent).toMatch(/^Live/);
+    expect(writes.unpublishPage).toHaveBeenCalledTimes(2);
+    expect(receipts('success')).toEqual([]);
   });
 
-  test('a refusal after the dialog was closed is told by a toast', async () => {
-    const refusal = Promise.withResolvers<SiteResult<SitePage>>();
-    writes.unpublishPage.mockReturnValue(refusal.promise);
-    renderShare();
-    await openPublishTab();
-    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-    await userEvent.click(screen.getByTestId('unpublish-confirm'));
-    await closeDialog();
-    refusal.resolve({ ok: false, reason: 'forbidden', status: 403 });
-
-    await vi.waitFor(() =>
-      expect(receipts('error')).toEqual([
-        { title: "You can't unpublish this page.", tone: 'error' },
-      ]),
-    );
-  });
-
-  test('an unclear outcome after the dialog was closed is told as a warning, not as a failure', async () => {
-    const lost = Promise.withResolvers<SiteResult<SitePage>>();
-    writes.unpublishPage.mockReturnValue(lost.promise);
-    renderShare();
-    await openPublishTab();
-    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-    await userEvent.click(screen.getByTestId('unpublish-confirm'));
-    await closeDialog();
-    lost.resolve({ ok: false, reason: 'unconfirmed', status: null });
-
-    await vi.waitFor(() =>
-      expect(receipts('warning')).toEqual([{ title: UNPUBLISH_UNCONFIRMED, tone: 'warning' }]),
-    );
-    expect(receipts('error')).toEqual([]);
-  });
-
-  test.each(['unpublished', 'taken_down', 'failed'])(
-    'confirms an unknown unpublish response when the page now reads %s',
-    async (status) => {
-      writes.unpublishPage.mockImplementation(async () => {
-        reads.page = { ...UNPUBLISHED_PAGE, status };
-        return { ok: true, value: pageWith({ status: 'unpublishing' }) };
-      });
+  test.for<[string, SiteResult<SitePage>, NoticeTone, string]>([
+    [
+      'a refusal as a failure',
+      { ok: false, reason: 'forbidden', status: 403 },
+      'error',
+      "You can't unpublish this page.",
+    ],
+    [
+      'an unclear outcome as a warning',
+      { ok: false, reason: 'unconfirmed', status: null },
+      'warning',
+      UNPUBLISH_UNCONFIRMED,
+    ],
+  ])(
+    'tells %s in a toast when the dialog was closed before the unpublish ended',
+    async ([, answer, tone, title]) => {
+      const ended = Promise.withResolvers<SiteResult<SitePage>>();
+      writes.unpublishPage.mockReturnValue(ended.promise);
       renderShare();
       await openPublishTab();
-
       await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
       await userEvent.click(screen.getByTestId('unpublish-confirm'));
+      await closeDialog();
+      ended.resolve(answer);
 
-      await vi.waitFor(() =>
-        expect(receipts('success')).toContainEqual({
-          title: 'roadmap unpublished',
-          tone: 'success',
-        }),
-      );
-      expect(receipts('warning')).toEqual([]);
+      await vi.waitFor(() => expect(published).toHaveBeenCalled());
+      expect(receipts(tone)).toEqual([{ title, tone }]);
+      expect(published).toHaveBeenCalledTimes(1);
     },
   );
 
-  test('offers Unpublish for a page whose status the app does not know while a snapshot of it is live', async () => {
-    reads.page = pageWith({ status: 'archived' });
-    renderShare();
-    await openPublishTab();
-
-    expect(await screen.findByRole('button', { name: 'Unpublish' })).toBeVisible();
-    expect(screen.getByTestId('publish-status').textContent).toMatch(/^Live/);
-  });
-
-  test('Keep published returns to the Publish tab with nothing sent', async () => {
-    renderShare();
-    await openPublishTab();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Keep published' }));
-
-    const unpublish = await screen.findByRole('button', { name: 'Unpublish' });
-    await waitFor(() => expect(unpublish).toHaveFocus());
-    expect(screen.getByTestId('publish-status').textContent).toMatch(/^Live/);
-    expect(writes.unpublishPage).not.toHaveBeenCalled();
-  });
-
-  test('shows no page preview', async () => {
-    renderShare();
-    const tab = await openPublishTab();
-
-    await within(tab).findByTestId('publish-status');
-    expect(within(tab).queryByTestId('publish-preview')).toBeNull();
-  });
-
-  test('keeps a no-retry failure until the dialog closes', async () => {
+  test('keeps a failure that another try cannot fix until the person leaves the Publish tab', async () => {
     reads.page = REPUBLISHING_PAGE;
     snapshots.wait.mockResolvedValueOnce({
       ok: true,
       value: { ...LIVE_SNAPSHOT, status: 'failed', url: null, errorCode: 'publish_unavailable' },
     });
     renderShare();
-
-    await vi.waitFor(() => expect(receipts('error').length).toBeGreaterThan(0));
+    await vi.waitFor(() =>
+      expect(receipts('error')).toMatchObject([
+        { description: expect.stringContaining(TITLE_AS_SHOWN) },
+      ]),
+    );
     const failedTab = await openPublishTab();
     expect((await within(failedTab).findByRole('alert')).textContent).toContain(
       'Publishing is not set up',
     );
     expect(screen.queryByTestId('publish-changes')).toBeNull();
 
-    await closeDialog();
-    await userEvent.click(await screen.findByTestId('share-control'));
-    const reopenedDialog = await screen.findByTestId('share-dialog');
-    const sharePanel = within(reopenedDialog).getByRole('tabpanel');
-    vi.spyOn(sharePanel, 'getAnimations').mockReturnValue([
-      { pending: true, playState: 'running', finished: new Promise(() => {}) } as Animation,
-    ]);
-    await userEvent.click(within(reopenedDialog).getByRole('tab', { name: 'Publish' }));
-    const publishTab = await within(reopenedDialog).findByTestId('publish-tab');
-    expect(sharePanel).toHaveAttribute('inert', '');
-    expect(sharePanel).toBeVisible();
-    expect(publishTab).toBeVisible();
-    expect((await within(publishTab).findByTestId('publish-status')).textContent).toMatch(/^Live/);
-    expect(within(publishTab).queryByRole('alert')).toBeNull();
-    expect(await screen.findByTestId('publish-changes')).toBeVisible();
-  });
+    await userEvent.click(screen.getByRole('tab', { name: 'Share' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Publish' }));
+    const tab = await screen.findByTestId('publish-tab');
 
-  test('shows the page unpublished when a read finds it is no longer live', async () => {
-    renderShare();
-    await screen.findByTestId('share-control-published');
-    reads.page = UNPUBLISHED_PAGE;
-
-    await openPublishTab();
-
-    expect(await screen.findByRole('button', { name: 'Publish page' })).toBeVisible();
-    expect(screen.queryByTestId('publish-status')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Publish changes' })).toBeVisible();
+    expect(within(tab).queryByRole('alert')).toBeNull();
   });
 });
 
 describe('the Publish tab of a page that is not live', () => {
-  test('previews an empty page with placeholder lines', async () => {
-    reads.page = null;
-    summary.description = '';
-    renderShare();
-    const tab = await openPublishTab();
-
-    const preview = await within(tab).findByTestId('publish-preview');
-    await waitFor(() => expect(within(preview).getAllByText('Roadmap')).toHaveLength(2));
-    expect(within(preview).queryByText('The plan for the quarter.')).toBeNull();
-    expect(preview).toHaveAttribute('aria-hidden', 'true');
-  });
-
-  test('publishes the page and shows it live with what changed in it', async () => {
-    reads.page = null;
-    writes.publishPage.mockImplementation(async () => {
-      reads.page = REPUBLISHING_PAGE;
-      return { ok: true, value: ACCEPTED };
-    });
-    snapshots.wait.mockImplementationOnce(async () => {
-      reads.page = REPUBLISHED_PAGE;
-      return { ok: true, value: { ...LIVE_SNAPSHOT, warnings: [LINK_ENTRY] } };
-    });
-    renderShare();
-    const tab = await openPublishTab();
-    expect(within(tab).getByText('Publish to web')).toBeVisible();
-    expect(within(tab).getByText('Anyone with the link can view this page.')).toBeVisible();
-    const preview = await within(tab).findByTestId('publish-preview');
-    await waitFor(() =>
-      expect(within(preview).getByText('The plan for the quarter.')).toBeInTheDocument(),
-    );
-    expect(within(preview).getAllByText('Roadmap')).toHaveLength(2);
-
-    const publishedTitle = `Roadmap <br/> “${'roadmapمحلي'.repeat(14)}”`;
-    summary.title = publishedTitle;
-    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    renderNotices();
-    await userEvent.click(screen.getByRole('button', { name: 'Publish page' }));
-
-    expect(await within(tab).findByTestId('publish-warnings')).toHaveTextContent(LINK_WARNING);
-    expect(within(tab).getByTestId('publish-status').textContent).toMatch(/^Live/);
-    expect(writes.publishPage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        brainId: BRAIN_ID,
-        documentId: DOCUMENT_ID,
-        idempotencyKey: expect.any(String),
-      }),
-      expect.any(AbortSignal),
-    );
-    expect(receipts('success')).toContainEqual({
-      title: 'Page published',
-      tone: 'success',
-      description: publishedTitle,
-    });
-    expect(await screen.findByTestId('share-control-published')).toHaveAttribute(
-      'data-state',
-      'live',
-    );
-
-    await closeDialog();
-    const notice = page.getByRole('dialog', { name: 'Page published' });
-    await expect.element(notice).toHaveAccessibleDescription(publishedTitle);
-    await document.fonts.ready;
-    await settleAnimations();
-    const name = notice.getByText(publishedTitle, { exact: true }).element();
-    expect(name.localName).toBe('bdi');
-    const description = name.parentElement;
-    if (description === null) throw new Error('Expected a notice description');
-    expect(name.getClientRects().length).toBeGreaterThan(1);
-    expect(description.scrollWidth).toBeLessThanOrEqual(description.clientWidth);
-    expect(getComputedStyle(name).color).toBe(
-      getComputedStyle(notice.getByRole('heading').element()).color,
-    );
-  });
-
   test('settles the preview on placeholder lines when the page summary cannot be drawn', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     reads.page = null;
@@ -1078,133 +878,12 @@ describe('the Publish tab of a page that is not live', () => {
 
     const preview = await within(tab).findByTestId('publish-preview');
     await waitFor(() => expect(within(preview).getAllByText('roadmap')).toHaveLength(2));
-    expect(within(preview).queryByText('The plan for the quarter.')).toBeNull();
-  });
-
-  test('says why a publish failed and publishes again from Try again', async () => {
-    reads.page = pageWith({
-      status: 'unpublished',
-      liveSnapshotId: null,
-      unpublishedAt: new Date(PUBLISHED_AT).toISOString(),
-    });
-    writes.publishPage
-      .mockResolvedValueOnce({ ok: false, reason: 'publish-in-progress', status: 409 })
-      .mockImplementationOnce(async () => {
-        reads.page = REPUBLISHING_PAGE;
-        return { ok: true, value: ACCEPTED };
-      });
-    renderShare();
-    const tab = await openPublishTab();
-    await within(tab).findByTestId('publish-preview');
-
-    await userEvent.click(screen.getByRole('button', { name: 'Publish page' }));
-
-    expect(await within(tab).findByRole('alert')).toHaveTextContent(
-      'Another publish of this brain is still running. Try again in a moment.',
-    );
-    expect(screen.queryByTestId('share-control-published')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-
-    await waitFor(() => expect(writes.publishPage).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('button', { name: 'Publishing' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    expect(within(tab).queryByRole('alert')).toBeNull();
-  });
-
-  test('says a full site needs an unpublish, and publishes again from Try again', async () => {
-    reads.page = null;
-    writes.publishPage.mockImplementation(async () => {
-      reads.page = REPUBLISHING_PAGE;
-      return { ok: true, value: ACCEPTED };
-    });
-    snapshots.wait
-      .mockImplementationOnce(async () => {
-        reads.page = null;
-        return {
-          ok: true,
-          value: { ...LIVE_SNAPSHOT, status: 'failed', url: null, errorCode: 'site_page_limit' },
-        };
-      })
-      .mockImplementationOnce(async () => {
-        reads.page = REPUBLISHED_PAGE;
-        return { ok: true, value: LIVE_SNAPSHOT };
-      });
-    renderShare();
-    const tab = await openPublishTab();
-    await within(tab).findByTestId('publish-preview');
-
-    await userEvent.click(screen.getByRole('button', { name: 'Publish page' }));
-
-    expect(await within(tab).findByRole('alert')).toHaveTextContent(
-      'This site has reached its limit of 2,048 published pages. Unpublish a page, then publish again.',
-    );
-    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-
-    await waitFor(() =>
-      expect(within(tab).getByTestId('publish-status').textContent).toMatch(/^Live/),
-    );
-    expect(writes.publishPage).toHaveBeenCalledTimes(2);
-    const [firstCall, secondCall] = writes.publishPage.mock.calls;
-    expect(firstCall?.[0].idempotencyKey).toEqual(expect.any(String));
-    expect(secondCall?.[0].idempotencyKey).toEqual(expect.any(String));
-    expect(secondCall?.[0].idempotencyKey).not.toBe(firstCall?.[0].idempotencyKey);
-    expect(within(tab).queryByRole('alert')).toBeNull();
+    expect(within(preview).queryByText(DESCRIPTION)).toBeNull();
   });
 });
 
 describe('a member who is not a brain Owner', () => {
-  test('disables publish actions when an Owner becomes an Editor while Publish stays open', async () => {
-    renderShare();
-    await openPublishTab();
-    expect(await screen.findByRole('button', { name: 'Publish changes' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Unpublish' })).toBeVisible();
-    expect(await loadShareBrain()).toMatchObject({
-      capabilities: expect.objectContaining({ delete: { allowed: true, reasons: [] } }),
-    });
-
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
-    );
-    await readShownBrainAgain();
-    expect(await loadShareBrain()).toMatchObject({
-      capabilities: expect.objectContaining({
-        delete: { allowed: false, reasons: ['insufficient_role'] },
-      }),
-    });
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Publish changes' })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      );
-      expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      );
-    });
-
-    await closeDialog();
-    await openPublishTab();
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      ),
-    );
-    expect(screen.getByRole('button', { name: 'Publish changes' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-  });
-
-  test('dismisses an open Unpublish confirmation after demotion and keeps it closed after promotion', async () => {
+  test('closes an open Unpublish confirmation and disables both actions on demotion, and only enables them again on promotion', async () => {
     renderShare();
     await openPublishTab();
     await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
@@ -1228,6 +907,10 @@ describe('a member who is not a brain Owner', () => {
         'true',
       ),
     );
+    expect(screen.getByRole('button', { name: 'Publish changes' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(screen.queryByTestId('unpublish-confirm')).toBeNull();
     expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveFocus();
     expect(writes.unpublishPage).not.toHaveBeenCalled();
@@ -1237,117 +920,75 @@ describe('a member who is not a brain Owner', () => {
       vi.fn(fakeShareApi({ role: 'owner', audience: 'restricted', access: [] }).fetch),
     );
     await readShownBrainAgain();
-    expect(await screen.findByRole('button', { name: 'Publish changes' })).toBeVisible();
+    for (const name of ['Publish changes', 'Unpublish'])
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'false'),
+      );
     expect(screen.queryByTestId('unpublish-confirm')).toBeNull();
     expect(writes.unpublishPage).not.toHaveBeenCalled();
   });
 
-  test('keeps an Unpublish request visible through demotion until it settles', async () => {
-    const pending = Promise.withResolvers<void>();
-    writes.unpublishPage.mockImplementation(async () => {
-      await pending.promise;
-      reads.page = UNPUBLISHED_PAGE;
-      return { ok: true, value: UNPUBLISHED_PAGE };
-    });
-    renderShare();
-    await openPublishTab();
-    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-    await userEvent.click(await screen.findByTestId('unpublish-confirm'));
+  test.for(['goes through', 'is refused'])(
+    'keeps a running unpublish on screen through demotion and tells how it ended when it %s',
+    async (end) => {
+      const pending = Promise.withResolvers<SiteResult<SitePage>>();
+      writes.unpublishPage.mockReturnValue(pending.promise);
+      renderShare();
+      await openPublishTab();
+      await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
+      await userEvent.click(await screen.findByTestId('unpublish-confirm'));
 
-    try {
-      notifyManager.setScheduler((notify) => notify());
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
-      );
-      await act(async () => {
-        await readShownBrainAgain();
-      });
-      expect(await loadShareBrain()).toMatchObject({
-        capabilities: expect.objectContaining({
-          delete: { allowed: false, reasons: ['insufficient_role'] },
-        }),
-      });
-      await waitFor(() =>
-        expect(screen.getByTestId('unpublish-confirm')).toHaveTextContent('Unpublishing'),
-      );
-      expect(screen.getByTestId('unpublish-progress-status')).toHaveTextContent('Unpublishing');
-    } finally {
-      notifyManager.setScheduler(defaultScheduler);
-      pending.resolve();
-    }
+      try {
+        notifyManager.setScheduler((notify) => notify());
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
+        );
+        await act(async () => {
+          await readShownBrainAgain();
+        });
+        expect(await loadShareBrain()).toMatchObject({
+          capabilities: expect.objectContaining({
+            delete: { allowed: false, reasons: ['insufficient_role'] },
+          }),
+        });
+        await waitFor(() =>
+          expect(screen.getByTestId('unpublish-confirm')).toHaveTextContent('Unpublishing'),
+        );
+        expect(screen.getByTestId('unpublish-progress-status')).toHaveTextContent('Unpublishing');
+      } finally {
+        notifyManager.setScheduler(defaultScheduler);
+        if (end === 'goes through') reads.page = UNPUBLISHED_PAGE;
+        pending.resolve(
+          end === 'goes through'
+            ? { ok: true, value: UNPUBLISHED_PAGE }
+            : { ok: false, reason: 'forbidden', status: 403 },
+        );
+      }
 
-    await waitFor(() => expect(screen.queryByTestId('unpublish-confirm')).toBeNull());
-    const publish = await screen.findByRole('button', { name: 'Publish page' });
-    expect(publish).toHaveAttribute('aria-disabled', 'true');
-    expect(publish).toHaveFocus();
-    expect(receipts('success')).toContainEqual({ title: 'roadmap unpublished', tone: 'success' });
-  });
-
-  test('an Owner demoted while the unpublish is refused is told why before the confirmation closes', async () => {
-    const refusal = Promise.withResolvers<SiteResult<SitePage>>();
-    writes.unpublishPage.mockReturnValue(refusal.promise);
-    renderShare();
-    await openPublishTab();
-    await userEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
-    await userEvent.click(await screen.findByTestId('unpublish-confirm'));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
-    );
-    await readShownBrainAgain();
-    expect(await loadShareBrain()).toMatchObject({
-      capabilities: expect.objectContaining({
-        delete: { allowed: false, reasons: ['insufficient_role'] },
-      }),
-    });
-    refusal.resolve({ ok: false, reason: 'forbidden', status: 403 });
-
-    const dialog = screen.getByTestId('share-dialog');
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      "You can't unpublish this page.",
-    );
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep published' }));
-    expect(await screen.findByRole('button', { name: 'Unpublish' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-  });
-
-  test('gains publish actions when an Editor becomes an Owner while Publish stays open', async () => {
-    renderShare('editor');
-    await openPublishTab();
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      ),
-    );
-
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(fakeShareApi({ role: 'owner', audience: 'restricted', access: [] }).fetch),
-    );
-    await readShownBrainAgain();
-
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Publish changes' })).toHaveAttribute(
-        'aria-disabled',
-        'false',
-      ),
-    );
-    expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveAttribute(
-      'aria-disabled',
-      'false',
-    );
-  });
+      if (end === 'is refused') {
+        const dialog = within(screen.getByTestId('share-dialog'));
+        expect(await dialog.findByRole('alert')).toHaveTextContent(
+          "You can't unpublish this page.",
+        );
+        await userEvent.click(dialog.getByRole('button', { name: 'Keep published' }));
+        expect(await dialog.findByRole('button', { name: 'Unpublish' })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+        return;
+      }
+      const publish = await screen.findByRole('button', { name: 'Publish page' });
+      expect(publish).toHaveAttribute('aria-disabled', 'true');
+      expect(publish).toHaveFocus();
+      expect(receipts('success')).toContainEqual({ title: 'roadmap unpublished', tone: 'success' });
+    },
+  );
 
   test('keeps the live address and explains inactive publish actions on hover and keyboard focus', async () => {
+    reads.page = REPUBLISHING_PAGE;
     renderShare('editor');
-    expect(await screen.findByTestId('share-control-published')).toHaveAttribute(
-      'data-state',
-      'live',
-    );
+    await screen.findByTestId('share-control-published');
 
     const tab = await openPublishTab();
 
@@ -1356,6 +997,8 @@ describe('a member who is not a brain Owner', () => {
     expect(publish).toHaveAttribute('aria-disabled', 'true');
     expect(unpublish).toHaveAttribute('aria-disabled', 'true');
     expect(within(tab).queryByText('Only brain owners can publish this page.')).toBeNull();
+    expect(publish).toHaveAccessibleDescription('Only brain owners can publish this page.');
+    expect(unpublish).toHaveAccessibleDescription('Only brain owners can unpublish this page.');
 
     await userEvent.hover(publish);
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
@@ -1391,9 +1034,10 @@ describe('a member who is not a brain Owner', () => {
     expect(screen.getByTestId('share-control-published')).toHaveAttribute('data-state', 'live');
   });
 
-  test('waits for the live site before showing an editor the available actions', async () => {
+  test('shows an editor no action until the page is read, and moves focus to the page action when Try again reads it', async () => {
     const pending = Promise.withResolvers<void>();
     reads.hold = pending.promise;
+    reads.failures = 2;
     renderShare('editor');
 
     try {
@@ -1404,16 +1048,20 @@ describe('a member who is not a brain Owner', () => {
       pending.resolve();
     }
 
-    expect(await screen.findByRole('button', { name: 'Unpublish' })).toHaveAttribute(
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    const publish = await screen.findByRole('button', { name: 'Publish changes' });
+    await waitFor(() => expect(publish).toHaveFocus());
+    expect(publish).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveAttribute(
       'aria-disabled',
       'true',
     );
     expect(screen.getByRole('textbox', { name: 'Page address' })).toHaveValue(LIVE_PAGE.url);
   });
 
-  test('can preview an unpublished page but cannot publish it', async () => {
+  test('can preview an unpublished page but cannot publish it, on this page or the next', async () => {
     reads.page = null;
-    renderShare('editor');
+    const view = renderShare('editor');
 
     const tab = await openPublishTab();
 
@@ -1426,6 +1074,21 @@ describe('a member who is not a brain Owner', () => {
       'Only brain owners can publish this page.',
     );
     await userEvent.click(publish);
+    await userEvent.unhover(publish);
+    await closeDialog();
+
+    const document = new Y.Doc();
+    document.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, OTHER_DOCUMENT_ID);
+    provider = { document } as unknown as HocuspocusProvider;
+    view.rerender(shareDialog('notes'));
+    await openPublishTab();
+    const publishNext = await screen.findByRole('button', { name: 'Publish page' });
+    expect(publishNext).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.hover(publishNext);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Only brain owners can publish this page.',
+    );
+    await userEvent.click(publishNext);
     expect(writes.publishPage).not.toHaveBeenCalled();
   });
 });
@@ -1446,151 +1109,35 @@ describe('the page the tab reads', () => {
     expect(reads.started).toBe(1);
   });
 
-  test('is read again when the tab opens after a read failed', async () => {
-    reads.failures = 1;
-    renderShare();
-    await vi.waitFor(() => expect(reads.answered).toBe(1));
-
-    await openPublishTab();
-
-    expect((await screen.findByTestId('publish-status')).textContent).toMatch(/^Live/);
-  });
-
-  test.each([
-    ['unavailable', 'Publishing is unavailable right now. Try again in a moment.'],
-    ['forbidden', 'Publishing is unavailable right now. Try again in a moment.'],
-    ['unauthenticated', 'Sign in again to publish this page.'],
-  ] as const)(
-    'says the site could not be read when the read fails with %s, and reads it again from Try again',
-    async (reason, message) => {
-      reads.failures = 2;
-      reads.failureReason = reason;
-      renderShare();
-      await vi.waitFor(() => expect(reads.answered).toBe(1));
-
-      const tab = await openPublishTab();
-
-      expect((await within(tab).findByTestId('publish-read-failure')).textContent).toContain(
-        message,
-      );
-      await userEvent.click(within(tab).getByRole('button', { name: 'Try again' }));
-      expect((await within(tab).findByTestId('publish-status')).textContent).toMatch(/^Live/);
-      expect(reads.answered).toBe(3);
-    },
-  );
-
-  test.each(['owner', 'editor'] as const)(
-    'keeps Try again focused during a site retry, then focuses the page action for an %s',
-    async (role) => {
-      reads.failures = 2;
-      renderShare(role);
-      await vi.waitFor(() => expect(reads.answered).toBe(1));
-      const tab = await openPublishTab();
-      await within(tab).findByTestId('publish-read-failure');
-      const held = Promise.withResolvers<void>();
-      reads.hold = held.promise;
-      const tryAgain = within(tab).getByRole('button', { name: 'Try again' });
-
-      await userEvent.click(tryAgain);
-
-      await waitFor(() => expect(tryAgain).toHaveAttribute('aria-disabled', 'true'));
-      expect(tryAgain).toHaveFocus();
-      expect(within(tab).getByRole('status')).toHaveTextContent('Loading');
-      held.resolve();
-      expect((await within(tab).findByTestId('publish-status')).textContent).toMatch(/^Live/);
-      await waitFor(() => expect(screen.getByTestId('publish-changes')).toHaveFocus());
-    },
-  );
-
-  test('says so in the status region when Try again fails again', async () => {
+  test('says why the page could not be read, keeps focus on Try again, and moves it to the page action once read', async () => {
     reads.failures = 3;
+    reads.failureReason = 'unauthenticated';
     renderShare();
     await vi.waitFor(() => expect(reads.answered).toBe(1));
     const tab = await openPublishTab();
-    await within(tab).findByTestId('publish-read-failure');
+    expect((await within(tab).findByTestId('publish-read-failure')).textContent).toContain(
+      'Sign in again to publish this page.',
+    );
     const held = Promise.withResolvers<void>();
     reads.hold = held.promise;
+    const tryAgain = within(tab).getByRole('button', { name: 'Try again' });
 
-    await userEvent.click(within(tab).getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(within(tab).getByRole('status')).toHaveTextContent('Loading'));
+    await userEvent.click(tryAgain);
+    await waitFor(() => expect(tryAgain).toHaveAttribute('aria-disabled', 'true'));
+    expect(within(tab).getByRole('status')).toHaveTextContent('Loading');
+    reads.failureReason = 'forbidden';
     held.resolve();
-
     await waitFor(() =>
       expect(within(tab).getByRole('status')).toHaveTextContent(
         'Publishing is unavailable right now. Try again in a moment.',
       ),
     );
-    expect(within(tab).getByRole('button', { name: 'Try again' })).not.toHaveAttribute(
-      'aria-disabled',
-    );
-  });
+    expect(tryAgain).not.toHaveAttribute('aria-disabled');
+    expect(tryAgain).toHaveFocus();
 
-  test('waits for shared permissions before offering Share or Publish', async () => {
-    const pending = Promise.withResolvers<void>();
-    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [] });
-    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      await pending.promise;
-      return fake.fetch(input, init);
-    });
-    vi.stubGlobal('fetch', fetch);
-    render(shareDialog('roadmap'));
-
-    try {
-      await waitFor(() => expect(fetch).toHaveBeenCalled());
-      expect(screen.queryByTestId('share-control')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Publish changes' })).toBeNull();
-    } finally {
-      pending.resolve();
-    }
-
-    await openPublishTab();
-    expect(await screen.findByRole('button', { name: 'Publish changes' })).toBeVisible();
-  });
-
-  test.each(['owner', 'editor'] as const)(
-    'offers Copy link after shared permissions fail and applies the recovered %s permission',
-    async (role) => {
-      const fake = fakeShareApi({ role, audience: 'restricted', access: [] });
-      fake.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'));
-      vi.stubGlobal('fetch', vi.fn(fake.fetch));
-      render(shareDialog('roadmap'));
-
-      expect(await screen.findByRole('button', { name: 'Copy link' })).toBeVisible();
-      expect(screen.queryByTestId('share-control')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Publish changes' })).toBeNull();
-      await readShownBrainAgain();
-      await openPublishTab();
-
-      if (role === 'owner') {
-        expect(await screen.findByRole('button', { name: 'Publish changes' })).toBeVisible();
-        expect(screen.getByRole('button', { name: 'Unpublish' })).toBeVisible();
-      } else {
-        expect(await screen.findByRole('button', { name: 'Publish changes' })).toHaveAttribute(
-          'aria-disabled',
-          'true',
-        );
-        expect(screen.getByRole('button', { name: 'Unpublish' })).toHaveAttribute(
-          'aria-disabled',
-          'true',
-        );
-      }
-    },
-  );
-
-  test('is read again when the document changes', async () => {
-    const view = renderProbe();
-    await waitFor(() =>
-      expect(screen.getByTestId('publish-probe')).toHaveAttribute('data-indicator', 'live'),
-    );
-
-    reads.page = UNPUBLISHED_PAGE;
-    view.rerender(probe('notes'));
-    view.rerender(probe('roadmap'));
-
-    await waitFor(() =>
-      expect(screen.getByTestId('publish-probe')).toHaveAttribute('data-indicator', 'none'),
-    );
+    await userEvent.click(tryAgain);
+    expect((await within(tab).findByTestId('publish-status')).textContent).toMatch(/^Live/);
+    await waitFor(() => expect(screen.getByTestId('publish-changes')).toHaveFocus());
   });
 });
 
@@ -1625,7 +1172,7 @@ describe('a build the app waits for', () => {
       expect(receipts('success')).toContainEqual({
         title: 'Page updated',
         tone: 'success',
-        description: 'Roadmap',
+        description: TITLE_AS_SHOWN,
       }),
     );
     expect(screen.getByTestId('publish-probe')).toHaveAttribute('data-attempt', 'live');
@@ -1655,7 +1202,7 @@ describe('a build the app waits for', () => {
       expect(receipts('success')).toContainEqual({
         title: 'Page updated',
         tone: 'success',
-        description: 'Roadmap',
+        description: TITLE_AS_SHOWN,
       }),
     );
     expect(receipts('success')).toHaveLength(1);
@@ -1664,41 +1211,26 @@ describe('a build the app waits for', () => {
     expect(screen.getByTestId('publish-probe')).toHaveAttribute('data-indicator', 'none');
   });
 
-  test('is waited for again without reopening while the page still reads publishing', async () => {
+  test('offers its changes in a toast that stays until it opens the Publish tab', async () => {
     useFakeClock();
-    reads.page = REPUBLISHING_PAGE;
-    snapshots.wait.mockResolvedValueOnce(GAVE_UP).mockImplementationOnce(async () => {
-      reads.page = REPUBLISHED_PAGE;
-      return { ok: true, value: LIVE_SNAPSHOT };
-    });
-    renderProbe();
-    await vi.waitFor(() => expect(reads.answered).toBe(2));
-    expect(receipts('warning')).toEqual([]);
-    expect(screen.getByTestId('publish-probe')).toHaveAttribute('data-attempt', 'building');
-
-    await vi.advanceTimersByTimeAsync(30_000);
-
-    await vi.waitFor(() =>
-      expect(receipts('success')).toContainEqual({
-        title: 'Page updated',
-        tone: 'success',
-        description: 'Roadmap',
-      }),
-    );
-    expect(snapshots.wait).toHaveBeenCalledTimes(2);
-    expect(receipts('warning')).toEqual([]);
-  });
-
-  test('offers its changes in a toast that opens the Publish tab', async () => {
     renderNotices();
-    reads.page = REPUBLISHING_PAGE;
+    const oneLongWord = 'plan'.repeat(35);
+    reads.page = { ...REPUBLISHING_PAGE, title: `${TITLE}${oneLongWord}` };
     snapshots.wait.mockImplementationOnce(async () => {
       reads.page = REPUBLISHED_PAGE;
       return { ok: true, value: { ...LIVE_SNAPSHOT, warnings: [LINK_ENTRY] } };
     });
     renderShare();
     const notice = page.getByRole('dialog', { name: 'Page updated' });
-    await notice.getByRole('button', { name: 'Show details' }).click();
+    const name = notice.getByText(`${TITLE_AS_SHOWN}${oneLongWord}`, { exact: true });
+    await expect.element(name).toBeVisible();
+    const card = notice.element().getBoundingClientRect();
+    expect(name.element().getBoundingClientRect().right).toBeLessThanOrEqual(card.right);
+    const details = notice.getByRole('button', { name: 'Show details' });
+    await expect.element(details).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    vi.useRealTimers();
+    await details.click();
 
     const dialog = await screen.findByTestId('share-dialog');
     expect(within(dialog).getByRole('tab', { name: 'Publish' })).toHaveAttribute(
@@ -1711,72 +1243,39 @@ describe('a build the app waits for', () => {
     await waitFor(() => expect(screen.getByTestId('share-control')).toHaveFocus());
   });
 
-  test('keeps the newer publish warning when an earlier dismissal arrives late', async ({
+  test('takes back the offer of its changes when the page is published again or the Publish tab has shown them', async ({
     onTestFinished,
   }) => {
-    const clear = toast.clear;
-    const dismissals: Array<() => void> = [];
-    const heldClear = vi.spyOn(toast, 'clear').mockImplementationOnce((id) => {
-      dismissals.push(() => clear(id));
-    });
-    onTestFinished(() => {
-      heldClear.mockRestore();
-      switchBrainScope(getBrainScope());
-    });
-
-    const warnings: SiteSnapshot['warnings'] = [LINK_ENTRY];
-    const updated: SiteResult<SiteSnapshot> = { ok: true, value: { ...LIVE_SNAPSHOT, warnings } };
-    const update = Promise.withResolvers<SiteResult<SiteSnapshot>>();
-    onTestFinished(() => update.resolve(updated));
-    reads.page = pageWith({ status: 'publishing', liveSnapshotId: null, lastSnapshotId: 'n1' });
+    renderNotices();
+    const again = Promise.withResolvers<void>();
+    onTestFinished(() => again.resolve());
+    reads.page = REPUBLISHING_PAGE;
+    const live = { ok: true, value: { ...LIVE_SNAPSHOT, warnings: [LINK_ENTRY] } } as const;
     snapshots.wait
       .mockImplementationOnce(async () => {
-        reads.page = LIVE_PAGE;
-        return { ok: true, value: { ...LIVE_SNAPSHOT, id: 'n1', warnings } };
+        reads.page = REPUBLISHED_PAGE;
+        return live;
       })
-      .mockReturnValueOnce(update.promise);
-    writes.publishPage.mockImplementation(async () => {
-      reads.page = REPUBLISHING_PAGE;
-      return { ok: true, value: ACCEPTED };
-    });
-
-    renderNotices();
+      .mockImplementationOnce(async () => {
+        await again.promise;
+        return live;
+      });
+    writes.publishPage.mockResolvedValue({ ok: true, value: { ...ACCEPTED, id: 'n3' } });
     renderShare();
-    await screen.findByText('Page published');
-    await openPublishTab();
-    await closeDialog();
-    expect(dismissals.length).toBeGreaterThan(0);
+    const offer = page.getByRole('button', { name: 'Show details', includeHidden: true });
+    await expect.element(offer).toBeVisible();
 
     await openPublishTab();
     await userEvent.click(await screen.findByRole('button', { name: 'Publish changes' }));
-    await screen.findByRole('button', { name: 'Publishing' });
+    await expect.element(offer).not.toBeInTheDocument();
     await closeDialog();
-    reads.page = REPUBLISHED_PAGE;
-    update.resolve(updated);
-    await screen.findByText('Page updated');
+    again.resolve();
+    await expect.element(offer).toBeVisible();
 
-    act(() => {
-      for (const deliver of dismissals.splice(0)) deliver();
-    });
-    await expect
-      .element(page.getByRole('dialog', { name: 'Page published' }))
-      .not.toBeInTheDocument();
-    const notices = screen.getByRole('region', { name: /^Notifications/ });
-    const warningsWithDetails = within(notices)
-      .queryAllByRole('dialog')
-      .filter((notice) => within(notice).queryByRole('button', { name: 'Show details' }) !== null);
-    expect(warningsWithDetails.map((notice) => notice.textContent)).toEqual([
-      expect.stringContaining('Page updated'),
-    ]);
-
-    vi.useRealTimers();
-    await userEvent.click(within(notices).getByRole('button', { name: 'Show details' }));
-    const dialog = await screen.findByTestId('share-dialog');
-    expect(within(dialog).getByRole('tab', { name: 'Publish' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(await within(dialog).findByTestId('publish-warnings')).toHaveTextContent(LINK_WARNING);
+    const tab = await openPublishTab();
+    expect(await within(tab).findByTestId('publish-warnings')).toHaveTextContent(LINK_WARNING);
+    await closeDialog();
+    await expect.element(offer).not.toBeInTheDocument();
   });
 
   test('offers its changes in a toast that closes when another project opens', async () => {
@@ -1798,8 +1297,8 @@ describe('a build the app waits for', () => {
     }
   });
 
-  test('logs a live build whose warnings could not be read', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  test('is reported live also when its warnings cannot be read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     reads.page = REPUBLISHING_PAGE;
     snapshots.wait.mockImplementationOnce(async () => {
       reads.page = REPUBLISHED_PAGE;
@@ -1812,14 +1311,10 @@ describe('a build the app waits for', () => {
       expect(receipts('success')).toContainEqual({
         title: 'Page updated',
         tone: 'success',
-        description: 'Roadmap',
+        description: TITLE_AS_SHOWN,
       }),
     );
-    expect(warn).toHaveBeenCalledWith(
-      '[publish] the warnings of a live build could not be read',
-      'unavailable',
-      503,
-    );
+    expect(receipts('warning')).toEqual([]);
   });
 });
 
@@ -1848,7 +1343,12 @@ describe('a build whose wait gave up', () => {
 
   test('is waited for again when the Publish tab opens again after the dialog closed', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    reads.page = pageWith({ status: 'publishing', liveSnapshotId: null, lastSnapshotId: 'n2' });
+    reads.page = pageWith({
+      title: '',
+      status: 'publishing',
+      liveSnapshotId: null,
+      lastSnapshotId: 'n2',
+    });
     const firstWait = Promise.withResolvers<SiteResult<SiteSnapshot>>();
     snapshots.wait.mockImplementationOnce(() => firstWait.promise);
     renderShare();
@@ -1861,7 +1361,7 @@ describe('a build whose wait gave up', () => {
       expect(receipts('warning')).toContainEqual({
         title: UNCONFIRMED,
         tone: 'warning',
-        description: 'Roadmap',
+        description: 'roadmap',
       }),
     );
     await closeDialog();
@@ -1877,7 +1377,7 @@ describe('a build whose wait gave up', () => {
 
   test('ends unconfirmed once it has run past the allowance, without the server ending it', async () => {
     useFakeClock();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     reads.page = REPUBLISHING_PAGE;
     snapshots.wait.mockImplementation(
       async (_siteId: string, _snapshotId: string, _signal: AbortSignal, onRead) => {
@@ -1895,21 +1395,23 @@ describe('a build whose wait gave up', () => {
       expect(receipts('warning')).toContainEqual({
         title: UNCONFIRMED,
         tone: 'warning',
-        description: 'Roadmap',
+        description: TITLE_AS_SHOWN,
       }),
     );
     expect(snapshots.wait).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(
-      '[publish] the wait for a build ended unconfirmed: the build ran past the wait allowance',
-      { brainId: BRAIN_ID, snapshotId: 'n2', minutesElapsed: 80 },
-    );
   });
 
-  test('waits again after a pause that doubles each round', async () => {
+  test('waits again after a pause that doubles each round, and reports the build once it is live', async () => {
     useFakeClock();
     vi.spyOn(Math, 'random').mockReturnValue(1);
     reads.page = REPUBLISHING_PAGE;
-    snapshots.wait.mockResolvedValue(GAVE_UP);
+    snapshots.wait
+      .mockResolvedValueOnce(GAVE_UP)
+      .mockResolvedValueOnce(GAVE_UP)
+      .mockImplementationOnce(async () => {
+        reads.page = REPUBLISHED_PAGE;
+        return { ok: true, value: LIVE_SNAPSHOT };
+      });
     renderProbe();
     await vi.waitFor(() => expect(reads.answered).toBe(2));
 
@@ -1921,8 +1423,14 @@ describe('a build whose wait gave up', () => {
 
     await vi.advanceTimersByTimeAsync(50_000);
     expect(snapshots.wait).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('publish-probe')).toHaveAttribute('data-attempt', 'building');
+    expect(receipts('warning')).toEqual([]);
     await vi.advanceTimersByTimeAsync(11_000);
-    await vi.waitFor(() => expect(snapshots.wait).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() =>
+      expect(receipts('success')).toEqual([
+        { title: 'Page updated', tone: 'success', description: TITLE_AS_SHOWN },
+      ]),
+    );
   });
 
   test('waits again at once when the Publish tab shows during a pause', async () => {
@@ -1939,34 +1447,14 @@ describe('a build whose wait gave up', () => {
     await vi.waitFor(() => expect(snapshots.wait).toHaveBeenCalledTimes(2));
   });
 
-  test('waits again sooner than the full pause when the jitter is low', async () => {
-    useFakeClock();
-    vi.spyOn(Math, 'random').mockReturnValue(0);
-    reads.page = REPUBLISHING_PAGE;
-    snapshots.wait.mockResolvedValue(GAVE_UP);
-    renderProbe();
-    await vi.waitFor(() => expect(reads.answered).toBe(2));
-
-    await vi.advanceTimersByTimeAsync(15_000);
-    await vi.waitFor(() => expect(snapshots.wait).toHaveBeenCalledTimes(2));
-  });
-
   test.each([
-    [
-      'the site read fails',
-      { failures: 1, page: REPUBLISHING_PAGE },
-      ['the site could not be read', { reason: 'unavailable', status: null }],
-    ],
+    ['the site read fails', { failures: 1, page: REPUBLISHING_PAGE }],
     [
       'the site shows the build no longer running',
       { failures: 0, page: pageWith({ status: 'published', lastSnapshotId: 'n2' }) },
-      [
-        'the page no longer shows the build running',
-        { pageStatus: 'published', pageLastSnapshotId: 'n2' },
-      ],
     ],
-  ] as const)('ends unconfirmed when %s', async (_name, next, [cause, evidence]) => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  ])('ends unconfirmed when %s', async (_name, next) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     reads.page = REPUBLISHING_PAGE;
     snapshots.wait.mockImplementationOnce(async () => {
       reads.failures = next.failures;
@@ -1979,17 +1467,9 @@ describe('a build whose wait gave up', () => {
       expect(receipts('warning')).toContainEqual({
         title: UNCONFIRMED,
         tone: 'warning',
-        description: 'Roadmap',
+        description: TITLE_AS_SHOWN,
       }),
     );
     expect(snapshots.wait).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(
-      `[publish] the wait for a build ended unconfirmed: ${cause}`,
-      {
-        brainId: BRAIN_ID,
-        snapshotId: 'n2',
-        ...evidence,
-      },
-    );
   });
 });

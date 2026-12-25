@@ -417,10 +417,30 @@ export function fakeShareApi({
         } satisfies PublicApiOutputs['workspaces']['invitations']['list']);
       }
       if (path === `/v1/workspaces/${WORKSPACE_ID}/invitations` && method === 'POST') {
-        const body = (await request.json()) as { email: string };
+        const { brainId, documentId, email, role } = (await request.json()) as {
+          brainId: string;
+          documentId: string;
+          email: string;
+          role: string;
+        };
+        if (
+          brainId !== BRAIN_ID ||
+          (documentId !== DOCUMENT_ID && documentId !== OTHER_DOCUMENT_ID)
+        )
+          return publicApiError(404, 'NOT_FOUND', 'Document not found');
+        const pending = state.invitations.find(
+          (invitation) =>
+            invitation.email === email &&
+            (invitation.documentId ?? DOCUMENT_ID) === documentId &&
+            (invitation.status ?? 'pending') === 'pending',
+        );
+        if (pending !== undefined)
+          return publicApiError(409, 'ALREADY_INVITED', 'Already invited', {
+            invitationId: pending.invitationId,
+          });
         invitationsCreated += 1;
         const invitationId = `inv_${invitationsCreated}`;
-        const invitation = { invitationId, email: body.email };
+        const invitation = { invitationId, email, documentId, role };
         state.invitations.push(invitation);
         return json(
           {
@@ -428,7 +448,7 @@ export function fakeShareApi({
             invitationUrl: 'https://example.com/invite',
             emailDelivery:
               typeof invitationEmailDelivery === 'function'
-                ? invitationEmailDelivery(body.email)
+                ? invitationEmailDelivery(email)
                 : invitationEmailDelivery,
           } satisfies PublicApiOutputs['workspaces']['invitations']['create'],
           201,

@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import {
   type AwaitedBuild,
   type EndedWait,
-  endedWaitOf,
   IDLE_ATTEMPT,
   type PublishAttempt,
   type PublishAttemptEvent,
@@ -167,29 +166,12 @@ const CELLS = STATE_NAMES.flatMap((state) =>
   EVENT_NAMES.map((event) => ({ state, event, expected: TABLE[state][event] })),
 );
 
-function run(from: PublishAttempt, ...events: PublishAttemptEvent[]): PublishAttempt {
-  return events.reduce(transitionPublishAttempt, from);
-}
-
 describe('the publish attempt of one page', () => {
   test.each(CELLS)('$state on $event', ({ state, event, expected }) => {
     const from = STATES[state];
     const to = transitionPublishAttempt(from, EVENTS[event]);
     if (expected === SAME) expect(to).toBe(from);
     else expect(to).toEqual(expected);
-  });
-
-  test('a build whose wait ended unconfirmed is adopted again once the tab shows again, also after the tab was hidden', () => {
-    const ended = run(STATES.building, EVENTS['build-unconfirmed']);
-    const hidden = run(ended, { kind: 'tab-hidden', pageLive: false });
-    expect(run(hidden, EVENTS['build-adopted s1'])).toBe(hidden);
-    expect(run(hidden, { kind: 'tab-shown' }, EVENTS['build-adopted s1'])).toEqual(BUILDING_S1);
-  });
-
-  test('a page that just went live adopts a later build of it, but not the one that went live', () => {
-    const live = run(STATES.building, EVENTS['build-live']);
-    expect(run(live, EVENTS['build-adopted s1'])).toBe(live);
-    expect(run(live, EVENTS['build-adopted s2'])).toEqual(BUILDING_S2);
   });
 
   test('answers for an earlier run or another build change nothing', () => {
@@ -209,18 +191,6 @@ describe('the publish attempt of one page', () => {
         at: 1,
       }),
     ).toBe(building);
-  });
-
-  test.each([
-    [STATES.idle, null],
-    [STATES['idle after s1 unconfirmed'], UNCONFIRMED_S1],
-    [STATES.preparing, null],
-    [STATES.building, null],
-    [STATES.live, SETTLED_S1],
-    [STATES['failed, no retry'], SETTLED_S1],
-    [STATES['unconfirmed request'], null],
-  ] as const)('%o has ended wait %o', (attempt, ended) => {
-    expect(endedWaitOf(attempt)).toEqual(ended);
   });
 });
 

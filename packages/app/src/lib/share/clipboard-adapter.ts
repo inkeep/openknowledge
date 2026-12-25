@@ -10,12 +10,6 @@ interface NavClipboardHost {
   };
 }
 
-export function isPermissionsPolicyRefusal(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (error.name !== 'NotAllowedError') return false;
-  return /permission denied|permissions policy/i.test(error.message);
-}
-
 const SCRATCH_STYLE =
   'position: fixed; top: 0; clip: rect(0, 0, 0, 0); user-select: text; -webkit-user-select: text;';
 

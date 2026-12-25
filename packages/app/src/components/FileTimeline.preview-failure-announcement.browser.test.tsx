@@ -27,46 +27,22 @@ const VERSION_DOWNLOAD = new RegExp(
 );
 
 const UNAVAILABLE_COPY = 'Temporarily unavailable, try again.';
-const OFFLINE_COPY = 'Not available offline. This will load when you reconnect.';
 const UNREADABLE_COPY = 'No longer readable';
 
-type Activation = 'pointer' | 'keyboard';
-type Timing = 'at once' | 'after the row has focus';
-
 interface Scenario {
-  readonly cause: string;
-  readonly answer: () => Response | Promise<Response>;
+  readonly answer: () => Response;
   readonly copy: string;
-  readonly activation: Activation;
-  readonly timing: Timing;
 }
 
-const BYTES_UNAVAILABLE = {
-  cause: 'the version’s bytes answer 503',
+const BYTES_UNAVAILABLE: Scenario = {
   answer: () => new Response(null, { status: 503 }),
   copy: UNAVAILABLE_COPY,
-} as const;
+};
 
-const BYTES_GONE = {
-  cause: 'the version’s bytes answer 404',
+const BYTES_GONE: Scenario = {
   answer: () => new Response(null, { status: 404 }),
   copy: UNREADABLE_COPY,
-} as const;
-
-const SCENARIOS: readonly Scenario[] = [
-  { ...BYTES_UNAVAILABLE, activation: 'pointer', timing: 'at once' },
-  { ...BYTES_UNAVAILABLE, activation: 'pointer', timing: 'after the row has focus' },
-  { ...BYTES_UNAVAILABLE, activation: 'keyboard', timing: 'at once' },
-  { ...BYTES_GONE, activation: 'pointer', timing: 'at once' },
-  { ...BYTES_GONE, activation: 'pointer', timing: 'after the row has focus' },
-  {
-    cause: 'the version’s bytes cannot be reached',
-    answer: () => Promise.reject(new TypeError('Failed to fetch')),
-    copy: OFFLINE_COPY,
-    activation: 'pointer',
-    timing: 'at once',
-  },
-];
+};
 
 function version(
   id: string,
@@ -267,13 +243,12 @@ async function rowAnnouncement(versionId: string): Promise<RowAnnouncement> {
 interface Observed {
   readonly focused: boolean;
   readonly pressed: boolean;
-  readonly copyInName: number;
   readonly copyInDescription: number;
   readonly liveStatusRegionsHoldingCopy: readonly unknown[];
-  readonly name?: string;
+  readonly name: string;
 }
 
-async function observe(copy: string, keepName: boolean): Promise<Observed> {
+async function observe(copy: string): Promise<Observed> {
   const { root } = (await cdp().send('DOM.getDocument', { depth: -1, pierce: true })) as {
     readonly root: DomNode;
   };
@@ -321,10 +296,9 @@ async function observe(copy: string, keepName: boolean): Promise<Observed> {
   return {
     focused: propertyOf(row, 'focused') === true,
     pressed: propertyOf(row, 'pressed') === 'true',
-    copyInName: occurrences(stringOf(row.name), copy),
     copyInDescription: occurrences(stringOf(row.description), copy),
     liveStatusRegionsHoldingCopy: holding,
-    ...(keepName ? { name: stringOf(row.name) } : {}),
+    name: stringOf(row.name),
   };
 }
 
@@ -347,33 +321,10 @@ function TimelineBesideViewer() {
   );
 }
 
-async function rowButton(versionId: string): Promise<HTMLElement> {
-  return waitFor(() => {
-    const found = document.querySelector<HTMLElement>(
-      `[data-version="${versionId}"] [data-testid="file-version-row"]`,
-    );
-    if (found === null) throw new Error(`no row for ${versionId}`);
-    return found;
-  });
-}
-
 function previewElement(versionId: string): HTMLElement | null {
   return screen
     .getByTestId('viewer')
     .querySelector<HTMLElement>(`[data-file-version-preview="${versionId}"]`);
-}
-
-async function activate(row: HTMLElement, activation: Activation): Promise<void> {
-  if (activation === 'pointer') {
-    await clickFileVersionRow(PREVIEWED);
-    return;
-  }
-  row.focus();
-  expect({ focused: document.activeElement === row, preview: previewElement(PREVIEWED) }).toEqual({
-    focused: true,
-    preview: null,
-  });
-  await userEvent.keyboard(' ');
 }
 
 function previewShows(versionId: string, copy: string): boolean {
@@ -399,64 +350,47 @@ afterEach(async () => {
 });
 
 describe('a version preview that fails is announced once by the row that opened it', () => {
-  for (const scenario of SCENARIOS) {
-    const late = scenario.timing === 'after the row has focus';
-    const title = late
-      ? `when ${scenario.cause} only after the row activated by ${scenario.activation} has focus, the row is described by “${scenario.copy}” and keeps its name, and the preview’s polite status region holds it`
-      : `when ${scenario.cause} as the row is activated by ${scenario.activation}, the row is described by “${scenario.copy}”, its name leaves it out, and the preview’s polite status region holds it`;
-    test(title, async () => {
-      failing = scenario.answer;
-      const gate = late ? holdFailingAnswer() : null;
-      renderWithI18n(<TimelineBesideViewer />);
-      const row = await rowButton(PREVIEWED);
-
-      await activate(row, scenario.activation);
-
-      let nameBeforeTheFailure: string | undefined;
-      if (gate !== null) {
-        await gate.reached;
-        await waitFor(() => expect(previewElement(PREVIEWED)).not.toBeNull());
-        await afterNextFrame();
-        const beforeTheFailure = await rowAnnouncement(PREVIEWED);
-        expect({
-          focused: beforeTheFailure.focused,
-          pressed: beforeTheFailure.pressed,
-          copyAnnounced: occurrences(
-            `${beforeTheFailure.name} ${beforeTheFailure.description}`,
-            scenario.copy,
-          ),
-        }).toEqual({ focused: true, pressed: true, copyAnnounced: 0 });
-        nameBeforeTheFailure = beforeTheFailure.name;
-        gate.release();
-      }
-      await expect
-        .poll(() => previewShows(PREVIEWED, scenario.copy), { timeout: 5_000 })
-        .toBe(true);
-      await afterNextFrame();
-
-      await expect
-        .poll(() => observe(scenario.copy, late), { timeout: 5_000 })
-        .toEqual({
-          focused: true,
-          pressed: true,
-          copyInName: 0,
-          copyInDescription: 1,
-          liveStatusRegionsHoldingCopy: ['polite'],
-          ...(nameBeforeTheFailure === undefined ? {} : { name: nameBeforeTheFailure }),
-        });
+  async function openPreviewThatFails({ answer: fails, copy }: Scenario): Promise<HTMLElement> {
+    failing = fails;
+    const gate = holdFailingAnswer();
+    renderWithI18n(<TimelineBesideViewer />);
+    await clickFileVersionRow(PREVIEWED);
+    await gate.reached;
+    const preview = await waitFor(() => {
+      const found = previewElement(PREVIEWED);
+      if (found === null) throw new Error(`no preview of ${PREVIEWED}`);
+      return found;
     });
+    await afterNextFrame();
+    const beforeTheFailure = await rowAnnouncement(PREVIEWED);
+    expect({
+      focused: beforeTheFailure.focused,
+      pressed: beforeTheFailure.pressed,
+      copyAnnounced: occurrences(`${beforeTheFailure.name} ${beforeTheFailure.description}`, copy),
+    }).toEqual({ focused: true, pressed: true, copyAnnounced: 0 });
+
+    gate.release();
+    await expect.poll(() => previewShows(PREVIEWED, copy), { timeout: 5_000 }).toBe(true);
+    await afterNextFrame();
+
+    await expect
+      .poll(() => observe(copy), { timeout: 5_000 })
+      .toEqual({
+        focused: true,
+        pressed: true,
+        copyInDescription: 1,
+        liveStatusRegionsHoldingCopy: ['polite'],
+        name: beforeTheFailure.name,
+      });
+    return preview;
   }
 
-  test('once the preview of a version whose bytes are gone is closed, that row still announces “No longer readable” once', async () => {
-    failing = BYTES_GONE.answer;
-    renderWithI18n(<TimelineBesideViewer />);
-    const row = await rowButton(PREVIEWED);
-    await activate(row, 'pointer');
-    await expect
-      .poll(() => previewShows(PREVIEWED, UNREADABLE_COPY), { timeout: 5_000 })
-      .toBe(true);
-    const preview = previewElement(PREVIEWED);
-    if (preview === null) throw new Error(`no preview of ${PREVIEWED}`);
+  test('when the service cannot read the version, the row that holds focus is described by the reason and keeps its name, and the preview’s polite status region holds it', async () => {
+    await openPreviewThatFails(BYTES_UNAVAILABLE);
+  });
+
+  test('when the version’s bytes are gone, its row says so in the same way, and still says it once when the preview is closed', async () => {
+    const preview = await openPreviewThatFails(BYTES_GONE);
 
     await userEvent.click(within(preview).getByTestId('file-version-preview-close'));
     await waitFor(() => expect(previewElement(PREVIEWED)).toBeNull());

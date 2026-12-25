@@ -167,6 +167,20 @@ describe('publish confirmation ordering', () => {
     expect(pageReadOf(confirmed, docId)).toMatchObject({ kind: 'read', page: null });
   });
 
+  test('a confirmation of the version a read already shows keeps when it was published', () => {
+    const { store, confirmation } = startWatch(ROADMAP, 'changes');
+    const docId = ROADMAP.documentId;
+    const served = {
+      ...ROADMAP,
+      liveSnapshotId: BUILD.snapshotId,
+      lastSnapshotId: BUILD.snapshotId,
+      publishedAt: '2026-10-22T09:00:00.000Z',
+    };
+    store.send({ kind: 'page-read-started', docId, read: 2 });
+    store.send({ kind: 'page-read-answered', docId, read: 2, answer: { ok: true, value: served } });
+    expect(roadmapIn(store.send(confirmation))).toEqual(served);
+  });
+
   test('keeps a page unpublished when a watch started before withdrawal confirms', () => {
     const { store, confirmation } = startWatch(ROADMAP, 'changes');
     store.send({

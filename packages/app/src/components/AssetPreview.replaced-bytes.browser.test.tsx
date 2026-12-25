@@ -268,15 +268,18 @@ describe('the asset preview of a file whose bytes are replaced under the same pa
       readsBefore,
     );
 
-    stub.replaceBytes(TEXT_PATH, '{"version": "new"}');
+    const file = page.getByRole('region', { name: 'data.json' });
+    file.element().focus();
+    stub.replaceBytes(TEXT_PATH, '{"version": "new", "more": true}');
     await stub.announceFilesChanged(publication);
     await waitFor(() =>
       expect(shownText(), 'the text preview after the bytes changed').toContain('"new"'),
     );
+    expect(file.element(), 'the file a reader was on after its text changed').toHaveFocus();
     return { publication, shownText };
   }
 
-  test('cloud: the text preview reads nothing new while the bytes are unchanged, shows the new contents once the listing reports them, and shows the first contents again once they are restored', async () => {
+  test('cloud: the text preview reads nothing new while the bytes are unchanged, shows the new contents once the listing reports them with focus still on the file, and shows the first contents again once they are restored', async () => {
     const { publication, shownText } = await textAcrossReplacement('cloud');
 
     stub.restoreFirstBytes(TEXT_PATH);
@@ -284,7 +287,7 @@ describe('the asset preview of a file whose bytes are replaced under the same pa
     await waitFor(() => expect(shownText(), 'the text after the restore').toContain('"old"'));
   });
 
-  test('local: the text preview reads nothing new while the bytes are unchanged and shows the new contents once the listing reports them', async () => {
+  test('local: the text preview reads nothing new while the bytes are unchanged and shows the new contents once the listing reports them, with focus still on the file', async () => {
     await textAcrossReplacement('local');
   });
 

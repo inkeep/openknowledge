@@ -32,6 +32,7 @@ import {
   publicApiGatewayErrorKind,
   publicApiNotFoundResource,
   publicApiTransportFailure,
+  readLinkIndexUnavailable,
 } from './errors.ts';
 import { OPERATION_REFUSAL_PROBLEM_TYPES } from './families/shared.ts';
 import { decodeRefusal } from './refusal-reasons.ts';
@@ -687,6 +688,28 @@ describe('classifyPublicApiError for a cause code', () => {
     expect(PlanLimitSchema.safeParse(failure.data).success).toBe(true);
     expect(decodeRefusal(failure.data)).toMatchObject({ reason: 'plan_limit', maximum: 3 });
     expect(agentErrorCode(failure)).toBe('plan-limit');
+  });
+
+  it('reads a link index that is still building as such, with the wait the server asks for', async () => {
+    const refusal = classifyPublicApiError(
+      await failure(
+        (api) => api.brains.links.backlinks.list({ brainId: 'local', path: 'notes/a.md' }),
+        envelope(
+          503,
+          {
+            defined: true,
+            code: 'DERIVED_INDEX_BUILDING',
+            message: 'Link index is building',
+            data: { retryAfterSeconds: 45 },
+          },
+          { 'retry-after': '45' },
+        ),
+      ),
+    );
+    expect(refusal.defined && readLinkIndexUnavailable(refusal.data)).toEqual({
+      reason: 'index_building',
+      retryAfterSeconds: 45,
+    });
   });
 
   it('gives a cause without data only its legacy reason', () => {

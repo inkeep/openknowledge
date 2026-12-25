@@ -36,17 +36,20 @@ function parseMarkdown(source: string): object {
 function TableEditor({
   onReady,
   source = SOURCE,
+  editable = true,
   extensions = [],
 }: {
-  onReady: (editor: Editor) => void;
+  onReady?: (editor: Editor) => void;
   source?: string | null;
+  editable?: boolean;
   extensions?: Extensions;
 }) {
   const editor = useEditor({
     extensions: [...sharedExtensions, ...extensions],
+    editable,
     immediatelyRender: true,
     content: source === null ? null : parseMarkdown(source),
-    onCreate: ({ editor }) => onReady(editor),
+    onCreate: ({ editor }) => onReady?.(editor),
   });
   return (
     <div className="tiptap-editor" style={{ position: 'relative', width: 700 }}>
@@ -498,4 +501,67 @@ test('reopening an outer disclosure shows handles for a nested table without a h
   await Promise.resolve();
   expect(shown(rowOptions.element())).toBe(true);
   expect(shown(columnOptions.element())).toBe(true);
+});
+
+const WIDE_TABLE = [
+  '| Setting | Home | Status | API | UX | Open questions | API owner | UX owner | In flight | Next step |',
+  '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  '| Theme | Account | Ready | Open | Open | Which colors? | Example | Example | `appearance.theme` follows the account profile | Review preferences |',
+  '| Links | Project | Draft | Open | Open | Where to show links? | Example | Example | Update the internal navigation in the next release | Review the checklist |',
+].join('\n');
+
+function hitByPointer(element: Element): boolean {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+}
+
+function textStaysInside(cell: Element): boolean {
+  const text = document.createRange();
+  text.selectNodeContents(cell);
+  const right = cell.getBoundingClientRect().right + 1;
+  const boxes = [...text.getClientRects()];
+  return boxes.length > 0 && boxes.every((box) => box.right <= right);
+}
+
+async function readWideTable(editable: boolean) {
+  const view = renderWithI18n(<TableEditor source={WIDE_TABLE} editable={editable} />);
+  try {
+    await expect
+      .element(page.getByRole('textbox'))
+      .toHaveAttribute('contenteditable', String(editable));
+    const table = page.getByRole('table');
+    await expect.element(table).toBeVisible();
+    const frame = view.container.querySelector<HTMLElement>('.tiptap-editor');
+    if (!frame) throw new Error('The editor has no frame');
+    frame.style.width = '1600px';
+    await document.fonts.ready;
+    const headers = [...view.container.querySelectorAll('th')];
+    const last = headers.at(-1);
+    if (!last) throw new Error('The wide table has no columns');
+    const columnWidths = headers.map((header) => Math.round(header.getBoundingClientRect().width));
+    frame.style.width = '700px';
+    const codeCell = page.getByRole('cell', { name: /appearance\.theme/ }).element();
+    const codeStaysInItsCell = textStaysInside(codeCell);
+    expect(hitByPointer(last), 'the last column starts out of reach').toBe(false);
+    await userEvent.wheel(table, { delta: { x: 2_000 } });
+    await expect
+      .poll(() => hitByPointer(last), { message: 'scrolling sideways reaches the last column' })
+      .toBe(true);
+    return { columnWidths, codeStaysInItsCell };
+  } finally {
+    view.unmount();
+  }
+}
+
+test('a page that takes no edits gives a wide table the columns an editor sees and scrolls to its last one', async () => {
+  const { innerWidth, innerHeight } = window;
+  onTestFinished(() => page.viewport(innerWidth, innerHeight));
+  await page.viewport(1700, 600);
+  const editor = await readWideTable(true);
+  expect(editor).toEqual({ columnWidths: expect.any(Array), codeStaysInItsCell: true });
+  expect(
+    new Set(editor.columnWidths).size,
+    'columns are as wide as what they hold',
+  ).toBeGreaterThan(2);
+  expect(await readWideTable(false)).toEqual(editor);
 });

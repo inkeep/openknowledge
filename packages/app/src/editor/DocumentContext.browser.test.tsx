@@ -1576,6 +1576,7 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
       await clearing.mock.results[0]?.value;
     });
     expect(result.current.openTabs).toEqual(['note.md']);
+    expect(clearing).toHaveBeenCalledExactlyOnceWith(skill, false, 'document-deleted');
 
     openSkill();
     expect(result.current.activePath).toBe(skill);

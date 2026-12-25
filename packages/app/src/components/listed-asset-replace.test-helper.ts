@@ -22,12 +22,12 @@ export type LocalRowVersion = 'change-key' | 'size-modified';
 
 interface ListedAsset {
   readonly path: string;
-  readonly size: number;
+  size: number;
   modified: string;
   sha256: string;
   changeKey: string;
   text: string;
-  readonly history: { readonly sha256: string; readonly text: string }[];
+  readonly history: { readonly sha256: string; readonly text: string; readonly size: number }[];
 }
 
 export interface ListedAssetReplaceStub {
@@ -113,7 +113,7 @@ export function stubListedAssetReplace(
           sha256,
           changeKey: changeKey(revision),
           text,
-          history: [{ sha256, text }],
+          history: [{ sha256, text, size: 4096 }],
         },
       ];
     }),
@@ -147,8 +147,11 @@ export function stubListedAssetReplace(
       if (mode !== 'local') asset.sha256 = digest(++revision);
       else if (localVersion === 'change-key') asset.changeKey = changeKey(++revision);
       else asset.modified = new Date(Date.parse(asset.modified) + 1_000).toISOString();
-      if (text !== undefined) asset.text = text;
-      asset.history.push({ sha256: asset.sha256, text: asset.text });
+      if (text !== undefined) {
+        asset.size += text.length - asset.text.length;
+        asset.text = text;
+      }
+      asset.history.push({ sha256: asset.sha256, text: asset.text, size: asset.size });
     },
     restoreFirstBytes(path) {
       const asset = listed.get(path);
@@ -158,6 +161,7 @@ export function stubListedAssetReplace(
       if (first === undefined) throw new Error(`${path} has no first version`);
       asset.sha256 = first.sha256;
       asset.text = first.text;
+      asset.size = first.size;
       asset.history.push(first);
     },
     async announceFilesChanged(publication?: { path: string; read: () => string | undefined }) {

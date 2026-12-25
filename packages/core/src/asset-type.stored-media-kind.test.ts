@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { storedAssetMediaKind } from './asset-type.ts';
+import { isTextualAssetClass, storedAssetMediaKind } from './asset-type.ts';
 import type { InlineAssetMediaKind } from './constants/upload.ts';
 
 interface Row {
@@ -76,7 +76,7 @@ describe('the media kind a stored file previews as', () => {
 
   test.each([
     ...rows('text', 'mermaid', ['diagram.mmd', 'docs/flow.mermaid']),
-    ...rows('text', 'text', ['notes.txt', 'Makefile', 'photo.png', 'src/a.ts']),
+    ...rows('text', 'text', ['notes.txt', 'Makefile', 'photo.png', 'src/a.ts', 'plan.excalidraw']),
   ])('a text file $name previews as $mediaKind by its name', ({ name, assetClass, mediaKind }) => {
     expect(storedAssetMediaKind({ assetClass, name })).toBe(mediaKind);
   });
@@ -105,6 +105,17 @@ describe('the media kind a stored file previews as', () => {
   ])('$name stored as $assetClass previews as $mediaKind', ({ name, assetClass, mediaKind }) => {
     expect(storedAssetMediaKind({ assetClass, name })).toBe(mediaKind);
   });
+
+  test.each([
+    { name: 'letter.rtf', assetClass: 'rtf', offersText: true },
+    { name: 'report.docx', assetClass: 'docx', offersText: false },
+  ])(
+    '$name stored as $assetClass shows the file card, which offers its text: $offersText',
+    ({ name, assetClass, offersText }) => {
+      expect(storedAssetMediaKind({ assetClass, name })).toBeNull();
+      expect(isTextualAssetClass(assetClass)).toBe(offersText);
+    },
+  );
 
   test.each([
     ...rows('skillfile', 'pdf', ['skills/demo/guide.pdf']),

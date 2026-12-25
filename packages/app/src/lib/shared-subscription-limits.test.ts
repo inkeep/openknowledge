@@ -53,9 +53,10 @@ describe.each([
     const server = { hocuspocus };
     const address = listener.address();
     if (!address || typeof address === 'string') throw new Error('Missing listener');
+    const { port } = address;
     async function client() {
       const socket = new HocuspocusProviderWebsocket({
-        url: `ws://127.0.0.1:${address.port}`,
+        url: `ws://127.0.0.1:${port}`,
         WebSocketPolyfill: WebSocket,
         autoConnect: false,
       });
@@ -240,7 +241,9 @@ describe.each([
     const barrier = queued.subscribe('barrier');
     await expect.poll(() => entered).toEqual(['barrier']);
     const failed = new Promise<Uint8Array>((resolve) =>
-      queued.socket.on('message', ({ data }) => resolve(new Uint8Array(data))),
+      queued.socket.on('message', ({ data }: MessageEvent<ArrayBuffer>) =>
+        resolve(new Uint8Array(data)),
+      ),
     );
     message(true);
     await expect.poll(() => server.hocuspocus.getConnectionsCount()).toBe(0);

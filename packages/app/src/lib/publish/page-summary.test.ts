@@ -1,6 +1,7 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core';
-import { Editor } from '@tiptap/core';
-import { afterEach, describe, expect, test } from 'vitest';
+import { getSchema } from '@tiptap/core';
+import { EditorState } from '@tiptap/pm/state';
+import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { sharedExtensions } from '../../editor/extensions/shared.ts';
 import { pageSummaryOf } from './page-summary.ts';
@@ -9,26 +10,19 @@ const ALEX_ID = 'usr_alex2026ok00';
 const NAMES: ReadonlyMap<string, string> = new Map([[ALEX_ID, 'Alex']]);
 const BOARD_NOTE = '<!--\nDraft for the board only. Layoffs planned for March.\n-->';
 
-const editors: Editor[] = [];
-
-afterEach(() => {
-  for (const editor of editors.splice(0)) editor.destroy();
-});
+const manager = new MarkdownManager({ extensions: sharedExtensions });
+const schema = getSchema(sharedExtensions);
 
 function summaryOf(frontmatter: string, body: string) {
   const source = frontmatter === '' ? body : `---\n${frontmatter}\n---\n\n${body}`;
   const document = new Y.Doc();
   document.getText('source').insert(0, source);
-  const manager = new MarkdownManager({ extensions: sharedExtensions });
-  const editor = new Editor({
-    element: globalThis.document.createElement('div'),
-    extensions: sharedExtensions,
-    content: manager.parse(body),
-  });
-  editors.push(editor);
   return pageSummaryOf(
     { document, on() {}, off() {} },
-    editor,
+    {
+      isDestroyed: false,
+      state: EditorState.create({ doc: schema.nodeFromJSON(manager.parse(body)) }),
+    },
     'notes/roadmap.md',
     'Untitled',
     (userId) => NAMES.get(userId) ?? 'Unknown',

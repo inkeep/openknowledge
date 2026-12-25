@@ -471,12 +471,10 @@ test('while the link index is building, Backlinks says so and asks again after t
 
   await act(() => vi.advanceTimersByTimeAsync(retryAfterSeconds * 1000));
   await vi.waitFor(() => expect(asked).toBe(2));
-  expect(screen.getByText('Preparing links')).toBeVisible();
+  expect(await vi.waitFor(() => screen.getByText('Preparing links'))).toBeVisible();
 
-  await vi.waitFor(async () => {
-    await act(() => vi.advanceTimersByTimeAsync(retryAfterSeconds * 1000));
-    screen.getByText('Elsewhere');
-  });
+  await act(() => vi.advanceTimersByTimeAsync(retryAfterSeconds * 1000));
+  await vi.waitFor(() => screen.getByText('Elsewhere'));
   expect(asked).toBe(3);
   expect(screen.queryByText('Preparing links')).toBeNull();
 });

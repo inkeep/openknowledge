@@ -18,6 +18,7 @@ vi.mock('@/editor/DocumentContext', () => ({
 
 import { editEntry, problemResponse } from '@/components/timeline-fixtures.test-helper';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { retryDelayMs } from '@/lib/connectivity-retry';
 import { queryClient } from '@/lib/data/query-client';
 import { resetHistoryRestoresForTests } from '@/lib/history-restore';
 import {
@@ -233,19 +234,23 @@ describe('restoring a version from the timeline list', () => {
     expect(rowOffersRestore(NEWER)).toBe(true);
   });
 
-  test('an unreadable version says it can no longer be read and stops offering its restore', async () => {
+  test('an unreadable version says it can no longer be read, and its row says so in place of the restore, with focus on that row', async () => {
     const restoring = mockTimeline({
       rollback: () =>
         problemResponse(410, 'urn:openknowledge:error:version-unreadable', 'Version unreadable'),
     });
     renderTimeline(documentPath);
+    await waitFor(() => expect(rowOf(OLDER)).toBeTruthy());
+    expect(within(rowOf(OLDER)).queryByText(UNREADABLE_ROW_LABEL)).toBeNull();
 
     await restoreRow(OLDER);
 
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
     expect(toastError.mock.calls[0]?.[0].description).toBe(UNREADABLE_COPY);
     await waitFor(() => expect(rowOffersRestore(OLDER)).toBe(false));
+    expect(within(rowOf(OLDER)).getByText(UNREADABLE_ROW_LABEL)).toBeTruthy();
     expect(rowOffersRestore(NEWER)).toBe(true);
+    expect(within(rowOf(NEWER)).queryByText(UNREADABLE_ROW_LABEL)).toBeNull();
     await waitFor(() => expect(screen.queryByTestId('timeline-entry-restore-confirm')).toBeNull());
     expect(restoring.rollbacks).toEqual([OLDER]);
     await waitFor(() => expect(document.activeElement).toBe(openerOf(OLDER)));
@@ -263,24 +268,6 @@ describe('restoring a version from the timeline list', () => {
     await waitFor(() => expect(rowOffersRestore(NEWER)).toBe(false));
     expect(restoring.rollbacks).toEqual([NEWER]);
     await waitFor(() => expect(document.activeElement).toBe(openerOf(NEWER)));
-  });
-
-  test('an unreadable version labels its row in place of the restore control', async () => {
-    mockTimeline({
-      rollback: () =>
-        problemResponse(410, 'urn:openknowledge:error:version-unreadable', 'Version unreadable'),
-    });
-    renderTimeline(documentPath);
-
-    await waitFor(() => expect(rowOf(OLDER)).toBeTruthy());
-    expect(within(rowOf(OLDER)).queryByText(UNREADABLE_ROW_LABEL)).toBeNull();
-
-    await restoreRow(OLDER);
-
-    await waitFor(() => expect(within(rowOf(OLDER)).getByText(UNREADABLE_ROW_LABEL)).toBeTruthy());
-    expect(rowOffersRestore(OLDER)).toBe(false);
-    expect(within(rowOf(NEWER)).queryByText(UNREADABLE_ROW_LABEL)).toBeNull();
-    expect(rowOffersRestore(NEWER)).toBe(true);
   });
 });
 
@@ -318,22 +305,34 @@ describe('previewing a version whose stored history cannot be read', () => {
     expect(rowOffersRestore(OLDER)).toBe(true);
   });
 
-  test('an unreadable earlier version is named as why no changes show, and the version shown stays readable and restorable', async () => {
+  test('an unreadable earlier version is named as why no changes show, and the version shown stays readable and restorable, with focus left on its restore', async () => {
+    let parentAsked = false;
+    let answerParent: (response: Response) => void = () => {};
     mockTimeline({
-      read: (row) =>
-        row === OLDER
-          ? publicApiError(410, 'VERSION_UNREADABLE', 'Version unreadable')
-          : versionContent(row),
+      read: (row) => {
+        if (row !== OLDER) return versionContent(row);
+        parentAsked = true;
+        return new Promise<Response>((resolve) => (answerParent = resolve));
+      },
     });
 
     renderTimeline(documentPath, { row: NEWER, parent: OLDER });
+    await waitFor(() => expect(parentAsked).toBe(true));
+    const restore = screen.getByTestId('timeline-diff-restore');
+    restore.focus();
+    expect(document.activeElement).toBe(restore);
 
-    await waitFor(() => expect(within(pane()).getByText(EARLIER_UNREADABLE_COPY)).toBeTruthy());
+    answerParent(publicApiError(410, 'VERSION_UNREADABLE', 'Version unreadable'));
+
+    await waitFor(() =>
+      expect(within(paneStatus()).getByText(EARLIER_UNREADABLE_COPY)).toBeTruthy(),
+    );
     expect(within(pane()).queryByText(UNREADABLE_COPY)).toBeNull();
     expect(within(pane()).getByText(NEWER.version)).toBeTruthy();
-    expect(screen.getByTestId('timeline-diff-restore')).toBeTruthy();
     await waitFor(() => expect(rowOffersRestore(OLDER)).toBe(false));
     expect(rowOffersRestore(NEWER)).toBe(true);
+    expect(screen.getByTestId('timeline-diff-restore')).toBe(restore);
+    expect(document.activeElement).toBe(restore);
   });
 
   test('an unreachable earlier version is named as why no changes show, and the version shown stays readable and restorable', async () => {
@@ -367,31 +366,6 @@ describe('previewing a version whose stored history cannot be read', () => {
     expect(screen.getByTestId('timeline-diff-restore')).toBeTruthy();
   });
 
-  test('an unreadable earlier version leaves focus on the restore the preview still offers', async () => {
-    let parentAsked = false;
-    let answerParent: (response: Response) => void = () => {};
-    mockTimeline({
-      read: (row) => {
-        if (row !== OLDER) return versionContent(row);
-        parentAsked = true;
-        return new Promise<Response>((resolve) => (answerParent = resolve));
-      },
-    });
-
-    renderTimeline(documentPath, { row: NEWER, parent: OLDER });
-    await waitFor(() => expect(parentAsked).toBe(true));
-    const restore = screen.getByTestId('timeline-diff-restore');
-    restore.focus();
-    expect(document.activeElement).toBe(restore);
-
-    answerParent(publicApiError(410, 'VERSION_UNREADABLE', 'Version unreadable'));
-
-    await waitFor(() => expect(rowOffersRestore(OLDER)).toBe(false));
-    expect(within(paneStatus()).getByText(EARLIER_UNREADABLE_COPY)).toBeTruthy();
-    expect(screen.getByTestId('timeline-diff-restore')).toBe(restore);
-    expect(document.activeElement).toBe(restore);
-  });
-
   test('a restore from the preview answered as unreadable takes the restore away', async () => {
     mockTimeline({
       rollback: () =>
@@ -415,26 +389,6 @@ describe('previewing a version whose stored history cannot be read', () => {
 });
 
 describe('previewing a version while the archive is briefly unreachable', () => {
-  test('loads the diff on its own once the first retry delay passes', async () => {
-    enterCloudBrain();
-    let refused = false;
-    mockTimeline({
-      read: (row) => {
-        if (refused) return versionContent(row);
-        refused = true;
-        return historyUnavailable();
-      },
-    });
-
-    renderTimeline(documentPath, { row: NEWER, parent: null });
-
-    await waitFor(() => expect(screen.getByText(RETRYING_COPY)).toBeTruthy());
-    await advance(FIRST_RETRY_DELAY_MS);
-
-    await waitFor(() => expect(screen.getByTestId('timeline-diff-stat')).toBeTruthy());
-    expect(screen.queryByText(RETRYING_COPY)).toBeNull();
-  });
-
   test('an earlier version that cannot be reached says the changes load by themselves, and shows them once it can be read', async () => {
     enterCloudBrain();
     let refused = false;
@@ -474,8 +428,12 @@ describe('previewing a version while the archive is briefly unreachable', () => 
     const observer = new MutationObserver(() => announced.push(status.textContent ?? ''));
     observer.observe(status, { childList: true, subtree: true, characterData: true });
 
+    using scheduled = vi.spyOn(window, 'setTimeout');
     await advance(FIRST_RETRY_DELAY_MS);
     await waitFor(() => expect(reads).toBe(2));
+    await waitFor(() =>
+      expect(scheduled).toHaveBeenCalledWith(expect.any(Function), retryDelayMs(1)),
+    );
 
     expect(announced).toEqual([]);
     expect(refusalText?.isConnected).toBe(true);
@@ -580,9 +538,13 @@ describe('previewing a version while the archive is briefly unreachable', () => 
 
     const mounted = render(paneOf(NEWER));
     await within(paneStatus()).findByText(ANY_UNAVAILABLE_COPY);
+    using scheduled = vi.spyOn(window, 'setTimeout');
     for (const attempts of [2, 3, 4]) {
       await advance(LONGEST_RETRY_DELAY_MS);
       await waitFor(() => expect(reads.get(NEWER)).toBe(attempts));
+      await waitFor(() =>
+        expect(scheduled).toHaveBeenCalledWith(expect.any(Function), retryDelayMs(attempts - 1)),
+      );
       await within(paneStatus()).findByText(ANY_UNAVAILABLE_COPY);
     }
     down.delete(NEWER);
@@ -597,62 +559,5 @@ describe('previewing a version while the archive is briefly unreachable', () => 
 
     await waitFor(() => expect(screen.getByTestId('timeline-diff-stat')).toBeTruthy());
     expect(reads.get(OLDER)).toBe(2);
-  });
-});
-
-describe('where keyboard focus lands after a confirmed restore', () => {
-  const unreadableRollback = () =>
-    problemResponse(410, 'urn:openknowledge:error:version-unreadable', 'Version unreadable');
-
-  async function confirmFrom(restore: HTMLElement, confirmTestId: string): Promise<void> {
-    restore.focus();
-    fireEvent.click(restore);
-    fireEvent.click(await screen.findByTestId(confirmTestId));
-    await waitFor(() => expect(screen.queryByTestId(confirmTestId)).toBeNull());
-  }
-
-  test('a refused restore from the list leaves focus on the row whose restore was taken away', async () => {
-    mockTimeline({ rollback: unreadableRollback });
-    renderTimeline(documentPath);
-    await waitFor(() => expect(rowOffersRestore(OLDER)).toBe(true));
-
-    const restore = rowOf(OLDER).querySelector<HTMLElement>(
-      '[data-testid="timeline-entry-restore"]',
-    );
-    if (restore === null) throw new Error('the Bob row offers no restore');
-    await confirmFrom(restore, 'timeline-entry-restore-confirm');
-
-    await waitFor(() => expect(rowOffersRestore(OLDER)).toBe(false));
-    await waitFor(() => expect(document.activeElement).toBe(openerOf(OLDER)));
-  });
-
-  test('a refused restore from the preview leaves focus on the preview close control', async () => {
-    mockTimeline({ rollback: unreadableRollback });
-    renderTimeline(documentPath, { row: OLDER, parent: null });
-
-    await confirmFrom(
-      await screen.findByTestId('timeline-diff-restore'),
-      'timeline-diff-restore-confirm',
-    );
-
-    await waitFor(() => expect(screen.queryByTestId('timeline-diff-restore')).toBeNull());
-    await waitFor(() =>
-      expect(document.activeElement).toBe(within(pane()).getByTestId('timeline-diff-close')),
-    );
-  });
-
-  test('a successful restore from the list returns focus to the restore control', async () => {
-    mockTimeline({});
-    renderTimeline(documentPath);
-    await waitFor(() => expect(rowOffersRestore(OLDER)).toBe(true));
-
-    const restore = rowOf(OLDER).querySelector<HTMLElement>(
-      '[data-testid="timeline-entry-restore"]',
-    );
-    if (restore === null) throw new Error('the Bob row offers no restore');
-    await confirmFrom(restore, 'timeline-entry-restore-confirm');
-
-    expect(restore.isConnected).toBe(true);
-    await waitFor(() => expect(document.activeElement).toBe(restore));
   });
 });

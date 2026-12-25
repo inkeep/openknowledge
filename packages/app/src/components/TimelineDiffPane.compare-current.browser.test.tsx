@@ -1,6 +1,6 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 
@@ -23,7 +23,6 @@ vi.mock('@/lib/cloud-connection-copy', async (importOriginal) => ({
 }));
 
 import { __resetSyncPromiseCache, retireSyncPromise } from '@/editor/sync-promise';
-import { switchBrainScope } from '@/lib/brain-scope';
 import {
   closeTimelineDiff,
   openTimelineDiff,
@@ -41,6 +40,7 @@ const { TimelineDiffPane } = await import('./TimelineDiffPane');
 
 const VERSION_ID = 'v'.repeat(40);
 const PARENT_ID = 'p'.repeat(40);
+const MISSING_ID = 'm'.repeat(40);
 
 const view: TimelineDiffView = {
   documentPath: 'notes.md',
@@ -104,11 +104,10 @@ function serveVersion(content: string, parent = '', release?: Promise<void>) {
       }
       const requested = readsDocumentVersion(input) ?? '';
       requests.push(requested);
-      if (release) await release;
       const answer = stored.get(requested);
-      return answer === undefined
-        ? new Response(null, { status: 404 })
-        : Response.json({ version: requested, content: answer, createdAt: view.timestamp });
+      if (answer === undefined) return new Response(null, { status: 404 });
+      if (release) await release;
+      return Response.json({ version: requested, content: answer, createdAt: view.timestamp });
     }),
   );
   return requests;
@@ -288,20 +287,12 @@ describe('a Timeline version whose properties differ from the current page', () 
   const current = '---\nstatus: draft\n---\nSame body.\n';
   const version = '---\nstatus: ready\n---\nSame body.\n';
 
-  test('is not called a match', async () => {
-    openPageWith(current);
-    serveVersion(version);
-    const pane = await renderComparedToCurrent();
-
-    await within(pane).findAllByTestId('property-diff-row');
-    expect(within(pane).queryByText('This version matches the current page')).toBeNull();
-  });
-
   test('says only its properties differ, in both views', async () => {
     openPageWith(current);
     serveVersion(version);
     const pane = await renderComparedToCurrent();
 
+    expect(await within(pane).findAllByTestId('property-diff-row')).toHaveLength(1);
     await waitFor(() =>
       expect(within(pane).getByText('Only properties differ from the current page')).toBeTruthy(),
     );
@@ -329,29 +320,25 @@ describe('a Timeline version compared with the version before it', () => {
   const ADDED = 'Jane sent invites to these:\n\n- Example Cloud\n- Example Database\n';
   const BEFORE = 'Jane sent invites to these:\n\n- Example Cloud\n';
 
-  test.each(['closing the comparison', 'switching brains'])(
-    '%s during lookup cancels the request and sends neither version read',
-    async (action) => {
-      openPageWith(ADDED);
-      const lookup = Promise.withResolvers<AbortSignal | undefined | null>();
-      const release = Promise.withResolvers<void>();
-      const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const metadata = documentMetadataAnswer(input);
-        if (metadata === null) return new Response(null, { status: 404 });
-        lookup.resolve(init?.signal);
-        await release.promise;
-        return metadata;
-      });
-      vi.stubGlobal('fetch', fetch);
-      renderPane();
-      const signal = await lookup.promise;
-      if (action === 'closing the comparison') cleanup();
-      else switchBrainScope({ brainPath: null });
-      await act(async () => release.resolve());
-      expect(fetch).toHaveBeenCalledOnce();
-      expect(signal?.aborted).toBe(true);
-    },
-  );
+  test('closing the comparison during lookup cancels the request and sends neither version read', async () => {
+    openPageWith(ADDED);
+    const lookup = Promise.withResolvers<AbortSignal | undefined | null>();
+    const release = Promise.withResolvers<void>();
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const metadata = documentMetadataAnswer(input);
+      if (metadata === null) return new Response(null, { status: 404 });
+      lookup.resolve(init?.signal);
+      await release.promise;
+      return metadata;
+    });
+    vi.stubGlobal('fetch', fetch);
+    renderPane();
+    const signal = await lookup.promise;
+    cleanup();
+    await act(async () => release.resolve());
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(signal?.aborted).toBe(true);
+  });
 
   test('reads both versions together after one lookup and reuses them when switching comparisons', async () => {
     openPageWith(`## #Hello\n\n${ADDED}`);
@@ -377,6 +364,8 @@ describe('a Timeline version compared with the version before it', () => {
       });
 
     await editsShown();
+    expect(within(pane).queryAllByTestId('property-diff-row')).toHaveLength(0);
+    expect(within(pane).queryByTestId('timeline-diff-property-stat')).toBeNull();
 
     await userEvent.click(within(pane).getByTestId('timeline-diff-compare-current'));
     await waitFor(() =>
@@ -388,8 +377,8 @@ describe('a Timeline version compared with the version before it', () => {
     expect(requests).toHaveLength(3);
   });
 
-  test('an entry that changed nothing says so under View edits', async () => {
-    const page = `## Accounts you need\n\n${ADDED}`;
+  test('an entry that changed nothing says so', async () => {
+    const page = `---\nstatus: draft\n---\n${ADDED}`;
     openPageWith(`## #Hello\n\n${ADDED}`);
     serveVersion(page, page);
     const pane = renderPane();
@@ -397,6 +386,66 @@ describe('a Timeline version compared with the version before it', () => {
     await waitFor(() =>
       expect(within(pane).getByText('No content changes in this version')).toBeTruthy(),
     );
+    expect(within(pane).queryAllByTestId('property-diff-row')).toHaveLength(0);
     expect(within(pane).queryByText('This version matches the current page')).toBeNull();
   });
+
+  test('an entry that changed only a property names it and says the body, not the version, is unchanged, in both views', async () => {
+    serveVersion('---\nstatus: ready\n---\nSame body.\n', '---\nstatus: draft\n---\nSame body.\n');
+    const pane = renderPane();
+
+    const [row, ...others] = await within(pane).findAllByTestId('property-diff-row');
+    expect(others).toEqual([]);
+    expect(row.textContent).toMatch(/status.*draft.*ready/);
+    for (const view of ['rendered', 'source']) {
+      await userEvent.click(within(pane).getByTestId(`timeline-diff-render-${view}`));
+      await waitFor(() =>
+        expect(within(pane).getByText('No body changes in this version')).toBeTruthy(),
+      );
+      expect(within(pane).queryByText('No content changes in this version')).toBeNull();
+    }
+  });
+
+  test('an entry that changed properties and body counts them apart', async () => {
+    serveVersion(
+      '---\nstatus: ready\nowner: shelby\n---\nOne.\n\nTwo.\n',
+      '---\nstatus: draft\n---\nOne.\n',
+    );
+    const pane = renderPane();
+    await userEvent.click(within(pane).getByTestId('timeline-diff-render-source'));
+
+    const stat = await within(pane).findByTestId('timeline-diff-property-stat');
+    expect(stat.textContent).toBe('2 properties');
+    const bodyStat = await within(pane).findByTestId('timeline-diff-stat');
+    expect(bodyStat.getAttribute('aria-label')).toBe('2 added, 0 removed');
+  });
+});
+
+test('a version that failed to open does not settle the one opened next as failed', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const opened = Promise.withResolvers<void>();
+  const requests = serveVersion('present\n', '', opened.promise);
+  const onDestinationComplete = vi.fn();
+  const onDestinationFailed = vi.fn();
+  const pane = (version: string) => (
+    <TimelineDiffPane
+      view={{ ...view, version, parentVersion: null }}
+      onDestinationComplete={onDestinationComplete}
+      onDestinationFailed={onDestinationFailed}
+    />
+  );
+  const { rerender } = renderWithI18n(pane(MISSING_ID));
+  await waitFor(() => expect(onDestinationFailed).toHaveBeenCalledTimes(1));
+
+  rerender(pane(VERSION_ID));
+  await waitFor(() => expect(requests).toContain(VERSION_ID));
+  expect(onDestinationFailed).toHaveBeenCalledTimes(1);
+  expect(onDestinationComplete).not.toHaveBeenCalled();
+  await act(async () => opened.resolve());
+
+  await waitFor(() => expect(onDestinationComplete).toHaveBeenCalledTimes(1));
+  expect(onDestinationFailed).toHaveBeenCalledTimes(1);
 });

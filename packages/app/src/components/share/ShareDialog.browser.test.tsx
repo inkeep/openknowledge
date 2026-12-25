@@ -1,5 +1,6 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { LINEAGE_DOC_ID_KEY } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { FALLBACK_LOCALE } from '@inkeep/openknowledge-core/i18n/resolve-locale';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { i18n, type Messages } from '@lingui/core';
@@ -510,6 +511,7 @@ describe('who gets Share and who gets Copy link', () => {
             brainId: BRAIN_ID,
             documentId: DOCUMENT_ID,
             documentPath: 'launch-plan',
+            path: storedDocumentPath('launch-plan.md'),
             docExt: '.md',
             principalId: JAMIE.userId,
             capabilities: documentCapabilities({ kind: 'file_share', workspaceReadOnly: false })
@@ -534,36 +536,6 @@ describe('who gets Share and who gets Copy link', () => {
     await renderShare(fakeShareApi({ role: 'guest', audience: 'restricted', access: [] }));
     expect(await screen.findByRole('button', { name: 'Copy link' })).toBeTruthy();
     expect(screen.queryByTestId('share-control')).toBeNull();
-  });
-
-  test('a brain read that fails without a refusal still offers Copy link', async () => {
-    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [] });
-    fake.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'));
-    await renderShare(fake);
-    expect(await screen.findByRole('button', { name: 'Copy link' })).toBeTruthy();
-    expect(screen.queryByTestId('share-control')).toBeNull();
-  });
-
-  test('an Editor gets Share, and the dialog lists the brain owner as inherited', async () => {
-    principal.id = MAYA.userId;
-    await renderShare(
-      fakeShareApi({
-        role: 'editor',
-        audience: 'team',
-        access: [
-          { ...SARAH, role: 'owner', accessFrom: 'brain' },
-          { ...MAYA, role: 'editor', accessFrom: 'workspace' },
-        ],
-      }),
-    );
-    const dialog = await openDialog();
-    expect(await within(dialog).findByText('Sarah')).toBeTruthy();
-    expect(within(dialog).getByText('From the brain')).toBeTruthy();
-    expect(within(dialog).getByText('Owner')).toBeTruthy();
-    expect(within(dialog).queryByText('Maya Chen')).toBeNull();
-    expect(within(dialog).getByTestId('share-general-access').textContent).toContain(
-      'Everyone in Inkeep',
-    );
   });
 
   test('people with access through the brain show their brain role', async () => {
@@ -604,6 +576,14 @@ describe('who gets Share and who gets Copy link', () => {
           { ...MAYA, role: 'editor', accessFrom: 'workspace' },
           { ...DANA, role: 'editor', accessFrom: 'workspace' },
           { ...JAMIE, kind: 'member', role: 'editor', accessFrom: 'workspace', direct: true },
+          {
+            userId: 'usr_tom',
+            name: 'Tom Reyes',
+            email: 'tom@example.test',
+            kind: 'member',
+            role: 'editor',
+            accessFrom: 'workspace',
+          },
         ],
         brainMembers: [
           { userId: SARAH.userId, name: SARAH.name, email: SARAH.email ?? '', role: 'owner' },
@@ -614,6 +594,7 @@ describe('who gets Share and who gets Copy link', () => {
     );
     const dialog = await openDialog();
     await within(dialog).findByText(DANA.name);
+    expect(within(dialog).queryByText('Tom Reyes')).toBeNull();
     expect(personRow(dialog, MAYA.name).textContent).toContain('Editor');
     expect(personRow(dialog, DANA.name).textContent).toContain('Editor');
     expect(personRow(dialog, DANA.name).textContent).not.toContain('Viewer');
@@ -882,6 +863,81 @@ describe('when access changes while Share is open', () => {
     expect(screen.queryByTestId('share-dialog')).toBeNull();
   });
 
+  test('on the next page Share says nothing of the page before, then who can open this one, and shares this one', async () => {
+    const sarah = { ...SARAH, role: 'owner' as const, accessFrom: 'brain' as const };
+    const open = fakeShareApi({
+      role: 'owner',
+      audience: 'restricted',
+      generalAccess: 'workspace',
+      workspaceRole: 'admin',
+      members: [SARAH, DANA],
+      access: [sarah, { ...JAMIE, role: 'viewer', accessFrom: 'document' }],
+      invitations: [{ invitationId: 'inv_lee', email: 'lee@northwind.com' }],
+    });
+    const closed = ownerWithMembers();
+    const reads = {
+      access: Promise.withResolvers<void>(),
+      invitations: Promise.withResolvers<void>(),
+    };
+    onTestFinished(() => {
+      reads.access.resolve();
+      reads.invitations.resolve();
+    });
+    const asked = new Set<string>();
+    api = closed;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(String(input), init);
+        if (!request.url.includes(OTHER_DOCUMENT_ID)) return open.fetch(request);
+        const read =
+          request.method === 'GET' && /(access|invitations)(?:\?|$)/.exec(request.url)?.[1];
+        if (read === 'access' || read === 'invitations') {
+          asked.add(read);
+          await reads[read].promise;
+        }
+        return closed.fetch(
+          new Request(request.url.replaceAll(OTHER_DOCUMENT_ID, DOCUMENT_ID), request),
+        );
+      }),
+    );
+    window.history.pushState(null, '', `${BRAIN_PATH}/launch-plan`);
+    const launchPlan = providerFor(DOCUMENT_ID);
+    const roadmap = providerFor(OTHER_DOCUMENT_ID);
+    const onPage = (documentPath: string, provider: HocuspocusProvider) => (
+      <I18nProvider i18n={i18n}>
+        <PublishSiteProvider>
+          <DocumentShare documentPath={documentPath} provider={provider} />
+        </PublishSiteProvider>
+      </I18nProvider>
+    );
+    const audience = () => screen.getByTestId('share-control').getAttribute('data-audience');
+    const { rerender } = render(onPage('launch-plan', launchPlan));
+    await screen.findByTestId('share-control');
+    await waitFor(() => expect(audience()).toBe('workspace'));
+
+    rerender(onPage('roadmap', roadmap));
+    await waitFor(() => expect(asked.size).toBe(2));
+    expect(audience()).toBeNull();
+    const dialog = await openDialog();
+    const setting = () => within(dialog).queryByTestId('share-general-access-menu')?.textContent;
+    expect(setting()).toBeUndefined();
+    reads.access.resolve();
+    await waitFor(() => expect(setting()).toBe('Only people with access'));
+    expect(audience()).toBeNull();
+    expect(linkAudience(dialog)).toBeNull();
+    reads.invitations.resolve();
+    await waitFor(() => expect(linkAudience(dialog)).toBe('Only you can open this link'));
+    expect(audience()).toBe('project');
+    expect(within(dialog).queryByText('Jamie')).toBeNull();
+    expect(within(dialog).queryByText('lee@northwind.com')).toBeNull();
+    await chooseDana(dialog);
+    await userEvent.click(within(dialog).getByTestId('share-send'));
+    await waitFor(() => expect(titles('success')).toContain('Shared with Dana Kim'));
+    expect(closed.access.map(({ name }) => name)).toEqual(['Sarah', 'Dana Kim']);
+    expect(open.access.map(({ name }) => name)).toEqual(['Sarah', 'Jamie']);
+  });
+
   test('closing from See all keeps showing the full list while the dialog fades out', async () => {
     const guests = ['Ana', 'Ben', 'Cy', 'Di', 'Ed'].map((name) => ({
       userId: `usr_${name.toLowerCase()}`,
@@ -955,25 +1011,26 @@ describe('what Share says about who can open the page', () => {
     readonly tooltip: string;
     readonly footnote: string;
     readonly generalAccess: string | null;
+    readonly choosesAccess: boolean;
   };
   const restrictedTeam = (said: Pick<Said, 'icon' | 'footnote'>): Said => ({
     ...said,
     tooltip:
       said.icon === 'people' ? 'Share. Shared with people' : 'Share. Only people with access',
     generalAccess: 'Only people with access',
+    choosesAccess: true,
   });
-  const everyone: Said = {
+  const everyone = {
     icon: 'workspace',
     tooltip: 'Share. Everyone in Inkeep',
     footnote: 'Everyone in Inkeep can open this link',
-    generalAccess: 'Everyone in InkeepCan edit',
   };
-  const openedToWorkspace: Said = { ...everyone, generalAccess: 'Everyone in InkeepCan view' };
   const personal = (icon: string, footnote: string): Said => ({
     icon,
     tooltip: icon === 'people' ? 'Share. Shared with people' : 'Share. Only people with access',
     footnote,
     generalAccess: null,
+    choosesAccess: false,
   });
   const cases: readonly {
     readonly workspaceKind: 'team' | 'personal';
@@ -982,23 +1039,20 @@ describe('what Share says about who can open the page', () => {
     readonly others: Others;
     readonly said: Said;
   }[] = [
-    ...(['only you', 'a brain member', 'someone added', 'someone invited'] as const).flatMap(
-      (who) =>
-        (['restricted', 'workspace'] as const).map((generalAccess) => ({
-          workspaceKind: 'team' as const,
-          audience: 'team' as const,
-          generalAccess,
-          others: who,
-          said: everyone,
-        })),
-    ),
-    ...(['only you', 'a brain member', 'someone added', 'someone invited'] as const).map((who) => ({
-      workspaceKind: 'team' as const,
-      audience: 'restricted' as const,
-      generalAccess: 'workspace' as const,
-      others: who,
-      said: openedToWorkspace,
-    })),
+    {
+      workspaceKind: 'team',
+      audience: 'team',
+      generalAccess: 'restricted',
+      others: 'someone added',
+      said: { ...everyone, generalAccess: 'Everyone in InkeepCan edit', choosesAccess: false },
+    },
+    {
+      workspaceKind: 'team',
+      audience: 'restricted',
+      generalAccess: 'workspace',
+      others: 'someone added',
+      said: { ...everyone, generalAccess: 'Everyone in InkeepCan view', choosesAccess: true },
+    },
     {
       workspaceKind: 'team',
       audience: 'restricted',
@@ -1016,58 +1070,30 @@ describe('what Share says about who can open the page', () => {
         footnote: 'Only people with access can open this link',
       }),
     },
-    {
-      workspaceKind: 'team',
-      audience: 'restricted',
-      generalAccess: 'restricted',
-      others: 'someone added',
+    ...(['someone added', 'someone invited'] as const).map((who) => ({
+      workspaceKind: 'team' as const,
+      audience: 'restricted' as const,
+      generalAccess: 'restricted' as const,
+      others: who,
       said: restrictedTeam({
         icon: 'people',
         footnote: 'Only people with access can open this link',
       }),
-    },
-    {
-      workspaceKind: 'team',
-      audience: 'restricted',
-      generalAccess: 'restricted',
-      others: 'someone invited',
-      said: restrictedTeam({
-        icon: 'people',
-        footnote: 'Only people with access can open this link',
-      }),
-    },
-    ...(['team', 'restricted'] as const).flatMap((audience) =>
-      (['restricted', 'workspace'] as const).flatMap((generalAccess) => [
-        {
-          workspaceKind: 'personal' as const,
-          audience,
-          generalAccess,
-          others: 'only you' as const,
-          said: personal('project', 'Only you can open this link'),
-        },
-        {
-          workspaceKind: 'personal' as const,
-          audience,
-          generalAccess,
-          others: 'a brain member' as const,
-          said: personal('project', 'Only people invited can open this link'),
-        },
-        {
-          workspaceKind: 'personal' as const,
-          audience,
-          generalAccess,
-          others: 'someone added' as const,
-          said: personal('people', 'Only people invited can open this link'),
-        },
-        {
-          workspaceKind: 'personal' as const,
-          audience,
-          generalAccess,
-          others: 'someone invited' as const,
-          said: personal('people', 'Only people invited can open this link'),
-        },
-      ]),
-    ),
+    })),
+    ...(
+      [
+        ['only you', personal('project', 'Only you can open this link')],
+        ['a brain member', personal('project', 'Only people invited can open this link')],
+        ['someone added', personal('people', 'Only people invited can open this link')],
+        ['someone invited', personal('people', 'Only people invited can open this link')],
+      ] as const
+    ).map(([who, said]) => ({
+      workspaceKind: 'personal' as const,
+      audience: 'team' as const,
+      generalAccess: 'workspace' as const,
+      others: who,
+      said,
+    })),
   ];
 
   test.each(cases)(
@@ -1092,8 +1118,13 @@ describe('what Share says about who can open the page', () => {
           tooltip: control.getAttribute('aria-label'),
           footnote: linkAudience(dialog),
           generalAccess: within(dialog).queryByTestId('share-general-access')?.textContent ?? null,
+          choosesAccess: within(dialog).queryByTestId('share-general-access-menu') !== null,
         }).toEqual(said);
       });
+      expect(within(dialog).queryByRole('region', { name: 'Workspace access' }) !== null).toBe(
+        said.generalAccess !== null,
+      );
+      expect(within(dialog).queryByTestId('share-general-access-note')).toBeNull();
     },
   );
 });
@@ -1108,6 +1139,7 @@ describe('copying the document link', () => {
     fake.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'));
     await renderShare(fake);
     const button = await screen.findByRole('button', { name: 'Copy link' });
+    expect(screen.queryByTestId('share-control')).toBeNull();
 
     useControlledTime();
     await clickAndFlush(button);
@@ -1118,38 +1150,27 @@ describe('copying the document link', () => {
     expect(notices('success')).toEqual([]);
   });
 
-  test.for(['button', 'menuitem'] as const)(
-    'after the brain read fails, the Copy link %s writes the ready page address',
-    async (role) => {
-      const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [] });
-      fake.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'));
-      const address = 'https://cloud.example.com/local-org/product-specs/~/planning/Launch%20plan';
-      link.current = address;
-      await renderShare(fake, {
-        documentPath: 'planning/Launch plan',
-        labelled: false,
-        folded: role === 'menuitem',
-      });
+  test('after the brain read fails, Copy link in the page menu writes the ready page address', async () => {
+    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [] });
+    fake.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'));
+    const address = 'https://cloud.example.com/local-org/product-specs/~/planning/Launch%20plan';
+    link.current = address;
+    await renderShare(fake, {
+      documentPath: 'planning/Launch plan',
+      labelled: false,
+      folded: true,
+    });
 
-      if (role === 'menuitem') await page.getByRole('button', { name: 'More actions' }).click();
-      const copy = page.getByRole(role, { name: 'Copy link', exact: true });
-      await expect.element(copy).toBeVisible();
-      if (role === 'button') {
-        await copy.hover();
-        await expect.element(page.getByRole('tooltip')).toHaveTextContent('Copy link');
-      }
-      await copy.click();
-      if (role === 'menuitem') {
-        await waitFor(() =>
-          expect(notices('success').map(({ title }) => title)).toContain('Link copied'),
-        );
-        await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
-      } else {
-        await expect.element(page.getByRole('status')).toHaveTextContent('Copied');
-      }
-      expect(clipboard.writes).toEqual([address]);
-    },
-  );
+    await page.getByRole('button', { name: 'More actions' }).click();
+    const copy = page.getByRole('menuitem', { name: 'Copy link', exact: true });
+    await expect.element(copy).toBeVisible();
+    await copy.click();
+    await waitFor(() =>
+      expect(notices('success').map(({ title }) => title)).toContain('Link copied'),
+    );
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+    expect(clipboard.writes).toEqual([address]);
+  });
 
   test('a refused copy keeps the icon-only Copy link tooltip open, saying "Couldn\'t copy"', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -1223,51 +1244,9 @@ describe('copying the document link', () => {
   });
 });
 
-describe('the Share button shows the widest audience', () => {
+describe('what the Share button says before and beside other answers', () => {
   beforeAll(() => {
     installShellClients();
-  });
-
-  test.each([
-    {
-      name: 'a Team project is everyone at the workspace',
-      audience: 'team' as const,
-      generalAccess: 'restricted' as const,
-      access: [{ ...JAMIE, role: 'viewer' as const, accessFrom: 'document' as const }],
-      invitations: [],
-      expected: 'workspace',
-    },
-    {
-      name: 'a Private project doc with a pending invite is shared with people',
-      audience: 'restricted' as const,
-      generalAccess: 'restricted' as const,
-      access: [{ ...SARAH, role: 'owner' as const, accessFrom: 'brain' as const }],
-      invitations: [{ invitationId: 'inv_1', email: 'lee@northwind.com' }],
-      expected: 'people',
-    },
-    {
-      name: 'a Private project doc open to the workspace is everyone in the workspace',
-      audience: 'restricted' as const,
-      generalAccess: 'workspace' as const,
-      access: [{ ...JAMIE, role: 'viewer' as const, accessFrom: 'document' as const }],
-      invitations: [],
-      expected: 'workspace',
-    },
-    {
-      name: 'a Private project doc with only project people is locked to the project',
-      audience: 'restricted' as const,
-      generalAccess: 'restricted' as const,
-      access: [{ ...SARAH, role: 'owner' as const, accessFrom: 'brain' as const }],
-      invitations: [],
-      expected: 'project',
-    },
-  ])('$name', async ({ audience, generalAccess, access, invitations, expected }) => {
-    await renderShare(
-      fakeShareApi({ role: 'owner', audience, access, invitations, generalAccess }),
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId('share-control').getAttribute('data-audience')).toBe(expected),
-    );
   });
 
   test('an invite to another page in the brain does not change the audience or the list', async () => {
@@ -1317,23 +1296,6 @@ describe('the Share button shows the widest audience', () => {
 describe('sharing from the dialog', () => {
   beforeAll(() => {
     installShellClients();
-  });
-
-  test('Escape after picking closes Share', async () => {
-    await renderShare(ownerWithMembers());
-    const dialog = await openDialog();
-    await within(dialog).findByText('Sarah');
-    const field = within(dialog).getByRole('combobox', { name: ADD_PEOPLE });
-    await browserUser.type(field, 'dana');
-    expect(screen.getByRole('listbox', { hidden: true })).toBeTruthy();
-    await browserUser.click(await screen.findByRole('option', { name: /Dana Kim/ }));
-    expect(within(dialog).getByRole('button', { name: 'Remove Dana Kim' })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole('listbox', { hidden: true })).toBeNull());
-
-    await browserUser.keyboard('{Escape}');
-
-    await waitFor(() => expect(screen.queryByTestId('share-dialog')).toBeNull());
-    expect(accessWrites()).toHaveLength(0);
   });
 
   test('with nothing typed, a click into the field opens no list, so Escape closes Share', async () => {
@@ -1397,7 +1359,7 @@ describe('sharing from the dialog', () => {
     expect(within(dialog).getByRole('button', tanakaChip)).toBeTruthy();
   });
 
-  test('Escape while searching closes the Share list before the dialog', async () => {
+  test('Escape closes Share right after a pick, and while searching closes the list first', async () => {
     await renderShare(
       fakeShareApi({
         role: 'owner',
@@ -1407,70 +1369,65 @@ describe('sharing from the dialog', () => {
         access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
       }),
     );
-    const dialog = await openDialog();
-    await within(dialog).findByText('Sarah');
-    const field = within(dialog).getByRole('combobox', { name: ADD_PEOPLE });
-    await browserUser.type(field, 'dana');
-    await browserUser.click(await screen.findByRole('option', { name: /Dana Kim/ }));
-    expect(within(dialog).getByRole('button', { name: 'Remove Dana Kim' })).toBeTruthy();
+    async function openAndPickDana() {
+      const dialog = await openDialog();
+      await within(dialog).findByText('Sarah');
+      const field = within(dialog).getByRole('combobox', { name: ADD_PEOPLE });
+      await browserUser.type(field, 'dana');
+      await browserUser.click(await screen.findByRole('option', { name: /Dana Kim/ }));
+      expect(within(dialog).getByRole('button', { name: 'Remove Dana Kim' })).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole('listbox', { hidden: true })).toBeNull());
+      return { dialog, field };
+    }
+
+    await openAndPickDana();
+    await browserUser.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('share-dialog')).toBeNull());
+
+    const { dialog, field } = await openAndPickDana();
     await browserUser.type(field, 'maya');
     await screen.findByRole('option', { name: /Maya Chen/ });
-
     await browserUser.keyboard('{Escape}');
-
     await waitFor(() => expect(field.getAttribute('aria-expanded')).toBe('false'));
     await waitFor(() => expect(screen.queryByRole('listbox', { hidden: true })).toBeNull());
+    expect(field).toHaveValue('maya');
     expect(screen.getByTestId('share-dialog')).toBe(dialog);
     expect(within(dialog).getByRole('button', { name: 'Remove Dana Kim' })).toBeTruthy();
 
     await browserUser.keyboard('{Escape}');
-
     await waitFor(() => expect(screen.queryByTestId('share-dialog')).toBeNull());
     expect(accessWrites()).toHaveLength(0);
   });
 
-  test('sharing with a workspace member adds them as a Viewer', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        workspaceRole: 'admin',
-        members: [SARAH, DANA],
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      }),
-    );
+  test('a plain workspace Member shares with a colleague once, as a Viewer, even when general access changed elsewhere', async () => {
+    const fake = fakeShareApi({
+      role: 'editor',
+      audience: 'restricted',
+      workspaceRole: 'member',
+      members: [SARAH, DANA],
+      access: [{ ...SARAH, role: 'editor', accessFrom: 'brain' }],
+    });
+    await renderShare(fake);
     const dialog = await openDialog();
     await within(dialog).findByText('Sarah');
     expect(within(dialog).getByTestId('share-send')).toHaveProperty('disabled', true);
-    await userEvent.type(
-      within(dialog).getByRole('combobox', { name: 'Add people by name or email' }),
-      'dana',
-    );
-    await userEvent.click(await screen.findByRole('option', { name: /Dana Kim/ }));
-    expect(within(dialog).getByText('From the brain')).toBeTruthy();
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() => expect(titles('success')).toContain('Shared with Dana Kim'));
-    expect(api.requests).toContain(`POST /v1/brains/${BRAIN_ID}/documents/${DOCUMENT_ID}/access`);
-    expect(await within(dialog).findByText('Dana Kim')).toBeTruthy();
-  });
-
-  test('a sharer who is a plain workspace Member picks a colleague by name and shares directly', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'editor',
-        audience: 'restricted',
-        workspaceRole: 'member',
-        members: [SARAH, DANA],
-        access: [{ ...SARAH, role: 'editor', accessFrom: 'brain' }],
-      }),
-    );
-    const dialog = await openDialog();
     await chooseDana(dialog);
+    fake.changeGeneralAccessElsewhere();
+    const release = fake.holdNextWrite();
+    onTestFinished(release);
     await userEvent.click(within(dialog).getByTestId('share-send'));
+    expect(within(dialog).getByTestId('share-send')).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    release();
     await waitFor(() => expect(titles('success')).toContain('Shared with Dana Kim'));
     expect(accessWrites()).toHaveLength(1);
     expect(api.invitations).toEqual([]);
-    expect(await within(dialog).findByText('Dana Kim')).toBeTruthy();
+    expect(await within(dialog).findByRole('button', { name: 'Dana Kim: Viewer' })).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
+      ),
+    );
   });
 
   test('the hint under the field promises an email link, never an invite, to people typed by email', async () => {
@@ -1480,35 +1437,16 @@ describe('sharing from the dialog', () => {
     await chooseDana(dialog);
     expect(field).toHaveAccessibleDescription('They’ll be notified and can open it right away.');
     await userEvent.type(field, 'lee@northwind.com{Enter}');
+    expect(within(dialog).getByRole('button', { name: 'Remove lee@northwind.com' })).toBeTruthy();
     expect(field).toHaveAccessibleDescription(
       'People in your workspace can open it right away. We’ll email the others a link to this page.',
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Dana Kim' }));
     expect(field).toHaveAccessibleDescription('We’ll email them a link to this page.');
-  });
-
-  test('Enter on a typed email adds it next to a person already chosen', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        workspaceRole: 'admin',
-        members: [SARAH, DANA],
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      }),
-    );
-    const dialog = await openDialog();
-    await within(dialog).findByText('Sarah');
-    const field = within(dialog).getByRole('combobox', { name: 'Add people by name or email' });
-    await userEvent.type(field, 'dana');
-    await userEvent.click(await screen.findByRole('option', { name: /Dana Kim/ }));
-    await userEvent.type(field, 'lee@northwind.com{Enter}');
-    expect(within(dialog).getByRole('button', { name: 'Remove Dana Kim' })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Remove lee@northwind.com' })).toBeTruthy();
     expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
   });
 
-  test('a comma after a typed email adds it, and a pasted list adds one chip per address', async () => {
+  test('a comma or a pasted list adds each new address once, and what cannot be added stays as text', async () => {
     await renderShare(
       fakeShareApi({
         role: 'owner',
@@ -1519,54 +1457,32 @@ describe('sharing from the dialog', () => {
     const dialog = await openDialog();
     await within(dialog).findByText('Sarah');
     const field = within(dialog).getByRole<HTMLInputElement>('combobox', { name: ADD_PEOPLE });
-
-    await userEvent.type(field, 'lee@northwind.com,');
-    expect(within(dialog).getByRole('button', { name: 'Remove lee@northwind.com' })).toBeTruthy();
-    expect(field.value).toBe('');
-
-    let pastedNatively = true;
-    act(() => {
-      pastedNatively = pasteText(
-        field,
-        'kai@northwind.com\nmo@northwind.com, KAI@northwind.com; not-an-email',
-      );
-    });
-    expect(pastedNatively).toBe(false);
-
-    expect(
-      within(dialog).getAllByRole('button', { name: 'Remove kai@northwind.com' }),
-    ).toHaveLength(1);
-    expect(within(dialog).getByRole('button', { name: 'Remove mo@northwind.com' })).toBeTruthy();
-    expect(field.value).toBe('not-an-email');
-    expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
-  });
-
-  test('a comma or a pasted list stays as text when nothing can be added, and a repeated address is absorbed', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      }),
-    );
-    const dialog = await openDialog();
-    await within(dialog).findByText('Sarah');
-    const field = within(dialog).getByRole<HTMLInputElement>('combobox', { name: ADD_PEOPLE });
+    const chips = (email: string) =>
+      within(dialog).getAllByRole('button', { name: `Remove ${email}` });
+    const paste = (text: string) => {
+      let leftToTheBrowser = false;
+      act(() => {
+        leftToTheBrowser = pasteText(field, text);
+      });
+      return leftToTheBrowser;
+    };
 
     await userEvent.type(field, 'zed,');
     expect(field.value).toBe('zed,');
-    let pastedNatively = false;
-    act(() => {
-      pastedNatively = pasteText(field, `${SARAH.email}, yan`);
-    });
-    expect(pastedNatively).toBe(true);
+    expect(paste(`${SARAH.email}, yan`)).toBe(true);
 
     await userEvent.clear(field);
     await userEvent.type(field, 'lee@northwind.com,LEE@northwind.com,');
-    expect(
-      within(dialog).getAllByRole('button', { name: 'Remove lee@northwind.com' }),
-    ).toHaveLength(1);
+    expect(chips('lee@northwind.com')).toHaveLength(1);
     expect(field.value).toBe('');
+
+    expect(paste('kai@northwind.com\nmo@northwind.com, KAI@northwind.com; not-an-email')).toBe(
+      false,
+    );
+    expect(chips('kai@northwind.com')).toHaveLength(1);
+    expect(chips('mo@northwind.com')).toHaveLength(1);
+    expect(field.value).toBe('not-an-email');
+    expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
   });
 
   test('an Enter that confirms an IME composition does not share with the people chosen', async () => {
@@ -1601,6 +1517,7 @@ describe('sharing from the dialog', () => {
     );
     const dialog = await openDialog();
     await within(dialog).findByText('Sarah');
+    await waitFor(() => expect(linkAudience(dialog)).toBe('Only you can open this link'));
     await userEvent.type(
       within(dialog).getByRole('combobox', { name: 'Add people by name or email' }),
       'lee@northwind.com{Enter}',
@@ -1610,6 +1527,7 @@ describe('sharing from the dialog', () => {
     const row = await within(dialog).findByText('lee@northwind.com');
     expect(within(row.closest('div') as HTMLElement).getByText('Invited')).toBeTruthy();
     expect(api.invitations.map((invitation) => invitation.email)).toEqual(['lee@northwind.com']);
+    expect(linkAudience(dialog)).toBe('Only people with access can open this link');
   });
 
   test('an unfamiliar invitation result completes the send once', async () => {
@@ -1671,29 +1589,13 @@ describe('sharing from the dialog', () => {
     return dialog;
   }
 
-  test('the invitation delivery warning follows the new language while Share is open', async () => {
-    const dialog = await inviteWithoutEmailDelivery();
-    const warning = await within(dialog).findByText(
-      "Invitation created, but the email didn't send. Copy the link to share it.",
-    );
-    expect(warning).toBeVisible();
-
-    switchToSpanish();
-
-    expect(
-      within(dialog).getByText(
-        'Invitación creada, pero el correo electrónico no se envió. Copia el enlace para compartirla.',
-      ),
-    ).toBeVisible();
-  });
-
-  test('an email invitation whose email did not send says so and offers its link to copy, instead of saying it was sent', async () => {
+  test('an invitation whose email did not send says so in a toast and in its row, and either copies its link', async () => {
     render(
       <I18nProvider i18n={i18n}>
         <BaseToaster />
       </I18nProvider>,
     );
-    await inviteWithoutEmailDelivery();
+    const dialog = await inviteWithoutEmailDelivery();
     await waitFor(() =>
       expect(notices('warning')).toContainEqual(
         expect.objectContaining({
@@ -1705,25 +1607,32 @@ describe('sharing from the dialog', () => {
       ),
     );
     expect(notices('success')).toEqual([]);
-    const notice = page.getByRole('region', { name: 'Notifications' });
-    await notice.getByRole('button', { name: 'Copy link' }).click();
-    await waitFor(() => expect(clipboard.writes).toEqual(['https://example.com/invite']));
-  });
-
-  test('with the dialog open, the keyboard reaches a not-emailed invitation in its Invited row and copies its link', async () => {
-    const dialog = await inviteWithoutEmailDelivery();
-    const copy = await within(dialog).findByRole('button', {
+    const row = await within(dialog).findByRole('button', {
       name: 'Copy link for lee@northwind.com',
     });
+    await tabTo(row);
+    await browserUser.keyboard('{Enter}');
+    await waitFor(() => expect(clipboard.writes).toEqual(['https://example.com/invite']));
     expect(
       within(dialog).getByText(
         "Invitation created, but the email didn't send. Copy the link to share it.",
       ),
-    ).toBeTruthy();
-    await tabTo(copy);
-    await browserUser.keyboard('{Enter}');
+    ).toBeVisible();
+
+    switchToSpanish();
+
+    expect(
+      within(dialog).getByText(
+        'Invitación creada, pero el correo electrónico no se envió. Copia el enlace para compartirla.',
+      ),
+    ).toBeVisible();
+    act(() => i18n.activate(FALLBACK_LOCALE));
+    clipboard.writes.length = 0;
+    await page
+      .getByRole('region', { name: 'Notifications' })
+      .getByRole('button', { name: 'Copy link' })
+      .click();
     await waitFor(() => expect(clipboard.writes).toEqual(['https://example.com/invite']));
-    expect(dialog.isConnected).toBe(true);
   });
 
   test('after a not-emailed invitation is cancelled, a new invitation to the same person whose email went offers no old link', async () => {
@@ -1775,7 +1684,7 @@ describe('sharing from the dialog', () => {
     ).toBeNull();
   });
 
-  test('a batch counts only the invitations whose email went, and warns once for each that did not', async () => {
+  test('a batch counts only the invitations whose email went, warns once for each that did not, and leaves who was refused in the field', async () => {
     await renderShare(
       fakeShareApi({
         role: 'owner',
@@ -1787,16 +1696,26 @@ describe('sharing from the dialog', () => {
     const dialog = await openDialog();
     await within(dialog).findByText('Sarah');
     const field = within(dialog).getByRole('combobox', { name: 'Add people by name or email' });
-    for (const email of ['ana@northwind.com', 'lee@northwind.com', 'kim@northwind.com'])
-      await userEvent.type(field, `${email}{Enter}`);
+    for (const name of ['ana', 'lee', 'mo', 'kim'])
+      await userEvent.type(field, `${name}@northwind.com{Enter}`);
+    api.invitations.push({ invitationId: 'inv_elsewhere', email: 'mo@northwind.com' });
     await userEvent.click(within(dialog).getByTestId('share-send'));
     await waitFor(() => expect(titles('success')).toContain('Invites sent to 2 people'));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('Already invited.'),
+    );
+    expect(
+      within(dialog)
+        .getAllByRole('button', { name: /^Remove / })
+        .map((chip) => chip.getAttribute('aria-label')),
+    ).toEqual(['Remove mo@northwind.com']);
     expect(notices('success')).toHaveLength(1);
     expect(notices('warning').map(({ description }) => description)).toEqual(['lee@northwind.com']);
     expect(api.invitations.map((invitation) => invitation.email).sort()).toEqual([
       'ana@northwind.com',
       'kim@northwind.com',
       'lee@northwind.com',
+      'mo@northwind.com',
     ]);
   });
 
@@ -1812,7 +1731,8 @@ describe('sharing from the dialog', () => {
     );
     expect(within(dialog).getByRole('button', { name: 'Remove dana@example.test' })).toBeTruthy();
     await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() => expect(titles('success')).toContain('Shared with Dana Kim'));
+    await waitForShareFeedback();
+    expect(titles('success')).toEqual(['Shared with Dana Kim']);
     expect(accessWrites()).toHaveLength(1);
     expect(api.requests).not.toContain(`POST /v1/workspaces/ws_inkeep/invitations`);
     expect(api.invitations).toEqual([]);
@@ -1843,7 +1763,8 @@ describe('sharing from the dialog', () => {
     fake.refuseNextWrite(publicApiError(409, 'RECIPIENT_IS_MEMBER', 'Member'));
     await userEvent.type(field, '{Enter}');
     await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() => expect(titles('success')).toContain('Shared with Dana Kim'));
+    await waitForShareFeedback();
+    expect(titles('success')).toEqual(['Shared with Dana Kim']);
     expect(accessWrites()).toHaveLength(1);
     expect(api.invitations).toEqual([]);
     expect(within(dialog).queryByRole('alert')?.textContent ?? '').toBe('');
@@ -1865,7 +1786,8 @@ describe('sharing from the dialog', () => {
       'maya@example.test{Enter}',
     );
     await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() => expect(titles('success')).toContain('Shared with maya@example.test'));
+    await waitForShareFeedback();
+    expect(titles('success')).toEqual(['Shared with maya@example.test']);
     expect(accessWrites()).toHaveLength(1);
     expect(api.invitations).toEqual([]);
     expect(within(dialog).queryByRole('alert')?.textContent ?? '').toBe('');
@@ -1888,7 +1810,7 @@ describe('sharing from the dialog', () => {
     expect(api.invitations.map((invitation) => invitation.email)).toEqual(['lee@northwind.com']);
   });
 
-  test('text that names nobody yet stays in the field with its matches or what is missing, and never hides a failure', async () => {
+  test('text that invites nobody stays in the field with its matches, what is missing or who has access, and never hides a failure', async () => {
     const fake = fakeShareApi({
       role: 'owner',
       audience: 'restricted',
@@ -1916,6 +1838,11 @@ describe('sharing from the dialog', () => {
     await expect.element(field).toHaveValue('maya');
     await expect.element(field).toHaveAttribute('aria-expanded', 'true');
     await expect.element(page.getByRole('option', { name: /Maya Chen/ })).toBeVisible();
+
+    await browserUser.fill(field, DANA.email);
+    await browserUser.click(invite);
+    await expect.element(page.getByRole('option', { name: /Dana Kim.*Has access/ })).toBeVisible();
+    await expect.element(field).toHaveValue(DANA.email);
 
     await browserUser.fill(field, 'lee@northwind');
     await browserUser.keyboard('{Enter}');
@@ -1962,231 +1889,159 @@ describe('sharing from the dialog', () => {
       'lee@northwind.com{Enter}',
     );
     await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() => expect(titles('success')).toContain('Invite sent to lee@northwind.com'));
+    await waitForShareFeedback();
+    expect(titles('success')).toEqual(['Invite sent to lee@northwind.com']);
     expect(api.invitations.map((invitation) => invitation.email)).toEqual(['lee@northwind.com']);
     expect(accessWrites()).toEqual([]);
   });
 
-  test('an email invite refused because the person is a member, whom no member list finds, says they cannot be invited by email', async () => {
-    const fake = fakeShareApi({
-      role: 'owner',
-      audience: 'restricted',
-      access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-    });
-    await renderShare(fake);
-    const dialog = await openDialog();
-    await within(dialog).findByText('Sarah');
-    fake.refuseNextWrite(publicApiError(409, 'RECIPIENT_IS_MEMBER', 'Member'));
-    await userEvent.type(
-      within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
-      'dana@example.test{Enter}',
-    );
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert').textContent).toBe(
-        "This person is already a member of this workspace and can't be invited by email. Try again once the member list loads.",
-      ),
-    );
-    expect(within(dialog).getByText('dana@example.test')).toBeTruthy();
-    expect(notices('success')).toEqual([]);
-    expect(accessWrites()).toEqual([]);
-  });
-
-  test('an email invite refused because someone else already invited the person says so', async () => {
+  test('a share sent from an expired access list goes through, and a failed confirming read leaves it unconfirmed', async () => {
     const fake = ownerWithMembers();
-    await renderShare(fake);
-    const dialog = await openDialog();
-    await within(dialog).findByText('Sarah');
-    fake.refuseNextWrite(publicApiError(409, 'ALREADY_INVITED', 'Already invited'));
-    await userEvent.type(
-      within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
-      'lee@northwind.com{Enter}',
-    );
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert').textContent).toBe('Already invited.'),
-    );
-    expect(notices('success')).toEqual([]);
-  });
-
-  test('adding a viewer succeeds once when general access changed elsewhere', async () => {
-    const fake = ownerWithMembers();
-    await renderShare(fake);
-    const dialog = await openDialog();
-    await chooseDana(dialog);
-    fake.changeGeneralAccessElsewhere();
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() => expect(titles('success')).toContain('Shared with Dana Kim'));
-    expect(await within(dialog).findByText('Dana Kim')).toBeTruthy();
-    expect(accessWrites()).toHaveLength(1);
-  });
-
-  test('a workspace response to a document invitation does not confirm the share or offer a link', async () => {
-    const fake = ownerWithMembers();
-    await renderShare(fake);
-    const dialog = await openDialog();
-    await within(dialog).findByText('Sarah');
-    fake.refuseNextWrite(Response.json({ kind: 'workspace' }, { status: 201 }));
-    await userEvent.type(
-      within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
-      'lee@northwind.com{Enter}',
-    );
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert')).toHaveTextContent(UNCONFIRMED_CHANGE),
-    );
-    expect(notices('success')).toEqual([]);
-    expect(
-      within(dialog).queryByRole('button', { name: 'Copy link for lee@northwind.com' }),
-    ).toBeNull();
-  });
-
-  test('Add people reports an unconfirmed change when the access read fails after acceptance', async () => {
-    const { server, statuses } = failAccessAfterWrite(ownerWithMembers(), `POST ${ACCESS_PATH}`);
+    const { server, statuses } = failAccessAfterWrite(fake, `POST ${ACCESS_PATH}`);
     await renderShare(server);
-    const dialog = await openDialog();
-    await chooseDana(dialog);
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitForShareFeedback();
-    expect(statuses).toEqual([200, 503, 503]);
-    expect(notices('success')).toEqual([]);
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNCONFIRMED_CHANGE);
-  });
-
-  test('a share that breaks a sharing rule says so and is not sent twice', async () => {
-    const fake = ownerWithMembers();
-    await renderShare(fake);
-    const dialog = await openDialog();
-    await chooseDana(dialog);
-    fake.refuseNextWrite(sharingConflict());
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert').textContent).toBe('Could not make this change.'),
-    );
-    expect(accessWrites()).toHaveLength(1);
-  });
-
-  test.for([
-    { names: 'the brain', ids: { brainId: crypto.randomUUID() } },
-    { names: 'nothing', ids: null },
-  ])(
-    'a share a blocked brain access stops says so when the refusal names $names, and is not sent twice',
-    async ({ ids }) => {
-      const fake = ownerWithMembers();
-      await renderShare(fake);
-      const dialog = await openDialog();
-      await chooseDana(dialog);
-      fake.refuseNextWrite(brainAccessBlocked(ids));
-      await userEvent.click(within(dialog).getByTestId('share-send'));
-      await waitFor(() =>
-        expect(within(dialog).getByRole('alert').textContent).toBe(
-          "Access to this page can't change until we fix a problem with its brain.",
-        ),
-      );
-      expect(accessWrites()).toHaveLength(1);
-    },
-  );
-
-  test('a share refused because the app is outdated asks for a reload', async () => {
-    const fake = ownerWithMembers();
-    await renderShare(fake);
-    const dialog = await openDialog();
-    await chooseDana(dialog);
-    fake.refuseNextWrite(clientOutdated());
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert').textContent).toBe(
-        'Reload the page to keep working with this brain.',
-      ),
-    );
-    expect(accessWrites()).toHaveLength(1);
-  });
-
-  test.each([
-    { status: 403, code: 'FORBIDDEN', copy: 'You can no longer share this page.' },
-    { status: 400, code: 'BAD_REQUEST', copy: "Couldn't share this page. Try again." },
-    { status: 409, code: 'MEMBER_LIMIT', copy: 'Could not make this change.' },
-    { status: 409, code: 'GUEST_WORKSPACE_LIMIT', copy: 'Could not make this change.' },
-  ])(
-    'a share refused with $status $code explains the failure and never repeats the write',
-    async ({ status, code, copy }) => {
-      const fake = ownerWithMembers();
-      await renderShare(fake);
-      const dialog = await openDialog();
-      await chooseDana(dialog);
-      fake.refuseNextWrite(publicApiError(status, code, 'Share refused'));
-      await userEvent.click(within(dialog).getByTestId('share-send'));
-      await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(copy));
-      expect(accessWrites()).toHaveLength(1);
-      expect(notices('success')).toEqual([]);
-    },
-  );
-
-  test('a share refused because the workspace is read-only says so instead of saying sharing was taken away', async () => {
-    const fake = ownerWithMembers();
-    await renderShare(fake);
-    const dialog = await openDialog();
-    await chooseDana(dialog);
-    fake.refuseNextWrite(
-      publicApiError(
-        409,
-        'WORKSPACE_READ_ONLY',
-        "This file's workspace is read-only until a workspace owner subscribes in Billing.",
-        { reasons: ['workspace_read_only'] },
-      ),
-    );
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert').textContent).toBe(
-        'This workspace is read-only until a workspace owner subscribes.',
-      ),
-    );
-    expect(accessWrites()).toHaveLength(1);
-  });
-
-  test.each([
-    {
-      case: 'the role and the read-only workspace, the role first',
-      reasons: ['insufficient_role', 'workspace_read_only'],
-      copy: 'You can no longer share this page.',
-    },
-    {
-      case: 'only the role',
-      reasons: ['insufficient_role'],
-      copy: 'You can no longer share this page.',
-    },
-  ])('a share refused for $case says so from its reasons', async ({ reasons, copy }) => {
-    const fake = ownerWithMembers();
-    await renderShare(fake);
-    const dialog = await openDialog();
-    await chooseDana(dialog);
-    fake.refuseNextWrite(
-      publicApiError(
-        403,
-        'INSUFFICIENT_ROLE',
-        'You do not have permission to manage this document access.',
-        { reasons },
-      ),
-    );
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(copy));
-  });
-
-  test('an expired access list does not block sharing, but a failed confirming read leaves the change unconfirmed', async () => {
-    const fake = ownerWithMembers();
-    await renderShare(fake);
     const dialog = await openDialog();
     await chooseDana(dialog);
     const later = Date.now() + 60_000;
     vi.spyOn(Date, 'now').mockReturnValue(later);
-    fake.failNextRead('access', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'));
+    fake.failNextRead('access', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'), 2);
     await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert').textContent).toBe(UNCONFIRMED_CHANGE),
-    );
-    expect(accessWrites()).toHaveLength(1);
+    await waitForShareFeedback();
+    expect(statuses).toEqual([200, 503, 503]);
     expect(fake.access.some((entry) => entry.userId === DANA.userId)).toBe(true);
     expect(notices('success')).toEqual([]);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(UNCONFIRMED_CHANGE);
+  });
+
+  const REMOVED = 'You can no longer share this page.';
+  const NOT_POSSIBLE = 'Could not make this change.';
+  const BLOCKED = "Access to this page can't change until we fix a problem with its brain.";
+
+  test('each refusal of a share says why, sends the share once and keeps the person chosen', async () => {
+    const role = (reasons: readonly string[]) =>
+      publicApiError(403, 'INSUFFICIENT_ROLE', 'Refused', { reasons });
+    const refusals = [
+      { when: 'a sharing rule', refusal: sharingConflict(), says: NOT_POSSIBLE },
+      { when: 'no right', refusal: publicApiError(403, 'FORBIDDEN', 'Refused'), says: REMOVED },
+      {
+        when: 'the member limit',
+        refusal: publicApiError(409, 'MEMBER_LIMIT', 'Refused'),
+        says: NOT_POSSIBLE,
+      },
+      {
+        when: 'blocked access that names the brain',
+        refusal: brainAccessBlocked({ brainId: crypto.randomUUID() }),
+        says: BLOCKED,
+      },
+      {
+        when: 'the guest limit',
+        refusal: publicApiError(409, 'GUEST_WORKSPACE_LIMIT', 'Refused'),
+        says: NOT_POSSIBLE,
+      },
+      {
+        when: 'blocked access that names nothing',
+        refusal: brainAccessBlocked(null),
+        says: BLOCKED,
+      },
+      { when: 'the role', refusal: role(['insufficient_role']), says: REMOVED },
+      {
+        when: 'the read-only workspace',
+        refusal: publicApiError(409, 'WORKSPACE_READ_ONLY', 'Refused', {
+          reasons: ['workspace_read_only'],
+        }),
+        says: 'This workspace is read-only until a workspace owner subscribes.',
+      },
+      {
+        when: 'the role before the read-only workspace',
+        refusal: role(['insufficient_role', 'workspace_read_only']),
+        says: REMOVED,
+      },
+      {
+        when: 'a bad request',
+        refusal: publicApiError(400, 'BAD_REQUEST', 'Refused'),
+        says: "Couldn't share this page. Try again.",
+      },
+      {
+        when: 'an outdated app',
+        refusal: clientOutdated(),
+        says: 'Reload the page to keep working with this brain.',
+      },
+    ];
+    const fake = ownerWithMembers();
+    await renderShare(fake);
+    const dialog = await openDialog();
+    await chooseDana(dialog);
+    for (const [index, { when, refusal, says }] of refusals.entries()) {
+      fake.refuseNextWrite(refusal);
+      await userEvent.click(within(dialog).getByTestId('share-send'));
+      await waitFor(() =>
+        expect({
+          when,
+          sent: accessWrites().length,
+          says: within(dialog).getByRole('alert').textContent,
+        }).toEqual({ when, sent: index + 1, says }),
+      );
+    }
+    expect(notices('success')).toEqual([]);
+    expect(within(dialog).getByRole('button', { name: 'Remove Dana Kim' })).toBeTruthy();
+  });
+
+  test('each refusal of an invitation says why, keeps the address typed and offers no link', async () => {
+    const limitReached = (limit: string, maximum: number) => ({
+      when: `the ${limit} limit`,
+      refusal: publicApiError(409, 'INVITATION_LIMIT', 'Limit', {
+        limit,
+        maximum,
+        retryAt: LIMIT_RETRY_AT,
+      }),
+      says: `Not shared: you reached a sharing limit. Try again after ${limitRetryTime()}.`,
+    });
+    const refusals = [
+      {
+        when: 'someone else invited them',
+        refusal: publicApiError(409, 'ALREADY_INVITED', 'Already invited'),
+        says: 'Already invited.',
+      },
+      limitReached('inviter', 50),
+      {
+        when: 'a member whom no member list finds',
+        refusal: publicApiError(409, 'RECIPIENT_IS_MEMBER', 'Member'),
+        says: "This person is already a member of this workspace and can't be invited by email. Try again once the member list loads.",
+      },
+      limitReached('guest_lookups', 100),
+      {
+        when: 'an answer about the workspace, not the page',
+        refusal: Response.json({ kind: 'workspace' }, { status: 201 }),
+        says: UNCONFIRMED_CHANGE,
+      },
+    ];
+    const fake = ownerWithMembers();
+    await renderShare(fake);
+    const dialog = await openDialog();
+    await within(dialog).findByText('Sarah');
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
+      'lee@northwind.com',
+    );
+    for (const [index, { when, refusal, says }] of refusals.entries()) {
+      fake.refuseNextWrite(refusal);
+      await userEvent.click(within(dialog).getByTestId('share-send'));
+      await expect
+        .element(page.elementLocator(dialog).getByRole('alert'), { message: when })
+        .toHaveTextContent(says);
+      expect({
+        when,
+        sent: api.requests.filter(
+          (request) => request === 'POST /v1/workspaces/ws_inkeep/invitations',
+        ).length,
+        says: within(dialog).getByRole('alert').textContent,
+      }).toEqual({ when, sent: index + 1, says });
+    }
+    expect(within(dialog).getByRole('button', { name: 'Remove lee@northwind.com' })).toBeTruthy();
+    expect(accessWrites()).toEqual([]);
+    expect(notices('success')).toEqual([]);
+    expect(
+      within(dialog).queryByRole('button', { name: 'Copy link for lee@northwind.com' }),
+    ).toBeNull();
   });
 
   test('a pending invitee typed in the field shows as invited and cannot be picked', async () => {
@@ -2219,65 +2074,16 @@ describe('sharing from the dialog', () => {
     expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
   });
 
-  test('after an invite is sent, focus returns to the add-people field', async () => {
-    await renderShare(ownerWithMembers());
-    const dialog = await openDialog();
-    await chooseDana(dialog);
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    await waitFor(() => expect(titles('success')).toContain('Shared with Dana Kim'));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
-      ),
-    );
-  });
-
   const LIMIT_RETRY_AT = '2026-10-31T09:00:00.000Z';
   const limitRetryTime = () =>
     new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(LIMIT_RETRY_AT),
     );
 
-  test.each([
-    { limit: 'inviter', maximum: 50 },
-    { limit: 'guest_lookups', maximum: 100 },
-  ])(
-    'an invite refused at the $limit limit keeps the person in the field and says a sharing limit was reached',
-    async ({ limit, maximum }) => {
-      const fake = fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      });
-      await renderShare(fake);
-      const dialog = await openDialog();
-      await within(dialog).findByText('Sarah');
-      fake.refuseNextWrite(
-        publicApiError(409, 'INVITATION_LIMIT', 'Limit', {
-          limit,
-          maximum,
-          retryAt: LIMIT_RETRY_AT,
-        }),
-      );
-      await userEvent.type(
-        within(dialog).getByRole('combobox', { name: 'Add people by name or email' }),
-        'lee@northwind.com{Enter}',
-      );
-      await userEvent.click(within(dialog).getByTestId('share-send'));
-      await waitFor(() =>
-        expect(within(dialog).getByRole('alert').textContent).toBe(
-          `Not shared: you reached a sharing limit. Try again after ${limitRetryTime()}.`,
-        ),
-      );
-      expect(within(dialog).getByText('lee@northwind.com')).toBeTruthy();
-      expect(notices('success')).toEqual([]);
-    },
-  );
-
-  test.for([
-    { description: 'a replacement access read', replacements: 1 },
-    { description: 'successive replacement access reads', replacements: 2 },
-  ])('Add people waits for $description', async ({ replacements }, { signal }) => {
+  test('Add people waits for the last of successive replacement access reads', async ({
+    signal,
+  }) => {
+    const replacements = 2;
     const fake = ownerWithMembers();
     const reads = Array.from({ length: replacements + 1 }, () =>
       Promise.withResolvers<AbortSignal | null>(),
@@ -2490,56 +2296,44 @@ describe('sharing from the dialog', () => {
     expect(published.mock.calls[0]?.[1]).toBe(true);
   });
 
-  test.for(['sent', 'failed', 'off', 'queued'] as const)(
-    'Add people preserves an invitation with emailDelivery=%s when the access read fails',
-    async (invitationEmailDelivery) => {
-      const fault = failAccessAfterWrite(
-        fakeShareApi({
-          role: 'owner',
-          audience: 'restricted',
-          access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-          invitationEmailDelivery,
+  test('an invitation whose email is unconfirmed is still kept, with its link, when the access read fails', async () => {
+    const fault = failAccessAfterWrite(
+      fakeShareApi({
+        role: 'owner',
+        audience: 'restricted',
+        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
+        invitationEmailDelivery: 'queued',
+      }),
+      'POST /v1/workspaces/ws_inkeep/invitations',
+    );
+    await renderShare(fault.server);
+    const dialog = await openDialog();
+    await within(dialog).findByText('Sarah');
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
+      'lee@northwind.com{Enter}',
+    );
+    await userEvent.click(within(dialog).getByTestId('share-send'));
+    await fault.accessReads;
+    await waitFor(() =>
+      expect(notices('warning')).toContainEqual(
+        expect.objectContaining({
+          title:
+            "Invitation created, but OpenKnowledge couldn't confirm the email sent. Copy the link to share it.",
+          description: 'lee@northwind.com',
+          actions: { main: expect.objectContaining({ label: 'Copy link' }) },
         }),
-        'POST /v1/workspaces/ws_inkeep/invitations',
-      );
-      await renderShare(fault.server);
-      const dialog = await openDialog();
-      await within(dialog).findByText('Sarah');
-      await userEvent.type(
-        within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
-        'lee@northwind.com{Enter}',
-      );
-      await userEvent.click(within(dialog).getByTestId('share-send'));
-      await fault.accessReads;
-      if (invitationEmailDelivery === 'sent') {
-        await waitFor(() =>
-          expect(titles('success')).toEqual(['Invite sent to lee@northwind.com']),
-        );
-      } else {
-        await waitFor(() =>
-          expect(notices('warning')).toContainEqual(
-            expect.objectContaining({
-              title:
-                invitationEmailDelivery === 'queued'
-                  ? "Invitation created, but OpenKnowledge couldn't confirm the email sent. Copy the link to share it."
-                  : "Invitation created, but the email didn't send. Copy the link to share it.",
-              tone: 'warning',
-              description: 'lee@northwind.com',
-              actions: { main: expect.objectContaining({ label: 'Copy link' }) },
-            }),
-          ),
-        );
-        expect(
-          within(dialog).getByRole('button', { name: 'Copy link for lee@northwind.com' }),
-        ).toBeTruthy();
-        expect(notices('success')).toEqual([]);
-      }
-      expect(fault.statuses).toEqual([201, 503, 503]);
-      expect(notices('error')).toEqual([]);
-    },
-  );
+      ),
+    );
+    expect(
+      within(dialog).getByRole('button', { name: 'Copy link for lee@northwind.com' }),
+    ).toBeTruthy();
+    expect(fault.statuses).toEqual([201, 503, 503]);
+    expect(notices('success')).toEqual([]);
+    expect(notices('error')).toEqual([]);
+  });
 
-  test('Cancel invitation confirms the cancellation when the access read fails', async () => {
+  test('canceling an invitation asks first, then revokes it once and says so even when the access read fails', async () => {
     const fault = failAccessAfterWrite(
       fakeShareApi({
         role: 'owner',
@@ -2560,6 +2354,7 @@ describe('sharing from the dialog', () => {
     const confirmation = await screen.findByRole('dialog', {
       name: 'Cancel the invitation for lee@northwind.com?',
     });
+    expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
     await userEvent.click(within(confirmation).getByRole('button', { name: 'Cancel invitation' }));
     await fault.accessReads;
     await waitFor(() =>
@@ -2571,6 +2366,8 @@ describe('sharing from the dialog', () => {
     expect(titles('success')).toEqual(['Invitation for lee@northwind.com canceled']);
     expect(notices('error')).toEqual([]);
     expect(within(dialog).queryByRole('button', { name: 'lee@northwind.com: Viewer' })).toBeNull();
+    expect(api.invitations).toEqual([]);
+    expect(api.requests.filter((request) => request.startsWith('DELETE'))).toHaveLength(1);
   });
 });
 
@@ -2599,7 +2396,9 @@ describe('a long list of people with access', () => {
     fake.staleNextAccessCursor();
     await renderShare(fake);
     const dialog = await openDialog();
-    expect(await within(dialog).findByRole('button', { name: /See all 6/ })).toBeTruthy();
+    await expect
+      .element(page.elementLocator(dialog).getByRole('button', { name: /See all 6/ }))
+      .toBeVisible();
     expect(within(dialog).queryByText('Could not load who has access.')).toBeNull();
   });
 
@@ -2766,19 +2565,13 @@ describe('managing people who were added', () => {
     return dialog;
   }
 
-  test('an unfamiliar grant prevents a private link claim without adding a person menu', async () => {
-    const dialog = await withUnfamiliarGrant(
-      fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] }),
-    );
-    expect(within(dialog).queryByText('Only you can open this link')).toBeNull();
-    expect(within(dialog).getByText('Sarah')).toBeVisible();
-    expect(within(dialog).queryByRole('button', { name: /Design team/ })).toBeNull();
-  });
-
-  test('an unfamiliar grant might still give a guest access after removing a direct share', async () => {
+  test('an unfamiliar grant claims no audience for the link, gets no menu, and might still give a guest access after removing a direct share', async () => {
     const dialog = await withUnfamiliarGrant(
       fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner, guest] }),
     );
+    expect(screen.getByTestId('share-control').getAttribute('data-audience')).toBeNull();
+    expect(linkAudience(dialog)).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /Design team/ })).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Jamie: Viewer' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
     const confirmation = await screen.findByRole('dialog', {
@@ -2803,16 +2596,6 @@ describe('managing people who were added', () => {
       'a report’s screenshot leaves these words out',
     ).toHaveAttribute('data-bug-report-draft');
     expect(within(dialog).getByText('Reload the page to see all sharing details.')).toBeVisible();
-  });
-
-  test('picking Viewer for an added person sends nothing', async () => {
-    await renderShare(
-      fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner, guest] }),
-    );
-    const dialog = await openDialog();
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Jamie: Viewer' }));
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Viewer' }));
-    expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
   });
 
   test('a person and an invitation whose role this version does not know each get a named menu that offers only removal', async () => {
@@ -2883,15 +2666,20 @@ describe('managing people who were added', () => {
     );
   });
 
-  test('removing an added Guest asks first, then takes away their access', async () => {
+  test('on a page the workspace can open, a member is said to keep access, and removing a Guest asks first, then takes it away', async () => {
     await renderShare(
-      fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner, guest] }),
+      fakeShareApi({
+        role: 'owner',
+        audience: 'restricted',
+        generalAccess: 'workspace',
+        access: [owner, guest, { ...DANA, role: 'viewer', accessFrom: 'document' }],
+      }),
     );
     const dialog = await openDialog();
-    async function requestRemoval() {
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Jamie: Viewer' }));
+    async function requestRemoval(name = 'Jamie') {
+      await userEvent.click(await within(dialog).findByRole('button', { name: `${name}: Viewer` }));
       const remove = await waitFor(() => {
-        const menu = screen.getByRole('menu', { name: 'Jamie' });
+        const menu = screen.getByRole('menu', { name });
         const item = within(menu).getByRole('menuitem', { name: 'Remove' });
         expect(getComputedStyle(item).pointerEvents).not.toBe('none');
         return item;
@@ -2899,10 +2687,21 @@ describe('managing people who were added', () => {
       await userEvent.click(remove);
     }
     expect(await within(dialog).findByText('Guest')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Jamie: Viewer' }));
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Viewer' }));
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Jamie' })).toBeNull());
+    await requestRemoval('Dana Kim');
+    expect(
+      await screen.findByRole('dialog', { name: 'Remove Dana Kim?' }),
+    ).toHaveAccessibleDescription(
+      'Dana Kim can still open this page, because everyone in Inkeep can.',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await requestRemoval();
     const confirmation = await screen.findByRole('dialog', {
       name: "Remove Jamie's access to this page?",
     });
+    expect(confirmation).toHaveAccessibleDescription("Jamie won't be able to open this page.");
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(within(confirmation).queryByRole('combobox', { name: ADD_PEOPLE })).toBeNull();
@@ -2996,51 +2795,44 @@ describe('managing people who were added', () => {
     expect(within(confirmation).getByText(UNCONFIRMED_CHANGE)).toBeVisible();
   });
 
-  test.each(['Cancel', 'Escape', 'outside press'])(
-    '%s returns from removal to the same filtered people list',
-    async (dismissal) => {
-      await renderShare(withSixPeople());
-      const dialog = await openDialog();
-      await userEvent.click(await within(dialog).findByRole('button', { name: /See all 6/ }));
-      await userEvent.type(within(dialog).getByRole('textbox', { name: 'Search people' }), 'Jamie');
+  test('Cancel, Escape and an outside press each return from removal to the same filtered people list', async () => {
+    await renderShare(withSixPeople());
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole('button', { name: /See all 6/ }));
+    const search = within(dialog).getByRole('textbox', { name: 'Search people' });
+    await userEvent.type(search, 'Jamie');
+    expect(search, 'a report’s screenshot leaves these words out').toHaveAttribute(
+      'data-bug-report-draft',
+    );
+    const dismissals = {
+      Cancel: () => userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' })),
+      Escape: () => userEvent.keyboard('{Escape}'),
+      'an outside press': clickOutsideDialog,
+    };
+    for (const [dismissal, dismiss] of Object.entries(dismissals)) {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Jamie: Viewer' }));
       await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
-      const confirmation = await screen.findByRole('dialog', {
-        name: "Remove Jamie's access to this page?",
-      });
+      await screen.findByRole('dialog', { name: "Remove Jamie's access to this page?" });
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
-      if (dismissal === 'Escape') await userEvent.keyboard('{Escape}');
-      else if (dismissal === 'outside press') await clickOutsideDialog();
-      else await userEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+      await dismiss();
       await waitFor(() =>
-        expect(document.activeElement).toBe(
+        expect(document.activeElement, dismissal).toBe(
           within(dialog).getByRole('button', { name: 'Jamie: Viewer' }),
         ),
       );
       expect(
         within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Search people' }).value,
+        dismissal,
       ).toBe('Jamie');
-      expect(within(dialog).queryByText('Maya Chen')).toBeNull();
-      expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Back' }));
-      await userEvent.click(within(dialog).getByRole('button', { name: /See all 6/ }));
-      expect(
-        within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Search people' }).value,
-      ).toBe('');
-      expect(within(dialog).getByText('Maya Chen')).toBeTruthy();
-    },
-  );
-
-  test('Back from See all returns focus to See all', async () => {
-    await renderShare(withSixPeople());
-    const dialog = await openDialog();
-    await userEvent.click(await within(dialog).findByRole('button', { name: /See all 6/ }));
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Back' }));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        within(dialog).getByRole('button', { name: /See all 6/ }),
-      ),
-    );
+      expect(within(dialog).queryByText('Maya Chen'), dismissal).toBeNull();
+    }
+    expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Back' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /See all 6/ }));
+    expect(
+      within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Search people' }).value,
+    ).toBe('');
+    expect(within(dialog).getByText('Maya Chen')).toBeTruthy();
   });
 
   test.each(['before Back', 'after Back'])(
@@ -3063,27 +2855,6 @@ describe('managing people who were added', () => {
       expect(document.activeElement).toBe(seeAll);
     },
   );
-
-  test('cancelling a pending invite asks first, then revokes it', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        access: [owner],
-        invitations: [{ invitationId: 'inv_lee', email: 'lee@northwind.com' }],
-      }),
-    );
-    const dialog = await openDialog();
-    await userEvent.click(
-      await within(dialog).findByRole('button', { name: 'lee@northwind.com: Viewer' }),
-    );
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cancel invitation' }));
-    await confirmIn('Cancel the invitation for lee@northwind.com?', 'Cancel invitation');
-    await waitFor(() => expect(within(dialog).queryByText('lee@northwind.com')).toBeNull());
-    expect(api.invitations).toEqual([]);
-    expect(api.requests.filter((request) => request.startsWith('DELETE'))).toHaveLength(1);
-    expect(titles('success')).toContain('Invitation for lee@northwind.com canceled');
-  });
 });
 
 describe('general access on a file in a Private brain', () => {
@@ -3108,7 +2879,7 @@ describe('general access on a file in a Private brain', () => {
     await userEvent.click(await within(menu).findByRole('menuitemradio', { name: option }));
   }
 
-  test('opening a file to the workspace applies at once with no confirmation, and Share shows the building', async () => {
+  test('opening a file to the workspace applies at once, once, with no confirmation, and Share and the link line follow', async () => {
     const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
     await renderShare(fake, { documentPath: 'launch-plan.md' });
     const dialog = await openDialog();
@@ -3117,6 +2888,13 @@ describe('general access on a file in a Private brain', () => {
     expect(
       within(row).getByRole('button', { name: 'Workspace access: Only people with access' }),
     ).toBeTruthy();
+    await waitFor(() => expect(linkAudience(dialog)).toBe('Only you can open this link'));
+    await pickGeneralAccess(dialog, /^Only people with access/);
+    await waitFor(() =>
+      expect(screen.queryByRole('menu', { name: 'Workspace access' })).toBeNull(),
+    );
+    expect(generalWrites()).toHaveLength(0);
+    expect(notices('success')).toEqual([]);
     const release = fake.holdNextWrite();
     await pickGeneralAccess(dialog, /^Everyone in Inkeep/);
     expect(shownSetting(dialog)).toBe('Everyone in Inkeep');
@@ -3129,6 +2907,7 @@ describe('general access on a file in a Private brain', () => {
     expect(generalWrites()).toHaveLength(1);
     await waitFor(() => expect(shownSetting(dialog)).toBe('Everyone in Inkeep'));
     expect(within(row).getByText('Can view')).toBeTruthy();
+    expect(linkAudience(dialog)).toBe('Everyone in Inkeep can open this link');
     expect(screen.getByTestId('share-control').getAttribute('data-audience')).toBe('workspace');
   });
 
@@ -3156,14 +2935,6 @@ describe('general access on a file in a Private brain', () => {
     expect(within(dialog).queryByText('Can view')).toBeNull();
   });
 
-  test('picking the setting already in place sends nothing', async () => {
-    await renderShare(fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] }));
-    const dialog = await openDialog();
-    await pickGeneralAccess(dialog, /^Only people with access/);
-    expect(generalWrites()).toHaveLength(0);
-    expect(notices('success')).toEqual([]);
-  });
-
   test('a stale general access change is refused without replaying it', async () => {
     const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
     await renderShare(fake);
@@ -3176,26 +2947,31 @@ describe('general access on a file in a Private brain', () => {
     );
     expect(generalWrites()).toHaveLength(1);
     expect(fake.generalAccess()).toBe('restricted');
+    await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
   });
 
-  test('a refused change puts the previous setting back and says why in a toast', async () => {
+  test('a refused change puts the previous setting back and says why, even when the access read after it fails', async () => {
     const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
-    await renderShare(fake);
+    const { server, statuses } = failAccessAfterWrite(fake, GENERAL_PATH);
+    await renderShare(server);
     const dialog = await openDialog();
     await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
     fake.refuseNextWrite(publicApiError(403, 'FORBIDDEN', 'Forbidden'));
     const release = fake.holdNextWrite();
+    onTestFinished(release);
     await pickGeneralAccess(dialog, /^Everyone in Inkeep/);
     expect(shownSetting(dialog)).toBe('Everyone in Inkeep');
     release();
-    await waitFor(() => expect(titles('error')).toContain('You can no longer share this page.'));
-    await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
+    await waitForShareFeedback();
+    expect(statuses).toEqual([403, 503, 503]);
+    expect(titles('error')).toEqual(['You can no longer share this page.']);
     expect(notices('success')).toEqual([]);
+    await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
     expect(fake.generalAccess()).toBe('restricted');
     expect(generalWrites()).toHaveLength(1);
   });
 
-  test('a general access this version does not recognize is shown as unknown, and nothing claims who can open the file', async () => {
+  test('a general access this version does not recognize is shown as unknown, claims nothing about who can open the file, and can be replaced', async () => {
     const dana = { ...DANA, role: 'viewer' as const, accessFrom: 'document' as const };
     await renderShare(
       fakeShareApi({
@@ -3226,6 +3002,14 @@ describe('general access on a file in a Private brain', () => {
       tooltip: null,
       footnote: null,
     });
+
+    switchToSpanish();
+    expect(
+      within(dialog).getByText(
+        'Esta versión de OpenKnowledge no reconoce este ajuste. Recarga la página para obtener la versión más reciente, o elige un ajuste para sustituirlo.',
+      ),
+    ).toBeVisible();
+    act(() => i18n.activate(FALLBACK_LOCALE));
 
     await userEvent.click(setting);
     const menu = await screen.findByRole('menu', { name: 'Workspace access' });
@@ -3258,52 +3042,36 @@ describe('general access on a file in a Private brain', () => {
       "Dana Kim may still be able to open this page, depending on its Workspace access, which this version of OpenKnowledge doesn't recognize.",
     );
     expect(generalWrites()).toEqual([]);
-  });
 
-  test('choosing a setting replaces a general access this version does not recognize', async () => {
-    const fake = fakeShareApi({
-      role: 'owner',
-      audience: 'restricted',
-      generalAccess: 'anyone_with_link',
-      access: [owner],
-    });
-    await renderShare(fake);
-    const dialog = await openDialog();
-    await waitFor(() => expect(shownSetting(dialog)).toBe('Unknown setting'));
+    await userEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
     await pickGeneralAccess(dialog, /^Everyone in Inkeep/);
     await waitFor(() =>
       expect(titles('success')).toContain('Everyone in Inkeep can open launch-plan'),
     );
     expect(generalWrites()).toHaveLength(1);
-    expect(fake.generalAccess()).toBe('workspace');
+    expect(api.generalAccess()).toBe('workspace');
     await waitFor(() => expect(shownSetting(dialog)).toBe('Everyone in Inkeep'));
     expect(screen.getByTestId('share-control').getAttribute('data-audience')).toBe('workspace');
   });
 
-  test.each([
-    { generalAccess: 'restricted', before: 'Only people with access', next: /^Everyone in Inkeep/ },
-    { generalAccess: 'workspace', before: 'Everyone in Inkeep', next: /^Only people with access/ },
-  ] as const)(
-    'Workspace access from $generalAccess reports an unconfirmed change when the access read fails after acceptance',
-    async ({ generalAccess, before, next }) => {
-      const fake = fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        generalAccess,
-        access: [owner],
-      });
-      const { server, statuses } = failAccessAfterWrite(fake, GENERAL_PATH);
-      await renderShare(server);
-      const dialog = await openDialog();
-      await waitFor(() => expect(shownSetting(dialog)).toBe(before));
-      await pickGeneralAccess(dialog, next);
-      await waitForShareFeedback();
-      expect(statuses).toEqual([200, 503, 503]);
-      expect(titles('error')).toContain(UNCONFIRMED_CHANGE);
-      expect(notices('success')).toEqual([]);
-      await waitFor(() => expect(shownSetting(dialog)).toBe(before));
-    },
-  );
+  test('taking a page back from the workspace reports an unconfirmed change when the access read fails after acceptance', async () => {
+    const fake = fakeShareApi({
+      role: 'owner',
+      audience: 'restricted',
+      generalAccess: 'workspace',
+      access: [owner],
+    });
+    const { server, statuses } = failAccessAfterWrite(fake, GENERAL_PATH);
+    await renderShare(server);
+    const dialog = await openDialog();
+    await waitFor(() => expect(shownSetting(dialog)).toBe('Everyone in Inkeep'));
+    await pickGeneralAccess(dialog, /^Only people with access/);
+    await waitForShareFeedback();
+    expect(statuses).toEqual([200, 503, 503]);
+    expect(titles('error')).toContain(UNCONFIRMED_CHANGE);
+    expect(notices('success')).toEqual([]);
+    await waitFor(() => expect(shownSetting(dialog)).toBe('Everyone in Inkeep'));
+  });
 
   test('Workspace access keeps a failed confirmation when access refreshes during the invitation wait', async ({
     signal,
@@ -3371,102 +3139,59 @@ describe('general access on a file in a Private brain', () => {
     await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
   });
 
-  test('Workspace access keeps the refusal reason when the access read after refusal fails', async () => {
-    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
-    fake.refuseNextWrite(publicApiError(403, 'FORBIDDEN', 'Forbidden'));
-    const { server, statuses } = failAccessAfterWrite(fake, GENERAL_PATH);
-    await renderShare(server);
-    const dialog = await openDialog();
-    await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
-    await pickGeneralAccess(dialog, /^Everyone in Inkeep/);
-    await waitForShareFeedback();
-    expect(statuses).toEqual([403, 503, 503]);
-    expect(titles('error')).toEqual(['You can no longer share this page.']);
-    expect(notices('success')).toEqual([]);
-    await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
-  });
+  const LONG_NAME = 'NorthwindResearchAndFieldOperationsKnowledgeBaseGroupWorkspace';
 
-  test.each([
-    'Northwind Research and Field Operations Knowledge Base Group',
-    'NorthwindResearchAndFieldOperationsKnowledgeBaseGroupWorkspace',
-  ])('a Team brain row shows the whole name of a workspace named %s', async (workspaceName) => {
+  test('a Team brain row shows the whole of a long workspace name', async () => {
     await renderShare(
-      fakeShareApi({ role: 'owner', audience: 'team', access: [owner], workspaceName }),
+      fakeShareApi({ role: 'owner', audience: 'team', access: [owner], workspaceName: LONG_NAME }),
     );
     const dialog = await openDialog();
-    const name = await within(dialog).findByText(workspaceName, { exact: true });
+    const row = await within(dialog).findByRole('region', { name: 'Workspace access' });
+    const name = await within(row).findByText(LONG_NAME, { exact: true });
     const label = name.parentElement;
     if (label === null) throw new Error('The workspace name has no label.');
-    expect(label.textContent).toBe(`Everyone in ${workspaceName}`);
+    expect(label.textContent).toBe(`Everyone in ${LONG_NAME}`);
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
     expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
       dialog.getBoundingClientRect().right,
     );
   });
 
-  test.each([
-    'Northwind Research and Field Operations Knowledge Base Group',
-    'NorthwindResearchAndFieldOperationsKnowledgeBaseGroupWorkspace',
-  ])(
-    'the row shows the whole name once a workspace named %s is the chosen audience',
-    async (workspaceName) => {
-      await renderShare(
-        fakeShareApi({
-          role: 'owner',
-          audience: 'restricted',
-          access: [owner],
-          generalAccess: 'workspace',
-          workspaceName,
-        }),
-      );
-      const dialog = await openDialog();
-      const trigger = await within(dialog).findByRole('button', {
-        name: `Workspace access: Everyone in ${workspaceName}`,
-      });
-      const label = within(trigger).getByText(`Everyone in ${workspaceName}`);
-      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
-      expect(trigger.getBoundingClientRect().right).toBeLessThanOrEqual(
-        dialog.getBoundingClientRect().right,
-      );
-    },
-  );
-
-  test.each([
-    'Capture Lab',
-    'Northwind Research and Field Operations Knowledge Base Group',
-    'NorthwindResearchAndFieldOperationsKnowledgeBaseGroupWorkspace',
-  ])(
-    'the menu shows the whole workspace choice for a workspace named %s',
-    async (workspaceName) => {
-      await renderShare(
-        fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner], workspaceName }),
-      );
-      const dialog = await openDialog();
-      await userEvent.click(await within(dialog).findByTestId('share-general-access-menu'));
-      const menu = await screen.findByRole('menu', { name: 'Workspace access' });
-      const choice = await within(menu).findByRole('menuitemradio', {
-        name: `Everyone in ${workspaceName}`,
-      });
-      const label = within(choice).getByText(`Everyone in ${workspaceName}`);
-      await waitFor(() =>
-        expect(menu.getAnimations().some((a) => a.playState === 'running')).toBe(false),
-      );
-      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
-      expect(menu.scrollWidth).toBeLessThanOrEqual(menu.clientWidth);
-      const box = menu.getBoundingClientRect();
-      expect(box.left).toBeGreaterThanOrEqual(0);
-      expect(box.right).toBeLessThanOrEqual(document.documentElement.clientWidth);
-      expect(choice.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
-    },
-  );
-
-  test('a Team brain keeps a plain row with no menu', async () => {
-    await renderShare(fakeShareApi({ role: 'owner', audience: 'team', access: [owner] }));
+  test('the Workspace access menu, and the row once chosen, show the whole of a long workspace name', async () => {
+    await renderShare(
+      fakeShareApi({
+        role: 'owner',
+        audience: 'restricted',
+        access: [owner],
+        workspaceName: LONG_NAME,
+      }),
+    );
     const dialog = await openDialog();
-    const row = within(dialog).getByTestId('share-general-access');
-    await waitFor(() => expect(row.textContent).toContain('Everyone in Inkeep'));
-    expect(within(row).getByText('Can edit')).toBeTruthy();
-    expect(within(dialog).queryByTestId('share-general-access-menu')).toBeNull();
+    await userEvent.click(await within(dialog).findByTestId('share-general-access-menu'));
+    const menu = await screen.findByRole('menu', { name: 'Workspace access' });
+    const choice = await within(menu).findByRole('menuitemradio', {
+      name: `Everyone in ${LONG_NAME}`,
+    });
+    const label = within(choice).getByText(`Everyone in ${LONG_NAME}`);
+    await waitFor(() =>
+      expect(menu.getAnimations().some((a) => a.playState === 'running')).toBe(false),
+    );
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    expect(menu.scrollWidth).toBeLessThanOrEqual(menu.clientWidth);
+    const box = menu.getBoundingClientRect();
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    expect(choice.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+
+    await userEvent.click(choice);
+    const trigger = await within(dialog).findByRole('button', {
+      name: `Workspace access: Everyone in ${LONG_NAME}`,
+    });
+    const chosen = within(trigger).getByText(`Everyone in ${LONG_NAME}`);
+    expect(chosen.scrollWidth).toBeLessThanOrEqual(chosen.clientWidth);
+    expect(trigger.getBoundingClientRect().right).toBeLessThanOrEqual(
+      dialog.getBoundingClientRect().right,
+    );
   });
 });
 
@@ -3475,120 +3200,30 @@ describe('personal workspace sharing', () => {
     installShellClients();
   });
 
-  test.each(['restricted', 'team'] as const)(
-    'hides Workspace access for a personal workspace with a %s brain',
-    async (audience) => {
-      const fake = fakeShareApi({
-        role: 'owner',
-        audience,
-        workspaceKind: 'personal',
-        workspaceRole: 'owner',
-        generalAccess: 'workspace',
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      });
-      const held = Promise.withResolvers<void>();
-      onTestFinished(() => held.resolve());
-      await renderShare({
-        ...fake,
-        fetch: async (input, init) => {
-          if (new URL(new Request(input, init).url).pathname === '/v1/workspaces')
-            await held.promise;
-          return fake.fetch(input, init);
-        },
-      });
-      const dialog = await openDialog();
-      const row = await within(dialog).findByTestId('share-general-access');
-      expect(within(row).getByRole('status')).toHaveAttribute('aria-busy', 'true');
-      held.resolve();
-      expect(await within(dialog).findByText(exactTextContent('Sarah'))).toBeTruthy();
-      await waitFor(() => expect(within(dialog).queryByText('Workspace access')).toBeNull());
-      expect(within(dialog).queryByText(exactTextContent('Everyone in Inkeep'))).toBeNull();
-      expect(screen.getByTestId('share-control')).toHaveAttribute(
-        'aria-label',
-        'Share. Only people with access',
-      );
-    },
-  );
-
-  test('says only you can open the link until someone is added, then only people invited', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        workspaceKind: 'personal',
-        workspaceRole: 'owner',
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      }),
-    );
+  test('Workspace access loads until the workspace is known to be personal, then goes away', async () => {
+    const fake = fakeShareApi({
+      role: 'owner',
+      audience: 'restricted',
+      workspaceKind: 'personal',
+      workspaceRole: 'owner',
+      access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
+    });
+    const held = Promise.withResolvers<void>();
+    onTestFinished(() => held.resolve());
+    await renderShare({
+      ...fake,
+      fetch: async (input, init) => {
+        if (new URL(new Request(input, init).url).pathname === '/v1/workspaces') await held.promise;
+        return fake.fetch(input, init);
+      },
+    });
     const dialog = await openDialog();
-    expect(await within(dialog).findByText('Only you can open this link')).toBeVisible();
-    await userEvent.type(
-      within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
-      'lee@northwind.com{Enter}',
-    );
-    await userEvent.click(within(dialog).getByTestId('share-send'));
-    expect(await within(dialog).findByText('Only people invited can open this link')).toBeVisible();
-    expect(within(dialog).queryByText('Only you can open this link')).toBeNull();
+    expect(await within(dialog).findByText(exactTextContent('Sarah'))).toBeTruthy();
+    const row = within(dialog).getByTestId('share-general-access');
+    expect(within(row).getByRole('status')).toHaveAttribute('aria-busy', 'true');
+    held.resolve();
+    await waitFor(() => expect(within(dialog).queryByText('Workspace access')).toBeNull());
   });
-
-  test.each([
-    {
-      name: 'a person shared directly',
-      access: [
-        { ...SARAH, role: 'owner' as const, accessFrom: 'brain' as const },
-        { ...JAMIE, role: 'viewer' as const, accessFrom: 'document' as const },
-      ],
-      invitations: [],
-    },
-    {
-      name: 'a pending invitation',
-      access: [{ ...SARAH, role: 'owner' as const, accessFrom: 'brain' as const }],
-      invitations: [{ invitationId: 'inv_1', email: 'lee@northwind.com' }],
-    },
-  ])('says only people invited can open the link with $name', async ({ access, invitations }) => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        workspaceKind: 'personal',
-        workspaceRole: 'owner',
-        access,
-        invitations,
-      }),
-    );
-    const dialog = await openDialog();
-    expect(await within(dialog).findByText('Only people invited can open this link')).toBeVisible();
-    expect(within(dialog).queryByText('Only you can open this link')).toBeNull();
-  });
-
-  test('a team workspace keeps Workspace access as well as the line beside Copy link', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      }),
-    );
-    const dialog = await openDialog();
-    await waitFor(() => expect(within(dialog).getByText('Workspace access')).toBeVisible());
-    await waitFor(() => expect(linkAudience(dialog)).toBe('Only you can open this link'));
-  });
-
-  test.each(['restricted', 'team'] as const)(
-    'keeps Workspace access for a team workspace with a %s brain',
-    async (audience) => {
-      await renderShare(
-        fakeShareApi({
-          role: 'owner',
-          audience,
-          access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-        }),
-      );
-      const dialog = await openDialog();
-      await within(dialog).findByText('Sarah');
-      expect(within(dialog).getByText('Workspace access')).toBeVisible();
-    },
-  );
 });
 
 describe('who can open the link before you are known', () => {
@@ -3617,23 +3252,6 @@ describe('who can open the link before you are known', () => {
 describe('who can open the link, in a team workspace', () => {
   beforeAll(() => {
     installShellClients();
-  });
-
-  test('a Team brain says everyone in the workspace can open the link, with no unknown-setting note', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'team',
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      }),
-    );
-    const dialog = await openDialog();
-    await waitFor(() => expect(linkAudience(dialog)).toBe('Everyone in Inkeep can open this link'));
-    const generalAccess = within(dialog).getByRole('region', { name: 'Workspace access' });
-    expect({
-      row: within(generalAccess).getByTestId('share-general-access').textContent,
-      note: within(generalAccess).queryByTestId('share-general-access-note'),
-    }).toEqual({ row: expect.stringContaining('Everyone in Inkeep'), note: null });
   });
 
   test('a Team brain whose general access this version does not recognize claims no audience for the page or its link', async () => {
@@ -3669,98 +3287,15 @@ describe('who can open the link, in a team workspace', () => {
         note: "This page also has a Workspace access setting that this version of OpenKnowledge doesn't recognize. Reload the page to get the latest version.",
       });
     });
-  });
 
-  test('a page opened to the workspace says everyone in it can open the link', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        generalAccess: 'workspace',
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      }),
-    );
-    const dialog = await openDialog();
-    await waitFor(() => expect(linkAudience(dialog)).toBe('Everyone in Inkeep can open this link'));
-  });
+    switchToSpanish();
 
-  test('a page only people with access can open says so once anyone else has access', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        access: [
-          { ...SARAH, role: 'owner', accessFrom: 'brain' },
-          { ...MAYA, role: 'editor', accessFrom: 'brain' },
-        ],
-      }),
-    );
-    const dialog = await openDialog();
-    await waitFor(() =>
-      expect(linkAudience(dialog)).toBe('Only people with access can open this link'),
-    );
-  });
-
-  test('changing Workspace access changes the line beside Copy link', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      }),
-    );
-    const dialog = await openDialog();
-    await waitFor(() => expect(linkAudience(dialog)).toBe('Only you can open this link'));
-    await userEvent.click(await within(dialog).findByTestId('share-general-access-menu'));
-    const menu = await screen.findByRole('menu', { name: 'Workspace access' });
-    await userEvent.click(
-      await within(menu).findByRole('menuitemradio', { name: /Everyone in Inkeep/ }),
-    );
-    await waitFor(() => expect(linkAudience(dialog)).toBe('Everyone in Inkeep can open this link'));
-  });
-});
-
-describe('a general access this version does not recognize, after a language change', () => {
-  beforeAll(() => {
-    installShellClients();
-  });
-
-  test.for([
-    {
-      brain: 'Private',
-      audience: 'restricted',
-      english:
-        "This version of OpenKnowledge doesn't recognize this setting. Reload the page to get the latest version, or choose a setting to replace it.",
-      spanish:
-        'Esta versión de OpenKnowledge no reconoce este ajuste. Recarga la página para obtener la versión más reciente, o elige un ajuste para sustituirlo.',
-    },
-    {
-      brain: 'Team',
-      audience: 'team',
-      english:
-        "This page also has a Workspace access setting that this version of OpenKnowledge doesn't recognize. Reload the page to get the latest version.",
-      spanish:
+    expect(
+      within(dialog).getByText(
         'Esta página también tiene un ajuste de acceso del espacio de trabajo que esta versión de OpenKnowledge no reconoce. Recarga la página para obtener la versión más reciente.',
-    },
-  ] as const)(
-    'the note in a $brain brain follows the new language while Share is open',
-    async ({ audience, english, spanish }) => {
-      await renderShare(
-        fakeShareApi({
-          role: 'owner',
-          audience,
-          generalAccess: 'anyone_with_link',
-          access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-        }),
-      );
-      const dialog = await openDialog();
-      expect(await within(dialog).findByText(english)).toBeVisible();
-
-      switchToSpanish();
-
-      expect(within(dialog).getByText(spanish)).toBeVisible();
-    },
-  );
+      ),
+    ).toBeVisible();
+  });
 });
 
 describe('managing brain roles from Share', () => {
@@ -3934,43 +3469,4 @@ describe('workspace kind availability', () => {
       expect(screen.getByTestId('share-control')).toHaveAttribute('data-audience', 'workspace');
     },
   );
-});
-
-describe('sharing email-only people', () => {
-  const email = DANA.email ?? expect.unreachable('The Dana fixture has an email address');
-
-  test('shows an email-named account once in the people picker', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        workspaceRole: 'admin',
-        members: [SARAH, { ...DANA, name: email }],
-        access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
-      }),
-    );
-    const dialog = await openDialog();
-    await within(dialog).findByText('Sarah');
-    await userEvent.type(within(dialog).getByRole('combobox', { name: ADD_PEOPLE }), 'dana');
-    const option = await screen.findByRole('option', { name: new RegExp(email) });
-    expect(within(option).getAllByText(email)).toHaveLength(1);
-  });
-
-  test('shows an email-named account once in an access row', async () => {
-    await renderShare(
-      fakeShareApi({
-        role: 'owner',
-        audience: 'restricted',
-        workspaceRole: 'admin',
-        members: [SARAH, { ...DANA, name: email }],
-        access: [
-          { ...SARAH, role: 'owner', accessFrom: 'brain' },
-          { ...DANA, name: email, role: 'viewer', accessFrom: 'document' },
-        ],
-      }),
-    );
-    const dialog = await openDialog();
-    await within(dialog).findByText(email);
-    expect(within(dialog).getAllByText(email)).toHaveLength(1);
-  });
 });

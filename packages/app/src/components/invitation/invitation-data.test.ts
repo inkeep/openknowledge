@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   createPublicApiClient,
   type PublicApiClient,
@@ -5,7 +6,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
-import { type InvitationView, loadInvitation } from './invitation-data';
+import { declineInvitation, type InvitationView, loadInvitation } from './invitation-data';
 
 const { endAccountSession } = vi.hoisted(() => ({ endAccountSession: vi.fn() }));
 
@@ -31,6 +32,8 @@ const STATUS = {
 } as const;
 
 type Code = keyof typeof STATUS;
+
+const isCode = (read: unknown): read is Code => typeof read === 'string' && read in STATUS;
 
 async function refused(code: Code): Promise<never> {
   const failing = createPublicApiClient({
@@ -138,7 +141,7 @@ const FILE_DETAIL: Extract<DetailAnswer, { kind: 'document' }> = {
   createdAt: PAST,
   expiresAt: FUTURE,
   documentTitle: 'Plan',
-  path: 'Plan.md',
+  path: storedDocumentPath('Plan.md'),
   acceptedByYou: false,
 };
 
@@ -162,7 +165,7 @@ function client(reads: {
   const answer =
     <T>(read: Read<T>) =>
     async (): Promise<T> =>
-      typeof read === 'string' ? refused(read) : read;
+      isCode(read) ? refused(read) : read;
   return {
     invitations: { get: answer(reads.preview) },
     me: { get: answer(reads.me), invitations: { get: answer(reads.get) } },
@@ -425,5 +428,28 @@ describe('loadInvitation', () => {
       });
       expect(endAccountSession).toHaveBeenCalledTimes(me === 'UNAUTHORIZED' ? 1 : 0);
     }
+  });
+});
+
+describe('where a person lands after declining', () => {
+  const none = { items: [], nextCursor: null };
+  const one = { items: [{ workspaceStanding: 'guest' }], nextCursor: null };
+
+  test.each([
+    ['with a workspace', { workspaces: one }, '/'],
+    ['with a brain shared with them', { brains: one }, '/'],
+    ['with a page shared with them', { pages: one }, '/'],
+    ['with pages shared further down the list', { pages: { ...none, nextCursor: 'older' } }, '/'],
+    ['with nothing', {}, '/setup?notice=invitation-declined'],
+  ])('%s', async (_case, has: { workspaces?: object; brains?: object; pages?: object }, href) => {
+    const api = {
+      me: {
+        invitations: { decline: async () => detail({ status: 'declined' }) },
+        sharedDocuments: { list: async () => has.pages ?? none },
+      },
+      workspaces: { list: async () => has.workspaces ?? none },
+      brains: { list: async () => has.brains ?? none },
+    } as unknown as PublicApiClient;
+    expect(await declineInvitation(api, ID)).toEqual({ ok: true, href });
   });
 });

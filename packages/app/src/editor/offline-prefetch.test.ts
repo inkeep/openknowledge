@@ -1,4 +1,5 @@
 import { publicApiScopeEnded } from '@inkeep/openknowledge-core/public-api';
+import { DocumentListEntrySchema } from '@inkeep/openknowledge-core/schemas/api';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { symlinkRow } from '@/lib/brain-listing.test-helper';
 import { switchBrainScope } from '@/lib/brain-scope';
@@ -761,19 +762,25 @@ test('a brain download never fetches a card-only file and drops one saved earlie
 });
 
 test('a link in the listing is prefetched as neither a page nor an asset', () => {
-  const listing = [
+  const listing = DocumentListEntrySchema.array().parse([
     {
       kind: 'document',
+      path: 'docs/a.md',
       documentPath: 'docs/a',
       docExt: '.md',
       modified: '2026-06-24T00:00:00.000Z',
       isSymlink: false,
       targetPath: null,
     },
-    storedRow('docs/notes.txt', 'text', 2_000),
+    {
+      ...storedRow('docs/notes.txt', 'text', 2_000),
+      sha256: 'a'.repeat(64),
+      assetExt: 'txt',
+      referencedBy: [],
+    },
     symlinkRow('notes', 'docs'),
     symlinkRow('notes.txt', 'docs/notes.txt'),
-  ] as const;
+  ]);
 
   expect(offlinePagesOfListing(listing).map((page) => page.documentPath)).toEqual(['docs/a']);
   expect(offlineAssetsOfListing(listing, 'cloud').map((asset) => asset.path)).toEqual([

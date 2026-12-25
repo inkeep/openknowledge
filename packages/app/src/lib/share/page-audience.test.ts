@@ -26,7 +26,9 @@ const invite: PendingFileInvitation = {
   email: 'lee@northwind.com',
   role: 'viewer',
   status: 'pending',
+  invitedBy: { id: 'usr_sarah', name: 'Sarah', image: null, email: 'sarah@example.test' },
   createdAt: '2026-10-30T00:00:00.000Z',
+  updatedAt: '2026-10-30T00:00:00.000Z',
   expiresAt: '2026-11-13T00:00:00.000Z',
 };
 
@@ -47,10 +49,20 @@ const known: PageAudienceInputs = {
 
 describe('who the Share button says can open the page', () => {
   test.each<[string, Partial<PageAudienceInputs>, ReturnType<typeof pageAudience>['audience']]>([
-    ['a Team brain', { access: { ...restricted, audience: 'team' } }, 'workspace'],
     [
-      'a file opened to the workspace',
-      { access: { ...restricted, generalAccess: 'workspace' } },
+      'a Team brain, even with people added and invited',
+      {
+        access: { ...restricted, audience: 'team', people: [inherited, added] },
+        invitations: [invite],
+      },
+      'workspace',
+    ],
+    [
+      'a file opened to the workspace, even with people added and invited',
+      {
+        access: { ...restricted, generalAccess: 'workspace', people: [inherited, added] },
+        invitations: [invite],
+      },
       'workspace',
     ],
     ['a file only brain people can open', {}, 'project'],

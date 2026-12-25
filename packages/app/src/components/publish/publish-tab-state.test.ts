@@ -63,6 +63,7 @@ describe('the Publish tab actions on a live page', () => {
     ['building', { primary: { kind: 'publishing', mode: 'changes' }, unpublish: 'blocked' }],
     ['preparing', { primary: { kind: 'publishing', mode: 'changes' }, unpublish: 'blocked' }],
     ['failed, retry', { primary: { kind: 'retry', mode: 'changes' }, unpublish: 'available' }],
+    ['failed, reload', { primary: { kind: 'reload', mode: 'changes' }, unpublish: 'available' }],
     ['failed, no retry', { primary: NONE, unpublish: 'available' }],
     ['unconfirmed', { primary: NONE, unpublish: 'available' }],
     ['live', { primary: NONE, unpublish: 'available' }],

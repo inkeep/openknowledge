@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { DocPanelToggle } from '@/components/DocPanelToggle';
 import { TimelineDiffPane } from '@/components/TimelineDiffPane';
 import { TimelineContent } from '@/components/TimelinePanel';
@@ -23,6 +23,7 @@ import { publishListedDocuments } from '@/test-utils/listed-documents.test-helpe
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 let rollback: RollbackHarness;
+let documentPath: string;
 
 vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
@@ -49,7 +50,7 @@ function Timeline() {
           Comments
         </Button>
         {tab === 'timeline' ? (
-          <TimelineContent documentPath="notes.md" onScreen={!collapsed} />
+          <TimelineContent documentPath={documentPath} onScreen={!collapsed} />
         ) : null}
       </div>
       <div className="relative h-64">
@@ -74,10 +75,22 @@ async function openDiff(index: number) {
   return screen.findByTestId('timeline-diff-restore');
 }
 
+async function confirmationOf(restore: HTMLElement): Promise<HTMLElement> {
+  await userEvent.click(restore);
+  return within(await screen.findByRole('dialog')).getByTestId('timeline-diff-restore-confirm');
+}
+
+function panelToggle(): HTMLElement {
+  const toggle = document.querySelector<HTMLElement>('[data-doc-panel-toggle]');
+  if (toggle === null) throw new Error('the panel toggle is missing');
+  return toggle;
+}
+
 beforeEach(() => {
   rollback = createRollbackHarness();
+  documentPath = `notes-${crypto.randomUUID()}.md`;
   vi.stubGlobal('fetch', rollback.answer);
-  publishListedDocuments(['notes.md']);
+  publishListedDocuments([documentPath]);
 });
 
 afterEach(() => {
@@ -98,7 +111,7 @@ describe('page Timeline restore controls for each brain role', () => {
     async ({ role, restores }) => {
       setBrowserBrainId('11111111-2222-4333-8444-555555555555');
       bindBrowserBrainPrincipal(brainPrincipalFor(role));
-      publishListedDocuments(['notes.md']);
+      publishListedDocuments([documentPath]);
       renderTimeline();
       const rows = await screen.findAllByTestId('timeline-entry-open');
       expect(screen.queryAllByRole('button', { name: 'Restore to this point' })).toHaveLength(
@@ -114,16 +127,12 @@ describe('page Timeline restore controls for each brain role', () => {
 });
 
 describe('page Timeline diff restore', () => {
-  test.each([
-    {
-      dismissal: 'Cancel',
-      dismiss: () => userEvent.click(screen.getByTestId('timeline-diff-restore-cancel')),
-    },
-    { dismissal: 'Escape', dismiss: () => userEvent.keyboard('{Escape}') },
-  ])(
-    '$dismissal in the confirmation restores nothing and keeps the diff open, and confirming after it restores the version on screen',
-    async ({ dismiss }) => {
-      const restore = await openDiff(1);
+  test('Cancel and Escape in the confirmation restore nothing and keep the diff open, and confirming after them restores the version on screen', async () => {
+    const restore = await openDiff(1);
+    for (const dismiss of [
+      () => userEvent.click(screen.getByTestId('timeline-diff-restore-cancel')),
+      () => userEvent.keyboard('{Escape}'),
+    ]) {
       await userEvent.click(restore);
       await screen.findByRole('dialog');
 
@@ -132,17 +141,15 @@ describe('page Timeline diff restore', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(screen.getByTestId('timeline-diff-pane')).toBeTruthy();
       expect(rollback.requests()).toBe(0);
+    }
 
-      await userEvent.click(restore);
-      await userEvent.click(await screen.findByTestId('timeline-diff-restore-confirm'));
+    await userEvent.click(restore);
+    await userEvent.click(await screen.findByTestId('timeline-diff-restore-confirm'));
 
-      await waitFor(() =>
-        expect(rollback.restored()).toEqual([
-          { documentPath: 'notes.md', version: 'b'.repeat(40) },
-        ]),
-      );
-    },
-  );
+    await waitFor(() =>
+      expect(rollback.restored()).toEqual([{ documentPath, version: 'b'.repeat(40) }]),
+    );
+  });
 
   test('a restore answered after its diff was closed leaves the diff the person opened next alone', async () => {
     await userEvent.click(await openDiff(0));
@@ -162,26 +169,25 @@ describe('page Timeline diff restore', () => {
 });
 
 describe('page Timeline diff restore keyboard focus', () => {
-  for (const index of [0, 1]) {
-    test(`the ${index === 0 ? 'direct' : 'confirmed'} restore retains focus, ignores duplicates and permits retry`, async () => {
+  test.for([
+    { restores: 'the latest version, sent at once', index: 0 },
+    { restores: 'an earlier version, confirmed first', index: 1 },
+  ])(
+    'restoring $restores, retains focus while it is sent, ignores duplicates and permits retry',
+    async ({ index }) => {
       const restore = await openDiff(index);
-      let confirm = restore;
-      if (index === 1) {
-        await userEvent.click(restore);
-        confirm = within(await screen.findByRole('dialog')).getByTestId(
-          'timeline-diff-restore-confirm',
-        );
-      }
-      confirm.focus();
+      const sender = index === 0 ? restore : await confirmationOf(restore);
+      sender.focus();
       await userEvent.keyboard('{Enter}');
       await waitFor(() => expect(rollback.requests()).toBe(1));
-      expect(document.activeElement).toBe(confirm);
+      expect(document.activeElement).toBe(sender);
       await userEvent.keyboard('{Enter} ');
       expect(rollback.requests()).toBe(1);
 
       rollback.resolve(restoreRefusal('document-not-open'));
-      await waitFor(() => expect(confirm.querySelector('[role="status"]')).toBeNull());
-      expect(document.activeElement).toBe(confirm);
+      await waitFor(() => expect(sender.querySelector('[role="status"]')).toBeNull());
+      expect(sender.closest('[data-closed]')).toBeNull();
+      expect(document.activeElement).toBe(sender);
       rollback.rearm();
       await userEvent.keyboard('{Enter}');
       await waitFor(() => expect(rollback.requests()).toBe(2));
@@ -190,56 +196,40 @@ describe('page Timeline diff restore keyboard focus', () => {
       await waitFor(() =>
         expect(document.activeElement).toBe(screen.getAllByTestId('timeline-entry-open')[index]),
       );
-    });
+    },
+  );
 
-    test(`the ${index === 0 ? 'direct' : 'confirmed'} restore with the panel hidden lands on the panel toggle`, async () => {
-      const restore = await openDiff(index);
-      const toggle = document.querySelector<HTMLElement>('[data-doc-panel-toggle]');
-      if (toggle === null) throw new Error('the panel toggle is missing');
-      await userEvent.click(toggle);
-      expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      expect(screen.getAllByTestId('timeline-entry-open')[index].closest('[inert]')).not.toBeNull();
-      let confirm = restore;
-      if (index === 1) {
-        await userEvent.click(restore);
-        confirm = within(await screen.findByRole('dialog')).getByTestId(
-          'timeline-diff-restore-confirm',
-        );
-      }
-      confirm.focus();
-      await userEvent.keyboard('{Enter}');
-      await waitFor(() => expect(rollback.requests()).toBe(1));
-      rollback.resolve(Response.json({ success: true }));
+  test('a confirmed restore with the panel hidden lands on the panel toggle', async () => {
+    const restore = await openDiff(1);
+    const toggle = panelToggle();
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getAllByTestId('timeline-entry-open')[1].closest('[inert]')).not.toBeNull();
+    const confirm = await confirmationOf(restore);
+    confirm.focus();
 
-      await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
-      await waitFor(() => expect(document.activeElement).toBe(toggle));
-    });
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(rollback.requests()).toBe(1));
+    rollback.resolve(Response.json({ success: true }));
 
-    test(`the ${index === 0 ? 'direct' : 'confirmed'} restore after switching to another panel tab lands on the panel toggle`, async () => {
-      const restore = await openDiff(index);
-      const toggle = document.querySelector<HTMLElement>('[data-doc-panel-toggle]');
-      if (toggle === null) throw new Error('the panel toggle is missing');
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      screen.getByRole('button', { name: 'Comments' }).click();
-      await waitFor(() => expect(screen.queryByTestId('timeline-entry-open')).toBeNull());
-      expect(screen.getByTestId('timeline-diff-pane')).toBeTruthy();
-      expect(document.activeElement).toBe(document.body);
-      let confirm = restore;
-      if (index === 1) {
-        await userEvent.click(restore);
-        confirm = within(await screen.findByRole('dialog')).getByTestId(
-          'timeline-diff-restore-confirm',
-        );
-      }
-      confirm.focus();
-      await userEvent.keyboard('{Enter}');
-      await waitFor(() => expect(rollback.requests()).toBe(1));
-      rollback.resolve(Response.json({ success: true }));
+    await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+  });
 
-      await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
-      await waitFor(() => expect(document.activeElement).toBe(toggle));
-    });
-  }
+  test('a restore sent at once after switching to another panel tab lands on the panel toggle', async () => {
+    const restore = await openDiff(0);
+    screen.getByRole('button', { name: 'Comments' }).click();
+    await waitFor(() => expect(screen.queryByTestId('timeline-entry-open')).toBeNull());
+    expect(screen.getByTestId('timeline-diff-pane')).toBeTruthy();
+    restore.focus();
+
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(rollback.requests()).toBe(1));
+    rollback.resolve(Response.json({ success: true }));
+
+    await waitFor(() => expect(screen.queryByTestId('timeline-diff-pane')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(panelToggle()));
+  });
 
   test('a row Restore success that closes another row’s diff keeps focus on that Restore', async () => {
     renderTimeline();
@@ -285,5 +275,54 @@ describe('page Timeline diff restore keyboard focus', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByTestId('timeline-diff-close')),
     );
+  });
+});
+
+describe('page Timeline row restore keyboard focus', () => {
+  test('a confirmed restore retains focus while it is sent, ignores duplicates, permits retry and ends on the row’s Restore', async () => {
+    renderTimeline();
+    const [, restore] = await screen.findAllByTestId('timeline-entry-restore');
+    await userEvent.click(restore);
+    const confirm = await screen.findByTestId('timeline-entry-restore-confirm');
+    confirm.focus();
+
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(rollback.requests()).toBe(1));
+    expect(document.activeElement).toBe(confirm);
+    await userEvent.keyboard('{Enter} ');
+    expect(rollback.requests()).toBe(1);
+
+    rollback.resolve(restoreRefusal('document-not-open'));
+    await waitFor(() => expect(confirm.querySelector('[role="status"]')).toBeNull());
+    expect(confirm.closest('[data-closed]')).toBeNull();
+    expect(document.activeElement).toBe(confirm);
+
+    rollback.rearm();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(rollback.requests()).toBe(2));
+    rollback.resolve(Response.json({ success: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(restore));
+  });
+
+  test('a latest version sent at once retains focus, and pressing or clicking its Restore again sends nothing and opens no diff', async () => {
+    renderTimeline();
+    const [restore] = await screen.findAllByTestId('timeline-entry-restore');
+    restore.focus();
+
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(rollback.requests()).toBe(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(restore);
+    await userEvent.keyboard('{Enter} ');
+    await page.getByTestId('timeline-entry-restore').first().click({ force: true });
+
+    expect(rollback.requests()).toBe(1);
+    expect(getTimelineDiffSnapshot()).toBeNull();
+    expect(document.activeElement).toBe(restore);
+
+    rollback.resolve(Response.json({ success: true }));
+    await waitFor(() => expect(restore.querySelector('[role="status"]')).toBeNull());
+    expect(document.activeElement).toBe(restore);
   });
 });

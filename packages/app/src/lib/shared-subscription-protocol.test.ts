@@ -1,5 +1,9 @@
 import { rmSync } from 'node:fs';
-import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
+import {
+  HocuspocusProvider,
+  HocuspocusProviderWebsocket,
+  type onAuthenticationFailedParameters,
+} from '@hocuspocus/provider';
 import * as decoding from 'lib0/decoding';
 import { afterEach, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
@@ -216,7 +220,7 @@ test('repeated explicit retries cannot amplify a retired unresolved load', async
   for (let retry = 0; retry < 12; retry += 1) {
     const attempt = rig.provider(name);
     let reason = '';
-    attempt.on('authenticationFailed', (event) => {
+    attempt.on('authenticationFailed', (event: onAuthenticationFailedParameters) => {
       reason = event.reason;
     });
     await expect.poll(() => reason).toBe('temporarily-unavailable');
@@ -262,7 +266,8 @@ test('a late token cannot authenticate a replacement attachment', async () => {
   if (!socket) throw new Error('expected an open shared socket');
   const sentTypes: number[] = [];
   const send = socket.send.bind(socket);
-  socket.send = (data: Uint8Array) => {
+  socket.send = (data) => {
+    if (!(data instanceof Uint8Array)) throw new Error('expected a binary frame');
     const decoder = decoding.createDecoder(new Uint8Array(data));
     decoding.readVarString(decoder);
     sentTypes.push(decoding.readVarUint(decoder));
@@ -371,7 +376,7 @@ test('a partially initialized failed load remains quarantined until observer cle
   let cleaning = false;
   let destroyed = false;
   rig.server.hocuspocus.configuration.extensions.unshift({
-    onLoadDocument({ documentName, document }) {
+    async onLoadDocument({ documentName, document }) {
       if (documentName !== name) return;
       loads += 1;
       if (loads !== 1) return;
@@ -391,7 +396,7 @@ test('a partially initialized failed load remains quarantined until observer cle
   failed.detach();
   const retry = rig.provider(name);
   let reason = '';
-  retry.on('authenticationFailed', (event) => {
+  retry.on('authenticationFailed', (event: onAuthenticationFailedParameters) => {
     reason = event.reason;
   });
   await expect.poll(() => reason).toBe('temporarily-unavailable');
@@ -420,7 +425,7 @@ test('the readiness deadline cancels only its held attachment and Retry uses a f
   const gate = Promise.withResolvers<void>();
   let entered = false;
   let settled = false;
-  server.hocuspocus.configuration.extensions.unshift({
+  server.hocuspocus.configuration.extensions.push({
     async onAuthenticate({ documentName }) {
       if (documentName === name) {
         entered = true;
@@ -445,7 +450,14 @@ test('the readiness deadline cancels only its held attachment and Retry uses a f
   expect(peer.isSynced).toBe(true);
   gate.resolve();
   await expect.poll(() => settled).toBe(true);
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  server.hocuspocus.documents
+    .get(peer.configuration.name)
+    ?.getText('source')
+    .insert(0, 'sent after the late answer');
+  await expect
+    .poll(() => peer.document.getText('source').toString())
+    .toBe('sent after the late answer');
+  expect(held.isAuthenticated).toBe(false);
   session.attach(held);
   await expect.poll(() => held.isSynced).toBe(true);
   expect(held.effectiveName).not.toBe(retiredKey);
@@ -470,13 +482,13 @@ test('failed partial observer cleanup preserves quarantine and reports the error
   let loads = 0;
   const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
   rig.server.hocuspocus.configuration.extensions.unshift({
-    onLoadDocument({ documentName }) {
+    async onLoadDocument({ documentName }) {
       if (documentName === name) {
         loads += 1;
         throw new Error('partial load');
       }
     },
-    beforeUnloadDocument({ documentName }) {
+    async beforeUnloadDocument({ documentName }) {
       if (documentName === name) throw new Error('observer cleanup failed');
     },
   });
@@ -486,7 +498,7 @@ test('failed partial observer cleanup preserves quarantine and reports the error
     failed.detach();
     const retry = rig.provider(name);
     let reason = '';
-    retry.on('authenticationFailed', (event) => {
+    retry.on('authenticationFailed', (event: onAuthenticationFailedParameters) => {
       reason = event.reason;
     });
     await expect.poll(() => reason).toBe('temporarily-unavailable');
@@ -524,7 +536,7 @@ test('permission denial and document deletion leave the healthy shared peer live
   });
   const denied = rig.provider(deniedPath);
   let reason = '';
-  denied.on('authenticationFailed', (event) => {
+  denied.on('authenticationFailed', (event: onAuthenticationFailedParameters) => {
     reason = event.reason;
   });
   await expect.poll(() => reason).toBe('permission-denied');
@@ -583,7 +595,7 @@ test('a session retries a retired load without interrupting its healthy peer', a
     name: `retry-peer-${crypto.randomUUID()}.md`,
   });
   providers.push(held, peer);
-  held.on('authenticationFailed', ({ reason }) => {
+  held.on('authenticationFailed', ({ reason }: onAuthenticationFailedParameters) => {
     if (reason === 'temporarily-unavailable') rejections += 1;
   });
   try {

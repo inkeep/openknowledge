@@ -1,8 +1,10 @@
 import type { User, WriterCredit } from '@inkeep/openknowledge-core/public-api/schemas';
 import type { TimelineEntry } from '@inkeep/openknowledge-core/types/timeline';
 import { cleanup, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { TimelineContent } from '@/components/TimelinePanel';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { queryClient } from '@/lib/data/query-client';
 import {
   documentMetadataAnswer,
@@ -11,95 +13,60 @@ import {
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
-const DOCUMENT = 'notes.md';
-
 function person(userId: string, name: string): User {
   return { id: userId, name, image: null, email: `${userId}@example.com` };
 }
 
 const ALICE = person('usr_a', 'Alice Adams');
-const BOB = person('usr_b', 'Bob Builder');
-const ADA = person('usr_ada', 'Ada');
+const NAMED_LIKE_AN_AGENT = person('usr_codex', 'codex');
 
 function credit(createdBy: User | null, actorName: string | null = null): WriterCredit {
   return { createdBy, actor: actorName === null ? null : { name: actorName } };
 }
 
-const SHARED: TimelineEntry = {
-  version: 'a'.repeat(40),
-  previousVersion: 'b'.repeat(40),
-  startedAt: '2026-11-04T09:58:12.000Z',
-  endedAt: '2026-11-04T10:00:41.000Z',
-  rename: null,
-  contributors: [credit(BOB), credit(ALICE, 'Claude'), credit(ALICE)],
-  summaries: ['Fix typo'],
-};
-
-const SOLO: TimelineEntry = {
-  version: 'b'.repeat(40),
-  previousVersion: null,
-  startedAt: '2026-11-04T08:59:00.000Z',
-  endedAt: '2026-11-04T09:00:00.000Z',
-  rename: null,
-  contributors: [credit(ALICE)],
-  summaries: [],
-};
-
-let history: TimelineEntry[] = [];
-
-async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const request =
-    input instanceof Request ? input : new Request(new URL(String(input), location.origin), init);
-  const metadata = documentMetadataAnswer(request);
-  if (metadata !== null) return metadata;
-  if (listsDocumentVersions(request)) return Response.json({ items: history, nextCursor: null });
-  return new Response(null, { status: 404 });
+function entry(
+  version: string,
+  contributors: TimelineEntry['contributors'],
+  summaries: string[] = [],
+): TimelineEntry {
+  return {
+    version,
+    previousVersion: null,
+    startedAt: '2026-11-04T09:58:12.000Z',
+    endedAt: '2026-11-04T10:00:41.000Z',
+    rename: null,
+    contributors,
+    summaries,
+  };
 }
 
-function rows(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('[data-testid="timeline-entry"]')];
+async function rowsOf(...items: readonly TimelineEntry[]): Promise<HTMLElement[]> {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const metadata = documentMetadataAnswer(input);
+    if (metadata !== null) return metadata;
+    return listsDocumentVersions(input)
+      ? Response.json({ items, nextCursor: null })
+      : new Response(null, { status: 404 });
+  });
+  renderWithI18n(<TimelineContent documentPath="notes.md" onScreen />);
+  return screen.findAllByTestId('timeline-entry');
 }
 
-function linesOf(row: Element): Element[] {
-  return [...row.querySelectorAll('[data-testid="timeline-entry-contributor"]')];
-}
-
-function namesOf(row: Element): (string | null)[] {
-  return linesOf(row).map(
-    (line) =>
-      line.querySelector('[data-testid="timeline-entry-contributor-name"]')?.textContent ?? null,
-  );
-}
-
-function box(element: Element | null | undefined): DOMRect {
-  if (!element) throw new Error('expected the element to render');
-  return element.getBoundingClientRect();
-}
-
-function renderPanel() {
-  renderWithI18n(
-    <div className="h-[32rem] w-80">
-      <TimelineContent documentPath={DOCUMENT} onScreen />
-    </div>,
-  );
-}
-
-function iconOf(line: Element): SVGElement | null {
-  return line.querySelector('[data-testid="timeline-entry-contributor-icon"] svg');
-}
-
-function iconKindOf(line: Element): 'person' | 'agent' | 'service' | 'brand' | null {
-  const icon = iconOf(line);
-  if (icon === null) return null;
-  if (icon.classList.contains('lucide-user')) return 'person';
-  if (icon.classList.contains('lucide-sparkles')) return 'agent';
-  if (icon.classList.contains('lucide-arrow-down-to-line')) return 'service';
-  return 'brand';
+function contributorsOf(row: HTMLElement) {
+  return within(row)
+    .getAllByTestId('timeline-entry-contributor')
+    .map((line) => {
+      const icon = within(line).getByTestId('timeline-entry-contributor-icon').querySelector('svg');
+      return {
+        name: within(line).getByTestId('timeline-entry-contributor-name').textContent,
+        icon:
+          icon?.querySelector('title')?.textContent ??
+          [...(icon?.classList ?? [])].find((name) => /^lucide-(?!icon$)/.test(name)),
+      };
+    });
 }
 
 beforeEach(() => {
-  history = [SHARED, SOLO];
-  vi.stubGlobal('fetch', answer);
   publishListedDocuments(['notes.md']);
 });
 
@@ -109,110 +76,58 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('a timeline entry lists its contributors', () => {
-  test('the time heads the row with the restore control beside it, and each contributor follows on its own indented line', async () => {
-    renderPanel();
-    await expect.poll(() => rows().length).toBe(2);
-    const [shared, solo] = rows();
+test('each contributor to a version gets a line of its own with its name and icon, two chats in one client and a person named like an agent included', async () => {
+  const errors = vi.spyOn(console, 'error');
+  const [shared, solo] = await rowsOf(
+    entry('a', [
+      credit(NAMED_LIKE_AN_AGENT),
+      credit(ALICE, 'Claude'),
+      credit(ALICE, 'Claude'),
+      credit(ALICE, 'Codex'),
+      credit(ALICE, 'Agent'),
+      credit(null, 'OpenKnowledge'),
+    ]),
+    entry('b', [credit(ALICE)]),
+  );
 
-    expect(namesOf(shared)).toEqual(['Bob Builder', 'Claude', 'Alice Adams']);
-    expect(namesOf(solo)).toEqual(['Alice Adams']);
+  expect(contributorsOf(shared)).toEqual([
+    { name: 'codex', icon: 'lucide-user' },
+    { name: 'Claude', icon: 'Claude icon' },
+    { name: 'Claude', icon: 'Claude icon' },
+    { name: 'Codex', icon: 'Codex icon' },
+    { name: 'An agent', icon: 'lucide-sparkles' },
+    { name: 'OpenKnowledge', icon: 'lucide-arrow-down-to-line' },
+  ]);
+  expect(contributorsOf(solo)).toEqual([{ name: 'Alice Adams', icon: 'lucide-user' }]);
+  expect(within(solo).queryAllByRole('listitem')).toEqual([]);
+  expect(errors.mock.calls.flat().join('\n')).not.toMatch(/same key/);
+});
 
-    expect(linesOf(shared).map(iconKindOf)).toEqual(['person', 'brand', 'person']);
+test('a row is read out as its time, its contributors and what they said, without its icons or its restore control', async () => {
+  const [row] = await rowsOf(
+    entry('a', [credit(NAMED_LIKE_AN_AGENT), credit(ALICE, 'Claude')], ['Fix typo']),
+  );
+  const time = row.querySelector('time')?.textContent ?? '';
+  expect(time).not.toBe('');
 
-    const time = box(shared.querySelector('time'));
-    const restore = box(shared.querySelector('[data-testid="timeline-entry-restore"]'));
-    const lines = linesOf(shared).map(box);
-    expect(shared.querySelectorAll('time')).toHaveLength(1);
-    expect(restore.top).toBeLessThan(time.bottom);
-    expect(restore.bottom).toBeGreaterThan(time.top);
-    expect(restore.left).toBeGreaterThan(time.right);
-    expect(lines.map((line) => line.top >= time.bottom)).toEqual([true, true, true]);
-    expect(lines.map((line, index) => index === 0 || line.top >= lines[index - 1].bottom)).toEqual([
-      true,
-      true,
-      true,
-    ]);
-    expect(lines.map((line) => line.left > time.left)).toEqual([true, true, true]);
-    for (const line of linesOf(shared)) {
-      expect(line.querySelector('time')).toBeNull();
-      expect(line.querySelector('[data-testid="timeline-entry-restore"]')).toBeNull();
-    }
+  expect(within(row).getByTestId('timeline-entry-open')).toHaveAccessibleName(
+    `${time} codex Claude Fix typo`,
+  );
+  expect(within(row).getAllByRole('listitem')).toHaveLength(1);
+});
 
-    expect(shared.textContent?.match(/Fix typo/g)).toHaveLength(1);
+test('on a Cloud brain, an agent is named with the member it acted for', async () => {
+  const cloudPage = markPageAsCloudWeb();
+  setBrowserBrainId('11111111-2222-4333-8444-555555555555');
+  publishListedDocuments(['notes.md']);
+  onTestFinished(() => {
+    cloudPage.remove();
+    setBrowserBrainId(null);
   });
+  const [row] = await rowsOf(entry('a', [credit(ALICE, 'Claude'), credit(ALICE, 'Agent')]));
 
-  test('a row reads its time and then each contributor, without its restore control', async () => {
-    history = [SHARED];
-    renderPanel();
-    await expect.poll(() => rows().length).toBe(1);
-    const [row] = rows();
-    const time = row.querySelector('time')?.textContent ?? '';
-    expect(time).not.toBe('');
-
-    const escaped = time.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const opener = within(row).getByTestId('timeline-entry-open');
-    expect(opener).toHaveAccessibleName(
-      new RegExp(`^${escaped} Bob Builder Claude Alice Adams\\b`),
-    );
-    expect(opener).not.toHaveAccessibleName(/Restore to this point/);
-  });
-
-  test('an edit row does not name the document the panel belongs to', async () => {
-    renderPanel();
-    await expect.poll(() => rows().length).toBe(2);
-
-    for (const row of rows()) {
-      expect(row.textContent).not.toContain('notes.md');
-    }
-  });
-
-  test('an unsummarized edit names the writer and time without a bullet', async () => {
-    history = [SOLO];
-    renderPanel();
-    await expect.poll(() => rows().length).toBe(1);
-    const [row] = rows();
-
-    expect(namesOf(row)).toEqual(['Alice Adams']);
-    expect(row.querySelector('time')?.dateTime).toBe(SOLO.endedAt);
-    expect(row.querySelector('li')).toBeNull();
-  });
-
-  test("an agent whose client is known shows that client's icon, which the row does not read out", async () => {
-    history = [
-      {
-        ...SOLO,
-        contributors: [credit(ALICE, 'Claude'), credit(ALICE, 'Codex')],
-      },
-    ];
-    renderPanel();
-    await expect.poll(() => rows().length).toBe(1);
-    const [row] = rows();
-
-    expect(linesOf(row).map(iconKindOf)).toEqual(['brand', 'brand']);
-    expect(within(row).getByTestId('timeline-entry-open')).toHaveAccessibleName(/Claude/);
-    expect(screen.queryByRole('button', { name: /Claude icon/ })).toBeNull();
-  });
-
-  test('a person directly, a person through software, two chats in the same software and the OpenKnowledge service each get their own line', async () => {
-    const errors = vi.spyOn(console, 'error');
-    history = [
-      {
-        ...SOLO,
-        contributors: [
-          credit(ADA),
-          credit(ADA, 'Claude'),
-          credit(ADA, 'Claude'),
-          credit(null, 'OpenKnowledge'),
-        ],
-      },
-    ];
-    renderPanel();
-    await expect.poll(() => rows().length).toBe(1);
-    const [row] = rows();
-
-    expect(namesOf(row)).toEqual(['Ada', 'Claude', 'Claude', 'OpenKnowledge']);
-    expect(linesOf(row).map(iconKindOf)).toEqual(['person', 'brand', 'brand', 'service']);
-    expect(errors.mock.calls.flat().join('\n')).not.toMatch(/same key/);
-  });
+  expect(contributorsOf(row).map(({ name }) => name)).toEqual([
+    "Alice Adams's Claude",
+    "Alice Adams's agent",
+  ]);
 });

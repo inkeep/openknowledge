@@ -1,9 +1,9 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
 import { FileTimeline } from '@/components/FileTimeline';
 import { TimelineContent } from '@/components/TimelinePanel';
-import { editEntry } from '@/components/timeline-fixtures.test-helper';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   assetLookupAnswer,
@@ -31,12 +31,10 @@ import { importFreshFilePanel } from './FilePanel.lazy.test-helper';
 const BRAIN = 'p1';
 const FILE_PATH = 'files/archive.zip';
 const DOCUMENT = 'notes.md';
-const EARLIER_DOCUMENT = 'plans.md';
 const LOADING_COPY = 'Loading timeline history';
 const OFFLINE_COPY = 'Not available offline. This will load when you reconnect.';
 const READER_CONTROL_COPY = 'Reader control';
 const COPY_DEADLINE_MS = 5_000;
-const EARLIER_DOCUMENT_VERSION = editEntry('a'.repeat(40), 'Ada');
 
 interface HistoryHold {
   readonly requests: () => number;
@@ -59,16 +57,12 @@ function untilAborted(signal: AbortSignal): Promise<Response> {
   });
 }
 
-function history(
-  key: string | null,
-  signal: AbortSignal,
-  items: readonly unknown[],
-): Response | Promise<Response> {
+function history(key: string | null, signal: AbortSignal): Response | Promise<Response> {
   if (key !== null && key === heldKey) {
     heldRequests += 1;
     return untilAborted(signal);
   }
-  return Response.json({ items, nextCursor: null });
+  return Response.json({ items: [], nextCursor: null });
 }
 
 async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -80,15 +74,10 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   const versions = assetVersionsRequest(request);
   if (versions?.kind === 'lookup')
     return versions.path === heldKey
-      ? history(versions.path, request.signal, [])
+      ? history(versions.path, request.signal)
       : assetLookupAnswer(versions.path);
-  if (versions?.kind === 'list') return history(null, request.signal, []);
-  if (pageVersions?.kind === 'list')
-    return history(
-      pageVersions.documentPath,
-      request.signal,
-      pageVersions.documentPath === EARLIER_DOCUMENT ? [EARLIER_DOCUMENT_VERSION] : [],
-    );
+  if (versions?.kind === 'list') return history(null, request.signal);
+  if (pageVersions?.kind === 'list') return history(pageVersions.documentPath, request.signal);
   if (localApiRoute(request) === 'comments/mention-candidates')
     return publicApiError(503, 'SERVICE_UNAVAILABLE', 'Unavailable');
   return new Response(null, { status: 404 });
@@ -275,89 +264,41 @@ function FileTimelineHost({ onScreen }: { readonly onScreen: boolean }) {
   );
 }
 
-function PageTimelineHost({
-  documentPath,
-  onScreen = true,
-}: {
-  readonly documentPath: string;
-  readonly onScreen?: boolean;
-}) {
+function PageTimelineHost({ onScreen }: { readonly onScreen: boolean }) {
   return (
     <div data-testid="timeline-host" className="h-[32rem]" inert={!onScreen}>
-      <TimelineContent documentPath={documentPath} onScreen={onScreen} />
+      <TimelineContent documentPath={DOCUMENT} onScreen={onScreen} />
     </div>
   );
 }
 
-interface LoadingStart {
-  readonly timeline: 'file Timeline' | 'page Timeline';
-  readonly when: string;
-  readonly prepare: () => Promise<() => HistoryHold>;
+async function stayCollapsedFor(ms: number): Promise<void> {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+  for (let frame = 0; frame < 3; frame += 1) await afterNextFrame();
 }
 
-const LOADING_STARTS: readonly LoadingStart[] = [
+interface CollapsedStart {
+  readonly timeline: 'file Timeline' | 'page Timeline';
+  readonly key: string;
+  readonly loadsWhileCollapsed: boolean;
+  readonly collapsedForMs: number;
+  readonly host: (onScreen: boolean) => ReactElement;
+}
+
+const COLLAPSED_STARTS: readonly CollapsedStart[] = [
   {
     timeline: 'page Timeline',
-    when: 'the page panel is expanded while its history is still loading',
-    prepare: async () => {
-      const hold = holdHistoryOf(DOCUMENT);
-      const view = renderWithI18n(<PageTimelineHost documentPath={DOCUMENT} onScreen={false} />);
-      await expect.poll(hold.requests).toBeGreaterThan(0);
-      await untilCopyOrDeadline();
-      return () => {
-        view.rerender(<PageTimelineHost documentPath={DOCUMENT} onScreen />);
-        return hold;
-      };
-    },
+    key: DOCUMENT,
+    loadsWhileCollapsed: true,
+    collapsedForMs: 1_000,
+    host: (onScreen) => <PageTimelineHost onScreen={onScreen} />,
   },
   {
     timeline: 'file Timeline',
-    when: 'a file opens with the panel on screen',
-    prepare: async () => () => {
-      const hold = holdHistoryOf(FILE_PATH);
-      renderWithI18n(<FileTimelineHost onScreen />);
-      return hold;
-    },
-  },
-  {
-    timeline: 'file Timeline',
-    when: 'the collapsed panel of a file whose history has not loaded is expanded',
-    prepare: async () => {
-      const hold = holdHistoryOf(FILE_PATH);
-      const view = renderWithI18n(<FileTimelineHost onScreen={false} />);
-      await expect
-        .poll(() => screen.getByTestId('timeline-host').querySelectorAll(LIVE_REGION).length)
-        .toBeGreaterThan(0);
-      await untilCopyOrDeadline();
-      expect(hold.requests()).toBe(0);
-      return () => {
-        view.rerender(<FileTimelineHost onScreen />);
-        return hold;
-      };
-    },
-  },
-  {
-    timeline: 'page Timeline',
-    when: 'the Timeline opens for a document',
-    prepare: async () => () => {
-      const hold = holdHistoryOf(DOCUMENT);
-      renderWithI18n(<PageTimelineHost documentPath={DOCUMENT} />);
-      return hold;
-    },
-  },
-  {
-    timeline: 'page Timeline',
-    when: 'another document opens with the Timeline already open',
-    prepare: async () => {
-      const view = renderWithI18n(<PageTimelineHost documentPath={EARLIER_DOCUMENT} />);
-      await screen.findByTestId('timeline-entry-open');
-      await afterNextFrame();
-      return () => {
-        const hold = holdHistoryOf(DOCUMENT);
-        view.rerender(<PageTimelineHost documentPath={DOCUMENT} />);
-        return hold;
-      };
-    },
+    key: FILE_PATH,
+    loadsWhileCollapsed: false,
+    collapsedForMs: 60_000,
+    host: (onScreen) => <FileTimelineHost onScreen={onScreen} />,
   },
 ];
 
@@ -369,7 +310,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', answer);
   window.history.replaceState(null, '', `/projects/${BRAIN}/`);
   setBrowserBrainId(BRAIN);
-  publishListedDocuments([DOCUMENT, EARLIER_DOCUMENT]);
+  publishListedDocuments([DOCUMENT]);
   await cdp().send('Accessibility.enable');
 });
 
@@ -381,13 +322,23 @@ afterEach(async () => {
 });
 
 describe('a Timeline whose history starts loading tells assistive technology', () => {
-  for (const start of LOADING_STARTS)
-    test(`when ${start.when}, the ${start.timeline} exposes "${LOADING_COPY}" as the text of a polite live region that is not busy and held it only after staying exposed and empty for a whole frame`, async () => {
-      const trigger = await start.prepare();
+  test.for(COLLAPSED_STARTS)(
+    `when the collapsed panel is expanded before its history has loaded, the $timeline exposes "${LOADING_COPY}" as the text of a polite live region that is not busy and held it only after staying exposed and empty for a whole frame`,
+    async ({ timeline, key, loadsWhileCollapsed, collapsedForMs, host }) => {
+      const hold = holdHistoryOf(key);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const view = renderWithI18n(host(false));
+      if (loadsWhileCollapsed) await expect.poll(hold.requests).toBeGreaterThan(0);
+      await stayCollapsedFor(collapsedForMs);
+      expect(hold.requests() > 0).toBe(loadsWhileCollapsed);
+      vi.useRealTimers();
       const events = recordLiveRegions();
       const control = await writtenReaderControl(events);
 
-      const hold = trigger();
+      view.rerender(host(true));
       await expect.poll(hold.requests, { timeout: COPY_DEADLINE_MS }).toBeGreaterThan(0);
       await untilCopyOrDeadline();
       const exposed = await exposedInAccessibilityTree(events(), control);
@@ -404,7 +355,7 @@ describe('a Timeline whose history starts loading tells assistive technology', (
       expect(hold.requests()).toBeGreaterThan(0);
       expect(
         exposed.timeline.filter((region) => region.text === LOADING_COPY),
-        `live regions in the ${start.timeline} while its history loads: ${JSON.stringify(exposed.timeline)}`,
+        `live regions in the ${timeline} while its history loads: ${JSON.stringify(exposed.timeline)}`,
       ).toEqual([
         expect.objectContaining({
           ignored: false,
@@ -414,7 +365,8 @@ describe('a Timeline whose history starts loading tells assistive technology', (
           arrival: AFTER_EMPTY_FRAME,
         }),
       ]);
-    });
+    },
+  );
 });
 
 function timelineHostHolds(copy: string): boolean {

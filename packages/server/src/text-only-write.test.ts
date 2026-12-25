@@ -143,6 +143,7 @@ describe('a text-only write to an Excalidraw board', () => {
     ['the canvas background changed', boardText(BOARD_ELEMENTS, '#000000')],
     ['an element and the canvas background changed', boardText(recolored('a'), '#000000')],
     ['a byte order mark added', `﻿${boardText(recolored('c'))}`],
+    ['its JSON broken off', boardText(BOARD_ELEMENTS).slice(0, -20)],
   ])('stores exactly the new bytes when %s', (_label, after) => {
     writtenSpan(boardText(BOARD_ELEMENTS), after);
   });

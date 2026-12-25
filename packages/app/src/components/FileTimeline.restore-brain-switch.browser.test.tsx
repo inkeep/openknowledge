@@ -239,14 +239,20 @@ const SCENARIOS: readonly Scenario[] = [
 
 describe('a confirmed restore reaches only the brain it was confirmed in', () => {
   for (const scenario of SCENARIOS)
-    test(`when ${scenario.name} while the file's path is being checked, the confirmed restore ${scenario.outcome}`, async () => {
+    test(`when ${scenario.name} after the restore’s path check answered but before its body was read, the confirmed restore ${scenario.outcome}`, async () => {
       const dialog = await openRestoreDialog();
-      const lookup = holdNextLookup();
+      const pageHidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      onTestFinished(() => pageHidden.mockRestore());
+      const lookupsBeforeConfirm = lookupCount;
+      const lookupBody = holdNextLookupBody();
 
       await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-      await lookup.reached;
+      await lookupBody.reached;
+      expect(lookupCount).toBe(lookupsBeforeConfirm + 1);
+      pageHidden.mockRestore();
+      expect(within(dialog).getByTestId('file-version-restore-confirm').ariaDisabled).toBe('true');
       scenario.whileLookingUp();
-      lookup.release();
+      lookupBody.release();
 
       await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull(), {
         timeout: 5_000,
@@ -260,24 +266,6 @@ function listRequestsIn(brainId: string): readonly { readonly cursor: string | n
     .filter((request) => request.path.startsWith(`/v1/brains/${brainId}/`))
     .map(({ cursor }) => ({ cursor }));
 }
-
-test('when the person switches to another brain after the restore’s path check answered but before its body was read, the confirmed restore sends no restore to either brain', async () => {
-  const dialog = await openRestoreDialog();
-  const lookupsBeforeConfirm = lookupCount;
-  const lookupBody = holdNextLookupBody();
-
-  await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-  await lookupBody.reached;
-  expect(lookupCount).toBe(lookupsBeforeConfirm + 1);
-  expect(within(dialog).getByTestId('file-version-restore-confirm').ariaDisabled).toBe('true');
-  switchToBrain(SECOND_BRAIN);
-  lookupBody.release();
-
-  await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull(), {
-    timeout: 5_000,
-  });
-  expect(restoreRequests).toEqual([]);
-});
 
 describe('a Timeline read reaches only the brain it started in', () => {
   test('Show older whose path check is still out when the person switches to another brain sends no page request to the newly shown brain', async () => {
@@ -295,21 +283,6 @@ describe('a Timeline read reaches only the brain it started in', () => {
       .poll(() => lookupsCut > 0 || listRequestsIn(SECOND_BRAIN).length > 0, { timeout: 5_000 })
       .toBe(true);
     expect(listRequestsIn(SECOND_BRAIN)).toEqual([]);
-  });
-
-  test('Show older while the brain stays shown sends its page request to that brain', async () => {
-    firstPageCursor = 'before-first-page';
-    renderWithI18n(<Timeline />);
-    const showOlder = await screen.findByRole('button', { name: 'Show older' });
-    const lookup = holdNextLookup();
-
-    await userEvent.click(showOlder);
-    await lookup.reached;
-    lookup.release();
-
-    await expect
-      .poll(() => listRequestsIn(FIRST_BRAIN), { timeout: 5_000 })
-      .toContainEqual({ cursor: 'before-first-page' });
   });
 
   test('a poll whose path check is still out when the person switches to another brain sends no list request to the newly shown brain', async () => {

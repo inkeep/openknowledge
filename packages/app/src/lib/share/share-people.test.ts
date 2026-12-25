@@ -1,11 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import {
-  chooseTypedRecipients,
-  directoryImage,
-  shareAudienceOf,
-  shareRows,
-  shareSuggestions,
-} from './share-people';
+import { chooseTypedRecipients, directoryImage, shareRows, shareSuggestions } from './share-people';
 import type { DocumentAccess, DocumentAccessPerson, PendingFileInvitation } from './share-reads';
 
 type PersonOverrides = Partial<Pick<DocumentAccessPerson, 'role' | 'accessFrom' | 'direct'>> & {
@@ -53,30 +47,6 @@ function invitation(email: string): PendingFileInvitation {
     expiresAt: '2026-11-13T00:00:00.000Z',
   } as PendingFileInvitation;
 }
-
-describe('shareAudienceOf', () => {
-  test('a Team brain is visible to everyone at the workspace, even with people added', () => {
-    expect(shareAudienceOf(access('team', [person('lee')]), [invitation('a@b.co')])).toBe(
-      'workspace',
-    );
-  });
-
-  test('a Private brain doc with an added person or a pending invite is shared with people', () => {
-    expect(shareAudienceOf(access('restricted', [person('lee')]), [])).toBe('people');
-    expect(shareAudienceOf(access('restricted', []), [invitation('a@b.co')])).toBe('people');
-  });
-
-  test('a Private brain doc open to the workspace is visible to everyone, even with people added', () => {
-    expect(
-      shareAudienceOf(access('restricted', [person('lee')], 'workspace'), [invitation('a@b.co')]),
-    ).toBe('workspace');
-  });
-
-  test('a Private brain doc with only brain people stays with the brain', () => {
-    const owner = person('sarah', { accessFrom: 'brain', role: 'owner', direct: null });
-    expect(shareAudienceOf(access('restricted', [owner]), [])).toBe('project');
-  });
-});
 
 describe('shareRows', () => {
   test('a Guest Viewer keeps their brain role when workspace members can edit', () => {

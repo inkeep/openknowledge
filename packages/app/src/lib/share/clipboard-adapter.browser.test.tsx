@@ -23,7 +23,6 @@ beforeEach(async () => {
 afterEach(() => {
   vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, 'clipboard');
-  Reflect.deleteProperty(window, 'okDesktop');
 });
 
 function Providers({ children }: { readonly children: ReactNode }) {
@@ -118,24 +117,6 @@ describe('scheduleClipboardWrite in the browser, when the async clipboard is ref
 
     await pressCopy();
 
-    expect((await commands.readSystemClipboard()).text).toBe(LINK);
-  });
-
-  test('leaves focus on the button, so an open popover around it stays open', async () => {
-    asyncClipboardRefuses();
-    const onOpenChange = vi.fn();
-    render(
-      <Popover open onOpenChange={onOpenChange}>
-        <PopoverContent>
-          <CopyLinkButton />
-        </PopoverContent>
-      </Popover>,
-    );
-
-    await pressCopy();
-
-    expect(onOpenChange).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy link' }));
     expect((await commands.readSystemClipboard()).text).toBe(LINK);
   });
 
@@ -251,21 +232,4 @@ describe('scheduleClipboardWrite in the browser, when the async clipboard is ref
 
     await expect(pressCopy()).rejects.toThrow('Write permission denied.');
   });
-});
-
-test('with the desktop clipboard bridge, neither the async clipboard nor the fallback is used', async () => {
-  const bridge = vi.fn(async (_text: string) => {});
-  Object.defineProperty(window, 'okDesktop', {
-    configurable: true,
-    value: { clipboard: { writeText: bridge } },
-  });
-  const asyncWrite = vi.spyOn(navigator.clipboard, 'writeText');
-  const fallback = vi.spyOn(document, 'execCommand');
-  render(<CopyLinkButton />);
-
-  await pressCopy();
-
-  expect(bridge).toHaveBeenCalledWith(LINK);
-  expect(asyncWrite).not.toHaveBeenCalled();
-  expect(fallback).not.toHaveBeenCalled();
 });

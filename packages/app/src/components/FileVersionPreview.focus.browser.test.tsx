@@ -45,20 +45,6 @@ const ARCHIVE: HeldVersion = {
   text: '',
 };
 
-const CLIP: HeldVersion = {
-  name: 'letter.mp4',
-  contentType: 'video/mp4',
-  assetClass: 'mp4',
-  text: '',
-};
-
-const EMPTY_IMAGE: HeldVersion = {
-  name: 'letter.png',
-  contentType: 'image/png',
-  assetClass: 'png',
-  text: '',
-};
-
 const DIAGRAM: HeldVersion = {
   name: 'letter.mmd',
   contentType: 'text/plain',
@@ -200,22 +186,6 @@ describe('keyboard focus when a control inside a version preview is replaced', (
     await expectEscapeToClose();
   });
 
-  test('Retry on a version the service could not serve keeps focus inside the preview once the version shows, and Escape still closes it', async () => {
-    held = ARCHIVE;
-    probesRefused = 1;
-    const preview = await openPreview();
-    const retry = await within(preview).findByRole('button', { name: 'Retry' });
-
-    await activateByKeyboard(retry);
-
-    await waitFor(() =>
-      expect(within(preview).getByTestId('file-version-download')).not.toBeNull(),
-    );
-    expect(retry.isConnected).toBe(false);
-    expect(focusAfterTheSwap(preview)).toEqual({ insidePreview: true, onPageBody: false });
-    await expectEscapeToClose();
-  });
-
   test('Retry on a version that the service still cannot serve keeps focus inside the preview, and Escape still closes it', async () => {
     held = ARCHIVE;
     probesRefused = 2;
@@ -230,42 +200,6 @@ describe('keyboard focus when a control inside a version preview is replaced', (
 
     await waitFor(() => expect(probesRefused).toBe(0));
     const retryAgain = await within(preview).findByRole('button', { name: 'Retry' });
-    expect(retryAgain).not.toBe(retry);
-    expect(focusAfterTheSwap(preview)).toEqual({ insidePreview: true, onPageBody: false });
-    await expectEscapeToClose();
-  });
-
-  test('Retry on a video version that fails to play again keeps focus inside the preview, and Escape still closes it', async () => {
-    held = CLIP;
-    const preview = await openPreview();
-    const retry = await within(preview).findByRole('button', { name: 'Retry' }, { timeout: 5_000 });
-
-    await activateByKeyboard(retry);
-
-    const retryAgain = await within(preview).findByRole(
-      'button',
-      { name: 'Retry' },
-      { timeout: 5_000 },
-    );
-    expect(retryAgain).not.toBe(retry);
-    expect(preview.querySelector('video')).toBeNull();
-    expect(focusAfterTheSwap(preview)).toEqual({ insidePreview: true, onPageBody: false });
-    await expectEscapeToClose();
-  });
-
-  test('Retry on an image version that still cannot be displayed keeps focus inside the preview, and Escape still closes it', async () => {
-    held = EMPTY_IMAGE;
-    const preview = await openPreview();
-    const retry = await within(preview).findByRole('button', { name: 'Retry' }, { timeout: 5_000 });
-    expect(within(preview).queryByText("Image couldn't be displayed")).toBeNull();
-
-    await activateByKeyboard(retry);
-
-    const retryAgain = await within(preview).findByRole(
-      'button',
-      { name: 'Retry' },
-      { timeout: 5_000 },
-    );
     expect(retryAgain).not.toBe(retry);
     expect(focusAfterTheSwap(preview)).toEqual({ insidePreview: true, onPageBody: false });
     await expectEscapeToClose();

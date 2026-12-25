@@ -1,3 +1,4 @@
+import type { CloudServer } from '@inkeep/openknowledge-core/names';
 import {
   type BrainRole,
   brainCapabilities,
@@ -10,7 +11,7 @@ import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabi
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
-import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
+import { createWebClients } from '@/lib/data/clients/web-clients';
 import { queryClient } from '@/lib/data/query-client';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { settingsKeys } from '@/lib/data/settings-keys';
@@ -20,6 +21,7 @@ import { documentAccessReadOptions, loadShareBrain } from './share-reads';
 const BRAIN_ID = '12345678-1234-4234-8234-123456789012';
 const OTHER_BRAIN_ID = '87654321-1234-4234-8234-123456789012';
 const ACCOUNT_ID = 'account-ada';
+const ORIGIN = 'https://cloud.example.test';
 const DOCUMENT_ID = 'doc_01jd4m0n9p8q7r6s5t4v3w2x1y';
 
 function brain(role: BrainRole): CloudBrain {
@@ -51,17 +53,18 @@ const fetchMock = vi.fn<typeof fetch>();
 function brainReads(): number {
   return fetchMock.mock.calls.filter(([input]) => {
     const address = input instanceof Request ? input.url : String(input);
-    return new URL(address, window.location.origin).pathname === `/v1/brains/${BRAIN_ID}`;
+    return new URL(address, ORIGIN).pathname === `/v1/brains/${BRAIN_ID}`;
   }).length;
 }
 
+function mayDelete(read: Awaited<ReturnType<typeof loadShareBrain>>): boolean {
+  if (!read?.capabilities) throw new Error('the brain read carries no capabilities');
+  return can(readBrainCapabilities(read.capabilities), 'delete');
+}
+
 beforeEach(() => {
-  installClients(
-    createWebClients({
-      cloudServer: pageCloudServer(),
-      onSignedIn: () => {},
-    }),
-  );
+  vi.stubGlobal('window', { location: new URL('/acme/specs/', ORIGIN) });
+  installClients(createWebClients({ cloudServer: ORIGIN as CloudServer, onSignedIn: () => {} }));
   fetchMock.mockReset().mockImplementation(async () => Response.json(brain('editor')));
   vi.stubGlobal('fetch', fetchMock);
   bindPageAccount(ACCOUNT_ID);
@@ -80,26 +83,22 @@ describe('the brain read the share and publish surfaces decide rights from', () 
   it("is the brain's own answer, even when the page holds a brain read that grants more", async () => {
     queryClient.setQueryData(settingsKeys(ACCOUNT_ID).brain(BRAIN_ID), brain('owner'));
 
-    expect(can(readBrainCapabilities((await loadShareBrain())?.capabilities ?? {}), 'delete')).toBe(
-      false,
-    );
+    expect(mayDelete(await loadShareBrain())).toBe(false);
     expect(brainReads()).toBe(1);
   });
 
   it('shares one brain read between concurrent consumers', async () => {
     const [shared, concurrent] = await Promise.all([loadShareBrain(), loadShareBrain()]);
 
-    expect(can(readBrainCapabilities(shared?.capabilities ?? {}), 'delete')).toBe(false);
-    expect(can(readBrainCapabilities(concurrent?.capabilities ?? {}), 'delete')).toBe(false);
+    expect(mayDelete(shared)).toBe(false);
+    expect(mayDelete(concurrent)).toBe(false);
     expect(brainReads()).toBe(1);
   });
 
   it('answers an owner permission from the shared brain read', async () => {
     fetchMock.mockImplementation(async () => Response.json(brain('owner')));
 
-    expect(can(readBrainCapabilities((await loadShareBrain())?.capabilities ?? {}), 'delete')).toBe(
-      true,
-    );
+    expect(mayDelete(await loadShareBrain())).toBe(true);
     expect(brainReads()).toBe(1);
   });
 
@@ -148,7 +147,7 @@ describe('the file access the share dialog shows', () => {
     async (audience, generalAccess, shownAudience, shownGeneralAccess) => {
       fetchMock.mockImplementation(async (input) => {
         const address = input instanceof Request ? input.url : String(input);
-        if (new URL(address, window.location.origin).pathname.endsWith('/access'))
+        if (new URL(address, ORIGIN).pathname.endsWith('/access'))
           return Response.json({
             documentId: DOCUMENT_ID,
             generalAccess,

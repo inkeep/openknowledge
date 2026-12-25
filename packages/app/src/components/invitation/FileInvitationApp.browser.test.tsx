@@ -241,17 +241,21 @@ describe('FileInvitationApp', () => {
   test('the invited account accepts and lands on the file', async () => {
     api.mine = readAs('recipient');
     renderPage();
+    await waitFor(() =>
+      expect(api.accept).toHaveBeenCalledWith({ invitationId: LINK.invitationId }),
+    );
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/acme/roadmaps/~/Q4%20roadmap.md'));
     expect(assign).not.toHaveBeenCalled();
     expect(api.mine).toHaveBeenCalledWith({ invitationId: LINK.invitationId });
-    expect(api.accept).toHaveBeenCalledWith({ invitationId: LINK.invitationId });
   });
 
   test('another account is told whose invitation it is, and switching returns to the link with the invited address prefilled', async () => {
     api.mine = readAs('other_account');
     signOutBrowser.mockResolvedValue('/');
     renderPage();
-    const card = await screen.findByTestId('file-invitation-wrong-account');
+    const wrongAccount = page.getByTestId('file-invitation-wrong-account');
+    await expect.element(wrongAccount).toBeVisible();
+    const card = wrongAccount.element();
     expect(card.textContent).toContain(
       'Priya Shah shared Q4 roadmap with jamie@acme.test. Switch to that account to open it.',
     );
@@ -268,7 +272,7 @@ describe('FileInvitationApp', () => {
     api.mine = readAs('other_account');
     signOutBrowser.mockResolvedValue(null);
     renderPage();
-    await userEvent.click(await screen.findByTestId('file-invitation-switch-account'));
+    await page.getByTestId('file-invitation-switch-account').click();
     const alert = await screen.findByTestId('file-invitation-sign-out-failed');
     await waitFor(() => expect(document.activeElement).toBe(alert));
     expect(assign).not.toHaveBeenCalled();
@@ -278,7 +282,7 @@ describe('FileInvitationApp', () => {
     api.mine = readAs('other_account');
     api.me = vi.fn(() => refusal('UNAUTHORIZED'));
     renderPage();
-    expect(await screen.findByTestId('file-invitation-signed-out')).toBeTruthy();
+    await expect.element(page.getByTestId('file-invitation-signed-out')).toBeVisible();
     expect(endAccountSession).toHaveBeenCalled();
   });
 
@@ -305,99 +309,71 @@ describe('FileInvitationApp', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  test('a read-only workspace keeps the invitation pending without asking for a replacement', async () => {
-    const rendered = renderRecipientInvitation(readOnlyRefusal);
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'This invitation is still pending' }),
-    ).toBeVisible();
-    expect(
-      screen.getByText('This workspace is read-only until a workspace owner subscribes.'),
-    ).toBeVisible();
-    expect(rendered.container.textContent).not.toContain('Your invitation still works');
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
-    expect(rendered.container.textContent).not.toMatch(/new (?:one|invitation)/i);
-    expect(rendered.container.textContent).not.toMatch(/acme|roadmap/i);
-    expect(replace).not.toHaveBeenCalled();
-    expect(assign).not.toHaveBeenCalled();
-  });
-
-  test('the recipient can retry the same invitation after the workspace owner subscribes', async () => {
+  test('each reason an invitation is held says what to do without asking for a new one, and Try again opens the file once nothing holds it', async () => {
     const destination = '/acme/roadmaps/~/Q4%20roadmap.md';
-    const pendingTitle = 'This invitation is still pending';
-    let readOnly = true;
-    const accept = vi.fn(() =>
-      readOnly
-        ? readOnlyRefusal()
-        : Response.json({
-            ...invitationForYou({
-              id: RECIPIENT_LINK.invitationId,
-              status: 'accepted',
-              acceptedByYou: true,
-            }),
-            url: `https://cloud.example.test${destination}`,
-          }),
-    );
-    renderRecipientInvitation(accept);
-    expect(await screen.findByRole('heading', { name: pendingTitle })).toBeVisible();
-    expect(accept).toHaveBeenCalledTimes(1);
+    const readOnly = {
+      answer: readOnlyRefusal,
+      says: 'This workspace is read-only until a workspace owner subscribes.',
+    };
+    const refusedWith = (code: string, says: string) => ({
+      answer: () => publicApiError(409, code, code),
+      says,
+    });
+    const laterHolds = [
+      readOnly,
+      refusedWith('MEMBER_LIMIT', 'Ask a workspace Owner to free up a spot for you.'),
+      refusedWith(
+        'GUEST_WORKSPACE_LIMIT',
+        "Leave a workspace where you're a Guest, then try again.",
+      ),
+      refusedWith(
+        'CONCURRENT_OPERATION',
+        'A permission change is still being applied. Try again in a moment.',
+      ),
+    ];
+    let answer = readOnly.answer;
+    const accept = vi.fn(() => answer());
+    const rendered = renderRecipientInvitation(accept);
+    const heldWith = async (says: string) => {
+      await expect.element(page.getByText(says, { exact: true })).toBeVisible();
+      const heading = screen.getByRole('heading', {
+        level: 1,
+        name: 'This invitation is still pending',
+      });
+      expect(heading).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+      expect(rendered.container.textContent).not.toContain('Your invitation still works');
+      expect(rendered.container.textContent).not.toMatch(/new (?:one|invitation)/i);
+      expect(rendered.container.textContent).not.toMatch(/acme|roadmap/i);
+      expect(replace).not.toHaveBeenCalled();
+      return heading;
+    };
+    const tryAgain = () => userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('heading', { name: pendingTitle })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
-    expect(replace).not.toHaveBeenCalled();
-    expect(assign).not.toHaveBeenCalled();
-
-    readOnly = false;
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination));
-    expect(accept).toHaveBeenCalledTimes(3);
-    expect(assign).not.toHaveBeenCalled();
-  });
-
-  test('a retry that is held again moves focus to the new card heading, and the first load moves no focus', async () => {
-    const pendingTitle = 'This invitation is still pending';
-    const accept = vi.fn(readOnlyRefusal);
-    renderRecipientInvitation(accept);
-    expect(await screen.findByRole('heading', { name: pendingTitle })).toBeVisible();
+    await heldWith(readOnly.says);
     expect(document.activeElement).toBe(document.body);
+    for (const [index, hold] of laterHolds.entries()) {
+      answer = hold.answer;
+      await tryAgain();
+      await waitFor(() => expect(accept).toHaveBeenCalledTimes(index + 2));
+      const heading = await heldWith(hold.says);
+      await waitFor(() => expect(document.activeElement, hold.says).toBe(heading));
+    }
 
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('heading', { name: pendingTitle })),
-    );
-  });
-
-  test.each([
-    ['MEMBER_LIMIT', 'Ask a workspace Owner to free up a spot for you.'],
-    ['GUEST_WORKSPACE_LIMIT', "Leave a workspace where you're a Guest, then try again."],
-    ['CONCURRENT_OPERATION', 'A permission change is still being applied. Try again in a moment.'],
-  ])('keeps the same invitation open for retry after %s', async (code, message) => {
-    const destination = '/acme/roadmaps/~/Q4%20roadmap.md';
-    let full = true;
-    const rendered = renderRecipientInvitation(() =>
-      full
-        ? publicApiError(409, code, code)
-        : Response.json({
-            ...invitationForYou({
-              id: RECIPIENT_LINK.invitationId,
-              status: 'accepted',
-              acceptedByYou: true,
-            }),
-            url: `https://cloud.example.test${destination}`,
-          }),
-    );
-    expect(
-      await screen.findByRole('heading', { name: 'This invitation is still pending' }),
-    ).toBeVisible();
-    expect(screen.getByText(message)).toBeVisible();
-    expect(rendered.container.textContent).not.toMatch(/new (?:one|invitation)/i);
-    expect(replace).not.toHaveBeenCalled();
-
-    full = false;
-    await page.getByRole('button', { name: 'Try again' }).click();
+    answer = () =>
+      Response.json({
+        ...invitationForYou({
+          id: RECIPIENT_LINK.invitationId,
+          status: 'accepted',
+          acceptedByYou: true,
+        }),
+        url: `https://cloud.example.test${destination}`,
+      });
+    await tryAgain();
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(laterHolds.length + 2));
     await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination));
+    expect(accept).toHaveBeenCalledTimes(laterHolds.length + 2);
+    expect(assign).not.toHaveBeenCalled();
   });
 
   test('an invitation held by a stuck sharing change can be tried again instead of being called invalid', async () => {
@@ -405,7 +381,7 @@ describe('FileInvitationApp', () => {
     onTestFinished(() => warn.mockRestore());
     const destination = '/acme/roadmaps/~/Q4%20roadmap.md';
     let stuck = true;
-    renderRecipientInvitation(() =>
+    const accept = vi.fn(() =>
       stuck
         ? publicApiError(409, 'BRAIN_ACCESS_BLOCKED', 'BRAIN_ACCESS_BLOCKED', {
             brainId: '12345678-1234-4312-8111-123456789abc',
@@ -419,13 +395,15 @@ describe('FileInvitationApp', () => {
             url: `https://cloud.example.test${destination}`,
           }),
     );
-    expect(
-      await screen.findByRole('heading', { name: 'We could not load this invitation' }),
-    ).toBeVisible();
+    renderRecipientInvitation(accept);
+    await expect
+      .element(page.getByRole('heading', { name: 'We could not load this invitation' }))
+      .toBeVisible();
     expect(replace).not.toHaveBeenCalled();
 
     stuck = false;
     await page.getByRole('button', { name: 'Try again' }).click();
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination));
   });
 
@@ -433,7 +411,7 @@ describe('FileInvitationApp', () => {
     api.mine = readAs('recipient');
     api.accept = vi.fn(() => refusal('INVITATION_UNUSABLE'));
     renderPage();
-    expect(await screen.findByTestId('file-invitation-ended-invalid')).toBeTruthy();
+    await expect.element(page.getByTestId('file-invitation-ended-invalid')).toBeVisible();
     expect(assign).not.toHaveBeenCalled();
   });
 
@@ -467,6 +445,7 @@ describe('FileInvitationApp', () => {
     expect(api.accept).not.toHaveBeenCalled();
     api.mine = readAs('recipient');
     await userEvent.click(retry);
+    await waitFor(() => expect(api.accept).toHaveBeenCalled());
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/acme/roadmaps/~/Q4%20roadmap.md'));
   });
 
@@ -539,12 +518,14 @@ describe('a file invitation opened by a deleted account', () => {
     api.me = vi.fn(async () => DELETED_JAMIE);
     renderPageInShell();
 
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'This account was deleted on November 13, 2026',
-      }),
-    ).toBeTruthy();
+    await expect
+      .element(
+        page.getByRole('heading', {
+          level: 1,
+          name: 'This account was deleted on November 13, 2026',
+        }),
+      )
+      .toBeVisible();
     expect(replace).not.toHaveBeenCalled();
     expect(screen.queryByText(/no longer valid/)).toBeNull();
   });
@@ -557,7 +538,7 @@ describe('a file invitation opened by a deleted account', () => {
     api.me = vi.fn(async () => ({ email: 'jamie@acme.test', deactivatedAt: null }));
     renderPage();
 
-    expect(await screen.findByTestId('file-invitation-unavailable')).toBeTruthy();
+    await expect.element(page.getByTestId('file-invitation-unavailable')).toBeVisible();
     expect(warn).toHaveBeenCalledWith(
       '[file-invitation] accept failed',
       expect.objectContaining({ data: { reason: 'account_deactivated' } }),
@@ -569,12 +550,14 @@ describe('a file invitation opened by a deleted account', () => {
     api.me = vi.fn(async () => DELETED_JAMIE);
     renderPageInShell();
 
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'This account was deleted on November 13, 2026',
-      }),
-    ).toBeTruthy();
+    await expect
+      .element(
+        page.getByRole('heading', {
+          level: 1,
+          name: 'This account was deleted on November 13, 2026',
+        }),
+      )
+      .toBeVisible();
     expect(api.accept).not.toHaveBeenCalled();
   });
 
@@ -583,12 +566,14 @@ describe('a file invitation opened by a deleted account', () => {
     api.me = vi.fn(async () => DELETED_JAMIE);
     renderPageInShell();
 
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'This account was deleted on November 13, 2026',
-      }),
-    ).toBeTruthy();
+    await expect
+      .element(
+        page.getByRole('heading', {
+          level: 1,
+          name: 'This account was deleted on November 13, 2026',
+        }),
+      )
+      .toBeVisible();
     expect(api.accept).not.toHaveBeenCalled();
   });
 });

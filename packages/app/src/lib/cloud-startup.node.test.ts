@@ -11,6 +11,11 @@ import {
   startEarlyCollaboration,
 } from './cloud-startup';
 import {
+  startEarlyBrainData,
+  takeEarlyBrainConfig,
+  takeEarlyBrainListing,
+} from './early-brain-data';
+import {
   beginPageAccountSignOut,
   bindPageAccount,
   endPageAccountSession,
@@ -416,6 +421,40 @@ describe('cloud startup answer', () => {
         headers: { accept: 'application/json', 'openknowledge-connection-type': 'browser' },
       }),
     );
+  });
+});
+
+describe('brain reads sent before the editor code arrives', () => {
+  function enterBrainEarly() {
+    bindPageAccount('usr_1');
+    switchBrainScope({ brainPath: '/acme/notes' });
+    onTestFinished(() => {
+      switchBrainScope({ brainPath: null });
+      resetPageAccountForTests();
+    });
+  }
+
+  it.each([
+    { answered: 200, outcome: 'is handed to the editor once', handedOver: 200 },
+    { answered: 503, outcome: 'is dropped, so the editor asks again', handedOver: undefined },
+  ])('an early configuration answer of $answered $outcome', async ({ answered, handedOver }) => {
+    enterBrainEarly();
+    startEarlyBrainData(BRAIN, 'usr_1', {
+      config: async () => new Response(null, { status: answered }),
+    });
+    expect((await takeEarlyBrainConfig(BRAIN))?.status).toBe(handedOver);
+    expect(await takeEarlyBrainConfig(BRAIN)).toBeNull();
+  });
+
+  it('an early page list that fails is dropped, so the editor asks again', async () => {
+    enterBrainEarly();
+    startEarlyBrainData(BRAIN, 'usr_1', {
+      config: async () => new Response(null),
+      listing: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    await expect(takeEarlyBrainListing(BRAIN, new AbortController().signal)).resolves.toBeNull();
   });
 });
 

@@ -8,7 +8,7 @@ import { ACME, HANDBOOK_ID, handbook } from '@/cloud-web/settings-search.test-he
 import { docTabId, editorTabSessionItem, writeEditorTabSession } from '@/editor/editor-tabs';
 import { cloudBrainScope } from '@/editor/stored-names.test-helper';
 import { pageCloudServer } from '@/lib/data/clients/web-clients';
-import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import { SETTINGS_API_ACCOUNT, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { BRAIN_SERVER_FACTS } from '@/test-utils/brain-server-reads.test-helper';
 import { documentItem, filePage } from '@/test-utils/file-items.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
@@ -39,14 +39,18 @@ interface ShareableCloudBrainOptions {
   readonly withNeighbor?: boolean;
   readonly importedSkill?: boolean;
   readonly openPages?: readonly string[];
+  readonly textFiles?: readonly string[];
   readonly brain?: ReturnType<typeof handbook>;
+  readonly prepare?: (fake: SettingsApiFake) => void;
 }
 
 export async function renderShareableCloudBrain({
   withNeighbor = false,
   importedSkill = false,
   openPages = [],
+  textFiles = [],
   brain = handbook('owner'),
+  prepare,
 }: ShareableCloudBrainOptions = {}) {
   const docPath = 'launch-plan.md';
   const path = `/acme/handbook/~/${docPath}`;
@@ -98,6 +102,15 @@ export async function renderShareableCloudBrain({
       documentPath: `${name}.md`,
       docExt: '.md',
       path: `${name}.md`,
+      title: name,
+      size: 16,
+      modified: null,
+    })),
+    ...textFiles.map((name) => ({
+      kind: 'document' as const,
+      documentPath: name,
+      docExt: '',
+      path: name,
       title: name,
       size: 16,
       modified: null,
@@ -199,6 +212,7 @@ export async function renderShareableCloudBrain({
         etag: null,
         hostAliases: {},
       });
+      prepare?.(fake);
     },
   );
   return { fake };

@@ -1,7 +1,7 @@
 import * as excalidraw from '@excalidraw/excalidraw';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { act, cleanup, waitFor } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { afterEach, beforeAll, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { cssColorToHex } from '@/lib/css-color-to-hex';
 import { readBoard, serializeScene } from '@/lib/excalidraw-scene.ts';
@@ -9,11 +9,7 @@ import { applyExcalidrawSourcePlan, planExcalidrawSourceUpdate } from '@/lib/exc
 import { readTokenColors } from '@/lib/theme-token-colors';
 import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import {
-  applyTheme,
-  THEME_CASES,
-  withAppStylesheet,
-} from '../../tests/foundation/theme-cases.test-helper';
+import { applyTheme, withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { ExcalidrawDocEditor } from './ExcalidrawDocEditor';
 
 const FIRST_BOARD_START_TIMEOUT_MS = 10_000;
@@ -28,9 +24,9 @@ afterEach(() => {
 
 function seededDocument(storedAppState: Record<string, unknown> = {}): Y.Doc {
   const document = new Y.Doc();
-  const elements = excalidraw.restoreElements(
+  const elements = excalidraw.convertToExcalidrawElements(
     [{ id: 'seed', type: 'rectangle', x: 20, y: 300, width: 60, height: 40 }],
-    null,
+    { regenerateIds: false },
   );
   const board = JSON.parse(
     serializeScene(excalidraw, elements, excalidraw.restoreAppState({}, null), {}),
@@ -79,9 +75,9 @@ function peerDraws(document: Y.Doc): void {
   const before = readBoard(excalidraw, text.toString());
   if (before.kind !== 'board') throw new Error('the peer cannot read the board');
   const { elements, appState, files } = before.scene;
-  const drawn = excalidraw.restoreElements(
+  const drawn = excalidraw.convertToExcalidrawElements(
     [{ id: 'peer', type: 'ellipse', x: 400, y: 100, width: 50, height: 50 }],
-    null,
+    { regenerateIds: false },
   );
   const plan = planExcalidrawSourceUpdate(
     text.toString(),
@@ -192,8 +188,13 @@ beforeAll(async () => {
   for (const dispose of disposers.splice(0)) dispose();
 });
 
-describe.each(THEME_CASES)('a board under the $id $kind theme', (theme) => {
-  test('draws its controls in the theme mode and colors', async () => {
+test.each([
+  { id: 'default', kind: 'light' },
+  { id: 'default', kind: 'dark' },
+  { id: 'dracula', kind: 'dark' },
+] as const)(
+  'a board under the $id $kind theme draws its controls in the theme mode and colors',
+  async (theme) => {
     applyTheme(theme);
     const pane = openBoard(seededDocument());
     const root = await waitFor(() => boardRoot(pane));
@@ -209,8 +210,8 @@ describe.each(THEME_CASES)('a board under the $id $kind theme', (theme) => {
     expect(hex(getComputedStyle(root).getPropertyValue('--color-primary').trim())).toBe(
       tokens.get('--primary'),
     );
-  });
-});
+  },
+);
 
 test('an open board follows the app into dark mode and back without saving anything', async () => {
   const document = seededDocument();

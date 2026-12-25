@@ -1,3 +1,4 @@
+import { getSchema } from '@tiptap/core';
 import { describe, expect, test } from 'vitest';
 import {
   collectFootnoteIdentifiers,
@@ -6,6 +7,7 @@ import {
   findFootnoteDefinitionInsertPos,
   nextFootnoteIdentifier,
 } from './footnote-reference.ts';
+import { sharedExtensions } from './shared.ts';
 
 function fakeDoc(blocks: Array<{ type: string; size: number }>): FootnoteWalkableDoc {
   return {
@@ -163,4 +165,24 @@ describe('collectFootnoteIdentifiers', () => {
     ]);
     expect(nextFootnoteIdentifier(collectFootnoteIdentifiers(doc))).toBe('3');
   });
+});
+
+test('a drawn footnote number links to its footnote, and the footnote links back to the number', () => {
+  const { footnoteReference, footnoteDefinition } = getSchema(sharedExtensions).nodes;
+
+  expect(
+    footnoteReference?.spec.toDOM?.(footnoteReference.create({ identifier: 'source' })),
+  ).toEqual([
+    'sup',
+    expect.objectContaining({ id: 'fnref-source' }),
+    ['a', expect.objectContaining({ href: '#fn-source' }), '[source]'],
+  ]);
+  expect(
+    footnoteDefinition?.spec.toDOM?.(footnoteDefinition.create({ identifier: 'source' })),
+  ).toEqual([
+    'aside',
+    expect.objectContaining({ id: 'fn-source' }),
+    expect.anything(),
+    ['a', expect.objectContaining({ href: '#fnref-source' }), '↩'],
+  ]);
 });

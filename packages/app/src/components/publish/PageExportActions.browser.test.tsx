@@ -1,11 +1,17 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { I18nProvider } from '@lingui/react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { Editor } from '@tiptap/core';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
+import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { registerEditor, unregisterEditor } from '@/editor/active-editor';
+import { EditorContent } from '@/editor/EditorContent';
+import { sharedExtensions } from '@/editor/extensions/shared';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import {
   answerAsAnEmptyCloudBrain,
@@ -17,13 +23,15 @@ import { i18n } from '@/lib/i18n';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
 import { toast } from '@/lib/toast';
+import { applyTheme } from '../../../tests/foundation/color-contrast.test-helper';
 import { DocumentExport } from './PageExportActions';
 
 vi.mock('@/hooks/use-mention-name', () => ({
   useMentionName: () => () => 'Jane Doe',
 }));
 
-const MARKDOWN = '# Launch plan\n\nShip the Acme beta on Monday.\n';
+const BODY = '# Launch plan\n\nShip the Acme beta on Monday.\n';
+const MARKDOWN = `---\ntitle: Launch plan\n---\n\n${BODY}`;
 
 afterEach(() => {
   publishStudioPaths(new Set());
@@ -36,7 +44,7 @@ afterEach(() => {
 function providerWith(markdown: string): HocuspocusProvider {
   const document = new Y.Doc();
   document.getText('source').insert(0, markdown);
-  return { document } as unknown as HocuspocusProvider;
+  return { document, on() {}, off() {} } as unknown as HocuspocusProvider;
 }
 
 function mountExport(documentPath = 'launch-plan', { printable = true } = {}) {
@@ -50,6 +58,44 @@ function mountExport(documentPath = 'launch-plan', { printable = true } = {}) {
       <BaseToaster />
     </I18nProvider>,
   );
+}
+
+function openEditor(documentPath: string, body: string) {
+  const editor = new Editor({
+    extensions: sharedExtensions,
+    content: new MarkdownManager({ extensions: sharedExtensions }).parse(body),
+  });
+  registerEditor(documentPath, editor);
+  onTestFinished(() => {
+    unregisterEditor(documentPath, editor);
+    editor.destroy();
+  });
+  render(
+    <I18nProvider i18n={i18n}>
+      <EditorContent editor={editor} />
+    </I18nProvider>,
+  );
+  return editor.view.dom;
+}
+
+function catchPrints() {
+  const printed: HTMLIFrameElement[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const { addedNodes } of records)
+      for (const node of addedNodes)
+        if (
+          node instanceof HTMLIFrameElement &&
+          node.hasAttribute('data-ok-print-frame') &&
+          node.contentWindow !== null
+        )
+          node.contentWindow.print = () => printed.push(node);
+  });
+  observer.observe(document.body, { childList: true });
+  onTestFinished(() => {
+    observer.disconnect();
+    for (const frame of printed) frame.remove();
+  });
+  return printed;
 }
 
 async function openExportMenu() {
@@ -120,13 +166,70 @@ describe('Copy as Markdown while the Brain is being set up', () => {
   });
 });
 
+test('Export as PDF prints the page alone, in light colors and from the edge of the paper', async () => {
+  const shown = openEditor(
+    'launch-plan',
+    `${BODY}
+<Tabs>
+
+<Tab label="macOS">
+
+Download the disk image.
+
+</Tab>
+
+</Tabs>
+`,
+  );
+  await vi.waitFor(() =>
+    expect(within(shown).getByRole('button', { name: 'Add tab' })).toBeVisible(),
+  );
+  const ink = getComputedStyle(shown).color;
+  applyTheme('dark');
+  onTestFinished(() => applyTheme('light'));
+  expect(getComputedStyle(shown).color).not.toBe(ink);
+  const printed = catchPrints();
+  mountExport();
+
+  await openExportMenu();
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Export as PDF' }));
+  await vi.waitFor(() => expect(printed).toHaveLength(1), { timeout: 15_000 });
+
+  const [frame] = printed;
+  const paper = frame.contentDocument?.body;
+  const content = paper?.querySelector<HTMLElement>('.ProseMirror');
+  if (paper === undefined || !content) throw new Error('The page was not printed');
+  frame.style.cssText = 'position: fixed; inset: 0; width: 800px; height: 600px;';
+  expect(paper.innerText).toContain('Ship the Acme beta on Monday.');
+  expect(within(paper).getByRole('tab')).toHaveTextContent('macOS');
+  expect(paper.innerText).toContain('Download the disk image.');
+  const titles = [...paper.querySelectorAll('h1')];
+  expect(titles.map((title) => title.textContent)).toEqual(['Launch plan']);
+  expect(titles[0]?.getBoundingClientRect()).toMatchObject({ x: 0, width: 800 });
+  expect(content.clientHeight).toBeLessThan(600);
+  expect(getComputedStyle(content).color).toBe(ink);
+  expect(paper.querySelectorAll('button:not([role="tab"]), [contenteditable]')).toHaveLength(0);
+
+  frame.contentWindow?.dispatchEvent(new Event('afterprint'));
+  expect(frame.isConnected).toBe(false);
+  expect(screen.getByRole('button', { name: 'Copy page' })).toHaveFocus();
+});
+
 describe('Where the page export menu shows', () => {
-  test('offers Export as PDF on a page that can print', async () => {
+  test('offers the link, the path, the Markdown and the PDF of a page on a Cloud brain', async () => {
+    const cloudPage = markPageAsCloudWeb();
+    onTestFinished(() => cloudPage.remove());
     mountExport();
 
     await openExportMenu();
 
-    expect(await screen.findByRole('menuitem', { name: 'Export as PDF' })).toBeVisible();
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Copy link',
+      'Copy relative path',
+      'Copy as Markdown',
+      'Export as PDF',
+    ]);
   });
 
   test.each([

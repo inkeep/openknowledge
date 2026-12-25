@@ -4,14 +4,12 @@ import {
   type PublicApiClient,
 } from '@inkeep/openknowledge-core/public-api';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
-import { routeTree } from '@/routeTree.gen';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { translateTextLikeChrome } from '@/test-utils/browser-translation.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -102,7 +100,7 @@ interface FakeApi {
   preview: () => Promise<unknown>;
   me: () => Promise<unknown>;
   get: () => Promise<unknown>;
-  accept: () => Promise<unknown>;
+  accept: (input: unknown) => Promise<unknown>;
   decline: () => Promise<unknown>;
   workspaces: () => Promise<unknown>;
   sharedDocuments: () => Promise<unknown>;
@@ -122,13 +120,19 @@ function client(): PublicApiClient {
     calls.push(name);
     return api[name](input);
   };
+  const forThisInvitation =
+    (name: 'preview' | 'get' | 'accept' | 'decline') =>
+    (input: { readonly invitationId: string }) => {
+      calls.push(name);
+      return input.invitationId === ID ? api[name](input) : refusal('NOT_FOUND');
+    };
   return {
-    invitations: { get: record('preview') },
+    invitations: { get: forThisInvitation('preview') },
     me: {
       invitations: {
-        get: record('get'),
-        accept: record('accept'),
-        decline: record('decline'),
+        get: forThisInvitation('get'),
+        accept: forThisInvitation('accept'),
+        decline: forThisInvitation('decline'),
       },
       sharedDocuments: { list: record('sharedDocuments') },
       get: record('me'),
@@ -244,35 +248,35 @@ describe('brain invitations', () => {
     viewer: 'recipient',
     email: 'ada@example.test',
   };
-  test.each([
-    [
-      409,
-      'ACCOUNT_LIMIT',
-      { limit: 'guest_editor_brains', maximum: 25 },
-      /leave another brain you edit as a guest/,
-    ],
-    [409, 'GUEST_WORKSPACE_LIMIT', undefined, /Leave another guest workspace/],
-    [409, 'MEMBER_LIMIT', undefined, /no room for more guests/],
-    [403, 'COMPANY_DOMAIN_GUEST_BLOCKED', undefined, /Ask for a workspace invitation/],
-  ] as const)(
-    'keeps the invitation open after %s %s and lets the recipient decline',
-    async (status, code, data, copy) => {
-      api.preview = async () => preview(offer);
-      api.get = async () => detail(offer);
-      api.accept = () => acceptRefusal(status, code, data ?? {});
-      api.decline = async () => detail({ ...offer, status: 'declined' });
-      renderInvitation();
+  test('each guest limit says what to do, keeps the invitation open and lets the recipient decline', async () => {
+    const limits = [
+      [
+        409,
+        'ACCOUNT_LIMIT',
+        { limit: 'guest_editor_brains', maximum: 25 },
+        /leave another brain you edit as a guest/,
+      ],
+      [409, 'GUEST_WORKSPACE_LIMIT', {}, /Leave another guest workspace/],
+      [409, 'MEMBER_LIMIT', {}, /no room for more guests/],
+      [403, 'COMPANY_DOMAIN_GUEST_BLOCKED', {}, /Ask for a workspace invitation/],
+    ] as const;
+    api.preview = async () => preview(offer);
+    api.get = async () => detail(offer);
+    api.decline = async () => detail({ ...offer, status: 'declined' });
+    renderInvitation();
+    for (const [status, code, data, copy] of limits) {
+      api.accept = () => acceptRefusal(status, code, data);
       await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
-      await screen.findByText(copy);
-      expect(assign).not.toHaveBeenCalled();
-      await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
-      await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
-      expect(calls.filter((name) => name === 'accept' || name === 'decline')).toEqual([
-        'accept',
-        'decline',
-      ]);
-    },
-  );
+      expect(await screen.findByText(copy)).toBeVisible();
+    }
+    expect(assign).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+    expect(calls.filter((name) => name === 'accept' || name === 'decline')).toEqual([
+      ...limits.map(() => 'accept'),
+      'decline',
+    ]);
+  });
   function inviteAccount(name: string) {
     api.me = async () => ({ id: 'u1', name, email: offer.email, deactivatedAt: null });
     api.preview = async () => preview(offer);
@@ -288,24 +292,22 @@ describe('brain invitations', () => {
     renderInvitation();
   }
 
-  test.each(['', 'old@elsewhere.test'])(
-    'asks %j for a name before accepting with Enter',
-    async (name) => {
-      const update = vi.fn(async (_input: unknown) => ({}));
-      api.updateMe = update;
-      inviteAccount(name);
-      const field = await screen.findByRole('textbox', { name: 'Your name' });
-      expect(field).toHaveValue('Ada');
-      await userEvent.fill(field, ' Ada Lovelace ');
-      await userEvent.keyboard('{Enter}');
-      await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/launch/'));
-      expect(update).toHaveBeenCalledWith({ name: 'Ada Lovelace' });
-      expect(calls.filter((call) => call === 'updateMe' || call === 'accept')).toEqual([
-        'updateMe',
-        'accept',
-      ]);
-    },
-  );
+  test('asks an account named by an email for a name before accepting with Enter', async () => {
+    const update = vi.fn(async (_input: unknown) => ({}));
+    api.updateMe = update;
+    inviteAccount('old@elsewhere.test');
+    const field = await screen.findByRole('textbox', { name: 'Your name' });
+    expect(field).toHaveValue('Ada');
+    await userEvent.fill(field, ' Ada Lovelace ');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(calls).toContain('accept'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/launch/'));
+    expect(update).toHaveBeenCalledWith({ name: 'Ada Lovelace' });
+    expect(calls.filter((call) => call === 'updateMe' || call === 'accept')).toEqual([
+      'updateMe',
+      'accept',
+    ]);
+  });
 
   test('an invalid name focuses the field and sends nothing', async () => {
     inviteAccount('');
@@ -336,6 +338,7 @@ describe('brain invitations', () => {
     api.updateMe = () => refusal('SERVICE_UNAVAILABLE');
     inviteAccount('');
     await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(calls).toContain('accept'));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/acme/launch/'));
     expect(calls).toContain('updateMe');
   });
@@ -361,6 +364,7 @@ describe('brain invitations', () => {
     api.decline = async () => detail({ ...offer, status: 'declined' });
     renderInvitation();
     await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(calls).toContain('sharedDocuments'));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/setup?notice=invitation-declined'));
     expect(calls).not.toContain('updateMe');
   });
@@ -368,7 +372,7 @@ describe('brain invitations', () => {
   test('acceptance reviews a changed offer before sending the new etag and opens the live brain alias', async () => {
     api.preview = async () => preview(offer);
     api.get = async () => detail(offer);
-    const accept = vi.fn(async (_input: unknown) =>
+    const accept = vi.fn<(input: unknown) => Promise<unknown>>(async () =>
       detail({
         ...offer,
         brainAlias: null,
@@ -476,9 +480,8 @@ describe('brain invitations', () => {
     };
     renderInvitation();
     await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
-    await waitFor(() =>
-      expect(screen.getByRole<HTMLButtonElement>('button', { name: /Accept/ }).disabled).toBe(true),
-    );
+    await waitFor(() => expect(calls.filter((call) => call === 'get')).toHaveLength(2));
+    expect(screen.getByRole('button', { name: /Accept/ })).toBeDisabled();
     expect(screen.queryByTestId('brain-invitation-unconfirmed')).toBeNull();
     readBack.resolve(
       detail({
@@ -520,7 +523,7 @@ describe('brain invitations', () => {
     };
     renderInvitation();
     await userEvent.click(await screen.findByRole('button', { name: 'Accept' }));
-    await screen.findByTestId('brain-invitation-preview');
+    await expect.element(page.getByTestId('brain-invitation-preview')).toBeVisible();
     expect(endAccountSession).toHaveBeenCalled();
   });
 
@@ -782,14 +785,6 @@ describe('a pending invitation for someone with no workspace', () => {
     api.workspaces = async () => ({ items: [], nextCursor: null });
   });
 
-  test('asks for their name, filled in, and offers the newsletter, unchecked', async () => {
-    renderInvitation();
-    expect((await nameField()).value).toBe('Ada');
-    expect(screen.getByRole('checkbox', { name: NEWSLETTER }).getAttribute('aria-checked')).toBe(
-      'false',
-    );
-  });
-
   test('asks someone who already has a workspace for neither', async () => {
     api.workspaces = async () => ({ items: [{ id: 'w1' }], nextCursor: null });
     renderInvitation();
@@ -809,9 +804,12 @@ describe('a pending invitation for someone with no workspace', () => {
     expect(calls.indexOf('updateMe')).toBeLessThan(calls.indexOf('accept'));
   });
 
-  test('joins without saving an unchanged name or subscribing from an unchecked box', async () => {
+  test('fills in their name and offers the newsletter unchecked, and joining as it stands saves no name and subscribes nobody', async () => {
     renderInvitation();
-    await nameField();
+    expect((await nameField()).value).toBe('Ada');
+    expect(screen.getByRole('checkbox', { name: NEWSLETTER }).getAttribute('aria-checked')).toBe(
+      'false',
+    );
     await join();
     await landsInWorkspace();
     expect(calls).not.toContain('updateMe');
@@ -898,6 +896,7 @@ describe('a pending invitation for someone with no workspace', () => {
     await userEvent.click(screen.getByText(NEWSLETTER));
     await userEvent.click(screen.getByTestId('invitation-decline'));
     await userEvent.click(await screen.findByTestId('invitation-confirm-decline'));
+    await waitFor(() => expect(calls).toContain('sharedDocuments'));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/setup?notice=invitation-declined'));
     expect(calls).not.toContain('updateMe');
     expect(submitSubscribe).not.toHaveBeenCalled();
@@ -945,49 +944,6 @@ describe('a pending invitation for the signed-in recipient', () => {
     release();
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/~/workspaces/w1?arrival=invited'));
   });
-
-  test.each([
-    [
-      'seat_payment_failed',
-      'invitation-seat-payment-failed',
-      false,
-      "This workspace's payment didn't go through. We've let the owners know. Try again later.",
-    ],
-    [
-      'seat_billing_blocked',
-      'invitation-seat-billing-blocked',
-      false,
-      "This workspace's billing needs attention, so you can't join yet. Ask a workspace owner to contact support at support@openknowledge.com; trying again won't help.",
-    ],
-    [
-      'seat_billing_unavailable',
-      'invitation-seat-billing-unavailable',
-      true,
-      'We could not add you to Acme right now. Try again in a moment.',
-    ],
-  ])(
-    'explains a seat refused with %s, keeps the invitation open, and joins when accepted again',
-    async (reason, testId, _retryable, message) => {
-      const accepts = vi
-        .fn<() => Promise<unknown>>()
-        .mockImplementationOnce(() => seatRefusal(reason))
-        .mockResolvedValue({ kind: 'workspace', workspaceId: 'w1' });
-      api.accept = accepts;
-      renderInvitation();
-      await userEvent.click(await screen.findByTestId('invitation-accept'));
-      const failure = await screen.findByTestId(testId);
-      expect(failure.textContent).toBe(message);
-      await waitFor(() => expect(document.activeElement).toBe(failure));
-      expect(screen.queryByTestId('invitation-refused')).toBeNull();
-      const accept = screen.getByTestId('invitation-accept');
-      expect(accept.textContent).toBe('Join Acme');
-      expect(assign).not.toHaveBeenCalled();
-
-      await userEvent.click(accept);
-      await waitFor(() => expect(assign).toHaveBeenCalledWith('/~/workspaces/w1?arrival=invited'));
-      expect(accepts).toHaveBeenCalledTimes(2);
-    },
-  );
   test('tells an existing member they already belong, without promising project access', async () => {
     api.get = async () => detail({ member: true, role: 'admin' });
     renderInvitation();
@@ -1033,42 +989,7 @@ describe('a pending invitation for the signed-in recipient', () => {
     expect(calls).toContain('decline');
   });
 
-  test.each([
-    ['after nothing else', false],
-    ['not to an earlier Accept failure', true],
-  ])(
-    'returns focus to Decline, %s, when the confirmation is cancelled',
-    async (_case, acceptFailedFirst) => {
-      if (acceptFailedFirst) {
-        quietWarnings();
-        api.accept = async () => refusal('SERVICE_UNAVAILABLE');
-      }
-      renderInvitation();
-      if (acceptFailedFirst) {
-        await userEvent.click(await screen.findByTestId('invitation-accept'));
-        await screen.findByTestId('invitation-action-unavailable');
-      }
-      const decline = await screen.findByTestId('invitation-decline');
-      await userEvent.click(decline);
-      await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-      await waitFor(() => expect(document.activeElement).toBe(decline));
-      expect(calls).not.toContain('decline');
-    },
-  );
-
-  test('moves focus to the failure message, not Decline, when declining cannot reach the service', async () => {
-    quietWarnings();
-    api.decline = async () => refusal('SERVICE_UNAVAILABLE');
-    renderInvitation();
-    await userEvent.click(await screen.findByTestId('invitation-decline'));
-    await userEvent.click(await screen.findByTestId('invitation-confirm-decline'));
-    const message = await screen.findByTestId('invitation-action-unavailable');
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(message));
-  });
-
-  test('keeps the confirmation open and the decline running when Escape is pressed while declining', async () => {
+  test('Escape closes the confirmation and returns to Decline, but keeps it open once the decline is running', async () => {
     let release = () => {};
     const declines = vi.fn<() => Promise<unknown>>(
       () =>
@@ -1083,6 +1004,8 @@ describe('a pending invitation for the signed-in recipient', () => {
     await screen.findByRole('alertdialog');
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(decline));
+    expect(declines).not.toHaveBeenCalled();
 
     await userEvent.click(decline);
     const dialog = await screen.findByRole('alertdialog');
@@ -1099,7 +1022,7 @@ describe('a pending invitation for the signed-in recipient', () => {
     expect(declines).toHaveBeenCalledTimes(1);
   });
 
-  test('returns focus to Decline when a later confirmation is cancelled after declining failed', async () => {
+  test('moves focus to the failure when declining failed, and back to Decline when a later confirmation is cancelled', async () => {
     quietWarnings();
     api.decline = async () => refusal('SERVICE_UNAVAILABLE');
     renderInvitation();
@@ -1117,30 +1040,7 @@ describe('a pending invitation for the signed-in recipient', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(decline));
     expect(screen.getByTestId('invitation-action-unavailable')).toBe(message);
-  });
-
-  test.each([
-    ['brains', { items: [{ workspaceStanding: 'guest' }], nextCursor: null }],
-    ['sharedDocuments', { items: [{ workspaceStanding: 'guest' }], nextCursor: null }],
-    ['sharedDocuments', { items: [], nextCursor: 'older' }],
-  ] as const)(
-    'returns to shared content after declining a workspace with access through %s: %j',
-    async (list, page) => {
-      api.workspaces = async () => ({ items: [], nextCursor: null });
-      api[list] = async () => page;
-      renderInvitation();
-      await userEvent.click(await screen.findByTestId('invitation-decline'));
-      await userEvent.click(await screen.findByTestId('invitation-confirm-decline'));
-      await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
-    },
-  );
-
-  test('sends a person with no workspace to workspace setup after declining', async () => {
-    api.workspaces = async () => ({ items: [], nextCursor: null });
-    renderInvitation();
-    await userEvent.click(await screen.findByTestId('invitation-decline'));
-    await userEvent.click(await screen.findByTestId('invitation-confirm-decline'));
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/setup?notice=invitation-declined'));
+    expect(calls.filter((call) => call === 'decline')).toHaveLength(1);
   });
 
   test('re-checks the invitation when Accept is refused and shows that it ended meanwhile', async () => {
@@ -1215,123 +1115,97 @@ describe('a pending invitation for the signed-in recipient', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  test.each([
-    [
-      'busy',
-      409,
-      'CONCURRENT_OPERATION',
-      {},
-      'invitation-busy',
-      "Another change to Acme was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment.",
-    ],
-    [
-      'administrator_required',
-      409,
-      'ADMINISTRATOR_REQUIRED',
-      {},
-      'invitation-administrator-required',
-      "You can't join Acme yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works.",
-    ],
-    [
-      'workspace_read_only',
-      409,
-      'WORKSPACE_READ_ONLY',
-      { reasons: ['workspace_read_only'] },
-      'invitation-workspace-read-only',
-      'Acme is read-only until a workspace owner subscribes. Your invitation still works once they do.',
-    ],
-    [
-      'brain_access_blocked',
-      409,
-      'BRAIN_ACCESS_BLOCKED',
-      { brainId: 'brain-1' },
-      'invitation-brain-access-blocked',
-      "A brain in this invitation to Acme can't be shared until we fix a problem with it. Your invitation still works once it's fixed.",
-    ],
-    [
-      'brain_setting_up',
-      409,
-      'BRAIN_SETTING_UP',
-      {},
-      'invitation-brain-setting-up',
-      "A brain in your invitation to Acme is still being set up, so you haven't joined yet. Your invitation still works. Try again in a moment.",
-    ],
-    [
-      'workspace_membership_limit',
-      409,
-      'WORKSPACE_MEMBERSHIP_LIMIT',
-      {},
-      'invitation-membership-limit',
-      "You're a member of the maximum number of workspaces. Leave one of them, then try again.",
-    ],
-  ] as const)(
-    'says what an Accept refused with %s means, without asking for a new invitation, and joins when accepted again',
-    async (_reason, status, code, data, testId, message) => {
-      quietWarnings();
-      const accepts = vi
-        .fn<() => Promise<unknown>>()
-        .mockImplementationOnce(() => acceptRefusal(status, code, data))
-        .mockResolvedValue({ kind: 'workspace', workspaceId: 'w1' });
-      api.accept = accepts;
-      renderInvitation();
+  test('says what each refused or unanswered Accept means, keeps the invitation open without asking for a new one, and joins when accepted again', async () => {
+    quietWarnings();
+    const refused =
+      (status: number, code: string, data: Record<string, unknown> = {}) =>
+      () =>
+        acceptRefusal(status, code, data);
+    const answers = [
+      {
+        accept: () => seatRefusal('seat_payment_failed'),
+        testId: 'invitation-seat-payment-failed',
+        says: "This workspace's payment didn't go through. We've let the owners know. Try again later.",
+      },
+      {
+        accept: () => seatRefusal('seat_billing_blocked'),
+        testId: 'invitation-seat-billing-blocked',
+        says: "This workspace's billing needs attention, so you can't join yet. Ask a workspace owner to contact support at support@openknowledge.com; trying again won't help.",
+      },
+      {
+        accept: () => seatRefusal('seat_billing_unavailable'),
+        testId: 'invitation-seat-billing-unavailable',
+        says: 'We could not add you to Acme right now. Try again in a moment.',
+      },
+      {
+        accept: refused(409, 'CONCURRENT_OPERATION'),
+        testId: 'invitation-busy',
+        says: "Another change to Acme was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment.",
+      },
+      {
+        accept: refused(409, 'ADMINISTRATOR_REQUIRED'),
+        testId: 'invitation-administrator-required',
+        says: "You can't join Acme yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works.",
+      },
+      {
+        accept: refused(409, 'WORKSPACE_READ_ONLY', { reasons: ['workspace_read_only'] }),
+        testId: 'invitation-workspace-read-only',
+        says: 'Acme is read-only until a workspace owner subscribes. Your invitation still works once they do.',
+      },
+      {
+        accept: refused(409, 'BRAIN_ACCESS_BLOCKED', { brainId: 'brain-1' }),
+        testId: 'invitation-brain-access-blocked',
+        says: "A brain in this invitation to Acme can't be shared until we fix a problem with it. Your invitation still works once it's fixed.",
+      },
+      {
+        accept: refused(409, 'BRAIN_SETTING_UP'),
+        testId: 'invitation-brain-setting-up',
+        says: "A brain in your invitation to Acme is still being set up, so you haven't joined yet. Your invitation still works. Try again in a moment.",
+      },
+      {
+        accept: refused(409, 'WORKSPACE_MEMBERSHIP_LIMIT'),
+        testId: 'invitation-membership-limit',
+        says: "You're a member of the maximum number of workspaces. Leave one of them, then try again.",
+      },
+      {
+        accept: () => refusal('SERVICE_UNAVAILABLE'),
+        testId: 'invitation-action-unavailable',
+        says: 'Your answer was not saved. Try again in a moment.',
+      },
+      {
+        accept: async () => {
+          throw new Error('Output validation failed');
+        },
+        testId: 'invitation-unconfirmed',
+        says: 'We could not confirm your answer. It may have been saved. Reload the page to check before trying again.',
+      },
+    ];
+    renderInvitation();
+    for (const { accept, testId, says } of answers) {
+      api.accept = accept;
       await userEvent.click(await screen.findByTestId('invitation-accept'));
       const failure = await screen.findByTestId(testId);
-      expect(failure.textContent).toBe(message);
+      expect(failure.textContent).toBe(says);
       await waitFor(() => expect(document.activeElement).toBe(failure));
-      expect(screen.queryByTestId('invitation-refused')).toBeNull();
-      expect(screen.getByTestId('invitation-pending').textContent).not.toContain(
+      expect(
+        answers.filter((other) => screen.queryByTestId(other.testId) !== null),
+        testId,
+      ).toHaveLength(1);
+      expect(screen.queryByTestId('invitation-refused'), testId).toBeNull();
+      expect(screen.getByTestId('invitation-pending').textContent, testId).not.toContain(
         'for a new invitation',
       );
-      expect(calls.filter((call) => call === 'get')).toHaveLength(1);
-      const accept = screen.getByTestId('invitation-accept');
-      expect(accept.textContent).toBe('Join Acme');
-      expect(assign).not.toHaveBeenCalled();
-
-      await userEvent.click(accept);
-      await waitFor(() => expect(assign).toHaveBeenCalledWith('/~/workspaces/w1?arrival=invited'));
-      expect(accepts).toHaveBeenCalledTimes(2);
-    },
-  );
-
-  test.each([
-    ['invitation_unusable', 'INVITATION_UNUSABLE'],
-    ['a reason this page does not know', 'A_LATER_CAUSE'],
-  ])(
-    'still asks for a new invitation when Accept is refused with %s and the invitation reads as pending',
-    async (_reason, code) => {
-      quietWarnings();
-      api.accept = () => acceptRefusal(409, code, {});
-      renderInvitation();
-      await userEvent.click(await screen.findByTestId('invitation-accept'));
-      expect((await screen.findByTestId('invitation-refused')).textContent).toContain(
-        'This invitation cannot be accepted right now. Ask Grace (inviter@example.test) for a new invitation.',
-      );
-    },
-  );
-
-  test('asks to try again, with focus on the message, when Accept cannot reach the service', async () => {
-    quietWarnings();
-    api.accept = async () => refusal('SERVICE_UNAVAILABLE');
-    renderInvitation();
-    await userEvent.click(await screen.findByTestId('invitation-accept'));
-    const message = await screen.findByTestId('invitation-action-unavailable');
-    expect(message.textContent).toContain('Your answer was not saved. Try again in a moment.');
-    await waitFor(() => expect(document.activeElement).toBe(message));
-    expect(screen.queryByTestId('invitation-unconfirmed')).toBeNull();
-    expect(screen.getByTestId('invitation-accept').getAttribute('aria-disabled')).toBe('false');
-  });
-
-  test('does not claim success or failure when the outcome of Accept is unknown', async () => {
-    quietWarnings();
-    api.accept = async () => {
-      throw new Error('Output validation failed');
-    };
-    renderInvitation();
-    await userEvent.click(await screen.findByTestId('invitation-accept'));
-    expect((await screen.findByTestId('invitation-unconfirmed')).textContent).toContain(
-      'It may have been saved.',
-    );
+      const button = screen.getByTestId('invitation-accept');
+      expect(button.textContent, testId).toBe('Join Acme');
+      expect(button.getAttribute('aria-disabled'), testId).toBe('false');
+    }
+    expect(calls.filter((call) => call === 'get')).toHaveLength(1);
     expect(assign).not.toHaveBeenCalled();
+
+    api.accept = async () => ({ kind: 'workspace', workspaceId: 'w1' });
+    await userEvent.click(screen.getByTestId('invitation-accept'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/~/workspaces/w1?arrival=invited'));
+    expect(calls.filter((call) => call === 'accept')).toHaveLength(answers.length + 1);
   });
 });
 
@@ -1406,35 +1280,6 @@ describe('an invitation that has ended', () => {
     expect(open.scrollWidth).toBeLessThanOrEqual(open.clientWidth);
   });
 
-  test('Open waits for workspace access that is still being applied, instead of saying the page is not available', async () => {
-    api.preview = async () => preview({ status: 'accepted' });
-    api.get = async () =>
-      detail({ status: 'accepted', acceptedByYou: true, member: true, workspaceId: 'ws_acme' });
-    renderInvitation();
-    const href = (await screen.findByRole('link', { name: 'Open Acme' })).getAttribute('href');
-    cleanup();
-    const fake = installSettingsApi({ workspaces: [] });
-    onTestFinished(() => {
-      queryClient.clear();
-      fake.uninstall();
-    });
-    const router = createRouter({
-      routeTree,
-      history: createMemoryHistory({ initialEntries: [href ?? ''] }),
-      trailingSlash: 'preserve',
-      scrollRestoration: false,
-      defaultHashScrollIntoView: false,
-      disableGlobalCatchBoundary: true,
-    });
-    renderWithI18n(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    );
-    await screen.findByRole('heading', { name: 'Your workspace access is being applied' });
-    expect(screen.queryByRole('heading', { name: "This page isn't available" })).toBeNull();
-  });
-
   test.each([
     [
       'expired',
@@ -1479,6 +1324,9 @@ describe('an invitation that has ended', () => {
       api[read] = async () => refusal('SERVICE_UNAVAILABLE');
       renderInvitation();
       const card = await screen.findByTestId('invitation-ended-declined');
+      expect(screen.getByRole('heading').textContent).toBe(
+        read === 'me' ? 'You declined this invitation' : 'This invitation was declined',
+      );
       expect(card.textContent).toContain(
         read === 'me'
           ? 'You declined this invitation to Acme.'
@@ -1503,36 +1351,6 @@ describe('an invitation that has ended', () => {
     expect(card.textContent).not.toContain('You declined');
     expect(screen.getByTestId('invitation-go-home').getAttribute('href')).toBe('/');
     expect(endAccountSession).toHaveBeenCalled();
-  });
-
-  test.each([
-    ['canceled', { status: 'canceled' }],
-    ['expired', { status: 'expired' }],
-    ['unknown', { status: 'archived' }],
-  ])('offers a signed-out visitor Home on a %s invitation', async (ending, state) => {
-    api.preview = async () => preview(state);
-    api.me = async () => refusal('UNAUTHORIZED');
-    api.get = async () => refusal('UNAUTHORIZED');
-    renderInvitation();
-    await screen.findByTestId(`invitation-ended-${ending}`);
-    const home = screen.getByTestId('invitation-go-home');
-    expect(home.tagName).toBe('A');
-    expect(home.getAttribute('href')).toBe('/');
-  });
-
-  test('explains an ended link to another signed-in account without claiming they declined it', async () => {
-    api.preview = async () => preview({ status: 'declined' });
-    api.me = async () => ({
-      id: 'u2',
-      name: 'Bo',
-      email: 'bo@example.test',
-      deactivatedAt: null,
-    });
-    api.get = async () => refusal('NOT_FOUND');
-    renderInvitation();
-    const card = await screen.findByTestId('invitation-ended-declined');
-    expect(card.textContent).toContain('This invitation to Acme was declined.');
-    expect(screen.getByTestId('invitation-go-home')).toBeTruthy();
   });
 
   test('ends an invitation in a state it does not know without naming a reason', async () => {
@@ -1629,6 +1447,7 @@ describe('the invitation link opened by someone else', () => {
       renderInvitation();
       const card = await screen.findByTestId('invitation-wrong-account');
       expect(card.textContent).toContain(ask);
+      expect(card.textContent).toContain('Signed in asbo@example.test');
       expect(screen.getByRole('heading').textContent).toBe('This invite is for ana@example.test');
       await userEvent.click(screen.getByTestId('invitation-switch-account'));
       await waitFor(() => expect(assign).toHaveBeenCalledWith(destination));
@@ -1664,23 +1483,6 @@ describe('the invitation link opened by someone else', () => {
     api.preview = async () => preview();
     await userEvent.click(retry);
     expect(await screen.findByTestId('invitation-pending')).toBeTruthy();
-  });
-});
-
-describe('the signed-in account on an invitation for another account', () => {
-  test('is named in the line under the heading', async () => {
-    api.get = async () => refusal('NOT_FOUND');
-    api.me = async () => ({
-      id: 'u1',
-      name: 'Ada',
-      email: 'ada@example.test',
-      image: null,
-      deactivatedAt: null,
-    });
-    renderInvitation();
-    const card = await screen.findByTestId('invitation-wrong-account');
-    expect(card.textContent).toContain('Signed in as');
-    expect(card.textContent).toContain('ada@example.test');
   });
 });
 

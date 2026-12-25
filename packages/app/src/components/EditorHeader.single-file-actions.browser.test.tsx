@@ -12,7 +12,8 @@ import { openDesktopWindow } from '@/cloud-web/desktop-window/desktop-window.tes
 import { HANDBOOK_ID, handbook } from '@/cloud-web/settings-search.test-helper';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
-import { refreshChannelReads } from '@/lib/data/query-client';
+import { queryClient, refreshChannelReads } from '@/lib/data/query-client';
+import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { hashFromDocPath } from '@/lib/doc-hash';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { routePublicApiRequests } from '@/lib/public-api-client';
@@ -32,6 +33,7 @@ import {
   openStudioSkill,
   pageName,
   panelToggle,
+  renderShareableCloudBrain,
   source,
   splitShareablePane,
 } from './editor-header-actions.test-helper';
@@ -245,6 +247,78 @@ test('open tabs stay in place when a Cloud permission refresh removes Share', as
   await afterLayout();
   expect(row.getBoundingClientRect().width).toBe(rowWidth);
   expect(positions()).toEqual(before);
+});
+
+const tabRow = page.getByCss('[data-editor-pane-tabs]');
+const actionsOf = (name: string) => page.getByRole('group', { name: `pane 1 ${name}` });
+
+async function firstLineOf(path: string): Promise<number> {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const editor = page
+    .getByCss(`[data-doc-name="${path}"]`)
+    .getByRole('textbox', { name: `${name} — text editor` });
+  await expect.element(editor).toHaveTextContent('A page to share.');
+  await afterLayout();
+  const line = editor.element().querySelector('.cm-line');
+  if (line === null) throw new Error(`${path} shows no first line`);
+  return line.getBoundingClientRect().top;
+}
+
+function openAddress(address: string): void {
+  const { href } = location;
+  onTestFinished(() => history.replaceState(null, '', href));
+  history.pushState(null, '', address);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+test('the first line of a code file stays where it is while Share loads and once Share shows, in a folder as at the root', async () => {
+  let shareRead: ReturnType<SettingsApiFake['hold']> | undefined;
+  await renderShareableCloudBrain({
+    textFiles: ['settings.js', 'tools/build.js'],
+    prepare: (fake) => {
+      shareRead = fake.hold('brains.get', {
+        only: ({ url }) => {
+          const { pathname, searchParams } = new URL(url);
+          return pathname === `/v1/brains/${HANDBOOK_ID}` && searchParams.has('includeUsage');
+        },
+      });
+    },
+  });
+  const share = actionsOf('settings.js').getByRole('button', { name: /^Share/ });
+  await page.getByRole('treeitem', { name: 'settings.js', exact: true }).click();
+  await shareRead?.reached;
+  const whileLoading = await firstLineOf('settings.js');
+  expect(share.query()).toBeNull();
+  expect(whileLoading).toBe(box(tabRow).bottom);
+
+  shareRead?.release();
+  await expect.element(share).toBeVisible();
+  expect(await firstLineOf('settings.js')).toBe(whileLoading);
+
+  openAddress('/acme/handbook/~/tools/build.js');
+  expect(await firstLineOf('tools/build.js')).toBe(whileLoading);
+  await expect.element(actionsOf('build.js')).toBeVisible();
+});
+
+test('for a member who may only view, a code file shows no page actions once their permission is known and starts right under the tabs, in a folder as at the root', async () => {
+  await renderShareableCloudBrain({
+    brain: { ...handbook('editor'), role: 'viewer' },
+    textFiles: ['settings.js', 'tools/build.js'],
+  });
+  const permissionKnown = () => expect.poll(() => queryClient.isFetching()).toBe(0);
+  await page.getByRole('treeitem', { name: 'settings.js', exact: true }).click();
+  await firstLineOf('settings.js');
+  await permissionKnown();
+
+  expect(await firstLineOf('settings.js')).toBe(box(tabRow).bottom);
+  expect(actionsOf('settings.js').query()).toBeNull();
+
+  openAddress('/acme/handbook/~/tools/build.js');
+  await firstLineOf('tools/build.js');
+  await permissionKnown();
+
+  expect(await firstLineOf('tools/build.js')).toBe(box(tabRow).bottom);
+  expect(actionsOf('build.js').query()).toBeNull();
 });
 
 test('a tight pane hands keyboard focus to More actions and opens Share from its menu', async () => {

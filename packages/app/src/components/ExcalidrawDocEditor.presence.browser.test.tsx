@@ -47,7 +47,7 @@ function closeBoards(): void {
 afterEach(closeBoards);
 
 function seedBoard(): string {
-  const elements = excalidraw.restoreElements(
+  const elements = excalidraw.convertToExcalidrawElements(
     [
       {
         id: 'left',
@@ -60,7 +60,7 @@ function seedBoard(): string {
         fillStyle: 'solid',
       },
     ],
-    null,
+    { regenerateIds: false },
   );
   return serializeScene(excalidraw, elements, excalidraw.restoreAppState({}, null), {});
 }
@@ -81,7 +81,10 @@ function relayAwareness(from: HocuspocusProvider, to: HocuspocusProvider): void 
   if (source === null || target === null) throw new Error('the provider has no awareness');
   source.on(
     'update',
-    ({ added, updated, removed }: Record<'added' | 'updated' | 'removed', number[]>, origin) => {
+    (
+      { added, updated, removed }: Record<'added' | 'updated' | 'removed', number[]>,
+      origin: unknown,
+    ) => {
       if (origin === RELAYED) return;
       applyAwarenessUpdate(
         target,

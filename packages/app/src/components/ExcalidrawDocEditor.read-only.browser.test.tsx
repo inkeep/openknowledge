@@ -27,9 +27,9 @@ afterEach(() => {
 
 function seededDocument(): Y.Doc {
   const document = new Y.Doc();
-  const elements = excalidraw.restoreElements(
+  const elements = excalidraw.convertToExcalidrawElements(
     [{ id: 'seed', type: 'rectangle', x: 20, y: 300, width: 60, height: 40 }],
-    null,
+    { regenerateIds: false },
   );
   document
     .getText('source')
@@ -94,9 +94,9 @@ function peerDraws(document: Y.Doc): void {
   const before = readBoard(excalidraw, text.toString());
   if (before.kind !== 'board') throw new Error('the peer cannot read the board');
   const { elements, appState, files } = before.scene;
-  const drawn = excalidraw.restoreElements(
+  const drawn = excalidraw.convertToExcalidrawElements(
     [{ id: 'peer', type: 'ellipse', x: 400, y: 100, width: 50, height: 50 }],
-    null,
+    { regenerateIds: false },
   );
   const plan = planExcalidrawSourceUpdate(
     text.toString(),
@@ -242,7 +242,11 @@ const BOX = { type: 'rectangle', width: 120, height: 60 };
 
 interface WrittenBoard {
   readonly writtenBy: string;
-  readonly elements: readonly { readonly id: string; readonly version?: number }[];
+  readonly elements: readonly {
+    readonly id: string;
+    readonly version?: number;
+    readonly [field: string]: unknown;
+  }[];
   readonly movedX: Readonly<Record<string, number>>;
   readonly hidden?: readonly string[];
 }

@@ -30,8 +30,7 @@ export function problemResponse(status: number, type: string, title: string): Re
   });
 }
 
-export const DOCUMENT_NOT_OPEN_TITLE =
-  'Document is not currently open — open it in the editor first.';
+const DOCUMENT_NOT_OPEN_TITLE = 'Document is not currently open — open it in the editor first.';
 
 const RESTORE_REFUSALS = {
   'document-not-open': [409, DOCUMENT_NOT_OPEN_TITLE],

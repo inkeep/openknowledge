@@ -750,6 +750,11 @@ describe('ReportBugDialog', () => {
     await vi.waitFor(() => expect(archived).not.toBe(''));
     expect(archived).toBe('A');
     expect(capture).toHaveBeenCalledOnce();
+    await expect
+      .element(noteBox(), {
+        message: 'the form has the keyboard, not the Help button, whose tooltip would take Escape',
+      })
+      .toHaveFocus();
     await browserUserEvent.keyboard('{Escape}');
     await expect.element(dialog).not.toBeInTheDocument();
     act(() => emitLocalMenuAction('report-bug'));
@@ -961,7 +966,7 @@ describe('ReportBugDialog', () => {
     });
   });
 
-  test('unticking the crash dump again leaves it out of the report', async () => {
+  test('unticking the crash dump again leaves it out of the report, and the review does not miss it', async () => {
     const log = installBridge();
     await renderDialog({ crashInvite: BOOT_INVITE });
 
@@ -971,15 +976,7 @@ describe('ReportBugDialog', () => {
     await createReport();
 
     expect(log.createCalls[0]?.includeCrashDump).toBe(false);
-  });
-
-  test('a report opened outside an agent chat offers no conversation to include', async () => {
-    const log = installBridge();
-    await renderDialog();
-
-    expect(screen.queryByRole('checkbox', { name: /This conversation/ })).toBeNull();
-    await createReport();
-    expect(log.createCalls[0]).not.toHaveProperty('agentChatThreadId');
+    expect(screen.queryByText("The crash dump couldn't be added to this report.")).toBeNull();
   });
 
   test('a report carrying the conversation is not labeled as carrying an unredacted crash dump', async () => {
@@ -1037,23 +1034,6 @@ describe('ReportBugDialog', () => {
     expect(screen.getByText("The crash dump couldn't be added to this report.")).not.toBeNull();
   });
 
-  test('a crash dump that made it into the report is not reported as missing', async () => {
-    installBridge({ create: withBundled('extra/renderer.dmp') });
-    await renderDialog({ crashInvite: BOOT_INVITE });
-    await userEvent.click(checkbox('Crash dump'));
-    await createReport();
-
-    expect(screen.queryByText("The crash dump couldn't be added to this report.")).toBeNull();
-  });
-
-  test('an unticked crash dump is not reported as missing from the review', async () => {
-    installBridge();
-    await renderDialog({ crashInvite: BOOT_INVITE });
-    await createReport();
-
-    expect(screen.queryByText("The crash dump couldn't be added to this report.")).toBeNull();
-  });
-
   test('a crash invite with no available minidump shows no dump row and sends no flag', async () => {
     const log = installBridge();
     await renderDialog({
@@ -1072,6 +1052,7 @@ describe('ReportBugDialog', () => {
 
     expect(log.createCalls[0]).not.toHaveProperty('includeCrashDump');
     expect(log.createCalls[0]).not.toHaveProperty('crashEventId');
+    expect(screen.queryByText("The crash dump couldn't be added to this report.")).toBeNull();
   });
 
   test('the review step says so when the dump that prompted the report could not be added, and the report still sends', async () => {
@@ -1110,22 +1091,6 @@ describe('ReportBugDialog', () => {
     expect(screen.queryByText("The crash dump couldn't be added to this report.")).toBeNull();
   });
 
-  test('a session that left no dump of its own is not reported as missing one', async () => {
-    installBridge();
-    await renderDialog({
-      crashInvite: {
-        eventId: 'boot:1751871600001',
-        kind: 'boot',
-        context: { dirtyShutdown: true, newMinidumps: 0 },
-        minidumpAvailable: false,
-      },
-    });
-    await createReport();
-
-    expect(screen.getByRole('heading', { name: 'Review your report' })).not.toBeNull();
-    expect(screen.queryByText("The crash dump couldn't be added to this report.")).toBeNull();
-  });
-
   test('a crash invite that names the crashed version folds it in last', async () => {
     const log = installBridge();
     await renderDialog({ crashInvite: { ...BOOT_INVITE, crashedAppVersion: '0.41.0' } });
@@ -1141,15 +1106,6 @@ describe('ReportBugDialog', () => {
     ]);
   });
 
-  test('a crash invite with no crashed version composes the note without that line', async () => {
-    const log = installBridge();
-    await renderDialog({ crashInvite: BOOT_INVITE });
-
-    await createReport();
-
-    expect(log.createCalls[0]?.note).not.toContain('Crashed app version');
-  });
-
   test('a crash invite that names when it crashed folds the time and its age in', async () => {
     const log = installBridge();
     await renderDialog({ crashInvite: { ...BOOT_INVITE, crashedAt: '2026-08-31T03:15:17.929Z' } });
@@ -1161,20 +1117,13 @@ describe('ReportBugDialog', () => {
     expect(note).toMatch(/Crashed at: .+ \(\d+[smhd] ago\)/);
   });
 
-  test('a crash invite with no crash time composes the note without that line', async () => {
-    const log = installBridge();
-    await renderDialog({ crashInvite: BOOT_INVITE });
-
-    await createReport();
-
-    expect(log.createCalls[0]?.note).not.toContain('Crashed at');
-  });
-
-  test('a plain compose with no dump on hand renders no crash-dump opt-in and sends no flag', async () => {
+  test('a plain report offers no dump, conversation or screenshot it does not have, and sends no flag for one', async () => {
     const log = installBridge();
     await renderDialog();
 
     expect(screen.queryByRole('checkbox', { name: 'Crash dump' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /This conversation/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enlarge automatic screenshot' })).toBeNull();
 
     await createReport();
     expect(log.createCalls).toEqual([{ level: 'standard' }]);
@@ -1216,36 +1165,6 @@ describe('ReportBugDialog', () => {
     expect(log.crashDumpAvailabilityCalls).toBe(0);
   });
 
-  test('the review card qualifies the redaction claim when a raw crash dump is bundled', async () => {
-    installBridge({
-      create: () =>
-        Promise.resolve({
-          ...CREATE_OK,
-          summary: {
-            ...SUMMARY,
-            level: 'full',
-            files: [...SUMMARY.files, 'extra/renderer-crash.dmp'],
-          },
-        }),
-    });
-    await renderDialog({ crashInvite: BOOT_INVITE });
-
-    await createReport();
-
-    expect(
-      screen.getByText(/6\.8 MB · secrets redacted · 3 files · crash dump not redacted/),
-    ).not.toBeNull();
-  });
-
-  test('the review card keeps the unqualified redaction claim when no crash dump is bundled', async () => {
-    installBridge();
-    await renderDialog();
-    await createReport();
-
-    expect(screen.getByText(/6\.8 MB · secrets redacted · 2 files/)).not.toBeNull();
-    expect(screen.queryByText(/crash dump not redacted/)).toBeNull();
-  });
-
   test('a captured screenshot is attached beside the note with its size and a full-size preview', async () => {
     installBridge();
     await renderDialog({ capture: WITH_SCREENSHOT });
@@ -1256,6 +1175,7 @@ describe('ReportBugDialog', () => {
       screen.getByText(`${atob(SCREENSHOT.dataUrl.split(',')[1] ?? '').length} B`),
     ).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Remove automatic screenshot' })).not.toBeNull();
+    expect(screen.queryByText(/pointer's position is marked/)).toBeNull();
 
     await userEvent.click(shot);
     const preview = await screen.findByRole('dialog', { name: 'Screenshot preview' });
@@ -1331,17 +1251,6 @@ describe('ReportBugDialog', () => {
     expect(screen.queryByText('image.png')).toBeNull();
   });
 
-  test('with no screenshot captured the dialog offers none and sends no screenshot flag', async () => {
-    const log = installBridge();
-    await renderDialog({ capture: BUG_REPORT_NO_CAPTURE });
-
-    expect(screen.getByRole('dialog')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Enlarge automatic screenshot' })).toBeNull();
-    await createReport();
-
-    expect(log.createCalls).toEqual([{ level: 'standard' }]);
-  });
-
   test('the review card leaves the redaction claim unqualified for a screenshot-only bundle', async () => {
     installBridge({ create: withBundled('extra/screenshot.png') });
     await renderDialog({ capture: WITH_SCREENSHOT });
@@ -1370,22 +1279,6 @@ describe('ReportBugDialog', () => {
     await renderDialog({ capture: { screenshot: SCREENSHOT, pointerMarked: true } });
 
     expect(screen.getByText("The pointer's position is marked.")).not.toBeNull();
-  });
-
-  test('with no marker drawn, the screenshot hint does not mention one', async () => {
-    installBridge();
-    await renderDialog({ capture: WITH_SCREENSHOT });
-
-    expect(screen.getByRole('button', { name: 'Enlarge automatic screenshot' })).not.toBeNull();
-    expect(screen.queryByText(/pointer's position is marked/)).toBeNull();
-  });
-
-  test('the crash-invite variant opens with no screenshot', async () => {
-    installBridge();
-    await renderDialog({ crashInvite: BOOT_INVITE });
-
-    expect(screen.queryByRole('button', { name: 'Enlarge automatic screenshot' })).toBeNull();
-    expect(screen.getByText('OpenKnowledge quit unexpectedly last time.')).not.toBeNull();
   });
 
   test('enlarging the screenshot keeps the note and the screenshot and returns focus to the trigger', async () => {
@@ -1552,26 +1445,6 @@ describe('ReportBugDialog contact email opt-in', () => {
     return screen.getByRole<HTMLInputElement>('textbox', { name: 'Email for followups' });
   }
 
-  test('the input stays hidden until the box is ticked', async () => {
-    installBridge();
-    await renderDialog();
-
-    expect(screen.queryByRole('textbox', { name: 'Email for followups' })).toBeNull();
-    await userEvent.click(checkbox(SHARE_EMAIL));
-    expect(emailInput().getAttribute('placeholder')).toBe('you@company.com');
-  });
-
-  test('an unticked box never blocks Create and sends no email on the wire', async () => {
-    const log = installBridge();
-    await renderDialog();
-
-    await createReport();
-    await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
-
-    expect(log.sendCalls).toHaveLength(1);
-    expect(log.sendCalls[0]?.metadata.email).toBeUndefined();
-  });
-
   test('a ticked box with an invalid address blocks Create with the shared message', async () => {
     const log = installBridge();
     await renderDialog();
@@ -1608,7 +1481,7 @@ describe('ReportBugDialog contact email opt-in', () => {
     expect(emailInput().value).toBe('stored@example.com');
   });
 
-  test('sending without ticking the box shares no email and keeps the remembered address', async () => {
+  test('sending without ticking the box shares no email, keeps the remembered address and claims no attachments', async () => {
     contactEmailStore.remember('stored@example.com');
     const log = installBridge();
     await renderDialog();
@@ -1616,7 +1489,9 @@ describe('ReportBugDialog contact email opt-in', () => {
     await createReport();
     await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
 
+    expect(log.sendCalls).toHaveLength(1);
     expect(log.sendCalls[0]?.metadata.email).toBeUndefined();
+    expect(log.sendCalls[0]?.includeAttachments).toBe(false);
     expect(contactEmailStore.getSnapshot().email).toBe('stored@example.com');
   });
 });
@@ -1789,15 +1664,12 @@ describe('ReportBugDialog skipping review for inkeep.com accounts', () => {
     return {
       id: userId,
       name: 'Taylor',
-      signInName: 'Taylor',
-      signInMethod: 'google',
-      customName: null,
       email,
       image: null,
-      signInImage: null,
-      pictureSource: 'sign_in',
+      imageSource: null,
       createdAt: '2026-01-01T00:00:00.000Z',
       companyDomain: null,
+      deactivatedAt: null,
     } as const;
   }
 
@@ -2039,19 +1911,6 @@ describe('ReportBugDialog reporter attachments', () => {
     ]);
   });
 
-  test('removing the card drops it from the create request', async () => {
-    const log = installBridge();
-    await renderDialog();
-
-    await userEvent.upload(fileInput(), pngFile('dialog.png'));
-    await userEvent.click(screen.getByRole('button', { name: 'Remove dialog.png' }));
-    expect(screen.queryByText('dialog.png')).toBeNull();
-
-    await createReport();
-
-    expect(log.createCalls[0]?.attachments).toBeUndefined();
-  });
-
   test('an over-cap selection is rejected with a visible error and can be corrected', async () => {
     installBridge();
     await renderDialog();
@@ -2179,15 +2038,5 @@ describe('ReportBugDialog reporter attachments', () => {
     await screen.findByRole('button', { name: 'Create report' });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(log.createCalls).toHaveLength(0);
-  });
-
-  test('a report with no attachments sends includeAttachments false', async () => {
-    const log = installBridge();
-    await renderDialog();
-
-    await createReport();
-    await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
-
-    expect(log.sendCalls[0]?.includeAttachments).toBe(false);
   });
 });

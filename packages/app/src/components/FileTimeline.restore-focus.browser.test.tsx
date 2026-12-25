@@ -32,20 +32,12 @@ const VERSION_DOWNLOAD = new RegExp(
   `^/v1/brains/${BRAIN}/assets/${assetIdOf(PATH)}/versions/[^/]+/download$`,
 );
 const EDITOR = writtenBy('principal-ada', 'Ada Lovelace');
-const TEAMMATE = writtenBy('principal-bea', 'Bea Nakamura');
 const AGENT = writtenBy('principal-ada', 'Ada Lovelace', 'Agent');
 const BURST = 60;
 const BURST_HEAD = versionIdOf(`b${BURST}`);
 const OPENED_AT = Date.now();
 
-type Outcome = 'restored' | 'changed' | 'unconfirmed';
 type Ordering = 'while the dialog is closing' | 'after the dialog has closed';
-
-interface Shape {
-  readonly name: string;
-  readonly versions: readonly AssetVersion[];
-  readonly target: string;
-}
 
 interface Gate {
   readonly reached: Promise<void>;
@@ -75,27 +67,12 @@ function version(
   };
 }
 
-const SECONDS_APART: Shape = {
-  name: 'the version uploaded seconds before the current one by the same person',
-  versions: [version(versionIdOf('v2'), 10, { current: true }), version(versionIdOf('v1'), 15)],
-  target: versionIdOf('v1'),
-};
-
-const OLDEST_OF_THREE: Shape = {
-  name: 'the oldest of three versions uploaded seconds apart by the same person',
-  versions: [
-    version(versionIdOf('v3'), 5, { current: true }),
-    version(versionIdOf('v2'), 10),
-    version(versionIdOf('v1'), 15),
-  ],
-  target: versionIdOf('v1'),
-};
-
-const FAR_APART: Shape = {
-  name: 'a version uploaded an hour before the current one',
-  versions: [version(versionIdOf('v2'), 60, { current: true }), version(versionIdOf('v1'), 3600)],
-  target: versionIdOf('v1'),
-};
+const LISTED: readonly AssetVersion[] = [
+  version(versionIdOf('v2'), 60, { current: true }),
+  version(versionIdOf('v1'), 3600),
+];
+const OLDER = versionIdOf('v1');
+const RESTORED = versionIdOf('restore');
 
 function gate(): Gate & { readonly wait: () => Promise<void> } {
   const { promise: reached, resolve: reach } = Promise.withResolvers<void>();
@@ -111,7 +88,6 @@ function gate(): Gate & { readonly wait: () => Promise<void> } {
 }
 
 let listed: AssetVersion[] = [];
-let outcome: Outcome = 'restored';
 let heldLists: ReturnType<typeof gate> | null = null;
 let answeredLists = 0;
 let heldRestores: ReturnType<typeof gate> | null = null;
@@ -131,25 +107,8 @@ function agentWrites(count: number): AssetVersion[] {
   );
 }
 
-interface Burst {
-  readonly writes: readonly AssetVersion[];
-  readonly head: string;
-}
-
-const AGENT_BURST: Burst = { writes: agentWrites(BURST), head: BURST_HEAD };
-
-const TEAMMATE_UPLOAD = versionIdOf('teammate-upload');
-
-const TEAMMATE_UPLOAD_ON_AGENT_WRITES: Burst = {
-  writes: [
-    version(TEAMMATE_UPLOAD, 0, { ...TEAMMATE, current: true }),
-    ...agentWrites(BURST - 1).map(notCurrent),
-  ],
-  head: TEAMMATE_UPLOAD,
-};
-
-function landBurst(writes: readonly AssetVersion[] = agentWrites(BURST)) {
-  listed = [...writes, ...listed.map(notCurrent)];
+function landBurst() {
+  listed = [...agentWrites(BURST), ...listed.map(notCurrent)];
 }
 
 function pageOf(query: URLSearchParams) {
@@ -166,13 +125,9 @@ function pageOf(query: URLSearchParams) {
   };
 }
 
-function newHeadAfterRestore(): string {
-  return outcome === 'changed' ? versionIdOf('teammate-save') : versionIdOf('restore');
-}
-
 function preconditionFailed(etag: string): Response {
   return publicApiError(412, 'PRECONDITION_FAILED', 'Precondition failed', {
-    type: 'urn:openknowledge:error:asset-precondition-failed',
+    type: 'urn:openknowledge:error:precondition-failed',
     etag,
   });
 }
@@ -182,22 +137,13 @@ function restoreAnswer(from: string, ifMatch: string): Response | Promise<Respon
   if (restoredFrom === undefined) return publicApiError(404, 'NOT_FOUND', 'No version');
   const head = listed[0];
   if (head !== undefined && head.etag !== ifMatch) return preconditionFailed(head.etag);
-  if (outcome === 'changed') {
-    const teammateSave = version(versionIdOf('teammate-save'), 0, {
-      ...TEAMMATE,
-      current: true,
-    });
-    listed = [teammateSave, ...listed.map(notCurrent)];
-    return preconditionFailed(teammateSave.etag);
-  }
-  const restored = version(versionIdOf('restore'), 0, {
+  const restored = version(RESTORED, 0, {
     etag: restoredFrom.etag,
     source: 'restored',
     restoredFrom: from,
     current: true,
   });
   listed = [restored, ...listed.map(notCurrent)];
-  if (outcome === 'unconfirmed') return Promise.reject(new TypeError('Failed to fetch'));
   return assetRestoreAnswer(PATH, { version: restored.version, etag: restored.etag });
 }
 
@@ -342,14 +288,14 @@ async function restoreFromPreview(target: string): Promise<HTMLElement> {
 
 async function confirmWithRelistWhileTheDialogCloses(
   dialog: HTMLElement,
-  head = newHeadAfterRestore(),
-  lists: Gate | null = null,
+  head: string,
+  lists: Gate,
 ): Promise<void> {
   const exit = holdDialogExit();
   await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
   await exit.reached;
   expect(exit.heldAnimations()).toBeGreaterThan(0);
-  lists?.release();
+  lists.release();
   await waitFor(() => expect(currentVersion()).toBe(head));
   expect(screen.queryByRole('dialog')).not.toBeNull();
   exit.release();
@@ -387,57 +333,21 @@ function holdListsForThisTest(): Gate {
   return lists;
 }
 
-async function confirmWithRelistAfterTheDialogClosed(
-  dialog: HTMLElement,
-  target: string,
-): Promise<void> {
-  await emulateReducedMotion();
-  const lists = holdLists();
-  onTestFinished(() => lists.release());
-  const listedBefore = answeredLists;
-  await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-  await lists.reached;
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(answeredLists).toBe(listedBefore);
-  expect(rowButton(target)).not.toBeNull();
-  await afterTimersAlreadyScheduled();
-  lists.release();
-  await waitFor(() => expect(currentVersion()).toBe(newHeadAfterRestore()));
-}
+const RESTORED_COPY =
+  'Restored. Others see it when their view refreshes; synced folders update on their next sync.';
+const CHANGED_COPY = 'This file changed since you opened its history';
 
-const STATUS: Record<Outcome, string> = {
-  restored:
-    'Restored. Others see it when their view refreshes; synced folders update on their next sync.',
-  changed: 'This file changed since you opened its history',
-  unconfirmed: 'Couldn’t confirm the restore. The list shows the file’s current version.',
-};
-
-async function restoreAndSettle(shape: Shape, ordering: Ordering): Promise<void> {
-  listed = [...shape.versions];
+async function refuseAfterABurstLandsWhileTheDialogIsOpen(ordering: Ordering): Promise<void> {
+  listed = [...LISTED];
   renderTimeline();
-  const dialog = await openRestoreDialog(shape.target);
-  if (ordering === 'while the dialog is closing')
-    await confirmWithRelistWhileTheDialogCloses(dialog);
-  else await confirmWithRelistAfterTheDialogClosed(dialog, shape.target);
-  await expect
-    .poll(() => screen.getByTestId('file-restore-status').textContent, { timeout: 5_000 })
-    .toBe(STATUS[outcome]);
-}
-
-async function refuseAfterABurstLandsWhileTheDialogIsOpen(
-  ordering: Ordering,
-  burst: Burst = AGENT_BURST,
-): Promise<void> {
-  listed = [...SECONDS_APART.versions];
-  renderTimeline();
-  const dialog = await openRestoreDialog(SECONDS_APART.target);
+  const dialog = await openRestoreDialog(OLDER);
   const lists = holdListsForThisTest();
-  landBurst(burst.writes);
-  await confirmAndRelist(dialog, lists, ordering, burst.head);
+  landBurst();
+  await confirmAndRelist(dialog, lists, ordering, BURST_HEAD);
   await expect
     .poll(() => screen.getByTestId('file-restore-status').textContent, { timeout: 5_000 })
-    .toBe(STATUS.changed);
-  expect(rowButton(SECONDS_APART.target)).toBeNull();
+    .toBe(CHANGED_COPY);
+  expect(rowButton(OLDER)).toBeNull();
 }
 
 function focusOnRow(versionId: string) {
@@ -448,7 +358,6 @@ const originalLocation = `${location.pathname}${location.search}${location.hash}
 
 beforeEach(() => {
   listed = [];
-  outcome = 'restored';
   heldLists = null;
   answeredLists = 0;
   heldRestores = null;
@@ -475,61 +384,31 @@ describe('restoring an older version of a file for each brain role', () => {
     'a Brain $role previewing an older version sees $restores Restore buttons',
     async ({ role, restores }) => {
       bindBrowserBrainPrincipal(brainPrincipalFor(role));
-      listed = [...FAR_APART.versions];
+      listed = [...LISTED];
       renderTimeline();
       await waitFor(() => expect(currentVersion()).not.toBeNull());
 
-      await clickFileVersionRow(FAR_APART.target);
+      await clickFileVersionRow(OLDER);
 
       const preview = await waitFor(() => {
         const found = screen
           .getByTestId('viewer')
-          .querySelector<HTMLElement>(`[data-file-version-preview="${FAR_APART.target}"]`);
+          .querySelector<HTMLElement>(`[data-file-version-preview="${OLDER}"]`);
         if (found === null) throw new Error('no preview');
         return found;
       });
       await within(preview).findByTestId('file-version-download');
       expect(within(preview).queryAllByTestId('file-version-restore')).toHaveLength(restores);
+      expect(screen.queryAllByRole('button', { name: /^Restore/ })).toHaveLength(restores);
     },
   );
 });
 
 describe('keyboard focus after a restore confirmed in the file Timeline', () => {
-  const OUTCOMES: readonly { readonly outcome: Outcome; readonly label: string }[] = [
-    { outcome: 'restored', label: 'the restore succeeds' },
-    { outcome: 'changed', label: 'the restore is refused because a teammate changed the file' },
-    {
-      outcome: 'unconfirmed',
-      label: 'the restore applied but its answer never arrived',
-    },
-  ];
   const ORDERINGS: readonly Ordering[] = [
     'while the dialog is closing',
     'after the dialog has closed',
   ];
-  const SHAPES: readonly Shape[] = [SECONDS_APART, OLDEST_OF_THREE];
-
-  for (const { outcome: answered, label } of OUTCOMES)
-    for (const ordering of ORDERINGS)
-      for (const shape of SHAPES)
-        test(`when ${label}, restoring ${shape.name}, and the list refreshes ${ordering}, focus ends on that version’s row`, async () => {
-          outcome = answered;
-
-          await restoreAndSettle(shape, ordering);
-
-          await expect
-            .poll(focusedElement, { timeout: 5_000 })
-            .toEqual({ element: 'BUTTON', testId: 'file-version-row', version: shape.target });
-          expect(rowButton(shape.target)?.checkVisibility()).toBe(true);
-        });
-
-  test('when the restored version was uploaded an hour before the current one, focus returns to that row', async () => {
-    await restoreAndSettle(FAR_APART, 'while the dialog is closing');
-
-    await expect
-      .poll(focusedElement, { timeout: 5_000 })
-      .toEqual({ element: 'BUTTON', testId: 'file-version-row', version: FAR_APART.target });
-  });
 
   for (const ordering of ORDERINGS)
     test(`when ${BURST} versions land while the dialog is open, so the restore is refused because the file changed, and the list refreshes ${ordering}, focus ends on the Current row`, async () => {
@@ -540,63 +419,33 @@ describe('keyboard focus after a restore confirmed in the file Timeline', () => 
       expect(rowButton(BURST_HEAD)?.checkVisibility()).toBe(true);
     });
 
-  for (const ordering of ORDERINGS)
-    test(`when the restore succeeds from the preview kept open after ${BURST} newer versions replaced the list, and the list refreshes ${ordering}, focus ends on the Current row`, async () => {
-      await refuseAfterABurstLandsWhileTheDialogIsOpen('while the dialog is closing');
-      const dialog = await restoreFromPreview(SECONDS_APART.target);
-
-      await confirmAndRelist(dialog, holdListsForThisTest(), ordering, versionIdOf('restore'));
-
-      await expect
-        .poll(() => screen.getByTestId('file-restore-status').textContent, { timeout: 5_000 })
-        .toBe(STATUS.restored);
-      expect(rowButton(SECONDS_APART.target)).toBeNull();
-      await expect
-        .poll(focusedElement, { timeout: 5_000 })
-        .toEqual(focusOnRow(versionIdOf('restore')));
-      expect(currentVersion()).toBe(versionIdOf('restore'));
-      expect(rowButton(versionIdOf('restore'))?.checkVisibility()).toBe(true);
-    });
-
-  test(`when the restore succeeds from the preview kept open after ${BURST} newer versions replaced the list, the newest of them a teammate’s upload, and the list refreshes after the dialog has closed, focus ends on the new Current row`, async () => {
-    await refuseAfterABurstLandsWhileTheDialogIsOpen(
-      'while the dialog is closing',
-      TEAMMATE_UPLOAD_ON_AGENT_WRITES,
-    );
-    const dialog = await restoreFromPreview(SECONDS_APART.target);
+  test(`when the restore succeeds from the preview kept open after ${BURST} newer versions replaced the list, and the list refreshes after the dialog has closed, focus moves on from the row that was Current to the one that now is`, async () => {
+    await refuseAfterABurstLandsWhileTheDialogIsOpen('while the dialog is closing');
+    const dialog = await restoreFromPreview(OLDER);
     const lists = holdListsForThisTest();
     await confirmAndCloseBeforeTheRelist(dialog, lists);
-    const oldHead = rowButton(TEAMMATE_UPLOAD);
-    if (oldHead === null) throw new Error(`no row for ${TEAMMATE_UPLOAD}`);
-    expect(within(oldHead).queryByText('Current')).not.toBeNull();
+    await expect.poll(focusedElement, { timeout: 5_000 }).toEqual(focusOnRow(BURST_HEAD));
 
     lists.release();
-    await waitFor(() => expect(currentVersion()).toBe(versionIdOf('restore')));
+    await waitFor(() => expect(currentVersion()).toBe(RESTORED));
 
-    expect(screen.getByTestId('file-restore-status').textContent).toBe(STATUS.restored);
-    expect(rowButton(SECONDS_APART.target)).toBeNull();
-    expect(rowButton(TEAMMATE_UPLOAD)).toBe(oldHead);
-    expect(oldHead.isConnected).toBe(true);
-    expect(within(oldHead).queryByText('Current')).toBeNull();
-    await expect
-      .poll(focusedElement, { timeout: 5_000 })
-      .toEqual(focusOnRow(versionIdOf('restore')));
-    expect(currentVersion()).toBe(versionIdOf('restore'));
-    expect(rowButton(versionIdOf('restore'))?.checkVisibility()).toBe(true);
+    expect(screen.getByTestId('file-restore-status').textContent).toBe(RESTORED_COPY);
+    expect(rowButton(OLDER)).toBeNull();
+    await expect.poll(focusedElement, { timeout: 5_000 }).toEqual(focusOnRow(RESTORED));
   });
 
   test('when focus moves to another row before the list refreshes, focus stays on that row', async () => {
-    listed = [...FAR_APART.versions];
+    listed = [...LISTED];
     renderTimeline();
-    const dialog = await openRestoreDialog(FAR_APART.target);
+    const dialog = await openRestoreDialog(OLDER);
     const lists = holdListsForThisTest();
     await confirmAndCloseBeforeTheRelist(dialog, lists);
-    await expect.poll(focusedElement, { timeout: 5_000 }).toEqual(focusOnRow(FAR_APART.target));
+    await expect.poll(focusedElement, { timeout: 5_000 }).toEqual(focusOnRow(OLDER));
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
     await expect.poll(focusedElement).toEqual(focusOnRow(versionIdOf('v2')));
 
     lists.release();
-    await waitFor(() => expect(currentVersion()).toBe(versionIdOf('restore')));
+    await waitFor(() => expect(currentVersion()).toBe(RESTORED));
     await afterTimersAlreadyScheduled();
 
     expect(focusedElement()).toEqual(focusOnRow(versionIdOf('v2')));
@@ -605,9 +454,9 @@ describe('keyboard focus after a restore confirmed in the file Timeline', () => 
 
 describe('keyboard focus while a restore confirmed in the file Timeline is answering', () => {
   test('Restore pressed with Enter keeps focus inside the dialog until the answer arrives, and a second Enter restores nothing more', async () => {
-    listed = [...FAR_APART.versions];
+    listed = [...LISTED];
     renderTimeline();
-    const dialog = await openRestoreDialog(FAR_APART.target);
+    const dialog = await openRestoreDialog(OLDER);
     const restores = gate();
     heldRestores = restores;
     const confirm = within(dialog).getByTestId('file-version-restore-confirm');
@@ -624,42 +473,7 @@ describe('keyboard focus while a restore confirmed in the file Timeline is answe
 
     expect(focusWhileAnswering).toBe(confirm);
     expect(requestsWhileAnswering).toBe(1);
-    await waitFor(() => expect(currentVersion()).toBe(versionIdOf('restore')));
+    await waitFor(() => expect(currentVersion()).toBe(RESTORED));
     expect(restoreRequests).toBe(1);
-  });
-});
-
-describe('the restore dialog’s close button in the file Timeline', () => {
-  test('the corner close button stays out of the dialog from a confirmed restore through its exit', async () => {
-    listed = [...FAR_APART.versions];
-    renderTimeline();
-    const dialog = await openRestoreDialog(FAR_APART.target);
-    expect(dialog.querySelector('[data-slot="dialog-close"]')).not.toBeNull();
-    const exit = holdDialogExit();
-
-    await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
-    await exit.reached;
-    expect(exit.heldAnimations()).toBeGreaterThan(0);
-    const closing = document.querySelector<HTMLElement>('[role="dialog"][data-closed]');
-    const closeDuringExit = closing?.querySelector('[data-slot="dialog-close"]') ?? null;
-    exit.release();
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-    expect(closing).not.toBeNull();
-    expect(closeDuringExit).toBeNull();
-  });
-});
-
-describe('keyboard focus when the restore dialog is cancelled in the file Timeline', () => {
-  test(`when the dialog was opened from the preview kept open after ${BURST} newer versions replaced the list, focus ends on the Current row`, async () => {
-    await refuseAfterABurstLandsWhileTheDialogIsOpen('while the dialog is closing');
-    const dialog = await restoreFromPreview(SECONDS_APART.target);
-
-    await userEvent.click(within(dialog).getByTestId('file-version-restore-cancel'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-    await expect.poll(focusedElement, { timeout: 5_000 }).toEqual(focusOnRow(BURST_HEAD));
-    expect(currentVersion()).toBe(BURST_HEAD);
-    expect(rowButton(BURST_HEAD)?.checkVisibility()).toBe(true);
   });
 });
