@@ -143,6 +143,7 @@ export interface BugReportCreateDeps {
   cachesDir?: string;
   newestMinidumpForReport?: () => MinidumpReportLookup;
   minidumpForCrashEvent?: (eventId: string) => CrashEventMinidumpLookup;
+  describeLateDump?: () => void;
   screenshotPngBytes?: () => Buffer | null;
   logger?: BundleLogger;
   flushLogger?: () => void;
@@ -314,7 +315,10 @@ function selectMinidump(
   deps: BugReportCreateDeps,
   request: OkBugReportCreateRequest,
 ): MinidumpSelection {
-  if (request.includeCrashDump !== true) return { status: 'not-requested' };
+  if (request.includeCrashDump !== true) {
+    deps.describeLateDump?.();
+    return { status: 'not-requested' };
+  }
   if (request.crashEventId !== undefined) {
     const facts: MinidumpSelectionFacts = {
       dumpSelection: 'crash-event',

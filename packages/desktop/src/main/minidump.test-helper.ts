@@ -21,7 +21,25 @@ const ANNOTATION_TYPE_STRING = 1;
 const EXCEPTION_STREAM_TYPE = 6;
 const EXCEPTION_STREAM_BYTES = 168;
 const EXCEPTION_CODE_OFFSET = 8;
+const EXCEPTION_PARAMETERS_OFFSET = 40;
+const EXCEPTION_CONTEXT_SIZE_OFFSET = 160;
+const EXCEPTION_CONTEXT_RVA_OFFSET = 164;
+const SYSTEM_INFO_STREAM_TYPE = 7;
+const SYSTEM_INFO_BYTES = 56;
 const HEADER_TIME_DATE_STAMP_OFFSET = 20;
+
+const THREAD_CONTEXTS = {
+  x64: { architectureId: 9, bytes: 1232, programCounterOffset: 0xf8 },
+  arm64: { architectureId: 12, bytes: 912, programCounterOffset: 0x108 },
+} as const;
+
+export interface MinidumpSystem {
+  architecture: keyof typeof THREAD_CONTEXTS;
+  platformId: number;
+  processorLevel: number;
+  processorRevision: number;
+  processorFeatures?: bigint;
+}
 
 export interface MinidumpPatch {
   signature?: string;
@@ -43,6 +61,16 @@ export interface MinidumpPatch {
   annotationValueRva?: number;
   annotationValueByteLength?: number;
   exceptionCode?: number;
+  exceptionParameters?: bigint[];
+  exceptionStreamSize?: number;
+  system?: MinidumpSystem;
+  systemStreamSize?: number;
+  architectureId?: number;
+  programCounter?: bigint;
+  contextSize?: number;
+  contextRva?: number;
+  moduleRanges?: { base: bigint; size: number }[];
+  moduleListSize?: number;
   annotationObjects?: Record<string, string>[];
   moduleLinkCount?: number;
   crashpadModuleListRva?: number;
@@ -63,7 +91,12 @@ export function buildMinidump(modulePaths: string[], patch: MinidumpPatch = {}):
   const objectModules = patch.annotationObjects ?? null;
   const hasCrashpadStream = annotationEntries !== null || objectModules !== null;
   const hasException = patch.exceptionCode !== undefined;
-  const directoryEntries = decoyStreams + 1 + (hasCrashpadStream ? 1 : 0) + (hasException ? 1 : 0);
+  const directoryEntries =
+    decoyStreams +
+    1 +
+    (hasCrashpadStream ? 1 : 0) +
+    (hasException ? 1 : 0) +
+    (patch.system === undefined ? 0 : 1);
   const directoryRva = HEADER_BYTES;
   const moduleListRva = directoryRva + directoryEntries * DIRECTORY_ENTRY_BYTES;
   const moduleListBytes = 4 + modulePaths.length * MODULE_RECORD_BYTES;
@@ -234,8 +267,36 @@ export function buildMinidump(modulePaths: string[], patch: MinidumpPatch = {}):
     const exception = Buffer.alloc(EXCEPTION_STREAM_BYTES);
     exception.writeUInt32LE(1, 0);
     exception.writeUInt32LE(patch.exceptionCode ?? 0, EXCEPTION_CODE_OFFSET);
+    patch.exceptionParameters?.forEach((parameter, index) => {
+      exception.writeBigUInt64LE(parameter, EXCEPTION_PARAMETERS_OFFSET + index * 8);
+    });
     exceptionBlocks.push(exception);
     cursor += EXCEPTION_STREAM_BYTES;
+    if (patch.system !== undefined && patch.programCounter !== undefined) {
+      const layout = THREAD_CONTEXTS[patch.system.architecture];
+      const context = Buffer.alloc(layout.bytes, 0xee);
+      context.writeBigUInt64LE(patch.programCounter, layout.programCounterOffset);
+      exception.writeUInt32LE(patch.contextSize ?? layout.bytes, EXCEPTION_CONTEXT_SIZE_OFFSET);
+      exception.writeUInt32LE(patch.contextRva ?? cursor, EXCEPTION_CONTEXT_RVA_OFFSET);
+      exceptionBlocks.push(context);
+      cursor += layout.bytes;
+    }
+  }
+
+  const systemBlocks: Buffer[] = [];
+  const systemRva = cursor;
+  if (patch.system !== undefined) {
+    const system = Buffer.alloc(SYSTEM_INFO_BYTES);
+    system.writeUInt16LE(
+      patch.architectureId ?? THREAD_CONTEXTS[patch.system.architecture].architectureId,
+      0,
+    );
+    system.writeUInt16LE(patch.system.processorLevel, 2);
+    system.writeUInt16LE(patch.system.processorRevision, 4);
+    system.writeUInt32LE(patch.system.platformId, 20);
+    system.writeBigUInt64LE(patch.system.processorFeatures ?? 0n, 32);
+    systemBlocks.push(system);
+    cursor += SYSTEM_INFO_BYTES;
   }
 
   const header = Buffer.alloc(HEADER_BYTES);
@@ -253,7 +314,7 @@ export function buildMinidump(modulePaths: string[], patch: MinidumpPatch = {}):
   }
   const moduleListEntry = decoyStreams * DIRECTORY_ENTRY_BYTES;
   directory.writeUInt32LE(patch.streamType ?? MODULE_LIST_STREAM_TYPE, moduleListEntry);
-  directory.writeUInt32LE(moduleListBytes, moduleListEntry + 4);
+  directory.writeUInt32LE(patch.moduleListSize ?? moduleListBytes, moduleListEntry + 4);
   directory.writeUInt32LE(patch.moduleListRva ?? moduleListRva, moduleListEntry + 8);
   let nextEntry = moduleListEntry + DIRECTORY_ENTRY_BYTES;
   if (hasCrashpadStream) {
@@ -264,9 +325,14 @@ export function buildMinidump(modulePaths: string[], patch: MinidumpPatch = {}):
   }
   if (hasException) {
     directory.writeUInt32LE(EXCEPTION_STREAM_TYPE, nextEntry);
-    directory.writeUInt32LE(EXCEPTION_STREAM_BYTES, nextEntry + 4);
+    directory.writeUInt32LE(patch.exceptionStreamSize ?? EXCEPTION_STREAM_BYTES, nextEntry + 4);
     directory.writeUInt32LE(exceptionRva, nextEntry + 8);
     nextEntry += DIRECTORY_ENTRY_BYTES;
+  }
+  if (patch.system !== undefined) {
+    directory.writeUInt32LE(SYSTEM_INFO_STREAM_TYPE, nextEntry);
+    directory.writeUInt32LE(patch.systemStreamSize ?? SYSTEM_INFO_BYTES, nextEntry + 4);
+    directory.writeUInt32LE(systemRva, nextEntry + 8);
   }
 
   const moduleList = Buffer.alloc(moduleListBytes);
@@ -274,6 +340,11 @@ export function buildMinidump(modulePaths: string[], patch: MinidumpPatch = {}):
   nameRvas.forEach((rva, index) => {
     const at = 4 + index * MODULE_RECORD_BYTES + MODULE_NAME_RVA_OFFSET;
     moduleList.writeUInt32LE(index === 0 ? (patch.nameRva ?? rva) : rva, at);
+  });
+  patch.moduleRanges?.forEach(({ base, size }, index) => {
+    const at = 4 + index * MODULE_RECORD_BYTES;
+    moduleList.writeBigUInt64LE(base, at);
+    moduleList.writeUInt32LE(size, at + 8);
   });
 
   const dump = Buffer.concat([
@@ -283,6 +354,7 @@ export function buildMinidump(modulePaths: string[], patch: MinidumpPatch = {}):
     ...nameBlocks,
     ...crashpadBlocks,
     ...exceptionBlocks,
+    ...systemBlocks,
   ]);
   return patch.truncateTo === undefined ? dump : dump.subarray(0, patch.truncateTo);
 }

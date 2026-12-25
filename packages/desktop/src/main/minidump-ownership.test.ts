@@ -2,12 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { buildMinidump, type MinidumpPatch } from './minidump.test-helper.ts';
+import { buildMinidump, type MinidumpPatch, type MinidumpSystem } from './minidump.test-helper.ts';
 import {
   classifyMinidumpCrashKind,
   classifyMinidumpOwnership,
   readMinidumpAccessibilityMode,
   readMinidumpAppVersion,
+  readMinidumpCrash,
   readMinidumpDisplayLockState,
   readMinidumpProcessType,
 } from './minidump-ownership.ts';
@@ -814,5 +815,203 @@ describe('readMinidumpDisplayLockState', () => {
     );
     expect(readMinidumpDisplayLockState(dumpPath).state).toBe(REAL_STATE);
     expect(readMinidumpAccessibilityMode(dumpPath).mode).toBe(axMode);
+  });
+});
+
+describe('readMinidumpCrash', () => {
+  const X64: Omit<MinidumpSystem, 'platformId'> = {
+    architecture: 'x64',
+    processorLevel: 6,
+    processorRevision: 0x6a06,
+    processorFeatures: 0x1_1042_7f4cn,
+  };
+  const X64_READ = {
+    architecture: 'x64',
+    family: 6,
+    model: 106,
+    stepping: 6,
+    features: '0x110427f4c',
+  };
+  const LINUX = { ...X64, platformId: 0x8201 };
+  const WINDOWS = { ...X64, platformId: 2 };
+  const MAC: MinidumpSystem = {
+    architecture: 'arm64',
+    platformId: 0x8101,
+    processorLevel: 0x1b58,
+    processorRevision: 0x8bb3,
+  };
+
+  const APP_BASE = 0x7ff6_1000_0000n;
+  const APP_SIZE = 0x20_0000;
+  const LIBRARY_BASE = 0x7ffa_2000_0000n;
+  const ILLEGAL_INSTRUCTION: MinidumpPatch = {
+    exceptionCode: 4,
+    system: LINUX,
+    programCounter: APP_BASE + 0x1234n,
+    moduleRanges: [
+      { base: APP_BASE, size: APP_SIZE },
+      { base: LIBRARY_BASE, size: 0x1000 },
+    ],
+  };
+
+  function crashOf(
+    patch: MinidumpPatch,
+    modules = ['/home/ada/apps/openknowledge/openknowledge', '/usr/lib/libc.so.6'],
+  ) {
+    const dumpPath = join(makeDir(), 'dump.dmp');
+    writeFileSync(dumpPath, buildMinidump(modules, { ...ILLEGAL_INSTRUCTION, ...patch }));
+    return readMinidumpCrash(dumpPath);
+  }
+
+  test('Linux: the signal, the module by file name, the offset in it and the processor', () => {
+    expect(crashOf({ annotationObjects: [{ process_type: 'renderer' }] })).toEqual({
+      processType: 'renderer',
+      exceptionCode: '0x4',
+      exceptionName: 'SIGILL',
+      crashedIn: 'module',
+      module: 'openknowledge',
+      moduleOffset: '0x1234',
+      processor: X64_READ,
+    });
+  });
+
+  test('Windows: the status, and a module path with backslashes', () => {
+    expect(
+      crashOf(
+        {
+          exceptionCode: 0xc000_001d,
+          system: WINDOWS,
+          programCounter: LIBRARY_BASE + 0x40n,
+        },
+        ['C:\\Users\\ada\\OpenKnowledge\\OpenKnowledge.exe', 'C:\\Windows\\System32\\ntdll.dll'],
+      ),
+    ).toEqual({
+      processType: null,
+      exceptionCode: '0xc000001d',
+      exceptionName: 'STATUS_ILLEGAL_INSTRUCTION',
+      crashedIn: 'module',
+      module: 'ntdll.dll',
+      moduleOffset: '0x40',
+      processor: X64_READ,
+    });
+  });
+
+  test('macOS: the exception and the signal wrapped around it, on Apple silicon', () => {
+    expect(
+      crashOf({ exceptionCode: 1, exceptionParameters: [10n, 0x0b10_0001n, 0n], system: MAC }),
+    ).toMatchObject({
+      exceptionCode: '0x1',
+      exceptionName: 'EXC_BAD_ACCESS',
+      signal: 'SIGSEGV',
+      processor: { architecture: 'arm64', revision: '0x1b588bb3' },
+    });
+  });
+
+  test('macOS: a signal that wraps no exception is still named', () => {
+    expect(
+      crashOf({ exceptionCode: 0, exceptionParameters: [10n, 0x0400_0000n], system: MAC }),
+    ).toMatchObject({ exceptionCode: '0x0', exceptionName: null, signal: 'SIGILL' });
+  });
+
+  test('macOS: an exception that wraps no signal claims none', () => {
+    const crash = crashOf({
+      exceptionCode: 12,
+      exceptionParameters: [12n, 0x2000_0010_0b00_1303n, 0n],
+      system: MAC,
+    });
+    expect(crash).toMatchObject({ exceptionCode: '0xc', exceptionName: 'EXC_GUARD' });
+    expect(crash).not.toHaveProperty('signal');
+  });
+
+  test('an arm64 dump that records no processor revision says only what it knows', () => {
+    expect(
+      crashOf({
+        system: { ...MAC, platformId: 0x8201, processorLevel: 0, processorRevision: 0 },
+      })?.processor,
+    ).toEqual({ architecture: 'arm64' });
+  });
+
+  test('an exception with no known name keeps its code', () => {
+    expect(crashOf({ exceptionCode: 0xe000_0008, system: WINDOWS })).toMatchObject({
+      exceptionCode: '0xe0000008',
+      exceptionName: null,
+    });
+  });
+
+  test('a module spans its first byte up to, not including, its end', () => {
+    expect(crashOf({ programCounter: APP_BASE })).toMatchObject({ moduleOffset: '0x0' });
+    expect(crashOf({ programCounter: APP_BASE + BigInt(APP_SIZE) - 1n })).toMatchObject({
+      moduleOffset: '0x1fffff',
+    });
+    for (const programCounter of [0n, APP_BASE - 1n, APP_BASE + BigInt(APP_SIZE)]) {
+      const crash = crashOf({ programCounter });
+      expect(crash?.crashedIn).toBe('outside-every-module');
+      expect(crash).not.toHaveProperty('module');
+      expect(crash).not.toHaveProperty('moduleOffset');
+    }
+  });
+
+  test('a module name that cannot be read or printed leaves the offset', () => {
+    expect(crashOf({ nameRva: 0xff_ffff })).toMatchObject({ module: null, moduleOffset: '0x1234' });
+    expect(crashOf({}, ['/opt/app\n{"event":"forged"}', '/usr/lib/libc.so.6'])).toMatchObject({
+      module: null,
+      moduleOffset: '0x1234',
+    });
+  });
+
+  const UNREADABLE: Array<{ name: string; patch: MinidumpPatch }> = [
+    { name: 'no exception', patch: { exceptionCode: undefined } },
+    { name: 'an exception stream too small for its record', patch: { exceptionStreamSize: 160 } },
+    { name: 'no system information', patch: { system: undefined } },
+    { name: 'a system stream too small for its record', patch: { systemStreamSize: 32 } },
+    { name: 'a processor type the app does not ship for', patch: { architectureId: 5 } },
+    { name: 'a thread context at offset zero', patch: { contextRva: 0 } },
+    { name: 'a thread context past the end of the file', patch: { contextRva: 0xff_ffff } },
+    { name: 'a thread context that ends before its address', patch: { contextSize: 0xf8 } },
+    { name: 'a module count of zero', patch: { moduleCount: 0 } },
+    { name: 'more modules than the stream declares', patch: { moduleCount: 3 } },
+    { name: 'a module list too small for its count', patch: { moduleListSize: 4 } },
+    { name: 'a module list past the end of the file', patch: { moduleListRva: 0xff_ffff } },
+  ];
+
+  for (const { name, patch } of UNREADABLE) {
+    test(`${name} yields no crash`, () => {
+      expect(crashOf(patch)).toBeNull();
+    });
+  }
+
+  test('a module list beyond the parser cap yields no crash, however large its stream', () => {
+    const modules = (count: number) => Array.from({ length: count }, () => '/usr/lib/libc.so.6');
+    expect(crashOf({}, modules(4096))).toMatchObject({ moduleOffset: '0x1234' });
+    expect(crashOf({}, modules(4097))).toBeNull();
+  });
+
+  const lastContext = Buffer.alloc(0x100);
+  lastContext.writeBigUInt64LE(APP_BASE + 0x1234n, 0xf8);
+  const lastModuleList = Buffer.alloc(4 + 108);
+  lastModuleList.writeUInt32LE(1, 0);
+  lastModuleList.writeBigUInt64LE(APP_BASE, 4);
+  lastModuleList.writeUInt32LE(APP_SIZE, 12);
+
+  test.for([
+    { part: 'thread context', rva: 'contextRva', bytes: lastContext },
+    { part: 'module list', rva: 'moduleListRva', bytes: lastModuleList },
+  ])('a dump cut short anywhere up to the end of its $part yields no crash', ({ rva, bytes }) => {
+    const modules = ['/opt/openknowledge/openknowledge', '/usr/lib/libc.so.6'];
+    const partAt = buildMinidump(modules, ILLEGAL_INSTRUCTION).length;
+    const whole = Buffer.concat([
+      buildMinidump(modules, { ...ILLEGAL_INSTRUCTION, [rva]: partAt }),
+      bytes,
+    ]);
+    const dumpPath = join(makeDir(), 'dump.dmp');
+    for (let length = 0; length < whole.length; length += 1) {
+      writeFileSync(dumpPath, whole.subarray(0, length));
+      expect(readMinidumpCrash(dumpPath)).toBeNull();
+    }
+    writeFileSync(dumpPath, whole);
+    expect(readMinidumpCrash(dumpPath)).toMatchObject({
+      exceptionName: 'SIGILL',
+      moduleOffset: '0x1234',
+    });
   });
 });

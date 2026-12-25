@@ -29,10 +29,12 @@ import {
 import {
   classifyMinidumpCrashKind,
   classifyMinidumpOwnership,
+  type MinidumpCrash,
   type MinidumpCrashKind,
   type MinidumpOwnership,
   readMinidumpAccessibilityMode,
   readMinidumpAppVersion,
+  readMinidumpCrash,
   readMinidumpProcessType,
 } from './minidump-ownership.ts';
 
@@ -269,6 +271,7 @@ export interface CrashDetection {
   ack(eventId: string): void;
   newestMinidumpForReport(): MinidumpReportLookup;
   minidumpForCrashEvent(eventId: string): CrashEventMinidumpLookup;
+  describeLateDump(): void;
 }
 
 export interface MinidumpReportLookup {
@@ -319,7 +322,10 @@ interface DeathWindowScan {
   declinedSkipped: number;
 }
 
-function deathWindowFacts(scan: DeathWindowScan): Record<string, string | number | null> {
+function deathWindowFacts(
+  scan: DeathWindowScan,
+): Record<string, string | number | null | MinidumpCrash> {
+  const crash = scan.entry === null ? null : readMinidumpCrash(scan.entry.path);
   return {
     deathWindowOutcome:
       scan.entry !== null
@@ -334,6 +340,7 @@ function deathWindowFacts(scan: DeathWindowScan): Record<string, string | number
     deathWindowUnreadableSkipped: scan.unknownSkipped,
     deathWindowSnapshotSkipped: scan.nonCrashSkipped,
     deathWindowDeclinedSkipped: scan.declinedSkipped,
+    ...(crash === null ? {} : { deathWindowCrash: crash }),
   };
 }
 
@@ -1481,6 +1488,10 @@ export function createCrashDetection(deps: CrashDetectionDeps): CrashDetection {
         return { status: 'omitted', reason: 'bound-dump-non-crash' };
       }
       return { status: 'bound', path: match.path };
+    },
+
+    describeLateDump(): void {
+      if (active?.delivered) settleInvitation(active.event.eventId, deps.now().getTime());
     },
   };
 }

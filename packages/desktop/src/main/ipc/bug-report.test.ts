@@ -4102,6 +4102,7 @@ describe('handleBugReportCreate — the crash dump that armed the invitation', (
       makeDeps({
         newestMinidumpForReport: () => detection.newestMinidumpForReport(),
         minidumpForCrashEvent: (eventId) => detection.minidumpForCrashEvent(eventId),
+        describeLateDump: () => detection.describeLateDump(),
         logger,
       });
     return {
@@ -4109,6 +4110,17 @@ describe('handleBugReportCreate — the crash dump that armed the invitation', (
       crashDump,
       foreignDump: buildMinidump(['/Applications/LibreOffice.app/Contents/MacOS/soffice']),
       snapshotDump: buildMinidump([mainModule], { exceptionCode: 0x4350_7378 }),
+      illegalInstructionDump: buildMinidump([mainModule], {
+        exceptionCode: 2,
+        system: {
+          architecture: 'arm64',
+          platformId: 0x8101,
+          processorLevel: 0,
+          processorRevision: 0,
+        },
+        programCounter: 0x1_0000_5a10n,
+        moduleRanges: [{ base: 0x1_0000_0000n, size: 0x8000 }],
+      }),
       seed,
       reportDeps,
     };
@@ -4267,6 +4279,46 @@ describe('handleBugReportCreate — the crash dump that armed the invitation', (
     expect(decisions).toEqual([
       expect.objectContaining({ phase: 'intent', reason: 'bound-dump-missing', level: 'warn' }),
     ]);
+  });
+
+  test('a report without the dump still says what a dump that landed after the crash line holds', async () => {
+    const rig = makeBindingRig();
+    const userLogsDir = makeTmpDir();
+    const logPath = join(userLogsDir, 'desktop.2026-01-01.log');
+    const write = (payload: object) => appendFileSync(logPath, `${JSON.stringify(payload)}\n`);
+    const logger = { info: write, warn: write, error: write };
+    const session = createCrashDetection({ ...rig.detectionDeps, logger });
+    session.handleChildProcessGone({ type: 'Utility', reason: 'crashed' });
+    rig.seed(`pending/${FIRST_DUMP}`, rig.illegalInstructionDump);
+
+    const result = await handleBugReportCreate(
+      { ...rig.reportDeps(session, logger), userLogsDir },
+      { kind: 'create', level: 'standard' },
+    );
+
+    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
+    const lines = readZipEntry(result.zipPath, 'logs/desktop.2026-01-01.log')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines[0]).toMatchObject({
+      event: 'crash-detection.child-process-gone',
+      deathWindowDump: null,
+    });
+    expect(lines[1]).toMatchObject({
+      event: 'crash-detection.invitation-dump-bound',
+      eventId: lines[0]?.eventId,
+      deathWindowCrash: { exceptionName: 'EXC_BAD_INSTRUCTION', moduleOffset: '0x5a10' },
+    });
+    expect(lines.filter(({ event }) => event === 'bug-report.minidump-decision')).toEqual([
+      {
+        event: 'bug-report.minidump-decision',
+        requested: false,
+        phase: 'intent',
+        reason: 'not-offered',
+      },
+    ]);
+    expect(extraEntries(result.zipPath)).toEqual([]);
   });
 
   test('a clean quit arms nothing, and a report naming an unknown crash attaches nothing', async () => {

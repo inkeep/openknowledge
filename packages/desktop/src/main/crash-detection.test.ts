@@ -32,7 +32,7 @@ import {
   startLocalCrashReporter,
 } from './crash-detection.ts';
 import type { StallRead, StallSnapshot, WatchdogRead } from './main-thread-watchdog.ts';
-import { buildMinidump } from './minidump.test-helper.ts';
+import { buildMinidump, type MinidumpPatch } from './minidump.test-helper.ts';
 import { type AppState, emptyState } from './state-store.ts';
 
 const fullDisk = vi.hoisted(() => ({ paths: new Set<string>() }));
@@ -67,6 +67,23 @@ const FOREIGN_DUMP = buildMinidump([
   '/usr/lib/dyld',
 ]);
 
+const ILLEGAL_INSTRUCTION_ON_A_MAC: MinidumpPatch = {
+  annotationObjects: [{ process_type: 'renderer' }],
+  exceptionCode: 2,
+  exceptionParameters: [10n, 0x0420_0001n],
+  system: {
+    architecture: 'arm64',
+    platformId: 0x8101,
+    processorLevel: 0x1b58,
+    processorRevision: 0x8bb3,
+  },
+  programCounter: 0x1_0000_5a10n,
+  moduleRanges: [
+    { base: 0x1_0000_0000n, size: 0x8000 },
+    { base: 0x1_8000_0000n, size: 0x8000 },
+  ],
+};
+
 const UNPARSEABLE_DUMP = Buffer.from('minidump-bytes-that-are-not-a-minidump');
 
 const CRASHED_VERSION = '0.41.0';
@@ -85,6 +102,8 @@ interface Rig {
   ownDumpWithProcessType(processType: string, version?: string): Buffer;
   ownDumpSimulated: Buffer;
   ownDumpCrashed: Buffer;
+  ownDumpOfIllegalInstruction: Buffer;
+  foreignDumpOfIllegalInstruction: Buffer;
   ownSizedForeignDump: Buffer;
   setRendererAvailable(available: boolean): void;
   setBootSessionUuid(uuid: string | null): void;
@@ -154,6 +173,11 @@ function makeRig(): Rig {
     ownDump: buildMinidump(ownModules),
     ownDumpSimulated: buildMinidump(ownModules, { exceptionCode: 0x4350_7378 }),
     ownDumpCrashed: buildMinidump(ownModules, { exceptionCode: 0xc000_0005 }),
+    ownDumpOfIllegalInstruction: buildMinidump(ownModules, ILLEGAL_INSTRUCTION_ON_A_MAC),
+    foreignDumpOfIllegalInstruction: buildMinidump(
+      ['/Applications/LibreOffice.app/Contents/MacOS/soffice', '/usr/lib/dyld'],
+      ILLEGAL_INSTRUCTION_ON_A_MAC,
+    ),
     ownSizedForeignDump: buildMinidump(
       ownModules.map((modulePath) =>
         modulePath.replace(appBundleRoot, join(dir, 'Applicationz', 'OpenKnowledge.app')),
@@ -3514,6 +3538,109 @@ describe('the dump a report invitation is bound to', () => {
       deathWindowAcknowledgedSkipped: 0,
     });
     expect(JSON.stringify(line)).not.toContain(rig.dir);
+  });
+
+  const ILLEGAL_INSTRUCTION = {
+    processType: 'renderer',
+    exceptionCode: '0x2',
+    exceptionName: 'EXC_BAD_INSTRUCTION',
+    signal: 'SIGILL',
+    crashedIn: 'module',
+    module: 'OpenKnowledge Helper (Renderer)',
+    moduleOffset: '0x5a10',
+    processor: { architecture: 'arm64', revision: '0x1b588bb3' },
+  };
+
+  test('the death log says what crashed, where and on which processor, read from the dump it names', () => {
+    const rig = makeRig();
+    const detection = sessionOnStoppedClock(rig);
+    seedMinidump(
+      rig,
+      'completed/renderer.dmp',
+      new Date(rig.nowMs() - 1_000),
+      rig.ownDumpOfIllegalInstruction,
+    );
+    detection.handleRenderProcessGone({ reason: 'crashed', exitCode: 132 });
+
+    const line = rig.warnings.find(({ event }) => event === 'crash-detection.render-process-gone');
+    expect(line).toMatchObject({
+      exitCode: 132,
+      deathWindowDump: 'renderer.dmp',
+      deathWindowCrash: ILLEGAL_INSTRUCTION,
+    });
+    expect(JSON.stringify(line)).not.toContain(rig.dir);
+  });
+
+  test('a child process death log says which kind of process the dump it describes is from', () => {
+    const rig = makeRig();
+    const detection = sessionOnStoppedClock(rig);
+    seedMinidump(
+      rig,
+      'completed/renderer.dmp',
+      new Date(rig.nowMs() - 1_000),
+      rig.ownDumpOfIllegalInstruction,
+    );
+    detection.handleChildProcessGone({ type: 'Utility', reason: 'launch-failed' });
+
+    expect(
+      rig.warnings.find(({ event }) => event === 'crash-detection.child-process-gone'),
+    ).toMatchObject({ processType: 'Utility', deathWindowCrash: ILLEGAL_INSTRUCTION });
+  });
+
+  test('a dump that lands after the death log is described on a later line of the same event', () => {
+    const rig = makeRig();
+    const detection = sessionOnStoppedClock(rig);
+    rig.setRendererAvailable(false);
+    const diedAtMs = rig.nowMs();
+    detection.handleRenderProcessGone({ reason: 'crashed', exitCode: 132 });
+    seedMinidump(
+      rig,
+      'pending/renderer.dmp',
+      new Date(diedAtMs + 2_000),
+      rig.ownDumpOfIllegalInstruction,
+    );
+    rig.advance(3_000);
+    rig.setRendererAvailable(true);
+    detection.notifyRendererReady();
+
+    const eventId = `crash:render:${diedAtMs}:0`;
+    expect(deathLine(rig, eventId)).toMatchObject({ exitCode: 132 });
+    expect(deathLine(rig, eventId)).not.toHaveProperty('deathWindowCrash');
+    expect(
+      rig.infos.find((line) => line.event === 'crash-detection.invitation-dump-bound'),
+    ).toMatchObject({ eventId, deathWindowCrash: ILLEGAL_INSTRUCTION });
+  });
+
+  test('a report made before the crash prompt is shown leaves the prompt offering a late dump', () => {
+    const rig = makeRig();
+    const detection = sessionOnStoppedClock(rig);
+    rig.setRendererAvailable(false);
+    const diedAtMs = rig.nowMs();
+    detection.handleRenderProcessGone({ reason: 'crashed' });
+    seedMinidump(rig, 'pending/renderer.dmp', new Date(diedAtMs + 2_000));
+    rig.advance(60_000);
+
+    detection.describeLateDump();
+    rig.setRendererAvailable(true);
+    detection.notifyRendererReady();
+
+    expect(rig.emitted[0]?.minidumpAvailable).toBe(true);
+  });
+
+  test("another application's dump is never described in the death log", () => {
+    const rig = makeRig();
+    const detection = sessionOnStoppedClock(rig);
+    seedMinidump(
+      rig,
+      'completed/foreign.dmp',
+      new Date(rig.nowMs() - 1_000),
+      rig.foreignDumpOfIllegalInstruction,
+    );
+    detection.handleRenderProcessGone({ reason: 'crashed', exitCode: 132 });
+
+    const line = rig.warnings.find(({ event }) => event === 'crash-detection.render-process-gone');
+    expect(line).toMatchObject({ deathWindowDump: null, deathWindowForeignSkipped: 1 });
+    expect(line).not.toHaveProperty('deathWindowCrash');
   });
 
   test('a crash after the user dismissed the last one never binds the dismissed dump', () => {

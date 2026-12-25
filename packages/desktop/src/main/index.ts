@@ -5573,6 +5573,7 @@ async function registerIpcHandlers() {
             status: 'omitted',
             reason: 'invitation-unbound',
           },
+        describeLateDump: () => crashDetection?.describeLateDump(),
         screenshotPngBytes: () => bugReportScreenshots.get(event.sender.id)?.png ?? null,
         onScreenshotStaged: (reportId, png) => {
           bugReportSendMedia.remember(reportId, png, event.sender.id);
