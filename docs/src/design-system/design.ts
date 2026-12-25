@@ -14,10 +14,25 @@ export default defineDesignSystem({
       '.ok-overview': { name: 'overview' },
       '.dark .ok-overview': { name: 'overview-dark' },
     },
-    externalPrefixes: ['--color-fd-', '--fd-', '--font-'],
+    externalPrefixes: [
+      '--color-fd-',
+      '--fd-',
+      '--font-',
+      '--available-height',
+      '--anchor-width',
+      '--transform-origin',
+    ],
     forbidOpacityModifiers: [
       { token: '--color-slide-muted', contexts: ['text', 'placeholder'] },
       { token: '--color-fd-muted-foreground', contexts: ['text', 'placeholder'] },
     ],
+  },
+  members: {
+    OkWordmark: {
+      kind: 'asset',
+      source: './components/ok-wordmark.tsx',
+      description:
+        'The OpenKnowledge canonical wordmark with its baked mark fills. Place it, never re-theme it.',
+    },
   },
 });

@@ -66,7 +66,7 @@
     "babel-plugin-react-compiler": "0.0.0-experimental-a8e64ef-20260402",
     "fflate": "0.4.9",
     "next-validate-link": "^1.6.6",
-    "openstylus": "0.22.0",
+    "openstylus": "0.26.0",
     "schema-dts": "^2.0.0",
     "sharp": "^0.35.3",
     "tailwind-scrollbar": "^4.0.2",

@@ -101,7 +101,7 @@ export function WhereToStart() {
         <a
           key={path.href}
           href={path.href}
-          className="group flex items-center gap-4 rounded-xl border border-fd-border bg-fd-card px-[18px] py-4 no-underline shadow-sm transition hover:-translate-y-px hover:border-[var(--ok-accent)]"
+          className="group flex items-center gap-4 rounded-xl border border-fd-border bg-fd-card px-[18px] py-4 no-underline shadow-sm transition hover:-translate-y-px hover:border-(--ok-accent)"
         >
           <span
             className="grid size-7 shrink-0 place-items-center rounded-lg font-mono text-[13px] font-semibold"
@@ -117,7 +117,7 @@ export function WhereToStart() {
               {path.desc}
             </span>
           </span>
-          <ArrowRight className="size-4 shrink-0 text-fd-muted-foreground transition-colors group-hover:text-[var(--ok-accent)]" />
+          <ArrowRight className="size-4 shrink-0 text-fd-muted-foreground transition-colors group-hover:text-(--ok-accent)" />
         </a>
       ))}
     </div>
