@@ -304,6 +304,37 @@ describe('compiled slide admission', () => {
     60_000,
   );
 
+  test('serves the pictures of a slide whatever their top folder is called', async () => {
+    const pictures = ['media', '__media', '@media', '@fs'].map((folder) => `/${folder}/pixel.png`);
+    const source = deck(
+      `---\nslides: true\n---\n\n${pictures.map((path) => `![Pixel](${path})`).join('\n\n')}\n`,
+      [
+        {
+          path: '/assets/pixel.png',
+          references: pictures,
+          mediaType: 'image/png',
+          base64: PIXEL,
+        },
+      ],
+    );
+    const rig = await previewRig();
+    const preview = await rig.open(source);
+    const slide = await compiledSlide(preview.viaGateway, 1);
+    expect(slide.status).toBe(200);
+    const imports = [...slide.body.matchAll(/from "([^"]+\.png\?import)"/g)].map(
+      ([, path]) => path,
+    );
+    expect(imports).toHaveLength(pictures.length);
+    for (const path of imports) {
+      const address = /export default "([^"]+)"/.exec((await preview.viaGateway(path)).body)?.[1];
+      if (!address) throw new Error(`Missing picture address for ${path}`);
+      expect(await preview.viaGateway(address), address).toEqual({
+        status: 200,
+        body: Buffer.from(PIXEL, 'base64').toString(),
+      });
+    }
+  }, 60_000);
+
   test('compiles every edit that directly follows the one before', async () => {
     const source = deck('---\nslides: true\n---\n\n# Edit 0\n');
     const rig = await previewRig();

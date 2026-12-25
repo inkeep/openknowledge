@@ -1,5 +1,9 @@
 import type { KeyboardEvent } from 'electron';
-import type { OkMenuActionOrigin, OkMenuDispatchRequest } from '../shared/bridge-contract.ts';
+import type {
+  OkMenuAction,
+  OkMenuActionOrigin,
+  OkMenuDispatchRequest,
+} from '../shared/bridge-contract.ts';
 
 interface MenuActionTargetDeps<TSender, TWindow> {
   fromWebContents: (sender: TSender) => TWindow | null;
@@ -16,6 +20,23 @@ export function resolveMenuActionTarget<TSender, TWindow>(
     if (senderWindow != null) return senderWindow;
   }
   return deps.getFocusedWindow() ?? deps.getAllWindows()[0] ?? null;
+}
+
+interface CloseCommandDeps<TContents> {
+  hasNoPage: (contents: TContents) => boolean;
+  runsAppRenderer: (contents: TContents) => boolean;
+}
+
+export function closesWindowItself<TContents>(
+  action: OkMenuAction,
+  target: { readonly webContents: TContents; isFocused: () => boolean },
+  deps: CloseCommandDeps<TContents>,
+): boolean {
+  return (
+    action === 'close-active-tab-or-window' &&
+    target.isFocused() &&
+    (deps.hasNoPage(target.webContents) || !deps.runsAppRenderer(target.webContents))
+  );
 }
 
 export type RoutedEditCommand = 'undo' | 'redo' | 'pasteAndMatchStyle';

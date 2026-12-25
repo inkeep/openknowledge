@@ -492,3 +492,53 @@ test('manual retry is confined to the native failure page, not a live deck', asy
     await failed.coordinator.closeAll();
   }
 });
+
+test('Try again starts the presentation while an older start still waits, and only once at a time', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const older = Promise.withResolvers<void>();
+  const clicked = Promise.withResolvers<void>();
+  const held = [undefined, older, undefined, clicked];
+  let opens = 0;
+  f.preview.mockImplementation(async (_deck, command) => {
+    if (command.operation === 'release') return { ok: true, kind: 'released' };
+    await held[opens++]?.promise;
+    return { ok: false, diagnostic: { code: 'asset', clearedBy: 'image' }, retryable: false };
+  });
+  const tryAgain = async () => {
+    expect(decodeURIComponent(f.contents.getURL())).toContain(copy.retry);
+    f.contents.emit(
+      'will-navigate',
+      { preventDefault: () => undefined },
+      'https://ok-slidev-retry.invalid/',
+    );
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  try {
+    await f.coordinator.open(spec, 'deck', copy);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(opens).toBe(2);
+    f.events.emit('minimize');
+    f.events.emit('restore');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opens).toBe(3);
+
+    await tryAgain();
+    expect(opens).toBe(4);
+
+    older.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    await tryAgain();
+    expect(opens).toBe(4);
+
+    clicked.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    await tryAgain();
+    expect(opens).toBe(5);
+  } finally {
+    older.resolve();
+    clicked.resolve();
+    await f.coordinator.closeAll();
+    vi.useRealTimers();
+  }
+});

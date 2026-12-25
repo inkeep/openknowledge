@@ -179,6 +179,7 @@ function compileRefusal(
 const digestOf = (content: string) => createHash('sha256').update(content, 'utf8').digest('hex');
 
 export const COMPILED_DECK_FILE = OPENKNOWLEDGE_DIR;
+const DECK_IMAGE_FOLDER = 'deck';
 
 function projectionRefusal(start: number) {
   return new SlidePreviewError({ code: 'frontmatter', line: start + 1, column: 1 }, false);
@@ -245,7 +246,7 @@ function projectImages(
           type: 'image',
           alt: image.alt,
           title: image.title,
-          url: `/${path.split('/').map(encodeURIComponent).join('/')}`,
+          url: `/${DECK_IMAGE_FOLDER}/${path.split('/').map(encodeURIComponent).join('/')}`,
         },
         {
           unsafe: [
@@ -451,7 +452,10 @@ export class LocalSlidesRuntime implements PreviewRuntime {
         const path = resolveAssetBrainPath(reference, source.name, { literal: false });
         if (!path || !SLIDE_IMAGE_FILE.test(path))
           throw new SlidePreviewError({ code: 'asset' }, false);
-        for (const target of [path, `public/${path}`]) {
+        for (const target of [
+          `${DECK_IMAGE_FOLDER}/${path}`,
+          `public/${DECK_IMAGE_FOLDER}/${path}`,
+        ]) {
           const existing = current.get(target);
           if (existing !== undefined && existing !== asset.base64)
             throw new SlidePreviewError({ code: 'asset' }, false);

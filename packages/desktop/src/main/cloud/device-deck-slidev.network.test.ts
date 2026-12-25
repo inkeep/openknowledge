@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { inspect } from 'node:util';
-import { chromium } from '@playwright/test';
+import { expect as browserExpect, chromium } from '@playwright/test';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { getLogger } from '../desktop-logger.ts';
 import { SLIDEV_RENDERED_CHECK, waitForSlidevRenderer } from '../slides-window.ts';
-import { deckWith, deviceBrain } from './device-brain.test-helper.ts';
+import { deckWith, deviceBrain, PNG } from './device-brain.test-helper.ts';
 import { managedSlidevShell, sessionUrl } from './device-deck-slidev.test-helper.ts';
 
 declare module 'vitest' {
@@ -21,9 +21,10 @@ vi.mock('electron', () => ({ ipcMain: {} }));
 const INSTALL_MS = 240_000;
 const SETTLE_MS = 20_000;
 const RIG_MS = INSTALL_MS + 150_000;
+const PICTURES = ['media/pixel.png', '__media/pixel.png', '@media/pixel.png'];
 const OPENING_LINE = 'A quick guide to what goes on a pizza.';
 const DECK = deckWith(
-  `# Pizza\n\n${OPENING_LINE}\n\nMenu i-carbon-restaurant icon\n\n---\n\n# Three pizza styles\n\n- Neapolitan\n- New York\n- Detroit`,
+  `# Pizza\n\n${OPENING_LINE}\n\nMenu i-carbon-restaurant icon\n\n${PICTURES.map((path) => `![${path}](/${path})`).join('\n\n')}\n\n---\n\n# Three pizza styles\n\n- Neapolitan\n- New York\n- Detroit`,
 );
 
 async function managedRuntimeLayout(): Promise<string> {
@@ -47,7 +48,10 @@ async function managedRuntimeLayout(): Promise<string> {
 test('a device deck renders in a real browser through the gateway on the plugin the product installs from the shipped lockfile', {
   timeout: RIG_MS,
 }, async ({ task }) => {
-  const brain = await deviceBrain({ 'decisions/index.md': DECK });
+  const brain = await deviceBrain({
+    'decisions/index.md': DECK,
+    ...Object.fromEntries(PICTURES.map((path) => [path, PNG])),
+  });
   const shell = await managedSlidevShell(brain, {
     runtimeBinDir: await managedRuntimeLayout(),
     deadlineMs: INSTALL_MS,
@@ -119,6 +123,11 @@ test('a device deck renders in a real browser through the gateway on the plugin 
     { outcome, refused },
     JSON.stringify({ outcome, refused, pageErrors, consoleErrors, failedRequests }),
   ).toEqual({ outcome: { kind: 'rendered' }, refused: [] });
+  for (const path of PICTURES)
+    await browserExpect(page.getByAltText(path, { exact: true })).toHaveJSProperty(
+      'naturalWidth',
+      1,
+    );
   await expect
     .poll(() => page.getByText(OPENING_LINE).isVisible(), {
       timeout: SETTLE_MS,

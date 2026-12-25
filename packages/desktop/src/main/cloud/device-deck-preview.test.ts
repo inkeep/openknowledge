@@ -194,7 +194,7 @@ test('a device deck picks up a text edit and a replaced image on later state rea
   );
   const directory = await compilerDirectory(shell.slides.start);
   const compiled = (path: string) => readFile(join(directory, path));
-  expect(await compiled('public/images/logo.png')).toEqual(PNG);
+  expect(await compiled('public/deck/images/logo.png')).toEqual(PNG);
 
   await brain.write('deck.md', IMAGE_DECK.replace('# Welcome', '# Revised'));
   await expect
@@ -212,7 +212,7 @@ test('a device deck picks up a text edit and a replaced image on later state rea
     .poll(
       async () => {
         expect(await window.preview({ operation: 'state', leaseId })).toMatchObject({ ok: true });
-        return compiled('public/images/logo.png');
+        return compiled('public/deck/images/logo.png');
       },
       { timeout: settleWithin(deadline), interval: 250 },
     )
@@ -571,7 +571,7 @@ test('a device presentation refused for a missing image shows the deck once the 
     })
     .toMatch(/\.preview\.localhost$/);
   const directory = await compilerDirectory(shell.slides.start);
-  expect(await readFile(join(directory, 'public/images/logo.png'))).toEqual(PNG);
+  expect(await readFile(join(directory, 'public/deck/images/logo.png'))).toEqual(PNG);
 });
 
 test('a device deck presented without the managed toolchain names the missing toolchain on the failure page', async () => {

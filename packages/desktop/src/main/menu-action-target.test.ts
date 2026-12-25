@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 
 import {
+  closesWindowItself,
   LAUNCHER_BORNE_ORIGIN,
   LAUNCHER_FREE_ORIGIN,
   MENU_DISPATCH_KINDS,
@@ -41,6 +42,38 @@ describe('resolveMenuActionTarget', () => {
 
     deps.getFocusedWindow.mockReturnValueOnce(null);
     expect(resolveMenuActionTarget(null, deps)).toBe(fallbackWindow);
+  });
+});
+
+describe('closesWindowItself', () => {
+  const deck = { hasPage: true, isApp: false };
+  const app = { hasPage: true, isApp: true };
+  const crashedApp = { hasPage: false, isApp: true };
+
+  test.each([
+    { what: 'a focused slide deck', contents: deck, focused: true, closes: true },
+    { what: 'an unfocused slide deck', contents: deck, focused: false, closes: false },
+    { what: 'a focused app window', contents: app, focused: true, closes: false },
+    {
+      what: 'a focused app window without a page',
+      contents: crashedApp,
+      focused: true,
+      closes: true,
+    },
+    {
+      what: 'an unfocused app window without a page',
+      contents: crashedApp,
+      focused: false,
+      closes: false,
+    },
+  ])('Close tab on $what: $closes', ({ contents, focused, closes }) => {
+    const target = { webContents: contents, isFocused: () => focused };
+    const deps = {
+      hasNoPage: ({ hasPage }: typeof contents) => !hasPage,
+      runsAppRenderer: ({ isApp }: typeof contents) => isApp,
+    };
+    expect(closesWindowItself('close-active-tab-or-window', target, deps)).toBe(closes);
+    expect(closesWindowItself('new-doc', target, deps)).toBe(false);
   });
 });
 

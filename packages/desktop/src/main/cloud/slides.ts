@@ -40,7 +40,7 @@ interface DeckWindow {
   copy: SlidePreviewCopy;
   failures: number;
   unreachable?: boolean;
-  retrying?: boolean;
+  retryingViewerId?: string;
   refusal?: string;
   refusals: ViewingRefusals;
 }
@@ -160,6 +160,18 @@ export class CloudSlidesCoordinator implements ShownBrains {
     entry.viewerId = id;
     entry.paused = false;
     return this.present(entry, id).catch((error: unknown) => this.failure(entry, id, error));
+  }
+
+  private retry(entry: DeckWindow): void {
+    const started = this.start(entry);
+    const id = entry.viewerId;
+    entry.retryingViewerId = id;
+    this.track(
+      entry,
+      started.finally(() => {
+        if (entry.retryingViewerId === id) entry.retryingViewerId = undefined;
+      }),
+    );
   }
 
   private async present(entry: DeckWindow, id: string): Promise<void> {
@@ -308,13 +320,7 @@ export class CloudSlidesCoordinator implements ShownBrains {
     if (imageChangeCanClear) {
       entry.timer = setTimeout(() => {
         if (entry.closed || entry.paused || this.stopping) return;
-        entry.retrying = true;
-        this.track(
-          entry,
-          this.start(entry).finally(() => {
-            entry.retrying = false;
-          }),
-        );
+        this.retry(entry);
       }, IMAGE_RECHECK_MS);
       return;
     }
@@ -364,19 +370,13 @@ export class CloudSlidesCoordinator implements ShownBrains {
         entry.paused ||
         this.stopping ||
         entry.session ||
-        entry.retrying ||
+        entry.retryingViewerId === entry.viewerId ||
         !window.webContents.getURL().startsWith(REFUSAL_PAGE_PREFIX)
       )
         return;
       clearTimeout(entry.timer);
       entry.failures = 0;
-      entry.retrying = true;
-      this.track(
-        entry,
-        this.start(entry).finally(() => {
-          entry.retrying = false;
-        }),
-      );
+      this.retry(entry);
     });
     containToDeckOrigin(window, () => entry.origin);
     const pause = () => this.pause(entry);

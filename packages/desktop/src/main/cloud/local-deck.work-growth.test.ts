@@ -48,8 +48,8 @@ test('projecting a deck keeps label lookups subquadratic in its labels and closi
     const visited = await countVisitedElements(async () => {
       projected = await projectDeck(deckWithLabels(count));
     });
-    expect(projected).toContain(`![Photo](/folder/photo.png) ${'[text] '.repeat(count)}\n`);
-    expect(projected).toContain('![Own](/folder/photo.png)');
+    expect(projected).toContain(`![Photo](/deck/folder/photo.png) ${'[text] '.repeat(count)}\n`);
+    expect(projected).toContain('![Own](/deck/folder/photo.png)');
     return visited;
   };
   const small = await measure(50);

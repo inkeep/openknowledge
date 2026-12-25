@@ -611,6 +611,7 @@ import {
 } from './mcp-wiring.ts';
 import { buildDockMenuTemplate, buildWindowsTaskbarTasks, installApplicationMenu } from './menu.ts';
 import {
+  closesWindowItself,
   LAUNCHER_FREE_ORIGIN,
   originForMenuDispatch,
   type RoutedEditCommand,
@@ -3475,9 +3476,13 @@ const MENU_ACTION_FOR_EDIT_COMMAND = {
   pasteAndMatchStyle: 'paste-without-formatting',
 } as const satisfies Record<RoutedEditCommand, OkMenuAction>;
 
+function runsAppRenderer(contents: WebContents): boolean {
+  return appWindows?.registry.byWebContents(contents.id) !== undefined;
+}
+
 function runEditCommand(command: RoutedEditCommand): void {
   routeEditCommand(command, webContents.getFocusedWebContents(), {
-    runsAppRenderer: (contents) => appWindows?.registry.byWebContents(contents.id) !== undefined,
+    runsAppRenderer,
     sendToAppRenderer: (routed, contents) =>
       sendMenuAction(MENU_ACTION_FOR_EDIT_COMMAND[routed], contents),
   });
@@ -3501,15 +3506,7 @@ function sendMenuAction(
     getAllWindows: () => BrowserWindow.getAllWindows(),
   });
   if (!target) return;
-  if (
-    action === 'close-active-tab-or-window' &&
-    (hasNoPage(target.webContents)
-      ? target.isFocused()
-      : (process.platform === 'win32' || process.platform === 'linux') &&
-        brainWindowOf(target) === undefined &&
-        wm?.getContextForBrowserWindow(target) === undefined &&
-        getTerminalWindowContext(target.id) === undefined)
-  ) {
+  if (closesWindowItself(action, target, { hasNoPage, runsAppRenderer })) {
     target.close();
     return;
   }

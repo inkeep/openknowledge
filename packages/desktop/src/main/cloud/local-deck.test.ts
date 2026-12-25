@@ -80,9 +80,11 @@ test('materializes only a private projection, updates assets and removes the own
     expect(projected).toContain('editor: false');
     expect(projected).toContain('mcp: false');
     expect(projected).toContain('# Local preview');
-    expect(projected).toContain('![pixel](/folder/pixel.png)');
-    expect(await readFile(join(directory, 'folder/pixel.png'), 'utf8')).toBe('first image');
-    expect(await readFile(join(directory, 'public/folder/pixel.png'), 'utf8')).toBe('first image');
+    expect(projected).toContain('![pixel](/deck/folder/pixel.png)');
+    expect(await readFile(join(directory, 'deck/folder/pixel.png'), 'utf8')).toBe('first image');
+    expect(await readFile(join(directory, 'public/deck/folder/pixel.png'), 'utf8')).toBe(
+      'first image',
+    );
     await runtime.update({
       ...initial,
       seq: 1,
@@ -90,9 +92,9 @@ test('materializes only a private projection, updates assets and removes the own
       assets: [{ ...asset, base64: Buffer.from('second image').toString('base64') }],
     });
     expect(await readFile(entry, 'utf8')).toContain('# Updated preview');
-    expect(await readFile(join(directory, 'folder/pixel.png'), 'utf8')).toBe('second image');
+    expect(await readFile(join(directory, 'deck/folder/pixel.png'), 'utf8')).toBe('second image');
     await runtime.update({ ...initial, seq: 2, content: source().content, assets: [] });
-    await expect(access(join(directory, 'folder/pixel.png'))).rejects.toMatchObject({
+    await expect(access(join(directory, 'deck/folder/pixel.png'))).rejects.toMatchObject({
       code: 'ENOENT',
     });
     await runtime.stop();
@@ -195,7 +197,7 @@ async function openProjectedDeck(deck: SlidePreviewSource, signal: AbortSignal) 
   return {
     update: (source: SlidePreviewSource) => track(() => runtime.update(source)),
     readEntry: () => track(() => readFile(entry, 'utf8')),
-    readAsset: (name: string) => track(() => readFile(join(dirname(entry), 'public', name))),
+    readAsset: (name: string) => track(() => readFile(join(dirname(entry), 'public/deck', name))),
   };
 }
 
@@ -217,7 +219,7 @@ test('projects wrapped image titles on start and update without moving the next 
     const { slides } = parseSync(await readEntry(), 'deck.md');
     expect(slides).toHaveLength(2);
     expect(slideImageReferences(slides[0].content)).toMatchObject([
-      { href: '/folder/photo.png', alt: 'Photo', title },
+      { href: '/deck/folder/photo.png', alt: 'Photo', title },
     ]);
     expect(slides[1]).toMatchObject({
       frontmatter: { layout: 'center' },
@@ -248,7 +250,7 @@ test.for([
     const check = async (title: string | null) => {
       const [first] = parseSync(await readEntry(), 'deck.md').slides;
       expect(slideImageReferences(first.content)).toMatchObject([
-        { href: '/new.png', alt: 'Logo', title },
+        { href: '/deck/new.png', alt: 'Logo', title },
       ]);
       expect(await readAsset('new.png')).toEqual(Buffer.from('x'));
       await expect(readAsset('old.png')).rejects.toMatchObject({ code: 'ENOENT' });
@@ -277,7 +279,7 @@ test('keeps an indented code example out of image definitions on open and update
     const { slides } = parseSync(await readEntry(), 'deck.md');
     expect(slides[0].raw).toContain('\n    [logo]: old.png\n');
     expect(slideImageReferences(slides[1].content)).toMatchObject([
-      { href: '/new.png', alt: 'Logo', title },
+      { href: '/deck/new.png', alt: 'Logo', title },
     ]);
   };
   await check('New');
@@ -296,8 +298,8 @@ test('resolves an image defined on another slide on start and update', async ({ 
   const initial = await firstSlide();
   await update({ ...deck, seq: 1, content: deck.content.replace('Local', 'Edited') });
   expect([initial, await firstSlide()]).toEqual([
-    '# Local preview\n\n![Logo](/logo.png)',
-    '# Edited preview\n\n![Logo](/logo.png)',
+    '# Local preview\n\n![Logo](/deck/logo.png)',
+    '# Edited preview\n\n![Logo](/deck/logo.png)',
   ]);
 });
 
@@ -318,13 +320,13 @@ test('an unfinished fence leaves local reference images on the next slide visibl
   const check = async () =>
     parseSync(await readEntry(), 'deck.md').slides.map((slide) => slide.content);
   expect(await check()).toEqual([
-    '# Local preview\n\n![Plot](/plot.png)\n\n```text\n![Example](plot.png)',
-    '![Plot](/plot.png)\n\n[plot]: plot.png',
+    '# Local preview\n\n![Plot](/deck/plot.png)\n\n```text\n![Example](plot.png)',
+    '![Plot](/deck/plot.png)\n\n[plot]: plot.png',
   ]);
   await update({ ...deck, seq: 1, content: deck.content.replace('Local', 'Updated') });
   expect(await check()).toEqual([
-    '# Updated preview\n\n![Plot](/plot.png)\n\n```text\n![Example](plot.png)',
-    '![Plot](/plot.png)\n\n[plot]: plot.png',
+    '# Updated preview\n\n![Plot](/deck/plot.png)\n\n```text\n![Example](plot.png)',
+    '![Plot](/deck/plot.png)\n\n[plot]: plot.png',
   ]);
 });
 
@@ -370,14 +372,14 @@ test('a slide description does not override an image reference defined on anothe
   const slidesContent = async () =>
     parseSync(await readEntry(), 'deck.md').slides.map((slide) => slide.content);
   const initial = await slidesContent();
-  expect(initial[0]).toContain('![Cross](/new.png)');
+  expect(initial[0]).toContain('![Cross](/deck/new.png)');
   expect(initial[1]).toContain('# Selected');
-  expect(initial[1]).toContain('![Logo](/new.png)');
+  expect(initial[1]).toContain('![Logo](/deck/new.png)');
   await update({ ...deck, seq: 1, content: deck.content.replace('# Selected', '# Updated') });
   const updated = await slidesContent();
-  expect(updated[0]).toContain('![Cross](/new.png)');
+  expect(updated[0]).toContain('![Cross](/deck/new.png)');
   expect(updated[1]).toContain('# Updated');
-  expect(updated[1]).toContain('![Logo](/new.png)');
+  expect(updated[1]).toContain('![Logo](/deck/new.png)');
 });
 
 test('keeps an indented example out of cross-slide fallback, retains final-slide images, and ignores unresolved fenced labels', async ({
@@ -393,7 +395,7 @@ test('keeps an indented example out of cross-slide fallback, retains final-slide
   const openedIndented = await openProjectedDeck(indented, signal);
   expect(
     slideImageReferences(parseSync(await openedIndented.readEntry(), 'deck.md').slides[1].content),
-  ).toMatchObject([{ href: '/new.png', alt: 'Logo', title: 'New' }]);
+  ).toMatchObject([{ href: '/deck/new.png', alt: 'Logo', title: 'New' }]);
 
   const finalSlide = source([
     { path: '/assets/plot.png', references: ['plot.png'], mediaType: 'image/png', base64: 'eA==' },
@@ -403,7 +405,7 @@ test('keeps an indented example out of cross-slide fallback, retains final-slide
   expect(slideImageReferences(finalSlide.content).map((image) => image.href)).toEqual(['plot.png']);
   const openedFinal = await openProjectedDeck(finalSlide, signal);
   expect(parseSync(await openedFinal.readEntry(), 'deck.md').slides[1].content).toContain(
-    '![Plot](/plot.png)',
+    '![Plot](/deck/plot.png)',
   );
 
   const literalTilde = source();
@@ -428,7 +430,7 @@ test('keeps an indented example out of cross-slide fallback, retains final-slide
   const openedFence = await openProjectedDeck(indentedFence, signal);
   expect(
     slideImageReferences(parseSync(await openedFence.readEntry(), 'deck.md').slides[1].content),
-  ).toMatchObject([{ href: '/new.png', alt: 'Logo', title: 'New' }]);
+  ).toMatchObject([{ href: '/deck/new.png', alt: 'Logo', title: 'New' }]);
 
   const sameSlideExample = source([
     {
@@ -447,7 +449,7 @@ test('keeps an indented example out of cross-slide fallback, retains final-slide
   const openedSameSlide = await openProjectedDeck(sameSlideExample, signal);
   expect(
     slideImageReferences(parseSync(await openedSameSlide.readEntry(), 'deck.md').slides[1].content),
-  ).toMatchObject([{ href: '/shared.png', alt: 'Logo', title: 'Shared' }]);
+  ).toMatchObject([{ href: '/deck/shared.png', alt: 'Logo', title: 'Shared' }]);
 
   const indentedSeparator = source([
     {
@@ -489,7 +491,7 @@ test('keeps an indented example out of cross-slide fallback, retains final-slide
   const openedSeparator = await openProjectedDeck(indentedSeparator, signal);
   expect(
     slideImageReferences(parseSync(await openedSeparator.readEntry(), 'deck.md').slides[0].content),
-  ).toMatchObject([{ href: '/primary.png', alt: 'Logo', title: 'A---B' }]);
+  ).toMatchObject([{ href: '/deck/primary.png', alt: 'Logo', title: 'A---B' }]);
 
   const yamlCommentBoundary = source([
     {
@@ -531,7 +533,7 @@ test('keeps an indented example out of cross-slide fallback, retains final-slide
     slideImageReferences(
       parseSync(await openedYamlComment.readEntry(), 'deck.md').slides[0].content,
     ),
-  ).toMatchObject([{ href: '/example.png', alt: 'Logo', title: null }]);
+  ).toMatchObject([{ href: '/deck/example.png', alt: 'Logo', title: null }]);
 
   const emptyCommentHeading = source([
     {
@@ -568,7 +570,7 @@ test('keeps an indented example out of cross-slide fallback, retains final-slide
     slideImageReferences(
       parseSync(await openedEmptyComment.readEntry(), 'deck.md').slides[1].content,
     ),
-  ).toMatchObject([{ href: '/plot.png', alt: 'Plot', title: null }]);
+  ).toMatchObject([{ href: '/deck/plot.png', alt: 'Plot', title: null }]);
 
   const preambleCloser = source([
     {
@@ -610,7 +612,7 @@ test('keeps an indented example out of cross-slide fallback, retains final-slide
     slideImageReferences(
       parseSync(await openedPreambleCloser.readEntry(), 'deck.md').slides[0].content,
     ),
-  ).toMatchObject([{ href: '/real.png', alt: 'Logo', title: null }]);
+  ).toMatchObject([{ href: '/deck/real.png', alt: 'Logo', title: null }]);
 
   const inlineHeaderDef = source([
     {
@@ -646,7 +648,7 @@ test('keeps an indented example out of cross-slide fallback, retains final-slide
     slideImageReferences(
       parseSync(await openedInlineHeader.readEntry(), 'deck.md').slides[0].content,
     ),
-  ).toMatchObject([{ href: '/logo.png', alt: 'Logo', title: null }]);
+  ).toMatchObject([{ href: '/deck/logo.png', alt: 'Logo', title: null }]);
 });
 
 test('projects a leading four-space indented slide image the way Slidev trims it', async ({
@@ -659,7 +661,7 @@ test('projects a leading four-space indented slide image the way Slidev trims it
   deck.content = '---\nslides: true\n---\n    ![Plot](plot.png)\n';
   expect(slideImageReferences(deck.content).map((image) => image.href)).toEqual(['plot.png']);
   const { readEntry } = await openProjectedDeck(deck, signal);
-  expect(parseSync(await readEntry(), 'deck.md').slides[0].content).toBe('![Plot](/plot.png)');
+  expect(parseSync(await readEntry(), 'deck.md').slides[0].content).toBe('![Plot](/deck/plot.png)');
 });
 
 test('refuses a cross-slide image missing from the saved assets with its source location before publishing an edit', async ({
@@ -686,7 +688,7 @@ test('projects an image after an indented thematic break before a fenced example
   deck.content = '---\nslides: true\n---\n   ---\n![Plot](plot.png)\n\n```text\n---\n```\n';
   const { readEntry } = await openProjectedDeck(deck, signal);
   expect(parseSync(await readEntry(), 'deck.md').slides.map((slide) => slide.content)).toEqual([
-    '---\n![Plot](/plot.png)\n\n```text\n---\n```',
+    '---\n![Plot](/deck/plot.png)\n\n```text\n---\n```',
   ]);
 });
 
@@ -803,7 +805,7 @@ test('projects only body images when later slide metadata and notes contain imag
   expect(slides[1].frontmatterRaw).toBe(fields);
   expect(slides[1].frontmatter).toEqual({ title, description });
   expect(slides[1].note).toBe(description);
-  expect(slides[1].content).toBe('See ![diagram](/folder/diagram.png)');
+  expect(slides[1].content).toBe('See ![diagram](/deck/folder/diagram.png)');
 });
 
 test('reports the source slide and leaves the entry intact if projection hides a boundary', async ({
@@ -830,7 +832,7 @@ test('keeps a backslash before a line feed and literal entities in a projected i
   expect(slideImageReferences(deck.content)[0].title).toBe(title);
   const runtime = await LocalSlidesRuntime.start(deck, async (file) => {
     const projected = await readFile(file, 'utf8');
-    expect(slideImageReferences(projected)).toMatchObject([{ href: '/folder/x.png', title }]);
+    expect(slideImageReferences(projected)).toMatchObject([{ href: '/deck/folder/x.png', title }]);
     return { port: 12345, process: liveProcess(silentDeckChecks) };
   });
   await runtime.stop();
@@ -852,16 +854,16 @@ test('projects bare and reference-style image URLs without rewriting stored sour
   let exited: (() => void) | undefined;
   const runtime = await LocalSlidesRuntime.start(initial, async (entry) => {
     const projected = await readFile(entry, 'utf8');
-    expect(projected).toContain('![bare](/folder/pixel.png)');
-    expect(projected).toContain('![ref](/folder/pixel.png)');
-    expect(projected).toContain('![A photo](/folder/pixel.png "My title")');
+    expect(projected).toContain('![bare](/deck/folder/pixel.png)');
+    expect(projected).toContain('![ref](/deck/folder/pixel.png)');
+    expect(projected).toContain('![A photo](/deck/folder/pixel.png "My title")');
     const image = slideImageReferences(projected).at(-1);
     if (!image) throw new Error('Missing projected image');
     expect(projected.slice(image.start, image.end)).not.toMatch(/[\r\n]/);
     expect(image).toMatchObject({
       alt: 'a\rb',
       title: 'a\nb',
-      href: '/folder/pixel.png',
+      href: '/deck/folder/pixel.png',
     });
     expect(projected).toContain('```md\n![example](pixel.png)\n```');
     expect(initial.content).toContain('![bare](pixel.png)');
@@ -921,9 +923,9 @@ test('copies an AVIF image into the private workspace and starts the compiler', 
     };
   });
   try {
-    expect(await readFile(entry, 'utf8')).toContain('![photo](/folder/photo.avif)');
-    expect(await readFile(join(directory, 'folder/photo.avif'))).toEqual(avif);
-    expect(await readFile(join(directory, 'public/folder/photo.avif'))).toEqual(avif);
+    expect(await readFile(entry, 'utf8')).toContain('![photo](/deck/folder/photo.avif)');
+    expect(await readFile(join(directory, 'deck/folder/photo.avif'))).toEqual(avif);
+    expect(await readFile(join(directory, 'public/deck/folder/photo.avif'))).toEqual(avif);
   } finally {
     await runtime.stop();
   }
@@ -1427,7 +1429,7 @@ test('an image inside a slide title cannot become an import when its opening lin
   deck.content += `\n![pixel](./pixel.png)\n\n---\r\r\n{ title: "${title}" }\n---\n# Second\n`;
   const { readEntry } = await openProjectedDeck(deck, signal);
   const staged = await readEntry();
-  expect(staged).toContain('![pixel](/folder/pixel.png)');
+  expect(staged).toContain('![pixel](/deck/folder/pixel.png)');
   expect(parseSync(staged, 'deck.md').slides[1].frontmatter).toEqual({ title });
 });
 
@@ -1455,7 +1457,7 @@ test('an edit that leaves the compiled deck unchanged does not wait for the comp
       seq: 1,
       assets: [{ ...image, base64: Buffer.from('second').toString('base64') }],
     });
-    expect(await readFile(join(directory, 'folder/pixel.png'), 'utf8')).toBe('second');
+    expect(await readFile(join(directory, 'deck/folder/pixel.png'), 'utf8')).toBe('second');
     expect((await stat(entry)).mtime).toEqual(written);
   } finally {
     await runtime.stop();
