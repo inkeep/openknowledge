@@ -448,6 +448,7 @@ async function pruneAssets(shells) {
 async function warm(shell, urls) {
   const key = projectShellKey(shell);
   const shells = key === null ? await savedShells() : await caches.open(SHELL_CACHE);
+  await warmAll(urls);
   if (key !== null) {
     try {
       await promoteShell(
@@ -460,7 +461,6 @@ async function warm(shell, urls) {
       console.warn('[offline] could not save project page', error);
     }
   }
-  await warmAll(urls);
   await pruneAssets(shells);
 }
 

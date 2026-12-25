@@ -368,6 +368,33 @@ describe('the offline service worker', () => {
     expect(await text(worker.navigate('/acme/handbook'))).toContain('/assets/v2.js');
   });
 
+  test('a brain opens offline only once the files its page loads later are saved', async () => {
+    let online = true;
+    let editor = Promise.withResolvers<Response>();
+    const worker = loadWorker(async (url) => {
+      if (!online) return offline();
+      const { pathname } = new URL(url);
+      if (pathname === '/assets/App.js') return editor.promise;
+      if (pathname.startsWith('/assets/')) return new Response('chunk');
+      return htmlResponse('<html><script src="/assets/index.js"></script></html>');
+    });
+    const saveBrain = () => worker.register('/acme/notes/', [`${ORIGIN}/assets/App.js`]);
+    const interrupted = saveBrain();
+    await vi.waitFor(() => expect(worker.requested).toContain('/assets/App.js'));
+    online = false;
+    editor.reject(new TypeError('Failed to fetch'));
+    await interrupted;
+    await expect(worker.navigate('/acme/notes')).rejects.toThrow('Failed to fetch');
+
+    online = true;
+    editor = Promise.withResolvers<Response>();
+    editor.resolve(new Response('editor'));
+    await saveBrain();
+    online = false;
+    expect(await text(worker.navigate('/acme/notes'))).toContain('/assets/index.js');
+    expect(await text(worker.load('/assets/App.js'))).toBe('editor');
+  });
+
   test('files no saved page has needed for two weeks are removed', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

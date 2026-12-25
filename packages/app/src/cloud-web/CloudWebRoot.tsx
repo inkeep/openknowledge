@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { BrainAccountRecoveryDialog } from '@/components/cloud/BrainAccountRecoveryDialog';
 import { keepPageWhenAccountSessionEnds } from '@/lib/brain-session-ended';
-import { warmLoadedOfflineAssets } from '@/lib/offline-service-worker';
+import { noteCloudRouteResolved } from '@/lib/offline-service-worker';
 import { watchAccountTelemetry } from './account-telemetry';
 import { startBrainEntryAtPageLoad } from './brain-entry';
 import { installLeavingKeyGate } from './leaving-key-gate';
@@ -24,10 +24,7 @@ installLeavingKeyGate();
 installCloudStaleBuildPrompt();
 keepPageWhenAccountSessionEnds(recheckShellAccountSession);
 recordResolvedPages(router);
-const stopWarmingAfterFirstLoad = router.subscribe('onResolved', () => {
-  stopWarmingAfterFirstLoad();
-  warmLoadedOfflineAssets();
-});
+router.subscribe('onResolved', noteCloudRouteResolved);
 
 export function CloudWebRoot() {
   useEffect(watchShellAccountSignOut, []);

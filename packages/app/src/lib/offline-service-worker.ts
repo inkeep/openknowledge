@@ -1,5 +1,6 @@
 import { isCloudWebShell } from '@inkeep/openknowledge-core/launcher-shell';
 import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
+import { LazyEditorApp } from '@/components/lazy-editor-app';
 import { preloadSurfacesSavedForOffline } from '@/lib/lazy-with-preload';
 
 const SCRIPT_URL = '/offline-sw.js';
@@ -10,6 +11,8 @@ const RESOURCE_TIMING_BUFFER_SIZE = 5_000;
 const observedAssetUrls = new Set<string>();
 // precedent #project-scope-as-one-unit app-wide: the page's resource observer must survive project switches.
 let resourceObserver: PerformanceObserver | undefined;
+// precedent #project-scope-as-one-unit app-wide: the page loads its startup files once, and every brain opened in it uses them.
+const firstCloudRouteResolved = Promise.withResolvers<void>();
 
 function brainShellPath(): string | null {
   if (typeof window === 'undefined') return null;
@@ -67,7 +70,15 @@ function offlineContainer(): ServiceWorkerContainer | null {
 }
 
 function warm(registration: ServiceWorkerRegistration, shell: string): void {
-  registration.active?.postMessage({ type: 'warm', shell, urls: loadedAssetUrls() });
+  const startupFilesLoaded = isCloudWebShell(document)
+    ? firstCloudRouteResolved.promise.then(() => LazyEditorApp.preload())
+    : Promise.resolve();
+  void startupFilesLoaded.then(
+    () => registration.active?.postMessage({ type: 'warm', shell, urls: loadedAssetUrls() }),
+    (error: unknown) => {
+      console.warn('[offline] could not save a brain without its editor', error);
+    },
+  );
 }
 
 function warmLater(registration: ServiceWorkerRegistration, shell: string): void {
@@ -96,11 +107,8 @@ export function registerOfflineServiceWorker(): void {
     });
 }
 
-export function warmLoadedOfflineAssets(): void {
-  const container = offlineContainer();
-  const shell = brainShellPath();
-  if (container === null || shell === null) return;
-  void container.ready.then((registration) => warm(registration, shell));
+export function noteCloudRouteResolved(): void {
+  firstCloudRouteResolved.resolve();
 }
 
 export function saveEnteredBrainForOffline(brainPath: string): void {
