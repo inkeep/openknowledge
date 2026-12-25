@@ -1,7 +1,7 @@
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { decodeEntityRefs } from '@inkeep/openknowledge-core/markdown/entity-ref-guard';
 import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
-import { codeLines } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { codeLines, pageAnchorText } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { getHeadingSlug, toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 
 export interface DocExcerptOptions {
@@ -16,11 +16,6 @@ const DEFAULT_MAX_CHARS = 240;
 const MAX_SCAN_LINES = 400;
 
 const ATX_HEADING_RE = /^(#{1,6})\s+(.*)$/;
-
-const OMITTED_FROM_PAGE_ANCHOR_RE =
-  /(`+)[^`](?:.*?[^`])?\1(?!`)|!?\[\[[^\]]*\]\]|!\[[^\]]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])|\[\^[^\]]*\]/g;
-
-const LINK_RE = /(`+)[^`](?:.*?[^`])?\1(?!`)|\[([^\]]*)\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])/g;
 
 const IMAGE_OR_LINKED_IMAGE_RE = /\[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?/g;
 
@@ -123,12 +118,6 @@ function findHeadingLineForAnchor(
     if (isTarget(getHeadingSlug(text, rawSlugCounts))) rawMatch ??= heading;
   }
   return rawMatch;
-}
-
-function pageAnchorText(headingMarkdown: string): string {
-  return headingMarkdown
-    .replace(OMITTED_FROM_PAGE_ANCHOR_RE, (match, code?: string) => (code ? match : ''))
-    .replace(LINK_RE, (match, code?: string, label = '') => (code ? match : label));
 }
 
 export function stripLineMarkup(rawLine: string): string {

@@ -1,7 +1,11 @@
 import { EditorState } from '@codemirror/state';
+import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { extractHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { getSchema } from '@tiptap/core';
 import { describe, expect, test } from 'vitest';
+import { headingAnchorTargets } from './extensions/heading-anchors';
 import { type SourceHeadingLine, sourceHeadingLines } from './source-heading-lines';
+import { getSharedMarkdownManager } from './utils/md-singleton';
 
 interface Case {
   name: string;
@@ -125,4 +129,47 @@ describe('client/server heading enumeration agreement', () => {
       expect(client).toEqual(server);
     });
   }
+});
+
+describe('a listed slug is the id the editor gives that heading', () => {
+  const schema = getSchema(sharedExtensions);
+
+  test.each([
+    ['a link', '[1.2.0](https://example.com) (2026-01-02)', '1-2-0-2026-01-02'],
+    ['a link with a title', '[Guide](<https://example.com/a b> "The guide")', 'guide'],
+    ['formatting inside a link', '[**Bold** name](https://example.com)', 'bold-name'],
+    ['a bare address', 'https://example.com/a', 'https-example-com-a'],
+    ['an image', '![Logo](logo.png) Product', 'product'],
+    ['a wiki link', 'Notes for [[people/ada|Ada]] today', 'notes-for-today'],
+    ['a file embed', 'See ![[plan.pdf]]', 'see-plan-pdf'],
+    ['a mention', 'Owned by <@usr_7km2xp9qa4ls>', 'owned-by'],
+    ['a tag', 'Plan #draft', 'plan'],
+    ['math', 'Area $x$ now', 'area-now'],
+    ['a line break', 'One<br>two', 'onetwo'],
+    ['an underline', '<u>Under</u> line', 'under-line'],
+    ['bold inside a word', '**Open**Knowledge', 'openknowledge'],
+    ['inline code', '`[a](b)` syntax', 'a-b-syntax'],
+    ['an unknown inline tag', 'Press <kbd>K</kbd>', 'press-kbd-k-kbd'],
+    ['an escaped bracket', '\\[Guide](b)', 'guide-b'],
+    ['a character reference for a space', '**Open&#32;**now', 'open-now'],
+    ['a reference-style link', '[1.2.0][plan] (2026-01-02)', '1-2-0-2026-01-02'],
+    ['a linked badge', 'Setup [![build](https://example.com/b.svg)][plan]', 'setup'],
+    ['a footnote', 'Limits[^1]', 'limits'],
+    ['a letter after inline code', 'All `Scope`s', 'all-scopes'],
+    ['a highlight inside a word', '==Open==Knowledge', 'openknowledge'],
+    ['an HTML image', '<img src="./logo.svg" height="25" /> Product', 'product'],
+    ['a tag inside inline code', 'Write `use #draft`', 'write-use-draft'],
+    [
+      'words in brackets before words in parentheses',
+      'Read [Beta](coming soon)',
+      'read-beta-coming-soon',
+    ],
+    ['two prices', 'From $5 to $6', 'from-5-to-6'],
+  ])('%s', (_name, heading, slug) => {
+    const markdown = `## ${heading}\n\n## ${heading}\n\n[plan]: ./plan.md\n\n[^1]: A note.\n`;
+    const doc = schema.nodeFromJSON(getSharedMarkdownManager().parseWithFallback(markdown));
+
+    expect(headingAnchorTargets(doc).map(({ id }) => id)).toEqual([slug, `${slug}-1`]);
+    expect(extractHeadings(markdown).map((entry) => entry.slug)).toEqual([slug, `${slug}-1`]);
+  });
 });

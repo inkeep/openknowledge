@@ -250,16 +250,16 @@ test('a heading whose outline name differs from its id is read at its outline po
   const { scroller, rows } = await openDocument(
     [
       section('# Alpha', 60),
-      section('## See [the docs](https://example.com/docs)', 60),
+      section('## See [the docs][manual]', 60),
       section('## Gamma', 60),
     ].join('\n\n'),
   );
-  expect(rows[1]?.slug).toBe('see-the-docs-https-example-com-docs');
-  await placeHeading(scroller, 'see-the-docs', 40);
+  expect(rows[1]?.slug).toBe('see-the-docs');
+  await placeHeading(scroller, 'see-the-docs-manual', 40);
 
   const { result } = renderHook(() => useActiveHeading(rows, { documentPath: DOC_NAME }));
 
-  await waitFor(() => expect(result.current).toBe('see-the-docs-https-example-com-docs'));
+  await waitFor(() => expect(result.current).toBe('see-the-docs'));
 });
 
 test('an outline row the editor does not show as a heading never takes the mark', async () => {

@@ -7,11 +7,30 @@ import { VFileMessage } from 'vfile-message';
 import { stripFrontmatter } from '../extensions/frontmatter.ts';
 import { protectParserSource } from '../markdown/parser-reservations.ts';
 import { remarkMdxAgnostic } from '../markdown/remark-mdx-agnostic.ts';
+import { INLINE_TAG_VALUE_PATTERN_SOURCE } from '../markdown/tag-promotion.ts';
 import { remarkUserMention } from '../markdown/user-mention-micromark.ts';
+import { CONTROL_PLANE_PRINCIPAL_ID_SOURCE } from '../principal-id.ts';
 import { getHeadingSlug, type HeadingEntry } from './slug.ts';
 
 const ATX_HEADING_HEAD_RE = /^(#{1,6})\s+/;
 const LINE_TERMINATOR_RE = /[\n\r\u2028\u2029]/;
+const HEADING_MARKUP_RE = new RegExp(
+  [
+    /(\\[!-/:-@[-`{-~]|&#(?:32|x20);)/,
+    /(?<!`)(?<fence>`{1,3})(?!`)(.*?[^`])\k<fence>(?!`)/,
+    /(?<!!)\[\[[^[\]]+\]\]/,
+    /\[\^[^[\]]*\]/,
+    /(!?)\[((?:[^[\]]|\[[^[\]]*\])*)\](?:\((?:<[^<>]*>|(?:[^\s()<]|\([^\s()]*\))*)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\[[^[\]]*\])/,
+    /(?<mark>\*{1,3}|~~?|==)(?!\s)((?:(?!\k<mark>)[^`[\\])+)(?<!\s)\k<mark>/,
+    /<(?:br[ \t]*\/?|\/?(?:u|ins)|img\s[^<>]*\/)>/,
+    new RegExp(`<@${CONTROL_PLANE_PRINCIPAL_ID_SOURCE}>`),
+    new RegExp(`(?<!\\S)#${INLINE_TAG_VALUE_PATTERN_SOURCE}`, 'u'),
+    /\$(?=\S)[^$]*[^\s$]\$(?!\d)/,
+  ]
+    .map(({ source }) => source)
+    .join('|'),
+  'gu',
+);
 const mentionProcessor = unified().use(remarkParse).use(remarkUserMention);
 const editorSyntax = unified()
   .use(remarkParse)
@@ -39,6 +58,26 @@ export function resolveHeadingMentions(
   return result;
 }
 
+export function pageAnchorText(headingMarkdown: string): string {
+  return headingMarkdown.replace(
+    HEADING_MARKUP_RE,
+    (
+      _match,
+      separator?: string,
+      _fence?: string,
+      code?: string,
+      imageMark?: string,
+      label?: string,
+      _emphasisMark?: string,
+      emphasized?: string,
+    ) => {
+      if (separator) return ' ';
+      if (imageMark) return '';
+      return code ?? pageAnchorText(label ?? emphasized ?? '');
+    },
+  );
+}
+
 export function scanHeadingLine(
   line: string,
   slugCounts: Map<string, number>,
@@ -51,7 +90,7 @@ export function scanHeadingLine(
   const rawText = stripped.slice(textStart);
   if (textStart === level || LINE_TERMINATOR_RE.test(rawText)) return null;
   const text = rawText.trim();
-  const slug = getHeadingSlug(text, slugCounts);
+  const slug = getHeadingSlug(pageAnchorText(text), slugCounts) || getHeadingSlug(text, slugCounts);
   if (!slug) return null;
   return { level, text, slug };
 }

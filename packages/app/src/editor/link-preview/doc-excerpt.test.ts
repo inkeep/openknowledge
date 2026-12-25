@@ -151,6 +151,13 @@ describe('extractDocExcerpt', () => {
     'Write `[[Page]]` or ``![alt](`image.png`)``',
     'Limits[^1]',
     'Q&amp;A',
+    'Plan #draft',
+    'Owned by <@usr_7km2xp9qa4ls>',
+    'Area $x$ now',
+    'One<br>two',
+    '<u>Under</u>line',
+    '**Open&#32;**now',
+    '**Open**Knowledge',
   ])('previews the section whose link was copied from the page heading "%s"', (heading) => {
     const md = [
       'Opening.',

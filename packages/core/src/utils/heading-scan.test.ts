@@ -45,6 +45,19 @@ describe('scanHeadingLine', () => {
     });
   });
 
+  test('makes the slug from the text a reader sees and leaves the returned text as written', () => {
+    expect(scanHeadingLine('# [Guide](https://example.test/guide)', counts())).toEqual({
+      level: 1,
+      text: '[Guide](https://example.test/guide)',
+      slug: 'guide',
+    });
+  });
+
+  test('keeps a heading that shows no text of its own', () => {
+    expect(scanHeadingLine('## [[people/ada]]', counts())?.slug).toBe('people-ada');
+    expect(scanHeadingLine('## ![Logo](logo.png)', counts())?.slug).toBe('logo-logo-png');
+  });
+
   test('accepts every ATX level from 1 to 6', () => {
     const levels = ['# One', '## Two', '### Three', '#### Four', '##### Five', '###### Six'].map(
       (line) => scanHeadingLine(line, counts())?.level,
