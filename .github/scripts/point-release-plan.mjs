@@ -84,14 +84,31 @@ const RESOLVABLE_PATH_VERIFIERS = Object.freeze({
 
 export const RESOLVABLE_PATHS = Object.freeze(Object.keys(RESOLVABLE_PATH_VERIFIERS));
 
-export function guardResolvePathsAllowlisted({ resolvePaths }) {
-  const offenders = resolvePaths.filter((p) => !RESOLVABLE_PATHS.includes(p));
+const KEEP_BASE_TEST_PATH =
+  /^packages\/[\w-]+\/(?:(?!\.{1,2}\/)[\w.-]+\/)*[\w.-]+\.test\.(?:[jt]sx?|[cm]js)$/;
+
+const isKeepBaseTestPath = (path) =>
+  KEEP_BASE_TEST_PATH.test(path) &&
+  !/\.e2e\./.test(path) &&
+  !path.startsWith('packages/desktop/tests/');
+
+const isResolvablePath = (mode, path) =>
+  RESOLVABLE_PATHS.includes(path) || (mode === 'cherry-pick' && isKeepBaseTestPath(path));
+
+export function guardResolvePathsAllowlisted({ mode, resolvePaths }) {
+  const offenders = resolvePaths.filter((path) => !isResolvablePath(mode, path));
   if (offenders.length > 0) {
     return refuse(
       'resolve-path-not-allowlisted',
-      `Not resolvable: ${offenders.join(', ')}. Only ${RESOLVABLE_PATHS.join(', ')} may be resolved, because ` +
-        'only their conflicts can be re-derived as entry-level changes and checked afterwards. A conflict ' +
-        'anywhere else means the fix depends on something between the last stable and now, and still refuses.',
+      `Not resolvable: ${offenders.join(', ')}. ` +
+        (mode === 'revert'
+          ? `A revert may resolve only ${RESOLVABLE_PATHS.join(', ')}. The shipped-fix check matches a revert to ` +
+            'main only by its exact patch, so a revert that leaves out a test change would make it refuse every ' +
+            'later promotion. Land the revert on main and ship it in cherry-pick mode instead.'
+          : `Two kinds of path may be resolved: ${RESOLVABLE_PATHS.join(', ')}, re-derived as entry-level changes ` +
+            'and checked afterwards, and a test file under packages/ that the release never runs, kept as it was ' +
+            'before the pick. A conflict anywhere else means the fix depends on something between the last stable ' +
+            'and now, and still refuses.'),
     );
   }
   return pass(
@@ -511,7 +528,7 @@ export function runPointRelease(opts, io) {
     guardBasePublished({ latestStableTag, publishedTags: io.containment.publishedStableTags() }),
   );
   checkGuard(guards, guardRefsOnMain({ fixRefs, isOnMain: io.git.isOnMain }));
-  checkGuard(guards, guardResolvePathsAllowlisted({ resolvePaths }));
+  checkGuard(guards, guardResolvePathsAllowlisted({ mode, resolvePaths }));
 
   const resolvedRefs = fixRefs.map((ref) => ({ ref, sha: io.git.revParse(ref), onMain: true }));
 
@@ -523,6 +540,19 @@ export function runPointRelease(opts, io) {
   const syntheticSha = io.git.headSha();
 
   for (const r of resolutions) {
+    if (r.strategy === 'kept-base') {
+      guards.push(
+        pass(
+          `Kept ${r.path} as it was before ${r.ref} rather than refusing the conflict: the release never runs it.`,
+        ),
+      );
+      warnings.push(
+        `${r.ref} did not apply cleanly: ${r.path} conflicted, so the plan keeps that test as it was before the ` +
+          'pick and leaves out the change the fix makes to it. Nothing in this lane runs it, so check out ' +
+          `${latestStableTag}, apply the same picks keeping that file at HEAD, and run it before arming a real run.`,
+      );
+      continue;
+    }
     const entries = [
       ...r.removed.map((line) => `-${line.trim()}`),
       ...r.added.map((line) => `+${line.trim()}`),
@@ -588,6 +618,7 @@ export function runPointRelease(opts, io) {
     latestStableSha,
     fixRefs: resolvedRefs,
     resolvedPaths: resolutions,
+    keptTests: resolvedPathsBy(resolutions, 'kept-base'),
     syntheticSha,
     syntheticTree: {
       sha: syntheticSha,
@@ -635,6 +666,24 @@ export function runPointRelease(opts, io) {
   return plan;
 }
 
+const resolvedPathsBy = (resolutions, strategy) => [
+  ...new Set(resolutions.filter((r) => r.strategy === strategy).map((r) => r.path)),
+];
+
+function keptTestLines(plan) {
+  if (plan.keptTests.length === 0) return [];
+  return [
+    '',
+    'Tests kept in their old form. Nothing in this lane runs them, so run each one by hand before arming or approving the release:',
+    ...plan.keptTests.map((path) => `  - ${path}`),
+    'To rebuild the tree they run on, in a clone of the public repository:',
+    `  git checkout --detach ${plan.latestStableTag}`,
+    `  git cherry-pick ${plan.fixRefs.map((r) => r.ref).join(' ')}`,
+    '  Each time the pick stops, keep the HEAD copy of every listed file in conflict and continue:',
+    '  git checkout HEAD -- <paths> && git cherry-pick --continue',
+  ];
+}
+
 function applyFix(mode, ref, io, authorized, resolutions) {
   let conflict;
   try {
@@ -651,20 +700,40 @@ function applyFix(mode, ref, io, authorized, resolutions) {
 
   const unauthorized = conflicted.filter((path) => !authorized.includes(path));
   if (unauthorized.length > 0) {
-    const eligible = unauthorized.filter((path) => RESOLVABLE_PATHS.includes(path));
-    const hint =
-      eligible.length > 0
-        ? ` ${eligible.join(', ')} is a config registry whose conflict can be re-derived from the entries the fix ` +
-          `itself changes. Re-run with \`-f resolve_paths=${eligible.join(',')}\` to authorize that, and read the ` +
-          'resolved entries the plan prints before arming a real run.'
-        : '';
+    const registries = unauthorized.filter((path) => RESOLVABLE_PATHS.includes(path));
+    const everyConflictResolves = conflicted.every(
+      (path) =>
+        isResolvablePath(mode, path) &&
+        (!isKeepBaseTestPath(path) ||
+          ['HEAD', `${ref}^`, ref].every((rev) => readAt(io, rev, path) !== null)),
+    );
+    const tests = everyConflictResolves ? unauthorized.filter(isKeepBaseTestPath) : [];
+    const hints = [];
+    if (registries.length > 0) {
+      hints.push(
+        `${registries.join(', ')} is a config registry whose conflict can be re-derived from the entries the fix ` +
+          'itself changes.',
+      );
+    }
+    if (tests.length > 0) {
+      hints.push(
+        `The release never runs ${tests.join(', ')}, so the copy from before the pick can be kept in place of the ` +
+          'change the fix makes there.',
+      );
+    }
+    if (hints.length > 0) {
+      hints.push(
+        `Re-run with \`-f resolve_paths=${[...authorized, ...registries, ...tests].join(',')}\` to authorize ` +
+          'that, and read the resolutions the plan prints before arming a real run.',
+      );
+    }
     throw new PointReleaseRefusal(
       'apply-conflict',
       `Applying ${ref} onto the last stable hit a conflict (${mode}): ${messageOf(conflict)}. Unresolved ` +
         `conflicts in: ${unauthorized.join(', ')}. The fix is not self-contained over the current stable, so it ` +
         'cannot ship as a point release. Promote through the normal stable path, or pick the smaller commit that ' +
         'is self-contained.' +
-        hint,
+        hints.map((hint) => ` ${hint}`).join(''),
     );
   }
 
@@ -672,36 +741,58 @@ function applyFix(mode, ref, io, authorized, resolutions) {
     resolutions.push(resolveConflictedPath({ mode, ref, path }, io));
     io.git.stage(path);
   }
+  if (!io.git.hasStagedChanges()) {
+    throw new PointReleaseRefusal(
+      'empty-after-resolve',
+      `Keeping ${conflicted.join(', ')} as before the pick leaves nothing of ${ref} to ship: it changes nothing ` +
+        `else that the tree does not already have. Drop ${ref} from fix_refs.`,
+    );
+  }
   io.git.continueApply(mode);
 }
 
 const messageOf = (err) => (err instanceof Error ? err.message : String(err));
 
+function readAt(io, rev, path) {
+  try {
+    return io.git.fileAt(rev, path);
+  } catch (err) {
+    if (/does not exist in|exists on disk, but not in/.test(messageOf(err))) return null;
+    throw err;
+  }
+}
+
 function resolveConflictedPath({ mode, ref, path }, io) {
   const read = (rev) => {
-    try {
-      return io.git.fileAt(rev, path);
-    } catch (err) {
-      if (!/does not exist in|exists on disk, but not in/.test(messageOf(err))) throw err;
-      throw new PointReleaseRefusal(
-        'resolve-not-derivable',
-        `${path} does not exist at ${rev}, so the fix creates or deletes it rather than editing entries in it.`,
-      );
-    }
+    const content = readAt(io, rev, path);
+    if (content !== null) return content;
+    throw new PointReleaseRefusal(
+      'resolve-not-derivable',
+      rev === 'HEAD'
+        ? `${path} does not exist before this pick, so there is no pre-pick copy to keep.`
+        : `${path} does not exist at ${rev}, so the fix creates or deletes it rather than editing it.`,
+    );
   };
 
-  const { resolved, added, removed } = deriveEntryLevelResolution({
+  const sides = {
     base: read('HEAD'),
     fixBefore: read(mode === 'revert' ? ref : `${ref}^`),
     fixAfter: read(mode === 'revert' ? `${ref}^` : ref),
-  });
+  };
+
+  if (isKeepBaseTestPath(path)) {
+    io.fs.writeWorktreeFile(path, sides.base);
+    return { ref, path, strategy: 'kept-base' };
+  }
+
+  const { resolved, added, removed } = deriveEntryLevelResolution(sides);
 
   const verified = RESOLVABLE_PATH_VERIFIERS[path]({
     resolved,
     readWorktreeFile: io.fs.readWorktreeFile,
   });
   io.fs.writeWorktreeFile(path, resolved);
-  return { ref, path, added, removed, verified };
+  return { ref, path, strategy: 're-derived', added, removed, verified };
 }
 
 function changesetsIntroducedBy(resolvedRefs, io) {
@@ -814,6 +905,7 @@ export function realIo() {
           .filter((line) => line !== ''),
       fileAt: (rev, path) => runGit(['show', `${rev}:${path}`]),
       stage: (path) => void runGit(['add', '--', path]),
+      hasStagedChanges: () => runGit(['diff', '--cached', '--name-only']).trim() !== '',
       continueApply: (mode) =>
         void runGit([
           '-c',
@@ -975,6 +1067,7 @@ function main() {
       `${plan.fixRefs.map((r) => r.ref).join(', ')}.`,
   );
   console.log(JSON.stringify(plan));
+  for (const line of keptTestLines(plan)) log(line);
 
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
@@ -986,6 +1079,8 @@ function main() {
         `latest_stable_tag=${plan.latestStableTag}`,
         `synthetic_sha=${plan.syntheticSha}`,
         `resolved_paths=${JSON.stringify(plan.resolvedPaths.map((r) => r.path))}`,
+        `rederived_paths=${JSON.stringify(resolvedPathsBy(plan.resolvedPaths, 're-derived'))}`,
+        `kept_test_paths=${JSON.stringify(plan.keptTests)}`,
         `added_ids=${JSON.stringify(plan.addedIds)}`,
         '',
       ].join('\n'),

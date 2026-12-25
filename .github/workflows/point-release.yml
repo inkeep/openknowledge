@@ -23,7 +23,7 @@ name: Point release
 # no tag, no Release, no dispatch. Arming a real run means unchecking dry_run
 # deliberately, having read the plan a dry run printed.
 #
-# A conflict is a hard fail, with one narrow exception that must be asked for.
+# A conflict is a hard fail, with two narrow exceptions that must be asked for.
 # A fix delivered as a pnpm dependency patch has to register itself in
 # pnpm-workspace.yaml, whose registration blocks are dense enough that any other
 # patch landing since the last stable puts the fix's own line inside a rewritten
@@ -31,8 +31,11 @@ name: Point release
 # dependency of its own. `resolve_paths` lets an operator name that one file,
 # after a dry run showed them the conflict; the file is then rebuilt as the last
 # stable plus the entries the fix itself changed, checked against the lockfile
-# git merged beside it, and printed. The allowlist is code, not input: nothing
-# that carries behavior can be named, and everything else still refuses.
+# git merged beside it, and printed. In cherry-pick mode only, a test file the
+# release never runs can be named too, and stays as it was before the pick. A
+# revert cannot leave one out: the shipped-fix check matches it to main only by
+# its exact patch. The allowlist is code, not input: nothing that carries
+# behavior can be named, and everything else still refuses.
 #
 # All decision logic lives in .github/scripts/point-release-plan.mjs, which is
 # unit-tested; this file only supplies credentials, a full-history checkout and
@@ -75,7 +78,7 @@ on:
         required: true
         type: string
       resolve_paths:
-        description: "Config path(s) whose conflict may be re-derived instead of refused. Allowlisted config registries only (pnpm-workspace.yaml); a conflict anywhere else always hard-fails. Blank by default."
+        description: "Path(s) whose conflict may be resolved instead of refused: pnpm-workspace.yaml (re-derived) or, in cherry-pick mode only, a test file under packages/ that the release never runs (kept as it was before the pick). A conflict in source, a workflow or a release-run test always hard-fails. Blank by default."
         required: false
         type: string
       dry_run:
@@ -211,8 +214,8 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           DISPATCHED_BY: ${{ inputs.dispatched_by }}
         # Writes the plan as JSON to stdout and dry_run / point_release_tag /
-        # point_release_version / latest_stable_tag / synthetic_sha / added_ids to
-        # GITHUB_OUTPUT. Exit 2 is a guard refusing
+        # point_release_version / latest_stable_tag / synthetic_sha / resolved_paths /
+        # rederived_paths / kept_test_paths / added_ids to GITHUB_OUTPUT. Exit 2 is a guard refusing
         # (a named precondition said no); exit 1 is an infra failure. Either way
         # nothing remote has been touched — every mutation happens after the
         # last guard. Logic + tests: .github/scripts/point-release-plan.{mjs,test.mjs}.
@@ -225,7 +228,8 @@ jobs:
           LATEST_STABLE_TAG: ${{ steps.plan.outputs.latest_stable_tag }}
           SYNTHETIC_SHA: ${{ steps.plan.outputs.synthetic_sha }}
           ADDED_IDS: ${{ steps.plan.outputs.added_ids }}
-          RESOLVED_PATHS: ${{ steps.plan.outputs.resolved_paths }}
+          REDERIVED_PATHS: ${{ steps.plan.outputs.rederived_paths }}
+          KEPT_TEST_PATHS: ${{ steps.plan.outputs.kept_test_paths }}
           MODE: ${{ inputs.mode }}
           FIX_REFS: ${{ inputs.fix_refs }}
         run: |
@@ -241,13 +245,29 @@ jobs:
             echo "- Mode: \`${MODE}\` of \`${FIX_REFS}\`"
             echo "- Desktop product: \`stable\` (Beta and Cloud have independent release lanes)"
             echo "- Changesets added over the stable: \`${ADDED_IDS}\`"
-            if [[ -n "${RESOLVED_PATHS:-}" && "$RESOLVED_PATHS" != "[]" ]]; then
-              echo "- **Re-derived config paths: \`${RESOLVED_PATHS}\`** — the pick conflicted there and the file"
-              echo "  was rebuilt as the last stable plus the entries the fix itself changed. The exact entries"
-              echo "  are in the run log and in the plan JSON; read them before arming."
+            if [[ -n "${REDERIVED_PATHS:-}" && "$REDERIVED_PATHS" != "[]" ]]; then
+              echo "- **Re-derived config paths: \`${REDERIVED_PATHS}\`**. Each conflicted and was rebuilt as the last"
+              echo "  stable plus the entries the fix itself changed. The run log lists them: read them before arming."
             fi
             if [[ "$DRY_RUN" == "true" ]]; then
               echo ""
               echo "Re-run with **dry_run unchecked** to ship this plan."
+            fi
+            if [[ -n "${KEPT_TEST_PATHS:-}" && "$KEPT_TEST_PATHS" != "[]" ]]; then
+              echo ""
+              echo "#### Run these kept tests by hand before arming or approving the release"
+              echo ""
+              echo "Each conflicted and stays in its old form, without the fix's change. Nothing in this lane runs them."
+              echo ""
+              jq -r '.[] | "- `\(.)`"' <<< "$KEPT_TEST_PATHS"
+              echo ""
+              echo "To rebuild the tree they run on, in a clone of the public repository:"
+              echo ""
+              echo '```bash'
+              echo "git checkout --detach ${LATEST_STABLE_TAG}"
+              echo "git cherry-pick ${FIX_REFS//,/ }"
+              echo "# Each time the pick stops, keep the HEAD copy of every listed file in conflict and continue:"
+              echo "git checkout HEAD -- <paths> && git cherry-pick --continue"
+              echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
