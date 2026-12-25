@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cwd, env, stdout } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,8 @@ const OK_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TRUNCATION_MARK = '…';
 const NOT_A_VERDICT = new Set(['skipped', 'interrupted']);
 const REJECTED_CASES_RECORD_ENV = 'OK_PLAYWRIGHT_REJECTED_CASES_FILE';
+const SECOND_TRY_TITLE = 'Passed only on a second try';
+const PASSED_THOUGH_EXPECTED_TO_FAIL = 'Expected to fail, but passed.';
 
 interface Location {
   file: string;
@@ -138,6 +140,7 @@ export default class FinalFailureAnnotations {
   async onEnd(result: RunResult): Promise<{ status: 'failed' } | undefined> {
     const tests = this.run.allTests();
     const rejectedCases: { id: string; title: string }[] = [];
+    let passedOnSecondTry = false;
     for (const test of tests) {
       const tries = this.metExpectationByTry(test);
       if (tries.length > 0 && !tries.includes(true)) {
@@ -150,10 +153,16 @@ export default class FinalFailureAnnotations {
         );
       } else if (test.outcome() === 'unexpected') {
         this.annotateFailure(test);
+      } else if (tries[0] === false) {
+        passedOnSecondTry = true;
+        this.warnOfSecondTry(test);
       }
     }
     if (this.rejectedCasesRecord !== undefined) {
       writeFileSync(this.rejectedCasesRecord, JSON.stringify({ rejectedCases }));
+    }
+    if (passedOnSecondTry && env.GITHUB_OUTPUT !== undefined) {
+      appendFileSync(env.GITHUB_OUTPUT, 'passed-on-second-try=true\n');
     }
     if (result.status !== 'passed' && this.runErrors.length > 0) {
       const noTestRan = tests.every((test) => test.results.length === 0);
@@ -187,10 +196,37 @@ export default class FinalFailureAnnotations {
     return `Failed ${failed} of ${allowed} allowed tries; the run stopped before the rest.`;
   }
 
-  private metExpectationByTry(test: Case): boolean[] {
+  private triesWithVerdict(test: Case): { attempt: Attempt; met: boolean }[] {
     return test.results
       .filter(({ status }) => !NOT_A_VERDICT.has(status))
-      .map((attempt) => attempt.status === this.attemptExpectations.get(attempt));
+      .map((attempt) => ({
+        attempt,
+        met: attempt.status === this.attemptExpectations.get(attempt),
+      }));
+  }
+
+  private metExpectationByTry(test: Case): boolean[] {
+    return this.triesWithVerdict(test).map(({ met }) => met);
+  }
+
+  private warnOfSecondTry(test: Case): void {
+    const [error] = this.triesWithVerdict(test).find(({ met }) => !met)?.attempt.errors ?? [];
+    const [firstLine] = stripVTControlCharacters(
+      error?.message ?? error?.value ?? PASSED_THOUGH_EXPECTED_TO_FAIL,
+    )
+      .trim()
+      .split('\n');
+    const [, , , ...titles] = test.titlePath();
+    const { file, line } = test.location;
+    const failedTries = this.metExpectationByTry(test).indexOf(true);
+    const message = [
+      titles.join(' > '),
+      `First failure: ${firstLine}`,
+      ...(failedTries > 1 ? [`It failed ${failedTries} tries before it passed.`] : []),
+    ].join('\n');
+    stdout.write(
+      `\n::warning file=${property(sourcePath(file, this.roots))},line=${line},title=${SECOND_TRY_TITLE}::${workflowCommandData(message)}\n`,
+    );
   }
 
   private thrownAt(error: ReportedError | undefined, spec: string): string {
@@ -215,7 +251,7 @@ export default class FinalFailureAnnotations {
     const message = [
       `${this.annotated.size}) ${title}`,
       verdict,
-      stripVTControlCharacters(error?.message ?? error?.value ?? 'Expected to fail, but passed.'),
+      stripVTControlCharacters(error?.message ?? error?.value ?? PASSED_THOUGH_EXPECTED_TO_FAIL),
       this.thrownAt(error, spec),
       stripVTControlCharacters(error?.snippet ?? ''),
       more > 0
