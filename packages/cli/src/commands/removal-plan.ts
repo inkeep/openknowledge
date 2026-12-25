@@ -18,7 +18,6 @@ import {
   DEV_CHANNEL,
   type DesktopProduct,
   type DesktopProductName,
-  desktopWindowsInstallDirNames,
   EDITOR_PROJECT_SKILL_ROOT,
   INSTALLED_DESKTOP_PRODUCT_NAMES,
   LOCAL_DIR,
@@ -70,6 +69,7 @@ import {
   stateDirIsOurs,
 } from '../integrations/desktop-state.ts';
 import { classifyDiscoverySkillCopy } from '../integrations/discovery-skill-index.ts';
+import { editionAppInstalled } from '../integrations/edition-app-installed.ts';
 import {
   extraSymlinkStillOurs,
   type PathInstallMarker,
@@ -82,7 +82,6 @@ import {
 } from '../integrations/retired-skill-copies.ts';
 import { userGlobalSkillBundleTargets } from '../integrations/skill-teardown.ts';
 import { assertBrainRemovalSafe } from '../integrations/write-brain-skill.ts';
-import { NPM_PACKAGE } from '../npm-package.ts';
 import { compileCacheLocation } from '../private-compile-cache.ts';
 import { ownedShadowRepo, shadowRepoCandidate } from '../sharing/git-cleanup.ts';
 import {
@@ -646,43 +645,16 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
 
 function installedEditionSharingSkill(
   channel: DesktopProductName,
-  { home, systemRoot = '/', platform, env }: UninstallPlanInput,
+  input: UninstallPlanInput,
 ): DesktopProduct['productName'] | undefined {
   const { discoverySkillDirName } = DESKTOP_PRODUCTS[channel];
-  const appResources = (product: DesktopProduct): string[] => {
-    switch (platform) {
-      case 'darwin':
-        return [systemRoot, home].map((root) =>
-          join(root, 'Applications', `${product.productName}.app`, 'Contents', 'Resources'),
-        );
-      case 'win32': {
-        const localAppData = env?.LOCALAPPDATA;
-        return localAppData === undefined
-          ? []
-          : desktopWindowsInstallDirNames(product).map((dir) =>
-              join(localAppData, 'Programs', dir, 'resources'),
-            );
-      }
-      default:
-        return [join(systemRoot, 'opt', product.productName, 'resources')];
-    }
-  };
   return INSTALLED_DESKTOP_PRODUCT_NAMES.filter((name) => name !== channel)
     .map((name) => DESKTOP_PRODUCTS[name])
     .find(
       (product) =>
         product.discoverySkillDirName === discoverySkillDirName &&
-        appResources(product).some((resources) => bundlesThisCli(resources)),
+        editionAppInstalled(product, input),
     )?.productName;
-}
-
-function bundlesThisCli(resources: string): boolean {
-  try {
-    const text = readFileSync(join(resources, 'cli', 'package.json'), 'utf8');
-    return (JSON.parse(text) as { readonly name?: unknown }).name === NPM_PACKAGE;
-  } catch {
-    return false;
-  }
 }
 
 const KEPT_USER_CONTENT = [SKILLS_STORE_DIRNAME, EARLIER_LOCAL_PROJECTS_FOLDER] as const;

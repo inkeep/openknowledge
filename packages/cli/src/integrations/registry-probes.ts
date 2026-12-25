@@ -43,10 +43,12 @@ import {
   cloudSkillRootDir,
   findCloudSkillCopy,
   isCloudUserSkillHostPresent,
+  skillUpdatePeers,
 } from './cloud-skill-roots.ts';
 import {
   classifyDiscoverySkillCopy,
   matchesDiscoverySkillEdition,
+  otherEditionSkillCopies,
 } from './discovery-skill-index.ts';
 import { isOwnPiManagedFileEntry } from './pi-extension.ts';
 import { retiredSkillCopyState } from './retired-skill-copies.ts';
@@ -79,10 +81,26 @@ function userSkillAnswer(editor: EditorId, home: string): ProbeAnswer {
   const retired = retiredUserSkills(editor, home, name);
   const loaded = retired.length === 0 ? {} : { alsoLoads: retired.map((copy) => copy.path) };
   if (copy !== null) {
+    const others = otherEditionSkillCopies(editor, home, product);
+    const other = others.find((copy) => copy.edited) ?? others[0];
+    if (other !== undefined) {
+      const sharedWith = skillUpdatePeers(
+        editor,
+        home,
+        name,
+        others.map((copy) => copy.dir),
+      );
+      return {
+        state: 'drifted',
+        path: `${displayPath(other.dir, home)}/`,
+        skillSource: { edition: other.edition, target: product.productName, edited: other.edited },
+        ...(sharedWith.length === 0 ? {} : { sharedWith }),
+        ...loaded,
+      };
+    }
     const found = classifyDiscoverySkillCopy(dir, product);
     const editedOwnCopy =
-      found.kind === 'changed' &&
-      found.writer?.discoverySkillDirName === product.discoverySkillDirName;
+      found.kind === 'changed' && found.writer?.cliCommandName === product.cliCommandName;
     if (!editedOwnCopy && !matchesDiscoverySkillEdition(found, product, 'read'))
       return { state: 'drifted', path, ...loaded };
     const sharedWith = cloudSkillCopyPeers('user', editor, home, name);

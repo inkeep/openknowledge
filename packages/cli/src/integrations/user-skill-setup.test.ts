@@ -125,6 +125,18 @@ describe('first-run Skill setup over tools that share one skills folder', () => 
     expect(existsSync(join(home, '.codex'))).toBe(false);
   });
 
+  test("Finish in Beta leaves Stable's Skill in place", () => {
+    mkdirSync(join(home, '.claude'));
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+    expect(prepareUserSkillSetup(home).apply(true).ok).toBe(true);
+    const file = join(home, '.claude/skills/openknowledge/SKILL.md');
+    const stable = readFileSync(file, 'utf8');
+
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+    expect(prepareUserSkillSetup(home).apply(true).ok).toBe(true);
+    expect(readFileSync(file, 'utf8')).toBe(stable);
+  });
+
   test('every Finish writes the folders setup named and no other, whatever appeared since', () => {
     mkdirSync(join(home, '.cursor'));
     const setup = prepareUserSkillSetup(home);

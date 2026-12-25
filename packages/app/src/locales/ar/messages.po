@@ -246,6 +246,9 @@ msgstr "خصائص {0}"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} يعمل في الطرفية ولا يقبل المرفقات — اختر وكيلًا داخل التطبيق بدلًا من ذلك."
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "أعدّ {0} هذا الإعداد. عند تفعيله، ينتقل إلى {1}."
+
 msgid "{0} skills selected"
 msgstr "تم تحديد {0} مهارات"
 
@@ -16718,6 +16721,9 @@ msgstr "نُقل هذا المستند في السحابة إلى {cloudPath}. �
 
 msgid "This document's recent history"
 msgstr "السجل الحديث لهذا المستند"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "تغيّر هذا الإدخال بعد أن كتبه {0}. انقله إلى مكان آخر قبل تفعيل المهارة."
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "تغيّر هذا الإدخال بعد أن كتبه OpenKnowledge. تشغيله سيستبدله."

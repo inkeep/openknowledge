@@ -49,10 +49,7 @@ function modifiedAt(path: string): number | undefined {
   return statSync(path, { throwIfNoEntry: false })?.mtimeMs;
 }
 
-export function brainIndexPath(
-  home: string,
-  product: DesktopProduct = currentDesktopProduct(),
-): string {
+function brainIndexPath(home: string, product: DesktopProduct = currentDesktopProduct()): string {
   const { path, earlierPath } = brainIndexFiles(home, product);
   const saved = modifiedAt(path);
   if (saved === undefined) return earlierPath;
@@ -60,16 +57,23 @@ export function brainIndexPath(
   return earlier !== undefined && earlier > saved ? earlierPath : path;
 }
 
+export function readBrainIndexFile(home: string, product: DesktopProduct) {
+  try {
+    return JSON.parse(readFileSync(brainIndexPath(home, product), 'utf8')) as {
+      account?: unknown;
+      catalogAccount?: unknown;
+      cliEntry?: unknown;
+    } | null;
+  } catch {
+    return null;
+  }
+}
+
 export function cachedDiscoveryCatalog(
   home: string,
   product: DesktopProduct = currentDesktopProduct(),
 ): DiscoveryCatalog {
-  let parsed: { catalogAccount?: unknown } | null;
-  try {
-    parsed = JSON.parse(readFileSync(brainIndexPath(home, product), 'utf8')) as typeof parsed;
-  } catch {
-    return { kind: 'signed-out' };
-  }
+  const parsed = readBrainIndexFile(home, product);
   const account = parsed?.catalogAccount;
   const brains = indexedBrains(parsed);
   return typeof account === 'string' && brains !== undefined
@@ -81,13 +85,7 @@ export function readBrainIndex(
   home: string,
   product: DesktopProduct = currentDesktopProduct(),
 ): IndexedBrain[] | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(brainIndexPath(home, product), 'utf8'));
-  } catch {
-    return undefined;
-  }
-  return indexedBrains(parsed);
+  return indexedBrains(readBrainIndexFile(home, product));
 }
 
 function indexedBrains(parsed: unknown): IndexedBrain[] | undefined {

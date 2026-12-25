@@ -18,14 +18,13 @@ import {
   type SatisfierScope,
 } from './ids.ts';
 import { assessCliReadiness } from './readiness.ts';
-import type {
-  AgentRecord,
-  AudienceClass,
-  GuidanceRef,
-  Installability,
-  SatisfierRecord,
-} from './schema.ts';
-import { type DetectionSnapshot, type ProbeSnapshot, readSatisfierProbe } from './snapshot.ts';
+import type { AgentRecord, AudienceClass, GuidanceRef, Installability } from './schema.ts';
+import {
+  type DetectionSnapshot,
+  type ProbeSnapshot,
+  readSatisfierProbe,
+  type SatisfierProbe,
+} from './snapshot.ts';
 import {
   type ConsentClass,
   DISK_BACKED_SATISFIER_KINDS,
@@ -51,6 +50,7 @@ export interface ConnectionCell {
   readonly disabledReason: BlockedReason | null;
   readonly sharedWith: readonly AgentId[];
   readonly sharedFolderWith: readonly AgentId[];
+  readonly skillSource?: SatisfierProbe['skillSource'];
   readonly alsoLoads: readonly string[];
   readonly prerequisites: readonly SatisfierId[];
   readonly unmetPrerequisites: readonly SatisfierId[];
@@ -84,14 +84,6 @@ export interface BuildConnectionsViewInput {
   readonly detection?: DetectionSnapshot | null;
 }
 
-function sharedFolderWithFor(
-  satisfier: SatisfierRecord,
-  probes: ProbeSnapshot | null | undefined,
-): readonly AgentId[] {
-  const observed = readSatisfierProbe(probes, satisfier.id)?.sharedWith ?? [];
-  return observed.filter((agent) => agent !== satisfier.agent);
-}
-
 const SETTINGS_SCOPE_ORDER: readonly SatisfierScope[] = SATISFIER_SCOPES.filter(
   (scope) => scope !== 'session',
 );
@@ -113,6 +105,7 @@ function buildCells(
     const prerequisites = satisfier.prerequisites;
 
     const state = resolveSurfaceState(satisfier, probes);
+    const probe = readSatisfierProbe(probes, satisfier.id);
     const resolvedPath = probes?.satisfiers?.[satisfier.id]?.path;
     const policy = statePolicyFor(state);
     const unmet = unmetPrerequisites(prerequisites, probes);
@@ -141,8 +134,9 @@ function buildCells(
       enabled: reason === null,
       disabledReason: reason,
       sharedWith: satisfier.sharedWith,
-      sharedFolderWith: sharedFolderWithFor(satisfier, probes),
-      alsoLoads: readSatisfierProbe(probes, satisfier.id)?.alsoLoads ?? [],
+      sharedFolderWith: probe?.sharedWith?.filter((peer) => peer !== agent.id) ?? [],
+      skillSource: probe?.skillSource,
+      alsoLoads: probe?.alsoLoads ?? [],
       prerequisites,
       unmetPrerequisites: unmet,
       consentClass: satisfier.consentClass,

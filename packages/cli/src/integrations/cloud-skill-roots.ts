@@ -220,8 +220,25 @@ export function cloudSkillCopyRoots(
   );
 }
 
-function folderEntryPath(dir: string): string {
+export function folderEntryPath(dir: string): string {
   return join(realpathSync(dirname(dir)), basename(dir));
+}
+
+export function skillUpdatePeers(
+  editor: EditorId,
+  home: string,
+  name: string,
+  dirs: readonly string[],
+): EditorId[] {
+  const targets = new Set(dirs.map(folderEntryPath));
+  return ALL_EDITOR_IDS.filter(
+    (peer) =>
+      peer !== editor &&
+      cloudSkillCopyRoots('user', peer, home, name).some((root) => {
+        const dir = cloudSkillDirAtRoot('user', home, root, name);
+        return targets.has(folderEntryPath(dir)) || targets.has(realpathSync(dir));
+      }),
+  );
 }
 
 export function cloudSkillCopyPeers(

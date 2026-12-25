@@ -190,6 +190,7 @@ test('a sign-out in the host clears the account brain names from the installed s
     home: hostHome.home,
     env: {},
     shippedSkillMd: shipped,
+    channel: 'beta',
     catalog: {
       kind: 'complete',
       account: 'alice',

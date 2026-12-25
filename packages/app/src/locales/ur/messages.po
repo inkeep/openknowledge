@@ -246,6 +246,9 @@ msgstr "{0} کی خصوصیات"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} ٹرمینل میں چلتا ہے اور منسلکات قبول نہیں کرتا — اس کے بجائے ایپ کے اندر کا ایجنٹ منتخب کریں۔"
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "یہ ترتیب {0} نے بنائی تھی۔ اسے آن کرنے سے یہ {1} میں منتقل ہو جائے گی۔"
+
 msgid "{0} skills selected"
 msgstr "{0} مہارتیں منتخب"
 
@@ -16718,6 +16721,9 @@ msgstr "یہ دستاویز کلاؤڈ میں {cloudPath} پر منتقل کی �
 
 msgid "This document's recent history"
 msgstr "اس دستاویز کی حالیہ تاریخ"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "{0} کے لکھنے کے بعد یہ اندراج تبدیل ہو گیا۔ مہارت آن کرنے سے پہلے اسے کسی اور جگہ منتقل کریں۔"
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "OpenKnowledge کے لکھنے کے بعد یہ اندراج تبدیل ہو گیا۔ اسے آن کرنے سے یہ بدل جائے گا۔"

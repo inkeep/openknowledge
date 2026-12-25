@@ -176,6 +176,50 @@ describe('which bundle a skill row reads', () => {
       });
     });
 
+    it.each(['claude', 'cursor'] as const)(
+      'keeps a Stable edit and reports it as outdated for %s in Beta',
+      async (tool) => {
+        const home = ctx.home ?? expect.unreachable();
+        const edited = writeEditedCopy('stable', 'openknowledge');
+        vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+        if (tool === 'cursor') {
+          mkdirSync(join(home, '.cursor'));
+          mkdirSync(join(home, '.codex'));
+          expect(writeUserSkill('codex', home).action).toBe('written');
+        }
+        expect(await answerFor(`${tool}/skill/user/skill-bundle-copy`)).toMatchObject({
+          state: 'drifted',
+          skillSource: { edition: 'OpenKnowledge', edited: true },
+          path: '~/.claude/skills/openknowledge/',
+        });
+        const file = join(home, '.claude/skills/openknowledge/SKILL.md');
+        expect(writeUserSkill(tool, home)).toMatchObject({ action: 'failed', path: file });
+        expect(readFileSync(file, 'utf8')).toBe(edited);
+      },
+    );
+
+    it('flags the edited copy before switching any of Cursor’s folders', async () => {
+      const home = ctx.home ?? expect.unreachable();
+      const edited = writeEditedCopy('stable', 'openknowledge');
+      mkdirSync(join(home, '.cursor'));
+      mkdirSync(join(home, '.codex'));
+      const clean = writeUserSkill('codex', home);
+      expect(clean.action).toBe('written');
+      const before = readFileSync(clean.path, 'utf8');
+
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+      expect(await answerFor('cursor/skill/user/skill-bundle-copy')).toMatchObject({
+        state: 'drifted',
+        skillSource: { edition: 'OpenKnowledge', edited: true },
+        path: '~/.claude/skills/openknowledge/',
+      });
+      expect(writeUserSkill('cursor', home).action).toBe('failed');
+      expect(readFileSync(clean.path, 'utf8')).toBe(before);
+      expect(readFileSync(join(home, '.claude/skills/openknowledge/SKILL.md'), 'utf8')).toBe(
+        edited,
+      );
+    });
+
     it('still reads an edited OSS copy in the official folder as not connected', async () => {
       const edited = writeEditedCopy('oss', 'openknowledge-oss');
       const official = join(ctx.home ?? '', '.claude', 'skills', 'openknowledge');
@@ -202,6 +246,59 @@ describe('which bundle a skill row reads', () => {
       });
     });
   });
+
+  it.each([
+    { tool: 'claude', setUp: ['claude'] },
+    { tool: 'cursor', setUp: ['claude'] },
+    { tool: 'cursor', setUp: ['claude', 'codex'] },
+  ] as const)(
+    'reads copies another edition wrote for $setUp as outdated for $tool until it is set up again',
+    async ({ tool, setUp }) => {
+      const home = ctx.home ?? expect.unreachable();
+      const satisfier = `${tool}/skill/user/skill-bundle-copy` as const;
+      for (const id of new Set([tool, ...setUp])) mkdirSync(join(home, `.${id}`));
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+      const files = setUp.map((id) => writeUserSkill(id, home).path);
+      expect(files.map((file) => readFileSync(file, 'utf8'))).toEqual(
+        setUp.map(() => expect.stringContaining('openknowledge-beta')),
+      );
+      expect(await answerFor(satisfier)).toMatchObject({ state: 'satisfied' });
+
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+      const snapshot = await collectCliHostSnapshot(ctx);
+      expect(snapshot.probes.satisfiers[satisfier]).toMatchObject({
+        state: 'drifted',
+        skillSource: { edition: 'OpenKnowledge Beta', target: 'OpenKnowledge', edited: false },
+        sharedWith: expect.arrayContaining(setUp.filter((id) => id !== tool)),
+      });
+
+      expect(writeUserSkill(tool, home).action).toBe('overwritten');
+      for (const file of files)
+        expect(readFileSync(file, 'utf8')).not.toContain('openknowledge-beta');
+      expect(await answerFor(satisfier)).toMatchObject({ state: 'satisfied' });
+    },
+  );
+
+  it.each([false, true])(
+    'names only the other edition’s readers when the first copy was edited: %s',
+    async (edited) => {
+      const home = ctx.home ?? expect.unreachable();
+      for (const dir of ['.claude', '.codex', '.cursor']) mkdirSync(join(home, dir));
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+      expect(writeUserSkill('claude', home).action).toBe('written');
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+      const own = writeUserSkill('codex', home);
+      expect(own.action).toBe('written');
+      if (edited) writeFileSync(own.path, '\nMy local note.\n', { flag: 'a' });
+      expect(await answerFor('codex/skill/user/skill-bundle-copy')).toMatchObject({
+        state: 'satisfied',
+      });
+      expect(await answerFor('cursor/skill/user/skill-bundle-copy')).toMatchObject({
+        state: 'drifted',
+        sharedWith: ['claude', 'opencode'],
+      });
+    },
+  );
 
   it('never plans a project-scope skill row', () => {
     expect(planProbes().some((item) => item.piece === 'skill' && item.scope === 'project')).toBe(

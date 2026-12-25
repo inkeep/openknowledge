@@ -127,6 +127,67 @@ test('a failed save stays visible until a later refusal replaces it, and editing
   expect(attempts).toBe(1);
 });
 
+test('switching a shared Skill names both apps and the affected tool before consent', async () => {
+  vi.stubGlobal('okDesktop', undefined);
+  const snapshot = connectionSnapshot(['codex', 'openclaw'], {
+    'codex/mcp/user/config-entry': { state: 'satisfied' },
+    'codex/skill/user/skill-bundle-copy': {
+      state: 'drifted',
+      skillSource: { edition: 'OpenKnowledge', target: 'OpenKnowledge Beta', edited: false },
+      sharedWith: ['openclaw'],
+    },
+  });
+  const requests: ApplyIntent[][] = [];
+  const { connection, onSave } = plannedWriter(snapshot, requests);
+  const h = mountSettingsSection(() => (
+    <ConnectToolDialog
+      connection={connection}
+      open
+      onOpenChange={() => {}}
+      onSave={onSave}
+      isInstalled={(id) => snapshot.detection.detected.includes(id)}
+    />
+  ));
+  const dialog = within(await screen.findByRole('dialog'));
+  const skill = dialog.getByRole('checkbox', { name: 'Skill' });
+  expect(skill).not.toBeChecked();
+  expect(skill).toHaveAccessibleDescription(
+    /OpenKnowledge set this up\. Turning it on moves it to OpenKnowledge Beta\. This folder is also OpenClaw's\./,
+  );
+  await h.user.click(skill);
+  await h.user.click(dialog.getByRole('button', { name: 'Replace and save' }));
+  expect(requests).toEqual([
+    [{ satisfierId: 'codex/skill/user/skill-bundle-copy', desired: 'present' }],
+  ]);
+});
+
+test('an edited Skill tells the user to move it aside before installing', async () => {
+  vi.stubGlobal('okDesktop', { cliCommandName: 'openknowledge-beta' });
+  const snapshot = connectionSnapshot(['codex'], {
+    'codex/skill/user/skill-bundle-copy': {
+      state: 'drifted',
+      path: '~/.agents/skills/openknowledge/',
+      skillSource: { edition: 'OpenKnowledge', target: 'OpenKnowledge Beta', edited: true },
+    },
+  });
+  mountSettingsSection(() => (
+    <ConnectToolDialog
+      connection={connectionFor(snapshot)}
+      open
+      onOpenChange={() => {}}
+      onSave={async () => connectionAnswer(snapshot)}
+    />
+  ));
+  const dialog = within(await screen.findByRole('dialog'));
+  const skill = dialog.getByRole('checkbox', { name: 'Skill' });
+  expect(skill).toBeDisabled();
+  expect(skill).not.toBeChecked();
+  expect(skill).toHaveAccessibleDescription(
+    /This entry changed after OpenKnowledge wrote it\. Move it aside before turning on Skill\./,
+  );
+  expect(dialog.getByText('~/.agents/skills/openknowledge/')).toBeVisible();
+});
+
 test('removing a shared Skill asks before removing the peer copy too', async () => {
   const snapshot = connectionSnapshot(['codex', 'openclaw'], {
     'codex/skill/user/skill-bundle-copy': { state: 'satisfied', sharedWith: ['openclaw'] },

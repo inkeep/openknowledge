@@ -246,6 +246,9 @@ msgstr "{0} প্রপার্টি"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} টার্মিনালে চলে এবং সংযুক্তি গ্রহণ করে না — এর বদলে অ্যাপের ভেতরের এজেন্ট বেছে নিন।"
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "{0} এটি সেট আপ করেছে। চালু করলে এটি {1}-এ চলে যাবে।"
+
 msgid "{0} skills selected"
 msgstr "{0}টি স্কিল নির্বাচিত"
 
@@ -16718,6 +16721,9 @@ msgstr "এই নথিটি ক্লাউডে {cloudPath}-এ সরা�
 
 msgid "This document's recent history"
 msgstr "এই নথির সাম্প্রতিক ইতিহাস"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "{0} লেখার পরে এই এন্ট্রিটি পরিবর্তিত হয়েছে। স্কিল চালু করার আগে এটি অন্যত্র সরিয়ে রাখুন।"
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "OpenKnowledge লেখার পরে এই এন্ট্রিটি পরিবর্তিত হয়েছে। এটি চালু করলে প্রতিস্থাপিত হবে।"

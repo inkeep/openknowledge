@@ -101,17 +101,18 @@ If you delete this block, the app won't restore it on launch. Use **Agent connec
 
 ### User-global Agent Skills
 
-When you click **Finish setup** with the [Skill](../features/skills/index.mdx) checked, OpenKnowledge installs it for the tools it finds. Choose **Learn more** to see which folders it will use.
+When you click **Finish setup** with the [Skill](../features/skills/index.mdx) checked, OpenKnowledge installs it for the tools it finds unless they already read a copy, even one from another edition. Choose **Learn more** to see which folders it will use.
 
-| Tool | Default skill folder |
-| --- | --- |
-| Claude Code | `~/.claude/skills/` |
-| Cursor | `~/.cursor/skills/` |
-| Codex and OpenClaw | `~/.agents/skills/` |
-| GitHub Copilot | `~/.copilot/skills/` |
-| OpenCode | `~/.config/opencode/skills/` |
-| Pi | `~/.pi/agent/skills/` |
-| Antigravity | `~/.gemini/config/skills/` |
+| Tool | Default install folder | Other folders the tool reads |
+| --- | --- | --- |
+| Claude Code | `~/.claude/skills/` | |
+| Cursor | `~/.cursor/skills/` | `~/.agents/skills/`, `~/.claude/skills/`, `~/.codex/skills/` |
+| Codex | `~/.agents/skills/` | |
+| OpenClaw | `~/.agents/skills/` | `~/.openclaw/skills/` |
+| GitHub Copilot | `~/.copilot/skills/` | `~/.agents/skills/` |
+| OpenCode | `~/.config/opencode/skills/` | `~/.claude/skills/`, `~/.agents/skills/` |
+| Pi | `~/.pi/agent/skills/` | `~/.agents/skills/` |
+| Antigravity | `~/.gemini/config/skills/` | |
 
 The Skill follows `XDG_CONFIG_HOME` for OpenCode and `PI_CODING_AGENT_DIR` for Pi only when OpenKnowledge starts with them, such as from a terminal. For Claude Code it always goes to `~/.claude/skills/`. Setup creates a folder that is missing. Claude Code doesn't read that folder when you set `CLAUDE_CONFIG_DIR`. Running `openknowledge start` installs no global skills.
 
@@ -152,6 +153,14 @@ If you set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `XDG_CONFIG_HOME` 
 <PublicOnly>
 
 Stable registers as `openknowledge`, Beta as `openknowledge-beta` and OpenKnowledge-OSS as `openknowledge-oss`. Each uses its own MCP entry and Pi bridge. You can connect more than one edition to the same editor.
+
+Stable and Beta share one `openknowledge` Skill per skills folder. Update both editions to keep the Skill with the one you connected it from. The other edition shows it as **Outdated**.
+
+To switch editions, open **Settings** → **Agent connections** in the app you want. Choose **Update** for the tool, turn on **Skill**, then choose **Replace and save**. If you edited the other edition's copy, move the folder shown in Settings aside first.
+
+**Update** switches the other edition's copies in every [skills folder the tool reads](#user-global-agent-skills). Tools that share any of those copies switch too. For example, switching Cursor can also switch Claude Code and Codex.
+
+If you uninstall the edition that set up the Skill, the other edition can take over an unedited copy the next time it refreshes. For npm installs, OpenKnowledge checks whether the command file it recorded still exists.
 
 </PublicOnly>
 

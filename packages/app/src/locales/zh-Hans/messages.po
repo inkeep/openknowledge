@@ -246,6 +246,9 @@ msgstr "{0} 属性"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} 在终端中运行，不接受附件，请改选应用内智能体。"
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "此项由 {0} 设置。启用后将切换到 {1}。"
+
 msgid "{0} skills selected"
 msgstr "已选择 {0} 个技能"
 
@@ -16718,6 +16721,9 @@ msgstr "此文档已在云端移动到 {cloudPath}。这会在那里删除它。
 
 msgid "This document's recent history"
 msgstr "此文档的近期历史记录"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "此条目在 {0} 写入后已被修改。请先将其移到其他位置，再启用技能。"
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "OpenKnowledge 写入后此条目已更改。启用会将其替换。"

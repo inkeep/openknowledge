@@ -248,6 +248,9 @@ msgstr "Свойства: {0}"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} работает в терминале и не принимает вложения — выберите встроенного агента."
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "Эту запись настроило приложение {0}. При включении она перейдёт в {1}."
+
 msgid "{0} skills selected"
 msgstr "Выбрано навыков: {0}"
 
@@ -16720,6 +16723,9 @@ msgstr "Этот документ перемещён в облаке в {cloudPa
 
 msgid "This document's recent history"
 msgstr "Недавняя история этого документа"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "Эта запись изменилась после того, как её создало приложение {0}. Переместите её в другое место, прежде чем включить «Навык»."
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "Эта запись была изменена после того, как её создало приложение OpenKnowledge. При включении она будет заменена."

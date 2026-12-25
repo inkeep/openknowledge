@@ -246,6 +246,9 @@ msgstr "{0} 屬性"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} 在終端機中執行，不接受附件，請改選應用程式內的智慧代理。"
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "這是由 {0} 設定的。開啟後會改用 {1}。"
+
 msgid "{0} skills selected"
 msgstr "已選擇 {0} 個技能"
 
@@ -16718,6 +16721,9 @@ msgstr "此文件已在雲端移動到 {cloudPath}。這會在該處刪除它。
 
 msgid "This document's recent history"
 msgstr "此文件的近期紀錄"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "{0} 寫入這個項目後，內容曾經變更。請先將它移到其他位置，再開啟技能。"
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "OpenKnowledge 寫入後此項目已變更。啟用會將其取代。"

@@ -9,13 +9,14 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import {
   CLOUD_SKILL_CHANNEL,
   currentDesktopProduct,
   DESKTOP_PRODUCTS,
   type DesktopProduct,
   type DesktopProductName,
+  type EditorId,
   type IndexedBrain,
   isPreStampCloudSkillMd,
   openKnowledgeSkillTextFor,
@@ -31,23 +32,27 @@ import {
 } from '@inkeep/openknowledge-core';
 import {
   CHANNEL_PRODUCTS,
+  desktopProductNameForCliCommand,
   PROTECTED_DESKTOP_PRODUCTS,
 } from '@inkeep/openknowledge-core/constants/product';
 import { atomicWriteFileSync, backgroundHostPaths } from '@inkeep/openknowledge-core/server';
 import { resolveBundledSkillDir } from '@inkeep/openknowledge-server/cli-support';
 import {
   assertSkillTargetContainedInAny,
+  cloudSkillCopyRoots,
+  cloudSkillDirAtRoot,
   cloudSkillFolderState,
   userDiscoverySkillDirs,
 } from './cloud-skill-roots.ts';
 import {
   brainIndexFiles,
-  brainIndexPath,
   cachedDiscoveryCatalog,
   type DiscoveryCatalog,
+  readBrainIndexFile,
   readSyncedFolders,
   type SyncedFolder,
 } from './discovery-catalog.ts';
+import { editionAppInstalled } from './edition-app-installed.ts';
 import { readPathInstallMarkerAt } from './path-shim.ts';
 
 export {
@@ -108,7 +113,7 @@ function metadataOf(text: string): Record<string, unknown> {
 const DESCRIPTION_LINE = /^description: .*$/m;
 const METADATA_LINE = /^metadata:\n/m;
 
-function renderDiscoverySkill(
+export function renderDiscoverySkill(
   shipped: string,
   brains: readonly IndexedBrain[],
   folders: readonly SyncedFolder[],
@@ -168,19 +173,12 @@ export function writeBrainIndex(
   catalog: DiscoveryCatalog,
   product: DesktopProduct = currentDesktopProduct(),
 ): void {
-  if (catalog.kind === 'incomplete') {
-    let recorded: unknown;
-    try {
-      recorded = (
-        JSON.parse(readFileSync(brainIndexPath(home, product), 'utf8')) as {
-          account?: unknown;
-        } | null
-      )?.account;
-    } catch {
-      recorded = undefined;
-    }
-    if (keepsCachedNames(catalog, recorded)) return;
-  }
+  if (
+    catalog.kind === 'incomplete' &&
+    keepsCachedNames(catalog, readBrainIndexFile(home, product)?.account)
+  )
+    return;
+  const cliEntry = process.versions.electron ? process.execPath : process.argv[1];
   const brains =
     catalog.kind === 'complete'
       ? catalog.projects.map(({ id, name, qualifiedName, description }) => ({
@@ -201,9 +199,13 @@ export function writeBrainIndex(
       : {};
   const { path, earlierPath } = brainIndexFiles(home, product);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  atomicWriteFileSync(path, `${JSON.stringify({ ...account, brains, projects: brains })}\n`, {
-    mode: 0o600,
-  });
+  atomicWriteFileSync(
+    path,
+    `${JSON.stringify({ cliEntry, ...account, brains, projects: brains })}\n`,
+    {
+      mode: 0o600,
+    },
+  );
   rmSync(earlierPath, { force: true });
 }
 
@@ -327,6 +329,44 @@ export function matchesDiscoverySkillEdition(
   );
 }
 
+export function otherEditionSkillCopies(editor: EditorId, home: string, product: DesktopProduct) {
+  const name = product.discoverySkillDirName;
+  return cloudSkillCopyRoots('user', editor, home, name).flatMap((root) => {
+    const dir = cloudSkillDirAtRoot('user', home, root, name);
+    const copy = classifyDiscoverySkillCopy(dir, product);
+    if (
+      copy.kind === 'ours' ||
+      copy.writer?.discoverySkillDirName !== name ||
+      copy.writer.cliCommandName === product.cliCommandName
+    )
+      return [];
+    return [{ root, dir, edition: copy.writer.productName, edited: copy.kind === 'changed' }];
+  });
+}
+
+function writerStillInstalled(
+  { writer }: DiscoverySkillCopy & { readonly kind: 'other-edition' },
+  {
+    home,
+    env = process.env,
+    platform = process.platform,
+    systemRoot,
+  }: RefreshDiscoverySkillOptions,
+): boolean {
+  if (writer === undefined) return false;
+  const entry = readBrainIndexFile(home, writer)?.cliEntry;
+  return (
+    (typeof entry === 'string' && isAbsolute(entry) && existsSync(entry)) ||
+    editionAppInstalled(writer, { home, env, platform, systemRoot }) ||
+    cloudCliInstalled(
+      home,
+      desktopProductNameForCliCommand(writer.cliCommandName),
+      platform,
+      env.XDG_CONFIG_HOME,
+    )
+  );
+}
+
 function publish(dir: string, before: string, next: string): void {
   const target = join(dir, 'SKILL.md');
   const staged = join(dir, `.SKILL.md.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
@@ -348,6 +388,8 @@ export interface RefreshDiscoverySkillOptions {
   readonly shippedSkillMd?: string;
   readonly syncedFolders?: readonly SyncedFolder[];
   readonly channel?: DesktopProductName;
+  readonly platform?: NodeJS.Platform;
+  readonly systemRoot?: string;
 }
 
 export function refreshDiscoverySkillIndex(
@@ -380,7 +422,10 @@ export function refreshDiscoverySkillIndex(
         entries.push({ path, action: 'conflict' });
         continue;
       }
-      if (product.discoverySkillDirName === 'openknowledge-oss') {
+      if (
+        product.discoverySkillDirName === 'openknowledge-oss' ||
+        (copy.kind === 'other-edition' && writerStillInstalled(copy, options))
+      ) {
         entries.push({ path, action: 'unchanged' });
         continue;
       }
