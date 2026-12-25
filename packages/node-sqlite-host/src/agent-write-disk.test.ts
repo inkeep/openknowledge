@@ -44,7 +44,13 @@ afterEach(async () => {
 async function read(brain: NodeBrain, path: string): Promise<string> {
   const response = await fetch(
     `${brain.url}/v1/brains/${brainId}/documents/content?${new URLSearchParams({ path })}`,
-    { headers: { 'openknowledge-connection-type': 'cli', origin: brain.url } },
+    {
+      headers: {
+        'openknowledge-connection-type': 'cli',
+        origin: brain.url,
+        connection: 'close',
+      },
+    },
   );
   if (response.status === 404) return '';
   const body = (await response.json()) as { content?: string };
