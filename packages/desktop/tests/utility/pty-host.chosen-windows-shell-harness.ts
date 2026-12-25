@@ -18,6 +18,10 @@ import { windowsPathKey } from '../../src/shared/windows-env.ts';
 import type { SpawnPty } from '../../src/utility/pty-host.ts';
 import { buildInputReadyProbe } from '../smoke/_helpers/terminal-smoke-shell.ts';
 import {
+  createKnownGitBashCrashRestart,
+  type ShellScenario,
+} from '../support/known-git-bash-crash.test-helper.ts';
+import {
   buildCwdFileProofCommand,
   createHarnessBudget,
   createHarnessReadinessObserver,
@@ -36,6 +40,23 @@ import { WINDOWS_OS_MAX_BUDGET_MS } from '../support/windows-os-state.test-helpe
 
 const require = createRequire(import.meta.url);
 const { spawn } = require('node-pty') as { spawn: SpawnPty };
+
+const CONPTY_ASKS_WHICH_TERMINAL = '\u001b[c';
+const XTERM_ANSWER = '\u001b[?1;2c';
+
+const spawnInAnsweringTerminal: SpawnPty = (file, args, options) => {
+  const pty = spawn(file, args, options);
+  let received = '';
+  let answered = false;
+  pty.onData((data) => {
+    if (answered) return;
+    received += data;
+    if (!received.includes(CONPTY_ASKS_WHICH_TERMINAL)) return;
+    answered = true;
+    pty.write(XTERM_ANSWER);
+  });
+  return pty;
+};
 
 const [
   GIT_BASH_LAUNCH,
@@ -69,6 +90,13 @@ const runner = createHarnessScenarioRunner({
   isRefusal: (error) => error instanceof HarnessBudgetRefusal,
   print: (line) => console.log(line),
 });
+
+const withRestartAfterKnownCrash = createKnownGitBashCrashRestart({
+  grantMs: (before) => harnessBudget.grantMs(before),
+  print: (line) => console.log(line),
+});
+const runPastKnownCrash = (title: string, scenario: ShellScenario): Promise<void> =>
+  runner.run(title, withRestartAfterKnownCrash(title, scenario));
 
 const BASE_ENV = { ...process.env };
 const ENV_WITHOUT_PROGRAM_LOOKUP_SWITCH = Object.fromEntries(
@@ -184,7 +212,7 @@ function createHost(
   env: Record<string, string | undefined> = BASE_ENV,
 ): ReturnType<typeof createPtyHostProbe> {
   const host = createPtyHostProbe({
-    spawn,
+    spawn: spawnInAnsweringTerminal,
     env,
     shellExists,
     logger: hostLogger,
@@ -248,12 +276,12 @@ function requireNoSpawnError(host: ReturnType<typeof createHost>, ptyId: string)
 async function main(): Promise<void> {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'ok-pty-chosen-shell-')));
 
-  await runner.run(GIT_BASH_LAUNCH, async (deadlineAt) => {
+  await runPastKnownCrash(GIT_BASH_LAUNCH, async (deadlineAt, streamOf) => {
     const launchToken = randomUUID();
     const cwdToken = randomUUID();
     writeFileSync(join(tmp, CWD_PROOF_FILE), cwdToken, 'utf8');
     const host = createHost();
-    const bash = host.streamOf('bash');
+    const bash = streamOf(host, 'bash');
     const readiness = createHarnessReadinessObserver(
       bash,
       deadlineAt,
@@ -299,9 +327,9 @@ async function main(): Promise<void> {
     requireNoSpawnError(host, 'bash');
   });
 
-  await runner.run(GIT_BASH_NATIVE_PROGRAM, async (deadlineAt) => {
+  await runPastKnownCrash(GIT_BASH_NATIVE_PROGRAM, async (deadlineAt, streamOf) => {
     const host = createHost();
-    const native = host.streamOf('bash-native');
+    const native = streamOf(host, 'bash-native');
     const readiness = createHarnessReadinessObserver(
       native,
       deadlineAt,
@@ -439,17 +467,16 @@ async function main(): Promise<void> {
     requireNoSpawnError(host, 'fallback');
   });
 
-  await runner.run(GIT_BASH_CMD_ONLY_PROGRAM, async (deadlineAt) => {
+  await runPastKnownCrash(GIT_BASH_CMD_ONLY_PROGRAM, async (deadlineAt, streamOf) => {
     const token = randomUUID();
-    const binDir = join(tmp, 'cmd-only-bin');
-    mkdirSync(binDir);
+    const binDir = mkdtempSync(join(tmp, 'cmd-only-bin-'));
     writeFileSync(join(binDir, `${CMD_ONLY_PROGRAM}.cmd`), CMD_ONLY_PROGRAM_SOURCE, 'utf8');
     const pathKey = windowsPathKey(BASE_ENV);
     const host = createHost(undefined, {
       ...BASE_ENV,
       [pathKey]: [binDir, BASE_ENV[pathKey]].filter((entry) => entry !== undefined).join(';'),
     });
-    const cmdOnly = host.streamOf('bash-cmd-only');
+    const cmdOnly = streamOf(host, 'bash-cmd-only');
     const readiness = createHarnessReadinessObserver(
       cmdOnly,
       deadlineAt,
@@ -730,7 +757,7 @@ async function main(): Promise<void> {
     },
   ] as const;
   for (const { title, ptyId, chosen, family, bareName } of spacedCmdLaunches) {
-    await runner.run(title, async (deadlineAt) => {
+    await runPastKnownCrash(title, async (deadlineAt, streamOf) => {
       const token = randomUUID();
       const args = ['-y', token, '--cli'];
       const expected = `[-y][${token}][--cli][]`;
@@ -777,7 +804,7 @@ async function main(): Promise<void> {
           .filter((entry) => entry !== undefined)
           .join(';'),
       });
-      const stream = host.streamOf(ptyId);
+      const stream = streamOf(host, ptyId);
       const readiness = createHarnessReadinessObserver(
         stream,
         deadlineAt,

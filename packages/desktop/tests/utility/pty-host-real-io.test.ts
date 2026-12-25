@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { isTerminalPlatform } from '../../src/shared/terminal-platform.ts';
+import { KNOWN_GIT_BASH_CRASH } from '../support/known-git-bash-crash.test-helper.ts';
 import {
   HARNESS_CHILD_KILL_WAIT_MS,
   harnessTimeouts,
@@ -129,7 +130,12 @@ describe('PTY host — real shell I/O (Node runtime)', () => {
         const output = await runHarnessScript(CHOSEN_WINDOWS_SHELL_HARNESS, outputDir);
         for (const line of output
           .split(/\r?\n/u)
-          .filter((l) => l.startsWith('INPUT_READY ') || l.startsWith('PTY_HOST '))) {
+          .filter(
+            (l) =>
+              l.startsWith('INPUT_READY ') ||
+              l.startsWith('PTY_HOST ') ||
+              l.startsWith(KNOWN_GIT_BASH_CRASH.logPrefix),
+          )) {
           console.log(line);
         }
         expect(output).toContain(
