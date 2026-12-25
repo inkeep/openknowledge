@@ -1,11 +1,20 @@
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import fs, {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import pino from 'pino';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { flushDesktopLogger, getLogger, getRootDesktopLogger } from './desktop-logger.ts';
 
 describe('a process that exits in the same tick it first logs', () => {
@@ -49,6 +58,121 @@ describe('a process that exits in the same tick it first logs', () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+});
+
+function logsOfTodayAndTomorrow(logs: string): string[] {
+  mkdirSync(logs, { recursive: true });
+  return [Date.now(), Date.now() + 24 * 60 * 60 * 1000].map((day) =>
+    join(logs, `desktop.${new Date(day).toISOString().slice(0, 10)}.log`),
+  );
+}
+
+function logOnAFullDisk(logs: string): void {
+  for (const log of logsOfTodayAndTomorrow(logs)) symlinkSync('/dev/full', log);
+}
+
+function noLogFile(logs: string): void {
+  for (const log of logsOfTodayAndTomorrow(logs)) mkdirSync(log);
+}
+
+function noLogsFolder(logs: string): void {
+  mkdirSync(dirname(logs), { recursive: true });
+  writeFileSync(logs, 'a file where the logs folder belongs');
+}
+
+test.for([
+  { log: 'is on a full disk', arrange: logOnAFullDisk, drops: 1 },
+  { log: 'cannot be created', arrange: noLogFile, drops: 0 },
+  { log: 'has no folder', arrange: noLogsFolder, drops: 0 },
+])(
+  'a process whose log $log goes on, keeps no more than a bounded backlog, and still flushes and exits',
+  ({ arrange, drops }, { skip }) => {
+    skip(arrange === logOnAFullDisk && !existsSync('/dev/full'), 'needs /dev/full');
+    const home = mkdtempSync(join(tmpdir(), 'ok-desktop-logs-unwritable-'));
+    arrange(join(home, '.openknowledge', 'logs'));
+    const loggerUrl = pathToFileURL(join(import.meta.dirname, 'desktop-logger.ts')).href;
+    try {
+      const child = spawnSync(
+        process.execPath,
+        [
+          '--conditions=development',
+          '--input-type=module',
+          '-e',
+          `const { default: pino } = await import('pino');
+           const { flushDesktopLogger, getLogger, getRootDesktopLogger } =
+             await import(${JSON.stringify(loggerUrl)});
+           let drops = 0;
+           getRootDesktopLogger()[pino.symbols.streamSym].on?.('drop', () => { drops += 1; });
+           getLogger('full-disk').info({}, 'first line');
+           setTimeout(() => {
+             for (const line of ['a', 'b']) getLogger('full-disk').info({}, line.repeat(600_000));
+             flushDesktopLogger();
+             process.stdout.write('went on, drops: ' + drops);
+           }, 50);`,
+        ],
+        {
+          cwd: import.meta.dirname,
+          encoding: 'utf-8',
+          timeout: 20_000,
+          killSignal: 'SIGKILL',
+          env: {
+            ...process.env,
+            HOME: home,
+            USERPROFILE: home,
+            NODE_ENV: 'production',
+            OPENKNOWLEDGE_CHANNEL: 'stable',
+            OPENKNOWLEDGE_LOG_LEVEL: 'info',
+          },
+        },
+      );
+      expect(child.stdout, `signal=${child.signal}\n${child.stderr}`).toBe(
+        `went on, drops: ${drops}`,
+      );
+      expect(child.status, child.stderr).toBe(0);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+test('the log goes on once a full disk has space again', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'ok-desktop-logs-space-'));
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('USERPROFILE', home);
+  vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+  vi.stubEnv('OPENKNOWLEDGE_LOG_LEVEL', 'info');
+  vi.resetModules();
+  const { getLogger: freshLogger, getRootDesktopLogger: freshRoot } = await import(
+    './desktop-logger.ts'
+  );
+  const log = freshLogger('space-again');
+  const fullDisk = vi.spyOn(fs, 'writeSync');
+  onTestFinished(async () => {
+    fullDisk.mockRestore();
+    const stream = (
+      freshRoot() as unknown as Record<symbol, NodeJS.EventEmitter & { end(): void }>
+    )[pino.symbols.streamSym];
+    const closed = once(stream, 'close');
+    stream.end();
+    await closed;
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  fullDisk.mockImplementation(() => {
+    throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+  });
+  for (const size of [10_000, 100, 1])
+    for (let line = 0; line < 200; line += 1) log.info({}, 'x'.repeat(size));
+  const [file = ''] = readdirSync(join(home, '.openknowledge', 'logs'));
+  const written = () => readFileSync(join(home, '.openknowledge', 'logs', file), 'utf-8');
+  expect(written()).toBe('');
+  fullDisk.mockRestore();
+  for (const line of ['noticed', 'after']) log.info({}, line);
+  expect(written()).toContain('x'.repeat(10_000));
+  expect(written()).toMatch(/"msg":"after"\}\n$/);
 });
 
 describe('flushDesktopLogger', () => {

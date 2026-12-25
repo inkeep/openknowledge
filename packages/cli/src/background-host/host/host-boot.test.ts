@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOCAL_ME_SETTINGS_THEMES_PATH } from '@inkeep/openknowledge-core/local-api';
 import {
@@ -43,14 +43,53 @@ afterEach(async () => {
   hostHome.remove();
 }, STOP_HOST_AND_SERVERS_HOOK_MS);
 
-function start(args: readonly string[] = [], env: Record<string, string> = {}, port = 0) {
-  const host = startHostProcess({ ...hostHome, env: { ...hostHome.env, ...env } }, [
-    '--port',
-    String(port),
-    ...args,
-  ]);
+function start(
+  args: readonly string[] = [],
+  env: Record<string, string> = {},
+  port = 0,
+  launch: { readonly stderr?: number } = {},
+) {
+  const host = startHostProcess(
+    { ...hostHome, env: { ...hostHome.env, ...env } },
+    ['--port', String(port), ...args],
+    launch,
+  );
   hosts.push(host);
   return host;
+}
+
+function startThatWarnsOnEachThemesRead(launch: { readonly stderr?: number } = {}) {
+  const themes = join(hostHome.paths.stateRoot, 'themes');
+  writeFileSync(themes, 'a file where the themes folder belongs');
+  const host = start(
+    ['--host-kind', 'app', '--trigger', 'app'],
+    {
+      OK_DESKTOP_E2E_SMOKE: '1',
+      OK_CLOUD_TEST_CREDENTIAL_SEED: '[]',
+      OK_CONSOLE_LEVEL: 'silent',
+      LOG_LEVEL: '',
+    },
+    0,
+    launch,
+  );
+  return { host, themes };
+}
+
+async function openAppPage(host: HostProcess) {
+  const { control } = await host.confirmed();
+  const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+    client: 'app',
+    version: 'test',
+  });
+  const page = await openPageSession(
+    LocalEndpointReplySchema.parse(await app.request(LOCAL_ENDPOINT_REQUEST, {})),
+  );
+  onTestFinished(() => {
+    page.drop();
+    app.close();
+    control.close();
+  });
+  return { control, readThemes: () => page.request({ path: LOCAL_ME_SETTINGS_THEMES_PATH }) };
 }
 
 test.skipIf(process.platform === 'win32')(
@@ -142,34 +181,15 @@ test.skipIf(process.platform === 'win32')(
 test.skipIf(process.platform === 'win32')(
   "server code's warnings reach the process's error output as JSON lines, whatever level its starter gave its own terminal",
   async () => {
-    const themes = join(hostHome.paths.stateRoot, 'themes');
-    writeFileSync(themes, 'a file where the themes folder belongs');
-    const host = start(['--host-kind', 'app', '--trigger', 'app'], {
-      OK_DESKTOP_E2E_SMOKE: '1',
-      OK_CLOUD_TEST_CREDENTIAL_SEED: '[]',
-      OK_CONSOLE_LEVEL: 'silent',
-      LOG_LEVEL: '',
-    });
+    const { host, themes } = startThatWarnsOnEachThemesRead();
     let errorOutput = '';
     host.child.stderr?.on('data', (chunk) => {
       errorOutput += String(chunk);
     });
     const outputEnded = once(host.child, 'close');
-    const { control } = await host.confirmed();
-    const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
-      client: 'app',
-      version: 'test',
-    });
-    const page = await openPageSession(
-      LocalEndpointReplySchema.parse(await app.request(LOCAL_ENDPOINT_REQUEST, {})),
-    );
-    onTestFinished(() => {
-      page.drop();
-      app.close();
-      control.close();
-    });
+    const { control, readThemes } = await openAppPage(host);
 
-    await page.request({ path: LOCAL_ME_SETTINGS_THEMES_PATH });
+    await readThemes();
     await control.request('stop');
     await outputEnded;
 
@@ -188,6 +208,23 @@ test.skipIf(process.platform === 'win32')(
         msg: `failed to read saved-theme store at ${themes} — treating as empty`,
       },
     ]);
+  },
+  60_000,
+);
+
+test.skipIf(!existsSync('/dev/full'))(
+  'a process whose error output is on a full disk still answers after such a warning, and stops when asked',
+  async () => {
+    const stderr = openSync('/dev/full', 'w');
+    onTestFinished(() => closeSync(stderr));
+    const { host } = startThatWarnsOnEachThemesRead({ stderr });
+    const { control, readThemes } = await openAppPage(host);
+
+    await readThemes();
+    await readThemes();
+    expect(await control.request('status')).toMatchObject({ trigger: 'app' });
+    await control.request('stop');
+    expect(await host.exited).toBe(0);
   },
   60_000,
 );

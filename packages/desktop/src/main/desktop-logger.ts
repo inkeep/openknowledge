@@ -1,4 +1,4 @@
-import { mkdirSync, openSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { fsyncSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import pino from 'pino';
@@ -8,6 +8,7 @@ export function desktopLogDirectory(): string {
 }
 const MAX_AGE_DAYS = 7;
 const MAX_DIR_SIZE_BYTES = 45 * 1024 * 1024;
+const MAX_UNWRITTEN_BYTES = 1024 * 1024;
 
 const REDACT_PATHS = [
   'authorization',
@@ -84,17 +85,30 @@ const loggerName = 'desktop';
 const logFileName = `${loggerName}.${todayDateString()}.log`;
 
 let rootLogger: pino.Logger | undefined;
-let rootDest: { flushSync: () => void } | undefined;
+let rootLogFd: number | undefined;
+
+function openLogDestination(): pino.DestinationStream {
+  try {
+    mkdirSync(desktopLogDirectory(), { recursive: true, mode: 0o700 });
+    rootLogFd = openSync(join(desktopLogDirectory(), logFileName), 'a');
+  } catch {
+    return { write: () => {} };
+  }
+  const dest = pino.destination({
+    dest: rootLogFd,
+    sync: true,
+    minLength: 1,
+    maxLength: MAX_UNWRITTEN_BYTES,
+  });
+  dest.on('error', () => {});
+  dest.on('drop', () => dest.flush());
+  return dest;
+}
 
 function getRootLogger(): pino.Logger {
   if (rootLogger) return rootLogger;
 
-  mkdirSync(desktopLogDirectory(), { recursive: true, mode: 0o700 });
   setTimeout(() => pruneLogsDir(desktopLogDirectory()), 5000);
-
-  const filePath = join(desktopLogDirectory(), logFileName);
-  const dest = pino.destination({ dest: openSync(filePath, 'a'), sync: false });
-  rootDest = dest as unknown as { flushSync: () => void };
 
   rootLogger = pino(
     {
@@ -105,7 +119,7 @@ function getRootLogger(): pino.Logger {
       base: { pid: process.pid, hostname: undefined, runtime: 'desktop' },
       timestamp: pino.stdTimeFunctions.isoTime,
     },
-    dest,
+    openLogDestination(),
   );
 
   return rootLogger;
@@ -140,7 +154,8 @@ export function getRootDesktopLogger(): pino.Logger {
 }
 
 export function flushDesktopLogger(): void {
+  if (rootLogFd === undefined) return;
   try {
-    rootDest?.flushSync();
+    fsyncSync(rootLogFd);
   } catch {}
 }

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -196,6 +197,58 @@ describe('file logger', () => {
       createFileLogger({ name: 'blocked', filePath: join(notAFolder, 'blocked.log') }),
     ).toThrow(expect.objectContaining({ code: expect.stringMatching(/^(ENOTDIR|EEXIST)$/) }));
   });
+
+  test.each([
+    {
+      until: 'there is space',
+      full: false,
+      kept: ['"msg":"before"', 'x'.repeat(10_000), '"msg":"after"'],
+    },
+    { until: 'after its close', full: true, kept: ['"msg":"before"'] },
+  ])(
+    'a log on a disk that is full until $until keeps a bounded backlog and fails neither the caller nor its own close',
+    ({ full, kept }) => {
+      mkdirSync(TEST_DIR, { recursive: true });
+      const filePath = join(TEST_DIR, 'full-disk.log');
+      const child = spawnSync(
+        process.execPath,
+        [
+          '--conditions=development',
+          '--input-type=module',
+          '-e',
+          `import fs from 'node:fs';
+         const { closeFileLogger, createFileLogger } =
+           await import(${JSON.stringify(new URL('./file-logger.ts', import.meta.url).href)});
+         const writeSync = fs.writeSync;
+         let full = false;
+         fs.writeSync = (...args) => {
+           if (full) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+           return writeSync(...args);
+         };
+         const logger = createFileLogger({
+           name: 'full-disk',
+           filePath: process.argv[1],
+           additionalOptions: { level: 'info' },
+         });
+         logger.info('before');
+         full = true;
+         for (const size of [10_000, 100, 1])
+           for (let line = 0; line < 200; line += 1) logger.info('x'.repeat(size));
+         full = ${full};
+         for (const line of ['noticed', 'after']) logger.info(line);
+         process.stdout.write(JSON.stringify({ closed: await closeFileLogger(logger) }));`,
+          filePath,
+        ],
+        { cwd: import.meta.dirname, encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL' },
+      );
+      expect(child.stdout, `signal=${child.signal}\n${child.stderr}`).toBe(
+        JSON.stringify({ closed: true }),
+      );
+      const written = readFileSync(filePath, 'utf8');
+      for (const line of kept) expect(written).toContain(line);
+      expect(written.length).toBeLessThan(1.5 * 1024 * 1024);
+    },
+  );
 
   test('flushFileLogger(undefined) resolves without throwing', async () => {
     await expect(flushFileLogger(undefined)).resolves.toBeUndefined();

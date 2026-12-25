@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { exportReleaseVersion } from '@inkeep/openknowledge-core/release-version';
 import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
+import { outliveUnwritableLog } from './background-output.ts';
 import { admitOssProcess } from './brain/oss-admission.ts';
 import { BRAIN_CHECK_HELPER_COMMAND } from './brain-checks/helper-command.ts';
 import { delegateToBrainCli, handsToBrainCli } from './commands/brain-delegate.ts';
@@ -11,6 +12,7 @@ import { enablePrivateCompileCache } from './private-compile-cache.ts';
 import { settleRetiredHomesAtStart } from './retired-homes-at-start.ts';
 import { enterWorkingDirectory } from './working-directory.ts';
 
+outliveUnwritableLog(process.argv.slice(2));
 excludeWorkingDirectoryFromProgramLookup();
 enablePrivateCompileCache();
 if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND) {

@@ -12,6 +12,7 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const MAX_ROTATED_FILES = 2;
 const MAX_AGE_DAYS = 7;
 const MAX_DIR_SIZE_BYTES = 45 * 1024 * 1024;
+const MAX_UNWRITTEN_BYTES = 1024 * 1024;
 const pruneTimers = new WeakMap<PinoLoggerInstance, ReturnType<typeof setTimeout>>();
 
 const REDACT_PATHS = [
@@ -118,10 +119,19 @@ function openLogDestination(filePath: string): pino.DestinationStream | undefine
   try {
     ensureDir(dirname(filePath));
     rotateIfNeeded(filePath);
-    return pino.destination({ dest: filePath, append: true, sync: true });
+    const destination = pino.destination({
+      dest: filePath,
+      append: true,
+      sync: true,
+      minLength: 1,
+      maxLength: MAX_UNWRITTEN_BYTES,
+    });
+    destination.on('error', () => {});
+    destination.on('drop', () => destination.flush());
+    return destination;
   } catch (error) {
-    if (classifyFilesystemErrno(error) === 'readonly') return undefined;
-    throw error;
+    if (classifyFilesystemErrno(error) === 'error') throw error;
+    return undefined;
   }
 }
 
@@ -240,9 +250,6 @@ export function closeFileLogger(
       clearTimeout(timer);
       done(closed);
     };
-    try {
-      stream.flushSync?.();
-    } catch {}
     if (stream.destroyed) {
       finish(true);
       return;

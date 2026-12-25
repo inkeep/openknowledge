@@ -224,8 +224,10 @@ export function startHostProcess(
     readonly env?: NodeJS.ProcessEnv;
     readonly ipc?: boolean;
     readonly entry?: string;
+    readonly stderr?: number;
   } = {},
 ): HostProcess {
+  const stderrTarget = launch.stderr ?? 'pipe';
   const child = spawn(
     process.execPath,
     [
@@ -240,7 +242,9 @@ export function startHostProcess(
     ],
     {
       env: launch.env ?? hostHome.env,
-      stdio: launch.ipc ? ['ignore', 'ignore', 'pipe', 'ipc'] : ['ignore', 'ignore', 'pipe'],
+      stdio: launch.ipc
+        ? ['ignore', 'ignore', stderrTarget, 'ipc']
+        : ['ignore', 'ignore', stderrTarget],
       windowsHide: true,
     },
   );
