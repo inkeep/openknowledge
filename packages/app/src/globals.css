@@ -2570,8 +2570,12 @@ body[data-editor-tab-dragging] * {
   @apply scrollbar-thin scrollbar-track-transparent scrollbar-thumb-muted-foreground/30 dark:scrollbar-thumb-muted-foreground/50;
 }
 
-/* UPSTREAM(shadcn@4.24.1): leaves this value inherited, so each step of the fade restyles everything inside. */
+/* UPSTREAM(shadcn@4.24.1): leaves these values inherited, so each step of the fade restyles everything inside. */
 @property --scroll-fade-block {
+  syntax: "*";
+  inherits: false;
+}
+@property --scroll-fade-inline {
   syntax: "*";
   inherits: false;
 }

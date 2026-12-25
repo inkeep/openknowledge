@@ -389,7 +389,6 @@
     "tests/integration/_helpers/config-race-lifetime.test.ts": 1.2,
     "tests/integration/cloud-cli-bundled.test.ts": 31.4,
     "tests/integration/compile-cache-folder.test.ts": 1,
-    "tests/integration/detached-spawn-lifetime.test.ts": 5.3,
     "tests/integration/mcp-cold-start-race.test.ts": 3.4,
     "tests/integration/mcp-host-config-race.test.ts": 3.4,
     "tests/integration/mcp-json-write-bundled.test.ts": 1.9,
