@@ -278,6 +278,7 @@ function presenceRig() {
   const shown = new Map<string, readonly AppWindowId[]>();
   const listeners = new Set<(change: BrainShownChange) => void>();
   const presence: BrainPresence = {
+    shownBrains: () => [],
     showing: (brain) => shown.get(brainKey(brain)) ?? [],
     onBrainShown(listener) {
       listeners.add(listener);

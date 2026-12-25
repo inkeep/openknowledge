@@ -160,6 +160,7 @@ export type SavedWindow = WindowIdentity &
       }
     | {
         readonly kind: 'note';
+        readonly accountId?: string;
         readonly brain: BrainIdentity;
         readonly path: DocumentPath;
         readonly bounds: PersistedWindowBounds | null;
@@ -527,7 +528,12 @@ const SavedWindowTargetSchema = z.discriminatedUnion('kind', [
 const SavedWindowSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('main'), target: SavedWindowTargetSchema.nullable() }),
   z.object({ kind: z.literal('lone-file'), path: z.string().min(1) }),
-  z.object({ kind: z.literal('note'), brain: BrainIdentitySchema, path: DocumentPathSchema }),
+  z.object({
+    kind: z.literal('note'),
+    brain: BrainIdentitySchema,
+    accountId: z.string().min(1).optional(),
+    path: DocumentPathSchema,
+  }),
 ]);
 
 const WindowMetadataSchema = z.object({

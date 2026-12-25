@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { type CloudBrainAddress, cloudBrainAddressOf } from '@inkeep/openknowledge-core';
-import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
 import type { WindowTarget, WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import type { HandedTarget } from '../app-windows/registry.ts';
@@ -119,11 +118,7 @@ export interface SavedLoneFile extends WindowIdentity {
   readonly bounds: PersistedWindowBounds | null;
 }
 
-export interface SavedNoteWindow extends WindowIdentity {
-  readonly brain: BrainIdentity;
-  readonly path: DocumentPath;
-  readonly bounds: PersistedWindowBounds | null;
-}
+export type SavedNoteWindow = Omit<Extract<SavedWindow, { kind: 'note' }>, 'kind'>;
 
 export interface LandingOtherWindows {
   loneFiles(): readonly SavedLoneFile[];
@@ -594,9 +589,11 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
           case 'lone-file':
             loneFilesOpening.push(deps.others.openLoneFile(window.path, request));
             break;
-          case 'note':
-            notes.unshift({ brain: window.brain, path: window.path, bounds, id, spatial });
+          case 'note': {
+            const { kind: _kind, ...note } = window;
+            notes.unshift(note);
             break;
+          }
         }
       }
       if (notes.length > 0) deps.others.restoreNoteWindows(notes);
