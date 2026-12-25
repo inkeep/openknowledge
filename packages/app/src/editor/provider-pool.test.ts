@@ -27,6 +27,7 @@ import {
 } from '../lib/brain-role-principal.test-helper';
 import { isDocRefusedForStorage, resetBrainStorageStoreForTests } from '../lib/brain-storage-store';
 import { __resetCardinalityWarnings, getCollector } from '../lib/perf/collector';
+import { writeRowsAsAnotherTab } from './another-tab-copy.test-helper';
 import { type ClientPersistenceProvider, UNKNOWN_BRANCH_SENTINEL } from './client-persistence';
 import { canEditDocument } from './document-access';
 import { SyncCapacityError } from './document-refusals';
@@ -3666,6 +3667,10 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
       const entry1 = pool.open(documentPath);
       if (!entry1) throw new Error('expected entry1');
       await awaitAttachedPersistence(entry1);
+      const leftBehind = new Y.Doc();
+      leftBehind.getMap('lifecycle').set('epoch', 'left-behind');
+      await writeRowsAsAnotherTab(copyName(documentPath), [Y.encodeStateAsUpdate(leftBehind)]);
+      leftBehind.destroy();
 
       const deleteDbSpy = vi.spyOn(indexedDB, 'deleteDatabase');
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

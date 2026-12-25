@@ -2754,9 +2754,8 @@ test.each([
 
     let renamedDuringClear = false;
     if (duringClear) {
-      const consume = replayOutbox.consumeReplayOutboxEntry;
-      vi.spyOn(replayOutbox, 'consumeReplayOutboxEntry').mockImplementation(async (key) => {
-        const consumed = await consume(key);
+      const read = replayOutbox.readReplayOutboxEntry;
+      vi.spyOn(replayOutbox, 'readReplayOutboxEntry').mockImplementation(async (key) => {
         if (key.documentPath === to && !renamedDuringClear) {
           renamedDuringClear = true;
           if (duringClear === 'replace') {
@@ -2784,7 +2783,7 @@ test.each([
             expect(replacement).not.toBe(fileEntry);
           }
         }
-        return consumed;
+        return read(key);
       });
     } else if (duringPass !== 'rename') {
       await pool.renameAndClearPersistence(from, to);
@@ -2878,7 +2877,7 @@ test.each([
       expect(failures()).toHaveLength(1);
       await failures()[0]?.[2]?.();
       expect(failures()).toHaveLength(1);
-      expect(passes).toHaveLastResolvedWith('preserved');
+      expect(passes).toHaveLastResolvedWith(expect.objectContaining({ storedCopy: 'delete' }));
     } else {
       await clear;
     }
@@ -3167,6 +3166,23 @@ test('the old document cannot reopen while rename persistence cleanup is still p
   ).not.toBeNull();
 });
 
+async function saveEarlierPageAt(documentPath: string): Promise<void> {
+  const earlier = new Y.Doc();
+  earlier.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'earlier-epoch');
+  earlier.getText('source').insert(0, 'earlier page');
+  const persistence = createClientPersistence({
+    ...scope,
+    branch: UNKNOWN_BRANCH_SENTINEL,
+    documentPath,
+    doc: earlier,
+    serverSnapshot: Y.encodeStateAsUpdate(earlier),
+  });
+  await persistence.whenSynced;
+  await persistence.flushFullState();
+  await persistence.destroy();
+  earlier.destroy();
+}
+
 async function holdLocalCopyOpenInAnotherTab(documentPath: string): Promise<IDBDatabase> {
   const args = {
     ...scope,
@@ -3198,6 +3214,7 @@ test('an edit typed and closed while a clean rename waits on destination cleanup
   await source.persistence?.whenSynced;
   const server = new Y.Doc();
   Y.applyUpdate(server, Y.encodeStateAsUpdate(source.provider.document));
+  await saveEarlierPageAt(to);
   const otherTab = await holdLocalCopyOpenInAnotherTab(to);
   const destinationCleanupWaiting = new Promise<void>((resolve) =>
     otherTab.addEventListener('versionchange', () => resolve(), { once: true }),
@@ -3275,6 +3292,7 @@ test('a deletion the server never acknowledged survives a rename whose source cl
       }),
     ).toBeNull();
 
+    await saveEarlierPageAt(to);
     const otherTab = await holdLocalCopyOpenInAnotherTab(to);
     const destinationCleanupWaiting = new Promise<void>((resolve) =>
       otherTab.addEventListener('versionchange', () => resolve(), { once: true }),

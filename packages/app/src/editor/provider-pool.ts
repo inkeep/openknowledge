@@ -53,7 +53,7 @@ import {
   isDocRefusedForStorage,
   markDocRefusedForStorage,
 } from '../lib/brain-storage-store';
-import { canListStoredDatabases, deleteStoredDatabase } from '../lib/browser-storage/indexed-db';
+import { canListStoredDatabases } from '../lib/browser-storage/indexed-db';
 import { localItem, type StoredItem } from '../lib/browser-storage/web-storage';
 import type { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
 import {
@@ -90,12 +90,14 @@ import {
   clientPersistenceDbName,
   computeUnsyncedUpdate,
   createClientPersistence,
+  deleteCopyDatabase,
   documentContentHash,
   lineageEpochOf,
   listDocumentCopyNames,
   mergeStateVectors,
   type PeekStoredLineageEpochArgs,
   peekStoredLineageEpoch,
+  StoredCopyChangedError,
   UNKNOWN_BRANCH_SENTINEL,
 } from './client-persistence';
 import { hasDocumentEditAccess } from './document-access';
@@ -204,6 +206,7 @@ import {
   type ReplayOutboxKey,
   ReplayOutboxTimeoutError,
   readReplayOutboxEntry,
+  replayLineageEpoch,
   returnReplayOutboxEntry,
   sameReplayLineage,
   writeReplayOutboxEntry,
@@ -338,6 +341,7 @@ interface ActivePoolEntry extends PoolEntryBase {
   replayLookup?: ReturnType<typeof readReplayOutboxEntry>;
   replayAwaitingReceipt?: true;
   retryReplayLookup?: () => void;
+  replayQueuedEdits?: () => void;
   serverCopyStored?: boolean;
   reopensOnceCleared?: true;
   serverDrivenCloseReauthInFlight: boolean;
@@ -450,7 +454,26 @@ type RenameRedirectHandler = (args: {
 type ObserverCounterMap = { providerObserverFires: Record<string, number> };
 const counterGlobal = globalThis as unknown as { __okPerfCounters?: ObserverCounterMap };
 
-type StoredCopyPreservation = 'preserved' | 'stored-copy-unreadable';
+interface QueuedEdits {
+  readonly buffered: BufferedReplayUpdate | undefined;
+  readonly row: ReplayOutboxEntry | null;
+}
+
+interface ClearRequest {
+  readonly reason?: RecoveredEditReason;
+  readonly replacedLineage?: ReplacedLineage;
+  readonly movedLineage?: string | null;
+  readonly alreadyKept?: { readonly rowsRead: readonly Uint8Array[] };
+}
+
+type PlaceBeforeClear =
+  | { readonly storedCopy: 'unreadable' }
+  | {
+      readonly storedCopy: 'delete' | 'leave';
+      readonly rowsRead: readonly Uint8Array[] | undefined;
+      readonly toTake: QueuedEdits;
+      readonly leavesQueuedEdits: boolean;
+    };
 
 function stateVectorRanges(vector: ReadonlyMap<number, number>): ClockRange[] {
   return Array.from(vector, ([client, end]) => ({ client, start: 0, end }));
@@ -697,6 +720,16 @@ function updateAlreadyIn(doc: Y.Doc, update: Uint8Array): boolean {
   }
 }
 
+function queuedStates({ buffered, row }: QueuedEdits): Uint8Array[] {
+  const inMemory = buffered?.fullState ?? null;
+  if (row === null) return inMemory === null ? [] : [inMemory];
+  if (inMemory === null || equalFlat(inMemory, row.fullState)) return [row.fullState];
+  const lineage = replayLineageEpoch(row.fullState);
+  return lineage !== null && replayLineageEpoch(inMemory) === lineage
+    ? [Y.mergeUpdates([row.fullState, inMemory])]
+    : [inMemory, row.fullState];
+}
+
 export class ProviderPool {
   private disposed = false;
   get isDisposed(): boolean {
@@ -753,7 +786,7 @@ export class ProviderPool {
   private readonly closingForRename = new Set<string>();
   private readonly renamedSourceServerHeld = new WeakMap<PoolEntry, Set<string>>();
   private readonly createdDocumentIds = new WeakMap<Y.Doc, string>();
-  private readonly clearFailures = new Set<string>();
+  private readonly clearFailures = new Map<string, string | null>();
   private readonly persistenceFactory: ClientPersistenceFactory;
   private readonly peekStoredEpoch: PeekStoredLineageEpoch;
 
@@ -1056,7 +1089,7 @@ export class ProviderPool {
       try {
         await this.clearCopyOfEarlierPage(documentPath);
       } catch (err: unknown) {
-        this.clearFailures.add(documentPath);
+        this.clearFailures.set(documentPath, null);
         this.emitStructuredClientRecoveryEvent({
           event: 'ok-client-persistence-attach-failed',
           ...this.recoveryTelemetryBase(documentPath),
@@ -1076,25 +1109,32 @@ export class ProviderPool {
   private async clearCopyOfEarlierPage(documentPath: string): Promise<void> {
     const branch = UNKNOWN_BRANCH_SENTINEL;
     const stored = await this.readStoredCopy(documentPath, branch);
-    if (stored !== null) {
-      try {
-        if (!isHeldByServer(stored) && !(await isServerSnapshot(stored.document, stored)))
-          await preserveDocument(
-            this.recoveryScope(),
-            documentPath,
-            branch,
-            undefined,
-            stored.document,
-            undefined,
-            true,
-            'document-deleted',
-            selectionFromConfirmedState(stored.document, stored.confirmedServerState),
-          );
-      } finally {
-        stored.document.destroy();
-      }
+    if (stored === null) return;
+    try {
+      if (!isHeldByServer(stored) && !(await isServerSnapshot(stored.document, stored)))
+        await preserveDocument(
+          this.recoveryScope(),
+          documentPath,
+          branch,
+          undefined,
+          stored.document,
+          undefined,
+          true,
+          'document-deleted',
+          selectionFromConfirmedState(stored.document, stored.confirmedServerState),
+        );
+    } finally {
+      stored.document.destroy();
     }
-    await this.deleteStoredCopy(documentPath, branch);
+    try {
+      await this.withClearDataTimeout(
+        documentPath,
+        this.deleteStoredCopy(documentPath, branch, stored.rows),
+      );
+    } catch (error) {
+      if (!(error instanceof StoredCopyChangedError)) throw error;
+      await this.clearCopyOfEarlierPage(documentPath);
+    }
   }
 
   private attachValidatedPersistence(entry: ActivePoolEntry, storage: PoolStorage): void {
@@ -1308,6 +1348,12 @@ export class ProviderPool {
   private deleteLineageRecord(documentPath: string): void {
     this.docLineages.delete(documentPath);
     this.persistLineageChange(documentPath, null);
+  }
+
+  private forgetOtherLineageAt(documentPath: string, lineage: string | null): void {
+    this.docLineages.delete(documentPath);
+    if (lineage !== null && this.getRecordedLineage(documentPath)?.epoch !== lineage)
+      this.persistLineageChange(documentPath, null);
   }
 
   private withStorageDeadline<T>(work: Promise<T>, overdue: () => Error): Promise<T> {
@@ -1875,8 +1921,11 @@ export class ProviderPool {
     }
 
     reconcileCacheLoadsThroughSync(provider);
-    if (this.clearFailures.has(documentPath)) {
-      void this.runCloseAndClearPersistence(documentPath);
+    const lineageLeftByFailedClear = this.clearFailures.get(documentPath);
+    if (lineageLeftByFailedClear !== undefined) {
+      void this.runCloseAndClearPersistence(documentPath, {
+        movedLineage: lineageLeftByFailedClear,
+      });
     }
     const pendingClearForPath = this.pendingClears.get(documentPath);
     const pendingBrainCopy =
@@ -2667,6 +2716,7 @@ export class ProviderPool {
         }
         for (const edit of replayBackups) showRecoveredEdit(this.recoveryScope(), edit);
       };
+      const replayIsIdempotent = source.requireSameLineage === true;
       let rowLeft = false;
       if (tokenBacked) {
         const current = () => entry.kind === 'active' && this.entries.get(documentPath) === entry;
@@ -2703,8 +2753,9 @@ export class ProviderPool {
         }
         if (typeof claimed === 'object' && current()) {
           if (
-            (expected !== undefined && sameReplayLineage(claimed, expected)) ||
-            updateAlreadyIn(provider.document, source.delta)
+            !replayIsIdempotent &&
+            ((expected !== undefined && sameReplayLineage(claimed, expected)) ||
+              updateAlreadyIn(provider.document, source.delta))
           ) {
             this.bufferedUpdates.delete(documentPath);
             return runReplay();
@@ -2720,13 +2771,15 @@ export class ProviderPool {
             });
             return;
           }
-          this.bufferedUpdates.delete(documentPath);
           this.emitStructuredClientRecoveryEvent({
             event: 'ok-buffer-replay-superseded',
             ...this.recoveryTelemetryBase(documentPath, staleClaimAtReplayInstall),
             reason: 'claimed-by-another-tab',
           });
-          return;
+          if (!replayIsIdempotent) {
+            this.bufferedUpdates.delete(documentPath);
+            return;
+          }
         }
       }
       if (entry.kind !== 'active' || this.entries.get(documentPath) !== entry) {
@@ -2804,12 +2857,19 @@ export class ProviderPool {
       }
       if (rowLeft) await runReplay();
     };
+    let replaying: Promise<void> | null = null;
     const resumeReplay = (): void => {
       delete entry.retryReplayLookup;
       if (entry.kind !== 'active' || this.entries.get(documentPath) !== entry) return;
+      if (replaying !== null) {
+        void replaying.then(resumeReplay);
+        return;
+      }
+      provider.off('synced', onSyncedReplay);
       provider.on('synced', onSyncedReplay);
       if (provider.synced) onSyncedReplay();
     };
+    entry.replayQueuedEdits = resumeReplay;
     const onSyncedReplay = (): void => {
       if (this.session.isDocumentFragmentSyncDeferred(provider)) return;
       provider.off('synced', onSyncedReplay);
@@ -2820,7 +2880,7 @@ export class ProviderPool {
         return;
       }
       this.providersReplaying.add(provider);
-      void runReplay()
+      replaying = runReplay()
         .catch((err: unknown) => {
           this.emitStructuredClientRecoveryEvent({
             event: 'ok-buffer-replay-unexpected-error',
@@ -2830,6 +2890,7 @@ export class ProviderPool {
           });
         })
         .finally(() => {
+          replaying = null;
           this.providersReplaying.delete(provider);
           replayCannotChangeDocument();
           this.emitUnsyncedWork();
@@ -3584,7 +3645,7 @@ export class ProviderPool {
     reason: RecoveredEditReason = 'merge-unavailable',
   ): Promise<void> {
     try {
-      await this.runCloseAndClearPersistence(documentPath, false, reason);
+      await this.runCloseAndClearPersistence(documentPath, { reason });
     } catch (error) {
       if (reportClearFailure || error instanceof RecoveryPreservationError) throw error;
     }
@@ -3600,12 +3661,10 @@ export class ProviderPool {
     try {
       const entry = this.entries.get(documentPath);
       if (entry?.kind === 'active') entry.reopensOnceCleared = true;
-      await this.runCloseAndClearPersistence(
-        documentPath,
-        false,
+      await this.runCloseAndClearPersistence(documentPath, {
         reason,
-        entry?.kind === 'active' ? entry.replacedLineage : undefined,
-      );
+        replacedLineage: entry?.kind === 'active' ? entry.replacedLineage : undefined,
+      });
       const reopened = this.open(documentPath, backgroundOnly);
       if (reopened !== null && wasActive && this.activePath === null) this.setActive(documentPath);
     } catch (error) {
@@ -3814,7 +3873,8 @@ export class ProviderPool {
     reason: RecoveredEditReason = 'merge-unavailable',
     replacedLineage?: ReplacedLineage,
     clearedEntry?: PoolEntry,
-  ): Promise<StoredCopyPreservation> {
+    movedLineage: string | null = null,
+  ): Promise<PlaceBeforeClear> {
     const entry = this.entries.get(documentPath);
     const serverHeld = this.serverHeldMarkdown(documentPath, reason);
     const page = entry?.kind === 'active' ? { entry, doc: entry.provider.document } : undefined;
@@ -3846,8 +3906,17 @@ export class ProviderPool {
         errorName: error instanceof Error ? error.name : 'non-error-throw',
         errorMessage: error instanceof Error ? error.message : String(error),
       });
-      return 'stored-copy-unreadable';
+      return { storedCopy: 'unreadable' };
     }
+    const leavesStoredCopy =
+      movedLineage !== null &&
+      (stored === null || lineageEpochOf(stored.document) === movedLineage);
+    const ofMovedPage = (edits: { readonly fullState: Uint8Array | null } | null | undefined) =>
+      movedLineage !== null &&
+      edits?.fullState != null &&
+      replayLineageEpoch(edits.fullState) === movedLineage;
+    let toTake: QueuedEdits = { buffered: undefined, row: null };
+    let leavesQueuedEdits = false;
     const preservePage = async () => {
       if (page === undefined) return;
       if (replacedLineage !== undefined) {
@@ -3886,6 +3955,7 @@ export class ProviderPool {
       await preservePage();
       if (
         !keepsReplacedLineage &&
+        !leavesStoredCopy &&
         stored !== null &&
         !isHeldByServer(stored) &&
         !(await isServerSnapshot(stored.document, stored))
@@ -3918,13 +3988,17 @@ export class ProviderPool {
         }
       }
       const buffered = this.bufferedUpdates.get(documentPath);
-      const durable = await readReplayOutboxEntry({
+      const row = await readReplayOutboxEntry({
         branch,
         documentPath,
         ...this.recoveryScope(),
       });
-      const fullState = buffered?.fullState ?? durable?.fullState;
-      if (fullState !== null && fullState !== undefined) {
+      leavesQueuedEdits = ofMovedPage(buffered) || ofMovedPage(row);
+      toTake = {
+        buffered: ofMovedPage(buffered) ? undefined : buffered,
+        row: ofMovedPage(row) ? null : row,
+      };
+      for (const fullState of queuedStates(toTake)) {
         const scratch = new Y.Doc();
         const renamedHeld = [clearedEntry, entry, this.entries.get(documentPath)].flatMap(
           (candidate) =>
@@ -3963,14 +4037,20 @@ export class ProviderPool {
             reason,
             replacedLineage,
             clearedEntry,
+            movedLineage,
           );
         preservedState = current;
         await preservePage();
       }
+      return {
+        storedCopy: leavesStoredCopy ? 'leave' : 'delete',
+        rowsRead: keepsReplacedLineage ? undefined : (stored?.rows ?? []),
+        toTake,
+        leavesQueuedEdits,
+      };
     } finally {
       stored?.document.destroy();
     }
-    return 'preserved';
   }
 
   renameAndClearPersistence(fromDocumentPath: string, toDocumentPath: string): Promise<void> {
@@ -4019,18 +4099,35 @@ export class ProviderPool {
       )
         return;
     }
-    if (this.activePath !== toDocumentPath) {
+    const movedLineage = await this.lineageAt(fromDocumentPath, branch);
+    const pageAtDestination = (lineage: string | null) => {
+      const shown = this.entries.get(toDocumentPath);
+      return lineage !== null &&
+        shown?.kind === 'active' &&
+        lineageEpochOf(shown.provider.document) === lineage
+        ? shown
+        : undefined;
+    };
+    if (
+      movedLineage !== null &&
+      this.activePath !== toDocumentPath &&
+      pageAtDestination(movedLineage) === undefined
+    ) {
       this.renameSources.set(toDocumentPath, fromDocumentPath);
       try {
-        await this.runCloseAndClearPersistence(toDocumentPath, false, 'document-changed');
+        await this.runCloseAndClearPersistence(toDocumentPath, {
+          reason: 'document-changed',
+          movedLineage,
+        });
       } finally {
         this.renameSources.delete(toDocumentPath);
       }
     }
     const persistence = entry?.persistence;
     const loadFailed = await localCopyLoadFailed(persistence);
+    let sourceClosed = false;
     const hasPendingEdits: RenameRecoveryInput['hasPendingEdits'] = (stored) => {
-      if (liveDoc === null) return false;
+      if (liveDoc === null || sourceClosed) return false;
       if (
         entry?.kind !== 'active' ||
         this.entries.get(fromDocumentPath) !== entry ||
@@ -4089,13 +4186,10 @@ export class ProviderPool {
       for (const markdown of sourceServerHeld) held.add(markdown);
       this.renamedSourceServerHeld.set(destination, held);
     };
-    const publish = (buffered: BufferedReplayUpdate) => {
-      holdServerHeldSource();
-      this.bufferedUpdates.set(toDocumentPath, buffered);
-    };
+    let published: ReplayOutboxEntry | undefined;
     holdServerHeldSource();
-    const capture = () =>
-      captureRenamedEdits({
+    const capture = async () => {
+      const captured = await captureRenamedEdits({
         scope: this.recoveryScope(),
         branch,
         fromDocumentPath,
@@ -4103,43 +4197,83 @@ export class ProviderPool {
         liveDoc,
         hasPendingEdits,
         hasWaitingSource,
-        bufferedState:
-          this.bufferedUpdates.get(toDocumentPath)?.fullState ??
-          this.bufferedUpdates.get(fromDocumentPath)?.fullState ??
-          null,
+        bufferedAtSource: this.bufferedUpdates.get(fromDocumentPath)?.fullState,
+        bufferedAtDestination: this.bufferedUpdates.get(toDocumentPath)?.fullState,
+        queuedBefore: published,
         onServerHeldStoredSource: (forms) => {
           storedSourceServerHeld = forms;
           holdServerHeldSource();
         },
       });
-    const first = await capture();
-    if (first.buffered !== null) publish(first.buffered);
-    await consumeReplayOutboxEntry({
-      ...this.recoveryScope(),
-      branch,
-      documentPath: fromDocumentPath,
-    });
-    while (true) {
-      const final = await capture();
-      if (final.buffered !== null) publish(final.buffered);
-      else if (first.buffered !== null) {
+      if (captured.buffered !== null) {
+        holdServerHeldSource();
+        published = captured.buffered;
+        this.bufferedUpdates.set(toDocumentPath, captured.buffered);
+      } else if (
+        published !== undefined &&
+        this.bufferedUpdates.get(toDocumentPath)?.fullState === published.fullState
+      ) {
         this.bufferedUpdates.delete(toDocumentPath);
         await consumeReplayOutboxEntry(
           { ...this.recoveryScope(), branch, documentPath: toDocumentPath },
           undefined,
-          first.buffered,
+          published,
         );
+        published = undefined;
       }
-      if (final.isCurrent()) break;
-    }
+      return captured;
+    };
+    const carry = async (): Promise<readonly Uint8Array[]> => {
+      let { queued } = await capture();
+      while (true) {
+        if (queued !== null)
+          await consumeReplayOutboxEntry(
+            { ...this.recoveryScope(), branch, documentPath: fromDocumentPath },
+            undefined,
+            queued,
+          );
+        const final = await capture();
+        queued = final.queued;
+        if (queued === null && final.isCurrent()) return final.rowsRead;
+      }
+    };
+    let rowsRead = await carry();
     this.closingForRename.add(fromDocumentPath);
-    const sourceCleared = this.runCloseAndClearPersistence(fromDocumentPath, true);
+    let sourceCleared = this.runCloseAndClearPersistence(fromDocumentPath, {
+      alreadyKept: { rowsRead },
+    });
     this.closingForRename.delete(fromDocumentPath);
-    await sourceCleared;
+    sourceClosed = true;
+    while (true) {
+      try {
+        await sourceCleared;
+        break;
+      } catch (error) {
+        if (!(error instanceof StoredCopyChangedError)) throw error;
+        rowsRead = await carry();
+        sourceCleared = this.runCloseAndClearPersistence(fromDocumentPath, {
+          alreadyKept: { rowsRead },
+        });
+      }
+    }
     this.discardBufferedUpdate(fromDocumentPath);
     this.deleteLineageRecord(fromDocumentPath);
-    this.deleteLineageRecord(toDocumentPath);
+    this.forgetOtherLineageAt(toDocumentPath, movedLineage);
     this.pendingDocumentSync?.remapDocument(fromDocumentPath, toDocumentPath);
+    if (published !== undefined)
+      pageAtDestination(replayLineageEpoch(published.fullState))?.replayQueuedEdits?.();
+  }
+
+  private async lineageAt(documentPath: string, branch: string): Promise<string | null> {
+    const entry = this.entries.get(documentPath);
+    if (entry?.kind === 'active') return lineageEpochOf(entry.provider.document);
+    const key = { ...this.recoveryScope(), branch, documentPath };
+    const stored = await peekStoredLineageEpoch(key);
+    if (stored !== null) return stored;
+    const queued =
+      this.bufferedUpdates.get(documentPath)?.fullState ??
+      (await readReplayOutboxEntry(key))?.fullState;
+    return queued === undefined ? null : replayLineageEpoch(queued);
   }
 
   private pendingDraftScope(): PendingDraftScope | null {
@@ -4351,9 +4485,7 @@ export class ProviderPool {
 
   private runCloseAndClearPersistence(
     documentPath: string,
-    replayPreserved = false,
-    reason: RecoveredEditReason = 'merge-unavailable',
-    replacedLineage?: ReplacedLineage,
+    request: ClearRequest = {},
   ): Promise<void> {
     const inFlight = this.pendingClears.get(documentPath);
     if (inFlight !== undefined) {
@@ -4373,10 +4505,8 @@ export class ProviderPool {
     void work.then(finalize, finalize);
     this.executeCloseAndClearPersistence(
       documentPath,
-      replayPreserved,
       this.entries.get(documentPath),
-      reason,
-      replacedLineage,
+      request,
     ).then(resolveWork, rejectWork);
     return work;
   }
@@ -4467,15 +4597,17 @@ export class ProviderPool {
     reason: RecoveredEditReason,
     replacedLineage: ReplacedLineage | undefined,
     clearedEntry: PoolEntry | undefined,
+    movedLineage: string | null,
     whileShown = getBrainScopeSignal(),
-  ): Promise<StoredCopyPreservation> {
-    let preserved: StoredCopyPreservation;
+  ): Promise<PlaceBeforeClear> {
+    let place: PlaceBeforeClear;
     try {
-      preserved = await this.preservePendingEdits(
+      place = await this.preservePendingEdits(
         documentPath,
         reason,
         replacedLineage,
         clearedEntry,
+        movedLineage,
       );
     } catch (error) {
       showRecoveryFailure(documentPath, whileShown, () =>
@@ -4484,6 +4616,7 @@ export class ProviderPool {
           reason,
           replacedLineage,
           clearedEntry,
+          movedLineage,
           whileShown,
         ).then(
           () => {},
@@ -4492,11 +4625,11 @@ export class ProviderPool {
       );
       throw new RecoveryPreservationError(error);
     }
-    if (preserved === 'preserved') clearRecoveryFailure(documentPath, whileShown);
-    return preserved;
+    if (place.storedCopy !== 'unreadable') clearRecoveryFailure(documentPath, whileShown);
+    return place;
   }
 
-  private closeKeepingUnreadableCopy(documentPath: string, entry: PoolEntry | undefined): void {
+  private closeKeepingStoredCopy(documentPath: string, entry: PoolEntry | undefined): void {
     if (entry === undefined) return;
     if (this.entries.get(documentPath) === entry) this.close(documentPath, false);
     else this.destroyEntry(entry, false);
@@ -4504,89 +4637,75 @@ export class ProviderPool {
 
   private async executeCloseAndClearPersistence(
     documentPath: string,
-    replayPreserved: boolean,
     entry: PoolEntry | undefined,
-    reason: RecoveredEditReason,
-    replacedLineage: ReplacedLineage | undefined,
+    request: ClearRequest,
   ): Promise<void> {
-    if (
-      !replayPreserved &&
-      (await this.preserveBeforeClear(documentPath, reason, replacedLineage, entry)) ===
-        'stored-copy-unreadable'
-    ) {
-      this.closeKeepingUnreadableCopy(documentPath, entry);
-      return;
-    }
+    const { reason = 'merge-unavailable', replacedLineage, movedLineage = null } = request;
     const branch = entry?.persistenceBranch ?? UNKNOWN_BRANCH_SENTINEL;
-    if (!replayPreserved) {
-      await consumeReplayOutboxEntry({ ...this.recoveryScope(), branch, documentPath });
-      this.bufferedUpdates.delete(documentPath);
-      if (
-        (await this.preserveBeforeClear(documentPath, reason, replacedLineage, entry)) ===
-        'stored-copy-unreadable'
+    let rowsRead = request.alreadyKept?.rowsRead;
+    if (request.alreadyKept === undefined) {
+      const keepWhatIsThere = () =>
+        this.preserveBeforeClear(documentPath, reason, replacedLineage, entry, movedLineage);
+      let place = await keepWhatIsThere();
+      while (
+        place.storedCopy !== 'unreadable' &&
+        (place.toTake.buffered !== undefined || place.toTake.row !== null)
       ) {
-        this.closeKeepingUnreadableCopy(documentPath, entry);
+        const { buffered, row } = place.toTake;
+        if (this.bufferedUpdates.get(documentPath) === buffered)
+          this.bufferedUpdates.delete(documentPath);
+        if (row !== null)
+          await consumeReplayOutboxEntry(
+            { ...this.recoveryScope(), branch, documentPath },
+            undefined,
+            row,
+          );
+        place = await keepWhatIsThere();
+      }
+      if (place.storedCopy !== 'delete') {
+        if (place.storedCopy === 'leave') this.clearFailures.delete(documentPath);
+        this.closeKeepingStoredCopy(documentPath, entry);
         return;
       }
-      this.pendingDocumentSync?.forgetDocument(documentPath);
+      if (!place.leavesQueuedEdits) this.pendingDocumentSync?.forgetDocument(documentPath);
+      rowsRead = place.rowsRead;
     }
     this.clearFailures.delete(documentPath);
-    if (entry?.kind === 'active' && entry.persistence !== null) {
-      const persistence = entry.persistence;
-      try {
-        if (this.entries.get(documentPath) === entry) this.close(documentPath, false);
-        else this.destroyEntry(entry, false);
-      } catch (err) {
-        console.warn(`[ProviderPool] close before clearData threw for ${documentPath}:`, err);
-      }
-      try {
-        await this.withClearDataTimeout(documentPath, persistence.clearData());
-      } catch (err) {
-        console.warn(`[ProviderPool] clearData on rename failed for ${documentPath}:`, err);
-        this.clearFailures.add(documentPath);
-        throw err;
-      }
-      return;
-    }
-    if (entry) {
-      try {
-        if (this.entries.get(documentPath) === entry) this.close(documentPath, false);
-        else this.destroyEntry(entry, false);
-      } catch (err) {
-        console.warn(
-          `[ProviderPool] close before IDB-by-name delete threw for ${documentPath}:`,
-          err,
-        );
-      }
-    }
-
+    const persistence = entry?.kind === 'active' ? entry.persistence : null;
     try {
-      await this.deleteStoredCopy(documentPath, branch);
+      this.closeKeepingStoredCopy(documentPath, entry);
     } catch (err) {
+      console.warn(`[ProviderPool] close before clearing ${documentPath} threw:`, err);
+    }
+    try {
+      await this.withClearDataTimeout(
+        documentPath,
+        persistence === null
+          ? this.deleteStoredCopy(documentPath, branch, rowsRead)
+          : persistence.clearData(rowsRead),
+      );
+    } catch (err) {
+      if (err instanceof StoredCopyChangedError) {
+        if (request.alreadyKept !== undefined) throw err;
+        return this.executeCloseAndClearPersistence(documentPath, entry, request);
+      }
       console.warn(`[ProviderPool] deleting the stored copy of ${documentPath} failed:`, err);
-      this.clearFailures.add(documentPath);
+      this.clearFailures.set(documentPath, movedLineage);
       throw err;
     }
   }
 
-  private async deleteStoredCopy(documentPath: string, branch: string): Promise<void> {
+  private async deleteStoredCopy(
+    documentPath: string,
+    branch: string,
+    rowsRead: readonly Uint8Array[] | undefined,
+  ): Promise<void> {
     const dbName = clientPersistenceDbName({
       branch,
       documentPath,
       storageScope: this.storage?.scope,
     });
-    if (dbName === undefined) return;
-    await this.withClearDataTimeout(
-      documentPath,
-      new Promise<void>((resolve, reject) => {
-        const req = deleteStoredDatabase(dbName);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-        req.onblocked = () => {
-          console.warn(`[ProviderPool] IDB delete blocked for ${dbName}`);
-        };
-      }),
-    );
+    if (dbName !== undefined) await deleteCopyDatabase(dbName, rowsRead);
   }
 
   private discardBufferedUpdate(documentPath: string): void {
@@ -4595,11 +4714,18 @@ export class ProviderPool {
     if (buffered === undefined) return;
     this.emitUnsyncedWork();
     if (!buffered.durable) return;
-    void consumeReplayOutboxEntry({
-      branch: buffered.branch,
-      documentPath,
-      storageScope: this.storage?.scope,
-    }).catch((err: unknown) => {
+    const { branch, delta, fullState } = buffered;
+    void consumeReplayOutboxEntry(
+      { branch, documentPath, storageScope: this.storage?.scope },
+      undefined,
+      fullState === null
+        ? undefined
+        : {
+            delta,
+            fullState,
+            ...(buffered.requireSameLineage === true ? { requireSameLineage: true } : {}),
+          },
+    ).catch((err: unknown) => {
       this.emitStructuredClientRecoveryEvent({
         event: 'ok-buffer-replay-outbox-discard-failed',
         ...this.recoveryTelemetryBase(documentPath),
@@ -5609,10 +5735,10 @@ export class ProviderPool {
       ),
       ...Array.from(this.clearFailures)
         .filter(
-          (documentPath) => !refusedNames.has(documentPath) && !this._entries.has(documentPath),
+          ([documentPath]) => !refusedNames.has(documentPath) && !this._entries.has(documentPath),
         )
-        .map((documentPath) =>
-          this.runCloseAndClearPersistence(documentPath, true, 'edit-refused'),
+        .map(([documentPath, movedLineage]) =>
+          this.runCloseAndClearPersistence(documentPath, { reason: 'edit-refused', movedLineage }),
         ),
     ]);
   }

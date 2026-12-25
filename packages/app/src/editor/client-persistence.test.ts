@@ -1136,6 +1136,25 @@ async function openTwoTabsThenClearInTheOther(prefix: string) {
   };
 }
 
+function deleteCopyDuringNextWrite(dbName: string): Promise<void> {
+  const { transaction } = IDBDatabase.prototype;
+  const deleted = Promise.withResolvers<void>();
+  const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+    this: IDBDatabase,
+    ...args
+  ) {
+    const started = transaction.apply(this, args);
+    if (args[1] !== 'readwrite') return started;
+    spy.mockRestore();
+    const request = indexedDB.deleteDatabase(dbName);
+    request.onsuccess = () => deleted.resolve();
+    request.onerror = () => deleted.reject(request.error);
+    return started;
+  });
+  onTestFinished(() => spy.mockRestore());
+  return deleted.promise;
+}
+
 describe('a local copy another tab clears', () => {
   test('later edits still reach every update listener and the lost writes are reported once', async () => {
     const documentPath = uniquePath('cp-cleared-elsewhere');
@@ -1207,6 +1226,42 @@ describe('a local copy another tab clears', () => {
     doc.getText('source').insert(0, 'Typed here.\n');
 
     await expect(thisTab.flushFullState()).resolves.toBe('stored-only');
+
+    expect(await storedSource(documentPath)).toBe('Typed here.\nSaved line.\n');
+  });
+
+  test('a flush whose copy another tab deletes while it writes saves the page again', async () => {
+    const documentPath = uniquePath('cp-overtaken');
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, pageVersion('version-one', 'Saved line.\n'));
+    const thisTab = createClientPersistence({
+      storageScope: STORAGE_SCOPE,
+      branch: TEST_BRANCH,
+      documentPath,
+      doc,
+    });
+    onTestFinished(async () => {
+      await thisTab.destroy();
+      doc.destroy();
+    });
+    await thisTab.whenSynced;
+    doc.getText('source').insert(0, 'Typed here.\n');
+    const deleted = deleteCopyDuringNextWrite(copyName(TEST_BRANCH, documentPath));
+
+    await thisTab.flushFullState();
+    await deleted;
+
+    expect(await storedSource(documentPath)).toBe('Typed here.\nSaved line.\n');
+  });
+
+  test('a flush into a cleared copy that another tab deletes again while it writes saves the page again', async () => {
+    const { documentPath, dbName, doc, thisTab } =
+      await openTwoTabsThenClearInTheOther('cp-overtaken-again');
+    doc.getText('source').insert(0, 'Typed here.\n');
+    const deleted = deleteCopyDuringNextWrite(dbName);
+
+    await thisTab.flushFullState();
+    await deleted;
 
     expect(await storedSource(documentPath)).toBe('Typed here.\nSaved line.\n');
   });

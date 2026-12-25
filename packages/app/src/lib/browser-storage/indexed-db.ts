@@ -39,6 +39,25 @@ export function openStoredDatabase(name: StoredDatabaseName, version?: number): 
   return version === undefined ? indexedDB.open(name) : indexedDB.open(name, version);
 }
 
+export async function openExistingStoredDatabase(
+  name: StoredDatabaseName,
+): Promise<IDBDatabase | null> {
+  if (canListStoredDatabases() && !(await storedDatabaseExists(name))) return null;
+  return new Promise((resolve, reject) => {
+    const request = openStoredDatabase(name);
+    let missing = false;
+    request.onupgradeneeded = () => {
+      missing = true;
+      request.transaction?.abort();
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => {
+      if (missing) resolve(null);
+      else reject(request.error);
+    };
+  });
+}
+
 export function deleteStoredDatabase(name: StoredDatabaseName): IDBOpenDBRequest {
   return indexedDB.deleteDatabase(name);
 }

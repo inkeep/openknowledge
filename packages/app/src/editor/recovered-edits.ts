@@ -3,11 +3,11 @@ import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import * as Y from 'yjs';
 import type { DocumentEditorKind } from '@/components/document-editor-kind';
 import {
-  canListStoredDatabases,
+  deleteStoredDatabase,
   indexedDbAvailable,
+  openExistingStoredDatabase,
   openStoredDatabase,
   type StoredDatabaseName,
-  storedDatabaseExists,
   storedDatabaseName,
 } from '@/lib/browser-storage/indexed-db';
 import { createKeyStillRemembered } from '@/lib/new-page-create';
@@ -304,6 +304,7 @@ export async function removeRecoveredEdit(scope: RecoveryScope, id: string): Pro
 
 export interface StoredDocument {
   document: Y.Doc;
+  rows: readonly Uint8Array[];
   serverStateHash: string | null;
   confirmedServerState: Y.Snapshot | null;
 }
@@ -332,14 +333,13 @@ export async function readStoredDocument(
 ): Promise<StoredDocument | null> {
   const name = clientPersistenceDbName(args);
   if (name === undefined || !indexedDbAvailable()) return null;
-  if (canListStoredDatabases() && !(await storedDatabaseExists(name))) return null;
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = openStoredDatabase(name);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
+  const db = await openExistingStoredDatabase(name);
+  if (db === null) return null;
   try {
-    if (!db.objectStoreNames.contains('updates')) return null;
+    if (!db.objectStoreNames.contains('updates')) {
+      deleteStoredDatabase(name);
+      return null;
+    }
     const updates = await new Promise<Uint8Array[]>((resolve, reject) => {
       const request = db.transaction('updates').objectStore('updates').getAll();
       request.onsuccess = () => resolve(request.result as Uint8Array[]);
@@ -361,6 +361,7 @@ export async function readStoredDocument(
       for (const update of updates) Y.applyUpdate(doc, update);
       return {
         document: doc,
+        rows: updates,
         serverStateHash: typeof serverStateHash === 'string' ? serverStateHash : null,
         confirmedServerState:
           confirmedServerState instanceof Uint8Array

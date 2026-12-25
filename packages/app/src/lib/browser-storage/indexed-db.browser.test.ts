@@ -6,10 +6,11 @@ import {
   type ScopedStorageScope,
   storageName,
 } from '@inkeep/openknowledge-core/names';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   deleteStoredDatabase,
+  openExistingStoredDatabase,
   openStoredDatabase,
   storedDatabaseExists,
   storedDatabaseName,
@@ -95,6 +96,16 @@ describe('a database kept through the accessor', () => {
 
     expect(await storedDatabaseExists(name)).toBe(true);
     await settled(deleteStoredDatabase(name));
+    expect(await storedDatabaseExists(name)).toBe(false);
+  });
+
+  test('is not created by opening it as an existing one, though the listing still names it', async () => {
+    const name = issued(storedDatabaseName('ydoc-v1', SHOWN, ['main', 'notes/plan']));
+    const listing = vi.spyOn(indexedDB, 'databases');
+    onTestFinished(() => listing.mockRestore());
+    listing.mockResolvedValueOnce([{ name, version: 1 }]);
+
+    expect(await openExistingStoredDatabase(name)).toBeNull();
     expect(await storedDatabaseExists(name)).toBe(false);
   });
 });

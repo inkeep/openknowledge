@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { MessageType } from '@hocuspocus/provider';
+import { MessageType, WebSocketStatus } from '@hocuspocus/provider';
 import { createDecoder, readVarString, readVarUint } from 'lib0/decoding';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
@@ -592,5 +592,77 @@ test('moving a page that another tab has open leaves no recovery copy in either 
 
   const moved = await fetchDocumentContent(server.baseUrl, toDocumentPath);
   expect(((await moved.json()) as { content: string }).content).toContain(TYPED);
+  await expectNoRecoveryCopy();
+}, 90_000);
+
+test('typing that an offline tab stored in a moved page stays there when another tab follows the move, and reaches the server once', async () => {
+  const server = await createTestServer();
+  cleanups.push(() => server.cleanup());
+  const fromDocumentPath = `moved-offline-${randomUUID()}.md`;
+  const toDocumentPath = `archive/${fromDocumentPath}`;
+  await createPage(server, fromDocumentPath);
+  const session = new CollaborationSession(`${server.wsUrl}/collab`, new CollaborationLifecycle());
+  cleanups.push(() => session.dispose());
+  const mover = await openTab(server, fromDocumentPath, { session });
+  const viewerRenames = Promise.withResolvers<void>();
+  const viewer = await openTab(server, fromDocumentPath, {
+    holdServerRenames: viewerRenames.promise,
+  });
+  const movedPageIn = (tab: Tab) => {
+    const shown = tab.pool.getActive();
+    return tab.pool.getActivePath() === toDocumentPath &&
+      shown?.kind === 'active' &&
+      shown.provider.isSynced &&
+      !tab.pool.hasPendingReplay()
+      ? shown
+      : null;
+  };
+
+  await moveOnServer(server, fromDocumentPath, toDocumentPath);
+  await mover.reconciler.reconcileLocalRename({
+    renamed: [{ fromPath: fromDocumentPath, toPath: toDocumentPath }],
+  });
+  mover.pool.open(toDocumentPath);
+  mover.pool.setActive(toDocumentPath);
+  await pollUntil(
+    () => movedPageIn(mover)?.serverCopyStored === true,
+    15_000,
+    50,
+    'the mover to open and store the moved page',
+  );
+  const source = movedPageIn(mover)?.provider.document.getText('source');
+  if (source === undefined) throw new Error('Missing moved page');
+  session.websocket.disconnect();
+  await pollUntil(
+    () => session.websocket.status === WebSocketStatus.Disconnected,
+    15_000,
+    20,
+    "the mover's connection to close",
+  );
+  source.insert(source.length, `\n${TYPED}\n`);
+  await pollUntil(
+    () => viewer.serverDrivenCount() > 0,
+    15_000,
+    50,
+    'the other tab to learn of the move',
+  );
+  viewerRenames.resolve();
+  await viewer.serverDrivenSettled();
+  await pollUntil(
+    () => movedPageIn(viewer) !== null,
+    15_000,
+    50,
+    'the other tab to open the moved page',
+  );
+  await waitForTextOnDisk(server.contentDir, toDocumentPath, TYPED);
+  void session.websocket.connect();
+  await pollUntil(() => movedPageIn(mover) !== null, 15_000, 50, 'the mover to come back');
+
+  const moved = await fetchDocumentContent(server.baseUrl, toDocumentPath);
+  const { content } = (await moved.json()) as { content: string };
+  const texts = [mover, viewer].map((tab) =>
+    movedPageIn(tab)?.provider.document.getText('source').toString(),
+  );
+  for (const text of [content, ...texts]) expect(text?.split(TYPED)).toHaveLength(2);
   await expectNoRecoveryCopy();
 }, 90_000);

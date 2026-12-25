@@ -115,7 +115,7 @@ function storedEntry(value: unknown): ReplayOutboxEntry | null {
   };
 }
 
-function liveLineageEpoch(fullState: Uint8Array): string | null {
+export function replayLineageEpoch(fullState: Uint8Array): string | null {
   const scratch = new Y.Doc();
   try {
     Y.applyUpdate(scratch, fullState);
@@ -142,8 +142,8 @@ function sameEntry(a: ReplayOutboxEntry, b: ReplayOutboxEntry): boolean {
 
 export function sameReplayLineage(stored: ReplayOutboxEntry, entry: ReplayOutboxEntry): boolean {
   if (stored.requireSameLineage !== entry.requireSameLineage) return false;
-  const epoch = liveLineageEpoch(entry.fullState);
-  return epoch !== null && liveLineageEpoch(stored.fullState) === epoch;
+  const epoch = replayLineageEpoch(entry.fullState);
+  return epoch !== null && replayLineageEpoch(stored.fullState) === epoch;
 }
 
 function mergedInto(stored: ReplayOutboxEntry, entry: ReplayOutboxEntry): ReplayOutboxEntry | null {
@@ -204,40 +204,52 @@ export async function writeReplayOutboxEntry(
   );
 }
 
-export async function returnReplayOutboxEntry(
+export type QueuedReplay = 'queued' | 'unavailable' | { readonly inTheWay: ReplayOutboxEntry };
+
+export async function queueReplayOutboxEntry(
   key: ReplayOutboxKey,
   entry: ReplayOutboxEntry,
-): Promise<boolean> {
+  replaces?: ReplayOutboxEntry,
+): Promise<QueuedReplay> {
   const dbName = outboxDbName(key);
-  if (dbName === undefined) return false;
+  if (dbName === undefined) return 'unavailable';
   const { documentPath } = key;
   return withOutboxTimeout(
-    'return',
+    'queue',
     documentPath,
     (async () => {
       const db = await openOutboxDb(dbName);
       try {
-        return await new Promise<boolean>((resolve, reject) => {
+        return await new Promise<QueuedReplay>((resolve, reject) => {
           const tx = db.transaction(ENTRY_STORE_NAME, 'readwrite');
           const store = tx.objectStore(ENTRY_STORE_NAME);
-          let returned = false;
+          let outcome: QueuedReplay = 'queued';
           const stored = store.get(ENTRY_KEY);
           stored.onsuccess = () => {
             const existing = storedEntry(stored.result);
-            const written = existing === null ? entry : mergedInto(existing, entry);
-            if (written === null) return;
-            store.put(storedRecord(written), ENTRY_KEY);
-            returned = true;
+            const merged = existing === null ? entry : mergedInto(existing, entry);
+            if (merged !== null) store.put(storedRecord(merged), ENTRY_KEY);
+            else if (existing !== null && replaces !== undefined && sameEntry(existing, replaces))
+              store.put(storedRecord(entry), ENTRY_KEY);
+            else if (existing !== null) outcome = { inTheWay: existing };
+            if (typeof tx.commit === 'function') tx.commit();
           };
-          tx.oncomplete = () => resolve(returned);
+          tx.oncomplete = () => resolve(outcome);
           tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error ?? new Error('replay-outbox return aborted'));
+          tx.onabort = () => reject(tx.error ?? new Error('replay-outbox queue aborted'));
         });
       } finally {
         db.close();
       }
     })(),
   );
+}
+
+export async function returnReplayOutboxEntry(
+  key: ReplayOutboxKey,
+  entry: ReplayOutboxEntry,
+): Promise<boolean> {
+  return (await queueReplayOutboxEntry(key, entry)) === 'queued';
 }
 
 export async function readReplayOutboxEntry(

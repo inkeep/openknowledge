@@ -21,8 +21,11 @@ import {
 import { showRecoveredEdit } from './recovered-edits-notice';
 import {
   consumeReplayOutboxEntry,
+  queueReplayOutboxEntry,
   type ReplayOutboxEntry,
+  type ReplayOutboxKey,
   readReplayOutboxEntry,
+  replayLineageEpoch,
   writeReplayOutboxEntry,
 } from './replay-outbox';
 import { carriesOtherLineageEpoch } from './server-sync-update';
@@ -504,7 +507,9 @@ export interface RenameRecoveryInput {
   liveDoc: Y.Doc | null;
   hasPendingEdits: (stored: ConfirmedStoredSource | null) => boolean;
   hasWaitingSource: () => boolean;
-  bufferedState: Uint8Array | null;
+  bufferedAtSource: Uint8Array | null | undefined;
+  bufferedAtDestination: Uint8Array | null | undefined;
+  queuedBefore: ReplayOutboxEntry | undefined;
   onServerHeldStoredSource: (forms: ReadonlySet<string>) => void;
 }
 
@@ -554,6 +559,44 @@ export async function captureRestartEdits(
   }
 }
 
+async function preserveOtherPagesQueuedEdits(
+  scope: RecoveryScope,
+  { branch, documentPath }: ReplayOutboxKey,
+  fullState: Uint8Array,
+): Promise<void> {
+  const otherPage = new Y.Doc();
+  try {
+    Y.applyUpdate(otherPage, fullState);
+    await preserveDocument(
+      scope,
+      documentPath,
+      branch,
+      undefined,
+      otherPage,
+      undefined,
+      true,
+      'document-changed',
+    );
+  } finally {
+    otherPage.destroy();
+  }
+}
+
+async function queueRenamedEdits(
+  scope: RecoveryScope,
+  key: ReplayOutboxKey,
+  edits: ReplayOutboxEntry,
+  queuedBefore: ReplayOutboxEntry | undefined,
+): Promise<void> {
+  while (true) {
+    const queued = await queueReplayOutboxEntry(key, edits, queuedBefore);
+    if (queued === 'queued') return;
+    if (queued === 'unavailable') throw new Error('Cannot durably preserve renamed edits');
+    await preserveOtherPagesQueuedEdits(scope, key, queued.inTheWay.fullState);
+    await consumeReplayOutboxEntry(key, undefined, queued.inTheWay);
+  }
+}
+
 interface RenamedEdits {
   readonly buffered: {
     readonly delta: Uint8Array;
@@ -563,14 +606,19 @@ interface RenamedEdits {
     readonly requireSameLineage: true;
   } | null;
   readonly isCurrent: () => boolean;
+  readonly queued: ReplayOutboxEntry | null;
+  readonly rowsRead: readonly Uint8Array[];
 }
 
 export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<RenamedEdits> {
-  const { scope, branch, fromDocumentPath, toDocumentPath, liveDoc } = input;
-  const stored = await readStoredDocument({ ...scope, branch, documentPath: fromDocumentPath });
+  const { scope, branch, fromDocumentPath, bufferedAtDestination, liveDoc } = input;
+  const source = { ...scope, branch, documentPath: fromDocumentPath };
+  const destination = { ...scope, branch, documentPath: input.toDocumentPath };
+  const stored = await readStoredDocument(source);
   const storedDoc = stored?.document ?? null;
+  const rowsRead = stored?.rows ?? [];
   const storedHeldByServer = stored !== null && isHeldByServer(stored);
-  const durable = await readReplayOutboxEntry({ ...scope, branch, documentPath: fromDocumentPath });
+  const durable = await readReplayOutboxEntry(source);
   const scratch = new Y.Doc();
   let pending = false;
   let confirmedSource: ConfirmedStoredSource | null = null;
@@ -610,47 +658,38 @@ export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<R
           'document-changed',
         );
     }
-    const bufferedState = input.bufferedState ?? durable?.fullState;
-    if (bufferedState !== null && bufferedState !== undefined) {
-      const buffer = new Y.Doc();
-      try {
-        Y.applyUpdate(buffer, bufferedState);
-        if (
-          scratch.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY) === undefined ||
-          scratch.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY) ===
-            buffer.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY)
-        ) {
-          Y.applyUpdate(scratch, bufferedState);
-          pending = true;
-        } else
-          await preserveDocument(
-            scope,
-            fromDocumentPath,
-            branch,
-            undefined,
-            buffer,
-            undefined,
-            true,
-            'document-changed',
-          );
-      } finally {
-        buffer.destroy();
-      }
+    const belongs = (edits: Uint8Array, gatheredByThisMove: boolean) => {
+      const lineage = lineageEpochOf(scratch);
+      return lineage === null ? gatheredByThisMove : replayLineageEpoch(edits) === lineage;
+    };
+    const join = (edits: Uint8Array) => {
+      Y.applyUpdate(scratch, edits);
+      pending = true;
+    };
+    for (const edits of [input.bufferedAtSource, durable?.fullState]) {
+      if (edits == null) continue;
+      if (belongs(edits, true)) join(edits);
+      else await preserveOtherPagesQueuedEdits(scope, source, edits);
+    }
+    let inTheWay: Uint8Array | null = null;
+    if (bufferedAtDestination != null) {
+      const gatheredByThisMove = bufferedAtDestination === input.queuedBefore?.fullState;
+      if (belongs(bufferedAtDestination, gatheredByThisMove)) join(bufferedAtDestination);
+      else if (gatheredByThisMove)
+        await preserveOtherPagesQueuedEdits(scope, source, bufferedAtDestination);
+      else inTheWay = bufferedAtDestination;
     }
     if (!pending) {
       const isCurrent = () => !input.hasPendingEdits(confirmedSource);
-      if (isCurrent()) return { buffered: null, isCurrent };
+      if (isCurrent()) return { buffered: null, isCurrent, queued: durable, rowsRead };
     }
-    let written: ReplayOutboxEntry | null = null;
+    if (inTheWay !== null) await preserveOtherPagesQueuedEdits(scope, destination, inTheWay);
+    let { queuedBefore } = input;
     while (true) {
       const liveEpoch = liveDoc === null ? null : lineageEpochOf(liveDoc);
       if (liveEpoch !== null && liveEpoch !== lineageEpochOf(scratch)) {
-        if (written !== null)
-          await consumeReplayOutboxEntry(
-            { ...scope, branch, documentPath: toDocumentPath },
-            undefined,
-            written,
-          );
+        if (queuedBefore !== input.queuedBefore)
+          await consumeReplayOutboxEntry(destination, undefined, queuedBefore);
         return captureRenamedEdits(input);
       }
       const liveState = liveDoc === null ? null : Y.encodeStateAsUpdate(liveDoc);
@@ -663,14 +702,8 @@ export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<R
         durable: true,
         requireSameLineage: true,
       } as const;
-      if (
-        !(await writeReplayOutboxEntry(
-          { ...scope, branch, documentPath: toDocumentPath },
-          buffered,
-        ))
-      )
-        throw new Error('Cannot durably preserve renamed edits');
-      written = buffered;
+      await queueRenamedEdits(scope, destination, buffered, queuedBefore);
+      queuedBefore = buffered;
       const isCurrent = () => {
         if (liveDoc === null || liveState === null) return true;
         const current = Y.encodeStateAsUpdate(liveDoc);
@@ -679,7 +712,7 @@ export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<R
           liveState.every((byte, index) => byte === current[index])
         );
       };
-      if (isCurrent()) return { buffered, isCurrent };
+      if (isCurrent()) return { buffered, isCurrent, queued: durable, rowsRead };
     }
   } finally {
     storedDoc?.destroy();

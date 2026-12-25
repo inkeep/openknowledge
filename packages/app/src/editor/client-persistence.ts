@@ -4,12 +4,14 @@ import {
 } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import type { ScopedStorageScope } from '@inkeep/openknowledge-core/names';
 import { sha256Hex } from '@inkeep/openknowledge-core/uploads';
+import { equalFlat } from 'lib0/array';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import {
   canListStoredDatabases,
   deleteStoredDatabase,
   indexedDbAvailable,
+  openExistingStoredDatabase,
   openStoredDatabase,
   type StoredDatabaseName,
   storedDatabaseExists,
@@ -84,11 +86,18 @@ export class ClientPersistenceLineageMismatchError extends Error {
   }
 }
 
+export class StoredCopyChangedError extends Error {
+  constructor(dbName: string) {
+    super(`${dbName} was added to after it was read, so it is not deleted`);
+    this.name = 'StoredCopyChangedError';
+  }
+}
+
 export interface ClientPersistenceProvider {
   readonly whenSynced: Promise<LocalCopyLoad>;
   readonly synced: boolean;
   destroy(): Promise<void>;
-  clearData(): Promise<void>;
+  clearData(rowsRead?: readonly Uint8Array[]): Promise<void>;
   flushFullState(): Promise<FullStateFlush>;
   storeUpdate(
     update: Uint8Array,
@@ -239,7 +248,7 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
     const db = this._idb._destroyed || this._closedByAnotherTab ? null : this._idb.db;
     if (db === null) {
       const fullState = Y.encodeStateAsUpdate(this._idb.doc);
-      await this.writeThroughOwnConnection(
+      const written = await this.writeThroughOwnConnection(
         (updates, stored) => {
           const folded = updates.add(Y.mergeUpdates([...stored, fullState]));
           folded.onsuccess = () => updates.delete(IDBKeyRange.upperBound(folded.result, true));
@@ -247,7 +256,7 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
         undefined,
         this._latestConfirmedState ?? undefined,
       );
-      return 'stored-only';
+      return written === 'overtaken-by-delete' ? this.flushFullState() : 'stored-only';
     }
     if (this._closedByBrowser) throw new ClientPersistenceClosedByBrowserError(this._dbName);
     const idb = this._idb;
@@ -299,7 +308,7 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error ?? new Error('flushFullState transaction aborted'));
     });
-    return 'loaded-into-document';
+    return this._closedByAnotherTab ? this.flushFullState() : 'loaded-into-document';
   }
 
   async storeUpdate(
@@ -319,8 +328,12 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
     write: (updates: IDBObjectStore, stored: Uint8Array[]) => void,
     serverContentHash?: Promise<string>,
     confirmedServerState?: Uint8Array,
-  ): Promise<void> {
+  ): Promise<'written' | 'overtaken-by-delete'> {
     const db = await openStoreDatabase(this._dbName);
+    let written: 'written' | 'overtaken-by-delete' = 'written';
+    db.addEventListener('versionchange', () => {
+      written = 'overtaken-by-delete';
+    });
     try {
       const hash = await serverContentHash;
       await new Promise<void>((resolve, reject) => {
@@ -351,25 +364,18 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
         tx.onerror = () => reject(tx.error ?? new Error('storeUpdate transaction failed'));
         tx.onabort = () => reject(tx.error ?? new Error('storeUpdate transaction aborted'));
       });
+      return written;
     } finally {
       db.close();
     }
   }
 
-  async clearData(): Promise<void> {
+  async clearData(rowsRead?: readonly Uint8Array[]): Promise<void> {
     this._cleared = true;
     const start = instrumentationDisabled() ? 0 : performance.now();
     try {
       await this._idb.destroy();
-      const dbName = this._dbName;
-      await new Promise<void>((resolve, reject) => {
-        const req = deleteStoredDatabase(dbName);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-        req.onblocked = () => {
-          console.warn(JSON.stringify({ event: 'ok-client-persistence-clear-blocked', dbName }));
-        };
-      });
+      await deleteCopyDatabase(this._dbName, rowsRead);
     } finally {
       if (!instrumentationDisabled()) {
         const end = performance.now();
@@ -381,6 +387,50 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
       }
     }
   }
+}
+
+function requestStoredCopyDeletion(dbName: StoredDatabaseName): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = deleteStoredDatabase(dbName);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => {
+      console.warn(JSON.stringify({ event: 'ok-client-persistence-clear-blocked', dbName }));
+    };
+  });
+}
+
+function sameRows(rows: readonly Uint8Array[], others: readonly Uint8Array[]): boolean {
+  return (
+    rows.length === others.length && rows.every((row, index) => equalFlat(row, others[index] ?? []))
+  );
+}
+
+export async function deleteCopyDatabase(
+  dbName: StoredDatabaseName,
+  rowsRead?: readonly Uint8Array[],
+): Promise<void> {
+  if (rowsRead === undefined) return requestStoredCopyDeletion(dbName);
+  const db = await openExistingStoredDatabase(dbName);
+  if (db === null) return;
+  if (!db.objectStoreNames.contains(UPDATES_STORE_NAME)) {
+    db.close();
+    return requestStoredCopyDeletion(dbName);
+  }
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(UPDATES_STORE_NAME, 'readwrite');
+    const rows = tx.objectStore(UPDATES_STORE_NAME).getAll();
+    rows.onsuccess = () => {
+      if (sameRows(rows.result as Uint8Array[], rowsRead))
+        requestStoredCopyDeletion(dbName).then(resolve, reject);
+      else reject(new StoredCopyChangedError(dbName));
+      db.close();
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error ?? new Error('checking the stored copy was aborted'));
+    };
+  });
 }
 
 export function createClientPersistence(
