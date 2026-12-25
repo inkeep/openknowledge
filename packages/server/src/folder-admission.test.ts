@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -66,6 +67,96 @@ describe('folderState', () => {
       } finally {
         chmodSync(dir, 0o700);
       }
+    },
+  );
+});
+
+describe('a folder given by its second macOS name is judged as the folder it is', () => {
+  const prefixes = ['/System/Volumes/Data', '/.nofollow', '/.nofollow/System/Volumes/Data'];
+  let home: string;
+  let refused: readonly (readonly [string, string])[];
+
+  beforeEach(() => {
+    home = join(tmpRoot, 'people', 'someone');
+    for (const inside of ['.ssh', 'Library', 'notes', '.openknowledge'])
+      mkdirSync(join(home, inside), { recursive: true });
+    mkdirSync(join(home, 'dotfiles', 'config'), { recursive: true });
+    symlinkSync(join('dotfiles', 'config'), join(home, '.config'));
+    writeFileSync(join(home, '.openknowledge', 'config.yml'), '');
+    refused = [
+      [home, 'home-directory'],
+      [join(tmpRoot, 'people'), 'system-directory'],
+      [join(home, '.ssh'), 'settings-folder'],
+      [join(home, 'Library'), 'settings-folder'],
+      [join(home, '.config'), 'settings-folder'],
+      ['/Applications', 'system-directory'],
+    ];
+  });
+
+  test.skipIf(process.platform === 'win32').each(prefixes)(
+    'the pick-time check refuses the same folders under %s, and allows an ordinary one',
+    (prefix) => {
+      const check = (dir: string) =>
+        unsafeFolderLocation(`${prefix}${dir}`, {
+          homeDir: home,
+          isVolumeRoot: () => false,
+          platform: 'darwin',
+        });
+
+      for (const [dir, reason] of refused) expect(check(dir), dir).toBe(reason);
+      expect(check(join(home, 'notes'))).toBeNull();
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'whether a folder is the top of a disk is asked about its real path, never the shortened one',
+    () => {
+      const asked: string[] = [];
+      const onlyOnDataVolume = '/System/Volumes/Data/work/notes';
+      const answer = unsafeFolderLocation(onlyOnDataVolume, {
+        homeDir: home,
+        isVolumeRoot: (dir) => {
+          asked.push(dir);
+          return false;
+        },
+        platform: 'darwin',
+      });
+
+      expect(answer).toBeNull();
+      expect(asked).toEqual([onlyOnDataVolume]);
+    },
+  );
+
+  test.runIf(process.platform === 'darwin')(
+    'on macOS, discoverBrain refuses them too, and keeps an ordinary folder under the name it was given',
+    async () => {
+      const options = { homeDir: home, dirSizeProbe: null };
+      const secondName = (dir: string) => `/System/Volumes/Data${dir}`;
+
+      for (const [dir, reason] of refused)
+        expect(await discoverBrain(secondName(dir), options), dir).toEqual({
+          kind: 'rejected',
+          reason,
+        });
+      const notes = secondName(join(home, 'notes'));
+      expect(await discoverBrain(notes, options)).toEqual({
+        kind: 'fresh',
+        pickedPath: notes,
+        projectDir: notes,
+      });
+    },
+  );
+
+  test.runIf(process.platform === 'darwin')(
+    'on macOS, discoverBrain refuses a settings folder typed in another letter case',
+    async (context) => {
+      const respelled = join(tmpRoot, 'PEOPLE', 'SOMEONE', '.ssh');
+      if (!existsSync(respelled)) context.skip();
+
+      expect(await discoverBrain(respelled, { homeDir: home, dirSizeProbe: null })).toEqual({
+        kind: 'rejected',
+        reason: 'settings-folder',
+      });
     },
   );
 });

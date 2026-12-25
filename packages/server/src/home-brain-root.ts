@@ -42,8 +42,16 @@ const MACOS_DATA_VOLUME = '/System/Volumes/Data';
 
 export { canonicalizeForCompare };
 
+const MACOS_SECOND_NAME = /^(?:\/\.nofollow|\/System\/Volumes\/Data)+(?=\/)/;
+
+export function withoutMacosSecondName(dir: string): string {
+  return dir.replace(MACOS_SECOND_NAME, '');
+}
+
 export function isHomeDir(dir: string, home: string = nodeHomedir()): boolean {
-  return canonicalizeForCompare(resolve(dir)) === canonicalizeForCompare(home);
+  const real = canonicalizeForCompare(resolve(dir));
+  const realHome = canonicalizeForCompare(home);
+  return real === realHome || withoutMacosSecondName(real) === withoutMacosSecondName(realHome);
 }
 
 export function isFilesystemRoot(

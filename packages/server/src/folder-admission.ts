@@ -17,6 +17,7 @@ import {
   isFilesystemRoot,
   isHomeDir,
   isVolumeRoot,
+  withoutMacosSecondName,
 } from './home-brain-root.ts';
 import { getLogger } from './logger.ts';
 
@@ -250,15 +251,12 @@ function unsafeLocationAt(
   const platform = probes.platform ?? process.platform;
   const isRoot = probes.isFilesystemRoot ?? ((dir: string) => isFilesystemRoot(dir));
   const isVolume = probes.isVolumeRoot ?? ((dir: string) => isVolumeRoot(dir));
+  const names = [absolute, real].flatMap((name) => [name, withoutMacosSecondName(name)]);
   if (isHomeDir(real, home)) return 'home-directory';
   if (isRoot(real)) return 'filesystem-root';
-  if (isInsideTrash(absolute, home) || isInsideTrash(real, home)) return 'trash';
-  if (
-    isInsideSettingsFolder(absolute, home, platform) ||
-    isInsideSettingsFolder(real, home, platform)
-  )
-    return 'settings-folder';
-  if (isSystemDirectory(absolute, home) || isSystemDirectory(real, home)) return 'system-directory';
+  if (names.some((name) => isInsideTrash(name, home))) return 'trash';
+  if (names.some((name) => isInsideSettingsFolder(name, home, platform))) return 'settings-folder';
+  if (names.some((name) => isSystemDirectory(name, home))) return 'system-directory';
   if (isVolume(real)) return 'volume-root';
   if (isInsideAppBundle(absolute, platform) || isInsideAppBundle(real, platform)) {
     return 'app-bundle';
@@ -326,7 +324,7 @@ export async function discoverBrain(
     return { kind: 'rejected', reason: 'symlink-escape' };
   }
 
-  const unsafe = unsafeLocationAt(absPicked, realPicked, opts);
+  const unsafe = unsafeLocationAt(absPicked, canonicalizeForCompare(realPicked), opts);
   if (unsafe !== null) {
     return { kind: 'rejected', reason: unsafe };
   }
