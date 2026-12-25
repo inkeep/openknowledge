@@ -3,6 +3,7 @@ import { classifyPublicApiError, publicApiRefusalSentRetryAfter } from './errors
 
 export const ARRIVAL_PAGE_SIZE = 100;
 export const ARRIVAL_PAGES_PER_READ = 10;
+const LATE_COMMIT_WINDOW_MS = 5_000;
 
 export interface ArrivalMark {
   readonly at: number;
@@ -64,35 +65,18 @@ function readablePage<Item extends ArrivalItem>(
   return page.items.map((item) => [item, updatedAtOf(item)]);
 }
 
+function markBeforeFirstRead([newest]: readonly ArrivalItem[]): ArrivalMark {
+  return newest === undefined
+    ? NOTHING_SEEN
+    : { at: updatedAtOf(newest) - LATE_COMMIT_WINDOW_MS, ids: [] };
+}
+
 function markAfter(newestFirst: readonly ArrivalItem[], previous: ArrivalMark): ArrivalMark {
   const [newest] = newestFirst;
   if (newest === undefined) return previous;
-  const at = updatedAtOf(newest);
-  const ids = newestFirst.filter((item) => updatedAtOf(item) === at).map((item) => item.id);
+  const at = Math.max(previous.at, updatedAtOf(newest) - LATE_COMMIT_WINDOW_MS);
+  const ids = newestFirst.filter((item) => updatedAtOf(item) >= at).map((item) => item.id);
   return at === previous.at ? { at, ids: [...new Set([...previous.ids, ...ids])] } : { at, ids };
-}
-
-async function markOfFirstRead<Item extends ArrivalItem>(
-  list: ArrivalPageReader<Item>,
-  first: ArrivalPage<Item>,
-): Promise<ArrivalMark> {
-  const [newest] = first.items;
-  if (newest === undefined) return NOTHING_SEEN;
-  const at = updatedAtOf(newest);
-  const ids: string[] = [];
-  let page = first;
-  for (let read = 1; ; read += 1) {
-    const timed = readablePage(page);
-    const atNewest = timed.filter(([, itemAt]) => itemAt === at);
-    ids.push(...atNewest.map(([item]) => item.id));
-    if (
-      atNewest.length < timed.length ||
-      page.nextCursor === null ||
-      read >= ARRIVAL_PAGES_PER_READ
-    )
-      return { at, ids };
-    page = await list({ unread: true, limit: ARRIVAL_PAGE_SIZE, cursor: page.nextCursor });
-  }
 }
 
 export async function readArrivals<Item extends ArrivalItem>(
@@ -116,21 +100,23 @@ export async function readArrivals<Item extends ArrivalItem>(
       })
     : await list(first);
   if (page.totalCount !== undefined) onUnreadCount?.(page.totalCount);
-  if (previous === undefined)
-    return { mark: await markOfFirstRead(list, page), items: [], overflowed: false };
+  const since = previous ?? markBeforeFirstRead(page.items);
+  const newestSeen = since.at + LATE_COMMIT_WINDOW_MS;
+  const seen = new Set(since.ids);
+  const reached: Item[] = [];
   const arrived: Item[] = [];
   for (let read = 1; ; read += 1) {
     const timed = readablePage(page);
-    const older = timed.findIndex(([, at]) => at < previous.at);
-    const reached = older === -1 ? timed : timed.slice(0, older);
-    for (const [item, at] of reached)
-      if (at !== previous.at || !previous.ids.includes(item.id)) arrived.push(item);
-    if (older !== -1 || page.nextCursor === null || read >= ARRIVAL_PAGES_PER_READ)
-      return {
-        mark: markAfter(arrived, previous),
-        items: arrived,
-        overflowed: arrived.length > ARRIVAL_PAGE_SIZE,
-      };
+    const older = timed.findIndex(([, at]) => at < since.at);
+    for (const [item, at] of older === -1 ? timed : timed.slice(0, older)) {
+      reached.push(item);
+      if (at > newestSeen || !seen.has(item.id)) arrived.push(item);
+    }
+    if (older !== -1 || page.nextCursor === null || read >= ARRIVAL_PAGES_PER_READ) {
+      const mark = markAfter(reached, since);
+      if (previous === undefined) return { mark, items: [], overflowed: false };
+      return { mark, items: arrived, overflowed: arrived.length > ARRIVAL_PAGE_SIZE };
+    }
     page = await list({ unread: true, limit: ARRIVAL_PAGE_SIZE, cursor: page.nextCursor });
   }
 }

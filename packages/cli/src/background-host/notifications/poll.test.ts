@@ -425,8 +425,8 @@ test('a position an older build stored, a cursor of the removed feed, reads as n
     positionsPath(),
     JSON.stringify({ positions: { [cloud.origin]: { [ACCOUNT]: 'at-2' } } }),
   );
-  const newest = notificationOf(ACCOUNT, 2);
-  feed.add(ACCOUNT, notificationOf(ACCOUNT, 1), newest);
+  const [first, newest] = [notificationOf(ACCOUNT, 1), notificationOf(ACCOUNT, 2)];
+  feed.add(ACCOUNT, first, newest);
   await startPoll();
 
   const subscriber = await subscribe();
@@ -439,7 +439,9 @@ test('a position an older build stored, a cursor of the removed feed, reads as n
   expect(subscriber.messages).toEqual([message([], 2), message(arrived, 3)]);
   expect(storedAfterTheFirstRound).toEqual({
     positions: {
-      [cloud.origin]: { [ACCOUNT]: { at: Date.parse(newest.updatedAt), ids: [newest.id] } },
+      [cloud.origin]: {
+        [ACCOUNT]: { at: Date.parse(newest.updatedAt) - 5_000, ids: [newest.id, first.id] },
+      },
     },
   });
 });

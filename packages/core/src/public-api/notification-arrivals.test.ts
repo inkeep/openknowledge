@@ -109,9 +109,49 @@ describe('reading new notifications from the top of the unread list', () => {
     );
     await server.poll();
 
-    server.state.items.push(notification('a', T0), notification('older', T0 - 1));
+    server.state.items.push(notification('a', T0), notification('older', T0 - 60_000));
     expect(await server.poll()).toEqual({ ids: ['a'], overflowed: false });
     expect(await server.poll()).toEqual({ ids: [], overflowed: false });
+  });
+
+  it('a notification saved after a read, with a time just before the newest one seen, still arrives, once, while those seen beside it do not', async () => {
+    const server = unreadServer({ storeMarkAsJson: true });
+    server.state.items.push(notification('first', T0), notification('second', T0 + 2_000));
+    expect((await server.poll()).ids).toEqual([]);
+
+    server.state.items.push(notification('late', T0 + 1_000));
+    expect((await server.poll()).ids).toEqual(['late']);
+    expect((await server.poll()).ids).toEqual([]);
+
+    server.state.items.push(notification('third', T0 + 4_000));
+    expect((await server.poll()).ids).toEqual(['third']);
+    server.state.items.push(notification('later', T0 + 3_000));
+    expect((await server.poll()).ids).toEqual(['later']);
+    expect((await server.poll()).ids).toEqual([]);
+  });
+
+  it('reading the newest notification does not bring back an older one', async () => {
+    const server = unreadServer();
+    server.state.items.push(
+      notification('oldest', T0),
+      notification('middle', T0 + 3_000),
+      notification('newest', T0 + 7_000),
+    );
+    await server.poll();
+
+    server.state.items = server.state.items.filter(({ id }) => id !== 'newest');
+    expect((await server.poll()).ids).toEqual([]);
+    expect((await server.poll()).ids).toEqual([]);
+  });
+
+  it('a reply upgraded to a mention seconds after it was seen arrives again, once', async () => {
+    const server = unreadServer();
+    server.state.items.push(notification('r', T0));
+    await server.poll();
+
+    server.state.items = [notification('r', T0 + 2_000)];
+    expect((await server.poll()).ids).toEqual(['r']);
+    expect((await server.poll()).ids).toEqual([]);
   });
 
   it('a reply upgraded to a mention arrives again under the same id, then not again', async () => {
