@@ -586,6 +586,58 @@ describe('Home composer', () => {
     await expect.element(askBox()).toHaveTextContent('Plan my week');
   });
 
+  test('a migration sent from Resources on a Home with brains ends the offer on empty Homes, and an ordinary chat or a failed send does not', async () => {
+    installDesktopWithMigrationOffer();
+    stopListening();
+    stopListening = subscribeToAgentThreadLaunchRequests((detail) => {
+      launches.push(detail);
+      detail.onSettled?.(launches.length !== 2);
+    });
+    const fromResources = {
+      brains: [localBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301', 'Notes')],
+      arrival: { kind: 'migrate-projects' } as const,
+    };
+    const home = renderThisMacHome(
+      thisMacHomeInputs({
+        brains: fromResources.brains,
+        dismissArrival: () => home.update({ arrival: null }),
+      }),
+    );
+    home.container.style.height = '100vh';
+    const notice = page.getByRole('link', { name: 'Read the upgrade guide' });
+    const send = page.getByRole('button', { name: 'Ask Codex' });
+    await askBox().fill('Plan my week');
+    await send.click();
+    await expect.poll(() => launches).toHaveLength(1);
+    home.update({ brains: [] });
+    await expect.element(notice).toBeVisible();
+
+    home.update(fromResources);
+    await expect.element(askBox()).toHaveTextContent(MIGRATION_PROMPT);
+    await send.click();
+    await expect.element(page.getByText(/Message not sent/)).toBeVisible();
+    home.update({ brains: [], arrival: null });
+    await expect.element(notice).toBeVisible();
+    await expect.element(askBox()).toHaveTextContent(MIGRATION_PROMPT);
+
+    home.update(fromResources);
+    await expect.element(askBox()).toHaveTextContent(MIGRATION_PROMPT);
+    await send.click();
+    await expect.element(page.getByRole('button', { name: 'Choose a brain' })).toBeVisible();
+    expect(launches.map(({ prompt }) => prompt)).toEqual([
+      'Plan my week',
+      MIGRATION_PROMPT,
+      MIGRATION_PROMPT,
+    ]);
+    home.update({ brains: [] });
+
+    await expect
+      .element(page.getByRole('button', { name: 'Choose a brain' }))
+      .not.toBeInTheDocument();
+    await expect.element(askBox()).toHaveTextContent('');
+    expect(notice.query()).toBeNull();
+  });
+
   test('a migration request with no in-app agent waits for an agent to be enabled', async () => {
     installDesktop({ installedCli: 'codex', installedApp: 'cursor' });
     const home = renderThisMacHome(thisMacHomeInputs({ arrival: { kind: 'migrate-projects' } }));

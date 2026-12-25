@@ -215,6 +215,7 @@ function ThisMacHomeWithBrains({
   const pickerFocusLeft = useRef(false);
   useFocusHeadingAfterLeave(page, pickerFocusLeft);
   const greeting = useGreeting(personName ?? '');
+  const earlier = useEarlierVersion();
   const [now] = useState(() => Date.now());
   const [newFileOpen, setNewFileOpen] = useState(false);
   const newFile = useRef<HTMLButtonElement>(null);
@@ -233,6 +234,7 @@ function ThisMacHomeWithBrains({
       )}
       <HomeComposer
         blob={blob}
+        onChatStarted={finishMigration ? earlier.dismiss : undefined}
         finishMigration={finishMigration}
         brains={writable.map(({ brain }) => ({
           id: brain.id,
