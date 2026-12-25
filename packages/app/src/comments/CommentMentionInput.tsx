@@ -291,7 +291,7 @@ export function CommentMentionInput({
           onEscapeRef.current?.();
           return true;
         }
-        if (view.dom.hasAttribute('aria-activedescendant')) return false;
+        if (view.dom.hasAttribute('aria-controls')) return false;
         if (event.key === 'Enter' && !event.shiftKey) {
           const { $from } = view.state.selection;
           for (let depth = $from.depth; depth > 0; depth -= 1) {

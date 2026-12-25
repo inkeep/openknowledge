@@ -3,6 +3,7 @@ import type {
   CommentMentionCandidate,
 } from '@inkeep/openknowledge-core/comments-api';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { Editor } from '@tiptap/core';
 import { act, useState } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -201,7 +202,7 @@ function pasteHtml(field: HTMLElement, html: string, plain: string): void {
 const COPIED_MENTION_HTML =
   '<p>ask <span data-user-id="usr_7km2xp9qa4ls" data-user-mention="">Shelby Woods</span> about it</p>';
 
-async function renderCommentInput() {
+async function renderCommentInput(onSubmit: () => void = () => {}) {
   const drafts: { body: string; mentions: readonly CommentMention[] }[] = [];
   function Harness({ audience }: { audience: 'shared' | 'private' }) {
     const [draft, setDraft] = useState<{ body: string; mentions: readonly CommentMention[] }>({
@@ -216,7 +217,7 @@ async function renderCommentInput() {
           drafts.push(next);
           setDraft(next);
         }}
-        onSubmit={() => {}}
+        onSubmit={onSubmit}
         audience={audience}
         ariaLabel="Comment"
         placeholder="Comment"
@@ -606,8 +607,23 @@ test('plain pastes join the paragraph with every character and space they had, a
   paste('@She');
   expect(field.textContent).toBe('Hello 2 * 3 * 4   @She');
   expect(field.querySelectorAll('p')).toHaveLength(1);
-  expect(field.hasAttribute('aria-activedescendant')).toBe(false);
+  expect(field.hasAttribute('aria-controls')).toBe(false);
   expect(screen.queryByRole('option')).toBeNull();
+});
+
+test('Enter picks a person from the moment one is highlighted, and the closed menu names nobody', async () => {
+  const submit = vi.fn();
+  const { field } = await renderCommentInput(submit);
+  const { editor } = field as unknown as { editor: Editor };
+
+  editor.commands.insertContent('@She');
+  expect(field.hasAttribute('aria-controls')).toBe(true);
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(submit).not.toHaveBeenCalled();
+  expect(field.textContent).toBe('Shelby');
+
+  await new Promise(requestAnimationFrame);
+  expect(field.hasAttribute('aria-activedescendant')).toBe(false);
 });
 
 test('Mod+Enter submits from a list without inserting another item', async () => {

@@ -157,6 +157,7 @@ export function suggestionMenu<Item>({
       let activeKey: string | null = null;
       let latestLookup = 0;
       let listId = '';
+      let naming = 0;
 
       const highlighted = () => found.items.find((item) => itemKey(item) === activeKey) ?? null;
 
@@ -175,13 +176,17 @@ export function suggestionMenu<Item>({
 
       function describeFromEditor() {
         const { dom } = editor.view;
+        cancelAnimationFrame(naming);
         if (activeKey === null) {
           dom.removeAttribute('aria-controls');
           dom.removeAttribute('aria-activedescendant');
           return;
         }
+        const activeOption = suggestionOptionId(listId, activeKey);
         dom.setAttribute('aria-controls', listId);
-        dom.setAttribute('aria-activedescendant', suggestionOptionId(listId, activeKey));
+        naming = requestAnimationFrame(() =>
+          dom.setAttribute('aria-activedescendant', activeOption),
+        );
       }
 
       function highlight(key: string | null) {

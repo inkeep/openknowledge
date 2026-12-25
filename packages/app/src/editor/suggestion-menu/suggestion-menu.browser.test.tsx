@@ -101,6 +101,29 @@ test('items that insert the same thing are offered once, and the arrow keys reac
   await expect.element(page.getByRole('option', { selected: true })).toHaveTextContent('Pear');
 });
 
+test('the field names an item only after the list is drawn, or Safari never reads it', async () => {
+  const { field } = await openField(() => ({ items: [APPLE, PEAR] }));
+  const textbox = field.element();
+  const namedAsItWasDrawn: boolean[] = [];
+  const drawing = new MutationObserver(() => {
+    if (document.querySelector('[role="option"]') === null) return;
+    namedAsItWasDrawn.push(textbox.hasAttribute('aria-activedescendant'));
+    drawing.disconnect();
+  });
+  drawing.observe(document.body, { childList: true, subtree: true });
+  const named = () => {
+    const id = textbox.getAttribute('aria-activedescendant');
+    return id === null ? null : document.getElementById(id)?.textContent;
+  };
+
+  await userEvent.keyboard('!');
+  await expect.poll(named).toBe('Apple');
+  expect(namedAsItWasDrawn).toEqual([false]);
+
+  await userEvent.keyboard('{ArrowDown}');
+  await expect.poll(named).toBe('Pear');
+});
+
 test('Shift+Enter starts a new line and picks nothing; Enter picks', async () => {
   const { field, picked } = await openField(() => ({ items: [APPLE] }));
 

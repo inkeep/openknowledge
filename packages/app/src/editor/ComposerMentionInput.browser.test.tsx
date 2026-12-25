@@ -526,7 +526,7 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  test('Enter does NOT submit while the @-popup holds a selectable item', async () => {
+  test('Enter does NOT submit from the moment the @-popup holds a selectable item', async () => {
     const onSubmit = vi.fn(() => {});
     render(
       <ComposerMentionInput
@@ -539,9 +539,15 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
     const box = screen.getByRole('textbox', { name: 'Ask AI' });
     const editor = getComposerEditor(box);
 
+    const selectable = new Promise((resolve) =>
+      new MutationObserver(resolve).observe(editor.view.dom, {
+        attributeFilter: ['aria-controls'],
+      }),
+    );
+
     editor.commands.insertContent('@foo');
     expect(isSuggestionActive(editor)).toBe(true);
-    await waitForSelectableItem(editor);
+    await selectable;
 
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onSubmit).toHaveBeenCalledTimes(0);

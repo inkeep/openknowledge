@@ -168,7 +168,7 @@ describe('the [[ fallback row in a local single-file window', () => {
       expect(row).toHaveAccessibleName('Insert link to “Packing List”');
       expect(listbox.textContent).not.toContain('.md');
       expect(listbox.textContent).not.toContain('Insert unresolved link');
-      expect(announced(note)).toBe(row.id);
+      await expect.poll(() => announced(note)).toBe(row.id);
 
       if (by === 'Enter') await userEvent.keyboard('{Enter}');
       else await userEvent.click(row);
@@ -207,7 +207,7 @@ describe('the [[ fallback row outside a local single-file window', () => {
       const listbox = await screen.findByRole('listbox');
       const row = within(listbox).getByRole('option');
       expect(row).toHaveAccessibleName('Insert unresolved link "pack" pack.md');
-      expect(announced(note)).toBe(row.id);
+      await expect.poll(() => announced(note)).toBe(row.id);
     },
   );
 

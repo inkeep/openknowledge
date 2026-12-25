@@ -178,7 +178,7 @@ export function ComposerMentionInput({
           return true;
         }
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !view.composing) {
-          if (view.dom.hasAttribute('aria-activedescendant')) return false;
+          if (view.dom.hasAttribute('aria-controls')) return false;
           onSubmitRef.current();
           return true;
         }
