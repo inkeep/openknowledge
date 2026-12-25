@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -160,11 +160,11 @@ async function syncAfterPruning(
   await withFileSync(body);
 }
 
-async function giveInodeOfUnrelatedFile(docId: string): Promise<string> {
+async function giveInodeOfUnrelatedFile(docId: string, content = '# Unrelated\n'): Promise<string> {
   const unrelated = join(state, 'unrelated.md');
   const stored = await recordedFileBirth(docId);
   expect(stored).toEqual(expect.any(String));
-  await writeBornAfter(unrelated, '# Unrelated\n', String(stored));
+  await writeBornAfter(unrelated, content, String(stored));
   await changeAfterBirth(unrelated);
   const reused = await stat(unrelated, { bigint: true });
   expect(stored).not.toBe(String(reused.birthtimeNs));
@@ -363,6 +363,67 @@ test('a page the host just published keeps its file birth time, so a file given 
     );
   });
 });
+
+async function takeInNewPageThatLeavesAsItSettles(
+  sync: LocalFileSync,
+  leave: (path: string) => Promise<void>,
+): Promise<void> {
+  await changeAfterBirth(folder);
+  await sync.reconcile();
+  const inventory = await import('./inventory.ts');
+  const { landedFileIdentity } = inventory;
+  const settling = vi
+    .spyOn(inventory, 'landedFileIdentity')
+    .mockImplementationOnce(async (path, ...sighting) => {
+      await leave(path);
+      return landedFileIdentity(path, ...sighting);
+    });
+  try {
+    await writeFile(join(folder, 'fresh.md'), 'Written outside.\n');
+    await sync.reconcile();
+    expect(existsSync(join(folder, 'fresh.md'))).toBe(false);
+  } finally {
+    settling.mockRestore();
+  }
+}
+
+test('a new file moved just as its page settles keeps that page', async () => {
+  await withFileSync(async (sync, storage) => {
+    await takeInNewPageThatLeavesAsItSettles(sync, (path) =>
+      rename(path, join(folder, 'moved.md')),
+    );
+    const page = storage.docRegistry.lookupForLoad(storedDocumentPath('fresh.md'))?.id;
+    expect(page).toEqual(expect.any(String));
+    await sync.reconcile();
+
+    expect(storage.docRegistry.lookupForLoad(storedDocumentPath('moved.md'))?.id).toBe(page);
+    expect(storage.docRegistry.lookupForLoad(storedDocumentPath('fresh.md'))).toBeUndefined();
+    expect(existsSync(join(folder, 'fresh.md'))).toBe(false);
+  });
+});
+
+test.each([
+  ['the same text', 'Written outside.\n'],
+  ['other text', '# Unrelated\n'],
+])(
+  'a new page whose file is deleted just as it settles is not taken for a file with its inode and %s',
+  async (_, content) => {
+    await withFileSync(async (sync, storage) => {
+      await takeInNewPageThatLeavesAsItSettles(sync, (path) => rm(path));
+      const deleted = storage.docRegistry.lookupForLoad(storedDocumentPath('fresh.md'))?.id;
+      if (deleted === undefined) throw new Error('The new page was not taken in');
+      const unrelated = await giveInodeOfUnrelatedFile(deleted, content);
+      await rename(unrelated, join(folder, 'unrelated.md'));
+      await sync.reconcile();
+
+      expect(storage.docRegistry.lookupForLoad(storedDocumentPath('fresh.md'))).toBeUndefined();
+      const created = storage.docRegistry.lookupForLoad(storedDocumentPath('unrelated.md'))?.id;
+      expect(created).toEqual(expect.any(String));
+      expect(created).not.toBe(deleted);
+      expect(await readFile(join(folder, 'unrelated.md'), 'utf8')).toBe(content);
+    });
+  },
+);
 
 test('a page whose file was already saved with its new text settles with that file and its birth time', async () => {
   await changeAfterBirth(folder);

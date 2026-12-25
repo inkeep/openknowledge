@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { lstatSync, writeFileSync } from 'node:fs';
+import { type BigIntStats, lstatSync, writeFileSync } from 'node:fs';
 import {
   chmod,
   link,
@@ -48,7 +48,7 @@ import {
   publicationArtifactPrefix,
 } from '../../daemon/src/publication-artifact.test-helper.ts';
 import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
-import { changeAfterBirth } from './file-birth.test-helper.ts';
+import { changeAfterBirth, writeBornAfter } from './file-birth.test-helper.ts';
 import { reconcileLocalFile } from './file-intake.ts';
 import { LocalFileSync, type LocalFileSyncOptions } from './file-sync.ts';
 import { LocalBrainImport } from './import.ts';
@@ -3056,6 +3056,16 @@ test.each([
   },
 );
 
+const ntfs = process.platform === 'win32';
+
+function mappingOfLandedFile(landed: BigIntStats | undefined) {
+  return {
+    relPath: 'note.md',
+    fileIdentity: `${landed?.dev}:${landed?.ino}`,
+    ...(ntfs ? {} : { fileBirth: String(landed?.birthtimeNs) }),
+  };
+}
+
 test('a deletion after publication survives interruption after its base settles', async () => {
   const f = await fixture();
   const ticket = await f.edit(earlier);
@@ -3064,30 +3074,29 @@ test('a deletion after publication survives interruption after its base settles'
     BEGIN SELECT RAISE(ABORT, 'absence retirement unavailable'); END`);
   const publish = daemonFsAdapter.publish;
   if (publish === undefined) throw new Error('Missing publication seam');
-  let removed = false;
+  let removed: BigIntStats | undefined;
   await expect(
     f
       .projector({
         ...daemonFsAdapter,
         publish: async (from, to) => {
           await publish(from, to);
-          if (to !== f.target || removed) return;
+          if (to !== f.target || removed !== undefined) return;
           expect(await f.disk()).toBe(earlier);
+          removed = lstatSync(f.target, { bigint: true });
           await unlink(f.target);
-          removed = true;
         },
       })
       .drain(),
   ).rejects.toThrow('absence retirement unavailable');
-  expect(removed).toBe(true);
+  expect(removed).toBeDefined();
   expect(lstatSync(f.target, { throwIfNoEntry: false })).toBeUndefined();
   expect(await LocalProjectionJournal.isSettled(f.db, ticket)).toBe(true);
   await f.storage.transactCanonical((tx) => {
     const custody = CustodyStore.fromTransaction(tx);
     expect(new TextDecoder().decode(custody.readBase(f.key)?.baseBytes)).toBe(earlier);
     expect(custody.readAcknowledgedFile(f.key)).toBeNull();
-    expect(custody.readMapping(f.key)?.relPath).toBe('note.md');
-    expect(custody.readMapping(f.key)?.fileIdentity).toBeUndefined();
+    expect(custody.readMapping(f.key)).toMatchObject(mappingOfLandedFile(removed));
   });
   expect(await f.publication()).toMatchObject({ publicationSucceeded: true, localBytes: null });
   await f.db.query('DROP TRIGGER interrupt_absence_retirement');
@@ -3104,13 +3113,14 @@ test('a deletion after publication survives interruption after its base settles'
   expect(lstatSync(f.target, { throwIfNoEntry: false })).toBeUndefined();
 });
 
-test('a deletion that lands just before its publication settles removes the page instead of restoring it', async () => {
+test('a deletion that lands just before its publication settles removes the page instead of restoring it, and a new file given its number is a new page', async () => {
   const f = await fixture();
+  if (!ntfs) await changeAfterBirth(f.folder);
   const ticket = await f.edit(earlier);
   const publish = daemonFsAdapter.publish;
   if (publish === undefined) throw new Error('Missing publication seam');
   let published = false;
-  let removed = false;
+  let removed: BigIntStats | undefined;
   const projector = f.projector({
     ...daemonFsAdapter,
     publish: async (from, to) => {
@@ -3118,17 +3128,17 @@ test('a deletion that lands just before its publication settles removes the page
       if (to === f.target) published = true;
     },
     unlink: async (path) => {
-      if (published && !removed) {
+      if (published && removed === undefined) {
         expect(await f.disk()).toBe(earlier);
+        removed = lstatSync(f.target, { bigint: true });
         await unlink(f.target);
-        removed = true;
       }
       await unlink(path);
     },
   });
 
   expect(await projector.drain()).toEqual({ settled: 1, conflicts: [] });
-  expect(removed).toBe(true);
+  expect(removed).toBeDefined();
   expect(await LocalProjectionJournal.isSettled(f.db, ticket)).toBe(true);
   expect(await f.publication()).toBeNull();
   expect(lstatSync(f.target, { throwIfNoEntry: false })).toBeUndefined();
@@ -3137,14 +3147,24 @@ test('a deletion that lands just before its publication settles removes the page
     expect(new TextDecoder().decode(custody.readBase(f.key)?.baseBytes)).toBe(earlier);
     expect(custody.readAcknowledgedFile(f.key)).toBeNull();
     expect(custody.readConflicts(f.key)).toEqual([]);
-    expect(custody.readMapping(f.key)?.relPath).toBe('note.md');
-    expect(custody.readMapping(f.key)?.fileIdentity).toBeUndefined();
+    expect(custody.readMapping(f.key)).toMatchObject(mappingOfLandedFile(removed));
   });
+  const other = join(f.folder, 'other.md');
+  await writeBornAfter(other, ntfs ? latest : earlier, String(removed?.birthtimeNs));
+  const successor = lstatSync(other, { bigint: true });
+  await f.db.query('UPDATE doc_mapping SET file_identity = ? WHERE doc_id = ?', [
+    `${successor.dev}:${successor.ino}`,
+    f.key.docId,
+  ]);
+
   expect(await (await f.files(projector)).reconcile()).toMatchObject({
     namespaceChanges: [],
     conflicts: [],
     projection: { conflicts: [] },
   });
+  const created = f.storage.docRegistry.idForPath(storedDocumentPath('other.md'));
+  expect(created).toBeDefined();
+  expect(created).not.toBe(f.key.docId);
   expect(f.storage.docRegistry.idForPath(storedDocumentPath('note.md'))).toBeUndefined();
   expect(lstatSync(f.target, { throwIfNoEntry: false })).toBeUndefined();
 });

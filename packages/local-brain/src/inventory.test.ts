@@ -28,6 +28,7 @@ import {
   InventoryChangedError,
   identifyRoot,
   inventoryImportedDocs,
+  type LandedFileIdentity,
   landedFileIdentity,
   type RootIdentity,
   recordedBirth,
@@ -765,22 +766,53 @@ test('a landed file still at its path keeps its identity and birth time', async 
   });
 });
 
-test.each(['removed', 'replaced', 'moved with its folder'] as const)(
-  'a landed file %s before it settles leaves its page with no file identity',
+async function landedThen(change: 'left' | 'removed' | 'replaced' | 'moved with its folder') {
+  const path = join(folder, 'docs/note.md');
+  await mkdir(join(folder, 'docs'));
+  await writeFile(path, 'published\n');
+  await changeAfterBirth(path);
+  const landed = lstatSync(path, { bigint: true });
+  if (change === 'removed') await rm(path);
+  if (change === 'replaced') {
+    await writeFile(`${path}.save`, 'saved over\n');
+    await rename(`${path}.save`, path);
+  }
+  if (change === 'moved with its folder') await rename(join(folder, 'docs'), join(folder, 'moved'));
+  return {
+    path,
+    seen: {
+      fileIdentity: `${landed.dev}:${landed.ino}`,
+      fileBirth: String(landed.birthtimeNs),
+    },
+  };
+}
+
+test.each(['removed', 'moved with its folder'] as const)(
+  'a landed file %s before it settles keeps its identity together with the birth time it was seen with',
   async (change) => {
-    const path = join(folder, 'docs/note.md');
-    await mkdir(join(folder, 'docs'));
-    await writeFile(path, 'published\n');
-    await changeAfterBirth(path);
-    const landed = lstatSync(path, { bigint: true });
-    if (change === 'removed') await rm(path);
-    if (change === 'replaced') {
-      await writeFile(`${path}.save`, 'saved over\n');
-      await rename(`${path}.save`, path);
-    }
-    if (change === 'moved with its folder')
-      await rename(join(folder, 'docs'), join(folder, 'moved'));
-    expect(await landedFileIdentity(path, `${landed.dev}:${landed.ino}`)).toEqual({
+    const { path, seen } = await landedThen(change);
+    expect(await landedFileIdentity(path, seen.fileIdentity, seen)).toEqual(seen);
+  },
+);
+
+test.each([
+  ['removed with no earlier sight of it', 'removed', () => undefined],
+  [
+    'removed after another file was seen',
+    'removed',
+    () => ({ fileIdentity: '1:7', fileBirth: '10' }),
+  ],
+  ['replaced', 'replaced', (seen: LandedFileIdentity) => seen],
+  [
+    'whose number went to a file born at another time',
+    'left',
+    (seen: LandedFileIdentity) => ({ ...seen, fileBirth: '10' }),
+  ],
+] as const)(
+  'a landed file %s before it settles leaves its page with no file identity',
+  async (_, change, lastSeen) => {
+    const { path, seen } = await landedThen(change);
+    expect(await landedFileIdentity(path, seen.fileIdentity, lastSeen(seen))).toEqual({
       fileIdentity: null,
       fileBirth: null,
     });

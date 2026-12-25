@@ -81,12 +81,14 @@ import {
   type HeldEntryKind,
   type HeldEntryReason,
   type ImportedFile,
+  type LandedFileIdentity,
   LOCAL_DISK_NAME_RULES,
   landedFileIdentity,
   type RootIdentity,
   rootIdentityOf,
   sameRootFolder,
   spelledOnDisk,
+  stagedFileIdentity,
 } from './inventory.ts';
 import { type LocalLinkProjection, projectLocalLinks, retireLocalLinks } from './local-links.ts';
 import { isMissingPathError } from './locator.ts';
@@ -1048,6 +1050,7 @@ export class LocalProjector {
       readonly ticket: ProjectionObligation;
       readonly commitBase: MaterializationCustody['commitBase'];
       readonly beforeCapture?: () => Promise<void>;
+      readonly onStaged: (staged: LandedFileIdentity) => void;
     },
   ): Materializer {
     let publication: PublicationRecord | null = null;
@@ -1106,6 +1109,14 @@ export class LocalProjector {
     return new Materializer({
       boundFolder: this.#folder,
       logger: this.#log,
+      onStaged: () => {
+        if (publication !== null) {
+          const target = resolve(this.#folder, publication.relPath);
+          const stage = publicationArtifactPath(target, publication, 'stage');
+          current?.onStaged(stagedFileIdentity(stage));
+        }
+        return undefined;
+      },
       ensureDirectory: async (path) => {
         await assertMutation(
           publication === null ? [] : [join(this.#folder, publication.relPath)],
@@ -1768,6 +1779,7 @@ export class LocalProjector {
     publication: PublicationRecord,
     materializer: Materializer,
     ticket?: ProjectionObligation,
+    staged?: LandedFileIdentity,
   ): Promise<'settled' | 'conflict' | undefined> {
     if (
       !publication.publicationSucceeded ||
@@ -1789,6 +1801,11 @@ export class LocalProjector {
       );
       return undefined;
     }
+    const landed = await landedFileIdentity(
+      this.#target(publication.relPath),
+      publication.stagedIdentity,
+      staged,
+    );
     const accounted = await this.#transact((tx) => {
       const custody = CustodyStore.fromTransaction(tx);
       if (custody.readPublication(key)?.id !== publication.id)
@@ -1807,7 +1824,7 @@ export class LocalProjector {
         !custody.commitBase(key, publication.seq, publication.incomingBytes) ||
         !custody.commitMapping(key, publication.seq, {
           relPath: publication.relPath,
-          fileIdentity: null,
+          ...landed,
           contentHash: createHash('sha256').update(publication.incomingBytes).digest('hex'),
         }) ||
         !LocalProjectionJournal.settle(tx, ticket, Date.now())
@@ -3141,7 +3158,11 @@ export class LocalProjector {
           'changed-during-publication',
         );
       this.#assertRoot();
-      const landed = await landedFileIdentity(this.#target(ticket.relPath), current.fileIdentity);
+      const landed = await landedFileIdentity(
+        this.#target(ticket.relPath),
+        current.fileIdentity,
+        mapping,
+      );
       await this.#transact((tx) => {
         const custody = CustodyStore.fromTransaction(tx);
         if (custody.readPublication(key) !== null)
@@ -3168,8 +3189,12 @@ export class LocalProjector {
       return 'settled';
     }
 
+    let staged: LandedFileIdentity | undefined;
     const materializer = this.#materializer(key, {
       ticket,
+      onStaged: (file) => {
+        staged = file;
+      },
       beforeCapture: async () => {
         const current = await readPublicationFile(this.#target(ticket.relPath));
         if (this.#gitFence?.unchanged() === false)
@@ -3210,7 +3235,8 @@ export class LocalProjector {
           throw new RecordedProjectionConflict('Rename source changed during publication');
         const landed = await landedFileIdentity(
           this.#target(ticket.relPath),
-          onDisk?.fileIdentity ?? null,
+          onDisk?.fileIdentity ?? file.fileIdentity,
+          staged,
         );
         return this.#transact((tx) => {
           const custody = CustodyStore.fromTransaction(tx);
@@ -3272,7 +3298,13 @@ export class LocalProjector {
           CustodyStore.fromTransaction(tx).readPublication(key),
         );
         if (publication === null) throw new Error('Projection publication ownership changed');
-        const settled = await this.#settlePublishedAbsence(key, publication, materializer, ticket);
+        const settled = await this.#settlePublishedAbsence(
+          key,
+          publication,
+          materializer,
+          ticket,
+          staged,
+        );
         if (settled !== undefined) {
           if (settled === 'settled') await this.#onPublished?.(ticket, snapshot.replicaUpdate);
           return settled;

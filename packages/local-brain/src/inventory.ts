@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type BigIntStats, constants, type Dirent } from 'node:fs';
+import { type BigIntStats, constants, type Dirent, lstatSync, statSync } from 'node:fs';
 import { lstat, open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
@@ -298,9 +298,21 @@ export interface LandedFileIdentity {
 
 const NO_LANDED_FILE: LandedFileIdentity = { fileIdentity: null, fileBirth: null };
 
+const LANDING_KEEPS_BIRTH_TIME = process.platform !== 'win32';
+
+export function stagedFileIdentity(path: string): LandedFileIdentity {
+  const file = lstatSync(path, { bigint: true });
+  const folder = statSync(dirname(path), { bigint: true });
+  return {
+    fileIdentity: `${file.dev}:${file.ino}`,
+    fileBirth: LANDING_KEEPS_BIRTH_TIME ? knownBirth(file, folder) : null,
+  };
+}
+
 export async function landedFileIdentity(
   path: string,
   fileIdentity: string | null,
+  lastSeen?: Partial<LandedFileIdentity> | null,
 ): Promise<LandedFileIdentity> {
   if (fileIdentity === null) return NO_LANDED_FILE;
   try {
@@ -308,13 +320,17 @@ export async function landedFileIdentity(
       lstat(path, { bigint: true }),
       stat(dirname(path), { bigint: true }),
     ]);
-    return `${file.dev}:${file.ino}` === fileIdentity
-      ? { fileIdentity, fileBirth: knownBirth(file, folder) }
+    const fileBirth = knownBirth(file, folder);
+    return `${file.dev}:${file.ino}` === fileIdentity &&
+      (lastSeen?.fileIdentity !== fileIdentity || birthsAgree(lastSeen.fileBirth, fileBirth))
+      ? { fileIdentity, fileBirth }
       : NO_LANDED_FILE;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return NO_LANDED_FILE;
-    throw error;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
+    return lastSeen?.fileIdentity === fileIdentity
+      ? { fileIdentity, fileBirth: lastSeen.fileBirth ?? null }
+      : NO_LANDED_FILE;
   }
 }
 
