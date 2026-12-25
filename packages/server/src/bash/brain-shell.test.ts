@@ -130,6 +130,29 @@ describe('shell commands behave as bash does', () => {
       'one\ntwo\nthree\n',
     ],
     ["awk 'function f(){n++; return n<3} BEGIN{while(f())continue; print n}'", '3\n'],
+    ["awk 'function f(n){if(n>1) return n*f(n-1); return 1} BEGIN{print f(5)}'", '120\n'],
+    [`awk 'function f(){if(NR<4) next} {print $0 f()}' a.md`, 'four\n'],
+    ["awk 'function f(x){y=x+1; return y} BEGIN{exit f(2)}'; echo $?", '3\n'],
+    ["awk '{exit 5} END{exit}' a.md; echo $?", '5\n'],
+    ["awk 'function f(){next} BEGIN{f()}'; echo $?", '2\n'],
+    ["awk 'function f(){next} END{f()}' a.md; echo $?", '2\n'],
+    [
+      `awk 'function f(v,A){v="in"; A[NR]=v; next} BEGIN{v="out"} {f("arg",t)} END{print v, t[1], t[4]}' a.md`,
+      'out in in\n',
+    ],
+    ["awk 'function f(){if(NR==2) next; return NR==1} f(),NR==3{print}' a.md", 'one\ntwo\nthree\n'],
+    [`awk 'function f(){if(NR==1) next; return NR<3} NR==1,f(){printf "%s ",NR}' a.md`, '2 '],
+    ["awk 'function f(A,a,b){A[a]=b; if(a<b) f(A,b,a)} BEGIN{f(v,1,2); print v[1] v[2]}'", '21\n'],
+    [
+      "awk 'function f(n,t){t[n]=n; if(n) f(n-1); return t[0] t[1] t[2]} BEGIN{t[0]=9; print f(2), f(1), t[0], t[1]}'",
+      '2 1 9 \n',
+    ],
+    [
+      `awk 'function f(A,s,k){split(s,A); s=0; for(k in A)s+=A[k]; sub(/1/,k,s); return s} BEGIN{k="out"; print f(q,"4 6"), q[1], q[2], k}'`,
+      '20 4 6 out\n',
+    ],
+    ['awk \'BEGIN{do continue; while(i++<3); print i; print "end"}\'', '4\nend\n'],
+    [`awk '{split("x y",v); for(k in v)continue; for(k in v){print k; nextfile}}' a.md`, '1\n'],
   ])('%s', async (command, stdout) => {
     const result = await run(command);
     expect(result.refusal).toBeUndefined();

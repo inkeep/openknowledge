@@ -1668,8 +1668,8 @@ importers:
         specifier: ^3.3.1
         version: 3.3.1
       just-bash:
-        specifier: file:../../patches/just-bash/just-bash-756abd315d80.tgz
-        version: file:patches/just-bash/just-bash-756abd315d80.tgz(supports-color@7.2.0)
+        specifier: file:../../patches/just-bash/just-bash-fcb7958f0589.tgz
+        version: file:patches/just-bash/just-bash-fcb7958f0589.tgz(supports-color@7.2.0)
       mermaid:
         specifier: ~11.16.1
         version: 11.16.1
@@ -13781,8 +13781,8 @@ packages:
   jszip@3.10.2:
     resolution: {integrity: sha512-3l+rb15IOWtUhU0H5MFqES/T6Kh7abYwjosBey/vD6hDt8zoEffkSC5Ws5SGtgVw3gBx2NEbhTeSW1+kWkpyTQ==}
 
-  just-bash@file:patches/just-bash/just-bash-756abd315d80.tgz:
-    resolution: {integrity: sha512-0PILb/fE3SBNH2JYx+h/FnVglj/dFGPKAr6NBJUFeh6q7ma4spTC2VrK0H57a+AiC0x0mn4k1fla7mSnvj564A==, tarball: file:patches/just-bash/just-bash-756abd315d80.tgz}
+  just-bash@file:patches/just-bash/just-bash-fcb7958f0589.tgz:
+    resolution: {integrity: sha512-6VknpFy9UKT268I7tMNASU9V+mGWWI72koWvWThHQ73OaLAehFhhxymW22Bk1HCJXtRszvP0B3mMP9I8CKNERQ==, tarball: file:patches/just-bash/just-bash-fcb7958f0589.tgz}
     version: 3.6.5
     engines: {node: '>=20.19'}
     hasBin: true
@@ -30255,7 +30255,7 @@ snapshots:
       readable-stream: 2.3.8
       setimmediate: 1.0.5
 
-  just-bash@file:patches/just-bash/just-bash-756abd315d80.tgz(supports-color@7.2.0):
+  just-bash@file:patches/just-bash/just-bash-fcb7958f0589.tgz(supports-color@7.2.0):
     dependencies:
       diff: 8.0.4
       fast-xml-parser: 5.12.1

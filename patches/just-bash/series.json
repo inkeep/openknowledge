@@ -128,6 +128,12 @@
       "source": "this queue; awk ends a continue with the pass of the loop it ran in, so the statements after the loop run, as does a whole function that the loop's condition or update calls",
       "upstreamPr": null,
       "dropWhen": "upstream awk runs the statements after a for, while, do or for-in loop whose last pass ran continue, and a whole function called from the condition or update of a loop after continue"
+    },
+    {
+      "file": "patches/0022-awk-functions-and-jumps.patch",
+      "source": "this queue; awk gives each function call its own parameters and local arrays, leaves a function at any return whose value calls a function, abandons the statement, loop or pattern in which next, nextfile or exit runs, fails at next and nextfile in BEGIN and END, keeps an earlier exit status through an exit without a value, and reads a do body without braces",
+      "upstreamPr": null,
+      "dropWhen": "upstream awk works out every argument before binding a parameter, keeps parameters and local arrays apart from globals and from other calls, passes an array by reference through any number of calls and into split and for-in, leaves a function at a return whose value calls a function, stops a loop at nextfile, abandons the statement or pattern whose expression calls a function that runs next, nextfile or exit, skips the start of an open range and opens a range before testing its end, fails at next or nextfile in BEGIN or END, exits with the value of exit f(x), keeps the status when END runs exit without a value, and parses do stmt; while (cond)"
     }
   ]
 }

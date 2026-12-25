@@ -1,0 +1,799 @@
+diff --git a/packages/just-bash/src/commands/awk/awk.function-scope.test.ts b/packages/just-bash/src/commands/awk/awk.function-scope.test.ts
+new file mode 100644
+index 000000000..3e3a35aed
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/awk.function-scope.test.ts
+@@ -0,0 +1,73 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++describe("awk function scope", () => {
++  it.each([
++    [
++      "work out every argument before binding a parameter",
++      "function g(a, b) { if (b == 0) return a; return g(b, a % b) }",
++      "print g(48, 18)",
++      "6",
++    ],
++    [
++      "let an argument change a global named like a parameter",
++      "function s() { x = 2; return 1 } function f(x) { return x }",
++      "x = 1; print f(s()), x",
++      "1 2",
++    ],
++    [
++      "hide a parameter from the functions it calls",
++      "function s() { x = x 2 } function f(x) { s(); return x }",
++      "x = 1; print f(5), x",
++      "5 12",
++    ],
++    [
++      "keep an array through mutual recursion",
++      "function f(A, n) { A[n] = n; if (n < 4) g(n + 1, A) } function g(n, B) { B[n] = n; if (n < 4) f(B, n + 1) }",
++      "f(Q, 1); print Q[1], Q[2], Q[3], Q[4]",
++      "1 2 3 4",
++    ],
++    [
++      "swap two arrays",
++      "function f(A, B, n) { if (n) return f(B, A, n - 1); return A[1] B[1] }",
++      'P[1] = "p"; Q[1] = "q"; print f(P, Q, 0), f(P, Q, 1)',
++      "pq qp",
++    ],
++    [
++      "split into, loop over and substitute in a parameter",
++      "function f(A, s, k) { split(s, A); s = 0; for (k in A) s += A[k]; sub(/1/, k, s); return s }",
++      'k = "global"; print f(Q, "4 6"), Q[1], Q[2], k',
++      "20 4 6 global",
++    ],
++    [
++      "start each call with empty local arrays",
++      "function f(n, t) { t[n] = n; if (n) f(n - 1); return t[0] t[1] t[2] }",
++      "t[0] = 9; print f(2), f(1), t[0], t[1]",
++      "2 1 9 ",
++    ],
++    [
++      "pass a local array on",
++      "function f(t) { g(t, 2); return t[0] t[1] t[2] } function g(a, n) { a[n] = n; if (n) g(a, n - 1) }",
++      "print f(), f()",
++      "012 012",
++    ],
++  ])("should %s", async (_what, functions, body, output) => {
++    const result = await new Bash().exec(
++      `awk '${functions} BEGIN { ${body} }'`,
++    );
++    expect(result.stderr).toBe("");
++    expect(result.stdout).toBe(`${output}\n`);
++    expect(result.exitCode).toBe(0);
++  });
++
++  it.each([
++    "next",
++    "nextfile",
++  ])("should undo the parameters bound before %s runs in a later argument", async (jump) => {
++    const env = new Bash({ files: { "/a": "1\n2\n" } });
++    const result = await env.exec(
++      `awk 'function g() { a = a "+"; ${jump} } function h(a, b) { return a b } BEGIN { a = "outer" } { h("temporary", g()) } END { print a }' /a`,
++    );
++    expect(result.stdout).toBe(jump === "next" ? "outer++\n" : "outer+\n");
++  });
++});
+diff --git a/packages/just-bash/src/commands/awk/awk.jumps.test.ts b/packages/just-bash/src/commands/awk/awk.jumps.test.ts
+new file mode 100644
+index 000000000..d48ea30d5
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/awk.jumps.test.ts
+@@ -0,0 +1,142 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++async function expectRun(
++  command: string,
++  stdout: string,
++  exitCode = 0,
++): Promise<void> {
++  const env = new Bash({
++    files: { "/a": "a1 x\na2 y\na3 z\n", "/b": "b1 p\nb2 q\n" },
++  });
++  const result = await env.exec(command);
++  expect(result.stderr).toBe("");
++  expect(result.stdout).toBe(stdout);
++  expect(result.exitCode).toBe(exitCode);
++}
++
++describe("awk return of a function call", () => {
++  it("should leave a recursive function at the return", async () => {
++    await expectRun(
++      `awk 'function f(n) { if (n > 1) return n * f(n - 1); return 1 } BEGIN { print f(5) }'`,
++      "120\n",
++    );
++  });
++
++  it("should leave the loop around the return", async () => {
++    await expectRun(
++      `awk 'function g(x) { return x + 1 } function f(i) { for (i = 1; i < 4; i++) if (i == 2) return g(i); return "end" } BEGIN { print f() }'`,
++      "3\n",
++    );
++  });
++});
++
++describe("awk nextfile in a loop", () => {
++  it.each([
++    ["for", "for (i = 0; i < 3; i++) { printf i; nextfile }"],
++    ["while", "i = 0; while (i < 3) { printf i++; nextfile }"],
++    ["do-while", "i = 0; do { printf i++; nextfile } while (i < 3)"],
++    ["for-in", 'split("0 0", v, " "); for (k in v) { printf v[k]; nextfile }'],
++  ])("should stop a %s loop and the rest of the file", async (_form, loop) => {
++    await expectRun(
++      `awk '{ ${loop}; print "no" } END { print "end" }' /a /b`,
++      "00end\n",
++    );
++  });
++});
++
++describe("awk exit, next and nextfile in a function", () => {
++  it.each([
++    ["a print argument", 'print "no" g()'],
++    ["an assignment", "x = g()"],
++    ["a redirection target", 'print "no" > g()'],
++    ["another call's argument", "h(g())"],
++    ["the operand after it", "x = g() h(1)"],
++    ["a built-in's argument", "gsub(/kept/, g(), x)"],
++    ["a condition", 'if (!g()) print "no"'],
++    ["a loop condition", 'while (!g()) print "no"'],
++  ])("should abandon the statement when called in %s", async (_place, stmt) => {
++    for (const [jump, exitCode] of [
++      ["exit 4", 4],
++      ["next", 0],
++      ["nextfile", 0],
++    ] as const) {
++      await expectRun(
++        `awk 'function g() { ${jump} } function h(v) { x = "no"; return v } BEGIN { x = "kept" } { ${stmt}; print "no" } END { print x; print "end" }' /a /b`,
++        "kept\nend\n",
++        exitCode,
++      );
++    }
++  });
++
++  it("should skip the action of a pattern that calls it", async () => {
++    await expectRun(
++      `awk 'function g() { if (NR < 5) next } !g() { print } { print "rest" }' /a /b`,
++      "b2 q\nrest\n",
++    );
++  });
++
++  it.each([
++    ["skip the start of an open range", "s(), NR == 3", 2, "1 2 3 "],
++    ["open a range before testing its end", "NR == 1, s()", 1, "2 "],
++  ])("should %s", async (_what, range, record, records) => {
++    await expectRun(
++      `awk 'function s() { if (NR == ${record}) next; return NR < 3 } ${range} { printf "%s ", NR }' /a /b`,
++      records,
++    );
++  });
++
++  it.each([
++    ["next", "BEGIN"],
++    ["next", "END"],
++    ["nextfile", "BEGIN"],
++    ["nextfile", "END"],
++  ])("should stop with an error at %s in %s", async (jump, phase) => {
++    const env = new Bash({ files: { "/a": "a1\n" } });
++    for (const statement of [jump, "g()"]) {
++      const result = await env.exec(
++        `awk 'function g() { ${jump} } ${phase} { print "first"; ${statement} } ${phase} { print "no" }' /a`,
++      );
++      expect(result.stdout).toBe("first\n");
++      expect(result.stderr).toBe(`awk: ${jump} used in BEGIN or END\n`);
++      expect(result.exitCode).toBe(2);
++    }
++  });
++
++  it("should give the caller's variables and arrays back", async () => {
++    await expectRun(
++      `awk 'function g(v, a) { v = "local"; a[NR] = v; next } BEGIN { v = "outer"; a["k"] = "own" } { g("arg", t) } END { print v, a["k"], t[1], t[5] }' /a /b`,
++      "outer own local local\n",
++    );
++  });
++
++  it("should give back the recursion depth", async () => {
++    await expectRun(
++      `seq 300 | awk 'function g() { next } { g() } END { print NR }'`,
++      "300\n",
++    );
++  });
++});
++
++describe("awk exit status", () => {
++  it("should be the value of a function with several statements", async () => {
++    await expectRun(
++      `awk 'function g(x) { y = x + 1; return y } BEGIN { exit g(2) }'`,
++      "",
++      3,
++    );
++  });
++
++  it.each([
++    ["BEGIN", `awk 'BEGIN { exit 5 } END { print "end"; exit }'`],
++    ["a rule", `awk '{ exit 5 } END { print "end"; exit }' /a`],
++  ])("should keep the status of %s after a bare exit in END", async (_from, command) => {
++    await expectRun(command, "end\n", 5);
++  });
++});
++
++describe("awk do-while without braces", () => {
++  it("should run a body that ends in a semicolon", async () => {
++    await expectRun(`awk 'BEGIN { do i++; while (i < 3); print i }'`, "3\n");
++  });
++});
+diff --git a/packages/just-bash/src/commands/awk/builtins.ts b/packages/just-bash/src/commands/awk/builtins.ts
+index 88b483048..fce83402f 100644
+--- a/packages/just-bash/src/commands/awk/builtins.ts
++++ b/packages/just-bash/src/commands/awk/builtins.ts
+@@ -17,6 +17,11 @@ import {
+   splitFields,
+ } from "./interpreter/fields.js";
+ import type { AwkValue } from "./interpreter/types.js";
++import {
++  getVariable,
++  resolveArrayName,
++  setVariable,
++} from "./interpreter/variables.js";
+ 
+ /**
+  * Interface for evaluating expressions (passed from interpreter)
+@@ -139,7 +144,7 @@ function getTargetValue(targetName: string, ctx: AwkRuntimeContext): string {
+     const idx = Number(targetName.slice(1)) - 1;
+     return ctx.fields[idx] || "";
+   }
+-  return toAwkString(ctx.vars[targetName] ?? "");
++  return toAwkString(getVariable(ctx, targetName));
+ }
+ 
+ /**
+@@ -161,7 +166,7 @@ function applyTargetValue(
+     ctx.NF = ctx.fields.length;
+     rebuildLine(ctx);
+   } else {
+-    ctx.vars[targetName] = newValue;
++    setVariable(ctx, targetName, newValue);
+   }
+ }
+ 
+@@ -219,7 +224,7 @@ async function awkSplit(
+   if (arrayExpr.type !== "variable") {
+     return 0;
+   }
+-  const arrayName = arrayExpr.name;
++  const arrayName = resolveArrayName(ctx, arrayExpr.name);
+ 
+   let sep: string | UserRegex = ctx.FS;
+   if (args.length >= 3) {
+diff --git a/packages/just-bash/src/commands/awk/interpreter/context.ts b/packages/just-bash/src/commands/awk/interpreter/context.ts
+index 8114da4ac..bcd128706 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/context.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/context.ts
+@@ -36,7 +36,8 @@ export interface AwkRuntimeContext {
+   // User variables and arrays
+   vars: Record<string, AwkValue>;
+   arrays: Record<string, Record<string, AwkValue>>;
+-  // Array aliases for function parameter passing (parameter name → original name)
++  // Parameters of the running function: their values, and the arrays they name
++  locals: Map<string, AwkValue>;
+   arrayAliases: Map<string, string>;
+ 
+   // ARGC/ARGV for command line arguments
+@@ -70,7 +71,6 @@ export interface AwkRuntimeContext {
+   // Control flow
+   exitCode: number;
+   shouldExit: boolean;
+-  shouldNext: boolean;
+   shouldNextFile: boolean;
+   loopBreak: boolean;
+   loopContinue: boolean;
+@@ -156,6 +156,7 @@ export function createRuntimeContext(
+     // when user-controlled keys like "__proto__" or "constructor" are used
+     vars: Object.create(null) as Record<string, AwkValue>,
+     arrays: Object.create(null) as Record<string, Record<string, AwkValue>>,
++    locals: new Map(),
+     arrayAliases: new Map(),
+ 
+     ARGC: 0,
+@@ -178,7 +179,6 @@ export function createRuntimeContext(
+ 
+     exitCode: 0,
+     shouldExit: false,
+-    shouldNext: false,
+     shouldNextFile: false,
+     loopBreak: false,
+     loopContinue: false,
+diff --git a/packages/just-bash/src/commands/awk/interpreter/expressions.ts b/packages/just-bash/src/commands/awk/interpreter/expressions.ts
+index 54ad5b43e..718656457 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/expressions.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/expressions.ts
+@@ -32,9 +32,11 @@ import {
+ } from "./type-coercion.js";
+ import type { AwkValue } from "./types.js";
+ import {
++  deleteArray,
+   getArrayElement,
+   getVariable,
+   hasArrayElement,
++  resolveArrayName,
+   setArrayElement,
+   setVariable,
+ } from "./variables.js";
+@@ -430,70 +432,60 @@ async function callUserFunction(
+     );
+   }
+ 
+-  // Save only parameter variables (they are local in AWK)
+-  // Use null-prototype to prevent prototype pollution via user-controlled param names
+-  const savedParams: Record<string, AwkValue | undefined> = Object.create(null);
+-  for (const param of func.params) {
+-    savedParams[param] = ctx.vars[param];
+-  }
++  const callerLocals = ctx.locals;
++  const callerAliases = ctx.arrayAliases;
++  // The space keeps a call's own arrays apart from every name in the program
++  const callPrefix = `${ctx.currentRecursionDepth} `;
+ 
+-  // Track array aliases we create (to clean up later)
+-  const createdAliases: string[] = [];
+-
+-  // Set up parameters
+-  for (let i = 0; i < func.params.length; i++) {
+-    const param = func.params[i];
+-    if (i < args.length) {
+-      const arg = args[i];
+-      // If argument is a simple variable, set up an array alias
+-      // This allows arrays to be passed by reference
+-      if (arg.type === "variable") {
+-        ctx.arrayAliases.set(param, arg.name);
+-        createdAliases.push(param);
+-      }
+-      const value = await withDefenseContext(
+-        ctx,
+-        "user function argument evaluation",
+-        () => evalExpr(ctx, arg),
++  try {
++    // Set up parameters
++    const locals = new Map<string, AwkValue>();
++    const arrayAliases = new Map<string, string>();
++    for (let i = 0; i < func.params.length; i++) {
++      const param = func.params[i];
++      const arg: AwkExpr | undefined = args[i];
++      locals.set(
++        param,
++        arg
++          ? await withDefenseContext(
++              ctx,
++              "user function argument evaluation",
++              () => evalExpr(ctx, arg),
++            )
++          : "",
++      );
++      // A plain variable may name an array, which is passed by reference
++      arrayAliases.set(
++        param,
++        arg?.type === "variable"
++          ? resolveArrayName(ctx, arg.name)
++          : callPrefix + param,
+       );
+-      ctx.vars[param] = value;
+-    } else {
+-      ctx.vars[param] = "";
+     }
+-  }
+-
+-  // Execute function body
+-  ctx.hasReturn = false;
+-  ctx.returnValue = undefined;
+-
+-  const blockExecutor = executeBlockFn;
+-  if (blockExecutor) {
+-    await withDefenseContext(ctx, "user function body execution", () =>
+-      blockExecutor(ctx, func.body.statements),
+-    );
+-  }
++    ctx.locals = locals;
++    ctx.arrayAliases = arrayAliases;
+ 
+-  const result = ctx.returnValue ?? "";
++    // Execute function body
++    ctx.hasReturn = false;
++    ctx.returnValue = undefined;
+ 
+-  // Restore only parameter variables
+-  for (const param of func.params) {
+-    if (savedParams[param] !== undefined) {
+-      ctx.vars[param] = savedParams[param];
+-    } else {
+-      delete ctx.vars[param];
++    const blockExecutor = executeBlockFn;
++    if (blockExecutor) {
++      await withDefenseContext(ctx, "user function body execution", () =>
++        blockExecutor(ctx, func.body.statements),
++      );
+     }
+-  }
+ 
+-  // Clean up array aliases we created
+-  for (const alias of createdAliases) {
+-    ctx.arrayAliases.delete(alias);
+-  }
+-
+-  ctx.hasReturn = false;
+-  ctx.returnValue = undefined;
+-  ctx.currentRecursionDepth--;
++    return ctx.returnValue ?? "";
++  } finally {
++    ctx.locals = callerLocals;
++    ctx.arrayAliases = callerAliases;
++    for (const param of func.params) deleteArray(ctx, callPrefix + param);
+ 
+-  return result;
++    ctx.hasReturn = false;
++    ctx.returnValue = undefined;
++    ctx.currentRecursionDepth--;
++  }
+ }
+ 
+ async function evalAssignment(
+diff --git a/packages/just-bash/src/commands/awk/interpreter/interpreter.ts b/packages/just-bash/src/commands/awk/interpreter/interpreter.ts
+index 611a4fb49..6282121d3 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/interpreter.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/interpreter.ts
+@@ -13,7 +13,7 @@ import type { AwkPattern, AwkProgram, AwkRule } from "../ast.js";
+ import type { AwkRuntimeContext } from "./context.js";
+ import { evalExpr } from "./expressions.js";
+ import { setCurrentLine } from "./fields.js";
+-import { executeBlock } from "./statements.js";
++import { AwkJump, executeBlock } from "./statements.js";
+ import { isTruthy, matchRegex } from "./type-coercion.js";
+ 
+ export class AwkInterpreter {
+@@ -66,13 +66,16 @@ export class AwkInterpreter {
+     this.assertDefenseContext("BEGIN execution entry");
+     if (!this.program) return;
+ 
+-    for (const rule of this.program.rules) {
+-      if (rule.pattern?.type === "begin") {
+-        await this.withDefenseContext("BEGIN block execution", () =>
+-          executeBlock(this.ctx, rule.action.statements),
+-        );
+-        if (this.ctx.shouldExit) break;
++    try {
++      for (const rule of this.program.rules) {
++        if (rule.pattern?.type === "begin") {
++          await this.withDefenseContext("BEGIN block execution", () =>
++            executeBlock(this.ctx, rule.action.statements),
++          );
++        }
+       }
++    } catch (e) {
++      if (!(e instanceof AwkJump && this.ctx.shouldExit)) throw e;
+     }
+   }
+ 
+@@ -95,28 +98,28 @@ export class AwkInterpreter {
+     setCurrentLine(this.ctx, line);
+     this.ctx.NR++;
+     this.ctx.FNR++;
+-    this.ctx.shouldNext = false;
+ 
+-    for (let i = 0; i < this.program.rules.length; i++) {
+-      if (this.ctx.shouldExit || this.ctx.shouldNext || this.ctx.shouldNextFile)
+-        break;
++    try {
++      for (let i = 0; i < this.program.rules.length; i++) {
++        const rule = this.program.rules[i];
+ 
+-      const rule = this.program.rules[i];
+-
+-      // Skip BEGIN/END rules
+-      if (rule.pattern?.type === "begin" || rule.pattern?.type === "end") {
+-        continue;
+-      }
++        // Skip BEGIN/END rules
++        if (rule.pattern?.type === "begin" || rule.pattern?.type === "end") {
++          continue;
++        }
+ 
+-      if (
+-        await this.withDefenseContext("rule match", () =>
+-          this.matchesRule(rule, i),
+-        )
+-      ) {
+-        await this.withDefenseContext("rule block execution", () =>
+-          executeBlock(this.ctx, rule.action.statements),
+-        );
++        if (
++          await this.withDefenseContext("rule match", () =>
++            this.matchesRule(rule, i),
++          )
++        ) {
++          await this.withDefenseContext("rule block execution", () =>
++            executeBlock(this.ctx, rule.action.statements),
++          );
++        }
+       }
++    } catch (e) {
++      if (!(e instanceof AwkJump)) throw e;
+     }
+   }
+ 
+@@ -133,16 +136,17 @@ export class AwkInterpreter {
+ 
+     this.ctx.inEndBlock = true;
+     this.ctx.shouldExit = false;
+-    this.ctx.shouldNext = false;
+-    this.ctx.shouldNextFile = false;
+ 
+-    for (const rule of this.program.rules) {
+-      if (rule.pattern?.type === "end") {
+-        await this.withDefenseContext("END block execution", () =>
+-          executeBlock(this.ctx, rule.action.statements),
+-        );
+-        if (this.ctx.shouldExit) break; // exit from END block stops further END blocks
++    try {
++      for (const rule of this.program.rules) {
++        if (rule.pattern?.type === "end") {
++          await this.withDefenseContext("END block execution", () =>
++            executeBlock(this.ctx, rule.action.statements),
++          );
++        }
+       }
++    } catch (e) {
++      if (!(e instanceof AwkJump && this.ctx.shouldExit)) throw e;
+     }
+ 
+     this.ctx.inEndBlock = false;
+@@ -198,32 +202,20 @@ export class AwkInterpreter {
+         );
+ 
+       case "range": {
+-        const startMatches = await this.withDefenseContext(
+-          "range start pattern",
+-          () => this.matchPattern(pattern.start),
+-        );
++        if (!this.rangeStates[ruleIndex]) {
++          const startMatches = await this.withDefenseContext(
++            "range start pattern",
++            () => this.matchPattern(pattern.start),
++          );
++          if (!startMatches) return false;
++          this.rangeStates[ruleIndex] = true;
++        }
+         const endMatches = await this.withDefenseContext(
+           "range end pattern",
+           () => this.matchPattern(pattern.end),
+         );
+-
+-        if (!this.rangeStates[ruleIndex]) {
+-          if (startMatches) {
+-            this.rangeStates[ruleIndex] = true;
+-            // Check if end also matches (single line range)
+-            if (endMatches) {
+-              this.rangeStates[ruleIndex] = false;
+-            }
+-            return true;
+-          }
+-          return false;
+-        } else {
+-          // In range
+-          if (endMatches) {
+-            this.rangeStates[ruleIndex] = false;
+-          }
+-          return true;
+-        }
++        if (endMatches) this.rangeStates[ruleIndex] = false;
++        return true;
+       }
+ 
+       default:
+diff --git a/packages/just-bash/src/commands/awk/interpreter/statements.ts b/packages/just-bash/src/commands/awk/interpreter/statements.ts
+index aa4bd307e..0d7a56f01 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/statements.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/statements.ts
+@@ -15,11 +15,25 @@ import { formatPrintf } from "../builtins.js";
+ import type { AwkRuntimeContext } from "./context.js";
+ import { evalExpr, setBlockExecutor } from "./expressions.js";
+ import { isTruthy, toAwkString, toNumber } from "./type-coercion.js";
+-import { deleteArray, deleteArrayElement } from "./variables.js";
++import {
++  deleteArray,
++  deleteArrayElement,
++  resolveArrayName,
++  setVariable,
++} from "./variables.js";
+ 
+ // Register the block executor with expressions module (for user function calls)
+ setBlockExecutor(executeBlock);
+ 
++/**
++ * Thrown by next, nextfile and exit to leave the rules being run. It passes
++ * through any statement, loop or function call on the way. The message is for
++ * a next or nextfile in BEGIN or END, which have no record to leave.
++ */
++export class AwkJump extends Error {
++  readonly name = "AwkJump";
++}
++
+ /**
+  * Check if AWK output buffer has exceeded the maximum size.
+  * Throws ExecutionLimitError if the limit is set and exceeded.
+@@ -68,14 +82,7 @@ export async function executeBlock(
+  * Check if execution should break out of current block.
+  */
+ function shouldBreakExecution(ctx: AwkRuntimeContext): boolean {
+-  return (
+-    ctx.shouldExit ||
+-    ctx.shouldNext ||
+-    ctx.shouldNextFile ||
+-    ctx.loopBreak ||
+-    ctx.loopContinue ||
+-    ctx.hasReturn
+-  );
++  return ctx.loopBreak || ctx.loopContinue || ctx.hasReturn;
+ }
+ 
+ /**
+@@ -149,31 +156,27 @@ async function executeStmt(
+       break;
+ 
+     case "next":
+-      ctx.shouldNext = true;
+-      break;
++      throw new AwkJump("next used in BEGIN or END");
+ 
+     case "nextfile":
+       ctx.shouldNextFile = true;
+-      break;
++      throw new AwkJump("nextfile used in BEGIN or END");
+ 
+     case "exit":
+-      ctx.shouldExit = true;
+-      {
++      if (stmt.code) {
+         const codeExpr = stmt.code;
+-        ctx.exitCode = codeExpr
+-          ? Math.floor(
+-              toNumber(
+-                await withDefenseContext(ctx, "exit code expression", () =>
+-                  evalExpr(ctx, codeExpr),
+-                ),
+-              ),
+-            )
+-          : 0;
++        ctx.exitCode = Math.floor(
++          toNumber(
++            await withDefenseContext(ctx, "exit code expression", () =>
++              evalExpr(ctx, codeExpr),
++            ),
++          ),
++        );
+       }
+-      break;
++      ctx.shouldExit = true;
++      throw new AwkJump();
+ 
+     case "return":
+-      ctx.hasReturn = true;
+       {
+         const returnExpr = stmt.value;
+         ctx.returnValue = returnExpr
+@@ -182,6 +185,7 @@ async function executeStmt(
+             )
+           : "";
+       }
++      ctx.hasReturn = true;
+       break;
+ 
+     case "delete":
+@@ -403,7 +407,7 @@ async function executeWhile(
+       ctx.loopBreak = false;
+       break;
+     }
+-    if (ctx.shouldExit || ctx.shouldNext || ctx.hasReturn) {
++    if (ctx.hasReturn) {
+       break;
+     }
+   }
+@@ -438,7 +442,7 @@ async function executeDoWhile(
+       ctx.loopBreak = false;
+       break;
+     }
+-    if (ctx.shouldExit || ctx.shouldNext || ctx.hasReturn) {
++    if (ctx.hasReturn) {
+       break;
+     }
+   } while (
+@@ -501,7 +505,7 @@ async function executeFor(
+       ctx.loopBreak = false;
+       break;
+     }
+-    if (ctx.shouldExit || ctx.shouldNext || ctx.hasReturn) {
++    if (ctx.hasReturn) {
+       break;
+     }
+ 
+@@ -521,11 +525,11 @@ async function executeForIn(
+   stmt: { variable: string; array: string; body: AwkStmt },
+ ): Promise<void> {
+   assertAwkDefenseContext(ctx, "for-in execution");
+-  const array = ctx.arrays[stmt.array];
++  const array = ctx.arrays[resolveArrayName(ctx, stmt.array)];
+   if (!array) return;
+ 
+   for (const key of Object.keys(array)) {
+-    ctx.vars[stmt.variable] = key;
++    setVariable(ctx, stmt.variable, key);
+ 
+     await withDefenseContext(ctx, "for-in body execution", () =>
+       executeStmt(ctx, stmt.body),
+@@ -536,7 +540,7 @@ async function executeForIn(
+       ctx.loopBreak = false;
+       break;
+     }
+-    if (ctx.shouldExit || ctx.shouldNext || ctx.hasReturn) {
++    if (ctx.hasReturn) {
+       break;
+     }
+   }
+diff --git a/packages/just-bash/src/commands/awk/interpreter/variables.ts b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+index aa7deb976..df4964a01 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/variables.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+@@ -41,7 +41,7 @@ export function getVariable(ctx: AwkRuntimeContext, name: string): AwkValue {
+       return ctx.ARGC;
+   }
+ 
+-  return ctx.vars[name] ?? "";
++  return ctx.locals.get(name) ?? ctx.vars[name] ?? "";
+ }
+ 
+ /**
+@@ -103,23 +103,18 @@ export function setVariable(
+       return;
+   }
+ 
+-  ctx.vars[name] = value;
++  if (ctx.locals.has(name)) ctx.locals.set(name, value);
++  else ctx.vars[name] = value;
+ }
+ 
+ /**
+  * Resolve array name through aliases (for function parameter passing).
+  */
+-function resolveArrayName(ctx: AwkRuntimeContext, array: string): string {
+-  // Follow alias chain to get the real array name
+-  let resolved = array;
+-  const seen = new Set<string>();
+-  let alias = ctx.arrayAliases.get(resolved);
+-  while (alias !== undefined && !seen.has(resolved)) {
+-    seen.add(resolved);
+-    resolved = alias;
+-    alias = ctx.arrayAliases.get(resolved);
+-  }
+-  return resolved;
++export function resolveArrayName(
++  ctx: AwkRuntimeContext,
++  array: string,
++): string {
++  return ctx.arrayAliases.get(array) ?? array;
+ }
+ 
+ /**
+diff --git a/packages/just-bash/src/commands/awk/parser2.ts b/packages/just-bash/src/commands/awk/parser2.ts
+index 7c9453c8c..66e831cfa 100644
+--- a/packages/just-bash/src/commands/awk/parser2.ts
++++ b/packages/just-bash/src/commands/awk/parser2.ts
+@@ -492,7 +492,7 @@ export class AwkParser {
+     this.expect(TokenType.DO);
+     this.skipNewlines();
+     const body = this.parseStatement();
+-    this.skipNewlines();
++    this.skipTerminators();
+     this.expect(TokenType.WHILE);
+     this.expect(TokenType.LPAREN);
+     const condition = this.parseExpression();
