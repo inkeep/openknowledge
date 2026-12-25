@@ -4,22 +4,38 @@ import { isCodexLegacyWarningUpdate } from '@inkeep/openknowledge-core/acp/codex
 import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
 
 const EVENT_TEXT_CAP = 16_000;
+// WARN: keep at least TERMINAL_RENDER_CHAR_CAP (packages/app/src/lib/acp/terminal-text.ts), the part of a command's output that its card shows.
+const EVENT_OUTPUT_CAP = 64_000;
 
 function truncateEventText(text: string): string {
   if (text.length <= EVENT_TEXT_CAP) return text;
   return `${text.slice(0, EVENT_TEXT_CAP)}\n… [truncated ${text.length - EVENT_TEXT_CAP} chars]`;
 }
 
-export function boundSessionUpdateForLog(update: SessionUpdate): SessionUpdate {
-  const u = update as { sessionUpdate?: string; content?: unknown };
-  if (
-    (u.sessionUpdate !== 'tool_call' && u.sessionUpdate !== 'tool_call_update') ||
-    !Array.isArray(u.content)
-  ) {
-    return update;
+function boundOutput(value: unknown): unknown {
+  if (typeof value === 'string') {
+    if (value.length <= EVENT_OUTPUT_CAP) return value;
+    return `… [truncated ${value.length - EVENT_OUTPUT_CAP} chars]\n${value.slice(-EVENT_OUTPUT_CAP)}`;
   }
-  let changed = false;
-  const content = u.content.map((block) => {
+  if (typeof value !== 'object' || value === null) return value;
+  const entries = Object.entries(value);
+  const bounded = entries.map(([key, inner]) => [key, boundOutput(inner)] as const);
+  if (bounded.every(([, inner], index) => inner === entries[index]?.[1])) return value;
+  return Array.isArray(value) ? bounded.map(([, inner]) => inner) : Object.fromEntries(bounded);
+}
+
+export function boundSessionUpdateForLog(update: SessionUpdate): SessionUpdate {
+  const u = update as {
+    sessionUpdate?: string;
+    content?: unknown;
+    rawOutput?: unknown;
+    _meta?: unknown;
+  };
+  if (u.sessionUpdate !== 'tool_call' && u.sessionUpdate !== 'tool_call_update') return update;
+  const rawOutput = boundOutput(u.rawOutput);
+  const _meta = boundOutput(u._meta);
+  let changed = rawOutput !== u.rawOutput || _meta !== u._meta;
+  const boundBlock = (block: unknown): unknown => {
     const b = block as Record<string, unknown>;
     if (b.type === 'diff') {
       const oldText = typeof b.oldText === 'string' ? truncateEventText(b.oldText) : b.oldText;
@@ -42,9 +58,10 @@ export function boundSessionUpdateForLog(update: SessionUpdate): SessionUpdate {
       return block;
     }
     return block;
-  });
+  };
+  const content = Array.isArray(u.content) ? u.content.map(boundBlock) : u.content;
   if (!changed) return update;
-  return { ...update, content } as SessionUpdate;
+  return { ...update, content, rawOutput, _meta } as SessionUpdate;
 }
 
 const COALESCIBLE_CHUNK_KINDS = new Set([

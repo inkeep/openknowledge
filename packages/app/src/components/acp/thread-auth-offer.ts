@@ -14,6 +14,7 @@ export type ThreadAuthOfferWithoutSignIn =
       readonly headline: string;
       readonly actionLabel: string;
       readonly guidance?: string;
+      readonly terminalMethods?: readonly ThreadAuthMethod[];
     }
   | { readonly kind: 'none'; readonly headline: string; readonly actionLabel: null };
 
@@ -79,13 +80,14 @@ function threadAuthNewChatOffer(agentName: string): ThreadAuthOfferWithoutSignIn
 
 function threadAuthTerminalOffer(
   agentName: string,
-  method?: ThreadAuthMethod,
+  terminalMethods?: readonly ThreadAuthMethod[],
 ): ThreadAuthOfferWithoutSignIn {
   return {
     kind: 'terminal-sign-in',
     headline: t`${agentName} needs you to sign in.`,
     actionLabel: t`Open terminal to sign in`,
-    ...(method?.incompleteClaudeRuntime
+    terminalMethods,
+    ...(terminalMethods?.[0]?.incompleteClaudeRuntime
       ? {
           guidance: t`If the terminal can't find Claude, the Claude adapter installation is incomplete.`,
         }
@@ -167,8 +169,8 @@ export function threadAuthOffer({
   }
   if (terminalCli != null) return threadAuthTerminalOffer(agentName);
   if (terminalAvailable && terminalCli === null) {
-    const method = terminalAuthMethods(authMethods)[0];
-    if (method !== undefined) return threadAuthTerminalOffer(agentName, method);
+    const terminalMethods = terminalAuthMethods(authMethods);
+    if (terminalMethods.length > 0) return threadAuthTerminalOffer(agentName, terminalMethods);
   }
   if (manualAuthMethods(authMethods).length > 0) {
     return { kind: 'none', headline: t`${agentName} needs you to sign in.`, actionLabel: null };

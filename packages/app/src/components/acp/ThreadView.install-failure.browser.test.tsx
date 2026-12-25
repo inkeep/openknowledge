@@ -263,7 +263,7 @@ test.each([
   [
     'other terminal method',
     [{ ...terminalMethod, id: 'other-login', name: 'Other login' }, incompleteMethod],
-    'Open terminal to sign in',
+    'Other login',
   ],
 ] as const)('Claude sign-in guidance is absent for %s', async (_scenario, methods, action) => {
   const notice = await receiveAuthRequired(mountClaude('spawning'), methods, 1);

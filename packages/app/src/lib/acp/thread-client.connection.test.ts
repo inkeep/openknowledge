@@ -91,13 +91,16 @@ function latestSocket(): FakeSocket {
   return socket;
 }
 
-function connectedClient(capabilities?: {
-  sendAcknowledgements?: true;
-  maxFrameBytes?: number;
-  submissionScope?: string;
-  repeatRefusedAfterDelete?: true;
-  earlyStart?: true;
-}) {
+function connectedClient(
+  capabilities?: {
+    sendAcknowledgements?: true;
+    maxFrameBytes?: number;
+    submissionScope?: string;
+    repeatRefusedAfterDelete?: true;
+    earlyStart?: true;
+  },
+  threads: ThreadInfo[] = [info],
+) {
   vi.stubGlobal('WebSocket', FakeSocket);
   const client = newClient();
   client.setUrl('ws://project-a/collab/thread');
@@ -105,7 +108,7 @@ function connectedClient(capabilities?: {
   socket.open();
   socket.receive({
     op: 'threads',
-    threads: [info],
+    threads,
     attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, ...capabilities },
   });
   return { client, socket };
@@ -132,6 +135,73 @@ test('a resumed replacement chat keeps running when its brain goes into the back
   expect(socket.sent).not.toContainEqual({ op: 'close', threadId: info.threadId });
   expect(socket.readyState).toBe(FakeSocket.OPEN);
   expect(client.getThread(info.threadId)?.info).toEqual(live);
+});
+
+describe('a chat closed in another window', () => {
+  const events = Array.from({ length: 8 }, (_, seq) => ({
+    kind: 'user_message' as const,
+    content: `message ${seq}`,
+    ts: seq + 1,
+  }));
+  const { threadId } = info;
+  const closed: ThreadInfo = { ...info, archived: true, status: 'exited', lastSeq: 7 };
+  const eventsFrom = (fromSeq: number, end?: number): ThreadServerFrame => ({
+    op: 'events',
+    threadId,
+    fromSeq,
+    events: events.slice(fromSeq, end),
+  });
+  const answerSubscribe = (socket: FakeSocket, sinceSeq: number, thread: ThreadInfo): void => {
+    expect(socket.sent.at(-1)).toEqual({ op: 'subscribe', threadId, sinceSeq });
+    socket.receive({ op: 'subscribed', threadId, fromSeq: sinceSeq, info: thread });
+    socket.receive(eventsFrom(sinceSeq));
+  };
+
+  test('while this one was disconnected opens with its whole history', async () => {
+    const { client, socket } = connectedClient();
+    socket.receive(eventsFrom(0, 6));
+
+    vi.useFakeTimers();
+    socket.drop();
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS);
+    const back = latestSocket();
+    back.open();
+    back.receive({ op: 'threads', threads: [closed] });
+    answerSubscribe(back, 6, closed);
+
+    client.openArchivedThread(threadId);
+    answerSubscribe(back, 0, closed);
+    expect(client.getThread(threadId)?.events).toEqual(events);
+  });
+
+  test.each([
+    { from: 'its list', listed: [info] },
+    { from: 'starting it', listed: [] },
+  ])(
+    'and resumed there shows its whole history in a window that had it from $from',
+    async ({ listed }) => {
+      const { client, socket } = connectedClient(undefined, listed);
+      if (listed.length === 0) {
+        const created = client.createThread({ agent: { source: 'custom', id: 'echo' } });
+        await flush();
+        const request = socket.sent.find((frame) => frame.op === 'create') ?? expect.unreachable();
+        socket.receive({ op: 'created', reqId: request.reqId, info });
+        await created;
+      }
+      socket.receive({ op: 'subscribed', threadId, fromSeq: 0, info });
+      socket.receive(eventsFrom(0, 6));
+      socket.receive({ op: 'info', info: closed });
+      socket.sent.length = 0;
+
+      const resumed: ThreadInfo = { ...info, status: 'running', lastSeq: 7 };
+      socket.receive({ op: 'info', info: resumed });
+      socket.receive(eventsFrom(6, 7));
+      socket.receive(eventsFrom(7));
+      expect(socket.sent).toHaveLength(1);
+      answerSubscribe(socket, 0, resumed);
+      expect(client.getThread(threadId)?.events).toEqual(events);
+    },
+  );
 });
 
 test('deleting a saved chat during host replacement keeps its history and unsent message', () => {

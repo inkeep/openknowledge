@@ -57,11 +57,37 @@ describe('boundSessionUpdateForLog', () => {
     expect(bounded.content[0].content.text.length).toBeLessThan(17_000);
   });
 
+  test('oversized output outside the content keeps its end, and what is within the cap stays', () => {
+    const output = `${'x'.repeat(1_000_000)}${'y'.repeat(63_991)}last line`;
+    const update = {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 't1',
+      rawOutput: {
+        formatted_output: output,
+        exit_code: 0,
+        result: { content: [{ type: 'text', text: output }] },
+      },
+      _meta: { terminal_output: { data: output, terminal_id: 't1' } },
+    } as unknown as SessionUpdate;
+    const kept = `… [truncated 1000000 chars]\n${'y'.repeat(63_991)}last line`;
+    expect(boundSessionUpdateForLog(update)).toEqual({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 't1',
+      rawOutput: {
+        formatted_output: kept,
+        exit_code: 0,
+        result: { content: [{ type: 'text', text: kept }] },
+      },
+      _meta: { terminal_output: { data: kept, terminal_id: 't1' } },
+    });
+  });
+
   test('within-cap updates pass through by reference (no allocation)', () => {
     const update = {
       sessionUpdate: 'tool_call_update',
       toolCallId: 't1',
       content: [{ type: 'diff', path: 'a.md', oldText: 'small', newText: 'tiny' }],
+      rawOutput: { content: [{ type: 'text', text: 'small' }], error: null },
     } as unknown as SessionUpdate;
     expect(boundSessionUpdateForLog(update)).toBe(update);
   });

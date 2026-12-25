@@ -764,3 +764,39 @@ test('reopening a long running turn whose latest instruction is a steer lands on
 
   expectInsideTranscript(userMessageNamed('Only the tidy notes'), 'The steer on reopening');
 });
+
+test('text selected a little upward and then far down keeps the message it started in', async () => {
+  liveThread(
+    Array.from({ length: 60 }, (_, turn) => {
+      const ts = NOW + turn * 120_000;
+      return finishedTurn(
+        `Question ${turn}`,
+        [reply(`a-${turn}`, `First ${turn}`, ts), reply(`b-${turn}`, `Second ${turn}`, ts)],
+        ts,
+      );
+    }).flat(),
+  );
+  const question = await screen.findByText('Question 20');
+  const start = screen.getByText('First 20');
+  await wheelAndSettle(-600, transcript);
+  start.scrollIntoView({ block: 'center' });
+  await settle(() => start);
+
+  const viewport = transcript().getBoundingClientRect();
+  const { left, top, height } = start.getBoundingClientRect();
+  const above = question.getBoundingClientRect();
+  onTestFinished(() => commands.mouse(['up']));
+  await commands.mouse([
+    { to: { x: left + 10, y: top + height / 2 } },
+    'down',
+    { to: { x: above.left + 10, y: above.top + above.height / 2 } },
+    { to: { x: left + 1, y: viewport.bottom - 5 } },
+  ]);
+  await wheelAndSettle(5 * viewport.height, () => start);
+  await commands.mouse([{ to: { x: left + 2, y: viewport.bottom - 5 } }, 'up']);
+
+  expect(offsetInTranscript(start).bottom).toBeLessThan(-3 * viewport.height);
+  const selected = window.getSelection()?.toString();
+  expect(selected).toContain('Question 21');
+  expect(selected).toMatch(/^\w*t 20\n/);
+});

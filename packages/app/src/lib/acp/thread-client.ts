@@ -2163,8 +2163,11 @@ export class AgentThreadClient {
       case 'subscribed': {
         this.unansweredSubscribes.delete(frame.threadId);
         this.upsertInfo(frame.info);
-        if (frame.info.archived === true) this.archivedReplayOnSocket.add(frame.threadId);
         const state = this.threads.get(frame.threadId);
+        if (frame.info.archived === true) {
+          if (state !== undefined && frame.fromSeq > state.lastSeq + 1) return;
+          this.archivedReplayOnSocket.add(frame.threadId);
+        } else this.subscribedOnSocket.add(frame.threadId);
         if (state !== undefined) {
           this.threads.set(frame.threadId, { ...state, replayThroughSeq: frame.info.lastSeq });
           this.bump();
@@ -2258,6 +2261,7 @@ export class AgentThreadClient {
     if (state.info.archived === true && state.replayThroughSeq === Number.POSITIVE_INFINITY) {
       return;
     }
+    if (state.lastSeq === -1 && fromSeq > 0 && this.unansweredSubscribes.has(threadId)) return;
     const skip = Math.max(state.lastSeq + 1 - fromSeq, 0);
     if (skip >= events.length) return;
     const fresh = skip === 0 ? events : events.slice(skip);
@@ -2330,6 +2334,12 @@ export class AgentThreadClient {
       });
     } else {
       this.threads.set(info.threadId, { ...existing, info });
+      if (
+        existing.info.archived === true &&
+        info.archived !== true &&
+        this.hostOmitsHistoryOf(info.threadId)
+      )
+        this.send({ op: 'subscribe', threadId: info.threadId, sinceSeq: existing.lastSeq + 1 });
     }
     if (batchedCommands === undefined) this.bump();
   }

@@ -4835,6 +4835,74 @@ describe('ThreadView auth-required dead ends', () => {
     }
   });
 
+  test('each of several terminal sign-ins has its own button, which opens that one', async () => {
+    const launches: unknown[] = [];
+    const onLaunch = (event: Event) => launches.push((event as CustomEvent).detail);
+    window.addEventListener('openknowledge:terminal-launch', onLaunch);
+    Object.assign(window, {
+      okDesktop: {
+        config: { ptyAvailable: true, capabilities: { localFs: true } },
+        terminal: { cliInstalledMap: () => Promise.resolve({}) },
+      },
+    });
+    const terminalMethod = (id: string, name: string) => ({
+      id,
+      name,
+      kind: 'terminal',
+      terminalLaunchAvailable: true as const,
+    });
+    const longName = 'Company account with single sign-on through your identity provider';
+    try {
+      model = makeModel({
+        turnActive: false,
+        items: [
+          authNotice({
+            authMethods: [
+              terminalMethod('personal', 'Personal plan'),
+              terminalMethod('company', longName),
+              { id: 'key', name: 'API key', kind: 'env_var' },
+            ],
+          }),
+        ],
+      });
+      render(
+        <ThreadView
+          info={makeInfo({
+            archived: false,
+            status: 'auth_required',
+            agent: { id: 'auggie', name: 'Auggie', source: 'custom' },
+          })}
+        />,
+      );
+
+      const surface = authSurface();
+      const second = await within(surface).findByRole('button', { name: longName });
+      expect(within(surface).getByRole('button', { name: 'Personal plan' })).toBeTruthy();
+      expect(second.scrollWidth).toBeLessThanOrEqual(second.clientWidth);
+      expect(
+        within(surface)
+          .getAllByTestId('agent-thread-auth-manual')
+          .map((item) => item.textContent),
+      ).toEqual(['API key']);
+
+      await userEvent.click(second);
+      await waitFor(() =>
+        expect(launches).toEqual([
+          {
+            kind: 'command',
+            label: longName,
+            command: FIXTURE_TERMINAL_LAUNCH,
+            signInThreadId: 'thread-1',
+          },
+        ]),
+      );
+      expect(terminalAuthLaunch.mock.calls).toEqual([['thread-1', 'company']]);
+    } finally {
+      window.removeEventListener('openknowledge:terminal-launch', onLaunch);
+      Reflect.deleteProperty(window, 'okDesktop');
+    }
+  });
+
   test('a sign-in launch the server refuses becomes a toast, never a terminal', async () => {
     renderWithI18n(<BaseToaster />);
     const launches: unknown[] = [];

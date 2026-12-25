@@ -561,6 +561,37 @@ describe('buildThreadRenderModel', () => {
     expect(call.diffs).toEqual([{ path: 'b.md', oldText: null, newText: 'z' }]);
   });
 
+  test('an update that sends text replaces the earlier text, and one without text keeps it', () => {
+    const text = (value: string) => ({ type: 'content', content: { type: 'text', text: value } });
+    const contentAfter = (...updates: unknown[][]): string[] => {
+      const items = buildThreadRenderModel(
+        [[text('prompt')], ...updates].map((content, index) =>
+          ev({
+            kind: 'session_update',
+            ts: index + 1,
+            update: {
+              sessionUpdate: index === 0 ? 'tool_call' : 'tool_call_update',
+              toolCallId: 'c1',
+              content,
+            } as never,
+          }),
+        ),
+        null,
+      ).items;
+      return items.flatMap((item) => (item.kind === 'tool_call' ? item.content : []));
+    };
+
+    expect(contentAfter([text('a')], [text('a b')])).toEqual(['a b']);
+    expect(contentAfter([text('a'), text('b')])).toEqual(['a', 'b']);
+    expect(
+      contentAfter(
+        [text('a')],
+        [{ type: 'terminal', terminalId: 't1' }],
+        [{ type: 'diff', path: 'a.md', oldText: 'x', newText: 'y' }],
+      ),
+    ).toEqual(['a']);
+  });
+
   test('a later title for a failed call renames that call and keeps its error output', () => {
     const failure = [
       { type: 'content', content: { type: 'text', text: 'tag: no such collection' } },

@@ -1083,9 +1083,7 @@ export class ThreadRenderModelBuilder {
         if (existing.kind !== 'tool_call') break;
         const call: RenderedToolCall = {
           ...existing,
-          diffs: hasDiffBlock(update.content) ? [] : [...existing.diffs],
           terminalIds: [...existing.terminalIds],
-          content: [...existing.content],
           printed: printedOutput(existing.printed, update),
         };
         if (update.status) call.status = update.status;
@@ -1227,18 +1225,14 @@ function isDiffBlock(b: Record<string, unknown>): b is Record<string, unknown> &
   return b.type === 'diff' && typeof b.path === 'string' && typeof b.newText === 'string';
 }
 
-function hasDiffBlock(content: unknown): boolean {
-  return (
-    Array.isArray(content) && content.some((block) => isDiffBlock(block as Record<string, unknown>))
-  );
-}
-
 function mergeToolContent(call: RenderedToolCall, content: unknown): void {
   if (!Array.isArray(content)) return;
+  const diffs: RenderedToolCall['diffs'] = [];
+  const texts: string[] = [];
   for (const block of content) {
     const b = block as Record<string, unknown>;
     if (isDiffBlock(b)) {
-      call.diffs.push({
+      diffs.push({
         path: b.path,
         oldText: typeof b.oldText === 'string' ? b.oldText : null,
         newText: b.newText,
@@ -1247,10 +1241,12 @@ function mergeToolContent(call: RenderedToolCall, content: unknown): void {
       if (!call.terminalIds.includes(b.terminalId)) call.terminalIds.push(b.terminalId);
     } else if (b.type === 'content') {
       const text = textFromContent(b.content);
-      if (text !== null) call.content.push(text);
+      if (text !== null) texts.push(text);
     } else {
       const text = textFromContent(b);
-      if (text !== null) call.content.push(text);
+      if (text !== null) texts.push(text);
     }
   }
+  if (diffs.length > 0) call.diffs = diffs;
+  if (texts.length > 0) call.content = texts;
 }

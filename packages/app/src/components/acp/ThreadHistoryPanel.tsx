@@ -426,7 +426,7 @@ function ThreadHistoryRow({
                   variant="ghost"
                   size="icon-xs"
                   aria-label={t`Rename ${thread.title}`}
-                  className="rounded-sm bg-transparent text-[var(--thread-row-muted-foreground)] shadow-none hover:bg-transparent hover:text-[var(--thread-row-foreground)]"
+                  className="rounded-sm bg-transparent text-[var(--thread-row-muted-foreground)] shadow-none hover:bg-transparent dark:hover:bg-transparent hover:text-[var(--thread-row-foreground)]"
                   onClick={() => {
                     cancelRenameRef.current = false;
                     setDraftTitle(thread.title);
@@ -455,7 +455,7 @@ function ThreadHistoryRow({
                 className={cn(
                   deleteBlocked
                     ? 'pointer-events-none cursor-not-allowed bg-transparent text-muted-foreground/35 shadow-none hover:bg-transparent hover:text-muted-foreground/35 active:translate-y-0'
-                    : 'rounded-sm bg-transparent text-[var(--thread-row-muted-foreground)] shadow-none hover:bg-transparent hover:text-[var(--thread-row-destructive-foreground)]',
+                    : 'rounded-sm bg-transparent text-[var(--thread-row-muted-foreground)] shadow-none hover:bg-transparent dark:hover:bg-transparent hover:text-[var(--thread-row-destructive-foreground)]',
                 )}
                 onClick={() => {
                   if (deleteBlocked) return;
