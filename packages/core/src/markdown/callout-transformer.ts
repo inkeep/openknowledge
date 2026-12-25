@@ -1,7 +1,10 @@
-import type { Blockquote, Paragraph, Root } from 'mdast';
+import type { Blockquote, Paragraph, Root, Text } from 'mdast';
 import type { MdxJsxAttribute, MdxJsxFlowElement } from 'mdast-util-mdx';
 import type { VFile } from 'vfile';
+import { encodeBackslashEscapes } from './backslash-escape-guard.ts';
 import { visitMdast } from './mdast-visit.ts';
+import { sliceTextWithProvenance } from './promoter-position.ts';
+import { stripMarkdownBackslashEscapes } from './source-literal.ts';
 
 type CalloutType =
   | 'note'
@@ -190,6 +193,16 @@ function isPluginTitleParagraph(paragraph: unknown): paragraph is Paragraph {
   return typeof klass === 'string' && klass.includes(`${CALLOUT_CLASS_PREFIX}-title`);
 }
 
+function textBelowOpener(text: Text, source: string): Text {
+  const written = source.slice(text.position?.start.offset, text.position?.end.offset);
+  const lineEnd = /(?<![ \t])[ \t]*(\r\n?|\n)/.exec(written);
+  if (lineEnd === null) return text;
+  const opener = encodeBackslashEscapes(written.slice(0, lineEnd.index));
+  const cut = stripMarkdownBackslashEscapes(opener) + lineEnd[1];
+  const uncut: Text = { ...text, value: cut + text.value };
+  return sliceTextWithProvenance(source, uncut, cut.length, uncut.value.length);
+}
+
 export function calloutTransformerPlugin() {
   return (tree: Root, file: VFile) => {
     const source = typeof file.value === 'string' ? file.value : '';
@@ -222,6 +235,11 @@ export function calloutTransformerPlugin() {
         sourceAuthoredToken.toLowerCase() !== resolvedType ? sourceAuthoredToken : null;
 
       if (!isPluginTitleParagraph(node.children[0])) return;
+
+      const [, body] = node.children;
+      if (body?.type === 'paragraph' && body.children[0]?.type === 'text') {
+        body.children[0] = textBelowOpener(body.children[0], source);
+      }
 
       const element = buildCalloutElement(
         node,

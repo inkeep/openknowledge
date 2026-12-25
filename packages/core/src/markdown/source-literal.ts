@@ -32,6 +32,6 @@ export function splitSourceLiteral(
   ]);
 }
 
-function stripMarkdownBackslashEscapes(s: string): string {
+export function stripMarkdownBackslashEscapes(s: string): string {
   return s.replace(/\\([!-/:-@[-`{-~])/g, '$1');
 }

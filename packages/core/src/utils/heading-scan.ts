@@ -7,6 +7,7 @@ import { VFileMessage } from 'vfile-message';
 import { stripFrontmatter } from '../extensions/frontmatter.ts';
 import { protectParserSource } from '../markdown/parser-reservations.ts';
 import { remarkMdxAgnostic } from '../markdown/remark-mdx-agnostic.ts';
+import { isProseAfterAmount } from '../markdown/single-dollar-math-promoter.ts';
 import { INLINE_TAG_VALUE_PATTERN_SOURCE } from '../markdown/tag-promotion.ts';
 import { remarkUserMention } from '../markdown/user-mention-micromark.ts';
 import { CONTROL_PLANE_PRINCIPAL_ID_SOURCE } from '../principal-id.ts';
@@ -31,6 +32,7 @@ const HEADING_MARKUP_RE = new RegExp(
     .join('|'),
   'gu',
 );
+const AMOUNT_BEFORE_DOLLAR_RE = /(?<!(?<!\\)\$)\$(?=(\d[^$]*[^\s$])\$(?!\d))/g;
 const mentionProcessor = unified().use(remarkParse).use(remarkUserMention);
 const editorSyntax = unified()
   .use(remarkParse)
@@ -59,7 +61,12 @@ export function resolveHeadingMentions(
 }
 
 export function pageAnchorText(headingMarkdown: string): string {
-  return headingMarkdown.replace(
+  const withProseDollarsApart = headingMarkdown.replace(
+    AMOUNT_BEFORE_DOLLAR_RE,
+    (dollar, body: string) =>
+      isProseAfterAmount(body) || /`.*`/.test(body) ? ` ${dollar} ` : dollar,
+  );
+  return withProseDollarsApart.replace(
     HEADING_MARKUP_RE,
     (
       _match,

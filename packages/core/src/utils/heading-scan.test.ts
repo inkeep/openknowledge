@@ -53,6 +53,17 @@ describe('scanHeadingLine', () => {
     });
   });
 
+  test('takes words between two dollar signs into the slug, and leaves a formula out', () => {
+    expect(scanHeadingLine('# Paper $12. Each roll 18$', counts())?.slug).toBe(
+      'paper-12-each-roll-18',
+    );
+    expect(scanHeadingLine('# Mass $E = mc^2$ here', counts())?.slug).toBe('mass-here');
+    expect(scanHeadingLine('# Costs $5 for each user ($x$ users)', counts())?.slug).toBe(
+      'costs-5-for-each-user-users',
+    );
+    expect(scanHeadingLine('# Rolls $$12 each roll 18$$ now', counts())?.slug).toBe('rolls-now');
+  });
+
   test('keeps a heading that shows no text of its own', () => {
     expect(scanHeadingLine('## [[people/ada]]', counts())?.slug).toBe('people-ada');
     expect(scanHeadingLine('## ![Logo](logo.png)', counts())?.slug).toBe('logo-logo-png');

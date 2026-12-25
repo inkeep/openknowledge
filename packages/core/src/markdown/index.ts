@@ -130,6 +130,7 @@ export { splitDocumentHeadBom } from './doc-edge-blank-runs.ts';
 export { parseMarkdownReferences } from './parse-markdown-references.ts';
 export { rawSourceDoc } from './parse-with-fallback.ts';
 export { parseMarkdownToMdast } from './pipeline.ts';
+export { isProseAfterAmount } from './single-dollar-math-promoter.ts';
 export type { ParserContextLayers };
 export { parseWithFallback };
 

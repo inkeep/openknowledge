@@ -1,3 +1,4 @@
+import { isProseAfterAmount } from '@inkeep/openknowledge-core/markdown';
 import { Extension, InputRule } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
 import { dispatchAsOwnUndoStep } from './undo-isolation';
@@ -68,6 +69,7 @@ function makeInputRule(editor: { view: EditorView }, re: RegExp, delimiter: Matc
     handler: ({ state, range, match }) => {
       const parsed = tryMatch(match[0], re, delimiter);
       if (!parsed) return null;
+      if (delimiter === '$' && isProseAfterAmount(parsed.formula)) return null;
       if (!state.schema.nodes[MATH_INLINE]) return null;
 
       const from = range.from;

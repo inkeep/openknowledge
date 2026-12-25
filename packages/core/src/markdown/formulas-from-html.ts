@@ -24,7 +24,7 @@ function lettersOf(node: ElementContent): string {
 }
 
 const BLOCK_PARENTS: ReadonlySet<string> = new Set(['root', 'blockquote', 'listItem']);
-const READ_AS_MARKDOWN = /(?<![A-Za-z0-9])_|[*~`<>&[\]@#%]|==|:\/\/|www\./;
+const READ_AS_MARKDOWN = /(?<![A-Za-z0-9])_|[*~`<>&[\]@#%]|==|:\/\/|www\.|\\[!-/:-@[-`{-~]/;
 
 export function settleFormulas(tree: Root): void {
   visit(tree, (node, index, parent) => {

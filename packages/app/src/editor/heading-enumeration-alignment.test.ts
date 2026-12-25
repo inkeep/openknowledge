@@ -165,6 +165,16 @@ describe('a listed slug is the id the editor gives that heading', () => {
       'read-beta-coming-soon',
     ],
     ['two prices', 'From $5 to $6', 'from-5-to-6'],
+    ['a sentence between two prices', 'Paper$12. Each roll 18$', 'paper-12-each-roll-18'],
+    ['the same in inline code', '`Price$12 per roll 18$`', 'price-12-per-roll-18'],
+    ['inline code between two prices', 'Paper $12 a `roll` or 18$', 'paper-12-a-roll-or-18'],
+    [
+      'the same after another price',
+      'Budget $8 today, $12. Each roll 18$ total',
+      'budget-8-today-12-each-roll-18-total',
+    ],
+    ['words in double dollars', 'Rolls $$12 each roll 18$$ now', 'rolls-now'],
+    ['a price behind a written dollar', 'Pay \\$$12 each roll 18$ now', 'pay-12-each-roll-18-now'],
   ])('%s', (_name, heading, slug) => {
     const markdown = `## ${heading}\n\n## ${heading}\n\n[plan]: ./plan.md\n\n[^1]: A note.\n`;
     const doc = schema.nodeFromJSON(getSharedMarkdownManager().parseWithFallback(markdown));

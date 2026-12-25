@@ -23,6 +23,7 @@ import {
 import { writeQuote } from './quote-markers.ts';
 import { TO_MARKDOWN_EXT } from './remark-mdx-agnostic.ts';
 import { memoizedRootHandler } from './serialize-block-memo.ts';
+import { fitsSingleDollars } from './single-dollar-math-promoter.ts';
 import { isValidSourceLiteralRaw } from './source-literal.ts';
 import { TYPED_WS_REF_PUA } from './typed-ws-ref-sentinel.ts';
 import { isInlineWhitespaceNumericCharRef } from './whitespace-char-ref.ts';
@@ -1488,10 +1489,8 @@ function serializeInlineMath(
   const captured = node.data?.sourceDelimiter;
   let size = typeof captured === 'string' && /^\$+$/.test(captured) ? captured.length : 2;
   const isInCell = state.stack.includes('tableCell');
-  const hasBarAndBrace = isInCell && value.includes('|') && value.includes('{');
-  if (size === 1 && (hasBarAndBrace || !singleDollarMathReparses(value, info))) {
-    size = 2;
-  }
+  const hasDoubleBarInCell = isInCell && /(?<!\\)(?:\\\\)*\\\|/.test(value);
+  if (size === 1 && (hasDoubleBarInCell || !singleDollarMathReparses(value, info))) size = 2;
   if (isInCell) {
     value = value.replace(/(?<!\\)((?:\\\\)*)\|/g, size === 1 ? '$1\\|' : '$1\\vert ');
   }
@@ -1545,10 +1544,7 @@ function serializeDelete(
 }
 
 function singleDollarMathReparses(value: string, info: Info): boolean {
-  if (value.length === 0) return false;
-  if (!/^\S/.test(value) || !/\S$/.test(value)) return false;
-  if (/[$\r\n]/.test(value)) return false;
-  if (value.endsWith('\\') || /\\[!-/:-@[-`{-~]/.test(value)) return false;
+  if (!fitsSingleDollars(value)) return false;
   if (/^\d/.test(info.after)) return false;
   if (info.before.endsWith('\\')) return false;
   return true;

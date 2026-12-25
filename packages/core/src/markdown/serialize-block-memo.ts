@@ -27,6 +27,7 @@ interface SerializeBlockMemoKey {
   readonly processor: object;
   readonly nodeHandlers: object | undefined;
   readonly freshnessDerive: boolean;
+  readonly definedLabels: string;
 }
 
 interface MemoizedBlock {
@@ -62,7 +63,8 @@ function sameKey(a: SerializeBlockMemoKey, b: SerializeBlockMemoKey): boolean {
   return (
     a.processor === b.processor &&
     a.nodeHandlers === b.nodeHandlers &&
-    a.freshnessDerive === b.freshnessDerive
+    a.freshnessDerive === b.freshnessDerive &&
+    a.definedLabels === b.definedLabels
   );
 }
 

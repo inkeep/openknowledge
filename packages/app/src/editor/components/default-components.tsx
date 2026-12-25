@@ -418,7 +418,9 @@ export const defaultComponents = {
    * between single `$` signs in a sentence.
    *
    * A `$` in ordinary prose starts math too, so `Cost $5$ each` turns into math. `` `$5` `` or
-   * `\$5` keeps a literal dollar sign.
+   * `\$5` keeps a literal dollar sign. A span that starts with a digit stays text when two words
+   * in a row stand by themselves in it, not inside a command such as `\text{…}`:
+   * `$12 each roll 18$` is text, and `$$` on both sides makes it a formula.
    *
    * An ID needs the JSX form, for example `<Math formula="E = mc^2" id="eq-energy" />`.
    *

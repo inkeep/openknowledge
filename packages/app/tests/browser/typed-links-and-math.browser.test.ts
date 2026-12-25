@@ -1,3 +1,4 @@
+import { extractHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { describe, expect, onTestFinished, test } from 'vitest';
@@ -10,6 +11,7 @@ import {
 } from '../../src/editor/clipboard/clipboard-editor.test-helper';
 import { createEditorClipboard } from '../../src/editor/clipboard/editor-clipboard';
 import { insertLocal, textPosition } from '../../src/editor/editor-rig.test-helper';
+import { headingAnchorTargets } from '../../src/editor/extensions/heading-anchors';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
 
 type Shown =
@@ -98,6 +100,12 @@ describe('typing into a page', () => {
     ['a formula in double dollars', '$$x+y$$', [formula('x+y', '$$')]],
     ['a formula in single dollars', 'sum: $a+b$', ['sum: ', formula('a+b', '$')]],
     ['two prices', 'between $5 and $10', ['between $5 and $10']],
+    [
+      'a sentence between two prices',
+      'Paper costs $12. Each extra roll costs 18$ today',
+      ['Paper costs $12. Each extra roll costs 18$ today'],
+    ],
+    ['words between double dollars', '$$12 each roll 18$$', [formula('12 each roll 18', '$$')]],
     ['a dollar right after a word', 'foo$x$', ['foo$x$']],
     ['dollars around spaced text', '$ x $', ['$ x $']],
   ])('%s: %s', async (_what, typed, shows) => {
@@ -131,6 +139,53 @@ describe('typing into a page', () => {
     await type(' https://example.com ');
 
     expect(shown(editor)).toEqual(['<wikiLink>', ' ', address('https://example.com'), ' ']);
+  });
+});
+
+describe('typing, saving, opening and the list of headings agree on what is a formula', () => {
+  const holdsFormula = ({ editor }: { editor: Editor }) =>
+    shown(editor).some((piece) => typeof piece !== 'string');
+
+  test.each([
+    ['an amount', '12 + 18', true],
+    ['words in a row', '12 each roll 18', false],
+    ['an escaped full stop between words', '12 each\\. Roll 18', false],
+    ['a comma between words', '12 each, roll 18', false],
+    ['a thin space between letters', '2 dx\\, dy', true],
+    ['words in a command', '3 \\text{ apples and pears}', true],
+    ['words in its second argument', '1 + \\frac{one part} {all the parts}', true],
+    ['words after its argument in brackets', '2 \\sqrt[3]{ab cd}', true],
+    ['words in brackets', '12 [each roll] 18', false],
+  ])('%s: %s', async (_what, span, isFormula) => {
+    const typed = openPage();
+    await type(`$${span}$`);
+    const heading = `# Rolls $${span}$ now`;
+    const [listed] = extractHeadings(heading);
+    const [shownId] = headingAnchorTargets(openPage(heading).editor.state.doc);
+
+    expect({
+      typed: holdsFormula(typed),
+      typedAndOpened: holdsFormula(openPage(saved(typed.editor))),
+      savedInSingleDollars:
+        markdown.serialize({
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [{ type: 'mathInline', attrs: { formula: span, sourceDelimiter: '$' } }],
+            },
+          ],
+        }) === `$${span}$\n`,
+      opened: holdsFormula(openPage(`$${span}$\n`)),
+      leftOutOfTheHeadingList: listed.slug === 'rolls-now',
+    }).toEqual({
+      typed: isFormula,
+      typedAndOpened: isFormula,
+      savedInSingleDollars: isFormula,
+      opened: isFormula,
+      leftOutOfTheHeadingList: isFormula,
+    });
+    expect(listed.slug).toBe(shownId.id);
   });
 });
 

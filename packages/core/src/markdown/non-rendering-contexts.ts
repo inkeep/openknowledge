@@ -6,7 +6,7 @@ import { unified } from 'unified';
 import { createCodeFenceTracker } from '../utils/code-fence-tracker.ts';
 import { forgivingSyntax } from './forgiving-mdx-syntax.ts';
 import { protectParserSource } from './parser-reservations.ts';
-import { SINGLE_DOLLAR_MATH_RE } from './single-dollar-math-promoter.ts';
+import { singleDollarFormulas } from './single-dollar-math-promoter.ts';
 import { singlePassSyntax } from './single-pass-text-syntax.ts';
 import { remarkWikiLink } from './wiki-link-micromark.ts';
 
@@ -240,9 +240,9 @@ function singleDollarMathIn(source: string, tokens: readonly TypedRange[]): Code
     const firstDollar = line.indexOf('$');
     const mayEndAt = firstDollar === -1 ? -1 : line.slice(firstDollar).search(MAY_SPLIT_TEXT);
     const certainTo = mayEndAt === -1 ? line.length : firstDollar + mayEndAt;
-    for (const { 0: math, index } of line.matchAll(SINGLE_DOLLAR_MATH_RE)) {
-      if (index + math.length > certainTo) break;
-      ranges.push(inlineRange(lineStart + index, lineStart + index + math.length));
+    for (const { start, end } of singleDollarFormulas(line)) {
+      if (end > certainTo) break;
+      ranges.push(inlineRange(lineStart + start, lineStart + end));
     }
     lineStart += line.length + 1;
   }

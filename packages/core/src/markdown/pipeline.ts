@@ -55,10 +55,16 @@ import { maskNonRenderingContexts } from './non-rendering-contexts.ts';
 import { protectParserSource } from './parser-reservations.ts';
 import { positionAwareBlankLineJoin } from './position-aware-join.ts';
 import { withSharedPositionLookups } from './promoter-position.ts';
+import { normalizeReferenceLabel } from './reference-label.ts';
 import { remarkMdxAgnostic } from './remark-mdx-agnostic.ts';
 import { findRespelledMarkup } from './respelled-markup.ts';
 import { assembleMemoizedRoot, type SerializeBlockMemo } from './serialize-block-memo.ts';
 import { singleDollarMathPromoterPlugin } from './single-dollar-math-promoter.ts';
+import {
+  doubleDollarsWhereMisread,
+  labelsInBrackets,
+  type SavedPage,
+} from './single-dollar-math-writer.ts';
 import { stripTrailingEdge } from './strip-trailing-edge.ts';
 import { remarkTags } from './tag-to-markdown.ts';
 import { underlinePromoterPlugin } from './underline-promoter.ts';
@@ -322,7 +328,7 @@ function parseToMdast(
   return transformed;
 }
 
-function toSerializableMdast(doc: PmNode, opts: SerializeMdOptions): MdastRoot {
+function toSerializableMdast(doc: PmNode, opts: SerializeMdOptions, saved: SavedPage): MdastRoot {
   const mdast: MdastRoot = fromProseMirror(doc, {
     schema: opts.schema,
     nodeHandlers: opts.pmNodeHandlers,
@@ -337,6 +343,8 @@ function toSerializableMdast(doc: PmNode, opts: SerializeMdOptions): MdastRoot {
 
   moveMarksInsideLinks(mdast);
 
+  doubleDollarsWhereMisread(mdast, saved);
+
   pruneZeroEmissionBlocks(mdast);
 
   return mdast;
@@ -346,6 +354,7 @@ function toMemoizedMdast(
   doc: PmNode,
   processor: Processor,
   opts: SerializeMdOptions,
+  saved: SavedPage,
 ): MdastRoot | undefined {
   const blockMemo = opts.blockMemo;
   if (!blockMemo) return undefined;
@@ -359,13 +368,39 @@ function toMemoizedMdast(
       processor,
       nodeHandlers: opts.pmNodeHandlers,
       freshnessDerive: blockMemo.freshnessDerive,
+      definedLabels: [...saved.definedLabels].join('\n'),
     },
-    (block): RootContent[] => toSerializableMdast(doc.type.create(doc.attrs, block), opts).children,
+    (block): RootContent[] =>
+      toSerializableMdast(doc.type.create(doc.attrs, block), opts, saved).children,
   );
 }
 
+function definedLabelsInFormulas(doc: PmNode): ReadonlySet<string> {
+  const defined = new Set<string>();
+  doc.descendants(({ type, attrs, isTextblock }) => {
+    if (type.name === 'linkRefDef') defined.add(normalizeReferenceLabel(String(attrs.label)));
+    if (type.name === 'footnoteDefinition') {
+      defined.add(normalizeReferenceLabel(`^${attrs.identifier}`));
+    }
+    return !isTextblock;
+  });
+  const named = new Set<string>();
+  if (defined.size === 0) return named;
+  doc.descendants(({ type, attrs }) => {
+    if (type.name !== 'mathInline' || attrs.sourceDelimiter !== '$') return;
+    for (const label of labelsInBrackets(attrs.formula)) if (defined.has(label)) named.add(label);
+  });
+  return named;
+}
+
 export function serializeMd(doc: PmNode, processor: Processor, opts: SerializeMdOptions): string {
-  const mdast = toMemoizedMdast(doc, processor, opts) ?? toSerializableMdast(doc, opts);
+  const saved: SavedPage = {
+    write: (page) => String(processor.stringify(page)),
+    read: parseMarkdownToMdast,
+    definedLabels: definedLabelsInFormulas(doc),
+  };
+  const mdast =
+    toMemoizedMdast(doc, processor, opts, saved) ?? toSerializableMdast(doc, opts, saved);
 
   const boundary = readDocBoundary(doc.attrs?.sourceDocBoundary);
 

@@ -6,6 +6,7 @@ import {
   type EscapeProvenanceTextData,
   hasEscapeProvenance,
 } from './mdast-augmentation.ts';
+import { isParserPlaceholder } from './parser-reservations.ts';
 
 interface ValueWalk {
   readonly source: string;
@@ -72,11 +73,7 @@ function valueOffsetToSourceOffset(
   let valCursor = sourceOffsets.length - 1;
   let srcCursor = sourceOffsets[valCursor];
   while (valCursor < targetValueOffset && srcCursor < source.length) {
-    const continuationEnd =
-      valCursor > 0 && valueText[valCursor - 1] === '\n'
-        ? containerContinuationEnd(source, srcCursor, valueText[valCursor])
-        : null;
-    if (continuationEnd !== null) srcCursor = continuationEnd;
+    srcCursor = valueCharStart(source, srcCursor, valueText, valCursor);
     srcCursor += consumesEscape(source, srcCursor, valueText[valCursor]) ? 2 : 1;
     valCursor += 1;
     sourceOffsets.push(srcCursor);
@@ -85,8 +82,28 @@ function valueOffsetToSourceOffset(
   return sourceOffsets[Math.min(steps, valCursor)];
 }
 
+function valueCharStart(
+  source: string,
+  srcCursor: number,
+  valueText: string,
+  valCursor: number,
+): number {
+  const valueChar = valueText[valCursor];
+  if (valueChar === '\n' || valueChar === '\r') {
+    let lineEnd = srcCursor;
+    while (source[lineEnd] === ' ' || source[lineEnd] === '\t') lineEnd += 1;
+    return source[lineEnd] === valueChar ? lineEnd : srcCursor;
+  }
+  if (valueText[valCursor - 1] !== '\n') return srcCursor;
+  return containerContinuationEnd(source, srcCursor, valueChar) ?? srcCursor;
+}
+
 function sourceMatchesValueAt(source: string, offset: number, valueChar: string): boolean {
-  return source[offset] === valueChar || consumesEscape(source, offset, valueChar);
+  return (
+    source[offset] === valueChar ||
+    isParserPlaceholder(valueChar) ||
+    consumesEscape(source, offset, valueChar)
+  );
 }
 
 function containerContinuationEnd(
@@ -222,7 +239,12 @@ export function deriveFragmentPosition(
     return undefined;
   }
   const parentOff = parentNode.position.start.offset;
-  const srcStart = valueOffsetToSourceOffset(source, parentNode, parentOff, valueStart);
+  const srcStart = valueCharStart(
+    source,
+    valueOffsetToSourceOffset(source, parentNode, parentOff, valueStart),
+    parentNode.value,
+    valueStart,
+  );
   const srcEnd = valueOffsetToSourceOffset(source, parentNode, parentOff, valueEnd);
   return makePosition(source, srcStart, srcEnd);
 }
@@ -236,11 +258,7 @@ export function valueOffsetAtSourceOffset(
   if (typeof start !== 'number') return null;
   let srcCursor = start;
   for (let valCursor = 0; valCursor < node.value.length; valCursor++) {
-    const continuationEnd =
-      valCursor > 0 && node.value[valCursor - 1] === '\n'
-        ? containerContinuationEnd(source, srcCursor, node.value[valCursor])
-        : null;
-    if (continuationEnd !== null) srcCursor = continuationEnd;
+    srcCursor = valueCharStart(source, srcCursor, node.value, valCursor);
     if (srcCursor === sourceOffset) return valCursor;
     if (srcCursor > sourceOffset) return null;
     srcCursor += consumesEscape(source, srcCursor, node.value[valCursor]) ? 2 : 1;

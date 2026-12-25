@@ -1,8 +1,8 @@
-import type { PhrasingContent, Root, Text } from 'mdast';
+import type { Nodes, PhrasingContent, Root, Text } from 'mdast';
 import type { InlineMath } from 'mdast-util-math';
 import type { MdxTextExpression } from 'mdast-util-mdx-expression';
 import type { VFile } from 'vfile';
-import { SKIP, visitMdast } from './mdast-visit.ts';
+import { SKIP, visitMdast, visitMdastNodes } from './mdast-visit.ts';
 import {
   deriveFragmentPosition,
   escapedValueOffsets,
@@ -11,8 +11,12 @@ import {
   sliceTextWithProvenance,
   valueOffsetAtSourceOffset,
 } from './promoter-position.ts';
+import { stripMarkdownBackslashEscapes } from './source-literal.ts';
 
-export const SINGLE_DOLLAR_MATH_RE = /(?<!\\)\$(?=\S)([^$\n]*?[^\s$])\$(?!\d)/g;
+const SINGLE_DOLLAR_MATH_RE = /(?<!\\)\$(?=\S)([^$\r\n]*?[^\s$])\$(?!\d)/g;
+
+const TEX_PIECE = /\\[A-Za-z]+\*?|\\.|[{}[\]]|\s+|[^\\{}[\]\s]+/gs;
+const WORDS_IN_A_ROW = /(?<![\\\p{L}\p{M}])[\p{L}\p{M}]{2,}(?:[,;:!]|\\*[.?])?\s+[\p{L}\p{M}]{2,}/u;
 
 type RunNode = Text | MdxTextExpression;
 
@@ -26,6 +30,53 @@ interface Run {
   spans: SourceSpan[];
 }
 
+interface SingleDollarFormula extends SourceSpan {
+  readonly tex: string;
+}
+
+function withoutCommandArguments(formula: string): string {
+  let depth = 0;
+  let mayTakeArgument = false;
+  return formula.replace(TEX_PIECE, (piece) => {
+    const opens = piece === '{' || piece === '[';
+    if (depth > 0 || (opens && mayTakeArgument)) {
+      if (opens) depth += 1;
+      else if (piece === '}' || piece === ']') depth -= 1;
+      return '';
+    }
+    if (/\S/.test(piece)) mayTakeArgument = /^\\[A-Za-z]/.test(piece);
+    return piece;
+  });
+}
+
+export function isProseAfterAmount(formulaInFile: string): boolean {
+  return /^\d/.test(formulaInFile) && WORDS_IN_A_ROW.test(withoutCommandArguments(formulaInFile));
+}
+
+export function singleDollarFormulas(
+  text: string,
+  isEscaped: (offset: number) => boolean = () => false,
+  inFile: (start: number, end: number) => string = (start, end) => text.slice(start, end),
+): SingleDollarFormula[] {
+  const formulas: SingleDollarFormula[] = [];
+  SINGLE_DOLLAR_MATH_RE.lastIndex = 0;
+  for (
+    let match = SINGLE_DOLLAR_MATH_RE.exec(text);
+    match !== null;
+    match = SINGLE_DOLLAR_MATH_RE.exec(text)
+  ) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const tex = inFile(start, end).slice(1, -1);
+    if (isEscaped(start) || isEscaped(end - 1) || isProseAfterAmount(tex)) {
+      SINGLE_DOLLAR_MATH_RE.lastIndex = end - 1;
+    } else {
+      formulas.push({ start, end, tex });
+    }
+  }
+  return formulas;
+}
+
 function sourceSpan(node: PhrasingContent): SourceSpan | null {
   const start = node.position?.start?.offset;
   const end = node.position?.end?.offset;
@@ -34,6 +85,11 @@ function sourceSpan(node: PhrasingContent): SourceSpan | null {
 
 function isRunNode(node: PhrasingContent): node is RunNode {
   return node.type === 'text' || node.type === 'mdxTextExpression';
+}
+
+export function fitsSingleDollars(formula: string): boolean {
+  const [match] = singleDollarFormulas(`$${formula}$`);
+  return match?.tex === formula && !/(?<!\\)(?:\\\\)*\\$/.test(formula);
 }
 
 function collectRun(children: readonly PhrasingContent[], start: number): Run {
@@ -50,7 +106,23 @@ function collectRun(children: readonly PhrasingContent[], start: number): Run {
   return run;
 }
 
-function promoteRun({ nodes, spans }: Run, source: string): PhrasingContent[] {
+function sliceInFile(source: string, node: Text, start: number, end: number): string {
+  const value = node.value.slice(start, end);
+  const position = deriveFragmentPosition(source, node, start, end);
+  if (position === undefined) return value;
+  const written = source.slice(position.start.offset, position.end.offset);
+  return written === value || stripMarkdownBackslashEscapes(written) === value ? written : value;
+}
+
+function withCellBarsRead(tex: string, inTableCell: boolean): string {
+  return inTableCell ? tex.replace(/(?<!\\)((?:\\\\)*)\\\|/g, '$1|') : tex;
+}
+
+function promoteRun(
+  { nodes, spans }: Run,
+  source: string,
+  inTableCell: boolean,
+): PhrasingContent[] {
   const runStart = spans[0].start;
   const runSource = source.slice(runStart, spans[spans.length - 1].end);
   const nodeAt = (offset: number) =>
@@ -65,19 +137,19 @@ function promoteRun({ nodes, spans }: Run, source: string): PhrasingContent[] {
   };
   let current = 0;
   let consumed = 0;
-  for (const match of runSource.matchAll(SINGLE_DOLLAR_MATH_RE)) {
-    const open = runStart + match.index;
-    const close = open + match[0].length - 1;
+  for (const match of singleDollarFormulas(runSource)) {
+    const open = runStart + match.start;
+    const close = runStart + match.end - 1;
     const openIndex = nodeAt(open);
     const closeIndex = nodeAt(close);
     if (openIndex === closeIndex || openIndex < current) continue;
     const openNode = nodes[openIndex];
     const closeNode = nodes[closeIndex];
     if (openNode.type !== 'text' || closeNode.type !== 'text') continue;
-    if (source[close - 1] === '\\') continue;
     const openValue = valueOffsetAtSourceOffset(source, openNode, open);
     const closeValue = valueOffsetAtSourceOffset(source, closeNode, close);
     if (openValue === null || closeValue === null) continue;
+    if (isEscapeDerivedRun(escapedValueOffsets(closeNode), closeValue, 1)) continue;
     if (openIndex === current && openValue < consumed) continue;
     for (let index = current; index < openIndex; index++) {
       emitFrom(index, index === current ? consumed : 0);
@@ -86,7 +158,7 @@ function promoteRun({ nodes, spans }: Run, source: string): PhrasingContent[] {
     if (openValue > before) out.push(sliceTextWithProvenance(source, openNode, before, openValue));
     const math: InlineMath = {
       type: 'inlineMath',
-      value: match[1],
+      value: withCellBarsRead(match.tex, inTableCell),
       position: makePosition(source, open, close + 1),
     };
     out.push(math);
@@ -99,14 +171,18 @@ function promoteRun({ nodes, spans }: Run, source: string): PhrasingContent[] {
   return out;
 }
 
-function promoteAcrossExpressions(children: PhrasingContent[], source: string): void {
+function promoteAcrossExpressions(
+  children: PhrasingContent[],
+  source: string,
+  inTableCell: boolean,
+): void {
   const next: PhrasingContent[] = [];
   let index = 0;
   while (index < children.length) {
     const run = collectRun(children, index);
     const crossesExpression =
       run.nodes.length > 2 && run.nodes.some((node) => node.type === 'mdxTextExpression');
-    if (crossesExpression) next.push(...promoteRun(run, source));
+    if (crossesExpression) next.push(...promoteRun(run, source, inTableCell));
     else next.push(...children.slice(index, index + Math.max(run.nodes.length, 1)));
     index += Math.max(run.nodes.length, 1);
   }
@@ -116,11 +192,17 @@ function promoteAcrossExpressions(children: PhrasingContent[], source: string): 
 export function singleDollarMathPromoterPlugin() {
   return (tree: Root, file: VFile) => {
     const source = typeof file.value === 'string' ? file.value : '';
+    const tableCellNodes = new Set<Nodes>();
+    visitMdast(tree, 'tableCell', (cell) => {
+      visitMdastNodes(cell, (node) => {
+        tableCellNodes.add(node);
+      });
+    });
     visitMdast(tree, (node) => {
       if (!('children' in node)) return;
       const children = node.children as PhrasingContent[];
       if (children.some((child) => child.type === 'mdxTextExpression')) {
-        promoteAcrossExpressions(children, source);
+        promoteAcrossExpressions(children, source, tableCellNodes.has(node));
       }
     });
     visitMdast(tree, 'text', (node: Text, index, parent) => {
@@ -130,32 +212,24 @@ export function singleDollarMathPromoterPlugin() {
       if (value.indexOf('$') === -1) return;
 
       const escaped = escapedValueOffsets(node);
-      SINGLE_DOLLAR_MATH_RE.lastIndex = 0;
-      const matches: RegExpExecArray[] = [];
-      let m: RegExpExecArray | null;
-      // biome-ignore lint/suspicious/noAssignInExpressions: idiomatic regex iteration
-      while ((m = SINGLE_DOLLAR_MATH_RE.exec(value)) !== null) {
-        const start = m.index;
-        const end = start + m[0].length;
-        if (isEscapeDerivedRun(escaped, start, 1) || isEscapeDerivedRun(escaped, end - 1, 1)) {
-          SINGLE_DOLLAR_MATH_RE.lastIndex = start + 1;
-          continue;
-        }
-        matches.push(m);
-      }
+      const matches = singleDollarFormulas(
+        value,
+        (offset) => escaped?.has(offset) ?? false,
+        (start, end) => sliceInFile(source, node, start, end),
+      );
       if (matches.length === 0) return;
 
       const replacements: PhrasingContent[] = [];
       let cursor = 0;
-      for (const match of matches) {
-        const start = match.index;
-        const end = start + match[0].length;
+      for (const { start, end, tex } of matches) {
         if (start > cursor) {
           replacements.push(sliceTextWithProvenance(source, node, cursor, start));
         }
-        const mathNode: InlineMath = { type: 'inlineMath', value: match[1] };
-        const fullPos = deriveFragmentPosition(source, node, start, end);
-        if (fullPos) mathNode.position = fullPos;
+        const mathNode: InlineMath = {
+          type: 'inlineMath',
+          value: withCellBarsRead(tex, tableCellNodes.has(parent)),
+          position: deriveFragmentPosition(source, node, start, end),
+        };
         replacements.push(mathNode as unknown as PhrasingContent);
         cursor = end;
       }
