@@ -578,7 +578,7 @@ function WorkspaceInvitationScreen({
             workspaceName: invitation.workspaceName,
             inviterName: invitation.invitedBy.name || null,
           },
-          account: { email: account.data.email, image: account.data.image },
+          account: { id: accountId, email: account.data.email, image: account.data.image },
           detail: invitation,
           person: personAskedAbout({
             member: invitation.member,

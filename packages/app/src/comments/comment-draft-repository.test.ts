@@ -18,6 +18,7 @@ import {
   listCommentOutbox,
   listCommentOutboxEntries,
   listCommentsAwaitingDocument,
+  listUnsentCommentPages,
   loadCommentDraft,
   loadCommentDraftState,
   openCommentDraftSession,
@@ -378,7 +379,13 @@ describe('signing an account out of this device', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const session = await openCommentDraftSession(scopeOf());
     const [unsent, attempted, unreadable] = [draft('unsent'), draft('attempted'), draft('later')];
-    for (const input of [unsent, attempted, unreadable]) await queueReply(session, input);
+    const posted = { ...draft('posted'), docId: 'posted-on' };
+    for (const input of [unsent, attempted, unreadable, posted]) await queueReply(session, input);
+    await updateCommentOutbox(session, posted.id, (record) => ({
+      ...record,
+      status: 'confirmed',
+      lastStatus: 200,
+    }));
     await updateCommentOutbox(session, attempted.id, (record) => ({
       ...record,
       attempts: 1,
@@ -388,8 +395,28 @@ describe('signing an account out of this device', () => {
     await queueCommentAwaitingDocument(session, waitingComment('written while connecting'));
     const other = await openCommentDraftSession(scopeOf('usr_12'));
     await queueCommentAwaitingDocument(other, waitingComment('of another account'));
+    await saveCommentDraft(session, { ...draft('unfinished'), docId: 'drafted' }, null);
+    await saveCommentDraft(session, draft(' \n'), null);
+    const setAside = draft('set aside');
+    await storeUnreadableDraft(session, setAside);
+    await setAsideUnreadableCommentDraft(session, setAside.id);
+    await storeUnreadableDraft(session, draft('left as it is'));
+    const account = { server: SERVER, accountId: 'usr_1' };
+    expect(await listUnsentCommentPages(account)).toHaveLength(5);
+    expect(await listUnsentCommentPages(account)).toEqual(
+      expect.arrayContaining([
+        { docId: 'drafted' },
+        { docId: unsent.docId },
+        { documentPath: 'notes' },
+      ]),
+    );
+    expect(
+      (await listUnsentCommentPages(account)).filter((page) => 'docId' in page && !page.docId),
+    ).toHaveLength(2);
 
     await purgeSignedOutCommentDrafts('usr_1');
+
+    expect(await listUnsentCommentPages(account)).toEqual([]);
 
     const recovered = await openCommentDraftSession(scopeOf());
     const listed = await listCommentOutboxEntries(recovered);

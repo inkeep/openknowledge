@@ -15,7 +15,7 @@ import {
 } from 'react';
 import { useShellSignOut } from '@/cloud-web/use-shell-sign-out';
 import { renderEntityName } from '@/components/entity-name';
-import { useSignOut } from '@/components/launcher/use-sign-out';
+import { useSwitchAccount } from '@/components/launcher/use-switch-account';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -802,33 +802,44 @@ function AccountMenu({
   return desktopWindow ? (
     <SignOutAccountMenu account={account} />
   ) : (
-    <SwitchAccountMenu email={account.email} />
+    <SwitchAccountMenu account={account} />
   );
 }
 
-function SwitchAccountMenu({ email }: { email: string }) {
+function SwitchAccountMenu({ account }: { account: SignedInSetupAccount }) {
   const { t } = useLingui();
   const {
     busy: signingOut,
     failed: signOutFailed,
-    signOut: switchAccount,
-  } = useSignOut(() => navigate(welcomeHref({ mode: 'login' }, { switchAccount: true })));
+    switchAccount,
+    dialog,
+  } = useSwitchAccount(() => navigate(welcomeHref({ mode: 'login' }, { switchAccount: true })));
 
   return (
     <AccountMenuFrame
-      email={email}
+      email={account.email}
       busy={signingOut}
       item={
-        <DropdownMenuItem onClick={() => void switchAccount()} data-testid="setup-switch-account">
+        <DropdownMenuItem
+          onClick={() => switchAccount(account.userId)}
+          data-testid="setup-switch-account"
+        >
           <Trans>Switch account</Trans>
         </DropdownMenuItem>
       }
       after={
-        signOutFailed ? (
-          <p role="alert" className="text-destructive text-sm" data-testid="setup-sign-out-failed">
-            {t`You could not be signed out. Check your connection and try again.`}
-          </p>
-        ) : null
+        <>
+          {signOutFailed ? (
+            <p
+              role="alert"
+              className="text-destructive text-sm"
+              data-testid="setup-sign-out-failed"
+            >
+              {t`You could not be signed out. Check your connection and try again.`}
+            </p>
+          ) : null}
+          {dialog}
+        </>
       }
     />
   );
@@ -869,16 +880,19 @@ function AccountMenuFrame({
         </span>
         <DropdownMenu>
           <DropdownMenuTrigger
-            disabled={busy}
             data-testid="setup-account"
             render={
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={busy}
+                focusableWhenDisabled
+                aria-busy={busy}
                 className="h-auto gap-1 px-1 py-0.5 font-medium text-foreground"
               />
             }
           >
+            {busy ? <Spinner data-icon="inline-start" /> : null}
             {email}
             <ChevronDown aria-hidden="true" className="size-3.5" />
           </DropdownMenuTrigger>

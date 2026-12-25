@@ -19,7 +19,7 @@ type InvitationForYou = PublicApiOutputs['me']['invitations']['get'];
 export type InvitationPreview = Extract<PublicInvitationPreview, { kind: 'workspace' }>;
 type InvitationDetail = Extract<InvitationForYou, { kind: 'workspace' }>;
 type SignedInAccount = PublicApiOutputs['me']['get'];
-export type InvitationAccount = Pick<SignedInAccount, 'email' | 'image'>;
+export type InvitationAccount = Pick<SignedInAccount, 'id' | 'email' | 'image'>;
 export type InvitationPerson = Pick<SignedInAccount, 'name'>;
 
 export type InvitationEnding = 'expired' | 'canceled' | 'declined' | 'used' | 'removed' | 'unknown';
@@ -142,7 +142,11 @@ export function classifyInvitationView(reads: InvitationReads, now: number): Inv
   const signedOut = signedOutBy(accountRead);
   const account: InvitationAccount | null =
     accountRead.status === 'fulfilled'
-      ? { email: accountRead.value.email, image: accountRead.value.image ?? null }
+      ? {
+          id: accountRead.value.id,
+          email: accountRead.value.email,
+          image: accountRead.value.image ?? null,
+        }
       : null;
   if (
     accountRead.status === 'fulfilled' &&

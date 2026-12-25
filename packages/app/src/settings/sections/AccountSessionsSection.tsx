@@ -126,7 +126,7 @@ export function AccountSessionsSection({ accountId }: { readonly accountId: stri
       : (groups.find((group) => group.key === request.target.key) ?? request.target);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const focusList = () => listHeading.current?.focus();
-  const { busy: signingOut, requestSignOut, dialogs } = useShellSignOut(accountId, null);
+  const { busy, signingOut, requestSignOut, dialogs } = useShellSignOut(accountId, null);
   const end = useMutation({
     ...endAccountSessionsOptions(clients, accountId),
     onSuccess: () => {
@@ -160,11 +160,9 @@ export function AccountSessionsSection({ accountId }: { readonly accountId: stri
                       variant="outline-mono"
                       size="sm"
                       focusableWhenDisabled
-                      aria-busy={session.current ? signingOut : end.isPending}
+                      aria-busy={session.current ? busy : end.isPending}
                       aria-describedby={descriptionId}
-                      disabled={
-                        session.current ? signingOut : end.isPending || partial !== undefined
-                      }
+                      disabled={session.current ? busy : end.isPending || partial !== undefined}
                       aria-label={
                         session.current ? t`Sign out ${label}, this session` : t`Sign out ${label}`
                       }

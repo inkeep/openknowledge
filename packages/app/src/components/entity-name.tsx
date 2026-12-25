@@ -1,4 +1,6 @@
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
+import { msg } from '@lingui/core/macro';
+import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
 
 function displayedName(text: string, key?: string) {
   return (
@@ -24,15 +26,36 @@ export function renderEntityName(name: string) {
   return <EntityName>{name}</EntityName>;
 }
 
-export function renderEntityNameList(names: readonly string[], locale: string) {
-  const parts = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' })
-    .formatToParts(names.map(escapeNameForDisplay))
-    .map((part, index) => ({ ...part, key: `${index}:${part.value}` }));
+function nameListParts(names: readonly string[], locale: string) {
+  return new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).formatToParts(
+    names.map(escapeNameForDisplay),
+  );
+}
+
+function renderNameListParts(parts: ReturnType<typeof nameListParts>) {
   return (
     <>
-      {parts.map(({ type, value, key }) =>
-        type === 'element' ? displayedName(value, key) : value,
+      {parts.map(({ type, value }, index) =>
+        type === 'element' ? displayedName(value, `${index}:${value}`) : value,
       )}
     </>
   );
+}
+
+export function renderEntityNameList(names: readonly string[], locale: string) {
+  return renderNameListParts(nameListParts(names, locale));
+}
+
+export const SHORT_NAME_LIST_LENGTH = 3;
+
+export function renderShortNameList(names: readonly string[]) {
+  const listed = names.slice(0, SHORT_NAME_LIST_LENGTH);
+  const shown = renderOnLocaleChange(({ i18n }) =>
+    renderNameListParts(
+      nameListParts([...listed, ''], i18n.locale).slice(0, 2 * listed.length - 1),
+    ),
+  );
+  const more = names.length - listed.length;
+  if (more === 0) return shown;
+  return renderLocalizedMessage(msg({ message: '{shown} and {more} more' }), { shown, more });
 }

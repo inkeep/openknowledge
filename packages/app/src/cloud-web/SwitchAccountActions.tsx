@@ -1,9 +1,7 @@
 import { Trans } from '@lingui/react/macro';
 import { useRouteContext, useRouterState } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { beginCommentDraftSignOut } from '@/comments/comment-draft-lifecycle';
-import { purgeSignedOutCommentDrafts } from '@/comments/comment-draft-sign-out';
-import { useSignOut } from '@/components/launcher/use-sign-out';
+import { useSwitchAccount } from '@/components/launcher/use-switch-account';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
@@ -35,10 +33,9 @@ function SwitchAccountOffer({ accountId, email, home }: OfferProps) {
   const {
     busy: switching,
     failed,
-    signOut: switchAccount,
-  } = useSignOut(async () => {
-    beginCommentDraftSignOut();
-    await purgeSignedOutCommentDrafts(accountId);
+    switchAccount,
+    dialog,
+  } = useSwitchAccount(() => {
     window.location.assign(welcomeHref({ mode: 'login', next: here }, { switchAccount: true }));
   });
   return (
@@ -46,14 +43,17 @@ function SwitchAccountOffer({ accountId, email, home }: OfferProps) {
       email={email}
       home={home}
       busy={switching}
-      onPress={() => void switchAccount()}
+      onPress={() => switchAccount(accountId)}
       action={<Trans>Switch account</Trans>}
       after={
-        failed ? (
-          <p role="alert" className="text-destructive">
-            <Trans>Sign-out did not finish. Try again.</Trans>
-          </p>
-        ) : null
+        <>
+          {failed ? (
+            <p role="alert" className="text-destructive">
+              <Trans>Sign-out did not finish. Try again.</Trans>
+            </p>
+          ) : null}
+          {dialog}
+        </>
       }
     />
   );

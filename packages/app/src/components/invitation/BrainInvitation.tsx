@@ -9,7 +9,7 @@ import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { renderEntityName, renderEntityNameList } from '@/components/entity-name';
-import { useSignOut } from '@/components/launcher/use-sign-out';
+import { useSwitchAccount } from '@/components/launcher/use-switch-account';
 import { PersonNameField } from '@/components/setup/PersonFields';
 import {
   needsPersonName,
@@ -192,7 +192,7 @@ export function BrainInvitationPreview({
   const path = invitationPath(preview.id);
   const next = token ? `${path}?${new URLSearchParams({ token })}` : path;
   const signIn = welcomeHref({ next, email: preview.email });
-  const { signOut, busy, failed } = useSignOut(() => navigation.assign(signIn));
+  const { switchAccount, busy, failed, dialog } = useSwitchAccount(() => navigation.assign(signIn));
   const brain = preview.brainName ? renderEntityName(preview.brainName) : t`a brain`;
   const email = renderEntityName(preview.email);
   const accepted = preview.status === 'accepted';
@@ -212,13 +212,21 @@ export function BrainInvitationPreview({
         )
       }
       actions={
-        preview.viewer === 'signed_out' ? (
+        account === null ? (
           <a className={buttonVariants()} href={signIn}>
             <Trans>Sign in to continue</Trans>
           </a>
         ) : (
-          <Button disabled={busy} onClick={() => void signOut()}>
-            <Trans>Switch account</Trans>
+          <Button
+            disabled={busy}
+            focusableWhenDisabled
+            aria-busy={busy}
+            onClick={() => switchAccount(account.id)}
+          >
+            {busy ? <Spinner data-icon="inline-start" /> : null}
+            <span>
+              <Trans>Switch account</Trans>
+            </span>
           </Button>
         )
       }
@@ -233,6 +241,7 @@ export function BrainInvitationPreview({
           <Trans>Couldn't sign out. Try again.</Trans>
         </p>
       )}
+      {dialog}
     </MessageScreen>
   );
 }

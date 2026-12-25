@@ -399,6 +399,9 @@ test('while the saved page list waits for the server, existence checks still see
     () => expect([...(getPageListCache()?.pages ?? [])].sort()).toEqual(['first.md', 'second.md']),
     SETTLE,
   );
+  expect(getPageListCache()?.pagesByDocId).toEqual(
+    new Map(['first.md', 'second.md'].map((path) => [documentItem(path).id, path])),
+  );
   expect(shown('loading')).toBe('false');
 });
 

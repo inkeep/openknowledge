@@ -27,6 +27,7 @@ import {
 import {
   compareQueuedOperations,
   editsSameMessage,
+  neverSent,
   stepOutboxRecord,
   supersedesEdit,
 } from './machines/outbox-record-machine';
@@ -1253,6 +1254,43 @@ export async function clearCommentAnchorCleanup(
   });
   changed(session);
 }
+export type UnsentCommentPage =
+  | { readonly docId: string | null }
+  | { readonly documentPath: string };
+
+function removedQueuedPage(value: unknown): UnsentCommentPage | null {
+  const waiting = awaitingDocument(value);
+  if (waiting !== null) return { documentPath: waiting.documentPath };
+  const record = readableOutbox(value);
+  if (record === null) return null;
+  return record.status === 'confirmed' || neverSent(record) ? { docId: record.docId } : null;
+}
+
+function removedDraftPage(value: unknown): UnsentCommentPage | null {
+  const stored = storedSchema.safeParse(value);
+  if (!stored.success) return { docId: null };
+  const { record } = stored.data;
+  return record === null || record.value.body.trim() === '' ? null : { docId: record.docId };
+}
+
+export function listUnsentCommentPages(
+  account: CloudAccountRef,
+): Promise<readonly UnsentCommentPage[]> {
+  const key = accountKey(account.server, account.accountId);
+  return transaction('readonly', (tx, finish) => {
+    const drafts = tx.objectStore(RECORDS).index('account').getAll(key);
+    const queued = tx.objectStore(OUTBOX).index('account').getAll(key);
+    queued.onsuccess = () => {
+      const unsent = queued.result.filter((value) => readableOutbox(value)?.status !== 'confirmed');
+      finish(
+        [...drafts.result.map(removedDraftPage), ...unsent.map(removedQueuedPage)].filter(
+          (page) => page !== null,
+        ),
+      );
+    };
+  });
+}
+
 export async function purgeCommentDraftsForAccount(account: CloudAccountRef): Promise<void> {
   return purgeAccountRecords(account.server, account.accountId, true);
 }
@@ -1295,12 +1333,7 @@ async function purgeAccountRecords(
             const pending = tx.objectStore(OUTBOX).index('account').openCursor(account);
             pending.onsuccess = () => {
               if (pending.result) {
-                const item = readableOutbox(pending.result.value);
-                if (
-                  (item !== null && item.attempts === 0) ||
-                  awaitingDocument(pending.result.value) !== null
-                )
-                  pending.result.delete();
+                if (removedQueuedPage(pending.result.value) !== null) pending.result.delete();
                 pending.result.continue();
               } else {
                 tx.objectStore(ACCOUNTS).put({ ...state, cleanupPending: false }, account);

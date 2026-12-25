@@ -17,6 +17,7 @@ import {
   openCommentDraftSession,
   saveCommentDraft,
 } from '@/comments/comment-draft-repository';
+import { unsentCommentsOf } from '@/comments/comment-draft-sign-out';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { waitForToastRemovals } from '@/components/ui/base-toast.test-helper';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
@@ -25,7 +26,7 @@ import { createQueryClient, queryClient } from '@/lib/data/query-client';
 import { installSettingsApi, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
 import { i18n } from '@/lib/i18n';
-import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
+import { catchPageNavigations, nextPageNavigation } from '@/lib/page-navigation.test-helper';
 import { toast } from '@/lib/toast';
 import {
   DESKTOP_CLOUD_SERVER,
@@ -33,6 +34,9 @@ import {
 } from './desktop-window/desktop-window.test-helper';
 import type { ShellRouterContext, ShellWindowKind } from './router-context';
 import { ShellAccountMenu } from './ShellAccountMenu';
+import { answerUnsentCommentsQuestion } from './sign-out-question.test-helper';
+
+vi.mock('@/comments/comment-draft-sign-out', { spy: true });
 
 let installed: SettingsApiFake | undefined;
 let client: QueryClient | undefined;
@@ -157,7 +161,7 @@ describe('the account menu', () => {
 });
 
 describe('signing out from the account menu', () => {
-  test('stays on the page and offers Try again when the sign-out request cannot be sent', async () => {
+  test('stays on the page and offers Try again in a new message each time the sign-out request cannot be sent', async () => {
     await openMenu();
     const navigations = catchPageNavigations();
     const routed = globalThis.fetch;
@@ -183,7 +187,20 @@ describe('signing out from the account menu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(signOutRequests).toHaveBeenCalledTimes(3));
     await waitForToastRemovals();
-    expect(await screen.findByText("You couldn't be signed out. Try again.")).toBeTruthy();
+    const shown = await screen.findByText("You couldn't be signed out. Try again.");
+
+    const askedFromTheMenu = Promise.withResolvers<void>();
+    signOutRequests.mockImplementationOnce(async () => {
+      askedFromTheMenu.resolve();
+      throw new TypeError('Failed to fetch');
+    });
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu for Ada Lovelace' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    await askedFromTheMenu.promise;
+
+    await expect.poll(() => shown.isConnected).toBe(false);
+    await expect.element(page.getByText("You couldn't be signed out. Try again.")).toBeVisible();
     expect(navigations).toEqual([]);
   });
 
@@ -192,13 +209,17 @@ describe('signing out from the account menu', () => {
     const navigations = catchPageNavigations();
     const routed = globalThis.fetch;
     const heldAnswer = Promise.withResolvers<Response>();
+    const askedAgain = Promise.withResolvers<void>();
     let signOutRequests = 0;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         if (!String(input).endsWith('/auth/sign-out')) return routed(input, init);
         signOutRequests += 1;
-        if (signOutRequests === 2) return heldAnswer.promise;
+        if (signOutRequests === 2) {
+          askedAgain.resolve();
+          return heldAnswer.promise;
+        }
         throw new TypeError('Failed to fetch');
       }),
     );
@@ -210,11 +231,13 @@ describe('signing out from the account menu', () => {
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     await userEvent.click(screen.getByRole('button', { name: 'Account menu for Ada Lovelace' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    await askedAgain.promise;
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    expect(signOutRequests).toBe(2);
 
     expect(screen.getByRole('button', { name: 'Try again' })).toBe(earlierTryAgain);
     await userEvent.click(earlierTryAgain);
+    expect(unsentCommentsOf).toHaveBeenCalledTimes(3);
+    await vi.mocked(unsentCommentsOf).mock.results[2]?.value;
     expect(signOutRequests).toBe(2);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull());
 
@@ -223,6 +246,7 @@ describe('signing out from the account menu', () => {
     await waitFor(() => expect(signOutRequests).toBe(3));
     await waitForToastRemovals();
     expect(await screen.findByText("You couldn't be signed out. Try again.")).toBeTruthy();
+    expect(signOutRequests).toBe(3);
     expect(navigations).toEqual([]);
   });
 
@@ -250,9 +274,10 @@ describe('signing out from the account menu', () => {
 
     await openMenu('account-ada');
     await userEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
-    await waitFor(() =>
-      expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['push']),
-    );
+    const leaving = nextPageNavigation();
+    await answerUnsentCommentsQuestion('Sign out');
+    await leaving;
+    expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['push']);
 
     expect(await listCommentDrafts(await openCommentDraftSession(scopeFor('account-ada')))).toEqual(
       [],
@@ -343,6 +368,7 @@ describe('signing out from a desktop window', () => {
     const navigations = catchPageNavigations();
 
     await userEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await answerUnsentCommentsQuestion('Sign out');
     await waitFor(() => expect(standIn.requests.signOut).toHaveLength(1));
     expect(await listCommentDrafts(await openCommentDraftSession(scope))).toMatchObject([
       { value: { body: 'Half a thought' } },

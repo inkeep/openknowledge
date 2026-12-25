@@ -2910,6 +2910,9 @@ msgstr "সিঙ্ক থেমে থাকার অন্য যেকো�
 msgid "Any scripts are shown for review, never run."
 msgstr "যেকোনো স্ক্রিপ্ট পর্যালোচনার জন্য দেখানো হয়, কখনও চালানো হয় না।"
 
+msgid "Any that OpenKnowledge has already tried to send stay on this device."
+msgstr "এগুলোর মধ্যে যেগুলো OpenKnowledge ইতিমধ্যে পাঠানোর চেষ্টা করেছে, সেগুলো এই ডিভাইসে থেকে যায়।"
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "<0>{domain}</0>-এ Google Workspace অ্যাকাউন্ট থাকা যে কেউ আমন্ত্রণ ছাড়াই সদস্য হিসেবে যোগ দিতে পারেন।"
 
@@ -4294,6 +4297,9 @@ msgstr "ক্লাউডের জন্য খুব দীর্ঘ মন�
 
 msgid "Comments, links, search and other brain data"
 msgstr "মন্তব্য, লিংক, সার্চ ও ব্রেইনের অন্যান্য ডেটা"
+
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
+msgstr "সাইন আউট করলে যেসব মন্তব্য, উত্তর ও মন্তব্যের সম্পাদনা পাঠানো হয়নি, সেগুলো এই ডিভাইস থেকে মুছে যায়।"
 
 msgid "Community"
 msgstr "সম্প্রদায়"
@@ -11406,6 +11412,9 @@ msgstr "OpenKnowledge {name}-এর জন্য এই ফাইলটি প�
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge এই ব্রেইনের ফোল্ডার সিঙ্ক যাচাই করতে পারেনি, তাই এটি এখন মুছে ফেলা যাবে না। OpenKnowledge আবার শুরু করে আবার চেষ্টা করুন।"
 
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
+msgstr "না-পাঠানো মন্তব্য, উত্তর ও মন্তব্যের সম্পাদনা আছে কি না, OpenKnowledge তা পরীক্ষা করতে পারেনি। সাইন আউট করলে এগুলোর মধ্যে যেগুলো OpenKnowledge নাগাল পায়, সেগুলো মুছে যায়।"
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "আপনার কোন কোন AI টুল আছে তা OpenKnowledge যাচাই করতে পারেনি, তাই সেগুলি সেটিং > {agentConnectionsLabel} থেকে যুক্ত করুন।"
@@ -11787,6 +11796,9 @@ msgstr "পাতার বিষয়বস্তু"
 
 msgid "Page created"
 msgstr "পৃষ্ঠা তৈরি হয়েছে"
+
+msgid "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in."
+msgstr "পৃষ্ঠার যেসব সম্পাদনা এখনও কোনো ব্রেইনে পৌঁছায়নি সেগুলো এই ডিভাইসে থাকে, এবং পরের বার আপনি এখানে সাইন ইন করে যে ব্রেইনে সেগুলো লিখেছিলেন সেটি খুললে যোগ হয়।"
 
 msgid "Page link"
 msgstr "পাতার লিংক"
@@ -14274,6 +14286,9 @@ msgstr "{label} থেকে সাইন আউট করুন"
 
 msgid "Sign out {label}, this session"
 msgstr "{label} থেকে সাইন আউট করুন, এই সেশন"
+
+msgid "Sign out and delete any unsent comments?"
+msgstr "সাইন আউট করে না-পাঠানো মন্তব্যগুলো মুছবেন?"
 
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "আপনার লেখা {brains}-এ পৌঁছানোর আগেই সাইন আউট করবেন?"
@@ -16950,6 +16965,9 @@ msgstr "এই ফোল্ডারের সিঙ্ক অবস্থা Op
 msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 msgstr "ফোল্ডারের ভেতরের সবকিছুও সরানো হবে। এখনই «পূর্বাবস্থায় ফেরান» বেছে নিন অথবা পরে ব্রেইনের মালিককে সেগুলো ফিরিয়ে আনতে বলুন।"
 
+msgid "This includes comments on {pages}."
+msgstr "এর মধ্যে এখানকার মন্তব্যও আছে: {pages}।"
+
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "এই আমন্ত্রণ এখন গ্রহণ করা যাচ্ছে না। {inviter}-এর কাছে নতুন আমন্ত্রণ চান।"
 
@@ -18998,9 +19016,6 @@ msgstr "একটি ছোট ব্রিজ ফাইল লেখে, যা
 
 msgid "Writes an entry to"
 msgstr "এখানে একটি এন্ট্রি লেখে"
-
-msgid "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in."
-msgstr "যে লেখা এখনও কোনো ব্রেইনে পৌঁছায়নি তা এই ডিভাইসে থাকে, এবং পরের বার আপনি এখানে সাইন ইন করে যে ব্রেইনে লিখেছিলেন সেটি খুললে যোগ হয়।"
 
 msgid "Writing this file failed. Check the OpenKnowledge log for the reason."
 msgstr "এই ফাইলটি লেখা যায়নি। কারণ জানতে OpenKnowledge লগ দেখুন।"

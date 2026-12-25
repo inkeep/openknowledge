@@ -9,6 +9,7 @@ import {
   openCommentDraftSession,
   saveCommentDraft,
 } from '@/comments/comment-draft-repository';
+import { stopAnsweringStorage } from '@/comments/stored-comment-draft.test-helper';
 import { acceptInvitation } from '@/components/invitation/invitation-data';
 import { LauncherSetupWorkspaceApp } from '@/components/setup/SetupWorkspaceApp';
 import { switchBrainScope } from '@/lib/brain-scope';
@@ -21,8 +22,10 @@ import {
 } from '@/lib/data/settings-api.test-helper';
 import { joinInvitedWorkspace } from '@/lib/invitations-for-you-actions';
 import { rememberLastOpenBrain, rememberLastWorkspace } from '@/lib/last-open-brain';
+import { nextPageNavigation } from '@/lib/page-navigation.test-helper';
 import { installNotificationsApi } from '@/notifications/notifications-api.test-helper';
 import { routeTree } from '@/routeTree.gen';
+import { recordBusyStates } from '@/test-utils/busy-states.test-helper';
 import {
   announceCloudReporter,
   enterCloudWebPage,
@@ -36,6 +39,7 @@ import { closeShellRouter } from './close-shell-router.test-helper';
 import { findOpenedBrain } from './opened-brain.test-helper';
 import type { ShellRouter } from './router';
 import { readShellQuery, shellAccountApi, shellQueries } from './shell-data';
+import { answerUnsentCommentsQuestion } from './sign-out-question.test-helper';
 
 const { signOutBrowser, beginCommentDraftSignOut } = vi.hoisted(() => ({
   signOutBrowser: vi.fn<() => Promise<string | null>>(),
@@ -601,7 +605,10 @@ describe('a workspace opened by its id', () => {
     openAddress('/~/workspaces/ws_elsewhere/settings/members');
     await screen.findByRole('heading', { name: "This page isn't available" });
     await userEvent.click(within(shownPage()).getByRole('button', { name: 'Switch account' }));
-    await waitFor(() => expect(navigations.urls()).toHaveLength(1));
+    const leaving = nextPageNavigation();
+    await answerUnsentCommentsQuestion('Sign out');
+    await leaving;
+    expect(navigations.urls()).toHaveLength(1);
     expect(beginCommentDraftSignOut).toHaveBeenCalledOnce();
     expect(await bodies(SETTINGS_API_ACCOUNT.id)).toEqual([]);
     expect(await bodies(other)).toEqual([`draft of ${other}`]);
@@ -645,6 +652,7 @@ describe('a workspace opened by its id', () => {
     const button = within(shownPage()).getByRole('button', { name: 'Switch account' });
     await userEvent.click(button);
 
+    await waitFor(() => expect(signOutBrowser).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(button.getAttribute('aria-busy')).toBe('true'));
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(within(shownPage()).queryByRole('alert')).toBeNull();
@@ -656,6 +664,30 @@ describe('a workspace opened by its id', () => {
     expect(button.getAttribute('aria-busy')).toBe('true');
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(signOutBrowser).toHaveBeenCalledTimes(1);
+  });
+
+  test('Switch account is busy while the app checks for unsent comments', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    installed = installSettingsApi({ workspaces: [ACME] });
+    openAddress('/~/workspaces/ws_elsewhere');
+    await screen.findByRole('heading', { name: "This page isn't available" });
+    const button = within(shownPage()).getByRole('button', { name: 'Switch account' });
+    const mendStorage = await stopAnsweringStorage();
+    onTestFinished(() => {
+      mendStorage();
+      warn.mockRestore();
+    });
+    const states = recordBusyStates(button);
+    await userEvent.click(button);
+
+    await answerUnsentCommentsQuestion('Stay signed in');
+    expect(states()).toEqual([
+      { busy: 'true', disabled: 'true', label: 'Switch account' },
+      { busy: 'false', disabled: 'false', label: 'Switch account' },
+    ]);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(button));
+    expect(signOutBrowser).not.toHaveBeenCalled();
   });
 
   test('reads their workspaces afresh, so a workspace joined since the last read opens', async () => {

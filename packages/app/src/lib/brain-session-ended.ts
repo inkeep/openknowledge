@@ -278,6 +278,7 @@ async function keepBrainWork(
 async function saveBrainWork(
   unsent: UnsentBrainWork = 'kept',
   homeDeparture?: AbortSignal,
+  leaving?: LeavingAction,
 ): Promise<void> {
   const settled = new AbortController();
   const steps = createUnfinishedSteps();
@@ -296,7 +297,9 @@ async function saveBrainWork(
       homeDeparture === undefined
         ? Promise.all([
             steps.track('editor', editor?.save(unsent)),
-            steps.track('comment-drafts', flushCommentDrafts()),
+            leaving === 'sign-out'
+              ? undefined
+              : steps.track('comment-drafts', flushCommentDrafts()),
           ])
         : steps.track('comment-drafts', flushCommentDrafts()).then(() => {
             settled.signal.throwIfAborted();
@@ -391,6 +394,7 @@ function showBrainSaveFailure(failure: DeviceSaveFailure, completion: 'keep' | '
 }
 
 function showPendingReplay(pending: DeviceReplayPending, retry: BrainSaveRetry): void {
+  const leaving = retry.kind === 'save-only' ? retry.leaving : undefined;
   let requested = retry.kind === 'save-only' && retry.requested === true;
   const signal = beginDeviceReplayNotice();
   let checking = false;
@@ -398,10 +402,10 @@ function showPendingReplay(pending: DeviceReplayPending, retry: BrainSaveRetry):
     if (checking || signal.aborted) return;
     checking = true;
     try {
-      await saveBrainWork();
+      await saveBrainWork('kept', undefined, leaving);
       if (signal.aborted) return;
       dismissBrainSaveFailure();
-      if (requested && retry.kind === 'save-only') showSavedAgain(retry.leaving);
+      if (requested) showSavedAgain(leaving);
     } catch (error) {
       reportSwitchSaveError(
         error,
@@ -455,7 +459,7 @@ async function saveBrainWorkAgain(leaving: LeavingAction | undefined): Promise<v
   const whileShown = getBrainScopeSignal();
   showBrainSaveFailure(failure, 'keep');
   try {
-    await saveBrainWork();
+    await saveBrainWork('kept', undefined, leaving);
   } catch (error) {
     if (!(error instanceof DeviceReplayPending))
       console.warn(
@@ -488,7 +492,7 @@ export async function navigateAfterBrainSave(
   update({ ...state, saving: true, saved: false });
   let step: 'save' | 'leave' = 'save';
   try {
-    await saveBrainWork();
+    await saveBrainWork('kept', undefined, leaving);
     step = 'leave';
     dismissBrainSaveFailure();
     update({ ...state, saved: true });

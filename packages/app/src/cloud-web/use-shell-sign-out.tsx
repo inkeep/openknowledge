@@ -1,6 +1,6 @@
 import { useLingui } from '@lingui/react/macro';
 import { type RegisteredRouter, useRouter } from '@tanstack/react-router';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { beginCommentDraftSignOut } from '@/comments/comment-draft-lifecycle';
 import { purgeSignedOutCommentDrafts } from '@/comments/comment-draft-sign-out';
 import { useSignOutPendingUploads } from '@/components/cloud/SignOutPendingUploadsDialog';
@@ -12,9 +12,9 @@ import { useSignOutWritingConfirmation } from './use-sign-out-writing-confirmati
 
 export interface ShellSignOut {
   readonly busy: boolean;
+  readonly signingOut: boolean;
   readonly requestSignOut: () => void;
   readonly dialogs: ReactNode;
-  readonly dismissFailure: () => void;
 }
 
 export function useShellSignOut(
@@ -22,15 +22,11 @@ export function useShellSignOut(
   signOutOnTheWeb: (() => void) | null,
 ): ShellSignOut {
   const { t } = useLingui();
-  const leaveSignedOut = async () => {
+  const webSignOut = useSignOut((href) => window.location.assign(href));
+  const desktopSignOut = useDesktopSignOut(async () => {
     beginCommentDraftSignOut();
     await purgeSignedOutCommentDrafts(accountId);
-  };
-  const webSignOut = useSignOut(async (href) => {
-    await leaveSignedOut();
-    window.location.assign(href);
   });
-  const desktopSignOut = useDesktopSignOut(leaveSignedOut);
   const router: RegisteredRouter | null = useRouter({ warn: false });
   const desktopWindow = router?.options.context?.windowKind !== undefined;
   const pendingUploads = useSignOutPendingUploads(
@@ -38,25 +34,35 @@ export function useShellSignOut(
   );
 
   const shownFailure = useRef<ToastId | null>(null);
-  const dismissFailure = () => {
-    if (shownFailure.current === null) return;
-    toast.clear(shownFailure.current);
-    shownFailure.current = null;
-  };
+  const ownerGone = useRef(false);
+  useEffect(() => {
+    ownerGone.current = false;
+    return () => {
+      ownerGone.current = true;
+      if (shownFailure.current !== null) toast.clear(shownFailure.current);
+    };
+  }, []);
+  const writingConfirmation = useSignOutWritingConfirmation();
   const signOutFromShell = async (signOut: () => Promise<SignOutOutcome | 'needs-you'>) => {
     if ((await signOut()) !== 'refused') return;
-    dismissFailure();
+    if (shownFailure.current !== null) toast.clear(shownFailure.current);
     shownFailure.current = toast.show({
       title: t`You couldn't be signed out. Try again.`,
       tone: 'error',
       lifetime: { kind: 'until-closed' },
-      actions: {
-        main: {
-          kind: 'retry',
-          label: t`Try again`,
-          onSelect: () => void signOutFromShell(signOut),
-        },
-      },
+      actions: ownerGone.current
+        ? undefined
+        : {
+            main: {
+              kind: 'retry',
+              label: t`Try again`,
+              onSelect: () =>
+                void writingConfirmation.confirmSignOut(
+                  accountId,
+                  () => void signOutFromShell(signOut),
+                ),
+            },
+          },
     });
   };
   const signOutAction = desktopWindow
@@ -64,18 +70,18 @@ export function useShellSignOut(
         pendingUploads.confirm(
           (pending) => void signOutFromShell(() => desktopSignOut.signOut(pending)),
         )
-    : (signOutOnTheWeb ?? (() => void signOutFromShell(webSignOut.signOut)));
-  const writingConfirmation = useSignOutWritingConfirmation(signOutAction);
+    : (signOutOnTheWeb ?? (() => void signOutFromShell(() => webSignOut.signOut(accountId))));
+  const signingOut = desktopWindow ? desktopSignOut.busy : webSignOut.busy;
 
   return {
-    busy: desktopWindow ? desktopSignOut.busy : webSignOut.busy,
-    requestSignOut: writingConfirmation.requestSignOut,
+    busy: writingConfirmation.checking || signingOut,
+    signingOut,
+    requestSignOut: () => void writingConfirmation.confirmSignOut(accountId, signOutAction),
     dialogs: (
       <>
         {writingConfirmation.dialog}
         {pendingUploads.dialog}
       </>
     ),
-    dismissFailure,
   };
 }

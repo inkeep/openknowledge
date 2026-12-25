@@ -1,6 +1,11 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useState } from 'react';
-import { renderEntityNameList } from '@/components/entity-name';
+import { useRef, useState } from 'react';
+import { type UnsentComments, unsentCommentsOf } from '@/comments/comment-draft-sign-out';
+import {
+  renderEntityNameList,
+  renderShortNameList,
+  SHORT_NAME_LIST_LENGTH,
+} from '@/components/entity-name';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,34 +18,88 @@ import {
 } from '@/components/ui/base-alert-dialog';
 import { signedInAccountUnacknowledgedWritingNames } from '@/lib/pending-brain-record';
 
-export function useSignOutWritingConfirmation(signOutAction: () => void) {
+interface SignOutQuestion {
+  readonly writingBrains: readonly string[];
+  readonly comments: UnsentComments;
+  readonly signOut: () => void;
+}
+
+export function useSignOutWritingConfirmation() {
   const { i18n } = useLingui();
-  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
-  const [writingBrains, setWritingBrains] = useState<readonly string[]>([]);
-  const requestSignOut = () => {
-    const names = signedInAccountUnacknowledgedWritingNames();
-    if (names.length === 0) {
-      signOutAction();
+  const [open, setOpen] = useState(false);
+  const [question, setQuestion] = useState<SignOutQuestion | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkInFlight = useRef(false);
+  const confirmSignOut = async (accountId: string, signOut: () => void) => {
+    if (checkInFlight.current) return;
+    checkInFlight.current = true;
+    setChecking(true);
+    const comments = await unsentCommentsOf(accountId);
+    checkInFlight.current = false;
+    setChecking(false);
+    const writingBrains = signedInAccountUnacknowledgedWritingNames();
+    if (writingBrains.length === 0 && comments === 'none') {
+      signOut();
       return;
     }
-    setWritingBrains(names);
-    setConfirmingSignOut(true);
+    setQuestion({ writingBrains, comments, signOut });
+    setOpen(true);
   };
-  const brains = renderEntityNameList(writingBrains, i18n.locale);
+  const comments = question?.comments ?? 'none';
+  const brains = renderEntityNameList(question?.writingBrains ?? [], i18n.locale);
+  const onPages = typeof comments === 'string' ? [] : comments.onPages;
+  const pages =
+    onPages.length > SHORT_NAME_LIST_LENGTH
+      ? renderShortNameList(onPages)
+      : renderEntityNameList(onPages, i18n.locale);
   return {
-    requestSignOut,
+    checking,
+    confirmSignOut,
     dialog: (
-      <AlertDialog open={confirmingSignOut} onOpenChange={setConfirmingSignOut}>
+      <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              <Trans>Sign out before your writing reaches {brains}?</Trans>
+            <AlertDialogTitle multiline>
+              {comments === 'none' ? (
+                <Trans>Sign out before your writing reaches {brains}?</Trans>
+              ) : (
+                <Trans>Sign out and delete any unsent comments?</Trans>
+              )}
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              <Trans>
-                Writing that hasn't reached a brain yet stays on this device, and is added the next
-                time you sign in here and open the brain you wrote it in.
-              </Trans>
+            <AlertDialogDescription className="wrap-anywhere">
+              {comments === 'none' ? null : (
+                <span>
+                  {comments === 'unknown' ? (
+                    <Trans>
+                      OpenKnowledge couldn't check for comments, replies and comment edits that
+                      haven't been sent. Signing out deletes any it can reach.
+                    </Trans>
+                  ) : (
+                    <Trans>
+                      Comments, replies and comment edits that haven't been sent are deleted from
+                      this device when you sign out.
+                    </Trans>
+                  )}{' '}
+                  {onPages.length === 0 ? null : (
+                    <span>
+                      <Trans>This includes comments on {pages}.</Trans>
+                    </span>
+                  )}{' '}
+                  <span>
+                    <Trans>
+                      Any that OpenKnowledge has already tried to send stay on this device.
+                    </Trans>
+                  </span>
+                </span>
+              )}{' '}
+              {question === null || question.writingBrains.length === 0 ? null : (
+                <span>
+                  <Trans>
+                    Page edits that haven't reached a brain yet stay on this device, and are added
+                    the next time you sign in here and open the brain you wrote them in.
+                  </Trans>
+                </span>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -48,9 +107,10 @@ export function useSignOutWritingConfirmation(signOutAction: () => void) {
               <Trans>Stay signed in</Trans>
             </AlertDialogCancel>
             <AlertDialogAction
+              variant={comments === 'none' ? 'default' : 'destructive'}
               onClick={() => {
-                setConfirmingSignOut(false);
-                signOutAction();
+                setOpen(false);
+                question?.signOut();
               }}
             >
               <Trans>Sign out</Trans>

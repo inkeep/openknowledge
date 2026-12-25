@@ -38,7 +38,9 @@ import {
   type CommentOutboxRecord,
   holdCommentOutbox,
   listCommentOutbox,
+  listUnsentCommentPages,
   openCommentDraftSession,
+  purgeCommentDraftsForAccount,
   requestCommentOutboxRetry,
   subscribeCommentDraftChanges,
   updateCommentOutbox,
@@ -1080,6 +1082,41 @@ describe('a comment that cannot be sent from here yet', () => {
 
     expect(server.paths[0]).toBe(`${server.comments}/thread/messages`);
     expect(server.bodies()).toEqual(['The root', 'hello']);
+  });
+
+  test.each<[string, (() => unknown) | null]>([
+    ['deletes a comment that never left this device', null],
+    ['keeps a comment that was turned away for now', () => server.next('reply', unavailable)],
+    ['keeps a comment whose answer was lost', () => server.next('reply', lost)],
+    ['keeps a comment that is still on its way', () => server.hold('reply')],
+  ])('a sign-out %s', async (_what, sendOnReturn) => {
+    const cloudServer =
+      parseCloudServer(`https://${crypto.randomUUID()}.example.com`) ??
+      expect.unreachable('the server parses');
+    const account = { server: cloudServer, accountId: scope.principalId };
+    scope = { ...scope, backendId: cloudServer };
+    const tab = showCloudTab();
+    tab.away();
+    const operationId = await queue(reply, 'hello');
+    const leave = await openWindow();
+    if (sendOnReturn !== null) {
+      tab.back();
+      sendOnReturn();
+    }
+    await focus();
+    expect(await recordOf(operationId)).toMatchObject({ attempts: 0 });
+    expect(server.writes()).toEqual(sendOnReturn === null ? [] : ['reply']);
+    leave();
+    const asked = await listUnsentCommentPages(account);
+
+    await purgeCommentDraftsForAccount(account);
+
+    const kept = (await outbox()).map(({ operation }) => operation.operationId);
+    expect({ asked, kept }).toEqual(
+      sendOnReturn === null
+        ? { asked: [{ docId: DOC }], kept: [] }
+        : { asked: [], kept: [operationId] },
+    );
   });
 
   test.each([

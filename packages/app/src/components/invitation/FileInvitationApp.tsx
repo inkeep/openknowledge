@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { DeletedAccountGate } from '@/cloud-web/DeletedAccountScreen';
 import { type SignedInAccount, showSignedInAccount } from '@/cloud-web/shell-data';
 import { renderEntityName } from '@/components/entity-name';
-import { useSignOut } from '@/components/launcher/use-sign-out';
+import { useSwitchAccount } from '@/components/launcher/use-switch-account';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
@@ -235,7 +235,7 @@ function FileInvitationMessage({
       return (
         <WrongFileInvitationAccount
           preview={view.preview}
-          accountEmail={view.accountEmail}
+          account={view.account}
           link={link}
           navigation={navigation}
           focus={focus}
@@ -322,13 +322,13 @@ function SignedOutFileInvitation({
 
 function WrongFileInvitationAccount({
   preview,
-  accountEmail,
+  account,
   link,
   navigation,
   focus,
 }: {
   preview: FileInvitationPreview;
-  accountEmail: string;
+  account: Extract<FileInvitationView, { kind: 'wrong-account' }>['account'];
   link: FileInvitationLink;
   navigation: InvitationNavigation;
   focus: boolean;
@@ -339,14 +339,15 @@ function WrongFileInvitationAccount({
   const {
     busy: switching,
     failed,
-    signOut: switchAccount,
-  } = useSignOut(() => navigation.assign(signInHref(link, preview)));
+    switchAccount,
+    dialog,
+  } = useSwitchAccount(() => navigation.assign(signInHref(link, preview)));
   return (
     <MessageScreen
       testId="file-invitation-wrong-account"
       focus={focus}
       title={t`This invitation is for a different email`}
-      accountMenu={<SignedInAs email={accountEmail} />}
+      accountMenu={<SignedInAs email={account.email} />}
       description={
         <p>
           <Trans>
@@ -356,8 +357,10 @@ function WrongFileInvitationAccount({
       }
       actions={
         <Button
-          onClick={() => void switchAccount()}
+          onClick={() => switchAccount(account.id)}
           disabled={switching}
+          focusableWhenDisabled
+          aria-busy={switching}
           data-testid="file-invitation-switch-account"
         >
           {switching ? <Spinner data-icon="inline-start" /> : null}
@@ -372,6 +375,7 @@ function WrongFileInvitationAccount({
           <Trans>Sign-out did not finish. Try again.</Trans>
         </FailureAlert>
       ) : null}
+      {dialog}
     </MessageScreen>
   );
 }

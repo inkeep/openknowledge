@@ -2910,6 +2910,9 @@ msgstr "مطابقت پذیری رکنے کی کوئی بھی دوسری وجہ 
 msgid "Any scripts are shown for review, never run."
 msgstr "کوئی بھی اسکرپٹ جائزے کے لیے دکھائی جاتی ہے، کبھی چلائی نہیں جاتی۔"
 
+msgid "Any that OpenKnowledge has already tried to send stay on this device."
+msgstr "ان میں سے جنہیں OpenKnowledge بھیجنے کی کوشش کر چکا ہے، وہ اس ڈیوائس پر رہتے ہیں۔"
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "<0>{domain}</0> پر Google Workspace اکاؤنٹ رکھنے والا کوئی بھی شخص دعوت کے بغیر رکن کے طور پر شامل ہو سکتا ہے۔"
 
@@ -4294,6 +4297,9 @@ msgstr "کلاؤڈ کے لیے بہت لمبے تبصرے"
 
 msgid "Comments, links, search and other brain data"
 msgstr "تبصرے، لنکس، تلاش اور دماغ کا دیگر ڈیٹا"
+
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
+msgstr "سائن آؤٹ کرنے پر وہ تبصرے، جوابات اور تبصروں کی ترامیم اس ڈیوائس سے حذف ہو جاتے ہیں جو بھیجے نہیں گئے۔"
 
 msgid "Community"
 msgstr "کمیونٹی"
@@ -11406,6 +11412,9 @@ msgstr "OpenKnowledge {name} کے لیے اس فائل کو تبدیل نہیں 
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge اس دماغ کی فولڈر مطابقت پذیری کی جانچ نہیں کر سکا، اس لیے اسے ابھی حذف نہیں کیا جا سکتا۔ OpenKnowledge دوبارہ شروع کریں اور پھر دوبارہ کوشش کریں۔"
 
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
+msgstr "OpenKnowledge یہ جانچ نہیں سکا کہ ایسے تبصرے، جوابات یا تبصروں کی ترامیم ہیں یا نہیں جو بھیجے نہیں گئے۔ سائن آؤٹ کرنے پر ان میں سے وہ حذف ہو جاتے ہیں جن تک اس کی رسائی ہو۔"
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge جانچ نہیں کر سکا کہ آپ کے پاس کون سے AI ٹولز ہیں، اس لیے انہیں ترتیبات > {agentConnectionsLabel} سے جوڑیں۔"
@@ -11787,6 +11796,9 @@ msgstr "صفحے کا مواد"
 
 msgid "Page created"
 msgstr "صفحہ بن گیا"
+
+msgid "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in."
+msgstr "صفحات کی جو ترامیم ابھی کسی دماغ تک نہیں پہنچیں وہ اسی ڈیوائس پر رہتی ہیں، اور اگلی بار جب آپ یہاں سائن ان کر کے وہ دماغ کھولیں گے جس میں آپ نے انہیں لکھا تھا تو شامل ہو جاتی ہیں۔"
 
 msgid "Page link"
 msgstr "صفحے کا لنک"
@@ -14274,6 +14286,9 @@ msgstr "{label} سے سائن آؤٹ کریں"
 
 msgid "Sign out {label}, this session"
 msgstr "{label} سے سائن آؤٹ کریں، یہ سیشن"
+
+msgid "Sign out and delete any unsent comments?"
+msgstr "سائن آؤٹ کر کے نہ بھیجے گئے تبصرے حذف کریں؟"
 
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "آپ کی تحریر {brains} تک پہنچنے سے پہلے سائن آؤٹ کریں؟"
@@ -16950,6 +16965,9 @@ msgstr "اس فولڈر کی مطابقت پذیری کی حالت OpenKnowledge
 msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 msgstr "اس میں فولڈر کا تمام مواد بھی شامل ہے۔ فوراً «واپس لیں» منتخب کریں یا بعد میں دماغ کے مالک سے یہ مواد بحال کرنے کو کہیں۔"
 
+msgid "This includes comments on {pages}."
+msgstr "ان میں یہاں کے تبصرے بھی شامل ہیں: {pages}۔"
+
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "یہ دعوت ابھی قبول نہیں کی جا سکتی۔ {inviter} سے نئی دعوت مانگیں۔"
 
@@ -18998,9 +19016,6 @@ msgstr "ایک چھوٹی برج فائل لکھتا ہے جسے {agent} اس پ
 
 msgid "Writes an entry to"
 msgstr "اس میں ایک اندراج لکھتا ہے"
-
-msgid "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in."
-msgstr "جو تحریر ابھی کسی دماغ تک نہیں پہنچی وہ اسی ڈیوائس پر رہتی ہے، اور اگلی بار جب آپ یہاں سائن ان کر کے وہ دماغ کھولیں گے جس میں آپ نے اسے لکھا تھا تو شامل ہو جاتی ہے۔"
 
 msgid "Writing this file failed. Check the OpenKnowledge log for the reason."
 msgstr "یہ فائل لکھنے میں ناکامی ہوئی۔ وجہ جاننے کے لیے OpenKnowledge لاگ دیکھیں۔"
