@@ -70,13 +70,20 @@ describe('errorCopy', () => {
     },
   );
 
-  test('a cloud page size refusal covers both content and edit history', () => {
-    expect(errorCopy(new SyncPageSizeError('large-page'))).toEqual({
-      title: 'Page too large to sync',
-      summary:
-        'This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links.',
-    });
-  });
+  test.each([
+    ['over the open limit', 600 * 1024],
+    ['nowhere yet', undefined],
+    ['without a size', 0],
+  ])(
+    'a cloud page size refusal of a page listed %s covers both content and edit history',
+    (_, size) => {
+      expect(errorCopy(new SyncPageSizeError('large-page'), size)).toEqual({
+        title: 'Page too large to sync',
+        summary:
+          'This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links.',
+      });
+    },
+  );
 
   test('a failed page open says the server could not open the page, not that access was refused', () => {
     expect(errorCopy(new SyncPageOpenError('unopenable-page'))).toEqual({

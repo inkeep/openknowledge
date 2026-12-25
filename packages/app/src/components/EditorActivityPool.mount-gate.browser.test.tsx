@@ -37,10 +37,9 @@ vi.doMock('@/hooks/use-conflicts', () => ({
   }),
 }));
 vi.doMock('@/editor/TiptapEditor', () => ({
-  TiptapEditor: ({ provider }: { provider: FakePoolEntry['provider'] }) => {
-    if (suspendedDocs.has(provider.configuration.name)) throw new Promise(() => {});
-    return <div data-testid="tiptap-editor" data-page={provider.configuration.name} />;
-  },
+  TiptapEditor: ({ provider }: { provider: FakePoolEntry['provider'] }) => (
+    <div data-testid="tiptap-editor" data-page={provider.configuration.name} />
+  ),
 }));
 vi.doMock('@/editor/SourceEditor', () => ({
   SourceEditor: ({ documentPath }: { documentPath: string }) => (
@@ -48,7 +47,10 @@ vi.doMock('@/editor/SourceEditor', () => ({
   ),
 }));
 vi.doMock('./DocumentBoundary', () => ({
-  DocumentBoundary: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DocumentBoundary: ({ documentPath, children }: { documentPath: string; children: ReactNode }) => {
+    if (suspendedDocs.has(documentPath)) throw new Promise(() => {});
+    return <div>{children}</div>;
+  },
 }));
 vi.doMock('./DocumentErrorBoundary', () => ({
   DocumentErrorBoundary: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -155,45 +157,67 @@ describe('what each entry of the pool mounts', () => {
     expect(scroller?.contains(screen.getByTestId('skeleton'))).toBe(false);
   });
 
-  test('only the focused visible warm handoff owns body input', () => {
-    for (const entry of poolEntries) {
-      suspendedDocs.add(entry.documentPath);
-      storeRenameSnapshot(entry.documentPath, {
-        html: `<p>${entry.documentPath}</p>`,
-        scrollTop: 0,
-        selection: null,
-      });
-    }
-    const warning = vi.spyOn(toast, 'show');
-    try {
-      const { rerender } = render(
-        <EditorActivityPool
-          activePath="doc-active"
-          focusedPath="doc-active"
-          visiblePaths={new Set(['doc-active', 'doc-hidden'])}
-          isSourceMode={false}
-          onRecycle={() => {}}
-        />,
-      );
-      expect(document.querySelectorAll('.tiptap-editor[aria-busy="true"]')).toHaveLength(2);
-      fireEvent.keyDown(document.body, { key: 'x' });
-      expect(warning.mock.calls.filter(([notice]) => notice.tone === 'warning')).toHaveLength(1);
-      rerender(
-        <EditorActivityPool
-          activePath="doc-active"
-          focusedPath="doc-hidden"
-          visiblePaths={new Set(['doc-active', 'doc-hidden'])}
-          isSourceMode={false}
-          onRecycle={() => {}}
-        />,
-      );
-      fireEvent.keyDown(document.body, { key: 'y' });
-      expect(warning.mock.calls.filter(([notice]) => notice.tone === 'warning')).toHaveLength(2);
-    } finally {
-      warning.mockRestore();
-      toast.clearAll();
-    }
+  test('in the Markdown view a renamed page waiting for its editor shows the skeleton, not the copy of its visual view', () => {
+    suspendedDocs.add('doc-active').add('doc-hidden');
+    storeRenameSnapshot('doc-active', {
+      html: '<p>the copied visual view</p>',
+      scrollTop: 0,
+      selection: null,
+    });
+
+    render(<Pool isSourceMode activePath="doc-active" />);
+
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(2);
+    expect(screen.queryByText('the copied visual view')).toBeNull();
   });
+
+  test.each([
+    { view: 'visual', isSourceMode: false },
+    { view: 'Markdown', isSourceMode: true },
+  ])(
+    'in the $view view renamed pages announce that they load, and only the focused one warns of lost typing',
+    ({ isSourceMode }) => {
+      for (const entry of poolEntries) {
+        suspendedDocs.add(entry.documentPath);
+        storeRenameSnapshot(entry.documentPath, {
+          html: `<p>${entry.documentPath}</p>`,
+          scrollTop: 0,
+          selection: null,
+        });
+      }
+      const warning = vi.spyOn(toast, 'show');
+      try {
+        const { rerender } = render(
+          <EditorActivityPool
+            activePath="doc-active"
+            focusedPath="doc-active"
+            visiblePaths={new Set(['doc-active', 'doc-hidden'])}
+            isSourceMode={isSourceMode}
+            onRecycle={() => {}}
+          />,
+        );
+        expect(
+          screen.getAllByText('Loading document', { selector: '[role="status"]' }),
+        ).toHaveLength(2);
+        fireEvent.keyDown(document.body, { key: 'x' });
+        expect(warning.mock.calls.filter(([notice]) => notice.tone === 'warning')).toHaveLength(1);
+        rerender(
+          <EditorActivityPool
+            activePath="doc-active"
+            focusedPath="doc-hidden"
+            visiblePaths={new Set(['doc-active', 'doc-hidden'])}
+            isSourceMode={isSourceMode}
+            onRecycle={() => {}}
+          />,
+        );
+        fireEvent.keyDown(document.body, { key: 'y' });
+        expect(warning.mock.calls.filter(([notice]) => notice.tone === 'warning')).toHaveLength(2);
+      } finally {
+        warning.mockRestore();
+        toast.clearAll();
+      }
+    },
+  );
 
   test('renders document toolbar chrome in every visible split-pane host', () => {
     poolEntries.push(makeEntry('doc-third', 0));

@@ -3,6 +3,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { registerCommentDraftFlush } from '../comments/comment-draft-lifecycle';
 import { switchBrainScope } from '../lib/brain-scope';
+import { saveBrainWorkBeforeSwitch } from '../lib/brain-session-ended';
 import {
   type Edit,
   type Forms,
@@ -16,34 +17,60 @@ const addLine = ({ source }: Pick<Forms, 'source'>) =>
   source.insert(source.length, ' and a saved line');
 const clearSource: Edit = ({ source }) => source.delete(0, source.length);
 
-const MOMENTS = [
-  'reads the edits saved for the page',
-  'checks another page',
-  'waits for other edits to be kept',
-] as const satisfies readonly HomeMoment[];
-
 const deviceReadFails = async () => {
   throw new Error('IndexedDB failed');
 };
 
-test('Home leaves an untouched page at once when its first sync is already looking for saved edits', async () => {
-  const brain = await openDeviceBrain('unchanged page');
+type DeviceBrain = Awaited<ReturnType<typeof openDeviceBrain>>;
+
+const LEAVE_FOR = {
+  Home: async (brain: DeviceBrain) => (await brain.goHome()) === 'Home',
+  'another brain': () => saveBrainWorkBeforeSwitch(),
+};
+
+test.for(['Home', 'another brain'] as const)(
+  'an untouched page lets the window leave for %s once its first sync has found no saved edits',
+  async (place) => {
+    const brain = await openDeviceBrain('unchanged page');
+    const lookup = brain.holdLookup();
+    brain.window.sync();
+    await brain.window.reaches(lookup);
+
+    const left = LEAVE_FOR[place](brain);
+    await nextTurn();
+    lookup.resume();
+
+    expect(await left).toBe(true);
+    expect(brain.notice()).toBeNull();
+  },
+);
+
+test('a page whose first sync finds a saved edit keeps the window from leaving for another brain', async () => {
+  const brain = await openDeviceBrain('saved page');
+  await brain.saveEditOf(brain.server, addLine);
   const lookup = brain.holdLookup();
   brain.window.sync();
   await brain.window.reaches(lookup);
 
-  const home = brain.goHome();
+  const left = saveBrainWorkBeforeSwitch();
   await nextTurn();
   lookup.resume();
 
-  expect(await home).toBe('Home');
+  expect(await left).toBe(false);
+  expect(brain.notice()).toBe('Waiting to sync');
 });
 
-test.for(MOMENTS)(
-  'Home leaves an untouched page at once when its first sync looks for saved edits while Home %s',
-  async (moment) => {
+test.for([
+  ['Home', 'reads the edits saved for the page'],
+  ['Home', 'checks another page'],
+  ['Home', 'waits for other edits to be kept'],
+  ['another brain', 'reads the edits saved for the page'],
+  ['another brain', 'checks another page'],
+] as const satisfies readonly (readonly [keyof typeof LEAVE_FOR, HomeMoment])[])(
+  'the window leaves an untouched page for %s when the first sync of that page looks for saved edits while the departure %s',
+  async ([place, moment]) => {
     const brain = await openDeviceBrain('unchanged page', { copies: 'none yet' });
-    const { home, goOn } = await brain.homeWhile(moment);
+    const { home: left, goOn } = await brain.leaveWhile(moment, () => LEAVE_FOR[place](brain));
     const lookup = brain.holdLookup();
     brain.window.sync();
     await brain.window.reaches(lookup);
@@ -52,7 +79,7 @@ test.for(MOMENTS)(
     await nextTurn();
     lookup.resume();
 
-    expect(await home).toBe('Home');
+    expect(await left).toBe(true);
   },
 );
 

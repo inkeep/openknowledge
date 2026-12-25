@@ -1,4 +1,9 @@
-import { composeWithSourceHead, normalizeBridge } from '@inkeep/openknowledge-core/bridge';
+import {
+  composeWithSourceHead,
+  fnv1aDigest,
+  normalizeBridge,
+} from '@inkeep/openknowledge-core/bridge';
+import { cloudBrainStorageKey } from '@inkeep/openknowledge-core/cloud-brain-url';
 import {
   LIFECYCLE_ROOT,
   LINEAGE_EPOCH_KEY,
@@ -15,7 +20,7 @@ import {
   type RecoveredEdit,
   type RecoveredEditReason,
   type RecoveryScope,
-  readStoredDocument,
+  type StoredDocument,
   saveRecoveredEdit,
 } from './recovered-edits';
 import { showRecoveredEdit } from './recovered-edits-notice';
@@ -319,7 +324,7 @@ export function hasUnsentDocumentContent(
   });
 }
 
-function hasContentChanges(doc: Y.Doc, selection: RecoveryCopySelection): boolean {
+export function hasContentChanges(doc: Y.Doc, selection?: RecoveryCopySelection): boolean {
   const edited = rootsWithUnsentChanges(doc, selection);
   return edited === null || edited.has('source') || edited.has('default');
 }
@@ -429,7 +434,29 @@ function supersededBy(
   );
 }
 
+export function brainInLogs(namespace: string): string {
+  return fnv1aDigest(cloudBrainStorageKey(namespace));
+}
+
+export type KeepingStep =
+  | 'clear-earlier-page'
+  | 'clear-open-page'
+  | 'clear-queued-edits'
+  | 'clear-stored-copy'
+  | 'move-late-copy'
+  | 'move-queued-edits'
+  | 'move-stored-copy'
+  | 'navigation'
+  | 'new-page'
+  | 'replaced-page'
+  | 'replay-abandoned'
+  | 'replay-backup'
+  | 'replay-other-page'
+  | 'server-restart'
+  | 'teardown';
+
 export async function preserveDocument(
+  step: KeepingStep,
   scope: RecoveryScope,
   documentPath: string,
   branch: string,
@@ -471,6 +498,18 @@ export async function preserveDocument(
       superseded.map((earlier) => earlier.edit.id),
     );
     edits.push(edit);
+    if (held === undefined)
+      console.warn(
+        JSON.stringify({
+          event: 'ok-recovered-edit-kept',
+          documentPath,
+          ...(scope.namespace === null ? {} : { project: brainInLogs(scope.namespace) }),
+          step,
+          reason: edit.reason,
+          view,
+          copyId: edit.id,
+        }),
+      );
     for (const earlier of superseded) {
       if (earlier.edit.id === edit.id) continue;
       clearing?.earlierStates.delete(earlier);
@@ -527,6 +566,7 @@ export async function preserveReplacedLineage(
     authoredSince.set(liveDoc.clientID, Y.getState(doc.store, liveDoc.clientID));
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(liveDoc, Y.encodeStateVector(authoredSince)));
     return await preserveDocument(
+      'replaced-page',
       scope,
       documentPath,
       branch,
@@ -545,6 +585,8 @@ export async function preserveReplacedLineage(
   }
 }
 
+export type RowsRead = readonly Uint8Array[] | 'overdue';
+
 type ConfirmedStoredSource = { readonly epoch: string; readonly snapshot: Y.Snapshot };
 
 export interface RenameRecoveryInput {
@@ -552,6 +594,7 @@ export interface RenameRecoveryInput {
   branch: string;
   fromDocumentPath: string;
   toDocumentPath: string;
+  readStoredSource: () => Promise<StoredDocument | null | 'overdue'>;
   liveDoc: Y.Doc | null;
   hasPendingEdits: (stored: ConfirmedStoredSource | null) => boolean;
   hasWaitingSource: () => boolean;
@@ -574,6 +617,7 @@ async function preserveOtherPagesQueuedEdits(
   try {
     Y.applyUpdate(otherPage, fullState);
     await preserveDocument(
+      'move-queued-edits',
       scope,
       documentPath,
       branch,
@@ -642,6 +686,7 @@ export async function captureRestartEdits(
     }
     if (!durable) {
       await preserveDocument(
+        'server-restart',
         scope,
         documentPath,
         branch,
@@ -678,16 +723,17 @@ interface RenamedEdits {
   } | null;
   readonly isCurrent: () => boolean;
   readonly queued: ReplayOutboxEntry | null;
-  readonly rowsRead: readonly Uint8Array[];
+  readonly rowsRead: RowsRead;
 }
 
 export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<RenamedEdits> {
   const { scope, branch, fromDocumentPath, bufferedAtDestination, liveDoc } = input;
   const source = { ...scope, branch, documentPath: fromDocumentPath };
   const destination = { ...scope, branch, documentPath: input.toDocumentPath };
-  const stored = await readStoredDocument(source);
+  const read = await input.readStoredSource();
+  const stored = read === 'overdue' ? null : read;
   const storedDoc = stored?.document ?? null;
-  const rowsRead = stored?.rows ?? [];
+  const rowsRead = read === 'overdue' ? read : (stored?.rows ?? []);
   const storedHeldByServer = stored !== null && isHeldByServer(stored);
   const durable = await readReplayOutboxEntry(source);
   const scratch = new Y.Doc();
@@ -719,6 +765,7 @@ export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<R
         }
       } else if (!holdsAll(liveDoc, Y.encodeStateAsUpdate(storedDoc)))
         await preserveDocument(
+          'move-stored-copy',
           scope,
           fromDocumentPath,
           branch,

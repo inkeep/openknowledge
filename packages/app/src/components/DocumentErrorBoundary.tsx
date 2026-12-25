@@ -141,7 +141,7 @@ function capacityCopy(): ErrorCopy & { summary: string } {
   };
 }
 
-export function errorCopy(error: unknown): ErrorCopy {
+export function errorCopy(error: unknown, listedSize = 0): ErrorCopy {
   if (isCloudConnectivityError(error)) {
     return {
       title: browserReportsOffline()
@@ -167,6 +167,11 @@ export function errorCopy(error: unknown): ErrorCopy {
     };
   }
   if (error instanceof SyncPageSizeError) {
+    if (listedSize > 0 && !isDocumentOverOpenByteLimit(listedSize))
+      return {
+        title: t`Couldn't open document`,
+        summary: t`This page can no longer be opened. Contact support, or ask an agent to recover its text in a new page.`,
+      };
     return {
       title: t`Page too large to sync`,
       summary: t`This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links.`,
@@ -243,6 +248,7 @@ function focusIsUnheld(): boolean {
 
 interface DocumentErrorFallbackProps extends FallbackProps {
   activePath: string;
+  listedSize: number;
   backoff: ConnectivityBackoff;
   onRecycle: (documentPath: string) => void | Promise<void>;
   previousPath?: string;
@@ -277,6 +283,7 @@ function DocumentErrorCard({
   error,
   resetErrorBoundary,
   activePath,
+  listedSize,
   backoff,
   onRecycle,
   previousPath,
@@ -285,7 +292,9 @@ function DocumentErrorCard({
   finishOpeningFocus,
   onRetryFailed,
 }: DocumentErrorCardProps) {
-  const { title, summary, staleChunk, appUpdate, unexpected } = errorCopy(error);
+  const [largestListedSize, setLargestListedSize] = useState(listedSize);
+  if (listedSize > largestListedSize) setLargestListedSize(listedSize);
+  const { title, summary, staleChunk, appUpdate, unexpected } = errorCopy(error, largestListedSize);
   const canGoBack = !!previousPath && !!onNavigateBack;
   const retryRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -548,6 +557,7 @@ export function DocumentErrorBoundary({
 }: DocumentErrorBoundaryProps) {
   const backoff = useRef({ ...newConnectivityBackoff(), documentPath: activePath });
   const pageLineRetryRef = useRef<{ documentPath: string; size: number } | null>(null);
+  const listedSize = useOptionalPageList()?.pageMeta.get(activePath)?.size ?? 0;
   useEffect(() => {
     if (backoff.current.documentPath !== activePath) {
       Object.assign(backoff.current, newConnectivityBackoff(), { documentPath: activePath });
@@ -578,6 +588,7 @@ export function DocumentErrorBoundary({
             backoff={backoff.current}
             onRecycle={onRecycle}
             activePath={activePath}
+            listedSize={listedSize}
             previousPath={previousPath}
             onNavigateBack={onNavigateBack}
             canClaimFocus={canClaimFocus}
@@ -614,7 +625,7 @@ export function DocumentErrorBoundary({
         if (showsAssetOrReadOnly) return;
         rememberComponentStack(error, info.componentStack);
         console.error(
-          `[DocumentErrorBoundary] rendered fallback for ${activePath}: ${errorCopy(error).title}`,
+          `[DocumentErrorBoundary] rendered fallback for ${activePath}: ${errorCopy(error, listedSize).title}`,
           error,
           info.componentStack ?? '',
         );

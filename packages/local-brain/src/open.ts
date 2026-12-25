@@ -1044,7 +1044,7 @@ async function rebuildLocalBrain({
   if ((await countImportedDocs(root, intake.filter)) === 0) {
     const unread: HeldEntryUnreadable[] = [];
     const onHeldName = collectUnread(unread);
-    for await (const _ of inventoryImportedDocs(root, intake.filter, { onHeldName })) continue;
+    for await (const _ of inventoryImportedDocs(root, intake.filter, { onHeldName }));
     throw pagesNotFound(await pagesDropped(root, pageFiles, unread), unread);
   }
   const scratch = rebuildScratch(databasePath, id);

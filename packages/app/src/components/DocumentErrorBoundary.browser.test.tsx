@@ -28,7 +28,12 @@ import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helpe
 import { DocumentBoundary } from './DocumentBoundary';
 import { DocumentErrorBoundary, errorCopy } from './DocumentErrorBoundary';
 import { LiveAnnouncement, useAnnouncement } from './LiveAnnouncement';
+import { useOptionalPageList } from './PageListContext';
+import { expectPageListDoublesToConform } from './page-list-contract.test-helper';
+import { pageListDouble } from './page-list-double.test-helper';
 import { requiredUpdateDesktop } from './required-update-desktop.test-helper';
+
+vi.mock('./PageListContext', { spy: true });
 
 const originalUrl = window.location.href;
 const CLOUD_BRAIN_PATH = '/projects/0195ca00-0000-7000-8000-000000000001/';
@@ -1465,3 +1470,43 @@ test('a cloud page-size refusal offers a manual recheck after content changes', 
   await userEvent.setup().click(recheck);
   expect(recycle).toHaveBeenCalledExactlyOnceWith('large-page');
 });
+
+const TOO_LARGE = /^Page too large to sync/;
+const NO_LONGER_OPENS =
+  /^Couldn't open documentThis page can no longer be opened\. Contact support, or ask an agent to recover its text in a new page\.$/;
+
+test.each([
+  { page: 'a small page', listed: 2, later: 2, says: NO_LONGER_OPENS },
+  { page: 'a page over the open limit', listed: 600, later: 600, says: TOO_LARGE },
+  { page: 'a page trimmed while the card is shown', listed: 600, later: 400, says: TOO_LARGE },
+  { page: 'a page whose listing lags behind its growth', listed: 400, later: 600, says: TOO_LARGE },
+])(
+  'the card of a refused cloud page names the size only for one listed too large: $page',
+  async ({ listed, later, says }) => {
+    openBrowserCloudPage();
+    onTestFinished(resetHost);
+    const pageList = vi.mocked(useOptionalPageList);
+    onTestFinished(() => {
+      pageList.mockReset();
+    });
+    const listAt = (kib: number) =>
+      pageList.mockReturnValue(
+        pageListDouble({ pageMeta: new Map([['plan', { size: kib * 1024, modified: '' }]]) }),
+      );
+    const boundary = (onRecycle: () => void) => (
+      <DocumentErrorBoundary activePath="plan" onRecycle={onRecycle}>
+        <ThrowRecoveryError error={new SyncPageSizeError('plan')} />
+      </DocumentErrorBoundary>
+    );
+    shouldThrow = true;
+    listAt(listed);
+    const { rerender } = renderWithI18n(boundary(() => {}));
+
+    listAt(later);
+    rerender(boundary(() => {}));
+
+    expect(screen.getByRole('alert').textContent).toMatch(says);
+  },
+);
+
+expectPageListDoublesToConform('useOptionalPageList');

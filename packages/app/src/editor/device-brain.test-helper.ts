@@ -335,6 +335,8 @@ export async function openDeviceBrain(
       const reopened = await openWindow();
       reopened.sync();
       await reopened.replayed();
+      await reopened.page().persistenceAttachTask;
+      await reopened.page().persistence?.whenSynced;
       return reopened;
     },
     async anotherWindow() {
@@ -383,23 +385,26 @@ export async function openDeviceBrain(
         .filter((copy) => copy.documentPath === documentPath)
         .map(({ markdown, reason }) => ({ markdown, reason }));
     },
-    async homeWhile(moment: HomeMoment) {
+    homeWhile(moment: HomeMoment) {
+      return this.leaveWhile(moment, goHome);
+    },
+    async leaveWhile<T>(moment: HomeMoment, leave: () => Promise<T>) {
       if (moment === 'reads the edits saved for the page') {
         const reading = lookups.hold(documentPath);
-        const leaving = goHome();
+        const leaving = leave();
         await reachedBefore(reading, leaving);
         return { home: leaving, goOn: reading.resume };
       }
       if (moment === 'checks another page') {
         const reading = lookups.hold(openAnotherPage().path);
-        const leaving = goHome();
+        const leaving = leave();
         await reachedBefore(reading, leaving);
         return { home: leaving, goOn: reading.resume };
       }
       const kept = Promise.withResolvers<void>();
       resumes.push(kept.resolve);
       noteEditsBeingKept(kept.promise, getBrainScopeSignal());
-      const leaving = goHome();
+      const leaving = leave();
       await home.editorSaved;
       await nextTurn();
       return { home: leaving, goOn: () => kept.resolve() };

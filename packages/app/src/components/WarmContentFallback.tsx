@@ -1,6 +1,7 @@
 import { useLingui } from '@lingui/react/macro';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast, toastId } from '@/lib/toast';
+import { EditorSkeleton } from './EditorSkeleton';
 
 const WARM_INPUT_REFUSAL_TOAST_ID = toastId('warm-content-input-refusal');
 
@@ -24,7 +25,13 @@ function isEditingKey(event: KeyboardEvent): boolean {
   return ['Enter', 'Backspace', 'Delete'].includes(event.key);
 }
 
-export function WarmContentFallback({ html, isActive }: { html: string; isActive: boolean }) {
+export function WarmContentFallback({
+  html,
+  isActive,
+}: {
+  html: string | null;
+  isActive: boolean;
+}) {
   const { t } = useLingui();
   const warnedRef = useRef(false);
   const [announcement, setAnnouncement] = useState('');
@@ -61,23 +68,29 @@ export function WarmContentFallback({ html, isActive }: { html: string; isActive
 
   return (
     <>
-      <div className="tiptap-editor h-full pointer-events-none" aria-busy="true">
-        <div className="sticky top-2 z-10 flex h-0 justify-end pe-2">
-          <span
-            data-testid="warm-content-loading-badge"
-            className="rounded-full border bg-background/90 px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm"
-          >
-            {t`Loading document`}
-          </span>
-        </div>
+      {html === null ? (
         <div aria-hidden="true">
-          <div
-            className="tiptap ProseMirror tiptap-editor-portal-content"
-            // oxlint-disable-next-line react/no-danger -- pageHtml() routes through DOMSerializer.serializeFragment — attribute values via setAttribute(), text via createTextNode(); both escape correctly
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
+          <EditorSkeleton />
         </div>
-      </div>
+      ) : (
+        <div className="tiptap-editor h-full pointer-events-none" aria-busy="true">
+          <div className="sticky top-2 z-10 flex h-0 justify-end pe-2">
+            <span
+              data-testid="warm-content-loading-badge"
+              className="rounded-full border bg-background/90 px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm"
+            >
+              {t`Loading document`}
+            </span>
+          </div>
+          <div aria-hidden="true">
+            <div
+              className="tiptap ProseMirror tiptap-editor-portal-content"
+              // oxlint-disable-next-line react/no-danger -- pageHtml() routes through DOMSerializer.serializeFragment — attribute values via setAttribute(), text via createTextNode(); both escape correctly
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          </div>
+        </div>
+      )}
       <span role="status" aria-live="polite" className="sr-only">
         {announcement}
       </span>

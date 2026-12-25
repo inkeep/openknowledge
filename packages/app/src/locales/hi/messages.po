@@ -17106,6 +17106,9 @@ msgstr "इस पेज की एक कार्यक्षेत्र क�
 msgid "This page also has a Workspace access setting that this version of OpenKnowledge doesn't recognize. Update the app to see it."
 msgstr "इस पेज की एक कार्यक्षेत्र की पहुँच सेटिंग भी है, जिसे OpenKnowledge का यह संस्करण नहीं पहचानता। इसे देखने के लिए ऐप अपडेट करें।"
 
+msgid "This page can no longer be opened. Contact support, or ask an agent to recover its text in a new page."
+msgstr "यह पेज अब नहीं खोला जा सकता। सहायता टीम से संपर्क करें, या किसी एजेंट से इसका टेक्स्ट एक नए पेज में वापस लाने को कहें।"
+
 msgid "This page cannot be published as written."
 msgstr "यह पेज जैसा लिखा है वैसा प्रकाशित नहीं किया जा सकता।"
 
