@@ -1,13 +1,13 @@
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, type Locator, page, userEvent } from 'vitest/browser';
+import { type Locator, page, userEvent } from 'vitest/browser';
 import { cleanupCloudWeb, renderCloudWebAt } from '@/cloud-web/cloud-web-shell.test-helper';
 import { brainDocumentSocket } from '@/cloud-web/desktop-window/brain-document-socket.test-helper';
 import { handbook } from '@/cloud-web/settings-search.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { accessibilityNodes } from '@/test-utils/chromium-accessibility.test-helper';
-import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
+import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import { folderItem } from '@/test-utils/file-items.test-helper';
 import {
   box,
@@ -30,17 +30,11 @@ vi.mock('@/lib/device-skills', async () => {
   return { ...actual, machineSkillsHidden: () => false };
 });
 
+const IOS_ZOOMS_BELOW_PX = 16;
+
 beforeEach(startPageSessionAfresh);
 
-async function tap(target: Locator) {
-  const { x, y, width, height } = box(target);
-  const frame = window.frameElement?.getBoundingClientRect();
-  await cdp().send('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: [{ x: x + width / 2 + (frame?.left ?? 0), y: y + height / 2 + (frame?.top ?? 0) }],
-  });
-  await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-}
+const tap = (target: Locator) => tapElementCenter(target.element());
 
 async function openTouchCloudSharedFile(
   documentPath: string,
@@ -122,6 +116,9 @@ test('a touch viewer can find text in a shared plain-text file', async () => {
   await tap(find);
   const field = page.getByRole('textbox', { name: 'Find', exact: true });
   await expect.element(field).toHaveFocus();
+  expect(Number.parseFloat(getComputedStyle(field.element()).fontSize)).toBeGreaterThanOrEqual(
+    IOS_ZOOMS_BELOW_PX,
+  );
   await userEvent.keyboard('shared');
   await userEvent.keyboard('{Enter}');
   await expect
@@ -131,16 +128,10 @@ test('a touch viewer can find text in a shared plain-text file', async () => {
 });
 
 test('a Cloud brain member can reach Share, both sidebars and the folded actions on one row with no tab strip at 390px', async () => {
-  async function tapPhoneControl(target: Locator) {
-    const { x, y, width, height } = box(target);
-    const point = browserPoint(x + width / 2, y + height / 2);
-    const input = cdp();
-    await Promise.all([
-      input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] }),
-      input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
-    ]);
-  }
-
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  onTestFinished(() => {
+    writeText.mockRestore();
+  });
   const { group, share } = await openShareableCloudPage();
   await page.getByText('A page to share.', { exact: true }).hover();
   await page.viewport(390, 844);
@@ -179,13 +170,13 @@ test('a Cloud brain member can reach Share, both sidebars and the folded actions
   expect(before).toContainEqual(['button', 'Share. Everyone in Acme']);
   await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
 
-  await tapPhoneControl(share);
+  await tap(share);
   const dialog = page.getByRole('dialog');
   const audience = dialog.getByRole('region', { name: 'Workspace access' });
   await expect.element(audience.getByText('Everyone in Acme', { exact: true })).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await expect.element(dialog).not.toBeInTheDocument();
-  await tapPhoneControl(more);
+  await tap(more);
   const menu = page.getByRole('menu');
   for (const name of ['Copy page', 'Add properties']) {
     await expect.element(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
@@ -193,32 +184,70 @@ test('a Cloud brain member can reach Share, both sidebars and the folded actions
   await expect
     .element(menu.getByRole('menuitemcheckbox', { name: 'Markdown editor', exact: true }))
     .toBeVisible();
-  await tapPhoneControl(menu.getByRole('menuitem', { name: 'Find and replace', exact: true }));
+  let focusDuringTheTap: Element | null | undefined;
+  window.addEventListener(
+    'click',
+    () => {
+      focusDuringTheTap = document.activeElement;
+    },
+    { once: true },
+  );
+  await tap(menu.getByRole('menuitem', { name: 'Find and replace', exact: true }));
   const findBar = page.getByTestId('find-replace-bar');
-  await expect.element(findBar.getByRole('textbox', { name: 'Find', exact: true })).toHaveFocus();
+  const findField = findBar.getByRole('textbox', { name: 'Find', exact: true });
+  await expect.element(findField).toHaveFocus();
+  expect(focusDuringTheTap, 'iOS shows its keyboard for focus set during the tap').toBe(
+    findField.element(),
+  );
   await expect.element(menu).not.toBeInTheDocument();
-  await tapPhoneControl(findBar.getByRole('button', { name: 'Close find' }));
+  await tap(findBar.getByRole('button', { name: 'Show replace' }));
+  const replaceRow = [
+    findBar.getByRole('textbox', { name: 'Replace' }),
+    findBar.getByRole('button', { name: 'Replace current match' }),
+    findBar.getByRole('button', { name: 'Replace all matches' }),
+  ];
+  await expect.element(replaceRow[0]).toBeVisible();
+  for (const field of [findField, replaceRow[0]])
+    expect(Number.parseFloat(getComputedStyle(field.element()).fontSize)).toBeGreaterThanOrEqual(
+      IOS_ZOOMS_BELOW_PX,
+    );
+  for (const control of replaceRow) {
+    expect(box(control).left).toBeGreaterThanOrEqual(0);
+    expect(box(control).right).toBeLessThanOrEqual(390);
+    expect(Math.abs(middle(control) - middle(replaceRow[0]))).toBeLessThanOrEqual(4);
+  }
+  await tap(findBar.getByRole('button', { name: 'Close find' }));
   await expect.element(findBar).not.toBeInTheDocument();
-  await tapPhoneControl(more);
+  await tap(more);
   const markdownItem = page.getByRole('menuitemcheckbox', { name: 'Markdown editor', exact: true });
   await expect.element(markdownItem).toBeVisible();
-  await tapPhoneControl(markdownItem);
+  await tap(markdownItem);
   await expect.element(source).toHaveTextContent('A page to share.');
+  expect(Number.parseFloat(getComputedStyle(source.element()).fontSize)).toBeGreaterThanOrEqual(
+    IOS_ZOOMS_BELOW_PX,
+  );
 
-  await tapPhoneControl(files);
+  await tap(more);
+  await tap(page.getByRole('menuitem', { name: 'Copy page', exact: true }));
+  const relativePath = page.getByRole('menuitem', { name: 'Copy relative path', exact: true });
+  await expect.element(relativePath).toBeVisible();
+  await tap(relativePath);
+  await expect.poll(() => writeText.mock.calls).toEqual([['launch-plan.md']]);
+
+  await tap(files);
   const filesCover = page.getByRole('region', { name: 'Files', exact: true });
   await expect.element(filesCover.getByRole('treeitem', { name: 'launch-plan.md' })).toBeVisible();
-  await tapPhoneControl(filesCover.getByRole('button', { name: 'Back to editor' }));
+  await tap(filesCover.getByRole('button', { name: 'Back to editor' }));
   await expect.element(filesCover).not.toBeInTheDocument();
 
-  await tapPhoneControl(panelToggle);
+  await tap(panelToggle);
   const panel = page.getByRole('region', { name: 'Document panel', exact: true });
   const outlineTab = panel.getByRole('tab', { name: 'Outline', exact: true });
   await expect.element(outlineTab).toBeVisible();
   await expect.element(source).toBeVisible();
   await expect.element(panelToggle).toHaveAttribute('aria-expanded', 'true');
   expect(panel.getByRole('button', { name: 'Back to editor' }).query()).toBeNull();
-  await tapPhoneControl(panelToggle);
+  await tap(panelToggle);
   await expect.element(panelToggle).toHaveAttribute('aria-expanded', 'false');
   expect(document.querySelector('[data-doc-panel-stacked]')).toBeNull();
   expect(outlineTab.element().closest('[inert]')).not.toBeNull();

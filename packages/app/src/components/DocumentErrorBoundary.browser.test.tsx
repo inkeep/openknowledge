@@ -99,6 +99,7 @@ function installBugReportBridge(): CreateRequest[] {
             level: request.level,
             systemWide: false,
             projectSlug: 'demo',
+            logSelection: 'matched',
             files: [],
             redactions: [],
             redactedLineCount: 0,

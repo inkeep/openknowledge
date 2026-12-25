@@ -1,8 +1,9 @@
 import axe from 'axe-core';
 import { expect, onTestFinished, test } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { commands, type Locator, page, userEvent } from 'vitest/browser';
 import { trackedTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { accessibilityNodes } from '@/test-utils/chromium-accessibility.test-helper';
+import { rgba, settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { openPaneWindow, paneButton } from './pane-window.test-helper';
 
 async function expectPaneAccessibilityTree(pressed: {
@@ -29,6 +30,25 @@ async function expectPaneAccessibilityTree(pressed: {
   );
   expect(resources).toBeDefined();
   expect(resources?.properties?.some((property) => property.name === 'pressed')).toBe(false);
+}
+
+async function expectShownPaneKeepsItsTintUnderThePointer(button: Locator) {
+  const root = document.documentElement;
+  onTestFinished(() => root.classList.remove('dark'));
+  const tint = async () => {
+    await settleAnimations();
+    const [red, green, blue, opacity] = rgba(getComputedStyle(button.element()).backgroundColor);
+    return (Math.max(red, green, blue) - Math.min(red, green, blue)) * opacity;
+  };
+  for (const theme of ['light', 'dark']) {
+    root.classList.toggle('dark', theme === 'dark');
+    await commands.parkPointerOutsideViewport();
+    const atRest = await tint();
+    expect(atRest, theme).toBeGreaterThan(0);
+    await button.hover();
+    expect(await tint(), theme).toBeGreaterThanOrEqual(atRest);
+  }
+  root.classList.remove('dark');
 }
 
 test('the shell pane controls follow keyboard order, show the Agents shortcut, and expose toggle states to Chromium', async () => {
@@ -66,6 +86,7 @@ test('the shell pane controls follow keyboard order, show the Agents shortcut, a
   await expectPaneAccessibilityTree({ agents: false, terminal: true });
   await paneButton('Agents').click();
   await expectPaneAccessibilityTree({ agents: true, terminal: true });
+  await expectShownPaneKeepsItsTintUnderThePointer(agents);
   await paneButton('Agents').click();
   await paneButton('Terminal').click();
   await expectPaneAccessibilityTree({ agents: false, terminal: false });

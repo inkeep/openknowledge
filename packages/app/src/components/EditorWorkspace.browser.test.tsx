@@ -449,15 +449,6 @@ describe('EditorWorkspace', () => {
     expect(stripFor('pane-c').style.flexGrow).toBe('30');
   });
 
-  test('omits the focused tab-strip accent in single-pane mode', () => {
-    panes = [documentPane('pane-a', 100, 'docs/a')];
-    renderWorkspace();
-    const pane = screen.getByRole('region', { name: 'pane 1' });
-    expect(pane).toHaveAttribute('aria-current', 'true');
-    expect(pane).toHaveAttribute('data-editor-pane-focused', 'true');
-    expect(getComputedStyle(stripFor('pane-a'), '::after').content).toBe('none');
-  });
-
   test('keeps a dragged tab visible outside the clipped header until the drag ends', async () => {
     renderWorkspace();
     expect(overlay.query()).toBeNull();

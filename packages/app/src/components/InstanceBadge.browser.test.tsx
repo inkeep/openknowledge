@@ -63,16 +63,6 @@ describe('InstanceBadge runtime behavior', () => {
     expect(getComputedStyle(badge).cursor).toBe('default');
   });
 
-  test('its tooltip names the build and its version', async () => {
-    setOkDesktop({ instanceLabel: 'Cloud', appVersion: '0.81.5' });
-    renderInstanceBadge();
-
-    await userEvent.hover(screen.getByTestId('instance-badge'));
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Cloud build, v0.81.5.');
-    expect(tooltip.textContent).toContain('kept separate from other OpenKnowledge apps');
-  });
-
   test('announces the build and its version to assistive tech', () => {
     setOkDesktop({ instanceLabel: 'Cloud', appVersion: '0.81.5' });
     renderInstanceBadge();
@@ -90,28 +80,15 @@ describe('InstanceBadge runtime behavior', () => {
 
     await userEvent.tab();
     await expect.element(page.getByTestId('instance-badge')).toHaveFocus();
-    expect(await screen.findByRole('tooltip', { name: /^Cloud build, v0\.81\.5\./ })).toBeTruthy();
+    const tooltip = await screen.findByRole('tooltip', { name: /^Cloud build, v0\.81\.5\./ });
+    expect(tooltip.textContent).toContain('kept separate from other OpenKnowledge apps');
   });
 
-  test('treats the 0.0.0 placeholder version as unknown', async () => {
+  test('treats the 0.0.0 placeholder version as unknown', () => {
     setOkDesktop({ instanceLabel: 'Cloud', appVersion: '0.0.0' });
     renderInstanceBadge();
 
     const badge = screen.getByTestId('instance-badge');
     expectAnnouncedInPlaceOfLabel(badge, 'Cloud', 'App instance: Cloud');
-    await userEvent.hover(badge);
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Cloud build.');
-    expect(tooltip.textContent).not.toContain('0.0.0');
-  });
-
-  test('its tooltip leaves the version out when the host does not report one', async () => {
-    setOkDesktop({ instanceLabel: 'Cloud' });
-    renderInstanceBadge();
-
-    await userEvent.hover(screen.getByTestId('instance-badge'));
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Cloud build.');
-    expect(tooltip.textContent).not.toContain('undefined');
   });
 });

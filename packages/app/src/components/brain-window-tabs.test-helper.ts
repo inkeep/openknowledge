@@ -9,6 +9,7 @@ export async function openBrainWindowWithTabs(
   openDocuments: readonly string[],
   activeDocument: string,
   textDocuments: readonly string[] = [],
+  besideDocuments: readonly string[] = [],
 ) {
   const brainId = crypto.randomUUID();
   const session = editorTabSessionItem(localBrainScope(brainId));
@@ -19,20 +20,21 @@ export async function openBrainWindowWithTabs(
     ...options,
     brainId,
     beforeStart() {
-      const paneId = 'pane-1';
+      const panes = [
+        { documents: openDocuments, active: activeDocument },
+        ...besideDocuments.map((path) => ({ documents: [path], active: path })),
+      ];
       writeEditorTabSession(session, {
         updatedAt: null,
-        focusedPaneId: paneId,
-        panes: [
-          {
-            id: paneId,
-            openTabs: openDocuments.map(docTabId),
-            pinnedTabIds: [],
-            textTabIds: textDocuments.map(docTabId),
-            activeTabId: docTabId(activeDocument),
-            size: 100,
-          },
-        ],
+        focusedPaneId: 'pane-1',
+        panes: panes.map(({ documents, active }, index) => ({
+          id: `pane-${index + 1}`,
+          openTabs: documents.map(docTabId),
+          pinnedTabIds: [],
+          textTabIds: textDocuments.filter((path) => documents.includes(path)).map(docTabId),
+          activeTabId: docTabId(active),
+          size: 100 / panes.length,
+        })),
       });
     },
   });

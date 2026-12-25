@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { AppHeader } from '@/components/AppHeader';
 import { queryClient } from '@/lib/data/query-client';
 import {
@@ -9,7 +9,14 @@ import {
   type PaneVisibility,
   paneVisibilityStore,
 } from '@/lib/pane-visibility-store';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import {
+  fillContrast,
+  rgba,
+  settleAnimations,
+  textMeasurement,
+} from '../../tests/foundation/theme-contrast.test-helper';
 
 const SEARCH_NAME = /^Search(\s|$)/;
 
@@ -39,6 +46,7 @@ vi.mock('@/components/HelpPopover', () => ({
 }));
 
 const PANE_HIDDEN: PaneVisibility = { open: false, onScreen: false };
+const PANE_SHOWN: PaneVisibility = { open: true, onScreen: true };
 
 function setElectronHost(
   options: { platform?: string; menu?: boolean; instanceLabel?: string } = {},
@@ -234,6 +242,31 @@ test('on Electron the pane buttons are buttons the header lets through, and the 
   expect(divider.closest('button, a')).toBeNull();
 });
 
+test('in light and dark the search bar shows keyboard focus and its label can be read', async () => {
+  renderHeader();
+  onTestFinished(() => document.documentElement.classList.remove('dark'));
+  const search = screen.getByRole('button', { name: SEARCH_NAME });
+  const edgeContrast = () => {
+    const edge = rgba(getComputedStyle(search).borderTopColor);
+    return edge[3] === 0
+      ? 0
+      : fillContrast(edge, textMeasurement(screen.getByRole('banner')).background);
+  };
+  for (const theme of ['light', 'dark']) {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    search.blur();
+    await settleAnimations();
+    const label = within(search).getByText(SEARCH_NAME);
+    expect(textMeasurement(label).ratio, `${theme} label`).toBeGreaterThanOrEqual(4.5);
+    expect(edgeContrast(), `${theme} at rest`).toBe(0);
+    await userEvent.keyboard('{Shift}');
+    search.focus();
+    expect(search.matches(':focus-visible')).toBe(true);
+    await settleAnimations();
+    expect(edgeContrast(), `${theme} focus`).toBeGreaterThanOrEqual(3);
+  }
+});
+
 describe('a web host', () => {
   test('puts search in the centre and shows no navigation history', () => {
     renderHeader();
@@ -360,6 +393,64 @@ test('on a very narrow header search shrinks to its icon only after the actions 
   await expect.poll(searchHasLabel).toBe(true);
   await expect.poll(overflowTrigger).toBeNull();
 });
+
+test.each([
+  { setting: 'forced colors', divider: 3, emulate: () => emulateForcedColors('light') },
+  {
+    setting: 'forced colors on a dark theme',
+    divider: 3,
+    emulate: () => emulateForcedColors('dark'),
+  },
+  {
+    setting: 'more contrast',
+    divider: 0,
+    emulate: () =>
+      cdp().send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-contrast', value: 'more' }],
+      }),
+  },
+])(
+  'with $setting the header outlines the shown pane alone, among toggles and in the one-pane switcher',
+  async ({ emulate, divider }) => {
+    onTestFinished(async () => {
+      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+      document.documentElement.classList.remove('dark');
+    });
+    renderHeader();
+    await emulate();
+    const outlineContrast = (name: string) => {
+      const button = screen.getByRole('button', { name });
+      const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(button);
+      if (outlineStyle === 'none' || Number.parseFloat(outlineWidth) < 1) return 0;
+      return fillContrast(rgba(outlineColor), textMeasurement(button).background);
+    };
+    for (const { panes, exclusive, shown, hidden } of [
+      {
+        panes: { editor: null, agents: PANE_SHOWN, terminal: PANE_HIDDEN },
+        exclusive: false,
+        shown: 'Agents',
+        hidden: 'Terminal',
+      },
+      {
+        panes: { editor: PANE_SHOWN, agents: PANE_HIDDEN, terminal: null },
+        exclusive: true,
+        shown: 'Editor',
+        hidden: 'Agents',
+      },
+    ]) {
+      act(() => paneVisibilityStore.publish(panes, exclusive));
+      await settleAnimations();
+      const line = screen.getByTestId('header-pane-divider');
+      const lineColor = rgba(getComputedStyle(line).backgroundColor);
+      const behind = textMeasurement(screen.getByTestId('header-pane-buttons')).background;
+      expect(fillContrast(lineColor, behind), 'the line before the panes').toBeGreaterThanOrEqual(
+        divider,
+      );
+      expect(outlineContrast(shown), `${shown} is outlined`).toBeGreaterThanOrEqual(3);
+      expect(outlineContrast(hidden), `${hidden} has no outline`).toBe(0);
+    }
+  },
+);
 
 test('on Windows the build label gives way before the actions fold, and no width flickers between the two or runs under the window buttons', async () => {
   const WINDOW_BUTTONS = 138;

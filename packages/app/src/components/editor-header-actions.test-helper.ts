@@ -37,6 +37,7 @@ export const box = (locator: Locator) => locator.element().getBoundingClientRect
 
 interface ShareableCloudBrainOptions {
   readonly withNeighbor?: boolean;
+  readonly neighborBeside?: boolean;
   readonly importedSkill?: boolean;
   readonly openPages?: readonly string[];
   readonly textFiles?: readonly string[];
@@ -46,6 +47,7 @@ interface ShareableCloudBrainOptions {
 
 export async function renderShareableCloudBrain({
   withNeighbor = false,
+  neighborBeside = false,
   importedSkill = false,
   openPages = [],
   textFiles = [],
@@ -141,21 +143,31 @@ export async function renderShareableCloudBrain({
   const listed = documents.map((doc) =>
     DocumentListEntrySchema.parse({ ...doc, modified: doc.modified ?? undefined }),
   );
-  if (openPages.length > 0) {
+  const seededPanes = neighborBeside
+    ? [['neighbor.md'], [docPath]]
+    : openPages.length > 0
+      ? [openPages.map((name) => `${name}.md`)]
+      : [];
+  if (seededPanes.length > 0) {
     const session = editorTabSessionItem(
       cloudBrainScope(SETTINGS_API_ACCOUNT.id, HANDBOOK_ID, pageCloudServer()),
     );
     onTestFinished(() => {
       session?.remove();
     });
-    const paneId = 'pane-1';
-    const openTabs = openPages.map((name) => docTabId(`${name}.md`));
     writeEditorTabSession(session, {
       updatedAt: null,
-      focusedPaneId: paneId,
-      panes: [
-        { id: paneId, openTabs, pinnedTabIds: [], activeTabId: openTabs[0] ?? null, size: 100 },
-      ],
+      focusedPaneId: `pane-${seededPanes.length}`,
+      panes: seededPanes.map((paths, index) => {
+        const openTabs = paths.map((path) => docTabId(path));
+        return {
+          id: `pane-${index + 1}`,
+          openTabs,
+          pinnedTabIds: [],
+          activeTabId: openTabs[0] ?? null,
+          size: 100 / seededPanes.length,
+        };
+      }),
     });
   }
   const { fake } = renderCloudWebAt(
@@ -219,12 +231,16 @@ export async function renderShareableCloudBrain({
 }
 
 export async function openShareableCloudPage({
+  neighborBeside = false,
   brain = handbook('owner'),
   ...options
 }: ShareableCloudBrainOptions = {}) {
-  const { fake } = await renderShareableCloudBrain({ ...options, brain });
-  await page.getByRole('treeitem', { name: 'launch-plan.md', exact: true }).dblClick();
-  const group = page.getByRole('group', { name: 'pane 1 launch-plan' });
+  const { fake } = await renderShareableCloudBrain({ ...options, neighborBeside, brain });
+  if (!neighborBeside)
+    await page.getByRole('treeitem', { name: 'launch-plan.md', exact: true }).dblClick();
+  const group = page.getByRole('group', {
+    name: `pane ${neighborBeside ? 2 : 1} launch-plan`,
+  });
   const share = group.getByRole('button', {
     name: brain.audience === 'restricted' ? /^Share(?:\.|$)/ : 'Share. Everyone in Acme',
     exact: true,
@@ -234,15 +250,8 @@ export async function openShareableCloudPage({
 }
 
 export async function splitShareablePane() {
-  await openShareableCloudPage({ withNeighbor: true });
+  const { group } = await openShareableCloudPage({ withNeighbor: true, neighborBeside: true });
   await page.viewport(2200, 900);
-  await page.getByRole('treeitem', { name: 'neighbor.md', exact: true }).dblClick();
-  await page
-    .getByRole('button', { name: 'launch-plan.md', exact: true })
-    .click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Move to new pane right' }).click();
-  const group = page.getByRole('group', { name: 'pane 2 launch-plan' });
-  await expect.element(group.getByRole('button', { name: /^Share/ })).toBeVisible();
   const row = group.element().closest<HTMLElement>('[data-editor-pane-tabs]');
   if (!row) throw new Error('Missing second pane');
   const allocate = async (width: number) => {

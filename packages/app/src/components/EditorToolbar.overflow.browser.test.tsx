@@ -291,7 +291,8 @@ test('a refused Move to .agents chosen in the overflow menu shows its cause ther
   expect(message).toHaveTextContent(
     "Couldn't move header-preview to ~/.agents/skills. It changed while it was moving. Try again.",
   );
-  expect(within(reopened).getByRole('menuitem', { name: 'Try again' })).toBeVisible();
+  await user.click(within(reopened).getByRole('menuitem', { name: 'Try again' }));
+  expect(calls.moves).toHaveLength(2);
 });
 
 test('a plain document shares one overflow for real export and Add properties', async () => {

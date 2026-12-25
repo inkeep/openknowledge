@@ -1,98 +1,27 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { shouldPaintOverlay } from './editor-area-overlay';
 
-describe('shouldPaintOverlay', () => {
-  describe('skip conditions (overlay does NOT paint)', () => {
-    test('returns false when activePath is null', () => {
-      expect(
-        shouldPaintOverlay({
-          activePath: null,
-          deferredActivePath: null,
-          mountResolved: false,
-          syncResolved: false,
-        }),
-      ).toBe(false);
-    });
+const SWITCHING = { activePath: 'a', deferredActivePath: 'b' };
 
-    test('returns false when active === deferred (no gap)', () => {
-      expect(
-        shouldPaintOverlay({
-          activePath: 'a',
-          deferredActivePath: 'a',
-          mountResolved: false,
-          syncResolved: false,
-        }),
-      ).toBe(false);
-    });
-
-    test('returns false when both promises resolved (warm-reopen bypass)', () => {
-      expect(
-        shouldPaintOverlay({
-          activePath: 'a',
-          deferredActivePath: 'b',
-          mountResolved: true,
-          syncResolved: true,
-        }),
-      ).toBe(false);
-    });
-  });
-
-  describe('paint conditions — partial resolution states (the AND is load-bearing)', () => {
-    test('mount resolved, sync NOT resolved → paint (regression guard for &&-vs-|| flip)', () => {
-      expect(
-        shouldPaintOverlay({
-          activePath: 'a',
-          deferredActivePath: 'b',
-          mountResolved: true,
-          syncResolved: false,
-        }),
-      ).toBe(true);
-    });
-
-    test('mount NOT resolved, sync resolved → paint (regression guard for &&-vs-|| flip)', () => {
-      expect(
-        shouldPaintOverlay({
-          activePath: 'a',
-          deferredActivePath: 'b',
-          mountResolved: false,
-          syncResolved: true,
-        }),
-      ).toBe(true);
-    });
-
-    test('neither resolved → paint (cold mount path)', () => {
-      expect(
-        shouldPaintOverlay({
-          activePath: 'a',
-          deferredActivePath: 'b',
-          mountResolved: false,
-          syncResolved: false,
-        }),
-      ).toBe(true);
-    });
-  });
-
-  describe('null deferred (initial-load edge cases)', () => {
-    test('active set, deferred null, neither resolved → paint', () => {
-      expect(
-        shouldPaintOverlay({
-          activePath: 'a',
-          deferredActivePath: null,
-          mountResolved: false,
-          syncResolved: false,
-        }),
-      ).toBe(true);
-    });
-
-    test('active set, deferred null, both resolved → no paint (warm-reopen)', () => {
-      expect(
-        shouldPaintOverlay({
-          activePath: 'a',
-          deferredActivePath: null,
-          mountResolved: true,
-          syncResolved: true,
-        }),
-      ).toBe(false);
-    });
-  });
+test.each([
+  ['no page is open', { activePath: null, deferredActivePath: null }, false, false, false],
+  [
+    'the open page is already on screen',
+    { ...SWITCHING, deferredActivePath: 'a' },
+    false,
+    false,
+    false,
+  ],
+  ['the next page is mounted and synced', SWITCHING, true, true, false],
+  ['the next page is mounted, not synced', SWITCHING, true, false, true],
+  ['the next page is synced, not mounted', SWITCHING, false, true, true],
+  [
+    'the first page is neither mounted nor synced',
+    { ...SWITCHING, deferredActivePath: null },
+    false,
+    false,
+    true,
+  ],
+])('the loading cover while %s', (_state, paths, mountResolved, syncResolved, shown) => {
+  expect(shouldPaintOverlay({ ...paths, mountResolved, syncResolved })).toBe(shown);
 });

@@ -15,6 +15,13 @@ export const BENGALI_HEADER_FONT: HeaderFont = {
   unicodeRange: 'U+0980-09FF',
 };
 
+export const DEVANAGARI_HEADER_FONT: HeaderFont = {
+  family: 'Noto Sans Devanagari',
+  file: new URL('./__fixtures__/header-test-fonts/NotoSansDevanagari-Regular.otf', import.meta.url),
+  script: /\p{Script=Devanagari}/u,
+  unicodeRange: 'U+0900-097F',
+};
+
 export const ARABIC_HEADER_FONT: HeaderFont = {
   family: 'Noto Sans Arabic',
   file: new URL('./__fixtures__/header-test-fonts/NotoSansArabic-Regular.otf', import.meta.url),
@@ -34,7 +41,7 @@ export async function loadHeaderFont(font: HeaderFont) {
   });
 }
 
-export async function platformFontsOf(elements: readonly Element[]) {
+async function platformFontsOf(elements: readonly Element[]) {
   const session = cdp();
   await session.send('DOM.enable');
   await session.send('CSS.enable');
@@ -71,20 +78,10 @@ export async function platformFontsOf(elements: readonly Element[]) {
 export async function expectHeaderFont(font: HeaderFont, menuLabels: readonly Element[]) {
   const labels = menuLabels.filter((element) => font.script.test(element.textContent ?? ''));
   expect(labels.length, `visible ${font.family} header labels`).toBeGreaterThan(0);
-  const readings = [];
-  for (const { element: label, fonts } of await platformFontsOf(labels)) {
+  for (const { element: label, fonts } of await platformFontsOf(labels))
     expect(
       fonts.some(({ familyName, glyphCount }) => familyName === font.family && glyphCount > 0) &&
         fonts.every(({ isCustomFont }) => isCustomFont),
       `${label.textContent} must draw with ${font.family}. Font stack: ${getComputedStyle(label).fontFamily}. Chromium reported ${JSON.stringify(fonts)}`,
     ).toBe(true);
-    const text = document.createRange();
-    text.selectNodeContents(label);
-    readings.push({
-      label: label.textContent,
-      textWidth: text.getBoundingClientRect().width,
-      controlWidth: label.getBoundingClientRect().width,
-    });
-  }
-  return readings;
 }

@@ -18,7 +18,7 @@ import {
 } from '@/components/cloud/add-to-cloud-resume';
 import { enterBrain, enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
-import type { CloudConvertStatus } from '@/lib/desktop-bridge-types';
+import type { CloudConvertPreview, CloudConvertStatus } from '@/lib/desktop-bridge-types';
 import { i18n } from '@/lib/i18n';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 
@@ -121,13 +121,14 @@ function moveToCloudInHeader() {
 }
 
 function desktopBridge(
-  mcpLauncher: 'cloud' | 'standard',
   status: CloudConvertStatus | null,
   windowKind: 'main' | 'lone-file' = 'main',
 ) {
   const cloud = {
     convertAliasPreview: vi.fn(async () => ({ ok: true as const, alias: 'team-notes' })),
-    convertPreview: vi.fn(async () => ({ ok: false, reason: 'sign-in-required' })),
+    convertPreview: vi.fn<(input: { interactive: boolean }) => Promise<CloudConvertPreview>>(
+      async () => ({ ok: false, reason: 'sign-in-required' }),
+    ),
     convertStart: vi.fn(),
     convertStatus: vi.fn(async () => status),
     convertStop: vi.fn(),
@@ -141,7 +142,10 @@ function desktopBridge(
     value: {
       platform: 'darwin',
       windowKind,
-      config: { mcpLauncher, capabilities: { localFs: !host.storeBacked && !host.cloudWindow } },
+      config: {
+        mcpLauncher: 'cloud',
+        capabilities: { localFs: !host.storeBacked && !host.cloudWindow },
+      },
       cloud,
     },
   });
@@ -164,11 +168,7 @@ function showCloudBrain() {
 }
 
 function showLocalDesktopBrain(
-  options: {
-    status?: CloudConvertStatus | null;
-    storeBacked?: boolean;
-    mcpLauncher?: 'cloud' | 'standard';
-  } = {},
+  options: { status?: CloudConvertStatus | null; storeBacked?: boolean } = {},
 ) {
   host.storeBacked = options.storeBacked === true;
   const brainId = parseDeviceBrainId(BRAIN_ID);
@@ -179,7 +179,7 @@ function showLocalDesktopBrain(
     name: 'Field Notes',
     folder: host.storeBacked ? null : FOLDER,
   });
-  return desktopBridge(options.mcpLauncher ?? 'cloud', options.status ?? null);
+  return desktopBridge(options.status ?? null);
 }
 
 beforeEach(() => {
@@ -207,19 +207,10 @@ test('device mode neither offers conversion nor asks Cloud about progress', () =
   expect(cloud.convertStatus).not.toHaveBeenCalled();
 });
 
-describe('The regular edition', () => {
-  test('a local brain offers Move to cloud in OpenKnowledge and OpenKnowledge Beta', () => {
-    showLocalDesktopBrain({ mcpLauncher: 'standard' });
-    renderHeader();
-
-    expect(moveToCloudInHeader()).not.toBeNull();
-  });
-});
-
 describe('In the cloud', () => {
   test('a cloud brain shows its folder status without a Move to cloud action', async () => {
     host.cloudWindow = true;
-    desktopBridge('cloud', null);
+    desktopBridge(null);
     showCloudBrain();
     renderHeader();
 
@@ -247,14 +238,14 @@ describe('On this computer', () => {
       },
       await loneFileDigest(path),
     );
-    desktopBridge('cloud', null, 'lone-file');
+    desktopBridge(null, 'lone-file');
     renderHeader();
 
     expect(moveToCloudInHeader()).toBeNull();
   });
 
   test('a desktop window without an open brain has no Move to cloud action', () => {
-    desktopBridge('cloud', null);
+    desktopBridge(null);
     renderHeader();
 
     expect(moveToCloudInHeader()).toBeNull();
@@ -284,8 +275,10 @@ describe('On this computer', () => {
 
   test('Move to cloud while signed out goes straight to the browser and remembers to come back', async () => {
     const cloud = showLocalDesktopBrain();
-    cloud.convertPreview.mockImplementation(async ({ interactive }: { interactive: boolean }) =>
-      interactive ? new Promise(() => {}) : { ok: false, reason: 'sign-in-required' },
+    cloud.convertPreview.mockImplementation(({ interactive }) =>
+      interactive
+        ? new Promise(() => {})
+        : Promise.resolve({ ok: false, reason: 'sign-in-required' }),
     );
     renderHeader();
 
@@ -323,6 +316,7 @@ describe('On this computer', () => {
         message: null,
         projectUrl: null,
         canStop: true,
+        canResume: false,
         waiting: [],
       },
     });
@@ -356,6 +350,7 @@ describe('On this computer', () => {
           message: null,
           projectUrl: null,
           canStop: false,
+          canResume: false,
           waiting: [],
         },
       });

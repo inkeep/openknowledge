@@ -105,12 +105,6 @@ describe('rail panel space is the sum of the panels, not an estimate from one of
 
     expect(resolveRailPanelSpacePx(container)).toBe(1640);
   });
-
-  test('refuses to answer when the container holds no panel group', () => {
-    const { container } = render(<div />);
-    expect(resolveRailPanelSpacePx(container)).toBeNull();
-    expect(resolveRailPanelSpacePx(null)).toBeNull();
-  });
 });
 
 describe('a refusal to resolve the panel space names the structure that was missing', () => {

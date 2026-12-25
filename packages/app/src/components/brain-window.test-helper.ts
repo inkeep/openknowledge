@@ -46,7 +46,7 @@ export interface BrainWindowOptions {
   readonly documents: readonly string[];
   readonly items?: readonly StoredItem[];
   readonly documentText?: (path: string) => string;
-  readonly reloadSearch?: URLSearchParams;
+  readonly documentOpened?: Parameters<typeof brainDocumentSocket>[4];
   readonly address?: DocumentPath;
   readonly threads?: readonly ThreadInfo[];
   readonly threadServer?: BrainThreadServer;
@@ -157,6 +157,7 @@ export async function openBrainWindow(options: BrainWindowOptions) {
       undefined,
       files.idAt,
       served,
+      options.documentOpened,
     ),
     ...(threadServer === undefined ? {} : { ThreadWebSocket: threadServer.WebSocket }),
     answer: (url: URL) => {
@@ -186,18 +187,13 @@ export async function openBrainWindow(options: BrainWindowOptions) {
   const brainId = parseDeviceBrainId(options.brainId ?? crypto.randomUUID());
   if (brainId === undefined) throw new Error('The fixture brain id is invalid');
   const brainPath = localBrainHref(brainId);
-  const start: Pick<DesktopWindowOptions, 'startAddress' | 'startTarget'> =
-    options.reloadSearch === undefined
-      ? {
-          startTarget: {
-            kind: 'brain',
-            brain: { host: 'device', brainId },
-            ...(options.address === undefined
-              ? {}
-              : { destination: { kind: 'doc', path: options.address } }),
-          },
-        }
-      : { startAddress: `${brainPath}?${options.reloadSearch}` };
+  const startTarget: DesktopWindowOptions['startTarget'] = {
+    kind: 'brain',
+    brain: { host: 'device', brainId },
+    ...(options.address === undefined
+      ? {}
+      : { destination: { kind: 'doc', path: options.address } }),
+  };
   const pools = trackPublishedPools();
   let openingCompleted = false;
   let completion: Promise<void> | undefined;
@@ -216,7 +212,7 @@ export async function openBrainWindow(options: BrainWindowOptions) {
   const opened = await openDesktopWindow({
     windowKind: 'main',
     terminal: options.terminal,
-    ...start,
+    startTarget,
     answers: {
       open: async () => ({ kind: 'ready', origin: BRAIN_SERVER }),
       recentBrains: () => [],

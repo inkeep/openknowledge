@@ -84,8 +84,9 @@ const { toast } = await import('@/lib/toast');
 
 const { revealComment } = await import('./reveal-comment');
 
-function reveal() {
+function reveal(onDestinationComplete?: (target: HTMLElement) => void) {
   revealComment({
+    onDestinationComplete,
     documentPath: 'recipes/stir-fry',
     path: storedDocumentPath('recipes/stir-fry.md'),
     quote: 'the tofu',
@@ -236,15 +237,17 @@ describe('revealing a comment', () => {
     expect(toasted[0]).toMatch(/may have changed/i);
   });
 
-  test('names the document, not the passage, when the document never came up', () => {
+  test('names the document, not the passage, when the document never came up, and reports no place to go to', () => {
     editor = makeEditor('press the tofu first');
     editorVisible = false;
+    const wentThere = vi.fn();
 
-    reveal();
+    reveal(wentThere);
     vi.advanceTimersByTime(REVEAL_WAIT_MS + RETRY_MS);
 
     expect(toasted).toHaveLength(1);
     expect(toasted[0]).toMatch(/didn't open in time/i);
+    expect(wentThere).not.toHaveBeenCalled();
   });
 
   test('a thread with no body passage lands on the document itself, at once or when the document arrives', () => {

@@ -13,7 +13,9 @@ beforeEach(async () => {
 });
 
 async function enableTouch() {
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
+  onTestFinished(async () => {
+    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  });
   await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
   expect(matchMedia('(pointer: coarse) and (hover: none)').matches).toBe(true);
 }

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import { openCornerWindow } from './corner-stack-window.test-helper';
 
 test('right-clicking the empty tab row offers and swaps the sidebars', async () => {
@@ -49,7 +49,10 @@ test('right-clicking the empty tab row offers and swaps the sidebars', async () 
   if (hit === null) throw new Error('The empty tab row is outside the viewport');
   expect(tabs.contains(hit)).toBe(true);
   expect(hit.closest('button, [role="tab"]')).toBeNull();
-  await userEvent.pointer({ keys: '[MouseRight]', coords: point });
+  await page.elementLocator(tabs).click({
+    button: 'right',
+    position: { x: point.x - box.left, y: point.y - box.top },
+  });
   const swap = page.getByRole('menuitem', {
     name: 'Swap file sidebar and document panel',
     exact: true,

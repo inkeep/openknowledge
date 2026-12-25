@@ -16,8 +16,8 @@ vi.mock(import('@/editor/source-editor-module'), async (importOriginal) => {
   };
 });
 
-test('touch Find explains why it is unavailable and opens on the same page once source loads', async () => {
-  onTestFinished(sourceLoad.resolve);
+test('touch Find explains why it is unavailable and opens on the same page once source loads, with its controls on a phone screen', async () => {
+  onTestFinished(() => sourceLoad.resolve());
   vi.stubGlobal('__OK_EDITOR_MODE__', 'wysiwyg');
   onTestFinished(() => {
     vi.unstubAllGlobals();
@@ -75,6 +75,17 @@ test('touch Find explains why it is unavailable and opens on the same page once 
   await userEvent.keyboard('{Enter}');
   await expect.element(menu).not.toBeInTheDocument();
   await expect.element(findField).toHaveFocus();
+  await page.viewport(440, 763);
+  const controls = [...document.querySelectorAll('.source-editor .cm-search :is(input, button)')];
+  expect(controls.length).toBeGreaterThan(4);
+  const offScreen = () =>
+    controls.flatMap((control) => {
+      const { left, right, top, bottom } = control.getBoundingClientRect();
+      return Math.min(left, top) < 0 || right > innerWidth || bottom > innerHeight
+        ? [control.getAttribute('name')]
+        : [];
+    });
+  await expect.poll(offScreen).toEqual([]);
 });
 
 test('Find stays above the first heading and its active match on a phone', async () => {

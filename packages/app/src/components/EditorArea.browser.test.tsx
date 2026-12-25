@@ -28,7 +28,12 @@ import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { createQueryClient, queryClient } from '@/lib/data/query-client';
 import { DEFAULT_DOCK_TREE, type DockNode, moveDockPane } from '@/lib/dock-tree';
 import { i18n } from '@/lib/i18n';
-import type { PaneId } from '@/lib/pane-visibility-store';
+import {
+  __resetPaneVisibilityStoreForTests,
+  type PaneId,
+  type PaneVisibilityRequest,
+  paneVisibilityStore,
+} from '@/lib/pane-visibility-store';
 import { SIDEBAR_PINS_KEY } from '@/lib/sidebar-pin-store';
 import { swapEditorSidebars } from '@/lib/sidebar-side-store';
 import {
@@ -2609,6 +2614,21 @@ describe('EditorArea with the editor hidden', () => {
 
     expect(document.activeElement).toBe(document.querySelector('[data-editor-region]'));
     editorButton.remove();
+  });
+
+  test.each([
+    { asked: 'the panel toggle', ask: () => emitLocalMenuAction('toggle-doc-panel') },
+    { asked: 'a tab of the panel', ask: () => requestDocPanelTab('outline') },
+  ])('$asked shows the editor, which holds the panel', async ({ ask }) => {
+    onTestFinished(__resetPaneVisibilityStoreForTests);
+    render(<EditorArea {...hiddenProps} agentsVisible editorVisible={false} />);
+    await settle();
+    const requests: PaneVisibilityRequest[] = [];
+    paneVisibilityStore.subscribeRequests((request) => requests.push(request));
+
+    act(ask);
+
+    expect(requests).toContainEqual({ pane: 'editor', open: true });
   });
 
   test('showing the editor while focus is in another pane leaves it there', async () => {

@@ -217,6 +217,18 @@ test('the folded sidebar opens under a resting pointer or keyboard focus and fol
   expect(statesOverASecond().at(-1), 'after focus left').toBe('collapsed');
 });
 
+test('a peeking sidebar is folded again once the window has been as narrow as a phone', async () => {
+  const { sidebar } = await renderFullyPeekedDock();
+  vi.useRealTimers();
+
+  await page.viewport(430, 800);
+  await expect.element(sidebar).not.toBeInTheDocument();
+  await page.viewport(1280, 800);
+
+  await expect.element(sidebar).toHaveAttribute('data-state', 'collapsed');
+  expect(sidebar.element()).not.toHaveAttribute('data-peek');
+});
+
 test('Escape folds a peeking sidebar and leaves focus where it was, on a sidebar link or in a text field of the page', async () => {
   const { dock, text, link, statesOverASecond, focusLinkFromText } = renderRailBesideText();
 
