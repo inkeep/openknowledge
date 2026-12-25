@@ -9457,6 +9457,9 @@ msgstr "Сообщение не отправлено: {0}"
 msgid "Message not sent. Your draft was kept. Reconnect and try again."
 msgstr "Сообщение не отправлено. Черновик сохранён. Восстановите подключение и повторите попытку."
 
+msgid "Message not sent. Your draft was kept. Try again."
+msgstr "Сообщение не отправлено. Черновик сохранён. Повторите попытку."
+
 msgid "Message too large. Your draft was kept. Remove some content or attachments and try again."
 msgstr "Сообщение слишком большое. Черновик сохранён. Удалите часть содержимого или вложений и повторите попытку."
 

@@ -121,11 +121,7 @@ import {
   type TerminalCommandId,
 } from './handoff/terminal-command-events';
 import { requestActiveTerminalInput } from './handoff/terminal-input-events';
-import {
-  subscribeToTerminalLaunchRequests,
-  type TerminalLaunchIntent,
-  terminalLaunchIntent,
-} from './handoff/terminal-launch-events';
+import { useTerminalLaunches } from './handoff/use-terminal-launches';
 import { AgentThreadClientRegion, SessionsHostRegion } from './SessionsHostRegion';
 import { useAgentChatsAvailable } from './use-agent-chats-available';
 import { useDocumentEditorKind } from './use-document-editor-kind';
@@ -775,7 +771,6 @@ export function EditorPane() {
   const agentsRestoreGateRef = useRef<RestoreVisibilityGate>(
     makeRestoreVisibilityGate(agentsVisible),
   );
-  const [terminalLaunch, setTerminalLaunch] = useState<TerminalLaunchIntent | null>(null);
   const [selectedShortcut] = useState(createSelectedTerminalShortcutHandoff);
   useLayoutEffect(() => selectedShortcut.clear, [selectedShortcut]);
   useLayoutEffect(() => {
@@ -1078,16 +1073,10 @@ export function EditorPane() {
     });
   }, [localFolder, exclusive, terminalAvailable, selectPane]);
 
-  useEffect(() => {
-    if (!localFolder && !terminalAvailable) return;
-    return subscribeToTerminalLaunchRequests((request) => {
-      if (!terminalAvailable) return;
-      selectPane('terminal');
-      if (!exclusive) setTerminalVisible(true);
-      launchNonceRef.current += 1;
-      setTerminalLaunch(terminalLaunchIntent(request, launchNonceRef.current));
-    });
-  }, [localFolder, exclusive, terminalAvailable, selectPane]);
+  const terminalLaunches = useTerminalLaunches(terminalAvailable, () => {
+    selectPane('terminal');
+    if (!exclusive) setTerminalVisible(true);
+  });
 
   const chatLaunches = useAgentThreadLaunches(chatsAvailable, () => {
     selectPane('agents');
@@ -1097,8 +1086,9 @@ export function EditorPane() {
     }
   });
 
+  const dropWaitingLaunches = useEffectEvent(terminalLaunches.drop);
   useEffect(() => {
-    if (!terminalVisible) setTerminalLaunch(null);
+    if (!terminalVisible) dropWaitingLaunches();
   }, [terminalVisible]);
 
   useEffect(() => {
@@ -1366,7 +1356,8 @@ export function EditorPane() {
           onVisibleChange={handleTerminalVisibleChange}
           onPreferredSessionHostReady={onPreferredSessionHostReady}
           selectedShortcut={selectedShortcut}
-          launch={terminalLaunch}
+          launch={terminalLaunches.next}
+          onLaunchTaken={terminalLaunches.take}
           commandLaunch={terminalCommand}
           installedClis={installedClis}
           container={placements.terminal.container}

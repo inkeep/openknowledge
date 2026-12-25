@@ -9455,6 +9455,9 @@ msgstr "Message non envoyé : {0}"
 msgid "Message not sent. Your draft was kept. Reconnect and try again."
 msgstr "Message non envoyé. Votre brouillon a été conservé. Reconnectez-vous et réessayez."
 
+msgid "Message not sent. Your draft was kept. Try again."
+msgstr "Message non envoyé. Votre brouillon a été conservé. Réessayez."
+
 msgid "Message too large. Your draft was kept. Remove some content or attachments and try again."
 msgstr "Message trop volumineux. Votre brouillon a été conservé. Retirez du contenu ou des pièces jointes et réessayez."
 

@@ -9455,6 +9455,9 @@ msgstr "訊息未送出：{0}"
 msgid "Message not sent. Your draft was kept. Reconnect and try again."
 msgstr "訊息未傳送。草稿已保留。請重新連線後再試。"
 
+msgid "Message not sent. Your draft was kept. Try again."
+msgstr "訊息未傳送。已為你保留草稿，請再試一次。"
+
 msgid "Message too large. Your draft was kept. Remove some content or attachments and try again."
 msgstr "訊息過大。草稿已保留。請移除部分內容或附件後再試。"
 

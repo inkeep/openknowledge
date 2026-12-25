@@ -9455,6 +9455,9 @@ msgstr "Wiadomość nie wysłana: {0}"
 msgid "Message not sent. Your draft was kept. Reconnect and try again."
 msgstr "Wiadomość nie została wysłana. Szkic został zachowany. Połącz się ponownie i spróbuj jeszcze raz."
 
+msgid "Message not sent. Your draft was kept. Try again."
+msgstr "Wiadomość nie została wysłana. Szkic został zachowany. Spróbuj ponownie."
+
 msgid "Message too large. Your draft was kept. Remove some content or attachments and try again."
 msgstr "Wiadomość jest zbyt duża. Szkic został zachowany. Usuń część treści lub załączników i spróbuj ponownie."
 

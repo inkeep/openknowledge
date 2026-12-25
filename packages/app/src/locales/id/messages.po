@@ -9455,6 +9455,9 @@ msgstr "Pesan tidak terkirim: {0}"
 msgid "Message not sent. Your draft was kept. Reconnect and try again."
 msgstr "Pesan tidak terkirim. Draf Anda disimpan. Hubungkan kembali lalu coba lagi."
 
+msgid "Message not sent. Your draft was kept. Try again."
+msgstr "Pesan tidak terkirim. Draf Anda disimpan. Coba lagi."
+
 msgid "Message too large. Your draft was kept. Remove some content or attachments and try again."
 msgstr "Pesan terlalu besar. Draf Anda disimpan. Hapus sebagian konten atau lampiran lalu coba lagi."
 

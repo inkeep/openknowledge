@@ -264,6 +264,7 @@ let preferredHostReady: (() => void) | undefined;
 let agentsHostVisibleChange: ((visible: boolean) => void) | undefined;
 let terminalHostReady: (() => void) | undefined;
 let terminalHostVisibleChange: ((visible: boolean) => void) | undefined;
+let takeTerminalLaunch: (() => void) | undefined;
 vi.doMock('./SessionsHost', () => ({
   SessionsHost: ({
     surface,
@@ -274,6 +275,7 @@ vi.doMock('./SessionsHost', () => ({
     visible,
     onVisibleChange,
     launch,
+    onLaunchTaken,
     chatLaunches,
     onPreferredSessionHostReady,
     selectedShortcut,
@@ -297,8 +299,9 @@ vi.doMock('./SessionsHost', () => ({
       } else {
         terminalHostReady = onPreferredSessionHostReady;
         terminalHostVisibleChange = onVisibleChange;
+        takeTerminalLaunch = () => launch && onLaunchTaken?.(launch);
       }
-    }, [surface, onPreferredSessionHostReady, onVisibleChange]);
+    }, [surface, onPreferredSessionHostReady, onVisibleChange, launch, onLaunchTaken]);
     return (
       <div
         data-testid={surface === 'agents-panel' ? 'agents-panel' : 'terminal-dock'}
@@ -653,13 +656,20 @@ describe('EditorPane session-panel wiring', () => {
     const dock = () => screen.getByTestId('terminal-dock');
     expect(dock().getAttribute('data-launch-nonce')).toBe('none');
 
-    act(() => requestTerminalLaunch('work on docs/notes', 'claude'));
+    const answers: boolean[] = [];
+    act(() =>
+      requestTerminalLaunch('work on docs/notes', 'claude', {
+        onSettled: (sent) => answers.push(sent),
+      }),
+    );
+    expect(answers).toEqual([]);
     expect(dock().getAttribute('data-visible')).toBe('true');
     expect(dock().getAttribute('data-launch-nonce')).toBe('1');
 
     act(() => desk.dispatchMenuAction('toggle-terminal'));
     expect(dock().getAttribute('data-visible')).toBe('false');
     expect(dock().getAttribute('data-launch-nonce')).toBe('none');
+    expect(answers).toEqual([false]);
 
     act(() => desk.dispatchMenuAction('new-terminal'));
     expect(dock().getAttribute('data-visible')).toBe('true');
@@ -695,6 +705,8 @@ describe('EditorPane session-panel wiring', () => {
     expect(dock().getAttribute('data-launch-sign-in')).toBe('thread-9');
 
     act(() => requestTerminalLaunch('', 'claude', { signInThreadId: 'thread-9' }));
+    expect(dock().getAttribute('data-launch-nonce')).toBe('1');
+    act(() => takeTerminalLaunch?.());
     expect(dock().getAttribute('data-launch-nonce')).toBe('2');
     expect(dock().getAttribute('data-launch-cli')).toBe('claude');
     expect(dock().getAttribute('data-launch-command')).toBe('none');

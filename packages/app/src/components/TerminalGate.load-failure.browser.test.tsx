@@ -24,7 +24,14 @@ test('a terminal says it is starting while its code loads, then why it could not
   panel.error = new TypeError(
     'Failed to fetch dynamically imported module: https://app.openknowledge.com/assets/TerminalPanel-Dk1s9QzA.js',
   );
-  renderWithI18n(<TerminalGate bridge={{} as OkDesktopBridge} />);
+  const settle = vi.fn();
+  const launch = {
+    prompt: 'Read the plan',
+    cli: 'claude',
+    nonce: 1,
+    receipt: { settle, returned: () => false },
+  } as const;
+  renderWithI18n(<TerminalGate bridge={{} as OkDesktopBridge} launch={launch} />);
   expect(screen.getByText('Starting terminal…')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 
@@ -40,6 +47,7 @@ test('a terminal says it is starting while its code loads, then why it could not
   await expect
     .element(failure)
     .toMatchTextContent('A newer version may have been deployed since this tab opened.');
+  expect(settle.mock.calls).toEqual([[false]]);
   await failure.getByRole('button', { name: 'Reload' }).click();
   expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['reload']);
   cleanup();

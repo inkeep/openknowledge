@@ -2,7 +2,7 @@ import type {
   OkEditorViewMenuStateChange,
   OkMenuAction,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
   liveTerminalPaneAnswers,
@@ -11,6 +11,7 @@ import {
 import { legacyDockArrangement, withDockTerminalPlacement } from '@/lib/dock-arrangement-store';
 import { dockPaneExtent } from '@/lib/dock-tree';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
 import {
   expectPanesFillRow,
@@ -362,3 +363,67 @@ test.each([
     await expect.poll(textWithTheKeyboard).toContain('12');
   },
 );
+
+type TerminalAnswers = ReturnType<typeof liveTerminalPaneAnswers>['terminal'];
+
+test.for<{ what: string; answers: Partial<TerminalAnswers> }>([
+  {
+    what: 'cannot start',
+    answers: { create: () => Promise.reject(new Error('no terminal host')) },
+  },
+  {
+    what: 'opens a plain shell because its agent could not be checked',
+    answers: { claudePreflight: async () => ({ claude: 'unknown' }) },
+  },
+])(
+  'a prompt sent from Ask AI to a terminal that $what stays in the box, which says it was not sent',
+  async ({ answers }) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => errors.mockRestore());
+    const { terminal } = liveTerminalPaneAnswers({ clis: true });
+    saveStickyAgent(terminalCliId('claude'));
+    await openPaneWindow({ terminal: { ...terminal, ...answers } });
+    await openPaneDocument();
+    const ask = page.getByRole('textbox', { name: 'Ask AI', exact: true });
+    await ask.click();
+    await userEvent.keyboard('Draft a launch checklist{Enter}');
+
+    await expect
+      .element(page.getByTestId('ask-ai-composer-card').getByRole('alert'))
+      .toHaveTextContent('Message not sent. Your draft was kept. Try again.');
+    await expect.element(ask).toHaveTextContent('Draft a launch checklist');
+  },
+);
+
+test('a prompt sent from Ask AI to a terminal stays in the box as Sending until its agent has started with it', async () => {
+  const { terminal, requests, print } = liveTerminalPaneAnswers({ clis: true });
+  const checked = Promise.withResolvers<void>();
+  saveStickyAgent(terminalCliId('claude'));
+  await openPaneWindow({
+    terminal: {
+      ...terminal,
+      claudePreflight: async () => {
+        await checked.promise;
+        return { claude: 'present' };
+      },
+    },
+  });
+  await openPaneDocument();
+  const ask = page.getByRole('textbox', { name: 'Ask AI', exact: true });
+  await ask.click();
+  await userEvent.keyboard('Draft a launch checklist{Enter}');
+
+  await expect.element(page.getByTestId('composer-submission-status')).toHaveTextContent('Sending');
+  await expect.element(page.getByTestId('terminal-starting-notice')).toBeVisible();
+  await expect.element(ask).toHaveTextContent('Draft a launch checklist');
+  expect(requests.create).toEqual([]);
+
+  checked.resolve();
+  await expect.poll(() => requests.start).toHaveLength(1);
+  await expect.element(ask).toHaveTextContent('Draft a launch checklist');
+  print('live-terminal-1', 'Claude Code');
+  await expect.element(ask).toHaveTextContent('');
+  await expect.element(page.getByTestId('composer-submission-status')).toHaveTextContent('');
+  expect(requests.create).toHaveLength(1);
+  expect(JSON.stringify(requests.create[0]?.launchCommand)).toContain('Draft a launch checklist');
+});

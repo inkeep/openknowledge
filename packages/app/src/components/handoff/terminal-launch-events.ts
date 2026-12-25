@@ -2,6 +2,11 @@ import type { TerminalCli, TerminalLaunchCommand } from '@inkeep/openknowledge-c
 import { routeNoteWindowActionToMain } from '@/lib/note-window-main-actions';
 import { pageEvent, pageTarget } from '@/lib/page-event';
 
+export interface LaunchReceipt {
+  readonly settle: (sent: boolean) => void;
+  readonly returned: () => boolean;
+}
+
 export interface TerminalCliLaunchIntent {
   readonly prompt: string | null;
   readonly cli: TerminalCli;
@@ -10,6 +15,7 @@ export interface TerminalCliLaunchIntent {
   readonly scratchPrompt?: string;
   readonly command?: undefined;
   readonly signInThreadId?: string;
+  readonly receipt?: LaunchReceipt;
 }
 
 interface TerminalCommandLaunchIntent {
@@ -20,6 +26,7 @@ interface TerminalCommandLaunchIntent {
   readonly label: string;
   readonly stagePaste?: undefined;
   readonly signInThreadId?: string;
+  readonly receipt?: undefined;
 }
 
 export type TerminalLaunchIntent = TerminalCliLaunchIntent | TerminalCommandLaunchIntent;
@@ -32,6 +39,7 @@ export type TerminalLaunchRequest =
       readonly stage: boolean;
       readonly scratchPrompt?: string;
       readonly signInThreadId?: string;
+      readonly receipt?: LaunchReceipt;
     }
   | {
       readonly kind: 'command';
@@ -57,6 +65,18 @@ const terminalLaunch = pageEvent<TerminalLaunchRequest>('openknowledge:terminal-
 
 export const subscribeToTerminalLaunchRequests = terminalLaunch.subscribe;
 
+function launchReceipt(onSettled: (sent: boolean) => void): LaunchReceipt {
+  let answer: boolean | undefined;
+  return {
+    settle(sent) {
+      if (answer !== undefined) return;
+      answer = sent;
+      onSettled(sent);
+    },
+    returned: () => answer === false,
+  };
+}
+
 export function requestTerminalLaunch(
   prompt: string,
   cli: TerminalCli,
@@ -66,8 +86,9 @@ export function requestTerminalLaunch(
   const launch = { prompt, cli, stage, ...scratch };
   if (routeNoteWindowActionToMain({ kind: 'terminal-launch', ...launch }, target, onSettled))
     return;
-  terminalLaunch.emit({ kind: 'cli', ...launch, signInThreadId }, target);
-  onSettled?.(true);
+  const receipt = onSettled === undefined ? undefined : launchReceipt(onSettled);
+  const taken = terminalLaunch.emit({ kind: 'cli', ...launch, signInThreadId, receipt }, target);
+  if (!taken) receipt?.settle(false);
 }
 
 export function requestTerminalCommandLaunch(
@@ -100,5 +121,6 @@ export function terminalLaunchIntent(
     stagePaste: request.stage ? request.prompt : undefined,
     ...(request.scratchPrompt === undefined ? {} : { scratchPrompt: request.scratchPrompt }),
     ...signIn,
+    ...(request.receipt === undefined ? {} : { receipt: request.receipt }),
   };
 }

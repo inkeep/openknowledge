@@ -45,6 +45,27 @@ describe('terminal-launch-events', () => {
     unsub();
   });
 
+  test('a box whose prompt no terminal takes is told so, and one that is taken hears its first answer only', () => {
+    const target = new EventTarget();
+    const answers: boolean[] = [];
+    const send = () =>
+      requestTerminalLaunch('hi', 'claude', { onSettled: (sent) => answers.push(sent) }, target);
+    send();
+    expect(answers).toEqual([false]);
+
+    const taken: TerminalLaunchRequest[] = [];
+    subscribeToTerminalLaunchRequests((request) => {
+      taken.push(request);
+    }, target);
+    send();
+    expect(answers).toEqual([false]);
+    const [request] = taken;
+    if (request?.kind !== 'cli') throw new Error('the terminal was asked for no CLI');
+    request.receipt?.settle(true);
+    request.receipt?.settle(false);
+    expect(answers).toEqual([false, true]);
+  });
+
   test('a CLI launch names the chat that opened it for sign-in', () => {
     const target = new EventTarget();
     const received: TerminalLaunchRequest[] = [];

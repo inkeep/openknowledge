@@ -1,11 +1,27 @@
-import { AGENT_REGISTRY, startupInjectionFor, TERMINAL_CLIS } from '@inkeep/openknowledge-core';
+import {
+  AGENT_REGISTRY,
+  startupInjectionFor,
+  TERMINAL_CLIS,
+  type TerminalCli,
+} from '@inkeep/openknowledge-core';
+import { configure } from '@testing-library/react';
+import { Activity, type ReactNode } from 'react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
+import { EditorHiddenContext } from '@/lib/editor-hidden';
+import { TerminalHostLeavingContext } from '@/lib/terminal-host-leaving';
 import {
   CLAUDE_CODE_STARTUP_IN_TRUSTED_FOLDER,
   CLAUDE_CODE_STARTUP_IN_UNTRUSTED_FOLDER,
 } from './claude-code-startup-output.test-helper';
+import {
+  requestTerminalLaunch,
+  subscribeToTerminalLaunchRequests,
+  type TerminalLaunchIntent,
+  terminalLaunchIntent,
+} from './handoff/terminal-launch-events';
+import { TerminalPanel } from './TerminalPanel';
 import { terminalAgentSnapshot } from './terminal-agent-connections.test-helper';
 import { openTerminal, survivingShell, terminalHost } from './terminal-panel.test-helper';
 import { STAGE_PASTE_CAP_MS } from './terminal-startup-delivery';
@@ -21,6 +37,7 @@ const STAGED = 'work on @notes.md\u0003\n\n';
 const LABELED =
   'work on @notes.md<control-0003>\n\nControl characters in the text above are shown as <control-NNNN> labels; the source document holds the raw characters.\n\n';
 const NOTE = { note: 'The brain is "Wine". Read it with a command.' };
+const promisesSettled = () => new Promise((resolve) => setTimeout(resolve));
 const readiness = page.getByTestId('terminal-readiness-banner');
 const missing = page.getByTestId('terminal-cli-missing-banner');
 const unverified = page.getByTestId('terminal-cli-unverified-banner');
@@ -331,3 +348,222 @@ test.for(['claude', 'codex'] as const)(
     await expect.element(page.getByTestId('terminal-restart-banner')).not.toBeInTheDocument();
   },
 );
+
+describe('a prompt sent from a box that waits to hear whether an agent CLI got it', () => {
+  const PROMPT = 'Read the plan';
+
+  function sentFromBox(cli: TerminalCli = 'claude') {
+    const answers: boolean[] = [];
+    const sent: TerminalLaunchIntent[] = [];
+    const target = new EventTarget();
+    subscribeToTerminalLaunchRequests((request) => {
+      sent.push(terminalLaunchIntent(request, 1));
+    }, target);
+    requestTerminalLaunch(PROMPT, cli, { onSettled: (got) => answers.push(got) }, target);
+    const [launch] = sent;
+    if (launch === undefined) throw new Error('nothing was asked of the terminal');
+    return { launch, answers };
+  }
+
+  const carried = (host: ReturnType<typeof terminalHost>) =>
+    host.requests.create.map((request) => JSON.stringify(request.launchCommand).includes(PROMPT));
+
+  function refusingOnce(host: ReturnType<typeof terminalHost>) {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const { create } = host.terminal;
+    host.terminal.create = async (request) => {
+      const created = await create(request);
+      if (host.requests.create.length === 1) throw new Error('no terminal host');
+      return created;
+    };
+    return host;
+  }
+
+  test('is told once that it did, also where React mounts twice and after the agent has ended', async () => {
+    configure({ reactStrictMode: true });
+    onTestFinished(() => configure({ reactStrictMode: false }));
+    const { launch, answers } = sentFromBox();
+    const checks = vi.fn(async () => ({ claude: 'present' }) as const);
+    const terminal = openTerminal({ launch, host: terminalHost({ claudePreflight: checks }) });
+    expect(checks).toHaveBeenCalledTimes(2);
+    await terminal.running();
+    expect(answers).toEqual([]);
+    terminal.print(SHELL, 'Claude Code');
+    expect(answers).toEqual([true]);
+    terminal.exit({ ptyId: SHELL, exitCode: 0, signal: null });
+    await expect.poll(terminal.status).toBe('exited');
+    terminal.unmount();
+    await Promise.resolve();
+    expect(answers).toEqual([true]);
+  });
+
+  test('keeps it when the terminal refuses, and Try again then starts the agent without it', async () => {
+    const { launch, answers } = sentFromBox();
+    const host = refusingOnce(terminalHost());
+    const terminal = openTerminal({ host, launch });
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await terminal.running();
+    expect(host.requests.create.map((request) => request.launchCli)).toEqual(['claude', 'claude']);
+    expect(carried(host)).toEqual([true, false]);
+    expect(answers).toEqual([false]);
+  });
+
+  test.for([
+    { how: 'never started', exit: { neverStarted: true, error: 'posix_spawnp failed' } },
+    { how: 'ended without a word', exit: { exitCode: 1, signal: null } },
+    {
+      how: 'went down with its host before a word',
+      exit: { exitCode: 1, signal: null, hostExited: true },
+    },
+  ] as const)('keeps it when the shell $how', async ({ exit }) => {
+    const { launch, answers } = sentFromBox();
+    const terminal = openTerminal({ launch });
+    await terminal.running();
+    terminal.exit({ ptyId: SHELL, ...exit });
+    await expect.poll(terminal.status).toBe('exited');
+    expect(answers).toEqual([false]);
+    terminal.unmount();
+    expect(terminal.listeners()).toBe(0);
+  });
+
+  test('is not there for a menu, whose Try again still carries the prompt', async () => {
+    const host = refusingOnce(terminalHost());
+    const terminal = openTerminal({ host, launch: { prompt: PROMPT, cli: 'claude', nonce: 1 } });
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await terminal.running();
+    expect(carried(host)).toEqual([true, true]);
+  });
+
+  const { trustPrompt, afterTrustAnswered } = CLAUDE_CODE_STARTUP_IN_UNTRUSTED_FOLDER;
+  test.for([
+    {
+      how: 'typed it',
+      cli: 'hermes',
+      platform: 'darwin',
+      prints: ['\x1b[?2004h'],
+      ends: false,
+      typed: true,
+    },
+    {
+      how: 'ended before it could be typed',
+      cli: 'hermes',
+      platform: 'darwin',
+      prints: [],
+      ends: true,
+      typed: false,
+    },
+    {
+      how: 'went back to its shell because the person did not trust the folder',
+      cli: 'claude',
+      platform: 'win32',
+      prints: [...trustPrompt, afterTrustAnswered[0], 'PS C:\\brain> '],
+      ends: false,
+      typed: false,
+    },
+  ] as const)(
+    'is told about an agent that takes it typed once the terminal $how',
+    async ({ cli, platform, prints, ends, typed }) => {
+      useFakeStartupClock();
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => warned.mockRestore());
+      const { launch, answers } = sentFromBox(cli);
+      const terminal = openTerminal({ launch, platform });
+      await terminal.running();
+      expect(answers).toEqual([]);
+      for (const chunk of prints) terminal.print(SHELL, chunk);
+      if (ends) terminal.exit({ ptyId: SHELL, exitCode: 1, signal: null });
+      else await vi.advanceTimersByTimeAsync(startupInjectionFor(cli, platform)?.capMs ?? 0);
+      await expect.poll(() => answers).toEqual([typed]);
+      expect(terminal.typed().some((data) => data.includes(PROMPT))).toBe(typed);
+    },
+  );
+
+  test('keeps it when the terminal is closed while it starts', async () => {
+    const { launch, answers } = sentFromBox();
+    const checked = Promise.withResolvers<{ claude: 'present' }>();
+    const host = terminalHost({ claudePreflight: () => checked.promise });
+    const terminal = openTerminal({ host, launch });
+    terminal.unmount();
+    await expect.poll(() => answers).toEqual([false]);
+    checked.resolve({ claude: 'present' });
+    await promisesSettled();
+    expect(host.requests.create).toEqual([]);
+  });
+
+  test('hears nothing while the page shows settings over a terminal still starting, which takes it once shown again', async () => {
+    const { launch, answers } = sentFromBox();
+    const editorHidden = { current: false };
+    const checks: PromiseWithResolvers<{ claude: 'present' }>[] = [];
+    const host = terminalHost({
+      claudePreflight: () => {
+        const check = Promise.withResolvers<{ claude: 'present' }>();
+        checks.push(check);
+        return check.promise;
+      },
+    });
+    const inEditor = (panel: ReactNode) => (
+      <EditorHiddenContext value={editorHidden}>
+        <Activity mode={editorHidden.current ? 'hidden' : 'visible'}>{panel}</Activity>
+      </EditorHiddenContext>
+    );
+    const terminal = openTerminal({ host, launch, wrap: inEditor });
+    await expect.poll(() => checks).toHaveLength(1);
+    const show = (hidden: boolean) => {
+      editorHidden.current = hidden;
+      terminal.replace(inEditor(<TerminalPanel bridge={terminal.bridge} launch={launch} />));
+    };
+    show(true);
+    await Promise.resolve();
+    expect(answers).toEqual([]);
+    checks[0]?.resolve({ claude: 'present' });
+    show(false);
+    await expect.poll(() => checks).toHaveLength(2);
+    expect(answers).toEqual([]);
+    checks[1]?.resolve({ claude: 'present' });
+    await terminal.running();
+    show(true);
+    await Promise.resolve();
+    expect(answers).toEqual([]);
+    terminal.print(SHELL, 'Claude Code');
+    expect(answers).toEqual([true]);
+    expect(carried(host)).toEqual([true]);
+  });
+
+  test.for([
+    { cli: 'claude', got: true, how: 'carries it in its command' },
+    { cli: 'hermes', got: false, how: 'was still to have it typed' },
+  ] as const)(
+    'is told $got when Home is left while the start of an agent that $how is under way',
+    async ({ cli, got }) => {
+      const { launch, answers } = sentFromBox(cli);
+      const host = terminalHost();
+      const { start } = host.terminal;
+      const started = Promise.withResolvers<void>();
+      host.terminal.start = async (ptyId) => {
+        const answer = await start(ptyId);
+        await started.promise;
+        return answer;
+      };
+      const leaving = { current: false };
+      const terminal = openTerminal({
+        host,
+        launch,
+        wrap: (panel) => (
+          <TerminalHostLeavingContext value={leaving}>{panel}</TerminalHostLeavingContext>
+        ),
+      });
+      await expect.poll(() => host.requests.start).toEqual([SHELL]);
+      leaving.current = true;
+      terminal.unmount();
+      started.resolve();
+      await promisesSettled();
+      expect(answers).toEqual(got ? [] : [false]);
+      terminal.print(SHELL, 'ready');
+      expect(answers).toEqual([got]);
+      expect(host.requests.kill).toEqual([]);
+    },
+  );
+});

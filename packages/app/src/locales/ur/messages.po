@@ -9455,6 +9455,9 @@ msgstr "پیغام نہیں بھیجا گیا: {0}"
 msgid "Message not sent. Your draft was kept. Reconnect and try again."
 msgstr "پیغام نہیں بھیجا گیا۔ آپ کا مسودہ محفوظ ہے۔ دوبارہ جڑیں اور پھر کوشش کریں۔"
 
+msgid "Message not sent. Your draft was kept. Try again."
+msgstr "پیغام نہیں بھیجا گیا۔ آپ کا مسودہ محفوظ ہے۔ دوبارہ کوشش کریں۔"
+
 msgid "Message too large. Your draft was kept. Remove some content or attachments and try again."
 msgstr "پیغام بہت بڑا ہے۔ آپ کا مسودہ محفوظ ہے۔ کچھ مواد یا منسلک فائلیں ہٹا کر دوبارہ کوشش کریں۔"
 

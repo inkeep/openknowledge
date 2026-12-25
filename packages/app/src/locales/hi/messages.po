@@ -9455,6 +9455,9 @@ msgstr "संदेश नहीं भेजा गया: {0}"
 msgid "Message not sent. Your draft was kept. Reconnect and try again."
 msgstr "संदेश नहीं भेजा गया। आपका ड्राफ़्ट सुरक्षित रखा गया है। दोबारा कनेक्ट करें और फिर कोशिश करें।"
 
+msgid "Message not sent. Your draft was kept. Try again."
+msgstr "संदेश नहीं भेजा गया। आपका ड्राफ़्ट सुरक्षित रखा गया है। फिर कोशिश करें।"
+
 msgid "Message too large. Your draft was kept. Remove some content or attachments and try again."
 msgstr "संदेश बहुत बड़ा है। आपका ड्राफ़्ट सुरक्षित रखा गया है। कुछ सामग्री या अटैचमेंट हटाकर फिर कोशिश करें।"
 

@@ -26,11 +26,7 @@ import { HeaderHomePaneButtons } from '@/components/HeaderPaneButtons';
 import { desktopTerminalLaunch } from '@/components/handoff/DesktopTerminalLaunchProvider';
 import { requestPreferredSession } from '@/components/handoff/preferred-session-events';
 import { TerminalLaunchProvider } from '@/components/handoff/TerminalLaunchContext';
-import {
-  subscribeToTerminalLaunchRequests,
-  type TerminalLaunchIntent,
-  terminalLaunchIntent,
-} from '@/components/handoff/terminal-launch-events';
+import { useTerminalLaunches } from '@/components/handoff/use-terminal-launches';
 import { PANE_LABEL } from '@/components/pane-icons';
 import { AgentThreadClientRegion, SessionsHostRegion } from '@/components/SessionsHostRegion';
 import { TerminalPaneMount } from '@/components/TerminalPaneMount';
@@ -254,8 +250,6 @@ function HomeAgentsDock({
   const [terminalRestoreRevealNonce, setTerminalRestoreRevealNonce] = useState(0);
   const terminalShown = terminalAvailable && terminalVisible;
   const [terminalContainer, setTerminalContainer] = useState<HTMLDivElement | null>(null);
-  const [terminalLaunch, setTerminalLaunch] = useState<TerminalLaunchIntent | null>(null);
-  const launchNonceRef = useRef(0);
   const terminalHostLeaving = useRef(false);
   // STOP: a layout Effect, so the flag flips before the terminal dock's passive cleanups read it (TerminalPanel keeps its shell running while its Home is left in-app).
   useLayoutEffect(() => {
@@ -279,14 +273,9 @@ function HomeAgentsDock({
       else showTerminal();
     });
   }, [terminalAvailable]);
-  useEffect(() => {
-    if (!terminalAvailable) return;
-    return subscribeToTerminalLaunchRequests((request) => {
-      showTerminal();
-      launchNonceRef.current += 1;
-      setTerminalLaunch(terminalLaunchIntent(request, launchNonceRef.current));
-    });
-  }, [terminalAvailable]);
+  const terminalLaunches = useTerminalLaunches(terminalAvailable, () =>
+    chooseTerminalVisible(true),
+  );
   useEffect(() => {
     if (!terminalAvailable) return;
     function handleKeyDown(event: KeyboardEvent) {
@@ -491,7 +480,8 @@ function HomeAgentsDock({
             visible={terminalShown}
             terminalRestoreRevealNonce={terminalRestoreRevealNonce}
             onVisibleChange={chooseTerminalVisible}
-            launch={terminalLaunch}
+            launch={terminalLaunches.next}
+            onLaunchTaken={terminalLaunches.take}
             installedClis={installedClis}
             container={terminalContainer}
             isShowing={terminalShown}

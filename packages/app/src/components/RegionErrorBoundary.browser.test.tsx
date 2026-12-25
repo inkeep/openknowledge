@@ -2,10 +2,12 @@ import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol'
 import { type ReactNode, use, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
+import { liveTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { recallComponentStack } from '@/lib/component-stack-registry';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
-import { openPaneDocument, paneButton } from './pane-window.test-helper';
+import { requestTerminalLaunch } from './handoff/terminal-launch-events';
+import { openPaneDocument, openPaneWindow, paneButton } from './pane-window.test-helper';
 
 type Part =
   | 'FileTree'
@@ -13,6 +15,7 @@ type Part =
   | 'OutlinePanel'
   | 'PresenceBar'
   | 'TabStrip'
+  | 'TerminalPanel'
   | 'Chat'
   | 'CommandPalette'
   | 'LinksPanel'
@@ -118,6 +121,17 @@ vi.mock('./TerminalTabStrip', async (importOriginal) => {
     TerminalTabStrip: (props: Parameters<typeof actual.TerminalTabStrip>[0]) => (
       <Faulty part="TabStrip">
         <actual.TerminalTabStrip {...props} />
+      </Faulty>
+    ),
+  };
+});
+vi.mock('./TerminalPanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./TerminalPanel')>();
+  return {
+    ...actual,
+    TerminalPanel: (props: Parameters<typeof actual.TerminalPanel>[0]) => (
+      <Faulty part="TerminalPanel">
+        <actual.TerminalPanel {...props} />
       </Faulty>
     ),
   };
@@ -324,6 +338,46 @@ test('when a part of the window breaks, the page being edited and an unsent chat
   await page.getByRole('tab', { name: 'Timeline', exact: true }).click();
   await expect.element(page.getByRole('heading', { name: 'Timeline', exact: true })).toBeVisible();
   await expect.element(failure("Couldn't display this panel")).not.toBeInTheDocument();
+});
+
+test.for<{
+  readonly what: string;
+  readonly meets: () => Promise<void>;
+  readonly after: () => Promise<void>;
+}>([
+  {
+    what: 'to a terminal pane that broke',
+    meets: async () => {
+      faults.fail('TabStrip', () => new Error('TabStrip broke'));
+      await expect.element(failure("Couldn't display the terminal")).toBeVisible();
+    },
+    after: async () => {},
+  },
+  {
+    what: 'to a terminal tab closed before its code has loaded',
+    meets: async () => faults.hold('TerminalPanel'),
+    after: () => page.getByRole('button', { name: /^Close Terminal [23]$/ }).click(),
+  },
+])('each prompt sent $what is given back to its box', async ({ meets, after }) => {
+  const { terminal, requests } = liveTerminalPaneAnswers({ clis: true });
+  await openPaneWindow({ terminal });
+  await openPaneDocument();
+  await paneButton('Terminal').click();
+  await expect.element(page.getByRole('region', { name: 'Terminal', exact: true })).toBeVisible();
+  await expect.poll(() => requests.start).toHaveLength(1);
+  await meets();
+  const started = requests.create.length;
+
+  const answers: boolean[] = [];
+  const send = () =>
+    requestTerminalLaunch('Read the plan', 'claude', { onSettled: (sent) => answers.push(sent) });
+  send();
+  await after();
+  await expect.poll(() => answers).toEqual([false]);
+  send();
+  await after();
+  await expect.poll(() => answers).toEqual([false, false]);
+  expect(requests.create).toHaveLength(started);
 });
 
 test('a dialog and a panel say in place that their code is still downloading or cannot be fetched, and the rest of the window keeps working', async () => {

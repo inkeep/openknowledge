@@ -1688,6 +1688,53 @@ describe('Home terminal dock', () => {
     await expect.poll(terminalTabs).toHaveLength(1);
   });
 
+  test("two prompts sent to a terminal CLI before Home's terminal sessions have loaded each start in their own tab once they load, and neither again when Home is shown next", async () => {
+    const shells = liveShells();
+    desktop.reportView('brain');
+    const firstVisit = renderWithI18n(homePage(0));
+    await expect.element(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+
+    act(() => requestTerminalLaunch('summarize this week', 'claude'));
+    act(() => requestTerminalLaunch('plan next week', 'claude'));
+    expect(shells.requests.create).toEqual([]);
+
+    desktop.reportView('home');
+    await answerHomeDockReads();
+
+    const prompts = () => shells.requests.create.map((start) => launchTextOf(start));
+    await expect.poll(prompts).toEqual(['summarize this week', 'plan next week']);
+    await expect.poll(terminalTabs).toHaveLength(2);
+    await expect.poll(() => shells.requests.start).toHaveLength(2);
+
+    firstVisit.unmount();
+    desktop.reportView('settings');
+    await showHome('home', 1);
+    await expect.poll(() => shells.requests.adopt).toHaveLength(2);
+    expect(prompts()).toHaveLength(2);
+  });
+
+  test("a prompt still waiting for Home's terminal sessions to load is given back when Home is left, and starts nothing when Home is shown next", async () => {
+    const shells = liveShells();
+    desktop.reportView('brain');
+    const firstVisit = renderWithI18n(homePage(0));
+    await expect.element(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+    const answers: boolean[] = [];
+    act(() =>
+      requestTerminalLaunch('summarize this week', 'claude', {
+        onSettled: (sent) => answers.push(sent),
+      }),
+    );
+    expect(answers).toEqual([]);
+
+    firstVisit.unmount();
+    expect(answers).toEqual([false]);
+
+    await showHome('home', 1);
+    act(() => requestTerminalLaunch('plan next week', 'claude'));
+    await expect.poll(() => shells.requests.start).toHaveLength(1);
+    expect(shells.requests.create.map((start) => launchTextOf(start))).toEqual(['plan next week']);
+  });
+
   test('a sign-in terminal Home shows again after the window visited settings still tells its chat when the shell exits', async () => {
     const shells = liveShells();
     const signInEnded: string[] = [];

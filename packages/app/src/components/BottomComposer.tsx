@@ -584,16 +584,16 @@ export function BottomComposer({
     }
     if (selectedCli !== null && terminalLaunch !== null) {
       const sequence = ++launchSequence.current;
+      setLaunchError(null);
       return new Promise<AgentSendOutcome>((resolve) => {
         try {
           terminalLaunch.launchInTerminal(input, selectedCli, (started) => {
             resolve(started ? 'sent' : 'not-sent');
             if (sequence !== launchSequence.current) return;
             if (!started) {
-              setLaunchError(t`Message not sent. Your draft was kept. Reconnect and try again.`);
+              setLaunchError(t`Message not sent. Your draft was kept. Try again.`);
               return;
             }
-            setLaunchError(null);
             recordOnboardingUsedAgents();
             if (inputRef.current === null) clearCollapsed();
             else if (before === JSON.stringify(inputRef.current.getContent())) clearComposer();

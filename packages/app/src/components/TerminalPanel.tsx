@@ -21,7 +21,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 import { useTheme } from 'next-themes';
-import { use, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { type RefObject, use, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { pushRoute } from '@/lib/app-route';
 import { brainScopeLeaving, registerBrainScopeReset } from '@/lib/brain-scope';
@@ -116,6 +116,7 @@ export function TerminalPanel({
   const { resolvedTheme } = useTheme();
   const xtermTheme = useLiveXtermTheme(resolvedTheme);
   const [restartKey, setRestartKey] = useState(0);
+  const newestRunRef = useRef(0);
   const adoptForThisMount = restartKey === 0 ? adoptPtyId : null;
   return (
     <section
@@ -131,6 +132,7 @@ export function TerminalPanel({
           onExit={onExit}
           onTitleChange={onTitleChange}
           onRestart={() => setRestartKey((k) => k + 1)}
+          newestRunRef={newestRunRef}
           launch={launch}
           commandId={commandId}
           adoptPtyId={adoptForThisMount}
@@ -152,6 +154,7 @@ interface TerminalSessionProps {
   readonly onExit?: (info: { readonly exitCode: number; readonly signal: number | null }) => void;
   readonly onTitleChange?: (title: string) => void;
   readonly onRestart: () => void;
+  readonly newestRunRef: RefObject<number>;
   readonly launch?: TerminalLaunchIntent | null;
   readonly commandId?: TerminalCommandId | null;
   readonly adoptPtyId?: string | null;
@@ -228,6 +231,7 @@ function TerminalSession({
   onExit,
   onTitleChange,
   onRestart,
+  newestRunRef,
   launch = null,
   commandId = null,
   adoptPtyId = null,
@@ -324,6 +328,8 @@ function TerminalSession({
     }
     terminalInputEnabledRef.current = false;
 
+    newestRunRef.current += 1;
+    const run = newestRunRef.current;
     let cancelled = false;
     let sessionEnded = false;
     let shellLive = false;
@@ -351,6 +357,28 @@ function TerminalSession({
     };
     const markDocumentVisible = (): void => {
       if (document.visibilityState === 'visible') documentUnloading = false;
+    };
+    let stopWatchingStart: () => void = () => undefined;
+    const answerSender = (sent: boolean): void => {
+      stopWatchingStart();
+      launch?.receipt?.settle(sent);
+    };
+    const answerOnceShellRuns = (startedPtyId: string): void => {
+      const stopData = bridge.terminal.onData((msg) => {
+        if (msg.ptyId === startedPtyId) answerSender(true);
+      });
+      const stopExit = bridge.terminal.onExit((msg) => {
+        if (msg.ptyId === startedPtyId) answerSender(false);
+      });
+      stopWatchingStart = () => {
+        stopWatchingStart = () => undefined;
+        stopData();
+        stopExit();
+      };
+    };
+    const endSession = (): void => {
+      sessionEnded = true;
+      answerSender(false);
     };
     window.addEventListener('pagehide', markDocumentUnloading);
     document.addEventListener('visibilitychange', markDocumentVisible);
@@ -721,6 +749,7 @@ function TerminalSession({
       unsubExit = bridge.terminal.onExit((msg) => {
         if (msg.ptyId !== ptyId) return;
         sessionEnded = true;
+        if (delivery !== null) answerSender(false);
         terminalInputEnabledRef.current = false;
         setExitInfo(exitInfoOf(msg));
         setStatus('exited');
@@ -774,7 +803,7 @@ function TerminalSession({
         failure = { phase: 'start', detail: err instanceof Error ? err.message : String(err) };
       }
       if (cancelled || sessionEnded || shellLive) return;
-      sessionEnded = true;
+      endSession();
       terminalInputEnabledRef.current = false;
       setExitInfo(failure);
       setStatus('exited');
@@ -802,7 +831,9 @@ function TerminalSession({
         onSettled: (outcome) => {
           startupDelivery = undefined;
           delivery = null;
-          if (outcome === 'deliver' && terminalInputEnabledRef.current) typeStartupText(pending);
+          const delivers = outcome === 'deliver' && terminalInputEnabledRef.current;
+          if (delivers) typeStartupText(pending);
+          answerSender(delivers);
         },
       });
     };
@@ -832,12 +863,13 @@ function TerminalSession({
     const watchHidden = (keptPtyId: string): void =>
       watchKept(keptPtyId, hiddenSessionWatches, (msg) => {
         keptSessionRef.current = { kind: 'ended', info: exitInfoOf(msg) };
+        if (delivery !== null) answerSender(false);
         if (!msg.neverStarted) onExitRef.current?.({ exitCode: msg.exitCode, signal: msg.signal });
       });
 
     void (async () => {
       if (kept?.kind === 'ended') {
-        sessionEnded = true;
+        endSession();
         if (kept.info !== null) {
           setExitInfo(kept.info);
           setStatus('exited');
@@ -876,7 +908,7 @@ function TerminalSession({
           return;
         }
         if (kept !== null) {
-          sessionEnded = true;
+          endSession();
           setExitInfo({ phase: 'exit', exitCode: null, signal: null });
           setStatus('exited');
           return;
@@ -891,7 +923,9 @@ function TerminalSession({
           launchCommand = launch.command;
         } else {
           launchCli = launch.cli;
-          const resolved = await resolveCliLaunch(launch, {
+          const { cli, nonce } = launch;
+          const asked = launch.receipt?.returned() ? { cli, nonce, prompt: null } : launch;
+          const resolved = await resolveCliLaunch(asked, {
             terminal: bridge.terminal,
             platform: bridge.platform,
             cancelled: () => cancelled,
@@ -903,6 +937,7 @@ function TerminalSession({
             cliText = resolved.text;
           } else {
             setCliNotice({ cli: launch.cli, kind: resolved.kind });
+            answerSender(false);
           }
         }
       } else if (commandId !== null && adoptPtyId === null) {
@@ -924,7 +959,7 @@ function TerminalSession({
       } catch (err) {
         console.error('[terminal] create() failed:', err);
         if (cancelled) return;
-        sessionEnded = true;
+        endSession();
         setExitInfo({
           phase: 'start',
           detail: err instanceof Error ? err.message : String(err),
@@ -941,7 +976,7 @@ function TerminalSession({
         return;
       }
       if (!result.ok) {
-        sessionEnded = true;
+        endSession();
         switch (result.reason) {
           case 'no-project':
             setStatus(result.reason);
@@ -989,8 +1024,10 @@ function TerminalSession({
 
       // STOP: attachSession installs onData/onExit before start() posts the spawn (terminal-manager.ts, same tick); once start() resolves, nothing below may await before armDelivery or the shell's first output outruns the scanner.
       rootFolder = result.folder ?? '';
+      if (cliText !== undefined && pending === null) answerOnceShellRuns(result.ptyId);
       attachSession(result.ptyId);
       await startSession(result.ptyId);
+      if (!shellLive) answerSender(false);
       if (cancelled || sessionEnded) return;
       markInteractive();
       if (pending !== null) armDelivery(pending);
@@ -1001,7 +1038,7 @@ function TerminalSession({
         markInteractive();
         return;
       }
-      sessionEnded = true;
+      endSession();
       terminalInputEnabledRef.current = false;
       setExitInfo({ phase: 'start', detail: err instanceof Error ? err.message : String(err) });
       setStatus('exited');
@@ -1036,6 +1073,14 @@ function TerminalSession({
         if (runsOnHidden) watchHidden(ownedPtyId);
         else watchKept(ownedPtyId, leftHostSessionWatches, () => undefined);
       }
+      const promptStillGoes =
+        editorHidden.current || (keptRunning && ptyId !== null && delivery === null);
+      if (!promptStillGoes) {
+        stopWatchingStart();
+        queueMicrotask(() => {
+          if (newestRunRef.current === run) answerSender(false);
+        });
+      }
       terminalInputEnabledRef.current = false;
       terminalInputRef.current = () => undefined;
       window.removeEventListener('pagehide', markDocumentUnloading);
@@ -1060,7 +1105,17 @@ function TerminalSession({
           .kill(ptyId)
           .catch((err) => console.warn('[terminal] kill on unmount failed:', err));
     };
-  }, [bridge, adoptPtyId, adoptFolder, launch, commandId, cwd, editorHidden, terminalHostLeaving]);
+  }, [
+    bridge,
+    adoptPtyId,
+    adoptFolder,
+    launch,
+    commandId,
+    cwd,
+    editorHidden,
+    terminalHostLeaving,
+    newestRunRef,
+  ]);
 
   useEffect(() => {
     const term = termRef.current;

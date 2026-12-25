@@ -9455,6 +9455,9 @@ msgstr "বার্তা পাঠানো হয়নি: {0}"
 msgid "Message not sent. Your draft was kept. Reconnect and try again."
 msgstr "বার্তা পাঠানো হয়নি। আপনার খসড়া রাখা হয়েছে। আবার সংযোগ করে চেষ্টা করুন।"
 
+msgid "Message not sent. Your draft was kept. Try again."
+msgstr "বার্তা পাঠানো হয়নি। আপনার খসড়া রাখা হয়েছে। আবার চেষ্টা করুন।"
+
 msgid "Message too large. Your draft was kept. Remove some content or attachments and try again."
 msgstr "বার্তাটি খুব বড়। আপনার খসড়া রাখা হয়েছে। কিছু বিষয়বস্তু বা সংযুক্তি সরিয়ে আবার চেষ্টা করুন।"
 

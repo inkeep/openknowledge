@@ -178,6 +178,7 @@ function installCloudBrainWithoutFolderSync(
   mainAnswers: OkNoteWindowMainActionResult | Promise<OkNoteWindowMainActionResult> = { ok: true },
 ) {
   const forwarded: OkNoteWindowMainAction[] = [];
+  let answer = mainAnswers;
   installDesktop('cloud', async () => ({ installed: true }), windowKind);
   Object.assign(window.okDesktop ?? {}, {
     config: { ptyAvailable: computerRunsTerminals },
@@ -189,11 +190,16 @@ function installCloudBrainWithoutFolderSync(
     noteWindow: {
       dispatchToMain: async (action: OkNoteWindowMainAction) => {
         forwarded.push(action);
-        return mainAnswers;
+        return answer;
       },
     },
   });
-  return { forwarded };
+  return {
+    forwarded,
+    answerWith: (next: typeof mainAnswers) => {
+      answer = next;
+    },
+  };
 }
 
 describe('Ask AI agent chooser in a desktop Cloud brain without folder sync', () => {
@@ -282,10 +288,8 @@ describe('Ask AI agent chooser in a desktop Cloud brain without folder sync', ()
   });
 
   test('a terminal CLI send the main window declines keeps the note window draft and says it was not sent', async () => {
-    const { forwarded } = installCloudBrainWithoutFolderSync('note', true, {
-      ok: false,
-      reason: 'not-note-window',
-    });
+    const declined = { ok: false, reason: 'not-note-window' } as const;
+    const { forwarded, answerWith } = installCloudBrainWithoutFolderSync('note', true, declined);
     setComposerDraftDoc({
       type: 'doc',
       content: [{ type: 'paragraph', content: [{ type: 'text', text: 'summarize the plan' }] }],
@@ -298,20 +302,25 @@ describe('Ask AI agent chooser in a desktop Cloud brain without folder sync', ()
 
     await expect.poll(() => forwarded).toHaveLength(1);
     await expect
-      .element(page.getByText('Message not sent. Your draft was kept. Reconnect and try again.'))
+      .element(page.getByText('Message not sent. Your draft was kept. Try again.'))
       .toBeVisible();
     await expect
       .element(page.getByRole('textbox', { name: 'Ask AI' }))
       .toHaveTextContent('summarize the plan');
 
     const alert = page.getByRole('alert');
-    const firstAlert = alert.element();
+    const secondAnswer = Promise.withResolvers<OkNoteWindowMainActionResult>();
+    answerWith(secondAnswer.promise);
     await page.getByTestId('ask-ai-send').click();
     await expect.poll(() => forwarded).toHaveLength(2);
-    await expect.poll(() => alert.element()).not.toBe(firstAlert);
+    await expect
+      .element(page.getByTestId('composer-submission-status'))
+      .toHaveTextContent('Sending');
+    await expect.element(alert).not.toBeInTheDocument();
+    secondAnswer.resolve(declined);
     await expect
       .element(alert)
-      .toHaveTextContent('Message not sent. Your draft was kept. Reconnect and try again.');
+      .toHaveTextContent('Message not sent. Your draft was kept. Try again.');
   });
 });
 

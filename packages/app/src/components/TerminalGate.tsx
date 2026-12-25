@@ -51,6 +51,7 @@ export function TerminalGate({
           error,
           info.componentStack,
         );
+        launch?.receipt?.settle(false);
       }}
     >
       <Suspense fallback={<TerminalStartingNotice />}>

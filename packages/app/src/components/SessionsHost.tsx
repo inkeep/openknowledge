@@ -534,6 +534,7 @@ interface SessionsHostSharedProps {
   readonly onPreferredSessionHostReady?: () => void;
   readonly selectedShortcut?: SelectedTerminalShortcutHandoff;
   readonly launch?: TerminalLaunchIntent | null;
+  readonly onLaunchTaken?: (launch: TerminalLaunchIntent) => void;
   readonly commandLaunch?: { readonly id: TerminalCommandId; readonly nonce: number } | null;
   readonly chatLaunches?: ChatLaunches | null;
   readonly focusRevealRequestNonce?: number;
@@ -618,6 +619,7 @@ export function SessionsHost({
   selectedShortcut,
   agentsVisibilityRestoreSettled,
   launch = null,
+  onLaunchTaken,
   commandLaunch = null,
   chatLaunches = null,
   focusRevealRequestNonce = 0,
@@ -1608,6 +1610,7 @@ export function SessionsHost({
       dropFirstMessage(session.threadId);
       threadClient.closeThread(session.threadId);
     } else {
+      session.launch?.receipt?.settle(false);
       setSessions(current.filter((s) => s.id !== id));
     }
     if (isLast) {
@@ -2132,6 +2135,7 @@ export function SessionsHost({
       terminalLaunchBeforeSeedRef.current = sessionsRef.current;
       if (launch.signInThreadId !== undefined)
         announceSignInTerminalRef.current(launch.signInThreadId);
+      onLaunchTaken?.(launch);
       return;
     }
     if (commandLaunch != null && commandLaunch.nonce !== lastHandledCommandNonceRef.current) {

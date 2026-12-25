@@ -1042,7 +1042,12 @@ describe("Home's Ask box with no brain chosen, where Home has a terminal", () =>
 
   function recordTerminalLaunches(): TerminalLaunchRequest[] {
     const requests: TerminalLaunchRequest[] = [];
-    onTestFinished(subscribeToTerminalLaunchRequests((request) => requests.push(request)));
+    onTestFinished(
+      subscribeToTerminalLaunchRequests((request) => {
+        requests.push(request);
+        if (request.kind === 'cli') request.receipt?.settle(true);
+      }),
+    );
     return requests;
   }
 
@@ -1054,6 +1059,7 @@ describe("Home's Ask box with no brain chosen, where Home has a terminal", () =>
 
   test('sending the migration prompt to a terminal CLI dismisses the offer', async () => {
     installDesktopWithMigrationOffer({ installedCli: 'claude' });
+    recordTerminalLaunches();
     openThisMacHome([]);
     await expect.element(askBox()).toHaveTextContent(MIGRATION_PROMPT);
     await chooseClaudeCli();

@@ -476,15 +476,17 @@ export function CreatePromptComposer({
     const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
     const sequence = ++launchSequence.current;
     submissionPending.current = true;
+    setPendingRecipient({ kind: 'cli', cli });
+    setLaunchError(null);
     try {
       terminalLaunch.launchInTerminal(input, cli, (started) => {
         submissionPending.current = false;
+        setPendingRecipient(null);
         if (sequence !== launchSequence.current) return;
         if (!started) {
-          setLaunchError(t`Message not sent. Your draft was kept. Reconnect and try again.`);
+          setLaunchError(t`Message not sent. Your draft was kept. Try again.`);
           return;
         }
-        setLaunchError(null);
         recordOnboardingUsedAgents();
         onChatStarted?.();
         if (inputRef.current === null) sentDraft.clear();
@@ -493,6 +495,7 @@ export function CreatePromptComposer({
       });
     } catch (error) {
       submissionPending.current = false;
+      setPendingRecipient(null);
       throw error;
     }
   }

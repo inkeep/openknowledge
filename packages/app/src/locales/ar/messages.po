@@ -9455,6 +9455,9 @@ msgstr "لم تُرسل الرسالة: {0}"
 msgid "Message not sent. Your draft was kept. Reconnect and try again."
 msgstr "لم يتم إرسال الرسالة. تم الاحتفاظ بمسودتك. أعد الاتصال وحاول مجددًا."
 
+msgid "Message not sent. Your draft was kept. Try again."
+msgstr "لم يتم إرسال الرسالة. تم الاحتفاظ بمسودتك. أعد المحاولة."
+
 msgid "Message too large. Your draft was kept. Remove some content or attachments and try again."
 msgstr "الرسالة كبيرة جدًا. تم الاحتفاظ بمسودتك. أزل بعض المحتوى أو المرفقات وحاول مجددًا."
 

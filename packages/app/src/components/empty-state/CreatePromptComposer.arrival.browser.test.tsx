@@ -187,9 +187,9 @@ function enterCloudBrainOnDesktop() {
   return detectProtocol;
 }
 
-function settlingTerminalLaunch(started = true) {
+function settlingTerminalLaunch() {
   return vi.fn((_input: unknown, _cli: unknown, onSettled?: (started: boolean) => void) => {
-    onSettled?.(started);
+    onSettled?.(true);
   });
 }
 
@@ -1188,7 +1188,7 @@ describe('a prompt sent from Home', () => {
 
   test('keeps what was typed and says it was not sent when the main window declines a terminal send', async () => {
     saveStickyAgent(terminalCliId('claude'));
-    const launchInTerminal = settlingTerminalLaunch(false);
+    const { launchInTerminal, reply } = heldTerminalLaunch();
     renderComposer({ launchInTerminal, installedClis: { claude: true } });
     await userEvent.click(screen.getByRole('textbox'));
     await userEvent.keyboard('Summarize this week');
@@ -1196,17 +1196,23 @@ describe('a prompt sent from Home', () => {
     await userEvent.click(screen.getByTestId('create-with-agent'));
 
     expect(launchInTerminal).toHaveBeenCalledTimes(1);
+    reply(false);
     expect(
-      await screen.findByText('Message not sent. Your draft was kept. Reconnect and try again.'),
+      await screen.findByText('Message not sent. Your draft was kept. Try again.'),
     ).toBeVisible();
     expect(screen.getByRole('textbox')).toHaveTextContent('Summarize this week');
     expect(recordOnboardingUsedAgents).not.toHaveBeenCalled();
 
-    const firstAlert = screen.getByRole('alert');
     await userEvent.click(screen.getByTestId('create-with-agent'));
     expect(launchInTerminal).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('alert')).toHaveTextContent(firstAlert.textContent ?? '');
-    expect(screen.getByRole('alert')).not.toBe(firstAlert);
+    await waitFor(() =>
+      expect(screen.getByTestId('composer-submission-status')).toHaveTextContent('Sending'),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    reply(false);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Message not sent. Your draft was kept. Try again.',
+    );
   });
 
   test('sends a terminal prompt once when it is submitted again before the main window answers', async () => {
@@ -1216,8 +1222,11 @@ describe('a prompt sent from Home', () => {
     await userEvent.click(screen.getByRole('textbox'));
     await userEvent.keyboard('Summarize this week');
 
-    await userEvent.click(screen.getByTestId('create-with-agent'));
-    await userEvent.click(screen.getByTestId('create-with-agent'));
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(screen.getByTestId('composer-submission-status')).toHaveTextContent('Sending'),
+    );
+    await userEvent.keyboard('{Enter}');
 
     expect(launchInTerminal).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('textbox')).toHaveTextContent('Summarize this week');

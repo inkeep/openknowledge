@@ -305,7 +305,7 @@ test("Open terminal to sign in in a workspace Home chat opens Home's terminal ru
 });
 
 test("a prompt sent from workspace Home's Ask box to a terminal CLI with no brain chosen runs in Home's terminal", async () => {
-  const { terminal, requests } = trackedTerminalPaneAnswers({ clis: true });
+  const { terminal, requests, print } = liveTerminalPaneAnswers({ clis: true });
   await openAcmeHome({ terminal: { ...terminal, cliInstalledMap: async () => ({ codex: true }) } });
   const home = page.getByRole('main');
   const agentMenu = page.getByRole('menu', { name: 'Choose agent' });
@@ -328,12 +328,18 @@ test("a prompt sent from workspace Home's Ask box to a terminal CLI with no brai
   await askBox.fill('Draft the onboarding checklist');
   await home.getByRole('button', { name: 'Ask Codex CLI', exact: true }).click();
 
-  await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toBeVisible();
+  const terminalInput = page.getByRole('textbox', { name: 'Terminal input' });
+  await expect.element(terminalInput).toBeInTheDocument();
   await expect.poll(() => requests.create.map((request) => request.launchCli)).toEqual(['codex']);
   const launch = requests.create[0]?.launchCommand;
   expect(typeof launch === 'object' ? launch.args.at(-1) : undefined).toContain(
     'Draft the onboarding checklist',
   );
+  await expect.poll(() => requests.start).toHaveLength(1);
+  await expect.element(askBox).toHaveTextContent('Draft the onboarding checklist');
+
+  print('live-terminal-1', 'codex');
+  await expect.element(terminalInput).toBeVisible();
   await expect.element(askBox).toHaveTextContent('');
 });
 
