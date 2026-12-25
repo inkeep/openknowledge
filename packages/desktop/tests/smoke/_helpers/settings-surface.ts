@@ -11,6 +11,7 @@ import {
   captureAppProcess,
   cleanupIncompleteReport,
   closeAppBounded,
+  quitInItsOwnTask,
   reapDetachedServers,
 } from './electron-cleanup';
 import { type DesktopTarget, desktopLaunchOptions, resolveDesktopTarget } from './launch-desktop';
@@ -136,7 +137,7 @@ const RELAUNCH_QUIT_MARGIN_MS = 5_000;
 
 export async function closeAppForRelaunch(app: ElectronApplication): Promise<void> {
   const proc = captureAppProcess(app);
-  void app.close().catch(() => undefined);
+  void quitInItsOwnTask(app).catch(() => undefined);
   let report: string | undefined;
   if (resolveDesktopTarget().mode === 'packaged') {
     const home = launchHomeFor(app);

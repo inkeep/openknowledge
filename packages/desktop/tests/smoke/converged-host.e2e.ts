@@ -29,6 +29,7 @@ import {
   captureAppProcess,
   closeAppsThenAwaitServerRelease,
   DETACHED_SERVER_RELEASE_BOUND_MS,
+  quitInItsOwnTask,
 } from './_helpers/electron-cleanup';
 import {
   desktopLaunchOptions,
@@ -404,7 +405,7 @@ test.describe('the packaged app on the store-backed local host', () => {
       .poll(() => readDisk(join(brainDir, 'note.md')), { timeout: 15_000 })
       .toContain(typed.trim());
 
-    void first.close().catch(() => undefined);
+    void quitInItsOwnTask(first).catch(() => undefined);
     const released = await closeAppsThenAwaitServerRelease(
       [captureAppProcess(first)],
       [brainDir, sandbox.home],
@@ -455,7 +456,7 @@ test.describe('the packaged app on the store-backed local host', () => {
     const holder = await holdHostServing(host);
     try {
       const firstProcess = first.process();
-      void first.close().catch(() => undefined);
+      void quitInItsOwnTask(first).catch(() => undefined);
       await expect
         .poll(() => firstProcess.exitCode !== null || firstProcess.signalCode !== null, {
           timeout: 30_000,

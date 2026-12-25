@@ -36,17 +36,17 @@ test('retains background cleanup diagnostics when app closure fails before relau
       },
     },
   });
-  const closeRequested = Promise.withResolvers<void>();
+  const quitRequested = Promise.withResolvers<void>();
   const app = {
     process: () => proc,
-    close: () => closeRequested.promise,
-  } as ElectronApplication;
+    evaluate: () => quitRequested.promise,
+  } as unknown as ElectronApplication;
   let closeWork: Promise<unknown> | undefined;
   const home = mkdtempSync(join(tmpdir(), 'ok-relaunch-report-'));
   onTestFinished(async () => {
     stdout.destroy();
     proc.emit('close', proc.exitCode, proc.signalCode);
-    closeRequested.resolve();
+    quitRequested.resolve();
     await closeWork;
     proc.removeAllListeners();
     vi.restoreAllMocks();

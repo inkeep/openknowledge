@@ -20,7 +20,7 @@ import {
   storedDockArrangement,
   TERMINAL_CARD,
 } from './_helpers/dock-workspace';
-import { processIsRunning } from './_helpers/electron-cleanup';
+import { processIsRunning, quitInItsOwnTask } from './_helpers/electron-cleanup';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
 import { pickedFoldersEnv } from './_helpers/local-brains';
@@ -239,7 +239,7 @@ async function quitAndWait(app: ElectronApplication, child: ChildProcess): Promi
       resolveExit();
     });
   });
-  await app.evaluate(({ app: electronApp }) => electronApp.quit());
+  await quitInItsOwnTask(app);
   await exited;
   expect(child.exitCode ?? child.signalCode).not.toBeNull();
 }

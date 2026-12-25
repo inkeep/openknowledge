@@ -96,6 +96,17 @@ function watchForClose(proc: ChildProcess): void {
   if (closedBeforeFirstSight(proc)) closedAt.set(proc, Date.now());
 }
 
+/*
+ * UPSTREAM(@playwright/test@1.66.1): an evaluate in main, the one behind `app.close()` included,
+ * interrupts whatever main is doing. A quit that starts inside a save of the app state writes the
+ * open windows, and the interrupted save then writes its older state over them.
+ */
+export async function quitInItsOwnTask(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ app: electronApp }) => {
+    setImmediate(() => electronApp.quit());
+  });
+}
+
 export function captureAppProcess(app: ElectronApplication): ChildProcess {
   const proc = app.process();
   watchForClose(proc);

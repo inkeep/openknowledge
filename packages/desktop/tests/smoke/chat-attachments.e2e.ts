@@ -32,7 +32,7 @@ import {
   stagedCopyIn,
   stagedCopyOf,
 } from './_helpers/chat-attachments.test-helper';
-import { captureAppProcess, closeAppBounded } from './_helpers/electron-cleanup';
+import { captureAppProcess, closeAppBounded, quitInItsOwnTask } from './_helpers/electron-cleanup';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
@@ -180,7 +180,7 @@ async function send(scope: Page | Locator, receiptPath: string) {
 
 async function quit(app: ElectronApplication) {
   const held = captureAppProcess(app);
-  void app.close().catch(() => undefined);
+  void quitInItsOwnTask(app).catch(() => undefined);
   await closeAppBounded(held);
 }
 

@@ -15,6 +15,7 @@ import {
   configureEphemeralGitRepositories,
   findEphemeralTestBrain,
 } from '../support/git-fixture.test-helper';
+import { quitInItsOwnTask } from './_helpers/electron-cleanup';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { readBootLogLines, readyWaitsFor, waitForWindowByMode } from './_helpers/launch-readiness';
@@ -216,9 +217,7 @@ test.describe('lone-file window lifecycle', () => {
     const serverPid = readServerPid(sessionDir);
 
     const closed = new Promise<void>((resolveClosed) => app.once('close', () => resolveClosed()));
-    await app.evaluate(({ app: electronApp }) => {
-      setImmediate(() => electronApp.quit());
-    });
+    await quitInItsOwnTask(app);
     await closed;
 
     const leftover = leftoverSessionFolders(tmpHome);
