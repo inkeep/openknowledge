@@ -46,11 +46,12 @@ import {
   splitFmBoundarySlot,
   splitUncarriedDocHead,
   stripFrontmatter,
+  structuralDivergence,
 } from '@inkeep/openknowledge-core';
 import { applySourceEdits } from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { composesAmbiguously } from '@inkeep/openknowledge-core/bridge/compose';
 import type { JSONContent } from '@tiptap/core';
-import type { Schema } from '@tiptap/pm/model';
+import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { withPreservedFragmentOnlyState } from './bridge-fragment-only-state.ts';
@@ -65,7 +66,11 @@ import {
 import { isSystemDoc } from './cc1-broadcast.ts';
 import { connectionTraceLinks } from './connection-trace-registry.ts';
 import { createDocCanonicalizer } from './doc-canonicalizer.ts';
-import { escapedTextBesideFormatting, readsBackAll } from './escaped-text-readback.ts';
+import {
+  escapedTextBesideFormatting,
+  readsBackAll,
+  readsBackAsPage,
+} from './escaped-text-readback.ts';
 import { recordFrontmatterEditSurface } from './frontmatter-telemetry.ts';
 import {
   LOSS_EVENT_BACKSTOP_TRIP,
@@ -993,7 +998,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     transactions: readonly Y.Transaction[] | undefined,
   ): boolean => {
     try {
-      const json = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).toJSON();
+      const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+      const json = page.toJSON();
       const rawWitnessCoherent = ytext.toString() === lastSyncedYTextBytes;
       const ytextQuiescent = Date.now() - lastExternalYtextChangeMs >= FRESHNESS_QUIESCENCE_MS;
       const freshnessSafe = rawWitnessCoherent && ytextQuiescent;
@@ -1151,16 +1157,16 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       const normCurrent = normalizeBridge(currentText);
       const normMd = normalizeBridge(md);
       const inSync = normCurrent === normMd && !edgesDiffer();
-      const gapSplices =
+      const printBefore =
         inSync && !beforePublication
-          ? interiorGapSplices(
-              currentText,
-              lastSyncedCanonicalMd
-                ? parsedBodyOf(lastSyncedCanonicalMd)
-                : canonicalizeBody(splitDocumentHeadBom(parsedBodyOf(previousFragmentMd)).source),
-              parsedBodyOf(md),
-            )
+          ? lastSyncedCanonicalMd
+            ? parsedBodyOf(lastSyncedCanonicalMd)
+            : canonicalizeBody(splitDocumentHeadBom(parsedBodyOf(previousFragmentMd)).source)
           : undefined;
+      const gapSplices =
+        printBefore === undefined
+          ? undefined
+          : interiorGapSplices(currentText, printBefore, parsedBodyOf(md));
       if (gapSplices?.length) {
         doc.transact(() => {
           for (const splice of gapSplices.toReversed())
@@ -1174,7 +1180,16 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         recordSettledBaselines(canonical.md);
         return true;
       }
-      if (gapSplices || (inSync && !addsBlankLines(currentText, md))) {
+      const textLacksEdit = (): boolean =>
+        printBefore !== undefined &&
+        currentText !== md &&
+        structuralDivergence(
+          mdManager.parseWithFallback(printBefore, observerParseOpts),
+          mdManager.parseWithFallback(parsedBodyOf(md), observerParseOpts),
+          (name) => name.startsWith('source') || name === 'position',
+        ) &&
+        !isRestingParseEquivalent(currentText, md);
+      if (gapSplices || (inSync && !addsBlankLines(currentText, md) && !textLacksEdit())) {
         telemetry.attributes({
           'observer.a.path': 'gated-in-sync',
           'observer.a.gate_reason': currentText === md ? 'bytes-identical' : 'tolerance-equivalent',
@@ -1329,25 +1344,19 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       };
 
       const spliceComputeStart = performance.now();
-      const parseEditor = (body: string): JSONContent =>
+      const parsePage = (body: string): PMNode =>
         withPreservedFragmentOnlyState(
           xmlFragment,
           schema,
           schema.nodeFromJSON(mdManager.parse(body, observerParseOpts)),
-        ).toJSON();
+        );
       const ordinarySplice = residualMergeEligible
         ? null
         : computeSplice(
             undefined,
             transactions && editedOnlyByPeers(transactions)
               ? (body) =>
-                  JSON.stringify(
-                    withPreservedFragmentOnlyState(
-                      xmlFragment,
-                      schema,
-                      schema.nodeFromJSON(mdManager.parse(body, observerParseOpts)),
-                    ).toJSON().content,
-                  ) === JSON.stringify(json.content)
+                  readsBackAsPage(parsePage(body), page, () => parsePage(serializedNewPm.body))
               : undefined,
           );
       const changed = transactions?.filter((transaction) => transaction.changed.size > 0);
@@ -1369,7 +1378,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
               serializedNewPm.json,
               canonicalWitnessCoherent ? parsedBodyOf(lastSyncedCanonicalMd) : undefined,
               mdManager,
-              parseEditor,
+              (body) => parsePage(body).toJSON(),
               () => telemetry.attributes({ 'observer.a.captured_splice_declined': 'parse-error' }),
             )
           : null;
