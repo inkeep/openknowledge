@@ -85,17 +85,6 @@ async function witnessDesktopCloudMismatch() {
   await closeBannerToasts();
 }
 
-test('a desktop Cloud window warns when the brain speaks a different protocol version', async () => {
-  openDesktopCloudWindow();
-  act(() => setObservedProtocolVersion(PROTOCOL_VERSION + 1));
-  renderDriftBanner();
-  const banner = await screen.findByTestId('cloud-version-drift-banner');
-  expect(banner.dataset.type).toBe('warning');
-  expect(banner.textContent).toContain(
-    'Update OpenKnowledge Desktop to keep working with this brain',
-  );
-});
-
 describe('CloudVersionDriftBanner', () => {
   test.each([
     ['stays silent when the versions agree', PROTOCOL_VERSION],
@@ -125,11 +114,15 @@ describe('CloudVersionDriftBanner', () => {
   });
 });
 
-test('the protocol drift warning offers no restart, only a dismiss', async () => {
+test('a desktop Cloud window warns when the brain speaks a different protocol version, offers no restart, and stays quiet once dismissed', async () => {
   openDesktopCloudWindow();
   act(() => setObservedProtocolVersion(PROTOCOL_VERSION + 1));
   const { hideAndShowAgain } = renderDriftBanner();
   const banner = await screen.findByTestId('cloud-version-drift-banner');
+  expect(banner.dataset.type).toBe('warning');
+  expect(banner.textContent).toContain(
+    'Update OpenKnowledge Desktop to keep working with this brain',
+  );
   expect(screen.queryByRole('button', { name: /restart/i })).toBeNull();
   await userEvent.click(closeToastButton(banner));
   await vi.waitFor(() => expect(screen.queryByTestId('cloud-version-drift-banner')).toBeNull());

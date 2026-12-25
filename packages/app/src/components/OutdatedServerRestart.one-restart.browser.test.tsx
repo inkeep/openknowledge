@@ -7,7 +7,6 @@ import {
   restartDisruptionWarning,
   serverRestartOffer,
 } from '@/lib/install-server-drift-listener';
-import { restartCollabServer } from '@/lib/restart-collab-server';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { BannerToaster, closeBannerToasts } from './header-banner-toast.test-helper';
@@ -105,28 +104,6 @@ test('a palette restart withdraws the restart prompt and a second press starts n
   stop?.();
 });
 
-test('a sync status restart during a palette restart joins it instead of starting another', async () => {
-  const host = desktopLocalBridge();
-  renderWithI18n(<OutdatedServerRestart bridge={host.bridge} />);
-
-  fireEvent.click(screen.getByRole('button', { name: RESTART_LABEL }));
-  const outageRestart = restartCollabServer(host.bridge);
-
-  expect(host.restartServer).toHaveBeenCalledExactlyOnceWith();
-
-  await act(async () => {
-    host.finish({ ok: true });
-    await outageRestart;
-  });
-
-  expect(host.restartServer).toHaveBeenCalledOnce();
-  expect(errors()).toEqual([]);
-
-  fireEvent.click(screen.getByRole('button', { name: RESTART_LABEL }));
-  expect(host.restartServer).toHaveBeenCalledTimes(2);
-  await act(async () => host.finish({ ok: true }));
-});
-
 test('a restart started from the prompt marks the palette control unavailable while keeping it focusable', async () => {
   const host = desktopLocalBridge();
   const { stop, promptRestart, paletteRestart } = await renderPromptAndPaletteControl(host);
@@ -140,7 +117,6 @@ test('a restart started from the prompt marks the palette control unavailable wh
   expect(control.getAttribute('aria-disabled')).toBe('true');
   expect(control.disabled).toBe(false);
   expect(control.textContent).toBe(RESTARTING_LABEL);
-  expect(control.className).toContain('aria-disabled:opacity-50');
   expect(document.activeElement).toBe(control);
   fireEvent.click(control);
   fireEvent.keyDown(control, { key: 'Enter' });

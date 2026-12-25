@@ -21,6 +21,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { UploadRequestDialog } from './UploadRequestDialog';
 
 const REQUEST_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+const RTL_OVERRIDE = '\u202e';
 const PAGE = { requestId: REQUEST_ID, folder: 'inbox', name: 'receipt.jpg', client: 'Claude' };
 
 const realFetch = globalThis.fetch;
@@ -102,22 +103,22 @@ afterEach(() => {
 });
 
 describe('the upload-request dialog', () => {
-  test('shows the project, the target folder, an editable name and the client that asked', async () => {
+  test('opens on Choose a file, with the project, the target folder, an editable name nothing corrects and the client that asked', async () => {
     installCloud(lifecycleCloud({ folder: 'inbox' }));
     const { dialog } = renderDialog(PAGE);
 
     expect(within(dialog).getByRole('heading', { name: 'Add a file to Acme notes' })).toBeTruthy();
     expect(within(dialog).getByText('Claude asked for a file.')).toBeTruthy();
     expect(within(dialog).getByText('inbox')).toBeTruthy();
-    expect(within(dialog).getByRole('textbox', { name: 'File name' })).toHaveProperty(
-      'value',
-      'receipt.jpg',
-    );
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole('button', { name: 'Choose a file' }).getAttribute('aria-disabled'),
-      ).toBeNull(),
-    );
+    const name = within(dialog).getByRole('textbox', { name: 'File name' });
+    expect(name).toHaveProperty('value', 'receipt.jpg');
+    expect(name).toHaveAttribute('autocapitalize', 'off');
+    expect(name).toHaveAttribute('autocomplete', 'off');
+    expect(name).toHaveAttribute('autocorrect', 'off');
+    expect(name).toHaveAttribute('spellcheck', 'false');
+    const choose = within(dialog).getByRole('button', { name: 'Choose a file' });
+    await waitFor(() => expect(choose.getAttribute('aria-disabled')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(choose));
 
     await waitFor(() =>
       expect(
@@ -192,7 +193,9 @@ describe('the upload-request dialog', () => {
     );
     expect(within(dialog).getByText('inbox/first.jpg')).toBeTruthy();
     expect(cloudUploadQueue().jobs().size).toBe(1);
-    expect(cloud.createBodies.map((body) => body.target.name)).toEqual(['first.jpg']);
+    expect(cloud.createBodies).toEqual([
+      expect.objectContaining({ target: expect.objectContaining({ name: 'first.jpg' }) }),
+    ]);
   });
 
   function importStorageError(committed: boolean) {
@@ -319,20 +322,18 @@ describe('the upload-request dialog', () => {
     };
   }
 
-  test('a file dropped while the page is still checking the request waits, says so, then uploads for the request', async () => {
+  test('a file dropped while the page is still checking the request waits, says so with its name spelled out, then uploads for the request', async () => {
     const cloud = installCloud(lifecycleCloud({ folder: 'inbox' }));
     const release = holdRequestStatus();
     const { dialog } = renderDialog(PAGE);
     expect(dialog.getAttribute('data-view')).toBe('checking');
 
-    dropFile(dialog, jpegFile('early.jpg'));
+    dropFile(dialog, jpegFile(`invoice${RTL_OVERRIDE}gnp.exe`));
 
-    expect(within(dialog).getByTestId('upload-request-queued').textContent).toBe(
-      'early.jpg will upload as soon as this page is ready.',
-    );
-    expect(within(dialog).getByRole('status').textContent).toBe(
-      'early.jpg will upload as soon as this page is ready.',
-    );
+    const waiting = 'invoice\\u202egnp.exe will upload as soon as this page is ready.';
+    expect(within(dialog).getByTestId('upload-request-queued').textContent).toBe(waiting);
+    expect(within(dialog).getByRole('status').textContent).toBe(waiting);
+    expect(dialog.textContent).not.toContain(RTL_OVERRIDE);
     expect(cloud.createBodies).toEqual([]);
 
     await release();
@@ -351,7 +352,7 @@ describe('the upload-request dialog', () => {
     ]);
   });
 
-  test('a file dropped while checking a request that already has its file is reported as not uploaded', async () => {
+  test('a file dropped while checking a request that already has its file is reported as not uploaded, with its name spelled out', async () => {
     const user = userEvent.setup();
     const cloud = installCloud(lifecycleCloud({ folder: 'inbox' }));
     renderDialog(PAGE);
@@ -361,71 +362,15 @@ describe('the upload-request dialog', () => {
 
     const release = holdRequestStatus();
     const { dialog } = renderDialog(PAGE);
-    dropFile(dialog, jpegFile('late.jpg'));
-    await release();
-
-    expect((await within(dialog).findByTestId('upload-request-unsent')).textContent).toBe(
-      'This request already has its file, so late.jpg was not uploaded. Choose Add a different file to upload it anyway.',
-    );
-    expect(within(dialog).getByText('inbox/receipt.jpg')).toBeTruthy();
-    expect(cloud.createBodies).toHaveLength(1);
-  });
-
-  test('a dropped name with a bidi control shows escaped while it waits, in the status line too', async () => {
-    installCloud(lifecycleCloud({ folder: 'inbox' }));
-    holdRequestStatus();
-    const { dialog } = renderDialog(PAGE);
-
-    dropFile(dialog, jpegFile('invoice‮gnp.exe'));
-
-    const waiting = 'invoice\\u202egnp.exe will upload as soon as this page is ready.';
-    expect(within(dialog).getByTestId('upload-request-queued').textContent).toBe(waiting);
-    expect(within(dialog).getByRole('status').textContent).toBe(waiting);
-    expect(dialog.textContent).not.toContain('‮');
-  });
-
-  test('a dropped name with a bidi control shows escaped when it was not uploaded', async () => {
-    const user = userEvent.setup();
-    installCloud(lifecycleCloud({ folder: 'inbox' }));
-    renderDialog(PAGE);
-    await chooseFile(user, jpegFile('receipt.jpg'));
-    await screen.findByTestId('upload-request-landed');
-    cleanup();
-
-    const release = holdRequestStatus();
-    const { dialog } = renderDialog(PAGE);
-    dropFile(dialog, jpegFile('late‮gnp.exe'));
+    dropFile(dialog, jpegFile(`late${RTL_OVERRIDE}gnp.exe`));
     await release();
 
     expect((await within(dialog).findByTestId('upload-request-unsent')).textContent).toBe(
       'This request already has its file, so late\\u202egnp.exe was not uploaded. Choose Add a different file to upload it anyway.',
     );
-    expect(dialog.textContent).not.toContain('‮');
-  });
-
-  test('an uploading name with a bidi control shows escaped, in the status line too', async () => {
-    const user = userEvent.setup();
-    const { promise: held, resolve: release } = Promise.withResolvers<void>();
-    const cloud = lifecycleCloud({ folder: 'inbox' });
-    installCloud({
-      ...cloud,
-      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (init?.method === 'PUT') await held;
-        return cloud.fetch(input, init);
-      }) as typeof fetch,
-    });
-    const { dialog } = renderDialog({ ...PAGE, name: undefined });
-
-    await chooseFile(user, jpegFile('slow‮gpj.exe'));
-
-    expect((await within(dialog).findByTestId('upload-request-progress')).textContent).toContain(
-      'Uploading slow\\u202egpj.exe',
-    );
-    expect(within(dialog).getByRole('status').textContent).toBe('Uploading slow\\u202egpj.exe');
-    expect(dialog.textContent).not.toContain('‮');
-    release();
-    await within(dialog).findByTestId('upload-request-landed');
-    expect(cloudUploadQueue().hasPending()).toBe(false);
+    expect(dialog.textContent).not.toContain(RTL_OVERRIDE);
+    expect(within(dialog).getByText('inbox/receipt.jpg')).toBeTruthy();
+    expect(cloud.createBodies).toHaveLength(1);
   });
 
   test('reopening the link after the file landed shows that file and offers an unrelated upload', async () => {
@@ -450,51 +395,38 @@ describe('the upload-request dialog', () => {
     expect(cloud.createBodies[1]).toMatchObject({ channel: 'upload_page' });
   });
 
-  test('closing the dialog mid-upload discards the attempt', async () => {
-    const user = userEvent.setup();
-    const { promise: held, resolve: release } = Promise.withResolvers<void>();
-    const cloud = lifecycleCloud({ folder: 'inbox' });
-    installCloud({
-      ...cloud,
-      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (init?.method === 'PUT') await held;
-        return cloud.fetch(input, init);
-      }) as typeof fetch,
-    });
-    const { dialog, onClose } = renderDialog(PAGE);
+  test.each([
+    ['the name asked for', 'receipt.jpg', 'slow.jpg', 'receipt.jpg'],
+    ['its own name spelled out', undefined, `slow${RTL_OVERRIDE}gpj.exe`, 'slow\\u202egpj.exe'],
+  ])(
+    'an upload under way shows %s, and closing the dialog discards it',
+    async (_shown, name, file, shown) => {
+      const user = userEvent.setup();
+      const { promise: held, resolve: release } = Promise.withResolvers<void>();
+      const cloud = lifecycleCloud({ folder: 'inbox' });
+      installCloud({
+        ...cloud,
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method === 'PUT') await held;
+          return cloud.fetch(input, init);
+        }) as typeof fetch,
+      });
+      const { dialog, onClose } = renderDialog({ ...PAGE, name });
 
-    const status = within(dialog).getByRole('status');
-    await chooseFile(user, jpegFile('slow.jpg'));
-    expect((await within(dialog).findByTestId('upload-request-progress')).textContent).toContain(
-      'Uploading receipt.jpg',
-    );
-    expect(status.textContent).toBe('Uploading receipt.jpg');
-    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-    release();
+      const status = within(dialog).getByRole('status');
+      await chooseFile(user, jpegFile(file));
+      expect((await within(dialog).findByTestId('upload-request-progress')).textContent).toContain(
+        `Uploading ${shown}`,
+      );
+      expect(status.textContent).toBe(`Uploading ${shown}`);
+      expect(dialog.textContent).not.toContain(RTL_OVERRIDE);
+      await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+      release();
 
-    expect(onClose).toHaveBeenCalledOnce();
-    await waitFor(() => expect(cloud.routes).toContain('DELETE /v1/brains/project-1/uploads/u1'));
-  });
-
-  test('the dialog opens with focus on Choose a file, and the name field asks for no autocorrect', async () => {
-    installCloud(lifecycleCloud({ folder: 'inbox' }));
-    const { dialog } = renderDialog(PAGE);
-    const choose = within(dialog).getByRole('button', { name: 'Choose a file' });
-
-    await waitFor(() => expect(document.activeElement).toBe(choose));
-    const name = within(dialog).getByRole('textbox', { name: 'File name' });
-    expect({
-      autocomplete: name.getAttribute('autocomplete'),
-      autocapitalize: name.getAttribute('autocapitalize'),
-      autocorrect: name.getAttribute('autocorrect'),
-      spellcheck: name.getAttribute('spellcheck'),
-    }).toEqual({
-      autocomplete: 'off',
-      autocapitalize: 'off',
-      autocorrect: 'off',
-      spellcheck: 'false',
-    });
-  });
+      expect(onClose).toHaveBeenCalledOnce();
+      await waitFor(() => expect(cloud.routes).toContain('DELETE /v1/brains/project-1/uploads/u1'));
+    },
+  );
 
   test('a link that lost its request says so and offers nothing to upload', () => {
     installCloud(lifecycleCloud());

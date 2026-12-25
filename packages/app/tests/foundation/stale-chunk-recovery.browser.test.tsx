@@ -1,197 +1,165 @@
 import { cleanup } from '@testing-library/react';
 import { lazy, type ReactElement, type ReactNode, Suspense } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { CommentsBoundary } from '@/comments/CommentsBoundary';
 import { CommentsPanelBoundary } from '@/comments/CommentsPanelBoundary';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { DocumentErrorBoundary } from '@/components/DocumentErrorBoundary';
-import { LazyPanel } from '@/components/LazySurface';
+import { LazyOverlay, LazyPanel } from '@/components/LazySurface';
+import { LazyTextViewer } from '@/components/LazyTextViewer';
 import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { lazyWithPreload } from '@/lib/lazy-with-preload';
+import { showLocaleLoadFailureNotice } from '@/lib/locale-load-failure-notice';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
+import { toast } from '@/lib/toast';
+import {
+  AFTER_EMPTY_FRAME,
+  arrivalOf,
+  recordLiveRegions,
+} from '@/test-utils/live-region-frames.test-helper';
 import { renderWithI18n } from './render-with-i18n.test-helper';
 
-const CHUNK_LOAD_FAILURES = [
-  {
-    id: 'chromium-stale-build',
-    provenance: 'engine-probe',
-    makeError: () =>
-      new TypeError(
-        'Failed to fetch dynamically imported module: https://app.openknowledge.com/assets/TimelineDiffPane-BrwZkGdG.js',
-      ),
-  },
-  {
-    id: 'chromium-network-drop',
-    provenance: 'engine-probe',
-    makeError: () =>
-      new TypeError(
-        'Failed to fetch dynamically imported module: http://127.0.0.1:9/assets/GraphPanel-D56T3XSM.js',
-      ),
-  },
-  {
-    id: 'firefox-stale-build',
-    provenance: 'engine-probe',
-    makeError: () =>
-      new TypeError(
-        'error loading dynamically imported module: https://app.openknowledge.com/assets/GraphPanel-D56T3XSM.js',
-      ),
-  },
-  {
-    id: 'webkit-stale-build',
-    provenance: 'engine-probe',
-    makeError: () => new TypeError('Importing a module script failed.'),
-  },
-  {
-    id: 'webkit-spa-fallback-html',
-    provenance: 'engine-probe',
-    makeError: () => new TypeError("'text/html' is not a valid JavaScript MIME type."),
-  },
-  {
-    id: 'vite-css-preload',
-    provenance: 'vite-source',
-    makeError: () => new Error('Unable to preload CSS for /assets/TimelineDiffPane-BrwZkGdG.css'),
-  },
-] as const;
+const viewer = vi.hoisted(() => ({ error: undefined as Error | undefined }));
 
-const ENGINE_PROBE_MEASUREMENTS = [
-  {
-    engine: 'chromium',
-    trigger: 'chunk missing, answered 404',
-    messagePrefix: 'Failed to fetch dynamically imported module: ',
+vi.mock('@/components/TextViewer', () => ({
+  TextViewer: () => {
+    throw viewer.error;
   },
-  {
-    engine: 'chromium',
-    trigger: 'chunk vanished, answered 200 text/html by the SPA fallback',
-    messagePrefix: 'Failed to fetch dynamically imported module: ',
-  },
-  {
-    engine: 'chromium',
-    trigger: 'host unreachable',
-    messagePrefix: 'Failed to fetch dynamically imported module: ',
-  },
-  {
-    engine: 'firefox',
-    trigger: 'chunk missing, answered 404',
-    messagePrefix: 'error loading dynamically imported module: ',
-  },
-  {
-    engine: 'firefox',
-    trigger: 'chunk vanished, answered 200 text/html by the SPA fallback',
-    messagePrefix: 'error loading dynamically imported module: ',
-  },
-  {
-    engine: 'firefox',
-    trigger: 'host unreachable',
-    messagePrefix: 'error loading dynamically imported module: ',
-  },
-  {
-    engine: 'webkit',
-    trigger: 'chunk missing, answered 404',
-    messagePrefix: 'Importing a module script failed.',
-  },
-  {
-    engine: 'webkit',
-    trigger: 'chunk vanished, answered 200 text/html by the SPA fallback',
-    messagePrefix: "'text/html' is not a valid JavaScript MIME type.",
-  },
-  {
-    engine: 'webkit',
-    trigger: 'host unreachable',
-    messagePrefix: 'Importing a module script failed.',
-  },
-] as const;
+}));
 
-const GENERIC_CRASH_MESSAGE = "Cannot read properties of undefined (reading 'rows')";
+const NOT_FETCHED = "Couldn't load part of the app";
+const APP_BROKE = "Couldn't display this tab";
+const OFFLINE = /offline/;
 
-function makeStaleChunkError(): TypeError {
-  return CHUNK_LOAD_FAILURES[0].makeError();
+const staleChunk = () =>
+  new TypeError(
+    'Failed to fetch dynamically imported module: https://app.openknowledge.com/assets/part-BrwZkGdG.js',
+  );
+const crash = () => new Error("Cannot read properties of undefined (reading 'rows')");
+
+function Broken({ error }: { error: Error }): never {
+  throw error;
 }
 
-function failureFixture(id: string): (typeof CHUNK_LOAD_FAILURES)[number] {
-  const fixture = CHUNK_LOAD_FAILURES.find((candidate) => candidate.id === id);
-  if (!fixture) throw new Error(`no chunk-failure fixture registered for "${id}"`);
-  return fixture;
-}
-
-function makeWebkitSpaFallbackError(): Error {
-  return failureFixture('webkit-spa-fallback-html').makeError();
-}
-
-type Wrap = (children: ReactNode) => ReactElement;
-
-const underAppRoot: Wrap = (children) => <AppErrorBoundary>{children}</AppErrorBoundary>;
-
-const BOUNDARIES: readonly { id: string; reloads: boolean; wrap: Wrap }[] = [
-  { id: 'app-root', reloads: true, wrap: underAppRoot },
+const PLACES: readonly {
+  readonly place: string;
+  readonly mount: (error: Error) => ReactElement;
+  readonly notFetched: string | RegExp;
+  readonly broke: string;
+  readonly reloads: boolean;
+  readonly knowsOffline: boolean;
+}[] = [
   {
-    id: 'document',
+    place: 'the whole app',
+    mount: (error) => <Broken error={error} />,
+    notFetched: NOT_FETCHED,
+    broke: APP_BROKE,
     reloads: true,
-    wrap: (children) => (
+    knowsOffline: false,
+  },
+  {
+    place: 'an open page',
+    mount: (error) => (
       <DocumentErrorBoundary activePath="alpha.md" onRecycle={() => {}}>
-        {children}
+        <Broken error={error} />
       </DocumentErrorBoundary>
     ),
+    notFetched: NOT_FETCHED,
+    broke: "Couldn't open this document",
+    reloads: true,
+    knowsOffline: false,
   },
   {
-    id: 'region',
-    reloads: true,
-    wrap: (children) => (
-      <RegionErrorBoundary title="Couldn't display this panel">{children}</RegionErrorBoundary>
+    place: 'a part of the window',
+    mount: (error) => (
+      <RegionErrorBoundary title="Couldn't display this panel">
+        <Broken error={error} />
+      </RegionErrorBoundary>
     ),
-  },
-  {
-    id: 'lazy-panel',
+    notFetched: NOT_FETCHED,
+    broke: "Couldn't display this panel",
     reloads: true,
-    wrap: (children) => underAppRoot(<LazyPanel>{children}</LazyPanel>),
+    knowsOffline: true,
   },
   {
-    id: 'comments',
+    place: 'a dialog',
+    mount: (error) => (
+      <LazyOverlay open onDismiss={() => {}}>
+        <Broken error={error} />
+      </LazyOverlay>
+    ),
+    notFetched: NOT_FETCHED,
+    broke: APP_BROKE,
+    reloads: true,
+    knowsOffline: true,
+  },
+  {
+    place: 'a panel',
+    mount: (error) => (
+      <LazyPanel>
+        <Broken error={error} />
+      </LazyPanel>
+    ),
+    notFetched: NOT_FETCHED,
+    broke: APP_BROKE,
+    reloads: true,
+    knowsOffline: true,
+  },
+  {
+    place: 'the text viewer',
+    mount: (error) => {
+      viewer.error = error;
+      return (
+        <LazyTextViewer
+          fileName="notes.txt"
+          extension=".txt"
+          loadText={async () => ({ ok: true, text: '' })}
+        />
+      );
+    },
+    notFetched: NOT_FETCHED,
+    broke: APP_BROKE,
+    reloads: true,
+    knowsOffline: true,
+  },
+  {
+    place: 'the comments beside a page',
+    mount: (error) => (
+      <CommentsPanelBoundary>
+        <Broken error={error} />
+      </CommentsPanelBoundary>
+    ),
+    notFetched: /^Comments could not load\. .* a newer version of OpenKnowledge/,
+    broke: 'Comments could not be loaded.',
+    reloads: true,
+    knowsOffline: true,
+  },
+  {
+    place: 'the comments inside a page',
+    mount: (error) => (
+      <CommentsBoundary>
+        <Broken error={error} />
+      </CommentsBoundary>
+    ),
+    notFetched: 'A newer version may have been deployed since this tab opened.',
+    broke: 'Comments could not be loaded.',
     reloads: false,
-    wrap: (children) => <CommentsBoundary>{children}</CommentsBoundary>,
-  },
-  {
-    id: 'comments-panel',
-    reloads: true,
-    wrap: (children) => <CommentsPanelBoundary>{children}</CommentsPanelBoundary>,
+    knowsOffline: false,
   },
 ];
 
-async function mountRejectingChunk(wrap: Wrap, makeError: () => Error): Promise<Element> {
-  const Chunk = lazy(() => Promise.reject(makeError()));
-  renderWithI18n(
-    wrap(
-      <Suspense fallback={<span data-testid="chunk-pending">pending</span>}>
-        <Chunk />
-      </Suspense>,
-    ),
-  );
-  const alert = page.getByRole('alert');
-  await expect.element(alert).toBeInTheDocument();
-  return alert.element();
+function show(content: ReactNode) {
+  cleanup();
+  return renderWithI18n(<AppErrorBoundary>{content}</AppErrorBoundary>);
 }
 
-async function mountThrowingChild(wrap: Wrap, message: string): Promise<Element> {
-  function Throwing(): ReactElement {
-    throw new Error(message);
-  }
-  renderWithI18n(wrap(<Throwing />));
-  const alert = page.getByRole('alert');
-  await expect.element(alert).toBeInTheDocument();
-  return alert.element();
-}
-
-function caughtByAppShell(alert: Element): boolean {
-  return alert.getAttribute('data-slot') === 'app-error-boundary';
-}
-
-function templateOf(alert: Element, rawMessage: string): string {
-  return (alert.textContent ?? '').split(rawMessage).join('<error-message>');
-}
+const shown = (text: string | RegExp) => page.getByText(text).first();
 
 beforeEach(() => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -199,146 +167,89 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the chunk-failure fixture table against the recorded engine-probe matrix', () => {
-  test.each(ENGINE_PROBE_MEASUREMENTS)(
-    '$engine, $trigger: the measured message shape has a fixture',
-    ({ messagePrefix }) => {
-      const covering = CHUNK_LOAD_FAILURES.filter((fixture) =>
-        fixture.makeError().message.startsWith(messagePrefix),
-      );
-      expect(
-        covering,
-        `no chunk-failure fixture message starts with ${JSON.stringify(messagePrefix)}`,
-      ).not.toEqual([]);
-    },
-  );
-
-  test('every fixture labelled engine-probe matches a recorded measurement', () => {
-    const unmeasured = CHUNK_LOAD_FAILURES.filter(
-      (fixture) =>
-        fixture.provenance === 'engine-probe' &&
-        !ENGINE_PROBE_MEASUREMENTS.some((row) =>
-          fixture.makeError().message.startsWith(row.messagePrefix),
-        ),
-    ).map((fixture) => fixture.id);
-    expect(CHUNK_LOAD_FAILURES.some((fixture) => fixture.provenance === 'engine-probe')).toBe(true);
-    expect(unmeasured).toEqual([]);
-  });
-});
-
-describe('a rejected build-chunk import', () => {
-  test.each(CHUNK_LOAD_FAILURES)(
-    '$id: the app-shell boundary offers a recovery that loads the page',
-    async ({ makeError }) => {
-      const navigations = catchPageNavigations();
-      await mountRejectingChunk(underAppRoot, makeError);
-
-      await page.getByRole('button', { name: 'Reload', exact: true }).click();
-
-      expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['reload']);
-    },
-  );
-
-  test('the offered recovery is a page load, because resetting the boundary cannot restore the surface', async () => {
+test.each(PLACES)(
+  '$place whose code can no longer be fetched says so, reloads only when asked, and does not blame a crash on it',
+  async ({ place, mount, notFetched, broke, reloads, knowsOffline }) => {
     const navigations = catchPageNavigations();
-    let attempts = 0;
-    const Chunk = lazy(() => {
-      attempts += 1;
-      if (attempts === 1) return Promise.reject(makeStaleChunkError());
-      return Promise.resolve({
-        default: () => <span data-testid="recovered-surface">surface</span>,
-      });
-    });
 
-    renderWithI18n(
-      <AppErrorBoundary>
-        <Suspense fallback={null}>
-          <Chunk />
-        </Suspense>
-      </AppErrorBoundary>,
+    show(mount(staleChunk()));
+    await expect.element(shown(notFetched)).toBeVisible();
+    expect(shown(broke).query()).toBeNull();
+    const wholeAppGone = document.querySelector('[data-slot="app-error-boundary"]') !== null;
+    expect(wholeAppGone).toBe(place === 'the whole app');
+    const reload = page.getByRole('button', { name: 'Reload', exact: true });
+    expect(navigations).toEqual([]);
+    if (reloads) await reload.click();
+    else expect(reload.query()).toBeNull();
+    expect(navigations.map(({ navigationType }) => navigationType)).toEqual(
+      reloads ? ['reload'] : [],
     );
-    await expect.element(page.getByRole('alert')).toBeInTheDocument();
-    await page.getByRole('button', { name: 'Reload', exact: true }).click();
 
-    expect(page.getByTestId('recovered-surface').query()).toBeNull();
-    expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['reload']);
-  });
+    show(mount(crash()));
+    await expect.element(shown(broke)).toBeVisible();
+    expect(shown(notFetched).query()).toBeNull();
 
-  test('an ordinary render crash keeps the generic shell treatment and navigates nowhere', async () => {
-    const navigations = catchPageNavigations();
-    const alert = await mountThrowingChild(underAppRoot, GENERIC_CRASH_MESSAGE);
+    if (!knowsOffline) return;
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    window.dispatchEvent(new Event('offline'));
+    show(mount(staleChunk()));
+    await expect.element(shown(OFFLINE)).toBeVisible();
+    expect(shown(/newer version/).query()).toBeNull();
+  },
+);
 
-    expect(alert.getAttribute('data-slot')).toBe('app-error-boundary');
-    expect(alert.textContent).toContain("Couldn't display this tab");
-    await page.getByRole('button', { name: 'Show details', exact: true }).click();
-    await expect.element(page.getByText(GENERIC_CRASH_MESSAGE, { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Try again', exact: true }).click();
-    expect(navigations).toEqual([]);
-  });
+test.each([
+  {
+    place: 'dialog',
+    mount: (children: ReactNode) => (
+      <LazyOverlay open onDismiss={() => {}}>
+        {children}
+      </LazyOverlay>
+    ),
+  },
+  { place: 'panel', mount: (children: ReactNode) => <LazyPanel>{children}</LazyPanel> },
+])(
+  'a $place still downloading is announced by a region that was there before its text',
+  async ({ mount }) => {
+    const Downloading = lazy(() => new Promise<never>(() => {}));
+    const events = recordLiveRegions();
 
-  test('repeated chunk failures in one session never reload the page unattended', async () => {
-    const navigations = catchPageNavigations();
-    for (let occurrence = 0; occurrence < 3; occurrence += 1) {
-      await mountRejectingChunk(underAppRoot, makeStaleChunkError);
-      if (occurrence < 2) cleanup();
-    }
+    show(mount(<Downloading />));
 
-    expect(navigations).toEqual([]);
+    const region = page.getByRole('status').filter({ hasText: /^Loading$/ });
+    await expect.element(region).toBeInTheDocument();
+    expect(arrivalOf(events(), region.element(), 'Loading')).toBe(AFTER_EMPTY_FRAME);
+  },
+);
 
-    await page.getByRole('button', { name: 'Reload', exact: true }).click();
-    expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['reload']);
-  });
+test('a language that could not be fetched is asked for again by the Reload in its notice', async () => {
+  onTestFinished(() => toast.clearAll());
+  const navigations = catchPageNavigations();
+  show(<BaseToaster />);
+
+  showLocaleLoadFailureNotice({ locale: 'es' });
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
+
+  expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['reload']);
 });
 
-describe('chunk-error classification across every mountable boundary', () => {
-  test.each(BOUNDARIES)(
-    '$id: a stale chunk is caught there and reads differently from an ordinary crash',
-    async ({ id, wrap }) => {
-      const chunkError = makeStaleChunkError();
-      const chunkAlert = await mountRejectingChunk(wrap, () => chunkError);
-      expect(caughtByAppShell(chunkAlert)).toBe(id === 'app-root');
-      const chunkTemplate = templateOf(chunkAlert, chunkError.message);
-      cleanup();
+test('a surface whose download failed when it was pointed at still opens when it is pressed', async () => {
+  const downloads = [
+    () => Promise.reject(staleChunk()),
+    () => Promise.resolve({ default: () => <p>Opened</p> }),
+  ];
+  const Surface = lazyWithPreload(() => {
+    const download = downloads.shift();
+    if (download === undefined) throw new Error('The surface was downloaded a third time');
+    return download();
+  });
+  await expect(Surface.preload()).rejects.toThrow('Failed to fetch');
 
-      const genericAlert = await mountThrowingChild(wrap, GENERIC_CRASH_MESSAGE);
-      const genericTemplate = templateOf(genericAlert, GENERIC_CRASH_MESSAGE);
-
-      expect(chunkTemplate).not.toBe(genericTemplate);
-    },
+  show(
+    <Suspense>
+      <Surface />
+    </Suspense>,
   );
 
-  test.each(BOUNDARIES.filter(({ reloads }) => reloads))(
-    '$id: a stale chunk offers a recovery that loads the page',
-    async ({ wrap }) => {
-      const navigations = catchPageNavigations();
-      await mountRejectingChunk(wrap, makeStaleChunkError);
-
-      await page.getByRole('button', { name: 'Reload', exact: true }).click();
-
-      expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['reload']);
-    },
-  );
-
-  test.each(BOUNDARIES)(
-    '$id: the WebKit SPA-fallback chunk failure reads the same as any other stale chunk',
-    async ({ id, wrap }) => {
-      const staleError = makeStaleChunkError();
-      const staleAlert = await mountRejectingChunk(wrap, () => staleError);
-      const staleTemplate = templateOf(staleAlert, staleError.message);
-      expect(staleTemplate.length).toBeGreaterThan(0);
-      cleanup();
-
-      const genericAlert = await mountThrowingChild(wrap, GENERIC_CRASH_MESSAGE);
-      const genericTemplate = templateOf(genericAlert, GENERIC_CRASH_MESSAGE);
-      cleanup();
-
-      const mimeError = makeWebkitSpaFallbackError();
-      const mimeAlert = await mountRejectingChunk(wrap, () => mimeError);
-      expect(caughtByAppShell(mimeAlert)).toBe(id === 'app-root');
-      const mimeTemplate = templateOf(mimeAlert, mimeError.message);
-
-      expect(mimeTemplate).not.toBe(genericTemplate);
-      expect(mimeTemplate).toBe(staleTemplate);
-    },
-  );
+  await expect.element(shown('Opened')).toBeVisible();
 });

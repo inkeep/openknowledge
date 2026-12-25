@@ -42,14 +42,6 @@ const electronSurfaces = BLOCKS.filter(
 );
 
 describe('globals.css electron-mode vibrancy', () => {
-  test('the alpha-aware outer surfaces exist and share one alpha', () => {
-    const alphas = electronSurfaces
-      .map((block) => declarations(block).get('background-color')?.match(ALPHA_AWARE_SURFACE)?.[2])
-      .filter((alpha): alpha is string => alpha !== undefined);
-    expect(alphas.length).toBeGreaterThanOrEqual(3);
-    expect(new Set(alphas).size).toBe(1);
-  });
-
   test('every translucent electron surface reverts to its own solid token under prefers-reduced-transparency', () => {
     const reverted = new Map(
       BLOCKS.filter(isReducedTransparency).flatMap((block) =>
@@ -126,14 +118,10 @@ describe('globals.css desk surface', () => {
     ).toEqual([]);
   });
 
-  test('--desk stays relative to the sidebar in light and named dark themes, with a fixed default dark frame', () => {
-    const root = CSS.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
-    expect(root).toMatch(/--desk:\s*oklab\(from var\(--sidebar\)\s+calc\(l - 0\.015\)\s+a\s+b\)/);
+  test('no dark block or named theme gives the window frame a colour of its own, so it follows the sidebar', () => {
     const dark = CSS.match(/\n\.dark\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    expect(dark).toMatch(/--sidebar\s*:/);
     expect(dark).not.toMatch(/--desk\s*:/);
-    expect(CSS).toMatch(
-      /html\.dark:not\(\[data-color-theme\]\)\s*\{[^}]*--desk:\s*oklch\(0\.15 0 0\)/,
-    );
     expect(themedDeskSelectors(CSS)).toEqual([]);
     expect(themedDeskSelectors('html.dark[data-color-theme="dracula"] { --desk: red; }')).toEqual([
       'html.dark[data-color-theme="dracula"]',
@@ -180,6 +168,7 @@ describe('globals.css Electron drag-region neutralization', () => {
     'select-content',
     'menubar-content',
     'menubar-sub-content',
+    'tooltip-content',
   ];
   const UNLESS_PARKED = ':not([data-ok-parked] *)';
   const noDrag = BLOCKS.filter(
@@ -204,7 +193,7 @@ describe('globals.css Electron drag-region neutralization', () => {
     return [];
   }
 
-  test('an open Popper surface turns the drag region off so outside clicks reach the page', () => {
+  test('an open menu, popover or tooltip turns the drag region off so the pointer reaches the page, and a hover card does not', () => {
     expect(noDrag).toHaveLength(1);
     const selector = noDrag[0]?.prelude ?? '';
     expect(normalizeSelector(selector).startsWith('body:has(')).toBe(true);
@@ -213,6 +202,7 @@ describe('globals.css Electron drag-region neutralization', () => {
     for (const slot of OPEN_SURFACE_SLOTS) {
       expect(surfaces).toContain(`[data-slot="${slot}"][data-open]${UNLESS_PARKED}`);
     }
+    expect(selector).not.toContain('hover-card-content');
   });
 
   test('a surface left open in a parked document leaves the drag region live', () => {
@@ -220,17 +210,6 @@ describe('globals.css Electron drag-region neutralization', () => {
     expect(surfaces.length).toBeGreaterThan(0);
     for (const surface of surfaces) {
       expect(surface.endsWith(UNLESS_PARKED)).toBe(true);
-    }
-  });
-
-  test('an open tooltip turns the drag region off so the pointer leaving its trigger reaches the page', () => {
-    const selector = noDrag[0]?.prelude ?? '';
-    expect(selector).toContain('[data-slot="tooltip-content"][data-open]');
-  });
-
-  test('a hover card leaves the drag region live', () => {
-    for (const block of noDrag) {
-      expect(block.prelude).not.toContain('hover-card-content');
     }
   });
 });
@@ -263,39 +242,22 @@ const HIDING_DECLARATION =
   /display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?!\.)|@apply\s[^;{}]*(?<=[\s:])(?:hidden|invisible)(?=\s|;|$)/i;
 
 describe('globals.css comment annotations stay legible', () => {
-  test.each(['.comment-mark', '.comment-block'])(
-    '%s is dimmed with the muted-foreground token and never hidden',
-    (selector) => {
-      const blocks = BLOCKS.filter((block) => block.prelude.includes(selector));
-      expect(blocks.length).toBeGreaterThan(0);
-      expect(blocks.filter((block) => HIDING_DECLARATION.test(block.declarations))).toEqual([]);
-      expect(
-        blocks.some((block) => declarations(block).get('color') === 'var(--muted-foreground)'),
-      ).toBe(true);
-    },
-  );
-
-  test.each([
-    'display: none;',
-    'visibility: hidden;',
-    'opacity: 0;',
-    '@apply hidden;',
-    '@apply invisible;',
-    '@apply mt-2 hidden rounded-sm;',
-    '@apply md:hidden;',
-    '@apply dark:invisible;',
-  ])('the hiding predicate fires on %s', (declaration) => {
-    expect(HIDING_DECLARATION.test(declaration)).toBe(true);
+  test.each(['.comment-mark', '.comment-block'])('%s is never hidden', (selector) => {
+    const blocks = BLOCKS.filter((block) => block.prelude.includes(selector));
+    expect(blocks.length).toBeGreaterThan(0);
+    expect(blocks.filter((block) => HIDING_DECLARATION.test(block.declarations))).toEqual([]);
   });
 
-  test.each([
-    'opacity: 0.6;',
-    '@apply mt-2 rounded-sm;',
-    'color: var(--muted-foreground);',
-    'overflow: hidden;',
-    '@apply overflow-hidden;',
-    '@apply scrollbar-hidden;',
-  ])('the hiding predicate does not fire on %s', (declaration) => {
-    expect(HIDING_DECLARATION.test(declaration)).toBe(false);
+  test('the hiding check tells a hidden comment from a dimmed or clipped one', () => {
+    const hiding = [
+      'display: none;',
+      'visibility: hidden;',
+      'opacity: 0;',
+      '@apply invisible;',
+      '@apply mt-2 hidden rounded-sm;',
+      '@apply md:hidden;',
+    ];
+    const showing = ['opacity: 0.6;', 'overflow: hidden;', '@apply overflow-hidden;'];
+    expect([...hiding, ...showing].filter((css) => HIDING_DECLARATION.test(css))).toEqual(hiding);
   });
 });

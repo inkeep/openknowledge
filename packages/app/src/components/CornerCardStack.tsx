@@ -50,7 +50,7 @@ export function StarCard({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function FeedbackNudgeCard({
+function FeedbackNudgeCard({
   onClose,
   onSuccess,
 }: {

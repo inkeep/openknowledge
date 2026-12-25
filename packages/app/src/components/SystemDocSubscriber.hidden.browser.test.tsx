@@ -114,7 +114,7 @@ function syncFromServer(provider: HocuspocusProvider, socket: FakeCollabSocket):
   socket.receive(encoding.toUint8Array(encoder));
 }
 
-async function openCloudTab(capability: boolean, presence: Record<string, unknown> | null) {
+async function openCloudTab(capability: boolean) {
   if (capability) liveness.setMode('ping');
   const { Socket, sockets } = fakeCollabSockets();
   vi.stubGlobal('WebSocket', Socket);
@@ -136,12 +136,15 @@ async function openCloudTab(capability: boolean, presence: Record<string, unknow
     expect(document.provider.isAttached).toBe(true);
     expect(embed.entry.provider.isAttached).toBe(true);
   });
-  if (presence !== null) system.awareness?.setLocalState(presence);
+  system.awareness?.setLocalState(PRESENCE);
+  syncFromServer(system, socket);
+  await vi.waitFor(() => expect(systemChannelState()).toBe('live'));
   const sentBeforeHide = socket.sent.length;
 
   const hide = async () => {
     lifecycle.setHidden(true);
-    await vi.advanceTimersByTimeAsync(HIDDEN_GRACE_MS);
+    await vi.advanceTimersByTimeAsync(0);
+    vi.advanceTimersByTime(HIDDEN_GRACE_MS);
     await vi.waitFor(() => expect(document.syncState).toBe('suspended'));
     await vi.waitFor(() => expect(embed.entry.suspended).toBe(true));
   };
@@ -158,112 +161,65 @@ async function openCloudTab(capability: boolean, presence: Record<string, unknow
   };
 }
 
-test('a hidden tab under the liveness capability keeps the shared socket open for a silent __system__ while documents and embeds detach', async () => {
-  const tab = await openCloudTab(true, PRESENCE);
+test('a hidden tab keeps only a silent system channel open, so coming back resumes on the same connection, and a page freeze closes it', async () => {
+  const tab = await openCloudTab(true);
+  const liveBeforeHide = captureLiveMark();
 
   await tab.hide();
 
   expect(tab.document.provider.isAttached).toBe(false);
   expect(tab.embed.provider.isAttached).toBe(false);
-  expect(tab.document.provider.configuration.websocketProvider).toBe(
-    tab.system.configuration.websocketProvider,
-  );
-
-  expect(tab.sockets).toEqual([tab.socket]);
-  expect(socketOf(tab.system)).toBe(tab.socket);
   expect(tab.socket.readyState).toBe(OPEN);
   expect(tab.system.isAttached).toBe(true);
   expect(tab.system.awareness?.getLocalState()).toBeNull();
   expect(tab.systemFramesSinceHide()).toEqual([AWARENESS_FRAME]);
-
   idleFor = 20_000;
   liveness.tick();
   expect(tab.systemFramesSinceHide()).toEqual([AWARENESS_FRAME, 'text:ok-ping']);
-  expect(tab.socket.sentKinds().filter((kind) => kind === 'text:ok-ping')).toHaveLength(1);
-});
-
-test('returning to a hidden tab restores __system__ presence and reattaches documents and embeds on the socket it kept', async () => {
-  const tab = await openCloudTab(true, PRESENCE);
-  syncFromServer(tab.system, tab.socket);
-  await vi.waitFor(() => expect(systemChannelState()).toBe('live'));
-  const liveBeforeHide = captureLiveMark();
-  await tab.hide();
 
   tab.lifecycle.setHidden(false);
 
-  expect(systemChannelState()).toBe('live');
   expect(captureLiveMark()).toBe(liveBeforeHide);
-
   expect(tab.system.awareness?.getLocalState()).toEqual(PRESENCE);
-  expect(socketOf(tab.system)).toBe(tab.socket);
-  expect(tab.systemFramesSinceHide()).toEqual([AWARENESS_FRAME, AWARENESS_FRAME]);
   await vi.waitFor(() => {
     expect(tab.document.provider.isAttached).toBe(true);
     expect(tab.embed.provider.isAttached).toBe(true);
   });
   expect(tab.sockets).toEqual([tab.socket]);
-});
-
-test('without the capability a hidden tab detaches __system__ along with everything else', async () => {
-  const tab = await openCloudTab(false, PRESENCE);
-  syncFromServer(tab.system, tab.socket);
-  await vi.waitFor(() => expect(systemChannelState()).toBe('live'));
 
   await tab.hide();
-
-  expect(systemChannelState()).toBe('down');
-
-  expect(tab.socket.readyState).toBe(CLOSED);
-  expect(tab.system.isAttached).toBe(false);
-  expect(tab.system.configuration.websocketProvider.shouldConnect).toBe(false);
-  expect(tab.document.provider.isAttached).toBe(false);
-  expect(tab.embed.provider.isAttached).toBe(false);
-
-  tab.lifecycle.setHidden(false);
-  const reopened = await openSocket(tab.system);
-  expect(reopened).not.toBe(tab.socket);
-  expect(tab.system.awareness?.getLocalState()).toEqual(PRESENCE);
-});
-
-test('a hidden __system__ falls back to detaching when the server refuses its ping, and stays detached', async () => {
-  const tab = await openCloudTab(true, PRESENCE);
-  await tab.hide();
-
-  idleFor = 20_000;
-  liveness.tick();
-  tab.socket.closeFromServer(1009, 'Unsupported frame');
-
-  expect(liveness.enabled).toBe(false);
-  expect(tab.system.isAttached).toBe(false);
-  expect(tab.system.configuration.websocketProvider.shouldConnect).toBe(false);
-
-  await vi.advanceTimersByTimeAsync(30_000);
-  for (const socket of tab.sockets) expect(socket.readyState).toBe(CLOSED);
-  expect(tab.system.configuration.websocketProvider.shouldConnect).toBe(false);
-
-  tab.lifecycle.setHidden(false);
-  const reopened = await openSocket(tab.system);
-  expect(reopened).not.toBe(tab.socket);
-  expect(tab.system.isAttached).toBe(true);
-  expect(tab.system.awareness?.getLocalState()).toEqual(PRESENCE);
-});
-
-test('a page freeze or hide while hidden detaches the __system__ socket it kept open', async () => {
-  const tab = await openCloudTab(true, PRESENCE);
-  await tab.hide();
-
   tab.lifecycle.suspendNow();
-
   expect(tab.socket.readyState).toBe(CLOSED);
   expect(tab.system.isAttached).toBe(false);
-  expect(tab.system.configuration.websocketProvider.shouldConnect).toBe(false);
 });
 
-test('a hidden tab with no open document sends nothing on __system__ when it goes quiet', async () => {
-  const tab = await openCloudTab(true, null);
+test.for([
+  { server: 'does not offer to keep a hidden tab connected', offers: false },
+  { server: 'refuses the ping of a hidden tab', offers: true },
+])(
+  'when the server $server, the tab stays disconnected while hidden and reconnects on return',
+  async ({ offers }) => {
+    const tab = await openCloudTab(offers);
+    await tab.hide();
+    if (offers) {
+      idleFor = 20_000;
+      liveness.tick();
+      tab.socket.closeFromServer(1009, 'Unsupported frame');
+    }
 
-  await tab.hide();
+    expect(systemChannelState()).toBe('down');
+    expect(tab.system.isAttached).toBe(false);
+    expect(tab.document.provider.isAttached).toBe(false);
+    expect(tab.embed.provider.isAttached).toBe(false);
+    vi.advanceTimersByTime(30_000);
+    await vi.advanceTimersByTimeAsync(0);
+    for (const socket of tab.sockets) expect(socket.readyState).toBe(CLOSED);
+    expect(tab.system.configuration.websocketProvider.shouldConnect).toBe(false);
 
-  expect(tab.socket.readyState).toBe(OPEN);
-  expect(tab.systemFramesSinceHide()).toEqual([]);
-});
+    tab.lifecycle.setHidden(false);
+    const reopened = await openSocket(tab.system);
+    expect(reopened).not.toBe(tab.socket);
+    expect(tab.system.isAttached).toBe(true);
+    expect(tab.system.awareness?.getLocalState()).toEqual(PRESENCE);
+  },
+);

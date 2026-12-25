@@ -105,7 +105,7 @@ export {
   waitForActiveProviderSynced,
 } from './provider.ts';
 export { matchIsWithinReadableScrollport } from './scrollport.ts';
-export { E2E_PAGE_MODULES_URL, servedModuleRoute } from './served-modules.ts';
+export { servedModuleRoute } from './served-modules.ts';
 export {
   type BoundViteEndpoint,
   beginViteStartup,

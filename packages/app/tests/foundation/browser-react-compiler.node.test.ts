@@ -8,7 +8,7 @@ import { appBrowserVitestConfig } from '../../vitest.browser.config';
 
 const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const COMPILER_RUNTIME_IMPORT = /from "[^"]*compiler-runtime[^"]*"/;
-const PRODUCT_MODULE = '/src/components/OutlinePanel.tsx';
+const PRODUCT_MODULES = ['/src/components/OutlinePanel.tsx', '/src/hooks/use-find-in-viewer.ts'];
 const TEST_MODULE = '/src/components/AddPropertyNameField.browser.test.tsx';
 const IMPURE_RENDER_MODULE = '/src/components/ImpureRenderStamp.tsx';
 const IMPURE_RENDER_SOURCE =
@@ -55,10 +55,11 @@ async function transformer(context: TestContext, plugins: PluginOption[]) {
 }
 
 describe('the browser tier compiles product code as production does', () => {
-  test('a product module goes through React Compiler', async (context) => {
+  test('a product component and a product hook go through React Compiler', async (context) => {
     const transform = await transformer(context, await configuredTransformPlugins());
 
-    expect(await transform(PRODUCT_MODULE)).toMatch(COMPILER_RUNTIME_IMPORT);
+    for (const module of PRODUCT_MODULES)
+      expect(await transform(module), module).toMatch(COMPILER_RUNTIME_IMPORT);
   });
 
   test('a test module stays out of React Compiler', async (context) => {

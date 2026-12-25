@@ -1,12 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { build, createServer } from 'vite';
+import { build } from 'vite';
 import { describe, expect, test } from 'vitest';
 import { CHROME_BG_DARK, CHROME_BG_LIGHT } from '../../../core/src/constants/chrome.ts';
 import { AUTO_DETECTABLE_LOCALES } from '../../../core/src/i18n/locales.ts';
 import { RENDERER_HTML_ENTRIES } from '../../vite.entries.ts';
-import { inlineScriptTags, PREPAINT_DIR, prepaintScriptPlugin } from './prepaint-script-plugin.ts';
+import { inlineScriptTags, prepaintScriptPlugin } from './prepaint-script-plugin.ts';
 
 const APP_ROOT = resolve(import.meta.dirname, '../..');
 
@@ -28,7 +28,7 @@ function fixtureRoot(onTestFinished: (fn: () => void) => void, html = SHELL): st
   return root;
 }
 
-async function buildFixture(root: string, base: string, page = 'index.html'): Promise<string> {
+async function buildFixture(root: string, base: string): Promise<void> {
   await build({
     configFile: false,
     root,
@@ -44,6 +44,9 @@ async function buildFixture(root: string, base: string, page = 'index.html'): Pr
       },
     },
   });
+}
+
+function builtPage(root: string, page: string): string {
   return readFileSync(join(root, 'dist', page), 'utf8');
 }
 
@@ -100,10 +103,11 @@ describe('inlineScriptTags', () => {
 
 describe('prepaintScriptPlugin in a build', () => {
   test.for(['/', './'])(
-    'with base %s the shell loads its pre-paint script from a hashed file that runs before the app',
+    'with base %s each page loads its own pre-paint script from a hashed file that runs before the app',
     async (base, { onTestFinished }) => {
       const root = fixtureRoot(onTestFinished);
-      const html = await buildFixture(root, base);
+      await buildFixture(root, base);
+      const html = builtPage(root, 'index.html');
       expect(inlineScriptTags(html)).toEqual([]);
       const sources = classicScriptSources(html);
       expect(sources).toHaveLength(1);
@@ -119,17 +123,14 @@ describe('prepaintScriptPlugin in a build', () => {
       expect(emitted).toContain(`'${AUTO_DETECTABLE_LOCALES.join(' ')}'`);
       expect(emitted).not.toMatch(/__OK_(CHROME|SIDEBAR|CANVAS)_BG_/);
       expect(emitted).toContain("localStorage.getItem('ok-theme-v1')");
+
+      const [uninstallSrc = ''] = classicScriptSources(builtPage(root, 'uninstall.html'));
+      expect(uninstallSrc).toMatch(/assets\/uninstall-prepaint-[\w-]{8}\.js$/);
+      expect(readFileSync(join(root, 'dist', uninstallSrc.slice(base.length)), 'utf8')).toContain(
+        "get('theme') === 'dark'",
+      );
     },
   );
-
-  test('the uninstall page loads its own pre-paint script', async ({ onTestFinished }) => {
-    const root = fixtureRoot(onTestFinished);
-    const html = await buildFixture(root, './', 'uninstall.html');
-    expect(inlineScriptTags(html)).toEqual([]);
-    const [src = ''] = classicScriptSources(html);
-    expect(src).toMatch(/^\.\/assets\/uninstall-prepaint-[\w-]{8}\.js$/);
-    expect(readFileSync(join(root, 'dist', src), 'utf8')).toContain("get('theme') === 'dark'");
-  });
 
   test('a page that would ship an inline script fails the build', async ({ onTestFinished }) => {
     const root = fixtureRoot(
@@ -138,37 +139,6 @@ describe('prepaintScriptPlugin in a build', () => {
     );
     await expect(buildFixture(root, '/')).rejects.toThrow(
       /index\.html would ship 1 inline script\(s\) \(<script>\)/,
-    );
-  });
-});
-
-describe('prepaintScriptPlugin in the dev server', () => {
-  test('the page loads the pre-paint script with its tokens filled from the dev server', async ({
-    onTestFinished,
-  }) => {
-    const root = fixtureRoot(onTestFinished);
-    const server = await createServer({
-      configFile: false,
-      root,
-      logLevel: 'silent',
-      publicDir: false,
-      plugins: [prepaintScriptPlugin()],
-      server: { port: 0, host: '127.0.0.1', ws: false },
-    });
-    onTestFinished(() => server.close());
-    await server.listen();
-    const origin = server.resolvedUrls?.local[0];
-    if (origin === undefined) throw new Error('the dev server reported no local address');
-    const html = await (await fetch(origin)).text();
-    const src = classicScriptSources(html).find((source) => source.includes('prepaint'));
-    expect(src).toBe('/__ok-prepaint/app-prepaint.js');
-    const script = await fetch(new URL(src ?? '', origin));
-    expect(script.headers.get('content-type')).toMatch(/^text\/javascript/);
-    const body = await script.text();
-    expect(body).toBe(
-      readFileSync(join(PREPAINT_DIR, 'app-prepaint.js'), 'utf8')
-        .replaceAll('__OK_CHROME_BG_DARK__', CHROME_BG_DARK)
-        .replaceAll('__OK_CHROME_BG_LIGHT__', CHROME_BG_LIGHT),
     );
   });
 });

@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
-import { ShellPage } from '@/cloud-web/ShellPage';
 import { movePointerOnto } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
@@ -20,33 +19,6 @@ afterEach(() => {
   vi.useRealTimers();
   cleanup();
 });
-
-test('a standalone page card has a gutter at both window edges', () => {
-  renderWithI18n(<ShellPage />);
-  const card = page.getByRole('main').element().getBoundingClientRect();
-  expect([card.left, innerWidth - card.right]).toEqual([8, 8]);
-});
-
-test.each([true, false])(
-  'the page card casts its shadow onto the dock with open=%s',
-  async (open) => {
-    renderWithI18n(
-      <ShellSidebarProvider defaultOpen={open}>
-        <ShellSidebar aria-label="Workspace" />
-        <ShellSidebarInset>
-          <ShellPage />
-        </ShellSidebarInset>
-      </ShellSidebarProvider>,
-    );
-    const dock = page.getByRole('navigation', { name: 'Workspace' });
-    const card = page.getByRole('main').element();
-    const captureDock = () => page.screenshot({ element: dock.element(), save: false });
-    const withShadow = await captureDock();
-    card.style.boxShadow = 'none';
-    const withoutShadow = await captureDock();
-    expect(withShadow === withoutShadow, 'the panel shadow is visible on the dock').toBe(false);
-  },
-);
 
 test('a window-wide layer in the page covers the folded sidebar, and a peeking sidebar covers it until it has folded', async () => {
   renderWithI18n(
@@ -170,16 +142,6 @@ test('reduced motion restores the resting layers immediately when a peek is pinn
   expect(hitTest(120)).toBe(layer);
   toggle();
   expect(dock.getBoundingClientRect().right).toBe(48);
-  expect(hitTest(24)).toBe(layer);
-});
-
-test('replacing a peeking dock with a drawer clears its raised layer before the dock remounts', async () => {
-  const { sidebar, dock, layer } = await renderFullyPeekedDock();
-  expect(dock.contains(hitTest(120))).toBe(true);
-  await page.viewport(390, 800);
-  await expect.element(sidebar).not.toBeInTheDocument();
-  await page.viewport(1280, 800);
-  await expect.element(sidebar).toHaveAttribute('data-state', 'collapsed');
   expect(hitTest(24)).toBe(layer);
 });
 

@@ -1,5 +1,5 @@
 import { createPublicApiClient, type PublicApiClient } from '@inkeep/openknowledge-core/public-api';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as publicApi from '@/lib/public-api-client';
 import { readWelcomeQuery, resolveWelcomeArrival } from './welcome';
 
@@ -50,4 +50,51 @@ test('a completed arrival releases its deadline', async () => {
     resolveWelcomeArrival(LOCATION, readWelcomeQuery(''), new AbortController().signal),
   ).resolves.toBeNull();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+describe('someone who is already signed in', () => {
+  const arrive = (search: string, hash = '') => {
+    vi.spyOn(publicApi, 'connectPublicApi').mockResolvedValue(
+      createPublicApiClient({
+        connection: { connectionType: 'cli' },
+        origin: LOCATION.origin,
+        validation: 'except-outputs',
+        fetch: async () => Response.json({ id: 'usr_ada', name: 'Ada', email: 'ada@example.test' }),
+      }),
+    );
+    return resolveWelcomeArrival(
+      { ...LOCATION, search, hash },
+      readWelcomeQuery(search),
+      new AbortController().signal,
+    );
+  };
+
+  test.each([
+    ['', '', '/'],
+    ['?next=%2Facme%2Fwiki%2F%3Fview%3Dedit', '#/notes/plan', '/acme/wiki/?view=edit#/notes/plan'],
+    ['?next=%2Facme%2Fwiki%23notes%2Foriginal', '#/notes/plan', '/acme/wiki#notes/original'],
+    ['?invitation=inv%201&next=%2Facme%2Fwiki', '', '/invitations/inv%201'],
+    ['?next=https%3A%2F%2Fevil.example%2F', '', '/'],
+    ['?next=%2F%2Fevil.example%2F', '', '/'],
+    ['?next=%2Fwelcome', '', '/'],
+    ['?next=%2Fwelcome%2F%3Fnext%3D%252Fwelcome%23notes', '', '/'],
+  ])(
+    'goes on from %j with link %j to %s, on this site and never back to welcome',
+    async (search, hash, path) => {
+      expect(await arrive(search, hash)).toBe(`${LOCATION.origin}${path}`);
+    },
+  );
+
+  test.each([
+    '?switchAccount=true',
+    '?error=access_denied',
+    '?error=',
+    '?notice=account-deleted',
+    '?method=email',
+    '?client_id=app&prompt=login&max_age=0&state=s',
+    '?client_id=app&state=s',
+    `?next=${encodeURIComponent('/auth/oauth2/authorize?client_id=app&prompt=login&max_age=0&state=s')}`,
+  ])('stays on a sign-in page that was asked for with %s', async (search) => {
+    expect(await arrive(search)).toBeNull();
+  });
 });

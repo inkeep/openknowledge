@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, userEvent } from 'vitest/browser';
+import { userEvent } from 'vitest/browser';
 import {
   confirmCommentDraftNavigation,
   registerCommentDraftFlush,
@@ -11,9 +11,12 @@ import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { askToLeave, currentLeaveRequests, resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import { toast } from '@/lib/toast';
+import { advanceTime, useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { LeaveRequestDialog } from './LeaveRequestDialog';
 import { SyncStatusIndicator } from './SyncStatusDot';
+
+const LONGER_THAN_A_HOVER_LINGERS_MS = 5000;
 
 afterEach(resetLeaveRequestsForTests);
 
@@ -255,36 +258,25 @@ function askWithSpies(title = 'Leave this page?') {
   return { stay, leave };
 }
 
-test.each([
-  [
-    'Escape after F6',
-    async () => {
-      renderWithI18n(<BaseToaster />);
-      act(() => {
-        toast.show({ title: 'Work saved', lifetime: { kind: 'until-closed' } });
-      });
-      const notice = await screen.findByRole('dialog', { name: 'Work saved' });
-      const stay = screen.getByRole('button', { name: 'Stay' });
-      expect(stay).toHaveFocus();
-      await userEvent.keyboard('{F6}');
-      expect(stay).toHaveFocus();
-      await userEvent.keyboard('{Escape}');
-      expect(notice).toBeInTheDocument();
-    },
-  ],
-  ['a click outside the popover', () => userEvent.click(screen.getByText('Elsewhere'))],
-] as const)("%s in the sync dot's popover answers Stay", async (_how, dismiss) => {
+test("Escape after F6 in the sync dot's popover answers Stay, and leaves a toast beside it alone", async () => {
   renderWindow({ withDot: true });
-  appendButtonOutsideThePopover();
   const { stay, leave } = askWithSpies();
   const card = await screen.findByTestId('sync-status-leave-request');
-  await waitFor(() =>
-    expect(document.activeElement).toBe(within(card).getByRole('button', { name: 'Stay' })),
-  );
+  const stayButton = within(card).getByRole('button', { name: 'Stay' });
+  await waitFor(() => expect(document.activeElement).toBe(stayButton));
+  renderWithI18n(<BaseToaster />);
+  act(() => {
+    toast.show({ title: 'Work saved', lifetime: { kind: 'until-closed' } });
+  });
+  const notice = await screen.findByRole('dialog', { name: 'Work saved' });
+  expect(stayButton).toHaveFocus();
+  await userEvent.keyboard('{F6}');
+  expect(stayButton).toHaveFocus();
 
-  await dismiss();
+  await userEvent.keyboard('{Escape}');
 
   await waitFor(() => expect(stay).toHaveBeenCalledOnce());
+  expect(notice).toBeInTheDocument();
   expect(leave).not.toHaveBeenCalled();
   await waitFor(() => expect(screen.queryByTestId('sync-status-popover')).toBeNull());
 });
@@ -447,31 +439,6 @@ test('a brain change while an unfinished comment asks answers it as staying, and
   expect(screen.queryByTestId('sync-status-leave-request')).toBeNull();
 });
 
-test("a destructive answer in the sync dot's popover keeps the card's type style and reads as destructive", async () => {
-  const stylesheet = document.createElement('style');
-  stylesheet.textContent = await commands.buildAppStylesheet();
-  document.head.append(stylesheet);
-  onTestFinished(() => stylesheet.remove());
-  renderWindow({ withDot: true });
-  askWithSpies();
-  const card = await screen.findByTestId('sync-status-leave-request');
-  const stay = getComputedStyle(within(card).getByRole('button', { name: 'Stay' }));
-  const leave = getComputedStyle(within(card).getByRole('button', { name: 'Leave anyway' }));
-
-  expect({
-    transform: leave.textTransform,
-    font: leave.fontFamily,
-    size: leave.fontSize,
-    height: leave.height,
-  }).toEqual({
-    transform: stay.textTransform,
-    font: stay.fontFamily,
-    size: stay.fontSize,
-    height: stay.height,
-  });
-  expect(leave.color).not.toBe(stay.color);
-});
-
 test('with two questions pending, the popover is named by the newest, focus is on its Stay, and answering it moves focus to the other', async () => {
   renderWindow({ withDot: true });
   const first = askWithSpies('Leave before your writing reaches Field notes?');
@@ -514,10 +481,10 @@ test('moving the pointer onto the dot and off it leaves a pending question open 
     expect(document.activeElement).toBe(within(card).getByRole('button', { name: 'Stay' })),
   );
 
+  useControlledTime();
   await userEvent.hover(screen.getByTestId('sync-status-dot'));
-  await userEvent.unhover(screen.getByTestId('sync-status-dot'));
   await userEvent.hover(appendButtonOutsideThePopover());
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  await advanceTime(LONGER_THAN_A_HOVER_LINGERS_MS);
 
   expect(stay).not.toHaveBeenCalled();
   expect(leave).not.toHaveBeenCalled();

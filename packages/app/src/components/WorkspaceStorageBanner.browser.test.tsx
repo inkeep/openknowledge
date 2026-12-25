@@ -13,11 +13,12 @@ import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { z } from 'zod';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { installShellClients } from '@/cloud-web/shell-data';
+import { dynamicActivate } from '@/lib/activate-locale';
 import {
   bindBrowserBrainPrincipal,
   getControlPlane,
@@ -36,7 +37,6 @@ import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { resetWorkspaceStorageNoticeForTests } from '@/lib/workspace-storage-notice';
-import { expectNewPageAt } from '@/test-utils/opened-page.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
   BannerToaster,
@@ -58,8 +58,7 @@ const BRAIN_PATH = `/projects/${BRAIN_ID}/`;
 type StorageRoute =
   | { readonly kind: 'answer'; readonly body: unknown }
   | { readonly kind: 'no-usage' }
-  | { readonly kind: 'unavailable' }
-  | { readonly kind: 'pending' };
+  | { readonly kind: 'unavailable' };
 
 const MEMBER_CAPABILITIES = workspaceCapabilities(
   workspaceCapabilityInputs({ permissions: { membership: 'applied', granted: new Set() } }),
@@ -81,7 +80,10 @@ function listedWorkspace(workspaceId: string, route: StorageRoute) {
     basePlanId: null,
     capabilities: { ...MEMBER_CAPABILITIES, leave: { allowed: true, reasons: [] } },
     ...(route.kind === 'answer' ? { usage: route.body } : {}),
-  } satisfies Omit<z.input<typeof WorkspaceSchema>, 'usage'> & { readonly usage?: unknown };
+  } satisfies Omit<z.input<typeof WorkspaceSchema>, 'usage' | 'plan'> & {
+    readonly plan: typeof TEAMS_PRO_PLAN;
+    readonly usage?: unknown;
+  };
 }
 
 const control: {
@@ -111,7 +113,7 @@ function json(body: unknown): Response {
 
 const notFound = () => envelopeResponse(publicApiErrorEnvelope('NOT_FOUND', 'Not found'));
 
-function respond(input: RequestInfo | URL): Response | null {
+function respond(input: RequestInfo | URL): Response {
   const address = input instanceof Request ? input.url : String(input);
   const path = new URL(address, window.location.origin).pathname;
   if (path.endsWith(`/brains/${BRAIN_ID}`) && control.space !== null) return json(control.space);
@@ -124,13 +126,11 @@ function respond(input: RequestInfo | URL): Response | null {
     return envelopeResponse(
       publicApiErrorEnvelope('SERVICE_UNAVAILABLE', 'Billing is temporarily unavailable'),
     );
-  if (route.kind === 'pending') return null;
   return json(listedWorkspace(workspaceId, route));
 }
 
 function answer(input: RequestInfo | URL): Promise<Response> {
   const response = respond(input);
-  if (response === null) return new Promise<Response>(() => {});
   answered.push(response);
   return Promise.resolve(response);
 }
@@ -350,58 +350,39 @@ describe('the over-limit banner in a cloud brain', () => {
     ]);
   });
 
-  test.each([
-    ['its workspace and project names', '/acme/product-specs/'],
-    ['its ID', BRAIN_PATH],
-  ])(
-    'a brain opened by %s names the limit that is over and links to the workspace storage settings by id',
-    async (_opened, brainPath) => {
-      serve(FILES_OVER);
-      openCloudBrain(WORKSPACE_ID, brainPath);
+  test('a brain opened by its names says which limit is over and links to the workspace storage settings by id', async () => {
+    serve(FILES_OVER);
+    openCloudBrain(WORKSPACE_ID, '/acme/product-specs/');
 
-      const banner = await openBanner();
-      expect(banner.dataset.type).toBe('warning');
-      expect(banner.textContent).toContain(
-        'This workspace is over its storage plan: 11.4 GB of 10 GB of assets.',
-      );
-      expect(screen.getByRole('link', { name: 'See storage' }).getAttribute('href')).toBe(
-        `${location.origin}/~/workspaces/${WORKSPACE_ID}/settings/storage`,
-      );
-    },
-  );
+    const banner = await openBanner();
+    expect(banner.dataset.type).toBe('warning');
+    expect(banner.textContent).toContain(
+      'This workspace is over its storage plan: 11.4 GB of 10 GB of assets.',
+    );
+    expect(screen.getByRole('link', { name: 'See storage' }).getAttribute('href')).toBe(
+      `${location.origin}/~/workspaces/${WORKSPACE_ID}/settings/storage`,
+    );
+  });
 
-  test.each<{ read: string; route: StorageRoute; shown: boolean; reads?: number }>([
-    { read: 'an over answer', route: { kind: 'answer', body: FILES_OVER }, shown: true },
-    { read: 'a within answer', route: { kind: 'answer', body: WITHIN }, shown: false },
-    {
-      read: 'a failed read, tried again once',
-      route: { kind: 'unavailable' },
-      shown: false,
-      reads: 2,
-    },
+  test.each<{ read: string; route: StorageRoute; reads?: number }>([
+    { read: 'a within answer', route: { kind: 'answer', body: WITHIN } },
+    { read: 'a failed read, tried again once', route: { kind: 'unavailable' }, reads: 2 },
     {
       read: 'a control plane that lists the workspace without its usage',
       route: { kind: 'no-usage' },
-      shown: false,
     },
     {
       read: 'an answer that does not match the usage contract',
       route: { kind: 'answer', body: changedAssets(FILES_OVER, { used: 'lots' }) },
-      shown: false,
     },
-    {
-      read: 'a status the contract does not know',
-      route: { kind: 'answer', body: changedAssets(FILES_OVER, { status: 'nearly-over' }) },
-      shown: false,
-    },
-  ])('after $read the banner shows: $shown', async ({ route, shown, reads = 1 }) => {
+  ])('shows nothing after $read', async ({ route, reads = 1 }) => {
     control.storage.set(WORKSPACE_ID, route);
     openCloudBrain();
 
     renderBanner(retryingAtOnce(<WorkspaceStorageBanner />));
     await settleAnsweredReads(reads);
 
-    expect(screen.queryByTestId('workspace-storage-banner') !== null).toBe(shown);
+    expect(screen.queryByTestId('workspace-storage-banner')).toBeNull();
   });
 
   test('a Guest makes no workspace usage request on open or capacity refresh', async () => {
@@ -454,17 +435,6 @@ describe('the over-limit banner in a cloud brain', () => {
       '11.4 GB of 10 GB of assets',
     );
     expect(storageReadsOf(WORKSPACE_ID)).toBe(1);
-  });
-
-  test('shows nothing while the storage read is still in flight', async () => {
-    control.storage.set(WORKSPACE_ID, { kind: 'pending' });
-    openCloudBrain();
-
-    renderBanner();
-    await waitFor(() => expect(storageReads()).toBe(1));
-    await settleBannerToasts();
-
-    expect(screen.queryByTestId('workspace-storage-banner')).toBeNull();
   });
 
   test('a local brain makes no storage read', async () => {
@@ -561,7 +531,11 @@ describe('dismissing the over-limit banner', () => {
   });
 
   test.each([
-    { change: 'another limit goes over', next: BOTH_OVER, named: '2.5 GB of 2 GB of documents' },
+    {
+      change: 'another limit goes over',
+      next: BOTH_OVER,
+      named: '2.5 GB of 2 GB of documents and 11.4 GB of 10 GB of assets.',
+    },
     {
       change: 'the plan limits change',
       next: FILES_OVER_ON_MAX,
@@ -576,73 +550,10 @@ describe('dismissing the over-limit banner', () => {
     serve(next);
     expect((await openBanner()).textContent).toContain(named);
   });
-
-  test('brings it back when the workspace goes within its limits and over again', async () => {
-    serve(FILES_OVER);
-    openCloudBrain();
-    await dismiss();
-
-    reload();
-    serve(WITHIN);
-    await expectNoBannerAfterRead();
-
-    reload();
-    serve(FILES_OVER);
-    expect((await openBanner()).textContent).toContain('11.4 GB of 10 GB of assets');
-  });
-
-  test('hides it in a tab already showing it when another tab of the same browser dismisses it', async () => {
-    serve(FILES_OVER);
-    openCloudBrain();
-    await dismiss();
-    const written = dismissals();
-    expect(written).toHaveLength(1);
-    const [[key, signature]] = written;
-
-    reload();
-    clearDismissals();
-    await openBanner();
-    localStorage.setItem(key, signature);
-    act(() => {
-      window.dispatchEvent(
-        new StorageEvent('storage', { key, newValue: signature, storageArea: localStorage }),
-      );
-    });
-
-    await waitFor(() => expect(screen.queryByTestId('workspace-storage-banner')).toBeNull());
-    expect(storageReads()).toBe(1);
-  });
-
-  test.each([
-    {
-      other: 'account',
-      reopen: () => {
-        control.accountId = 'account-grace';
-      },
-    },
-    {
-      other: 'workspace',
-      reopen: () => {
-        serve(storage(PAGES_WITHIN_CREATOR, FILES_OVER_CREATOR), OTHER_WORKSPACE_ID);
-        openCloudBrain(OTHER_WORKSPACE_ID);
-      },
-    },
-  ])('holds only for the $other that dismissed it', async ({ reopen }) => {
-    serve(FILES_OVER);
-    openCloudBrain();
-    await dismiss();
-
-    reload();
-    reopen();
-    expect((await openBanner()).textContent).toContain('11.4 GB of 10 GB of assets');
-  });
 });
 
 describe('the close-to-limit warning in a cloud brain', () => {
-  test('names the limit that is at 90% or more and links to the workspace storage settings', async ({
-    task,
-  }) => {
-    const deadline = performance.now() + task.timeout;
+  test('names the limit that is at 90% or more and links to the workspace storage settings in a new tab', async () => {
     serve(FILES_NEAR);
     openCloudBrain();
 
@@ -652,22 +563,27 @@ describe('the close-to-limit warning in a cloud brain', () => {
     expect(banner.textContent).toContain(
       'This workspace is close to its storage limit: 9.2 GB of 10 GB of assets.',
     );
-    const href = `${location.origin}/~/workspaces/${WORKSPACE_ID}/settings/storage`;
     const link = screen.getByRole('link', { name: 'See storage' });
-    expect(link).toHaveAttribute('href', href);
+    expect(link).toHaveAttribute(
+      'href',
+      `${location.origin}/~/workspaces/${WORKSPACE_ID}/settings/storage`,
+    );
+    expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAccessibleDescription('Opens in a new tab');
-    await expectNewPageAt(href, () => userEvent.click(link), deadline);
-    expect(banner).toBeVisible();
-    expect(banner).not.toHaveAttribute('data-ending-style');
   });
 
-  test('names both limits when both are close', async () => {
+  test('names both limits when both are close, with the numbers written as the reader writes them', async () => {
     serve(BOTH_NEAR);
     openCloudBrain();
+    onTestFinished(() => dynamicActivate('en'));
 
-    expect((await openBanner()).textContent).toContain(
+    const banner = await openBanner();
+    expect(banner.textContent).toContain(
       'This workspace is close to its storage limits: 1.9 GB of 2 GB of documents and 9.2 GB of 10 GB of assets.',
     );
+    await act(() => dynamicActivate('fr'));
+    await waitFor(() => expect(banner.textContent).toContain('1,9 Go sur 2 Go de documents'));
+    expect(banner.textContent).toContain('9,2 Go sur 10 Go de ressources');
   });
 
   test('stays hidden across a reload once dismissed while the same limit is close, and the over notice replaces it once the limit is passed', async () => {

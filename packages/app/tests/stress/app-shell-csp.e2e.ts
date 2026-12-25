@@ -128,6 +128,46 @@ test('another site cannot show the app inside its page, while the app can show i
   }
 });
 
+test('the shipped app paints the remembered language before its own code runs, then opens a page in a browser without Promise.withResolvers, on one copy of Yjs', async ({
+  page,
+  api,
+}) => {
+  const languageKey = 'ok-language-v1';
+  const heading = 'First start';
+  const documentPath = `shell-csp-${randomUUID().slice(0, 8)}`;
+  await api.seedDocs([{ name: documentPath, markdown: `# ${heading}\n` }]);
+  const yjsWarnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('Yjs was already imported')) yjsWarnings.push(message.text());
+  });
+  await page.addInitScript((key) => {
+    localStorage.setItem(key, JSON.stringify({ pref: 'ar', locale: 'ar', dir: 'rtl' }));
+    Reflect.deleteProperty(Promise, 'withResolvers');
+  }, languageKey);
+  const appCode = Promise.withResolvers<void>();
+  await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+    await appCode.promise;
+    await route.continue();
+  });
+
+  const html = page.locator('html');
+  try {
+    await page.goto(`/#/${documentPath}.md`, { waitUntil: 'commit' });
+    await expect(html).toHaveAttribute('dir', 'rtl');
+    await expect(html).toHaveAttribute('lang', 'ar');
+  } finally {
+    appCode.resolve();
+  }
+
+  await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+  await expect(html).toHaveAttribute('lang', 'en');
+  await expect(html).toHaveAttribute('dir', 'ltr');
+  expect(await page.evaluate((key) => localStorage.getItem(key), languageKey)).toBe(
+    JSON.stringify({ pref: 'system', locale: 'en', dir: 'ltr' }),
+  );
+  expect(yjsWarnings).toEqual([]);
+});
+
 test('the web shell refuses an injected inline event handler', async ({ page, api }) => {
   await openSeededDoc(page, api, 'Shell policy');
 

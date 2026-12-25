@@ -67,7 +67,6 @@ import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-
 import { sourceDiffFixture } from '@/test-utils/source-diff-worker.test-helper';
 import { stubApiRoutes } from './api-routes.test-helper';
 import { settleAnimations, textLeaves, textMeasurement } from './theme-contrast.test-helper';
-import { measuredBackgrounds as BACKGROUNDS } from './theme-text-backgrounds.test-helper';
 
 type ThemeCase = { id: string; mode: 'light' | 'dark' };
 const THEMES: ThemeCase[] = [
@@ -167,44 +166,33 @@ function providerWithText(name: string, text: string) {
   return provider;
 }
 
-function checkReadings(
-  theme: ThemeCase,
-  surface: string,
-  readings: ReturnType<typeof textMeasurement>[],
-) {
-  const quantize = (value: number) => Math.round(value * 255) / 255;
-  expect(readings.length, `${surface} rendered text`).toBeGreaterThan(0);
-  const backgrounds = [
-    ...new Set(readings.map((reading) => JSON.stringify(reading.background.map(quantize)))),
-  ]
-    .sort()
-    .map((value: string) => JSON.parse(value) as number[]);
-  const expected = [
-    ...new Set(
-      (BACKGROUNDS[`${theme.id}/${surface}`] ?? []).map((background) =>
-        JSON.stringify(background.map(quantize)),
-      ),
-    ),
-  ]
-    .sort()
-    .map((value: string) => JSON.parse(value) as number[]);
-  expect.soft(backgrounds, `${theme.id} ${surface} preserves its backgrounds`).toEqual(expected);
-  for (const reading of readings) {
+function checkText(theme: ThemeCase, surface: string, elements: Element[]) {
+  expect(elements.length, `${surface} rendered text`).toBeGreaterThan(0);
+  for (const { text, foreground, background, ratio } of elements.map((element) =>
+    textMeasurement(element),
+  )) {
     expect
-      .soft(
-        reading.ratio,
-        `${theme.id} ${surface} ${reading.text}: ${reading.foreground} on ${JSON.stringify(reading.background)}`,
-      )
+      .soft(ratio, `${theme.id} ${surface} ${text}: ${foreground} on ${JSON.stringify(background)}`)
       .toBeGreaterThanOrEqual(4.5);
   }
-  return readings;
 }
 
-function checkText(theme: ThemeCase, surface: string, elements: Element[], overlay?: Element) {
-  return checkReadings(
-    theme,
-    surface,
-    elements.map((element) => textMeasurement(element, overlay)),
+function expectNoSharedGround(textsByKind: Record<string, Element[]>) {
+  const grounds = Object.entries(textsByKind).map(([kind, texts]) => {
+    expect(texts, kind).not.toEqual([]);
+    const painted = texts.map((text) =>
+      textMeasurement(text)
+        .background.map((channel) => Math.round(channel * 255))
+        .join(' '),
+    );
+    return [...new Set(painted)];
+  });
+  expect(new Set(grounds.flat()).size, JSON.stringify(grounds)).toBe(grounds.flat().length);
+}
+
+function textsIn(root: ShadowRoot, lines: string): Element[] {
+  return Array.from(root.querySelectorAll(`[data-content] ${lines}`)).flatMap((line) =>
+    textLeaves(line),
   );
 }
 
@@ -356,6 +344,7 @@ describe('rendered theme text contrast', () => {
           ytext={provider.document.getText('source')}
           provider={provider}
           isSourceModeActive={true}
+          isSlideDeck={false}
         />,
       );
       const view = await cmView(container);
@@ -533,13 +522,13 @@ describe('rendered theme text contrast', () => {
       }
     });
 
-    test(`${theme.id} file tree hover text is readable`, async () => {
+    test(`${theme.id} file tree hover text is readable and the arrow of a folder can be seen`, async () => {
       const { container } = mount(theme, <div data-contrast="tree" style={{ height: 200 }} />);
       const wrapper = container.querySelector('[data-contrast="tree"]') as HTMLElement;
       const tree = new FileTree({
         ...FILE_TREE_DENSITY_OPTIONS,
         unsafeCSS: OK_FILE_TREE_READONLY_UNSAFE_CSS,
-        paths: ['note.md'],
+        paths: ['folder/note.md'],
         initialExpansion: 'open',
       });
       disposers.push(() => tree.cleanUp());
@@ -551,11 +540,16 @@ describe('rendered theme text contrast', () => {
       const root = host.shadowRoot;
       if (!root) throw new Error('Tree shadow root missing');
       const label = await waitFor(() => {
-        const element = root.querySelector('[role="treeitem"]');
+        const element = root.querySelector('[role="treeitem"]:not([aria-expanded])');
         expect(element).toBeTruthy();
         if (!element) throw new Error('Tree label did not render');
         return element;
       });
+      const arrow = root.querySelector(
+        '[role="treeitem"][aria-expanded] [data-item-section="icon"] svg',
+      );
+      if (!arrow) throw new Error('The folder has no arrow');
+      expect(textMeasurement(arrow).ratio, 'arrow of a folder').toBeGreaterThan(2);
       await page.elementLocator(label).hover();
       checkText(theme, 'tree-hover', textLeaves(root));
       await page.elementLocator(label).click();
@@ -582,10 +576,13 @@ describe('rendered theme text contrast', () => {
       expect(textMeasurement(empty).ratio).toBeGreaterThanOrEqual(4.5);
     });
 
-    test(`${theme.id} changed diff words and gutters are readable`, async () => {
+    test(`${theme.id} changed diff words and gutters are readable, and removed and added lines stand out`, async () => {
       const { container } = mount(
         theme,
         <ActivityPanelDiffView
+          onRenderFailure={() => {
+            throw new Error('the diff did not render');
+          }}
           diff={sourceDiffFixture(
             'context line\nold value\nlast line\n',
             'context line\nnew value\nlast line\n',
@@ -605,6 +602,11 @@ describe('rendered theme text contrast', () => {
         root.querySelector('[data-content] [data-line-type="change-addition"]')?.textContent,
       ).toContain('new value');
       checkText(theme, 'diff', textLeaves(root));
+      expectNoSharedGround({
+        context: textsIn(root, '[data-line-type="context"]'),
+        removed: textsIn(root, '[data-line-type="change-deletion"]'),
+        added: textsIn(root, '[data-line-type="change-addition"]'),
+      });
     });
 
     test(`${theme.id} code modal text and gutters are readable`, async () => {
@@ -630,7 +632,7 @@ describe('rendered theme text contrast', () => {
       checkText(theme, 'code-modal', textLeaves(editor));
     });
 
-    test(`${theme.id} syntax highlighted conflict text is readable`, async () => {
+    test(`${theme.id} syntax highlighted conflict text is readable, and each side stands out from the other and from the rest, as do its changed words`, async () => {
       await preloadHighlighter({ themes: [okPierreTheme()], langs: ['javascript'] });
       const { container } = mount(
         theme,
@@ -649,6 +651,19 @@ describe('rendered theme text contrast', () => {
         return root;
       });
       checkText(theme, 'conflict-syntax', textLeaves(root));
+      const current = textsIn(root, '[data-merge-conflict="current"]');
+      const incoming = textsIn(root, '[data-merge-conflict="incoming"]');
+      expectNoSharedGround({
+        rest: textsIn(root, '[data-line]:not([data-merge-conflict])'),
+        current,
+        incoming,
+      });
+      for (const side of [current, incoming]) {
+        const { changed = [], same = [] } = Object.groupBy(side, (text) =>
+          text.closest('[data-diff-span]') ? 'changed' : 'same',
+        );
+        expectNoSharedGround({ changed, same });
+      }
     });
 
     test(`${theme.id} theme picker text and identifying icons have contrast`, async () => {
@@ -684,24 +699,11 @@ describe('rendered theme text contrast', () => {
       await waitFor(() => expect(getComputedStyle(toggle).color).toBe(foreground));
     });
 
-    test(`${theme.id} keyboard hint chips are readable`, async () => {
-      const { container } = mount(
-        theme,
-        <div>
-          <Kbd>Ctrl</Kbd>
-          <Kbd>K</Kbd>
-        </div>,
-      );
-      const chips = Array.from(container.querySelectorAll('[data-slot="kbd"]'));
-      expect(chips.length).toBe(2);
-      for (const chip of chips)
-        expect(textMeasurement(chip).ratio, chip.textContent ?? '').toBeGreaterThanOrEqual(4.5);
-    });
-
-    test(`${theme.id} keyboard hint chips inside an open tooltip are readable`, async () => {
+    test(`${theme.id} keyboard hint chips are readable on the page and inside an open tooltip`, async () => {
       mount(
         theme,
         <TooltipProvider>
+          <Kbd>Ctrl</Kbd>
           <Tooltip open>
             <TooltipTrigger>Search</TooltipTrigger>
             <TooltipContent>
@@ -723,7 +725,9 @@ describe('rendered theme text contrast', () => {
       await Promise.all(
         content.getAnimations({ subtree: true }).map((animation) => animation.finished),
       );
-      expect(textMeasurement(chip).ratio, chip.textContent ?? '').toBeGreaterThanOrEqual(4.5);
+      const chips = [...document.body.querySelectorAll('[data-slot="kbd"]')];
+      expect(chips).toHaveLength(2);
+      checkText(theme, 'keyboard hint', chips);
     });
 
     test(`${theme.id} settings navigation group titles are readable`, async () => {

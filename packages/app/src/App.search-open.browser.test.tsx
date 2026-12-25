@@ -212,21 +212,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test('the first palette shortcut of a page load records one search open before the palette shows', async () => {
-  const steps = recordPaletteSearchOpens();
-  await renderApp();
-
-  await pressPaletteShortcut();
-
-  expect(await screen.findByRole('dialog', PALETTE)).toBeTruthy();
-  expect(steps).toEqual(['search open: command-palette, palette not shown']);
-});
-
-test('once the palette has loaded, the shortcut records one search open per opening and none on closing', async () => {
+test('the shortcut and the header Search button each record one search open before the palette shows, and closing records none', async () => {
   const steps = recordPaletteSearchOpens();
   await renderApp();
   await pressPaletteShortcut();
   await screen.findByRole('dialog', PALETTE);
+  expect(steps).toEqual(['search open: command-palette, palette not shown']);
 
   await pressPaletteShortcut();
   await waitFor(() => expect(screen.queryByRole('dialog', PALETTE)).toBeNull());
@@ -234,10 +225,17 @@ test('once the palette has loaded, the shortcut records one search open per open
 
   await pressPaletteShortcut();
   await screen.findByRole('dialog', PALETTE);
-  expect(steps).toEqual([
-    'search open: command-palette, palette not shown',
-    'search open: command-palette, palette not shown',
-  ]);
+  expect(steps).toHaveLength(2);
+  await pressPaletteShortcut();
+  await waitFor(() => expect(screen.queryByRole('dialog', PALETTE)).toBeNull());
+
+  await userEvent.click(
+    within(screen.getByRole('banner', { name: 'Application' })).getByRole('button', {
+      name: SEARCH_NAME,
+    }),
+  );
+  await screen.findByRole('dialog', PALETTE);
+  expect(steps).toEqual(Array(3).fill('search open: command-palette, palette not shown'));
 });
 
 test('a palette shortcut that reaches both the app and the loaded palette at once records one search open', async () => {
@@ -259,20 +257,6 @@ test('a palette shortcut that reaches both the app and the loaded palette at onc
     'search open: command-palette, palette not shown',
     'search open: command-palette, palette not shown',
   ]);
-});
-
-test('the header Search button records one search open before the palette shows', async () => {
-  const steps = recordPaletteSearchOpens();
-  await renderApp();
-
-  await userEvent.click(
-    within(screen.getByRole('banner', { name: 'Application' })).getByRole('button', {
-      name: SEARCH_NAME,
-    }),
-  );
-
-  expect(await screen.findByRole('dialog', PALETTE)).toBeTruthy();
-  expect(steps).toEqual(['search open: command-palette, palette not shown']);
 });
 
 test('a palette closed by search going away stays closed when search returns, and its next opening records once', async () => {
@@ -318,7 +302,7 @@ test('the open palette keeps its filename query when the first search advertisem
   await expect.element(palette.getByRole('option', { name: /\bpage-b\b/ })).toBeVisible();
 });
 
-test('a fresh palette shortcut shows commands and file-name matches without server search', async () => {
+test('without server search, the palette shows commands and matches pages and stored images by file name', async () => {
   setAdvertisedServerCapabilities({ search: { query: false }, linkGraph: true });
   await renderApp();
 
@@ -337,13 +321,7 @@ test('a fresh palette shortcut shows commands and file-name matches without serv
 
   await userEvent.fill(palette.getByRole('combobox'), 'page-b');
   await expect.element(palette.getByRole('option', { name: /\bpage-b\b/ })).toBeVisible();
-});
 
-test('the files-only palette matches a stored image by filename', async () => {
-  setAdvertisedServerCapabilities({ search: { query: false } });
-  await renderApp();
-  await pressPaletteShortcut();
-  const palette = page.getByRole('dialog', PALETTE);
-  await palette.getByRole('combobox').fill('copperkite');
+  await userEvent.fill(palette.getByRole('combobox'), 'copperkite');
   await expect.element(palette.getByRole('option', { name: /copperkite\.png/ })).toBeVisible();
 });

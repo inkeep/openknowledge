@@ -1,134 +1,76 @@
 import { UNINSTALL_FEEDBACK_REASONS } from '@inkeep/openknowledge-core';
 import { screen } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { UninstallSurveyScreen } from './UninstallSurveyScreen';
 
-function renderSurvey() {
+function renderSurvey(accountEmail?: string) {
   const onSend = vi.fn();
   const onSkip = vi.fn();
-  renderWithI18n(<UninstallSurveyScreen onSend={onSend} onSkip={onSkip} />);
+  renderWithI18n(
+    <UninstallSurveyScreen accountEmail={accountEmail} onSend={onSend} onSkip={onSkip} />,
+  );
   return { onSend, onSkip };
 }
 
-function emailField(): HTMLInputElement {
-  const field = screen.getByLabelText('Email address');
-  if (!(field instanceof HTMLInputElement)) throw new Error('the email field is not an input');
-  return field;
-}
+const send = page.getByRole('button', { name: 'Send & continue' });
+const reason = (name: string) => page.getByRole('radio', { name });
+const followUp = page.getByRole('checkbox', { name: 'Let us follow up by email' });
+const email = page.getByRole('textbox', { name: 'Email address' });
 
-describe('uninstall churn survey', () => {
-  test('offers every reason in the shared taxonomy, in its order and wording', () => {
-    renderSurvey();
+test('the survey says where answers go and sends only what the person filled in', async () => {
+  const { onSend, onSkip } = renderSurvey();
+  expect(
+    screen.getByRole('dialog', { name: 'Thanks for giving OpenKnowledge a try.' }),
+  ).toHaveAccessibleDescription('What you share is sent to the OpenKnowledge team.');
+  const reasons = page
+    .getByRole('radiogroup', { name: 'Before you go, mind sharing why?' })
+    .getByRole('radio');
+  expect(reasons.elements()).toHaveLength(UNINSTALL_FEEDBACK_REASONS.length);
+  for (const [index, { label }] of UNINSTALL_FEEDBACK_REASONS.entries())
+    expect(reasons.elements()[index]).toHaveAccessibleName(label);
 
-    expect(
-      screen.getByRole('heading', { name: 'Thanks for giving OpenKnowledge a try.' }),
-    ).toBeVisible();
-    expect(screen.getByText('What you share is sent to the OpenKnowledge team.')).toBeVisible();
+  const note = page.getByRole('textbox', { name: "Anything you'd like to add? (optional)" });
+  await note.fill('   ');
+  await send.click();
+  expect(onSend).toHaveBeenLastCalledWith({});
 
-    const radios = screen.getAllByRole('radio');
-    expect(radios).toHaveLength(UNINSTALL_FEEDBACK_REASONS.length);
-    expect(
-      UNINSTALL_FEEDBACK_REASONS.map((option) =>
-        radios.indexOf(screen.getByRole('radio', { name: option.label })),
-      ),
-    ).toEqual(UNINSTALL_FEEDBACK_REASONS.map((_, index) => index));
-  });
+  await reason('It was missing a feature I needed').click();
+  await note.fill('  it lagged ');
+  await send.click();
+  expect(onSend).toHaveBeenLastCalledWith({ reason: 'missing-feature', note: 'it lagged' });
 
-  test('nothing is answered until the user fills something in', async () => {
-    const { onSend } = renderSurvey();
+  await page.getByRole('button', { name: 'Skip' }).click();
+  expect(onSkip).toHaveBeenCalledOnce();
+  expect(onSend).toHaveBeenCalledTimes(2);
+});
 
-    for (const radio of screen.getAllByRole('radio')) {
-      expect(radio.getAttribute('aria-checked')).toBe('false');
-    }
-    await page.getByRole('button', { name: 'Send & continue' }).click();
+test('an email address is asked for and sent only while the person agrees to a follow-up', async () => {
+  const { onSend } = renderSurvey();
+  expect(email.query()).toBeNull();
 
-    expect(onSend).toHaveBeenCalledWith({});
-  });
+  await followUp.click();
+  await expect.element(email).toHaveFocus();
+  await email.fill('reader@example.test');
+  await send.click();
+  expect(onSend).toHaveBeenLastCalledWith({ email: 'reader@example.test' });
 
-  test('sends the picked reason as its slug, not its label', async () => {
-    const { onSend } = renderSurvey();
+  await email.fill('reader@');
+  await followUp.click();
+  await send.click();
+  expect(onSend).toHaveBeenLastCalledWith({});
+});
 
-    await page.getByRole('radio', { name: 'It was missing a feature I needed' }).click();
-    await page.getByRole('button', { name: 'Send & continue' }).click();
+test('a signed-in person is not asked for an address, and theirs is sent with an answer but never alone', async () => {
+  const { onSend } = renderSurvey('reader@example.test');
+  expect(followUp.query()).toBeNull();
+  expect(screen.queryByLabelText('Email address')).toBeNull();
 
-    expect(onSend).toHaveBeenCalledWith({ reason: 'missing-feature' });
-  });
+  await send.click();
+  expect(onSend).toHaveBeenLastCalledWith({});
 
-  test('sends the note alongside the reason, trimmed', async () => {
-    const { onSend } = renderSurvey();
-
-    await page.getByRole('radio', { name: 'Something else' }).click();
-    await page.getByLabelText("Anything you'd like to add? (optional)").fill('  it lagged ');
-    await page.getByRole('button', { name: 'Send & continue' }).click();
-
-    expect(onSend).toHaveBeenCalledWith({ reason: 'other', note: 'it lagged' });
-  });
-
-  test('a whitespace-only note is not an answer', async () => {
-    const { onSend } = renderSurvey();
-
-    await page.getByLabelText("Anything you'd like to add? (optional)").fill('   ');
-    await page.getByRole('button', { name: 'Send & continue' }).click();
-
-    expect(onSend).toHaveBeenCalledWith({});
-  });
-
-  test('the email field is hidden and disabled until the user opts in', () => {
-    renderSurvey();
-
-    expect(emailField()).toBeDisabled();
-    expect(emailField()).not.toBeVisible();
-  });
-
-  test('opting in reveals, enables and focuses the email field', async () => {
-    renderSurvey();
-
-    await page.getByRole('checkbox', { name: 'Let us follow up by email' }).click();
-
-    const field = page.getByRole('textbox', { name: 'Email address' });
-    await expect.element(field).toHaveFocus();
-    expect(field.element()).toBeEnabled();
-    expect(field.element()).toBeVisible();
-  });
-
-  test('sends the address once the user has opted in', async () => {
-    const { onSend } = renderSurvey();
-
-    await page.getByRole('checkbox', { name: 'Let us follow up by email' }).click();
-    await page.getByRole('textbox', { name: 'Email address' }).fill('reader@example.test');
-    await page.getByRole('button', { name: 'Send & continue' }).click();
-
-    expect(onSend).toHaveBeenCalledWith({ email: 'reader@example.test' });
-  });
-
-  test('opting back out drops the address the user had typed', async () => {
-    const { onSend } = renderSurvey();
-
-    const optIn = page.getByRole('checkbox', { name: 'Let us follow up by email' });
-    await optIn.click();
-    await page.getByRole('textbox', { name: 'Email address' }).fill('reader@example.test');
-    await optIn.click();
-    await page.getByRole('button', { name: 'Send & continue' }).click();
-
-    expect(onSend).toHaveBeenCalledWith({});
-  });
-
-  test('skipping answers nothing and never sends', async () => {
-    const { onSend, onSkip } = renderSurvey();
-
-    await page.getByRole('radio', { name: 'Something else' }).click();
-    await page.getByRole('button', { name: 'Skip' }).click();
-
-    expect(onSkip).toHaveBeenCalledTimes(1);
-    expect(onSend).not.toHaveBeenCalled();
-  });
-
-  test('has no cancel affordance — both buttons continue the uninstall', () => {
-    renderSurvey();
-
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-    expect(screen.getAllByRole('button')).toHaveLength(2);
-  });
+  await reason('Something else').click();
+  await send.click();
+  expect(onSend).toHaveBeenLastCalledWith({ reason: 'other', email: 'reader@example.test' });
 });

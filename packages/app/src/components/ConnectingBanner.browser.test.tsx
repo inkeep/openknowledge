@@ -1,14 +1,11 @@
 import { screen } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import type { CollabUrlError } from '@/lib/use-collab-url';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ConnectingBanner } from './ConnectingBanner';
 import { BaseToaster } from './ui/base-toast';
 
-const collab = vi.hoisted(() => ({
-  lastError: { kind: 'error', code: 'network' } as
-    | { kind: 'error'; code: 'network' }
-    | { kind: 'null-collab' },
-}));
+const collab = vi.hoisted((): { lastError: CollabUrlError | null } => ({ lastError: null }));
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({
@@ -20,62 +17,40 @@ vi.mock('@/editor/DocumentContext', () => ({
   useOpenBlobRunner: () => null,
 }));
 
-function setDesktopBridge(value: { cliCommandName: string } | undefined): void {
-  Object.defineProperty(window, 'okDesktop', { configurable: true, writable: true, value });
-}
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
-function renderBanner(): void {
+test.for<{
+  readonly page: 'desktop window' | 'browser tab';
+  readonly lastError: CollabUrlError;
+  readonly says: string;
+}>([
+  {
+    page: 'desktop window',
+    lastError: { kind: 'error', code: 'network' },
+    says: "Couldn't reach collab server — network error. Try quitting and reopening OpenKnowledge Beta, or collect logs with openknowledge-beta diagnose bundle.",
+  },
+  {
+    page: 'desktop window',
+    lastError: { kind: 'null-collab' },
+    says: 'No collab server for this worktree. Reopen the brain.',
+  },
+  {
+    page: 'browser tab',
+    lastError: { kind: 'null-collab' },
+    says: 'No collab server for this worktree. Reopen the brain.',
+  },
+])('a $page that gave up on its local server says: $says', async ({ page, lastError, says }) => {
+  if (page === 'desktop window')
+    vi.stubGlobal('okDesktop', { cliCommandName: 'openknowledge-beta' });
+  collab.lastError = lastError;
   renderWithI18n(
     <>
       <ConnectingBanner />
       <BaseToaster />
     </>,
   );
-}
 
-async function errorBannerText(): Promise<string> {
-  const card = await screen.findByRole('dialog', { name: /collab server/i });
-  expect(card).toHaveAttribute('data-type', 'error');
-  return card.textContent;
-}
-
-afterEach(() => {
-  collab.lastError = { kind: 'error', code: 'network' };
-  setDesktopBridge(undefined);
+  expect(await screen.findByRole('dialog', { name: says })).toHaveAttribute('data-type', 'error');
 });
-
-describe('ConnectingBanner when the collab server cannot be reached', () => {
-  test.each([
-    ['openknowledge', 'OpenKnowledge'],
-    ['openknowledge-beta', 'OpenKnowledge Beta'],
-    ['openknowledge-cloud', 'OpenKnowledge Cloud'],
-  ])(
-    'the %s desktop app suggests reopening %s or collecting a diagnostic bundle',
-    async (command, productName) => {
-      setDesktopBridge({ cliCommandName: command });
-      renderBanner();
-      expect(await errorBannerText()).toContain(
-        `Couldn't reach collab server — network error. Try quitting and reopening ${productName}, or collect logs with ${command} diagnose bundle.`,
-      );
-    },
-  );
-
-  test('a browser tab suggests retrying or collecting a diagnostic bundle', async () => {
-    renderBanner();
-    expect(await errorBannerText()).toContain(
-      "Couldn't reach collab server — network error. Try again, or collect logs with openknowledge diagnose bundle.",
-    );
-  });
-});
-
-test.each(['browser', 'openknowledge', 'openknowledge-beta', 'openknowledge-cloud'])(
-  'a missing collab server in %s suggests reopening the brain',
-  async (cliCommandName) => {
-    if (cliCommandName !== 'browser') setDesktopBridge({ cliCommandName });
-    collab.lastError = { kind: 'null-collab' };
-    renderBanner();
-    expect(await errorBannerText()).toContain(
-      'No collab server for this worktree. Reopen the brain.',
-    );
-  },
-);

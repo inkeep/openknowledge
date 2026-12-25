@@ -1,15 +1,26 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { type ReactNode, use, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import { recallComponentStack } from '@/lib/component-stack-registry';
+import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
 import { openPaneDocument, paneButton } from './pane-window.test-helper';
 
-type Part = 'FileTree' | 'ConflictsSection' | 'OutlinePanel' | 'PresenceBar' | 'TabStrip' | 'Chat';
+type Part =
+  | 'FileTree'
+  | 'ConflictsSection'
+  | 'OutlinePanel'
+  | 'PresenceBar'
+  | 'TabStrip'
+  | 'Chat'
+  | 'CommandPalette'
+  | 'LinksPanel'
+  | 'GraphPanel';
 
 const faults = vi.hoisted(() => {
   const failing = new Map<string, () => Error>();
+  const downloading = new Map<string, PromiseWithResolvers<void>>();
   const thrown: Error[] = [];
   const listeners = new Set<() => void>();
   const notify = () => {
@@ -32,10 +43,21 @@ const faults = vi.hoisted(() => {
       failing.clear();
       notify();
     },
+    download: (part: string) => downloading.get(part)?.promise,
+    hold(part: string) {
+      downloading.set(part, Promise.withResolvers<void>());
+    },
+    release() {
+      const held = [...downloading.values()];
+      downloading.clear();
+      for (const download of held) download.resolve();
+    },
   };
 });
 
 function Faulty({ part, children }: { readonly part: Part; readonly children: ReactNode }) {
+  const download = faults.download(part);
+  if (download !== undefined) use(download);
   const makeError = useSyncExternalStore(faults.subscribe, () => faults.of(part));
   if (makeError !== undefined) {
     const error = makeError();
@@ -114,6 +136,39 @@ vi.mock('@/components/acp/ThreadView', async (importOriginal) => {
       ),
   };
 });
+vi.mock('./CommandPalette', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./CommandPalette')>();
+  return {
+    ...actual,
+    CommandPalette: (props: Parameters<typeof actual.CommandPalette>[0]) => (
+      <Faulty part="CommandPalette">
+        <actual.CommandPalette {...props} />
+      </Faulty>
+    ),
+  };
+});
+vi.mock('./LinksPanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./LinksPanel')>();
+  return {
+    ...actual,
+    LinksPanel: (props: Parameters<typeof actual.LinksPanel>[0]) => (
+      <Faulty part="LinksPanel">
+        <actual.LinksPanel {...props} />
+      </Faulty>
+    ),
+  };
+});
+vi.mock('./GraphPanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./GraphPanel')>();
+  return {
+    ...actual,
+    GraphPanel: (props: Parameters<typeof actual.GraphPanel>[0]) => (
+      <Faulty part="GraphPanel">
+        <actual.GraphPanel {...props} />
+      </Faulty>
+    ),
+  };
+});
 
 const DRAFT = 'half-written reply';
 
@@ -168,6 +223,7 @@ beforeEach(() => {
 
 afterEach(() => {
   faults.mend();
+  faults.release();
   faults.thrown.length = 0;
   localStorage.clear();
   vi.restoreAllMocks();
@@ -217,77 +273,116 @@ const REGIONS: readonly {
   },
 ];
 
-test.each(REGIONS)(
-  'when $part breaks, the page being edited stays, its place says "$title", and Try again brings it back',
-  async ({ part, title, healthy, stillThere }) => {
-    const editor = await openWindowWithEveryRegion();
+const tryAgain = () => page.getByRole('button', { name: 'Try again', exact: true });
+
+test('when a part of the window breaks, the page being edited and an unsent chat message stay, the broken place says so, and Try again or Reload is there to bring it back', async () => {
+  const editor = await openWindowWithEveryRegion();
+  await weeklyMessage().click();
+  await userEvent.keyboard(DRAFT);
+  await userEvent.click(editor);
+  await userEvent.keyboard('{End} Kept text');
+  await expect.element(page.getByText(/Kept text/)).toBeVisible();
+
+  for (const { part, title, healthy, stillThere } of REGIONS) {
     await userEvent.click(editor);
-    await userEvent.keyboard('{End} Kept text');
-    await expect.element(page.getByText(/Kept text/)).toBeVisible();
 
     faults.fail(part, () => new Error(`${part} broke`));
 
-    await expect.element(failure(title)).toBeVisible();
-    expect(editor.isConnected).toBe(true);
-    expect(editor.textContent).toContain('Kept text');
-    expect(document.activeElement).toBe(editor);
-    await expect.element(stillThere()).toBeVisible();
-    await expect.element(brokenPlace(title).getByText('Report a bug')).toBeVisible();
-    expect(recallComponentStack(faults.thrown.at(-1))).toContain('Faulty');
+    await expect.element(failure(title), { message: part }).toBeVisible();
+    expect(editor.isConnected, part).toBe(true);
+    expect(editor.textContent, part).toContain('Kept text');
+    expect(document.activeElement, part).toBe(editor);
+    await expect.element(stillThere(), { message: part }).toBeVisible();
+    await expect
+      .element(brokenPlace(title).getByText('Report a bug'), { message: part })
+      .toBeVisible();
+    expect(recallComponentStack(faults.thrown.at(-1)), part).toContain('Faulty');
 
     faults.mend();
-    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await tryAgain().click();
 
-    await expect.element(healthy()).toBeVisible();
-    await expect.element(failure(title)).not.toBeInTheDocument();
-    expect(editor.isConnected).toBe(true);
-  },
-);
+    await expect.element(healthy(), { message: part }).toBeVisible();
+    await expect.element(failure(title), { message: part }).not.toBeInTheDocument();
+    expect(editor.isConnected, part).toBe(true);
+    await expect.element(weeklyMessage(), { message: part }).toMatchTextContent(DRAFT);
+  }
 
-test.each([
-  { part: 'TabStrip', title: "Couldn't display your chats" },
-  { part: 'Chat', title: "Couldn't display this chat" },
-] as const)(
-  'a message typed and not sent is still in the chat after $part breaks and Try again brings it back',
-  async ({ part, title }) => {
-    await openWindowWithEveryRegion();
-    await weeklyMessage().click();
-    await userEvent.keyboard(DRAFT);
-    await expect.element(weeklyMessage()).toMatchTextContent(DRAFT);
+  await weeklyMessage().click();
+  await userEvent.keyboard('{Control>}{End}{/Control}, last words');
+  faults.fail('Chat', () => new Error('Chat broke while the message was being typed'));
+  await expect.element(tryAgain()).toHaveFocus();
+  faults.mend();
+  await tryAgain().click();
+  await expect.element(weeklyMessage()).toMatchTextContent(`${DRAFT}, last words`);
 
-    faults.fail(part, () => new Error(`${part} broke`));
-    await expect.element(failure(title)).toBeVisible();
-    const retry = page.getByRole('button', { name: 'Try again', exact: true });
-    await expect.element(retry).toHaveFocus();
-
-    faults.mend();
-    await retry.click();
-
-    await expect.element(weeklyMessage()).toMatchTextContent(DRAFT);
-  },
-);
-
-test('a part that fails again with the very same error offers Reload, because trying again cannot change it', async () => {
-  await openWindowWithEveryRegion();
   const cached = new Error('the code of this panel threw while it loaded');
   faults.fail('OutlinePanel', () => cached);
-  await expect.element(failure("Couldn't display this panel")).toBeVisible();
-
-  await page.getByRole('button', { name: 'Try again', exact: true }).click();
-
-  await expect.element(page.getByRole('button', { name: 'Reload', exact: true })).toHaveFocus();
-  await expect
-    .element(page.getByRole('button', { name: 'Try again', exact: true }))
-    .not.toBeInTheDocument();
-});
-
-test('opening another tab of the side panel leaves the broken one behind', async () => {
-  await openWindowWithEveryRegion();
-  faults.fail('OutlinePanel', () => new Error('OutlinePanel broke'));
-  await expect.element(failure("Couldn't display this panel")).toBeVisible();
+  const panel = page.getByRole('tabpanel', { name: 'Outline', exact: true });
+  await panel.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect.element(panel.getByRole('button', { name: 'Reload', exact: true })).toHaveFocus();
 
   await page.getByRole('tab', { name: 'Timeline', exact: true }).click();
-
   await expect.element(page.getByRole('heading', { name: 'Timeline', exact: true })).toBeVisible();
   await expect.element(failure("Couldn't display this panel")).not.toBeInTheDocument();
+});
+
+test('a dialog and a panel say in place that their code is still downloading or cannot be fetched, and the rest of the window keeps working', async () => {
+  const navigations = catchPageNavigations();
+  const editor = await openWindowWithEveryRegion();
+  const sidePanelTab = (name: string) => page.getByRole('tab', { name, exact: true });
+  const downloading = page.getByRole('status').filter({ hasText: /^Loading$/ });
+  const search = banner().getByRole('button', { name: /^Search(\s|$)/ });
+  const paletteInput = page.getByPlaceholder('Search files, folders, or commands');
+
+  faults.hold('LinksPanel');
+  await sidePanelTab('Links').click();
+  await expect.element(downloading).toBeVisible();
+  faults.release();
+  await expect.element(page.getByRole('heading', { name: 'Backlinks', exact: true })).toBeVisible();
+  await expect.element(downloading).not.toBeInTheDocument();
+
+  faults.hold('CommandPalette');
+  await search.click();
+  await expect.element(downloading).toBeInTheDocument();
+  faults.release();
+  await expect.element(paletteInput).toHaveFocus();
+  await expect.element(downloading).not.toBeInTheDocument();
+
+  await page.getByRole('option', { name: /^New file/ }).click();
+  const newFile = page.getByRole('dialog', { name: 'New file' });
+  await expect.element(newFile).toBeVisible();
+  await expect.element(paletteInput).not.toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(newFile).not.toBeInTheDocument();
+
+  const notFetched = "Couldn't load part of the app";
+  for (const part of ['CommandPalette', 'LinksPanel', 'GraphPanel'] as const)
+    faults.fail(
+      part,
+      () =>
+        new TypeError(
+          'Failed to fetch dynamically imported module: https://app.openknowledge.com/assets/part-BrwZkGdG.js',
+        ),
+    );
+
+  const dialog = page.getByRole('dialog', { name: notFetched });
+  for (const _press of ['first', 'second']) {
+    await search.click();
+    await expect.element(dialog.getByRole('button', { name: 'Reload' })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(search).toHaveFocus();
+  }
+
+  for (const tab of ['Links', 'Graph']) {
+    await sidePanelTab(tab).click();
+    const place = page.getByRole('tabpanel', { name: tab }).getByRole('alert');
+    await expect.element(place).toMatchTextContent(notFetched);
+    await place.getByRole('button', { name: 'Reload' }).click();
+  }
+  expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['reload', 'reload']);
+
+  await sidePanelTab('Outline').click();
+  await expect.element(page.getByRole('heading', { name: 'Outline', exact: true })).toBeVisible();
+  expect(editor.isConnected).toBe(true);
 });

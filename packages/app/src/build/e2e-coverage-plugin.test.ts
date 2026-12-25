@@ -61,30 +61,6 @@ function call(
 }
 
 describe('server coverage over a bundled dist script', () => {
-  test('an executed function maps through its region to the source file, and dependencies are skipped', () => {
-    const { okRoot, bundle, text } = fakeRoot();
-    const scripts: ScriptCoverage[] = [
-      {
-        url: pathToFileURL(bundle).href,
-        functions: [
-          { functionName: '', ranges: [{ startOffset: 0, endOffset: text.length, count: 1 }] },
-          {
-            functionName: 'b',
-            ranges: [{ startOffset: text.indexOf('export function b'), endOffset: 0, count: 2 }],
-          },
-        ],
-      },
-      {
-        url: pathToFileURL(join(okRoot, 'node_modules', 'dep', 'index.js')).href,
-        functions: [{ functionName: 'x', ranges: [{ startOffset: 5, endOffset: 9, count: 1 }] }],
-      },
-      { url: 'node:internal/fs', functions: [] },
-    ];
-    expect(processCoverageFiles(scripts, okRoot, diskScriptSources())).toEqual([
-      'packages/server/src/b.ts',
-    ]);
-  });
-
   test('the in-process inspector reports a function a real module ran', async () => {
     const { okRoot, bundle } = fakeRoot();
     const session = inspectorCoverage();

@@ -152,10 +152,6 @@ function DesktopCloudWindow() {
   );
 }
 
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
 function pageAwaitsNothing(): boolean {
   return (
     vi.getTimerCount() > 0 ||
@@ -165,10 +161,12 @@ function pageAwaitsNothing(): boolean {
 }
 
 async function advanceMinutes(count: number) {
-  for (let second = 0; second < (count * MINUTE) / SECOND; second += 1) {
-    while (!pageAwaitsNothing()) await act(nextFrame);
+  const until = Date.now() + count * MINUTE;
+  while (Date.now() < until) {
+    do await act(() => scheduler.yield());
+    while (!pageAwaitsNothing());
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(SECOND);
+      await vi.advanceTimersByTimeAsync(5 * SECOND);
     });
   }
 }

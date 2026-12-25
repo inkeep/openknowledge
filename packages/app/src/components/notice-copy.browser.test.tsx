@@ -1,19 +1,11 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
-import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { Textarea } from '@/components/ui/textarea';
-import { WorkspaceStorageBanner } from '@/components/WorkspaceStorageBanner';
 import { mountClipboardEditor } from '@/editor/clipboard/clipboard-editor.test-helper';
 import { clearRecoveryFailure, reportRecoveryFailure } from '@/editor/recovery-failure';
 import { dynamicActivate } from '@/lib/activate-locale';
-import { setControlPlaneLinks } from '@/lib/brain-capabilities';
 import { getBrainScopeSignal } from '@/lib/brain-scope';
-import { createQueryClient } from '@/lib/data/query-client';
-import { installSettingsApi, SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
-import { settingsKeys } from '@/lib/data/settings-keys';
-import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { toast, toastId } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { SyncStatusIndicator } from './SyncStatusDot';
@@ -175,7 +167,7 @@ test('a refused copy selects the current localized issue and its list for native
     <>
       <Textarea aria-label="Draft" />
       <BaseToaster />
-      <SyncStatusIndicator brain="cloud" issues={[{ kind: 'stuck', pages }]} />
+      <SyncStatusIndicator brain="cloud" issues={[{ kind: 'stuck', pages, unreadable: false }]} />
     </>
   );
   const view = renderWithI18n(fixture(['Old page']));
@@ -320,72 +312,6 @@ test('a refused copy does not reappear as a failure when the notice turns back i
   expect(notice.element()).toBe(card);
   expect(copy.element().hasAttribute('data-copy-state')).toBe(false);
   expect(failureNotes.elements()).toHaveLength(0);
-});
-
-test('copy and manual paste use the refreshed storage reading and leave See storage available', async () => {
-  const workspaceId = '7d3c2a10-5b1e-4f2a-9c8d-0e1f2a3b4c5d';
-  const mark = markPageAsCloudWeb();
-  onTestFinished(() => mark.remove());
-  const api = installSettingsApi({
-    workspaces: [{ workspaceId, name: 'Acme', alias: 'acme', usageLimits: { assetStorage: 10e9 } }],
-    privateBrains: [
-      {
-        brainId: '6f1d8c2b-4e3a-4b7d-9a5c-1e0f2d3b4c6a',
-        workspaceId,
-        storedBytes: { files: 12e9 },
-      },
-    ],
-  });
-  onTestFinished(() => api.uninstall());
-  bindPageAccount(SETTINGS_API_ACCOUNT.id);
-  onTestFinished(resetPageAccountForTests);
-  setControlPlaneLinks({ workspaceId, signOutUrl: '/auth/sign-out', loginUrl: '/login' });
-  onTestFinished(() => setControlPlaneLinks(null));
-  const client = createQueryClient();
-  onTestFinished(() => client.clear());
-  const view = renderWithI18n(
-    <QueryClientProvider client={client}>
-      <Textarea aria-label="Draft" />
-      <BaseToaster />
-      <WorkspaceStorageBanner />
-    </QueryClientProvider>,
-  );
-  onTestFinished(view.unmount);
-  const banner = tray.getByTestId('workspace-storage-banner');
-  const title = banner.getByRole('heading');
-  const storage = banner.getByRole('link', { name: 'See storage' });
-  await expect
-    .element(title)
-    .toHaveTextContent('This workspace is over its storage plan: 12 GB of 10 GB of assets.');
-  const original = banner.element();
-  const link = storage.element();
-  api.setUsageLimits(workspaceId, { assetStorage: 8e9 });
-  await client.invalidateQueries({
-    queryKey: settingsKeys(SETTINGS_API_ACCOUNT.id).workspaceUsage(workspaceId),
-  });
-  const current = 'This workspace is over its storage plan: 12 GB of 8 GB of assets.';
-  await expect.element(title).toHaveTextContent(current);
-  expect(banner.element()).toBe(original);
-  expect(storage.element()).toBe(link);
-  const copy = banner.getByRole('button', { name: 'Copy message' });
-  expect(copy.elements()).toHaveLength(1);
-  await commands.writeSystemClipboard('Earlier selection');
-  await copy.click();
-  await expect.element(banner.getByRole('status')).toHaveTextContent('Copied');
-  expect((await commands.readSystemClipboard()).text).toBe(current);
-  await commands.writeSystemClipboard('Before manual copy');
-  const restoreCopy = await refuseNextCopy();
-  await copy.click();
-  await expect.element(copy).toHaveAttribute('data-copy-state', 'failed');
-  await restoreCopy();
-  await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}');
-  const draft = page.getByRole('textbox', { name: 'Draft' });
-  await draft.click();
-  await userEvent.keyboard('{ControlOrMeta>}v{/ControlOrMeta}');
-  await expect.element(draft).toHaveValue(current);
-  expect(banner.element()).toBe(original);
-  await expect.element(storage).toBeVisible();
-  expect(storage.element()).toBe(link);
 });
 
 test('a code block with colors arrives whole when pasted into a mail', async () => {

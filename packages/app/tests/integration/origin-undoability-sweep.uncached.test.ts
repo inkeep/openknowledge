@@ -66,7 +66,7 @@ const ORIGIN_UNDO_CONTRACT: Record<string, UndoRow> = {
     clearsSourceUndoOnModeReturn: true,
     why: 'Restores what was typed into a new page held for its create, from the copy this device kept, after a crash or reload, into the held page whose create is sent again. A copy of edits the person already made, so it is not a fresh Cmd+Z-undoable action. A restored Y.Text(source) edit can land while source mode is inactive and clear the source undo history on return.',
     contract:
-      'integration/new-page-typed-before-create.test.ts, App.new-file-survives-crash.browser.test.tsx, source-undo-mode-flip.test.ts',
+      'integration/new-page-typed-before-create.test.ts, App.window-tabs.browser.test.tsx, source-undo-mode-flip.test.ts',
   },
   MERMAID_DIAGRAM_EDIT_ORIGIN: {
     undo: 'client-editor-um',

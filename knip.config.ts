@@ -138,6 +138,7 @@ export default {
         'vite.renderer-transforms.ts',
         'tests/foundation/fixtures/dependency-reload/unlisted-dependency.js',
         'src/routes/**/*.tsx',
+        'src/build/rejection-loop-guard-script.js',
         'src/lib/shiki-bundle-shim.ts',
         'src/lib/shiki-wasm-shim.ts',
         'src/lib/pierre-theming-themes-shim.ts',
@@ -169,7 +170,9 @@ export default {
         'src/bash/read-scoped-overlay-fs.type-tests.ts',
       ],
       project: 'src/**',
-      ignoreDependencies: ['@types/shell-quote'],
+      ignoreDependencies: [
+        '@types/shell-quote',
+      ],
     },
     'packages/daemon': {
       entry: ['src/**/*.test.ts', 'src/crash-daemon-entry.ts'],

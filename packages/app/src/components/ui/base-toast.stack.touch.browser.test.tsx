@@ -4,6 +4,7 @@ import { assert, expect, test, vi } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { HeaderBanner } from '@/components/HeaderBanner';
 import { type ToastId, toast } from '@/lib/toast';
+import { preferMotion } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Button } from './base-button';
 import { BaseToaster } from './base-toast';
@@ -26,94 +27,85 @@ async function settle(region: Element) {
   await new Promise(requestAnimationFrame);
 }
 
-test.for(['no-preference', 'reduce'] as const)(
-  'only the edges of notices older than the third show at rest with motion preference %s',
-  async (motion, { onTestFinished }) => {
-    onTestFinished(async () => {
-      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
-    });
-    await cdp().send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: motion }],
-    });
-    expect(matchMedia(`(prefers-reduced-motion: ${motion})`).matches).toBe(true);
-    await commands.parkPointerOutsideViewport();
-    await act(async () => renderWithI18n(<BaseToaster />));
-    await document.fonts.ready;
-    const region = tray.element();
-    const motionEvents: string[] = [];
-    const record = (e: Event) => motionEvents.push(e.type);
-    region.addEventListener('transitionrun', record);
-    region.addEventListener('animationstart', record);
-    const arrivals: ToastId[] = [];
-    const cards: Element[] = [];
-    const checkStack = () => {
-      expect(tray.element().matches(':hover, :focus-within')).toBe(false);
-      for (const [index, card] of cards.entries()) {
-        const body = card.querySelector('p');
-        assert(body);
-        const box = card.getBoundingClientRect();
-        const text = new Range();
-        text.selectNodeContents(body);
-        const lines = Array.from(text.getClientRects());
-        expect(lines.length).toBeGreaterThan(0);
-        for (const line of lines) {
-          expect(
-            body.contains(
-              document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2),
-            ),
-          ).toBe(index < 3);
-        }
-        if (index > 0) {
-          const newer = cards[index - 1].getBoundingClientRect();
-          if (index < 3) expect(newer.top - box.bottom).toBeCloseTo(14, 0);
-          else {
-            expect(box.top).toBeLessThan(newer.top);
-            expect(box.bottom).toBeGreaterThan(newer.top);
-          }
+test('only the edges of notices older than the third show at rest, and nothing moves for someone who asked for less motion', async () => {
+  await preferMotion('no-preference');
+  await commands.parkPointerOutsideViewport();
+  await act(async () => renderWithI18n(<BaseToaster />));
+  await document.fonts.ready;
+  const region = tray.element();
+  const motionEvents: string[] = [];
+  const record = (e: Event) => motionEvents.push(e.type);
+  region.addEventListener('transitionrun', record);
+  region.addEventListener('animationstart', record);
+  const arrivals: ToastId[] = [];
+  const cards: Element[] = [];
+  const checkStack = () => {
+    expect(tray.element().matches(':hover, :focus-within')).toBe(false);
+    for (const [index, card] of cards.entries()) {
+      const body = card.querySelector('p');
+      assert(body);
+      const box = card.getBoundingClientRect();
+      const text = new Range();
+      text.selectNodeContents(body);
+      const lines = Array.from(text.getClientRects());
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        expect(
+          body.contains(
+            document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2),
+          ),
+        ).toBe(index < 3);
+      }
+      if (index > 0) {
+        const newer = cards[index - 1].getBoundingClientRect();
+        if (index < 3) expect(newer.top - box.bottom).toBeCloseTo(14, 0);
+        else {
+          expect(box.top).toBeLessThan(newer.top);
+          expect(box.bottom).toBeGreaterThan(newer.top);
         }
       }
-    };
-    for (const [index, title] of [
-      'Field notes',
-      'Survey',
-      'Sketch',
-      'Photos',
-      'Review',
-    ].entries()) {
-      const id = await act(async () =>
-        toast.show({
-          title,
-          description: <p>{'Notes from the survey. '.repeat(index + 1)}</p>,
-          lifetime: { kind: 'until-closed' },
-        }),
-      );
-      arrivals.push(id);
-      cards.unshift(tray.getByRole('dialog', { name: title }).element());
-      await settle(region);
-      checkStack();
     }
-    const close = tray
-      .getByRole('dialog', { name: 'Review' })
-      .getByRole('button', { name: 'Close toast' });
-    await close.hover();
-    await settle(region);
-    const oldestBody = cards.at(-1)?.querySelector('p');
-    assert(oldestBody);
-    expect(hitCenter(oldestBody)).toBe(true);
-    await commands.parkPointerOutsideViewport();
+  };
+  for (const [index, title] of ['Field notes', 'Survey', 'Sketch', 'Photos', 'Review'].entries()) {
+    const id = await act(async () =>
+      toast.show({
+        title,
+        description: <p>{'Notes from the survey. '.repeat(index + 1)}</p>,
+        lifetime: { kind: 'until-closed' },
+      }),
+    );
+    arrivals.push(id);
+    cards.unshift(tray.getByRole('dialog', { name: title }).element());
     await settle(region);
     checkStack();
-    for (const id of arrivals.slice(-2).reverse()) {
-      act(() => toast.clear(id));
-      const removed = cards.shift();
-      assert(removed);
-      await expect.poll(() => removed.isConnected).toBe(false);
+    if (index === 0) {
+      expect(motionEvents).not.toEqual([]);
+      await preferMotion('reduce');
       await settle(region);
-      checkStack();
+      motionEvents.length = 0;
     }
-    expect(motionEvents.length > 0).toBe(motion === 'no-preference');
-  },
-);
+  }
+  const close = tray
+    .getByRole('dialog', { name: 'Review' })
+    .getByRole('button', { name: 'Close toast' });
+  await close.hover();
+  await settle(region);
+  const oldestBody = cards.at(-1)?.querySelector('p');
+  assert(oldestBody);
+  expect(hitCenter(oldestBody)).toBe(true);
+  await commands.parkPointerOutsideViewport();
+  await settle(region);
+  checkStack();
+  for (const id of arrivals.slice(-2).reverse()) {
+    act(() => toast.clear(id));
+    const removed = cards.shift();
+    assert(removed);
+    await expect.poll(() => removed.isConnected).toBe(false);
+    await settle(region);
+    checkStack();
+  }
+  expect(motionEvents).toEqual([]);
+});
 
 const newer = ['Map saved', 'Notes synced', 'Changes uploaded', 'Review ready'];
 

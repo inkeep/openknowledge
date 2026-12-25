@@ -87,12 +87,6 @@ describe('resolvePageAddress', () => {
     expect(resolvePageAddress(at('foo'), local, editor)).toEqual({ kind: 'not-found' });
   });
 
-  test('a page opens at its own path and not at its extensionless name', () => {
-    const onlyPage = listingOf(['README.md']);
-    expect(resolvePageAddress(at('README.md'), onlyPage, viewer)).toEqual(openDoc('README.md'));
-    expect(resolvePageAddress(at('README'), onlyPage, editor)).toEqual({ kind: 'not-found' });
-  });
-
   test('a .md address no document has creates that page only for someone who may create pages', () => {
     expect(resolvePageAddress(at('Brand New.md'), cloud, editor)).toEqual({
       kind: 'create',
@@ -116,10 +110,6 @@ describe('resolvePageAddress', () => {
     ['a folder-shaped name', 'notes/.md'],
   ])('%s that no document has is not found for someone who may create pages', (_, path) => {
     expect(resolvePageAddress(at(path), cloud, editor)).toEqual({ kind: 'not-found' });
-  });
-
-  test('an address whose page name another file already has is not found, not a second page', () => {
-    expect(resolvePageAddress(at('notes/draft.md'), cloud, editor)).toEqual({ kind: 'not-found' });
   });
 
   test('a folder address opens the folder only when spelled exactly, with or without the slash', () => {

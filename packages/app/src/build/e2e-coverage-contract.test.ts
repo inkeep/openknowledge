@@ -61,7 +61,7 @@ describe('which files are recorded', () => {
       `${APP_DIR}/node_modules/.vite/deps/react.js`,
       `${OK_ROOT}/packages/server/dist/index.mjs`,
       `${APP_DIR}/tests/stress/_helpers/fixtures.ts`,
-      `${APP_DIR}/src/build/app-version.test.ts`,
+      `${APP_DIR}/src/build/app-version.uncached.test.ts`,
       `${OK_ROOT}/test-support/vitest.base.ts`,
       '/tmp/ok-vite-cache/deps/yjs.js',
       OK_ROOT,

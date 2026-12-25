@@ -1,8 +1,17 @@
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import {
   closeServerLog,
   createViteStartupRequest,
@@ -66,7 +75,7 @@ function lostOwnerLaunch() {
 }
 
 describe('a worker server lifetime whose owner is lost, with no caller listening for errors', () => {
-  test('the bounded lifetime history retains ordered owner and command events', async () => {
+  test('an orderly stop and release keep a bounded, ordered history and log no owner loss', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-lifetime-history-')));
     scratchDirs.push(root);
     const sandbox = {
@@ -80,6 +89,8 @@ describe('a worker server lifetime whose owner is lost, with no caller listening
     mkdirSync(viteCacheDir);
     const request = createViteStartupRequest('127.0.0.1');
     const serverLog = openServerLog('lifetime-history');
+    const serverOutput = openSync(serverLog.path, 'r');
+    onTestFinished(() => closeSync(serverOutput));
     const proc = acquireWorkerServer(
       request,
       {},
@@ -91,7 +102,7 @@ describe('a worker server lifetime whose owner is lost, with no caller listening
         launch: {
           mode: 'production',
           command: process.execPath,
-          args: ['-e', 'process.exit(0)'],
+          args: ['-e', 'console.log("server output")'],
         },
       },
       REAP_MS,
@@ -137,6 +148,9 @@ describe('a worker server lifetime whose owner is lost, with no caller listening
       expect(events.indexOf('owner-control:release')).toBeLessThan(
         events.indexOf('message:released'),
       );
+      const output = readFileSync(serverOutput, 'utf8');
+      expect(output).toContain('server output');
+      expect(output).not.toContain('[worker-server-lifetime] owner-loss ');
     } finally {
       if (!released) {
         await stopWorkerServer(proc, REAP_MS).catch(() => undefined);
@@ -145,21 +159,8 @@ describe('a worker server lifetime whose owner is lost, with no caller listening
     }
   });
 
-  test('the loss reaches the release that follows, and never surfaces as an unhandled error', async () => {
+  test('the loss reaches the release and the stop that follow, never surfaces as an unhandled error, and leaves nothing behind', async () => {
     const { proc, cleanup, tmp } = lostOwnerLaunch();
-
-    const release = await completeWorkerServerRelease(proc, cleanup).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-
-    expect(release).toBeInstanceOf(Error);
-    expect((release as Error).message).toBe(RELEASE_LOSS);
-    expect(readdirSync(tmp)).toEqual([]);
-  });
-
-  test('a stop after the loss reports the same loss instead of waiting out its bound', async () => {
-    const { proc, cleanup } = lostOwnerLaunch();
     const release = await completeWorkerServerRelease(proc, cleanup).then(
       () => undefined,
       (error: unknown) => error,
@@ -170,8 +171,8 @@ describe('a worker server lifetime whose owner is lost, with no caller listening
       (error: unknown) => error,
     );
 
-    expect((release as Error).message).toBe(RELEASE_LOSS);
-    expect(stop).toBeInstanceOf(Error);
-    expect((stop as Error).message).toBe(LIFETIME_LOSS);
+    expect(release).toEqual(new Error(RELEASE_LOSS));
+    expect(stop).toEqual(new Error(LIFETIME_LOSS));
+    expect(readdirSync(tmp)).toEqual([]);
   });
 });

@@ -17,7 +17,7 @@ import type { UpdateCheckAnswer } from '@/lib/update-activity';
 import { checkForUpdates, updateCheckAnswered, updateCheckAnswerOwed } from '@/lib/update-check';
 import type { UpdateBlobMood } from './UpdateBlob';
 
-export function installFailedBody(version: string): MessageDescriptor {
+function installFailedBody(version: string): MessageDescriptor {
   return msg`Couldn't install version ${version}`;
 }
 
@@ -41,7 +41,7 @@ export function toastABody(version: string): MessageDescriptor {
   return msg`Version ${version} is ready`;
 }
 
-export function toastBBody(version: string): MessageDescriptor {
+function toastBBody(version: string): MessageDescriptor {
   return msg`Updated to version ${version}`;
 }
 
@@ -87,7 +87,7 @@ export const relaunchingBody = msg`Relaunching to update…`;
 
 export const relaunchingDescription = msg`This can take a minute or two.`;
 
-export function toastEBody(currentBuild: string): MessageDescriptor {
+function toastEBody(currentBuild: string): MessageDescriptor {
   return msg`Your settings and recent brains were saved by a newer build than this one (v${currentBuild}). Reset to defaults to continue.`;
 }
 

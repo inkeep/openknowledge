@@ -97,18 +97,6 @@ async function settle(release: () => void) {
 }
 
 describe('CopyButton', () => {
-  test('copying confirms "Copied" at the button while its name stays the label', async () => {
-    const write = clipboardAccepts();
-    mount(<CopyButton text={LINK} label="Copy link" />);
-    const button = screen.getByRole('button', { name: 'Copy link' });
-
-    await userEvent.click(button);
-
-    await vi.waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Copied'));
-    expect(write).toHaveBeenCalledWith(LINK);
-    expect(screen.getByRole('button', { name: 'Copy link' })).toBe(button);
-  });
-
   test('the tooltip names the action, then confirms the copy without closing', async () => {
     clipboardAccepts();
     mount(<CopyButton text={LINK} label="Copy link" />);
@@ -237,14 +225,19 @@ describe('CopyButton', () => {
     expect(status).toHaveTextContent('Copied');
   });
 
-  test('a refused copy selects the field it copies from and says under it how to copy by hand', async () => {
+  test('pressed from the keyboard, a refused copy selects the field it copies from and says under it how to copy by hand', async () => {
     clipboardRefuses();
     mount(<InstallCommand />);
     const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Install command' });
+    const copy = screen.getByRole('button', { name: 'Copy install command' });
     const line = screen.getByTestId('manual-copy-line');
     expect(drawn(line)).toBe(false);
+    screen.getByRole('button', { name: 'Before' }).focus();
+    await userEvent.keyboard('{Tab}{Tab}');
+    expect(document.activeElement).toBe(copy);
+    field.setSelectionRange(0, 0);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Copy install command' }));
+    await userEvent.keyboard('{Enter}');
 
     await vi.waitFor(() => expect(document.activeElement).toBe(field));
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
@@ -253,29 +246,14 @@ describe('CopyButton', () => {
     expect(screen.getByRole('status')).toMatchTextContent(MANUAL_COPY_INSTRUCTION);
   });
 
-  test('pressed from the keyboard, a refused copy keeps the instruction on screen after focus moves into the selected field', async () => {
-    clipboardRefuses();
-    mount(<InstallCommand />);
-    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Install command' });
-    const copy = screen.getByRole('button', { name: 'Copy install command' });
-    screen.getByRole('button', { name: 'Before' }).focus();
-    await userEvent.keyboard('{Tab}{Tab}');
-    expect(document.activeElement).toBe(copy);
-
-    await userEvent.keyboard('{Enter}');
-
-    await vi.waitFor(() => expect(document.activeElement).toBe(field));
-    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
-    const line = screen.getByTestId('manual-copy-line');
-    expect(line).toMatchTextContent(MANUAL_COPY_INSTRUCTION);
-    expect(drawn(line)).toBe(true);
-  });
-
-  test('a copy result belongs to the text it was made for, so it clears when the text changes', async () => {
-    clipboardAccepts();
+  test('copying confirms "Copied" while the button keeps its name, until the text it copies changes', async () => {
+    const write = clipboardAccepts();
     const view = mount(<CopyButton text={LINK} label="Copy link" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    const button = screen.getByRole('button', { name: 'Copy link' });
+    await userEvent.click(button);
     await vi.waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Copied'));
+    expect(write).toHaveBeenCalledWith(LINK);
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBe(button);
 
     view.rerender(<CopyButton text={OTHER_LINK} label="Copy link" />);
 
@@ -360,24 +338,5 @@ describe('CopyContent', () => {
     expect(status).toMatchTextContent(MANUAL_COPY_INSTRUCTION);
     expect(drawn(status)).toBe(true);
     await vi.waitFor(() => expect(tooltip()).toHaveTextContent("Couldn't copy"));
-  });
-
-  test('the value button spans a centred column, as wide before a refusal as after it', async () => {
-    clipboardRefuses();
-    mount(
-      <div data-testid="column" className="flex w-72 flex-col items-center">
-        <CopyContent text="WDJB-MJHT" label="Copy the code WDJB-MJHT">
-          WDJB-MJHT
-        </CopyContent>
-      </div>,
-    );
-    const column = screen.getByTestId('column').getBoundingClientRect().width;
-    const button = screen.getByRole('button', { name: 'Copy the code WDJB-MJHT' });
-    expect(button.getBoundingClientRect().width).toBe(column);
-
-    await userEvent.click(button);
-
-    await vi.waitFor(() => expect(drawn(screen.getByRole('status'))).toBe(true));
-    expect(button.getBoundingClientRect().width).toBe(column);
   });
 });

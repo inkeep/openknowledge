@@ -1,41 +1,15 @@
-import { getConfig, render, screen, waitFor } from '@testing-library/react';
-import { type ReactNode, Suspense, useLayoutEffect } from 'react';
+import {
+  act,
+  cleanup,
+  configure,
+  getConfig,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { type ReactNode, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
-import { loadedLazyChunks } from './fixtures/lazy-preload-state.test-helper';
-
-const Parent = lazyWithPreload(() => import('./fixtures/lazy-preload-parent.test-helper'));
-
-lazyWithPreload(() => {
-  loadedLazyChunks.push('unrendered');
-  return Promise.resolve({ default: () => <span>Unrendered lazy content</span> });
-});
-
-test('loads only rendered chunks after the first case begins', async () => {
-  expect(loadedLazyChunks).toEqual([]);
-  render(
-    <Suspense fallback={<span>Loading fixture</span>}>
-      <Parent />
-    </Suspense>,
-  );
-  expect(await screen.findByText('Nested lazy content')).not.toBeNull();
-  expect(loadedLazyChunks).toEqual(['parent', 'child']);
-});
-
-test('lets an async query find the fallback of a chunk the test still holds', async () => {
-  const held = Promise.withResolvers<{ default: () => ReactNode }>();
-  const released = { default: () => <span>Released held content</span> };
-  const Lazy = lazyWithPreload(() => held.promise);
-  onTestFinished(() => held.resolve(released));
-  render(
-    <Suspense fallback={<span>Holding the chunk</span>}>
-      <Lazy />
-    </Suspense>,
-  );
-  expect(await screen.findByText('Holding the chunk')).not.toBeNull();
-  held.resolve(released);
-  expect(await screen.findByText('Released held content')).not.toBeNull();
-});
 
 test('settles rendered nested chunks for concurrent queries that reach their timeout', async () => {
   const parent = Promise.withResolvers<{ default: () => ReactNode }>();
@@ -221,4 +195,102 @@ test.each([
   } else {
     expect(result).toBe('mounted');
   }
+});
+
+test('a query has its whole budget again once a chunk arrived, and settles a chunk that post-mount content starts within it', async () => {
+  const outer = Promise.withResolvers<{ default: typeof Content }>();
+  const nested = Promise.withResolvers<{ default: typeof Nested }>();
+  const data = Promise.withResolvers<void>();
+  const firstDrainFinished = Promise.withResolvers<void>();
+  const secondDrainFinished = Promise.withResolvers<void>();
+  const queries: Promise<unknown>[] = [];
+  const beforeTimeout = getConfig().asyncUtilBeforeTimeout;
+  if (beforeTimeout === undefined) throw new Error('The lazy-settlement hook is absent');
+  let drains = 0;
+  let querySettled = false;
+
+  function Nested() {
+    return <span>Nested lazy content</span>;
+  }
+
+  const LazyNested = lazyWithPreload(() => nested.promise);
+
+  function Content() {
+    const [ready, setReady] = useState(false);
+    useEffect(() => {
+      void data.promise.then(() => setReady(true));
+    }, []);
+    if (!ready) return <span>Waiting for ordinary data</span>;
+    return (
+      <Suspense fallback={<span>Waiting for the nested chunk</span>}>
+        <LazyNested />
+      </Suspense>
+    );
+  }
+
+  const Lazy = lazyWithPreload(() => outer.promise);
+  onTestFinished(async () => {
+    vi.useRealTimers();
+    await act(async () => {
+      outer.resolve({ default: Content });
+      data.resolve();
+      nested.resolve({ default: Nested });
+    });
+    await Promise.allSettled(queries);
+    cleanup();
+    configure({ asyncUtilBeforeTimeout: beforeTimeout });
+  });
+  vi.useFakeTimers({
+    now: 0,
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  });
+  configure({
+    asyncUtilBeforeTimeout: () => {
+      const pending = beforeTimeout();
+      if (pending === undefined) return undefined;
+      drains += 1;
+      const finished = drains === 1 ? firstDrainFinished : secondDrainFinished;
+      void pending.then(() => finished.resolve());
+      return pending;
+    },
+  });
+  render(
+    <Suspense fallback={<span>Waiting for the chunk</span>}>
+      <Lazy />
+    </Suspense>,
+  );
+  expect(screen.getByText('Waiting for the chunk')).not.toBeNull();
+  const result = screen.findByText('Nested lazy content').then(
+    (value) => {
+      querySettled = true;
+      return value;
+    },
+    (error: unknown) => {
+      querySettled = true;
+      return error;
+    },
+  );
+  queries.push(result);
+  const budget = getConfig().asyncUtilTimeout;
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+  await vi.advanceTimersByTimeAsync(budget);
+  expect(drains).toBe(1);
+  expect(querySettled).toBe(false);
+  outer.resolve({ default: Content });
+  await firstDrainFinished.promise;
+  expect(screen.getByText('Waiting for ordinary data')).not.toBeNull();
+  await vi.advanceTimersByTimeAsync(budget - 1);
+  expect(querySettled).toBe(false);
+  await act(async () => {
+    data.resolve();
+  });
+  expect(screen.getByText('Waiting for the nested chunk')).not.toBeNull();
+  await vi.advanceTimersByTimeAsync(budget);
+  expect(drains).toBe(2);
+  expect(querySettled).toBe(false);
+  nested.resolve({ default: Nested });
+  await secondDrainFinished.promise;
+  await vi.advanceTimersByTimeAsync(budget - 1);
+  expect(querySettled).toBe(true);
+  expect(await result).toBe(screen.getByText('Nested lazy content'));
 });

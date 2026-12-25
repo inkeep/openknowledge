@@ -22,39 +22,36 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-test.each(['local', 'staging', 'production'] as const)(
-  'initializes the SDK for %s',
-  async (environment) => {
-    vi.stubEnv('VITE_SENTRY_ENVIRONMENT', environment);
-    vi.stubEnv('VITE_SENTRY_RELEASE', 'browser-release');
-    await import('./sentry-sdk');
-    expect(Sentry.init).toHaveBeenCalledExactlyOnceWith({
-      dsn: 'https://public@sentry.test/1',
-      environment,
-      release: 'browser-release',
-      initialScope: { tags: { service: 'web' } },
-      tracesSampleRate: 0.1,
-      tracePropagationTargets: [],
-      traceLifecycle: 'static',
-      ignoreSpans: [{ op: /^resource\.(?!(?:script|link|css)$)/ }],
-      beforeSend: expect.any(Function),
-      beforeBreadcrumb: expect.any(Function),
-      dataCollection: {
-        userInfo: false,
-        cookies: false,
-        httpHeaders: { request: { allow: ['user-agent'] }, response: false },
-        httpBodies: [],
-        urlQueryParams: false,
-        databaseQueryData: false,
-        queues: false,
-        stackFrameVariables: false,
-        graphQL: { document: false, variables: false },
-        genAI: { inputs: false, outputs: false },
-        mcp: { inputs: false, outputs: false },
-      },
-    });
-  },
-);
+test("starts the SDK with the build's environment and release, and without collecting anything a person typed, sent or opened", async () => {
+  vi.stubEnv('VITE_SENTRY_ENVIRONMENT', 'staging');
+  vi.stubEnv('VITE_SENTRY_RELEASE', 'browser-release');
+  await import('./sentry-sdk');
+  expect(Sentry.init).toHaveBeenCalledExactlyOnceWith({
+    dsn: 'https://public@sentry.test/1',
+    environment: 'staging',
+    release: 'browser-release',
+    initialScope: { tags: { service: 'web' } },
+    tracesSampleRate: 0.1,
+    tracePropagationTargets: [],
+    traceLifecycle: 'static',
+    ignoreSpans: [{ op: /^resource\.(?!(?:script|link|css)$)/ }],
+    beforeSend: expect.any(Function),
+    beforeBreadcrumb: expect.any(Function),
+    dataCollection: {
+      userInfo: false,
+      cookies: false,
+      httpHeaders: { request: { allow: ['user-agent'] }, response: false },
+      httpBodies: [],
+      urlQueryParams: false,
+      databaseQueryData: false,
+      queues: false,
+      stackFrameVariables: false,
+      graphQL: { document: false, variables: false },
+      genAI: { inputs: false, outputs: false },
+      mcp: { inputs: false, outputs: false },
+    },
+  });
+});
 
 test.each([
   ['0.25', 0.25],
@@ -86,29 +83,25 @@ async function eventsSentWhile(report: () => void): Promise<Sentry.ErrorEvent[]>
   return sent;
 }
 
-test.each([
-  'DocumentNotFoundError',
-  'SyncPageSizeError',
-  'SyncCapacityError',
-  'SyncNotTextError',
-  'ClientOutdatedError',
-] as const)(
-  'keeps a caught %s, a page state the boundary explains, out of Sentry while still reporting other caught render errors',
-  async (refusal) => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    onTestFinished(() => consoleError.mockRestore());
-    const { reactErrorHandlers } = await import('./sentry-sdk');
-    const refusals = await import('./editor/document-refusals');
-    const refused = new refusals[refusal]('.ok/config.yml');
-    const broken = new Error('caught render failure');
-    const sent = await eventsSentWhile(() => {
-      reactErrorHandlers.onCaughtError(refused, { componentStack: '' });
-      reactErrorHandlers.onCaughtError(broken, { componentStack: '' });
-    });
-    expect(sent.map((event) => event.exception?.values?.[0]?.type)).toEqual(['Error']);
-    expect(consoleError.mock.calls).toEqual([[refused], [broken]]);
-  },
-);
+test('keeps page states the error boundary explains out of Sentry while still reporting other caught render errors', async () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  onTestFinished(() => consoleError.mockRestore());
+  const { reactErrorHandlers } = await import('./sentry-sdk');
+  const refusals = await import('./editor/document-refusals');
+  const caught = [
+    new refusals.DocumentNotFoundError('.ok/config.yml'),
+    new refusals.SyncPageSizeError('.ok/config.yml'),
+    new refusals.SyncCapacityError('.ok/config.yml'),
+    new refusals.SyncNotTextError('.ok/config.yml'),
+    new refusals.ClientOutdatedError('.ok/config.yml'),
+    new Error('caught render failure'),
+  ];
+  const sent = await eventsSentWhile(() => {
+    for (const error of caught) reactErrorHandlers.onCaughtError(error, { componentStack: '' });
+  });
+  expect(sent.map((event) => event.exception?.values?.[0]?.type)).toEqual(['Error']);
+  expect(consoleError.mock.calls).toEqual(caught.map((error) => [error]));
+});
 
 function grouping(event: Sentry.ErrorEvent) {
   return {

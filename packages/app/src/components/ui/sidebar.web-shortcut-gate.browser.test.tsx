@@ -32,7 +32,7 @@ describe('FileSidebarProvider web-mode ⌥⌘S shortcut — Electron gate', () =
     await page.viewport(1400, 800);
   });
 
-  test('web host (no window.okDesktop): ⌥⌘S toggles the sidebar', async () => {
+  test('in a browser, both ⌥⌘S and Ctrl+Alt+S toggle the sidebar', async () => {
     render(
       <FileSidebarProvider>
         <StateProbe />
@@ -41,8 +41,10 @@ describe('FileSidebarProvider web-mode ⌥⌘S shortcut — Electron gate', () =
     expect(screen.getByTestId('sidebar-state').textContent).toBe('expanded');
 
     await pressSidebarShortcut();
-
     await expect.element(page.getByTestId('sidebar-state')).toHaveTextContent('collapsed');
+
+    await userEvent.keyboard('{Control>}{Alt>}s{/Alt}{/Control}');
+    await expect.element(page.getByTestId('sidebar-state')).toHaveTextContent('expanded');
   });
 
   test('Electron host (window.okDesktop set): ⌥⌘S does NOT toggle (native menu owns it)', async () => {
@@ -79,18 +81,5 @@ describe('FileSidebarProvider web-mode ⌥⌘S shortcut — Electron gate', () =
     await pressSidebarShortcut();
 
     expect(screen.getByTestId('sidebar-state').textContent).toBe('expanded');
-  });
-
-  test('web host (Win/Linux modifier): Ctrl+Alt+S also toggles the sidebar', async () => {
-    render(
-      <FileSidebarProvider>
-        <StateProbe />
-      </FileSidebarProvider>,
-    );
-    expect(screen.getByTestId('sidebar-state').textContent).toBe('expanded');
-
-    await userEvent.keyboard('{Control>}{Alt>}s{/Alt}{/Control}');
-
-    await expect.element(page.getByTestId('sidebar-state')).toHaveTextContent('collapsed');
   });
 });

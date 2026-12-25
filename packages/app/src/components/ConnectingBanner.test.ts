@@ -1,112 +1,44 @@
-import { describe, expect, test } from 'vitest';
-import {
-  cloudConnectingCopy,
-  computeBannerMode,
-  describeError,
-  isNoCollabServerError,
-} from './ConnectingBanner';
+import { expect, test } from 'vitest';
+import type { CollabUrlError } from '@/lib/use-collab-url';
+import { cloudConnectingCopy, computeBannerMode, describeError } from './ConnectingBanner';
 
-describe('computeBannerMode', () => {
-  test('hidden during grace window on fresh mount (prevents flash)', () => {
-    expect(computeBannerMode(null, false, false)).toBe('hidden');
-  });
+const URL = 'ws://localhost:5173/collab';
 
-  test('hidden after resolution regardless of grace state', () => {
-    expect(computeBannerMode('ws://localhost:5173/collab', false, false)).toBe('hidden');
-    expect(computeBannerMode('ws://localhost:5173/collab', false, true)).toBe('hidden');
-  });
-
-  test('retrying once grace elapses and URL still null', () => {
-    expect(computeBannerMode(null, false, true)).toBe('retrying');
-  });
-
-  test('terminal overrides grace — shown immediately after 30s timeout', () => {
-    expect(computeBannerMode(null, true, false)).toBe('terminal');
-  });
-
-  test('terminal overrides a resolved URL (defensive — should not occur in practice)', () => {
-    expect(computeBannerMode('ws://localhost:5173/collab', true, true)).toBe('terminal');
-  });
-
-  test('full state matrix', () => {
-    const cases: Array<{ url: string | null; term: boolean; grace: boolean; want: string }> = [
-      { url: null, term: false, grace: false, want: 'hidden' },
-      { url: null, term: false, grace: true, want: 'retrying' },
-      { url: null, term: true, grace: false, want: 'terminal' },
-      { url: null, term: true, grace: true, want: 'terminal' },
-      { url: 'ws://x/collab', term: false, grace: false, want: 'hidden' },
-      { url: 'ws://x/collab', term: false, grace: true, want: 'hidden' },
-      { url: 'ws://x/collab', term: true, grace: false, want: 'terminal' },
-      { url: 'ws://x/collab', term: true, grace: true, want: 'terminal' },
-    ];
-    for (const c of cases) {
-      expect(computeBannerMode(c.url, c.term, c.grace)).toBe(
-        c.want as 'hidden' | 'retrying' | 'terminal',
-      );
-    }
-  });
+test.each([
+  {
+    when: 'a page that just opened',
+    url: null,
+    gaveUp: false,
+    graceElapsed: false,
+    mode: 'hidden',
+  },
+  {
+    when: 'a page still unanswered',
+    url: null,
+    gaveUp: false,
+    graceElapsed: true,
+    mode: 'retrying',
+  },
+  { when: 'an answered page', url: URL, gaveUp: false, graceElapsed: true, mode: 'hidden' },
+  { when: 'a page that gave up', url: null, gaveUp: true, graceElapsed: false, mode: 'terminal' },
+])('$when shows the $mode banner', ({ url, gaveUp, graceElapsed, mode }) => {
+  expect(computeBannerMode(url, gaveUp, graceElapsed)).toBe(mode);
 });
 
-describe('describeError', () => {
-  test('null → "no response"', () => {
-    expect(describeError(null)).toBe('no response');
-  });
-
-  test('null-collab kind names server.lock as the culprit', () => {
-    expect(describeError({ kind: 'null-collab' })).toBe(
-      'the server responded but server.lock has no port yet',
-    );
-  });
-
-  test('network error describes the connection failure without assuming a CLI session', () => {
-    expect(describeError({ kind: 'error', code: 'network' })).toBe('network error');
-  });
-
-  test('invalid-body error describes the malformed response', () => {
-    expect(describeError({ kind: 'error', code: 'invalid-body' })).toBe(
-      'The server returned invalid connection information',
-    );
-  });
-
-  test('HTTP status code renders the numeric code verbatim', () => {
-    expect(describeError({ kind: 'error', code: 404 })).toBe('The server returned HTTP 404');
-    expect(describeError({ kind: 'error', code: 500 })).toBe('The server returned HTTP 500');
-  });
+test.each<[CollabUrlError, string]>([
+  [{ kind: 'error', code: 'network' }, 'network error'],
+  [{ kind: 'error', code: 'invalid-body' }, 'The server returned invalid connection information'],
+  [{ kind: 'error', code: 404 }, 'The server returned HTTP 404'],
+])('a local server that failed with %j is described as: %s', (error, description) => {
+  expect(describeError(error)).toBe(description);
 });
 
-describe('isNoCollabServerError (D4 — worktree-no-collab-server message branch)', () => {
-  test('null-collab → true (UI up, no server.lock — the worktree case)', () => {
-    expect(isNoCollabServerError({ kind: 'null-collab' })).toBe(true);
-  });
-
-  test('transport/HTTP/network errors → false (keep the generic diagnostic)', () => {
-    expect(isNoCollabServerError(null)).toBe(false);
-    expect(isNoCollabServerError({ kind: 'error', code: 'network' })).toBe(false);
-    expect(isNoCollabServerError({ kind: 'error', code: 'invalid-body' })).toBe(false);
-    expect(isNoCollabServerError({ kind: 'error', code: 503 })).toBe(false);
-  });
-});
-
-describe('cloudConnectingCopy', () => {
-  test('first attempt reads as connecting to the cloud', () => {
-    expect(cloudConnectingCopy(null)).toBe('Connecting to the cloud…');
-  });
-
-  test('a failed attempt says the cloud is unreachable and retrying, with no local-server advice', () => {
-    for (const err of [
-      { kind: 'error', code: 'network' },
-      { kind: 'error', code: 403 },
-      { kind: 'error', code: 503 },
-    ] as const) {
-      const copy = cloudConnectingCopy(err);
-      expect(copy).toBe("Can't reach the cloud. Retrying automatically.");
-      expect(copy).not.toMatch(/(openknowledge|ok) start|collab server|restart/i);
-    }
-  });
-
-  test('a rejected sign-in says the brain is signed out rather than unreachable', () => {
-    expect(cloudConnectingCopy({ kind: 'error', code: 401 })).toBe(
-      "You're signed out of this brain. Sign in again to reconnect.",
-    );
-  });
+test.each<[CollabUrlError | null, string]>([
+  [null, 'Connecting to the cloud…'],
+  [{ kind: 'error', code: 'network' }, "Can't reach the cloud. Retrying automatically."],
+  [{ kind: 'error', code: 503 }, "Can't reach the cloud. Retrying automatically."],
+  [{ kind: 'error', code: 401 }, "You're signed out of this brain. Sign in again to reconnect."],
+  [{ kind: 'error', code: 403 }, "Can't reach the cloud. Retrying automatically."],
+])('a cloud window whose last answer was %j says: %s', (error, copy) => {
+  expect(cloudConnectingCopy(error)).toBe(copy);
 });

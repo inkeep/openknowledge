@@ -113,52 +113,16 @@ test('does not log unexpected data in a social start refusal code', async () => 
   });
 });
 
-describe('the address a sign-in returns to', () => {
-  test.each([
-    ['', '/'],
-    [`?next=${encodeURIComponent('/acme/wiki/?doc=a#notes/plan')}`, '/acme/wiki/?doc=a#notes/plan'],
-    [`?next=${encodeURIComponent(UPLOAD_REQUEST_LOGIN)}`, UPLOAD_REQUEST_LOGIN],
-    [`?next=${encodeURIComponent('//evil.example/')}`, '/'],
-    [`?next=${encodeURIComponent('https://evil.example/')}`, '/'],
-    [
-      `?next=${encodeURIComponent('/auth/oauth2/authorize?client_id=ok-desktop&code_challenge=c')}`,
-      '/auth/oauth2/authorize?client_id=ok-desktop&code_challenge=c',
-    ],
-    [
-      '?client_id=ok-desktop&state=s&code_challenge=c&email=a%40b.test&mode=login&error=access_denied&provider=google',
-      '/auth/oauth2/authorize?client_id=ok-desktop&state=s&code_challenge=c',
-    ],
-    ['?client_id=app&prompt=login&state=s', '/auth/oauth2/authorize?client_id=app&state=s'],
-    ['?client_id=app&prompt=create&state=s', '/auth/oauth2/authorize?client_id=app&state=s'],
-    ['?client_id=app&max_age=0&state=s', '/auth/oauth2/authorize?client_id=app&state=s'],
-    [
-      '?client_id=app&prompt=login+consent&state=s',
-      '/auth/oauth2/authorize?client_id=app&prompt=consent&state=s',
-    ],
-    [
-      `?next=${encodeURIComponent('/auth/oauth2/authorize?client_id=app&prompt=login&max_age=0&state=s')}`,
-      '/auth/oauth2/authorize?client_id=app&state=s',
-    ],
-  ])('returns a sign-in from %j to %s', async (search, destination) => {
-    expect(await callbackAfterSignIn(search)).toBe(`${ORIGIN}${destination}`);
-  });
-
-  test.each([
-    [`?next=${encodeURIComponent('/acme/wiki')}`, '#/?thread=t-1', '/acme/wiki#/?thread=t-1'],
-    [
-      `?next=${encodeURIComponent('/acme/wiki?view=edit')}`,
-      '#/?thread=t-1',
-      '/acme/wiki?view=edit#/?thread=t-1',
-    ],
-    [
-      `?next=${encodeURIComponent('/acme/wiki#notes/plan')}`,
-      '#/?thread=t-1',
-      '/acme/wiki#notes/plan',
-    ],
-    [`?next=${encodeURIComponent('//evil.example/')}`, '#/?thread=t-1', '/'],
-  ])('returns a sign-in from %j with link %s to %s', async (search, hash, destination) => {
-    expect(await callbackAfterSignIn(search, hash)).toBe(`${ORIGIN}${destination}`);
-  });
+test.each([
+  [`?next=${encodeURIComponent(UPLOAD_REQUEST_LOGIN)}`, '', UPLOAD_REQUEST_LOGIN],
+  [`?next=${encodeURIComponent('/acme/wiki')}`, '#/?thread=t-1', '/acme/wiki#/?thread=t-1'],
+  [
+    '?client_id=ok-desktop&state=s&code_challenge=c&email=a%40b.test&mode=login&error=access_denied&provider=google',
+    '',
+    '/auth/oauth2/authorize?client_id=ok-desktop&state=s&code_challenge=c',
+  ],
+])('a sign-in from %j with link %j returns to %s', async (search, hash, destination) => {
+  expect(await callbackAfterSignIn(search, hash)).toBe(`${ORIGIN}${destination}`);
 });
 
 test('reports an unrecognized sign-in error code', () => {

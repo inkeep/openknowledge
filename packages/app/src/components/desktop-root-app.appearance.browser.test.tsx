@@ -1,5 +1,4 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { waitFor } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
 import { expect, test, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
@@ -7,9 +6,11 @@ import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { COLOR_THEME_PAIR_STORAGE_KEY } from '@/lib/use-apply-config-color-theme';
 import { LANGUAGE_CACHE_STORAGE_KEY } from '@/lib/use-apply-config-language';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { DocumentHostRoot } from './desktop-root-app';
 import { BannerToaster, closeBannerToasts } from './header-banner-toast.test-helper';
+import { LazyEditorApp } from './lazy-editor-app';
 
 async function emulateColorScheme(scheme: 'light' | 'dark') {
   await cdp().send('Emulation.setEmulatedMedia', {
@@ -57,6 +58,8 @@ test('the local editor speaks the browser language and fades with its color sche
     },
     { signal },
   );
+  await Promise.all([LazyEditorApp.preload(), import('@/locales/zh-Hans/messages.json')]);
+  makeTimeSkippable();
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="ok-theme-v1">
@@ -66,7 +69,8 @@ test('the local editor speaks the browser language and fades with its color sche
     </QueryClientProvider>,
   );
 
-  const status = await waitFor(() => {
+  const status = await vi.waitFor(async () => {
+    await advanceTime(500);
     const shown = shownNoticeCards().find((card) => card.dataset.type === 'info');
     if (!shown) throw new Error('the connecting banner is not shown yet');
     return shown;

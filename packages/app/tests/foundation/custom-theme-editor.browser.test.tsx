@@ -38,11 +38,13 @@ palette:
 const HARBOR_ID = 'saved-harbor';
 const HARBOR_SCHEME: SettingsTheme['scheme'] = {
   ...DEFAULT_CUSTOM_SCHEME,
+  author: null,
   name: 'Harbor',
 };
 const DOCK_ID = 'saved-dock';
 const DOCK_SCHEME: SettingsTheme['scheme'] = {
   ...DEFAULT_CUSTOM_SCHEME,
+  author: null,
   name: 'Dock',
 };
 
@@ -189,49 +191,29 @@ describe('CustomThemeEditor under the real Lingui runtime', () => {
     await vi.waitFor(() => expect(statusTexts(view)).toContain('Changes saved automatically.'));
   });
 
-  test('an unparseable paste shows a translated inline error and writes nothing', async () => {
+  test('a paste that is not a usable theme says what is wrong with it and writes nothing', async () => {
     const view = await renderEditor();
+    const importBox = view.getByRole('textbox', { name: 'Import a base16 theme' });
 
-    await pasteIntoImport(view, 'not a scheme');
-
-    expect(view.queryByTestId('custom-theme-import-error')?.textContent).toBe(
-      'That parsed, but it isn’t a base16 theme.',
-    );
+    for (const [text, message] of [
+      ['not a scheme', 'That parsed, but it isn’t a base16 theme.'],
+      ['*missing', 'That doesn’t parse as YAML or JSON.'],
+      ['{[unclosed', 'That doesn’t parse as YAML or JSON — check line 1.'],
+      [
+        PASTED_SCHEME.replace('  base0E: "#d2a6ff"\n', '').replace('  base0F: "#e6b673"\n', ''),
+        'Missing 2 slot(s): base0E, base0F',
+      ],
+      [
+        PASTED_SCHEME.replace('#f07178', 'orange').replace('#e6b673', '#12'),
+        'Not a hex color: base08, base0F',
+      ],
+    ] as const) {
+      await driver.clear(importBox);
+      await pasteIntoImport(view, text);
+      expect(view.getByTestId('custom-theme-import-error').textContent).toBe(message);
+    }
     expect(themeUpdates()).toEqual([]);
   });
-
-  test.each([
-    {
-      problem: 'an unresolved YAML alias',
-      text: '*missing',
-      message: 'That doesn’t parse as YAML or JSON.',
-    },
-    {
-      problem: 'malformed YAML on line 1',
-      text: '{[unclosed',
-      message: 'That doesn’t parse as YAML or JSON — check line 1.',
-    },
-    {
-      problem: 'two missing color slots',
-      text: PASTED_SCHEME.replace('  base0E: "#d2a6ff"\n', '').replace('  base0F: "#e6b673"\n', ''),
-      message: 'Missing 2 slot(s): base0E, base0F',
-    },
-    {
-      problem: 'two invalid hex colors',
-      text: PASTED_SCHEME.replace('#f07178', 'orange').replace('#e6b673', '#12'),
-      message: 'Not a hex color: base08, base0F',
-    },
-  ])(
-    'a paste with $problem shows a translated inline error and writes nothing',
-    async ({ text, message }) => {
-      const view = await renderEditor();
-
-      await pasteIntoImport(view, text);
-
-      expect(view.queryByTestId('custom-theme-import-error')?.textContent).toBe(message);
-      expect(themeUpdates()).toEqual([]);
-    },
-  );
 
   test('copying as YAML writes the current theme and says "Copied" at the button', async () => {
     const write = clipboardAccepts();

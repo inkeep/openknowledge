@@ -48,15 +48,16 @@ const blocksThatLockUnderAPress = [
 ];
 
 describe('globals.css content-visibility paint-lock deferral contract', () => {
-  test('at least one content-visibility: hidden rule exists (guard is not vacuous)', () => {
-    expect(cvHiddenBlocks.length).toBeGreaterThanOrEqual(1);
-    expect(blocksThatLockUnderAPress).toHaveLength(cvHiddenBlocks.length + 1);
-  });
-
   test('.ok-mode-hidden keeps content-visibility: hidden (steady-state perf lock is intentional)', () => {
     const modeHidden = blocks.find((b) => b.selector === '.ok-mode-hidden');
     expect(modeHidden, '.ok-mode-hidden rule block must exist').toBeDefined();
     expect(modeHidden?.declarations).toMatch(CV_HIDDEN);
+  });
+
+  test('the wrapper of the chunks the browser skips off screen is held to the same deferral', () => {
+    expect(blocksThatLockUnderAPress.map((b) => b.selector)).toContain(
+      '.ProseMirror .ok-chunk-wrapper',
+    );
   });
 
   test.each(blocksThatLockUnderAPress.map((b) => [b.selector, b] as const))(

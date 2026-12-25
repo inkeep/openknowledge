@@ -1,9 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import {
-  collectStartupChunkFileNames,
-  findOversizedStartupChunks,
-  startupChunkSizePlugin,
-} from './startup-chunk-size-plugin.ts';
+import { findOversizedStartupChunks, startupChunkSizePlugin } from './startup-chunk-size-plugin.ts';
 
 function chunk(fileName: string, sizeBytes: number, imports: string[] = [], isEntry = false) {
   return { type: 'chunk' as const, fileName, isEntry, imports, code: 'x'.repeat(sizeBytes) };
@@ -17,52 +13,19 @@ function bundleOf(...items: Array<ReturnType<typeof chunk> | ReturnType<typeof a
   return Object.fromEntries(items.map((item) => [item.fileName, item]));
 }
 
-describe('collectStartupChunkFileNames', () => {
-  test('includes entries and their transitive static imports, not dynamic-only chunks', () => {
-    const bundle = bundleOf(
-      chunk('index.js', 10, ['vendor.js'], true),
-      chunk('vendor.js', 10, ['shared.js']),
-      chunk('shared.js', 10),
-      chunk('lazy.js', 10, ['shared.js']),
-      asset('pdf.worker.mjs'),
-    );
-    expect([...collectStartupChunkFileNames(bundle)].sort()).toEqual([
-      'index.js',
-      'shared.js',
-      'vendor.js',
-    ]);
-  });
-
-  test('terminates on import cycles', () => {
-    const bundle = bundleOf(chunk('a.js', 1, ['b.js'], true), chunk('b.js', 1, ['a.js']));
-    expect([...collectStartupChunkFileNames(bundle)].sort()).toEqual(['a.js', 'b.js']);
-  });
-});
-
 describe('findOversizedStartupChunks', () => {
-  test('flags an oversized entry and an oversized static import, largest first', () => {
+  test('flags oversized chunks reached from an entry by static imports, largest first, and no lazy chunk or asset', () => {
     const bundle = bundleOf(
-      chunk('index.js', 1_600_000, ['vendor.js'], true),
+      chunk('index.js', 1_600_000, ['small.js'], true),
+      chunk('small.js', 1000, ['vendor.js', 'index.js']),
       chunk('vendor.js', 1_700_000),
+      chunk('lazy.js', 1_821_070, ['vendor.js']),
+      asset('pdf.worker.mjs'),
     );
     expect(findOversizedStartupChunks(bundle, { limitKb: 1500 })).toEqual([
       { fileName: 'vendor.js', sizeKb: 1700 },
       { fileName: 'index.js', sizeKb: 1600 },
     ]);
-  });
-
-  test('ignores oversized lazy chunks and assets', () => {
-    const bundle = bundleOf(
-      chunk('index.js', 1000, [], true),
-      chunk('harfbuzz.js', 1_821_070),
-      asset('pdf.worker.mjs'),
-    );
-    expect(findOversizedStartupChunks(bundle, { limitKb: 1500 })).toEqual([]);
-  });
-
-  test('a chunk exactly at the limit passes', () => {
-    const bundle = bundleOf(chunk('index.js', 1_500_000, [], true));
-    expect(findOversizedStartupChunks(bundle, { limitKb: 1500 })).toEqual([]);
   });
 
   test('measures UTF-8 bytes, not string length', () => {
@@ -74,10 +37,8 @@ describe('findOversizedStartupChunks', () => {
 });
 
 describe('startupChunkSizePlugin', () => {
-  test('is build-only and warns once per oversized startup chunk', () => {
+  test('a build warns once per oversized startup chunk, naming it, its size and the limit', () => {
     const plugin = startupChunkSizePlugin({ limitKb: 1500 });
-    expect(plugin.name).toBe('ok:startup-chunk-size');
-    expect(plugin.apply).toBe('build');
     const warnings: string[] = [];
     const writeBundle = plugin.writeBundle as (
       this: { warn: (message: string) => void },

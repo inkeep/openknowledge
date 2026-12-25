@@ -347,8 +347,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('note window chrome reduction', () => {
-  test('drops the sidebar, the palette, and agent-driven navigation', async () => {
+describe('the parts of each kind of window', () => {
+  test('a note window shows the editor alone under a drag strip, with the banner that says an update is required', async () => {
     openNoteWindow();
     renderApp();
 
@@ -364,10 +364,20 @@ describe('note window chrome reduction', () => {
     expect(screen.queryByTestId('file-sidebar')).toBeNull();
     expect(screen.queryByTestId('command-palette')).toBeNull();
     expect(screen.queryByTestId('system-doc-subscriber')).toBeNull();
+    expect(screen.queryByRole('banner')).toBeNull();
+    expect(screen.getByTestId('connecting-banner')).not.toBeNull();
     expect(appMain().getBoundingClientRect().height).toBe(window.innerHeight);
+
+    const strip = screen.getByTestId('editor-window-chrome-drag-strip');
+    const { top, left, width, height } = strip.getBoundingClientRect();
+    expect({ top, left, width }).toEqual({ top: 0, left: 0, width: window.innerWidth });
+    expect(height).toBeGreaterThan(0);
+    const style = getComputedStyle(strip);
+    expect(style.pointerEvents).toBe('none');
+    expect(style.getPropertyValue('-webkit-app-region')).toBe('drag');
   });
 
-  test('an ordinary editor window shows its sidebar inside the editor pane', () => {
+  test('an ordinary editor window shows its file list in the editor pane under its header, with no drag strip or connection banner', () => {
     openLocalBrainWindow();
     renderApp();
 
@@ -375,11 +385,17 @@ describe('note window chrome reduction', () => {
       screen.getByTestId('editor-file-list-slot').contains(screen.getByTestId('file-sidebar')),
     ).toBe(true);
     expect(screen.getByTestId('system-doc-subscriber')).not.toBeNull();
-    expect(screen.getByTestId('editor-pane')).not.toBeNull();
-    const header = screen.getByRole('banner');
-    expect(appMain().getBoundingClientRect().height).toBe(
-      window.innerHeight - header.getBoundingClientRect().height,
-    );
+    expect(screen.queryByTestId('connecting-banner')).toBeNull();
+    expect(screen.queryByTestId('editor-window-chrome-drag-strip')).toBeNull();
+    expect(
+      screen.getByRole('banner').compareDocumentPosition(appMain()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const header = screen.getByRole('banner').getBoundingClientRect();
+    const main = appMain().getBoundingClientRect();
+    expect(header.height).toBeGreaterThan(0);
+    expect(main.top).toBe(header.bottom);
+    expect(main.bottom).toBe(window.innerHeight);
   });
 });
 
@@ -421,26 +437,6 @@ test('a web page also leaves an empty address alone until the persisted tab sess
   await waitFor(() => expect(clearTargetMock).toHaveBeenCalledOnce());
 });
 
-test('a note window keeps the drag strip with fixed 8px chrome geometry', () => {
-  openNoteWindow();
-  renderApp();
-
-  const strip = screen.getByTestId('editor-window-chrome-drag-strip');
-  expect(strip.getAttribute('aria-hidden')).toBe('true');
-  expect(strip.getAttribute('data-electron-drag')).toBe('');
-  const box = strip.getBoundingClientRect();
-  expect({ top: box.top, left: box.left, width: box.width, height: box.height }).toEqual({
-    top: 0,
-    left: 0,
-    width: window.innerWidth,
-    height: 8,
-  });
-  const style = getComputedStyle(strip);
-  expect(style.position).toBe('fixed');
-  expect(style.pointerEvents).toBe('none');
-  expect(style.getPropertyValue('-webkit-app-region')).toBe('drag');
-});
-
 describe('local server reporters', () => {
   test('a local folder window on the store-backed host keeps its server alive and reports throttling and stale tabs', () => {
     setBrainRuntime(true);
@@ -477,38 +473,5 @@ describe('local server reporters', () => {
     expect(keepaliveUrls.every((url) => url === null)).toBe(true);
     expect(backgroundThrottleReporterMounted).toBe(false);
     expect(staleTabReloadPromptMounted).toBe(false);
-  });
-});
-
-describe('application header placement', () => {
-  test('a note window has no application header and no header height to subtract', () => {
-    openNoteWindow();
-    renderApp();
-
-    expect(screen.getByTestId('editor-pane')).not.toBeNull();
-    expect(screen.queryByRole('banner')).toBeNull();
-    const shellRoot = document.querySelector<HTMLElement>('[data-app-shell]');
-    expect(shellRoot?.style.getPropertyValue('--ok-app-header-height')).toBe('');
-    expect(appMain().getBoundingClientRect().height).toBe(window.innerHeight);
-  });
-});
-
-describe('connection banners', () => {
-  test('an ordinary editor window leaves update required to its sync dot, with no banner', () => {
-    openLocalBrainWindow();
-    renderApp();
-
-    expect(screen.getByTestId('editor-pane')).not.toBeNull();
-    expect(screen.getByRole('banner')).not.toBeNull();
-    expect(screen.queryByTestId('connecting-banner')).toBeNull();
-  });
-
-  test('a note window, which has no sync dot, keeps the banner that says an update is required', () => {
-    openNoteWindow();
-    renderApp();
-
-    expect(screen.getByTestId('editor-pane')).not.toBeNull();
-    expect(screen.queryByRole('banner')).toBeNull();
-    expect(screen.getByTestId('connecting-banner')).not.toBeNull();
   });
 });

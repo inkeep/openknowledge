@@ -1,4 +1,4 @@
-import { setupI18n } from '@lingui/core';
+import { type MessageDescriptor, setupI18n } from '@lingui/core';
 import { describe, expect, test } from 'vitest';
 import {
   basenamePreview,
@@ -54,7 +54,7 @@ describe('basenamePreview', () => {
 describe('the words a failed create shows', () => {
   const i18n = setupI18n();
   i18n.loadAndActivate({ locale: 'en', messages: {} });
-  const translate = (descriptor: Parameters<typeof i18n._>[0]) => i18n._(descriptor);
+  const translate = (descriptor: MessageDescriptor) => i18n._(descriptor);
 
   test("a create main refused names the reason in the dialog's own words", () => {
     const refused = new CreateBrainError({

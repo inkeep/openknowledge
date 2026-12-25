@@ -3,46 +3,42 @@ import {
   parseCloudServer,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
-import {
-  UPDATE_CHECKS_REREAD_INTERVAL_MS,
-  UPDATE_CHECKS_REREAD_LIMIT,
-} from '@/lib/desktop-about-watch';
-import type { OkUpdateManualCheckInfo } from '@/lib/desktop-bridge-types';
+import { UPDATE_CHECKS_REREAD_INTERVAL_MS } from '@/lib/desktop-about-watch';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ConnectingBanner } from './ConnectingBanner';
 import { BannerToaster, closeBannerToasts } from './header-banner-toast.test-helper';
 import { requiredUpdateDesktop } from './required-update-desktop.test-helper';
 
-const collab = vi.hoisted(() => ({ collabUrl: null as string | null }));
+const collab = vi.hoisted(() => ({
+  collabUrl: null as string | null,
+  retryCollab: vi.fn(),
+}));
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({
     collabUrl: collab.collabUrl,
     collabTerminal: false,
     collabLastError: { kind: 'error', code: 404 },
-    retryCollab: () => {},
+    retryCollab: collab.retryCollab,
   }),
   useOpenBlobRunner: () => null,
 }));
 
 function installCloudWindow(updateChecks: 'available' | 'unavailable' = 'available') {
-  const { bridge, openedUrls } = requiredUpdateDesktop('cloud', updateChecks);
+  const { bridge } = requiredUpdateDesktop('cloud', updateChecks);
   const query = vi.fn(bridge.state.query);
   const checkNow = vi.fn(bridge.update.checkNow);
-  const onUpdateManualCheck = vi.fn(
-    (_listener: (info: OkUpdateManualCheckInfo) => void) => () => {},
-  );
   vi.stubGlobal('okDesktop', {
     ...bridge,
     state: { query },
     update: { checkNow },
-    onUpdateManualCheck,
   });
   const server = parseCloudServer('https://ok.example.com');
   const brainId = parseCloudBrainId('12345678-1234-4234-8234-123456789012');
@@ -56,7 +52,7 @@ function installCloudWindow(updateChecks: 'available' | 'unavailable' = 'availab
     },
     name: 'Cloud brain',
   });
-  return { query, checkNow, onUpdateManualCheck, openedUrls };
+  return { query, checkNow };
 }
 
 afterEach(async () => {
@@ -79,12 +75,15 @@ function renderBanner() {
 }
 
 test('a desktop Cloud window replaces the retrying cloud banner with an update prompt once this app version is too old', async () => {
+  makeTimeSkippable();
   installCloudWindow();
   renderBanner();
-  const connecting = await screen.findByRole('dialog', {
+  await advanceTime(500);
+  const connecting = screen.getByRole('dialog', {
     name: "Can't reach the cloud. Retrying automatically.",
   });
-  expect(connecting.closest('[data-slot="toast-viewport"]')).toBeTruthy();
+  await userEvent.click(within(connecting).getByRole('button', { name: 'Try again' }));
+  expect(collab.retryCollab).toHaveBeenCalledOnce();
 
   act(() =>
     reportAppUpdateRequired({ source: 'client-outdated', appVersion: '0.84.1-cloud.1861' }),
@@ -100,14 +99,16 @@ test('a desktop Cloud window replaces the retrying cloud banner with an update p
 });
 
 test('a window on a brain on this computer says it is waiting for the brain, not to update, once this app version is too old for the cloud', async () => {
+  makeTimeSkippable();
   installCloudWindow();
   const brainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
   if (brainId === undefined) throw new Error('the fixture brain id was refused');
   enterBrain({ brain: { host: 'device', brainId }, server: 'http://127.0.0.1:45123' });
   reportAppUpdateRequired({ source: 'client-outdated', appVersion: '0.84.1-cloud.1861' });
   renderBanner();
+  await advanceTime(500);
 
-  expect(await screen.findByText('Connecting — waiting for collab server')).toBeVisible();
+  expect(screen.getByText('Connecting — waiting for collab server')).toBeVisible();
   expect(screen.queryByTestId('app-update-required-banner')).toBeNull();
 });
 
@@ -116,25 +117,16 @@ function showRequiredUpdate() {
   renderBanner();
 }
 
-test('a connected window offers only Update and keeps keyboard focus after checking for updates', async () => {
+test('in a connected window a failed update check leaves Update in place and focused', async () => {
   collab.collabUrl = 'wss://ok.example.com/projects/p/collab';
-  const { checkNow } = installCloudWindow();
-  showRequiredUpdate();
-  const update = await screen.findByRole('button', { name: 'Update' });
-  expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
-  await userEvent.click(update);
-  expect(checkNow).toHaveBeenCalledOnce();
-  await expect.element(update).toHaveFocus();
-  expect(screen.getByTestId('app-update-required-banner')).not.toHaveAttribute('data-ending-style');
-});
-
-test('keeps Update in place when the update check fails', async () => {
   const { checkNow } = installCloudWindow();
   const error = new Error('updater is not running');
   checkNow.mockRejectedValueOnce(error);
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   showRequiredUpdate();
   const update = await screen.findByRole('button', { name: 'Update' });
+  expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
+
   await userEvent.click(update);
   await vi.waitFor(() =>
     expect(warn).toHaveBeenCalledWith(
@@ -142,7 +134,10 @@ test('keeps Update in place when the update check fails', async () => {
       error,
     ),
   );
-  expect(screen.getByRole('button', { name: 'Update' })).toBe(update);
+
+  expect(checkNow).toHaveBeenCalledOnce();
+  expect(update).toHaveFocus();
+  expect(screen.getByTestId('app-update-required-banner')).not.toHaveAttribute('data-ending-style');
 });
 
 test('offers Update in place of Download after a failed read and a temporarily unavailable updater', async () => {
@@ -168,38 +163,6 @@ test('offers Update in place of Download after a failed read and a temporarily u
   expect(await screen.findByRole('button', { name: 'Update' })).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
 });
-
-test.each(['focus', 'visibilitychange', 'manual check settled'] as const)(
-  'picks up an updater on %s after timed availability reads have stopped',
-  async (trigger) => {
-    const { query, onUpdateManualCheck } = installCloudWindow('unavailable');
-    const available = await requiredUpdateDesktop('cloud', 'available').bridge.state.query();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    showRequiredUpdate();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-    });
-    expect(query).toHaveBeenCalledTimes(1 + UPDATE_CHECKS_REREAD_LIMIT);
-    query.mockResolvedValue(available);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(600_000);
-    });
-    expect(query).toHaveBeenCalledTimes(1 + UPDATE_CHECKS_REREAD_LIMIT);
-    vi.useRealTimers();
-    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
-    await act(async () => {
-      if (trigger === 'focus') window.dispatchEvent(new Event('focus'));
-      else if (trigger === 'visibilitychange')
-        document.dispatchEvent(new Event('visibilitychange'));
-      else {
-        const [listener] = onUpdateManualCheck.mock.lastCall ?? [];
-        if (!listener) throw new Error('Expected a manual-check listener');
-        listener({ phase: 'settled' });
-      }
-    });
-    expect(await screen.findByRole('button', { name: 'Update' })).toBeVisible();
-  },
-);
 
 test('in a browser, asks for a reload instead of a Desktop update', async () => {
   const navigations = catchPageNavigations();

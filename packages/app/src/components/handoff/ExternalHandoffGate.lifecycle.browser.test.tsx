@@ -12,10 +12,11 @@ import * as actualLinguiMacro from '@lingui/react/macro';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { type ApplyAgentConnectionsResult, applyFailure } from '@/lib/agent-connections';
 import { schemeStatesToTargetStates } from '@/lib/handoff/install-detect';
 import { KNOWN_TARGETS } from '@/lib/handoff/targets';
@@ -443,6 +444,30 @@ describe('ExternalHandoffGate', () => {
     await notices.getByRole('button', { name: 'Try again' }).click();
 
     await waitFor(() => expect(moduleDispatch).toHaveBeenCalledTimes(2));
+  });
+
+  test('in Chinese an app that cannot be reached says so in Chinese, each time it is tried', async () => {
+    onTestFinished(() => dynamicActivate('en'));
+    await dynamicActivate('zh-Hans');
+    render(
+      <I18nProvider i18n={i18n}>
+        <BaseToaster />
+      </I18nProvider>,
+    );
+    moduleDispatch
+      .mockResolvedValueOnce({ ok: false, reason: 'dispatch-error' })
+      .mockResolvedValueOnce({ ok: false, reason: 'dispatch-error' })
+      .mockResolvedValueOnce({ ok: false, reason: 'dispatch-error' });
+    renderGate(async () => result(terminalAgentSnapshot(['claude'])), <SharedHookHarness />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open from shared hook' }));
+    const notice = (name: string) => page.getByRole('dialog', { name, exact: true });
+    const retry = (name: string) => page.getByRole('button', { name, exact: true });
+    await expect.element(notice('无法连接 Claude。要重试吗？')).toBeVisible();
+    await retry('重试').click();
+    await expect.element(notice('仍然无法连接 Claude。要再试一次吗？')).toBeVisible();
+    await retry('再试一次').click();
+    await expect.element(notice('无法连接 Claude。请稍后再试。')).toBeVisible();
   });
 
   test('a transport Retry opens setup when the prerequisite was revoked', async () => {

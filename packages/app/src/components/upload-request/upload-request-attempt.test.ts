@@ -1,6 +1,10 @@
-import type { UploadListQuery, UploadPage } from '@inkeep/openknowledge-core/uploads';
+import type {
+  UploadCallResult,
+  UploadListQuery,
+  UploadPage,
+} from '@inkeep/openknowledge-core/uploads';
 import { sha256Hex } from '@inkeep/openknowledge-core/uploads';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, type MockInstance, test, vi } from 'vitest';
 import {
   assetBytes,
   lifecycleCloud,
@@ -22,10 +26,16 @@ function queueSettling(result: CloudUploadResult): CloudUploadQueue {
   return { enqueue: () => handle } as unknown as CloudUploadQueue;
 }
 
-function breadcrumbs(info: ReturnType<typeof vi.spyOn>, event: string): Record<string, unknown>[] {
+function breadcrumbs(
+  info: MockInstance<typeof console.info>,
+  event: string,
+): Record<string, unknown>[] {
   return info.mock.calls
-    .map(([line]) => (typeof line === 'string' && line.startsWith('{') ? JSON.parse(line) : null))
-    .filter((line): line is Record<string, unknown> => line?.event === event);
+    .map(([line]): Record<string, unknown> | null =>
+      typeof line === 'string' && line.startsWith('{') ? JSON.parse(line) : null,
+    )
+    .filter((line) => line !== null)
+    .filter((line) => line.event === event);
 }
 
 afterEach(() => {
@@ -120,12 +130,12 @@ function pagedListClient(pages: readonly UploadPage[]) {
   const queries: UploadListQuery[] = [];
   return {
     queries,
-    async list(query: UploadListQuery) {
+    async list(query: UploadListQuery): Promise<UploadCallResult<UploadPage>> {
       queries.push(query);
       const index = query.cursor === undefined ? 0 : Number(query.cursor);
       const page = pages[index];
       if (page === undefined) throw new Error(`no page at cursor ${query.cursor}`);
-      return { ok: true as const, value: page };
+      return { ok: true, status: 200, value: page };
     },
   };
 }

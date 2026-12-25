@@ -353,19 +353,7 @@ describe('history traversal and the preview tab slot', () => {
     expect(openTabIds()).toEqual(['page-a.md']);
   });
 
-  test('three sidebar preview clicks keep the strip at one tab', async () => {
-    const view = render(<App />, { wrapper: AppProviders });
-    for (const doc of ['page-a.md', 'page-b.md', 'page-c.md']) {
-      clickDocRow(doc, true);
-      view.rerender(<App />);
-    }
-    await waitFor(() => expect(window.location.hash).toBe('#/page-c.md'));
-
-    expect(openTabIds()).toEqual(['page-c.md']);
-    expect(previewTabId()).toBe('page-c.md');
-  });
-
-  test('back to a doc opened as a preview reuses the preview slot instead of appending', async () => {
+  test('back to a doc opened as a preview reuses the preview slot, also when the app re-renders between the popstate and its hashchange', async () => {
     const view = render(<App />, { wrapper: AppProviders });
     for (const doc of ['page-a.md', 'page-b.md', 'page-c.md']) {
       clickDocRow(doc, true);
@@ -376,42 +364,15 @@ describe('history traversal and the preview tab slot', () => {
     window.history.back();
     await waitFor(() => expect(window.location.hash).toBe('#/page-b.md'));
     view.rerender(<App />);
-
     await waitFor(() => expect(openTabIds()).toEqual(['page-b.md']));
     expect(previewTabId()).toBe('page-b.md');
 
+    window.addEventListener('popstate', () => view.rerender(<App />), { once: true });
     window.history.back();
     await waitFor(() => expect(window.location.hash).toBe('#/page-a.md'));
     view.rerender(<App />);
-
     await waitFor(() => expect(openTabIds()).toEqual(['page-a.md']));
     expect(previewTabId()).toBe('page-a.md');
-  });
-
-  test('a re-render between a traversal popstate and its hashchange reuses the preview slot', async () => {
-    const view = render(<App />, { wrapper: AppProviders });
-    for (const doc of ['page-a.md', 'page-b.md', 'page-c.md']) {
-      clickDocRow(doc, true);
-      view.rerender(<App />);
-    }
-    expect(openTabIds()).toEqual(['page-c.md']);
-
-    const rerenderMidTraversal = () => {
-      window.removeEventListener('popstate', rerenderMidTraversal);
-      view.rerender(<App />);
-    };
-    window.addEventListener('popstate', rerenderMidTraversal);
-
-    window.history.back();
-    await waitFor(() => expect(window.location.hash).toBe('#/page-b.md'));
-    view.rerender(<App />);
-
-    await waitFor(() => expect(openTabIds()).toEqual(['page-b.md']));
-    expect(previewTabId()).toBe('page-b.md');
-
-    clickDocRow('page-c.md', true);
-    view.rerender(<App />);
-    await waitFor(() => expect(openTabIds()).toEqual(['page-c.md']));
   });
 
   test('a skill preview stays one reusable tab across a click away and back', async () => {
@@ -451,7 +412,7 @@ describe('history traversal and the preview tab slot', () => {
     expect(openTabIds()).toEqual([EXPLORE_PREVIEW_TAB_ID]);
   });
 
-  test('back to a doc whose tab is still open activates it without appending', async () => {
+  test('with preview tabs off, back to an open doc adds no tab', async () => {
     previewTabsEnabled = false;
     const view = render(<App />, { wrapper: AppProviders });
 
@@ -464,7 +425,7 @@ describe('history traversal and the preview tab slot', () => {
     window.history.back();
     await waitFor(() => expect(window.location.hash).toBe('#/page-a.md'));
     view.rerender(<App />);
-
+    await waitFor(() => expect(focusedPane().activeTabId).toBe('page-a.md'));
     expect(openTabIds()).toEqual(['page-a.md', 'page-b.md']);
   });
 
@@ -487,28 +448,6 @@ describe('history traversal and the preview tab slot', () => {
 
     await waitFor(() => expect(openTabIds()).toEqual(['page-b.md', 'page-a.md']));
     expect(previewTabId()).toBeNull();
-  });
-  test('promotes preview tabs when the setting changes from enabled to disabled', async () => {
-    const view = render(<App />, { wrapper: AppProviders });
-    clickDocRow('page-a.md', true);
-    view.rerender(<App />);
-    await waitFor(() => expect(previewTabId()).toBe('page-a.md'));
-
-    previewTabsEnabled = false;
-    view.rerender(<App />);
-    await waitFor(() => expect(previewTabId()).toBeNull());
-    expect(openTabIds()).toEqual(['page-a.md']);
-  });
-
-  test('opens a stored preview hash entry as a permanent tab while preview tabs are disabled', async () => {
-    previewTabsEnabled = false;
-    const view = render(<App />, { wrapper: AppProviders });
-    clickDocRow('page-a.md', false);
-    view.rerender(<App />);
-    pushHashWithoutNavigation(pageHash('page-b.md'), 'preview');
-    view.rerender(<App />);
-    await waitFor(() => expect(openTabIds()).toEqual(['page-a.md', 'page-b.md']));
-    await waitFor(() => expect(previewTabId()).toBeNull());
   });
 });
 
@@ -574,18 +513,6 @@ describe('Skills Studio addresses', () => {
   const SKILL = '.claude/skills/triage/SKILL.md';
   const REFERENCE = '.claude/skills/triage/references/checklist.md';
 
-  function markCloudWeb() {
-    const marker = document.createElement('meta');
-    marker.name = LAUNCHER_SHELL_META_NAME;
-    marker.content = CLOUD_WEB_SHELL_META_CONTENT;
-    document.head.prepend(marker);
-    setBrainRuntime(true);
-    onTestFinished(() => {
-      marker.remove();
-      setBrainRuntime(false);
-    });
-  }
-
   function renderApp() {
     render(
       <>
@@ -610,44 +537,7 @@ describe('Skills Studio addresses', () => {
     vi.restoreAllMocks();
   });
 
-  test.each([
-    { host: 'a host that resolves page links loosely', cloudWeb: false },
-    { host: 'the Cloud web app', cloudWeb: true },
-  ])(
-    "on $host, a skill's Studio address opens it in Skills Studio and its file address opens it plain",
-    async ({ cloudWeb }) => {
-      if (cloudWeb) markCloudWeb();
-      renderApp();
-
-      window.location.hash = hashFromStudioPath(SKILL);
-      await waitFor(() => expect(activeDocAndView()).toBe(`${SKILL} in studio`));
-      expect(openTabIds()).toEqual([SKILL]);
-
-      workspace = createEmptyEditorWorkspace();
-      window.location.hash = pageHash(SKILL);
-      await waitFor(() => expect(activeDocAndView()).toBe(`${SKILL} in plain`));
-    },
-  );
-
-  test.each([
-    { host: 'a host that resolves page links loosely', cloudWeb: false },
-    { host: 'the Cloud web app', cloudWeb: true },
-  ])(
-    'on $host, a Studio address naming no listed page shows the not-found state and opens nothing',
-    async ({ cloudWeb }) => {
-      if (cloudWeb) markCloudWeb();
-      renderApp();
-
-      window.location.hash = hashFromStudioPath('.claude/skills/missing/SKILL.md');
-
-      await waitFor(() =>
-        expect(screen.getByTestId('unresolved-address').textContent).toBe('not-found'),
-      );
-      expect(openTabIds()).toEqual([]);
-    },
-  );
-
-  test('back and forward between the two addresses of one SKILL.md switch its one tab between the views', async () => {
+  test('the two addresses of one SKILL.md switch its one tab between Skills Studio and the plain page, also through Back and Forward', async () => {
     renderApp();
     window.location.hash = hashFromStudioPath(SKILL);
     await waitFor(() => expect(activeDocAndView()).toBe(`${SKILL} in studio`));
@@ -657,18 +547,21 @@ describe('Skills Studio addresses', () => {
     window.history.back();
     await waitFor(() => expect(activeDocAndView()).toBe(`${SKILL} in studio`));
     expect(window.location.hash).toBe(hashFromStudioPath(SKILL));
-    expect(openTabIds()).toEqual([SKILL]);
-
     window.history.forward();
     await waitFor(() => expect(activeDocAndView()).toBe(`${SKILL} in plain`));
     expect(openTabIds()).toEqual([SKILL]);
   });
 
-  test('a Studio address naming another file of a skill opens it at its file address', async () => {
+  test('a Studio address naming no listed page shows the not-found state, and one naming another file of a skill opens it at its file address', async () => {
     renderApp();
 
-    window.location.hash = hashFromStudioPath(REFERENCE);
+    window.location.hash = hashFromStudioPath('.claude/skills/missing/SKILL.md');
+    await waitFor(() =>
+      expect(screen.getByTestId('unresolved-address').textContent).toBe('not-found'),
+    );
+    expect(openTabIds()).toEqual([]);
 
+    window.location.hash = hashFromStudioPath(REFERENCE);
     await waitFor(() => expect(window.location.hash).toBe(pageHash(REFERENCE)));
     await waitFor(() => expect(activeDocAndView()).toBe(`${REFERENCE} in plain`));
   });

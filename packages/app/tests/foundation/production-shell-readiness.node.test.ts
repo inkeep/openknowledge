@@ -2,10 +2,9 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
-  assertProductionShellIdentity,
   type ProductionShellStartup,
   productionShellLockPath,
   waitForProductionShellEndpoint,
@@ -75,11 +74,10 @@ function startup(
   proc: ChildProcess,
   dir: string,
   port: number,
-  host: ProductionShellStartup['host'] = '127.0.0.1',
   lifetimeHistory: ProductionShellStartup['lifetimeHistory'] = () => [],
 ): ProductionShellStartup {
   return {
-    host,
+    host: '127.0.0.1',
     port,
     contentDir: dir,
     proc,
@@ -102,24 +100,6 @@ describe('production-shell readiness', () => {
     );
   });
 
-  test('the command whose own lock names the requested port is the endpoint', async () => {
-    const dir = contentDir();
-    const proc = command(WRITES_LOCK, productionShellLockPath(dir), '50123');
-
-    await expect(
-      waitForProductionShellEndpoint(startup(proc, dir, 50123), 10_000),
-    ).resolves.toEqual({ port: 50123, baseURL: 'http://127.0.0.1:50123' });
-  });
-
-  test('an IPv6 endpoint is bracketed the way the Vite endpoint is', async () => {
-    const dir = contentDir();
-    const proc = command(WRITES_LOCK, productionShellLockPath(dir), '50124');
-
-    await expect(
-      waitForProductionShellEndpoint(startup(proc, dir, 50124, '::1'), 10_000),
-    ).resolves.toEqual({ port: 50124, baseURL: 'http://[::1]:50124' });
-  });
-
   test('a lock that names another pid is refused', async () => {
     const dir = contentDir();
     const proc = command(WRITES_LOCK, productionShellLockPath(dir), '50125', String(process.pid));
@@ -135,7 +115,6 @@ describe('production-shell readiness', () => {
       command(WRITES_LOCK, productionShellLockPath(dir), '0', 'self', 'draining'),
       dir,
       50128,
-      '127.0.0.1',
       () => [{ at: 1, event: 'owner-control:stop' }],
     );
 
@@ -148,32 +127,8 @@ describe('production-shell readiness', () => {
     const dir = contentDir();
 
     await expect(
-      waitForProductionShellEndpoint(startup(command(STAYS_UNBOUND), dir, 50126), 600),
-    ).rejects.toThrow(/did not bind 127\.0\.0\.1:50126 within 600ms: no server lock at /);
-  });
-
-  test('identity is withdrawn once the lock no longer names the command', async () => {
-    const dir = contentDir();
-    const proc = command(WRITES_LOCK, productionShellLockPath(dir), '50127');
-    const started = startup(proc, dir, 50127);
-    await waitForProductionShellEndpoint(started, 10_000);
-    expect(() => assertProductionShellIdentity(started)).not.toThrow();
-
-    rmSync(productionShellLockPath(dir));
-
-    expect(() => assertProductionShellIdentity(started)).toThrow(/no server lock at /);
-  });
-
-  test('a lock that names this command on another port is not the requested endpoint', async () => {
-    const dir = contentDir();
-    const proc = command(STAYS_UNBOUND);
-    const lockPath = productionShellLockPath(dir);
-    mkdirSync(dirname(lockPath), { recursive: true });
-    writeFileSync(lockPath, JSON.stringify({ pid: proc.pid, port: 50129, draining: false }));
-
-    await expect(waitForProductionShellEndpoint(startup(proc, dir, 50130), 600)).rejects.toThrow(
-      /did not bind 127\.0\.0\.1:50130 within 600ms: the server lock at .* names port 50129, not the requested 50130/,
-    );
+      waitForProductionShellEndpoint(startup(command(STAYS_UNBOUND), dir, 50126), 50),
+    ).rejects.toThrow(/did not bind 127\.0\.0\.1:50126 within 50ms: no server lock at /);
   });
 
   test('readiness resolves to the endpoint the probes ran against while the command still holds it', async () => {

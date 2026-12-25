@@ -1,23 +1,20 @@
 import { act, screen, within } from '@testing-library/react';
-import { Activity, useRef } from 'react';
+import { useRef } from 'react';
 import { expect, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { Input } from '@/components/ui/input';
 import { DocumentProvider } from '@/editor/DocumentContext';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
 import { toast } from '@/lib/toast';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ConnectingBanner } from './ConnectingBanner';
 import { HeaderBannerArea } from './HeaderBanner';
 import { BaseToaster } from './ui/base-toast';
-import {
-  dragFromBlankTitle,
-  dragFromPadding,
-  expectWordCopiesInPlace,
-} from './ui/toast-mouse.test-helper';
+import { expectWordCopiesInPlace } from './ui/toast-mouse.test-helper';
 import { expectNoticeSurvivesSwipes } from './ui/toast-swipe.test-helper';
 
-function ConnectionPage({ visible, onEscape }: { visible: boolean; onEscape: () => void }) {
+function ConnectionPage({ onEscape }: { onEscape: () => void }) {
   const field = useRef<HTMLInputElement>(null);
   return (
     <HeaderBannerArea onFocusLost={() => field.current?.focus()}>
@@ -28,15 +25,13 @@ function ConnectionPage({ visible, onEscape }: { visible: boolean; onEscape: () 
         }}
       >
         <Input ref={field} aria-label="Page title" />
-        <Activity mode={visible ? 'visible' : 'hidden'}>
-          <ConnectingBanner />
-        </Activity>
+        <ConnectingBanner />
       </section>
     </HeaderBannerArea>
   );
 }
 
-test('a page-owned connection failure survives reading, Escape and swipes, and clears on retry', async ({
+test('a page that could not reach its server says so without taking the keyboard, stays until Try again, and then gives the keyboard back', async ({
   onTestFinished,
 }) => {
   const api = installSettingsApi();
@@ -44,95 +39,73 @@ test('a page-owned connection failure survives reading, Escape and swipes, and c
   api.failEvery('brains.bootstrap.get', { status: 503 });
   const requests = () =>
     api.requests.filter(({ operation }) => operation === 'brains.bootstrap.get').length;
-  vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
   const onEscape = vi.fn();
-  function View({ visible }: { visible: boolean }) {
-    return (
-      <>
-        <DocumentProvider>
-          <ConnectionPage visible={visible} onEscape={onEscape} />
-        </DocumentProvider>
-        <BaseToaster />
-      </>
-    );
-  }
-  const view = renderWithI18n(<View visible />, { reactStrictMode: true });
+  makeTimeSkippable();
+  const view = renderWithI18n(
+    <>
+      <DocumentProvider>
+        <ConnectionPage onEscape={onEscape} />
+      </DocumentProvider>
+      <BaseToaster />
+    </>,
+    { reactStrictMode: true },
+  );
   onTestFinished(() => view.unmount());
-  const field = screen.getByRole('textbox', { name: 'Page title' });
-  field.focus();
+  const field = page.getByRole('textbox', { name: 'Page title' });
   await commands.parkPointerOutsideViewport();
-  await act(() => vi.advanceTimersByTimeAsync(60_000));
-  const card = screen.getByRole('dialog', { name: /Couldn't reach collab server.*503/ });
-  expect(card.closest('[data-slot="toast-viewport"]')).toBeTruthy();
-  const retry = within(card).getByRole('button', { name: 'Try again' });
-  expect(within(card).queryByRole('button', { name: 'Close toast' })).toBeNull();
-  expect(field).toHaveFocus();
-  await act(async () => {
-    toast.show({ title: 'Reading time control' });
+  await field.click();
+
+  await advanceTime(60_000);
+  const card = screen.getByRole('dialog', {
+    name: "Couldn't reach collab server — The server returned HTTP 503. Try again, or collect logs with openknowledge diagnose bundle.",
   });
-  expect(screen.getByRole('dialog', { name: 'Reading time control' })).toBeVisible();
-  await act(() => vi.advanceTimersByTimeAsync(60_000));
-  await expect
-    .element(page.getByRole('dialog', { name: 'Reading time control' }))
-    .not.toBeInTheDocument();
-  expect(card).toBeVisible();
-  vi.useRealTimers();
-  retry.focus();
+  expect(field.element()).toHaveFocus();
+  expect(within(card).queryByRole('button', { name: 'Close toast' })).toBeNull();
+
+  await advanceTime(60_000);
+  const retry = page.elementLocator(within(card).getByRole('button', { name: 'Try again' }));
+  retry.element().focus();
   await userEvent.keyboard('{Escape}');
   expect(onEscape).toHaveBeenCalledOnce();
-  expect(retry).toHaveFocus();
-  const dismissNeighbor = vi.fn();
-  await act(async () => {
-    toast.show({
-      title: 'Another notice',
-      tone: 'warning',
-      description: 'OpenKnowledge could not save the page',
-      lifetime: { kind: 'until-closed' },
-      onDismiss: dismissNeighbor,
-    });
-  });
-  const neighbor = page.getByRole('dialog', { name: 'Another notice' });
-  await expect.element(neighbor).toBeVisible();
-  const body = neighbor.getByText('OpenKnowledge could not save the page');
+  expect(retry.element()).toHaveFocus();
   await expectWordCopiesInPlace(
-    neighbor.element(),
-    neighbor.getByRole('heading').element(),
-    'Another',
+    card,
+    within(card).getByText('openknowledge diagnose bundle'),
+    'bundle',
   );
-  await expectWordCopiesInPlace(neighbor.element(), body.element(), 'OpenKnowledge');
-  expect(dismissNeighbor).not.toHaveBeenCalled();
-  const command = within(card).getByText('openknowledge diagnose bundle');
-  await expectWordCopiesInPlace(card, command, 'diagnose');
-  const title = within(card).getByRole('heading');
-  await dragFromBlankTitle(title);
-  expect(card).not.toHaveAttribute('data-ending-style');
-  await dragFromPadding(card);
-  expect(card).not.toHaveAttribute('data-ending-style');
   await expectNoticeSurvivesSwipes(card);
-  expect(dismissNeighbor).not.toHaveBeenCalled();
-  await neighbor.getByRole('button', { name: 'Close toast' }).click();
-  expect(dismissNeighbor).toHaveBeenCalledOnce();
-  await expect.element(neighbor).not.toBeInTheDocument();
 
-  field.focus();
-  view.rerender(<View visible={false} />);
-  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
-  expect(field).toHaveFocus();
-  view.rerender(<View visible />);
-  const restored = await screen.findByRole('dialog', { name: /Couldn't reach collab server.*503/ });
-  expect(screen.getAllByRole('dialog')).toHaveLength(1);
   const before = requests();
-  field.blur();
-  expect(document.activeElement).toBe(document.body);
-  const action = within(restored).getByRole('button', { name: 'Try again' });
-  action.focus();
+  field.element().focus();
+  field.element().blur();
+  retry.element().focus();
   await userEvent.keyboard('{Enter}');
   await expect
     .element(page.getByRole('dialog', { name: /Couldn't reach collab server/ }))
     .not.toBeInTheDocument();
   expect(requests()).toBeGreaterThan(before);
-  expect(field).toHaveFocus();
+  expect(field.element()).toHaveFocus();
+});
+
+test('dragging over the words of a notice that a swipe would close selects them to copy', async () => {
+  const onDismiss = vi.fn();
+  await act(async () => {
+    renderWithI18n(<BaseToaster />);
+    toast.show({
+      title: 'Page not saved',
+      description: 'The disk is full',
+      lifetime: { kind: 'until-closed' },
+      onDismiss,
+    });
+  });
+  const notice = page.getByRole('dialog', { name: 'Page not saved' });
+  await expect.element(notice).toBeVisible();
+
+  await expectWordCopiesInPlace(notice.element(), notice.getByRole('heading').element(), 'saved');
+  await expectWordCopiesInPlace(
+    notice.element(),
+    notice.getByText('The disk is full').element(),
+    'disk',
+  );
+  expect(onDismiss).not.toHaveBeenCalled();
 });

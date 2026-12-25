@@ -16,6 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from './base-dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from './base-popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './base-select';
 
 afterEach(cleanup);
@@ -98,9 +99,11 @@ test('a menu closed just before its document is left stays out of the next docum
   await waitFor(() => expect(menu.isConnected).toBe(false));
 });
 
-test("a select's list left open when its document is left stays out of the next document", async () => {
-  const alignment = (
-    <Select open value="left">
+test.each([
+  [
+    "a select's list",
+    'listbox',
+    <Select key="select" open value="left">
       <SelectTrigger aria-label="Alignment">
         <SelectValue />
       </SelectTrigger>
@@ -108,14 +111,26 @@ test("a select's list left open when its document is left stays out of the next 
         <SelectItem value="left">Left</SelectItem>
         <SelectItem value="center">Center</SelectItem>
       </SelectContent>
-    </Select>
-  );
-  const view = renderWithI18n(<Documents shown="table">{alignment}</Documents>);
-  const list = await screen.findByRole('listbox');
+    </Select>,
+  ],
+  [
+    'a popover',
+    'dialog',
+    <Popover key="popover" open>
+      <PopoverTrigger>Formula</PopoverTrigger>
+      <PopoverContent>Inline Math Properties</PopoverContent>
+    </Popover>,
+  ],
+])(
+  '%s left open when its document is left stays out of the next document',
+  async (_name, role, overlay) => {
+    const view = renderWithI18n(<Documents shown="table">{overlay}</Documents>);
+    const left = await screen.findByRole(role);
 
-  view.rerender(<Documents shown="notes">{alignment}</Documents>);
-  expect(list.checkVisibility()).toBe(false);
-});
+    view.rerender(<Documents shown="notes">{overlay}</Documents>);
+    expect(left.checkVisibility()).toBe(false);
+  },
+);
 
 test('a context menu left open when its document is left stays out of the next document', async () => {
   const assetMenu = (

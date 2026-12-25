@@ -6,11 +6,15 @@ import { type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import type { DesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
 import { i18n } from '@/lib/i18n';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { toast } from '@/lib/toast';
+import { renderWithI18n } from '../tests/foundation/render-with-i18n.test-helper';
 
 function AppProviders({ children }: { children: ReactNode }) {
   return (
@@ -264,7 +268,10 @@ vi.doMock('@/components/handoff/useInstalledAgents', async (importOriginal) => {
 });
 
 const { App } = await import('./App');
-const { installDesktopCloudHost } = await import('@/lib/desktop-cloud-host.test-helper');
+const { DESKTOP_CLOUD_BRAIN_URL, installDesktopCloudHost } = await import(
+  '@/lib/desktop-cloud-host.test-helper'
+);
+const { getCloudFolderState } = await import('@/lib/cloud-folder-state');
 const { subscribeSyncedFolderActive, syncedFolderActive } = await import('@/lib/synced-folder');
 const { __resetLocalMenuActionBusForTests } = await import('@/lib/local-menu-action-bus');
 const { __resetFileOpsCapabilityStoreForTests } = await import('@/lib/file-ops-capability-store');
@@ -292,8 +299,8 @@ function windowBridgeExtras() {
   };
 }
 
-function installCloudNoteWindow(): DesktopCloudHost {
-  const host = installDesktopCloudHost({ bound: true, agent: 'running', platform: 'darwin' });
+function installCloudWindow(windowKind: 'note' | 'main'): DesktopCloudHost {
+  const host = installDesktopCloudHost({ bound: false, agent: 'running', platform: 'darwin' });
   onTestFinished(() => host.uninstall());
   const installed = window.okDesktop;
   if (installed === undefined) throw new Error('the cloud host did not install a bridge');
@@ -302,7 +309,7 @@ function installCloudNoteWindow(): DesktopCloudHost {
     value: {
       ...installed,
       ...windowBridgeExtras(),
-      windowKind: 'note',
+      windowKind,
       config: { ...installed.config, ptyAvailable: false },
     },
   });
@@ -344,10 +351,6 @@ function installLocalEditorWindow(): { readonly syncedReveals: unknown[] } {
   return { syncedReveals };
 }
 
-function followWindowSyncStateLikeTheOpenEditor(): void {
-  onTestFinished(subscribeSyncedFolderActive(() => {}));
-}
-
 function renderWindow() {
   return render(<App />, { wrapper: AppProviders });
 }
@@ -380,6 +383,7 @@ describe('App menu actions: reveal-in-finder by window kind', () => {
   });
 
   afterEach(() => {
+    toast.clearAll();
     queryClient.clear();
     cleanup();
     __resetLocalMenuActionBusForTests();
@@ -388,22 +392,46 @@ describe('App menu actions: reveal-in-finder by window kind', () => {
     vi.restoreAllMocks();
   });
 
-  test("a cloud note window with folder sync on and running reveals its document's synced copy", async () => {
-    const host = installCloudNoteWindow();
-    followWindowSyncStateLikeTheOpenEditor();
-    renderWindow();
-    await waitFor(() => expect(syncedFolderActive()).toBe(true));
-    await menuForwarderAttached();
-    expect(screen.queryByTestId('file-tree')).toBeNull();
+  test.each([
+    { windowKind: 'note', shown: 'a cloud note window' },
+    { windowKind: 'main', shown: 'a cloud editor window' },
+  ] as const)(
+    "$shown does nothing while folder sync is off, reveals its document's synced copy once when sync runs, and says when the copy is not there yet",
+    async ({ windowKind }) => {
+      renderWithI18n(<BaseToaster />);
+      const host = installCloudWindow(windowKind);
+      const settleAgentStatusReads = host.holdAgentStatusReads();
+      onTestFinished(subscribeSyncedFolderActive(() => {}));
+      renderWindow();
+      await act(settleAgentStatusReads);
+      await waitFor(() => expect(getCloudFolderState(DESKTOP_CLOUD_BRAIN_URL)).not.toBeUndefined());
+      await menuForwarderAttached();
+      expect(screen.queryAllByTestId('file-tree')).toHaveLength(windowKind === 'main' ? 1 : 0);
+      expect(syncedFolderActive()).toBe(false);
 
-    chooseFileMenuItem('reveal-in-finder');
+      chooseFileMenuItem('reveal-in-finder');
+      await dispatchSettled();
+      expect(host.syncedReveals).toEqual([]);
 
-    await waitFor(() =>
-      expect(host.syncedReveals).toEqual([{ kind: 'document', documentPath: 'showcase.md' }]),
-    );
-    expect(host.syncedOpens).toEqual([]);
-    expect(showItemInFolder).not.toHaveBeenCalled();
-  });
+      act(() => host.setBound(true));
+      await waitFor(() => expect(syncedFolderActive()).toBe(true));
+      chooseFileMenuItem('reveal-in-finder');
+      await waitFor(() => expect(host.syncedReveals).not.toEqual([]));
+      await dispatchSettled();
+      expect(host.syncedReveals).toEqual([{ kind: 'document', documentPath: 'showcase.md' }]);
+      expect(shownNotices()).toEqual([]);
+
+      host.answerSyncedReveal({ ok: false, reason: 'not-in-folder' });
+      chooseFileMenuItem('reveal-in-finder');
+      await waitFor(() =>
+        expect(shownNotices()).toEqual([
+          { type: 'info', title: "This item isn't on this computer yet", description: null },
+        ]),
+      );
+      expect(host.syncedOpens).toEqual([]);
+      expect(showItemInFolder).not.toHaveBeenCalled();
+    },
+  );
 
   test('a local editor window reveals its active document on disk exactly once', async () => {
     const local = installLocalEditorWindow();

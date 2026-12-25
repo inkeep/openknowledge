@@ -1,6 +1,6 @@
 import { loneFileDigest } from '@inkeep/openknowledge-core/names';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { installShellClients } from '@/cloud-web/shell-data';
@@ -261,56 +261,37 @@ afterEach(() => {
 });
 
 describe('File menu commands in a lone-file window', () => {
-  test('Reveal shows the open file in its folder', async () => {
+  test('Reveal shows the open file in its folder, and the two Copy Path commands copy its full path and its name', async () => {
     await renderLoneFileApp();
 
     emitLocalMenuAction('reveal-in-finder');
-
-    await waitFor(() => expect(showItemInFolder).toHaveBeenCalledWith(`${FOLDER}/todo.md`));
-  });
-
-  test('Copy Full Path copies the open file’s path', async () => {
-    await renderLoneFileApp();
+    await waitFor(() => expect(showItemInFolder.mock.calls).toEqual([[`${FOLDER}/todo.md`]]));
 
     emitLocalMenuAction('copy-full-path');
-
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${FOLDER}/todo.md`));
-  });
-
-  test('Copy Relative Path copies the file’s name within its folder', async () => {
-    await renderLoneFileApp();
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(`${FOLDER}/todo.md`));
 
     emitLocalMenuAction('copy-relative-path');
-
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('todo.md'));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('todo.md'));
   });
 
-  test('Open with AI with no agent installed says so', async () => {
+  test('Open with AI says no agent is installed, or that in-app agents do not work in a lone-file window', async () => {
     await renderLoneFileApp();
 
     emitLocalMenuAction('send-to-ai');
-
     await waitFor(() =>
       expect(shownToasts()).toEqual([
         { type: 'error', title: 'No AI agents installed', description: null },
       ]),
     );
-  });
 
-  test('Open with AI with only in-app agents says they do not work in a lone-file window', async () => {
-    registerAgent({ source: 'registry', id: 'gemini', name: 'Gemini', supported: true });
-    await renderLoneFileApp();
-
+    act(() => registerAgent({ source: 'registry', id: 'gemini', name: 'Gemini', supported: true }));
     emitLocalMenuAction('send-to-ai');
-
     await waitFor(() =>
-      expect(shownToasts()).toEqual([
-        {
-          type: 'error',
-          title: 'Agents in the app don’t work with a single file',
-          description: null,
-        },
-      ]),
+      expect(shownToasts()).toContainEqual({
+        type: 'error',
+        title: 'Agents in the app don’t work with a single file',
+        description: null,
+      }),
     );
   });
 

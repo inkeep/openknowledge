@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Field, FieldDescription, FieldError, FieldLabel } from './base-field';
+import { Label } from './base-label';
 import { Input } from './input';
 import { Textarea } from './textarea';
 
@@ -70,4 +71,34 @@ test('confirming a word with Enter in an input does not submit its form', async 
   await userEvent.click(field);
   await userEvent.keyboard('{Enter}');
   expect(submitted).toHaveBeenCalledTimes(1);
+});
+
+test('double-clicking a label keeps focus in its field', async () => {
+  const onBlur = vi.fn();
+  renderWithI18n(
+    <>
+      <Label htmlFor="name">Name</Label>
+      <input id="name" onBlur={onBlur} />
+    </>,
+  );
+  const field = page.getByRole('textbox', { name: 'Name' }).element();
+
+  await userEvent.dblClick(page.getByText('Name'));
+
+  expect(document.activeElement).toBe(field);
+  expect(onBlur).not.toHaveBeenCalled();
+});
+
+test('double-clicking a field inside a label still selects a word in it', async () => {
+  renderWithI18n(
+    <Label>
+      Name
+      <input defaultValue="hello" size={5} />
+    </Label>,
+  );
+  const field = page.getByRole('textbox').element();
+
+  await userEvent.dblClick(field);
+
+  expect(String(getSelection())).toBe('hello');
 });

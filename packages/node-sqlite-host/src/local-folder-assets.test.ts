@@ -8,6 +8,7 @@ import {
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
@@ -427,6 +428,23 @@ test('withholds the brain state directory from both serving surfaces', async () 
       })
     ).status,
   ).toBe(404);
+});
+
+test('a link inside the folder serves the file it points to by address, unless the brain ignores that file', async () => {
+  const ignored = 'synthetic-ignored-image';
+  const { folder, host } = await bootFolderWith({
+    '.gitignore': 'drafts/\n',
+    'drafts/plan.png': ignored,
+  });
+  await symlink(join('images', 'logo.png'), join(folder, 'shared-logo.png'));
+  await symlink(join('drafts', 'plan.png'), join(folder, 'shared-plan.png'));
+
+  const shared = await fetch(`${host.url}/shared-logo.png`);
+  expect(shared.status).toBe(200);
+  expect(Buffer.from(await shared.arrayBuffer())).toEqual(PNG);
+  const withheld = await fetch(`${host.url}/shared-plan.png`);
+  expect(withheld.status).toBe(404);
+  expect(await withheld.text()).not.toContain(ignored);
 });
 
 test('the path download route answers 404 with none of the bytes for secret, VCS, dependency and ignored files, and serves ordinary text and page files', async () => {

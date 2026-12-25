@@ -1,5 +1,10 @@
+import {
+  type BrainIdentity,
+  brainIdOnWire,
+  parseDeviceBrainId,
+} from '@inkeep/openknowledge-core/names';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -11,6 +16,13 @@ import { installSettingsApi, type SettingsApiFake } from '@/lib/data/settings-ap
 import { fakeSettingsPlace } from '@/lib/data/settings-section-harness.test-helper';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { renderWithI18n } from '../tests/foundation/render-with-i18n.test-helper';
+
+const BRAIN: BrainIdentity = {
+  host: 'device',
+  brainId:
+    parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
+    expect.unreachable('the brain id parses'),
+};
 
 type DocTarget = { kind: 'doc'; target: string; documentPath: string };
 
@@ -90,7 +102,7 @@ vi.doMock('@/settings/today/connection', async (importOriginal) => {
   const actual = await importOriginal<object>();
   return {
     ...actual,
-    windowSettingsPlace: () => fakeSettingsPlace({ host: 'device', brainId: 'local' }),
+    windowSettingsPlace: () => fakeSettingsPlace(BRAIN),
   };
 });
 
@@ -190,7 +202,7 @@ beforeEach(() => {
     vi.fn(async () => new Response(null, { status: 204 })),
   );
   settingsApi = installSettingsApi({
-    brainSettings: { local: { stored: { 'validation.links': 'off' } } },
+    brainSettings: { [brainIdOnWire(BRAIN)]: { stored: { 'validation.links': 'off' } } },
   });
   window.history.replaceState(null, '', `${window.location.pathname}#/loose`);
   setBrainRuntime(true);
@@ -211,53 +223,41 @@ afterEach(() => {
 });
 
 describe('the route to Broken internal links', () => {
-  test('a folder window opens its brain settings from the Files toolbar at the brain’s level', async () => {
-    await openWindow({ singleFile: false });
-    expect(screen.getByText('Project tree')).toBeTruthy();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Brain settings' }));
-
-    const dialog = await screen.findByRole('dialog', { name: 'Brain settings' });
-    const control = await screen.findByRole('combobox', { name: 'Broken internal links' });
-    expect(dialog.contains(control)).toBe(true);
-    expect(control.querySelector('[data-slot="select-value"]')?.textContent).toBe("Don't show");
-    expect(screen.queryAllByText('Broken internal links')).not.toEqual([]);
-  });
-
-  test('a single-file window offers no brain settings and no Broken internal links control', async () => {
+  test('a single-file window offers no brain settings in its header, its shortcut or its palette', async () => {
     await openWindow({ singleFile: true });
 
     expect(screen.queryByText('Project tree')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Brain settings' })).toBeNull();
     await userEvent.keyboard('{ControlOrMeta>},{/ControlOrMeta}');
-    expect(screen.queryByRole('dialog', { name: 'Brain settings' })).toBeNull();
-  });
-
-  test('a single-file browser window can open the palette without a Settings command', async () => {
-    await openWindow({ singleFile: true });
-
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
     const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
     await expect.element(palette.getByRole('combobox')).toBeVisible();
     expect(palette.getByRole('option', { name: /^Settings\b/ }).query()).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Brain settings' })).toBeNull();
   });
 
-  test('a folder window can open brain settings from the shortcut and the palette', async () => {
+  test('a folder window opens its brain settings from the Files toolbar, the shortcut and the palette', async () => {
     await openWindow({ singleFile: false });
+    const settings = page.getByRole('dialog', { name: 'Brain settings' });
+    const control = settings.getByRole('combobox', { name: 'Broken internal links' });
+    const close = async () => {
+      await settings.getByRole('button', { name: 'Close', exact: true }).click();
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Brain settings' })).toBeNull(),
+      );
+    };
+
+    await page.getByRole('button', { name: 'Brain settings' }).click();
+    await expect.element(control).toMatchTextContent("Don't show");
+    await close();
 
     await userEvent.keyboard('{ControlOrMeta>},{/ControlOrMeta}');
-    const settings = page.getByRole('dialog', { name: 'Brain settings' });
-    await expect
-      .element(settings.getByRole('combobox', { name: 'Broken internal links' }))
-      .toBeVisible();
-    await settings.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect.element(settings).not.toBeInTheDocument();
+    await expect.element(control).toBeVisible();
+    await close();
 
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
     const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
     await palette.getByRole('option', { name: /^Settings\b/ }).click();
-    await expect
-      .element(settings.getByRole('combobox', { name: 'Broken internal links' }))
-      .toBeVisible();
+    await expect.element(control).toBeVisible();
   });
 });

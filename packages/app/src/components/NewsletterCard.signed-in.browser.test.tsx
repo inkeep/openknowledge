@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
+import { cleanupCloudWeb, renderCloudWebAt } from '@/cloud-web/cloud-web-shell.test-helper';
 import { ShellAccountSettings } from '@/cloud-web/ShellAccountSettings';
 import { endShellAccountSession, knownSignedInAccount } from '@/cloud-web/shell-data';
 import { useProactiveCardsCoordinator } from '@/hooks/use-proactive-cards';
@@ -21,7 +22,7 @@ import {
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CornerCardStack } from './CornerCardStack';
-import { HelpPopover } from './HelpPopover';
+import { seedProactiveCards } from './proactive-cards.test-helper';
 
 vi.mock('@inkeep/openknowledge-core/utils/github-stars', () => ({
   getGitHubStars: async () => null,
@@ -76,12 +77,7 @@ type Device = ReturnType<typeof newsletterDueOnThisDevice>;
 
 function Shell({ store, session, now }: Device) {
   useProactiveCardsCoordinator({ brainOpen: true, cardsCanShow: true, store, session, now });
-  return (
-    <>
-      <HelpPopover />
-      <CornerCardStack session={session} />
-    </>
-  );
+  return <CornerCardStack session={session} />;
 }
 
 function openApp(fake: SettingsApiFake) {
@@ -106,11 +102,28 @@ async function recordedSubscription(fake: SettingsApiFake) {
   return settings['emails.subscribedToMarketing'].value;
 }
 
-test('a signed-in person who has not subscribed subscribes in one click, and is not asked again', async () => {
-  const fake = installSettingsApi();
-  openApp(fake);
-
-  await expect.element(card).toBeVisible();
+test('in the Cloud app a signed-in person who has not subscribed subscribes in one click, and is not asked again', async () => {
+  await page.viewport(1280, 800);
+  onTestFinished(cleanupCloudWeb);
+  const feedbackShown = Date.now() - NEWSLETTER_CARD_DELAY_MS;
+  seedProactiveCards({
+    signedInHere: true,
+    doneAt: { star: feedbackShown, feedback: feedbackShown },
+  });
+  const { fake, shownAt } = renderCloudWebAt('/acme', {
+    workspaces: [{ workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' }],
+    brains: [
+      {
+        brainId: 'b0000019-0000-4000-8000-000000000000',
+        workspaceId: 'ws_acme',
+        name: 'Handbook',
+        alias: 'handbook',
+        role: 'viewer',
+        storedBytes: { text: 12, files: 0 },
+      },
+    ],
+  });
+  await shownAt('/acme');
   await expect.element(emailField).toHaveValue(SETTINGS_API_ACCOUNT.email);
 
   await card.getByRole('button', { name: 'Subscribe' }).click();

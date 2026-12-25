@@ -1,14 +1,20 @@
-import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
+import { createPublicApiClient, WORKSPACE_ACTIONS } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { queryClient } from '@/lib/data/query-client';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   approveCompanyAccess,
   createSetupWorkspace,
   type InviteOutcome,
   inviteNeedsRetry,
+  loadSetupAccount,
+  readSetupNotice,
+  readSetupStart,
+  recheckExistingWorkspaces,
   sendWorkspaceInvitations,
   subscribeBeforeLeavingSetup,
   suggestPersonName,
+  suggestTeamName,
   workspaceAliasPreview,
 } from './setup-workspace';
 
@@ -201,6 +207,7 @@ describe('workspaceAliasPreview', () => {
     ['Token', 'token-2'],
     [`V${'1'.repeat(62)}`, `v${'1'.repeat(60)}-2`],
     ['日本', 'workspace'],
+    ["Sarah's Team", 'sarahs-team'],
   ])('shows %s the address it will get', (teamName, alias) => {
     expect(workspaceAliasPreview(teamName)).toBe(alias);
   });
@@ -214,6 +221,34 @@ describe('the name suggested for a person', () => {
     ['  ', 'ada@example.test', 'Ada'],
   ])('%j at %s is suggested as %s', (name, email, suggested) => {
     expect(suggestPersonName({ name, email })).toBe(suggested);
+  });
+});
+
+describe('the team name suggested for an account', () => {
+  test.each([
+    ['sarah@inkeep.test', 'Sarah Lee', { kind: 'company', name: 'inkeep' }],
+    ['lee.s@gmail.com', 'Sarah Lee', { kind: 'personal', firstName: 'Sarah' }],
+    ['sarah.k@outlook.com', '', { kind: 'personal', firstName: 'Sarah' }],
+  ])('%s, named %j', (email, name, suggested) => {
+    expect(suggestTeamName({ email, name })).toEqual(suggested);
+  });
+});
+
+describe('what a link to setup may ask for', () => {
+  test.each([
+    ['?start=team', 'team'],
+    ['?start=enterprise', 'personal'],
+    ['', 'personal'],
+  ])('%j starts on %s', (search, start) => {
+    expect(readSetupStart(search)).toBe(start);
+  });
+
+  test.each([
+    ['?notice=invitation-declined', 'invitation-declined'],
+    ['?notice=invitation-ended', 'invitation-ended'],
+    [`?notice=${encodeURIComponent('Your account was deleted')}`, null],
+  ])('%s shows the notice %s and never the words in the link', (search, notice) => {
+    expect(readSetupNotice(search)).toBe(notice);
   });
 });
 
@@ -313,3 +348,244 @@ test('a newsletter sign-up confirmed just in time is recorded before setup goes 
   await vi.advanceTimersByTimeAsync(0);
   expect(left).toHaveBeenCalledOnce();
 });
+
+function answeringApi(answer: (path: string, url: URL) => Response | Promise<Response>) {
+  return createPublicApiClient({
+    connection: { connectionType: 'cli' },
+    origin: 'https://cloud.example.test',
+    validation: 'except-outputs',
+    fetch: async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      return answer(url.pathname, url);
+    },
+  });
+}
+
+describe('approving company access for a new workspace', () => {
+  const APPROVED = { kind: 'approved', domain: 'acme.test' };
+  const NOT_READY = { kind: 'failed', domain: 'acme.test' };
+  const domainRefusal = (reason: string) => () =>
+    publicApiError(409, 'COMPANY_DOMAIN_REFUSED', 'COMPANY_DOMAIN_REFUSED', {
+      domainRefusal: reason,
+    });
+
+  test.each([
+    ['an unproven domain', domainRefusal('domain_not_proven'), 'domain_not_proven'],
+    ['an unverified email', domainRefusal('email_unverified'), 'email_unverified'],
+    ['a school domain', domainRefusal('school_domain'), 'school_domain'],
+    ['a domain not your own', domainRefusal('not_your_email_domain'), 'not_your_email_domain'],
+  ])('is refused for %s', async (_name, answer, reason) => {
+    expect(
+      await approveCompanyAccess(
+        answeringApi(answer),
+        { id: 'w-1', membershipApplied: true },
+        'acme.test',
+      ),
+    ).toEqual({ kind: 'refused', domain: 'acme.test', reason });
+  });
+
+  test.each([
+    ['another refusal', () => publicApiError(403, 'FORBIDDEN', 'FORBIDDEN'), 'failed'],
+    ['the session ended', () => publicApiError(401, 'UNAUTHORIZED', 'UNAUTHORIZED'), 'signed-out'],
+    [
+      'the owner grant not applied yet',
+      () =>
+        publicApiError(503, 'SERVICE_UNAVAILABLE', 'SERVICE_UNAVAILABLE', {
+          reason: 'membership_pending',
+        }),
+      'failed',
+    ],
+    [
+      'a gateway timeout, which may have applied',
+      () => publicApiError(504, 'GATEWAY_TIMEOUT', 'GATEWAY_TIMEOUT'),
+      'unconfirmed',
+    ],
+    [
+      'no answer, which may have applied',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+      'unconfirmed',
+    ],
+  ])('answered with %s', async (_name, answer, kind) => {
+    expect(
+      await approveCompanyAccess(
+        answeringApi(answer),
+        { id: 'w-1', membershipApplied: true },
+        'acme.test',
+      ),
+    ).toEqual({ kind, domain: 'acme.test' });
+  });
+
+  function pendingWorkspace(readOwner: (read: number) => Response | Promise<Response>) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let reads = 0;
+    let approvals = 0;
+    const api = answeringApi((path) => {
+      if (path.endsWith('/company-domains/acme.test')) {
+        approvals += 1;
+        return Response.json({ domain: 'acme.test' });
+      }
+      reads += 1;
+      return readOwner(reads);
+    });
+    const answered = vi.fn();
+    void approveCompanyAccess(api, { id: 'w-1', membershipApplied: false }, 'acme.test').then(
+      answered,
+    );
+    return { answered, reads: () => reads, approvals: () => approvals };
+  }
+
+  function ownerRead(manageCompanyDomains: boolean): Response {
+    const allowed = { allowed: true, reasons: [] };
+    return Response.json({
+      id: 'w-1',
+      kind: 'team',
+      capabilities: {
+        ...Object.fromEntries(WORKSPACE_ACTIONS.map((action) => [action, allowed])),
+        ...(manageCompanyDomains
+          ? {}
+          : { manageCompanyDomains: { allowed: false, reasons: ['membership_pending'] } }),
+      },
+    });
+  }
+
+  async function until(reached: () => boolean) {
+    for (let turn = 0; turn < 200 && !reached(); turn += 1)
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(reached()).toBe(true);
+  }
+
+  test('reads the workspace every two seconds and approves only once its owner may', async () => {
+    const pending = pendingWorkspace((read) =>
+      read === 1 ? publicApiError(404, 'NOT_FOUND', 'NOT_FOUND') : ownerRead(read === 3),
+    );
+    await until(() => pending.reads() === 1 && vi.getTimerCount() === 2);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await until(() => pending.reads() === 2 && vi.getTimerCount() === 2);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(pending.reads()).toBe(2);
+    expect(pending.approvals()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => pending.answered.mock.calls.length > 0);
+    expect(pending.answered).toHaveBeenCalledWith(APPROVED);
+    expect(pending.approvals()).toBe(1);
+  });
+
+  test('gives up 30 seconds after it started, with a later read still open, and never approves late', async () => {
+    const late = Promise.withResolvers<Response>();
+    const pending = pendingWorkspace((read) => (read === 1 ? ownerRead(false) : late.promise));
+    await until(() => pending.reads() === 1 && vi.getTimerCount() === 2);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await until(() => pending.reads() === 2);
+    await vi.advanceTimersByTimeAsync(27_999);
+    expect(pending.answered).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => pending.answered.mock.calls.length > 0);
+    expect(pending.answered).toHaveBeenCalledWith(NOT_READY);
+    late.resolve(ownerRead(true));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(pending.reads()).toBe(2);
+    expect(pending.approvals()).toBe(0);
+  });
+
+  test('does not approve on a ready answer that arrives past the 30 seconds, before the timer fires', async () => {
+    const first = Promise.withResolvers<Response>();
+    const pending = pendingWorkspace(() => first.promise);
+    await until(() => pending.reads() === 1);
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 30_001);
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    first.resolve(ownerRead(true));
+    await until(() => pending.answered.mock.calls.length > 0);
+    expect(pending.answered).toHaveBeenCalledWith(NOT_READY);
+    expect(pending.approvals()).toBe(0);
+  });
+
+  test('stops at once when the session ended', async () => {
+    const pending = pendingWorkspace(() => publicApiError(401, 'UNAUTHORIZED', 'UNAUTHORIZED'));
+    await until(() => pending.answered.mock.calls.length > 0);
+    expect(pending.answered).toHaveBeenCalledWith({ kind: 'signed-out', domain: 'acme.test' });
+    expect(pending.reads()).toBe(1);
+    expect(pending.approvals()).toBe(0);
+  });
+});
+
+describe('the account setup starts from', () => {
+  const ME = {
+    id: 'u',
+    name: 'Ada Park',
+    email: 'ada@acme.test',
+    companyDomain: 'acme.test',
+  };
+
+  function accountApi(joinable: (cursor: string | null) => Response) {
+    return answeringApi((path, url) => {
+      if (path.endsWith('/me')) return Response.json(ME);
+      if (path.endsWith('/joinable-workspaces')) return joinable(url.searchParams.get('cursor'));
+      return Response.json({ items: [], nextCursor: null });
+    });
+  }
+
+  const workspaces = (from: string, count: number) =>
+    Array.from({ length: count }, (_, index) => ({ id: `${from}-${index}`, name: from }));
+
+  async function joinableFrom(answer: (cursor: string | null) => Response) {
+    vi.stubGlobal('window', { location: { origin: 'https://cloud.example.test' } });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => {
+      queryClient.clear();
+      vi.restoreAllMocks();
+    });
+    const account = await loadSetupAccount(accountApi(answer), new AbortController().signal);
+    if (account.status !== 'signed-in') throw new Error('The account did not load');
+    return account.joinable;
+  }
+
+  test('follows the workspaces you can join across pages', async () => {
+    const joinable = await joinableFrom((cursor) =>
+      cursor === null
+        ? Response.json({ items: workspaces('first', 1), nextCursor: 'more' })
+        : Response.json({ items: workspaces(cursor, 1), nextCursor: null }),
+    );
+    expect(joinable).toMatchObject({
+      status: 'loaded',
+      items: [{ id: 'first-0' }, { id: 'more-0' }],
+      truncated: false,
+    });
+  });
+
+  test('stops after five full pages and says the list is cut short', async () => {
+    let pages = 0;
+    const joinable = await joinableFrom(() => {
+      pages += 1;
+      return Response.json({ items: workspaces(`p${pages}`, 100), nextCursor: `p${pages}` });
+    });
+    expect(pages).toBe(5);
+    expect(joinable).toMatchObject({ status: 'loaded', truncated: true });
+    expect(joinable.status === 'loaded' && joinable.items).toHaveLength(500);
+  });
+});
+
+test.each([
+  ['Cloud cannot be reached', 503, 'SERVICE_UNAVAILABLE'],
+  ['the session ended', 401, 'UNAUTHORIZED'],
+])(
+  'checking your workspaces again when you come back changes nothing when %s',
+  async (_name, status, code) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    expect(
+      await recheckExistingWorkspaces(
+        answeringApi(() => publicApiError(status, code, code)),
+        new AbortController().signal,
+      ),
+    ).toBe('unknown');
+  },
+);

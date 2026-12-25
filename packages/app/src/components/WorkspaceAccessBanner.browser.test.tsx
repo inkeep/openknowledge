@@ -93,9 +93,10 @@ async function openBanner(canManageBilling: boolean) {
 }
 
 describe('the banner of a read-only workspace', () => {
-  test('sends a workspace owner to Billing', async () => {
-    const { banner } = await openBanner(true);
+  test('is an error that sends a workspace owner to Billing, and stays closed once closed, because reading is not blocked', async () => {
+    const { banner, hideAndShowAgain } = await openBanner(true);
 
+    expect(banner.dataset.type).toBe('error');
     expect(banner.textContent).toContain(
       'This workspace is read-only until it has a subscription. Add a card in Billing to edit.',
     );
@@ -104,6 +105,11 @@ describe('the banner of a read-only workspace', () => {
       'href',
       `${location.origin}/~/workspaces/${listed.workspaceId}/settings/billing`,
     );
+
+    await userEvent.click(closeToastButton(banner));
+    await waitFor(() => expect(screen.queryByTestId('workspace-access-banner')).toBeNull());
+    await hideAndShowAgain();
+    expect(screen.queryByTestId('workspace-access-banner')).toBeNull();
   });
 
   test('tells someone who cannot pay that a workspace owner must subscribe, with no Billing link', async () => {
@@ -113,18 +119,5 @@ describe('the banner of a read-only workspace', () => {
       'This workspace is read-only until a workspace owner subscribes.',
     );
     expect(within(banner).queryByRole('link')).toBeNull();
-  });
-
-  test('is an error toast, since editing is blocked, and can still be closed because reading is not', async () => {
-    const { banner, hideAndShowAgain } = await openBanner(true);
-    expect(banner.dataset.type).toBe('error');
-    expect(banner.querySelector('[data-slot="notice-icon"] svg.lucide-lock')).not.toBeNull();
-
-    await userEvent.click(closeToastButton(banner));
-
-    await waitFor(() => expect(screen.queryByTestId('workspace-access-banner')).toBeNull());
-
-    await hideAndShowAgain();
-    expect(screen.queryByTestId('workspace-access-banner')).toBeNull();
   });
 });

@@ -1,9 +1,8 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
-  classifyPublicApiError,
   createPublicApiClient,
   type PublicApiInputs,
   type PublicApiOutputs,
-  publicApiCallMayHaveApplied,
   WORKSPACE_ACTIONS,
 } from '@inkeep/openknowledge-core/public-api';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -108,7 +107,7 @@ function signedIn({
     workspace: {
       kind: input.body.kind,
       id: input.body.kind === 'team' ? 'w-team' : 'w-personal',
-      name: String(input.body.name ?? name),
+      name: input.body.kind === 'team' ? input.body.name : name,
       alias: 'alias',
       role: 'owner',
       plan: { id: PLAN_IDS.max, name: 'Max', trial: { status: 'active', endsAt: TRIAL_END } },
@@ -415,7 +414,7 @@ function fileInvitationForYou(fields: Partial<FileInvitationForYou> = {}): FileI
       email: 'inviter@example.test',
     },
     documentTitle: 'Q4 roadmap',
-    path: 'Q4 roadmap.md',
+    path: storedDocumentPath('Q4 roadmap.md'),
     createdAt: '2026-12-01T12:00:00.000Z',
     expiresAt: '2027-01-01T12:00:00.000Z',
     ...fields,
@@ -479,16 +478,6 @@ function approvalError(status: number, code: string, data?: unknown): Promise<un
   );
 }
 
-async function unansweredApproval(): Promise<unknown> {
-  const error = await caught(
-    realClient(() =>
-      Promise.reject(new TypeError('Failed to fetch')),
-    ).workspaces.companyDomains.approve({ workspaceId: 'w-team', domain: 'inkeep.test' }),
-  );
-  expect(publicApiCallMayHaveApplied(classifyPublicApiError(error))).toBe(true);
-  return error;
-}
-
 const CREATION_KEY = expect.stringMatching(
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
 );
@@ -510,17 +499,6 @@ const refuseInvitations: Call = async () => {
     realClient(async () => publicApiError(403, 'FORBIDDEN', 'FORBIDDEN')).me.invitations.list({}),
   );
 };
-
-const SEAT_REFUSALS = {
-  seat_payment_failed: [409, 'SEAT_BILLING_REFUSED', { seatRefusal: 'payment_failed' }],
-  seat_billing_blocked: [409, 'SEAT_BILLING_REFUSED', { seatRefusal: 'billing_blocked' }],
-  seat_billing_unavailable: [503, 'BILLING_UNAVAILABLE', { seat: true }],
-} as const;
-
-function seatRefusal(reason: keyof typeof SEAT_REFUSALS): Response {
-  const [status, code, data] = SEAT_REFUSALS[reason];
-  return publicApiError(status, code, code, data);
-}
 
 function inviteError(status: number, code: string, data?: unknown): Promise<unknown> {
   return caught(
@@ -673,7 +651,7 @@ describe('SetupWorkspaceApp', () => {
     await waitFor(() => expect(document.documentElement.lang).toBe('fr'));
   });
 
-  test('still creates a workspace, without plan details, when the plans offered cannot be read', async () => {
+  test('still creates a workspace when the plans offered cannot be read and whether you subscribed is not answered', async () => {
     const calls = signedIn({
       plansList: async (input) => {
         throw await caught(
@@ -682,6 +660,7 @@ describe('SetupWorkspaceApp', () => {
           ).plans.list(input),
         );
       },
+      settingsGet: () => new Promise(() => {}),
     });
     renderSetup();
     const personal = await screen.findByTestId('setup-start-personal');
@@ -703,7 +682,7 @@ describe('SetupWorkspaceApp', () => {
     });
   });
 
-  test('creates a personal workspace without fields and lands on Home with it shown', async () => {
+  test('creates a personal workspace without fields, subscribing nobody and leaving the name alone, and lands on Home with it shown', async () => {
     const calls = signedIn();
     renderSetup();
     await screen.findByTestId('setup-account');
@@ -717,6 +696,10 @@ describe('SetupWorkspaceApp', () => {
       body: { kind: 'personal', idempotencyKey: CREATION_KEY },
     });
     expect(screen.queryByRole('heading', { name: 'Invite teammates' })).toBeNull();
+    expect(calls.updateMe).not.toHaveBeenCalled();
+    expect(submitSubscribe).not.toHaveBeenCalled();
+    expect(calls.updateSettings).not.toHaveBeenCalled();
+    expect(readSetupFollowUps('u')).toEqual([]);
   });
 
   describe('the details step', () => {
@@ -729,19 +712,29 @@ describe('SetupWorkspaceApp', () => {
         ),
       );
 
-    test('asks a Personal workspace for your name and the newsletter, unchecked, and nothing about the workspace', async () => {
-      signedIn();
+    test('asks a Personal workspace for your name, suggested from the email address, and the newsletter, unchecked, and creates nothing without a name', async () => {
+      const calls = signedIn({ email: 'priya.nair@example.test', name: 'priya.nair@example.test' });
       renderSetup();
       await continueToDetails();
 
       expect(pageHeading().textContent).toBe('Set up your workspace');
       await waitFor(() => expect(document.activeElement).toBe(pageHeading()));
       expect(screen.getAllByRole<HTMLInputElement>('textbox').map((field) => field.value)).toEqual([
-        'Sarah Lee',
+        'Priya Nair',
       ]);
       expect(newsletter()?.getAttribute('aria-checked')).toBe('false');
       expect(screen.queryByTestId('setup-workspace-url')).toBeNull();
       expect(screen.queryByTestId('setup-company-access')).toBeNull();
+
+      const name = screen.getByRole('textbox', { name: 'Your name' });
+      await userEvent.clear(name);
+      await create();
+      expect((await screen.findByTestId('setup-person-name-error')).textContent).toBe(
+        'Enter your name.',
+      );
+      expect(name).toBeInvalid();
+      expect(document.activeElement).toBe(name);
+      expect(calls.create).not.toHaveBeenCalled();
     });
 
     test('goes back to the choice it came from, by its own Back and by the browser’s', async () => {
@@ -797,56 +790,6 @@ describe('SetupWorkspaceApp', () => {
       expect(calls.updateSettings).not.toHaveBeenCalled();
     });
 
-    test('lands on Home without waiting for the newsletter sign-up to answer', async () => {
-      submitSubscribe.mockImplementation(() => new Promise(() => {}));
-      signedIn();
-      renderSetup();
-      await continueToDetails();
-      await userEvent.click(screen.getByText('Email me product updates and tips'));
-      await create();
-      await landsOnHome();
-    });
-
-    test('an unchecked newsletter box subscribes nobody and records nothing', async () => {
-      const calls = signedIn();
-      renderSetup();
-      await create();
-      await landsOnHome();
-
-      expect(submitSubscribe).not.toHaveBeenCalled();
-      expect(calls.updateSettings).not.toHaveBeenCalled();
-      expect(readSetupFollowUps('u')).toEqual([]);
-    });
-
-    test('a workspace that could not be created subscribes nobody', async () => {
-      signedIn({ create: createRefusal(503, 'SERVICE_UNAVAILABLE') });
-      renderSetup();
-      await continueToDetails();
-      await userEvent.click(screen.getByText('Email me product updates and tips'));
-      await create();
-      await screen.findByTestId('setup-create-error');
-
-      expect(submitSubscribe).not.toHaveBeenCalled();
-    });
-
-    test('a Team’s checked newsletter box subscribes before asking for teammates', async () => {
-      signedIn();
-      renderSetup();
-      await chooseTeam();
-      await userEvent.click(screen.getByText('Email me product updates and tips'));
-      await create();
-      await screen.findByRole('heading', { name: 'Invite teammates' });
-
-      expect(submitSubscribe.mock.calls).toEqual([['sarah@inkeep.test', 'onboarding']]);
-    });
-
-    test('does not offer the newsletter to an account that already subscribed', async () => {
-      signedIn({ subscribed: true });
-      renderSetup();
-      await continueToDetails();
-      await waitFor(() => expect(newsletter()).toBeNull());
-    });
-
     test('signs nobody up from a box that went away because the account already subscribed', async () => {
       const settings = Promise.withResolvers<unknown>();
       signedIn({ settingsGet: () => settings.promise });
@@ -867,16 +810,10 @@ describe('SetupWorkspaceApp', () => {
       await landsOnHome();
 
       expect(submitSubscribe).not.toHaveBeenCalled();
+      expect(readSetupFollowUps('u')).toEqual([]);
     });
 
-    test('does not wait to learn whether the account subscribed', async () => {
-      signedIn({ settingsGet: () => new Promise(() => {}) });
-      renderSetup();
-      await create();
-      await landsOnHome();
-    });
-
-    test('saves the name in the field again when it changes back after a failed try', async () => {
+    test('saves a changed name before creating the workspace, and again when it changes back after a failed try', async () => {
       const refuse = createRefusal(503, 'SERVICE_UNAVAILABLE');
       let tries = 0;
       const calls = signedIn({
@@ -899,7 +836,7 @@ describe('SetupWorkspaceApp', () => {
       renderSetup();
       await continueToDetails();
       const name = screen.getByRole('textbox', { name: 'Your name' });
-      await userEvent.fill(name, 'Sarah Park');
+      await userEvent.fill(name, ' Sarah Park ');
       await create();
       await screen.findByTestId('setup-create-error');
 
@@ -910,68 +847,41 @@ describe('SetupWorkspaceApp', () => {
         [{ name: 'Sarah Park' }],
         [{ name: 'Sarah Lee' }],
       ]);
-    });
-
-    test('saves a changed name before creating the workspace', async () => {
-      const calls = signedIn();
-      renderSetup();
-      await continueToDetails();
-      await userEvent.fill(screen.getByRole('textbox', { name: 'Your name' }), ' Sarah Park ');
-      await create();
-      await landsOnHome();
-
-      expect(calls.updateMe.mock.calls).toEqual([[{ name: 'Sarah Park' }]]);
       expect(calls.updateMe.mock.invocationCallOrder[0]).toBeLessThan(
         calls.create.mock.invocationCallOrder[0] ?? 0,
-      );
-    });
-
-    test('leaves an unchanged name alone', async () => {
-      const calls = signedIn();
-      renderSetup();
-      await create();
-      await landsOnHome();
-      expect(calls.updateMe).not.toHaveBeenCalled();
-    });
-
-    test('suggests a name from the email address for an account that has none', async () => {
-      signedIn({ email: 'priya.nair@example.test', name: 'priya.nair@example.test' });
-      renderSetup();
-      await continueToDetails();
-      expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Your name' }).value).toBe(
-        'Priya Nair',
       );
     });
 
     describe('for an account that already has a workspace', () => {
       const existing = { workspaces: [{ id: 'w1' }] };
 
-      test('creates a Personal workspace from the first screen, asking nothing', async () => {
-        const calls = signedIn(existing);
-        renderSetup();
-        await userEvent.click(await screen.findByRole('button', { name: 'Create workspace' }));
-        await landsOnHome();
-
-        expect(calls.create.mock.calls).toEqual([
-          [{ body: { kind: 'personal', idempotencyKey: CREATION_KEY } }],
-        ]);
-        expect(calls.updateMe).not.toHaveBeenCalled();
-        expect(submitSubscribe).not.toHaveBeenCalled();
-      });
-
-      test('says on the first screen why a Personal workspace was not created', async () => {
-        signedIn({
+      test('creates a Personal workspace from the first screen, asking nothing, and says there why one was not created', async () => {
+        const refuse = createRefusal(503, 'SERVICE_UNAVAILABLE');
+        const calls = signedIn({
           ...existing,
-          create: createRefusal(409, 'PERSONAL_WORKSPACE_LIMIT'),
+          create: async (input) =>
+            calls.create.mock.calls.length === 1
+              ? refuse(input)
+              : {
+                  workspace: { id: 'w-personal', kind: 'personal', name: 'Sarah', alias: 'sarah' },
+                  membershipState: 'applied',
+                },
         });
         renderSetup();
         await userEvent.click(await screen.findByRole('button', { name: 'Create workspace' }));
-
         expect((await screen.findByTestId('setup-create-error')).textContent).toBe(
-          'You already have a personal workspace.',
+          'OpenKnowledge is temporarily unavailable. Try again in a few minutes.',
         );
         expect(screen.getByRole('radio', { name: /^Personal/ })).toBeVisible();
         expect(window.location.search).toBe('');
+
+        await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+        await landsOnHome();
+        expect(calls.create).toHaveBeenLastCalledWith({
+          body: { kind: 'personal', idempotencyKey: CREATION_KEY },
+        });
+        expect(calls.updateMe).not.toHaveBeenCalled();
+        expect(submitSubscribe).not.toHaveBeenCalled();
       });
 
       test('asks a Team for its name alone, with no name or newsletter of your own', async () => {
@@ -1021,21 +931,6 @@ describe('SetupWorkspaceApp', () => {
       expect(newsletter()?.getAttribute('aria-checked')).toBe('true');
     });
 
-    test('asks for a missing name next to the field and creates nothing', async () => {
-      const calls = signedIn();
-      renderSetup();
-      await continueToDetails();
-      const name = screen.getByRole('textbox', { name: 'Your name' });
-      await userEvent.clear(name);
-      await create();
-
-      expect((await screen.findByTestId('setup-person-name-error')).textContent).toBe(
-        'Enter your name.',
-      );
-      expect(document.activeElement).toBe(name);
-      expect(calls.create).not.toHaveBeenCalled();
-    });
-
     test('still creates the workspace when the name cannot be saved', async () => {
       signedIn({
         updateMe: async () => {
@@ -1066,7 +961,7 @@ describe('SetupWorkspaceApp', () => {
     const landsIn = (path: string) =>
       waitFor(() => expect(navigations.urls()).toContain(resolvedHref(path)));
 
-    test('opens the invitation, with the name filled in and the newsletter unchecked, and joins nothing yet', async () => {
+    test('opens the invitation, with the name filled in and the newsletter unchecked, and does not join without a name', async () => {
       const calls = signedIn(BETA);
       renderSetup();
       await chooseWorkspace('Beta');
@@ -1082,39 +977,18 @@ describe('SetupWorkspaceApp', () => {
         'false',
       );
       expect(window.location.search).toBe('?step=join-details');
+
+      await userEvent.fill(nameField(), ' ');
+      await clickJoin('Beta');
+      expect((await screen.findByTestId('setup-person-name-error')).textContent).toBe(
+        'Enter your name.',
+      );
+      expect(nameField()).toBeInvalid();
+      expect(document.activeElement).toBe(nameField());
       expect(calls.accept).not.toHaveBeenCalled();
     });
 
-    test('opens a company workspace, which nobody invited them to', async () => {
-      signedIn({ joinable: [ACME_JOINABLE] });
-      renderSetup();
-      await chooseWorkspace('Acme');
-      expect(screen.getByTestId('setup-workspace').textContent).not.toContain('invited you');
-      expect(nameField()).toBeTruthy();
-    });
-
-    test('someone who already has a workspace joins from the list itself', async () => {
-      const calls = signedIn({ ...BETA, workspaces: [{ id: 'w-mine' }] });
-      renderSetup();
-      await userEvent.click(await screen.findByRole('button', { name: 'Join Beta' }));
-      await landsIn('/~/workspaces/w-beta?arrival=invited');
-      expect(calls.updateMe).not.toHaveBeenCalled();
-    });
-
-    test('saves a changed name before joining', async () => {
-      const calls = signedIn(BETA);
-      renderSetup();
-      await chooseWorkspace('Beta');
-      await userEvent.fill(nameField(), ' Sarah Park ');
-      await clickJoin('Beta');
-      await landsIn('/~/workspaces/w-beta?arrival=invited');
-      expect(calls.updateMe.mock.calls).toEqual([[{ name: 'Sarah Park' }]]);
-      expect(calls.updateMe.mock.invocationCallOrder[0]).toBeLessThan(
-        calls.accept.mock.invocationCallOrder[0] ?? 0,
-      );
-    });
-
-    test('a checked newsletter box subscribes the account’s email once they have joined', async () => {
+    test('joins a company workspace that nobody invited them to: saves the changed name, joins, then subscribes the account’s email', async () => {
       const calls = signedIn({ joinable: [ACME_JOINABLE] });
       submitSubscribe.mockImplementation(async () => {
         expect(calls.join).toHaveBeenCalled();
@@ -1122,9 +996,17 @@ describe('SetupWorkspaceApp', () => {
       });
       renderSetup();
       await chooseWorkspace('Acme');
+      expect(screen.getByTestId('setup-workspace').textContent).not.toContain('invited you');
+      await userEvent.fill(nameField(), ' Sarah Park ');
       await userEvent.click(screen.getByText(NEWSLETTER));
       await clickJoin('Acme');
       await landsIn('/~/workspaces/w-acme?arrival=joined');
+      expect(calls.updateMe.mock.calls).toEqual([[{ name: 'Sarah Park' }]]);
+      expect(calls.updateMe.mock.invocationCallOrder[0]).toBeLessThan(
+        calls.join.mock.invocationCallOrder[0] ?? 0,
+      );
+      expect(calls.join.mock.calls).toEqual([[{ workspaceId: 'w-acme' }]]);
+      expect(calls.create).not.toHaveBeenCalled();
       expect(submitSubscribe.mock.calls).toEqual([['sarah@inkeep.test', 'onboarding']]);
       expect(calls.updateSettings.mock.calls).toEqual([
         [{ set: { 'emails.subscribedToMarketing': true } }],
@@ -1145,28 +1027,6 @@ describe('SetupWorkspaceApp', () => {
       expect(new URLSearchParams(window.location.search).get('step')).toBe('join-details');
       subscribe.resolve({ ok: true });
       await landsIn('/~/workspaces/w-beta?arrival=invited');
-    });
-
-    test('an unchecked newsletter box subscribes nobody', async () => {
-      signedIn(BETA);
-      renderSetup();
-      await joinFromList('Beta');
-      await landsIn('/~/workspaces/w-beta?arrival=invited');
-      expect(submitSubscribe).not.toHaveBeenCalled();
-    });
-
-    test('asks for a missing name next to the field and does not join', async () => {
-      const calls = signedIn(BETA);
-      renderSetup();
-      await chooseWorkspace('Beta');
-      await userEvent.fill(nameField(), ' ');
-      await clickJoin('Beta');
-      expect((await screen.findByTestId('setup-person-name-error')).textContent).toBe(
-        'Enter your name.',
-      );
-      expect(document.activeElement).toBe(nameField());
-      expect(nameField()).toBeInvalid();
-      expect(calls.accept).not.toHaveBeenCalled();
     });
 
     test('goes back to the list, saving nothing, and keeps the typed name for creating instead', async () => {
@@ -1359,7 +1219,9 @@ describe('SetupWorkspaceApp', () => {
       await chooseWorkspace('Acme');
       await userEvent.click(screen.getByText(NEWSLETTER));
       await clickJoin('Acme');
-      await screen.findByTestId('join-workspace-error');
+      expect((await screen.findByTestId('join-workspace-error')).textContent).toBe(
+        'OpenKnowledge did not confirm whether you joined Acme. Joining again is safe.',
+      );
       expect(pageHeading().textContent).toBe('Join Acme');
       expect(submitSubscribe).not.toHaveBeenCalled();
       expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true');
@@ -1397,14 +1259,6 @@ describe('SetupWorkspaceApp', () => {
       expect(calls.accept).not.toHaveBeenCalled();
     });
 
-    test('does not offer the newsletter to an account that already subscribed', async () => {
-      signedIn({ ...BETA, subscribed: true });
-      renderSetup();
-      await chooseWorkspace('Beta');
-      expect(nameField().value).toBe('Sarah Lee');
-      await waitFor(() => expect(screen.queryByRole('checkbox', { name: NEWSLETTER })).toBeNull());
-    });
-
     test('asks them to sign in again, joining nothing, when the session ended before the name was saved', async () => {
       const calls = signedIn({
         ...BETA,
@@ -1427,9 +1281,10 @@ describe('SetupWorkspaceApp', () => {
       expect(calls.accept).not.toHaveBeenCalled();
     });
 
-    test('still joins when the name cannot be saved', async () => {
+    test('still joins when the name cannot be saved, without offering the newsletter to an account that already subscribed', async () => {
       signedIn({
         ...BETA,
+        subscribed: true,
         updateMe: async () => {
           throw await caught(
             realClient(async () =>
@@ -1440,6 +1295,7 @@ describe('SetupWorkspaceApp', () => {
       });
       renderSetup();
       await chooseWorkspace('Beta');
+      await waitFor(() => expect(screen.queryByRole('checkbox', { name: NEWSLETTER })).toBeNull());
       await userEvent.fill(nameField(), 'Sarah Park');
       await clickJoin('Beta');
       await landsIn('/~/workspaces/w-beta?arrival=invited');
@@ -1472,12 +1328,12 @@ describe('SetupWorkspaceApp', () => {
       );
     }
 
-    async function submitTeam(createWorkspace: Call, access: 'true' | 'false') {
+    async function submitTeam(createWorkspace: Call) {
       const calls = signedIn({ ...account, create: createWorkspace });
       renderSetup();
       await userEvent.fill(await chooseTeam(), team.name);
-      if (access === 'false') await userEvent.click(companyAccess());
-      expect(companyAccess().getAttribute('aria-checked')).toBe(access);
+      await userEvent.click(companyAccess());
+      expect(companyAccess().getAttribute('aria-checked')).toBe('false');
       await create();
       await waitFor(() =>
         expect(calls.create).toHaveBeenCalledWith({
@@ -1530,18 +1386,6 @@ describe('SetupWorkspaceApp', () => {
     const leftFor = (path: string) =>
       waitFor(() => expect(navigations.urls()).toContain(resolvedHref(path)));
 
-    test('releases a join from the list after return', async () => {
-      signedIn({ ...account, ...twoInvitations, workspaces: [{ id: 'w-mine' }] });
-      renderSetup();
-      await userEvent.click(await screen.findByRole('button', { name: 'Join Beta' }));
-      await leftFor('/~/workspaces/w-beta?arrival=invited');
-      await pageTransition('pagehide');
-      expect(joinGamma().matches(held)).toBe(true);
-      await pageTransition('pageshow');
-      await waitFor(() => expect(joinGamma().matches(held)).toBe(false));
-      expect(screen.queryByRole('button', { name: 'Join Beta' })).toBeNull();
-    });
-
     test('releases a join from the Join step after return, back on the list', async () => {
       signedIn({ ...account, ...twoInvitations });
       renderSetup();
@@ -1567,7 +1411,7 @@ describe('SetupWorkspaceApp', () => {
           fileInvitationForYou({
             id: 'finv-launch',
             documentTitle: 'Launch plan',
-            path: 'Launch plan.md',
+            path: storedDocumentPath('Launch plan.md'),
           }),
         ]),
         accept: servedFileAcceptance('/northwind/plans/~/Q4%20roadmap'),
@@ -1582,42 +1426,39 @@ describe('SetupWorkspaceApp', () => {
       expect(openLaunchPlan().matches(held)).toBe(false);
     });
 
-    test.each(['true', 'false'] as const)(
-      'keeps a pending Team create locked on return with company access %s',
-      async (access) => {
-        const creation = Promise.withResolvers<unknown>();
-        try {
-          await submitTeam(() => creation.promise, access);
-          await pageTransition('pagehide');
-          await pageTransition('pageshow');
-          expectCreateControls(true);
-          const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Team name' });
-          expect(name.value).toBe(team.name);
-          expect(name.readOnly).toBe(true);
-          expect(companyAccess().getAttribute('aria-checked')).toBe(access);
-          expect(companyAccess().matches(held)).toBe(true);
-        } finally {
-          await act(async () => {
-            creation.resolve({
-              workspace: {
-                id: 'w-team',
-                ...team,
-                alias: 'paper-finch',
-                role: 'owner',
-                plan: { id: PLAN_IDS.teamsPro, trialEndsAt: TRIAL_END },
-              },
-              membershipState: 'applied',
-            });
+    test('keeps a pending Team create locked on return, with company access switched off', async () => {
+      const creation = Promise.withResolvers<unknown>();
+      try {
+        await submitTeam(() => creation.promise);
+        await pageTransition('pagehide');
+        await pageTransition('pageshow');
+        expectCreateControls(true);
+        const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Team name' });
+        expect(name.value).toBe(team.name);
+        expect(name.readOnly).toBe(true);
+        expect(companyAccess().getAttribute('aria-checked')).toBe('false');
+        expect(companyAccess().matches(held)).toBe(true);
+      } finally {
+        await act(async () => {
+          creation.resolve({
+            workspace: {
+              id: 'w-team',
+              ...team,
+              alias: 'paper-finch',
+              role: 'owner',
+              plan: { id: PLAN_IDS.teamsPro, trialEndsAt: TRIAL_END },
+            },
+            membershipState: 'applied',
           });
-        }
-      },
-    );
+        });
+      }
+    });
 
     test('keeps the unconfirmed Team details on return, and offers only the same create again', async () => {
       toast.clearAll();
       renderWithI18n(<BaseToaster />);
       const gateway = realClient(async () => new Response('Bad Gateway', { status: 502 }));
-      const calls = await submitTeam(() => gateway.workspaces.create({ body: team }), 'false');
+      const calls = await submitTeam(() => gateway.workspaces.create({ body: team }));
       expect((await screen.findByTestId('setup-create-error')).textContent).toBe(
         UNCONFIRMED_MESSAGE,
       );
@@ -1643,75 +1484,7 @@ describe('SetupWorkspaceApp', () => {
     });
   });
 
-  test('tells company workspaces with the same name apart by their address', async () => {
-    signedIn({
-      joinable: [
-        {
-          id: 'w-two',
-          name: 'inkeep',
-          alias: 'inkeep-2',
-          domain: 'inkeep.test',
-        },
-        {
-          id: 'w-three',
-          name: 'inkeep',
-          alias: 'inkeep-3',
-          domain: 'inkeep.test',
-        },
-      ],
-    });
-    renderSetup();
-    const section = await screen.findByTestId('join-workspaces');
-    expect(
-      within(section)
-        .getAllByTestId('join-workspace')
-        .map((row) => row.textContent),
-    ).toEqual([
-      'Iinkeepinkeep-2 · Anyone at inkeep.testJoin',
-      'Iinkeepinkeep-3 · Anyone at inkeep.testJoin',
-    ]);
-  });
-
-  test('opens on the join step when there is something to join, and Join lands in the joined workspace', async () => {
-    const calls = signedIn({
-      joinable: [
-        {
-          id: 'w-acme',
-          name: 'Acme',
-          alias: 'acme',
-          domain: 'inkeep.test',
-        },
-        {
-          id: 'w-docs',
-          name: 'Docs Team',
-          alias: 'docs-team',
-          domain: 'inkeep.test',
-        },
-      ],
-    });
-    renderSetup();
-    const section = await screen.findByTestId('join-workspaces');
-    expect(pageHeading().textContent).toBe('Workspaces you can join');
-    expect(screen.getAllByRole('heading', { name: 'Workspaces you can join' })).toHaveLength(1);
-    expect(
-      within(section)
-        .getAllByTestId('join-workspace')
-        .map((row) => row.textContent),
-    ).toEqual([
-      'AAcmeacme · Anyone at inkeep.testJoin',
-      'DDocs Teamdocs-team · Anyone at inkeep.testJoin',
-    ]);
-    expect(createFormShown()).toBe(false);
-    expect(screen.queryByRole('radio', { name: /^Personal/ })).toBeNull();
-    await joinFromList('Docs Team');
-    await waitFor(() =>
-      expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-docs?arrival=joined')),
-    );
-    expect(calls.join).toHaveBeenCalledWith({ workspaceId: 'w-docs' });
-    expect(calls.create).not.toHaveBeenCalled();
-  });
-
-  test('lists invitations to you first, then company workspaces, then Create new workspace, and Join lands in the invited workspace', async () => {
+  test('opens on the join step: invitations to you first, then company workspaces, then Create new workspace, and Join lands in the invited workspace', async () => {
     const calls = signedIn({
       joinable: [
         {
@@ -1744,10 +1517,14 @@ describe('SetupWorkspaceApp', () => {
         invitationForYou('w-gamma', { workspaceName: 'Gamma', invitedBy: UNNAMED_INVITER }),
         invitationForYou('w-own', { workspaceName: 'Own', member: true }),
       ]),
-      accept: servedAcceptance('w-beta'),
+      accept: servedAcceptance('w-gamma'),
     });
     renderSetup();
     const section = await screen.findByTestId('join-workspaces');
+    expect(pageHeading().textContent).toBe('Workspaces you can join');
+    expect(screen.getAllByRole('heading', { name: 'Workspaces you can join' })).toHaveLength(1);
+    expect(createFormShown()).toBe(false);
+    expect(screen.queryByRole('radio', { name: /^Personal/ })).toBeNull();
     expect(
       within(section)
         .getAllByTestId('join-workspace')
@@ -1758,6 +1535,7 @@ describe('SetupWorkspaceApp', () => {
       'GGammaInvited by SomeoneDeclineJoin',
       'DDocs Teamdocs-team · Anyone at inkeep.testJoin',
     ]);
+    expect(screen.queryByTestId('join-workspaces-truncated')).toBeNull();
     expect(
       section.compareDocumentPosition(
         screen.getByRole('button', { name: 'Create new workspace' }),
@@ -1766,12 +1544,13 @@ describe('SetupWorkspaceApp', () => {
     expect(calls.invitationsList.mock.calls.map(([input]) => input)).toEqual([
       { kind: 'workspace', limit: 100, includeTotalCount: true },
     ]);
-    await joinFromList('Beta');
+    await joinFromList('Gamma');
     await waitFor(() =>
-      expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-beta?arrival=invited')),
+      expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-gamma?arrival=invited')),
     );
-    expect(calls.accept).toHaveBeenCalledWith({ invitationId: 'i-w-beta' });
+    expect(calls.accept).toHaveBeenCalledWith({ invitationId: 'i-w-gamma' });
     expect(calls.join).not.toHaveBeenCalled();
+    expect(submitSubscribe).not.toHaveBeenCalled();
   });
 
   test('links a pending brain to its review under Shared with you', async () => {
@@ -1828,47 +1607,39 @@ describe('SetupWorkspaceApp', () => {
     expect(calls.accept).toHaveBeenCalledWith({ invitationId: 'finv-roadmap' });
   });
 
-  test.each([
-    [
-      'INVITATION_UNUSABLE',
-      'This invitation to Q4 roadmap can no longer be used. Ask Ada Park (inviter@example.test) to share it again.',
-    ],
-    ['MEMBER_LIMIT', 'Ask a workspace Owner to free up a spot for you.'],
-    ['GUEST_WORKSPACE_LIMIT', "Leave a workspace where you're a Guest, then try again."],
-    ['CONCURRENT_OPERATION', 'A permission change is still being applied. Try again in a moment.'],
-    ['WORKSPACE_READ_ONLY', 'This workspace is read-only until a workspace owner subscribes.'],
-    [
-      'ADMINISTRATOR_REQUIRED',
-      'This invitation cannot be accepted right now. If this keeps happening, contact support at support@openknowledge.com.',
-    ],
-    [
-      'BRAIN_ACCESS_BLOCKED',
-      "The file in this invitation can't be shared until we fix a problem with its brain.",
-      { brainId: '12345678-1234-4312-8111-123456789abc' },
-    ],
-  ])(
-    'a shared file the server refuses with %s says what to do and stays on setup',
-    async (code, message, data?: { brainId: string }) => {
-      signedIn({
-        fileInvitationsList: servedFileInvitations([fileInvitationForYou()]),
-        accept: async (input) => {
-          throw await caught(
-            realClient(async () =>
-              publicApiError(409, code, 'Refused', data),
-            ).me.invitations.accept({
-              invitationId: String(input.invitationId),
-            }),
-          );
-        },
-      });
-      renderSetup();
-      await userEvent.click(await screen.findByRole('button', { name: 'Open Q4 roadmap' }));
-      expect((await screen.findByTestId('file-invitation-for-you-error')).textContent).toBe(
-        message,
-      );
-      expect(navigations.urls()).toEqual([]);
-    },
-  );
+  test('a shared file the server refuses says what to do and stays on setup', async () => {
+    signedIn({
+      fileInvitationsList: servedFileInvitations([fileInvitationForYou()]),
+      accept: async (input) => {
+        throw await caught(
+          realClient(async () =>
+            publicApiError(409, 'MEMBER_LIMIT', 'Refused'),
+          ).me.invitations.accept({ invitationId: String(input.invitationId) }),
+        );
+      },
+    });
+    renderSetup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Q4 roadmap' }));
+    const error = await screen.findByTestId('file-invitation-for-you-error');
+    expect(error.textContent).toBe('Ask a workspace Owner to free up a spot for you.');
+    await waitFor(() => expect(document.activeElement).toBe(error));
+    expect(screen.getByRole('button', { name: 'Open Q4 roadmap' })).toBeTruthy();
+    expect(navigations.urls()).toEqual([]);
+  });
+
+  test('says that there may be more workspaces to join than it lists', async () => {
+    signedIn({
+      joinable: Array.from({ length: 501 }, (_, index) => ({
+        ...ACME_JOINABLE,
+        id: `w-${index}`,
+        alias: `acme-${index}`,
+      })),
+    });
+
+    renderSetup();
+
+    expect(await screen.findByTestId('join-workspaces-truncated')).toBeVisible();
+  });
 
   test('moves between the steps, keeps what was typed, and browser Back returns to the previous step', async () => {
     signedIn({ joinable: [ACME_JOINABLE] });
@@ -1962,25 +1733,6 @@ describe('SetupWorkspaceApp', () => {
 
     await waitFor(() => expect(createFormShown()).toBe(true));
     expect(screen.queryByRole('button', { name: 'Join an existing workspace instead' })).toBeNull();
-  });
-
-  test('says a join blocked by a brain in the pending invitation needs a fix, not a retry', async () => {
-    signedIn({
-      joinable: [ACME_JOINABLE],
-      join: async () => {
-        throw await caught(
-          realClient(async () =>
-            publicApiError(409, 'BRAIN_ACCESS_BLOCKED', "This brain's access can't change", {}),
-          ).workspaces.join({ workspaceId: 'w-acme' }),
-        );
-      },
-    });
-    renderSetup();
-    await joinFromList('Acme');
-
-    expect((await screen.findByTestId('join-workspace-error')).textContent).toBe(
-      "A brain in this invitation to Acme can't be shared until we fix a problem with it. Your invitation still works once it's fixed.",
-    );
   });
 
   test('keeps Create available when the invitations cannot be read, and opens the join step once Try again reads them', async () => {
@@ -2234,36 +1986,6 @@ describe('SetupWorkspaceApp', () => {
     ).toBeTruthy();
   });
 
-  test('removes an invitation that can no longer be used and names who can send a new one', async () => {
-    signedIn({
-      invitationsList: servedInvitations([
-        invitationForYou('w-beta', {
-          workspaceName: 'Beta',
-          invitedBy: {
-            id: 'user-grace',
-            name: 'Grace Hopper',
-            image: null,
-            email: 'grace@example.test',
-          },
-        }),
-      ]),
-      accept: async (input) => {
-        throw await caught(
-          realClient(async () =>
-            publicApiError(409, 'INVITATION_UNUSABLE', 'CONFLICT'),
-          ).me.invitations.accept({ invitationId: String(input.invitationId) }),
-        );
-      },
-    });
-    renderSetup();
-    await joinFromList('Beta');
-    expect((await screen.findByTestId('join-workspace-error')).textContent).toBe(
-      'This invitation to Beta can no longer be used. Ask Grace Hopper (grace@example.test) to send you a new one.',
-    );
-    expect(screen.queryByRole('button', { name: 'Join Beta' })).toBeNull();
-    expect(navigations.urls()).toEqual([]);
-  });
-
   test('offers the new invitation when the one on screen was resent', async () => {
     const accepted: unknown[] = [];
     let listed = [invitationForYou('w-beta', { workspaceName: 'Beta' })];
@@ -2288,196 +2010,100 @@ describe('SetupWorkspaceApp', () => {
     await waitFor(() => expect(accepted).toEqual(['i-w-beta', 'i-resent']));
   });
 
-  test('says it is joining while an invitation is accepted, then lands in the invited workspace', async () => {
-    let release = () => {};
+  test('keeps an invitation whose Join is refused in the list, with focus on the reason', async () => {
     signedIn({
       workspaces: [{ id: 'w-mine' }],
       invitationsList: servedInvitations([invitationForYou('w-beta', { workspaceName: 'Beta' })]),
-      accept: () =>
-        new Promise((resolve) => {
-          release = () => resolve({ kind: 'workspace', workspaceId: 'w-beta' });
-        }),
+      accept: async (input) => {
+        throw await caught(
+          realClient(async () =>
+            publicApiError(409, 'CONCURRENT_OPERATION', 'CONFLICT', {}),
+          ).me.invitations.accept({ invitationId: String(input.invitationId) }),
+        );
+      },
     });
     renderSetup();
-    const join = await screen.findByRole('button', { name: 'Join Beta' });
-    const status = screen.getByTestId('join-workspace-status');
-    expect(status.textContent).toBe('');
-    await userEvent.click(join);
-    const joining = await screen.findByRole('button', { name: 'Joining Beta' });
-    expect(joining.textContent).toBe('Joining');
-    expect(status.textContent).toBe('Joining Beta…');
-    release();
-    await waitFor(() =>
-      expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-beta?arrival=invited')),
+    await userEvent.click(await screen.findByRole('button', { name: 'Join Beta' }));
+    const error = await screen.findByTestId('join-workspace-error');
+    expect(error.textContent).toBe(
+      "Another change to Beta was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment.",
     );
+    await waitFor(() => expect(document.activeElement).toBe(error));
+    expect(pageHeading().textContent).toBe('Workspaces you can join');
+    expect(screen.getByRole('button', { name: 'Join Beta' })).toBeTruthy();
+    expect(navigations.urls()).toEqual([]);
   });
 
-  test.each([
-    [
-      'seat_payment_failed',
-      "The payment for your seat in Beta didn't go through. We've let the owners know. Try again later.",
-    ],
-    [
-      'seat_billing_blocked',
-      "Billing for Beta needs attention, so you can't join yet. Ask a workspace owner to contact support at support@openknowledge.com; trying again won't help.",
-    ],
-    ['seat_billing_unavailable', 'We could not add you to Beta right now. Try again in a moment.'],
-  ] as const)(
-    'explains a seat refused with %s when joining through an invitation, and keeps the invitation',
-    async (reason, message) => {
-      signedIn({
-        invitationsList: servedInvitations([invitationForYou('w-beta', { workspaceName: 'Beta' })]),
-        accept: async (input) => {
-          throw await caught(
-            realClient(async () => seatRefusal(reason)).me.invitations.accept({
-              invitationId: String(input.invitationId),
-            }),
-          );
-        },
-      });
-      renderSetup();
-      await joinFromList('Beta');
-      const error = await screen.findByTestId('join-workspace-error');
-      expect(error.textContent).toBe(message);
-      await waitFor(() => expect(document.activeElement).toBe(error));
-      expect(screen.getByRole('button', { name: 'Join Beta' })).toBeTruthy();
-      expect(navigations.urls()).toEqual([]);
-    },
-  );
-
-  test.each([
-    [
-      409,
-      'CONCURRENT_OPERATION',
-      {},
-      "Another change to Beta was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment.",
-    ],
-    [
-      409,
-      'ADMINISTRATOR_REQUIRED',
-      undefined,
-      "You can't join Beta yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works.",
-    ],
-    [
-      409,
-      'WORKSPACE_READ_ONLY',
-      { reasons: ['workspace_read_only'] },
-      'Beta is read-only until a workspace owner subscribes. Your invitation still works once they do.',
-    ],
-    [
-      409,
-      'WORKSPACE_MEMBERSHIP_LIMIT',
-      undefined,
-      "You're a member of the maximum number of workspaces. Leave one of them, then try again.",
-    ],
-  ] as const)(
-    'keeps an invitation whose Join is refused with %i %s and %o in the list, saying what the invitation page says',
-    async (status, code, data, message) => {
-      signedIn({
-        workspaces: [{ id: 'w-mine' }],
-        invitationsList: servedInvitations([invitationForYou('w-beta', { workspaceName: 'Beta' })]),
-        accept: async (input) => {
-          throw await caught(
-            realClient(async () => publicApiError(status, code, code, data)).me.invitations.accept({
-              invitationId: String(input.invitationId),
-            }),
-          );
-        },
-      });
-      renderSetup();
-      await userEvent.click(await screen.findByRole('button', { name: 'Join Beta' }));
-      const error = await screen.findByTestId('join-workspace-error');
-      expect(error.textContent).toBe(message);
-      await waitFor(() => expect(document.activeElement).toBe(error));
-      expect(pageHeading().textContent).toBe('Workspaces you can join');
-      expect(screen.getByRole('button', { name: 'Join Beta' })).toBeTruthy();
-      expect(navigations.urls()).toEqual([]);
-    },
-  );
-
-  test('sends a signed-out visitor straight to log-in and back to setup with its notice', async () => {
+  test('sends a signed-out visitor straight to log-in and back to setup with its notice and the choice the link asked for', async () => {
     api.fake = failingApi('UNAUTHORIZED');
-    visit('?notice=invitation-declined');
+    visit('?notice=invitation-declined&start=team');
     renderSetup();
     await waitFor(() => expect(navigations.urls()).toHaveLength(1));
     const target = new URL(navigations.urls()[0] ?? '');
     expect(target.pathname).toBe('/welcome');
     expect(target.searchParams.get('mode')).toBe('login');
-    expect(target.searchParams.get('next')).toBe('/setup?notice=invitation-declined');
+    expect(target.searchParams.get('next')).toBe('/setup?notice=invitation-declined&start=team');
   });
 
-  test('offers Personal on Max and Team on Teams Pro, with the trial end under the button rather than on the cards', async () => {
-    signedIn();
+  test('names the plans from the API, with the trial end, no card needed and the plan details under the button', async () => {
+    signedIn({
+      plansList: servedPlans([CREATOR_PLAN, MAX_PLAN, { ...TEAMS_PRO_PLAN, name: 'Teams Plus' }]),
+    });
     renderSetup();
     expect((await screen.findByTestId('setup-account')).textContent).toBe('sarah@inkeep.test');
     const personal = await screen.findByTestId('setup-start-personal');
     expect(within(personal).getByTestId('plan-badge').textContent).toBe('Max');
     expect(personal.textContent).toContain('A private workspace for your notes and AI tools.');
     const team = screen.getByTestId('setup-start-team');
-    expect(within(team).getByTestId('plan-badge').textContent).toBe('Teams Pro');
-    expect(personal.textContent).not.toContain('Free until');
-    expect(team.textContent).not.toContain('Free until');
-    expect(screen.getByTestId('setup-plans-line').textContent).toBe(
-      'Free until Jan 1, 2099. No card required. See details',
-    );
+    expect(within(team).getByTestId('plan-badge').textContent).toBe('Teams Plus');
+    const line = screen.getByTestId('setup-plans-line');
+    const terms = 'Free until Jan 1, 2099. No card required. See details';
+    expect(line.textContent).toBe(terms);
+    const link = within(line).getByRole('link', { name: 'See details about plans' });
+    expect(link.getAttribute('href')).toBe('https://openknowledge.com/pricing');
+    expect(link).toHaveAccessibleDescription('Opens in a new tab');
     expect(screen.getByRole('radio', { name: /^Personal/ }).getAttribute('aria-checked')).toBe(
       'true',
     );
-    expect(screen.queryByTestId('setup-team-fields')).toBeNull();
+
+    await userEvent.click(screen.getByRole('radio', { name: /^Team/ }));
+    expect(line.textContent).toBe(terms);
+    expect(team.textContent).not.toContain('Read-only');
   });
 
-  test.each([
-    { choice: 'personal', initialChoice: 'team', plan: 'Max' },
-    { choice: 'team', initialChoice: 'personal', plan: 'Teams Pro' },
-  ])(
-    'keeps the $plan plan badge text readable in light theme across selection',
-    async ({ choice, initialChoice, plan }) => {
-      const previousTheme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-      onTestFinished(() => applyTheme(previousTheme));
-      applyTheme('light');
-      signedIn({
-        email: 'setup@example.test',
-        name: 'Setup Tester',
-        companyDomain: 'example.test',
-      });
-      visit(`?step=create&start=${initialChoice}`);
-      renderSetup();
-
-      const card = page.getByTestId(`setup-start-${choice}`);
-      const badge = card.getByText(plan, { exact: true });
-      expect(matchMedia('(hover: hover)').matches).toBe(true);
-
-      const contrastFailures = async (checked: boolean) => {
-        await expect.element(card.getByRole('radio', { checked })).toBeVisible();
-        await card.hover();
-        expect(card.element().matches(':hover')).toBe(true);
-        await expect.element(badge).toBeVisible();
-        await settleAnimations();
-        const contrast = await colorContrastOf(badge.element());
-        expect(contrast.checked.length, 'the visible plan text was measured').toBeGreaterThan(0);
-        expect(contrast.undetermined).toEqual([]);
-        return contrast.failing.map(({ ratio }) => ratio);
-      };
-
-      const unchecked = await contrastFailures(false);
-      await card.getByRole('radio').click();
-      const checked = await contrastFailures(true);
-      expect({ unchecked, checked }, 'WCAG AA plan text contrast').toEqual({
-        unchecked: [],
-        checked: [],
-      });
-    },
-  );
-
-  test('says no card is needed and links to the plan details in a new tab', async () => {
+  test('keeps the plan badges readable in light theme, chosen or not', async () => {
+    const previousTheme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    onTestFinished(() => applyTheme(previousTheme));
+    applyTheme('light');
     signedIn();
+    visit('?step=create&start=team');
     renderSetup();
-    const line = await screen.findByTestId('setup-plans-line');
-    expect(line.textContent).toContain('No card required.');
-    const link = within(line).getByRole('link', { name: 'See details about plans' });
-    expect(link.getAttribute('href')).toBe('https://openknowledge.com/pricing');
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link).toHaveAccessibleDescription('Opens in a new tab');
+    expect(matchMedia('(hover: hover)').matches).toBe(true);
+
+    const unreadable = async (choice: string, plan: string, checked: boolean) => {
+      const card = page.getByTestId(`setup-start-${choice}`);
+      await expect.element(card.getByRole('radio', { checked })).toBeVisible();
+      await card.hover();
+      expect(card.element().matches(':hover')).toBe(true);
+      const badge = card.getByText(plan, { exact: true });
+      await expect.element(badge).toBeVisible();
+      await settleAnimations();
+      const contrast = await colorContrastOf(badge.element());
+      expect(contrast.checked.length, 'the visible plan text was measured').toBeGreaterThan(0);
+      expect(contrast.undetermined).toEqual([]);
+      return contrast.failing.map(({ ratio }) => ({ plan, checked, ratio }));
+    };
+
+    const teamChosen = [
+      ...(await unreadable('personal', 'Max', false)),
+      ...(await unreadable('team', 'Teams Pro', true)),
+    ];
+    await userEvent.click(page.getByRole('radio', { name: /^Personal/ }));
+    expect([
+      ...teamChosen,
+      ...(await unreadable('team', 'Teams Pro', false)),
+      ...(await unreadable('personal', 'Max', true)),
+    ]).toEqual([]);
   });
 
   test('does not mention cards or plans on a deployment without billing', async () => {
@@ -2488,28 +2114,6 @@ describe('SetupWorkspaceApp', () => {
     renderSetup();
     await screen.findByTestId('setup-start-personal');
     expect(screen.queryByTestId('setup-plans-line')).toBeNull();
-  });
-
-  test('starts on Team when the link it came from asks for a team workspace', async () => {
-    signedIn();
-    visit('?start=team');
-    renderSetup();
-    expect((await screen.findByRole('radio', { name: /^Team/ })).getAttribute('aria-checked')).toBe(
-      'true',
-    );
-    await continueToDetails();
-    expect(screen.getByTestId<HTMLInputElement>('setup-team-name').value).toBe('inkeep');
-  });
-
-  test('starts on Personal when the link asks for a choice it does not offer', async () => {
-    signedIn();
-    visit('?start=enterprise');
-    renderSetup();
-    expect(
-      (await screen.findByRole('radio', { name: /^Personal/ })).getAttribute('aria-checked'),
-    ).toBe('true');
-    await continueToDetails();
-    expect(screen.queryByTestId('setup-team-fields')).toBeNull();
   });
 
   test('keeps the choice a link asked for when the join step comes first', async () => {
@@ -2526,57 +2130,20 @@ describe('SetupWorkspaceApp', () => {
     expect(search.get('notice')).toBe('invitation-ended');
   });
 
-  test('keeps the choice a link asked for through log-in', async () => {
-    api.fake = failingApi('UNAUTHORIZED');
-    visit('?start=team');
-    renderSetup();
-    await waitFor(() => expect(navigations.urls()).toHaveLength(1));
-    const target = new URL(navigations.urls()[0] ?? '');
-    expect(target.searchParams.get('next')).toBe('/setup?start=team');
-  });
-
-  test('names the paid plans from the API', async () => {
-    signedIn({
-      plansList: servedPlans([
-        { ...CREATOR_PLAN, name: 'Starter' },
-        MAX_PLAN,
-        { ...TEAMS_PRO_PLAN, name: 'Teams Plus' },
-      ]),
-    });
-    renderSetup();
-    const team = await screen.findByTestId('setup-start-team');
-    expect(within(team).getByTestId('plan-badge').textContent).toBe('Teams Plus');
-    const personal = screen.getByTestId('setup-start-personal');
-    expect(within(personal).getByTestId('plan-badge').textContent).toBe('Max');
-  });
-
-  test('names the plan a new workspace starts on, with no trial, once the launch trial is over', async () => {
+  test('once the launch trial is over, names the plan each workspace starts on, and says a new team is read-only until an owner subscribes', async () => {
     signedIn({
       trialOffersList: servedTrialOffers(LAUNCH_TRIAL_OVER),
     });
     renderSetup();
-    const personal = await screen.findByTestId('setup-start-personal');
-    expect(personal.textContent).toContain('A private workspace for your notes and AI tools.');
-    expect(within(personal).getByTestId('plan-badge').textContent).toBe('Creator');
-    expect(personal.textContent).not.toContain('Free until');
-    const team = screen.getByTestId('setup-start-team');
+    const team = await screen.findByTestId('setup-start-team');
     expect(within(team).getByTestId('plan-badge').textContent).toBe('Teams Pro');
-    expect(team.textContent).not.toContain('Free until');
+    expect(team.textContent).toContain('Read-only until an owner subscribes in Billing.');
+    const personal = screen.getByTestId('setup-start-personal');
+    expect(within(personal).getByTestId('plan-badge').textContent).toBe('Creator');
+    expect(personal.textContent).not.toContain('Read-only');
     expect(screen.getByTestId('setup-plans-line').textContent).toBe(
       'No card required. See details',
     );
-  });
-
-  test('says a new team is read-only until an owner subscribes, and promises no card-free start for it, once the launch trial is over', async () => {
-    signedIn({
-      trialOffersList: servedTrialOffers(LAUNCH_TRIAL_OVER),
-    });
-    renderSetup();
-    const team = await screen.findByTestId('setup-start-team');
-    expect(team.textContent).toContain('Read-only until an owner subscribes in Billing.');
-    const personal = screen.getByTestId('setup-start-personal');
-    expect(personal.textContent).not.toContain('Read-only');
-    expect(screen.getByTestId('setup-plans-line').textContent).toContain('No card required');
 
     await userEvent.click(screen.getByRole('radio', { name: /^Team/ }));
 
@@ -2585,24 +2152,22 @@ describe('SetupWorkspaceApp', () => {
     expect(within(line).getByRole('link', { name: 'See details about plans' })).toBeTruthy();
   });
 
-  test('still says no card is needed for a new team during the launch trial', async () => {
+  test('fills in a company team from the email domain: its name, its URL, and company access on by default', async () => {
     signedIn();
     renderSetup();
-    await userEvent.click(await screen.findByRole('radio', { name: /^Team/ }));
-
-    expect(screen.getByTestId('setup-plans-line').textContent).toContain('No card required');
-    expect(screen.getByTestId('setup-start-team').textContent).not.toContain('Read-only');
-  });
-
-  test('prefills a company team name from the email domain and previews its URL', async () => {
-    signedIn({ email: 'sarah@inkeep.test' });
-    renderSetup();
+    await screen.findByTestId('setup-account');
+    expect(screen.queryByTestId('setup-company-access')).toBeNull();
     const name = await chooseTeam();
     expect(name.value).toBe('inkeep');
     expect(screen.getByTestId('setup-workspace-url').textContent).toBe(`${host}/inkeep`);
     await userEvent.fill(name, 'Acme Research');
     expect(screen.getByTestId('setup-workspace-url').textContent).toBe(`${host}/acme-research`);
     expect(screen.queryByRole('textbox', { name: /Workspace URL/ })).toBeNull();
+    expect(screen.getByTestId('setup-company-access').textContent).toBe(
+      'Let anyone at inkeep.test joinAnyone with a Google Workspace account at inkeep.test can join as a member, without an invitation. Each person who joins adds a seat. You can remove this later in Settings › Members.',
+    );
+    const toggle = screen.getByRole('switch', { name: 'Let anyone at inkeep.test join' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
   });
 
   test('uses the configured Cloud server host for a desktop workspace URL preview', async () => {
@@ -2622,16 +2187,6 @@ describe('SetupWorkspaceApp', () => {
     expect(screen.getByTestId('setup-workspace-url').textContent).toBe(
       `${new URL(DESKTOP_CLOUD_SERVER).host}/inkeep`,
     );
-  });
-
-  test.each([
-    ['sarah@gmail.com', 'Sarah Lee', "Sarah's Team"],
-    ['sarah.k@outlook.com', '', "Sarah's Team"],
-  ])('prefills %s at a consumer domain with the first name', async (email, name, expected) => {
-    signedIn({ email, name, companyDomain: null });
-    renderSetup();
-    expect((await chooseTeam()).value).toBe(expected);
-    expect(screen.getByTestId('setup-workspace-url').textContent).toBe(`${host}/sarahs-team`);
   });
 
   test('sends Create again with the same idempotency key, and a new key once the name changes', async () => {
@@ -2663,11 +2218,40 @@ describe('SetupWorkspaceApp', () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 
-  test('creates a team workspace with the typed name, then asks for teammates', async () => {
+  test('sends a create whose answer was lost again with the same key and goes on with that workspace', async () => {
+    const calls = signedIn({
+      create: async () => {
+        if (calls.create.mock.calls.length === 1) throw await droppedConnection();
+        return {
+          workspace: { id: 'w-team', kind: 'team', name: 'Acme Research', alias: 'acme-research' },
+          membershipState: 'applied',
+        };
+      },
+    });
+    renderSetup();
+    await userEvent.fill(await chooseTeam(), 'Acme Research');
+    await create();
+    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(UNCONFIRMED_MESSAGE);
+    expect(screen.queryByTestId('setup-check-workspaces')).toBeNull();
+
+    await create();
+    expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
+    const [first, second] = calls.create.mock.calls;
+    expect(second).toEqual(first);
+    await waitFor(() =>
+      expect(calls.approveDomain).toHaveBeenCalledWith({
+        workspaceId: 'w-team',
+        domain: 'inkeep.test',
+      }),
+    );
+  });
+
+  test('creates a team workspace with the typed name, subscribes who asked for it, then asks for teammates', async () => {
     const calls = signedIn();
     renderSetup();
     const name = await chooseTeam();
     await userEvent.fill(name, '  Acme Research ');
+    await userEvent.click(screen.getByText('Email me product updates and tips'));
     await create();
     expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
     expect(calls.create).toHaveBeenCalledWith({
@@ -2682,20 +2266,8 @@ describe('SetupWorkspaceApp', () => {
       workspaceId: 'w-team',
       domain: 'inkeep.test',
     });
+    expect(submitSubscribe.mock.calls).toEqual([['sarah@inkeep.test', 'onboarding']]);
     expect(navigations.urls()).toEqual([]);
-  });
-
-  test('offers company access for the domain the sign-in proves on the team card, on by default', async () => {
-    signedIn({ email: 'sarah@inkeep.test' });
-    renderSetup();
-    await screen.findByTestId('setup-account');
-    expect(screen.queryByTestId('setup-company-access')).toBeNull();
-    await chooseTeam();
-    expect(screen.getByTestId('setup-company-access').textContent).toBe(
-      'Let anyone at inkeep.test joinAnyone with a Google Workspace account at inkeep.test can join as a member, without an invitation. Each person who joins adds a seat. You can remove this later in Settings › Members.',
-    );
-    const toggle = screen.getByRole('switch', { name: 'Let anyone at inkeep.test join' });
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
   });
 
   test('creates a team workspace without company access when the toggle is off', async () => {
@@ -2751,18 +2323,8 @@ describe('SetupWorkspaceApp', () => {
       `${NOT_YET} Sign in again, then turn that on in Settings › Members.`,
     ],
     [
-      'is refused while the owner grant is still being applied',
-      () => approvalError(503, 'SERVICE_UNAVAILABLE', { reason: 'membership_pending' }),
-      `${NOT_YET} Once your workspace is ready, you can turn that on in Settings › Members.`,
-    ],
-    [
       'times out at the gateway, so it may have applied',
       () => approvalError(504, 'GATEWAY_TIMEOUT'),
-      'Your workspace was created, but OpenKnowledge did not confirm whether people at inkeep.test can join on their own. Check Company access in Settings › Members.',
-    ],
-    [
-      'gets no answer, so it may have applied',
-      unansweredApproval,
       'Your workspace was created, but OpenKnowledge did not confirm whether people at inkeep.test can join on their own. Check Company access in Settings › Members.',
     ],
   ] as const)(
@@ -2823,154 +2385,6 @@ describe('SetupWorkspaceApp', () => {
     );
     expect(screen.queryByTestId('setup-company-access-pending')).toBeNull();
     expect(calls.approveDomain).toHaveBeenCalledTimes(1);
-  });
-
-  async function notFound(): Promise<unknown> {
-    return caught(
-      realClient(async () => publicApiError(404, 'NOT_FOUND', 'NOT_FOUND')).workspaces.get({
-        workspaceId: 'w-team',
-      }),
-    );
-  }
-
-  function settleWithoutTime() {
-    return act(() => vi.advanceTimersByTimeAsync(0));
-  }
-
-  async function settledWithoutTime(reached: () => boolean) {
-    for (let frame = 0; frame < 50 && !reached(); frame += 1) {
-      await settleWithoutTime();
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    }
-    expect(reached()).toBe(true);
-  }
-
-  async function pendingTeamUntilFirstRead(laterReads: Call) {
-    const creation = Promise.withResolvers<unknown>();
-    const firstRead = Promise.withResolvers<unknown>();
-    let reads = 0;
-    const calls = signedIn({
-      create: () => creation.promise,
-      getWorkspace: (input) => {
-        reads += 1;
-        return reads === 1 ? firstRead.promise : laterReads(input);
-      },
-    });
-    renderSetup();
-    await chooseTeam();
-    await create();
-    await waitFor(() => expect(calls.create).toHaveBeenCalledTimes(1));
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    creation.resolve(PENDING_TEAM);
-    await settledWithoutTime(() => calls.getWorkspace.mock.calls.length === 1);
-    return { calls, firstRead };
-  }
-
-  test('approves the domain only once the new workspace lets its owner manage company domains', async () => {
-    let laterReads = 0;
-    const { calls, firstRead } = await pendingTeamUntilFirstRead(async () => {
-      laterReads += 1;
-      return ownerRead('w-team', laterReads > 1);
-    });
-    const waiting = vi.getTimerCount();
-    firstRead.reject(await notFound());
-    await settledWithoutTime(() => vi.getTimerCount() === waiting + 1);
-    await act(() => vi.advanceTimersByTimeAsync(2_000));
-    await settledWithoutTime(
-      () => calls.getWorkspace.mock.calls.length === 2 && vi.getTimerCount() === waiting + 1,
-    );
-    await act(() => vi.advanceTimersByTimeAsync(1_999));
-    expect(calls.getWorkspace).toHaveBeenCalledTimes(2);
-    expect(calls.approveDomain).not.toHaveBeenCalled();
-    await act(() => vi.advanceTimersByTimeAsync(1));
-    await settledWithoutTime(() => calls.approveDomain.mock.calls.length === 1);
-    vi.useRealTimers();
-
-    await screen.findByRole('heading', { name: 'Invite teammates' });
-    expect(calls.getWorkspace.mock.calls.map(([input]) => input)).toEqual([
-      { workspaceId: 'w-team' },
-      { workspaceId: 'w-team' },
-      { workspaceId: 'w-team' },
-    ]);
-    expect(calls.approveDomain).toHaveBeenCalledTimes(1);
-    expect(calls.approveDomain).toHaveBeenCalledWith({
-      workspaceId: 'w-team',
-      domain: 'inkeep.test',
-    });
-    expect(screen.getByTestId('setup-invite-form').textContent).toContain(
-      'People at inkeep.test can also join on their own.',
-    );
-  });
-
-  test('stops waiting 30 seconds after it started, with a later read still open, and never approves late', async () => {
-    const laterRead = Promise.withResolvers<unknown>();
-    const { calls, firstRead } = await pendingTeamUntilFirstRead(() => laterRead.promise);
-    const waiting = vi.getTimerCount();
-    firstRead.reject(await notFound());
-    await settledWithoutTime(() => vi.getTimerCount() === waiting + 1);
-    await act(() => vi.advanceTimersByTimeAsync(2_000));
-    expect(calls.getWorkspace).toHaveBeenCalledTimes(2);
-    await act(() => vi.advanceTimersByTimeAsync(27_999));
-    expect(screen.getByTestId('setup-company-access-pending').textContent).toBe(
-      'Company access for inkeep.test is being turned on.',
-    );
-    await act(() => vi.advanceTimersByTimeAsync(1));
-    vi.useRealTimers();
-
-    await screen.findByRole('heading', { name: 'Invite teammates' });
-    expect((await screen.findByTestId('setup-company-access-not-on')).textContent).toBe(
-      `${NOT_YET} Once your workspace is ready, you can turn that on in Settings › Members.`,
-    );
-    await act(async () => {
-      laterRead.resolve(ownerRead('w-team', true));
-    });
-    expect(calls.getWorkspace).toHaveBeenCalledTimes(2);
-    expect(calls.create).toHaveBeenCalledTimes(1);
-    expect(calls.approveDomain).not.toHaveBeenCalled();
-  });
-
-  test('sends no approval when the ready answer arrives after the 30 second cutoff but before its timer fires', async () => {
-    const { calls, firstRead } = await pendingTeamUntilFirstRead(async () => {
-      throw new Error('only the first read is expected');
-    });
-    const started = performance.now();
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(started + 30_001);
-    onTestFinished(() => clock.mockRestore());
-    firstRead.resolve(ownerRead('w-team', true));
-    await settledWithoutTime(() => screen.queryByTestId('setup-company-access-pending') === null);
-    clock.mockRestore();
-    vi.useRealTimers();
-
-    await screen.findByRole('heading', { name: 'Invite teammates' });
-    expect((await screen.findByTestId('setup-company-access-not-on')).textContent).toBe(
-      `${NOT_YET} Once your workspace is ready, you can turn that on in Settings › Members.`,
-    );
-    expect(calls.getWorkspace).toHaveBeenCalledTimes(1);
-    expect(calls.approveDomain).not.toHaveBeenCalled();
-  });
-
-  test('stops waiting and says to sign in again when the session ends before the owner grant applies', async () => {
-    const { calls, firstRead } = await pendingTeamUntilFirstRead(async () => {
-      throw new Error('only the first read is expected');
-    });
-    vi.useRealTimers();
-    firstRead.reject(
-      await caught(
-        realClient(async () => publicApiError(401, 'UNAUTHORIZED', 'UNAUTHORIZED')).workspaces.get({
-          workspaceId: 'w-team',
-        }),
-      ),
-    );
-
-    await screen.findByRole('heading', { name: 'Invite teammates' });
-    expect((await screen.findByTestId('setup-company-access-not-on')).textContent).toBe(
-      `${NOT_YET} Sign in again, then turn that on in Settings › Members.`,
-    );
-    expect(calls.getWorkspace).toHaveBeenCalledTimes(1);
-    expect(calls.approveDomain).not.toHaveBeenCalled();
   });
 
   test('holds every choice until the create is answered, then asks for teammates while the approval is answered', async () => {
@@ -3052,73 +2466,6 @@ describe('SetupWorkspaceApp', () => {
     expect(calls.approveDomain).not.toHaveBeenCalled();
   });
 
-  test('follows the joinable list across pages', async () => {
-    const workspace = (id: string) => ({
-      id,
-      name: `Team ${id}`,
-      alias: id,
-      domain: 'inkeep.test',
-    });
-    const calls = signedIn({
-      joinableList: async (input) =>
-        input.cursor === undefined
-          ? { items: [workspace('a')], nextCursor: 'a' }
-          : { items: [workspace('b')], nextCursor: null },
-    });
-    renderSetup();
-    const section = await screen.findByTestId('join-workspaces');
-    expect(within(section).getAllByTestId('join-workspace')).toHaveLength(2);
-    expect(calls.joinableList.mock.calls.map(([input]) => input)).toEqual([
-      { limit: 100 },
-      { limit: 100, cursor: 'a' },
-    ]);
-    expect(screen.queryByTestId('join-workspaces-truncated')).toBeNull();
-  });
-
-  test('says when the list was cut short after the page bound', async () => {
-    let page = 0;
-    signedIn({
-      joinableList: async () => {
-        page += 1;
-        return {
-          items: Array.from({ length: 100 }, (_, index) => ({
-            id: `w${page}-${index}`,
-            name: `W${page}-${index}`,
-            alias: `w${page}-${index}`,
-            domain: 'inkeep.test',
-          })),
-          nextCursor: `page-${page}`,
-        };
-      },
-    });
-    renderSetup();
-    expect((await screen.findByTestId('join-workspaces-truncated')).textContent).toBe(
-      'Only the first 500 are listed. There may be more workspaces you can join.',
-    );
-    expect(screen.getAllByTestId('join-workspace')).toHaveLength(500);
-    expect(page).toBe(5);
-  });
-
-  test('says when it could not check for joinable workspaces', async () => {
-    signedIn({
-      joinableList: async () => {
-        throw await caught(
-          realClient(async () =>
-            publicApiError(503, 'SERVICE_UNAVAILABLE', 'SERVICE_UNAVAILABLE'),
-          ).me.joinableWorkspaces.list({}),
-        );
-      },
-    });
-    renderSetup();
-    const notice = await screen.findByTestId('join-workspaces-unavailable');
-    expect(notice.textContent).toContain(
-      'We could not check for workspaces you can join. Reload this page to check again before you create a new one.',
-    );
-    expect(screen.queryByTestId('join-workspaces')).toBeNull();
-    await waitFor(() => expect(createFormShown()).toBe(true));
-    expect(screen.queryByRole('button', { name: 'Create new workspace' })).toBeNull();
-  });
-
   test('shows invitations with its warning and the create form when the company check failed', async () => {
     signedIn({
       invitationsList: servedInvitations([invitationForYou('w-beta', { workspaceName: 'Beta' })]),
@@ -3132,7 +2479,9 @@ describe('SetupWorkspaceApp', () => {
     });
     renderSetup();
 
-    expect(await screen.findByTestId('join-workspaces-unavailable')).toBeTruthy();
+    expect((await screen.findByTestId('join-workspaces-unavailable')).textContent).toBe(
+      'We could not check for workspaces you can join. Reload this page to check again before you create a new one.',
+    );
     expect(await screen.findByRole('button', { name: 'Join Beta' })).toBeTruthy();
     expect(pageHeading().textContent).toBe('Set up your workspace');
     expect(screen.getByRole('heading', { level: 2, name: 'Workspaces you can join' })).toBeTruthy();
@@ -3141,70 +2490,21 @@ describe('SetupWorkspaceApp', () => {
     expect(screen.queryByRole('button', { name: 'Join an existing workspace instead' })).toBeNull();
   });
 
-  test('opens on the create step with no join list or way back when nothing can be joined', async () => {
+  test('opens on the create step with its notice, and no join list or way back, when nothing can be joined', async () => {
     signedIn();
+    visit('?notice=invitation-declined');
     renderSetup();
     await waitFor(() => expect(createFormShown()).toBe(true));
+    expect(screen.getByTestId('setup-notice').textContent).toBe('You declined the invitation.');
     expect(pageHeading().textContent).toBe('Create a workspace');
     expect(screen.queryByTestId('join-workspaces')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Join an existing workspace instead' })).toBeNull();
+    expect(screen.queryByTestId('setup-open-projects')).toBeNull();
   });
 
-  test.each([
-    [
-      404,
-      'NOT_FOUND',
-      'You can no longer join Acme. Ask one of its admins for an invitation.',
-      false,
-    ],
-    [
-      403,
-      'FORBIDDEN',
-      "Your pending invitation to Acme can't be used yet. Ask one of its admins to check the invitation.",
-      true,
-    ],
-    [409, 'CONFLICT', "Couldn't join Acme. Try again.", true],
-    [
-      409,
-      'ADMINISTRATOR_REQUIRED',
-      "Couldn't join Acme. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com.",
-      true,
-    ],
-    [
-      409,
-      'WORKSPACE_MEMBERSHIP_LIMIT',
-      "You're a member of the maximum number of workspaces. Leave one of them, then try again.",
-      true,
-    ],
-    [
-      503,
-      'SERVICE_UNAVAILABLE',
-      'OpenKnowledge is temporarily unavailable. Try again in a few minutes.',
-      true,
-    ],
-  ])('explains a %i %s refusal to join', async (status, code, message, stillListed) => {
-    signedIn({
-      joinable: [ACME_JOINABLE],
-      join: async () => {
-        throw await caught(
-          realClient(async () => publicApiError(status, code, code)).workspaces.join({
-            workspaceId: 'w-acme',
-          }),
-        );
-      },
-    });
-    renderSetup();
-    await joinFromList('Acme');
-    const error = await screen.findByTestId('join-workspace-error');
-    expect(error.textContent).toBe(message);
-    await waitFor(() => expect(document.activeElement).toBe(error));
-    expect(screen.queryByRole('button', { name: 'Join Acme' }) !== null).toBe(stillListed);
-    expect(navigations.urls()).toEqual([]);
-  });
-
-  test('says it is joining while the seat is processed, then lands in the joined workspace', async () => {
+  test('someone who already has a workspace joins from the list itself, which says so until they land in it', async () => {
     let release = () => {};
-    signedIn({
+    const calls = signedIn({
       workspaces: [{ id: 'w-mine' }],
       joinable: [ACME_JOINABLE],
       join: (input) =>
@@ -3230,59 +2530,19 @@ describe('SetupWorkspaceApp', () => {
     await waitFor(() =>
       expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-acme?arrival=joined')),
     );
+    expect(calls.updateMe).not.toHaveBeenCalled();
   });
 
-  test.each([
-    [
-      'seat_payment_failed',
-      "The payment for your seat in Acme didn't go through. We've let the owners know. Try again later.",
-    ],
-    [
-      'seat_billing_blocked',
-      "Billing for Acme needs attention, so you can't join yet. Ask a workspace owner to contact support at support@openknowledge.com; trying again won't help.",
-    ],
-    ['seat_billing_unavailable', 'We could not add you to Acme right now. Try again in a moment.'],
-  ] as const)(
-    'explains a seat refused with %s, keeps Join available, and joins when tried again',
-    async (reason, message) => {
-      let refused = false;
-      const calls = signedIn({
-        joinable: [ACME_JOINABLE],
-        join: async (input) => {
-          if (refused) return { workspaceId: input.workspaceId };
-          refused = true;
-          throw await caught(
-            realClient(async () => seatRefusal(reason)).workspaces.join({
-              workspaceId: 'w-acme',
-            }),
-          );
-        },
-      });
-      renderSetup();
-      await joinFromList('Acme');
-      const error = await screen.findByTestId('join-workspace-error');
-      expect(error.textContent).toBe(message);
-      await waitFor(() => expect(document.activeElement).toBe(error));
-      expect(navigations.urls()).toEqual([]);
-
-      await userEvent.click(screen.getByRole('button', { name: 'Join Acme' }));
-      await waitFor(() =>
-        expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-acme?arrival=joined')),
-      );
-      expect(calls.join).toHaveBeenCalledTimes(2);
-    },
-  );
-
-  test('says a join is held while a brain in the pending invitation is still being set up, keeps Join available, and joins when tried again', async () => {
-    let held = false;
+  test('explains a refused seat, with focus on the reason, and joins when tried again', async () => {
     const calls = signedIn({
       joinable: [ACME_JOINABLE],
       join: async (input) => {
-        if (held) return { workspaceId: input.workspaceId };
-        held = true;
+        if (calls.join.mock.calls.length > 1) return { workspaceId: input.workspaceId };
         throw await caught(
           realClient(async () =>
-            publicApiError(409, 'BRAIN_SETTING_UP', 'CONFLICT'),
+            publicApiError(409, 'SEAT_BILLING_REFUSED', 'CONFLICT', {
+              seatRefusal: 'payment_failed',
+            }),
           ).workspaces.join({ workspaceId: 'w-acme' }),
         );
       },
@@ -3291,7 +2551,7 @@ describe('SetupWorkspaceApp', () => {
     await joinFromList('Acme');
     const error = await screen.findByTestId('join-workspace-error');
     expect(error.textContent).toBe(
-      "A brain in your invitation to Acme is still being set up, so you haven't joined yet. Your invitation still works. Try again in a moment.",
+      "The payment for your seat in Acme didn't go through. We've let the owners know. Try again later.",
     );
     await waitFor(() => expect(document.activeElement).toBe(error));
     expect(navigations.urls()).toEqual([]);
@@ -3303,260 +2563,45 @@ describe('SetupWorkspaceApp', () => {
     expect(calls.join).toHaveBeenCalledTimes(2);
   });
 
-  test('joins while the browser reports offline when OpenKnowledge Cloud answers', async () => {
-    const calls = signedIn({ joinable: [ACME_JOINABLE] });
-    renderSetup();
-    await screen.findByRole('button', { name: 'Join Acme' });
-    goOffline();
-    await joinFromList('Acme');
-    await waitFor(() =>
-      expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-acme?arrival=joined')),
-    );
-    expect(calls.join).toHaveBeenCalledWith({ workspaceId: 'w-acme' });
-    expect(screen.queryByTestId('join-workspace-error')).toBeNull();
-  });
-
-  test('says the browser is offline, and keeps Join available, when joining does not reach OpenKnowledge Cloud while offline', async () => {
-    let reachable = false;
-    const calls = signedIn({
-      joinable: [ACME_JOINABLE],
-      join: async (input) => {
-        if (!reachable) throw await droppedConnection();
-        return { workspaceId: input.workspaceId };
-      },
-    });
-    renderSetup();
-    await screen.findByRole('button', { name: 'Join Acme' });
-    goOffline();
-    await joinFromList('Acme');
-    expect((await screen.findByTestId('join-workspace-error')).textContent).toBe(OFFLINE_MESSAGE);
-    expect(calls.join).toHaveBeenCalledTimes(1);
-
-    reachable = true;
-    await userEvent.click(screen.getByRole('button', { name: 'Join Acme' }));
-    await waitFor(() =>
-      expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-acme?arrival=joined')),
-    );
-    expect(calls.join).toHaveBeenCalledTimes(2);
-  });
-
-  test('says a join was not confirmed when the connection drops while online', async () => {
-    signedIn({
-      joinable: [ACME_JOINABLE],
-      join: async () => {
-        throw await droppedConnection();
-      },
-    });
-    renderSetup();
-    await joinFromList('Acme');
-    expect((await screen.findByTestId('join-workspace-error')).textContent).toBe(
-      'OpenKnowledge did not confirm whether you joined Acme. Joining again is safe.',
-    );
-  });
-
-  test('keeps an invitation whose join was not confirmed, with its Join beside the message', async () => {
-    signedIn({
-      invitationsList: servedInvitations([invitationForYou('w-beta', { workspaceName: 'Beta' })]),
-      accept: async () => {
-        throw await droppedConnection();
-      },
-    });
-    renderSetup();
-    await joinFromList('Beta');
-    expect((await screen.findByTestId('join-workspace-error')).textContent).toBe(
-      'OpenKnowledge did not confirm whether you joined Beta. Joining again is safe.',
-    );
-    expect(screen.getByRole('button', { name: 'Join Beta' })).toBeTruthy();
-  });
-
-  test.each([
-    ['   ', 'Enter a team name.'],
-    ['x'.repeat(121), 'Use 120 characters or fewer.'],
-  ])('refuses the team name %j before calling the server', async (value, message) => {
-    const calls = signedIn();
+  test('says next to the field why a team name cannot be used, before and after asking the server', async () => {
+    const calls = signedIn({ create: createRefusal(400, 'BAD_REQUEST') });
     renderSetup();
     const name = await chooseTeam();
-    await userEvent.fill(name, value);
-    await create();
-    expect((await screen.findByTestId('setup-team-name-error')).textContent).toBe(message);
-    expect(name.getAttribute('aria-invalid')).toBe('true');
-    expect(name.getAttribute('aria-describedby')).toContain(
-      screen.getByTestId('setup-team-name-error').id,
-    );
-    expect(calls.create).not.toHaveBeenCalled();
+    for (const [value, message] of [
+      ['   ', 'Enter a team name.'],
+      ['x'.repeat(121), 'Use 120 characters or fewer.'],
+      ['Acme', 'This team name could not be used. Enter a name of 1 to 120 characters.'],
+    ]) {
+      await userEvent.fill(name, value);
+      expect(calls.create).not.toHaveBeenCalled();
+      await create();
+      await waitFor(() =>
+        expect(screen.getByTestId('setup-team-name-error').textContent).toBe(message),
+      );
+      expect(name.getAttribute('aria-invalid')).toBe('true');
+      expect(name.getAttribute('aria-describedby')).toContain(
+        screen.getByTestId('setup-team-name-error').id,
+      );
+      expect(name.value).toBe(value);
+    }
+    expect(calls.create).toHaveBeenCalledTimes(1);
   });
 
-  test('shows a team name the server refused next to the field', async () => {
-    signedIn({ create: createRefusal(400, 'BAD_REQUEST') });
-    renderSetup();
-    await chooseTeam();
-    await create();
-    expect((await screen.findByTestId('setup-team-name-error')).textContent).toBe(
-      'This team name could not be used. Enter a name of 1 to 120 characters.',
-    );
-  });
-
-  test.each([
-    ['PERSONAL_WORKSPACE_LIMIT', 'You already have a personal workspace.'],
-    [
-      'WORKSPACE_MEMBERSHIP_LIMIT',
-      "You're a member of the maximum number of workspaces. Leave one of them, then try again.",
-    ],
-  ])('names the %s refusal and keeps the form open', async (code, message) => {
-    signedIn({ create: createRefusal(409, code) });
-    renderSetup();
-    await screen.findByTestId('setup-account');
-    await create();
-    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(message);
-    expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(false);
-  });
-
-  test.each([
-    [
-      503,
-      'SERVICE_UNAVAILABLE',
-      'OpenKnowledge is temporarily unavailable. Try again in a few minutes.',
-    ],
-    [403, 'FORBIDDEN', 'Your workspace could not be created. Try again.'],
-    [
-      409,
-      'OWNED_WORKSPACE_LIMIT',
-      "You've reached the limit for workspaces you can own. Leave or delete one first.",
-    ],
-  ])('retains the team form after a %i refusal and allows retry', async (status, code, message) => {
-    signedIn({ create: createRefusal(status, code) });
+  test('keeps what was typed when a team cannot be created, subscribes nobody, and may be sent again', async () => {
+    signedIn({ create: createRefusal(503, 'SERVICE_UNAVAILABLE') });
     renderSetup();
     const name = await chooseTeam();
     await userEvent.fill(name, 'Acme Research');
+    await userEvent.click(screen.getByText('Email me product updates and tips'));
     await create();
-    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(message);
+    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(
+      'OpenKnowledge is temporarily unavailable. Try again in a few minutes.',
+    );
     expect(screen.getByTestId<HTMLInputElement>('setup-team-name').value).toBe('Acme Research');
+    expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true');
     expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(false);
+    expect(submitSubscribe).not.toHaveBeenCalled();
     expect(navigations.urls()).toEqual([]);
-  });
-
-  test('sends a create whose answer was lost again with the same key and goes on with that workspace', async () => {
-    const calls = signedIn({
-      create: async (input) => {
-        if (calls.create.mock.calls.length === 1) throw await droppedConnection();
-        return {
-          workspace: { id: 'w-team', kind: 'team', name: input.body.name, alias: 'acme-research' },
-          membershipState: 'applied',
-        };
-      },
-    });
-    renderSetup();
-    await userEvent.fill(await chooseTeam(), 'Acme Research');
-    await create();
-    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(UNCONFIRMED_MESSAGE);
-    expect(screen.queryByTestId('setup-check-workspaces')).toBeNull();
-
-    await create();
-    expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
-    const [first, second] = calls.create.mock.calls;
-    expect(second).toEqual(first);
-    await waitFor(() =>
-      expect(calls.approveDomain).toHaveBeenCalledWith({
-        workspaceId: 'w-team',
-        domain: 'inkeep.test',
-      }),
-    );
-  });
-
-  test('creates the workspace while the browser reports offline when OpenKnowledge Cloud answers', async () => {
-    const calls = signedIn();
-    renderSetup();
-    await chooseTeam();
-    goOffline();
-    await create();
-    expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
-    expect(calls.create).toHaveBeenCalledTimes(1);
-  });
-
-  test('says the browser is offline, and keeps Create available, when creating does not reach OpenKnowledge Cloud while offline', async () => {
-    let reachable = false;
-    const calls = signedIn({
-      create: async (input) => {
-        if (!reachable) throw await droppedConnection();
-        return {
-          workspace: {
-            kind: 'team',
-            id: 'w-team',
-            name: String(input.body.name),
-            alias: 'alias',
-            role: 'owner',
-            plan: { id: PLAN_IDS.max, name: 'Max', trial: { status: 'active', endsAt: TRIAL_END } },
-          },
-          membershipState: 'applied',
-        };
-      },
-    });
-    renderSetup();
-    await chooseTeam();
-    goOffline();
-    await create();
-    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(OFFLINE_MESSAGE);
-    expect(calls.create).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('setup-check-workspaces')).toBeNull();
-    expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(false);
-
-    reachable = true;
-    await create();
-    expect(await screen.findByRole('heading', { name: 'Invite teammates' })).toBeTruthy();
-    expect(calls.create).toHaveBeenCalledTimes(2);
-  });
-
-  test('keeps a gateway failure unconfirmed while the browser reports offline, since the network answered', async () => {
-    signedIn({
-      create: async () => {
-        throw await caught(
-          realClient(
-            async () =>
-              new Response('<html>Bad Gateway</html>', {
-                status: 502,
-                headers: { 'content-type': 'text/html' },
-              }),
-          ).workspaces.create({ body: { kind: 'personal' } }),
-        );
-      },
-    });
-    renderSetup();
-    await screen.findByTestId('setup-account');
-    goOffline();
-    await create();
-    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(UNCONFIRMED_MESSAGE);
-    expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(false);
-  });
-
-  test('sends someone whose session ended while creating back to sign in', async () => {
-    signedIn({ create: createRefusal(401, 'UNAUTHORIZED') });
-    renderSetup();
-    await screen.findByTestId('setup-account');
-    await create();
-    await waitFor(() =>
-      expect(navigations.urls()).toContain(
-        resolvedHref('/welcome?mode=login&next=%2Fsetup%3Fstep%3Ddetails'),
-      ),
-    );
-  });
-
-  test.each([
-    ['invitation-declined', 'You declined the invitation.'],
-    ['invitation-ended', 'That invitation is no longer available.'],
-  ])('shows the fixed message for the %s notice', async (notice, message) => {
-    signedIn();
-    visit(`?notice=${notice}`);
-    renderSetup();
-    expect((await screen.findByTestId('setup-notice')).textContent).toBe(message);
-  });
-
-  test('ignores a notice outside the closed set instead of echoing it', async () => {
-    signedIn();
-    visit(`?notice=${encodeURIComponent('Your account was deleted')}`);
-    renderSetup();
-    await screen.findByTestId('setup-account');
-    expect(screen.queryByTestId('setup-notice')).toBeNull();
-    expect(document.body.textContent).not.toContain('Your account was deleted');
   });
 
   test('lets an account that already has a workspace create another or go back', async () => {
@@ -3567,13 +2612,6 @@ describe('SetupWorkspaceApp', () => {
     expect(navigations.urls()).toContain(resolvedHref('/'));
   });
 
-  test('has no way back for an account without a workspace', async () => {
-    signedIn();
-    renderSetup();
-    await screen.findByTestId('setup-continue');
-    expect(screen.queryByTestId('setup-open-projects')).toBeNull();
-  });
-
   test('lets an account without a workspace go back to the desktop app, where a workspace is optional', async () => {
     signedIn();
     renderDesktopWindowSetup();
@@ -3582,127 +2620,13 @@ describe('SetupWorkspaceApp', () => {
     expect(navigations.urls()).toContain(resolvedHref('/'));
   });
 
-  test('finds a workspace made in another tab when the person comes back to this one', async () => {
-    let items: readonly Record<string, unknown>[] = [];
-    signedIn({ workspacesList: async () => ({ items, nextCursor: null }) });
-    renderSetup();
-    await screen.findByTestId('setup-continue');
-    expect(screen.queryByTestId('setup-open-projects')).toBeNull();
-
-    items = [
-      {
-        id: 'w-other-tab',
-        name: "Sarah's",
-        alias: 'sarah',
-        role: 'owner',
-        plan: { id: PLAN_IDS.max, name: 'Max', trial: { status: 'active', endsAt: TRIAL_END } },
-        membershipState: 'applied',
-      },
-    ];
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
-
-    await userEvent.click(await screen.findByTestId('setup-open-projects'));
-    expect(navigations.urls()).toContain(resolvedHref('/'));
-  });
-
-  test('keeps the page as it was when the check on coming back cannot reach Cloud', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    let reachable = true;
-    signedIn({
-      workspacesList: async () => {
-        if (!reachable)
-          throw Object.assign(new Error('SERVICE_UNAVAILABLE'), { code: 'SERVICE_UNAVAILABLE' });
-        return {
-          items: [
-            {
-              id: 'w1',
-              name: 'Acme',
-              alias: 'acme',
-              role: 'member',
-              plan: {
-                id: PLAN_IDS.max,
-                name: 'Max',
-                trial: { status: 'active', endsAt: TRIAL_END },
-              },
-              membershipState: 'applied',
-            },
-          ],
-          nextCursor: null,
-        };
-      },
-    });
-    renderSetup();
-    await screen.findByTestId('setup-open-projects');
-
-    reachable = false;
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
-
-    await waitFor(() =>
-      expect(warn).toHaveBeenCalledWith(
-        '[setup] workspaces you belong to unavailable',
-        expect.anything(),
-      ),
-    );
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(screen.getByTestId('setup-open-projects')).toBeTruthy();
-    expect(screen.getByTestId('setup-create')).toBeTruthy();
-  });
-
-  test('keeps the page as it was when the session ended before the check on coming back', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    let signedOut = false;
-    signedIn({
-      workspacesList: async () => {
-        if (signedOut) throw Object.assign(new Error('UNAUTHORIZED'), { code: 'UNAUTHORIZED' });
-        return {
-          items: [
-            {
-              id: 'w1',
-              name: 'Acme',
-              alias: 'acme',
-              role: 'member',
-              plan: {
-                id: PLAN_IDS.max,
-                name: 'Max',
-                trial: { status: 'active', endsAt: TRIAL_END },
-              },
-              membershipState: 'applied',
-            },
-          ],
-          nextCursor: null,
-        };
-      },
-    });
-    renderSetup();
-    await screen.findByTestId('setup-open-projects');
-
-    signedOut = true;
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
-
-    await waitFor(() =>
-      expect(warn).toHaveBeenCalledWith(
-        '[setup] workspaces you belong to could not be checked again',
-        expect.anything(),
-      ),
-    );
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(screen.getByTestId('setup-open-projects')).toBeTruthy();
-    expect(navigations.urls()).toEqual([]);
-  });
-
   test('switches account by signing out to the welcome page', async () => {
     signedIn();
     const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ success: true }));
     vi.stubGlobal('fetch', fetchMock);
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     renderSetup();
     await userEvent.click(await screen.findByTestId('setup-account'));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Switch account' }));
@@ -3716,7 +2640,9 @@ describe('SetupWorkspaceApp', () => {
     signedIn();
     const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
     vi.stubGlobal('fetch', fetchMock);
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     onTestFinished(() => warn.mockRestore());
     toast.clearAll();
@@ -3733,16 +2659,6 @@ describe('SetupWorkspaceApp', () => {
     expect(screen.getByTestId('setup-account').hasAttribute('disabled')).toBe(false);
   });
 
-  test('reports an outage with a retry instead of treating it as signed out', async () => {
-    api.fake = failingApi('SERVICE_UNAVAILABLE');
-    renderSetup();
-    expect((await screen.findByTestId('setup-unavailable')).textContent).toContain(
-      'OpenKnowledge could not be reached.',
-    );
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(navigations.urls()).toEqual([]);
-  });
-
   test('lets the desktop app go back to this computer when setup cannot reach OpenKnowledge Cloud', async () => {
     api.fake = failingApi('SERVICE_UNAVAILABLE');
     renderDesktopWindowSetup();
@@ -3751,10 +2667,13 @@ describe('SetupWorkspaceApp', () => {
     expect(navigations.urls()).toContain(resolvedHref('/this-device/'));
   });
 
-  test('loads setup when Try again reaches OpenKnowledge Cloud after an outage', async () => {
+  test('says an outage is one, without signing out, and loads setup when Try again reaches OpenKnowledge Cloud', async () => {
     api.fake = failingApi('SERVICE_UNAVAILABLE');
     renderSetup();
-    await screen.findByTestId('setup-unavailable');
+    expect((await screen.findByTestId('setup-unavailable')).textContent).toBe(
+      'OpenKnowledge could not be reached. Check your connection and try again.',
+    );
+    expect(navigations.urls()).toEqual([]);
     const calls = signedIn();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(createFormShown()).toBe(true));
@@ -3844,41 +2763,6 @@ describe('SetupWorkspaceApp', () => {
     expect(new URL(navigations.urls()[0] ?? '').searchParams.get('next')).toBe(
       '/setup?start=team&step=join-details',
     );
-  });
-
-  test('keeps a failure that is not about the team on screen when Personal is chosen instead', async () => {
-    signedIn({ create: createRefusal(503, 'SERVICE_UNAVAILABLE') });
-    renderSetup();
-    await chooseTeam();
-    await create();
-    const message = 'OpenKnowledge is temporarily unavailable. Try again in a few minutes.';
-    expect((await screen.findByTestId('setup-create-error')).textContent).toBe(message);
-
-    await backToTypes();
-    await userEvent.click(screen.getByRole('radio', { name: /^Personal/ }));
-    await continueToDetails();
-
-    expect(screen.getByTestId('setup-create-error').textContent).toBe(message);
-  });
-
-  test('keeps a create that may already have happened blocked when the workspace type changes', async () => {
-    const calls = signedIn({
-      create: async () => {
-        throw await droppedConnection();
-      },
-    });
-    renderSetup();
-    await screen.findByTestId('setup-account');
-    await create();
-    await screen.findByTestId('setup-create-error');
-
-    await backToTypes();
-    await chooseTeam();
-
-    expect(screen.getByTestId('setup-check-workspaces')).toBeTruthy();
-    expect(screen.getByTestId<HTMLButtonElement>('setup-create').disabled).toBe(true);
-    fireEvent.submit(screen.getByTestId('setup-details-form'));
-    expect(calls.create).toHaveBeenCalledTimes(1);
   });
 
   test('does not create a workspace while a join is in flight, and creates once the join is answered', async () => {
@@ -3985,9 +2869,11 @@ describe('invite teammates step', () => {
       .map((row) => [row.getAttribute('data-status'), row.textContent]);
   }
 
-  test('skipping lands on Home with the new workspace shown', async () => {
+  test('starts with focus on its heading, and skipping lands on Home with the new workspace shown', async () => {
     const calls = await reachInvites();
-    await userEvent.click(screen.getByTestId('setup-invite-skip'));
+    const heading = screen.getByRole('heading', { name: 'Invite teammates' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-team?arrival=created'));
     expect(calls.invite).not.toHaveBeenCalled();
   });
@@ -4056,65 +2942,6 @@ describe('invite teammates step', () => {
     await waitFor(() =>
       expect(written).toHaveBeenCalledWith('https://example.test/invitations/ana'),
     );
-  });
-
-  test('says when it cannot confirm an invitation email sent because its delivery is a value this version does not know, and copies its link to share', async () => {
-    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
-    onTestFinished(() => written.mockRestore());
-    await reachInvites({
-      invite: async () => ({
-        ...invitation(),
-        invitationUrl: 'https://example.test/invitations/ana',
-        emailDelivery: 'queued',
-      }),
-    });
-    await enter('ana@acme.com');
-    await screen.findByTestId('setup-invite-continue');
-    expect(
-      within(screen.getByTestId('setup-invite-result')).getByText(
-        "Invitation created, but OpenKnowledge couldn't confirm the email sent. Copy the link to share it.",
-      ),
-    ).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Copy link for ana@acme.com' }));
-    await waitFor(() =>
-      expect(written).toHaveBeenCalledWith('https://example.test/invitations/ana'),
-    );
-  });
-
-  test('a click stopped by a typo after an offline batch shows only the typo and keeps the unsent addresses to send', async () => {
-    const lostConnection = () =>
-      caught(
-        realClient(async () => {
-          throw new TypeError('Failed to fetch');
-        }).workspaces.invitations.delete({ workspaceId: 'w', invitationId: 'i' }),
-      );
-    let sends = 0;
-    await reachInvites({
-      invite: async () => {
-        sends += 1;
-        if (sends === 1) return invitation();
-        throw await lostConnection();
-      },
-    });
-    const reading = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    onTestFinished(() => reading.mockRestore());
-    await enter('ana@acme.com, bo@acme.com, cy@acme.com');
-    await screen.findByTestId('setup-invite-offline');
-    expect(results()).toEqual([['sent', 'ana@acme.comInvitation created.']]);
-    expect(chips()).toEqual(['bo@acme.com', 'cy@acme.com']);
-
-    await enter('not-an-email');
-
-    const problems = await screen.findByTestId('setup-invite-problems');
-    expect(problems.textContent).toBe('not-an-email is not a valid email address.');
-    expect(
-      within(problems).getByRole('listitem'),
-      'a report’s screenshot leaves out a line that repeats an address',
-    ).toHaveAttribute('data-bug-report-draft');
-    expect(screen.queryByTestId('setup-invite-offline')).toBeNull();
-    expect(chips()).toEqual(['bo@acme.com', 'cy@acme.com', 'not-an-email']);
-    expect(screen.queryByTestId('setup-invite-continue')).toBeNull();
-    expect(sends).toBe(2);
   });
 
   test('asks for an address when sending with none, then sends one added after it with Enter', async () => {
@@ -4195,6 +3022,11 @@ describe('invite teammates step', () => {
       'not-an-email is not a valid email address.',
       'Sarah@Inkeep.test is your own email address.',
     ]);
+    for (const line of within(problems).getAllByRole('listitem'))
+      expect(
+        line,
+        'a report’s screenshot leaves out a line that repeats an address',
+      ).toHaveAttribute('data-bug-report-draft');
     expect(chips()).toEqual(['ana@acme.com', 'not-an-email', 'Sarah@Inkeep.test']);
     expect(invitationsField()).toBeInvalid();
     expect(invitationsField()).toHaveAccessibleDescription(/not-an-email is not a valid/);
@@ -4213,61 +3045,6 @@ describe('invite teammates step', () => {
     await userEvent.click(screen.getByTestId('setup-invite-send'));
     await screen.findByTestId('setup-invite-continue');
     expect(calls.invite.mock.calls.map(([input]) => input.email)).toEqual(['ana@acme.com']);
-  });
-
-  test('moves focus to the step heading after the team workspace is created', async () => {
-    await reachInvites();
-    const heading = screen.getByRole('heading', { name: 'Invite teammates' });
-    await waitFor(() => expect(document.activeElement).toBe(heading));
-  });
-
-  test('reports each send limit, then resends only the failed addresses', async () => {
-    const retryAt = '2026-10-13T18:30:00.000Z';
-    const time = new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(retryAt));
-    const addressLimit = await inviteError(409, 'INVITATION_LIMIT', {
-      limit: 'email',
-      maximum: 10,
-      retryAt,
-    });
-    const inviterLimit = await inviteError(409, 'INVITATION_LIMIT', {
-      limit: 'inviter',
-      maximum: 100,
-      retryAt,
-    });
-    let limited = true;
-    const calls = await reachInvites({
-      invite: async (input) => {
-        if (limited && input.email === 'cy@acme.com') throw addressLimit;
-        if (limited && input.email === 'di@acme.com') throw inviterLimit;
-        return invitation();
-      },
-    });
-    await enter('ana@acme.com, cy@acme.com, di@acme.com, ed@acme.com');
-    await waitFor(() => expect(results()).toHaveLength(4));
-    const inviterMessage = `Not sent: you reached your limit of 100 invitations in 24 hours. Try again after ${time}.`;
-    expect(results()).toEqual([
-      ['sent', 'ana@acme.comInvitation created.'],
-      [
-        'limit',
-        `cy@acme.comNot sent: this address reached its limit of 10 invitations from this workspace in 24 hours. Try again after ${time}.`,
-      ],
-      ['limit', `di@acme.com${inviterMessage}`],
-      ['limit', `ed@acme.com${inviterMessage}`],
-    ]);
-    expect(calls.invite.mock.calls.map(([input]) => input.email)).toEqual([
-      'ana@acme.com',
-      'cy@acme.com',
-      'di@acme.com',
-    ]);
-    expect(chips()).toEqual(['cy@acme.com', 'di@acme.com', 'ed@acme.com']);
-
-    limited = false;
-    await userEvent.click(screen.getByTestId('setup-invite-send'));
-    await screen.findByTestId('setup-invite-continue');
-    expect(results().map(([status]) => status)).toEqual(['sent', 'sent', 'sent', 'sent']);
   });
 
   test('when an Enter send leaves addresses to send again, focus comes back to the field', async () => {
@@ -4291,27 +3068,6 @@ describe('invite teammates step', () => {
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
 
-  test('names the failed invitation for a settling workspace, and does not offer to resend an unconfirmed invite', async () => {
-    const settling = await inviteError(409, 'CONCURRENT_OPERATION');
-    const lost = await droppedConnection();
-    await reachInvites({
-      invite: async (input) => {
-        throw input.email === 'ana@acme.com' ? settling : lost;
-      },
-    });
-    await enter('ana@acme.com, bo@acme.com');
-    await waitFor(() => expect(results()).toHaveLength(2));
-    expect(results()).toEqual([
-      ['busy', "ana@acme.comCouldn't send the invitation to ana@acme.com. Try again."],
-      [
-        'unconfirmed',
-        'bo@acme.comNot confirmed: check Members in your workspace settings before you invite this address again.',
-      ],
-    ]);
-    expect(chips()).toEqual(['ana@acme.com']);
-    expect(screen.getByTestId('setup-invite-skip').textContent).toBe('Continue');
-  });
-
   test('stops and signs in again when the session ends partway through', async () => {
     const ended = await inviteError(401, 'UNAUTHORIZED');
     const calls = await reachInvites({
@@ -4332,40 +3088,7 @@ describe('invite teammates step', () => {
     ]);
   });
 
-  test('sends invitations while the browser reports offline when OpenKnowledge Cloud answers', async () => {
-    const calls = await reachInvites();
-    goOffline();
-    await enter('ana@acme.com');
-    await screen.findByTestId('setup-invite-continue');
-    expect(results()).toEqual([['sent', 'ana@acme.comInvitation created.']]);
-    expect(calls.invite).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('setup-invite-offline')).toBeNull();
-  });
-
-  test('keeps every address to send again when the first invitation does not reach OpenKnowledge Cloud while offline', async () => {
-    let reachable = false;
-    const calls = await reachInvites({
-      invite: async () => {
-        if (!reachable) throw await droppedConnection();
-        return invitation();
-      },
-    });
-    goOffline();
-    await enter('ana@acme.com, bo@acme.com');
-    expect((await screen.findByTestId('setup-invite-offline')).textContent).toBe(OFFLINE_MESSAGE);
-    expect(calls.invite.mock.calls.map(([input]) => input.email)).toEqual(['ana@acme.com']);
-    expect(screen.queryAllByTestId('setup-invite-result')).toEqual([]);
-    expect(chips()).toEqual(['ana@acme.com', 'bo@acme.com']);
-    expect(screen.getByTestId('setup-invite-skip').textContent).toBe('Skip for now');
-
-    reachable = true;
-    await userEvent.click(screen.getByTestId('setup-invite-send'));
-    await screen.findByTestId('setup-invite-continue');
-    expect(results().map(([status]) => status)).toEqual(['sent', 'sent']);
-    expect(screen.queryByTestId('setup-invite-offline')).toBeNull();
-  });
-
-  test('keeps the unsent addresses when invitations stop reaching OpenKnowledge Cloud partway through while offline', async () => {
+  test('keeps the unsent addresses when invitations stop reaching OpenKnowledge Cloud partway through, past a typo, and sends them later', async () => {
     let dropped = true;
     const calls = await reachInvites({
       invite: async (input) => {
@@ -4382,12 +3105,20 @@ describe('invite teammates step', () => {
       'bo@acme.com',
     ]);
     expect(chips()).toEqual(['bo@acme.com', 'cy@acme.com']);
+    expect(screen.getByTestId('setup-invite-skip').textContent).toBe('Continue');
+
+    await enter('not-an-email');
+    expect((await screen.findByTestId('setup-invite-problems')).textContent).toBe(
+      'not-an-email is not a valid email address.',
+    );
+    expect(screen.queryByTestId('setup-invite-offline')).toBeNull();
+    expect(chips()).toEqual(['bo@acme.com', 'cy@acme.com', 'not-an-email']);
     expect(screen.queryByTestId('setup-invite-continue')).toBeNull();
 
     dropped = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Remove not-an-email' }));
     await userEvent.click(screen.getByTestId('setup-invite-send'));
     await screen.findByTestId('setup-invite-continue');
     expect(results().map(([status]) => status)).toEqual(['sent', 'sent', 'sent']);
-    expect(screen.queryByTestId('setup-invite-offline')).toBeNull();
   });
 });

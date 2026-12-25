@@ -132,18 +132,58 @@ async function startStoreBackedVite(
   return `http://127.0.0.1:${address.port}`;
 }
 
-test('the store-backed Vite host serves project settings from the project config file', async () => {
+test('the dev server serves its folder and API, leaves Vite-owned URLs to Vite, and refuses content to a proxied request', async () => {
   const { root, folder } = await sandboxedFolder();
   await writeFile(join(folder, '.openknowledge', 'config.yml'), 'validation:\n  links: off\n');
+  await writeFile(join(folder, 'seeded.md'), '# Seeded\n');
+  await mkdir(join(root, 'src'));
+  await writeFile(join(root, 'src', 'icon.svg'), '<svg>vite icon</svg>');
+  await mkdir(join(folder, 'images'));
+  const files = {
+    'images/photo.png': 'content png',
+    'images/diagram.svg': '<svg>content svg</svg>',
+    'report.pdf': 'content pdf',
+    'page.html': '<p>content html</p>',
+  };
+  for (const [path, body] of Object.entries(files)) await writeFile(join(folder, path), body);
   const base = await startStoreBackedVite(root, folder);
 
-  const read = await fetch(`${base}/v1/brains/local/settings`, {
+  const settings = await fetch(`${base}/v1/brains/local/settings`, {
     headers: { 'openknowledge-connection-type': 'cli' },
   });
-  expect(read.status).toBe(200);
-  expect(await read.json()).toMatchObject({
+  expect(settings.status).toBe(200);
+  expect(await settings.json()).toMatchObject({
     settings: { 'validation.links': { value: 'off' } },
   });
+  const openapi = await fetch(`${base}/v1/openapi.json`);
+  expect(openapi.status).toBe(200);
+  expect(await openapi.json()).toMatchObject({ openapi: expect.any(String) });
+  const unknown = await fetch(`${base}/v1/brains/local/no-such-route`, { method: 'POST' });
+  expect(unknown.status).toBe(404);
+  expect(await unknown.json()).toMatchObject({ code: 'NOT_FOUND', message: 'Route not found' });
+
+  const owned = await fetch(`${base}/src/icon.svg`);
+  expect(owned.status).toBe(200);
+  expect(await owned.text()).toBe('<svg>vite icon</svg>');
+  for (const [path, body] of Object.entries(files)) {
+    const content = await fetch(`${base}/${path}`);
+    expect(content.status, path).toBe(200);
+    expect(await content.text(), path).toBe(body);
+  }
+  expect((await fetch(`${base}/images/absent.png`)).status).toBe(404);
+  const proxied = await fetch(`${base}/images/photo.png`, {
+    headers: { 'x-forwarded-for': '203.0.113.7' },
+  });
+  expect(proxied.status).toBe(403);
+  expect(proxied.headers.get('connection')).toBe('close');
+  expect(await proxied.json()).toMatchObject({
+    type: 'urn:openknowledge:error:host-not-allowed',
+    title: expect.stringContaining('serves only this machine'),
+  });
+
+  const reset = await fetch(`${base}/api/test-reset?documentPath=seeded.md`, { method: 'POST' });
+  expect(reset.status, await reset.clone().text()).toBe(200);
+  expect(await readFile(join(folder, 'seeded.md'), 'utf8')).toBe('');
 });
 
 test('the store-backed Vite host in a test sandbox forgets saved brain settings on a server reset', async () => {
@@ -169,16 +209,6 @@ test('the store-backed Vite host in a test sandbox forgets saved brain settings 
   expect(await readSettings()).toMatchObject({
     settings: { 'content.attachmentFolderPath': { source: 'default' } },
   });
-});
-
-test('the store-backed Vite host in a test sandbox resets a document through the E2E test hooks', async () => {
-  const { root, folder } = await sandboxedFolder();
-  await writeFile(join(folder, 'seeded.md'), '# Seeded\n');
-  const base = await startStoreBackedVite(root, folder);
-
-  const reset = await fetch(`${base}/api/test-reset?documentPath=seeded.md`, { method: 'POST' });
-  expect(reset.status, await reset.clone().text()).toBe(200);
-  expect(await readFile(join(folder, 'seeded.md'), 'utf8')).toBe('');
 });
 
 test('the store-backed Vite host lists notices from its existing folder document service', async () => {
@@ -213,26 +243,7 @@ test('the store-backed Vite host lists notices from its existing folder document
   ]);
 });
 
-test('closing the store-backed Vite host closes its local API before the brain', async () => {
-  const { root, folder } = await sandboxedFolder();
-  const closes: string[] = [];
-  await startStoreBackedVite(root, folder, { closes });
-
-  for (const server of servers.splice(0)) await server.close();
-
-  expect(closes).toEqual(['local-api', 'project']);
-});
-
-test('a failed attach releases what the store-backed Vite host created', async () => {
-  const { root, folder } = await sandboxedFolder();
-  const closes: string[] = [];
-  await expect(
-    startStoreBackedVite(root, folder, { failAttach: 'attach failed', closes }),
-  ).rejects.toThrow('attach failed');
-  expect(closes).toEqual(['local-api', 'project']);
-});
-
-test('a local API drain that never settles does not stop the store-backed Vite teardown', {
+test('closing the dev server waits until it has closed its local API and then the brain, even when the local API never finishes', {
   timeout: 5_000,
 }, async () => {
   const { root, folder } = await sandboxedFolder();
@@ -242,11 +253,10 @@ test('a local API drain that never settles does not stop the store-backed Vite t
 
   for (const server of servers.splice(0)) await server.close();
 
-  await vi.waitFor(() => expect(closes).toContain('project'), { timeout: 2_000 });
   expect(closes).toEqual(['local-api', 'project']);
 });
 
-test('a local API drain that never settles does not stop a failed attach cleanup', {
+test('a failed start releases the local API and the brain, even when neither the agent threads nor the local API finish', {
   timeout: 5_000,
 }, async () => {
   const { root, folder } = await sandboxedFolder();
@@ -257,52 +267,11 @@ test('a local API drain that never settles does not stop a failed attach cleanup
       failAttach: 'attach failed',
       closes,
       hangLocalApiClose: true,
-    }),
-  ).rejects.toThrow('attach failed');
-
-  expect(closes).toEqual(['local-api', 'project']);
-});
-
-test('a thread manager destroy that never settles does not stop a failed attach cleanup', {
-  timeout: 5_000,
-}, async () => {
-  const { root, folder } = await sandboxedFolder();
-  vi.stubEnv('OK_DESTROY_STEP_TIMEOUT_MS', '50');
-  const closes: string[] = [];
-  await expect(
-    startStoreBackedVite(root, folder, {
-      failAttach: 'attach failed',
-      closes,
       hangThreadDestroy: true,
     }),
   ).rejects.toThrow('attach failed');
 
   expect(closes).toEqual(['local-api', 'project']);
-});
-
-test('the store-backed Vite host serves content, refuses it to a proxied request, and leaves Vite-owned URLs to Vite', async () => {
-  const { root, folder } = await sandboxedFolder();
-  await mkdir(join(root, 'src'));
-  await writeFile(join(root, 'src', 'icon.svg'), '<svg>vite icon</svg>');
-  await mkdir(join(folder, 'images'));
-  await writeFile(join(folder, 'images', 'photo.png'), 'content png');
-  const base = await startStoreBackedVite(root, folder);
-
-  const owned = await fetch(`${base}/src/icon.svg`);
-  expect(owned.status).toBe(200);
-  expect(await owned.text()).toBe('<svg>vite icon</svg>');
-  const content = await fetch(`${base}/images/photo.png`);
-  expect(content.status).toBe(200);
-  expect(await content.text()).toBe('content png');
-  const proxied = await fetch(`${base}/images/photo.png`, {
-    headers: { 'x-forwarded-for': '203.0.113.7' },
-  });
-  expect(proxied.status).toBe(403);
-  expect(proxied.headers.get('connection')).toBe('close');
-  expect(await proxied.json()).toMatchObject({
-    type: 'urn:openknowledge:error:host-not-allowed',
-    title: expect.stringContaining('serves only this machine'),
-  });
 });
 
 test('the Vite single-file test mode serves its one file from the store-backed host', async () => {

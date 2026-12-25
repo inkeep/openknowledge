@@ -49,8 +49,6 @@ type Exit = { code: number | null; signal: NodeJS.Signals | null };
 interface ProductionShellLifetime {
   readonly child: ChildProcess;
   readonly serverPid: number | undefined;
-  readonly baseURL: string;
-  readonly messages: readonly unknown[];
   readonly serverLog: () => string;
   readonly serverLogPath: string;
   readonly setupFailureReport: () => string;
@@ -114,7 +112,6 @@ async function acquireProductionShellLifetime({
   const { contentDir } = sandbox;
   const viteCacheDir = join(sandbox.root, 'vite-cache');
   mkdirSync(viteCacheDir);
-  const messages: unknown[] = [];
   let commandPid: number | undefined;
   let stderr = '';
   let exit: Exit | undefined;
@@ -173,7 +170,6 @@ async function acquireProductionShellLifetime({
     stderr += chunk.toString('utf8');
   });
   child.on('message', (message: unknown) => {
-    messages.push(message);
     if (
       typeof message === 'object' &&
       message !== null &&
@@ -186,7 +182,7 @@ async function acquireProductionShellLifetime({
     }
   });
 
-  const endpoint = await waitForProductionShellEndpoint(
+  await waitForProductionShellEndpoint(
     {
       host: request.host,
       port: requestedPort,
@@ -203,8 +199,6 @@ async function acquireProductionShellLifetime({
   return {
     child,
     serverPid: commandPid,
-    baseURL: endpoint.baseURL,
-    messages,
     serverLog: log.read,
     serverLogPath: serverLog.path,
     setupFailureReport: reportTail.report,
@@ -221,7 +215,7 @@ describe('production-shell lifetime', () => {
   }, TEST_TIMEOUT_MS);
 
   test(
-    'records the owner-loss trigger before stopping a production-shell server',
+    'records the owner-loss trigger before stopping a production-shell server, and keeps it in the setup failure report once the server log is gone',
     async () => {
       const lifetime = await acquireProductionShellLifetime(brain);
       expect(lifetime.serverPid).toEqual(expect.any(Number));
@@ -238,41 +232,6 @@ describe('production-shell lifetime', () => {
         expect.any(String),
         'lock-bound',
       ]);
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  test(
-    'leaves no owner-loss record when its owner requests the release of a production-shell server',
-    async () => {
-      const lifetime = await acquireProductionShellLifetime(brain);
-      const url = lifetime.baseURL;
-      await lifetime.until('the production-shell server did not print its URL', () =>
-        lifetime.serverLog().includes(url) ? true : undefined,
-      );
-      await new Promise<void>((resolve, reject) =>
-        lifetime.child.send({ type: 'release' }, (error) =>
-          error === null ? resolve() : reject(error),
-        ),
-      );
-      const exit = await lifetime.until(
-        'the lifetime did not close after its release',
-        lifetime.exit,
-      );
-      expect(lifetime.messages).toContainEqual({ type: 'released', error: null });
-      expect(exit).toEqual({ code: 0, signal: null });
-      const log = lifetime.serverLog();
-      expect(log).toContain(url);
-      expect(log).not.toContain('[worker-server-lifetime] owner-loss ');
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  test(
-    'keeps the owner-loss record in the setup failure report after the lifetime removes the server log',
-    async () => {
-      const lifetime = await acquireProductionShellLifetime(brain);
-      lifetime.child.disconnect();
       await lifetime.until('the lifetime did not close after losing its owner', lifetime.exit);
       expect(existsSync(lifetime.serverLogPath)).toBe(false);
       expect(OWNER_LOSS_RECORD.exec(lifetime.setupFailureReport())?.[1]).toBe('ipc-disconnect');

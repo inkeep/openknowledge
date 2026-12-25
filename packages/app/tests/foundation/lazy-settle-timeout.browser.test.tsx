@@ -11,7 +11,6 @@ const chunk = Promise.withResolvers<{ default: typeof Content }>();
 const queries: Promise<unknown>[] = [];
 let loadStarted = false;
 let loadSettled = false;
-let firstQuerySettled = false;
 let monotonicTime = 0;
 const Lazy = lazyWithPreload(() => {
   loadStarted = true;
@@ -111,13 +110,14 @@ test('rejects a stalled lazy load before the owning case deadline', async ({ tas
   );
   expect(loadStarted).toBe(true);
   expect(screen.getByText('Chunk remains pending')).not.toBeNull();
+  let settled = false;
   const query = screen.findByText('Never delivered content').then(
     (value) => {
-      firstQuerySettled = true;
+      settled = true;
       return value;
     },
     (error: unknown) => {
-      firstQuerySettled = true;
+      settled = true;
       return error;
     },
   );
@@ -126,39 +126,31 @@ test('rejects a stalled lazy load before the owning case deadline', async ({ tas
   expect(vi.getTimerCount()).toBeGreaterThan(0);
   monotonicTime = start + queryBudget;
   await vi.advanceTimersByTimeAsync(queryBudget);
-  expect(firstQuerySettled).toBe(false);
+  expect(settled).toBe(false);
   expect(loadSettled).toBe(false);
   monotonicTime = start + task.timeout - queryBudget;
   await vi.advanceTimersByTimeAsync(task.timeout - 2 * queryBudget);
   expect(loadSettled).toBe(false);
-  expect(firstQuerySettled).toBe(true);
+  expect(settled).toBe(true);
   expect(await query).toMatchObject({
     message: expect.stringContaining('Lazy component loads did not settle'),
   });
 });
 
-test('starts the next case with a fresh normal query budget', async () => {
+test('a load that stalled in an earlier case does not hold up a query of the next', async () => {
   expect(loadStarted).toBe(true);
   expect(loadSettled).toBe(false);
-  expect(firstQuerySettled).toBe(true);
   vi.useFakeTimers({
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
   });
-  render(<section aria-label="Clean case">Fresh render</section>);
-  expect(screen.getByRole('region', { name: 'Clean case' }).textContent).toBe('Fresh render');
-  let settled = false;
-  const query = screen.findByText('Missing from the fresh case').catch((error: unknown) => {
-    settled = true;
-    return error;
+  let failure: unknown;
+  const query = screen.findByText('Missing from the next case').catch((error: unknown) => {
+    failure = error;
   });
   queries.push(query);
-  const queryBudget = getConfig().asyncUtilTimeout;
   expect(vi.getTimerCount()).toBeGreaterThan(0);
-  await vi.advanceTimersByTimeAsync(queryBudget - 1);
-  expect(settled).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(settled).toBe(true);
-  expect(await query).toMatchObject({
-    message: expect.stringContaining('Missing from the fresh case'),
+  await vi.advanceTimersByTimeAsync(getConfig().asyncUtilTimeout);
+  expect(failure).toMatchObject({
+    message: expect.stringContaining('Missing from the next case'),
   });
 });

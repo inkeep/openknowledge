@@ -1,19 +1,14 @@
 import { StreamLanguage } from '@codemirror/language';
-import {
-  closeSearchPanel,
-  findNext,
-  openSearchPanel,
-  SearchQuery,
-  setSearchQuery,
-} from '@codemirror/search';
+import { closeSearchPanel, openSearchPanel, SearchQuery, setSearchQuery } from '@codemirror/search';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { commands } from 'vitest/browser';
+import { expect, onTestFinished, test } from 'vitest';
+import { buildAnchorSegments } from '@/comments/anchor-layers';
 import { okCmTheme } from '@/editor/extensions/cm-theme';
 import { sourceModeSetup } from '@/editor/source-mode-setup';
-import { sourceCharacterMeasurements } from './theme-contrast.test-helper';
+import { applyTheme, withAppStylesheet } from './theme-cases.test-helper';
+import { fillContrast, rgba, sourceCharacterMeasurements } from './theme-contrast.test-helper';
 
 const ROLES = [
   { name: 'foreground', tag: tags.strong },
@@ -35,158 +30,182 @@ const ROLES = [
   { name: 'diff-removed', tag: tags.deleted },
   { name: 'destructive', tag: tags.invalid },
 ] as const;
-const STATES = [
-  'ordinary',
-  'active',
-  'plain-search',
-  'selected-search',
-  'selection-match',
-  'primary',
-  'secondary',
-  'secondary-search',
-] as const;
-const LINE = 'MMMM same MMMM';
-const DOC = `${LINE}\n${LINE}\n${LINE}\n${LINE}\n${LINE}\n`;
-let stylesheet: HTMLStyleElement;
-beforeAll(async () => {
-  stylesheet = document.createElement('style');
-  stylesheet.textContent = await commands.buildAppStylesheet();
-  document.head.append(stylesheet);
+const WORD = 'MMMM';
+const LINE = `${WORD} same ${WORD}`;
+const TEXT_END = ROLES.length * (LINE.length + 1) - 1;
+const DOC = `${ROLES.map(() => LINE).join('\n')}\n`;
+const lineStart = (line: number) => line * (LINE.length + 1);
+const firstWords = ROLES.map((_, line) =>
+  EditorSelection.range(lineStart(line), lineStart(line) + WORD.length),
+);
+const lastWord = EditorSelection.range(TEXT_END - WORD.length, TEXT_END);
+const allButTheLastWords = EditorSelection.range(0, TEXT_END - WORD.length - 1);
+
+interface Place {
+  readonly active: boolean;
+  readonly search: boolean;
+  readonly selectedSearch: boolean;
+  readonly match: boolean;
+  readonly selected: boolean;
+}
+
+const STATES: readonly {
+  readonly name: string;
+  readonly selection: EditorSelection;
+  readonly searches?: true;
+  readonly shows: (place: Place) => boolean;
+}[] = [
+  {
+    name: 'ordinary',
+    selection: EditorSelection.single(DOC.length),
+    shows: ({ active }) => !active,
+  },
+  {
+    name: 'on an active line',
+    selection: EditorSelection.create(
+      ROLES.map((_, line) => EditorSelection.cursor(lineStart(line) + 2)),
+    ),
+    shows: ({ active }) => active,
+  },
+  {
+    name: 'found by a search',
+    selection: EditorSelection.single(DOC.length),
+    searches: true,
+    shows: ({ search, selectedSearch }) => search && !selectedSearch,
+  },
+  {
+    name: 'the current search result',
+    selection: EditorSelection.create(firstWords),
+    searches: true,
+    shows: ({ selectedSearch }) => selectedSearch,
+  },
+  {
+    name: 'the same word as the selection',
+    selection: EditorSelection.create([lastWord]),
+    shows: ({ match, selected }) => match && !selected,
+  },
+  {
+    name: 'selected on an active line',
+    selection: EditorSelection.create(firstWords),
+    shows: ({ selected, active }) => selected && active,
+  },
+  {
+    name: 'in a second selection',
+    selection: EditorSelection.create([allButTheLastWords, lastWord], 1),
+    shows: ({ selected }) => selected,
+  },
+  {
+    name: 'in a second selection and found by a search',
+    selection: EditorSelection.create([allButTheLastWords, lastWord], 1),
+    searches: true,
+    shows: ({ selected, search }) => selected && search,
+  },
+];
+
+const everyRole = StreamLanguage.define<{ line: number }>({
+  startState: () => ({ line: -1 }),
+  token(stream, state) {
+    if (stream.sol()) state.line += 1;
+    if (stream.eatSpace()) return null;
+    stream.eatWhile(/\S/);
+    return ROLES[state.line]?.name ?? null;
+  },
+  tokenTable: Object.fromEntries(ROLES.map(({ name, tag }) => [name, tag])),
 });
-afterAll(() => stylesheet.remove());
 
-async function settle(view: EditorView) {
-  await new Promise<void>((resolve) =>
-    view.requestMeasure({
-      read: () => undefined,
-      write: () => requestAnimationFrame(() => resolve()),
-    }),
-  );
+withAppStylesheet();
+
+function pageOf(background: string): HTMLElement {
+  const host = document.createElement('div');
+  host.style.cssText = `width:850px;padding:24px;background:${background};color:var(--foreground)`;
+  document.body.append(host);
+  onTestFinished(() => host.remove());
+  return host;
 }
 
-for (const mode of ['light', 'dark'] as const) {
-  describe(`default ${mode} editor syntax in highlight states`, () => {
-    for (const role of ROLES) {
-      test(`${role.name} keeps its color and remains readable`, async () => {
-        document.documentElement.classList.toggle('dark', mode === 'dark');
-        delete document.documentElement.dataset.colorTheme;
-        document.documentElement.style.colorScheme = mode;
-        try {
-          for (const background of ['var(--background)', 'var(--syntax-bg)', 'var(--muted)']) {
-            const host = document.createElement('div');
-            host.style.cssText = `width:850px;padding:24px;background:${background};color:var(--foreground)`;
-            document.body.append(host);
-            const language = StreamLanguage.define({
-              token(stream) {
-                if (stream.eatSpace()) return null;
-                stream.eatWhile(/\S/);
-                return 'sample';
-              },
-              tokenTable: { sample: role.tag },
-            });
-            const view = new EditorView({
-              parent: host,
-              state: EditorState.create({
-                doc: DOC,
-                extensions: [sourceModeSetup, language, okCmTheme({ dark: mode === 'dark' })],
-              }),
-            });
-            try {
-              await settle(view);
-              const token = view.contentDOM.querySelector('.cm-line span');
-              expect(token).not.toBeNull();
-              if (!token) throw new Error('Syntax token did not render');
-              const ordinaryColor = getComputedStyle(token).color;
-              for (const state of STATES) {
-                closeSearchPanel(view);
-                view.dispatch({
-                  effects: setSearchQuery.of(new SearchQuery({ search: '' })),
-                  selection: EditorSelection.cursor(DOC.length),
-                });
-                if (state === 'active') view.dispatch({ selection: EditorSelection.cursor(2) });
-                if (state === 'primary' || state === 'selection-match')
-                  view.dispatch({ selection: EditorSelection.range(0, 4) });
-                if (state === 'secondary' || state === 'secondary-search')
-                  view.dispatch({
-                    selection: EditorSelection.create(
-                      [EditorSelection.range(0, 4), EditorSelection.range(17, 46)],
-                      0,
-                    ),
-                  });
-                if (
-                  state === 'plain-search' ||
-                  state === 'selected-search' ||
-                  state === 'secondary-search'
-                ) {
-                  openSearchPanel(view);
-                  view.dispatch({
-                    effects: setSearchQuery.of(new SearchQuery({ search: 'MMMM' })),
-                  });
-                  if (state === 'selected-search') findNext(view);
-                  if (state === 'secondary-search') view.focus();
-                } else view.focus();
-                await settle(view);
-                let offset = 0;
-                let targets = 0;
-                for (const line of DOC.split('\n')) {
-                  if (!line.length) continue;
-                  for (const reading of sourceCharacterMeasurements(
-                    view,
-                    offset,
-                    offset + line.length,
-                  )) {
-                    if (!reading.text.trim()) continue;
-                    const at = view.domAtPos(reading.position);
-                    const element =
-                      at.node.nodeType === Node.TEXT_NODE
-                        ? at.node.parentElement
-                        : (at.node as Element);
-                    if (!element) throw new Error('Missing syntax element');
-                    const active = !!element.closest('.cm-activeLine');
-                    const search = !!element.closest('.cm-searchMatch');
-                    const selectedSearch = !!element.closest('.cm-searchMatch-selected');
-                    const match = !!element.closest('.cm-selectionMatch');
-                    const primary = reading.position < 4;
-                    const target =
-                      state === 'ordinary'
-                        ? !active
-                        : state === 'active'
-                          ? active
-                          : state === 'plain-search'
-                            ? search && !selectedSearch
-                            : state === 'selected-search'
-                              ? selectedSearch
-                              : state === 'selection-match'
-                                ? match && !reading.selected
-                                : state === 'primary'
-                                  ? reading.selected && primary
-                                  : reading.selected && !primary;
-                    if (!target) continue;
-                    targets++;
-                    expect
-                      .soft(reading.foreground, `${background} ${state} preserves syntax`)
-                      .toBe(ordinaryColor);
-                    expect
-                      .soft(
-                        reading.ratio,
-                        `${background} ${state} ${role.name} on ${JSON.stringify(reading.background)}`,
-                      )
-                      .toBeGreaterThanOrEqual(4.5);
-                  }
-                  offset += line.length + 1;
-                }
-                expect(targets, `${background} ${state} renders`).toBeGreaterThan(0);
-              }
-            } finally {
-              view.destroy();
-              host.remove();
-            }
-          }
-        } finally {
-          document.documentElement.classList.remove('dark');
-          document.documentElement.style.removeProperty('color-scheme');
-        }
+function placeOf(view: EditorView, position: number, selected: boolean): Place {
+  const { node } = view.domAtPos(position);
+  const element = node instanceof Element ? node : node.parentElement;
+  if (element === null) throw new Error(`No element holds the character at ${position}`);
+  const inside = (selector: string) => element.closest(selector) !== null;
+  return {
+    active: inside('.cm-activeLine'),
+    search: inside('.cm-searchMatch'),
+    selectedSearch: inside('.cm-searchMatch-selected'),
+    match: inside('.cm-selectionMatch'),
+    selected,
+  };
+}
+
+test.each(['light', 'dark'] as const)(
+  'in the default %s theme every kind of source text keeps its color and stays readable wherever the editor marks it',
+  (mode) => {
+    applyTheme({ id: 'default', kind: mode });
+    const problems: string[] = [];
+    for (const background of ['var(--background)', 'var(--syntax-bg)', 'var(--muted)']) {
+      const view = new EditorView({
+        parent: pageOf(background),
+        state: EditorState.create({
+          doc: DOC,
+          extensions: [sourceModeSetup, everyRole, okCmTheme({ dark: mode === 'dark' })],
+        }),
       });
+      onTestFinished(() => view.destroy());
+      const ordinaryColors = new Map<string, string>();
+      for (const { name, selection, searches, shows } of STATES) {
+        if (searches) openSearchPanel(view);
+        else closeSearchPanel(view);
+        view.dispatch({
+          effects: setSearchQuery.of(new SearchQuery({ search: searches ? WORD : '' })),
+          selection,
+        });
+        view.focus();
+        view.coordsAtPos(0);
+
+        for (const [line, { name: role }] of ROLES.entries()) {
+          const shown = sourceCharacterMeasurements(
+            view,
+            lineStart(line),
+            lineStart(line) + LINE.length,
+          ).filter(
+            ({ text, position, selected }) =>
+              text.trim() !== '' && shows(placeOf(view, position, selected)),
+          );
+          expect(shown.length, `${role} is ${name} on ${background}`).toBeGreaterThan(0);
+          if (name === 'ordinary') ordinaryColors.set(role, shown[0].foreground);
+          const ordinary = ordinaryColors.get(role);
+          const bad = shown.find(({ foreground, ratio }) => ratio < 4.5 || foreground !== ordinary);
+          if (bad !== undefined)
+            problems.push(
+              `${role} ${name} on ${background}: ${bad.foreground} at ${bad.ratio.toFixed(2)}:1, ${ordinary} elsewhere`,
+            );
+        }
+      }
     }
-  });
-}
+    expect(problems.join('\n')).toBe('');
+  },
+);
+
+test.each(['light', 'dark'] as const)(
+  'in the default %s theme the ring around a commented picture stands out from the page',
+  (mode) => {
+    applyTheme({ id: 'default', kind: mode });
+    const editor = pageOf('var(--background)');
+    editor.className = 'ProseMirror';
+    const [comment] = buildAnchorSegments([{ id: 'comment', from: 0, to: 1 }]);
+    editor.innerHTML = `<div data-comment-media style="${comment.mediaStyle}"><div class="jsx-component-wrapper"><div class="ok-image-slot"></div></div></div>`;
+    const picture = editor.querySelector('.ok-image-slot');
+    if (picture === null) throw new Error('The commented picture is missing');
+
+    const { outlineColor, outlineStyle, outlineWidth } = getComputedStyle(picture);
+    const page = rgba(getComputedStyle(editor).backgroundColor);
+    const [red, green, blue, alpha] = rgba(outlineColor);
+    const painted = [red, green, blue].map(
+      (channel, index) => channel * alpha + page[index] * (1 - alpha),
+    );
+
+    expect(outlineStyle).toBe('solid');
+    expect(Number.parseFloat(outlineWidth)).toBeGreaterThan(0);
+    expect(fillContrast(painted, page)).toBeGreaterThanOrEqual(3);
+  },
+);

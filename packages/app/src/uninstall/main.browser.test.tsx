@@ -2,7 +2,7 @@ import type { UninstallDispatchResult } from '@inkeep/openknowledge-core/uninsta
 import { expect, onTestFinished, test } from 'vitest';
 import { page } from 'vitest/browser';
 
-test('the uninstall entry paints its initial screen, then the screen the bridge sends', async () => {
+test('the uninstall window opens in the language the app handed over, first waiting and then with what main sends', async () => {
   const ready = Promise.withResolvers<UninstallDispatchResult>();
   let readyRequests = 0;
   window.okUninstall = {
@@ -24,31 +24,24 @@ test('the uninstall entry paints its initial screen, then the screen the bridge 
 
   const originalUrl = window.location.href;
   const url = new URL(originalUrl);
-  url.searchParams.set('locale', 'en');
+  url.searchParams.set('locale', 'es');
   window.history.replaceState(null, '', url);
   onTestFinished(() => window.history.replaceState(null, '', originalUrl));
 
+  await import('@/locales/es/messages.json');
   await import('./main');
 
   await expect.poll(() => readyRequests).toBeGreaterThan(0);
   await expect
-    .element(page.getByRole('main').getByText('Preparing to uninstall OpenKnowledge'))
+    .element(page.getByRole('main').getByText('Preparando la desinstalación de OpenKnowledge'))
     .toBeVisible();
+  expect(document.documentElement.lang).toBe('es');
 
-  ready.resolve({
-    kind: 'screen',
-    screen: {
-      kind: 'notice',
-      notice: {
-        title: 'Cleanup finished',
-        paragraphs: ['OpenKnowledge was removed.'],
-        confirmLabel: 'Close',
-      },
-    },
-  });
+  ready.resolve({ kind: 'screen', screen: { kind: 'result', outcome: 'success' } });
 
-  await expect.element(page.getByRole('alertdialog', { name: 'Cleanup finished' })).toBeVisible();
   await expect
-    .element(page.getByText('Preparing to uninstall OpenKnowledge'))
-    .not.toBeInTheDocument();
+    .element(page.getByRole('alertdialog', { name: 'Se eliminaron los archivos de OpenKnowledge' }))
+    .toBeVisible();
+  await expect.element(page.getByRole('button', { name: 'Mostrar en el Finder' })).toBeVisible();
+  expect(page.getByText('Preparando la desinstalación de OpenKnowledge').query()).toBeNull();
 });

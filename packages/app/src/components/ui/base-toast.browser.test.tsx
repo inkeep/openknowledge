@@ -13,6 +13,7 @@ import { showUnconfirmedChange } from '@/lib/unconfirmed-change-toast';
 import { movePointerOnto } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Button } from './base-button';
+import { Popover, PopoverContent, PopoverTrigger } from './base-popover';
 import { BaseToaster } from './base-toast';
 import {
   expectToastExpiresIn,
@@ -25,7 +26,7 @@ const tray = page.getByRole('region', { name: 'Notifications', exact: true });
 beforeEach(async () => {
   await commands.parkPointerOutsideViewport();
   window.focus();
-  expect(document.hasFocus()).toBe(true);
+  assert(document.hasFocus(), 'the page has focus');
 });
 
 test('mount shows the newest surviving notice nearest the corner and the latest text for each ID', async () => {
@@ -264,6 +265,7 @@ test('F6 enters the translated tray, a survivor opens its confirmation, and the 
                 workspaceId: 'workspace',
                 operationId: 'setup',
                 name: 'Atlas',
+                description: '',
                 alias: 'atlas',
                 brainId: 'atlas',
               }}
@@ -314,6 +316,58 @@ test('F6 enters the translated tray, a survivor opens its confirmation, and the 
   await userEvent.keyboard('{Escape}');
   await expect.element(atlas).not.toBeInTheDocument();
   expect(editor.element()).toHaveFocus();
+});
+
+test('a Base notice action keeps the popover open and a click through the tray gap closes it', async () => {
+  renderWithI18n(
+    <>
+      <Button className="fixed right-0 bottom-0 h-60 w-96">Outside</Button>
+      <Popover>
+        <PopoverTrigger>Open options</PopoverTrigger>
+        <PopoverContent>Options</PopoverContent>
+      </Popover>
+      <BaseToaster />
+    </>,
+  );
+  const untilClosed = { kind: 'until-closed' } as const;
+  act(() => {
+    toast.show({
+      title: 'Draft available',
+      actions: {
+        main: {
+          kind: 'act',
+          label: 'Restore',
+          completion: 'keep',
+          onSelect: () => {
+            toast.show({ title: 'Draft restored', lifetime: untilClosed });
+          },
+        },
+      },
+      lifetime: untilClosed,
+    });
+  });
+  const trigger = page.getByRole('button', { name: 'Open options' });
+  await trigger.click();
+  const body = page.getByText('Options', { exact: true });
+  await expect.element(body).toBeVisible();
+  const tray = page.getByRole('region', { name: 'Notifications', exact: true });
+  const draft = tray.getByRole('dialog', { name: 'Draft available' });
+  await draft.getByRole('button', { name: 'Restore' }).click();
+  const restored = tray.getByRole('dialog', { name: 'Draft restored' });
+  await expect.element(restored).toBeVisible();
+  expect(trigger.element()).toHaveAttribute('aria-expanded', 'true');
+  expect(body.element()).toBeVisible();
+
+  const bottom = restored.element().getBoundingClientRect();
+  const top = draft.element().getBoundingClientRect();
+  expect(top.bottom).toBeLessThan(bottom.top);
+  const x = bottom.x + bottom.width / 2;
+  const y = (bottom.top + top.bottom) / 2;
+  const outside = page.getByRole('button', { name: 'Outside' });
+  expect(document.elementFromPoint(x, y)).toBe(outside.element());
+  const bounds = outside.element().getBoundingClientRect();
+  await outside.click({ position: { x: x - bounds.x, y: y - bounds.y } });
+  await expect.element(body).not.toBeInTheDocument();
 });
 
 function renderTrayWithEditor() {
@@ -431,7 +485,7 @@ function failSave(title: string, group = saveFailures) {
   return toast.show({ group, title, tone: 'error', lifetime: { kind: 'until-closed' } });
 }
 
-function lines(dialog: HTMLElement) {
+function lines(dialog: Element) {
   return Array.from(dialog.querySelectorAll('li'), (line) => line.textContent);
 }
 

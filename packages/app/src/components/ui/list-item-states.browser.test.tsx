@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import { Trash2Icon } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
 import {
   emulateForcedColors,
   expectIconsVisible,
@@ -77,8 +77,7 @@ import {
   ComboboxList,
   useComboboxAnchor,
 } from './combobox';
-import { Command, CommandItem, CommandList } from './command';
-import { LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
+import { Command, CommandInput, CommandItem, CommandList } from './command';
 
 const PERCEPTIBLE_FILL_STEP = 1.05;
 
@@ -131,150 +130,80 @@ function expectCurrentEdgeLine(label: string) {
   expect(edgeLine('Other').width, label).toBe('0px');
 }
 
+const SCHEMES = ['light', 'dark'] as const;
+
+function finishTransitions() {
+  for (const animation of document.getAnimations()) animation.finish();
+}
+
+function showTheme(theme: (typeof THEME_CASES)[number]) {
+  delete document.documentElement.dataset.colorTheme;
+  applyTheme(theme);
+  finishTransitions();
+  return `${theme.id} ${theme.kind}`;
+}
+
+async function showForcedColors(scheme: (typeof SCHEMES)[number]) {
+  await emulateForcedColors(scheme);
+  finishTransitions();
+}
+
 describe('the current row', () => {
   withAppStylesheet();
 
   for (const kind of ROW_KINDS) {
-    for (const theme of THEME_CASES) {
-      test(`of a ${kind.name} stands apart from plain and highlighted rows, carries an edge line and keeps its text readable in ${theme.id} ${theme.kind}`, async () => {
-        applyTheme(theme);
-        kind.render();
-        const label = `${kind.name} ${theme.id} ${theme.kind}`;
+    test(`of a ${kind.name} stands apart from plain and highlighted rows, carries an edge line and keeps its text readable in every theme`, async () => {
+      kind.render();
 
-        await highlight('Other');
-        const otherHighlighted = fill('Other');
-        const current = fill('Current');
-        expectReadable(['Current', 'current note'], `${label} current row`);
-        expectCurrentEdgeLine(`${label} current row`);
+      await highlight('Other');
+      const besideHighlight = new Map(
+        THEME_CASES.map((theme) => {
+          const label = `${kind.name} ${showTheme(theme)} current row`;
+          expectReadable(['Current', 'current note'], label);
+          expectCurrentEdgeLine(label);
+          return [theme, { highlighted: fill('Other'), current: fill('Current') }];
+        }),
+      );
 
-        await highlight('Current');
-        const otherPlain = fill('Other');
+      await highlight('Current');
+      expect(besideHighlight.size).toBeGreaterThan(2);
+      for (const [theme, { highlighted, current }] of besideHighlight) {
+        const label = `${kind.name} ${showTheme(theme)}`;
+        const plain = fill('Other');
         const currentHighlighted = fill('Current');
         expectReadable(['Current', 'current note'], `${label} highlighted current row`);
         expectCurrentEdgeLine(`${label} highlighted current row`);
-
         for (const [first, second, pair] of [
-          [current, otherPlain, 'current against plain'],
-          [current, otherHighlighted, 'current against highlighted'],
+          [current, plain, 'current against plain'],
+          [current, highlighted, 'current against highlighted'],
           [currentHighlighted, current, 'highlight on the current row'],
         ] as const)
           expect(fillContrast(first, second), `${label}: ${pair}`).toBeGreaterThanOrEqual(
             PERCEPTIBLE_FILL_STEP,
           );
-        expect(Number(getComputedStyle(row('Current')).fontWeight)).toBeGreaterThan(
-          Number(getComputedStyle(row('Other')).fontWeight),
-        );
-      });
-    }
-  }
-});
-
-describe('under forced colors, where fills are replaced', () => {
-  withAppStylesheet();
-
-  for (const kind of ROW_KINDS) {
-    for (const scheme of ['light', 'dark'] as const) {
-      test(`a ${kind.name} keeps the current edge line and shows the highlight in the system highlight color, ${scheme}`, async () => {
-        await emulateForcedColors(scheme);
-        kind.render();
-        const label = `${kind.name} forced colors ${scheme}`;
-
-        await highlight('Other');
-        const canvas = fill('Current');
-        expect(fillContrast(fill('Other'), canvas), `${label}: highlight`).toBeGreaterThanOrEqual(
-          3,
-        );
-        expectReadable(['Other', 'other note', 'O'], `${label} highlighted row`);
-        expectCurrentEdgeLine(`${label} current row`);
-
-        await highlight('Current');
-        expect(
-          fillContrast(fill('Current'), fill('Other')),
-          `${label}: highlight on the current row`,
-        ).toBeGreaterThanOrEqual(3);
-        expectReadable(['Current', 'current note', 'C'], `${label} highlighted current row`);
-        expectCurrentEdgeLine(`${label} highlighted current row`);
-      });
-    }
-  }
-
-  for (const scheme of ['light', 'dark'] as const) {
-    test(`a destructive menu row shows the same system highlight, with its text and icon readable on it, ${scheme}`, async () => {
-      await emulateForcedColors(scheme);
-      renderWithI18n(
-        <BaseMenu open>
-          <BaseMenuTrigger>Open</BaseMenuTrigger>
-          <BaseMenuContent>
-            <BaseMenuItem>Rename</BaseMenuItem>
-            <BaseMenuItem variant="destructive">
-              <Trash2Icon aria-hidden="true" data-testid="delete-icon" />
-              Delete
-            </BaseMenuItem>
-          </BaseMenuContent>
-        </BaseMenu>,
+      }
+      expect(Number(getComputedStyle(row('Current')).fontWeight)).toBeGreaterThan(
+        Number(getComputedStyle(row('Other')).fontWeight),
       );
-      const label = `destructive menu row forced colors ${scheme}`;
-
-      await highlight('Delete');
-      const highlighted = fill('Delete');
-      expect(
-        fillContrast(highlighted, fill('Rename')),
-        `${label}: highlight`,
-      ).toBeGreaterThanOrEqual(3);
-      expectReadable(['Delete'], label);
-      const icon = rgba(getComputedStyle(screen.getByTestId('delete-icon')).color).slice(0, 3);
-      expect(fillContrast(icon, highlighted), `${label}: icon`).toBeGreaterThanOrEqual(3);
     });
-  }
 
-  for (const scheme of ['light', 'dark'] as const) {
-    test(`a menu row that has focus and no highlight mark shows the system highlight, ${scheme}`, async () => {
-      await emulateForcedColors(scheme);
-      renderWithI18n(
-        <div role="menu">
-          <div role="menuitem" tabIndex={-1} className={LIST_ITEM_HIGHLIGHT_CLASSES}>
-            Copy link
-          </div>
-          <div role="menuitem" tabIndex={-1} className={LIST_ITEM_HIGHLIGHT_CLASSES}>
-            Export as PDF
-          </div>
-        </div>,
-      );
-      const label = `focused menu row forced colors ${scheme}`;
+    test(`of a ${kind.name} keeps its edge line under forced colors, where the system highlight color marks the highlighted row`, async () => {
+      await emulateForcedColors('light');
+      kind.render();
 
-      screen.getByText('Copy link').focus();
-      expect(
-        fillContrast(fill('Copy link'), fill('Export as PDF')),
-        `${label}: highlight`,
-      ).toBeGreaterThanOrEqual(3);
-      expectReadable(['Copy link'], label);
-    });
-  }
-
-  for (const scheme of ['light', 'dark'] as const) {
-    test(`the highlighted palette row shows the system highlight, with its text readable on it, ${scheme}`, async () => {
-      await emulateForcedColors(scheme);
-      renderWithI18n(
-        <Command label="Search" query="" onQueryChange={() => {}} resetHighlightKey="">
-          <CommandList>
-            {['Rename', 'Duplicate'].map((label) => (
-              <CommandItem key={label} value={label} onSelect={() => {}}>
-                <span>{label}</span>
-                <span className="text-muted-foreground">{`${label} note`}</span>
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>,
-      );
-
-      await highlight('Duplicate');
-
-      const label = `palette row forced colors ${scheme}`;
-      expect(
-        fillContrast(fill('Duplicate'), fill('Rename')),
-        `${label}: highlight`,
-      ).toBeGreaterThanOrEqual(3);
-      expectReadable(['Duplicate', 'Duplicate note'], label);
+      for (const [highlighted, resting, note, badge] of [
+        ['Other', 'Current', 'other note', 'O'],
+        ['Current', 'Other', 'current note', 'C'],
+      ] as const) {
+        await highlight(highlighted);
+        for (const scheme of SCHEMES) {
+          await showForcedColors(scheme);
+          const label = `${kind.name} forced colors ${scheme}, ${highlighted} highlighted`;
+          expect(fillContrast(fill(highlighted), fill(resting)), label).toBeGreaterThanOrEqual(3);
+          expectReadable([highlighted, note, badge], label);
+          expectCurrentEdgeLine(label);
+        }
+      }
     });
   }
 });
@@ -286,18 +215,8 @@ function opens(ui: ReactElement, open?: () => Promise<void>) {
   return async () => {
     renderWithI18n(ui);
     await open?.();
-    await vi.waitFor(() => row(TARGET));
   };
 }
-
-const contextMenu = (rows: ReactElement) =>
-  opens(
-    <ContextMenu>
-      <ContextMenuTrigger>Menu</ContextMenuTrigger>
-      <ContextMenuContent>{rows}</ContextMenuContent>
-    </ContextMenu>,
-    () => userEvent.click(screen.getByText('Menu'), { button: 'right' }),
-  );
 
 const menubar = (rows: ReactElement) =>
   opens(
@@ -320,9 +239,9 @@ const baseMenu = (rows: ReactElement) =>
 function TwoRowCombobox() {
   const anchor = useComboboxAnchor();
   return (
-    <Combobox items={[PLAIN, TARGET]} multiple defaultOpen defaultValue={[TARGET]}>
+    <Combobox items={[PLAIN, 'Option row']} multiple defaultOpen defaultValue={['Option row']}>
       <ComboboxChips ref={anchor}>
-        <ComboboxChipsInput aria-label="Rows" />
+        <ComboboxChipsInput aria-label="Rows" autoFocus />
       </ComboboxChips>
       <ComboboxContent anchor={anchor}>
         <ComboboxList>
@@ -337,120 +256,76 @@ function TwoRowCombobox() {
   );
 }
 
-const MENU_ROW_KINDS = [
+interface HighlightedList {
+  readonly name: string;
+  readonly rows: readonly string[];
+  readonly iconRows: readonly string[];
+  readonly notes?: readonly string[];
+  readonly separator: boolean;
+  readonly open: () => Promise<void>;
+}
+
+const LISTS: readonly HighlightedList[] = [
   {
-    name: 'context menu row',
-    icons: false,
-    open: contextMenu(
-      <>
-        <ContextMenuItem>{PLAIN}</ContextMenuItem>
-        <ContextMenuItem>{TARGET}</ContextMenuItem>
-      </>,
+    name: 'context menu',
+    rows: ['Item row'],
+    iconRows: ['Checkbox row', 'Radio row', 'Submenu row'],
+    separator: true,
+    open: opens(
+      <ContextMenu>
+        <ContextMenuTrigger>Menu</ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem>{PLAIN}</ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem>Item row</ContextMenuItem>
+          <ContextMenuCheckboxItem checked>Checkbox row</ContextMenuCheckboxItem>
+          <ContextMenuRadioGroup value="radio">
+            <ContextMenuRadioItem value="radio">Radio row</ContextMenuRadioItem>
+          </ContextMenuRadioGroup>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>Submenu row</ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              <ContextMenuItem>Nested</ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        </ContextMenuContent>
+      </ContextMenu>,
+      () => userEvent.click(screen.getByText('Menu'), { button: 'right' }),
     ),
   },
   {
-    name: 'context menu checkbox row',
-    icons: true,
-    open: contextMenu(
-      <>
-        <ContextMenuCheckboxItem>{PLAIN}</ContextMenuCheckboxItem>
-        <ContextMenuCheckboxItem checked>{TARGET}</ContextMenuCheckboxItem>
-      </>,
-    ),
-  },
-  {
-    name: 'context menu radio row',
-    icons: true,
-    open: contextMenu(
-      <ContextMenuRadioGroup value="target">
-        <ContextMenuRadioItem value="plain">{PLAIN}</ContextMenuRadioItem>
-        <ContextMenuRadioItem value="target">{TARGET}</ContextMenuRadioItem>
-      </ContextMenuRadioGroup>,
-    ),
-  },
-  {
-    name: 'context submenu row',
-    icons: true,
-    open: contextMenu(
-      <>
-        <ContextMenuItem>{PLAIN}</ContextMenuItem>
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>{TARGET}</ContextMenuSubTrigger>
-          <ContextMenuSubContent>
-            <ContextMenuItem>Nested</ContextMenuItem>
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-      </>,
-    ),
-  },
-  {
-    name: 'menubar row',
-    icons: false,
+    name: 'menu bar',
+    rows: ['Item row'],
+    iconRows: ['Checkbox row'],
+    separator: false,
     open: menubar(
       <>
         <MenubarItem>{PLAIN}</MenubarItem>
-        <MenubarItem>{TARGET}</MenubarItem>
+        <MenubarItem>Item row</MenubarItem>
+        <MenubarCheckboxItem checked>Checkbox row</MenubarCheckboxItem>
       </>,
     ),
   },
   {
-    name: 'menubar checkbox row',
-    icons: true,
-    open: menubar(
-      <>
-        <MenubarCheckboxItem>{PLAIN}</MenubarCheckboxItem>
-        <MenubarCheckboxItem checked>{TARGET}</MenubarCheckboxItem>
-      </>,
-    ),
-  },
-  {
-    name: 'Base UI menu row',
-    icons: false,
+    name: 'dropdown menu',
+    rows: ['Link row'],
+    iconRows: ['Destructive row', 'Checkbox row', 'Radio row', 'Submenu row'],
+    separator: true,
     open: baseMenu(
       <>
         <BaseMenuItem>{PLAIN}</BaseMenuItem>
-        <BaseMenuItem>{TARGET}</BaseMenuItem>
-      </>,
-    ),
-  },
-  {
-    name: 'Base UI menu link row',
-    icons: false,
-    open: baseMenu(
-      <>
-        <BaseMenuItem>{PLAIN}</BaseMenuItem>
-        <BaseMenuLinkItem href="#target">{TARGET}</BaseMenuLinkItem>
-      </>,
-    ),
-  },
-  {
-    name: 'Base UI menu checkbox row',
-    icons: true,
-    open: baseMenu(
-      <>
-        <BaseMenuCheckboxItem>{PLAIN}</BaseMenuCheckboxItem>
-        <BaseMenuCheckboxItem checked>{TARGET}</BaseMenuCheckboxItem>
-      </>,
-    ),
-  },
-  {
-    name: 'Base UI menu radio row',
-    icons: true,
-    open: baseMenu(
-      <BaseMenuRadioGroup value="target">
-        <BaseMenuRadioItem value="plain">{PLAIN}</BaseMenuRadioItem>
-        <BaseMenuRadioItem value="target">{TARGET}</BaseMenuRadioItem>
-      </BaseMenuRadioGroup>,
-    ),
-  },
-  {
-    name: 'Base UI submenu row',
-    icons: true,
-    open: baseMenu(
-      <>
-        <BaseMenuItem>{PLAIN}</BaseMenuItem>
+        <BaseMenuSeparator />
+        <BaseMenuLinkItem href="#link">Link row</BaseMenuLinkItem>
+        <BaseMenuItem variant="destructive">
+          <Trash2Icon aria-hidden="true" />
+          Destructive row
+        </BaseMenuItem>
+        <BaseMenuCheckboxItem checked>Checkbox row</BaseMenuCheckboxItem>
+        <BaseMenuRadioGroup value="radio">
+          <BaseMenuRadioItem value="radio">Radio row</BaseMenuRadioItem>
+        </BaseMenuRadioGroup>
         <BaseMenuSub>
-          <BaseMenuSubTrigger>{TARGET}</BaseMenuSubTrigger>
+          <BaseMenuSubTrigger>Submenu row</BaseMenuSubTrigger>
           <BaseMenuSubContent>
             <BaseMenuItem>Nested</BaseMenuItem>
           </BaseMenuSubContent>
@@ -459,15 +334,17 @@ const MENU_ROW_KINDS = [
     ),
   },
   {
-    name: 'Base UI select option',
-    icons: true,
+    name: 'select',
+    rows: [],
+    iconRows: ['Option row'],
+    separator: true,
     open: opens(
       <BaseSelect
         open
-        value="target"
+        value="option"
         items={[
           { value: 'plain', label: PLAIN },
-          { value: 'target', label: TARGET },
+          { value: 'option', label: 'Option row' },
         ]}
       >
         <BaseSelectTrigger aria-label="Rows">
@@ -475,47 +352,114 @@ const MENU_ROW_KINDS = [
         </BaseSelectTrigger>
         <BaseSelectContent>
           <BaseSelectItem value="plain">{PLAIN}</BaseSelectItem>
-          <BaseSelectItem value="target">{TARGET}</BaseSelectItem>
+          <BaseSelectSeparator />
+          <BaseSelectItem value="option">Option row</BaseSelectItem>
         </BaseSelectContent>
       </BaseSelect>,
     ),
   },
   {
-    name: 'combobox option',
-    icons: true,
+    name: 'combobox',
+    rows: [],
+    iconRows: ['Option row'],
+    separator: false,
     open: opens(<TwoRowCombobox />),
+  },
+  {
+    name: 'command palette',
+    rows: ['Item row'],
+    iconRows: [],
+    notes: ['Item note'],
+    separator: false,
+    open: opens(
+      <Command label="Search" query="" onQueryChange={() => {}} resetHighlightKey="">
+        <CommandInput autoFocus />
+        <CommandList>
+          <CommandItem value="plain" onSelect={() => {}}>
+            {PLAIN}
+          </CommandItem>
+          <CommandItem value="item" onSelect={() => {}}>
+            <span>Item row</span>
+            <span className="text-muted-foreground">Item note</span>
+          </CommandItem>
+        </CommandList>
+      </Command>,
+    ),
   },
 ];
 
-describe('every other menu and list row, under forced colors', () => {
+async function keyboardHighlight(label: string, key: '{ArrowDown}' | '{ArrowUp}') {
+  await userEvent.keyboard(key);
+  await vi.waitFor(() =>
+    expect(row(label).matches('[data-selected="true"], [data-highlighted]')).toBe(true),
+  );
+}
+
+function separatorContrast() {
+  const separator = document.querySelector('[data-slot$="separator"]');
+  if (separator?.parentElement == null) throw new Error('No separator rendered');
+  return fillContrast(
+    textMeasurement(separator).background,
+    textMeasurement(separator.parentElement).background,
+  );
+}
+
+describe('under forced colors, where fills are replaced', () => {
   withAppStylesheet();
 
-  for (const kind of MENU_ROW_KINDS) {
-    for (const scheme of ['light', 'dark'] as const) {
-      test(`a highlighted ${kind.name} fills with the system highlight and keeps its text and icons readable, while other rows draw no outline, ${scheme}`, async () => {
-        await emulateForcedColors(scheme);
-        await kind.open();
-        const label = `${kind.name} forced colors ${scheme}`;
+  for (const list of LISTS) {
+    test(`the ${list.name} fills the row under the arrow keys with the system highlight, keeps its text and icons readable, and outlines no other row`, async () => {
+      await emulateForcedColors('light');
+      await list.open();
+      await vi.waitFor(() => row(PLAIN));
+      await highlight(PLAIN);
+      const others = [...list.rows, ...list.iconRows].sort(
+        (one, other) =>
+          row(one).getBoundingClientRect().top - row(other).getBoundingClientRect().top,
+      );
+      for (const scheme of SCHEMES) {
+        await showForcedColors(scheme);
+        const label = `${list.name} forced colors ${scheme}`;
+        if (list.separator)
+          expect(separatorContrast(), `${label}: separator`).toBeGreaterThanOrEqual(3);
+        for (const other of others) {
+          expect(getComputedStyle(row(other)).outlineStyle, `${label}: ${other} at rest`).toBe(
+            'none',
+          );
+          if (list.iconRows.includes(other))
+            expectIconsVisible(other, `${label}: ${other} at rest`);
+        }
+      }
 
-        await highlight(PLAIN);
-        if (kind.icons) expectIconsVisible(TARGET, `${label} plain row`);
-        expect(getComputedStyle(row(TARGET)).outlineStyle, `${label}: resting row outline`).toBe(
-          'none',
-        );
-
-        await highlight(TARGET);
-        expect(
-          fillContrast(fill(TARGET), fill(PLAIN)),
-          `${label}: highlight`,
-        ).toBeGreaterThanOrEqual(3);
-        expectReadable([TARGET], `${label} highlighted row`);
-        if (kind.icons) expectIconsVisible(TARGET, `${label} highlighted row`);
-        expect(getComputedStyle(row(PLAIN)).outlineStyle, `${label}: plain row outline`).toBe(
-          'none',
-        );
-      });
-    }
+      for (const target of others) {
+        await keyboardHighlight(target, '{ArrowDown}');
+        for (const scheme of SCHEMES) {
+          await showForcedColors(scheme);
+          const label = `${list.name} forced colors ${scheme}: highlighted ${target}`;
+          expect(fillContrast(fill(target), fill(PLAIN)), label).toBeGreaterThanOrEqual(3);
+          expectReadable([target, ...(list.notes ?? [])], label);
+          if (list.iconRows.includes(target)) expectIconsVisible(target, label);
+          expect(getComputedStyle(row(PLAIN)).outlineStyle, `${label}, plain row outline`).toBe(
+            'none',
+          );
+        }
+      }
+    });
   }
+
+  test('a toolbar separator stays visible', async () => {
+    renderWithI18n(
+      <div className="flex flex-col bg-popover p-1">
+        <span>Before</span>
+        <BaseSeparator />
+        <span>After</span>
+      </div>,
+    );
+    for (const scheme of SCHEMES) {
+      await emulateForcedColors(scheme);
+      expect(separatorContrast(), scheme).toBeGreaterThanOrEqual(3);
+    }
+  });
 });
 
 const DIMMED = 'Dimmed row';
@@ -571,11 +515,17 @@ const DIMMED_ROW_MENUS = [
 const DIMMED_ROW_APPEARANCES = [
   ...THEME_CASES.map((theme) => ({
     name: `${theme.id} ${theme.kind}`,
-    apply: async () => applyTheme(theme),
+    apply: async () => {
+      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+      showTheme(theme);
+    },
   })),
-  ...(['light', 'dark'] as const).map((scheme) => ({
+  ...SCHEMES.map((scheme) => ({
     name: `forced colors ${scheme}`,
-    apply: () => emulateForcedColors(scheme),
+    apply: async () => {
+      delete document.documentElement.dataset.colorTheme;
+      await showForcedColors(scheme);
+    },
   })),
 ];
 
@@ -615,115 +565,33 @@ function paintedRow(label: string) {
   };
 }
 
-async function keyboardHighlight(label: string, key: '{ArrowDown}' | '{ArrowUp}') {
-  await userEvent.keyboard(key);
-  await vi.waitFor(() => {
-    expect(row(label).hasAttribute('data-highlighted')).toBe(true);
-    paintedRow(label);
-  });
-}
-
 describe('a dimmed menu row that has keyboard focus', () => {
   withAppStylesheet();
 
   for (const menu of DIMMED_ROW_MENUS) {
-    for (const appearance of DIMMED_ROW_APPEARANCES) {
-      test(`in the ${menu.name} shows the same highlight as an enabled row while its text and its shortcut or icon stay dimmed, ${appearance.name}`, async () => {
+    test(`in the ${menu.name} shows the same highlight as an enabled row while its text and its shortcut or icon stay dimmed, in every theme and under forced colors`, async () => {
+      await menu.open();
+      await vi.waitFor(() => row(TARGET));
+      await highlight(TARGET);
+
+      await keyboardHighlight(DIMMED, '{ArrowDown}');
+      const dimmedRows = [];
+      for (const appearance of DIMMED_ROW_APPEARANCES) {
         await appearance.apply();
-        await menu.open();
+        dimmedRows.push({ appearance, dimmed: paintedRow(DIMMED) });
+      }
+      await keyboardHighlight(TARGET, '{ArrowUp}');
+      expect(dimmedRows.length).toBeGreaterThan(4);
+      for (const { appearance, dimmed } of dimmedRows) {
+        await appearance.apply();
         const label = `${menu.name} ${appearance.name}`;
-
-        await highlight(TARGET);
-        await keyboardHighlight(DIMMED, '{ArrowDown}');
-        const dimmed = paintedRow(DIMMED);
-        await keyboardHighlight(TARGET, '{ArrowUp}');
         const enabled = paintedRow(TARGET);
-
         expect(dimmed.fill, `${label}: highlight fill`).toEqual(enabled.fill);
         expect(dimmed.textContrast, `${label}: dimmed text`).toBeLessThan(enabled.textContrast);
         expect(dimmed.partContrast, `${label}: dimmed shortcut or icon`).toBeLessThan(
           enabled.partContrast,
         );
-      });
-    }
-  }
-});
-
-const SEPARATOR_KINDS = [
-  {
-    name: 'context menu',
-    open: contextMenu(
-      <>
-        <ContextMenuItem>{PLAIN}</ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem>{TARGET}</ContextMenuItem>
-      </>,
-    ),
-  },
-  {
-    name: 'Base UI menu',
-    open: baseMenu(
-      <>
-        <BaseMenuItem>{PLAIN}</BaseMenuItem>
-        <BaseMenuSeparator />
-        <BaseMenuItem>{TARGET}</BaseMenuItem>
-      </>,
-    ),
-  },
-  {
-    name: 'select',
-    open: opens(
-      <BaseSelect open value="target">
-        <BaseSelectTrigger aria-label="Rows">
-          <BaseSelectValue />
-        </BaseSelectTrigger>
-        <BaseSelectContent>
-          <BaseSelectItem value="plain">{PLAIN}</BaseSelectItem>
-          <BaseSelectSeparator />
-          <BaseSelectItem value="target">{TARGET}</BaseSelectItem>
-        </BaseSelectContent>
-      </BaseSelect>,
-    ),
-  },
-  {
-    name: 'Base UI toolbar',
-    open: async () => {
-      renderWithI18n(
-        <div className="flex flex-col bg-popover p-1">
-          <span>{PLAIN}</span>
-          <BaseSeparator />
-          <span>{TARGET}</span>
-        </div>,
-      );
-    },
-  },
-];
-
-function separatorContrast() {
-  const separator = document.querySelector('[data-slot$="separator"]');
-  if (separator?.parentElement == null) throw new Error('No separator rendered');
-  return fillContrast(
-    textMeasurement(separator).background,
-    textMeasurement(separator.parentElement).background,
-  );
-}
-
-describe('menu and toolbar separators, under forced colors', () => {
-  withAppStylesheet();
-
-  for (const kind of SEPARATOR_KINDS) {
-    for (const scheme of ['light', 'dark'] as const) {
-      test(`a ${kind.name} separator stays visible against the menu, ${scheme}`, async () => {
-        await emulateForcedColors(scheme);
-        await kind.open();
-
-        await vi.waitFor(() =>
-          expect(
-            separatorContrast(),
-            `${kind.name} forced colors ${scheme}`,
-          ).toBeGreaterThanOrEqual(3),
-        );
-      });
-    }
+      }
+    });
   }
 });

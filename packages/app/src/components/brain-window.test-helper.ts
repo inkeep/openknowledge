@@ -61,7 +61,6 @@ export interface BrainWindowOptions {
   ) => Response | Promise<Response> | undefined;
   readonly prepare?: (endpoint: LocalEndpointStandIn) => void;
   readonly beforeStart?: (bridge: DesktopBridgeStandIn) => void;
-  readonly themeProvider?: boolean;
 }
 
 const closeOpenings = new Set<() => Promise<void>>();
@@ -240,7 +239,6 @@ export async function openBrainWindow(options: BrainWindowOptions) {
     },
     beforeStart: options.beforeStart,
     members: options.members,
-    themeProvider: options.themeProvider,
   });
   await opened.shownAt(brainPath);
   await expect.element(page.getByRole('treeitem', { name: first, exact: true })).toBeVisible();

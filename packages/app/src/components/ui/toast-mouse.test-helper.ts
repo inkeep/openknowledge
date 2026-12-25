@@ -7,6 +7,7 @@ export async function dragHorizontally(
   endX: number,
   y: number,
   afterMove?: () => void,
+  stepPx = 2,
 ) {
   expect(document.elementFromPoint(startX, y)).toBe(target);
   const frame = window.frameElement?.getBoundingClientRect();
@@ -32,7 +33,7 @@ export async function dragHorizontally(
   });
   try {
     expect(pressedTarget, 'trusted pointer press landed at the drag origin').toBe(target);
-    const steps = Math.ceil(Math.abs(endX - startX) / 2);
+    const steps = Math.ceil(Math.abs(endX - startX) / stepPx);
     for (let step = 1; step <= steps; step++) {
       x = startX + ((endX - startX) * step) / steps;
       await mouse.send('Input.dispatchMouseEvent', {
@@ -84,13 +85,13 @@ export async function expectWordCopiesInPlace(card: Element, target: Element, wo
   expect(card).toBeVisible();
 }
 
-export async function dragFromPadding(card: Element) {
+export async function dragFromPadding(card: Element, stepPx?: number) {
   const box = card.getBoundingClientRect();
   const x = box.left + 5;
-  await dragHorizontally(card, x, x + 80, box.top + box.height / 2);
+  await dragHorizontally(card, x, x + 80, box.top + box.height / 2, undefined, stepPx);
 }
 
-export async function dragFromBlankTitle(title: Element) {
+export async function dragFromBlankTitle(title: Element, stepPx?: number) {
   const range = new Range();
   range.selectNodeContents(title);
   const lastLine = Array.from(range.getClientRects()).at(-1);
@@ -98,5 +99,5 @@ export async function dragFromBlankTitle(title: Element) {
   const x = lastLine.right + 3;
   expect(x).toBeLessThan(title.getBoundingClientRect().right);
   const endX = x + 80 < innerWidth ? x + 80 : x - 80;
-  await dragHorizontally(title, x, endX, lastLine.top + lastLine.height / 2);
+  await dragHorizontally(title, x, endX, lastLine.top + lastLine.height / 2, undefined, stepPx);
 }

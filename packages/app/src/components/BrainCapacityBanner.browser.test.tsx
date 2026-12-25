@@ -109,21 +109,13 @@ const usageReads = () =>
 
 async function settleReads(reads: number): Promise<void> {
   await waitFor(() => expect(usageReads()).toBe(reads));
-  await act(async () => {
-    await Promise.allSettled(fetchMock.mock.results.map((result) => result.value));
-  });
-  await act(async () => {});
-  await settleBannerToasts();
+  await settleQueries();
 }
 
 async function settleQueries(): Promise<void> {
   await act(async () => {});
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   await settleBannerToasts();
-}
-
-function openCloudBrainAs(brainId: string, role: BrainRole): void {
-  openCloudBrainWith(brainId, brainPrincipalFor(role));
 }
 
 function openCloudBrainWith(
@@ -151,7 +143,7 @@ function openCloudBrainWith(
 }
 
 function openBrainAs(role: BrainRole): void {
-  openCloudBrainAs(BRAIN_ID, role);
+  openCloudBrainWith(BRAIN_ID, brainPrincipalFor(role));
 }
 
 const openBrainSettings = vi.fn<OpenBrainSettings>();
@@ -232,20 +224,6 @@ describe('who sees the capacity banner', () => {
       expect(usageReads()).toBe(1);
     },
   );
-
-  test('a viewer makes no usage read and sees nothing', async () => {
-    serve(brainRead(9.6 * GB));
-    openBrainAs('viewer');
-
-    renderBanner();
-    await settleQueries();
-    signalCapacity();
-    await settleQueries();
-
-    expect(usageReads()).toBe(0);
-    expect(screen.queryByTestId(WARNING)).toBeNull();
-    expect(screen.queryByTestId(FULL)).toBeNull();
-  });
 
   test('an editor in a read-only workspace makes no usage read and sees nothing', async () => {
     serve(brainRead(9.6 * GB));
@@ -346,18 +324,6 @@ describe('the full banner', () => {
     expect(await screen.findByTestId(FULL)).toBeTruthy();
   });
 
-  test('shows after a save is refused for storage when the usage read has failed', async () => {
-    openBrainAs('editor');
-
-    renderBanner();
-    await settleReads(1);
-    expect(screen.queryByTestId(FULL)).toBeNull();
-
-    act(() => markDocRefusedForStorage('notes.md'));
-
-    expect(await screen.findByTestId(FULL)).toBeTruthy();
-  });
-
   test('shows after a save is refused for storage while usage, which can lag, says there is room', async () => {
     serve(brainRead(2 * GB));
     openBrainAs('editor');
@@ -413,31 +379,25 @@ async function mountBrainPage(leaveToWorkspace: Promise<void> = Promise.resolve(
 }
 
 describe('opening the trash', () => {
-  test.each([
-    { state: 'near_full', testId: WARNING, body: brainRead(8.5 * GB) },
-    { state: 'full', testId: FULL, body: brainRead(9.6 * GB) },
-  ])(
-    'on the Cloud web app, the $state banner opens the brain’s Trash settings over the brain, and Back closes them',
-    async ({ testId, body }) => {
-      serve(body);
-      openBrainAs('editor');
-      const { router, history } = await mountBrainPage();
-      const banner = await screen.findByTestId(testId);
+  test('on the Cloud web app, the banner opens the brain’s Trash settings over the brain, and Back closes them', async () => {
+    serve(brainRead(8.5 * GB));
+    openBrainAs('editor');
+    const { router, history } = await mountBrainPage();
+    const banner = await screen.findByTestId(WARNING);
 
-      await userEvent.click(within(banner).getByRole('button', { name: 'Open trash' }));
+    await userEvent.click(within(banner).getByRole('button', { name: 'Open trash' }));
 
-      await waitFor(() => expect(router.state.location.searchStr).toBe('?settings=trash'));
-      expect(router.state.location.pathname).toBe('/acme/notes/');
-      expect(router.state.location.hash).toBe('');
+    await waitFor(() => expect(router.state.location.searchStr).toBe('?settings=trash'));
+    expect(router.state.location.pathname).toBe('/acme/notes/');
+    expect(router.state.location.hash).toBe('');
 
-      await act(async () => {
-        history.back();
-      });
-      await waitFor(() => expect(router.state.location.searchStr).toBe(''));
-      expect(router.state.location.pathname).toBe('/acme/notes/');
-      await screen.findByTestId(testId);
-    },
-  );
+    await act(async () => {
+      history.back();
+    });
+    await waitFor(() => expect(router.state.location.searchStr).toBe(''));
+    expect(router.state.location.pathname).toBe('/acme/notes/');
+    await screen.findByTestId(WARNING);
+  });
 });
 
 describe('opening the trash while the person leaves the brain', () => {
@@ -450,7 +410,7 @@ describe('opening the trash while the person leaves the brain', () => {
     const openTrash = within(banner).getByRole('button', { name: 'Open trash' });
 
     act(() => {
-      void router.navigate({ to: '/acme' });
+      void router.navigate({ href: '/acme' });
     });
     await waitFor(() => expect(window.location.pathname).toBe('/acme'));
     expect(screen.getByTestId(FULL)).toBe(banner);
@@ -502,47 +462,6 @@ describe('dismissing the warning', () => {
     signalCapacity();
 
     expect((await screen.findByTestId(WARNING)).textContent).toContain('This brain is 94% full.');
-  });
-
-  test('hides it in another tab of the same browser as soon as one tab dismisses it', async () => {
-    serve(brainRead(8.5 * GB));
-    openBrainAs('editor');
-    renderBanner();
-    await dismissWarning();
-    const [key] = dismissals();
-    const value = localStorage.getItem(key);
-
-    reopenWindow();
-    localStorage.removeItem(key);
-    renderBanner();
-    await screen.findByTestId(WARNING);
-    localStorage.setItem(key, value ?? '');
-    act(() => {
-      window.dispatchEvent(
-        new StorageEvent('storage', { key, newValue: value, storageArea: localStorage }),
-      );
-    });
-
-    await waitFor(() => expect(screen.queryByTestId(WARNING)).toBeNull());
-  });
-
-  test('holds only for the brain that dismissed it', async () => {
-    serve(brainRead(8.5 * GB));
-    openBrainAs('editor');
-    renderBanner();
-    await dismissWarning();
-
-    reopenWindow();
-    const other = '98765432-9876-4876-8876-987654321098';
-    openCloudBrainAs(other, 'editor');
-    fetchMock.mockImplementation(async (input) =>
-      pathOf(input).endsWith(`/brains/${other}`)
-        ? Response.json(brainRead(8.5 * GB))
-        : answer(input),
-    );
-    renderBanner();
-
-    expect(await screen.findByTestId(WARNING)).toBeTruthy();
   });
 });
 

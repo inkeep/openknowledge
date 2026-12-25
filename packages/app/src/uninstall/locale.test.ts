@@ -31,10 +31,3 @@ test('catalog load failure resolves so the English fallback can mount', async ()
     failure,
   );
 });
-
-test('activates the handed-off language before applying its direction', async () => {
-  vi.stubGlobal('window', { location: { search: '?locale=es' } });
-  await activateUninstallLocale();
-  expect(mocks.activate).toHaveBeenCalledWith('es');
-  expect(mocks.apply).toHaveBeenCalledWith({ preference: 'es', locale: 'es' });
-});

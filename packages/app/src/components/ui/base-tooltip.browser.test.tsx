@@ -294,6 +294,37 @@ describe('Base UI tooltip kit', () => {
   });
 });
 
+async function nextFrames(count: number): Promise<void> {
+  for (let frame = 0; frame < count; frame += 1) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
+}
+
+test('keyboard focus opens a tooltip and focus that follows a touch does not', async () => {
+  render(
+    <TooltipProvider>
+      <Button>Before</Button>
+      <Tooltip>
+        <TooltipTrigger render={<Button aria-label="Bold" />}>B</TooltipTrigger>
+        <TooltipContent>Bold, Command B</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>,
+  );
+  const before = screen.getByRole('button', { name: 'Before' });
+  const trigger = screen.getByRole('button', { name: 'Bold' });
+
+  before.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+  trigger.focus({ focusVisible: true } as FocusOptions);
+  expect(document.activeElement).toBe(trigger);
+  await nextFrames(2);
+  expect(openPopup()).toBeNull();
+
+  before.focus();
+  await userEvent.keyboard('{Tab}');
+  expect(document.activeElement).toBe(trigger);
+  await expect.element(page.getByRole('tooltip')).toHaveTextContent('Bold, Command B');
+});
+
 describe('tooltip motion', () => {
   withAppStylesheet();
 

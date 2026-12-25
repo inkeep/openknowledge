@@ -22,6 +22,7 @@ import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { createQueryClient } from '@/lib/data/query-client';
 import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
 
@@ -290,11 +291,13 @@ test('an open page that has not answered keeps the one state slow after the list
   });
   onTestFinished(() => provider.destroy());
   docContext.activeProvider = provider;
+  makeTimeSkippable();
   renderWithI18n(<Surfaces />);
   const state = () => screen.getByRole('status', { name: 'connection state' }).textContent;
   act(() => socket.set('connected'));
   expect(state()).toBe('connecting');
-  await waitFor(() => expect(state()).toBe('slow'), { timeout: SLOW_ANSWER_GRACE_MS + 2_000 });
+  await advanceTime(SLOW_ANSWER_GRACE_MS);
+  expect(state()).toBe('slow');
 
   listing.resolve();
   await waitFor(() => expect(row('remote.pdf')).toBeTruthy());
@@ -309,11 +312,13 @@ test('an open page that has not answered keeps the one state slow after the list
 test('a file tree listing that has not answered makes the one state slow, and synced once it answers', async () => {
   const listing = Promise.withResolvers<void>();
   listingGate = listing.promise;
+  makeTimeSkippable();
   renderWithI18n(<Surfaces />);
   const state = () => screen.getByRole('status', { name: 'connection state' }).textContent;
   act(() => socket.set('connected'));
   expect(state()).toBe('connecting');
-  await waitFor(() => expect(state()).toBe('slow'), { timeout: SLOW_ANSWER_GRACE_MS + 2_000 });
+  await advanceTime(SLOW_ANSWER_GRACE_MS);
+  expect(state()).toBe('slow');
 
   listing.resolve();
 
