@@ -8,6 +8,7 @@ import {
   buildInputReadyProbe,
   terminalSmokeShellCommands,
 } from '../smoke/_helpers/terminal-smoke-shell.ts';
+import { spawnInAnsweringTerminal } from '../support/answering-terminal.test-helper.ts';
 import {
   buildCwdFileProofCommand,
   createHarnessBudget,
@@ -57,7 +58,7 @@ const createHost = (
   pathProbe?: (command: string) => string | null,
 ): ReturnType<typeof createPtyHostProbe> => {
   const host = createPtyHostProbe({
-    spawn,
+    spawn: process.platform === 'win32' ? spawnInAnsweringTerminal(spawn) : spawn,
     env,
     shellExists,
     ...(pathProbe === undefined ? {} : { pathProbe }),

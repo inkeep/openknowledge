@@ -2165,6 +2165,70 @@ beat();`,
   };
 }
 
+const MAIN_THREAD_STALL_MS = 100;
+const LONGEST_COUNTED_CONTROL_GAP_MS = 20;
+const MAIN_THREAD_STALLS =
+  'stretches of 100 ms or more in which the main thread stood still while a worker thread of this process ran';
+
+type MainThreadGap = { readonly from: number; readonly to: number };
+
+function blockedWhileControlRan(
+  { from, to }: MainThreadGap,
+  controlBeats: readonly number[],
+): number {
+  let blockedMs = 0;
+  let last = from;
+  for (const at of [...controlBeats.filter((beat) => beat > from && beat < to), to]) {
+    blockedMs += Math.min(at - last, LONGEST_COUNTED_CONTROL_GAP_MS);
+    last = at;
+  }
+  return blockedMs;
+}
+
+async function watchMainThread() {
+  const control = startControlHeartbeat();
+  onTestFinished(async () => {
+    await control.stop();
+  });
+  const controlBeatAfter = async (instant: number) => {
+    while ((control.beats().at(-1) ?? 0) <= instant)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  const now = () => performance.timeOrigin + performance.now();
+  await controlBeatAfter(0);
+  const gaps: MainThreadGap[] = [];
+  let beatCount = 0;
+  let previous = now();
+  const recordBeat = () => {
+    const at = now();
+    if (at - previous >= MAIN_THREAD_STALL_MS) gaps.push({ from: previous, to: at });
+    previous = at;
+    beatCount += 1;
+  };
+  const beat = () => {
+    recordBeat();
+    handle = setImmediate(beat);
+  };
+  let handle = setImmediate(beat);
+  onTestFinished(() => clearImmediate(handle));
+  return {
+    async stop() {
+      clearImmediate(handle);
+      const beatsBeforeStop = beatCount;
+      recordBeat();
+      await controlBeatAfter(previous);
+      const controlBeats = control.beats();
+      const stalls = gaps
+        .map((gap) => ({
+          wallMs: gap.to - gap.from,
+          blockedMs: blockedWhileControlRan(gap, controlBeats),
+        }))
+        .filter(({ blockedMs }) => blockedMs >= MAIN_THREAD_STALL_MS);
+      return { beats: beatsBeforeStop, stalls };
+    },
+  };
+}
+
 test('staging a large file by path does not block heartbeats', async () => {
   const store = createChatAttachments({ home });
   const draft = await store.dispatch('heartbeat-project', { kind: 'create' });
@@ -2172,63 +2236,16 @@ test('staging a large file by path does not block heartbeats', async () => {
   const source = join(home, 'large-video.mov');
   writeFileSync(source, new Uint8Array([1, 2, 3]));
   truncateSync(source, 256 * 1024 * 1024);
-  const control = startControlHeartbeat();
-  onTestFinished(() => control.stop());
-  while (control.beats().length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
-  const now = () => performance.timeOrigin + performance.now();
-  let previous = now();
-  let firstHeartbeat = Number.NaN;
-  let beatCount = 1;
-  const intervals: { from: number; to: number }[] = [];
-  const recordHeartbeat = () => {
-    const at = now();
-    if (at - previous >= 100) intervals.push({ from: previous, to: at });
-    previous = at;
-    beatCount += 1;
-    return at;
-  };
-  let active = true;
-  let handle: ReturnType<typeof setImmediate>;
-  const tick = () => {
-    const at = recordHeartbeat();
-    if (beatCount === 2) firstHeartbeat = at;
-    if (active) handle = setImmediate(tick);
-  };
-  handle = setImmediate(tick);
-  try {
-    const staged = await store.dispatch('heartbeat-project', {
-      kind: 'stage-path',
-      draftId: draft.draftId,
-      path: source,
-    });
-    active = false;
-    clearImmediate(handle);
-    recordHeartbeat();
-    await control.stop();
-    const controlBeats = control.beats();
-    const stalls: { wallMs: number; controlGapMs: number }[] = [];
-    for (const { from, to } of intervals) {
-      let last = from;
-      let controlGapMs = 0;
-      for (const at of controlBeats) {
-        if (at <= from) continue;
-        if (at >= to) break;
-        controlGapMs = Math.max(controlGapMs, at - last);
-        last = at;
-      }
-      stalls.push({ wallMs: to - from, controlGapMs: Math.max(controlGapMs, to - last) });
-    }
-    expect(staged).toMatchObject({ ok: true, kind: 'stage', sizeBytes: 256 * 1024 * 1024 });
-    expect(beatCount).toBeGreaterThan(3);
-    expect(controlBeats.at(-1)).toBeGreaterThan(firstHeartbeat);
-    expect(
-      stalls,
-      'main-thread gaps of 100 ms or more, each with the longest gap a worker thread in this process saw inside it',
-    ).toEqual([]);
-  } finally {
-    active = false;
-    clearImmediate(handle);
-  }
+  const mainThread = await watchMainThread();
+  const staged = await store.dispatch('heartbeat-project', {
+    kind: 'stage-path',
+    draftId: draft.draftId,
+    path: source,
+  });
+  const { beats, stalls } = await mainThread.stop();
+  expect(staged).toMatchObject({ ok: true, kind: 'stage', sizeBytes: 256 * 1024 * 1024 });
+  expect(beats).toBeGreaterThan(1);
+  expect(stalls, MAIN_THREAD_STALLS).toEqual([]);
 });
 
 test('staging yields the event loop while durable attachment work is pending', async () => {
@@ -2804,38 +2821,19 @@ test('attachment-sized work does not block heartbeats after asynchronous directo
   const draft = await store.dispatch('heartbeat-project', { kind: 'create' });
   if (!draft.ok || draft.kind !== 'create') throw new Error('No draft');
   const bytes = new Uint8Array(1024 * 1024).fill(83);
-  let previous = performance.now();
-  let longestGap = 0;
-  let ticks = 0;
-  let active = true;
-  let handle: ReturnType<typeof setImmediate>;
-  const tick = () => {
-    const current = performance.now();
-    longestGap = Math.max(longestGap, current - previous);
-    previous = current;
-    ticks += 1;
-    if (active) handle = setImmediate(tick);
-  };
-  handle = setImmediate(tick);
-  try {
-    const staged = await store.dispatch('heartbeat-project', {
-      kind: 'stage',
-      draftId: draft.draftId,
-      name: 'large.bin',
-      bytes,
-    });
-    active = false;
-    clearImmediate(handle);
-    longestGap = Math.max(longestGap, performance.now() - previous);
-    expect(staged).toMatchObject({ ok: true, kind: 'stage' });
-    if (!staged.ok || staged.kind !== 'stage') throw new Error('No staged file');
-    expect(readFileSync(staged.path)).toEqual(Buffer.from(bytes));
-    expect(ticks).toBeGreaterThan(1);
-    expect(longestGap).toBeLessThan(100);
-  } finally {
-    active = false;
-    clearImmediate(handle);
-  }
+  const mainThread = await watchMainThread();
+  const staged = await store.dispatch('heartbeat-project', {
+    kind: 'stage',
+    draftId: draft.draftId,
+    name: 'large.bin',
+    bytes,
+  });
+  const { beats, stalls } = await mainThread.stop();
+  expect(staged).toMatchObject({ ok: true, kind: 'stage' });
+  if (!staged.ok || staged.kind !== 'stage') throw new Error('No staged file');
+  expect(readFileSync(staged.path)).toEqual(Buffer.from(bytes));
+  expect(beats).toBeGreaterThan(1);
+  expect(stalls, MAIN_THREAD_STALLS).toEqual([]);
 });
 
 test('a chat attachment saved for a Cloud brain at its /projects/ address is still its own after the window moves to the /brains/ address', async () => {

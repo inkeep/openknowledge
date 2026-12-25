@@ -17,6 +17,7 @@ import { isProgramLookupSwitch } from '@inkeep/openknowledge-core/util/windows-p
 import { windowsPathKey } from '../../src/shared/windows-env.ts';
 import type { SpawnPty } from '../../src/utility/pty-host.ts';
 import { buildInputReadyProbe } from '../smoke/_helpers/terminal-smoke-shell.ts';
+import { spawnInAnsweringTerminal } from '../support/answering-terminal.test-helper.ts';
 import {
   createKnownGitBashCrashRestart,
   type ShellScenario,
@@ -40,23 +41,6 @@ import { WINDOWS_OS_MAX_BUDGET_MS } from '../support/windows-os-state.test-helpe
 
 const require = createRequire(import.meta.url);
 const { spawn } = require('node-pty') as { spawn: SpawnPty };
-
-const CONPTY_ASKS_WHICH_TERMINAL = '\u001b[c';
-const XTERM_ANSWER = '\u001b[?1;2c';
-
-const spawnInAnsweringTerminal: SpawnPty = (file, args, options) => {
-  const pty = spawn(file, args, options);
-  let received = '';
-  let answered = false;
-  pty.onData((data) => {
-    if (answered) return;
-    received += data;
-    if (!received.includes(CONPTY_ASKS_WHICH_TERMINAL)) return;
-    answered = true;
-    pty.write(XTERM_ANSWER);
-  });
-  return pty;
-};
 
 const [
   GIT_BASH_LAUNCH,
@@ -212,7 +196,7 @@ function createHost(
   env: Record<string, string | undefined> = BASE_ENV,
 ): ReturnType<typeof createPtyHostProbe> {
   const host = createPtyHostProbe({
-    spawn: spawnInAnsweringTerminal,
+    spawn: spawnInAnsweringTerminal(spawn),
     env,
     shellExists,
     logger: hostLogger,
