@@ -254,6 +254,10 @@ export function extractComments(source, { jsx = false } = {}) {
       i += 1;
       continue;
     }
+    if ((c === '+' || c === '-') && source[i + 1] === c) {
+      i += 2;
+      continue;
+    }
     if (c === '/') {
       const isValuePosition =
         lastTok === ')' ||

@@ -24,6 +24,12 @@ describe('extractComments finds comments and only comments', () => {
     expect(textsIn('const q = (a) / 2; // ratio a / 2')).toEqual(['// ratio a / 2']);
   });
 
+  test('division after an increment or a decrement keeps the comment', () => {
+    expect(textsIn('const q = a++ / 2; // half')).toEqual(['// half']);
+    expect(textsIn('const q = a-- / 2; // half')).toEqual(['// half']);
+    expect(textsIn('++/[//]/.lastIndex;')).toEqual([]);
+  });
+
   test('a comment inside a template-literal expression hole is a comment', () => {
     expect(textsIn('const t = `x ${ 1 /* inner */ } y`; // outer')).toEqual([
       '/* inner */',
