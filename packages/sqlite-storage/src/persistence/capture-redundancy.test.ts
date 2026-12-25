@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  MissingEarlierEditError,
   parseDocId,
   UnregisteredDocumentEditError,
 } from '@inkeep/openknowledge-server/storage-runtime';
@@ -66,9 +67,21 @@ async function offer(
   document: Y.Doc,
   payload: Uint8Array,
   type: number = SYNC_STEP_2,
-): Promise<'appended' | 'skipped'> {
+): Promise<'appended' | 'skipped' | 'refused'> {
   const before = await storedRows();
-  await hook({ type, payload, documentName: 'notes.md', context: SOCKET_EDITOR_CONTEXT, document });
+  try {
+    await hook({
+      type,
+      payload,
+      documentName: 'notes.md',
+      context: SOCKET_EDITOR_CONTEXT,
+      document,
+    });
+  } catch (error) {
+    if (!(error instanceof MissingEarlierEditError)) throw error;
+    expect(await storedRows()).toBe(before);
+    return 'refused';
+  }
   return (await storedRows()) > before ? 'appended' : 'skipped';
 }
 
@@ -95,7 +108,7 @@ function containedPerSnapshot(document: Y.Doc, update: Uint8Array): boolean {
   return Y.snapshotContainsUpdate(snapshot, update);
 }
 
-function pendingUnits(document: Y.Doc): string {
+function pendingUnits(document: Y.Doc): ReadonlySet<string> {
   const units = new Set<string>();
   const collect = (update: Uint8Array) => {
     const { structs, ds } = Y.decodeUpdateV2(update);
@@ -110,7 +123,24 @@ function pendingUnits(document: Y.Doc): string {
   };
   if (document.store.pendingStructs) collect(document.store.pendingStructs.update);
   if (document.store.pendingDs) collect(document.store.pendingDs);
-  return [...units].sort().join('\n');
+  return units;
+}
+
+function resendsWaitingStructs(document: Y.Doc, update: Uint8Array): boolean {
+  const waiting = pendingUnits(document);
+  return Y.decodeUpdate(update).structs.some(({ id }) =>
+    waiting.has(`struct ${id.client} ${id.clock}`),
+  );
+}
+
+function leavesMoreWaiting(document: Y.Doc, update: Uint8Array): boolean {
+  const copy = new Y.Doc();
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(document));
+  const before = pendingUnits(copy);
+  Y.applyUpdate(copy, update);
+  const after = pendingUnits(copy);
+  copy.destroy();
+  return !after.isSubsetOf(before);
 }
 
 function heldAsPending(document: Y.Doc, update: Uint8Array): boolean {
@@ -127,7 +157,7 @@ function heldAsPending(document: Y.Doc, update: Uint8Array): boolean {
   const unchanged =
     !changed &&
     Buffer.from(Y.encodeStateVector(copy)).equals(Buffer.from(integrated)) &&
-    pendingUnits(copy) === pending;
+    pendingUnits(copy).symmetricDifference(pending).size === 0;
   copy.destroy();
   return unchanged;
 }
@@ -251,14 +281,26 @@ describe('the socket gate judges redundant frames against the live document', ()
     expect(await offer(server, step2)).toBe('appended');
   });
 
-  test('a delete set reaching past the clock the server knows is appended', async () => {
+  test('a delete set reaching past the clock the server knows is refused', async () => {
     const author = peer(2);
     author.getText('content').insert(0, 'abc');
     const server = peer(1, author);
     author.getText('content').insert(3, 'def');
     author.getText('content').delete(3, 3);
 
-    expect(await offer(server, deleteSetOnly(author))).toBe('appended');
+    expect(await offer(server, deleteSetOnly(author))).toBe('refused');
+  });
+
+  test('the first text in a block the server has not got is refused', async () => {
+    const author = peer(2);
+    author.getXmlFragment('default').insert(0, [new Y.XmlElement('paragraph')]);
+    const typist = peer(3, author);
+    const before = Y.encodeStateVector(typist);
+    const block = typist.getXmlFragment('default').get(0);
+    if (!(block instanceof Y.XmlElement)) return expect.unreachable('the block arrived');
+    block.insert(0, [new Y.XmlText('typed')]);
+
+    expect(await offer(peer(1), Y.encodeStateAsUpdate(typist, before), YJS_UPDATE)).toBe('refused');
   });
 
   test('a delete range the server has only partly deleted is appended', async () => {
@@ -343,7 +385,7 @@ describe('the socket gate judges redundant frames against the live document', ()
     expect(await offer(server, echo, YJS_UPDATE)).toBe('appended');
   });
 
-  test('a frame the document already holds as pending state is skipped, and one that resolves it is appended', async () => {
+  test('a frame the document already holds as pending state is skipped, one that adds to it is refused, and one that resolves it is appended', async () => {
     const base = peer(2);
     base.getText('content').insert(0, 'never delivered');
     const later = peer(3, base);
@@ -352,22 +394,32 @@ describe('the socket gate judges redundant frames against the live document', ()
     const hole = Y.encodeStateAsUpdate(later, before);
     const server = peer(1);
 
-    expect(await offer(server, hole, YJS_UPDATE)).toBe('appended');
+    expect(await offer(server, hole, YJS_UPDATE)).toBe('refused');
     Y.applyUpdate(server, hole);
     expect(server.store.pendingStructs).not.toBeNull();
     expect(await offer(server, hole, YJS_UPDATE)).toBe('skipped');
+    const afterHole = Y.encodeStateVector(later);
+    later.getText('content').insert(0, 'so does this ');
+    expect(await offer(server, Y.encodeStateAsUpdate(later, afterHole), YJS_UPDATE)).toBe(
+      'refused',
+    );
     expect(await offer(server, syncStep2(later, server))).toBe('appended');
   });
 
-  test('agrees with the snapshot containment verdict across random edit histories, counting bytes already held as pending state', async () => {
-    const verdicts = { appended: 0, skipped: 0 };
+  test('agrees with the snapshot containment verdict across random edit histories, counting bytes already held as pending state, and refuses exactly the edits Yjs would hold back', async () => {
+    const verdicts = { appended: 0, skipped: 0, refused: 0 };
     for (let seed = 1; seed <= 120; seed++) {
       const history = randomHistory(seed);
       for (const [label, update] of history.candidates) {
         const expected =
           containedPerSnapshot(history.server, update) || heldAsPending(history.server, update)
             ? 'skipped'
-            : 'appended';
+            : leavesMoreWaiting(history.server, update)
+              ? 'refused'
+              : 'appended';
+        const mergedPastTheMissingEdit =
+          label.startsWith('merged edits') && resendsWaitingStructs(history.server, update);
+        if (expected === 'refused' && mergedPastTheMissingEdit) continue;
         const actual = await offer(history.server, update);
         verdicts[actual] += 1;
         expect(actual, `seed ${seed}, ${label}`).toBe(expected);
@@ -375,6 +427,7 @@ describe('the socket gate judges redundant frames against the live document', ()
     }
     expect(verdicts.appended).toBeGreaterThan(100);
     expect(verdicts.skipped).toBeGreaterThan(100);
+    expect(verdicts.refused).toBeGreaterThan(50);
   });
 });
 

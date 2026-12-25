@@ -152,6 +152,7 @@ import {
   incrementAuthLinkRedirect,
   incrementAuthRenameRedirect,
 } from './metrics.ts';
+import { askingForMissingEdits } from './missing-earlier-edit.ts';
 import type { WriteAdmission } from './mutation-gate.ts';
 import { pageOpenLimitProtocol } from './page-open-limit-protocol.ts';
 import type { ParseEquivalenceMemo } from './parse-equivalence-memo.ts';
@@ -775,7 +776,9 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
     const hocuspocus = createBrainCollaboration({
       admission,
       segmentRefusalCause: frameSegmentRefusalCause,
-      persistence: routeHostOwnedDocuments(documentPersistence, hostDocuments),
+      persistence: askingForMissingEdits(
+        routeHostOwnedDocuments(documentPersistence, hostDocuments),
+      ),
       quiet: true,
       ...options.collaborationTiming,
     });

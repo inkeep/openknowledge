@@ -2,10 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   agentWriteMd,
   createTestClient,
+  createTestClients,
   createTestServer,
   getServerState,
   HARNESS_BOOT_TIMEOUT_MS,
   pollUntil,
+  readTestDoc,
   type TestServer,
 } from './test-harness';
 
@@ -75,6 +77,37 @@ describe('editor lifecycle flush/resync (client<->server)', () => {
       expect(client.ytext.toString()).toBe(serverState?.ytext.toString());
     } finally {
       await client.cleanup();
+    }
+  });
+
+  it('a paste over text whose previous edit got lost never empties the page for others and lands without a forced sync', async () => {
+    const [writer, reader] = await createTestClients(server.port, {
+      count: 2,
+      perClientOptions: { syncControl: true, skipInvariantWatcher: true },
+    });
+    try {
+      const PAGE = 'The text of the page.\n';
+      const PASTED = 'A pasted paragraph.\n';
+      writer.doc.transact(() => writer.ytext.insert(0, PAGE));
+      await pollUntil(() => reader.ytext.toString() === PAGE, 5_000);
+      await pollUntil(() => readTestDoc(server.contentDir, writer.documentPath) === PAGE, 5_000);
+      const shownToReader: string[] = [];
+      reader.ytext.observe(() => shownToReader.push(reader.ytext.toString()));
+
+      writer.setDropOutbound(true);
+      writer.doc.transact(() => writer.ytext.insert(writer.ytext.length, 'lost'));
+      writer.setDropOutbound(false);
+      writer.doc.transact(() => {
+        writer.ytext.delete(0, writer.ytext.length);
+        writer.ytext.insert(0, PASTED);
+      });
+
+      await pollUntil(() => reader.ytext.toString() === PASTED, 5_000);
+      expect(shownToReader.filter((text) => text === '' || text.includes('lost'))).toEqual([]);
+      expect(getServerState(server, writer.documentPath)?.ytext.toString()).toBe(PASTED);
+      await pollUntil(() => readTestDoc(server.contentDir, writer.documentPath) === PASTED, 5_000);
+    } finally {
+      await Promise.all([writer.cleanup(), reader.cleanup()]);
     }
   });
 });

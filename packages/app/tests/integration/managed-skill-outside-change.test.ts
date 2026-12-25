@@ -186,3 +186,37 @@ describe('an outside change to an external skill', () => {
     expect(liveText(s, documentPath)).toBe(BOTH_KEPT);
   });
 });
+
+describe('an edit in the app to an external skill', () => {
+  test('a paste over its text whose previous edit got lost never empties it and lands', async () => {
+    const skillDir = ownedDir('ok-ext-skill-');
+    const path = join(skillDir, 'SKILL.md');
+    writeFileSync(path, SAVED, 'utf-8');
+    registerExternalSkill('ext-demo', skillDir);
+    server = await createTestServer({ configHomedirOverride: ownedDir('ok-ext-home-') });
+    const documentPath = '__extskill__/ext-demo';
+    client = await createTestClient(server.port, documentPath, {
+      syncControl: true,
+      skipInvariantWatcher: true,
+      resetOnCleanup: false,
+      createOnStoreBacked: false,
+    });
+    const { doc, ytext } = client;
+    await pollUntil(() => ytext.toString() === SAVED, 10_000, 25, 'the skill to open');
+    const held: (string | null)[] = [];
+    const stored = server.hocuspocus.documents.get(documentPath)?.getText('source');
+    stored?.observe(() => held.push(stored.toString()));
+
+    client.setDropOutbound(true);
+    ytext.insert(ytext.length, 'lost');
+    client.setDropOutbound(false);
+    doc.transact(() => {
+      ytext.delete(0, ytext.length);
+      ytext.insert(0, HERE);
+    });
+
+    await pollUntil(() => readFileSync(path, 'utf-8') === HERE, 10_000, 25, 'the paste on disk');
+    expect(held).toContain(HERE);
+    expect(held.filter((text) => text === '' || text?.includes('lost'))).toEqual([]);
+  });
+});

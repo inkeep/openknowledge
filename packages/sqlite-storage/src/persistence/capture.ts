@@ -14,10 +14,12 @@ import {
   type DocId,
   type DocLifetime,
   decodedUpdateIsRepresented,
+  decodedUpdateLacksEarlierEdit,
   getLogger,
   incrementLedgerAppendRedundantSkip,
   incrementLedgerRedundancyCheckError,
   isSystemDoc,
+  MissingEarlierEditError,
   recoveryRefusalForStorage,
   type SocketEditWriter,
   StaleResidentEditError,
@@ -318,6 +320,7 @@ export function createSocketCaptureHook(
     if (!lineage)
       throw new UnregisteredDocumentEditError(name, resolveActor(frame.context), frame.authority);
     if (frame.readOnly === true) return;
+    if (decodedUpdateLacksEarlierEdit(frame.document, update)) throw new MissingEarlierEditError();
     const socketWriter = resolveActor(frame.context);
 
     try {

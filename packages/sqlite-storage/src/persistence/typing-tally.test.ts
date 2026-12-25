@@ -478,7 +478,7 @@ describe('a change the counter cannot place', () => {
     { block: 'still there', replaced: false, lost: 0, times: 0 },
     { block: 'replaced meanwhile', replaced: true, lost: 4, times: 1 },
   ])(
-    'is counted once when the editor sends it again after a dropped connection, its block $block',
+    'is counted once when the editor sends it again after a dropped connection, its end already waiting on the page and its block $block',
     async ({ replaced, lost, times }) => {
       const page = new Page('notes.md', paragraphs());
       const typist = page.person();
@@ -488,8 +488,8 @@ describe('a change the counter cannot place', () => {
       typist.type(text, 'abcd');
       if (replaced) replaceBlock(page.server, 0, 'heading');
       const [, , flushedFirst, flushedSecond] = sent;
-      await typist.deliver(flushedFirst);
-      await typist.deliver(flushedSecond);
+      Y.applyUpdate(page.server, flushedFirst);
+      await typist.deliver(Y.mergeUpdates([flushedFirst, flushedSecond]));
       expect(page.server.store.pendingStructs).not.toBeNull();
       await typist.deliver(Y.encodeStateAsUpdate(typist.local, Y.encodeStateVector(page.server)));
 

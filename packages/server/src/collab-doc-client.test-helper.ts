@@ -22,6 +22,7 @@ interface CollabDocClient {
   sendUpdate(update: Uint8Array): Promise<boolean>;
   handshake(): Promise<boolean>;
   closedByServer(): Promise<string>;
+  timesAskedForEverything(): number;
   close(): void;
 }
 
@@ -60,6 +61,7 @@ export async function connectCollabDocClient(
   const handshake = Promise.withResolvers<boolean>();
   const serverClosed = Promise.withResolvers<string>();
   let handshakeReplied = false;
+  let timesAskedForEverything = 0;
   const { promise: failure, reject: fail } = Promise.withResolvers<never>();
   failure.catch(() => {});
   const { promise: scope, resolve: authenticated } = Promise.withResolvers<
@@ -111,6 +113,7 @@ export async function connectCollabDocClient(
     const reply = header(documentName, MessageType.Sync);
     const syncType = readSyncMessage(decoder, reply, doc, SERVER);
     if (syncType === messageYjsSyncStep1) {
+      timesAskedForEverything += 1;
       const acknowledged = expectAck();
       if (!handshakeReplied) {
         handshakeReplied = true;
@@ -170,6 +173,7 @@ export async function connectCollabDocClient(
     closedByServer() {
       return within(serverClosed.promise, 'collab document close');
     },
+    timesAskedForEverything: () => timesAskedForEverything,
     close() {
       ws.removeAllListeners('close');
       ws.terminate();

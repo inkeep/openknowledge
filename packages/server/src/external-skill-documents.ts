@@ -13,6 +13,8 @@ import {
   managedArtifactAbsPath,
   storeManagedArtifactDoc,
 } from './managed-artifact-persistence.ts';
+import { MissingEarlierEditError } from './storage/providers.ts';
+import { decodedUpdateLacksEarlierEdit } from './update-representation.ts';
 
 export interface ExternalSkillDocumentsOptions {
   readonly projectDir: string;
@@ -63,7 +65,11 @@ export function createExternalSkillDocuments(
       },
       async beforeSync({ documentName, document, connection, type, payload: update }) {
         if (type !== messageYjsSyncStep2 && type !== messageYjsUpdate) return;
-        if (connectionFromThisMachine(connection.request)) return;
+        if (connectionFromThisMachine(connection.request)) {
+          if (decodedUpdateLacksEarlierEdit(document, Y.decodeUpdate(update)))
+            throw new MissingEarlierEditError();
+          return;
+        }
         if (Y.snapshotContainsUpdate(Y.snapshot(document), update)) return;
         connection.readOnly = true;
         options.log.warn(
