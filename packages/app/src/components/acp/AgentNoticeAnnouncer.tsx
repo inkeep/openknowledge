@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { createLiveRegionQueue, type LiveRegionQueue } from './live-region-queue';
 
 const ANNOUNCE_SPACING_MS = 150;
+export const KEYS_AT_REST_MS = 1_000;
 
 export function AgentNoticeAnnouncer({
   notices,
@@ -21,6 +22,8 @@ export function AgentNoticeAnnouncer({
   const regionRef = useRef<HTMLDivElement | null>(null);
   const queueRef = useRef<LiveRegionQueue | null>(null);
   const spokenThroughRef = useRef(Number.NEGATIVE_INFINITY);
+  const requestsSpokenThroughRef = useRef(Number.NEGATIVE_INFINITY);
+  const lastKeyAtRef = useRef(Number.NEGATIVE_INFINITY);
 
   useEffect(() => {
     const queue = createLiveRegionQueue({
@@ -35,8 +38,34 @@ export function AgentNoticeAnnouncer({
   }, []);
 
   useEffect(() => {
-    const spokenThrough = spokenThroughRef.current;
-    const floor = Math.max(replayThroughSeq, spokenThrough);
+    const noteKey = (): void => {
+      lastKeyAtRef.current = performance.now();
+    };
+    window.addEventListener('keydown', noteKey, true);
+    return () => window.removeEventListener('keydown', noteKey, true);
+  }, []);
+
+  useEffect(() => {
+    const waiting = openRequests.filter((item) => item.seq > requestsSpokenThroughRef.current);
+    if (waiting.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sayOnceKeysRest = (): void => {
+      const untilRest = lastKeyAtRef.current + KEYS_AT_REST_MS - performance.now();
+      if (untilRest > 0) {
+        timer = setTimeout(sayOnceKeysRest, untilRest);
+        return;
+      }
+      requestsSpokenThroughRef.current = Math.max(...waiting.map((item) => item.seq));
+      queueRef.current?.announce(
+        waiting.map((item) => `${t`Waiting for your approval`}. ${item.title}`),
+      );
+    };
+    sayOnceKeysRest();
+    return () => clearTimeout(timer);
+  }, [openRequests, t]);
+
+  useEffect(() => {
+    const floor = Math.max(replayThroughSeq, spokenThroughRef.current);
     const arrived = notices
       .map((item) => {
         const headline = noticeHeadline(item.text);
@@ -46,19 +75,11 @@ export function AgentNoticeAnnouncer({
         repliedAtSeq === undefined ? [] : { seq: repliedAtSeq, message: t`${agentName} replied` },
       )
       .filter((item) => item.seq > floor)
-      .concat(
-        openRequests
-          .filter((item) => item.seq > spokenThrough)
-          .map((item) => ({
-            seq: item.seq,
-            message: `${t`Waiting for your approval`}. ${item.title}`,
-          })),
-      )
       .sort((a, b) => a.seq - b.seq);
     if (arrived.length === 0) return;
     spokenThroughRef.current = arrived[arrived.length - 1]?.seq ?? floor;
     queueRef.current?.announce(arrived.map((item) => item.message));
-  }, [notices, openRequests, repliedAtSeq, agentName, replayThroughSeq, t]);
+  }, [notices, repliedAtSeq, agentName, replayThroughSeq, t]);
 
   return (
     <div

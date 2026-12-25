@@ -4,12 +4,13 @@ import type {
   ThreadInfo,
   ThreadServerFrame,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { getAgentThreadClient, useAgentThread } from '@/lib/acp/thread-client';
 import fixture from '../../../../../test-support/fixtures/codex-legacy-warning-envelopes.json';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { KEYS_AT_REST_MS } from './AgentNoticeAnnouncer';
 import { ThreadView } from './ThreadView';
 
 const SOCKET_URL = 'ws://localhost:5173/collab/thread';
@@ -465,6 +466,62 @@ describe('composed transcript: a screen reader hears that the agent answered', (
       'Waiting for your approval. Remove the old menu',
       'Waiting for your approval. Remove the old menu',
     ]);
+  });
+
+  describe('that the agent waits, only once the person has stopped typing', () => {
+    const pressKey = () => fireEvent.keyDown(document.body, { key: 'a' });
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const almostAtRest = KEYS_AT_REST_MS - 50;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    test('a request that comes while they type is said once, after the pause', async () => {
+      render(<ThreadView info={openThread()} />);
+      const heard = recordAnnouncements();
+
+      pressKey();
+      pushEvents([started, asked('menu', 'Remove the old menu')], 0);
+      await pass(almostAtRest);
+      expect(heard).toEqual([]);
+      pressKey();
+      pushEvent(warning(), 2);
+      await pass(almostAtRest);
+      pushEvent(chunk('Still looking.', 'a1'), 3);
+      expect(heard).toEqual([expect.stringContaining('Codex reported:')]);
+
+      await pass(KEYS_AT_REST_MS);
+      expect(heard.slice(1)).toEqual(['Waiting for your approval. Remove the old menu']);
+      pressKey();
+      await pass(KEYS_AT_REST_MS * 3);
+      expect(heard).toHaveLength(2);
+    });
+
+    test('a request answered before the pause is not said', async () => {
+      render(<ThreadView info={openThread()} />);
+      const heard = recordAnnouncements();
+
+      pressKey();
+      pushEvents([started, asked('menu', 'Remove the old menu')], 0);
+      await pass(almostAtRest);
+      pushEvents([answered('menu'), warning()], 2);
+      await pass(KEYS_AT_REST_MS * 3);
+
+      expect(heard).toEqual([expect.stringContaining('Codex reported:')]);
+    });
+
+    test('a request that comes when their keys are at rest is said at once', async () => {
+      render(<ThreadView info={openThread()} />);
+      const heard = recordAnnouncements();
+      pressKey();
+      await pass(KEYS_AT_REST_MS);
+
+      pushEvents([started, asked('menu', 'Remove the old menu')], 0);
+      await pass(KEYS_AT_REST_MS / 2);
+
+      expect(heard).toEqual(['Waiting for your approval. Remove the old menu']);
+    });
   });
 
   test('that a request from before the chat was opened still waits, but not one answered further on in its history', async () => {
