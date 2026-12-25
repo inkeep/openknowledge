@@ -103,7 +103,7 @@ vi.mock('@/lib/bug-report-video-file', async (importOriginal) => ({
 const RECORDED = new Uint8Array(Array.from({ length: 2048 }, (_, index) => index % 251));
 const HINT = 'Screenshots, images and recordings are sent as they are, so check them first.';
 const CLOUD_HINT =
-  'Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs.';
+  'Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs.';
 const RECORDING_FAILED = "Couldn't record the screen. Try again.";
 
 function fakeSession(

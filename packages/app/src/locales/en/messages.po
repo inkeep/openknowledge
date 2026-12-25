@@ -5310,6 +5310,9 @@ msgstr "Couldn't read {documentPath}. Try again."
 msgid "Couldn't read {fileName}."
 msgstr "Couldn't read {fileName}."
 
+msgid "Couldn't read {fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it."
+msgstr "Couldn't read {fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it."
+
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 
@@ -12437,11 +12440,11 @@ msgstr "Recording so far"
 msgid "Recording the screen"
 msgstr "Recording the screen"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted."
-msgstr "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted."
+msgstr "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted."
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted."
-msgstr "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted."
+msgstr "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted."
 
 msgid "Records your screen for up to a minute, only when you choose to. Not redacted."
 msgstr "Records your screen for up to a minute, only when you choose to. Not redacted."
@@ -13363,8 +13366,8 @@ msgstr "Screenshots and images are sent as they are, so check them first."
 msgid "Screenshots, images and recordings are sent as they are, so check them first."
 msgstr "Screenshots, images and recordings are sent as they are, so check them first."
 
-msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs."
-msgstr "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs."
+msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs."
+msgstr "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs."
 
 msgid "Scroll to end"
 msgstr "Scroll to end"
@@ -15719,8 +15722,8 @@ msgstr "The largest pages and other editable files show up here."
 msgid "The largest uploaded files show up here."
 msgstr "The largest uploaded files show up here."
 
-msgid "The last half hour of errors, sync events, timings and page edits, and the last 10 minutes of clicks, shortcuts and scrolling."
-msgstr "The last half hour of errors, sync events, timings and page edits, and the last 10 minutes of clicks, shortcuts and scrolling."
+msgid "The last half hour of errors, sync events, timings, page edits and when this window or another showing the same brain gained or lost focus, and the last 10 minutes of clicks, shortcuts and scrolling."
+msgstr "The last half hour of errors, sync events, timings, page edits and when this window or another showing the same brain gained or lost focus, and the last 10 minutes of clicks, shortcuts and scrolling."
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."

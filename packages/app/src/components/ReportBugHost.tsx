@@ -5,7 +5,7 @@ import { useShownBrain } from '@/lib/brain-scope';
 import { useBugReport } from '@/lib/bug-report-capture';
 import { recallComponentStack } from '@/lib/component-stack-registry';
 import type { OkMenuActionOrigin } from '@/lib/desktop-bridge-types';
-import { takeReportBugPrefill } from '@/lib/report-bug-prefill';
+import { type ReportBugPrefill, takeReportBugPrefill } from '@/lib/report-bug-prefill';
 import { canTakeFocus, EDITOR_SURFACES } from './editor-destination-focus';
 import {
   type RecoveryReport,
@@ -25,7 +25,7 @@ interface Launch {
   readonly openerId?: string;
   readonly destination: () => HTMLElement | null;
   readonly crashContext?: ReportBugCrashContext;
-  readonly prefill?: string;
+  readonly prefill?: ReportBugPrefill;
   readonly phase: 'opening' | 'presented' | 'idle' | 'unavailable';
   readonly detached: boolean;
 }
@@ -179,15 +179,16 @@ export function ReportBugHost({
                 },
             );
           }}
-          onPresented={() =>
+          onPresented={() => {
+            launch?.prefill?.onShown?.();
             setLaunch((previous) =>
               previous?.phase === 'opening' ? { ...previous, phase: 'presented' } : previous,
-            )
-          }
+            );
+          }}
           finalFocus={launch?.openerId ? () => focusAfterReport(launch.destination) : undefined}
           systemWide={shown === null}
           crashContext={launch?.crashContext}
-          prefill={launch?.prefill}
+          prefill={launch?.prefill?.text}
         />
       </ErrorBoundary>
       <div

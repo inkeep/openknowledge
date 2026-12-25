@@ -1,10 +1,15 @@
-let pendingPrefill: string | null = null;
-
-export function setReportBugPrefill(text: string): void {
-  pendingPrefill = text;
+export interface ReportBugPrefill {
+  readonly text: string;
+  readonly onShown?: () => void;
 }
 
-export function takeReportBugPrefill(): string | null {
+let pendingPrefill: ReportBugPrefill | null = null;
+
+export function setReportBugPrefill(text: string, onShown?: () => void): void {
+  pendingPrefill = { text, onShown };
+}
+
+export function takeReportBugPrefill(): ReportBugPrefill | null {
   const value = pendingPrefill;
   pendingPrefill = null;
   return value;

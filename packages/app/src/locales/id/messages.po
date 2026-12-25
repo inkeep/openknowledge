@@ -5310,6 +5310,9 @@ msgstr "Tidak dapat membaca {documentPath}. Coba lagi."
 msgid "Couldn't read {fileName}."
 msgstr "Tidak dapat membaca {fileName}."
 
+msgid "Couldn't read {fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it."
+msgstr "{fileName} tidak bisa dibaca. Mungkin sudah dipindahkan, diubah, atau dihapus. Hapus lampiran ini, lalu lampirkan lagi jika Anda membutuhkannya."
+
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "{fileName} tidak bisa dibaca. Mungkin ia sudah dipindahkan, dihapus, atau belum selesai diunduh. Coba tambahkan lagi."
 
@@ -12437,11 +12440,11 @@ msgstr "Rekaman sejauh ini"
 msgid "Recording the screen"
 msgstr "Sedang merekam layar"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted."
-msgstr "Merekam layar Anda hingga satu menit, hanya saat Anda memilihnya. Juga mencatat tombol yang Anda tekan dan klik Anda, tidak pernah teks yang Anda ketik. Juga mengukur seberapa lancar halaman berjalan. Tidak disamarkan."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted."
+msgstr "Merekam layar Anda hingga satu menit, hanya saat Anda memilihnya. Juga mencatat tombol yang Anda tekan dan klik Anda di tab ini, tidak pernah teks yang Anda ketik. Juga mengukur seberapa lancar halaman berjalan. Tidak disamarkan."
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted."
-msgstr "Merekam layar Anda hingga satu menit, hanya saat Anda memilihnya. Juga mencatat tombol yang Anda tekan dan klik Anda, tidak pernah teks yang Anda ketik. Tidak disamarkan."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted."
+msgstr "Merekam layar Anda hingga satu menit, hanya saat Anda memilihnya. Juga mencatat tombol yang Anda tekan dan klik Anda di tab ini, tidak pernah teks yang Anda ketik. Tidak disamarkan."
 
 msgid "Records your screen for up to a minute, only when you choose to. Not redacted."
 msgstr "Merekam layar Anda hingga satu menit, hanya saat Anda memilihnya. Tidak disamarkan."
@@ -13363,8 +13366,8 @@ msgstr "Tangkapan layar dan gambar dikirim apa adanya, jadi periksa dulu."
 msgid "Screenshots, images and recordings are sent as they are, so check them first."
 msgstr "Tangkapan layar, gambar, dan rekaman dikirim apa adanya, jadi periksa dulu."
 
-msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs."
-msgstr "Tangkapan layar, gambar, dan rekaman dikirim apa adanya, jadi periksa dulu. Rekaman juga mencatat tombol yang Anda tekan dan klik Anda (tidak pernah teks yang Anda ketik) serta seberapa lancar halaman berjalan."
+msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs."
+msgstr "Tangkapan layar, gambar, dan rekaman dikirim apa adanya, jadi periksa dulu. Rekaman juga mencatat tombol yang Anda tekan dan klik Anda di tab ini (tidak pernah teks yang Anda ketik) serta seberapa lancar halaman berjalan."
 
 msgid "Scroll to end"
 msgstr "Gulir ke akhir"
@@ -15719,8 +15722,8 @@ msgstr "Halaman dan berkas lain yang dapat diedit yang terbesar muncul di sini."
 msgid "The largest uploaded files show up here."
 msgstr "Berkas unggahan terbesar muncul di sini."
 
-msgid "The last half hour of errors, sync events, timings and page edits, and the last 10 minutes of clicks, shortcuts and scrolling."
-msgstr "Setengah jam terakhir kesalahan, peristiwa sinkronisasi, pengukuran waktu, dan suntingan halaman, serta 10 menit terakhir klik, pintasan, dan gulir."
+msgid "The last half hour of errors, sync events, timings, page edits and when this window or another showing the same brain gained or lost focus, and the last 10 minutes of clicks, shortcuts and scrolling."
+msgstr "Setengah jam terakhir kesalahan, peristiwa sinkronisasi, pengukuran waktu, suntingan halaman, dan kapan jendela ini atau jendela lain yang menampilkan otak yang sama mendapat atau kehilangan fokus, serta 10 menit terakhir klik, pintasan, dan gulir."
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "Setengah jam terakhir pesan konsol dan kesalahan, peristiwa sinkronisasi, pengukuran waktu, dan cara Anda menggunakan halaman di browser ini. Rahasia yang dikenali dihapus, tetapi nama halaman dan teks lain masih dapat muncul. Tidak pernah teks yang Anda ketik atau salin."

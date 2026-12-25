@@ -120,22 +120,24 @@ const RECORDED: readonly LocalDiagnosticEntry[] = [
   },
 ];
 
-function registerRecording(bytes = 2048): () => void {
+function exportedRecording(entries: readonly LocalDiagnosticEntry[]): Blob {
+  const text = JSON.stringify({ format: 'openknowledge-local-diagnostics', version: 1, entries });
+  const blob = new Blob([text], { type: 'application/json' });
+  vi.spyOn(blob, 'text').mockResolvedValue(text);
+  vi.spyOn(blob, 'arrayBuffer').mockResolvedValue(new TextEncoder().encode(text).buffer);
+  return blob;
+}
+
+function registerRecording(
+  bytes = 2048,
+  entries = RECORDED.length,
+  exported = RECORDED,
+): () => void {
   const now = Date.now();
   return registerDetailedDiagnosticsProvider({
-    summary: async () => ({ entries: RECORDED.length, bytes, oldestAt: now - 5 * 60_000 }),
+    summary: async () => ({ entries, bytes, oldestAt: now - 5 * 60_000 }),
     preview: async () => RECORDED,
-    export: async () =>
-      new Blob(
-        [
-          JSON.stringify({
-            format: 'openknowledge-local-diagnostics',
-            version: 1,
-            entries: RECORDED,
-          }),
-        ],
-        { type: 'application/json' },
-      ),
+    export: async () => exportedRecording(exported),
     clear: async () => {},
   });
 }
@@ -478,7 +480,9 @@ describe('bug report consent on the desktop transport', () => {
       await openDialog();
       await userEvent.click(screen.getByRole('button', { name: "What's included" }));
       const withRecording = await screen.findByRole('dialog', { name: "What's included" });
-      expect(within(withRecording).getByText('Recorded')).not.toBeNull();
+      expect(within(withRecording).getByText('Recorded').nextElementSibling?.textContent).toContain(
+        'when this window or another showing the same brain gained or lost focus',
+      );
       expect(
         within(withRecording).getByText('What you type, copy or paste, and your Ask AI messages.'),
       ).not.toBeNull();
@@ -486,6 +490,130 @@ describe('bug report consent on the desktop transport', () => {
     } finally {
       unregister();
     }
+  });
+});
+
+describe('a desktop window whose recorder is on but holds no entries', () => {
+  test('attaches the recording of a brain that opens while the form is already up', async () => {
+    const calls = installDesktop();
+    let entries = 0;
+    const unregister = registerDetailedDiagnosticsProvider({
+      summary: async () => ({ entries, bytes: 2048, oldestAt: null }),
+      preview: async () => RECORDED,
+      export: async () => exportedRecording(RECORDED),
+      clear: async () => {},
+    });
+    const form = (systemWide: boolean) => (
+      <ReportBugDialog
+        capture={BUG_REPORT_NO_CAPTURE}
+        onClose={() => {}}
+        crashInvite={CRASH_INVITE}
+        systemWide={systemWide}
+      />
+    );
+    try {
+      const view = renderWithI18n(form(true));
+      await screen.findByRole('dialog', {}, { timeout: 15_000 });
+      await userEvent.click(toggle('detailedDiagnostics'));
+      await userEvent.click(screen.getByRole('button', { name: "What's included" }));
+      const included = await screen.findByRole('dialog', { name: "What's included" });
+      await vi.waitFor(() => expect(within(included).queryByText('Recorded')).toBeNull());
+
+      entries = RECORDED.length;
+      view.rerender(form(false));
+
+      await within(included).findByText('Recorded');
+      await userEvent.keyboard('{Escape}');
+      await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+      await screen.findByRole('heading', { name: 'Review your report' });
+    } finally {
+      act(() => unregister());
+    }
+    expect(calls[0]).toHaveProperty('localDiagnostics');
+  });
+
+  test('describes no recording and attaches none to a detailed report', async () => {
+    const calls = installDesktop();
+    const unregister = registerRecording(0, 0, []);
+    try {
+      await openDialog();
+      await userEvent.click(toggle('detailedDiagnostics'));
+      await userEvent.click(screen.getByRole('button', { name: "What's included" }));
+      const included = await screen.findByRole('dialog', { name: "What's included" });
+      expect(within(included).getByText('Logs')).not.toBeNull();
+      expect(within(included).queryByText('Recorded')).toBeNull();
+      expect(within(included).queryByText('Never recorded')).toBeNull();
+      await userEvent.keyboard('{Escape}');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+      await screen.findByRole('heading', { name: 'Review your report' });
+      expect(
+        screen.queryByText("The app's recording for this brain couldn't be added to this report."),
+      ).toBeNull();
+    } finally {
+      act(() => unregister());
+    }
+    expect(calls).toEqual([expect.objectContaining({ level: 'full' })]);
+    expect(calls[0]).not.toHaveProperty('localDiagnostics');
+  });
+
+  test('describes a recording that began after the form opened, once its box is ticked', async () => {
+    installDesktop();
+    let entries = 0;
+    const unregister = registerDetailedDiagnosticsProvider({
+      summary: async () => ({ entries, bytes: 2048, oldestAt: null }),
+      preview: async () => RECORDED,
+      export: async () => exportedRecording(RECORDED),
+      clear: async () => {},
+    });
+    try {
+      await openDialog();
+      entries = RECORDED.length;
+      await userEvent.click(toggle('detailedDiagnostics'));
+      await userEvent.click(screen.getByRole('button', { name: "What's included" }));
+      const included = await screen.findByRole('dialog', { name: "What's included" });
+      expect(await within(included).findByText('Recorded')).toBeVisible();
+    } finally {
+      act(() => unregister());
+    }
+  });
+
+  test('attaches what was recorded after the form opened', async () => {
+    const calls = installDesktop();
+    const unregister = registerRecording(0, 0, RECORDED);
+    try {
+      await openDialog();
+      await userEvent.click(toggle('detailedDiagnostics'));
+      await userEvent.click(screen.getByRole('button', { name: "What's included" }));
+      const included = await screen.findByRole('dialog', { name: "What's included" });
+      await vi.waitFor(() => expect(within(included).queryByText('Recorded')).toBeNull());
+      await userEvent.keyboard('{Escape}');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+      await screen.findByRole('heading', { name: 'Review your report' });
+    } finally {
+      act(() => unregister());
+    }
+    expect(calls[0]).toHaveProperty('localDiagnostics');
+  });
+
+  test('attaches no recording that was emptied after the form described it, and says so', async () => {
+    const calls = installDesktop();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unregister = registerRecording(2048, RECORDED.length, []);
+    try {
+      await openDialog();
+      await userEvent.click(toggle('detailedDiagnostics'));
+      await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+      await screen.findByRole('heading', { name: 'Review your report' });
+      expect(
+        screen.getByText("The app's recording for this brain couldn't be added to this report."),
+      ).toBeVisible();
+    } finally {
+      act(() => unregister());
+    }
+    expect(calls).toEqual([expect.objectContaining({ level: 'full' })]);
+    expect(calls[0]).not.toHaveProperty('localDiagnostics');
   });
 });
 
@@ -1041,7 +1169,11 @@ describe('bug report consent on the Cloud transport', () => {
     const posts = installCloud();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const opened: Array<string | null> = [];
-    const open = () => opened.push(takeReportBugPrefill());
+    const open = () => {
+      const prefill = takeReportBugPrefill();
+      opened.push(prefill?.text ?? null);
+      prefill?.onShown?.();
+    };
     window.addEventListener(CLOUD_REPORT_OPEN_EVENT, open);
     try {
       openCloudSendToasts();

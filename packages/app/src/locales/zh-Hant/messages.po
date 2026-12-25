@@ -5310,6 +5310,9 @@ msgstr "無法讀取 {documentPath}。請再試一次。"
 msgid "Couldn't read {fileName}."
 msgstr "無法讀取 {fileName}。"
 
+msgid "Couldn't read {fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it."
+msgstr "無法讀取 {fileName}。它可能已被移動、變更或刪除。請將其移除，如仍需要，再重新附加。"
+
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "無法讀取 {fileName}。它可能已被移動、刪除，或還沒下載完。請試著重新加入。"
 
@@ -12437,11 +12440,11 @@ msgstr "目前的紀錄"
 msgid "Recording the screen"
 msgstr "正在錄製螢幕"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted."
-msgstr "最多錄製你的螢幕一分鐘，僅在你選擇時錄製。也會記錄你的按鍵和點按，但絕不記錄你輸入的文字。也會測量頁面執行的流暢程度。未遮蔽敏感資訊。"
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted."
+msgstr "最多錄製你的螢幕一分鐘，僅在你選擇時錄製。也會記錄你在此分頁中的按鍵和點按，但絕不記錄你輸入的文字。也會測量頁面執行的流暢程度。未遮蔽敏感資訊。"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted."
-msgstr "最多錄製你的螢幕一分鐘，僅在你選擇時錄製。也會記錄你的按鍵和點按，但絕不記錄你輸入的文字。未遮蔽敏感資訊。"
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted."
+msgstr "最多錄製你的螢幕一分鐘，僅在你選擇時錄製。也會記錄你在此分頁中的按鍵和點按，但絕不記錄你輸入的文字。未遮蔽敏感資訊。"
 
 msgid "Records your screen for up to a minute, only when you choose to. Not redacted."
 msgstr "最多錄製你的螢幕一分鐘，僅在你選擇時錄製。未遮蔽敏感資訊。"
@@ -13363,8 +13366,8 @@ msgstr "螢幕擷圖和圖片會按原樣傳送，請先檢查。"
 msgid "Screenshots, images and recordings are sent as they are, so check them first."
 msgstr "螢幕擷圖、圖片和錄影會按原樣傳送，請先檢查。"
 
-msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs."
-msgstr "螢幕擷圖、圖片和錄影會按原樣傳送，請先檢查。錄影時也會記錄你的按鍵和點按（絕不記錄你輸入的文字），並測量頁面執行的流暢程度。"
+msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs."
+msgstr "螢幕擷圖、圖片和錄影會按原樣傳送，請先檢查。錄影時也會記錄你在此分頁中的按鍵和點按（絕不記錄你輸入的文字），並測量頁面執行的流暢程度。"
 
 msgid "Scroll to end"
 msgstr "捲動到結尾"
@@ -15719,8 +15722,8 @@ msgstr "最大的頁面和其他可編輯檔案會顯示在這裡。"
 msgid "The largest uploaded files show up here."
 msgstr "最大的上傳檔案會顯示在這裡。"
 
-msgid "The last half hour of errors, sync events, timings and page edits, and the last 10 minutes of clicks, shortcuts and scrolling."
-msgstr "最近半小時的錯誤、同步事件、耗時和頁面編輯，以及最近 10 分鐘的點擊、快速鍵和捲動。"
+msgid "The last half hour of errors, sync events, timings, page edits and when this window or another showing the same brain gained or lost focus, and the last 10 minutes of clicks, shortcuts and scrolling."
+msgstr "最近半小時的錯誤、同步事件、耗時、頁面編輯和此視窗或顯示同一個大腦的其他視窗取得或失去焦點的時間，以及最近 10 分鐘的點擊、快速鍵和捲動。"
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "此瀏覽器最近半小時的主控台訊息和錯誤、同步事件、耗時，以及你如何使用頁面。已知機密會被移除，但仍可能出現頁面名稱和其他文字。絕不包含你輸入或複製的文字。"

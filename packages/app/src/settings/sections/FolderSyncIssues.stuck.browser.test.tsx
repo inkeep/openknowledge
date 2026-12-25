@@ -955,7 +955,7 @@ describe('Folder sync settings: files that are not syncing', () => {
 
     await userEvent.click(await screen.findByTestId('cloud-folder-stuck-report'));
 
-    const prefill = takeReportBugPrefill() ?? '';
+    const prefill = takeReportBugPrefill()?.text ?? '';
     expect(prefill).toContain('incident-1');
     expect(prefill).toContain('internal');
     expect(prefill).not.toContain('notes/plan.md');
@@ -988,7 +988,7 @@ describe('Folder sync settings: files that are not syncing', () => {
 
       await userEvent.click(await screen.findByTestId('cloud-folder-stuck-report'));
 
-      const prefill = takeReportBugPrefill() ?? '';
+      const prefill = takeReportBugPrefill()?.text ?? '';
       expect(prefill.split('\n')).toContain(line);
       expect(prefill).toContain('incident-1');
       expect(prefill).not.toContain('media/photo.png');
@@ -1137,7 +1137,7 @@ describe('Folder sync settings: automatic recovery', () => {
     expect(copied).not.toContain('an unforeseen daemon failure\nmessage');
 
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-report'));
-    const prefill = takeReportBugPrefill() ?? '';
+    const prefill = takeReportBugPrefill()?.text ?? '';
     expect(prefill).toContain('incident-machine');
     expect(prefill).toContain('recovery: exhausted');
     expect(prefill).not.toContain('notes/stuck.md');
@@ -1911,7 +1911,7 @@ describe('Folder sync settings: held files', () => {
     ).toEqual(['Retry', 'Show in folder', 'Report problem', 'Dismiss']);
 
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-report'));
-    expect(takeReportBugPrefill()).toContain('cloud-rejected');
+    expect(takeReportBugPrefill()?.text).toContain('cloud-rejected');
   });
 
   test('a folder of new files the cloud rejected names the stopped sync, not a lost cloud copy', async () => {

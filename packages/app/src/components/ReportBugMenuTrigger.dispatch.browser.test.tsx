@@ -90,7 +90,7 @@ describe('ReportBugMenuTrigger', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(50));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(takeReportBugPrefill()).toBe('Waiting');
+    expect(takeReportBugPrefill()?.text).toBe('Waiting');
     vi.useRealTimers();
     fireMenuAction('report-bug');
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -112,7 +112,7 @@ describe('ReportBugMenuTrigger', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(50));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(takeReportBugPrefill()).toBe('Waiting');
+    expect(takeReportBugPrefill()?.text).toBe('Waiting');
     vi.useRealTimers();
     fireMenuAction('report-bug');
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -178,6 +178,6 @@ describe('ReportBugMenuTrigger', () => {
 
     fireMenuAction('report-bug');
 
-    expect(takeReportBugPrefill()).toBe('For the next report');
+    expect(takeReportBugPrefill()?.text).toBe('For the next report');
   });
 });

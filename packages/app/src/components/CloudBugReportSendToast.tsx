@@ -34,8 +34,7 @@ function saveReportFile(manager: CloudBugReportSendManager, operationId: string)
 }
 
 function reopenReport(manager: CloudBugReportSendManager, operationId: string, note: string): void {
-  manager.discard(operationId);
-  setReportBugPrefill(note);
+  setReportBugPrefill(note, () => manager.discard(operationId));
   window.dispatchEvent(new Event(CLOUD_REPORT_OPEN_EVENT));
 }
 
@@ -194,6 +193,7 @@ function showCloudBugReportSendToast(
             kind: 'act',
             label: msg`Open the report again`,
             onSelect: () => reopenReport(manager, operationId, operation.note),
+            completion: 'keep',
           },
         },
       });

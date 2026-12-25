@@ -5312,6 +5312,9 @@ msgstr "Не удалось прочитать {documentPath}. Повторит�
 msgid "Couldn't read {fileName}."
 msgstr "Не удалось прочитать файл {fileName}."
 
+msgid "Couldn't read {fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it."
+msgstr "Не удалось прочитать файл {fileName}. Возможно, он был перемещён, изменён или удалён. Уберите его и прикрепите снова, если он нужен."
+
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "Не удалось прочитать файл {fileName}. Возможно, он был перемещён, удалён или ещё не скачан до конца. Попробуйте добавить его снова."
 
@@ -12439,11 +12442,11 @@ msgstr "Запись на данный момент"
 msgid "Recording the screen"
 msgstr "Идёт запись экрана"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted."
-msgstr "Записывает экран не дольше минуты и только по вашему выбору. Также сохраняет нажатые клавиши и щелчки, но никогда не вводимый текст. Также измеряет плавность работы страницы. Данные в записи не скрываются."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted."
+msgstr "Записывает экран не дольше минуты и только по вашему выбору. Также сохраняет нажатые клавиши и щелчки в этой вкладке, но никогда не вводимый текст. Также измеряет плавность работы страницы. Данные в записи не скрываются."
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted."
-msgstr "Записывает экран не дольше минуты и только по вашему выбору. Также сохраняет нажатые клавиши и щелчки, но никогда не вводимый текст. Данные в записи не скрываются."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted."
+msgstr "Записывает экран не дольше минуты и только по вашему выбору. Также сохраняет нажатые клавиши и щелчки в этой вкладке, но никогда не вводимый текст. Данные в записи не скрываются."
 
 msgid "Records your screen for up to a minute, only when you choose to. Not redacted."
 msgstr "Записывает экран не дольше минуты и только по вашему выбору. Данные в записи не скрываются."
@@ -13365,8 +13368,8 @@ msgstr "Снимки экрана и изображения отправляют
 msgid "Screenshots, images and recordings are sent as they are, so check them first."
 msgstr "Снимки экрана, изображения и записи отправляются как есть, поэтому сначала проверьте их."
 
-msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs."
-msgstr "Снимки экрана, изображения и записи отправляются как есть, поэтому сначала проверьте их. Запись также сохраняет нажатые клавиши и щелчки (но никогда не вводимый текст) и измеряет плавность работы страницы."
+msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs."
+msgstr "Снимки экрана, изображения и записи отправляются как есть, поэтому сначала проверьте их. Запись также сохраняет нажатые клавиши и щелчки в этой вкладке (но никогда не вводимый текст) и измеряет плавность работы страницы."
 
 msgid "Scroll to end"
 msgstr "Прокрутить в конец"
@@ -15721,8 +15724,8 @@ msgstr "Здесь появятся самые большие страницы �
 msgid "The largest uploaded files show up here."
 msgstr "Здесь появятся самые большие загруженные файлы."
 
-msgid "The last half hour of errors, sync events, timings and page edits, and the last 10 minutes of clicks, shortcuts and scrolling."
-msgstr "Последние полчаса ошибок, событий синхронизации, замеров времени и правок страниц, а также последние 10 минут щелчков, сочетаний клавиш и прокрутки."
+msgid "The last half hour of errors, sync events, timings, page edits and when this window or another showing the same brain gained or lost focus, and the last 10 minutes of clicks, shortcuts and scrolling."
+msgstr "Последние полчаса ошибок, событий синхронизации, замеров времени, правок страниц и моментов, когда это окно или другое окно с тем же мозгом получало или теряло фокус, а также последние 10 минут щелчков, сочетаний клавиш и прокрутки."
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "Последние полчаса сообщений консоли и ошибок, событий синхронизации, замеров времени и того, как вы пользовались страницей в этом браузере. Известные секреты удаляются, но названия страниц и другой текст всё равно могут попасть в отчёт. Никогда не текст, который вы вводите или копируете."

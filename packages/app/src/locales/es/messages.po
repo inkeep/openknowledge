@@ -5310,6 +5310,9 @@ msgstr "No se pudo leer {documentPath}. Inténtalo de nuevo."
 msgid "Couldn't read {fileName}."
 msgstr "No se pudo leer {fileName}."
 
+msgid "Couldn't read {fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it."
+msgstr "No se pudo leer {fileName}. Puede que se haya movido, modificado o eliminado. Quítalo y vuelve a adjuntarlo si lo necesitas."
+
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "No se pudo leer {fileName}. Puede que se haya movido, eliminado o que no haya terminado de descargarse. Prueba a añadirlo de nuevo."
 
@@ -12437,11 +12440,11 @@ msgstr "Grabación hasta ahora"
 msgid "Recording the screen"
 msgstr "Grabando la pantalla"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted."
-msgstr "Graba tu pantalla durante un minuto como máximo, solo cuando tú lo decides. También registra tus teclas y clics, nunca el texto que escribes. Además, mide la fluidez de la página. Sin censurar."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted."
+msgstr "Graba tu pantalla durante un minuto como máximo, solo cuando tú lo decides. También registra tus teclas y clics en esta pestaña, nunca el texto que escribes. Además, mide la fluidez de la página. Sin censurar."
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted."
-msgstr "Graba tu pantalla durante un minuto como máximo, solo cuando tú lo decides. También registra tus teclas y clics, nunca el texto que escribes. Sin censurar."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted."
+msgstr "Graba tu pantalla durante un minuto como máximo, solo cuando tú lo decides. También registra tus teclas y clics en esta pestaña, nunca el texto que escribes. Sin censurar."
 
 msgid "Records your screen for up to a minute, only when you choose to. Not redacted."
 msgstr "Graba tu pantalla durante un minuto como máximo, solo cuando tú lo decides. Sin censurar."
@@ -13363,8 +13366,8 @@ msgstr "Las capturas de pantalla y las imágenes se envían tal cual, así que r
 msgid "Screenshots, images and recordings are sent as they are, so check them first."
 msgstr "Las capturas de pantalla, las imágenes y las grabaciones se envían tal cual, así que revísalas antes."
 
-msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs."
-msgstr "Las capturas de pantalla, las imágenes y las grabaciones se envían tal cual, así que revísalas antes. Una grabación también registra tus teclas y clics (nunca el texto que escribes) y la fluidez de la página."
+msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs."
+msgstr "Las capturas de pantalla, las imágenes y las grabaciones se envían tal cual, así que revísalas antes. Una grabación también registra tus teclas y clics en esta pestaña (nunca el texto que escribes) y la fluidez de la página."
 
 msgid "Scroll to end"
 msgstr "Desplazar hasta el final"
@@ -15719,8 +15722,8 @@ msgstr "Aquí aparecen las páginas y otros archivos editables más grandes."
 msgid "The largest uploaded files show up here."
 msgstr "Aquí aparecen los archivos subidos más grandes."
 
-msgid "The last half hour of errors, sync events, timings and page edits, and the last 10 minutes of clicks, shortcuts and scrolling."
-msgstr "La última media hora de errores, eventos de sincronización, tiempos y ediciones de páginas, y los últimos 10 minutos de clics, atajos y desplazamiento."
+msgid "The last half hour of errors, sync events, timings, page edits and when this window or another showing the same brain gained or lost focus, and the last 10 minutes of clicks, shortcuts and scrolling."
+msgstr "La última media hora de errores, eventos de sincronización, tiempos, ediciones de páginas y los momentos en que esta ventana u otra que muestra el mismo cerebro obtuvo o perdió el foco, y los últimos 10 minutos de clics, atajos y desplazamiento."
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "La última media hora de mensajes de consola y errores, eventos de sincronización, tiempos y cómo usaste la página en este navegador. Se eliminan los secretos conocidos, pero aún pueden aparecer nombres de páginas y otro texto. Nunca el texto que escribes o copias."

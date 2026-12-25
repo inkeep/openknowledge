@@ -5310,6 +5310,9 @@ msgstr "تعذرت قراءة {documentPath}. حاول مرة أخرى."
 msgid "Couldn't read {fileName}."
 msgstr "تعذّرت قراءة {fileName}."
 
+msgid "Couldn't read {fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it."
+msgstr "تعذّرت قراءة {fileName}. ربما نُقل أو تغيّر أو حُذف. أزِله، ثم أرفقه مرة أخرى إذا كنت تحتاج إليه."
+
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "تعذّرت قراءة {fileName}. ربما نُقل أو حُذف أو لم يكتمل تنزيله. حاول إضافته مرة أخرى."
 
@@ -12437,11 +12440,11 @@ msgstr "التسجيل حتى الآن"
 msgid "Recording the screen"
 msgstr "جارٍ تسجيل الشاشة"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted."
-msgstr "يسجّل شاشتك لمدة دقيقة واحدة كحد أقصى، فقط عندما تختار ذلك. ويسجّل أيضًا المفاتيح التي تضغطها ونقراتك، من دون النص الذي تكتبه أبدًا. ويقيس أيضًا مدى سلاسة عمل الصفحة. لا تُحجب المعلومات الحساسة."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted."
+msgstr "يسجّل شاشتك لمدة دقيقة واحدة كحد أقصى، فقط عندما تختار ذلك. ويسجّل أيضًا المفاتيح التي تضغطها ونقراتك في علامة التبويب هذه، من دون النص الذي تكتبه أبدًا. ويقيس أيضًا مدى سلاسة عمل الصفحة. لا تُحجب المعلومات الحساسة."
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted."
-msgstr "يسجّل شاشتك لمدة دقيقة واحدة كحد أقصى، فقط عندما تختار ذلك. ويسجّل أيضًا المفاتيح التي تضغطها ونقراتك، من دون النص الذي تكتبه أبدًا. لا تُحجب المعلومات الحساسة."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted."
+msgstr "يسجّل شاشتك لمدة دقيقة واحدة كحد أقصى، فقط عندما تختار ذلك. ويسجّل أيضًا المفاتيح التي تضغطها ونقراتك في علامة التبويب هذه، من دون النص الذي تكتبه أبدًا. لا تُحجب المعلومات الحساسة."
 
 msgid "Records your screen for up to a minute, only when you choose to. Not redacted."
 msgstr "يسجّل شاشتك لمدة دقيقة واحدة كحد أقصى، فقط عندما تختار ذلك. لا تُحجب المعلومات الحساسة."
@@ -13363,8 +13366,8 @@ msgstr "تُرسل لقطات الشاشة والصور كما هي، لذا ر�
 msgid "Screenshots, images and recordings are sent as they are, so check them first."
 msgstr "تُرسل لقطات الشاشة والصور والتسجيلات كما هي، لذا راجعها أولًا."
 
-msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs."
-msgstr "تُرسل لقطات الشاشة والصور والتسجيلات كما هي، لذا راجعها أولًا. ويسجّل التسجيل أيضًا المفاتيح التي تضغطها ونقراتك (من دون النص الذي تكتبه أبدًا) ومدى سلاسة عمل الصفحة."
+msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs."
+msgstr "تُرسل لقطات الشاشة والصور والتسجيلات كما هي، لذا راجعها أولًا. ويسجّل التسجيل أيضًا المفاتيح التي تضغطها ونقراتك في علامة التبويب هذه (من دون النص الذي تكتبه أبدًا) ومدى سلاسة عمل الصفحة."
 
 msgid "Scroll to end"
 msgstr "التمرير إلى النهاية"
@@ -15719,8 +15722,8 @@ msgstr "تظهر هنا أكبر الصفحات والملفات الأخرى ا
 msgid "The largest uploaded files show up here."
 msgstr "تظهر هنا أكبر الملفات المرفوعة."
 
-msgid "The last half hour of errors, sync events, timings and page edits, and the last 10 minutes of clicks, shortcuts and scrolling."
-msgstr "آخر نصف ساعة من الأخطاء وأحداث المزامنة والتوقيتات وتعديلات الصفحات، وآخر 10 دقائق من النقرات والاختصارات والتمرير."
+msgid "The last half hour of errors, sync events, timings, page edits and when this window or another showing the same brain gained or lost focus, and the last 10 minutes of clicks, shortcuts and scrolling."
+msgstr "آخر نصف ساعة من الأخطاء وأحداث المزامنة والتوقيتات وتعديلات الصفحات وأوقات اكتساب هذه النافذة أو نافذة أخرى تعرض الدماغ نفسه للتركيز أو فقدانه، وآخر 10 دقائق من النقرات والاختصارات والتمرير."
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "آخر نصف ساعة من رسائل وحدة التحكم وأخطاء هذا المتصفح وأحداث المزامنة والتوقيتات وكيفية استخدامك للصفحة. تُزال الأسرار المعروفة، لكن قد تظل أسماء الصفحات ونصوص أخرى ظاهرة. ولا يُسجَّل أبدًا النص الذي تكتبه أو تنسخه."

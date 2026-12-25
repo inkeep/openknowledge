@@ -5310,6 +5310,9 @@ msgstr "{documentPath} کو پڑھا نہیں جا سکا۔ دوبارہ کوش�
 msgid "Couldn't read {fileName}."
 msgstr "{fileName} پڑھا نہیں جا سکا۔"
 
+msgid "Couldn't read {fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it."
+msgstr "{fileName} پڑھی نہیں جا سکی۔ ہو سکتا ہے یہ منتقل، تبدیل یا حذف ہو گئی ہو۔ اسے منسلکات سے ہٹائیں، پھر ضرورت ہو تو دوبارہ منسلک کریں۔"
+
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "{fileName} پڑھی نہیں جا سکی۔ ہو سکتا ہے یہ منتقل ہو گئی ہو، حذف ہو گئی ہو، یا مکمل ڈاؤن لوڈ نہ ہوئی ہو۔ اسے دوبارہ شامل کرنے کی کوشش کریں۔"
 
@@ -12437,11 +12440,11 @@ msgstr "اب تک کی ریکارڈنگ"
 msgid "Recording the screen"
 msgstr "اسکرین ریکارڈ ہو رہی ہے"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted."
-msgstr "آپ کی اسکرین کو زیادہ سے زیادہ ایک منٹ تک ریکارڈ کرتا ہے، صرف تب جب آپ منتخب کریں۔ یہ آپ کی دبائی گئی کلیدیں اور کلکس بھی درج کرتا ہے، لیکن آپ کا ٹائپ کیا گیا متن کبھی نہیں۔ یہ بھی ناپتا ہے کہ صفحہ کتنی روانی سے چلتا ہے۔ حساس معلومات نہیں چھپائی جاتیں۔"
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted."
+msgstr "آپ کی اسکرین کو زیادہ سے زیادہ ایک منٹ تک ریکارڈ کرتا ہے، صرف تب جب آپ منتخب کریں۔ یہ اس ٹیب میں آپ کی دبائی گئی کلیدیں اور کلکس بھی درج کرتا ہے، لیکن آپ کا ٹائپ کیا گیا متن کبھی نہیں۔ یہ بھی ناپتا ہے کہ صفحہ کتنی روانی سے چلتا ہے۔ حساس معلومات نہیں چھپائی جاتیں۔"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted."
-msgstr "آپ کی اسکرین کو زیادہ سے زیادہ ایک منٹ تک ریکارڈ کرتا ہے، صرف تب جب آپ منتخب کریں۔ یہ آپ کی دبائی گئی کلیدیں اور کلکس بھی درج کرتا ہے، لیکن آپ کا ٹائپ کیا گیا متن کبھی نہیں۔ حساس معلومات نہیں چھپائی جاتیں۔"
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted."
+msgstr "آپ کی اسکرین کو زیادہ سے زیادہ ایک منٹ تک ریکارڈ کرتا ہے، صرف تب جب آپ منتخب کریں۔ یہ اس ٹیب میں آپ کی دبائی گئی کلیدیں اور کلکس بھی درج کرتا ہے، لیکن آپ کا ٹائپ کیا گیا متن کبھی نہیں۔ حساس معلومات نہیں چھپائی جاتیں۔"
 
 msgid "Records your screen for up to a minute, only when you choose to. Not redacted."
 msgstr "آپ کی اسکرین کو زیادہ سے زیادہ ایک منٹ تک ریکارڈ کرتا ہے، صرف تب جب آپ منتخب کریں۔ حساس معلومات نہیں چھپائی جاتیں۔"
@@ -13363,8 +13366,8 @@ msgstr "اسکرین شاٹس اور تصاویر جیسی ہیں ویسی ہی 
 msgid "Screenshots, images and recordings are sent as they are, so check them first."
 msgstr "اسکرین شاٹس، تصاویر اور ریکارڈنگز جیسی ہیں ویسی ہی بھیجی جاتی ہیں، اس لیے پہلے انہیں دیکھ لیں۔"
 
-msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs."
-msgstr "اسکرین شاٹس، تصاویر اور ریکارڈنگز جیسی ہیں ویسی ہی بھیجی جاتی ہیں، اس لیے پہلے انہیں دیکھ لیں۔ ریکارڈنگ آپ کی دبائی گئی کلیدیں اور کلکس بھی درج کرتی ہے (آپ کا ٹائپ کیا گیا متن کبھی نہیں) اور یہ بھی ناپتی ہے کہ صفحہ کتنی روانی سے چلتا ہے۔"
+msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs."
+msgstr "اسکرین شاٹس، تصاویر اور ریکارڈنگز جیسی ہیں ویسی ہی بھیجی جاتی ہیں، اس لیے پہلے انہیں دیکھ لیں۔ ریکارڈنگ اس ٹیب میں آپ کی دبائی گئی کلیدیں اور کلکس بھی درج کرتی ہے (آپ کا ٹائپ کیا گیا متن کبھی نہیں) اور یہ بھی ناپتی ہے کہ صفحہ کتنی روانی سے چلتا ہے۔"
 
 msgid "Scroll to end"
 msgstr "آخر تک سکرول کریں"
@@ -15719,8 +15722,8 @@ msgstr "سب سے بڑے صفحات اور دیگر قابل تدوین فائل
 msgid "The largest uploaded files show up here."
 msgstr "سب سے بڑی اپ لوڈ کی گئی فائلیں یہاں دکھائی دیتی ہیں۔"
 
-msgid "The last half hour of errors, sync events, timings and page edits, and the last 10 minutes of clicks, shortcuts and scrolling."
-msgstr "آخری آدھے گھنٹے کی خرابیاں، مطابقت پذیری کے واقعات، اوقات کی پیمائش اور صفحات کی ترامیم، اور آخری 10 منٹ کے کلکس، شارٹ کٹس اور اسکرولنگ۔"
+msgid "The last half hour of errors, sync events, timings, page edits and when this window or another showing the same brain gained or lost focus, and the last 10 minutes of clicks, shortcuts and scrolling."
+msgstr "آخری آدھے گھنٹے کی خرابیاں، مطابقت پذیری کے واقعات، اوقات کی پیمائش، صفحات کی ترامیم اور اس ونڈو یا یہی دماغ دکھانے والی کسی دوسری ونڈو کے فوکس میں آنے یا فوکس سے نکلنے کے اوقات، اور آخری 10 منٹ کے کلکس، شارٹ کٹس اور اسکرولنگ۔"
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "اس براؤزر کی آخری آدھے گھنٹے کے کنسول پیغامات اور خرابیاں، مطابقت پذیری کے واقعات، اوقات کی پیمائش اور آپ نے صفحہ کیسے استعمال کیا۔ پہچانے گئے راز ہٹا دیے جاتے ہیں، لیکن صفحات کے نام اور دیگر متن اب بھی ظاہر ہو سکتے ہیں۔ آپ کا ٹائپ یا کاپی کیا گیا متن کبھی نہیں۔"

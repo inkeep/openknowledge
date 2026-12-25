@@ -1,13 +1,17 @@
 import {
   CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY,
   CLOUD_REPORT_APP_ATTRIBUTE,
+  initialBugReportSelection,
 } from '@inkeep/openknowledge-core/bug-report-consent';
 import { CLOUD_REPORT_OPEN_EVENT } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent as driver, page } from 'vitest/browser';
+import { installCloudBugReportSendToasts } from '@/components/CloudBugReportSendToast';
+import { BaseToaster } from '@/components/ui/base-toast';
 import { switchBrainScope } from '@/lib/brain-scope';
+import { createCloudBugReportSendManager } from '@/lib/cloud-bug-report-send';
 import {
   beginPageAccountSignOut,
   bindPageAccount,
@@ -15,6 +19,7 @@ import {
   resetPageAccountForTests,
 } from '@/lib/page-account';
 import { setReportBugPrefill, takeReportBugPrefill } from '@/lib/report-bug-prefill';
+import { toast } from '@/lib/toast';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CloudReportBugHost } from './CloudReportBugHost';
@@ -42,6 +47,39 @@ function renderCloudApp() {
       <CloudReportBugHost />
     </>,
   );
+}
+
+function showFailedReport(text: string) {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const reports = createCloudBugReportSendManager({
+    prepare: () => Promise.reject(new Error('synthetic: not put together')),
+    send: () => expect.unreachable(),
+    subscribeSessionEnd: () => {},
+  });
+  renderWithI18n(<BaseToaster />);
+  const stopToasts = installCloudBugReportSendToasts(reports);
+  onTestFinished(() => {
+    stopToasts();
+    toast.clearAll();
+  });
+  act(() => {
+    reports.start({
+      note: text,
+      consent: initialBugReportSelection(),
+      screenshot: null,
+      images: [],
+      recording: null,
+      email: null,
+      document: null,
+      detailedDiagnostics: null,
+    });
+  });
+  const failure = page.getByRole('dialog', { name: "Couldn't put the report together" });
+  const reopen = failure.getByRole('button', { name: 'Open the report again' });
+  return { reports, failure, reopen };
 }
 
 describe('the Cloud web app answers bug reports itself', () => {
@@ -132,6 +170,62 @@ describe('the Cloud web app answers bug reports itself', () => {
       (within(dialog).getByRole('textbox', { name: /what happened/i }) as HTMLTextAreaElement)
         .value,
     ).toBe('Synthetic description to send again');
+  });
+
+  test('a failed report reopened over another open report keeps its notice and its text until it can open', async () => {
+    renderCloudApp();
+    const note = page.getByRole('textbox', { name: /what happened/i });
+    act(() => {
+      window.dispatchEvent(new Event(CLOUD_REPORT_OPEN_EVENT));
+    });
+    await note.fill('The second report');
+    const { reports, failure, reopen } = showFailedReport('The first report');
+
+    await reopen.click();
+
+    expect(reports.getSnapshot()).toMatchObject([
+      { status: 'unassembled', note: 'The first report' },
+    ]);
+    await expect.element(failure).toBeVisible();
+    await expect.element(note).toHaveValue('The second report');
+
+    await page
+      .getByRole('dialog', { name: 'Report a bug' })
+      .getByRole('button', { name: 'Cancel' })
+      .click();
+    await expect.element(note).not.toBeInTheDocument();
+    await reopen.click();
+
+    await expect.element(note).toHaveValue('The first report');
+    await expect.element(failure).not.toBeInTheDocument();
+    expect(reports.getSnapshot()).toEqual([]);
+  });
+
+  test('a failed report whose form closes before it appears keeps its notice and its text', async () => {
+    switchBrainScope({ brainPath: '/acme/handbook/' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const capture = vi.fn(async () => {
+      act(() => switchBrainScope({ brainPath: null }));
+      return null;
+    });
+    Reflect.set(window, CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY, {
+      snapshot: () => ({ route: '/project', events: [], console: [] }),
+      capture,
+    });
+    renderCloudApp();
+    const { reports, failure, reopen } = showFailedReport('Written once');
+
+    await reopen.click();
+    await vi.waitFor(() => expect(capture).toHaveBeenCalledOnce());
+
+    expect(reports.getSnapshot()).toMatchObject([{ status: 'unassembled', note: 'Written once' }]);
+    await reopen.click();
+
+    await expect
+      .element(page.getByRole('textbox', { name: /what happened/i }))
+      .toHaveValue('Written once');
+    await expect.element(failure).not.toBeInTheDocument();
+    expect(reports.getSnapshot()).toEqual([]);
   });
 
   test('a busy prefill is retired once without replacing the open draft or seeding the next launch', async () => {

@@ -13,9 +13,9 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { bugReportSendManager } from '@/lib/bug-report-send-manager';
 import { bugReportNoteTitle, formatBundleSize, supportMailtoUrl } from '@/lib/bug-report-support';
+import { deleteBugReport } from '@/lib/delete-bug-report';
 import { revealInFileManagerLabel } from '@/lib/platform-labels';
 import { absoluteTime } from '@/lib/time-display';
-import { toast } from '@/lib/toast';
 
 type PendingAction = 'retrying' | 'deleting';
 type HistoryStatus = 'loading' | 'ready' | 'error';
@@ -28,7 +28,7 @@ function settledSends(): Map<string, number> {
   return settled;
 }
 
-function useReportHistory() {
+function useReportHistory(reloadKey = 0) {
   const { t } = useLingui();
   const [status, setStatus] = useState<HistoryStatus>('loading');
   const [reports, setReports] = useState<OkBugReportListRow[]>([]);
@@ -67,7 +67,7 @@ function useReportHistory() {
     });
   }
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: one load and one subscription for the pane's lifetime; `load` only touches refs and setState
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one load and one subscription for each reload key; `load` only touches refs and setState
   useEffect(() => {
     void load();
     let settled = settledSends();
@@ -85,7 +85,7 @@ function useReportHistory() {
       unsubscribe();
       loadToken.current += 1;
     };
-  }, []);
+  }, [reloadKey]);
 
   function retry(row: OkBugReportListRow) {
     if (!row.retryable) return;
@@ -101,13 +101,7 @@ function useReportHistory() {
     const bugReport = window.okDesktop?.bugReport;
     if (!bugReport) return;
     setPending((prev) => ({ ...prev, [row.id]: 'deleting' }));
-    const deleted = await bugReport.delete(row.id).catch((error: unknown) => {
-      console.warn('[bug-report] delete failed:', error);
-      return { ok: false, reason: 'io-error' } as const;
-    });
-    if (!deleted.ok && deleted.reason !== 'not-found') {
-      toast.show({ title: t`Couldn't delete the report. Try again.`, tone: 'error' });
-    }
+    await deleteBugReport(bugReport, row.id);
     await load();
     clearPending([row.id]);
   }
@@ -335,9 +329,9 @@ export function BugReportHistoryList({ onReportABug }: { onReportABug?: () => vo
   return <ReportRows {...history} />;
 }
 
-export function BugReportPreviousReports() {
+export function BugReportPreviousReports({ reloadKey }: { reloadKey?: number }) {
   const [open, setOpen] = useState(false);
-  const history = useReportHistory();
+  const history = useReportHistory(reloadKey);
 
   if (history.status !== 'ready' || history.reports.length === 0) return null;
 

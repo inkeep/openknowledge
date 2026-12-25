@@ -1,6 +1,8 @@
 import type {
   OkBugReportCrashDetectedEvent,
   OkBugReportCreateResult,
+  OkBugReportDeleteResult,
+  OkBugReportListRow,
   OkBugReportScreenshot,
   OkBugReportSendResult,
   ReportBundleSummary,
@@ -93,12 +95,15 @@ interface BridgeLog {
   revealed: string[];
   opened: string[];
   crashDumpAvailabilityCalls: number;
+  deleted: string[];
 }
 
 function installBridge(
   handlers: {
     create?: (request: CreateRequest) => Promise<OkBugReportCreateResult>;
     send?: (request: OkBugReportSendInput) => Promise<OkBugReportSendResult>;
+    delete?: (id: string) => Promise<OkBugReportDeleteResult>;
+    list?: () => OkBugReportListRow[];
     crashDumpAvailability?: () => Promise<{ available: boolean }>;
     platform?: string;
     cliCommandName?: string;
@@ -111,6 +116,7 @@ function installBridge(
     revealed: [],
     opened: [],
     crashDumpAvailabilityCalls: 0,
+    deleted: [],
   };
   const availability = handlers.crashDumpAvailability;
   const bridge = {
@@ -128,6 +134,11 @@ function installBridge(
           ? handlers.send(request)
           : Promise.resolve({ ok: true as const, reference: 'OK-8H3KQD' });
       },
+      delete: (id: string) => {
+        log.deleted.push(id);
+        return handlers.delete ? handlers.delete(id) : Promise.resolve({ ok: true as const });
+      },
+      list: async () => ({ ok: true as const, reports: handlers.list?.() ?? [] }),
       ...(availability
         ? {
             crashDumpAvailability: () => {
@@ -420,6 +431,123 @@ describe('ReportBugDialog', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Reveal in Finder' }));
     expect(log.revealed).toEqual([ZIP_PATH]);
+  });
+
+  test('a create call that never reaches the app sets the draft free with a message', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    installBridge({ create: () => Promise.reject(new Error('synthetic: no handler')) });
+    await renderDialog();
+    await userEvent.type(noteBox(), 'my draft note');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't create the report");
+    expect(screen.getByRole('button', { name: 'Create report' })).toBeEnabled();
+    expect(noteBox().value).toBe('my draft note');
+  });
+
+  test('a report canceled while it is being made is deleted, and the next one is kept', async () => {
+    const creating = Promise.withResolvers<OkBugReportCreateResult>();
+    const made = [creating.promise, Promise.resolve(CREATE_OK)];
+    const log = installBridge({ create: () => made.shift() ?? expect.unreachable() });
+    const { reopen } = await renderDialog();
+    await userEvent.type(noteBox(), 'my draft note');
+    await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+    await vi.waitFor(() => expect(log.createCalls).toHaveLength(1));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    reopen();
+    await createReport();
+    await act(async () => {
+      creating.resolve({
+        ...CREATE_OK,
+        zipPath: '/Users/tester/.openknowledge/bug-reports/canceled-bugreport.zip',
+      });
+    });
+
+    await vi.waitFor(() => expect(log.deleted).toEqual(['canceled-bugreport.zip']));
+    const review = screen.getByRole('dialog', { name: 'Review your report' });
+    expect(within(review).getByText('2026-07-10T00-00-00-bugreport.zip')).toBeVisible();
+    expect(within(review).queryByText('canceled-bugreport.zip')).toBeNull();
+  });
+
+  test('a canceled report that was already listed leaves Previous reports once it is deleted', async () => {
+    const creating = Promise.withResolvers<OkBugReportCreateResult>();
+    let listed: OkBugReportListRow[] = [
+      {
+        id: '2026-07-10T00-00-00-bugreport.zip',
+        createdAt: '2026-07-10T00:00:00.000Z',
+        state: 'generated',
+        bundleLevel: 'standard',
+        zipBytes: 4096,
+        zipDeleted: false,
+        zipExists: true,
+        systemWide: false,
+        projectSlug: 'demo-project',
+        attemptsCount: 0,
+        zipPath: ZIP_PATH,
+        retryable: true,
+        degraded: false,
+      },
+    ];
+    installBridge({
+      create: () => creating.promise,
+      list: () => listed,
+      delete: async () => {
+        listed = [];
+        return { ok: true };
+      },
+    });
+    const { reopen } = await renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    reopen();
+    const previous = page.getByRole('button', { name: /Previous reports/ });
+    await expect.element(previous).toBeVisible();
+
+    await act(async () => {
+      creating.resolve(CREATE_OK);
+    });
+
+    await expect.element(previous).not.toBeInTheDocument();
+  });
+
+  test('a canceled report that cannot be deleted says so', async () => {
+    const creating = Promise.withResolvers<OkBugReportCreateResult>();
+    installBridge({
+      create: () => creating.promise,
+      delete: async () => ({ ok: false, reason: 'io-error' }),
+    });
+    onTestFinished(() => toast.clearAll());
+    renderWithI18n(<BaseToaster />);
+    await renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await act(async () => {
+      creating.resolve(CREATE_OK);
+    });
+
+    await vi.waitFor(() =>
+      expect(shownNotices().map((notice) => notice.title)).toContain(
+        "Couldn't delete the report. Try again.",
+      ),
+    );
+  });
+
+  test('a report still being made when its window view goes away stays in Previous reports', async () => {
+    const creating = Promise.withResolvers<OkBugReportCreateResult>();
+    const log = installBridge({ create: () => creating.promise });
+    await renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+    await vi.waitFor(() => expect(log.createCalls).toHaveLength(1));
+
+    cleanup();
+    await act(async () => {
+      creating.resolve(CREATE_OK);
+    });
+
+    expect(log.deleted).toEqual([]);
   });
 
   test('back from review returns to compose with the note intact', async () => {
@@ -1538,6 +1666,7 @@ describe('ReportBugDialog signed-in account email', () => {
   }
 
   afterEach(() => {
+    contactEmailStore.forget();
     queryClient.clear();
     endPageAccountChange();
     resetPageAccountForTests();
@@ -1614,6 +1743,28 @@ describe('ReportBugDialog signed-in account email', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
     expect(log.sendCalls[0]?.metadata.email).toBeUndefined();
   });
+
+  test.each([
+    { typed: 'typed@example.com', sent: 'typed@example.com' },
+    { typed: null, sent: undefined },
+  ])(
+    'an account email that loads only after Create is not sent (typed address: $typed)',
+    async ({ typed, sent }) => {
+      const log = installBridge({ cloudServer: CLOUD_SERVER });
+      await renderDialog();
+      if (typed !== null) {
+        await userEvent.click(checkbox(SHARE_EMAIL));
+        await userEvent.type(screen.getByRole('textbox', { name: 'Email for followups' }), typed);
+      }
+      await createReport();
+
+      signIn();
+      await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
+
+      expect(log.sendCalls[0]?.metadata.email).toBe(sent);
+      expect(contactEmailStore.getSnapshot().email).toBe(typed);
+    },
+  );
 
   test('signing in while the dialog is open replaces the opt-in with the account email', async () => {
     installBridge({ cloudServer: CLOUD_SERVER });
@@ -1981,6 +2132,53 @@ describe('ReportBugDialog reporter attachments', () => {
 
     expect(event.defaultPrevented).toBe(false);
     expect(screen.queryByText('image.png')).toBeNull();
+  });
+
+  test('an image that can no longer be read is named, and the draft can be created without it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = installBridge();
+    await renderDialog();
+    const kept = pngFile('kept.png');
+    vi.spyOn(kept, 'arrayBuffer').mockResolvedValue(new ArrayBuffer(3));
+    const movedName = `${'moved'.repeat(40)}.png`;
+    const moved = pngFile(movedName);
+    vi.spyOn(moved, 'arrayBuffer').mockRejectedValue(
+      new DOMException('A requested file could not be read', 'NotReadableError'),
+    );
+    await userEvent.upload(fileInput(), [kept, moved]);
+    await userEvent.type(noteBox(), 'Still here');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(movedName);
+    expect(alert.scrollWidth).toBeLessThanOrEqual(alert.clientWidth);
+    expect(log.createCalls).toHaveLength(0);
+    expect(noteBox().value).toBe('Still here');
+    await userEvent.click(screen.getByRole('button', { name: `Remove ${movedName}` }));
+    await createReport();
+    expect(log.createCalls[0]?.attachments).toHaveLength(1);
+  });
+
+  test('an image that turns out unreadable after Cancel says nothing', async () => {
+    const reading = Promise.withResolvers<ArrayBuffer>();
+    const log = installBridge();
+    const { reopen } = await renderDialog();
+    const moved = pngFile('moved.png');
+    const read = vi.spyOn(moved, 'arrayBuffer').mockReturnValue(reading.promise);
+    await userEvent.upload(fileInput(), moved);
+    await userEvent.click(screen.getByRole('button', { name: 'Create report' }));
+    expect(read).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await act(async () => {
+      reading.reject(new DOMException('A requested file could not be read', 'NotReadableError'));
+    });
+    reopen();
+
+    await screen.findByRole('button', { name: 'Create report' });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(log.createCalls).toHaveLength(0);
   });
 
   test('a report with no attachments sends includeAttachments false', async () => {

@@ -57,13 +57,13 @@ export interface BugReportItemDefinition {
 const CLOUD_WIDGET_SCREEN_RECORDING_COPY = {
   label: 'Screen recording',
   description:
-    'Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted.',
+    'Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted.',
 } as const satisfies BugReportItemCopy;
 
 const CLOUD_WEB_SCREEN_RECORDING_COPY = {
   label: 'Screen recording',
   description:
-    'Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted.',
+    'Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted.',
 } as const satisfies BugReportItemCopy;
 
 export const BUG_REPORT_ITEMS = {

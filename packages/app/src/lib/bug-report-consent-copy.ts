@@ -56,12 +56,12 @@ export const BUG_REPORT_ITEM_MESSAGES = {
 
 const CLOUD_WIDGET_SCREEN_RECORDING_MESSAGES = {
   label: msg`Screen recording`,
-  description: msg`Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted.`,
+  description: msg`Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted.`,
 } as const satisfies BugReportItemMessages;
 
 const CLOUD_WEB_SCREEN_RECORDING_MESSAGES = {
   label: msg`Screen recording`,
-  description: msg`Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted.`,
+  description: msg`Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted.`,
 } as const satisfies BugReportItemMessages;
 
 export const BUG_REPORT_HOST_ITEM_MESSAGES = {

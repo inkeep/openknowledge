@@ -5310,6 +5310,9 @@ msgstr "{documentPath} 파일을 읽을 수 없습니다. 다시 시도하세요
 msgid "Couldn't read {fileName}."
 msgstr "{fileName} 읽기 실패."
 
+msgid "Couldn't read {fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it."
+msgstr "{fileName} 파일을 읽을 수 없습니다. 이동, 변경 또는 삭제되었을 수 있습니다. 첨부에서 제거한 후 필요하면 다시 첨부하세요."
+
 msgid "Couldn't read {fileName}. It may have been moved, deleted, or not finished downloading. Try adding it again."
 msgstr "{fileName} 파일을 읽을 수 없습니다. 이동되었거나 삭제되었거나 다운로드가 아직 끝나지 않았을 수 있습니다. 다시 추가해 보세요."
 
@@ -12437,11 +12440,11 @@ msgstr "지금까지의 기록"
 msgid "Recording the screen"
 msgstr "화면 녹화 중"
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. It also measures how smoothly the page runs. Not redacted."
-msgstr "직접 선택한 경우에만 화면을 최대 1분 동안 녹화합니다. 누른 키와 클릭도 기록되지만, 입력한 텍스트는 기록되지 않습니다. 페이지가 얼마나 부드럽게 동작하는지도 측정합니다. 민감 정보가 가려지지 않습니다."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. It also measures how smoothly the page runs. Not redacted."
+msgstr "직접 선택한 경우에만 화면을 최대 1분 동안 녹화합니다. 이 탭에서 누른 키와 클릭도 기록되지만, 입력한 텍스트는 기록되지 않습니다. 페이지가 얼마나 부드럽게 동작하는지도 측정합니다. 민감 정보가 가려지지 않습니다."
 
-msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks, never the text you type. Not redacted."
-msgstr "직접 선택한 경우에만 화면을 최대 1분 동안 녹화합니다. 누른 키와 클릭도 기록되지만, 입력한 텍스트는 기록되지 않습니다. 민감 정보가 가려지지 않습니다."
+msgid "Records your screen for up to a minute, only when you choose to. It also logs your keys and clicks in this tab, never the text you type. Not redacted."
+msgstr "직접 선택한 경우에만 화면을 최대 1분 동안 녹화합니다. 이 탭에서 누른 키와 클릭도 기록되지만, 입력한 텍스트는 기록되지 않습니다. 민감 정보가 가려지지 않습니다."
 
 msgid "Records your screen for up to a minute, only when you choose to. Not redacted."
 msgstr "직접 선택한 경우에만 화면을 최대 1분 동안 녹화합니다. 민감 정보가 가려지지 않습니다."
@@ -13363,8 +13366,8 @@ msgstr "스크린샷과 이미지는 그대로 전송되므로 먼저 확인하�
 msgid "Screenshots, images and recordings are sent as they are, so check them first."
 msgstr "스크린샷, 이미지, 녹화는 그대로 전송되므로 먼저 확인하세요."
 
-msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks (never the text you type) and how smoothly the page runs."
-msgstr "스크린샷, 이미지, 녹화는 그대로 전송되므로 먼저 확인하세요. 녹화 중에는 누른 키와 클릭(입력한 텍스트는 제외), 페이지가 얼마나 부드럽게 동작하는지도 기록됩니다."
+msgid "Screenshots, images and recordings are sent as they are, so check them first. A recording also logs your keys and clicks in this tab (never the text you type) and how smoothly the page runs."
+msgstr "스크린샷, 이미지, 녹화는 그대로 전송되므로 먼저 확인하세요. 녹화 중에는 이 탭에서 누른 키와 클릭(입력한 텍스트는 제외), 페이지가 얼마나 부드럽게 동작하는지도 기록됩니다."
 
 msgid "Scroll to end"
 msgstr "끝으로 스크롤"
@@ -15719,8 +15722,8 @@ msgstr "가장 큰 페이지 및 기타 편집 가능한 파일이 여기에 표
 msgid "The largest uploaded files show up here."
 msgstr "가장 큰 업로드 파일이 여기에 표시됩니다."
 
-msgid "The last half hour of errors, sync events, timings and page edits, and the last 10 minutes of clicks, shortcuts and scrolling."
-msgstr "최근 30분간의 오류, 동기화 이벤트, 소요 시간, 페이지 편집, 그리고 최근 10분간의 클릭, 단축키, 스크롤."
+msgid "The last half hour of errors, sync events, timings, page edits and when this window or another showing the same brain gained or lost focus, and the last 10 minutes of clicks, shortcuts and scrolling."
+msgstr "최근 30분간의 오류, 동기화 이벤트, 소요 시간, 페이지 편집, 이 창이나 같은 브레인을 표시하는 다른 창이 포커스를 얻거나 잃은 시점, 그리고 최근 10분간의 클릭, 단축키, 스크롤."
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "이 브라우저의 최근 30분 동안의 콘솔 메시지와 오류, 동기화 이벤트, 소요 시간, 페이지 사용 방식입니다. 알려진 비밀 정보는 제거되지만 페이지 이름과 기타 텍스트는 남아 있을 수 있습니다. 입력하거나 복사한 텍스트는 포함되지 않습니다."

@@ -112,6 +112,7 @@ import {
   cloudOtherPartBytes,
   cloudRecordingLimits,
   cloudReportMetadataFits,
+  fitDetailedDiagnostics,
   screenshotBytes,
 } from '@/lib/cloud-bug-report';
 import { cloudBugReportSendManager } from '@/lib/cloud-bug-report-send';
@@ -119,6 +120,7 @@ import { CLOUD_LINKS } from '@/lib/cloud-links';
 import { startCloudRecordingInputLog } from '@/lib/cloud-recording-input-log';
 import { startCloudRecordingPerformance } from '@/lib/cloud-recording-performance';
 import { commitContactEmail } from '@/lib/contact-email-store';
+import { deleteBugReport } from '@/lib/delete-bug-report';
 import { useDetailedDiagnosticsProvider } from '@/lib/detailed-diagnostics-provider';
 import {
   formatFileSize,
@@ -146,6 +148,11 @@ export interface ReportBugCrashContext {
   documentPath?: string;
   errorMessage?: string;
   componentStack?: string;
+}
+
+interface ReportContact {
+  accountEmail: string | null;
+  typedEmail: string | null;
 }
 
 interface CreatedReport {
@@ -227,6 +234,7 @@ type Phase =
   | {
       step: 'review';
       report: CreatedReport;
+      contact: ReportContact;
       conversationMissing: boolean;
       crashDumpMissing: boolean;
       localDiagnosticsMissing: boolean;
@@ -242,11 +250,22 @@ function reportIncludesAttachments(report: CreatedReport): boolean {
   return report.summary.files.some(isBugReportAttachmentEntry);
 }
 
+class UnreadableAttachment extends Error {
+  readonly fileName: string;
+  constructor(fileName: string, cause: unknown) {
+    super('An attached image could not be read', { cause });
+    this.fileName = fileName;
+  }
+}
+
 async function toAttachmentInputs(files: readonly File[]) {
   const inputs = [];
   for (const file of files) {
     if (!isImageAttachmentType(file.type)) continue;
-    inputs.push({ contentType: file.type, bytes: new Uint8Array(await file.arrayBuffer()) });
+    const content = await file.arrayBuffer().catch((cause: unknown) => {
+      throw new UnreadableAttachment(file.name, cause);
+    });
+    inputs.push({ contentType: file.type, bytes: new Uint8Array(content) });
   }
   return inputs;
 }
@@ -256,13 +275,12 @@ async function exportedLocalDiagnostics(
 ): Promise<Uint8Array | null> {
   if (recording === null) return null;
   try {
-    const bytes = new Uint8Array(await (await recording.export()).arrayBuffer());
-    if (bytes.byteLength === 0) console.warn('[bug-report] the on-device recording was empty');
-    else if (bytes.byteLength > MAX_BUG_REPORT_LOCAL_DIAGNOSTICS_BYTES)
-      console.warn('[bug-report] the on-device recording is too large to attach', {
-        bytes: bytes.byteLength,
-      });
-    else return bytes;
+    const fitted = await fitDetailedDiagnostics(
+      await recording.export(),
+      MAX_BUG_REPORT_LOCAL_DIAGNOSTICS_BYTES,
+    );
+    if (fitted.status === 'included') return new Uint8Array(await fitted.part.arrayBuffer());
+    console.warn('[bug-report] the on-device recording was not attached:', fitted.status);
   } catch (error) {
     console.warn('[bug-report] the on-device recording could not be read', error);
   }
@@ -376,9 +394,19 @@ function ReportBugDialog({
   const [historyFor, setHistoryFor] = useState<ReportableDocument | null>(null);
   const presented = useRef(false);
   const detailedDiagnostics = useDetailedDiagnosticsProvider();
+  const [emptyRecording, setEmptyRecording] = useState<{
+    recording: LocalDiagnosticRecording;
+    systemWide: boolean;
+  } | null>(null);
+  const desktopRecording =
+    emptyRecording?.recording === detailedDiagnostics && emptyRecording?.systemWide === systemWide
+      ? null
+      : detailedDiagnostics;
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
   const opSeqRef = useRef(0);
+  const creationRef = useRef<{ canceled: boolean } | null>(null);
+  const [canceledDeletions, setCanceledDeletions] = useState(0);
   useLayoutEffect(() => {
     return () => {
       opSeqRef.current++;
@@ -441,6 +469,24 @@ function ReportBugDialog({
     }
   }, [open]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: ticking the box reads the recording again, so that the form describes what the report will carry
+  useEffect(() => {
+    if (!open || !desktop || detailedDiagnostics === null) return;
+    let current = true;
+    detailedDiagnostics.summary().then(
+      ({ entries }) => {
+        if (current)
+          setEmptyRecording(entries === 0 ? { recording: detailedDiagnostics, systemWide } : null);
+      },
+      (error: unknown) => {
+        console.warn('[bug-report] the diagnostics summary failed:', error);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [open, desktop, detailedDiagnostics, systemWide, consent.detailedDiagnostics]);
+
   useEffect(() => {
     if (!open || prefill === undefined) return;
     setNote(prefill);
@@ -457,6 +503,7 @@ function ReportBugDialog({
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
       opSeqRef.current += 1;
+      if (creationRef.current !== null) creationRef.current.canceled = true;
       setPhase(COMPOSE_IDLE);
       screenRecording.discard();
     }
@@ -484,10 +531,9 @@ function ReportBugDialog({
     return true;
   }
 
-  function handleSend(report: CreatedReport) {
-    const typed = contactEmail();
-    if (typed !== null) commitContactEmail(true, typed);
-    const shared = offered.includes('accountEmail') ? accountEmail : typed;
+  function handleSend(report: CreatedReport, contact: ReportContact) {
+    if (contact.typedEmail !== null) commitContactEmail(true, contact.typedEmail);
+    const shared = contact.accountEmail ?? contact.typedEmail;
     bugReportSendManager.startBugReportSend({
       kind: 'created-report',
       report,
@@ -537,6 +583,12 @@ function ReportBugDialog({
     spendDraft();
   }
 
+  function createFailure(error: unknown): string {
+    if (!(error instanceof UnreadableAttachment)) return t`Something went wrong. Please try again.`;
+    const { fileName } = error;
+    return t`Couldn't read ${fileName}. It may have been moved, changed or deleted. Remove it, then attach it again if you need it.`;
+  }
+
   async function handleCreate() {
     const bugReport = window.okDesktop?.bugReport;
     if (!bugReport) {
@@ -549,32 +601,45 @@ function ReportBugDialog({
     }
     if (!emailIsValid()) return;
     const shouldSkipReview = skipReview;
+    const contact = { accountEmail, typedEmail: contactEmail() };
     const seq = ++opSeqRef.current;
+    const creation = { canceled: false };
+    creationRef.current = creation;
     setPhase({ step: 'compose', creating: true, createError: null });
-    const attachmentInputs = await toAttachmentInputs(attachments);
-    const recordingInput = await screenRecording.toInput();
-    const localDiagnosticsRequested = consent.detailedDiagnostics && detailedDiagnostics !== null;
-    const localDiagnostics = localDiagnosticsRequested
-      ? await exportedLocalDiagnostics(detailedDiagnostics)
-      : null;
-    if (opSeqRef.current !== seq) return;
+    const localDiagnosticsShown = consent.detailedDiagnostics && desktopRecording !== null;
     const conversationRequested = agentChat !== undefined && consent.agentConversation;
-    const create = () =>
-      bugReport.create({
-        level: consent.detailedDiagnostics ? 'full' : 'standard',
-        note: composeNote(note, noteContextLines),
-        ...(crashDumpAvailable ? { includeCrashDump: consent.crashDump } : {}),
-        ...(consent.crashDump && crashInvite !== undefined
-          ? { crashEventId: crashInvite.eventId }
-          : {}),
-        ...(screenshot !== null ? { includeScreenshot: consent.screenshot } : {}),
-        ...(attachmentInputs.length > 0 ? { attachments: attachmentInputs } : {}),
-        ...(recordingInput !== null ? { recording: recordingInput } : {}),
-        ...(localDiagnostics !== null ? { localDiagnostics } : {}),
-        ...(conversationRequested ? { agentChatThreadId: agentChat.threadId } : {}),
-      });
-    const result = await (consent.screenshot ? holdDesktopScreenshotThrough(create) : create());
-    if (opSeqRef.current !== seq) return;
+    const assemble = async () => {
+      const attachmentInputs = await toAttachmentInputs(attachments);
+      const recordingInput = await screenRecording.toInput();
+      const localDiagnostics = consent.detailedDiagnostics
+        ? await exportedLocalDiagnostics(detailedDiagnostics)
+        : null;
+      if (opSeqRef.current !== seq) return null;
+      const create = () =>
+        bugReport.create({
+          level: consent.detailedDiagnostics ? 'full' : 'standard',
+          note: composeNote(note, noteContextLines),
+          ...(crashDumpAvailable ? { includeCrashDump: consent.crashDump } : {}),
+          ...(consent.crashDump && crashInvite !== undefined
+            ? { crashEventId: crashInvite.eventId }
+            : {}),
+          ...(screenshot !== null ? { includeScreenshot: consent.screenshot } : {}),
+          ...(attachmentInputs.length > 0 ? { attachments: attachmentInputs } : {}),
+          ...(recordingInput !== null ? { recording: recordingInput } : {}),
+          ...(localDiagnostics !== null ? { localDiagnostics } : {}),
+          ...(conversationRequested ? { agentChatThreadId: agentChat.threadId } : {}),
+        });
+      return consent.screenshot ? holdDesktopScreenshotThrough(create) : create();
+    };
+    const result = await assemble().catch((error: unknown) => {
+      console.warn('[bug-report] the report could not be created:', error);
+      return { ok: false, error: createFailure(error) } as const;
+    });
+    if (result?.ok && creation.canceled)
+      void deleteBugReport(bugReport, zipBasename(result.zipPath)).then(() =>
+        setCanceledDeletions((count) => count + 1),
+      );
+    if (result === null || opSeqRef.current !== seq) return;
     if (result.ok) {
       attachmentIntake.clearProblem();
       const report: CreatedReport = {
@@ -588,19 +653,20 @@ function ReportBugDialog({
         promptingDumpUnavailable ||
         (crashDumpRequested && !result.summary.files.some(isBugReportCrashDumpEntry));
       const localDiagnosticsMissing =
-        localDiagnosticsRequested && !result.summary.files.some(isBugReportLocalDiagnosticsEntry);
+        localDiagnosticsShown && !result.summary.files.some(isBugReportLocalDiagnosticsEntry);
       if (
         shouldSkipReview &&
         !conversationMissing &&
         !crashDumpMissing &&
         !localDiagnosticsMissing
       ) {
-        handleSend(report);
+        handleSend(report, contact);
         return;
       }
       setPhase({
         step: 'review',
         report,
+        contact,
         conversationMissing,
         crashDumpMissing,
         localDiagnosticsMissing,
@@ -637,7 +703,7 @@ function ReportBugDialog({
         id !== 'detailedDiagnostics' ? undefined : desktop ? (
           <DesktopDiagnosticsDetails
             platform={desktopPlatform}
-            recording={detailedDiagnostics !== null}
+            recording={desktopRecording !== null}
           />
         ) : host === 'cloud-web' ? (
           <TextLink href={CLOUD_LINKS.detailedDiagnostics} external>
@@ -749,7 +815,7 @@ function ReportBugDialog({
                       className="mt-0.5 size-4 shrink-0 text-destructive"
                       aria-hidden="true"
                     />
-                    <div>
+                    <div className="wrap-anywhere">
                       <p className="font-medium">
                         {desktop ? (
                           <Trans>Couldn't create the report</Trans>
@@ -822,8 +888,8 @@ function ReportBugDialog({
                       ) : (
                         <Trans>
                           Screenshots, images and recordings are sent as they are, so check them
-                          first. A recording also logs your keys and clicks (never the text you
-                          type) and how smoothly the page runs.
+                          first. A recording also logs your keys and clicks in this tab (never the
+                          text you type) and how smoothly the page runs.
                         </Trans>
                       )}
                       {screenshot !== null && consent.screenshot && pointerMarked && (
@@ -915,7 +981,7 @@ function ReportBugDialog({
                 </div>
               )}
               {desktop && crashInvite === undefined && crashContext === undefined ? (
-                <BugReportPreviousReports />
+                <BugReportPreviousReports reloadKey={canceledDeletions} />
               ) : null}
             </DialogBody>
             <DialogFooter>
@@ -1008,7 +1074,7 @@ function ReportBugDialog({
               <Button variant="ghost" onClick={() => setPhase(COMPOSE_IDLE)}>
                 <Trans>Back</Trans>
               </Button>
-              <Button onClick={() => handleSend(phase.report)}>
+              <Button onClick={() => handleSend(phase.report, phase.contact)}>
                 <Trans>Send report</Trans>
               </Button>
             </DialogFooter>
@@ -1326,8 +1392,9 @@ function DesktopDiagnosticsDetails({
         <>
           <ExplainerEntry term={<Trans>Recorded</Trans>}>
             <Trans>
-              The last half hour of errors, sync events, timings and page edits, and the last 10
-              minutes of clicks, shortcuts and scrolling.
+              The last half hour of errors, sync events, timings, page edits and when this window or
+              another showing the same brain gained or lost focus, and the last 10 minutes of
+              clicks, shortcuts and scrolling.
             </Trans>
           </ExplainerEntry>
           <ExplainerEntry term={<Trans>Never recorded</Trans>}>
