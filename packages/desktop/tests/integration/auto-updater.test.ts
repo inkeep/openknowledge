@@ -283,6 +283,7 @@ function makeRig(
     cancelInstallPreparation?: () => void;
     captureInstallPreparation?: () => () => boolean;
     sweepUpdateSurvivors?: Parameters<typeof startAutoUpdater>[0]['sweepUpdateSurvivors'];
+    hideWindowsForInstaller?: () => void;
     showCheckNowResult?: Parameters<typeof startAutoUpdater>[0]['showCheckNowResult'];
     reclaimStagedUpdateCache?: Parameters<typeof startAutoUpdater>[0]['reclaimStagedUpdateCache'];
     linuxInstallSupport?: Parameters<typeof startAutoUpdater>[0]['linuxInstallSupport'];
@@ -317,6 +318,7 @@ function makeRig(
     cancelInstallPreparation,
     captureInstallPreparation,
     sweepUpdateSurvivors,
+    hideWindowsForInstaller,
     showCheckNowResult,
     reclaimStagedUpdateCache,
     linuxInstallSupport,
@@ -387,6 +389,7 @@ function makeRig(
     cancelInstallPreparation,
     captureInstallPreparation,
     sweepUpdateSurvivors,
+    hideWindowsForInstaller,
     showCheckNowResult,
     reclaimStagedUpdateCache,
     linuxInstallSupport,
@@ -419,7 +422,7 @@ function makeRig(
   return { rig, handle };
 }
 
-function nsisUpdaterWithStagedSetup() {
+function nsisUpdaterWithStagedSetup({ staged: isStaged = true } = {}) {
   const electron = createRequire(
     createRequire(import.meta.url).resolve('electron-updater'),
   ).resolve('electron');
@@ -460,7 +463,7 @@ function nsisUpdaterWithStagedSetup() {
         sha512: '',
         isAdminRightsRequired: false,
       });
-      this.downloadedUpdateHelper = staged;
+      if (isStaged) this.downloadedUpdateHelper = staged;
     }
     override checkForUpdates() {
       return Promise.resolve(null);
@@ -3582,45 +3585,54 @@ describe('relaunch-now dispatch (AC18)', () => {
     expect(rig.ipc.handlers.has('ok:update:dispatch')).toBe(false);
   });
 
-  test('teardown and survivor sweep fire before quitAndInstall in that order', async () => {
+  test('Windows tears down, finishes looking for leftover consoles, hides its windows, then starts Setup', async () => {
     const calls: string[] = [];
-    const updater = new FakeUpdater();
-    updater.quitAndInstall = vi.fn(() => {
-      calls.push('quitAndInstall');
-    });
-    const ipc = makeFakeIpc();
-    const captured: CapturedSend[] = [];
-    let state: AppState = { ...emptyState(), versionPendingInstall: '0.3.2' };
-    startAutoUpdater({
-      updater,
-      personalSettings: startCloudUpdateSettings().settings,
-      ipcMain: ipc,
-      readState: () => state,
-      writeState: (next) => {
-        state = next;
-      },
-      getPrimaryWindow: () => makeFakeWindow(captured),
-      getAppVersion: () => '0.3.1',
-      isPackaged: true,
+    const looked = Promise.withResolvers<undefined>();
+    const { rig } = makeRig({
+      platform: 'win32',
+      versionPendingInstall: '0.3.2',
       prepareForRelaunch: async () => {
-        calls.push('prepareForRelaunch');
+        calls.push('teardown');
       },
       sweepUpdateSurvivors: () => {
-        calls.push('sweepUpdateSurvivors');
+        calls.push('looking');
+        return looked.promise;
       },
-      clock: makeFakeClock(),
-      now: () => new Date(),
-      logger: {
-        info: vi.fn(() => {}),
-        warn: vi.fn(() => {}),
-        error: vi.fn(() => {}),
-        debug: vi.fn(() => {}),
-      },
+      hideWindowsForInstaller: () => calls.push('windows hidden'),
+      updaterSetup: (updater) =>
+        updater.quitAndInstall.mockImplementation(() => {
+          calls.push('Setup started');
+        }),
     });
-    updater.emit('update-downloaded', { version: '0.3.2' });
-    await ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
-    expect(calls).toEqual(['prepareForRelaunch', 'sweepUpdateSurvivors', 'quitAndInstall']);
+    const relaunched = rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    await vi.waitFor(() => expect(calls).toContain('looking'));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(calls).toEqual(['teardown', 'looking']);
+    looked.resolve(undefined);
+    await relaunched;
+    expect(calls).toEqual(['teardown', 'looking', 'windows hidden', 'Setup started']);
   });
+
+  test.each([
+    { platform: 'darwin' as const, isPackaged: true },
+    { platform: 'linux' as const, isPackaged: true },
+    { platform: 'win32' as const, isPackaged: false },
+  ])(
+    'keeps its windows open while the update starts on $platform (packaged: $isPackaged)',
+    async ({ platform, isPackaged }) => {
+      const hideWindowsForInstaller = vi.fn();
+      const { rig } = makeRig({
+        platform,
+        isPackaged,
+        forceDevBypass: true,
+        stagedInSession: '0.3.2',
+        hideWindowsForInstaller,
+      });
+      await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+      expect(rig.updater.quitAndInstall).toHaveBeenCalledOnce();
+      expect(hideWindowsForInstaller).not.toHaveBeenCalled();
+    },
+  );
 
   test('prepareForRelaunch does NOT fire when versionPendingInstall is null', () => {
     const prepareForRelaunch = vi.fn(() => {});
@@ -3706,7 +3718,7 @@ describe('relaunch-now dispatch (AC18)', () => {
   });
 
   test('survivor sweep throw does NOT block quitAndInstall', async () => {
-    const sweepUpdateSurvivors = vi.fn(() => {
+    const sweepUpdateSurvivors = vi.fn(async () => {
       throw new Error('process query failed');
     });
     const { rig } = makeRig({
@@ -3721,7 +3733,7 @@ describe('relaunch-now dispatch (AC18)', () => {
   });
 
   test('incomplete survivor sweep is observable and does NOT block quitAndInstall', async () => {
-    const sweepUpdateSurvivors = vi.fn(() => ({
+    const sweepUpdateSurvivors = vi.fn(async () => ({
       candidateCount: 2,
       terminatedCount: 0,
       failedCount: 0,
@@ -3819,6 +3831,24 @@ describe('async relaunch failure — error event + no-quit watchdog', () => {
     await rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
     expect(launches).toHaveLength(2);
     await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(2));
+  });
+
+  test('Windows reports at once that no Setup file is there to run, though the refresh check is still open', async () => {
+    const { updater } = nsisUpdaterWithStagedSetup({ staged: false });
+    updater.checkForUpdates = () => new Promise(() => {});
+    const { rig } = makeRig({
+      updater,
+      platform: 'win32',
+      versionPendingInstall: '0.3.2',
+    });
+    const relaunched = rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });
+    await vi.waitFor(() => fireTimerFor(rig.clock, RELAUNCH_REFRESH_CHECK_MS));
+    await relaunched;
+    expect(rig.captured.at(-1)).toEqual({
+      channel: 'ok:update:relaunch-failed',
+      payload: { version: '0.3.2', message: expect.stringContaining('No update filepath') },
+    });
+    expect(rig.state.versionPendingInstall).toBe('0.3.2');
   });
 
   test('Windows keeps the host drained when the refresh check fails during a slow quit, and still reports a Setup failure', async () => {
@@ -9690,7 +9720,9 @@ describe('native staging safety', () => {
   });
 });
 
-test('Stay during relaunch teardown invalidates the old install and a fresh request prepares again', async () => {
+const STOPPABLE = ['prepareForRelaunch', 'sweepUpdateSurvivors'] as const;
+
+test.each(STOPPABLE)('Stay during %s voids the install; a retry prepares again', async (step) => {
   const entered = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
   let preparationCount = 0;
@@ -9714,7 +9746,7 @@ test('Stay during relaunch teardown invalidates the old install and a fresh requ
     prepareForInstall: () => gate.prepare(),
     captureInstallPreparation: () => gate.capture(),
     cancelInstallPreparation: () => gate.cancel(),
-    prepareForRelaunch: async () => {
+    [step]: async () => {
       entered.resolve();
       await released.promise;
     },

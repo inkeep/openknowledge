@@ -201,7 +201,10 @@ interface StartAutoUpdaterOpts {
   cancelInstallPreparation?: () => void;
   captureInstallPreparation?: () => () => boolean;
   prepareForRelaunch?: () => void | Promise<void>;
-  sweepUpdateSurvivors?: () => WindowsUpdateSurvivorSweepResult | undefined;
+  sweepUpdateSurvivors?: (
+    stillWanted: () => boolean,
+  ) => Promise<WindowsUpdateSurvivorSweepResult | undefined>;
+  hideWindowsForInstaller?: () => void;
   reclaimStagedUpdateCache?: () => undefined | Promise<unknown>;
   linuxInstallSupport?: {
     hasGraphicalAuth: () => boolean;
@@ -1177,6 +1180,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   };
 
   let install: 'idle' | 'waiting' | 'committed' = 'idle';
+  let startingInstaller = false;
 
   let waitingNotice: OkUpdateWaitingForAgentsInfo | null = null;
 
@@ -1702,7 +1706,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     }
     const fromCheckOrDownload = checkInFlight !== null || downloading;
     const retrying = revertToGithubFeed(err);
-    if (relaunchInFlight && !(platform === 'win32' && fromCheckOrDownload)) {
+    if (relaunchInFlight && (startingInstaller || !(platform === 'win32' && fromCheckOrDownload))) {
       const failedVersion = relaunchInFlight.version;
       const failureClass = platform === 'linux' ? classifyInstallFailure(err.message) : null;
       failRelaunch(
@@ -2059,7 +2063,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     }
     if (opts.sweepUpdateSurvivors) {
       try {
-        const result = opts.sweepUpdateSurvivors();
+        const result = await opts.sweepUpdateSurvivors(() => preparationIsCurrent?.() !== false);
         if (result && (result.scanFailed || result.revalidationFailed || result.failedCount > 0)) {
           logger.warn('update survivor sweep incomplete — proceeding to quitAndInstall anyway', {
             result,
@@ -2120,6 +2124,8 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     }
     if (platform === 'darwin') handedToSquirrel = pending;
     try {
+      if (platform === 'win32' && isPackaged) opts.hideWindowsForInstaller?.();
+      startingInstaller = true;
       updater.quitAndInstall();
     } catch (err) {
       failRelaunch(
@@ -2128,6 +2134,8 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         'relaunch-failed-rearm',
       );
       throw err;
+    } finally {
+      startingInstaller = false;
     }
     return { ok: true, status: 'installing' };
   };

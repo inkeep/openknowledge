@@ -506,6 +506,7 @@ import {
   openHeldChat,
 } from './held-chat-route.ts';
 import { agentConnectionsAvailability, isSupportedInstallShape } from './install-shape.ts';
+import { createInstallerWindows } from './installer-windows.ts';
 import {
   formatInstanceAppName,
   resolveInstanceLabel,
@@ -1108,10 +1109,13 @@ const noteRestartPending = (): void => {
   announcedShutdownCause = 'relaunch';
 };
 
-function sweepConsoleHostsBeforeUpdate(): WindowsUpdateSurvivorSweepResult {
+function sweepConsoleHostsBeforeUpdate(
+  stillWanted?: () => boolean,
+): Promise<WindowsUpdateSurvivorSweepResult> {
   const logger = getLogger('updater');
   return sweepWindowsUpdateSurvivors({
     installTree: process.resourcesPath,
+    stillWanted,
     logger: {
       info: (event) => logger.info(event, 'Windows update console-host sweep complete'),
       warn: (event) => logger.warn(event, 'Windows update console-host sweep warning'),
@@ -1411,6 +1415,8 @@ const reducedTransparencyDeps: ReducedTransparencyDeps = {
 let autoUpdaterHandle: StartAutoUpdaterHandle | null = null;
 let nativeUpdateQuitPending = false;
 let quitHandoffInFlight = false;
+let updateInstallSweep: Promise<unknown> | null = null;
+const installerWindows = createInstallerWindows(() => BrowserWindow.getAllWindows());
 const nativeUpdateRisk = createNativeUpdateRisk(process.platform);
 let quitWarningOpen = false;
 const updatePreparation = createUpdatePreparation({
@@ -1457,7 +1463,10 @@ const updatePreparation = createUpdatePreparation({
       quitHandoffInFlight = false;
     }
   },
-  restore: () => cloudBackgroundHost?.resumeAfterUpdate(),
+  restore: () => {
+    installerWindows.show();
+    cloudBackgroundHost?.resumeAfterUpdate();
+  },
   releaseInstallSnapshot: () => {
     if (!sessionEnding) shutdownLatches.release('update-install-cancelled');
   },
@@ -4241,6 +4250,7 @@ async function registerIpcHandlers() {
     holdsUnload: (win) => pageHoldsUnload(win.webContents),
     signal: (win, blocked) => {
       if (win.webContents.isDestroyed()) return;
+      installerWindows.show();
       sendToRenderer(win.webContents, 'ok:cloud:close-blocked', blocked);
     },
     bringForward: bringBrowserWindowToFront,
@@ -6857,7 +6867,12 @@ function bootPrimaryInstance(): void {
             await wm?.stopAllOwnedServers();
             flushDesktopLogger();
           },
-          sweepUpdateSurvivors: sweepConsoleHostsBeforeUpdate,
+          sweepUpdateSurvivors: (stillWanted) => {
+            const sweep = sweepConsoleHostsBeforeUpdate(stillWanted);
+            updateInstallSweep = sweep;
+            return sweep;
+          },
+          hideWindowsForInstaller: installerWindows.hide,
           showCheckNowResult: (result) =>
             showCheckNowResultDialog(result, {
               host: dialog,
@@ -6937,15 +6952,17 @@ function bootPrimaryInstance(): void {
         'before-quit-for-update — update install will relaunch the app',
       );
       shutdownLatches.latch('before-quit-for-update');
-      void (terminalReaper?.killAll('update-install') ?? Promise.resolve()).then(() => {
-        const result = sweepConsoleHostsBeforeUpdate();
-        if (result.scanFailed || result.revalidationFailed || result.failedCount > 0) {
-          getLogger('updater').warn(
-            { result },
-            'Silent update console-host sweep incomplete — continuing shutdown',
-          );
-        }
-      });
+      updateInstallSweep = (terminalReaper?.killAll('update-install') ?? Promise.resolve()).then(
+        async () => {
+          const result = await sweepConsoleHostsBeforeUpdate();
+          if (result.scanFailed || result.revalidationFailed || result.failedCount > 0) {
+            getLogger('updater').warn(
+              { result },
+              'Silent update console-host sweep incomplete — continuing shutdown',
+            );
+          }
+        },
+      );
       wm?.signalStopAllOwnedServers();
       flushDesktopLogger();
     });
@@ -6966,6 +6983,7 @@ function bootPrimaryInstance(): void {
         cloudFolderBindings?.stopAll() ?? Promise.resolve(),
         cloudFrontDoor?.close() ?? Promise.resolve(),
         chatAttachmentSources?.dispose() ?? Promise.resolve(),
+        updateInstallSweep ?? Promise.resolve(),
       ]);
       for (const [index, result] of results.entries())
         if (result.status === 'rejected')
@@ -6981,6 +6999,7 @@ function bootPrimaryInstance(): void {
                 'cloud-folders',
                 'cloud-front-door',
                 'chat-attachment-readers',
+                'windows-update-survivor-sweep',
               ][index],
             },
             'quit drain failed',

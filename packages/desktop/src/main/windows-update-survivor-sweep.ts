@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { win32 } from 'node:path';
 import { windowsPowerShellPath } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 
@@ -22,8 +22,11 @@ interface WindowsUpdateSurvivorSweepOptions {
   installTree: string;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
-  listProcesses?: () => readonly WindowsConsoleProcess[];
-  revalidateProcesses?: (processIds: readonly number[]) => readonly WindowsConsoleProcess[];
+  listProcesses?: () => Promise<readonly WindowsConsoleProcess[]>;
+  revalidateProcesses?: (
+    processIds: readonly number[],
+  ) => Promise<readonly WindowsConsoleProcess[]>;
+  stillWanted?: () => boolean;
   terminateProcess?: (pid: number) => void;
   logger?: {
     info: (event: Record<string, unknown>) => void;
@@ -80,32 +83,35 @@ function parseProcessList(raw: string): WindowsConsoleProcess[] {
   return processes;
 }
 
-function listWindowsConsoleProcesses(
+async function listWindowsConsoleProcesses(
   env: NodeJS.ProcessEnv,
   processIds?: readonly number[],
-): WindowsConsoleProcess[] {
+): Promise<WindowsConsoleProcess[]> {
   const powershell = windowsPowerShellPath(env);
-  const output = execFileSync(
-    powershell,
-    [
-      '-NoLogo',
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      processQuery(
-        processIds === undefined
-          ? "Name = 'OpenConsole.exe' OR Name = 'conhost.exe'"
-          : processIds.map((processId) => `ProcessId = ${processId}`).join(' OR '),
-      ),
-    ],
-    {
-      encoding: 'utf8',
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      maxBuffer: 1024 * 1024,
-      timeout: PROCESS_QUERY_TIMEOUT_MS,
-    },
-  );
+  const output = await new Promise<string>((resolve, reject) => {
+    const child = execFile(
+      powershell,
+      [
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        processQuery(
+          processIds === undefined
+            ? "Name = 'OpenConsole.exe' OR Name = 'conhost.exe'"
+            : processIds.map((processId) => `ProcessId = ${processId}`).join(' OR '),
+        ),
+      ],
+      {
+        encoding: 'utf8',
+        windowsHide: true,
+        maxBuffer: 1024 * 1024,
+        timeout: PROCESS_QUERY_TIMEOUT_MS,
+      },
+      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+    );
+    child.stdin?.end();
+  });
   return parseProcessList(output);
 }
 
@@ -139,13 +145,14 @@ function belongsToInstallTree(process: WindowsConsoleProcess, installTree: strin
 }
 
 function errorCode(error: unknown): string {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === 'string' ? code : 'unknown';
+  const failure = error as { code?: unknown; killed?: unknown } | null;
+  if (typeof failure?.code === 'string') return failure.code;
+  return failure?.killed === true ? 'ETIMEDOUT' : 'unknown';
 }
 
-export function sweepWindowsUpdateSurvivors(
+export async function sweepWindowsUpdateSurvivors(
   options: WindowsUpdateSurvivorSweepOptions,
-): WindowsUpdateSurvivorSweepResult {
+): Promise<WindowsUpdateSurvivorSweepResult> {
   const platform = options.platform ?? process.platform;
   if (platform !== 'win32') return EMPTY_RESULT;
   if (!win32.isAbsolute(options.installTree)) {
@@ -158,7 +165,7 @@ export function sweepWindowsUpdateSurvivors(
 
   let listed: readonly WindowsConsoleProcess[];
   try {
-    listed = (
+    listed = await (
       options.listProcesses ?? (() => listWindowsConsoleProcesses(options.env ?? process.env))
     )();
   } catch (error) {
@@ -181,16 +188,16 @@ export function sweepWindowsUpdateSurvivors(
   const terminateProcess = options.terminateProcess ?? ((pid: number) => process.kill(pid));
   const revalidateProcesses =
     options.revalidateProcesses ??
-    ((processIds: readonly number[]) =>
+    (async (processIds: readonly number[]) =>
       options.listProcesses
-        ? options.listProcesses().filter((entry) => processIds.includes(entry.processId))
+        ? (await options.listProcesses()).filter((entry) => processIds.includes(entry.processId))
         : listWindowsConsoleProcesses(options.env ?? process.env, processIds));
 
   const revalidated = new Map<number, WindowsConsoleProcess>();
   let revalidationFailed = false;
   if (candidates.size > 0) {
     try {
-      for (const entry of revalidateProcesses([...candidates.keys()])) {
+      for (const entry of await revalidateProcesses([...candidates.keys()])) {
         revalidated.set(entry.processId, entry);
       }
     } catch (error) {
@@ -204,7 +211,7 @@ export function sweepWindowsUpdateSurvivors(
 
   let terminatedCount = 0;
   let failedCount = 0;
-  if (!revalidationFailed) {
+  if (!revalidationFailed && options.stillWanted?.() !== false) {
     for (const candidate of candidates.values()) {
       const latest = revalidated.get(candidate.processId) ?? null;
       if (

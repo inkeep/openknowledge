@@ -67,6 +67,7 @@ export function createUpdatePreparation(deps: UpdatePreparationDeps) {
       deps.restore();
     },
     beforeQuit(event: QuitEventLike): boolean {
+      if (ready) epoch += 1;
       if (!deps.selected() || ready) return false;
       event.preventDefault();
       if (quitPending) return true;

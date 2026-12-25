@@ -5,13 +5,13 @@ const INSTALL_TREE = 'C:\\Program Files\\Open Knowledge\\resources';
 const CREATED = '2026-08-25T12:00:00.0000000Z';
 
 describe('sweepWindowsUpdateSurvivors', () => {
-  test('terminates only console hosts owned by the install tree and logs the sweep', () => {
+  test('terminates only console hosts owned by the install tree and logs the sweep', async () => {
     const terminated: number[] = [];
     const info: Record<string, unknown>[] = [];
-    const result = sweepWindowsUpdateSurvivors({
+    const result = await sweepWindowsUpdateSurvivors({
       platform: 'win32',
       installTree: INSTALL_TREE,
-      listProcesses: () => [
+      listProcesses: async () => [
         {
           processId: 101,
           name: 'OpenConsole.exe',
@@ -77,13 +77,13 @@ describe('sweepWindowsUpdateSurvivors', () => {
     });
   });
 
-  test('logs a no-survivors sweep without attempting termination', () => {
+  test('logs a no-survivors sweep without attempting termination', async () => {
     const terminated: number[] = [];
     const info: Record<string, unknown>[] = [];
-    const result = sweepWindowsUpdateSurvivors({
+    const result = await sweepWindowsUpdateSurvivors({
       platform: 'win32',
       installTree: INSTALL_TREE,
-      listProcesses: () => [],
+      listProcesses: async () => [],
       terminateProcess: (pid) => terminated.push(pid),
       logger: { info: (event) => info.push(event), warn: () => {} },
     });
@@ -106,13 +106,13 @@ describe('sweepWindowsUpdateSurvivors', () => {
     });
   });
 
-  test('continues after one termination failure and reports the bounded diagnostic', () => {
+  test('continues after one termination failure and reports the bounded diagnostic', async () => {
     const warnings: Record<string, unknown>[] = [];
     const terminated: number[] = [];
-    const result = sweepWindowsUpdateSurvivors({
+    const result = await sweepWindowsUpdateSurvivors({
       platform: 'win32',
       installTree: INSTALL_TREE,
-      listProcesses: () => [
+      listProcesses: async () => [
         {
           processId: 101,
           name: 'OpenConsole.exe',
@@ -158,7 +158,7 @@ describe('sweepWindowsUpdateSurvivors', () => {
     });
   });
 
-  test('does not terminate a reused PID whose creation identity changed', () => {
+  test('does not terminate a reused PID whose creation identity changed', async () => {
     const terminated: number[] = [];
     const warnings: Record<string, unknown>[] = [];
     const candidate = {
@@ -168,11 +168,11 @@ describe('sweepWindowsUpdateSurvivors', () => {
       commandLine: null,
       creationDate: CREATED,
     };
-    const result = sweepWindowsUpdateSurvivors({
+    const result = await sweepWindowsUpdateSurvivors({
       platform: 'win32',
       installTree: INSTALL_TREE,
-      listProcesses: () => [candidate],
-      revalidateProcesses: () => [
+      listProcesses: async () => [candidate],
+      revalidateProcesses: async () => [
         {
           ...candidate,
           executablePath: 'C:\\Windows\\System32\\notepad.exe',
@@ -197,8 +197,8 @@ describe('sweepWindowsUpdateSurvivors', () => {
     });
   });
 
-  test('revalidates every candidate with one query however many hosts leaked', () => {
-    const sweepLeakedHosts = (survivorCount: number) => {
+  test('revalidates every candidate with one query however many hosts leaked', async () => {
+    const sweepLeakedHosts = async (survivorCount: number) => {
       const survivors = Array.from({ length: survivorCount }, (_unused, index) => ({
         processId: 101 + index,
         name: 'OpenConsole.exe',
@@ -208,10 +208,10 @@ describe('sweepWindowsUpdateSurvivors', () => {
       }));
       const terminated: number[] = [];
       let queries = 0;
-      const result = sweepWindowsUpdateSurvivors({
+      const result = await sweepWindowsUpdateSurvivors({
         platform: 'win32',
         installTree: INSTALL_TREE,
-        listProcesses: () => {
+        listProcesses: async () => {
           queries += 1;
           return survivors;
         },
@@ -220,8 +220,8 @@ describe('sweepWindowsUpdateSurvivors', () => {
       return { queries, terminated, result };
     };
 
-    const oneSurvivor = sweepLeakedHosts(1);
-    const manySurvivors = sweepLeakedHosts(12);
+    const oneSurvivor = await sweepLeakedHosts(1);
+    const manySurvivors = await sweepLeakedHosts(12);
 
     expect(oneSurvivor.terminated).toHaveLength(1);
     expect(manySurvivors.terminated).toHaveLength(12);
@@ -236,7 +236,7 @@ describe('sweepWindowsUpdateSurvivors', () => {
     expect(manySurvivors.queries).toBe(oneSurvivor.queries);
   });
 
-  test('terminates only the candidates the batched revalidation still confirms', () => {
+  test('terminates only the candidates the batched revalidation still confirms', async () => {
     const alive = {
       processId: 101,
       name: 'OpenConsole.exe',
@@ -250,11 +250,11 @@ describe('sweepWindowsUpdateSurvivors', () => {
     const warnings: Record<string, unknown>[] = [];
     let requested: readonly number[] = [];
 
-    const result = sweepWindowsUpdateSurvivors({
+    const result = await sweepWindowsUpdateSurvivors({
       platform: 'win32',
       installTree: INSTALL_TREE,
-      listProcesses: () => [alive, exited, recycled],
-      revalidateProcesses: (processIds) => {
+      listProcesses: async () => [alive, exited, recycled],
+      revalidateProcesses: async (processIds) => {
         requested = processIds;
         return [alive, { ...recycled, creationDate: '2026-08-25T12:00:02.0000000Z' }];
       },
@@ -276,7 +276,7 @@ describe('sweepWindowsUpdateSurvivors', () => {
     ).toHaveLength(2);
   });
 
-  test('terminates nothing and reports the sweep incomplete when revalidation fails', () => {
+  test('terminates nothing and reports the sweep incomplete when revalidation fails', async () => {
     const survivor = {
       processId: 101,
       name: 'OpenConsole.exe',
@@ -287,11 +287,11 @@ describe('sweepWindowsUpdateSurvivors', () => {
     const terminated: number[] = [];
     const warnings: Record<string, unknown>[] = [];
 
-    const result = sweepWindowsUpdateSurvivors({
+    const result = await sweepWindowsUpdateSurvivors({
       platform: 'win32',
       installTree: INSTALL_TREE,
-      listProcesses: () => [survivor, { ...survivor, processId: 102 }],
-      revalidateProcesses: () => {
+      listProcesses: async () => [survivor, { ...survivor, processId: 102 }],
+      revalidateProcesses: async () => {
         throw Object.assign(new Error('powershell timed out'), { code: 'ETIMEDOUT' });
       },
       terminateProcess: (pid) => terminated.push(pid),
@@ -320,13 +320,40 @@ describe('sweepWindowsUpdateSurvivors', () => {
     });
   });
 
-  test('is a strict no-op on macOS and Linux', () => {
+  test('ends no console once the update is called off while it looks', async () => {
+    const console = {
+      processId: 101,
+      name: 'OpenConsole.exe',
+      executablePath: `${INSTALL_TREE}\\node-pty\\OpenConsole.exe`,
+      commandLine: null,
+      creationDate: CREATED,
+    };
+    const terminated: number[] = [];
+    let wanted = true;
+
+    const result = await sweepWindowsUpdateSurvivors({
+      platform: 'win32',
+      installTree: INSTALL_TREE,
+      listProcesses: async () => [console],
+      revalidateProcesses: async () => {
+        wanted = false;
+        return [console];
+      },
+      stillWanted: () => wanted,
+      terminateProcess: (pid) => terminated.push(pid),
+    });
+
+    expect(terminated).toEqual([]);
+    expect(result).toMatchObject({ candidateCount: 1, terminatedCount: 0 });
+  });
+
+  test('is a strict no-op on macOS and Linux', async () => {
     for (const platform of ['darwin', 'linux'] as const) {
       let listed = false;
-      const result = sweepWindowsUpdateSurvivors({
+      const result = await sweepWindowsUpdateSurvivors({
         platform,
         installTree: INSTALL_TREE,
-        listProcesses: () => {
+        listProcesses: async () => {
           listed = true;
           return [];
         },
