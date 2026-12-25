@@ -453,6 +453,9 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
       case 'forget-recent':
         if (visibleBrain(request.brain)) recents.forget(request.brain);
         return { kind: 'forget-recent', result: null };
+      case 'name-recents':
+        recents.name(request.brains);
+        return { kind: 'name-recents', result: null };
       case 'land':
         if (allowTarget(request.target)) core.land(request.target);
         return { kind: 'land', result: null };

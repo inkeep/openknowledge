@@ -19,6 +19,7 @@ import type {
   LoneFileLinkOutcome,
   LoneFileLinkRequest,
   LoneFileSession,
+  NameRecentsRequest,
   OkDesktopBridge,
   OkDesktopWindowKind,
   OkOnboardingToastPayload,
@@ -128,6 +129,7 @@ interface RecordedRequests {
   refusedAfterSettled: number[];
   recentBrains: number;
   forgetRecent: ForgetRecentRequest[];
+  nameRecents: NameRecentsRequest[];
   land: WindowTarget[];
   signIn: SignInRequest[];
   stopWaitingForSignIn: SignInRequest[];
@@ -265,6 +267,7 @@ export function installDesktopBridgeStandIn(
     refusedAfterSettled: [],
     recentBrains: 0,
     forgetRecent: [],
+    nameRecents: [],
     land: [],
     signIn: [],
     stopWaitingForSignIn: [],
@@ -408,6 +411,9 @@ export function installDesktopBridgeStandIn(
       },
       forgetRecent: async (request) => {
         requests.forgetRecent.push(request);
+      },
+      nameRecents: async (request) => {
+        requests.nameRecents.push(request);
       },
       land: async (target) => {
         requests.land.push(target);

@@ -7,7 +7,6 @@ import {
   INBOX_NOTIFICATION_EVENT_NAMES,
   type InboxNotificationEventName,
   type NotificationSubject,
-  notificationInboxPath,
   notificationInterrupts,
   workspacePathById,
   workspaceSettingsPathById,
@@ -140,24 +139,24 @@ export function createHostedNotificationPoll(
     fresh: FreshNotification,
     accountId: string,
   ): DesktopNotificationTarget => {
-    const inbox: DesktopNotificationTarget = {
+    const workspace: DesktopNotificationTarget = {
       kind: 'browser',
-      url: new URL(notificationInboxPath(), origin).href,
+      url: new URL(workspacePathById(fresh.item.workspaceId), origin).href,
     };
     const { subject } = fresh;
     switch (subject.kind) {
       case 'comment_thread':
         return fresh.projectUrl === null
-          ? inbox
+          ? workspace
           : { kind: 'project', projectKey: fresh.projectUrl, open: { thread: subject.id } };
       case 'project':
       case 'brain':
         return fresh.projectUrl === null
-          ? inbox
+          ? workspace
           : { kind: 'project', projectKey: fresh.projectUrl, open: null };
       case 'document': {
         const brain = fresh.projectUrl === null ? null : cloudBrainOfUrl(fresh.projectUrl);
-        if (brain === null) return inbox;
+        if (brain === null) return workspace;
         return {
           kind: 'landing',
           target: {
@@ -170,10 +169,7 @@ export function createHostedNotificationPoll(
         };
       }
       case 'workspace':
-        return {
-          kind: 'browser',
-          url: new URL(workspacePathById(fresh.item.workspaceId), origin).href,
-        };
+        return workspace;
       case 'invitation':
       case 'member':
         return {
@@ -251,10 +247,15 @@ export function createHostedNotificationPoll(
     }
     if (latestBySubject.size === 0) return;
     if (read.overflowed || latestBySubject.size > HOSTED_NOTIFICATION_BANNERS_PER_POLL) {
+      const [workspaceId, ...others] = new Set(
+        [...latestBySubject.values()].map(({ item }) => item.workspaceId),
+      );
+      const path =
+        workspaceId === undefined || others.length > 0 ? '/' : workspacePathById(workspaceId);
       deps.notifications.show({
         subject: HOSTED_NOTIFICATION_SUMMARY_SUBJECT,
         content: { kind: 'hosted-summary', count },
-        target: { kind: 'browser', url: new URL(notificationInboxPath(), origin).href },
+        target: { kind: 'browser', url: new URL(path, origin).href },
       });
       return;
     }

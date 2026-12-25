@@ -99,9 +99,9 @@ export const SYNCED_LOCATION_ANSWER_WAIT_MS = 2_000;
 
 export const SYNCED_AGENT_CONNECT_WAIT_MS = 10_000;
 
-const ANSWER_WAIT_EXPIRED = Symbol('answer-wait-expired');
+export const ANSWER_WAIT_EXPIRED = Symbol('answer-wait-expired');
 
-function withinAnswerWait<T>(query: Promise<T>): Promise<T | typeof ANSWER_WAIT_EXPIRED> {
+export function withinAnswerWait<T>(query: Promise<T>): Promise<T | typeof ANSWER_WAIT_EXPIRED> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expiry = new Promise<typeof ANSWER_WAIT_EXPIRED>((resolve) => {
     timer = setTimeout(() => resolve(ANSWER_WAIT_EXPIRED), SYNCED_LOCATION_ANSWER_WAIT_MS);

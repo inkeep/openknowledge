@@ -3,6 +3,7 @@ import type { WindowReport } from '@inkeep/openknowledge-core/shell-bridge';
 import { waitFor } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
+import { recordBrainOpened } from '@/lib/data/opened-brains';
 import { queryClient } from '@/lib/data/query-client';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
@@ -23,6 +24,15 @@ const WIKI = {
   alias: 'wiki',
   audience: 'team' as const,
   lastOpenedAt: '2026-11-17T10:00:00.000Z',
+};
+
+const GLOBEX = { workspaceId: 'ws_globex', name: 'Globex', alias: 'globex' };
+const HANDBOOK_ID = '5c1d7e2a-8b3f-4c6d-9e0f-7a8b9c0d1e2f';
+const HANDBOOK = {
+  brainId: HANDBOOK_ID,
+  workspaceId: GLOBEX.workspaceId,
+  name: 'Handbook',
+  alias: 'handbook',
 };
 
 const ROADMAP_ID = '9b2f6c1e-5d4a-4e3b-8c7d-1a2b3c4d5e6f';
@@ -51,7 +61,7 @@ function openDesktopWindowAt(path: string, prepare?: (fake: SettingsApiFake) => 
   });
   const shell = renderCloudWebAt(
     path,
-    { workspaces: [ACME], brains: [WIKI, ROADMAP] },
+    { workspaces: [ACME, GLOBEX], brains: [WIKI, ROADMAP, HANDBOOK] },
     serverAnswer,
     prepare,
     { windowKind: 'main' },
@@ -181,6 +191,56 @@ test.each([
     ).toEqual([]);
   },
 );
+
+test('a desktop window on one Cloud brain passes on the new name of a brain in another workspace', async () => {
+  const { bridge, fake, shownAt } = openDesktopWindowAt('/acme/wiki/');
+  await shownAt('/acme/wiki/');
+  const handbookNames = () =>
+    bridge.requests.nameRecents.flatMap(({ brains }) =>
+      brains.filter(({ brain }) => brain.brainId === HANDBOOK_ID),
+    );
+  const handbook = {
+    host: 'cloud',
+    server: configuredClients().cloudServer,
+    brainId: issued(parseCloudBrainId(HANDBOOK_ID)),
+  } as const;
+  await waitFor(() =>
+    expect(handbookNames().at(-1)).toEqual({ brain: handbook, name: 'Handbook' }),
+  );
+
+  const state = fake.brains.get(HANDBOOK_ID);
+  if (state === undefined) throw new Error('the fixture brain was not seeded');
+  state.brain = { ...state.brain, name: 'Team handbook' };
+  await queryClient.refetchQueries();
+
+  await waitFor(() =>
+    expect(handbookNames().at(-1)).toEqual({ brain: handbook, name: 'Team handbook' }),
+  );
+});
+
+test('a desktop window passes a name on once, not again when the list changes in another way after the window saw a newer name', async () => {
+  const { bridge, fake, shownAt, brainShown } = openDesktopWindowAt('/acme/wiki/');
+  await shownAt('/acme/wiki/');
+  const wikiNames = () =>
+    bridge.requests.nameRecents.flatMap(({ brains }) =>
+      brains.filter(({ brain }) => brain.brainId === WIKI_ID).map(({ name }) => name),
+    );
+  await waitFor(() => expect(wikiNames()).toEqual(['Wiki']));
+  const state = fake.brains.get(WIKI_ID);
+  if (state === undefined) throw new Error('the fixture brain was not seeded');
+  state.brain = { ...state.brain, name: 'Team wiki' };
+
+  const { view } = brainShown(WIKI_ID, 'Wiki', 'wiki');
+  if (view.kind !== 'brain') throw new Error('the window does not show a brain');
+  recordBrainOpened(view.brain);
+  await waitFor(() =>
+    expect(bridge.requests.reports.at(-1)?.view).toMatchObject({ name: 'Team wiki' }),
+  );
+  expect(wikiNames()).toEqual(['Wiki']);
+
+  await queryClient.refetchQueries();
+  await waitFor(() => expect(wikiNames()).toEqual(['Wiki', 'Team wiki']));
+});
 
 test('a desktop window on a Cloud brain that is still setting up reports that brain', async () => {
   const { bridge, shownAt, brainShown } = openDesktopWindowAt('/acme/roadmap/');

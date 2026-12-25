@@ -5,11 +5,12 @@ import {
   type CloudSignOutPendingChoice,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { UploadEndMode } from '@inkeep/openknowledge-daemon';
-import { stagingAccountOf } from '@inkeep/openknowledge-daemon/bindings';
+import { type AssetRootKind, stagingAccountOf } from '@inkeep/openknowledge-daemon/bindings';
 import { originOf } from './account-change.ts';
 
 export interface PendingFile {
   readonly relPath: string;
+  readonly root: AssetRootKind;
   readonly account: string | null;
 }
 
@@ -20,8 +21,8 @@ interface SignOutUploadsLogger {
 export interface SignOutUploadsDeps {
   readonly brains: () => readonly string[];
   readonly signedInAccount: (origin: string) => string | null;
-  readonly pendingFiles: (brainUrl: string) => readonly PendingFile[];
-  readonly held: (brainUrl: string, relPath: string) => boolean;
+  readonly pendingFiles: (brainUrl: string) => Promise<readonly PendingFile[]>;
+  readonly held: (brainUrl: string, file: Pick<PendingFile, 'relPath' | 'root'>) => boolean;
   readonly online: (origin: string) => Promise<boolean>;
   readonly endUploads: (brainUrl: string, mode: UploadEndMode) => Promise<void>;
   readonly logger: SignOutUploadsLogger;
@@ -56,13 +57,16 @@ export function createSignOutUploads(deps: SignOutUploadsDeps): SignOutUploads {
     return owner === null || owner === stagingAccountOf(brainUrl, account);
   }
 
-  function departingFiles(origin: string): {
+  async function departingFiles(origin: string): Promise<{
     readonly identified: boolean;
     readonly files: readonly (PendingFile & { readonly projectUrl: string })[];
-  } {
-    const files = brainsOn(origin).flatMap((brainUrl) =>
-      deps.pendingFiles(brainUrl).map((file) => ({ ...file, projectUrl: brainUrl })),
+  }> {
+    const pending = await Promise.all(
+      brainsOn(origin).map(async (brainUrl) =>
+        (await deps.pendingFiles(brainUrl)).map((file) => ({ ...file, projectUrl: brainUrl })),
+      ),
     );
+    const files = pending.flat();
     const account = deps.signedInAccount(origin);
     if (account === null) {
       const owners = new Set(files.flatMap((file) => file.account ?? []));
@@ -82,10 +86,10 @@ export function createSignOutUploads(deps: SignOutUploadsDeps): SignOutUploads {
 
   return {
     async pending(origin) {
-      const { identified, files } = departingFiles(origin);
+      const { identified, files } = await departingFiles(origin);
       const pending = files.length;
       const uploading = files.filter(
-        ({ projectUrl: brainUrl, relPath }) => !deps.held(brainUrl, relPath),
+        ({ projectUrl: brainUrl, ...file }) => !deps.held(brainUrl, file),
       ).length;
       return {
         pending,
@@ -109,15 +113,15 @@ export function createSignOutUploads(deps: SignOutUploadsDeps): SignOutUploads {
           }),
         ),
       );
-      const kept =
-        choice === 'discard' &&
-        account !== null &&
-        departing.some((brainUrl) =>
-          deps
-            .pendingFiles(brainUrl)
-            .some(({ account: owner }) => ownedBy(brainUrl, account, owner)),
-        );
-      return { uploadsKept: kept };
+      if (choice !== 'discard' || account === null) return { uploadsKept: false };
+      const kept = await Promise.all(
+        departing.map(async (brainUrl) =>
+          (await deps.pendingFiles(brainUrl)).some(({ account: owner }) =>
+            ownedBy(brainUrl, account, owner),
+          ),
+        ),
+      );
+      return { uploadsKept: kept.includes(true) };
     },
   };
 }

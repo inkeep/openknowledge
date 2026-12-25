@@ -1,10 +1,3 @@
-export const LAUNCHER_VIEW_PARAM = 'view';
-export const LAUNCHER_INBOX_VIEW = 'inbox';
-
-export function notificationInboxPath(): string {
-  return `/?${new URLSearchParams({ [LAUNCHER_VIEW_PARAM]: LAUNCHER_INBOX_VIEW })}`;
-}
-
 export function workspaceAppBillingPath(workspaceAlias: string): string {
   return `/${encodeURIComponent(workspaceAlias)}/~/settings/billing`;
 }

@@ -74,6 +74,11 @@ export interface WindowTargetDelivery {
 export const ForgetRecentRequestSchema = z.strictObject({ brain: BrainIdentitySchema });
 export type ForgetRecentRequest = z.output<typeof ForgetRecentRequestSchema>;
 
+export const NameRecentsRequestSchema = z.strictObject({
+  brains: z.array(z.strictObject({ brain: BrainIdentitySchema, name })),
+});
+export type NameRecentsRequest = z.output<typeof NameRecentsRequestSchema>;
+
 export const RecentBrainEntrySchema = z.strictObject({
   brain: BrainIdentitySchema,
   name,
@@ -87,6 +92,7 @@ export const LandingRequestSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('open-window'), target: WindowTargetSchema }),
   z.strictObject({ kind: z.literal('recent-brains') }),
   z.strictObject({ kind: z.literal('forget-recent'), ...ForgetRecentRequestSchema.shape }),
+  z.strictObject({ kind: z.literal('name-recents'), ...NameRecentsRequestSchema.shape }),
   z.strictObject({ kind: z.literal('land'), target: WindowTargetSchema }),
 ]);
 export type LandingRequest = z.output<typeof LandingRequestSchema>;
@@ -98,6 +104,7 @@ export const LandingResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('open-window'), result: z.null() }),
   z.object({ kind: z.literal('recent-brains'), result: z.array(RecentBrainEntrySchema) }),
   z.object({ kind: z.literal('forget-recent'), result: z.null() }),
+  z.object({ kind: z.literal('name-recents'), result: z.null() }),
   z.object({ kind: z.literal('land'), result: z.null() }),
 ]);
 export type LandingResult = z.output<typeof LandingResultSchema>;

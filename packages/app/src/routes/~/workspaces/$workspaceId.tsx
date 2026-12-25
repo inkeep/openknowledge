@@ -4,17 +4,11 @@ import { enterWorkspaceById } from '@/cloud-web/doorway';
 import { ShellFrameOutline } from '@/cloud-web/ShellFrame';
 import { WorkspaceArrivalPending } from '@/cloud-web/WorkspaceArrivalPending';
 import { WorkspaceByIdUnavailable } from '@/cloud-web/WorkspaceByIdUnavailable';
-import { readArrivalReason, workspaceArrivalPath } from '@/lib/workspace-arrival';
+import { readArrivalReason } from '@/lib/workspace-arrival';
 
 export const Route = createFileRoute('/~/workspaces/$workspaceId')({
   validateSearch: (search) => ({ arrival: readArrivalReason(search) ?? undefined }),
-  beforeLoad: ({ params, search }) =>
-    enterWorkspaceById(
-      params.workspaceId,
-      search.arrival === undefined
-        ? undefined
-        : workspaceArrivalPath(params.workspaceId, search.arrival),
-    ),
+  beforeLoad: ({ params, search }) => enterWorkspaceById(params.workspaceId, search.arrival),
   pendingMs: 0,
   pendingComponent: ShellFrameOutline,
   errorComponent: DoorwayError,

@@ -113,43 +113,67 @@ describe('createAssetDropRegistry', () => {
     drops.written(written('deduped.png'));
     drops.written(written('uploading.png'));
 
-    drops.observe(BRAIN, { kind: 'upload-settled', relPath: 'settled.png', finalPath: 'x.png' });
-    drops.observe(BRAIN, {
-      kind: 'upload-status',
-      relPath: 'gone.png',
-      status: { kind: 'gone' },
-    });
-    drops.observe(BRAIN, {
-      kind: 'upload-created',
-      relPath: 'deduped.png',
-      reservedPath: 'deduped.png',
-      uploadId: null,
-      deduped: true,
-    });
-    drops.observe(BRAIN, {
-      kind: 'upload-created',
-      relPath: 'uploading.png',
-      reservedPath: 'uploading-1.png',
-      uploadId: 'upload-1',
-      deduped: false,
-    });
-    drops.observe(BRAIN, {
-      kind: 'upload-status',
-      relPath: 'uploading.png',
-      status: { kind: 'held', reason: 'name-refused' },
-    });
+    drops.observe(
+      BRAIN,
+      { kind: 'upload-settled', relPath: 'settled.png', finalPath: 'x.png' },
+      'folder',
+    );
+    drops.observe(
+      BRAIN,
+      {
+        kind: 'upload-status',
+        relPath: 'gone.png',
+        status: { kind: 'gone' },
+      },
+      'folder',
+    );
+    drops.observe(
+      BRAIN,
+      {
+        kind: 'upload-created',
+        relPath: 'deduped.png',
+        reservedPath: 'deduped.png',
+        uploadId: null,
+        deduped: true,
+      },
+      'folder',
+    );
+    drops.observe(
+      BRAIN,
+      {
+        kind: 'upload-created',
+        relPath: 'uploading.png',
+        reservedPath: 'uploading-1.png',
+        uploadId: 'upload-1',
+        deduped: false,
+      },
+      'folder',
+    );
+    drops.observe(
+      BRAIN,
+      {
+        kind: 'upload-status',
+        relPath: 'uploading.png',
+        status: { kind: 'held', reason: 'name-refused' },
+      },
+      'folder',
+    );
 
     expect(Object.keys(stored.cloudAssetDrops[BRAIN] ?? {})).toEqual(['uploading.png']);
   });
 
   test('a kept-both move carries the drop to its sibling name', () => {
     drops.written(written('shot.png'));
-    drops.observe(BRAIN, {
-      kind: 'notice',
-      reason: 'asset-kept-both',
-      doc: 'shot.png',
-      detail: 'shot.png.sync-conflict-20261005-123456-peer',
-    });
+    drops.observe(
+      BRAIN,
+      {
+        kind: 'notice',
+        reason: 'asset-kept-both',
+        doc: 'shot.png',
+        detail: 'shot.png.sync-conflict-20261005-123456-peer',
+      },
+      'folder',
+    );
 
     expect(drops.dropAt(BRAIN, 'shot.png')).toBeNull();
     expect(drops.dropAt(BRAIN, 'shot.png.sync-conflict-20261005-123456-peer')).toEqual({
@@ -165,18 +189,26 @@ describe('createAssetDropRegistry', () => {
     drops.written(written('shot.png'));
     const before = stored;
 
-    drops.observe(BRAIN, {
-      kind: 'notice',
-      reason: 'asset-rename-target-occupied',
-      doc: 'shot.png',
-      detail: 'Shot.png',
-    });
-    drops.observe(BRAIN, {
-      kind: 'notice',
-      reason: 'asset-kept-both',
-      doc: 'finder.png',
-      detail: 'finder.png.sync-conflict-20261005-123456-peer',
-    });
+    drops.observe(
+      BRAIN,
+      {
+        kind: 'notice',
+        reason: 'asset-rename-target-occupied',
+        doc: 'shot.png',
+        detail: 'Shot.png',
+      },
+      'folder',
+    );
+    drops.observe(
+      BRAIN,
+      {
+        kind: 'notice',
+        reason: 'asset-kept-both',
+        doc: 'finder.png',
+        detail: 'finder.png.sync-conflict-20261005-123456-peer',
+      },
+      'folder',
+    );
 
     expect(stored).toBe(before);
   });
@@ -189,7 +221,7 @@ describe('createAssetDropRegistry', () => {
     drops.written(written('a.png', { projectUrl: OTHER_BRAIN }));
     saveEarlierDrop('legacy.png', { sha256: DIGEST, writtenMs: 500 });
 
-    drops.removed(BRAIN, 'a.png', ALICE);
+    drops.removed(BRAIN, 'a.png', 'folder', ALICE);
     expect(Object.keys(stored.cloudAssetDrops[BRAIN] ?? {})).toEqual([
       'b.png',
       'staged.png',
@@ -254,6 +286,49 @@ describe('createAssetDropRegistry', () => {
       ['legacy.png', null],
       ['staged.png', 'aaaa'],
     ]);
+  });
+
+  describe('a drop in the holding folder and one in the synced folder at the same path', () => {
+    const staging = '/Users/me/Library/Application Support/OK/cloud-staging/aaaa/bbbb/files';
+    const roots = [{ kind: 'staging', folder: staging }] as const;
+    const staged = { ...written('brief.pdf'), root: { kind: 'staging', folder: staging } } as const;
+    const synced = written('brief.pdf', { sha256: OTHER_DIGEST });
+
+    test.each([
+      ['last', [staged, synced]],
+      ['first', [synced, staged]],
+    ])(
+      'with the synced one written %s, the one in the holding folder is removable and outlives it',
+      (_when, files) => {
+        for (const file of files) drops.written(file);
+        expect(drops.pendingIn(BRAIN, roots)).toEqual(['brief.pdf']);
+        expect(drops.dropAt(BRAIN, 'brief.pdf')?.sha256).toBe(DIGEST);
+        const settled: DaemonEvent = {
+          kind: 'upload-settled',
+          relPath: 'brief.pdf',
+          finalPath: 'brief.pdf',
+        };
+
+        drops.observe(BRAIN, settled, 'folder');
+        expect(drops.pendingIn(BRAIN, roots)).toEqual(['brief.pdf']);
+
+        drops.observe(BRAIN, settled, 'staging');
+        expect(drops.pendingIn(BRAIN, roots)).toEqual([]);
+      },
+    );
+
+    test('moving the synced one aside leaves the one in the holding folder at its path', () => {
+      drops.written(staged);
+      drops.written(synced);
+      const aside = 'brief.pdf.sync-conflict-20261005-123456-peer';
+      drops.observe(
+        BRAIN,
+        { kind: 'notice', reason: 'asset-kept-both', doc: 'brief.pdf', detail: aside },
+        'folder',
+      );
+      expect(drops.dropAt(BRAIN, 'brief.pdf')?.sha256).toBe(DIGEST);
+      expect(drops.dropAt(BRAIN, aside)?.sha256).toBe(OTHER_DIGEST);
+    });
   });
 
   describe('two accounts with a drop at the same path', () => {
@@ -324,18 +399,18 @@ describe('createAssetDropRegistry', () => {
       'the file of the first that $how late leaves the drop of the second removable',
       ({ event }) => {
         bothDropped();
-        drops.observe(BRAIN, event, ALICE);
+        drops.observe(BRAIN, event, 'folder', ALICE);
         expect(dropOf(ALICE)).toBeNull();
         expect(dropOf(BOB)).toBe(OTHER_DIGEST);
         signedIn = null;
-        drops.observe(BRAIN, event);
+        drops.observe(BRAIN, event, 'folder');
         expect(dropOf(BOB)).toBe(OTHER_DIGEST);
       },
     );
 
     test('removing, unlinking and many later drops of the second leave the drop of the first', () => {
       bothDropped();
-      drops.removed(BRAIN, 'shot.png', BOB);
+      drops.removed(BRAIN, 'shot.png', 'folder', BOB);
       expect(dropOf(BOB)).toBeNull();
       drops.forget(BRAIN, 'folder', BOB);
       signedIn = BOB;
@@ -358,10 +433,10 @@ describe('createAssetDropRegistry', () => {
         });
         expect([dropOf(BOB), dropOf(ALICE)]).toEqual([OTHER_DIGEST, DIGEST]);
 
-        drops.observe(BRAIN, event, BOB);
+        drops.observe(BRAIN, event, 'folder', BOB);
         expect([dropOf(BOB), dropOf(ALICE)]).toEqual([null, DIGEST]);
 
-        drops.observe(BRAIN, event, ALICE);
+        drops.observe(BRAIN, event, 'folder', ALICE);
         expect(dropOf(ALICE)).toBeNull();
       },
     );

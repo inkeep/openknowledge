@@ -3302,11 +3302,11 @@ describe('ok:cloud:dispatch asset-status-seed', () => {
       signedInAccountOn: () => 'acct_one',
       windowShowsUnder: () => true,
     });
-    relay.observe(BRAIN, {
-      kind: 'upload-status',
-      relPath: 'mine.png',
-      status: { kind: 'waiting-for-connection' },
-    });
+    relay.observe(
+      BRAIN,
+      { kind: 'upload-status', relPath: 'mine.png', status: { kind: 'waiting-for-connection' } },
+      'staging',
+    );
     relay.observe(OTHER_BRAIN, {
       kind: 'upload-status',
       relPath: 'theirs.png',
@@ -3326,7 +3326,14 @@ describe('ok:cloud:dispatch asset-status-seed', () => {
 
     await expect(rig.dispatch({ kind: 'asset-status-seed' })).resolves.toEqual({
       kind: 'asset-status-seed',
-      result: [{ kind: 'status', relPath: 'mine.png', status: { kind: 'waiting-for-connection' } }],
+      result: [
+        {
+          kind: 'status',
+          relPath: 'mine.png',
+          root: 'staging',
+          status: { kind: 'waiting-for-connection' },
+        },
+      ],
     });
   });
 
@@ -3387,7 +3394,7 @@ describe('ok:cloud:dispatch asset-status-seed', () => {
           roots: (boundUrl) => (boundUrl === BRAIN ? [{ kind: 'staging', folder: root }] : []),
           showItemInFolder: () => {},
           removeGate: drops.gate,
-          onRemoved: (boundUrl, relPath) => relay.removed(boundUrl, relPath, 'acct_one'),
+          onRemoved: (boundUrl, relPath) => relay.removed(boundUrl, relPath, 'staging', 'acct_one'),
         }),
         relay,
       );

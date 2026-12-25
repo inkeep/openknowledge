@@ -93,6 +93,7 @@ import { createLocalBrainDeletion } from './local-brain-deletion.ts';
 import {
   type BrainSupervisor,
   ChildCrashLoopError,
+  childOfBrain,
   createBrainSupervisor,
   OtherChannelHolderError,
   startWaitOverrides,
@@ -3026,6 +3027,30 @@ describe('brain child supervisor', () => {
     expect(attempts).toBe(4);
   }, 60_000);
 
+  test('the crash pause of one brain neither shows on nor stops another brain put at its folder path', async () => {
+    const brain = await folderBrain('notes');
+    let attempts = 0;
+    const { supervisor: host } = supervisor({
+      spawn: (file, _args, options) => {
+        attempts++;
+        return spawn(file, ['-e', 'process.exit(1)'], options);
+      },
+    });
+    for (let index = 0; index < 3; index++)
+      await expect(host.startFolder(brain)).rejects.toThrow(/could not be started/);
+    const other = randomUUID();
+    const paused = host.status()[0];
+    expect(paused).toMatchObject({ serving: 'crashed', projectId: brain.projectId });
+    expect(childOfBrain(paused, brain.projectId)).toBe(paused);
+    expect(childOfBrain(paused, other)).toBeUndefined();
+
+    expect(
+      await host.startBrain({ target: { ...folderTarget(brain), brainId: other } }),
+    ).toMatchObject({ kind: 'failed', failure: { kind: 'start-timeout' } });
+    expect(attempts).toBe(4);
+    expect(host.status()[0]).toMatchObject({ serving: 'stopped', projectId: other });
+  }, 60_000);
+
   test('a server that keeps stopping because its folder is gone is not counted toward the crash limit and can still be started', async () => {
     const brain = await folderBrain('notes');
     let attempts = 0;
@@ -3923,6 +3948,24 @@ describe('brain child supervisor', () => {
     },
     60_000,
   );
+
+  test('a refusal at the lock folder where another brain failed to start is reported for the brain that was refused', async () => {
+    const brain = await folderBrain('notes');
+    const { supervisor: host } = supervisor({
+      spawn: (file, _args, options) => spawn(file, ['-e', 'process.exit(1)'], options),
+    });
+    await expect(host.startFolder(brain)).rejects.toThrow(/could not be started/);
+    expect(host.status()[0]).toMatchObject({ projectId: brain.projectId });
+    rmSync(brain.lockDir, { recursive: true, force: true });
+    writeFileSync(brain.lockDir, 'not a folder');
+    const other = randomUUID();
+
+    await host.startBrain({ target: { ...folderTarget(brain), brainId: other } });
+
+    expect(host.status()).toMatchObject([
+      { projectId: other, startFailure: { kind: 'project-open-refused' } },
+    ]);
+  }, 60_000);
 
   test('a serving change is reported when it happens, including a child exiting with no request', async () => {
     const brain = await folderBrain('notes');

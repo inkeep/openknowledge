@@ -4,6 +4,7 @@ import { welcomeHref } from '@/components/welcome/welcome';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 import { hasAccountSessionEnded } from '@/lib/brain-session-ended';
 import { clients } from '@/lib/data/clients/installed-clients';
+import { type ArrivalReason, workspaceArrivalPath } from '@/lib/workspace-arrival';
 import type { BillingCheckoutStart } from '@/settings/sections/billing-view';
 import { ACCOUNT_WORKSPACES_PATH } from './account-return';
 import { askThisComputerWhoIsSignedIn } from './desktop-window/this-computer-account';
@@ -72,23 +73,29 @@ function readWorkspaces(accountId: string, freshness: ReadFreshness): Promise<Wo
   );
 }
 
-export async function readSharedLanding(accountId: string): Promise<SharedLanding> {
+async function readShared(accountId: string) {
   const queries = shellQueries(accountId);
   const [brains, pages] = await Promise.allSettled([
     readShellQuery(queries.discoveredBrains()),
     readShellQuery(queries.sharedFiles()),
   ]);
-  const listed = brains.status === 'fulfilled' ? brains.value.items : [];
-  const files = pages.status === 'fulfilled' ? pages.value.items : [];
-  const recent = listed.find(
+  return {
+    brains: brains.status === 'fulfilled' ? brains.value.items : [],
+    files: pages.status === 'fulfilled' ? pages.value.items : [],
+    failed: [brains, pages].find((read) => read.status === 'rejected'),
+  };
+}
+
+export async function readSharedLanding(accountId: string): Promise<SharedLanding> {
+  const { brains, files, failed } = await readShared(accountId);
+  const recent = brains.find(
     (brain) =>
       brain.workspaceStanding === 'guest' && brain.lastOpenedAt && brain.status === 'ready',
   );
   if (recent) return { kind: 'shared', workspace: recent.workspaceAlias, brain: recent.alias };
-  const [first] = guestWorkspaces(files, [], listed);
+  const [first] = guestWorkspaces(files, [], brains);
   if (first) return { kind: 'shared', workspace: first.alias, brain: null };
-  if (brains.status === 'rejected') return { kind: 'failed', cause: brains.reason };
-  if (pages.status === 'rejected') return { kind: 'failed', cause: pages.reason };
+  if (failed) return { kind: 'failed', cause: failed.reason };
   return { kind: 'empty' };
 }
 
@@ -152,14 +159,33 @@ export async function enterByTheDoorway(): Promise<never> {
   return followDestination(await settleBareDoorway(doorwayReads), '/');
 }
 
+async function enterGuestWorkspace(accountId: string, workspaceId: string): Promise<void> {
+  const { brains, files, failed } = await readShared(accountId);
+  const guest = guestWorkspaces(files, [], brains).find(
+    (workspace) => workspace.workspaceId === workspaceId,
+  );
+  if (guest !== undefined)
+    throw redirect({ to: '/$workspace', params: { workspace: guest.alias } });
+  if (failed) throw new DoorwayReadFailure('brains', failed.reason);
+}
+
 export async function enterWorkspaceById(
   workspaceId: string,
-  signInReturn = workspacePathById(workspaceId),
+  arrival: ArrivalReason | undefined,
 ): Promise<{ readonly accountId: string }> {
   if (clients().kind === 'device') return landOnThisComputer();
   const destination = await settleDoorway({ kind: 'workspace-by-id', workspaceId }, doorwayReads);
-  if (destination.kind === 'not-listed') return { accountId: destination.accountId };
-  return followDestination(destination, signInReturn);
+  if (destination.kind === 'not-listed') {
+    const { accountId } = destination;
+    if (arrival === undefined) await enterGuestWorkspace(accountId, workspaceId);
+    return { accountId };
+  }
+  return followDestination(
+    destination,
+    arrival === undefined
+      ? workspacePathById(workspaceId)
+      : workspaceArrivalPath(workspaceId, arrival),
+  );
 }
 
 export async function enterWorkspaceSettingsById(

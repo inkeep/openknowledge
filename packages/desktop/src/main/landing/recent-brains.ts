@@ -5,7 +5,7 @@ import {
   type CloudServer,
   identityOf,
 } from '@inkeep/openknowledge-core/names';
-import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
+import type { NameRecentsRequest, WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import {
   clearRecentBrains,
   forgetRecentBrain,
@@ -29,6 +29,7 @@ export interface RecentBrainsDeps<Id> {
 export interface RecentBrains {
   list(): readonly RecentBrain[];
   forget(brain: BrainIdentity): void;
+  name(brains: NameRecentsRequest['brains']): void;
   clear(): void;
   accountSignedOut(server: CloudServer): void;
   dispose(): void;
@@ -76,6 +77,18 @@ export function trackRecentBrains<Id>(deps: RecentBrainsDeps<Id>): RecentBrains 
     list: () => deps.state.read().recentBrains,
     forget(brain) {
       deps.state.write(forgetRecentBrain(deps.state.read(), brain));
+      deps.onRecentsChanged();
+    },
+    name(brains) {
+      const names = new Map(brains.map(({ brain, name }) => [brainKey(brain), name]));
+      const state = deps.state.read();
+      let named = state;
+      for (const { brain, name: listed } of state.recentBrains) {
+        const name = names.get(brainKey(brain));
+        if (name !== undefined && name !== listed) named = renameRecentBrain(named, brain, name);
+      }
+      if (named === state) return;
+      deps.state.write(named);
       deps.onRecentsChanged();
     },
     clear() {

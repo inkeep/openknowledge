@@ -181,6 +181,7 @@ import {
 } from '../children/local-brain-deletion.ts';
 import {
   canonicalLockDir,
+  childOfBrain,
   createBrainSupervisor,
   startWaitOverrides,
 } from '../children/supervisor.ts';
@@ -1510,7 +1511,9 @@ export async function runBackgroundHost(
     const local = menuBrains(menuOpen).flatMap(({ entry }) => {
       if (entry.kind === 'unavailable') return [];
       const child =
-        entry.lockDir === undefined ? undefined : children.get(canonicalLockDir(entry.lockDir));
+        entry.lockDir === undefined
+          ? undefined
+          : childOfBrain(children.get(canonicalLockDir(entry.lockDir)), entry.projectId);
       return [
         {
           id: entry.projectId,

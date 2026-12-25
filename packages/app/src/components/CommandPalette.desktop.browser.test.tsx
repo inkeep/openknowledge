@@ -245,6 +245,7 @@ function showLocalBrainWindow({
       recentBrains: vi.fn(async () => recents),
       land: vi.fn(async () => {}),
       forgetRecent: vi.fn(async () => {}),
+      nameRecents: vi.fn(async () => {}),
     },
     localBrains: {
       openFolder: vi.fn(async () => ({ kind: 'dismissed' }) as const),

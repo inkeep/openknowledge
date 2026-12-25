@@ -448,6 +448,7 @@ import {
 } from './cloud/synced-folder-condition.ts';
 import { createSyncedItemResolver, type SyncedItemResolver } from './cloud/synced-item-resolver.ts';
 import type { CloudRuntime } from './cloud/types.ts';
+import { createUnsentDrops } from './cloud/unsent-drops.ts';
 import { createWriteToLinkTimer } from './cloud/write-to-link.ts';
 import { acceptSecondInstance } from './cloud-server-at-start.ts';
 import { copyImageToClipboard } from './copy-image-clipboard.ts';
@@ -4321,7 +4322,7 @@ async function registerIpcHandlers() {
   if (frontDoor)
     folderBindings.onDaemonEvent((brainUrl, event, root, owner) => {
       assetStatus.observe(brainUrl, event, root, owner);
-      assetDrops.observe(brainUrl, event, owner);
+      assetDrops.observe(brainUrl, event, root, owner);
     });
   const refreshAgentBrain = (projectUrl: string) =>
     agentHost.refreshBrainIfRunning(() => currentAgentBrainOfCloudBrain(projectUrl));
@@ -4370,17 +4371,13 @@ async function registerIpcHandlers() {
       ...Object.keys(appState.cloudAssetDrops),
     ],
     signedInAccount: signedInAccountOn,
-    pendingFiles: (brainUrl) =>
-      assetDrops
-        .pendingAt(brainUrl, folderBindings.ownedRoots(brainUrl))
-        .map(({ relPath, root }) => ({ relPath, account: root.account })),
-    held: (brainUrl, relPath) =>
-      assetStatus
-        .seed(brainUrl)
-        .some(
-          (entry) =>
-            entry.relPath === relPath && entry.kind === 'status' && entry.status.kind === 'held',
-        ),
+    pendingFiles: createUnsentDrops({
+      drops: assetDrops,
+      folders: folderBindings,
+      signedInAccountOn,
+      logger: getLogger('cloud'),
+    }),
+    held: assetStatus.held,
     online: (origin) => probeOrigin(origin),
     endUploads: (brainUrl, mode) => folderBindings.endUploadsForSignOut(brainUrl, mode),
     logger: getLogger('cloud'),
@@ -4494,8 +4491,8 @@ async function registerIpcHandlers() {
       showItemInFolder: (absolutePath) => shell.showItemInFolder(absolutePath),
       removeGate: assetRemoveGate({ relay: assetStatus, drops: assetDrops, signedInAccountOn }),
       onRemoved: (brainUrl, relPath, sha256, root, account) => {
-        assetDrops.removed(brainUrl, relPath, account);
-        assetStatus.removed(brainUrl, relPath, account);
+        assetDrops.removed(brainUrl, relPath, root, account);
+        assetStatus.removed(brainUrl, relPath, root, account);
         folderBindings
           .removeLinks(brainUrl, { relPath, sha256 }, root)
           .catch((err: unknown) =>

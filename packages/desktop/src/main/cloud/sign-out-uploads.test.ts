@@ -39,8 +39,8 @@ function rig(): Rig {
   const deps: SignOutUploadsDeps = {
     brains: () => [NOTES, DESIGN, NOTES, ELSEWHERE],
     signedInAccount: (origin) => signedInAccounts.get(origin) ?? null,
-    pendingFiles: (brainUrl) => files.get(brainUrl) ?? [],
-    held: (brainUrl, relPath) => held.has(`${brainUrl}|${relPath}`),
+    pendingFiles: async (brainUrl) => files.get(brainUrl) ?? [],
+    held: (brainUrl, { relPath }) => held.has(`${brainUrl}|${relPath}`),
     online: async (origin) => {
       probes.push(origin);
       return online.value;
@@ -65,7 +65,7 @@ function rig(): Rig {
       const account = principal === null ? null : stagingAccountOf(brainUrl, principal);
       files.set(brainUrl, [
         ...(files.get(brainUrl) ?? []),
-        ...relPaths.map((relPath) => ({ relPath, account })),
+        ...relPaths.map((relPath) => ({ relPath, root: 'staging' as const, account })),
       ]);
     },
     held,
@@ -198,7 +198,7 @@ describe('pending uploads at sign-out', () => {
     });
 
     expect(r.files.get(NOTES)).toEqual([
-      { relPath: 'theirs.png', account: stagingAccountOf(NOTES, BOB) },
+      { relPath: 'theirs.png', root: 'staging', account: stagingAccountOf(NOTES, BOB) },
     ]);
   });
 

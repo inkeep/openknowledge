@@ -85,6 +85,7 @@ import type {
   LoneFileLinkOutcome,
   LoneFileLinkRequest,
   LoneFileSession,
+  NameRecentsRequest,
   OpenWaitRequest,
   RecentBrainEntry,
   SignInAnswer,
@@ -137,6 +138,7 @@ export type {
   LoneFileLinkOutcome,
   LoneFileLinkRequest,
   LoneFileSession,
+  NameRecentsRequest,
   OpenWaitRequest,
   RecentBrainEntry,
   SignInAnswer,
@@ -3767,6 +3769,7 @@ export interface OkLandingBridge {
   targetNotFollowed(delivery: number): Promise<void>;
   recentBrains(): Promise<readonly RecentBrainEntry[]>;
   forgetRecent(request: ForgetRecentRequest): Promise<void>;
+  nameRecents(request: NameRecentsRequest): Promise<void>;
   land(target: WindowTarget): Promise<void>;
 }
 

@@ -153,7 +153,7 @@ function computer(bindings: readonly CloudFolderBinding[] = [ALICE_BINDING]) {
   });
   folders.onDaemonEvent((brainUrl, event, root, owner) => {
     relay.observe(brainUrl, event, root, owner);
-    drops.observe(brainUrl, event, owner);
+    drops.observe(brainUrl, event, root, owner);
   });
   const agentRefreshes: (string | null)[] = [];
   const windowAgentRefreshes: string[] = [];

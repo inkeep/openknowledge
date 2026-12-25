@@ -179,8 +179,8 @@ describe('Remove reaches only the app’s own drops that are still uploading', (
   }
 
   function daemonReports(event: DaemonEvent): void {
-    relay.observe(BRAIN, event);
-    drops.observe(BRAIN, event);
+    relay.observe(BRAIN, event, 'staging');
+    drops.observe(BRAIN, event, 'staging');
   }
 
   beforeEach(() => {
@@ -414,7 +414,7 @@ describe('Remove and Show in folder for a drop staged in a brain with no synced 
       showItemInFolder: (absolutePath) => revealed.push(absolutePath),
       removeGate: assetRemoveGate({ relay, drops, signedInAccountOn }),
       onRemoved: (brainUrl, relPath, _sha256, kind, account) => {
-        drops.removed(brainUrl, relPath, account);
+        drops.removed(brainUrl, relPath, kind, account);
         removed.push([kind, relPath]);
       },
     });
@@ -442,11 +442,15 @@ describe('Remove and Show in folder for a drop staged in a brain with no synced 
       },
     });
     if (!result.ok) throw new Error(`the drop was refused: ${result.reason}`);
-    relay.observe(BRAIN, {
-      kind: 'upload-status',
-      relPath: result.path,
-      status: { kind: 'waiting-for-connection' },
-    });
+    relay.observe(
+      BRAIN,
+      {
+        kind: 'upload-status',
+        relPath: result.path,
+        status: { kind: 'waiting-for-connection' },
+      },
+      'staging',
+    );
     return result.path;
   }
 
@@ -578,8 +582,8 @@ describe('Remove and Show in folder for a drop staged in a brain with no synced 
   test('a staged drop that finished uploading and left the staging folder reads as no longer pending, so its page link is kept', async () => {
     const staged = await stageThroughTheApp('shot.png');
     const settled: DaemonEvent = { kind: 'upload-settled', relPath: staged, finalPath: staged };
-    relay.observe(BRAIN, settled);
-    drops.observe(BRAIN, settled);
+    relay.observe(BRAIN, settled, 'staging');
+    drops.observe(BRAIN, settled, 'staging');
     rmSync(join(staging, staged));
 
     await expect(
@@ -596,8 +600,8 @@ describe('Remove and Show in folder for a drop staged in a brain with no synced 
       const staged = await stageThroughTheApp('shot.png');
       const removal = actions().remove(BRAIN, { kind: 'asset-remove', relPath: staged });
       const settled: DaemonEvent = { kind: 'upload-settled', relPath: staged, finalPath: staged };
-      relay.observe(BRAIN, settled);
-      drops.observe(BRAIN, settled);
+      relay.observe(BRAIN, settled, 'staging');
+      drops.observe(BRAIN, settled, 'staging');
       if (drained) rmSync(join(staging, staged));
 
       await expect(removal).resolves.toEqual({ ok: false, reason: 'not-pending' });

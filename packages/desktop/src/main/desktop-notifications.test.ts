@@ -274,11 +274,13 @@ describe('clicking a banner', () => {
     const { notifications, opened, click } = rig('darwin');
     notifications.show({
       ...agentSpec('needs-input'),
-      target: { kind: 'browser', url: 'https://ok.example.com/?view=inbox' },
+      target: { kind: 'browser', url: 'https://ok.example.com/~/workspaces/ws_acme' },
     });
     notifications.show(agentSpec('stopped-waiting'));
     click(0);
-    expect(opened).toEqual([{ kind: 'browser', url: 'https://ok.example.com/?view=inbox' }]);
+    expect(opened).toEqual([
+      { kind: 'browser', url: 'https://ok.example.com/~/workspaces/ws_acme' },
+    ]);
   });
 
   test('macOS samples the pointer display when the banner is clicked, not when shown', () => {

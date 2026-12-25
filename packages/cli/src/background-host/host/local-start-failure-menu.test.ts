@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -294,6 +295,24 @@ test('a local brain whose server does not become ready in time needs attention',
     failure: { kind: 'start-timeout', exited: false },
   });
 
+  expectNeedsAttention(await rig.menuListing('notes'), 'notes');
+}, 120_000);
+
+test('a brain put back where another folder could not open is Ready, and its own failed start there still needs attention', async () => {
+  const notes = await createLocalBrain('notes');
+  const rig = await runHost({ OK_SPAWN_STARTUP_TIMEOUT_MS: '1', OK_SPAWN_BIND_TIMEOUT_MS: '1' });
+  const aside = `${notes.contentRoot}-aside`;
+  renameSync(notes.contentRoot, aside);
+  mkdirSync(notes.contentRoot);
+  writeFileSync(join(notes.contentRoot, 'other.md'), '# Other\n');
+  const timedOut = { kind: 'failed', failure: { kind: 'start-timeout' } };
+  expect(await rig.start({ kind: 'folder', folder: notes.contentRoot })).toMatchObject(timedOut);
+
+  rmSync(notes.contentRoot, { recursive: true });
+  renameSync(aside, notes.contentRoot);
+  expectReady(await rig.menuListing('notes'), 'notes');
+
+  expect(await rig.start({ kind: 'folder', folder: notes.contentRoot })).toMatchObject(timedOut);
   expectNeedsAttention(await rig.menuListing('notes'), 'notes');
 }, 120_000);
 

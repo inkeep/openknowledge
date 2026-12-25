@@ -247,15 +247,19 @@ describe('the status seed for a reopened or reloaded window', () => {
 
   test('a file removed through the window leaves the seed and every brain window hears it', () => {
     const { relay, receivedBy } = rig();
-    relay.observe(BRAIN_A, {
-      kind: 'upload-created',
-      relPath: 'a.png',
-      reservedPath: 'a.png',
-      uploadId: 'up-1',
-      deduped: false,
-    });
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-created',
+        relPath: 'a.png',
+        reservedPath: 'a.png',
+        uploadId: 'up-1',
+        deduped: false,
+      },
+      'folder',
+    );
 
-    relay.removed(BRAIN_A, 'a.png', ALICE);
+    relay.removed(BRAIN_A, 'a.png', 'folder', ALICE);
 
     expect(relay.seed(BRAIN_A)).toEqual([]);
     expect(receivedBy(WINDOW_A).at(-1)).toEqual({ kind: 'removed', relPath: 'a.png' });
@@ -618,6 +622,101 @@ describe('upload file names stay with the account that wrote them', () => {
     account.signedIn = BOB;
     expect(relay.seed(BRAIN_A)).toEqual([]);
   });
+});
+
+describe('two files at one path, one in the holding folder and one in the synced folder', () => {
+  const held = (reason: 'name-refused' | 'too-large'): DaemonEvent => ({
+    kind: 'upload-status',
+    relPath: 'brief.pdf',
+    status: { kind: 'held', reason },
+  });
+  const stagedHold = {
+    kind: 'status',
+    relPath: 'brief.pdf',
+    root: 'staging',
+    status: { kind: 'held', reason: 'name-refused' },
+  };
+  const folderHold = {
+    kind: 'status',
+    relPath: 'brief.pdf',
+    root: 'folder',
+    status: { kind: 'held', reason: 'too-large' },
+  };
+
+  function bothHeld() {
+    const r = rig();
+    r.relay.observe(BRAIN_A, held('too-large'), 'folder', ALICE);
+    r.relay.observe(BRAIN_A, held('name-refused'), 'staging', ALICE);
+    return r;
+  }
+
+  test('a reloaded window is given both, ending with the one the open window shows', () => {
+    const { relay, receivedBy } = bothHeld();
+    expect(relay.seed(BRAIN_A)).toEqual([folderHold, stagedHold]);
+    expect(receivedBy(WINDOW_A).at(-1)).toEqual(stagedHold);
+
+    relay.observe(BRAIN_A, held('too-large'), 'folder', ALICE);
+    expect(relay.seed(BRAIN_A)).toEqual([stagedHold, folderHold]);
+    expect(relay.trackedPaths(BRAIN_A)).toEqual(['brief.pdf']);
+  });
+
+  test('one that is held says nothing about the other, which is still uploading', () => {
+    const { relay } = rig();
+    const uploading: DaemonEvent = {
+      kind: 'upload-status',
+      relPath: 'brief.pdf',
+      status: { kind: 'waiting-for-connection' },
+    };
+    relay.observe(BRAIN_A, held('name-refused'), 'staging', ALICE);
+    relay.observe(BRAIN_A, uploading, 'folder', ALICE);
+    expect(relay.held(BRAIN_A, { relPath: 'brief.pdf', root: 'staging' })).toBe(true);
+    expect(relay.held(BRAIN_A, { relPath: 'brief.pdf', root: 'folder' })).toBe(false);
+  });
+
+  test.each<[string, (relay: ReturnType<typeof rig>['relay']) => void, string]>([
+    [
+      'finishes',
+      (relay) =>
+        relay.observe(
+          BRAIN_A,
+          { kind: 'upload-settled', relPath: 'brief.pdf', finalPath: 'brief-1.pdf' },
+          'staging',
+          ALICE,
+        ),
+      'settled',
+    ],
+    [
+      'leaves its folder',
+      (relay) =>
+        relay.observe(
+          BRAIN_A,
+          { kind: 'upload-status', relPath: 'brief.pdf', status: { kind: 'gone' } },
+          'staging',
+          ALICE,
+        ),
+      'removed',
+    ],
+    [
+      'is removed in Files',
+      (relay) => relay.removed(BRAIN_A, 'brief.pdf', 'staging', ALICE),
+      'removed',
+    ],
+    ['loses its root', (relay) => relay.forget(BRAIN_A, 'staging', ALICE), 'removed'],
+  ])(
+    'when one %s, the window hears that first and then shows the mark of the other',
+    (_how, clear, heard) => {
+      const { relay, receivedBy } = bothHeld();
+      const before = receivedBy(WINDOW_A).length;
+
+      clear(relay);
+
+      const after = receivedBy(WINDOW_A).slice(before);
+      expect(after.map(({ kind }) => kind)).toEqual([heard, 'status']);
+      expect(after[1]).toEqual(folderHold);
+      expect(relay.seed(BRAIN_A)).toEqual([folderHold]);
+      expect(relay.tracked(BRAIN_A, 'brief.pdf')).toBe(true);
+    },
+  );
 });
 
 describe('a window hears only of files of the account it shows', () => {

@@ -680,18 +680,32 @@ describe('hosted notification banners from the account poll', () => {
     expect(r.badge.at(-1)).toBe(2);
   });
 
-  test('more than three new threads in one poll become one summary banner that opens the inbox', async () => {
-    const r = rig();
-    await started(r);
-    for (const [index, thread] of ['a', 'b', 'c', 'd'].entries())
-      r.server.record(comment(`n-${thread}`, { threadId: thread, at: T0 + index * 1_000 }));
-    r.server.record(comment('n-a2', { threadId: 'a', eventName: 'comment_reply', at: T0 + 5_000 }));
-    await r.fire();
+  test.each([
+    ['in one workspace', WORKSPACE, `/~/workspaces/${WORKSPACE}`],
+    ['from two workspaces', GLOBEX, '/'],
+  ])(
+    'more than three new threads %s in one poll become one summary banner that opens that place',
+    async (_from, lastWorkspace, path) => {
+      const r = rig();
+      await started(r);
+      for (const [index, thread] of ['a', 'b', 'c', 'd'].entries())
+        r.server.record(
+          comment(`n-${thread}`, {
+            threadId: thread,
+            workspaceId: thread === 'd' ? lastWorkspace : WORKSPACE,
+            at: T0 + index * 1_000,
+          }),
+        );
+      r.server.record(
+        comment('n-a2', { threadId: 'a', eventName: 'comment_reply', at: T0 + 5_000 }),
+      );
+      await r.fire();
 
-    expect(r.banners()).toEqual([{ title: '5 new notifications', body: '' }]);
-    r.recorder.click(0);
-    expect(r.opened).toEqual([{ kind: 'browser', url: `${ORIGIN}/?view=inbox` }]);
-  });
+      expect(r.banners()).toEqual([{ title: '5 new notifications', body: '' }]);
+      r.recorder.click(0);
+      expect(r.opened).toEqual([{ kind: 'browser', url: `${ORIGIN}${path}` }]);
+    },
+  );
 
   test('more than a page of new notifications about one thread still becomes one summary banner', async () => {
     const r = rig();

@@ -21,12 +21,16 @@ export interface AssetStatusRelayDeps {
 
 export interface AssetStatusRelay {
   observe(brainUrl: string, event: DaemonEvent, root: CloudAssetRoot, owner?: string | null): void;
-  removed(brainUrl: string, relPath: string, account: string): void;
+  removed(brainUrl: string, relPath: string, root: CloudAssetRoot, account: string): void;
   forget(brainUrl: string, root: CloudAssetRoot, account: string): void;
   accountSettled(): void;
   windowAccountChanged(windowId: number): void;
   seed(brainUrl: string | null, windowId?: number): readonly CloudAssetStatusEntry[];
   tracked(brainUrl: string, relPath: string): boolean;
+  held(
+    brainUrl: string,
+    file: { readonly relPath: string; readonly root: CloudAssetRoot },
+  ): boolean;
   trackedPaths(brainUrl: string): readonly string[];
 }
 
@@ -75,14 +79,25 @@ export function createAssetStatusRelay(deps: AssetStatusRelayDeps): AssetStatusR
     if (delivered && event.kind === 'created') deps.onCreatedDelivered?.(brainUrl, event.relPath);
   }
 
-  function relay(brainUrl: string, account: string | null, event: CloudAssetStatusEvent): void {
+  function relay(
+    brainUrl: string,
+    account: string | null,
+    root: CloudAssetRoot,
+    event: CloudAssetStatusEvent,
+  ): void {
     if (account === null) return;
-    if (leavesEntry(event)) entriesOf.set(brainUrl, account, event.relPath, event);
-    else entriesOf.delete(brainUrl, account, event.relPath);
+    const file = fileKey(root, event.relPath);
+    entriesOf.delete(brainUrl, account, file);
+    if (leavesEntry(event)) entriesOf.set(brainUrl, account, file, event);
     const signedIn = deps.signedInAccountOn(brainUrl);
-    if (signedIn === account) deliver(brainUrl, account, event);
-    else if (signedIn === null && namesFinalPath(event))
-      finishedWhileAccountUnread.set(brainUrl, account, event.relPath, event);
+    if (signedIn === account) {
+      deliver(brainUrl, account, event);
+      const inOtherRoot = entriesOf
+        .of(brainUrl, account)
+        .get(fileKey(OTHER_ROOT[root], event.relPath));
+      if (!leavesEntry(event) && inOtherRoot !== undefined) deliver(brainUrl, account, inOtherRoot);
+    } else if (signedIn === null && namesFinalPath(event))
+      finishedWhileAccountUnread.set(brainUrl, account, file, event);
   }
 
   function catchUp(window: AssetStatusWindow): void {
@@ -116,16 +131,17 @@ export function createAssetStatusRelay(deps: AssetStatusRelayDeps): AssetStatusR
   return {
     observe(brainUrl, event, root, owner = null) {
       const status = assetStatusEvent(event, root);
-      if (status !== null) relay(brainUrl, owner ?? deps.signedInAccountOn(brainUrl), status);
+      if (status !== null) relay(brainUrl, owner ?? deps.signedInAccountOn(brainUrl), root, status);
     },
-    removed(brainUrl, relPath, account) {
-      relay(brainUrl, account, { kind: 'removed', relPath });
+    removed(brainUrl, relPath, root, account) {
+      relay(brainUrl, account, root, { kind: 'removed', relPath });
     },
     forget(brainUrl, root, account) {
       const forgotten = [...entriesOf.of(brainUrl, account).values()].filter(
         (entry) => entry.root === root,
       );
-      for (const { relPath } of forgotten) relay(brainUrl, account, { kind: 'removed', relPath });
+      for (const { relPath } of forgotten)
+        relay(brainUrl, account, root, { kind: 'removed', relPath });
     },
     accountSettled() {
       const windows = [...deps.windows()];
@@ -143,21 +159,36 @@ export function createAssetStatusRelay(deps: AssetStatusRelayDeps): AssetStatusR
       const account = deps.signedInAccountOn(brainUrl);
       if (windowId !== undefined && account !== null)
         for (const entry of entries) noteShown(windowId, brainUrl, account, entry);
-      return entries.sort((a, b) => (a.relPath < b.relPath ? -1 : 1));
+      return entries.sort((a, b) => (a.relPath === b.relPath ? 0 : a.relPath < b.relPath ? -1 : 1));
     },
     tracked(brainUrl, relPath) {
-      return visibleEntries(brainUrl).has(relPath);
+      return [...visibleEntries(brainUrl).values()].some((entry) => entry.relPath === relPath);
+    },
+    held(brainUrl, { relPath, root }) {
+      const entry = visibleEntries(brainUrl).get(fileKey(root, relPath));
+      return entry?.kind === 'status' && entry.status.kind === 'held';
     },
     trackedPaths(brainUrl) {
-      return [...visibleEntries(brainUrl).keys()].sort();
+      return [
+        ...new Set([...visibleEntries(brainUrl).values()].map(({ relPath }) => relPath)),
+      ].sort();
     },
   };
 }
 
+const OTHER_ROOT = {
+  staging: 'folder',
+  folder: 'staging',
+} as const satisfies Record<CloudAssetRoot, CloudAssetRoot>;
+
+function fileKey(root: CloudAssetRoot, relPath: string): string {
+  return `${root}\0${relPath}`;
+}
+
 interface AccountTable<Value> {
   of(brainUrl: string, account: string): ReadonlyMap<string, Value>;
-  set(brainUrl: string, account: string, relPath: string, value: Value): void;
-  delete(brainUrl: string, account: string, relPath: string): void;
+  set(brainUrl: string, account: string, file: string, value: Value): void;
+  delete(brainUrl: string, account: string, file: string): void;
   clear(): void;
 }
 
@@ -167,16 +198,16 @@ function createAccountTable<Value>(): AccountTable<Value> {
   const keyOf = (brainUrl: string, account: string) => `${brainUrl}\0${account}`;
   return {
     of: (brainUrl, account) => rows.get(keyOf(brainUrl, account)) ?? none,
-    set(brainUrl, account, relPath, value) {
+    set(brainUrl, account, file, value) {
       const key = keyOf(brainUrl, account);
       const row = rows.get(key) ?? new Map<string, Value>();
-      row.set(relPath, value);
+      row.set(file, value);
       rows.set(key, row);
     },
-    delete(brainUrl, account, relPath) {
+    delete(brainUrl, account, file) {
       const key = keyOf(brainUrl, account);
       const row = rows.get(key);
-      if (row?.delete(relPath) === true && row.size === 0) rows.delete(key);
+      if (row?.delete(file) === true && row.size === 0) rows.delete(key);
     },
     clear: () => rows.clear(),
   };

@@ -25,6 +25,8 @@ export {
   LandingRequestSchema,
   type LandingResult,
   LandingResultSchema,
+  type NameRecentsRequest,
+  NameRecentsRequestSchema,
   type RecentBrainEntry,
   RecentBrainEntrySchema,
   type ThisMacArrival,

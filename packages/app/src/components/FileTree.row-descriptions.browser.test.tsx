@@ -188,7 +188,7 @@ test('Files follows an offline rename across listing refresh, undo and settlemen
   expect(at(oldPath)).toHaveLength(0);
   expect(at(newPath)).toHaveLength(1);
 
-  act(() => host.relay.removed(BRAIN, newPath, brain.account.accountId));
+  act(() => host.relay.removed(BRAIN, newPath, 'folder', brain.account.accountId));
   await waitFor(() => expect(row(oldPath).checkVisibility()).toBe(true));
   expect(at(newPath)).toHaveLength(0);
   act(() => host.relay.observe(BRAIN, offlineRenameEvent, 'folder'));
@@ -212,6 +212,25 @@ test('Files follows an offline rename across listing refresh, undo and settlemen
   await waitFor(() => expect(row(newPath).hasAttribute('data-ok-upload-state')).toBe(false));
   expect(at(newPath)).toHaveLength(1);
   expect(at(oldPath)).toHaveLength(0);
+});
+
+test('a row keeps the mark of the blocked file in the synced folder once a waiting file at its path is gone', async () => {
+  const report = (root: 'staging' | 'folder', status: UploadFileStatus) =>
+    act(() =>
+      host.relay.observe(BRAIN, { kind: 'upload-status', relPath: 'brief.pdf', status }, root),
+    );
+  report('folder', { kind: 'held', reason: 'too-large' });
+  report('staging', { kind: 'waiting-for-connection' });
+  const client = createQueryClient();
+  onTestFinished(() => client.clear());
+  renderWithI18n(fixture(client));
+  await waitFor(() =>
+    expect(row('brief.pdf').getAttribute('data-ok-upload-state')).toBe('waiting-for-connection'),
+  );
+
+  report('staging', { kind: 'gone' });
+
+  await waitFor(() => expect(row('brief.pdf').getAttribute('data-ok-upload-state')).toBe('failed'));
 });
 
 test('a rename seed without a source keeps the listed file beside its waiting new name', async () => {
@@ -1726,7 +1745,7 @@ test('a pinned transfer explains its current pause and offers recovery for that 
   await retry.click();
   expect(retried).toEqual([path]);
   await expect.element(retry).toHaveFocus();
-  act(() => host.relay.removed(BRAIN, path, brain.account.accountId));
+  act(() => host.relay.removed(BRAIN, path, 'folder', brain.account.accountId));
   await expect.element(failed).not.toBeInTheDocument();
   await expect.element(editor).toHaveFocus();
 });

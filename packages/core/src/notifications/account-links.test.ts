@@ -1,21 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import {
-  invitationPath,
-  LAUNCHER_INBOX_VIEW,
-  LAUNCHER_VIEW_PARAM,
-  notificationInboxPath,
-  workspacePathById,
-  workspaceSettingsPathById,
-} from './account-links.ts';
+import { invitationPath, workspacePathById, workspaceSettingsPathById } from './account-links.ts';
 
 describe('account page links', () => {
-  test('the inbox is the launcher at the site root showing its inbox view', () => {
-    expect(notificationInboxPath()).toBe('/?view=inbox');
-    expect(new URLSearchParams(notificationInboxPath().slice(1)).get(LAUNCHER_VIEW_PARAM)).toBe(
-      LAUNCHER_INBOX_VIEW,
-    );
-  });
-
   test("a workspace's permanent address by id sits under Cloud's own pages", () => {
     expect(workspacePathById('ws_acme')).toBe('/~/workspaces/ws_acme');
   });

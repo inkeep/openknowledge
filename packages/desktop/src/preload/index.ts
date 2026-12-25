@@ -438,6 +438,12 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
         throw unexpectedKind('ok:landing:dispatch', 'forget-recent', answer.kind);
       }
     },
+    nameRecents: async (request) => {
+      const answer = await invoke('ok:landing:dispatch', { ...request, kind: 'name-recents' });
+      if (answer.kind !== 'name-recents') {
+        throw unexpectedKind('ok:landing:dispatch', 'name-recents', answer.kind);
+      }
+    },
     land: async (target) => {
       const answer = await invoke('ok:landing:dispatch', { kind: 'land', target });
       if (answer.kind !== 'land') {

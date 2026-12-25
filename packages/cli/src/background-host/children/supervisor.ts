@@ -258,6 +258,14 @@ interface BrainChildStatus {
   readonly startFailure?: LocalStartFailure;
 }
 
+export function childOfBrain(
+  child: BrainChildStatus | undefined,
+  brainId: string,
+): BrainChildStatus | undefined {
+  const live = child?.serving === 'running' || child?.serving === 'starting';
+  return live || child?.projectId === brainId ? child : undefined;
+}
+
 export class OtherChannelHolderError extends Error {
   readonly channel: string;
   constructor(alias: string, channel: string) {
@@ -444,6 +452,7 @@ export interface BrainSupervisor {
 
 interface Attempt {
   attemptFile?: string;
+  importedBrainId?: string;
   canceled: boolean;
   waiters: number;
   readonly pastAgentBound: PromiseWithResolvers<number>;
@@ -725,6 +734,14 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     }
   };
 
+  const aimAt = (entry: ChildRecord, brainId: string | undefined) => {
+    if (entry.brainId !== brainId) {
+      entry.lifecycle = CHILD_STOPPED;
+      clearStartFailure(entry);
+    }
+    rememberBrain(entry, brainId);
+  };
+
   const record = (target: BrainServerTargetSpec): ChildRecord => {
     const lockDir = canonicalLockDir(target.lockDir);
     const existing = records.get(lockDir);
@@ -738,8 +755,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       stopping: false,
     };
     if (!existing) records.set(lockDir, entry);
-    if (entry.lifecycle.serving.kind !== 'running' && !entry.starting)
-      rememberBrain(entry, target.brainId);
+    if (entry.lifecycle.serving.kind !== 'running' && !entry.starting) aimAt(entry, target.brainId);
     return entry;
   };
 
@@ -990,6 +1006,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     const above = dirname(state.obstruction);
     const entry = records.get(join(canonicalLockDir(above), relative(above, dirname(lockPath))));
     if (entry !== undefined && settled(entry) && entry.lifecycle.serving.kind === 'stopped') {
+      aimAt(entry, target.brainId);
       clearStartFailure(entry);
       recordStartFailure(entry, refusal.failure);
       reportServing(entry);
@@ -1374,8 +1391,10 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     for (let reads = 0; ; reads += 1) {
       if (source === undefined && attempt.attemptFile !== undefined) {
         const published = readImportRecord(attempt.attemptFile);
-        if (typeof published === 'string' && isSafePathSegment(published))
+        if (typeof published === 'string' && isSafePathSegment(published)) {
           source = importSource(published);
+          attempt.importedBrainId = published;
+        }
       }
       const lock = readServerLock(entry.lockDir);
       const live = liveLock(entry.lockDir);
@@ -1729,12 +1748,16 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     })()
       .then(
         (settled) => {
+          const serving = entry.lifecycle.serving.kind;
           if (
             settled.kind === 'failed' &&
             entry.starting?.result === result &&
-            entry.lifecycle.serving.kind === 'stopped'
-          )
-            recordStartFailure(entry, settled.failure);
+            serving !== 'running'
+          ) {
+            if (attempt.importedBrainId !== undefined)
+              rememberBrain(entry, attempt.importedBrainId);
+            if (serving === 'stopped') recordStartFailure(entry, settled.failure);
+          }
           return settled;
         },
         (error: unknown) => {

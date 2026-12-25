@@ -1676,6 +1676,12 @@ describe('the start-brain-server operation', () => {
     expect(stopped.kind).toBe('failed');
     if (!published) throw new Error('the first import was never interrupted');
     expect(existsSync(published.file)).toBe(false);
+    expect(first.supervisor.status()).toEqual([
+      expect.objectContaining({
+        projectId: published.id,
+        startFailure: expect.objectContaining({ kind: 'start-timeout' }),
+      }),
+    ]);
 
     const next = harness();
     const frames: StartBrainServerProgress[] = [];

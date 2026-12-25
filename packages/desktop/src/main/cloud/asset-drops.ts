@@ -26,17 +26,23 @@ interface AssetDropRegistryDeps {
   readonly now?: () => number;
 }
 
+export interface PendingDrop<Root extends AssetRoot> {
+  readonly relPath: string;
+  readonly sha256: string;
+  readonly root: Root;
+}
+
 export interface AssetDropRegistry {
   written(file: WrittenFile): void;
-  observe(brainUrl: string, event: DaemonEvent, owner?: string | null): void;
-  removed(brainUrl: string, relPath: string, account: string): void;
+  observe(brainUrl: string, event: DaemonEvent, root: AssetRootKind, owner?: string | null): void;
+  removed(brainUrl: string, relPath: string, root: AssetRootKind, account: string): void;
   forget(brainUrl: string, root: AssetRootKind, account: string, folder?: string): void;
   dropAt(brainUrl: string, relPath: string): CloudAssetDrop | null;
   pendingIn(brainUrl: string, roots: readonly AssetRoot[]): readonly string[];
   pendingAt<Root extends AssetRoot>(
     brainUrl: string,
     roots: readonly Root[],
-  ): readonly { readonly relPath: string; readonly root: Root }[];
+  ): readonly PendingDrop<Root>[];
 }
 
 export type AssetRemoveGate =
@@ -110,13 +116,28 @@ export function createAssetDropRegistry(deps: AssetDropRegistryDeps): AssetDropR
     if (kept.length !== records.length) store(brainUrl, kept);
   }
 
-  function forgetAt(brainUrl: string, relPath: string, account: string): void {
+  function ownedIn(
+    brainUrl: string,
+    root: AssetRootKind,
+    account: string,
+  ): (record: DropRecord) => boolean {
     const own = ownedBy(brainUrl, account);
+    return (record) => rootOf(record) === root && own(record);
+  }
+
+  function forgetAt(brainUrl: string, relPath: string, root: AssetRootKind, account: string): void {
+    const own = ownedIn(brainUrl, root, account);
     removeWhere(brainUrl, (record) => record.relPath === relPath && own(record));
   }
 
-  function move(brainUrl: string, account: string, from: string, to: string): void {
-    const own = ownedBy(brainUrl, account);
+  function move(
+    brainUrl: string,
+    root: AssetRootKind,
+    account: string,
+    from: string,
+    to: string,
+  ): void {
+    const own = ownedIn(brainUrl, root, account);
     const records = recordsOf(brainUrl);
     const moved = records.filter((record) => record.relPath === from && own(record));
     if (moved.length === 0) return;
@@ -129,12 +150,12 @@ export function createAssetDropRegistry(deps: AssetDropRegistryDeps): AssetDropR
   function pendingAt<Root extends AssetRoot>(
     brainUrl: string,
     roots: readonly Root[],
-  ): { readonly relPath: string; readonly root: Root }[] {
+  ): PendingDrop<Root>[] {
     return recordsOf(brainUrl).flatMap(({ relPath, drop }) => {
       const root = roots.find((candidate) =>
         drop.folder === undefined ? candidate.kind === 'folder' : candidate.folder === drop.folder,
       );
-      return root === undefined ? [] : [{ relPath, root }];
+      return root === undefined ? [] : [{ relPath, sha256: drop.sha256, root }];
     });
   }
 
@@ -153,22 +174,22 @@ export function createAssetDropRegistry(deps: AssetDropRegistryDeps): AssetDropR
       );
     },
 
-    observe(brainUrl, event, owner = null) {
+    observe(brainUrl, event, root, owner = null) {
       const account = owner ?? deps.signedInAccountOn(brainUrl);
       if (account === null) return;
       switch (event.kind) {
         case 'upload-settled':
-          forgetAt(brainUrl, event.relPath, account);
+          forgetAt(brainUrl, event.relPath, root, account);
           return;
         case 'upload-status':
-          if (event.status.kind === 'gone') forgetAt(brainUrl, event.relPath, account);
+          if (event.status.kind === 'gone') forgetAt(brainUrl, event.relPath, root, account);
           return;
         case 'upload-created':
-          if (event.deduped) forgetAt(brainUrl, event.relPath, account);
+          if (event.deduped) forgetAt(brainUrl, event.relPath, root, account);
           return;
         case 'notice':
           if (event.reason === 'asset-kept-both' && event.doc !== null && event.detail !== null) {
-            move(brainUrl, account, event.doc, event.detail);
+            move(brainUrl, root, account, event.doc, event.detail);
           }
           return;
         default:
@@ -182,7 +203,7 @@ export function createAssetDropRegistry(deps: AssetDropRegistryDeps): AssetDropR
       const own = ownedBy(brainUrl, account);
       removeWhere(brainUrl, (record) => {
         const { drop } = record;
-        if ((drop.root ?? 'folder') !== root) return false;
+        if (rootOf(record) !== root) return false;
         if (folder === undefined || drop.folder === undefined) return own(record);
         return drop.folder === folder && (drop.account === undefined || drop.account === account);
       });
@@ -193,7 +214,11 @@ export function createAssetDropRegistry(deps: AssetDropRegistryDeps): AssetDropR
       if (account === null) return null;
       const own = ownedBy(brainUrl, account);
       const at = recordsOf(brainUrl).filter((record) => record.relPath === relPath && own(record));
-      return (at.find((record) => record.drop.account === account) ?? at[0])?.drop ?? null;
+      const found =
+        at.find((record) => rootOf(record) === 'staging') ??
+        at.find((record) => record.drop.account === account) ??
+        at[0];
+      return found?.drop ?? null;
     },
 
     pendingIn(brainUrl, roots) {
@@ -222,8 +247,13 @@ function withPaths<Value>(
   );
 }
 
-function isRewrittenBy({ relPath, drop }: DropRecord, file: WrittenFile): boolean {
-  if (relPath !== file.relPath) return false;
+function rootOf({ drop }: DropRecord): AssetRootKind {
+  return drop.root ?? 'folder';
+}
+
+function isRewrittenBy(record: DropRecord, file: WrittenFile): boolean {
+  const { relPath, drop } = record;
+  if (relPath !== file.relPath || rootOf(record) !== file.root.kind) return false;
   if (drop.account !== undefined) return drop.account === file.account;
   return drop.folder === undefined || drop.folder === file.root.folder;
 }

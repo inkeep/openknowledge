@@ -2699,6 +2699,17 @@ describe('preload members of shell windows reach their channels', () => {
       returns: undefined,
     },
     {
+      member: 'landing.nameRecents',
+      call: (bridge) =>
+        bridge.landing.nameRecents({ brains: [{ brain: cloudBrain, name: 'Wiki' }] }),
+      sent: [
+        'ok:landing:dispatch',
+        { kind: 'name-recents', brains: [{ brain: cloudBrain, name: 'Wiki' }] },
+      ],
+      answer: { kind: 'name-recents', result: null },
+      returns: undefined,
+    },
+    {
       member: 'landing.land',
       call: (bridge) => bridge.landing.land(target),
       sent: ['ok:landing:dispatch', { kind: 'land', target }],

@@ -932,6 +932,46 @@ describe('the recent brains a page reads and lands', () => {
     expect(r.state().savedWindows).toEqual([savedAtPlans]);
   });
 
+  test('name-recents renames the listed brains where they stand, in the answer and the File menu list, and adds none', async () => {
+    const r = installRig({
+      initial: remembered(
+        remembered(emptyState(), cloudBrain(1), 'Fieldwork Draft'),
+        cloudBrain(2),
+        'Observation Log',
+      ),
+    });
+    r.landing.openNewWindow();
+    await r.load(1);
+    const brains = [
+      { brain: cloudBrain(1), name: 'Fieldwork Notes' },
+      { brain: cloudBrain(2), name: 'Observation Log' },
+      { brain: cloudBrain(3), name: 'Never opened here' },
+    ];
+    expect(await r.ask(1, LANDING, { kind: 'name-recents', brains })).toEqual({
+      kind: 'name-recents',
+      result: null,
+    });
+    const named = [
+      { brain: cloudBrain(2), name: 'Observation Log' },
+      { brain: cloudBrain(1), name: 'Fieldwork Notes' },
+    ];
+    expect(r.landing.recentBrains()).toEqual(
+      named.map((entry) => ({ ...entry, openedAt: NOW.toISOString() })),
+    );
+    expect(await r.ask(1, LANDING, { kind: 'recent-brains' })).toEqual({
+      kind: 'recent-brains',
+      result: named.map((entry) => ({ ...entry, folder: null })),
+    });
+    expect(r.recentsChanged()).toBe(1);
+
+    await r.ask(1, LANDING, { kind: 'name-recents', brains });
+    expect(r.recentsChanged()).toBe(1);
+
+    await r.ask(1, ACCOUNT, { kind: 'sign-out' });
+    await r.ask(1, LANDING, { kind: 'name-recents', brains });
+    expect(r.landing.recentBrains()).toEqual([]);
+  });
+
   test('land hands a target to the window the rule picks, not to the window that asked', async () => {
     const r = installRig();
     r.landing.openNewWindow();

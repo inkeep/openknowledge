@@ -609,6 +609,34 @@ describe('guest workspaces', () => {
     expect(await cards.findAllByText('Viewer')).toHaveLength(2);
   });
 
+  test.each([
+    ['a page', { workspaces: [ACME], sharedFilePages: [[sharedFile('Outline')]] }],
+    ['a brain', { workspaces: [ACME], brains: [springLaunch] }],
+  ])(
+    "a workspace's address by id opens its guest Home for someone it shared %s with",
+    async (_shared, seeds) => {
+      const shell = renderCloudWebAt('/~/workspaces/ws_review', seeds);
+      await shell.shownAt('/review-crew');
+    },
+  );
+
+  test('a guest who arrives with a reason waits for their access instead of landing on the guest Home', async () => {
+    const seeds = { workspaces: [ACME], sharedFilePages: [[sharedFile('Outline')]] };
+    const shell = renderCloudWebAt('/~/workspaces/ws_review?arrival=joined', seeds);
+    expect(await screen.findByText(/^You joined the workspace\./)).toBeVisible();
+    expect(shell.router.state.location.pathname).toBe('/~/workspaces/ws_review');
+  });
+
+  test("a workspace's address by id offers a retry when what is shared with them could not be read", async () => {
+    const seeds = { workspaces: [ACME], sharedFilePages: [[sharedFile('Outline')]] };
+    renderCloudWebAt('/~/workspaces/ws_review', seeds, undefined, (fake) =>
+      fake.failNext('me.sharedDocuments.list', { status: 403 }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: "Brains couldn't be loaded." }),
+    ).toBeVisible();
+  });
+
   test('the switcher names the guest workspace and lists it under Shared with you', async () => {
     const shell = renderCloudWebAt(
       '/review-crew',
