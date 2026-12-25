@@ -135,196 +135,53 @@ const nextConfig: NextConfig = {
       ),
       ...pageRedirects('/docs/ai-tools/connect-mcp', '/docs/integrations/claude-ai'),
       ...pageRedirects('/docs/get-started/install', '/docs/get-started/quickstart', true),
-      {
-        source: '/docs/features/ignore-patterns',
-        destination: '/docs/reference/configuration#excluded-paths',
-        permanent: false,
-      },
-      {
-        source: '/docs/features/ignore-patterns/',
-        destination: '/docs/reference/configuration#excluded-paths',
-        permanent: false,
-      },
-      {
-        source: '/docs/features/templates',
-        destination: '/docs/features/editor#file-sidebar',
-        permanent: false,
-      },
-      {
-        source: '/docs/features/templates/',
-        destination: '/docs/features/editor#file-sidebar',
-        permanent: false,
-      },
-      {
-        source: '/docs/advanced/folders-and-templates',
-        destination: '/docs/features/editor#file-sidebar',
-        permanent: false,
-      },
-      {
-        source: '/docs/advanced/folders-and-templates/',
-        destination: '/docs/features/editor#file-sidebar',
-        permanent: false,
-      },
+      ...pageRedirects(
+        '/docs/features/ignore-patterns',
+        '/docs/reference/configuration#excluded-paths',
+      ),
+      ...pageRedirects('/docs/features/templates', '/docs/features/editor#file-sidebar'),
+      ...pageRedirects(
+        '/docs/advanced/folders-and-templates',
+        '/docs/features/editor#file-sidebar',
+      ),
       ...pageRedirects('/docs/features/broken-links', '/docs/features/links#broken-links'),
       ...pageRedirects(
         '/docs/features/agent-activity',
         '/docs/features/agent-chat#follow-an-agent',
       ),
       ...pageRedirects('/docs/app/edit-pages', '/docs/features/editor'),
-      {
-        source: '/docs/advanced/content-rules/overview',
-        destination: '/docs/features/links#broken-links',
-        permanent: false,
-      },
-      {
-        source: '/docs/advanced/content-rules/overview/',
-        destination: '/docs/features/links#broken-links',
-        permanent: false,
-      },
-      {
-        source: '/docs/advanced/content-rules',
-        destination: '/docs/features/links#broken-links',
-        permanent: false,
-      },
-      {
-        source: '/docs/advanced/content-rules/',
-        destination: '/docs/features/links#broken-links',
-        permanent: false,
-      },
+      ...pageRedirects(
+        '/docs/advanced/content-rules/overview',
+        '/docs/features/links#broken-links',
+      ),
+      ...pageRedirects('/docs/advanced/content-rules', '/docs/features/links#broken-links'),
       ...pageRedirects('/docs/features/github', '/docs/app/folder-sync#git-branches'),
-      {
-        source: '/docs/features/git/github',
-        destination: '/docs/app/folder-sync#git-branches',
-        permanent: false,
-      },
-      {
-        source: '/docs/features/git/github/',
-        destination: '/docs/app/folder-sync#git-branches',
-        permanent: false,
-      },
-      {
-        source: '/docs/features/github-sync',
-        destination: '/docs/app/folder-sync#git-branches',
-        permanent: false,
-      },
-      {
-        source: '/docs/features/github-sync/',
-        destination: '/docs/app/folder-sync#git-branches',
-        permanent: false,
-      },
-      {
-        source: '/docs/features/git/sync',
-        destination: '/docs/app/folder-sync#git-branches',
-        permanent: false,
-      },
-      {
-        source: '/docs/features/git/sync/',
-        destination: '/docs/app/folder-sync#git-branches',
-        permanent: false,
-      },
+      ...pageRedirects('/docs/features/git/github', '/docs/app/folder-sync#git-branches'),
+      ...pageRedirects('/docs/features/github-sync', '/docs/app/folder-sync#git-branches'),
+      ...pageRedirects('/docs/features/git/sync', '/docs/app/folder-sync#git-branches'),
       ...pageRedirects('/docs/get-started/obsidian', '/docs/migrate/obsidian', true),
-      {
-        source: '/docs/remote-control',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
+      ...pageRedirects('/docs/remote-control', CLOUD_GUIDES),
       ...pageRedirects('/docs/remote-control/methods/cli', '/docs/reference/cli'),
       ...pageRedirects('/docs/remote-control/connecting-agents', '/docs/reference/mcp'),
+      ...MARKDOWN_TWIN_SUFFIXES.map((suffix) => ({
+        source: `/docs/remote-control/:path*${suffix}`,
+        destination: `/docs/get-started/overview${suffix}`,
+        permanent: false,
+      })),
       {
         source: '/docs/remote-control/:path*',
         destination: CLOUD_GUIDES,
         permanent: false,
       },
-      {
-        source: '/docs/deploy/remote-access',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
-      {
-        source: '/docs/deploy/remote-access/',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/methods/npm',
-        destination: '/docs/reference/cli',
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/methods/npm/',
-        destination: '/docs/reference/cli',
-        permanent: false,
-      },
-      {
-        source: '/docs/deploy/connecting-agents',
-        destination: '/docs/reference/mcp',
-        permanent: false,
-      },
-      {
-        source: '/docs/deploy/connecting-agents/',
-        destination: '/docs/reference/mcp',
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/overview',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/overview/',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/authentication',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/authentication/',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/connecting-agents',
-        destination: '/docs/reference/mcp',
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/connecting-agents/',
-        destination: '/docs/reference/mcp',
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/methods/cli',
-        destination: '/docs/reference/cli',
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/methods/cli/',
-        destination: '/docs/reference/cli',
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/methods/docker',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
-      {
-        source: '/docs/self-hosting/methods/docker/',
-        destination: CLOUD_GUIDES,
-        permanent: false,
-      },
+      ...pageRedirects('/docs/deploy/remote-access', CLOUD_GUIDES),
+      ...pageRedirects('/docs/self-hosting/methods/npm', '/docs/reference/cli'),
+      ...pageRedirects('/docs/deploy/connecting-agents', '/docs/reference/mcp'),
+      ...pageRedirects('/docs/self-hosting', CLOUD_GUIDES),
+      ...pageRedirects('/docs/self-hosting/overview', CLOUD_GUIDES),
+      ...pageRedirects('/docs/self-hosting/authentication', CLOUD_GUIDES),
+      ...pageRedirects('/docs/self-hosting/connecting-agents', '/docs/reference/mcp'),
+      ...pageRedirects('/docs/self-hosting/methods/cli', '/docs/reference/cli'),
+      ...pageRedirects('/docs/self-hosting/methods/docker', CLOUD_GUIDES),
       ...(isolated
         ? []
         : [

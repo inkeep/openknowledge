@@ -1,3 +1,5 @@
+import { modifyRouteRegex } from 'next/dist/lib/redirect-status.js';
+import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match.js';
 import { assert, expect, test } from 'vitest';
 import nextConfig from '../next.config.ts';
 
@@ -11,6 +13,16 @@ const permanentRenames = [
 assert(nextConfig.redirects);
 const redirects = await nextConfig.redirects();
 const bySource = new Map(redirects.map((rule) => [rule.source, rule]));
+
+function redirectFor(pathname: string) {
+  return redirects.find((rule) =>
+    getPathMatch(rule.source, {
+      removeUnnamedParams: true,
+      strict: true,
+      regexModifier: modifyRouteRegex,
+    })(pathname),
+  );
+}
 
 test('each source has a single redirect', () => {
   expect(bySource.size).toBe(redirects.length);
@@ -62,22 +74,6 @@ test.each(['features/comments', 'app/comments'])(
   },
 );
 
-test('redirects the removed Git repositories page and its older URLs to Folder sync', () => {
-  for (const suffix of pageSuffixes) {
-    const source = `/docs/features/github${suffix}`;
-    expect(bySource.get(source), source).toMatchObject({
-      destination: `/docs/app/folder-sync${suffix.startsWith('.') ? suffix : '#git-branches'}`,
-      permanent: false,
-    });
-  }
-  for (const from of ['git/github', 'github-sync', 'git/sync']) {
-    for (const suffix of ['', '/']) {
-      const source = `/docs/features/${from}${suffix}`;
-      expect(bySource.get(source)?.destination, source).toBe('/docs/app/folder-sync#git-branches');
-    }
-  }
-});
-
 test.each([
   ['symlink-skills', 'reference#link-skills-for-claude-code'],
   ['install-team-skills', 'for-teams#install-the-teams-skills'],
@@ -115,7 +111,29 @@ test.each([
   ['/docs/contribute/translations', '/docs/help/troubleshooting', '#report-a-bug'],
   ['/docs/features/broken-links', '/docs/features/links', '#broken-links'],
   ['/docs/features/agent-activity', '/docs/features/agent-chat', '#follow-an-agent'],
-])('redirects %s to its replacement section and Markdown versions', (from, target, section) => {
+  ['/docs/features/github', '/docs/app/folder-sync', '#git-branches'],
+  ['/docs/features/git/github', '/docs/app/folder-sync', '#git-branches'],
+  ['/docs/features/github-sync', '/docs/app/folder-sync', '#git-branches'],
+  ['/docs/features/git/sync', '/docs/app/folder-sync', '#git-branches'],
+  ['/docs/features/ignore-patterns', '/docs/reference/configuration', '#excluded-paths'],
+  ['/docs/features/templates', '/docs/features/editor', '#file-sidebar'],
+  ['/docs/advanced/folders-and-templates', '/docs/features/editor', '#file-sidebar'],
+  ['/docs/advanced/content-rules', '/docs/features/links', '#broken-links'],
+  ['/docs/advanced/content-rules/overview', '/docs/features/links', '#broken-links'],
+  ['/docs/deploy/remote-access', '/docs/get-started/overview', '#cloud'],
+  ['/docs/remote-control', '/docs/get-started/overview', '#cloud'],
+  ['/docs/self-hosting', '/docs/get-started/overview', '#cloud'],
+  ['/docs/self-hosting/overview', '/docs/get-started/overview', '#cloud'],
+  ['/docs/self-hosting/authentication', '/docs/get-started/overview', '#cloud'],
+  ['/docs/self-hosting/methods/docker', '/docs/get-started/overview', '#cloud'],
+  ['/docs/self-hosting/methods/npm', '/docs/reference/cli', ''],
+  ['/docs/self-hosting/methods/cli', '/docs/reference/cli', ''],
+  ['/docs/remote-control/methods/cli', '/docs/reference/cli', ''],
+  ['/docs/reference/cloud-cli', '/docs/reference/cli', ''],
+  ['/docs/deploy/connecting-agents', '/docs/reference/mcp', ''],
+  ['/docs/self-hosting/connecting-agents', '/docs/reference/mcp', ''],
+  ['/docs/remote-control/connecting-agents', '/docs/reference/mcp', ''],
+])('redirects %s and its Markdown versions to %s%s', (from, target, section) => {
   for (const suffix of pageSuffixes) {
     const source = from + suffix;
     expect(bySource.get(source), source).toMatchObject({
@@ -174,39 +192,30 @@ test('no redirects send readers back to the Cloud docs host', () => {
   );
 });
 
-test.each([
-  ['self-hosting/methods/npm', 'reference/cli'],
-  ['self-hosting/methods/cli', 'reference/cli'],
-  ['remote-control/methods/cli', 'reference/cli'],
-  ['reference/cloud-cli', 'reference/cli'],
-  ['deploy/connecting-agents', 'reference/mcp'],
-  ['self-hosting/connecting-agents', 'reference/mcp'],
-  ['remote-control/connecting-agents', 'reference/mcp'],
-])('%s goes to the same page as the source it replaced', (from, to) => {
-  for (const suffix of ['', '/']) {
-    const source = `/docs/${from}${suffix}`;
-    expect(bySource.get(source)?.destination, source).toBe(`/docs/${to}`);
+test('no earlier redirect takes over a page that has its own destination', () => {
+  const exact = redirects.filter((rule) => !rule.source.includes(':'));
+  expect(exact.length).toBeGreaterThan(0);
+  for (const { source, destination, permanent } of exact) {
+    expect(redirectFor(source), source).toMatchObject({ destination, permanent });
   }
 });
 
 test.each([
-  ['remote-control/methods/cli', 'reference/cli'],
-  ['remote-control/connecting-agents', 'reference/mcp'],
-])('the Markdown versions of %s go to the Markdown versions of its new page', (from, to) => {
-  for (const suffix of ['.md', '.mdx', '.html.md']) {
-    const source = `/docs/${from}${suffix}`;
-    expect(bySource.get(source), source).toMatchObject({
-      destination: `/docs/${to}${suffix}`,
-      permanent: false,
-    });
+  ['', '/docs/get-started/overview#cloud'],
+  ['/', '/docs/get-started/overview#cloud'],
+  ['.md', '/docs/get-started/overview.md'],
+  ['.mdx', '/docs/get-started/overview.mdx'],
+  ['.html.md', '/docs/get-started/overview.html.md'],
+])('other remote-control pages ending in "%s" go to %s', (suffix, destination) => {
+  for (const page of ['foo', 'methods/foo']) {
+    const pathname = `/docs/remote-control/${page}${suffix}`;
+    expect(redirectFor(pathname), pathname).toMatchObject({ destination, permanent: false });
   }
 });
 
-test('remote-control pages with their own destination match before the section catch-all', () => {
-  const catchAll = redirects.findIndex((rule) => rule.source === '/docs/remote-control/:path*');
-  const specific = redirects.flatMap((rule, index) =>
-    rule.source.startsWith('/docs/remote-control/') && rule !== redirects[catchAll] ? [index] : [],
-  );
-  expect(specific.length).toBeGreaterThan(0);
-  expect(Math.max(...specific)).toBeLessThan(catchAll);
+test('a page that never existed is not redirected', () => {
+  for (const suffix of pageSuffixes) {
+    const pathname = `/docs/does-not-exist-xyz${suffix}`;
+    expect(redirectFor(pathname), pathname).toBeUndefined();
+  }
 });
