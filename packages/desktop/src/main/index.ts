@@ -641,9 +641,10 @@ import {
   type VibrancyMaterial,
 } from './reduced-transparency-handler.ts';
 import { exportOwnReleaseAtStart } from './release-at-start.ts';
+import { reloadWithoutFocus } from './reload-without-focus.ts';
 import { attachRendererConsoleCapture } from './renderer-console-capture.ts';
 import { createRendererReadySink, type RendererReadySink } from './renderer-ready-sink.ts';
-import { createRendererRecovery, type RendererRecovery } from './renderer-recovery.ts';
+import { createRendererRecovery, hasNoPage, type RendererRecovery } from './renderer-recovery.ts';
 import {
   resolveDetachedNodeExecutable,
   resolveDetachedSpawnArgs,
@@ -3483,10 +3484,12 @@ function sendMenuAction(
   if (!target) return;
   if (
     action === 'close-active-tab-or-window' &&
-    (process.platform === 'win32' || process.platform === 'linux') &&
-    brainWindowOf(target) === undefined &&
-    wm?.getContextForBrowserWindow(target) === undefined &&
-    getTerminalWindowContext(target.id) === undefined
+    (hasNoPage(target.webContents)
+      ? target.isFocused()
+      : (process.platform === 'win32' || process.platform === 'linux') &&
+        brainWindowOf(target) === undefined &&
+        wm?.getContextForBrowserWindow(target) === undefined &&
+        getTerminalWindowContext(target.id) === undefined)
   ) {
     target.close();
     return;
@@ -6468,6 +6471,8 @@ function bootPrimaryInstance(): void {
   rendererRecovery = createRendererRecovery({
     now: () => Date.now(),
     logger: getLogger('renderer-recovery'),
+    appEnding: () => shutdownLatches.latched() || sessionEnding || updatePreparation.holdsQuit(),
+    reload: reloadWithoutFocus,
     defer: (fn) => {
       setImmediate(fn);
     },
@@ -6484,25 +6489,14 @@ function bootPrimaryInstance(): void {
         defaultId: 0,
         cancelId: 1,
       };
-      const reloadGuarded = (event: string) => {
-        if (contents.isDestroyed()) return;
-        try {
-          contents.reload();
-        } catch (err: unknown) {
-          log.warn({ event, reason: info.reason, err }, 'renderer reload threw past the guard');
-        }
-      };
       return (target ? dialog.showMessageBox(target, options) : dialog.showMessageBox(options))
-        .then(({ response }) => {
-          if (response !== 0) return;
-          reloadGuarded('renderer-recovery.reload-after-confirm-failed');
-        })
+        .then(({ response }) => (response === 0 ? 'reload' : 'declined'))
         .catch((err: unknown) => {
           log.warn(
             { event: 'renderer-recovery.prompt-failed', reason: info.reason, err },
             'renderer recovery prompt failed — falling back to a direct reload',
           );
-          reloadGuarded('renderer-recovery.fallback-reload-failed');
+          return 'reload';
         });
     },
   });
@@ -6536,6 +6530,7 @@ function bootPrimaryInstance(): void {
   app.on('browser-window-blur', refreshMenuWhenNoWindowIsFocused);
   app.on('browser-window-created', (_event, win) => {
     desktopProcessObservability?.observeWindow(win);
+    rendererRecovery?.watchWindow(win);
     editorViewMenuStates.trackWindow(win, refreshApplicationMenu);
     win.webContents.on('did-finish-load', () => refreshWindowChrome(win));
     if (process.platform === 'darwin') {

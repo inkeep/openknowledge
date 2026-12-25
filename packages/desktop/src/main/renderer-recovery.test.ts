@@ -1,7 +1,9 @@
-import { describe, expect, test, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   createRendererRecovery,
   type RecoverableWebContents,
+  type RecoveryAnswer,
   type RendererRecovery,
   type RenderProcessGoneDetails,
 } from './renderer-recovery.ts';
@@ -9,16 +11,22 @@ import {
 interface MockContents extends RecoverableWebContents {
   reload: ReturnType<typeof vi.fn>;
   markDestroyed: () => void;
+  showPageOfProcess: (pid: number) => void;
 }
 
 let nextContentsId = 1;
 
 function makeContents(): MockContents {
   let destroyed = false;
+  let pid = 0;
   return {
     id: nextContentsId++,
     reload: vi.fn(() => {}),
     isDestroyed: () => destroyed,
+    getOSProcessId: () => pid,
+    showPageOfProcess: (shown) => {
+      pid = shown;
+    },
     markDestroyed: () => {
       destroyed = true;
     },
@@ -41,8 +49,9 @@ interface Rig {
   prompts: CapturedPrompt[];
   logs: LogLine[];
   advance: (ms: number) => void;
+  setAppEnding: (ending: boolean) => void;
   drainDeferred: () => void;
-  settlePrompts: () => Promise<void>;
+  settlePrompts: (answer?: RecoveryAnswer) => Promise<void>;
 }
 
 function makeRig(opts?: {
@@ -51,9 +60,10 @@ function makeRig(opts?: {
   maxLifetimeAutoReloads?: number;
 }): Rig {
   let clockMs = Date.parse('2026-08-03T17:54:19.000Z');
+  let appEnding = false;
   const prompts: CapturedPrompt[] = [];
   const logs: LogLine[] = [];
-  const pendingPrompts: Array<() => void> = [];
+  const pendingPrompts: Array<(answer: RecoveryAnswer) => void> = [];
   const deferred: Array<() => void> = [];
   const record = (level: 'info' | 'warn') => (obj: Record<string, unknown>, msg: string) => {
     logs.push({ level, obj, msg });
@@ -61,12 +71,14 @@ function makeRig(opts?: {
   const recovery = createRendererRecovery({
     now: () => clockMs,
     logger: { info: record('info'), warn: record('warn') },
+    appEnding: () => appEnding,
+    reload: (contents) => contents.reload(),
     defer: (fn) => {
       deferred.push(fn);
     },
     promptManualRecovery: (contents, info) => {
       prompts.push({ contents, info: info as unknown as Record<string, unknown> });
-      return new Promise<void>((resolve) => {
+      return new Promise<RecoveryAnswer>((resolve) => {
         pendingPrompts.push(resolve);
       });
     },
@@ -78,12 +90,16 @@ function makeRig(opts?: {
     logs,
     advance: (ms: number) => {
       clockMs += ms;
+      vi.advanceTimersByTime(ms);
+    },
+    setAppEnding: (ending) => {
+      appEnding = ending;
     },
     drainDeferred: () => {
       for (const fn of deferred.splice(0)) fn();
     },
-    settlePrompts: async () => {
-      for (const resolve of pendingPrompts.splice(0)) resolve();
+    settlePrompts: async (answer = 'reload') => {
+      for (const resolve of pendingPrompts.splice(0)) resolve(answer);
       await Promise.resolve();
       await Promise.resolve();
     },
@@ -91,6 +107,17 @@ function makeRig(opts?: {
 }
 
 const crashed: RenderProcessGoneDetails = { reason: 'crashed', exitCode: 5 };
+const killed: RenderProcessGoneDetails = { reason: 'killed', exitCode: 15 };
+
+const APP_QUIT_FOLLOWS_WITHIN_MS = 6_000;
+const PAGE_BACK_WITHIN_MS = 15_000;
+const CLICK_SETTLED_MS = 1_000;
+const MOST_OF_THE_PAUSE_MS = 300;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  return () => vi.useRealTimers();
+});
 
 describe('renderer crash recovery', () => {
   test('reloads a crashed renderer exactly once', () => {
@@ -141,25 +168,170 @@ describe('renderer crash recovery', () => {
     },
   );
 
-  test.each([
-    ['clean-exit' as const],
-    ['killed' as const],
-    ['abnormal-exit' as const],
-    ['memory-eviction' as const],
-  ])('ignores non-crash exit reason %s once a page has loaded, but logs it', (reason) => {
+  test('leaves a page alone that Chromium evicted for memory, but logs it', () => {
     const rig = makeRig();
     const contents = makeContents();
     rig.recovery.pageLoaded(contents);
 
-    rig.recovery.handleRenderProcessGone(contents, { reason, exitCode: 0 });
+    rig.recovery.handleRenderProcessGone(contents, { reason: 'memory-eviction', exitCode: 0 });
+    rig.advance(PAGE_BACK_WITHIN_MS);
     rig.drainDeferred();
 
     expect(contents.reload).not.toHaveBeenCalled();
     expect(rig.prompts).toHaveLength(0);
     const ignored = rig.logs.find((l) => l.obj.event === 'renderer-recovery.ignored');
-    expect(ignored?.obj).toMatchObject({ reason, contentsId: contents.id });
-    const routine = reason === 'clean-exit' || reason === 'killed';
-    expect(ignored?.level).toBe(routine ? 'info' : 'warn');
+    expect(ignored).toMatchObject({
+      level: 'warn',
+      obj: { reason: 'memory-eviction', contentsId: contents.id },
+    });
+  });
+
+  test.each([['clean-exit' as const], ['killed' as const], ['abnormal-exit' as const]])(
+    'brings a loaded page back that ended as %s, once a quit would have shown itself',
+    (reason) => {
+      const rig = makeRig();
+      const contents = makeContents();
+      rig.recovery.pageLoaded(contents);
+
+      rig.recovery.handleRenderProcessGone(contents, { reason, exitCode: 0 });
+      rig.advance(APP_QUIT_FOLLOWS_WITHIN_MS);
+      rig.drainDeferred();
+      expect(contents.reload).not.toHaveBeenCalled();
+
+      rig.advance(PAGE_BACK_WITHIN_MS - APP_QUIT_FOLLOWS_WITHIN_MS);
+      rig.drainDeferred();
+      expect(contents.reload).toHaveBeenCalledTimes(1);
+      expect(rig.prompts).toHaveLength(0);
+    },
+  );
+
+  test('a page that came back another way during the wait is not reloaded again', () => {
+    const rig = makeRig();
+    const contents = makeContents();
+    rig.recovery.pageLoaded(contents);
+
+    rig.recovery.handleRenderProcessGone(contents, killed);
+    contents.showPageOfProcess(4321);
+    rig.advance(PAGE_BACK_WITHIN_MS);
+    rig.drainDeferred();
+
+    expect(contents.reload).not.toHaveBeenCalled();
+  });
+
+  test('an ending app gets no page back, and a cancelled quit does', () => {
+    const rig = makeRig();
+    const contents = makeContents();
+    rig.recovery.pageLoaded(contents);
+
+    rig.recovery.handleRenderProcessGone(contents, killed);
+    rig.setAppEnding(true);
+    rig.advance(10 * PAGE_BACK_WITHIN_MS);
+    rig.drainDeferred();
+    expect(contents.reload).not.toHaveBeenCalled();
+
+    rig.setAppEnding(false);
+    rig.advance(PAGE_BACK_WITHIN_MS);
+    rig.drainDeferred();
+    expect(contents.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('a page that was about to come back when the app began to end stays away, and returns if the app stays', () => {
+    const rig = makeRig();
+    const contents = makeContents();
+
+    rig.recovery.handleRenderProcessGone(contents, crashed);
+    rig.setAppEnding(true);
+    rig.drainDeferred();
+    rig.advance(10 * PAGE_BACK_WITHIN_MS);
+    expect(contents.reload).not.toHaveBeenCalled();
+
+    rig.setAppEnding(false);
+    rig.advance(PAGE_BACK_WITHIN_MS);
+    expect(contents.reload).toHaveBeenCalledTimes(1);
+    expect(rig.prompts).toHaveLength(0);
+  });
+
+  test('Reload in the question brings the page back at once, or after a quit that was cancelled', async () => {
+    const rig = makeRig();
+    const [staying, quitting] = [makeContents(), makeContents()];
+    for (const contents of [staying, quitting]) {
+      rig.recovery.handleRenderProcessGone(contents, crashed);
+      rig.drainDeferred();
+      rig.recovery.handleRenderProcessGone(contents, crashed);
+      contents.reload.mockClear();
+      rig.setAppEnding(contents === quitting);
+      await rig.settlePrompts('reload');
+    }
+    rig.advance(10 * PAGE_BACK_WITHIN_MS);
+    expect(staying.reload).toHaveBeenCalledTimes(1);
+    expect(quitting.reload).not.toHaveBeenCalled();
+
+    rig.setAppEnding(false);
+    rig.advance(PAGE_BACK_WITHIN_MS);
+    expect(quitting.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('the log tells a page that was back already from an app that was ending', () => {
+    const loggedAfterTheWait = (during: (rig: Rig, contents: MockContents) => void) => {
+      const rig = makeRig();
+      const contents = makeContents();
+      rig.recovery.pageLoaded(contents);
+      rig.recovery.handleRenderProcessGone(contents, killed);
+      during(rig, contents);
+      rig.advance(10 * PAGE_BACK_WITHIN_MS);
+      return rig.logs.slice(1).map((line) => line.obj.event);
+    };
+
+    expect(loggedAfterTheWait((_rig, contents) => contents.showPageOfProcess(4321))).toEqual([
+      'renderer-recovery.page-already-back',
+    ]);
+    expect(loggedAfterTheWait((rig) => rig.setAppEnding(true))).toEqual([
+      'renderer-recovery.app-ending',
+    ]);
+  });
+
+  test('a window closed during the wait is not reloaded', () => {
+    const rig = makeRig();
+    const contents = makeContents();
+    rig.recovery.pageLoaded(contents);
+
+    rig.recovery.handleRenderProcessGone(contents, killed);
+    contents.markDestroyed();
+    rig.recovery.dispose(contents);
+    rig.advance(PAGE_BACK_WITHIN_MS);
+    rig.drainDeferred();
+
+    expect(contents.reload).not.toHaveBeenCalled();
+  });
+
+  test('a crash after the page came back takes over from the wait instead of counting twice', () => {
+    const rig = makeRig();
+    const contents = makeContents();
+    rig.recovery.pageLoaded(contents);
+
+    rig.recovery.handleRenderProcessGone(contents, killed);
+    rig.recovery.handleRenderProcessGone(contents, crashed);
+    rig.advance(PAGE_BACK_WITHIN_MS);
+    rig.drainDeferred();
+
+    expect(contents.reload).toHaveBeenCalledTimes(1);
+    expect(rig.prompts).toHaveLength(0);
+  });
+
+  test('a page that ends without a crash again within the minute leads to the question', () => {
+    const rig = makeRig({ loopWindowMs: 60_000 });
+    const contents = makeContents();
+    rig.recovery.pageLoaded(contents);
+
+    rig.recovery.handleRenderProcessGone(contents, killed);
+    rig.advance(PAGE_BACK_WITHIN_MS);
+    rig.drainDeferred();
+    rig.recovery.handleRenderProcessGone(contents, killed);
+    rig.advance(PAGE_BACK_WITHIN_MS);
+    rig.drainDeferred();
+
+    expect(contents.reload).toHaveBeenCalledTimes(1);
+    expect(rig.prompts.map((p) => p.contents)).toEqual([contents]);
   });
 
   test.each([
@@ -187,6 +359,8 @@ describe('renderer crash recovery', () => {
     const recovery = createRendererRecovery({
       now: () => clockMs,
       logger: { info: record('info'), warn: record('warn') },
+      appEnding: () => false,
+      reload: (contents) => contents.reload(),
       defer: (fn) => {
         fn();
       },
@@ -311,7 +485,7 @@ describe('renderer crash recovery', () => {
     expect(contents.reload).toHaveBeenCalledTimes(1);
     expect(rig.prompts).toHaveLength(1);
 
-    await rig.settlePrompts();
+    await rig.settlePrompts('declined');
     rig.advance(1_000);
     rig.recovery.handleRenderProcessGone(contents, crashed);
     rig.drainDeferred();
@@ -388,6 +562,8 @@ describe('renderer crash recovery', () => {
     const recovery = createRendererRecovery({
       now: () => clockMs,
       logger: { info: record('info'), warn: record('warn') },
+      appEnding: () => false,
+      reload: (contents) => contents.reload(),
       defer: (fn) => {
         fn();
       },
@@ -466,5 +642,158 @@ describe('renderer crash recovery', () => {
 
     const reloading = rig.logs.find((l) => l.obj.event === 'renderer-recovery.reloading');
     expect(reloading?.obj).toMatchObject({ autoReloads: 1, lifetimeAutoReloads: 1 });
+  });
+});
+
+describe('a window whose page is gone and was not reloaded', () => {
+  const closeEvent = () => new Event('close', { cancelable: true });
+
+  function deadWindow(rig: Rig, end: RenderProcessGoneDetails = crashed) {
+    const contents = makeContents();
+    const destroy = vi.fn();
+    let focused = true;
+    const window = Object.assign(new EventEmitter(), {
+      webContents: contents,
+      isDestroyed: () => destroy.mock.calls.length > 0,
+      isFocused: () => focused,
+      destroy,
+    });
+    const leave = () => {
+      focused = false;
+      window.emit('blur');
+    };
+    const comeBack = () => {
+      focused = true;
+      window.emit('focus');
+    };
+    rig.recovery.watchWindow(window);
+    rig.recovery.pageLoaded(contents);
+    for (let ends = 0; ends < 2; ends += 1) {
+      rig.recovery.handleRenderProcessGone(contents, end);
+      rig.advance(PAGE_BACK_WITHIN_MS);
+      rig.drainDeferred();
+    }
+    return { contents, window, destroy, leave, comeBack };
+  }
+
+  test.each([
+    ['crashed', crashed],
+    ['was ended without a crash', killed],
+  ])(
+    'asks again each time the person leaves a window that %s and comes back, and not when the question itself closes',
+    async (_how, end) => {
+      const rig = makeRig();
+      const { leave, comeBack } = deadWindow(rig, end);
+      const asked = () => {
+        rig.advance(CLICK_SETTLED_MS);
+        return rig.prompts.length;
+      };
+      leave();
+      await rig.settlePrompts('declined');
+      comeBack();
+      expect(asked()).toBe(1);
+
+      leave();
+      comeBack();
+      comeBack();
+      expect(asked()).toBe(2);
+
+      leave();
+      await rig.settlePrompts('declined');
+      comeBack();
+      expect(asked()).toBe(2);
+      leave();
+      comeBack();
+      expect(asked()).toBe(3);
+    },
+  );
+
+  test('does not ask somebody who only passed through, whose page came back, or who chose to reload', async () => {
+    const passing = makeRig();
+    const passed = deadWindow(passing);
+    await passing.settlePrompts('declined');
+    passed.leave();
+    passed.comeBack();
+    passed.leave();
+    passing.advance(CLICK_SETTLED_MS);
+    expect(passing.prompts).toHaveLength(1);
+    passed.comeBack();
+    passing.advance(MOST_OF_THE_PAUSE_MS);
+    passed.leave();
+    passed.comeBack();
+    passing.advance(MOST_OF_THE_PAUSE_MS);
+    expect(passing.prompts).toHaveLength(1);
+
+    const reloaded = makeRig();
+    const alive = deadWindow(reloaded);
+    await reloaded.settlePrompts('declined');
+    alive.leave();
+    alive.contents.showPageOfProcess(4321);
+    alive.comeBack();
+    reloaded.advance(CLICK_SETTLED_MS);
+    expect(reloaded.prompts).toHaveLength(1);
+
+    const reloading = makeRig();
+    const waiting = deadWindow(reloading);
+    await reloading.settlePrompts('reload');
+    waiting.leave();
+    waiting.comeBack();
+    reloading.advance(CLICK_SETTLED_MS);
+    expect(reloading.prompts).toHaveLength(1);
+  });
+
+  test('does not ask while its page is on the way back or the app is ending', async () => {
+    const returning = makeRig();
+    const soonBack = deadWindow(returning);
+    await returning.settlePrompts('declined');
+    soonBack.leave();
+    returning.recovery.handleRenderProcessGone(soonBack.contents, killed);
+    soonBack.comeBack();
+    returning.advance(CLICK_SETTLED_MS);
+    expect(returning.prompts).toHaveLength(1);
+
+    const replaced = makeRig();
+    const endedAgain = deadWindow(replaced);
+    replaced.recovery.handleRenderProcessGone(endedAgain.contents, killed);
+    await replaced.settlePrompts('declined');
+    endedAgain.leave();
+    endedAgain.comeBack();
+    replaced.advance(CLICK_SETTLED_MS);
+    expect(replaced.prompts).toHaveLength(1);
+
+    const ending = makeRig();
+    const last = deadWindow(ending);
+    await ending.settlePrompts('declined');
+    last.leave();
+    ending.setAppEnding(true);
+    last.comeBack();
+    ending.advance(CLICK_SETTLED_MS);
+    expect(ending.prompts).toHaveLength(1);
+  });
+
+  test('closes when its close button is pressed, also when that click is what brought the person back', async () => {
+    const rig = makeRig();
+    const { window, destroy, leave, comeBack } = deadWindow(rig);
+    await rig.settlePrompts('declined');
+    leave();
+    comeBack();
+    window.emit('close', closeEvent());
+    expect(destroy).not.toHaveBeenCalled();
+    rig.drainDeferred();
+    expect(destroy).toHaveBeenCalledTimes(1);
+    rig.advance(CLICK_SETTLED_MS);
+    expect(rig.prompts).toHaveLength(1);
+  });
+
+  test('stays when something else refused the close, and a living page is left to answer for itself', () => {
+    const rig = makeRig();
+    const { contents, window, destroy } = deadWindow(rig);
+    window.once('close', (event: Event) => event.preventDefault());
+    window.emit('close', closeEvent());
+    rig.drainDeferred();
+    contents.showPageOfProcess(4321);
+    window.emit('close', closeEvent());
+    rig.drainDeferred();
+    expect(destroy).not.toHaveBeenCalled();
   });
 });

@@ -54,6 +54,9 @@ export function createUpdatePreparation(deps: UpdatePreparationDeps) {
       if (!ready) return null;
       return fromIcon ? 'icon' : 'app';
     },
+    holdsQuit(): boolean {
+      return quitPending;
+    },
     capture() {
       const captured = epoch;
       return () => ready && captured === epoch;

@@ -66,9 +66,12 @@ test('ordinary quit passes through without stopping Cloud sync', () => {
 test('refused automatic installation preserves before-quit consumers and permits a fresh attempt', async () => {
   const rig = fixture();
   rig.prepare.mockResolvedValueOnce('cloud-recovery-held');
+  expect(rig.gate.holdsQuit()).toBe(false);
   expect(rig.requestQuit().defaultPrevented).toBe(true);
+  expect(rig.gate.holdsQuit()).toBe(true);
   rig.requestQuit();
   await vi.waitFor(() => expect(rig.blocked).toHaveBeenCalledWith('cloud-recovery-held'));
+  expect(rig.gate.holdsQuit()).toBe(false);
   expect(rig.prepare).toHaveBeenCalledOnce();
   expect(rig.cleanup).not.toHaveBeenCalled();
   expect(rig.quit).not.toHaveBeenCalled();
