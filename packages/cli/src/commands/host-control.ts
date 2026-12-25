@@ -294,6 +294,7 @@ const stuckFileSchema = z.object({
   relPath: z.string(),
   reason: z.enum(CLOUD_FOLDER_STUCK_REASONS).nullable().catch(null),
   detail: z.string().nullable(),
+  limitBytes: z.number().positive().optional().catch(undefined),
   owner: z.enum(['user', 'system']),
   recovery: z
     .object({

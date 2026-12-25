@@ -293,7 +293,7 @@ For changes to a link, branch or review, pass `--generation` from `status` so th
 
 ### Read sync status in scripts
 
-In `status --json`, `sync: "off"` means no link. `running: false` means sync is stopped, and `syncState` is then `null`. When `syncState.readable` is true, `syncState.stuck` lists files that won't sync, with `reason`, `detail` and `retry`, and `syncState.unreadableStuck` counts the files this CLI version couldn't read. Update the CLI to see them. Look for `reason: "lost-access"`. `problem` means damaged sync records: follow `steps`, and check `backup` before replacing anything.
+In `status --json`, `sync: "off"` means no link. `running: false` means sync is stopped, and `syncState` is then `null`. When `syncState.readable` is true, `syncState.stuck` lists files that won't sync, with `reason`, `detail` and `retry`. `next`, when present, says how to fix the file. A file over the upload limit also has `limitBytes`, and `sizeBytes` when the CLI can read its size. `syncState.unreadableStuck` counts the files this CLI version couldn't read. Update the CLI to see them. Look for `reason: "lost-access"`. `problem` means damaged sync records: follow `steps`, and check `backup` before replacing anything.
 
 ### Recheck an upload
 
