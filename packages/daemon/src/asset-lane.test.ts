@@ -3062,7 +3062,7 @@ describe('AssetLane', () => {
         subject: { kind: 'path', fold: 'b.png' },
         relPath: 'b.png',
         reason: 'name-refused',
-        fingerprint: { kind: 'name', path: 'b.png' },
+        fingerprint: { kind: 'name', path: 'b.png', renamedAsset: record.assetId },
         firstSeenMs: expect.any(Number),
       },
     ]);
@@ -3097,6 +3097,286 @@ describe('AssetLane', () => {
     expect(rig.events.filter((e) => e.kind === 'renamed')).toEqual([
       { kind: 'renamed', from: 'a.png', to: 'c.png', direction: 'local' },
     ]);
+  });
+
+  test.each([
+    { answer: 'refuses the name', outcome: { kind: 'refused' }, reason: 'name-refused' },
+    {
+      answer: 'says it clashes with another file',
+      outcome: { kind: 'name-clash', clashesWith: rel('poster.png') },
+      reason: 'name-clash',
+    },
+  ] as const)(
+    'an image whose rename is held because the cloud $answer keeps its record after its file is replaced and sync restarts, until that file is deleted',
+    async ({ outcome, reason }) => {
+      useFakeClock();
+      const rig = createRig();
+      const record = rig.seedSettled('photo.png', bytes(42, 50));
+      rig.seedSettled('gone.png', bytes(43, 55));
+      rig.seedSettled('poster.png', bytes(44, 60));
+      await rig.start();
+      await rig.settle();
+      vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue(outcome);
+      renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
+      rig.lane.touch([rel('photo.png'), rel('banner.png')]);
+      await rig.settle();
+      const held = [['asset:banner.png', reason, 'banner.png']];
+      expect(rig.surface.projected).toEqual(held);
+
+      await rig.lane.stop();
+      writeFileSync(join(rig.folder, 'draft.tmp'), bytes(45, 65));
+      renameSync(join(rig.folder, 'draft.tmp'), join(rig.folder, 'banner.png'));
+      rmSync(join(rig.folder, 'gone.png'));
+      rig.events.length = 0;
+      rig.lane = rig.newLane();
+      rig.lane.observeWalk(rig.files().map(rel));
+      rig.lane.touch([rel('photo.png'), rel('gone.png')]);
+      await rig.schedule(() => rig.lane.tick(null));
+      expect(trail(rig)).toEqual(['gone.png pending-delete']);
+      expect(rig.lane.heldRenames()).toEqual(new Map([[record.assetId, 'banner.png']]));
+
+      await rig.settle();
+      expect(rig.cloud.deletes).toEqual(['gone.png']);
+      expect(rig.cloud.byPath('photo.png')?.assetId).toBe(record.assetId);
+      expect(rig.surface.projected).toEqual(held);
+
+      rmSync(join(rig.folder, 'banner.png'));
+      rig.lane.touch([rel('banner.png')]);
+      await rig.settle();
+      expect(rig.cloud.deletes).toEqual(['gone.png', 'photo.png']);
+      expect(rig.surface.projected).toEqual([]);
+    },
+  );
+
+  test('Retry on a refused image rename whose file was replaced keeps the cloud copy, and gives it the new name and bytes once the cloud takes the name', async () => {
+    useFakeClock();
+    const rig = createRig();
+    const synced = bytes(42, 50);
+    const record = rig.seedSettled('photo.png', synced);
+    const edited = bytes(45, 65);
+    await rig.start();
+    await rig.settle();
+    const renamePath = vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
+    rig.lane.touch([rel('photo.png'), rel('banner.png')]);
+    await rig.settle();
+    writeFileSync(join(rig.folder, 'draft.tmp'), edited);
+    renameSync(join(rig.folder, 'draft.tmp'), join(rig.folder, 'banner.png'));
+    rig.lane.touch([rel('banner.png')]);
+    await rig.settle();
+
+    await rig.lane.retry('asset:banner.png');
+    await rig.settle();
+    expect(rig.cloud.byPath('photo.png')?.assetId).toBe(record.assetId);
+    expect(rig.cloud.pathsToSha()).toEqual({ 'photo.png': sha256Bytes(synced) });
+    expect(rig.cloud.deletes).toEqual([]);
+    expect(rig.surface.projected).toEqual([['asset:banner.png', 'name-refused', 'banner.png']]);
+
+    renamePath.mockRestore();
+    await rig.lane.retry('asset:banner.png');
+    await rig.settle();
+    expect(rig.cloud.byPath('banner.png')?.assetId).toBe(record.assetId);
+    expect(rig.cloud.pathsToSha()).toEqual({ 'banner.png': sha256Bytes(edited) });
+    expect(rig.cloud.deletes).toEqual([]);
+    expect(rig.surface.projected).toEqual([]);
+  });
+
+  test('Retry on a refused image rename keeps the cloud copy when the file was replaced and sync restarts before the cloud answers', async () => {
+    useFakeClock();
+    const rig = createRig();
+    const record = rig.seedSettled('photo.png', bytes(42, 50));
+    rig.seedSettled('gone.png', bytes(43, 55));
+    await rig.start();
+    await rig.settle();
+    vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
+    rig.lane.touch([rel('photo.png'), rel('banner.png')]);
+    await rig.settle();
+    writeFileSync(join(rig.folder, 'draft.tmp'), bytes(45, 65));
+    renameSync(join(rig.folder, 'draft.tmp'), join(rig.folder, 'banner.png'));
+    rig.lane.touch([rel('banner.png')]);
+    await rig.settle();
+
+    await rig.schedule(() => rig.lane.tick(null));
+    rig.events.length = 0;
+    await rig.lane.retry('asset:banner.png');
+    await rig.lane.retry('asset:banner.png');
+    rig.lane.touch([rel('photo.png')]);
+    await rig.schedule(() => rig.lane.tick(null));
+    expect(trail(rig).filter((entry) => entry.endsWith('pending-delete'))).toEqual([]);
+    await rig.lane.stop();
+    rmSync(join(rig.folder, 'gone.png'));
+    rig.lane = rig.newLane();
+    rig.lane.observeWalk(rig.files().map(rel));
+    rig.lane.touch([rel('photo.png'), rel('gone.png')]);
+    await rig.settle();
+
+    expect(rig.cloud.deletes).toEqual(['gone.png']);
+    expect(rig.cloud.byPath('photo.png')?.assetId).toBe(record.assetId);
+    expect(rig.surface.projected).toEqual([['asset:banner.png', 'name-refused', 'banner.png']]);
+  });
+
+  test.each([{ next: 'the journal recovers it' }, { next: 'sync restarts' }])(
+    'a refused image rename the cloud takes on Retry clears its row and syncs later edits when the reply is lost and $next',
+    async ({ next }) => {
+      useFakeClock();
+      const rig = createRig();
+      const record = rig.seedSettled('photo.png', bytes(42, 50));
+      await rig.start();
+      await rig.settle();
+      const renamePath = vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+      renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
+      rig.lane.touch([rel('photo.png'), rel('banner.png')]);
+      await rig.settle();
+      renamePath.mockRestore();
+      const applied = rig.cloud.renamePath.bind(rig.cloud);
+      vi.spyOn(rig.cloud, 'renamePath').mockImplementationOnce(async (...args) => {
+        await applied(...args);
+        return { kind: 'transient' };
+      });
+      await rig.lane.retry('asset:banner.png');
+      await rig.schedule(() => rig.lane.tick(rig.cloud.listing()));
+      await rig.drain();
+      expect(rig.cloud.byPath('banner.png')?.assetId).toBe(record.assetId);
+      if (next === 'the journal recovers it') {
+        rig.custody.move(WS, record.assetId, rel('banner.png'));
+        rig.lane.noteCloudChange(record.assetId);
+      } else {
+        await rig.lane.stop();
+        rig.lane = rig.newLane();
+        rig.lane.observeWalk(rig.files().map(rel));
+      }
+      await rig.settle();
+      expect(rig.surface.projected).toEqual([]);
+
+      const edited = bytes(45, 65);
+      writeFileSync(join(rig.folder, 'banner.png'), edited);
+      rig.lane.touch([rel('banner.png')]);
+      await rig.settle();
+      expect(rig.cloud.pathsToSha()).toEqual({ 'banner.png': sha256Bytes(edited) });
+      expect(rig.cloud.byPath('banner.png')?.assetId).toBe(record.assetId);
+    },
+  );
+
+  test('a held image rename uploads its file once the cloud no longer has the original image and the name is free', async () => {
+    useFakeClock();
+    const rig = createRig();
+    const kept = bytes(42, 50);
+    const record = rig.seedSettled('photo.png', kept);
+    await rig.start();
+    await rig.settle();
+    const renamePath = vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
+    rig.lane.touch([rel('photo.png'), rel('banner.png')]);
+    await rig.settle();
+    expect(rig.surface.projected).toEqual([['asset:banner.png', 'name-refused', 'banner.png']]);
+
+    renamePath.mockRestore();
+    rig.cloud.remove(record.assetId);
+    await rig.lane.retry('asset:banner.png');
+    await rig.settle();
+
+    expect(rig.surface.projected).toEqual([]);
+    expect(rig.cloud.pathsToSha()).toEqual({ 'banner.png': sha256Bytes(kept) });
+    expect(rig.files()).toEqual(['banner.png']);
+  });
+
+  test.each([{ when: 'while sync runs' }, { when: 'before a restart' }])(
+    'a new file saved at the old name of an image under a refused name updates that image without waiting for another change, $when',
+    async ({ when }) => {
+      useFakeClock();
+      const rig = createRig();
+      const record = rig.seedSettled('photo.png', bytes(42, 50));
+      await rig.start();
+      await rig.settle();
+      vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+      renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
+      rig.lane.touch([rel('photo.png'), rel('banner.png')]);
+      await rig.settle();
+      expect(rig.surface.projected).toEqual([['asset:banner.png', 'name-refused', 'banner.png']]);
+
+      rig.cloud.refuse('banner.png', { kind: 'name-refused' });
+      if (when === 'before a restart') await rig.lane.stop();
+      const saved = bytes(43, 80);
+      writeFileSync(join(rig.folder, 'photo.png'), saved);
+      if (when === 'before a restart') {
+        rig.lane = rig.newLane();
+        rig.lane.observeWalk(rig.files().map(rel));
+      } else rig.lane.touch([rel('photo.png')]);
+      await rig.tick();
+      for (let wait = 0; wait < 10; wait++) {
+        await vi.advanceTimersByTimeAsync(PAIR_WINDOW_MS);
+        await rig.drain();
+      }
+
+      expect(rig.cloud.pathsToSha()['photo.png']).toBe(sha256Bytes(saved));
+      expect(rig.cloud.byPath('photo.png')?.assetId).toBe(record.assetId);
+      expect(rig.cloud.deletes).toEqual([]);
+    },
+  );
+
+  test('a held image whose file leaves the folder and comes back within the pairing window keeps its cloud copy', async () => {
+    useFakeClock();
+    const rig = createRig();
+    const record = rig.seedSettled('photo.png', bytes(42, 50));
+    await rig.start();
+    await rig.settle();
+    vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
+    rig.lane.touch([rel('photo.png'), rel('banner.png')]);
+    await rig.settle();
+    const held = [['asset:banner.png', 'name-refused', 'banner.png']];
+    expect(rig.surface.projected).toEqual(held);
+
+    const elsewhere = `${rig.folder}-moved-out.png`;
+    renameSync(join(rig.folder, 'banner.png'), elsewhere);
+    rig.lane.touch([rel('banner.png')]);
+    await vi.advanceTimersByTimeAsync(PAIR_WINDOW_MS / 2);
+    await rig.drain();
+    expect(rig.surface.projected).toEqual([]);
+    renameSync(elsewhere, join(rig.folder, 'banner.png'));
+    rig.lane.touch([rel('banner.png')]);
+    for (let wait = 0; wait < 10; wait++) {
+      await vi.advanceTimersByTimeAsync(PAIR_WINDOW_MS);
+      await rig.drain();
+    }
+    expect(rig.cloud.deletes).toEqual([]);
+    expect(rig.cloud.byPath('photo.png')?.assetId).toBe(record.assetId);
+    expect(rig.surface.projected).toEqual(held);
+  });
+
+  test('a backup of an image under a refused name is not taken for the image, and the image syncs under its next name once the refused one is free', async () => {
+    useFakeClock();
+    const rig = createRig();
+    const synced = bytes(42, 50);
+    const record = rig.seedSettled('photo.png', synced);
+    await rig.start();
+    await rig.settle();
+    const renamePath = vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
+    rig.lane.touch([rel('photo.png'), rel('banner.png')]);
+    await rig.settle();
+    const held = [['asset:banner.png', 'name-refused', 'banner.png']];
+    expect(rig.surface.projected).toEqual(held);
+    renamePath.mockRestore();
+
+    await rig.lane.stop();
+    renameSync(join(rig.folder, 'banner.png'), join(rig.folder, 'banner.png_original'));
+    writeFileSync(join(rig.folder, 'banner.png'), bytes(43, 80));
+    rig.lane = rig.newLane();
+    rig.lane.observeWalk(rig.files().map(rel));
+    await rig.settle();
+    expect(rig.cloud.byPath('photo.png')?.assetId).toBe(record.assetId);
+    expect(rig.surface.projected).toEqual(held);
+
+    renameSync(join(rig.folder, 'banner.png_original'), join(rig.folder, 'good.png'));
+    rmSync(join(rig.folder, 'banner.png'));
+    rig.lane.touch(['banner.png', 'banner.png_original', 'good.png'].map(rel));
+    await rig.settle();
+    expect(rig.cloud.byPath('good.png')?.assetId).toBe(record.assetId);
+    expect(rig.cloud.pathsToSha()).toEqual({ 'good.png': sha256Bytes(synced) });
+    expect(rig.cloud.deletes).toEqual([]);
+    expect(rig.surface.projected).toEqual([]);
   });
 
   test('a re-download and a divergence keep the file mode and stage it readable by its owner only; a materialize creates with the default', async () => {

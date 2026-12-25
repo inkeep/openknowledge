@@ -100,6 +100,7 @@ import {
   type RelPath,
   type RoutedAdmission,
   recordFingerprint,
+  renamedAssetOf,
   renameFingerprint,
   type Sha256Hex,
   type StatHints,
@@ -1283,7 +1284,7 @@ export class AssetLane {
   readonly #assetBackoff = new Map<AssetId, Backoff>();
   readonly #heldMoves = new Map<AssetId, HeldMove>();
   readonly #owedEndRetryAt = new Map<string, number>();
-  readonly #renameHeld = new Map<PathFold, AssetId>();
+  readonly #renameHeld: Map<PathFold, AssetId>;
   readonly #writeRefusals = new Map<string, number>();
   readonly #raisedNotices = new Set<string>();
   readonly #pendingRestoreNotices = new Map<AssetId, DeletionNames>();
@@ -1324,6 +1325,7 @@ export class AssetLane {
     this.#emit = config.emit;
     this.#health = config.health;
     this.#log = config.logger ?? createDaemonLogger('asset-lane');
+    this.#renameHeld = this.#custody.renamedAssets(this.#ws);
     const unresolved = this.#custody.unresolvedLinks(this.#ws);
     this.#unresolvedLinkFolds = new Set(
       unresolved.flatMap((link) => [link.localFold, link.relPathFold]),
@@ -1989,13 +1991,13 @@ export class AssetLane {
     return keptSpellings.length === 1 ? (keptSpellings[0]?.relPath ?? null) : null;
   }
 
-  refusedRenameOf(assetId: AssetId): RelPath | null {
-    for (const [fold, renamed] of this.#renameHeld) {
-      if (renamed !== assetId) continue;
+  heldRenames(): Map<AssetId, RelPath> {
+    const held = new Map<AssetId, RelPath>();
+    for (const [fold, assetId] of this.#custody.renamedAssets(this.#ws)) {
       const hold = this.#custody.holdFor(this.#ws, { kind: 'path', fold });
-      if (hold?.reason === 'name-refused') return hold.relPath;
+      if (hold !== null) held.set(assetId, hold.relPath);
     }
-    return null;
+    return held;
   }
 
   localCopies(): LocalCopy[] {
@@ -2279,8 +2281,7 @@ export class AssetLane {
   async retry(subject: string): Promise<void> {
     const hold = this.#holdBySubject(subject);
     if (hold !== null) {
-      this.#releaseHold(hold.subject);
-      this.#clearWaitsFor(hold);
+      this.#releaseForRetry(hold);
       this.#claimHeldUpload(hold);
     }
     this.#project();
@@ -2299,10 +2300,7 @@ export class AssetLane {
         );
       if (refused.length === 0) return;
       this.#custody.atomically(() => {
-        for (const hold of refused) {
-          this.#releaseHold(hold.subject);
-          this.#clearWaitsFor(hold);
-        }
+        for (const hold of refused) this.#releaseForRetry(hold);
       });
       this.#project();
       this.#kick(0);
@@ -2310,6 +2308,26 @@ export class AssetLane {
       if (isSafetyRefusal(err)) return;
       this.#log.error({ err: asError(err) }, 'refused attachments were not retried');
     });
+  }
+
+  #releaseForRetry(hold: AssetHold): void {
+    if (!this.#retryHeldRename(hold)) this.#releaseHold(hold.subject);
+    this.#clearWaitsFor(hold);
+  }
+
+  #releaseRenameHold(assetId: AssetId, to: RelPath): void {
+    const subject: HoldSubject = { kind: 'path', fold: pathFold(to) };
+    const hold = this.#custody.holdFor(this.#ws, subject);
+    if (hold !== null && renamedAssetOf(hold) === assetId) this.#releaseHold(subject);
+  }
+
+  #retryHeldRename(hold: AssetHold): boolean {
+    const renamed = renamedAssetOf(hold);
+    if (hold.subject.kind !== 'path' || renamed === null) return false;
+    if (this.#custody.byAssetId(this.#ws, renamed) === null) return false;
+    this.#renameHeld.delete(hold.subject.fold);
+    this.#heldMoves.set(renamed, { to: hold.relPath, untilMs: this.#now(), rung: 0 });
+    return true;
   }
 
   #claimHeldUpload(hold: AssetHold): void {
@@ -2761,6 +2779,7 @@ export class AssetLane {
           missing.set(fold, settlement.assetId);
       }
     }
+    const heldUnderNewName = new Set(this.#custody.renamedAssets(this.#ws).values());
     const spellingOf = this.#diskSpellingReader();
     const renamedSources = new Set<PathFold>();
     for (const { fold, relPath, state } of observations) {
@@ -2813,6 +2832,7 @@ export class AssetLane {
       if (
         missingAsset !== undefined &&
         !renamedSources.has(fold) &&
+        !heldUnderNewName.has(missingAsset) &&
         !this.#operationAbandoned(fold, missingAsset)
       ) {
         this.#breakLineage(fold);
@@ -4183,9 +4203,13 @@ export class AssetLane {
         this.#openHold(action.hold);
         if (action.hold.reason === 'not-uploader') countOwnerHold('owner-check', this.#mode);
         return 'refused';
-      case 'release-hold':
-        this.#releaseHold(action.subject);
+      case 'release-hold': {
+        const { subject } = action;
+        if (subject.kind === 'path' && this.#renameHeld.has(subject.fold))
+          this.#kick(this.#pairWindowMs);
+        this.#releaseHold(subject);
         return 'applied';
+      }
       case 'notice':
         if (
           action.reason === 'asset-rename-target-occupied' &&
@@ -6802,6 +6826,7 @@ export class AssetLane {
         );
         this.#custody.relocateLinks(this.#ws, followed, to);
         this.#custody.move(this.#ws, settlement.assetId, to);
+        this.#releaseRenameHold(settlement.assetId, to);
         this.#heldMoves.delete(settlement.assetId);
         this.#assetBackoff.delete(settlement.assetId);
         this.#cloudChanged(settlement.assetId);
@@ -6812,6 +6837,7 @@ export class AssetLane {
       }
       case 'source-gone':
         this.#custody.forget(this.#ws, settlement.assetId);
+        this.#releaseRenameHold(settlement.assetId, to);
         this.#heldMoves.delete(settlement.assetId);
         this.#cloudChanged(settlement.assetId);
         return;
@@ -6831,6 +6857,7 @@ export class AssetLane {
         this.#holdRenameTarget(settlement, to);
         return;
       case 'invalid-snapshot':
+        this.#releaseRenameHold(settlement.assetId, to);
         this.#openHold({
           subject: { kind: 'asset', assetId: settlement.assetId },
           relPath: to,
@@ -6858,13 +6885,18 @@ export class AssetLane {
 
   #holdRenameTarget(settlement: AssetSettlement, to: RelPath, clashesWith?: RelPath): void {
     const fold = pathFold(to);
-    this.#renameHeld.set(fold, settlement.assetId);
+    const renamedAsset = settlement.assetId;
+    this.#renameHeld.set(fold, renamedAsset);
+    this.#heldMoves.delete(renamedAsset);
     this.#openHold({
       subject: { kind: 'path', fold },
       relPath: to,
       ...(clashesWith === undefined
-        ? { reason: 'name-refused', fingerprint: { kind: 'name', path: to } }
-        : { reason: 'name-clash', fingerprint: { kind: 'clash', path: to, clashesWith } }),
+        ? { reason: 'name-refused', fingerprint: { kind: 'name', path: to, renamedAsset } }
+        : {
+            reason: 'name-clash',
+            fingerprint: { kind: 'clash', path: to, clashesWith, renamedAsset },
+          }),
       firstSeenMs: this.#now(),
     });
   }

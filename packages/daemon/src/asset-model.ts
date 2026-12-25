@@ -445,8 +445,14 @@ export type Fingerprint =
       readonly path: RelPath;
       readonly failedCheck?: CloudCopyCheck;
       readonly localLimit?: LocalNameLimit;
+      readonly renamedAsset?: AssetId;
     }
-  | { readonly kind: 'clash'; readonly path: RelPath; readonly clashesWith: RelPath }
+  | {
+      readonly kind: 'clash';
+      readonly path: RelPath;
+      readonly clashesWith: RelPath;
+      readonly renamedAsset?: AssetId;
+    }
   | {
       readonly kind: 'record';
       readonly sha256: Sha256Hex | null;
@@ -469,6 +475,11 @@ export interface AssetHold {
   readonly reason: HoldReason;
   readonly fingerprint: Fingerprint;
   readonly firstSeenMs: number;
+}
+
+export function renamedAssetOf({ fingerprint }: AssetHold): AssetId | null {
+  if (fingerprint.kind !== 'name' && fingerprint.kind !== 'clash') return null;
+  return fingerprint.renamedAsset ?? null;
 }
 
 export type LocalNameLimit = 'probe' | 'write';

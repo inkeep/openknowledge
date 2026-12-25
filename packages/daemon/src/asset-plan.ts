@@ -32,6 +32,7 @@ import {
   parkingPath,
   pathFold,
   type RelPath,
+  renamedAssetOf,
   type Sha256Hex,
   type StatHints,
   type SyncMode,
@@ -895,7 +896,9 @@ function planPairedRow(
       releaseRenameHold(tick, settlement.assetId);
       ledger.add('rename', { kind: 'rename-remote', settlement, record, to: paired.relPath });
     }
-    planContent(tick, row, localAtPair, paired.relPath, settlement.relPath);
+    const held = tick.heldPaths.get(paired.fold);
+    const nameUnanswered = held !== undefined && renamedAssetOf(held) === settlement.assetId;
+    if (!nameUnanswered) planContent(tick, row, localAtPair, paired.relPath, settlement.relPath);
   }
 }
 
@@ -1987,12 +1990,30 @@ function localNameCleared(
   );
 }
 
+function renameResolved(
+  hold: AssetHold,
+  input: AssetPlanInput,
+  records: ReadonlyMap<AssetId, AssetRecord>,
+): boolean {
+  const renamed = renamedAssetOf(hold);
+  if (renamed === null || hold.subject.kind !== 'path') return false;
+  const settlement = input.settlements.find(({ assetId }) => assetId === renamed);
+  const record = records.get(renamed);
+  if (settlement === undefined || record === undefined) return true;
+  const { fold } = hold.subject;
+  if (settlement.relPathFold === fold || pathFold(record.path) === fold) return true;
+  const held = presentAt(input, fold);
+  const own = presentAt(input, settlement.relPathFold);
+  return held !== null && own !== null && own.hints.ino !== held.hints.ino;
+}
+
 function fingerprintHolds(
   hold: AssetHold,
   input: AssetPlanInput,
   records: ReadonlyMap<AssetId, AssetRecord>,
 ): boolean {
   const { fingerprint, subject } = hold;
+  if (renameResolved(hold, input, records)) return false;
   if (fingerprint.kind === 'spelling') {
     return subject.kind === 'path' && !input.disk.has(subject.fold);
   }

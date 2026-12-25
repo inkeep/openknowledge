@@ -1727,6 +1727,42 @@ describe('R12 to R14 mint and refusal (rows 21 to 24)', () => {
     );
   });
 
+  test.each([
+    {
+      stands: true,
+      when: 'a case-insensitive disk shows the renamed file under both names',
+      at: 'c.png',
+      own: H1,
+    },
+    { stands: false, when: 'another file is at the old name', at: 'c.png', own: H3 },
+    {
+      stands: false,
+      when: 'the image already has the new name here and the listing is older',
+      at: 'C.png',
+      own: H1,
+    },
+  ])('the hold on a refused rename stands: $stands, when $when', ({ stands, at, own }) => {
+    const renamed = rel('C.png');
+    const subject = { kind: 'path' as const, fold: pathFold(renamed) };
+    expect(
+      planAssetTick(
+        tick({
+          settlements: [settled(A, at, SHA_A, H1)],
+          manifest: [rec(A, 'c.png', SHA_A)],
+          disk: disk(present('c.png', own, known(SHA_A)), present('C.png', H1, known(SHA_A))),
+          busy: { assetIds: new Set([A]), folds: new Set() },
+          holds: [
+            {
+              ...hold({ kind: 'name', path: renamed, renamedAsset: A }, 'name-refused'),
+              subject,
+              relPath: renamed,
+            },
+          ],
+        }),
+      ).steps.filter(({ action }) => action.kind === 'release-hold'),
+    ).toEqual(stands ? [] : [{ phase: 'bookkeeping', action: { kind: 'release-hold', subject } }]);
+  });
+
   test('row 22: a closed upload leg suppresses the mint until it reopens', () => {
     expect(
       planAssetTick(
