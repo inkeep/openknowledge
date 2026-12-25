@@ -1519,9 +1519,13 @@ test('the move names its destination workspace and sends every category to conve
   expect(note.textContent).toBe(
     "OpenKnowledge couldn't confirm you wrote 3 private comments. Only you will see them in the cloud.",
   );
-  expect(screen.getByTestId('add-to-cloud-stays-too-large-file').textContent).toBe(
-    'Files larger than 100 MiB3',
-  );
+  expect(screen.getByRole('button', { name: 'Files larger than 100 MiB 3' })).toBeVisible();
+  expect(
+    within(screen.getByTestId('add-to-cloud-stays-too-large-file')).getByText(
+      'To upload one of these files later, make it smaller and rename it.',
+    ),
+  ).toBeVisible();
+  expect(screen.getAllByText(/make it smaller and rename it/)).toHaveLength(1);
   expect(screen.getByTestId('add-to-cloud-stays-secret-file').textContent).toBe(
     'Secret files, such as .env files and private keys7',
   );

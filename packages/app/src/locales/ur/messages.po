@@ -2118,8 +2118,8 @@ msgstr "LaTeX میں لکھی گئی ریاضی کی مساوات، جو اپن�
 msgid "a member"
 msgstr "ایک رکن"
 
-msgid "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
-msgstr "کریش کے وقت کا میموری اسنیپ شاٹ، اور وہ نمونہ جو ہماری سب سے زیادہ مدد کرتا ہے۔ اس میں دستاویز کا مواد ہو سکتا ہے اور اسے چھپایا نہیں جا سکتا۔"
+msgid "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
+msgstr "کریش کے وقت کا میموری اسنیپ شاٹ ہماری سب سے زیادہ مدد کرتا ہے۔ اس میں دستاویز کا مواد اور آپ کے کمپیوٹر کا صارف نام ہو سکتا ہے اور اسے چھپایا نہیں جا سکتا۔"
 
 msgid "A new change isn't in this review."
 msgstr "ایک نئی تبدیلی اس جائزے میں شامل نہیں۔"
@@ -17533,6 +17533,9 @@ msgstr "فائل کو مطابقت پذیر کرنے کے لیے، لنک کو �
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "اس فولڈر کی مطابقت پذیری کے لیے آپ کو اس دماغ میں ترمیم کی اجازت درکار ہے۔"
+
+msgid "To upload one of these files later, make it smaller and rename it."
+msgstr "بعد میں ان میں سے کوئی فائل اپ لوڈ کرنے کے لیے اس کا سائز کم کریں اور اس کا نام بدلیں۔"
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "مختلف ترتیبات استعمال کرنے کے لیے ورک اسپیس میں جگہ دستیاب ہونے پر نئی منتقلی شروع کریں۔"

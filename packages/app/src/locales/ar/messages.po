@@ -2118,8 +2118,8 @@ msgstr "معادلة رياضية مكتوبة بصيغة LaTeX، تُعرض ف�
 msgid "a member"
 msgstr "عضو"
 
-msgid "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
-msgstr "لقطة من الذاكرة وقت العطل، وهي الأداة الأكثر فائدة لنا. قد تحتوي على محتوى المستندات ولا يمكن حجب أي جزء منها."
+msgid "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
+msgstr "لقطة الذاكرة وقت العطل هي الأكثر فائدة لنا. قد تحتوي على محتوى المستندات واسم المستخدم على جهاز الكمبيوتر لديك، ولا يمكن حجب أي جزء منها."
 
 msgid "A new change isn't in this review."
 msgstr "يوجد تغيير جديد غير مشمول في هذه المراجعة."
@@ -17533,6 +17533,9 @@ msgstr "لمزامنة الملف، استبدل الرابط بنسخة من ا
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "لمزامنة هذا المجلد، تحتاج إلى إذن لتعديل هذا الدماغ."
+
+msgid "To upload one of these files later, make it smaller and rename it."
+msgstr "لرفع أحد هذه الملفات لاحقًا، صغّر حجمه وأعد تسميته."
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "لاستخدام إعدادات مختلفة، ابدأ عملية نقل جديدة عندما تتوفر مساحة في مساحة العمل."

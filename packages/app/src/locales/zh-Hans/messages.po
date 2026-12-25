@@ -2118,8 +2118,8 @@ msgstr "用 LaTeX 编写、单独成行显示的数学公式。"
 msgid "a member"
 msgstr "一位成员"
 
-msgid "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
-msgstr "崩溃时的内存快照，也是对我们帮助最大的材料。它可能包含文档内容且无法隐去。"
+msgid "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
+msgstr "崩溃时的内存快照对我们帮助最大。它可能包含文档内容和你电脑的用户名，且无法隐去。"
 
 msgid "A new change isn't in this review."
 msgstr "有一项新的更改不在此次审阅中。"
@@ -17533,6 +17533,9 @@ msgstr "要同步该文件，请将链接替换为其指向文件的副本。"
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "要同步此文件夹，你需要拥有此大脑的编辑权限。"
+
+msgid "To upload one of these files later, make it smaller and rename it."
+msgstr "如需之后上传其中某个文件，请先缩小文件，再重命名。"
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "如需使用其他设置，请在工作区有空余名额时重新发起移动。"

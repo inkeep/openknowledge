@@ -3793,6 +3793,59 @@ describe('handleBugReportCreate — on-device diagnostic recording', () => {
   });
 });
 
+describe('handleBugReportCreate — files nothing was scrubbed in', () => {
+  test.each([
+    { level: 'standard', projectDir: null, manifestName: 'MANIFEST.json' },
+    { level: 'full', projectDir: null, manifestName: 'MANIFEST.json' },
+    { level: 'full', projectDir: 'brain', manifestName: 'manifest.json' },
+  ] as const)(
+    'a $level report ($manifestName) names the dump, images and recording, not the scrubbed chat and diagnostics',
+    async ({ level, projectDir, manifestName }) => {
+      const threadId = '0f5c0c0b-f439-4e49-84d6-6a6a97d675c6';
+      const threadsDir = makeTmpDir('ok-bugreport-threads-');
+      writeAt(threadsDir, `${threadId}.ndjson`, '{"kind":"user_message","content":"hello"}\n');
+      const dumpPath = join(makeTmpDir('ok-bugreport-dumps-'), 'crash.dmp');
+      writeFileSync(dumpPath, buildMinidump(['/opt/app/app']));
+
+      const result = await handleBugReportCreate(
+        makeDeps({
+          projectDir: projectDir === null ? null : makeBrainDir(),
+          agentChatThreadDirs: [threadsDir],
+          screenshotPngBytes: () => Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+          newestMinidumpForReport: () => dumpLookup(dumpPath),
+        }),
+        {
+          kind: 'create',
+          level,
+          note: 'it stopped',
+          includeCrashDump: true,
+          includeScreenshot: true,
+          attachments: [{ contentType: 'image/png', bytes: new Uint8Array([0x01]) }],
+          recording: { contentType: 'video/webm', bytes: new Uint8Array([0x02]) },
+          agentChatThreadId: threadId,
+          ...(level === 'full'
+            ? { localDiagnostics: new TextEncoder().encode('{"entries":[]}') }
+            : {}),
+        },
+      );
+
+      if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
+      const scrubbedBefore = [
+        `extra/agent-chat/${threadId}.ndjson`,
+        ...(level === 'full' ? ['extra/local-diagnostics.json'] : []),
+      ];
+      expect(result.summary.files).toEqual(expect.arrayContaining(scrubbedBefore));
+      const manifest = JSON.parse(readZipEntry(result.zipPath, manifestName));
+      expect([...(manifest.redaction ?? manifest).unredactedFiles].sort()).toEqual([
+        'extra/attachments/1.png',
+        'extra/crash.dmp',
+        'extra/recording.webm',
+        'extra/screenshot.png',
+      ]);
+    },
+  );
+});
+
 describe('handleBugReportCreate — screen recording', () => {
   const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x02, 0x03]);
 

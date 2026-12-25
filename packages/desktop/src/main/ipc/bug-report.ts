@@ -475,6 +475,8 @@ export function followReportRecording(
   return () => record;
 }
 
+const SCRUBBED_WHILE_RECORDED: BundleExtraFile['scrubbed'] = { lineCount: 0, patterns: [] };
+
 export async function handleBugReportCreate(
   deps: BugReportCreateDeps,
   input: OkBugReportCreateRequest,
@@ -577,10 +579,11 @@ export async function handleBugReportCreate(
     bytes: Uint8Array,
     zipName: string,
     event: string,
+    scrubbed?: BundleExtraFile['scrubbed'],
   ): Promise<void> => {
     try {
       await writeWholeTempFile(sourcePath, bytes);
-      extraFiles.push({ sourcePath, zipName });
+      extraFiles.push({ sourcePath, zipName, scrubbed });
     } catch (err) {
       deps.logger?.warn(
         { err, event, attached: false, reason: 'stage-failed' },
@@ -624,6 +627,7 @@ export async function handleBugReportCreate(
         request.localDiagnostics,
         BUG_REPORT_LOCAL_DIAGNOSTICS_ZIP_NAME,
         'bug-report.local-diagnostics',
+        SCRUBBED_WHILE_RECORDED,
       );
     }
     if (request.agentChatThreadId !== undefined) {

@@ -2118,8 +2118,8 @@ msgstr "Równanie matematyczne zapisane w LaTeX, wyświetlane w osobnym wierszu.
 msgid "a member"
 msgstr "członek"
 
-msgid "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
-msgstr "Zrzut pamięci z awarii i plik pomocniczy, który najbardziej nam pomaga. Może zawierać treść dokumentów i nie da się go wyczyścić."
+msgid "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
+msgstr "Zrzut pamięci z awarii najbardziej nam pomaga. Może zawierać treść dokumentów oraz nazwę użytkownika Twojego komputera i nie da się go wyczyścić."
 
 msgid "A new change isn't in this review."
 msgstr "Nowej zmiany nie ma w tym przeglądzie."
@@ -17533,6 +17533,9 @@ msgstr "Aby zsynchronizować plik, zastąp link kopią pliku, na który wskazuje
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "Aby zsynchronizować ten folder, musisz mieć uprawnienia do edycji tego mózgu."
+
+msgid "To upload one of these files later, make it smaller and rename it."
+msgstr "Aby później przesłać jeden z tych plików, zmniejsz jego rozmiar i zmień jego nazwę."
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "Aby użyć innych ustawień, rozpocznij nowe przenoszenie, gdy w obszarze roboczym będzie wolne miejsce."

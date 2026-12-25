@@ -184,6 +184,11 @@ function StaysLocalRow({
           <span className="flex-1 text-sm">{label}</span>
           {count}
         </CollapsibleTrigger>
+        {item.kind === 'too-large-file' ? (
+          <p className="ps-9.5 pe-3 pb-2 text-1sm text-muted-foreground">
+            <Trans>To upload one of these files later, make it smaller and rename it.</Trans>
+          </p>
+        ) : null}
         <CollapsibleContent className={COLLAPSIBLE_CONTENT_MOTION}>
           <section
             ref={(node) => {

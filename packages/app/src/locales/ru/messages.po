@@ -2120,8 +2120,8 @@ msgstr "Математическая формула в LaTeX на отдельн
 msgid "a member"
 msgstr "участник"
 
-msgid "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
-msgstr "Снимок памяти на момент сбоя — самый полезный для нас материал. Он может включать текст документов, и удалить этот текст из снимка нельзя."
+msgid "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
+msgstr "Снимок памяти на момент сбоя помогает нам больше всего. Он может включать текст документов и имя пользователя вашего компьютера, и удалить их из снимка нельзя."
 
 msgid "A new change isn't in this review."
 msgstr "Появилось новое изменение, которого нет в этой проверке."
@@ -17535,6 +17535,9 @@ msgstr "Чтобы синхронизировать файл, замените �
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "Чтобы синхронизировать эту папку, вам нужны права на редактирование этого мозга."
+
+msgid "To upload one of these files later, make it smaller and rename it."
+msgstr "Чтобы загрузить один из этих файлов позже, уменьшите его размер и переименуйте его."
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "Чтобы использовать другие настройки, начните новый перенос, когда в рабочем пространстве появится место."

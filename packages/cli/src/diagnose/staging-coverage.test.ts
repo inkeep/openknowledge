@@ -43,6 +43,7 @@ describe('staged-content coverage', () => {
 
   test('the secret-scrub extension set is exactly what is declared', () => {
     expect([...SECRET_SCRUB_EXTENSIONS].sort()).toEqual([
+      '.cpuprofile',
       '.ips',
       '.json',
       '.jsonl',
@@ -54,22 +55,7 @@ describe('staged-content coverage', () => {
     ]);
   });
 
-  test('every text file family the masked subdirs stage is scrub-registered', () => {
-    const stagedExtensions = {
-      telemetry: ['.jsonl'],
-      logs: ['.jsonl', '.log'],
-      process: ['.json', '.txt'],
-      'diagnostic-reports': ['.ips'],
-    } as const;
-    expect(Object.keys(stagedExtensions).sort()).toEqual([...CONTENT_SUBDIRS_MASKED].sort());
-    for (const [dir, exts] of Object.entries(stagedExtensions)) {
-      for (const ext of exts) {
-        expect(SECRET_SCRUB_EXTENSIONS.has(ext), `${dir} stages ${ext}`).toBe(true);
-      }
-    }
-  });
-
-  test('collectBundle produces no top-level directory this file does not declare', async () => {
+  test('collectBundle stages only declared top-level directories and scrubs every file but the binary extra', async () => {
     const contentDir = mkdtempSync(resolve(tmpdir(), 'ok-staging-coverage-'));
     tmpDirs.push(contentDir);
     writeFileSync(join(contentDir, 'note.md'), '# note\n');
@@ -104,6 +90,8 @@ describe('staged-content coverage', () => {
     const processDir = mkdtempSync(resolve(tmpdir(), 'ok-staging-coverage-process-'));
     tmpDirs.push(processDir);
     writeFileSync(join(processDir, 'sample.txt'), 'process sample\n');
+    writeFileSync(join(processDir, 'metadata.json'), '{"pid":1}\n');
+    writeFileSync(join(processDir, 'cpu.cpuprofile'), '{"nodes":[]}');
 
     const extraDir = mkdtempSync(resolve(tmpdir(), 'ok-staging-coverage-extra-'));
     tmpDirs.push(extraDir);
@@ -113,6 +101,8 @@ describe('staged-content coverage', () => {
     const collected = await collectBundle({
       diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
       contentDir,
+      redact: true,
+      scrubSecrets: true,
       processDir,
       extraFiles: [{ sourcePath: extraPath }],
       diagnosticReports: {
@@ -149,6 +139,7 @@ describe('staged-content coverage', () => {
       for (const dir of produced) {
         expect(Object.keys(TOP_LEVEL), `staged directory "${dir}" is undeclared`).toContain(dir);
       }
+      expect(collected.manifest.redaction.unredactedFiles).toEqual(['extra/minidump.dmp']);
     } finally {
       collected.cleanup();
     }

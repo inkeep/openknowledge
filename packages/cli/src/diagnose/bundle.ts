@@ -58,6 +58,7 @@ import {
   type BundleStateFile,
   hostStateFileEntry,
   scrubbedExtraAudit,
+  selectUnredactedFiles,
 } from '../commands/bug-report-bundle.ts';
 import { redactContent } from '../commands/bug-report-redact.ts';
 import { PACKAGE_VERSION } from '../constants.ts';
@@ -104,6 +105,7 @@ interface BundleSecretScrub {
 interface BundleRedaction {
   applied: boolean;
   secretScrub?: BundleSecretScrub;
+  unredactedFiles: string[];
 }
 
 type BundleServerStatus = 'running' | 'not-running';
@@ -460,6 +462,7 @@ export const SECRET_SCRUB_EXTENSIONS = new Set([
   '.yaml',
   '.yml',
   '.ips',
+  '.cpuprofile',
 ]);
 
 function isSecretScrubbable(relPath: string): boolean {
@@ -469,12 +472,13 @@ function isSecretScrubbable(relPath: string): boolean {
   return SECRET_SCRUB_EXTENSIONS.has(relPath.slice(lastDot));
 }
 
-function scrubStagedSecrets(stagingDir: string): BundleSecretScrub {
+function scrubStagedSecrets(stagingDir: string, redactedFiles: Set<string>): BundleSecretScrub {
   const redactions: SecretScrubEntry[] = [];
   for (const absPath of walkStagedFiles(stagingDir)) {
     const relPath = relativeZipPath(stagingDir, absPath);
     if (!isSecretScrubbable(relPath)) continue;
     const { redacted, patterns, lineCount } = redactContent(readFileSync(absPath, 'utf-8'));
+    redactedFiles.add(relPath);
     if (patterns.length === 0) continue;
     writeFileSync(absPath, redacted);
     redactions.push({ file: relPath, lineCount, patterns });
@@ -745,9 +749,10 @@ export async function collectBundle(opts: CollectBundleOpts): Promise<CollectedB
       writeFileSync(join(stagingDir, 'note.txt'), opts.note);
     }
 
+    const redactedFiles = new Set<string>();
     let secretScrub: BundleSecretScrub | null = null;
     if (opts.scrubSecrets === true) {
-      secretScrub = scrubStagedSecrets(stagingDir);
+      secretScrub = scrubStagedSecrets(stagingDir, redactedFiles);
     }
 
     for (const extra of opts.extraFiles ?? []) {
@@ -760,6 +765,7 @@ export async function collectBundle(opts: CollectBundleOpts): Promise<CollectedB
         );
         continue;
       }
+      if (extra.scrubbed !== undefined) redactedFiles.add(`extra/${zipName}`);
       const audit = scrubbedExtraAudit(extra, `extra/${zipName}`);
       if (audit !== null) {
         secretScrub ??= { redactions: [], redactedLineCount: 0 };
@@ -784,7 +790,13 @@ export async function collectBundle(opts: CollectBundleOpts): Promise<CollectedB
       }
     }
 
-    const redaction: BundleRedaction = { applied: redactApplied };
+    const redaction: BundleRedaction = {
+      applied: redactApplied,
+      unredactedFiles: selectUnredactedFiles(
+        files.map((file) => file.path),
+        redactedFiles,
+      ),
+    };
     if (secretScrub !== null) {
       redaction.secretScrub = secretScrub;
     }

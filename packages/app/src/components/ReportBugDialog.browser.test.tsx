@@ -930,7 +930,7 @@ describe('ReportBugDialog', () => {
     );
     expect(
       within(itemRow('Crash dump')).getByText(
-        "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted.",
+        "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted.",
       ),
     ).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Not now' })).not.toBeNull();

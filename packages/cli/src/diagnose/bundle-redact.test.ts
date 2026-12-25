@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { redactContent } from '../commands/bug-report-redact.ts';
@@ -523,6 +524,38 @@ describe('redactStagedBundle — process/ subdirectory', () => {
     expect(after).toContain('<CONTENT_DIR>');
     expect(after).toContain('/usr/bin/node');
   });
+
+  test.each([
+    {
+      spelling: 'a file address',
+      contentDir: '/Users/jane/secret vault',
+      url: pathToFileURL('/Users/jane/secret vault/server.js').href,
+      masked: 'file://<CONTENT_DIR>/server.js',
+    },
+    {
+      spelling: 'a Windows path',
+      contentDir: 'C:\\Users\\jane\\secret vault',
+      url: 'C:\\Users\\jane\\secret vault\\server.js',
+      masked: '<CONTENT_DIR>\\server.js',
+    },
+  ])(
+    'masks a content dir with a space in process/cpu.cpuprofile, written as $spelling',
+    ({ contentDir, url, masked }) => {
+      const stagingDir = makeStagingDir();
+      mkdirSync(join(stagingDir, 'process'));
+      writeStaged(
+        stagingDir,
+        'process/cpu.cpuprofile',
+        JSON.stringify({ nodes: [{ id: 1, callFrame: { url } }] }),
+      );
+
+      redactStagedBundle({ stagingDir, contentDir });
+
+      expect(JSON.parse(readStaged(stagingDir, 'process/cpu.cpuprofile'))).toEqual({
+        nodes: [{ id: 1, callFrame: { url: masked } }],
+      });
+    },
+  );
 });
 
 describe('redactStagedBundle — cross-platform basename dispatch', () => {

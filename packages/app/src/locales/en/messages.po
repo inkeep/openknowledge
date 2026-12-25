@@ -2118,8 +2118,8 @@ msgstr "A math equation written in LaTeX, shown on its own line."
 msgid "a member"
 msgstr "a member"
 
-msgid "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
-msgstr "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
+msgid "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
+msgstr "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
 
 msgid "A new change isn't in this review."
 msgstr "A new change isn't in this review."
@@ -17533,6 +17533,9 @@ msgstr "To sync the file, replace the link with a copy of the file it points to.
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "To sync this folder, you need edit access to this brain."
+
+msgid "To upload one of these files later, make it smaller and rename it."
+msgstr "To upload one of these files later, make it smaller and rename it."
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "To use different settings, start a new move when the workspace has room."

@@ -2118,8 +2118,8 @@ msgstr "LaTeX में लिखा गया गणित समीकरण, 
 msgid "a member"
 msgstr "एक सदस्य"
 
-msgid "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
-msgstr "क्रैश के समय का एक मेमोरी स्नैपशॉट, और वह कलाकृति जो हमारी सबसे ज़्यादा मदद करती है। इसमें दस्तावेज़ की सामग्री हो सकती है और इससे गोपनीय जानकारी हटाई नहीं जा सकती।"
+msgid "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
+msgstr "क्रैश के समय का मेमोरी स्नैपशॉट हमारी सबसे ज़्यादा मदद करता है। इसमें दस्तावेज़ की सामग्री और आपके कंप्यूटर का उपयोगकर्ता नाम हो सकता है और इससे गोपनीय जानकारी हटाई नहीं जा सकती।"
 
 msgid "A new change isn't in this review."
 msgstr "एक नया बदलाव इस समीक्षा में शामिल नहीं है।"
@@ -17533,6 +17533,9 @@ msgstr "फ़ाइल सिंक करने के लिए, लिंक
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "इस फ़ोल्डर को सिंक करने के लिए आपके पास इस ब्रेन को संपादित करने की अनुमति होनी चाहिए।"
+
+msgid "To upload one of these files later, make it smaller and rename it."
+msgstr "बाद में इनमें से किसी फ़ाइल को अपलोड करने के लिए उसका आकार घटाएँ और उसका नाम बदलें।"
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "अलग सेटिंग इस्तेमाल करने के लिए कार्यक्षेत्र में जगह होने पर ब्रेन को ले जाने की प्रक्रिया नए सिरे से शुरू करें।"

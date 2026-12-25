@@ -42,7 +42,7 @@ export const BUG_REPORT_ITEM_MESSAGES = {
   },
   crashDump: {
     label: msg`Crash dump`,
-    description: msg`A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted.`,
+    description: msg`A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted.`,
   },
   screenRecording: {
     label: msg`Screen recording`,

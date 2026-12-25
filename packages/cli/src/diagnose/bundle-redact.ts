@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { errnoCodeOrUnknown } from '@inkeep/openknowledge-core/util/cause-code';
 import { escapeRegExp } from '@inkeep/openknowledge-core/util/escape-regexp';
 import { parseDocument, visit } from 'yaml';
@@ -7,7 +8,7 @@ import { redactContent } from '../commands/bug-report-redact.ts';
 
 const CONTENT_DIR_TOKEN = '<CONTENT_DIR>';
 
-const HOME_FOLDER_SPELLING = /^(?:[A-Za-z]:)?~$/;
+const HOME_FOLDER_SPELLING = /^\/?(?:[A-Za-z]:)?~$/;
 
 export interface RedactStagedBundleOpts {
   stagingDir: string;
@@ -19,15 +20,20 @@ interface RedactCtx {
 }
 
 function contentDirSpellings(contentDir: string): readonly string[] {
+  if (contentDir === '') return [];
   const resolved = [contentDir];
   try {
     resolved.push(realpathSync.native(contentDir));
   } catch {}
-  const absolute = resolved.flatMap((spelling) => [spelling, spelling.replaceAll('\\', '/')]);
+  const absolute = resolved.flatMap((spelling) => [
+    spelling,
+    spelling.replaceAll('\\', '/'),
+    pathToFileURL(spelling).pathname,
+  ]);
   const scrubbed = absolute
     .map((spelling) => redactContent(spelling).redacted)
     .filter((spelling) => !HOME_FOLDER_SPELLING.test(spelling));
-  return [...new Set([...absolute, ...scrubbed])].filter((spelling) => spelling.length > 0);
+  return [...new Set([...absolute, ...scrubbed])];
 }
 
 export function contentDirPattern(contentDir: string): RegExp | null {
@@ -170,7 +176,7 @@ export function redactStagedBundle(opts: RedactStagedBundleOpts): void {
     for (const filePath of walkDirFiles(join(opts.stagingDir, subdir))) {
       if (isLineDelimitedJson(filePath)) {
         redactJsonlFile(filePath, ctx);
-      } else if (filePath.endsWith('.json')) {
+      } else if (filePath.endsWith('.json') || filePath.endsWith('.cpuprofile')) {
         redactJsonFile(filePath, ctx);
       } else {
         redactPlainFile(filePath, ctx);

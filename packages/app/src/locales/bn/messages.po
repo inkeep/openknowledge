@@ -2118,8 +2118,8 @@ msgstr "LaTeX-এ লেখা একটি গাণিতিক সমীক�
 msgid "a member"
 msgstr "একজন সদস্য"
 
-msgid "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
-msgstr "ক্র্যাশের সময়কার একটি মেমরি স্ন্যাপশট, আর এটাই সেই উপাদান যা আমাদের সবচেয়ে বেশি সাহায্য করে। এতে নথির বিষয়বস্তু থাকতে পারে এবং তা থেকে গোপন তথ্য সরানো যায় না।"
+msgid "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
+msgstr "ক্র্যাশের সময়কার মেমরি স্ন্যাপশট আমাদের সবচেয়ে বেশি সাহায্য করে। এতে নথির বিষয়বস্তু ও আপনার কম্পিউটারের ব্যবহারকারীর নাম থাকতে পারে এবং তা থেকে গোপন তথ্য সরানো যায় না।"
 
 msgid "A new change isn't in this review."
 msgstr "একটি নতুন পরিবর্তন এই পর্যালোচনায় নেই।"
@@ -17533,6 +17533,9 @@ msgstr "ফাইলটি সিঙ্ক করতে, লিংকটির �
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "এই ফোল্ডারটি সিঙ্ক করতে আপনার এই ব্রেইনটি সম্পাদনা করার অনুমতি থাকতে হবে।"
+
+msgid "To upload one of these files later, make it smaller and rename it."
+msgstr "পরে এই ফাইলগুলোর কোনোটি আপলোড করতে চাইলে সেটির আকার ছোট করুন এবং নাম বদলান।"
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "অন্য সেটিংস ব্যবহার করতে ওয়ার্কস্পেসে জায়গা হলে নতুন করে সরানো শুরু করুন।"

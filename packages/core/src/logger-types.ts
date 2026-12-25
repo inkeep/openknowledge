@@ -53,6 +53,7 @@ export interface BundleManifest {
   readonly logSelection: BundleLogSelection;
   readonly files: string[];
   readonly redactions: BundleRedaction[];
+  readonly unredactedFiles: string[];
   readonly sysinfo: Record<string, Loggable>;
 }
 

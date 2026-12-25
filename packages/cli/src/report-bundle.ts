@@ -131,6 +131,7 @@ async function collectFullBundle(
       revealPaths: true,
       redact: opts.redact,
       redactions: scrub?.redactions ?? [],
+      unredactedFiles: collected.manifest.redaction.unredactedFiles,
     });
     await writeBundle({ collected, outputPath: opts.outputPath, readme });
     return {

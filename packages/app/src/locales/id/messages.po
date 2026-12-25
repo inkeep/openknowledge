@@ -2118,8 +2118,8 @@ msgstr "Persamaan matematika yang ditulis dalam LaTeX, ditampilkan di barisnya s
 msgid "a member"
 msgstr "anggota"
 
-msgid "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted."
-msgstr "Cuplikan memori dari kegagalan itu, dan artefak yang paling membantu kami. Isinya bisa memuat isi dokumen dan tidak bisa disunting."
+msgid "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted."
+msgstr "Cuplikan memori dari kegagalan itu paling membantu kami. Isinya bisa memuat isi dokumen dan nama pengguna komputer Anda, dan tidak bisa disunting."
 
 msgid "A new change isn't in this review."
 msgstr "Ada perubahan baru yang tidak termasuk dalam tinjauan ini."
@@ -17533,6 +17533,9 @@ msgstr "Untuk menyinkronkan file, ganti tautan dengan salinan file yang ditunjuk
 
 msgid "To sync this folder, you need edit access to this brain."
 msgstr "Untuk menyinkronkan folder ini, Anda memerlukan izin untuk mengedit otak ini."
+
+msgid "To upload one of these files later, make it smaller and rename it."
+msgstr "Untuk mengunggah salah satu file ini nanti, perkecil ukurannya dan ganti namanya."
 
 msgid "To use different settings, start a new move when the workspace has room."
 msgstr "Untuk menggunakan pengaturan lain, mulai pemindahan baru saat ruang kerja memiliki kapasitas yang cukup."

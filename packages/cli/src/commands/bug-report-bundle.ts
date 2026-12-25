@@ -9,6 +9,7 @@ import {
   type BundleLogSelection,
   type BundleManifest,
   type BundleRedaction,
+  isBugReportAgentChatEntry,
   OPENKNOWLEDGE_DIR,
   openKnowledgeUserHomeDisplayPath,
   REPORT_SENT_MARKER_SUFFIX,
@@ -105,6 +106,20 @@ export function scrubbedExtraAudit(extra: BundleExtraFile, file: string): Bundle
   return scrubbed !== undefined && scrubbed.patterns.length > 0
     ? { file, lineCount: scrubbed.lineCount, patterns: [...scrubbed.patterns] }
     : null;
+}
+
+const SYSTEM_FACT_FILES: ReadonlySet<string> = new Set([
+  'sysinfo.json',
+  'state/runtime.json',
+  'state/server-status.txt',
+  'state/diagnostic-reports-status.txt',
+]);
+
+export function selectUnredactedFiles(
+  files: readonly string[],
+  redactedFiles: ReadonlySet<string>,
+): string[] {
+  return files.filter((file) => !redactedFiles.has(file) && !SYSTEM_FACT_FILES.has(file));
 }
 
 export interface CollectStandardBundleOptions {
@@ -385,6 +400,7 @@ function addTextEntry(args: {
   redact: boolean;
   revealPaths?: boolean;
   bundleFiles: string[];
+  redactedFiles: Set<string>;
   redactions: BundleRedaction[];
 }): void {
   const content = args.revealPaths ? args.content : pseudonymizePaths(args.content).text;
@@ -392,6 +408,7 @@ function addTextEntry(args: {
     const { redacted, patterns, lineCount } = redactContent(content);
     args.zipfile.addBuffer(Buffer.from(redacted, 'utf8'), args.name);
     args.bundleFiles.push(args.name);
+    args.redactedFiles.add(args.name);
     if (patterns.length > 0) {
       args.redactions.push({ file: args.name, lineCount, patterns });
     }
@@ -408,6 +425,7 @@ function addContentFiles(args: {
   redact: boolean;
   revealPaths?: boolean;
   bundleFiles: string[];
+  redactedFiles: Set<string>;
   redactions: BundleRedaction[];
   logger?: BundleLogger;
 }): void {
@@ -425,6 +443,7 @@ function addContentFiles(args: {
         redact: args.redact,
         revealPaths: args.revealPaths,
         bundleFiles: args.bundleFiles,
+        redactedFiles: args.redactedFiles,
         redactions: args.redactions,
       });
     } catch (err) {
@@ -449,12 +468,13 @@ export interface BugReportReadmeInput {
   readonly revealPaths: boolean;
   readonly redact: boolean;
   readonly redactions: readonly BundleRedaction[];
+  readonly unredactedFiles: readonly string[];
 }
 
 const DETAILED_ENTRY = /^(?:earlier\/|legacy\/)?(?:telemetry|state)\//;
 
 export function renderBugReportReadme(input: BugReportReadmeInput): string {
-  const { files, brainSlug, logSelection, redact, redactions } = input;
+  const { files, brainSlug, logSelection, redact, redactions, unredactedFiles } = input;
   const entriesFrom = (sources: readonly string[], prefix: string): string[] => {
     const names = new Set(sources.map((f) => `${prefix}/${basename(f)}`));
     return files.filter((f) => names.has(f));
@@ -628,7 +648,15 @@ export function renderBugReportReadme(input: BugReportReadmeInput): string {
             : 'No redactions were needed.',
           `See ${input.manifestName} for the full redaction audit report.`,
           ...diagnosticReportCaveat,
-          ...(input.revealPaths ? [] : ['', 'This bundle is safe to attach to a GitHub issue.']),
+          ...(unredactedFiles.length > 0
+            ? [
+                '',
+                'Redaction did not cover these files. Check them before you share this bundle:',
+                ...unredactedFiles.map((f) => `- ${f}`),
+              ]
+            : input.revealPaths || files.some(isBugReportAgentChatEntry)
+              ? []
+              : ['', 'This bundle is safe to attach to a GitHub issue.']),
         ]
       : noRedactDisclosure),
   ].join('\n');
@@ -696,6 +724,7 @@ export async function collectStandardBundle(
   );
 
   const redactions: BundleRedaction[] = [];
+  const redactedFiles = new Set<string>();
   const bundleFiles: string[] = [];
 
   const { ZipFile } = await import('yazl');
@@ -708,6 +737,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths,
     bundleFiles,
+    redactedFiles,
     redactions,
     logger,
   });
@@ -723,6 +753,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths,
     bundleFiles,
+    redactedFiles,
     redactions,
     logger,
   });
@@ -733,6 +764,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths,
     bundleFiles,
+    redactedFiles,
     redactions,
     logger,
   });
@@ -743,6 +775,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths,
     bundleFiles,
+    redactedFiles,
     redactions,
     logger,
   });
@@ -753,6 +786,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths,
     bundleFiles,
+    redactedFiles,
     redactions,
     logger,
   });
@@ -763,6 +797,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths,
     bundleFiles,
+    redactedFiles,
     redactions,
     logger,
   });
@@ -773,6 +808,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths,
     bundleFiles,
+    redactedFiles,
     redactions,
     logger,
   });
@@ -783,6 +819,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths,
     bundleFiles,
+    redactedFiles,
     redactions,
     logger,
   });
@@ -794,6 +831,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths,
     bundleFiles,
+    redactedFiles,
     redactions,
     logger,
   });
@@ -811,6 +849,7 @@ export async function collectStandardBundle(
       const name = `extra/${extra.zipName ?? basename(extra.sourcePath)}`;
       zipfile.addBuffer(raw, name);
       bundleFiles.push(name);
+      if (extra.scrubbed !== undefined) redactedFiles.add(name);
       const audit = scrubbedExtraAudit(extra, name);
       if (audit !== null) redactions.push(audit);
     } catch (err) {
@@ -829,6 +868,7 @@ export async function collectStandardBundle(
       redact,
       revealPaths,
       bundleFiles,
+      redactedFiles,
       redactions,
     });
   }
@@ -853,6 +893,7 @@ export async function collectStandardBundle(
     redact,
     revealPaths: true,
     bundleFiles,
+    redactedFiles,
     redactions,
   });
   for (const stateFile of opts.stateFiles ?? []) {
@@ -865,6 +906,7 @@ export async function collectStandardBundle(
       redact,
       revealPaths: true,
       bundleFiles,
+      redactedFiles,
       redactions,
     });
   }
@@ -873,6 +915,7 @@ export async function collectStandardBundle(
   zipfile.addBuffer(Buffer.from(sysinfoJson, 'utf8'), 'sysinfo.json');
   bundleFiles.push('sysinfo.json');
 
+  const unredactedFiles = selectUnredactedFiles(bundleFiles, redactedFiles);
   const manifest: BundleManifest = {
     generatedAt: new Date().toISOString(),
     disciplineVersion: '1.0.0',
@@ -880,6 +923,7 @@ export async function collectStandardBundle(
     logSelection: selectedLogSelection,
     files: bundleFiles,
     redactions,
+    unredactedFiles,
     sysinfo: sysinfo as Record<string, import('@inkeep/openknowledge-core').Loggable>,
   };
   zipfile.addBuffer(Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), 'MANIFEST.json');
@@ -902,6 +946,7 @@ export async function collectStandardBundle(
     revealPaths,
     redact,
     redactions,
+    unredactedFiles,
   });
   zipfile.addBuffer(Buffer.from(readme, 'utf8'), 'README.md');
 

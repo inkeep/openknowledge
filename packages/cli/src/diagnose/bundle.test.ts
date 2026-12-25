@@ -339,9 +339,16 @@ describe('collectBundle — relocated brain diagnostics', () => {
       writeAt(earlierDir, filename, body);
       writeAt(brainDir, legacyPath, body);
     }
+    const processDir = makeTmpDir();
+    writeAt(
+      processDir,
+      'cpu.cpuprofile',
+      JSON.stringify({ url: `${contentDir}/server.js`, token: secret }),
+    );
     const collected = await collectBundle({
       contentDir,
       brainDir,
+      processDir,
       redact: true,
       scrubSecrets: true,
       deps: makeDeterministicDeps(),
@@ -358,6 +365,10 @@ describe('collectBundle — relocated brain diagnostics', () => {
         ).toBe(true);
       }
     }
+    const profile = readFileSync(join(collected.stagingDir, 'process', 'cpu.cpuprofile'), 'utf8');
+    expect(JSON.parse(profile).url).toBe('<CONTENT_DIR>/server.js');
+    expect(profile).not.toContain(secret);
+    expect(collected.manifest.redaction.unredactedFiles).toEqual([]);
     expect(collected.summary.documentPathCount).toBe(6);
   });
 });
@@ -413,7 +424,10 @@ describe('collectBundle — smoke', () => {
       language: DETERMINISTIC_LANGUAGE,
     });
     expect(collected.manifest.serverStatus).toBe('not-running');
-    expect(collected.manifest.redaction).toEqual({ applied: false });
+    expect(collected.manifest.redaction).toEqual({
+      applied: false,
+      unredactedFiles: ['state/os-termination-evidence.json'],
+    });
 
     const paths = collected.manifest.files.map((f) => f.path);
     expect(paths).toContain('state/runtime.json');

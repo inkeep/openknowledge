@@ -196,7 +196,7 @@ export const BUG_REPORT_ITEMS = {
     copy: {
       label: 'Crash dump',
       description:
-        "A memory snapshot from the crash, and the artifact that helps us most. It can contain document content and can't be redacted.",
+        "A memory snapshot from the crash helps us most. It can contain document content and your computer's user name, and can't be redacted.",
     },
     payload: { desktop: ['includeCrashDump', 'crashEventId'], cloud: [] },
   },

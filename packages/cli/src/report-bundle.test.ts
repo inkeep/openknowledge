@@ -1368,9 +1368,9 @@ describe('collectReportBundle — extras scrubbed before bundling', () => {
     expect(secretScrub.redactedLineCount).toBe(summary.redactedLineCount);
   });
 
-  test('an extra with nothing scrubbed adds no audit entry', async () => {
+  test('a conversation with nothing scrubbed adds no audit entry and no promise that the bundle is safe to attach', async () => {
     const extra = { ...scrubbedExtra(), scrubbed: { lineCount: 0, patterns: [] } };
-    const { summary } = await collectReportBundle({
+    const { zipPath, summary } = await collectReportBundle({
       level: 'standard',
       projectDir: makeStandardBrainDir(),
       brainKey: TEST_BRAIN_KEY,
@@ -1380,6 +1380,8 @@ describe('collectReportBundle — extras scrubbed before bundling', () => {
     });
 
     expect(summary.redactions.map((r) => r.file)).not.toContain('extra/agent-chat/chat.ndjson');
+    expect(JSON.parse(readZipEntry(zipPath, 'MANIFEST.json')).unredactedFiles).toEqual([]);
+    expect(readZipEntry(zipPath, 'README.md')).not.toContain('safe to attach to a GitHub issue');
   });
 
   test('a full bundle adds no audit entry for an extra with nothing scrubbed', async () => {
@@ -1413,6 +1415,74 @@ describe('collectReportBundle — extras scrubbed before bundling', () => {
 
       expect(summary.redactions).toEqual([audit]);
       expect(summary.redactedLineCount).toBe(audit.lineCount);
+    },
+  );
+});
+
+describe('collectReportBundle — files nothing was scrubbed in', () => {
+  const LEVELS = [
+    { level: 'standard', manifestName: 'MANIFEST.json' },
+    { level: 'full', manifestName: 'manifest.json' },
+  ] as const;
+
+  async function collectWithExtras(level: 'standard' | 'full', redact: boolean) {
+    const sourceDir = makeTmpDir();
+    writeAt(sourceDir, 'crash.dmp', Buffer.from([0x4d, 0x44, 0x4d, 0x50, 0x00, 0xff]));
+    writeAt(sourceDir, 'chat.ndjson', '{"line":"nothing to scrub"}\n');
+    return collectReportBundle({
+      diagnosticsRecord: DEFAULT_DIAGNOSTICS_RECORD,
+      level,
+      projectDir: level === 'full' ? makeFullBrainDir() : makeStandardBrainDir(),
+      note: 'it stopped',
+      redact,
+      outputPath: join(makeTmpDir(), 'report.zip'),
+      userLogsDir: makeTmpDir(),
+      extraFiles: [
+        { sourcePath: join(sourceDir, 'crash.dmp') },
+        {
+          sourcePath: join(sourceDir, 'chat.ndjson'),
+          zipName: 'agent-chat/chat.ndjson',
+          scrubbed: { lineCount: 0, patterns: [] },
+        },
+      ],
+    });
+  }
+
+  function readUnredactedFiles(zipPath: string, manifestName: string): string[] {
+    const manifest = JSON.parse(readZipEntry(zipPath, manifestName));
+    return (manifest.redaction ?? manifest).unredactedFiles;
+  }
+
+  test.each(LEVELS)(
+    'a $level bundle names a raw extra in $manifestName and in its README',
+    async ({ level, manifestName }) => {
+      const { zipPath, summary } = await collectWithExtras(level, true);
+
+      expect(summary.files).toEqual(
+        expect.arrayContaining(['extra/crash.dmp', 'extra/agent-chat/chat.ndjson', 'note.txt']),
+      );
+      expect(readUnredactedFiles(zipPath, manifestName)).toEqual(['extra/crash.dmp']);
+      const readme = readZipEntry(zipPath, 'README.md');
+      const privacy = readme.slice(readme.indexOf('## Privacy'));
+      expect(privacy).toMatch(/Redaction did not cover these files\. .*:\n- extra\/crash\.dmp$/);
+      expect(privacy).not.toContain('safe to attach to a GitHub issue');
+    },
+  );
+
+  test.each(LEVELS)(
+    'a $level bundle with redaction off names every file but the scrubbed extra and system facts',
+    async ({ level, manifestName }) => {
+      const { zipPath, summary } = await collectWithExtras(level, false);
+
+      const systemFacts =
+        level === 'full'
+          ? ['state/runtime.json', 'state/server-status.txt', 'state/diagnostic-reports-status.txt']
+          : ['sysinfo.json', 'state/diagnostic-reports-status.txt'];
+      const leftOut = ['extra/agent-chat/chat.ndjson', ...systemFacts];
+      expect(summary.files).toEqual(expect.arrayContaining([...leftOut, 'note.txt']));
+      expect(readUnredactedFiles(zipPath, manifestName)).toEqual(
+        summary.files.filter((file) => !leftOut.includes(file)),
+      );
     },
   );
 });
