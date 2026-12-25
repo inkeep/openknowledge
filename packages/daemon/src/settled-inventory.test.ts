@@ -426,6 +426,7 @@ test.each(['EACCES', 'EPERM', 'EIO'])(
             realpath: filesystem.realpath,
             lstat: (name) => filesystem.lstat(name, { bigint: true }),
             readlink: filesystem.readlink,
+            readdir: (name) => filesystem.readdir(name),
             open: (name, flags) => {
               if (name.endsWith('/guarded.md')) return Promise.reject(failure);
               return filesystem.open(name, flags);

@@ -207,8 +207,9 @@ evidence checks.
 
 A pending download is a listed Cloud page with no local mapping that already holds an
 excluded-download incident. A mapped page goes through the reconcile pass's mapped-page step in
-every pass that reaches that step, where an ignore policy that cannot be read is an ordinary
-failure that removes the origin. When
+every pass that reaches that step. The step judges the page by ignore policies read once for the
+pass and, unless they admit it, again by policies read then. One it cannot read in that second
+read is an ordinary failure that removes the origin. When
 another synced page leaves the same listing, the pending page keeps its excluded-download origin
 and the retirement exits below, unless its Cloud identity matches exactly one synced page that
 left, which makes it that page renamed and sends it through the ordinary route. In that listing
@@ -232,8 +233,9 @@ unless admission has already retired a status-only row as `local`. A best-effort
 state still fails the whole pass before the mapped-page step and keeps its origin; once the read
 succeeds, the next complete listing without the page retires it after those checks. That is the
 only case in which a best-effort row's unreadable policy fails the pass first. Any other pass
-that reaches the mapped-page step while the policy is unreadable, one over a partial listing
-included, removes a mapped best-effort row's origin there.
+whose mapped-page step cannot read the policy, one over a partial listing included, removes a
+mapped best-effort row's origin there. A policy that becomes unreadable during a pass leaves the
+origin until the next pass only for a page the first read admitted and recovery does not visit.
 An ordinary mark invalidates the origin even if
 its classification is unchanged or recovery has stopped. Untagged retained incidents are not
 inferred to be downloads; status-only retirement described above still applies.

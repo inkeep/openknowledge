@@ -14,7 +14,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { type FileHandle, lstat, open, readlink } from 'node:fs/promises';
+import { type FileHandle, lstat, open, readdir, readlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -24,6 +24,7 @@ import {
   type DocReadFs,
   DocReadUnstableError,
   docReadFlags,
+  listingEachFolderOnce,
   locateDocTarget,
   openContainedFile,
   readContainedChunks,
@@ -60,6 +61,7 @@ function hookedFs(hooks: Hooks): DocReadFs {
       return lstat(path, { bigint: true });
     },
     readlink: (path) => readlink(path),
+    readdir: (path) => readdir(path),
     open: async (path, flags) => {
       hooks.open?.(path);
       const handle = await open(path, flags);
@@ -636,6 +638,38 @@ describe('locateDocTarget', () => {
       diskRelPath: 'notes/note.md',
     });
     expect(await locateDocTarget(root, 'missing.md', neverOpened)).toEqual({ kind: 'absent' });
+  });
+
+  test('with each folder listed once, files that land, leave or become links after the listing are still judged as they are now', async () => {
+    for (const name of ['kept.md', 'leaves.md', 'relinked.md'])
+      writeFileSync(join(root, name), `# ${name}\n`);
+    const listed: string[] = [];
+    const once = listingEachFolderOnce({
+      ...neverOpened,
+      readdir: (path) => {
+        listed.push(path);
+        return neverOpened.readdir(path);
+      },
+    });
+    const kept = { kind: 'found', diskRelPath: 'kept.md' };
+    expect(await locateDocTarget(root, 'kept.md', once)).toEqual(kept);
+
+    writeFileSync(join(root, 'lands.md'), '# Lands\n');
+    rmSync(join(root, 'leaves.md'));
+    rmSync(join(root, 'relinked.md'));
+    symlinkSync(join(outside, 'secret.md'), join(root, 'relinked.md'));
+
+    expect(await locateDocTarget(root, 'kept.md', once)).toEqual(kept);
+    expect(await locateDocTarget(root, 'lands.md', once)).toEqual({
+      kind: 'found',
+      diskRelPath: 'lands.md',
+    });
+    expect(await locateDocTarget(root, 'leaves.md', once)).toEqual({ kind: 'absent' });
+    expect(await locateDocTarget(root, 'relinked.md', once)).toEqual({
+      kind: 'refused',
+      refusal: 'symlink-escape',
+    });
+    expect(listed).toEqual([root]);
   });
 
   test('a file linked outside the folder, a link to another document and a directory are refused', async () => {
