@@ -152,6 +152,7 @@ export interface HostSyncOptions {
   readonly releaseSyncFor?: (connection: ControlConnection) => void;
   readonly appOwnsSync?: () => boolean;
   readonly folderAnswered?: FolderBindingManagerDeps['folderAnswered'];
+  readonly localBrainAt?: FolderBindingManagerDeps['localBrainAt'];
 }
 
 export interface HostSync {
@@ -887,6 +888,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     chooseBranches: (input) =>
       ask<unknown>('choose-branches', { ...input }, null).then(parseBranchSelections),
     ...(options.folderAnswered === undefined ? {} : { folderAnswered: options.folderAnswered }),
+    ...(options.localBrainAt === undefined ? {} : { localBrainAt: options.localBrainAt }),
     folderState,
     discoverBrainRoot: async (folder) =>
       folderBrainDiscovery(await discoverBrain(folder, { dirSizeProbe: null })),

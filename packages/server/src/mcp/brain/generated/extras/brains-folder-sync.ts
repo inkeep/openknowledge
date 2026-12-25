@@ -18,7 +18,7 @@ const folder = z.string().min(1).meta({
 
 const uploadConsent = z.boolean().optional().meta({
   description:
-    "Pass true only after the user agreed to upload this folder's files to the brain the refusal names. Without it, a folder that holds files is refused with `upload-consent-required`, its file count, its size and `uploadTo`, which names the workspace or brain and who will be able to open the files, and nothing is created or synced: tell the user all of it, ask, and call again with true only after a yes.",
+    "Pass true only after the user agreed to upload this folder's files to the brain the refusal names. Without it, a folder that holds files is refused with `upload-consent-required`, its file count, its size and `uploadTo`, which names the workspace or brain and who will be able to open the files, and nothing is created or synced: tell the user all of it, ask, and call again with true only after a yes. If the refusal has `localBrain`, the folder is already a local brain: tell the user what it says too.",
 });
 
 const waitSeconds = z

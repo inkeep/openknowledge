@@ -94,7 +94,7 @@ These `brains` operations need the local background process. For terminal comman
 | `bind_folder` | Pass `folder` and an existing cloud `brain`. At most one can contain files. |
 | `sync_folder` | Pass either `folder` or `brain` to run one sync. |
 
-For `upload-consent-required`, tell the user the file count, size, destination and who can open the files. Check `uploadTo`. Set `uploadConsent: true` only after they agree to that destination. For `workspace-required`, ask which workspace to use and pass its `workspaceId`.
+For `upload-consent-required`, tell the user the file count, size, destination and who can open the files. If `error.data.localBrain` is set, the folder is already a local brain: also tell the user what it says about two brains writing to the same files and [Move to cloud](../cloud/move-to-cloud.mdx). Check `uploadTo`. Set `uploadConsent: true` only after they agree to that destination. For `workspace-required`, ask which workspace to use and pass its `workspaceId`.
 
 For `create_from_folder`, include the latest `error.data.approvalId` as `op.approvalId` alongside `uploadConsent: true` when the question includes it. If `error.data.approvalExpired` is true, omit both fields and ask the user again. Never drop just the ID to retry.
 

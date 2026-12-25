@@ -77,6 +77,7 @@ import {
   type CloudFolderSyncBinding,
   FOLDER_REMOVE_EXIT_WAIT_MS,
 } from '@inkeep/openknowledge-core/server';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import {
   BrainPolicyRootError,
   isRelativePathOutsideRoot,
@@ -522,6 +523,13 @@ export type FolderBrainDiscovery =
   | 'unreadable'
   | CloudFolderUnsafeLocation;
 
+export interface FolderLocalBrain {
+  readonly name: string;
+  readonly movingToCloud?: true;
+}
+
+export type LocalBrainAt = FolderLocalBrain | 'none' | 'unreadable' | 'unanswered';
+
 const UNSAFE_LOCATION_MESSAGES = {
   'home-directory': 'That is your home folder. Choose or make a folder inside it instead.',
   'filesystem-root': 'That is the top of a drive. Choose or make a folder on it instead.',
@@ -547,6 +555,34 @@ const UNREADABLE_FOLDER_REFUSAL = {
 } as const satisfies CloudFolderBindResult;
 
 type BindRefusal = Exclude<CloudFolderBindResult, CloudFolderLinkedResult>;
+
+const LOCAL_BRAIN_CHECK_UNFINISHED = {
+  ok: false,
+  reason: 'error',
+  message: 'Checking the brains on this computer did not finish; try again.',
+  advice: 'retry',
+} as const satisfies CloudFolderBindResult;
+
+export function localBrainNotice({ name, movingToCloud }: FolderLocalBrain): string {
+  const brain = `The folder is already the local brain “${escapeNameForDisplay(name)}” on this computer`;
+  const both = 'If a cloud brain syncs with it too, two brains write to the same files.';
+  return movingToCloud
+    ? `${brain}, which is moving to the cloud. ${both} Wait for the move to finish in the OpenKnowledge app, or stop the move there.`
+    : `${brain}. ${both} To put the local brain online instead, open it in the OpenKnowledge app and choose Move to cloud.`;
+}
+
+export function localBrainRefusal(found: LocalBrainAt): BindRefusal | null {
+  if (found === 'none') return null;
+  if (found === 'unreadable') return INSIDE_BRAIN_REFUSAL;
+  if (found === 'unanswered') return LOCAL_BRAIN_CHECK_UNFINISHED;
+  return {
+    ok: false,
+    reason: 'local-brain',
+    brainName: found.name,
+    ...(found.movingToCloud ? { movingToCloud: true } : {}),
+    message: localBrainNotice(found),
+  };
+}
 
 function isFolderPath(requested: unknown): requested is string {
   return typeof requested === 'string' && isAbsolute(requested) && !requested.includes('\0');
@@ -739,6 +775,7 @@ export interface FolderBindingManagerDeps {
   readonly folderAnswered?: (folder: string, signal?: AbortSignal) => Promise<boolean>;
   readonly folderState: (path: string) => OkFolderState;
   readonly discoverBrainRoot: (folder: string) => Promise<FolderBrainDiscovery>;
+  readonly localBrainAt?: (folder: string) => Promise<LocalBrainAt>;
   readonly realpath: (folder: string) => string;
   readonly probeContentFolderPublication: (folder: string) => Promise<void>;
   readonly mkdir: (folder: string) => void;
@@ -1522,6 +1559,7 @@ export interface LocalFolderBindingManager extends FolderBindingManager {
   retireDeletedBrain(brainUrl: string): Promise<void>;
   syncPassState(brainUrl: string): CloudFolderState | null;
   folderAnswered(folder: string, signal?: AbortSignal): Promise<boolean>;
+  localBrainAt(folder: string): Promise<LocalBrainAt>;
 }
 
 export function createFolderBindingManager(
@@ -3869,6 +3907,10 @@ export function createFolderBindingManager(
     return (await deps.folderAnswered?.(folder, signal)) ?? true;
   }
 
+  async function localBrainAt(folder: string): Promise<LocalBrainAt> {
+    return (await deps.localBrainAt?.(folder)) ?? 'none';
+  }
+
   async function preflightFolder(picked: string): Promise<FolderPreflight> {
     if (!isFolderPath(picked) || !(await folderAnswered(picked))) return UNREADABLE_FOLDER_REFUSAL;
     if (deps.statKind(picked) === 'missing') return missingOrUnreadable(picked);
@@ -4006,8 +4048,13 @@ export function createFolderBindingManager(
     }
 
     const discovery = await deps.discoverBrainRoot(folder);
-    const refused = discovery === 'inside-project' ? null : discoveryRefusal(discovery);
-    if (refused !== null) return refused;
+    if (discovery !== 'inside-project') {
+      const isPickedInTheApp = answers.confirmSeedFolder === undefined;
+      const refused =
+        discoveryRefusal(discovery) ??
+        (isPickedInTheApp ? localBrainRefusal(await localBrainAt(folder)) : null);
+      if (refused !== null) return refused;
+    }
 
     let memory: Extract<FolderChoice, { ok: true }>['memory'];
     if (memoryWorkspace !== undefined && destination !== undefined) {
@@ -5825,6 +5872,7 @@ export function createFolderBindingManager(
       return stateFor(brainUrl, 'sync-pass');
     },
     folderAnswered,
+    localBrainAt,
     onState(listener: (event: FolderStateChange) => void): () => void {
       listeners.add(listener);
       return () => {

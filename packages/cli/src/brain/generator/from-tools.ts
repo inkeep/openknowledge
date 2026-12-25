@@ -120,8 +120,9 @@ function uploadConsentQuestion(
   const folder = typeof data.folder === 'string' ? ` ${printable(data.folder)}` : '';
   const uploadTo =
     typeof data.uploadTo === 'string' ? printable(data.uploadTo) : 'OpenKnowledge Cloud';
+  const localBrain = typeof data.localBrain === 'string' ? `${printable(data.localBrain)} ` : '';
   return {
-    question: `The folder${folder} has ${files}. Files that ignore rules or size limits skip stay on this computer. Upload the others to ${uploadTo}? [y/N] `,
+    question: `The folder${folder} has ${files}. ${localBrain}Files that ignore rules or size limits skip stay on this computer. Upload the others to ${uploadTo}? [y/N] `,
     ...(kind === 'create_from_folder' && typeof data.approvalId === 'string'
       ? { approvalId: data.approvalId }
       : {}),

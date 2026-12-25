@@ -11196,6 +11196,9 @@ msgstr "System Settings খুলুন"
 msgid "Open terminal to sign in"
 msgstr "সাইন ইন করতে টার্মিনাল খুলুন"
 
+msgid "Open that brain and choose Move to cloud instead."
+msgstr "তার বদলে ব্রেইনটি খুলে “ক্লাউডে সরান” বেছে নিন।"
+
 msgid "Open the app"
 msgstr "অ্যাপ খুলুন"
 
@@ -15277,6 +15280,9 @@ msgstr "ওই ফোল্ডারে আপনার কম্পিউটা
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "সেই ফোল্ডারটি ইতিমধ্যেই অন্য একটি OpenKnowledge ব্রেইনের অংশ"
 
+msgid "That folder is already the local brain {brain}."
+msgstr "সেই ফোল্ডারটি ইতিমধ্যেই লোকাল ব্রেইন {brain}।"
+
 msgid "That folder is busy"
 msgstr "এই ফোল্ডারটি ব্যস্ত"
 
@@ -15288,6 +15294,9 @@ msgstr "ওই ফোল্ডারটি একটি অ্যাপের �
 
 msgid "That folder is no longer there. Use Browse to choose a folder."
 msgstr "ফোল্ডারটি আর সেখানে নেই। ফোল্ডার বাছতে “ব্রাউজ করুন” ব্যবহার করুন।"
+
+msgid "That folder is the local brain {brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there."
+msgstr "সেই ফোল্ডারটি লোকাল ব্রেইন {brain}, যেটি ক্লাউডে সরানো হচ্ছে। OpenKnowledge অ্যাপে সরানো শেষ হওয়া পর্যন্ত অপেক্ষা করুন, অথবা সেখানেই সরানো থামান।"
 
 msgid "That invitation is no longer available."
 msgstr "সেই আমন্ত্রণটি আর উপলব্ধ নেই।"

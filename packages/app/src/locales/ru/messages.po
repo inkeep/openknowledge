@@ -11198,6 +11198,9 @@ msgstr "Открыть системные настройки"
 msgid "Open terminal to sign in"
 msgstr "Открыть терминал для входа"
 
+msgid "Open that brain and choose Move to cloud instead."
+msgstr "Вместо этого откройте этот мозг и выберите «Перенести в облако»."
+
 msgid "Open the app"
 msgstr "Открыть приложение"
 
@@ -15279,6 +15282,9 @@ msgstr "В этой папке хранятся настройки или клю
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "Эта папка уже входит в другой мозг OpenKnowledge"
 
+msgid "That folder is already the local brain {brain}."
+msgstr "Эта папка уже принадлежит локальному мозгу {brain}."
+
 msgid "That folder is busy"
 msgstr "Эта папка занята"
 
@@ -15290,6 +15296,9 @@ msgstr "Эта папка находится внутри приложения. 
 
 msgid "That folder is no longer there. Use Browse to choose a folder."
 msgstr "Этой папки там больше нет. Нажмите «Обзор», чтобы выбрать папку."
+
+msgid "That folder is the local brain {brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there."
+msgstr "Эта папка принадлежит локальному мозгу {brain}, который переносится в облако. Дождитесь завершения переноса в приложении OpenKnowledge или остановите перенос там."
 
 msgid "That invitation is no longer available."
 msgstr "Это приглашение больше недоступно."

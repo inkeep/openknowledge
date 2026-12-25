@@ -11196,6 +11196,9 @@ msgstr "Open System Settings"
 msgid "Open terminal to sign in"
 msgstr "Open terminal to sign in"
 
+msgid "Open that brain and choose Move to cloud instead."
+msgstr "Open that brain and choose Move to cloud instead."
+
 msgid "Open the app"
 msgstr "Open the app"
 
@@ -15277,6 +15280,9 @@ msgstr "That folder holds settings or keys for your computer or its apps. Choose
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "That folder is already part of another OpenKnowledge brain"
 
+msgid "That folder is already the local brain {brain}."
+msgstr "That folder is already the local brain {brain}."
+
 msgid "That folder is busy"
 msgstr "That folder is busy"
 
@@ -15288,6 +15294,9 @@ msgstr "That folder is inside an app. Choose a folder for your files instead."
 
 msgid "That folder is no longer there. Use Browse to choose a folder."
 msgstr "That folder is no longer there. Use Browse to choose a folder."
+
+msgid "That folder is the local brain {brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there."
+msgstr "That folder is the local brain {brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there."
 
 msgid "That invitation is no longer available."
 msgstr "That invitation is no longer available."

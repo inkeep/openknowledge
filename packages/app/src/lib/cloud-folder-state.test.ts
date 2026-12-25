@@ -687,6 +687,28 @@ describe('folder safety commands', () => {
       cloudFolderBindFailureCopy({ reason: 'branches-blocked', message: 'host text' }),
     ).toContain('a Git repository in that folder needs attention first');
   });
+
+  test.each([
+    [
+      'points to Move to cloud',
+      {},
+      'That folder is already the local brain Field notes. Open that brain and choose Move to cloud instead.',
+    ],
+    [
+      'says to wait for the move or stop it while that brain is moving',
+      { movingToCloud: true } as const,
+      'That folder is the local brain Field notes, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there.',
+    ],
+  ])('the folder of a local brain is refused by that brain’s name and %s', (_, moving, text) => {
+    expect(
+      cloudFolderBindFailureCopy({
+        reason: 'local-brain',
+        brainName: 'Field notes',
+        ...moving,
+        message: 'host text',
+      }),
+    ).toBe(text);
+  });
 });
 
 describe('a folder that cannot be read', () => {

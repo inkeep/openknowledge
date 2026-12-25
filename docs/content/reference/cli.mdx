@@ -264,7 +264,7 @@ Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain
 | `brains bind_folder --brain acme/wiki --op.folder PATH` | Link an existing cloud brain. One side must be empty. |
 | `brains sync_folder --brain acme/wiki` | Run one sync pass. Add `--watch` to keep syncing. |
 
-Before uploading a folder with files, the CLI shows the file count, workspace and who can open it. Without a terminal to ask in, it returns `upload-consent-required` with those details and the size. Add `--op.uploadConsent`, and `--op.approvalId` when the error includes one, only after the user agrees. If `error.data.approvalExpired` is true, drop both and ask again.
+Before uploading a folder with files, the CLI shows the file count, workspace and who can open it. If the folder is already a local brain, it also names that brain, says that two brains would write to the same files and points to [Move to cloud](../cloud/move-to-cloud.mdx) in the desktop app. Without a terminal to ask in, it returns `upload-consent-required` with those details and the size. Add `--op.uploadConsent`, and `--op.approvalId` when the error includes one, only after the user agrees. If `error.data.approvalExpired` is true, drop both and ask again.
 
 - `workspace-required`: pick one of `error.data.workspaces` and pass it as `--op.workspaceId`.
 - `already-bound`: stop sync in the other app, or sign in as the account that linked the folder.

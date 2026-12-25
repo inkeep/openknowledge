@@ -14,7 +14,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { flushCompileCache } from 'node:module';
 import { createServer as createNetServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   DESKTOP_PRODUCTS,
@@ -174,7 +174,7 @@ import {
   createBrainServerOperation,
   createHolderStop,
 } from '../children/brain-server-operation.ts';
-import { createLocalBrainCreator } from '../children/local-brain-create.ts';
+import { createLocalBrainCreator, FOLDER_CHECK_BOUND_MS } from '../children/local-brain-create.ts';
 import {
   type BrainFolderTrash,
   createLocalBrainDeletion,
@@ -1117,6 +1117,20 @@ export async function runBackgroundHost(
         releaseSyncFor: (connection) => holds.connectionClosed(connection),
         appOwnsSync: () => options.kind === 'cli' && appAccountOwnsSync(paths.home),
         folderAnswered: (folder, signal) => brainChecks.folderAnswered(folder, signal),
+        localBrainAt: async (folder) => {
+          const signal = AbortSignal.timeout(FOLDER_CHECK_BOUND_MS);
+          const asked = await brainChecks.place(folder, signal);
+          if (asked.kind !== 'answered' || asked.value.kind === 'failed') return 'unanswered';
+          const { brainId, unreadable } = asked.value;
+          if (unreadable) return 'unreadable';
+          if (brainId === undefined) return 'none';
+          const inspected = await brainChecks.inspect(brainId, 'quick', signal);
+          const entry = inspected.kind === 'answered' ? inspected.value.checked?.entry : undefined;
+          if (entry === undefined) return 'unanswered';
+          const name = entry.name ?? basename(folder);
+          if (entry.kind !== 'unavailable' || entry.reason !== 'converted') return { name };
+          return entry.conversionState === 'converted' ? 'none' : { name, movingToCloud: true };
+        },
       })
     : undefined;
   const cloudOrigin = () =>

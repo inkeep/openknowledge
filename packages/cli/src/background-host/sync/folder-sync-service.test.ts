@@ -26,6 +26,7 @@ import {
   type FolderBranchDiscovery,
   type FolderPreflight,
   isPlainFolder,
+  type LocalBrainAt,
 } from '@inkeep/openknowledge-daemon/bindings';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -104,6 +105,7 @@ interface Rig {
   bindAnswers: CloudFolderBindResult[];
   afterPass: CloudFolderState;
   preflight: FolderPreflight;
+  localBrain: LocalBrainAt;
   folderAnswered: (signal: AbortSignal | undefined) => Promise<boolean>;
   branches: FolderBranchDiscovery | null;
   readonly branchesChosen: (readonly CloudFolderBranchSelection[])[];
@@ -168,6 +170,7 @@ function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
     bindAnswers: [],
     afterPass: state({}),
     preflight: { ok: true, folder, populated: true },
+    localBrain: 'none',
     folderAnswered: async () => true,
     branches: null,
     branchesChosen: [],
@@ -196,6 +199,7 @@ function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
   };
   const manager: FolderSyncManager = {
     folderAnswered: (_folder, asked) => r.folderAnswered(asked),
+    localBrainAt: async () => r.localBrain,
     preflightFolder: async () => r.preflight,
     branchProposal: async () => r.branches?.proposal ?? null,
     bind: async (brainUrl, _name, bound, answers) => {
@@ -361,6 +365,94 @@ test('a folder with files and no upload consent is refused with its size and who
   expect(refusal.message).toContain('who will be able to open the files');
   expect(r.created).toEqual([]);
   expect(pending.get(folder)).toBeNull();
+});
+
+describe('the folder of a local brain', () => {
+  test('the upload question of a command names that brain, and after the yes the folder is made into a cloud brain', async () => {
+    const { r, service } = rig();
+    r.localBrain = { name: 'Field\u001b[2J notes' };
+    const question = await service(create(false), signal);
+    expect(question).toMatchObject({
+      code: 'upload-consent-required',
+      files: 2,
+      localBrain:
+        'The folder is already the local brain “Field\\u001b[2J notes” on this computer. If a cloud brain syncs with it too, two brains write to the same files. To put the local brain online instead, open it in the OpenKnowledge app and choose Move to cloud.',
+    });
+    if (question.kind !== 'refused') throw new Error('unreachable');
+    expect(question.message).toContain(question.localBrain);
+    expect(question.message).toContain('tell the user about that local brain, the folder');
+    expect(r.created).toEqual([]);
+
+    const { approvalId } = question;
+    expect(reportOf(await service({ ...create(true), approvalId }, signal))).toMatchObject({
+      result: 'synced',
+      created: true,
+    });
+  });
+
+  test('the upload question for an existing cloud brain names a brain that is moving, and the yes links the folder', async () => {
+    const { r, service } = rig();
+    r.localBrain = { name: 'Field notes', movingToCloud: true };
+    expect(await service(bind(false), signal)).toMatchObject({
+      code: 'upload-consent-required',
+      localBrain: expect.stringMatching(
+        /“Field notes”.* is moving to the cloud\. .*Wait for the move to finish in the OpenKnowledge app, or stop the move there\.$/,
+      ),
+    });
+    expect(reportOf(await service(bind(true), signal))).toMatchObject({ result: 'synced' });
+  });
+
+  test('a retry of a brain that was made but not linked links the folder without a second question', async () => {
+    const { r, service } = rig();
+    r.localBrain = { name: 'Field notes' };
+    r.bindAnswers = [{ ok: false, reason: 'error', message: 'The folder could not be read.' }];
+    const made = reportOf(await service(create(true), signal));
+    if (made.result !== 'created-not-synced' || made.retry.op.kind !== 'bind_folder')
+      throw new Error('Expected a brain that is not linked');
+    expect(reportOf(await service({ ...bind(false), ...made.retry.op }, signal))).toMatchObject({
+      result: 'synced',
+    });
+    expect(r.created).toHaveLength(1);
+  });
+
+  test.each<[string, LocalBrainAt]>([
+    ['cannot be read', 'unreadable'],
+    ['was not checked in time', 'unanswered'],
+  ])('a brain that %s leaves the upload question of a command as it was', async (_, localBrain) => {
+    const { r, service } = rig();
+    r.localBrain = localBrain;
+    const question = await service(create(false), signal);
+    expect(question).toMatchObject({ code: 'upload-consent-required', files: 2 });
+    expect(question).not.toHaveProperty('localBrain');
+    if (question.kind !== 'refused') throw new Error('unreachable');
+    expect(question.message).not.toContain('local brain');
+  });
+
+  test.each<[string, LocalBrainAt, object]>([
+    ['is in use', { name: 'Field notes' }, { code: 'inside-brain', retryable: false }],
+    ['cannot be read', 'unreadable', { code: 'inside-brain', retryable: false }],
+    ['was not checked in time', 'unanswered', { code: 'cloud-unavailable', retryable: true }],
+  ])(
+    'the app makes no cloud brain from it while the local brain %s, not even after a yes',
+    async (_, localBrain, refusal) => {
+      const { r, service } = rig();
+      r.localBrain = localBrain;
+      const app: ControlConnection = {
+        id: 1,
+        client: 'app',
+        topics: new Set(),
+        ask: async () => null,
+      };
+      expect(
+        await createBrainFromFolderHandler(service)(
+          { folder, name: 'Notes', workspaceId: 'ws1', uploadConsent: true, waitMs: 20_000 },
+          app,
+          () => undefined,
+        ),
+      ).toMatchObject({ kind: 'refused', folder, ...refusal });
+      expect(r.created).toEqual([]);
+    },
+  );
 });
 
 test('the time a person takes to let the app into a folder does not come off the time for making a brain from it', async () => {

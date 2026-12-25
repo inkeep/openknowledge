@@ -11196,6 +11196,9 @@ msgstr "فتح إعدادات النظام"
 msgid "Open terminal to sign in"
 msgstr "افتح الطرفية لتسجيل الدخول"
 
+msgid "Open that brain and choose Move to cloud instead."
+msgstr "افتح ذلك الدماغ واختر \"النقل إلى السحابة\" بدلًا من ذلك."
+
 msgid "Open the app"
 msgstr "فتح التطبيق"
 
@@ -15277,6 +15280,9 @@ msgstr "ذلك المجلد يحتوي على إعدادات أو مفاتيح �
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "هذا المجلد جزء بالفعل من دماغ OpenKnowledge آخر"
 
+msgid "That folder is already the local brain {brain}."
+msgstr "هذا المجلد هو بالفعل الدماغ المحلي {brain}."
+
 msgid "That folder is busy"
 msgstr "هذا المجلد مشغول"
 
@@ -15288,6 +15294,9 @@ msgstr "ذلك المجلد موجود داخل تطبيق. اختر بدلًا 
 
 msgid "That folder is no longer there. Use Browse to choose a folder."
 msgstr "لم يعد هذا المجلد موجودًا. استخدم «استعراض» لاختيار مجلد."
+
+msgid "That folder is the local brain {brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there."
+msgstr "هذا المجلد هو الدماغ المحلي {brain}، ويجري نقله إلى السحابة. انتظر انتهاء النقل في تطبيق OpenKnowledge، أو أوقف النقل من هناك."
 
 msgid "That invitation is no longer available."
 msgstr "لم تعد تلك الدعوة متاحة."

@@ -167,6 +167,32 @@ test('in a terminal, a folder upload refused for consent asks the person and res
   expect(cli.lastOp()).toMatchObject({ approvalId: 'question-1' });
 });
 
+test('the terminal question for the folder of a local brain says what the refusal says about that brain', async () => {
+  const asked: string[] = [];
+  const cli = consentCli(
+    async (question) => {
+      asked.push(question);
+      return false;
+    },
+    {
+      ...CONSENT_REFUSAL,
+      structuredContent: {
+        error: {
+          ...CONSENT_REFUSAL.structuredContent.error,
+          data: {
+            ...CONSENT_REFUSAL.structuredContent.error.data,
+            localBrain: 'The folder is already the local brain “Field\u001b[2J notes”.',
+          },
+        },
+      },
+    },
+  );
+  await cli.run(['brains', 'bind_folder', '--brain', 'acme/notes', '--op.folder', '/notes']);
+  expect(asked).toEqual([
+    'The folder /notes has 4 files. The folder is already the local brain “Field[2J notes”. Files that ignore rules or size limits skip stay on this computer. Upload the others to a new Cloud brain in the workspace Acme, which everyone in that workspace can open? [y/N] ',
+  ]);
+});
+
 test('a count the folder walk could not finish is asked about as a lower bound', async () => {
   const asked: string[] = [];
   const cli = consentCli(async (question) => {

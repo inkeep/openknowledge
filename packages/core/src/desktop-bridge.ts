@@ -2041,6 +2041,7 @@ export type CloudFolderBindFailureReason =
   | 'cancelled'
   | 'non-empty'
   | 'inside-project'
+  | 'local-brain'
   | 'locked'
   | 'cap'
   | 'already-bound'
@@ -2466,6 +2467,13 @@ export type CloudFolderBindResult =
           readonly folder?: string;
         }
       | {
+          readonly reason: 'local-brain';
+          readonly brainName: string;
+          readonly movingToCloud?: true;
+          readonly folder?: string;
+          readonly unsafeLocation?: never;
+        }
+      | {
           readonly reason: 'unsupported-project-filesystem';
           readonly folder: string;
           readonly unsafeLocation?: never;
@@ -2478,7 +2486,11 @@ export type CloudFolderBindResult =
       | {
           readonly reason: Exclude<
             CloudFolderBindFailureReason,
-            'cancelled' | 'unsafe-location' | 'unsupported-project-filesystem' | 'not-started'
+            | 'cancelled'
+            | 'unsafe-location'
+            | 'local-brain'
+            | 'unsupported-project-filesystem'
+            | 'not-started'
           >;
           readonly folder?: string;
           readonly unsafeLocation?: never;

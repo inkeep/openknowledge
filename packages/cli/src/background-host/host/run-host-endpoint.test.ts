@@ -146,6 +146,7 @@ const {
   DELETE_UNAVAILABLE_LOCAL_BRAIN_REQUEST,
   CHECK_LOCAL_BRAIN_DELETION_REQUEST,
   CONTROL_PROTOCOL_VERSION,
+  CREATE_BRAIN_FROM_FOLDER_REQUEST,
   HOLD_REQUEST,
   LOCAL_ENDPOINT_REQUEST,
   LocalEndpointReplySchema,
@@ -1754,6 +1755,46 @@ test('while a folder to sync has not answered, another folder is checked and eve
 
   expect(await checking).toMatchObject({ value: { ok: true, folder: held } });
 }, 90_000);
+
+test('the app gets no cloud brain made from a folder while a brain on this computer holds it, by its name, also while that brain is moving or cannot be read, and is let on once it has moved to the cloud', async () => {
+  const { brainId, folder } = await folderBrain('wiki', 'named', 'Field notes');
+  const damaged = await folderBrain('damaged');
+  writeFileSync(
+    join(localBrainsRoot(hostHome.paths.stateRoot), damaged.brainId, 'project.sqlite'),
+    'not a database',
+  );
+  const app = await connect(await startAppHost());
+  const make = (from: string) =>
+    app.request(CREATE_BRAIN_FROM_FOLDER_REQUEST, {
+      folder: from,
+      name: 'Notes',
+      workspaceId: 'acme',
+      uploadConsent: true,
+      waitMs: 0,
+    });
+
+  expect(await make(folder)).toMatchObject({
+    code: 'inside-brain',
+    message: expect.stringMatching(/“Field notes”.*Move to cloud/),
+  });
+  expect(await make(damaged.folder)).toMatchObject({ code: 'inside-brain' });
+
+  const move = {
+    localBrainId: brainId,
+    stateRoot: hostHome.paths.stateRoot,
+    projectUrl: `https://cloud.example.test/projects/${CLOUD_BRAIN_ID}`,
+    cloudProjectId: CLOUD_BRAIN_ID,
+    attemptId: 'attempt-1',
+  };
+  await markBrainConverting(folder, move);
+  expect(await make(folder)).toMatchObject({
+    code: 'inside-brain',
+    message: expect.stringMatching(/“Field notes”.*Wait for the move to finish/),
+  });
+
+  await markBrainConverted(folder, move);
+  expect(await make(folder)).toMatchObject({ code: 'cloud-sign-in-required' });
+}, 60_000);
 
 test('a real background process stops with a clean exit while its brain check helper is stuck in a read, and nothing reads the held path once that read is released', async () => {
   const wiki = await folderBrain('wiki');

@@ -11196,6 +11196,9 @@ msgstr "시스템 설정 열기"
 msgid "Open terminal to sign in"
 msgstr "터미널을 열어 로그인"
 
+msgid "Open that brain and choose Move to cloud instead."
+msgstr "대신 그 브레인을 열고 ‘클라우드로 옮기기’를 선택하세요."
+
 msgid "Open the app"
 msgstr "앱 열기"
 
@@ -15277,6 +15280,9 @@ msgstr "해당 폴더에는 컴퓨터나 앱의 설정 또는 키가 들어 있�
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "해당 폴더는 이미 다른 OpenKnowledge 브레인의 일부입니다"
 
+msgid "That folder is already the local brain {brain}."
+msgstr "해당 폴더는 이미 로컬 브레인 {brain}입니다."
+
 msgid "That folder is busy"
 msgstr "이 폴더는 사용 중입니다"
 
@@ -15288,6 +15294,9 @@ msgstr "해당 폴더는 앱 안에 있습니다. 대신 파일을 보관할 폴
 
 msgid "That folder is no longer there. Use Browse to choose a folder."
 msgstr "그 폴더가 더 이상 그 위치에 없습니다. 찾아보기를 눌러 폴더를 선택하세요."
+
+msgid "That folder is the local brain {brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there."
+msgstr "해당 폴더는 클라우드로 옮기는 중인 로컬 브레인 {brain}입니다. OpenKnowledge 앱에서 이동이 끝날 때까지 기다리거나 그곳에서 이동을 중지하세요."
 
 msgid "That invitation is no longer available."
 msgstr "해당 초대는 더 이상 사용할 수 없습니다."

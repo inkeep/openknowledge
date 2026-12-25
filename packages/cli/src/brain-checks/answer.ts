@@ -151,6 +151,7 @@ const ANSWERING: Answering = {
     const place = folderPlace(folder);
     if (place.kind === 'failed') return place;
     const owner = await lookupFolderOwner(place.projectRoot, discovery);
+    if (owner.kind === 'unreadable') return { ...place, unreadable: true };
     return owner.kind === 'local-brain' && owner.folder === owner.asked
       ? { ...place, brainId: owner.projectId }
       : place;

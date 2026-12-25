@@ -34,6 +34,7 @@ import {
   cloudFolderActivityKeptUntilDismissed,
   type OkDesktopBridge,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { t } from '@lingui/core/macro';
 import { useSyncExternalStore } from 'react';
 import { appliedWindowView, subscribeAppliedWindowView } from '@/lib/applied-window-report';
@@ -49,6 +50,12 @@ export type CloudFolderBindFailure = {
 } & (
   | { readonly reason: 'unsafe-location'; readonly unsafeLocation: CloudFolderUnsafeLocation }
   | {
+      readonly reason: 'local-brain';
+      readonly brainName: string;
+      readonly movingToCloud?: true;
+      readonly unsafeLocation?: never;
+    }
+  | {
       readonly reason: 'unsupported-project-filesystem';
       readonly folder: string;
       readonly unsafeLocation?: never;
@@ -56,7 +63,7 @@ export type CloudFolderBindFailure = {
   | {
       readonly reason: Exclude<
         CloudFolderBindFailureReason,
-        'unsafe-location' | 'unsupported-project-filesystem'
+        'unsafe-location' | 'local-brain' | 'unsupported-project-filesystem'
       >;
       readonly folder?: string;
       readonly unsafeLocation?: never;
@@ -108,6 +115,12 @@ export function cloudFolderBindFailureCopy(failure: CloudFolderBindFailure): str
       return t`That folder has files, and OpenKnowledge couldn't confirm they're this brain's. Choose an empty folder to download this brain into.`;
     case 'inside-project':
       return t`That folder is already part of another OpenKnowledge brain`;
+    case 'local-brain': {
+      const brain = escapeNameForDisplay(failure.brainName);
+      if (failure.movingToCloud)
+        return t`That folder is the local brain ${brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there.`;
+      return `${t`That folder is already the local brain ${brain}.`} ${t`Open that brain and choose Move to cloud instead.`}`;
+    }
     case 'locked':
       return t`Another OpenKnowledge process is using that folder`;
     case 'cap':
@@ -141,6 +154,7 @@ export function cloudFolderBindChoosePrimary(failure: CloudFolderBindFailure): b
     cancelled: false,
     'non-empty': true,
     'inside-project': true,
+    'local-brain': true,
     locked: true,
     cap: false,
     'already-bound': true,

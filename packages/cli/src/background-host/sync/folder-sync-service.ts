@@ -41,6 +41,8 @@ import {
   type FolderPreflight,
   isPlainFolder,
   type LocalFolderBindingManager,
+  localBrainNotice,
+  localBrainRefusal,
   settleFolderPass,
 } from '@inkeep/openknowledge-daemon/bindings';
 import { quantity } from '../../brain/quantity.ts';
@@ -69,6 +71,7 @@ import type {
 export type FolderSyncManager = Pick<
   LocalFolderBindingManager,
   | 'folderAnswered'
+  | 'localBrainAt'
   | 'preflightFolder'
   | 'bind'
   | 'branchProposal'
@@ -287,6 +290,7 @@ const PREFLIGHT_CODES: Readonly<
   'folder-unreadable': 'folder-unreadable',
   'unsafe-location': 'unsafe-location',
   'inside-project': 'inside-brain',
+  'local-brain': 'inside-brain',
   'already-bound': 'already-bound',
   'non-empty': 'non-empty',
   'unsupported-project-filesystem': 'unsupported-project-filesystem',
@@ -460,18 +464,21 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     );
   };
 
-  const consentText = (size: FolderSize, uploadTo: string) =>
-    `The folder has ${folderContents(size)}. Files that ignore rules or size limits skip stay on this computer, and the others upload to ${uploadTo}. Uploading needs the user's consent: tell the user the folder, the file count, the size and who will be able to open the files, ask, and only after a yes call again with uploadConsent.`;
-
   const consentRefusal = async (folder: string, uploadTo: string): Promise<FolderSyncRefusal> => {
-    const size = await folderSize(folder);
-    return refused('upload-consent-required', consentText(size, uploadTo), {
-      folder,
-      files: size.files,
-      bytes: size.bytes,
-      countComplete: size.complete,
-      uploadTo,
-    });
+    const [size, found] = await Promise.all([folderSize(folder), manager.localBrainAt(folder)]);
+    const localBrain = typeof found === 'string' ? undefined : localBrainNotice(found);
+    return refused(
+      'upload-consent-required',
+      `The folder has ${folderContents(size)}. Files that ignore rules or size limits skip stay on this computer, and the others upload to ${uploadTo}. ${localBrain === undefined ? '' : `${localBrain} `}Uploading needs the user's consent: tell the user ${localBrain === undefined ? '' : 'about that local brain, '}the folder, the file count, the size and who will be able to open the files, ask, and only after a yes call again with uploadConsent.`,
+      {
+        folder,
+        files: size.files,
+        bytes: size.bytes,
+        countComplete: size.complete,
+        uploadTo,
+        ...(localBrain === undefined ? {} : { localBrain }),
+      },
+    );
   };
 
   const retryOf = (
@@ -590,7 +597,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         );
         const consent =
           failure.code === 'upload-consent-required'
-            ? consentText(await folderSize(folder), brain.uploadTo)
+            ? (await consentRefusal(folder, brain.uploadTo)).message
             : null;
         return notLinked({
           kind: 'report',
@@ -1461,6 +1468,12 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     if ('kind' in checked) return checked;
     const deadline = now() + input.waitMs;
     const { folder } = checked;
+    const isAskedByTheApp = input.answerOnceLinked;
+    const held = isAskedByTheApp ? localBrainRefusal(await manager.localBrainAt(folder)) : null;
+    if (held !== null) {
+      const { code, message, retryable } = bindRefusal(held, folder, false, null);
+      return refused(code, message, { folder }, retryable);
+    }
     const branches = unattendedBranches(await manager.branchProposal(folder));
     if (branches.kind === 'blocked')
       return refused('git-branches-required', `${branches.message} No Cloud brain was created.`, {

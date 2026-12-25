@@ -11196,6 +11196,9 @@ msgstr "打开系统设置"
 msgid "Open terminal to sign in"
 msgstr "打开终端以登录"
 
+msgid "Open that brain and choose Move to cloud instead."
+msgstr "请改为打开那个大脑，然后选择“移到云端”。"
+
 msgid "Open the app"
 msgstr "打开应用"
 
@@ -15277,6 +15280,9 @@ msgstr "该文件夹存放着电脑或其应用的设置或密钥。请改为选
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "该文件夹已属于另一个 OpenKnowledge 大脑"
 
+msgid "That folder is already the local brain {brain}."
+msgstr "该文件夹已经是本地大脑 {brain}。"
+
 msgid "That folder is busy"
 msgstr "该文件夹正忙"
 
@@ -15288,6 +15294,9 @@ msgstr "该文件夹位于某个应用内。请改为选择用于存放文件的
 
 msgid "That folder is no longer there. Use Browse to choose a folder."
 msgstr "该文件夹已不在原处。请使用“浏览”选择文件夹。"
+
+msgid "That folder is the local brain {brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there."
+msgstr "该文件夹是本地大脑 {brain}，它正在移到云端。请在 OpenKnowledge 应用中等待移动完成，或在那里停止移动。"
 
 msgid "That invitation is no longer available."
 msgstr "该邀请已不可用。"

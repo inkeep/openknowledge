@@ -293,6 +293,7 @@ export interface FolderSyncRefusal {
   readonly bytes?: number;
   readonly countComplete?: boolean;
   readonly uploadTo?: string;
+  readonly localBrain?: string;
   readonly approvalExpired?: boolean;
   readonly approvalId?: string;
   readonly unsafeLocation?: string;

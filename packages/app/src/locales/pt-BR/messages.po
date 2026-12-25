@@ -11196,6 +11196,9 @@ msgstr "Abrir Ajustes do Sistema"
 msgid "Open terminal to sign in"
 msgstr "Abrir terminal para fazer login"
 
+msgid "Open that brain and choose Move to cloud instead."
+msgstr "Em vez disso, abra esse cérebro e escolha Mover para a nuvem."
+
 msgid "Open the app"
 msgstr "Abrir o app"
 
@@ -15277,6 +15280,9 @@ msgstr "Essa pasta guarda configurações ou chaves do seu computador ou dos app
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "Essa pasta já faz parte de outro cérebro do OpenKnowledge"
 
+msgid "That folder is already the local brain {brain}."
+msgstr "Essa pasta já é o cérebro local {brain}."
+
 msgid "That folder is busy"
 msgstr "Essa pasta está ocupada"
 
@@ -15288,6 +15294,9 @@ msgstr "Essa pasta está dentro de um app. Escolha uma pasta para seus arquivos.
 
 msgid "That folder is no longer there. Use Browse to choose a folder."
 msgstr "Essa pasta não está mais lá. Use Procurar para escolher uma pasta."
+
+msgid "That folder is the local brain {brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there."
+msgstr "Essa pasta é o cérebro local {brain}, que está sendo movido para a nuvem. Espere a mudança terminar no app OpenKnowledge ou interrompa a mudança por lá."
 
 msgid "That invitation is no longer available."
 msgstr "Esse convite não está mais disponível."

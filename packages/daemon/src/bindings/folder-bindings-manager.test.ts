@@ -65,6 +65,7 @@ import {
   folderNameFromBrain,
   folderPauseForDaemonError,
   importStampMismatch,
+  type LocalBrainAt,
   normalizeCommandResult,
   normalizeConflictContent,
   normalizeHistoryRows,
@@ -733,17 +734,76 @@ describe('bind admission', () => {
     });
   });
 
-  test('an existing Open Knowledge brain root can seed an empty cloud brain', async () => {
-    const confirmSeedFolder = vi.fn(async () => true);
+  test.each<[string, LocalBrainAt, object]>([
+    [
+      'a local brain is refused, by that brain’s name',
+      { name: 'Field notes' },
+      {
+        reason: 'local-brain',
+        brainName: 'Field notes',
+        message: expect.stringMatching(/“Field notes”.*Move to cloud/),
+      },
+    ],
+    [
+      'a moving local brain is refused, with that it is moving',
+      { name: 'Field notes', movingToCloud: true },
+      {
+        reason: 'local-brain',
+        brainName: 'Field notes',
+        movingToCloud: true,
+        message: expect.stringMatching(/“Field notes”.*Wait for the move to finish/),
+      },
+    ],
+    [
+      'an unreadable brain record is refused as part of a brain',
+      'unreadable',
+      { reason: 'inside-project' },
+    ],
+    [
+      'an unfinished brain check is refused, with the advice to try again',
+      'unanswered',
+      { reason: 'error', advice: 'retry' },
+    ],
+  ])(
+    'picked in the app, a folder with %s, before any upload question',
+    async (_, localBrain, refusal) => {
+      const confirmSeedFolder = vi.fn(async () => true);
+      const h = makeHarness({
+        folderState: () => 'exists-nonempty',
+        hasCloudDocuments: async () => false,
+        discoverBrainRoot: async () => 'project-root',
+        localBrainAt: async () => localBrain,
+        confirmSeedFolder,
+      });
+
+      expect(await h.manager.bind(URL_A, 'My Project')).toMatchObject({ ok: false, ...refusal });
+      expect(confirmSeedFolder).not.toHaveBeenCalled();
+      expect(h.bindings).toEqual([]);
+    },
+  );
+
+  test('a caller that asks the upload question itself links the folder of a local brain after a yes', async () => {
     const h = makeHarness({
       folderState: () => 'exists-nonempty',
       hasCloudDocuments: async () => false,
       discoverBrainRoot: async () => 'project-root',
-      confirmSeedFolder,
+      localBrainAt: async () => ({ name: 'Field notes' }),
+    });
+
+    expect(
+      await h.manager.bind(URL_A, 'My Project', undefined, { confirmSeedFolder: async () => true }),
+    ).toMatchObject({ ok: true });
+  });
+
+  test('a folder with brain settings that no local brain holds can seed an empty cloud brain', async () => {
+    const h = makeHarness({
+      folderState: () => 'exists-nonempty',
+      hasCloudDocuments: async () => false,
+      discoverBrainRoot: async () => 'project-root',
+      localBrainAt: async () => 'none',
     });
 
     expect(await h.manager.bind(URL_A, 'My Project')).toMatchObject({ ok: true });
-    expect(confirmSeedFolder).toHaveBeenCalledOnce();
   });
 
   test('declining a populated-folder upload leaves the brain unbound', async () => {
@@ -7629,7 +7689,7 @@ describe('window leases on a drop page link fix', () => {
 });
 
 describe('reconcile on network-up', () => {
-  const URL_B = 'https://cloud.example/projects/22222222-2222-4222-8222-222222222222';
+  const URL_SYNCED = 'https://cloud.example/projects/22222222-2222-4222-8222-222222222222';
 
   function reconcileCommands(host: FakeHost): FolderHostIncomingMessage[] {
     return host.received.filter(
@@ -7645,12 +7705,12 @@ describe('reconcile on network-up', () => {
       principalId: PRINCIPAL_A,
     });
     h.bindings.push({
-      projectUrl: URL_B,
+      projectUrl: URL_SYNCED,
       folder: '/Users/me/Documents/B',
       principalId: PRINCIPAL_A,
     });
     await h.manager.resumeForBrain(URL_A);
-    await h.manager.resumeForBrain(URL_B);
+    await h.manager.resumeForBrain(URL_SYNCED);
     const [running, starting] = h.hosts;
     if (running === undefined || starting === undefined) throw new Error('hosts were not forked');
     settle(running);

@@ -11196,6 +11196,9 @@ msgstr "Buka Pengaturan Sistem"
 msgid "Open terminal to sign in"
 msgstr "Buka terminal untuk masuk"
 
+msgid "Open that brain and choose Move to cloud instead."
+msgstr "Sebagai gantinya, buka otak itu lalu pilih Pindahkan ke cloud."
+
 msgid "Open the app"
 msgstr "Buka aplikasi"
 
@@ -15277,6 +15280,9 @@ msgstr "Folder itu berisi pengaturan atau kunci untuk komputer Anda atau aplikas
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "Folder itu sudah menjadi bagian dari otak OpenKnowledge lain"
 
+msgid "That folder is already the local brain {brain}."
+msgstr "Folder itu sudah menjadi otak lokal {brain}."
+
 msgid "That folder is busy"
 msgstr "Folder itu sedang sibuk"
 
@@ -15288,6 +15294,9 @@ msgstr "Folder itu ada di dalam aplikasi. Pilih folder untuk file Anda."
 
 msgid "That folder is no longer there. Use Browse to choose a folder."
 msgstr "Folder itu sudah tidak ada di sana. Gunakan Telusuri untuk memilih folder."
+
+msgid "That folder is the local brain {brain}, which is moving to the cloud. Wait for the move to finish in the OpenKnowledge app, or stop the move there."
+msgstr "Folder itu adalah otak lokal {brain}, yang sedang dipindahkan ke cloud. Tunggu pemindahan selesai di aplikasi OpenKnowledge, atau hentikan pemindahan di sana."
 
 msgid "That invitation is no longer available."
 msgstr "Undangan itu sudah tidak tersedia."
