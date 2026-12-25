@@ -2306,7 +2306,7 @@ function installShellWindows(
     },
     loneFiles: { open: openLoneFile, saved: savedLoneFiles },
     noteWindows: {
-      saved: () => notes.restorable(),
+      saved: (savedBrains) => notes.restorable(savedBrains),
       restore: (saved) => notes.restore(saved),
       forget: (brain) => notes.forgetBrain(brain),
     },

@@ -52,7 +52,7 @@ test('a sign-out save closes into the signed-out notice without ever claiming th
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   expect(titles).toContain('Saving your edits');
-  expect(titles).not.toContain('Your account changed');
+  expect(titles).not.toContain('Reload to check your account');
   expect(brainAccountChangePending()).toBe(false);
   expect(navigations.all).toEqual([]);
   expect(screen.getByRole('button', { name: 'Sign in again' })).toBeDefined();

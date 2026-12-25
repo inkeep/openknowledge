@@ -114,7 +114,7 @@ function RecoveryTitle({ kind }: { kind: RecoveryDialogKind }): ReactElement {
     case 'sign-in':
       return <Trans>You're signed out</Trans>;
     case 'account-changed':
-      return <Trans>Your account changed</Trans>;
+      return <Trans>Reload to check your account</Trans>;
   }
 }
 
@@ -153,8 +153,7 @@ function RecoveryDescription({
         <Trans>Reload to continue with the signed-in account.</Trans>
       ) : (
         <Trans>
-          Reload to continue with the signed-in account. Your pending edits will stay saved for the
-          original account.
+          Your edits are saved on this device first, for the account you made them with.
         </Trans>
       );
   }

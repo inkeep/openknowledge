@@ -12655,14 +12655,11 @@ msgstr "साझा करने की पूरी जानकारी द�
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "इसे अद्यतन करने के लिए यह टैब फिर से लोड करें। फिर से लोड होने से पहले आपके संपादन सहेजे जाते हैं।"
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "अभी साइन इन किए गए खाते के साथ जारी रखने के लिए फिर से लोड करें। आपके संपादन मूल खाते के लिए इस डिवाइस पर सहेजे रहेंगे।"
+msgid "Reload to check your account"
+msgstr "अपना खाता जाँचने के लिए फिर से लोड करें"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "लॉग इन किए हुए खाते से जारी रखने के लिए फिर से लोड करें।"
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "लॉग इन किए हुए खाते से जारी रखने के लिए फिर से लोड करें। आपके लंबित संपादन मूल खाते के लिए सहेजे रहेंगे।"
 
 msgid "Reload to keep saving"
 msgstr "सहेजना जारी रखने के लिए फिर से लोड करें"
@@ -14256,9 +14253,6 @@ msgstr "इस खाते से साइन इन"
 
 msgid "Signed in as {email}"
 msgstr "{email} के रूप में साइन इन है"
-
-msgid "Signed in as someone else"
-msgstr "किसी दूसरे खाते से साइन इन है"
 
 msgid "Signed out"
 msgstr "साइन आउट हो गया"
@@ -19359,9 +19353,6 @@ msgstr "आपके खाते"
 msgid "Your account can't be deleted yet."
 msgstr "आपका खाता अभी हटाया नहीं जा सकता।"
 
-msgid "Your account changed"
-msgstr "आपका खाता बदल गया है"
-
 msgid "Your account couldn't be loaded."
 msgstr "आपका खाता लोड नहीं हो सका।"
 
@@ -19463,6 +19454,9 @@ msgstr "आपके संपादन इस विंडो में सह�
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "आपके संपादन इस डिवाइस पर सहेजे गए हैं और कनेक्शन वापस आने पर सिंक हो जाएँगे।"
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "फिर से लोड होने से पहले आपके संपादन इस डिवाइस पर उस खाते के लिए सहेजे जाते हैं जिससे आपने उन्हें किया था।"
 
 msgid "Your edits are saved on this device."
 msgstr "आपके संपादन इस डिवाइस पर सहेज लिए गए हैं।"

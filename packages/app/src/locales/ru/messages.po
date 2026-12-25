@@ -12657,14 +12657,11 @@ msgstr "Перезагрузите страницу, чтобы увидеть �
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "Перезагрузите эту вкладку, чтобы обновить её. Ваши правки будут сохранены перед перезагрузкой."
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "Перезагрузите страницу, чтобы продолжить с аккаунтом, в который сейчас выполнен вход. Ваши правки остаются сохранёнными на этом устройстве для исходного аккаунта."
+msgid "Reload to check your account"
+msgstr "Перезагрузите страницу, чтобы проверить аккаунт"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "Перезагрузите страницу, чтобы продолжить работу с аккаунтом, в который выполнен вход."
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "Перезагрузите страницу, чтобы продолжить работу с аккаунтом, в который выполнен вход. Ожидающие правки останутся сохранёнными для исходного аккаунта."
 
 msgid "Reload to keep saving"
 msgstr "Перезагрузите страницу, чтобы продолжить сохранение"
@@ -14258,9 +14255,6 @@ msgstr "Вы вошли как"
 
 msgid "Signed in as {email}"
 msgstr "Вы вошли как {email}"
-
-msgid "Signed in as someone else"
-msgstr "Выполнен вход в другой аккаунт"
 
 msgid "Signed out"
 msgstr "Выход выполнен"
@@ -19361,9 +19355,6 @@ msgstr "ваш аккаунт"
 msgid "Your account can't be deleted yet."
 msgstr "Ваш аккаунт пока нельзя удалить."
 
-msgid "Your account changed"
-msgstr "Ваш аккаунт изменился"
-
 msgid "Your account couldn't be loaded."
 msgstr "Не удалось загрузить ваш аккаунт."
 
@@ -19465,6 +19456,9 @@ msgstr "Ваши правки сохранены в этом окне и буд�
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "Ваши правки сохранены на этом устройстве и синхронизируются, когда соединение восстановится."
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "Перед перезагрузкой ваши правки сохраняются на этом устройстве для аккаунта, в котором вы их сделали."
 
 msgid "Your edits are saved on this device."
 msgstr "Ваши изменения сохранены на этом устройстве."

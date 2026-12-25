@@ -303,13 +303,13 @@ test('a brand-new account lands where it would have anyway when its workspace li
     .toEqual([{ navigationType: 'push', url: new URL('/', window.location.origin).href }]);
 });
 
-test('a window left signed out says the account changed, and does not load again on its own, when another account signs in from elsewhere', async () => {
+test('a window left signed out asks to reload and check the account, and does not load again on its own, when another account signs in from elsewhere', async () => {
   const { computer, endpoint } = await signedOutElsewhere('/acme/');
   const navigations = catchPageNavigations();
 
   computer.signedIn = GRACE;
   endpoint.sendEvent('account');
-  await screen.findByRole('dialog', { name: 'Your account changed' });
+  await screen.findByRole('dialog', { name: 'Reload to check your account' });
   endpoint.sendEvent('account');
 
   await expect
@@ -321,5 +321,5 @@ test('a window left signed out says the account changed, and does not load again
     });
   await act(async () => {});
   expect(navigations).toEqual([]);
-  expect(screen.getByRole('dialog', { name: 'Your account changed' })).toBeVisible();
+  expect(screen.getByRole('dialog', { name: 'Reload to check your account' })).toBeVisible();
 });

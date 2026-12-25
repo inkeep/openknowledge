@@ -161,7 +161,7 @@ function installRig(options: InstallRigOptions = {}) {
       saved: () => [],
     },
     noteWindows: {
-      saved: () => notes.restorable(),
+      saved: (savedBrains) => notes.restorable(savedBrains),
       restore: (saved) => notes.restore(saved),
       forget: (brain) => notes.forgetBrain(brain),
     },
@@ -258,6 +258,7 @@ function installRig(options: InstallRigOptions = {}) {
 
   return {
     landing,
+    notes,
     id,
     ask,
     load,
@@ -344,6 +345,33 @@ describe('saving the current reported placement', () => {
     expect(r.state().savedWindows).toEqual([
       { kind: 'main', target: brainTarget(cloudBrain(1)), bounds: null },
     ]);
+  });
+});
+
+describe('saving the note windows of a Cloud brain', () => {
+  const wiki: WindowView = { kind: 'brain', brain: cloudBrainRef(1), name: 'Wiki' };
+
+  test.each<{ readonly left: string; readonly view: WindowView; readonly kept: boolean }>([
+    {
+      left: 'is signed out of the brain',
+      view: { kind: 'signed-out-cloud-brain', brain: cloudBrain(1) },
+      kept: true,
+    },
+    { left: 'has moved Home', view: THIS_COMPUTER_HOME, kept: false },
+  ])('a quit while its only window $left saves its note window: $kept', async ({ view, kept }) => {
+    const r = installRig();
+    r.landing.openNewWindow();
+    await r.load(1);
+    r.report(1, wiki);
+    const note = { brain: cloudBrain(1), path: storedDocumentPath('plan.md') };
+    r.notes.open(note);
+
+    r.report(1, view);
+    r.landing.saveWindows();
+
+    expect(r.state().savedWindows?.filter(({ kind }) => kind === 'note')).toEqual(
+      kept ? [{ kind: 'note', ...note, bounds: FRAME }] : [],
+    );
   });
 });
 

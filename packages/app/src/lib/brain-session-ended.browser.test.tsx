@@ -124,7 +124,7 @@ describe.each(BROWSERS)('when the browser asks about leaving $asks', ({ later })
 
     await waitFor(() => expect(stay.questioned()).toBe(1));
     expect(navigations.all.map((entry) => entry.type)).toEqual(['reload']);
-    const dialog = await screen.findByRole('dialog', { name: 'Your account changed' });
+    const dialog = await screen.findByRole('dialog', { name: 'Reload to check your account' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reload' }));
     await waitFor(() => expect(stay.questioned()).toBe(2));
     expect(navigations.all.map((entry) => entry.type)).toEqual(['reload', 'reload']);
@@ -218,7 +218,7 @@ test('Reload after an account change, when the save takes a moment and the perso
   releaseSave();
 
   await waitFor(() => expect(stay.questioned()).toBe(1));
-  const dialog = await screen.findByRole('dialog', { name: 'Your account changed' });
+  const dialog = await screen.findByRole('dialog', { name: 'Reload to check your account' });
   const reload = within(dialog).getByRole('button', { name: 'Reload' });
   await releaseFrame();
   await waitFor(() => expect(document.activeElement).toBe(reload));

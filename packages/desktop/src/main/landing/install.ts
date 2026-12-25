@@ -91,7 +91,7 @@ export interface LandingInstallDeps<Id> {
     saved(): readonly SavedLoneFile[];
   };
   readonly noteWindows: {
-    saved(): readonly SavedNoteWindow[];
+    saved(savedBrains: readonly BrainIdentity[]): readonly SavedNoteWindow[];
     restore(notes: readonly SavedNoteWindow[]): void;
     forget(brain: BrainIdentity): void;
   };
@@ -205,14 +205,12 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
       openLoneFile: async (path, placement) => {
         await deps.loneFiles.open(path, placement);
       },
-      noteWindows: () => deps.noteWindows.saved(),
+      noteWindows: (savedBrains) => deps.noteWindows.saved(savedBrains),
       restoreNoteWindows: (notes) => deps.noteWindows.restore(notes),
     },
     views: deps.views,
     state: deps.state,
   });
-
-  const stopViews = deps.views.onChange(() => core.viewsChanged());
 
   const relay = createAccountRelay<Id>({
     cloudOrigin: deps.account.cloudOrigin,
@@ -544,7 +542,6 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
     forgetBrain,
     saveWindows: () => core.saveWindows(),
     dispose() {
-      stopViews();
       stopClosed();
       core.dispose();
       recents.dispose();

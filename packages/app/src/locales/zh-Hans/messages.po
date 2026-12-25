@@ -12655,14 +12655,11 @@ msgstr "请重新加载页面以查看所有共享详情。"
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "重新加载这个标签页即可更新到最新。重新加载前会先保存你的编辑。"
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "重新加载以使用当前登录的账号继续。你的编辑会继续为原账号保存在此设备上。"
+msgid "Reload to check your account"
+msgstr "重新加载以检查你的账号"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "重新加载以使用当前登录的账号继续。"
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "重新加载以使用当前登录的账号继续。你的待同步编辑将继续为原账号保存。"
 
 msgid "Reload to keep saving"
 msgstr "重新加载以继续保存"
@@ -14256,9 +14253,6 @@ msgstr "当前登录账户"
 
 msgid "Signed in as {email}"
 msgstr "已登录为 {email}"
-
-msgid "Signed in as someone else"
-msgstr "已使用其他账号登录"
 
 msgid "Signed out"
 msgstr "已退出登录"
@@ -19359,9 +19353,6 @@ msgstr "你的账户"
 msgid "Your account can't be deleted yet."
 msgstr "你的账户暂时无法删除。"
 
-msgid "Your account changed"
-msgstr "你的账号已更改"
-
 msgid "Your account couldn't be loaded."
 msgstr "无法加载你的账户。"
 
@@ -19463,6 +19454,9 @@ msgstr "你的编辑已保存在此窗口中，服务器恢复后会写入大脑
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "你的编辑已保存到此设备，连接恢复后会同步。"
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "重新加载前会先将你的编辑保存到此设备，仅供你进行编辑时所用的账号使用。"
 
 msgid "Your edits are saved on this device."
 msgstr "你的编辑已保存到此设备。"

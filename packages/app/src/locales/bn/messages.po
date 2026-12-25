@@ -12655,14 +12655,11 @@ msgstr "শেয়ার করার সব বিবরণ দেখতে �
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "হালনাগাদ করতে এই ট্যাবটি আবার লোড করুন। আবার লোড হওয়ার আগে আপনার সম্পাদনা সংরক্ষিত হয়।"
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "এখন সাইন ইন করা অ্যাকাউন্ট দিয়ে চালিয়ে যেতে আবার লোড করুন। আপনার সম্পাদনা মূল অ্যাকাউন্টের জন্য এই ডিভাইসে সংরক্ষিত থাকবে।"
+msgid "Reload to check your account"
+msgstr "আপনার অ্যাকাউন্ট যাচাই করতে আবার লোড করুন"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "সাইন ইন করা অ্যাকাউন্ট দিয়ে চালিয়ে যেতে পুনরায় লোড করুন।"
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "সাইন ইন করা অ্যাকাউন্ট দিয়ে চালিয়ে যেতে পুনরায় লোড করুন। আপনার অপেক্ষমাণ সম্পাদনাগুলো মূল অ্যাকাউন্টের জন্য সংরক্ষিত থাকবে।"
 
 msgid "Reload to keep saving"
 msgstr "সংরক্ষণ চালিয়ে যেতে আবার লোড করুন"
@@ -14256,9 +14253,6 @@ msgstr "সাইন ইন করা অ্যাকাউন্ট"
 
 msgid "Signed in as {email}"
 msgstr "{email} হিসেবে সাইন ইন করা আছে"
-
-msgid "Signed in as someone else"
-msgstr "অন্য অ্যাকাউন্ট দিয়ে সাইন ইন করা আছে"
 
 msgid "Signed out"
 msgstr "সাইন আউট হয়েছে"
@@ -19359,9 +19353,6 @@ msgstr "আপনার অ্যাকাউন্ট"
 msgid "Your account can't be deleted yet."
 msgstr "আপনার অ্যাকাউন্ট এখনই মোছা যাবে না।"
 
-msgid "Your account changed"
-msgstr "আপনার অ্যাকাউন্ট পরিবর্তিত হয়েছে"
-
 msgid "Your account couldn't be loaded."
 msgstr "আপনার অ্যাকাউন্ট লোড করা যায়নি।"
 
@@ -19463,6 +19454,9 @@ msgstr "আপনার সম্পাদনা এই উইন্ডোতে
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "আপনার সম্পাদনা এই ডিভাইসে সংরক্ষিত আছে এবং সংযোগ ফিরে এলে সিঙ্ক হবে।"
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "আবার লোড হওয়ার আগে আপনার সম্পাদনা এই ডিভাইসে সংরক্ষিত হয়, যে অ্যাকাউন্ট দিয়ে করেছিলেন সেই অ্যাকাউন্টের জন্য।"
 
 msgid "Your edits are saved on this device."
 msgstr "এই ডিভাইসে আপনার সম্পাদনা সংরক্ষণ করা হয়েছে।"

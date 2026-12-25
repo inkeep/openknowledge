@@ -12655,14 +12655,11 @@ msgstr "Muat ulang halaman untuk melihat semua detail berbagi."
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "Muat ulang tab ini untuk memperbaruinya. Suntingan Anda disimpan sebelum tab dimuat ulang."
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "Muat ulang untuk melanjutkan dengan akun yang sekarang masuk. Perubahan Anda tetap tersimpan di perangkat ini untuk akun aslinya."
+msgid "Reload to check your account"
+msgstr "Muat ulang untuk memeriksa akun Anda"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "Muat ulang untuk melanjutkan dengan akun yang sedang masuk."
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "Muat ulang untuk melanjutkan dengan akun yang sedang masuk. Perubahan tertunda Anda akan tetap tersimpan untuk akun semula."
 
 msgid "Reload to keep saving"
 msgstr "Muat ulang untuk tetap menyimpan"
@@ -14256,9 +14253,6 @@ msgstr "Masuk sebagai"
 
 msgid "Signed in as {email}"
 msgstr "Masuk sebagai {email}"
-
-msgid "Signed in as someone else"
-msgstr "Masuk dengan akun lain"
 
 msgid "Signed out"
 msgstr "Berhasil keluar"
@@ -19359,9 +19353,6 @@ msgstr "akun Anda"
 msgid "Your account can't be deleted yet."
 msgstr "Akun Anda belum dapat dihapus."
 
-msgid "Your account changed"
-msgstr "Akun Anda berubah"
-
 msgid "Your account couldn't be loaded."
 msgstr "Akun Anda tidak dapat dimuat."
 
@@ -19463,6 +19454,9 @@ msgstr "Perubahan Anda disimpan di jendela ini dan ditulis ke otak saat server k
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "Perubahan Anda tersimpan di perangkat ini dan disinkronkan saat koneksi kembali."
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "Perubahan Anda disimpan di perangkat ini sebelum dimuat ulang, untuk akun yang Anda gunakan saat membuatnya."
 
 msgid "Your edits are saved on this device."
 msgstr "Perubahan Anda sudah disimpan di perangkat ini."

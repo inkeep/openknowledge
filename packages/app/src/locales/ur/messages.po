@@ -12655,14 +12655,11 @@ msgstr "شیئرنگ کی تمام تفصیلات دیکھنے کے لیے صف�
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "اسے تازہ کرنے کے لیے یہ ٹیب دوبارہ لوڈ کریں۔ دوبارہ لوڈ ہونے سے پہلے آپ کی ترامیم محفوظ ہو جاتی ہیں۔"
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "ابھی سائن ان شدہ اکاؤنٹ کے ساتھ جاری رکھنے کے لیے دوبارہ لوڈ کریں۔ آپ کی ترامیم اصل اکاؤنٹ کے لیے اس ڈیوائس پر محفوظ رہیں گی۔"
+msgid "Reload to check your account"
+msgstr "اپنا اکاؤنٹ چیک کرنے کے لیے دوبارہ لوڈ کریں"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "سائن اِن کیے ہوئے اکاؤنٹ کے ساتھ جاری رکھنے کے لیے دوبارہ لوڈ کریں۔"
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "سائن اِن کیے ہوئے اکاؤنٹ کے ساتھ جاری رکھنے کے لیے دوبارہ لوڈ کریں۔ آپ کی زیرِ التوا ترامیم اصل اکاؤنٹ کے لیے محفوظ رہیں گی۔"
 
 msgid "Reload to keep saving"
 msgstr "محفوظ کرنا جاری رکھنے کے لیے دوبارہ لوڈ کریں"
@@ -14256,9 +14253,6 @@ msgstr "سائن اِن اکاؤنٹ"
 
 msgid "Signed in as {email}"
 msgstr "{email} کے طور پر سائن اِن ہے"
-
-msgid "Signed in as someone else"
-msgstr "کسی دوسرے اکاؤنٹ سے سائن ان ہے"
 
 msgid "Signed out"
 msgstr "سائن آؤٹ ہو گیا"
@@ -19359,9 +19353,6 @@ msgstr "آپ کے اکاؤنٹ"
 msgid "Your account can't be deleted yet."
 msgstr "آپ کا اکاؤنٹ ابھی حذف نہیں کیا جا سکتا۔"
 
-msgid "Your account changed"
-msgstr "آپ کا اکاؤنٹ تبدیل ہو گیا ہے"
-
 msgid "Your account couldn't be loaded."
 msgstr "آپ کا اکاؤنٹ لوڈ نہیں ہو سکا۔"
 
@@ -19463,6 +19454,9 @@ msgstr "آپ کی ترامیم اس ونڈو میں محفوظ ہیں اور س�
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "آپ کی ترامیم اس ڈیوائس پر محفوظ ہیں اور کنکشن واپس آنے پر مطابقت پذیر ہو جائیں گی۔"
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "دوبارہ لوڈ ہونے سے پہلے آپ کی ترامیم اس ڈیوائس پر محفوظ ہو جاتی ہیں، اس اکاؤنٹ کے لیے جس سے آپ نے انہیں کیا تھا۔"
 
 msgid "Your edits are saved on this device."
 msgstr "آپ کی ترامیم اس ڈیوائس پر محفوظ ہو گئی ہیں۔"

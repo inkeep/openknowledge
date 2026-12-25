@@ -59,7 +59,9 @@ test('a window on a Cloud brain signed out elsewhere shows the signed-out page, 
     endpoint.sendEvent('account');
   });
 
-  await expect.element(page.getByRole('dialog', { name: 'Your account changed' })).toBeVisible();
+  await expect
+    .element(page.getByRole('dialog', { name: 'Reload to check your account' }))
+    .toBeVisible();
   await expect.element(file).not.toBeInTheDocument();
   expect(bridge.requests.reports.at(-1)).toMatchObject(SIGNED_OUT_OF_P);
   expect(document.title.split(' · ')[0]?.toLowerCase()).toBe('p');

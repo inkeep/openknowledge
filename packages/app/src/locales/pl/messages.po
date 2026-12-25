@@ -12655,14 +12655,11 @@ msgstr "Wczytaj stronę ponownie, aby zobaczyć wszystkie szczegóły udostępni
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "Wczytaj tę kartę ponownie, aby ją zaktualizować. Twoje edycje zostaną zapisane przed ponownym wczytaniem."
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "Wczytaj ponownie, aby kontynuować z kontem, na które się teraz zalogowano. Twoje zmiany pozostaną zapisane na tym urządzeniu dla pierwotnego konta."
+msgid "Reload to check your account"
+msgstr "Wczytaj ponownie, aby sprawdzić swoje konto"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "Wczytaj ponownie, aby kontynuować z zalogowanym kontem."
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "Wczytaj ponownie, aby kontynuować z zalogowanym kontem. Twoje oczekujące zmiany pozostaną zapisane dla pierwotnego konta."
 
 msgid "Reload to keep saving"
 msgstr "Wczytaj ponownie, aby dalej zapisywać"
@@ -14256,9 +14253,6 @@ msgstr "Zalogowano jako"
 
 msgid "Signed in as {email}"
 msgstr "Zalogowano jako {email}"
-
-msgid "Signed in as someone else"
-msgstr "Zalogowano na inne konto"
 
 msgid "Signed out"
 msgstr "Wylogowano"
@@ -19359,9 +19353,6 @@ msgstr "Twoje konto"
 msgid "Your account can't be deleted yet."
 msgstr "Twojego konta nie można jeszcze usunąć."
 
-msgid "Your account changed"
-msgstr "Twoje konto się zmieniło"
-
 msgid "Your account couldn't be loaded."
 msgstr "Nie udało się wczytać Twojego konta."
 
@@ -19463,6 +19454,9 @@ msgstr "Twoje zmiany są zapisane w tym oknie i trafią do mózgu, gdy serwer wr
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "Twoje zmiany są zapisane na tym urządzeniu i zsynchronizują się, gdy połączenie wróci."
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "Twoje zmiany zostaną najpierw zapisane na tym urządzeniu dla konta, z którego zostały wprowadzone."
 
 msgid "Your edits are saved on this device."
 msgstr "Twoje zmiany zostały zapisane na tym urządzeniu."

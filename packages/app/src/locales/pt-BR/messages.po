@@ -12655,14 +12655,11 @@ msgstr "Recarregue a página para ver todos os detalhes do compartilhamento."
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "Recarregue esta aba para atualizá-la. Suas edições são salvas antes de recarregar."
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "Recarregue para continuar com a conta conectada agora. Suas alterações continuam salvas neste dispositivo para a conta original."
+msgid "Reload to check your account"
+msgstr "Recarregue para verificar sua conta"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "Recarregue para continuar com a conta conectada."
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "Recarregue para continuar com a conta conectada. Suas alterações pendentes continuarão salvas para a conta original."
 
 msgid "Reload to keep saving"
 msgstr "Recarregue para continuar salvando"
@@ -14256,9 +14253,6 @@ msgstr "Conectado como"
 
 msgid "Signed in as {email}"
 msgstr "Conectado como {email}"
-
-msgid "Signed in as someone else"
-msgstr "Conectado com outra conta"
 
 msgid "Signed out"
 msgstr "Sessão encerrada"
@@ -19359,9 +19353,6 @@ msgstr "sua conta"
 msgid "Your account can't be deleted yet."
 msgstr "Sua conta ainda não pode ser excluída."
 
-msgid "Your account changed"
-msgstr "Sua conta mudou"
-
 msgid "Your account couldn't be loaded."
 msgstr "Não foi possível carregar sua conta."
 
@@ -19463,6 +19454,9 @@ msgstr "Suas alterações estão salvas nesta janela e serão gravadas no céreb
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "Suas alterações estão salvas neste dispositivo e serão sincronizadas quando a conexão voltar."
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "Suas alterações são salvas neste dispositivo antes de recarregar, para a conta com que você as fez."
 
 msgid "Your edits are saved on this device."
 msgstr "Suas alterações foram salvas neste dispositivo."

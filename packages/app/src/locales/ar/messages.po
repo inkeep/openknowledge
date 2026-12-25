@@ -12655,14 +12655,11 @@ msgstr "أعد تحميل الصفحة للاطّلاع على جميع تفاص
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "أعد تحميل هذا التبويب لتحديثه. تُحفظ تعديلاتك قبل إعادة التحميل."
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "أعد التحميل للمتابعة بالحساب المسجّل الدخول الآن. تبقى تعديلاتك محفوظة على هذا الجهاز للحساب الأصلي."
+msgid "Reload to check your account"
+msgstr "أعِد التحميل للتحقق من حسابك"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "أعِد التحميل للمتابعة بالحساب الذي سجّلت الدخول إليه."
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "أعِد التحميل للمتابعة بالحساب الذي سجّلت الدخول إليه. ستظل تعديلاتك المعلّقة محفوظة للحساب الأصلي."
 
 msgid "Reload to keep saving"
 msgstr "أعد تحميل الصفحة لمواصلة الحفظ"
@@ -14256,9 +14253,6 @@ msgstr "تم تسجيل الدخول باسم"
 
 msgid "Signed in as {email}"
 msgstr "تم تسجيل الدخول باسم {email}"
-
-msgid "Signed in as someone else"
-msgstr "تم تسجيل الدخول بحساب آخر"
 
 msgid "Signed out"
 msgstr "تم تسجيل الخروج"
@@ -19359,9 +19353,6 @@ msgstr "حسابك"
 msgid "Your account can't be deleted yet."
 msgstr "لا يمكن حذف حسابك بعد."
 
-msgid "Your account changed"
-msgstr "تغيّر حسابك"
-
 msgid "Your account couldn't be loaded."
 msgstr "تعذّر تحميل حسابك."
 
@@ -19463,6 +19454,9 @@ msgstr "تعديلاتك محفوظة في هذه النافذة وستُكتب 
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "تعديلاتك محفوظة على هذا الجهاز وستتم مزامنتها عند عودة الاتصال."
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "تُحفظ تعديلاتك على هذا الجهاز قبل إعادة التحميل، للحساب الذي أجريتها به."
 
 msgid "Your edits are saved on this device."
 msgstr "تم حفظ تعديلاتك على هذا الجهاز."

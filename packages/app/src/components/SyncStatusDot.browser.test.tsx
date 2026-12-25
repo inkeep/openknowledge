@@ -1867,8 +1867,8 @@ test.each([
   },
   {
     account: 'other-account',
-    title: 'Signed in as someone else',
-    body: 'Reload to continue with the account now signed in. Your edits stay saved on this device for the original account.',
+    title: 'Reload to check your account',
+    body: 'Your edits are saved on this device first, for the account you made them with.',
     action: 'Reload',
   },
 ] as const)(

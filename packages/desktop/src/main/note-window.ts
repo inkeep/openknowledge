@@ -206,13 +206,14 @@ export interface NoteWindows {
   focused(window: AppWindowId): void;
   restore(entries: readonly NoteWindowRestoreEntry[]): void;
   forgetBrain(brain: BrainIdentity): void;
-  restorable(): readonly (NoteWindowRestoreEntry & {
+  restorable(savedBrains: readonly BrainIdentity[]): readonly (NoteWindowRestoreEntry & {
     readonly bounds: PersistedWindowBounds | null;
   })[];
   forwardMainAction(from: AppWindowId, action: unknown): OkNoteWindowMainActionResult;
 }
 
 interface PutAwayWindow {
+  readonly identity: WindowIdentity;
   readonly restore?: NoteRestore;
   readonly path: DocumentPath;
   readonly bounds: PersistedWindowBounds | null;
@@ -256,7 +257,11 @@ export function installNoteWindows<W extends NoteWindowHandle>(
     const open = table.ofBrain(brain).filter((entry) => !entry.window.isDestroyed());
     holdForLater(
       brain,
-      open.map((entry) => ({ path: entry.path, bounds: deps.boundsOf(entry.window) })),
+      open.map((entry) => ({
+        identity: deps.identityOf(entry.window),
+        path: entry.path,
+        bounds: deps.boundsOf(entry.window),
+      })),
     );
     for (const entry of open) {
       table.remove(entry.id);
@@ -300,15 +305,16 @@ export function installNoteWindows<W extends NoteWindowHandle>(
       for (const entry of entries) {
         const bounds = entry.bounds ?? null;
         const deferred = deps.presence.showing(entry.brain).length === 0;
-        const restore = { id: entry.id, spatial: entry.spatial, deferred };
-        if (deferred) holdForLater(entry.brain, [{ path: entry.path, bounds, restore }]);
+        const identity = { id: entry.id, spatial: entry.spatial };
+        const restore = { ...identity, deferred };
+        if (deferred) holdForLater(entry.brain, [{ identity, path: entry.path, bounds, restore }]);
         else create(entry.brain, entry.path, bounds, restore);
       }
     },
     forgetBrain(brain) {
       putAway.delete(brainKey(brain));
     },
-    restorable: () => [
+    restorable: (savedBrains) => [
       ...table
         .all()
         .filter((entry) => !entry.window.isDestroyed())
@@ -318,13 +324,12 @@ export function installNoteWindows<W extends NoteWindowHandle>(
           path: entry.path,
           bounds: deps.boundsOf(entry.window),
         })),
-      ...[...putAway.values()].flatMap(({ brain, windows }) =>
-        windows.flatMap(({ path, bounds, restore }) =>
-          restore === undefined
-            ? []
-            : [{ id: restore.id, spatial: restore.spatial, brain, path, bounds }],
-        ),
-      ),
+      ...[...putAway].flatMap(([key, { brain, windows }]) => {
+        const brainComesBack = savedBrains.some((saved) => brainKey(saved) === key);
+        return windows
+          .filter(({ restore }) => brainComesBack || restore !== undefined)
+          .map(({ identity, path, bounds }) => ({ ...identity, brain, path, bounds }));
+      }),
     ],
     forwardMainAction(from, action) {
       const entry = table.get(from);

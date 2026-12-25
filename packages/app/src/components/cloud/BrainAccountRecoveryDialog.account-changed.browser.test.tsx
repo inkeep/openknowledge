@@ -19,13 +19,13 @@ test('on a settings page the account-changed dialog says only to reload', () => 
   act(() => reportBrainAccountChanged());
   expect(
     screen.getByRole('dialog', {
-      name: 'Your account changed',
+      name: 'Reload to check your account',
       description: 'Reload to continue with the signed-in account.',
     }),
   ).toBeDefined();
 });
 
-test('on a document page the account-changed dialog also says pending edits stay saved for the original account', () => {
+test('on a document page the account-changed dialog says which account the edits are saved for', () => {
   render(
     <I18nProvider i18n={i18n}>
       <BrainAccountRecoveryDialog />
@@ -34,9 +34,8 @@ test('on a document page the account-changed dialog also says pending edits stay
   act(() => reportBrainAccountChanged());
   expect(
     screen.getByRole('dialog', {
-      name: 'Your account changed',
-      description:
-        'Reload to continue with the signed-in account. Your pending edits will stay saved for the original account.',
+      name: 'Reload to check your account',
+      description: 'Your edits are saved on this device first, for the account you made them with.',
     }),
   ).toBeDefined();
 });

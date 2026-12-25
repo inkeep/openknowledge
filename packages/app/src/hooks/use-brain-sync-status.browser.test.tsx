@@ -560,7 +560,7 @@ test('a read-only document never shows the dot', async () => {
   expect(shown()).toBeNull();
 });
 
-test('signed in as someone else on a cloud brain is a toast, not the dot', async () => {
+test('an account change on a cloud brain is a toast, not the dot', async () => {
   useCloudBrain();
   renderWithI18n(
     <>
@@ -572,7 +572,7 @@ test('signed in as someone else on a cloud brain is a toast, not the dot', async
   act(() => reportBrainAccountChanged('collaboration'));
   await advance(0);
   expect(shown()).toBeNull();
-  expect(toastTitles()).toEqual(['Signed in as someone else']);
+  expect(toastTitles()).toEqual(['Reload to check your account']);
 });
 
 test('an account change on a cloud brain whose dot shows it raises no account dialog, which stands in once the dot stops tracking', async () => {
@@ -590,15 +590,19 @@ test('an account change on a cloud brain whose dot shows it raises no account di
   act(() => reportBrainAccountChanged('collaboration'));
   await advance(0);
 
-  expect(screen.queryByRole('dialog', { name: 'Your account changed' })).toBeNull();
-  expect(toastTitles()).toEqual(['Signed in as someone else']);
+  expect(modalDialog()).toBeNull();
+  expect(toastTitles()).toEqual(['Reload to check your account']);
 
   context.value = { ...context.value, readOnlyDocument: { documentPath: 'shared' } };
   view.rerender(page());
   await advance(0);
 
-  expect(screen.getByRole('dialog', { name: 'Your account changed' })).toBeTruthy();
+  expect(modalDialog()).toHaveAccessibleName('Reload to check your account');
 });
+
+function modalDialog() {
+  return document.querySelector('[data-slot="dialog-content"]');
+}
 
 function toastTitles() {
   return shownNotices().map(({ title }) => title);

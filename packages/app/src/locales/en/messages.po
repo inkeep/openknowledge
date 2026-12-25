@@ -12655,14 +12655,11 @@ msgstr "Reload the page to see all sharing details."
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
+msgid "Reload to check your account"
+msgstr "Reload to check your account"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "Reload to continue with the signed-in account."
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
 
 msgid "Reload to keep saving"
 msgstr "Reload to keep saving"
@@ -14256,9 +14253,6 @@ msgstr "Signed in as"
 
 msgid "Signed in as {email}"
 msgstr "Signed in as {email}"
-
-msgid "Signed in as someone else"
-msgstr "Signed in as someone else"
 
 msgid "Signed out"
 msgstr "Signed out"
@@ -19359,9 +19353,6 @@ msgstr "your account"
 msgid "Your account can't be deleted yet."
 msgstr "Your account can't be deleted yet."
 
-msgid "Your account changed"
-msgstr "Your account changed"
-
 msgid "Your account couldn't be loaded."
 msgstr "Your account couldn't be loaded."
 
@@ -19463,6 +19454,9 @@ msgstr "Your edits are saved in this window and are written to the brain when it
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "Your edits are saved on this device and sync when the connection is back."
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "Your edits are saved on this device first, for the account you made them with."
 
 msgid "Your edits are saved on this device."
 msgstr "Your edits are saved on this device."

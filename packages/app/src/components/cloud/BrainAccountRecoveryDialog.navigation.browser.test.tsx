@@ -40,7 +40,7 @@ test('blocks navigation on a failed save, supports retry, and blocks editing unt
   const unregister = registerBrainSessionRecovery({ save, resume });
   renderWithI18n(<BrainAccountRecoveryDialog />);
   act(() => reportBrainAccountChanged());
-  expect(screen.getByRole('dialog').textContent).toContain('Your account changed');
+  expect(screen.getByRole('dialog').textContent).toContain('Reload to check your account');
   await act(async () => {
     expect(await navigateAfterBrainSave(navigate)).toBe(false);
   });
@@ -121,7 +121,7 @@ test('a presentation claim leaves the account-changed state visible', async () =
   renderWithI18n(<BrainAccountRecoveryDialog />);
   const release = acquireBrainNavigationPresentation();
   act(() => reportBrainAccountChanged());
-  expect(screen.getByRole('dialog').textContent).toContain('Your account changed');
+  expect(screen.getByRole('dialog').textContent).toContain('Reload to check your account');
   expect(screen.getByRole('button', { name: 'Reload' })).toBeDefined();
   release();
 });

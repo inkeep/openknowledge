@@ -128,7 +128,7 @@ export interface SavedNoteWindow extends WindowIdentity {
 export interface LandingOtherWindows {
   loneFiles(): readonly SavedLoneFile[];
   openLoneFile(path: string, placement: WindowPlacementRequest): Promise<void>;
-  noteWindows(): readonly SavedNoteWindow[];
+  noteWindows(savedBrains: readonly BrainIdentity[]): readonly SavedNoteWindow[];
   restoreNoteWindows(notes: readonly SavedNoteWindow[]): void;
 }
 
@@ -177,7 +177,6 @@ export interface LandingCore<Id> {
   restoreSavedWindows(options: RestoreOptions): Restoring;
   saveWindows(): void;
   targetNotFollowed(id: Id, delivery: number): void;
-  viewsChanged(): void;
   pageStarted(id: Id): void;
   forgetBrain(brain: BrainIdentity): void;
   windowClosed(id: Id): void;
@@ -414,7 +413,7 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
   };
 
   const stopWatchingReports = deps.views.onChange(() => {
-    for (const id of headedFor.keys()) placementOf(id);
+    for (const id of deps.windows.mainWindows()) placementOf(id);
     restoreDisplaced();
   });
 
@@ -619,25 +618,25 @@ export function createLandingCore<Id>(deps: LandingCoreDeps<Id>): LandingCore<Id
       pagesBeforeStart.set(id, deps.views.window(id)?.page);
     },
 
-    viewsChanged() {
-      for (const id of headedFor.keys()) placementOf(id);
-    },
-
     saveWindows() {
+      const mainWindows = mainWindowsMostRecentFirst().flatMap((id) => {
+        const bounds = deps.windows.boundsOf(id);
+        return savedTargetsOf(id).map((target, extra) => ({
+          kind: 'main' as const,
+          ...(extra === 0 ? deps.windows.identityOf(id) : { id: randomUUID() }),
+          target,
+          bounds: bounds === null || extra === 0 ? bounds : besideSource(bounds, extra),
+        }));
+      });
+      const savedBrains = mainWindows.flatMap(({ target }) =>
+        target?.kind === 'brain' ? [target.brain] : [],
+      );
       const windows: SavedWindow[] = [
-        ...mainWindowsMostRecentFirst().flatMap((id) => {
-          const bounds = deps.windows.boundsOf(id);
-          return savedTargetsOf(id).map(
-            (target, extra): SavedWindow => ({
-              kind: 'main',
-              ...(extra === 0 ? deps.windows.identityOf(id) : { id: randomUUID() }),
-              target,
-              bounds: bounds === null || extra === 0 ? bounds : besideSource(bounds, extra),
-            }),
-          );
-        }),
+        ...mainWindows,
         ...deps.others.loneFiles().map((file): SavedWindow => ({ kind: 'lone-file', ...file })),
-        ...deps.others.noteWindows().map((note): SavedWindow => ({ kind: 'note', ...note })),
+        ...deps.others
+          .noteWindows(savedBrains)
+          .map((note): SavedWindow => ({ kind: 'note', ...note })),
       ];
       deps.state.write(setSavedWindows(deps.state.read(), [...windows, ...dormant]));
     },

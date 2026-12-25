@@ -18,7 +18,7 @@ import {
   parseNoteWindowMainAction,
   resolveWindowBrainScope,
 } from './note-window.ts';
-import type { PersistedWindowBounds } from './state-store.ts';
+import type { PersistedWindowBounds, WindowIdentity } from './state-store.ts';
 
 const recordNoteWindowOpened = vi.hoisted(() => vi.fn());
 vi.mock('./note-window-telemetry.ts', () => ({ recordNoteWindowOpened }));
@@ -267,6 +267,7 @@ interface FakeNoteWindow {
   readonly request: NoteWindowOpenRequest;
   destroyed: boolean;
   bounds: PersistedWindowBounds;
+  identity: WindowIdentity;
   readonly closedListeners: Array<() => void>;
   isDestroyed(): boolean;
   close(): void;
@@ -308,6 +309,7 @@ function noteWindowsRig() {
         request,
         destroyed: false,
         bounds: request.placement.kind === 'where-it-was' ? request.placement.bounds : boundsAt(0),
+        identity: {},
         closedListeners: [],
         isDestroyed: () => window.destroyed,
         close() {
@@ -325,7 +327,7 @@ function noteWindowsRig() {
     focusWindow(window) {
       focusedWindows.push(window.id);
     },
-    identityOf: () => ({}),
+    identityOf: (window) => window.identity,
     boundsOf: (window) => window.bounds,
     deliverMainAction(target, action) {
       delivered.push({ target, action });
@@ -558,9 +560,9 @@ describe('installNoteWindows — relaunch', () => {
       bounds: boundsAt(300),
     };
     h.notes.restore([entry]);
-    expect(h.notes.restorable()).toStrictEqual([entry]);
+    expect(h.notes.restorable([])).toStrictEqual([entry]);
     h.showBy(BRAIN_A, [1]);
-    expect(h.notes.restorable()).toHaveLength(1);
+    expect(h.notes.restorable([])).toHaveLength(1);
   });
 
   test('restored entries of a brain already shown open at once where they were', () => {
@@ -610,8 +612,35 @@ describe('installNoteWindows — relaunch', () => {
     first.bounds = boundsAt(120);
     h.showBy(BRAIN_B, []);
 
-    expect(h.notes.restorable()).toEqual([
+    expect(h.notes.restorable([])).toEqual([
       { brain: BRAIN_A, path: storedDocumentPath('notes/moved-here.md'), bounds: boundsAt(120) },
+    ]);
+  });
+
+  test('at quit the note windows put away are saved for a brain a window comes back to, and not for one every window left', () => {
+    const h = noteWindowsRig();
+    h.showBy(BRAIN_A, [1]);
+    h.showBy(BRAIN_B, [2]);
+    h.notes.open({ brain: BRAIN_A, path: storedDocumentPath('notes/alpha.md') });
+    h.notes.open({ brain: BRAIN_B, path: storedDocumentPath('notes/gamma.md') });
+    const second = h.made[1];
+    if (second === undefined) throw new Error('two windows were not made');
+    second.bounds = boundsAt(120);
+    second.identity = {
+      id: 'c5b7f0a4-6d1e-4f7a-9a55-3a2f0c8e1b90',
+      spatial: { macos: { spaceUuid: 'east' } },
+    };
+
+    h.showBy(BRAIN_A, []);
+    h.showBy(BRAIN_B, []);
+
+    expect(h.notes.restorable([BRAIN_B])).toEqual([
+      {
+        ...second.identity,
+        brain: BRAIN_B,
+        path: storedDocumentPath('notes/gamma.md'),
+        bounds: boundsAt(120),
+      },
     ]);
   });
 });

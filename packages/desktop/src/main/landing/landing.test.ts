@@ -991,6 +991,19 @@ describe("a brain page's web address", () => {
     expect(r.state().savedWindows).toEqual([renamed]);
   });
 
+  test('goes to the window that signed out of its brain, also when that brain was opened from inside the app', () => {
+    const r = rig();
+    r.core.openNewWindow();
+    r.report(1, { kind: 'home', place: workspace('ws-1') });
+    showWiki(r);
+    r.report(1, { kind: 'signed-out-cloud-brain', brain: cloudBrain(1) });
+
+    r.core.land(page('wiki', 'plans.md'));
+
+    expect(r.sent()).toEqual([{ id: 1, target: page('wiki', 'plans.md') }]);
+    expect(r.opened).toHaveLength(1);
+  });
+
   test('goes to the window that shows its brain before a more recent window that waits there for sign-in', () => {
     const r = rig();
     r.core.openNewWindow();

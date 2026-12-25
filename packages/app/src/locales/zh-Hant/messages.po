@@ -12655,14 +12655,11 @@ msgstr "請重新載入頁面以查看所有共享詳細資料。"
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "重新載入這個分頁即可更新到最新。重新載入前會先儲存你的編輯。"
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "重新載入以使用目前登入的帳號繼續。你的編輯會繼續為原帳號儲存在此裝置上。"
+msgid "Reload to check your account"
+msgstr "重新載入以確認你的帳號"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "重新載入以使用目前登入的帳號繼續。"
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "重新載入以使用目前登入的帳號繼續。尚未同步的編輯會繼續保留給原本的帳號。"
 
 msgid "Reload to keep saving"
 msgstr "重新載入以繼續儲存"
@@ -14256,9 +14253,6 @@ msgstr "目前登入帳戶"
 
 msgid "Signed in as {email}"
 msgstr "已登入為 {email}"
-
-msgid "Signed in as someone else"
-msgstr "已使用其他帳號登入"
 
 msgid "Signed out"
 msgstr "已登出"
@@ -19359,9 +19353,6 @@ msgstr "你的帳戶"
 msgid "Your account can't be deleted yet."
 msgstr "你的帳戶暫時無法刪除。"
 
-msgid "Your account changed"
-msgstr "你的帳號已變更"
-
 msgid "Your account couldn't be loaded."
 msgstr "無法載入你的帳戶。"
 
@@ -19463,6 +19454,9 @@ msgstr "你的編輯已儲存在此視窗中，伺服器恢復後會寫入大腦
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "你的編輯已儲存到此裝置，連線恢復後會同步。"
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "重新載入前會先將你的編輯儲存到此裝置，僅供你進行編輯時所用的帳號使用。"
 
 msgid "Your edits are saved on this device."
 msgstr "你的編輯已儲存到此裝置。"

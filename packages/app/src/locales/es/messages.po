@@ -12655,14 +12655,11 @@ msgstr "Recarga la página para ver todos los detalles de uso compartido."
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "Recarga esta pestaña para actualizarla. Tus ediciones se guardan antes de recargar."
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "Recarga para continuar con la cuenta con la que has iniciado sesión. Tus cambios siguen guardados en este dispositivo para la cuenta original."
+msgid "Reload to check your account"
+msgstr "Recarga para comprobar tu cuenta"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "Vuelve a cargar para continuar con la cuenta que ha iniciado sesión."
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "Vuelve a cargar para continuar con la cuenta que ha iniciado sesión. Tus cambios pendientes se conservarán para la cuenta original."
 
 msgid "Reload to keep saving"
 msgstr "Recarga para seguir guardando"
@@ -14256,9 +14253,6 @@ msgstr "Sesión iniciada como"
 
 msgid "Signed in as {email}"
 msgstr "Sesión iniciada como {email}"
-
-msgid "Signed in as someone else"
-msgstr "Sesión iniciada con otra cuenta"
 
 msgid "Signed out"
 msgstr "Sesión cerrada"
@@ -19359,9 +19353,6 @@ msgstr "tu cuenta"
 msgid "Your account can't be deleted yet."
 msgstr "Tu cuenta todavía no se puede eliminar."
 
-msgid "Your account changed"
-msgstr "Tu cuenta ha cambiado"
-
 msgid "Your account couldn't be loaded."
 msgstr "No se pudo cargar tu cuenta."
 
@@ -19463,6 +19454,9 @@ msgstr "Tus cambios se guardan en esta ventana y se escribirán en el cerebro cu
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "Tus cambios están guardados en este dispositivo y se sincronizarán cuando vuelva la conexión."
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "Tus cambios se guardan en este dispositivo antes de recargar, para la cuenta con la que los hiciste."
 
 msgid "Your edits are saved on this device."
 msgstr "Tus cambios se guardaron en este dispositivo."

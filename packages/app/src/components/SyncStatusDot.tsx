@@ -226,7 +226,7 @@ function useAccountTitle(account: SyncAccountProblem): string {
     case 'signed-out':
       return t`Signed out`;
     case 'other-account':
-      return t`Signed in as someone else`;
+      return t`Reload to check your account`;
   }
 }
 
@@ -666,8 +666,7 @@ function AccountBody({ account }: { account: SyncAccountProblem }) {
     case 'other-account':
       return (
         <Trans>
-          Reload to continue with the account now signed in. Your edits stay saved on this device
-          for the original account.
+          Your edits are saved on this device first, for the account you made them with.
         </Trans>
       );
   }

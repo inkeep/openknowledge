@@ -12655,14 +12655,11 @@ msgstr "모든 공유 세부 정보를 보려면 페이지를 새로 고침하�
 msgid "Reload this tab to bring it up to date. Your edits are saved before it reloads."
 msgstr "이 탭을 새로 고쳐 최신 상태로 맞추세요. 새로 고치기 전에 편집 내용이 저장됩니다."
 
-msgid "Reload to continue with the account now signed in. Your edits stay saved on this device for the original account."
-msgstr "지금 로그인한 계정으로 계속하려면 새로고침하세요. 수정 내용은 원래 계정용으로 이 기기에 계속 저장됩니다."
+msgid "Reload to check your account"
+msgstr "계정을 확인하려면 새로고침하세요"
 
 msgid "Reload to continue with the signed-in account."
 msgstr "로그인한 계정으로 계속하려면 새로고침하세요."
-
-msgid "Reload to continue with the signed-in account. Your pending edits will stay saved for the original account."
-msgstr "로그인한 계정으로 계속하려면 새로고침하세요. 동기화되지 않은 수정 내용은 원래 계정용으로 계속 저장됩니다."
 
 msgid "Reload to keep saving"
 msgstr "계속 저장하려면 새로 고침하세요"
@@ -14256,9 +14253,6 @@ msgstr "로그인 계정"
 
 msgid "Signed in as {email}"
 msgstr "{email}(으)로 로그인됨"
-
-msgid "Signed in as someone else"
-msgstr "다른 계정으로 로그인됨"
 
 msgid "Signed out"
 msgstr "로그아웃됨"
@@ -19359,9 +19353,6 @@ msgstr "내 계정"
 msgid "Your account can't be deleted yet."
 msgstr "아직 계정을 삭제할 수 없습니다."
 
-msgid "Your account changed"
-msgstr "계정이 변경되었습니다"
-
 msgid "Your account couldn't be loaded."
 msgstr "계정을 불러올 수 없습니다."
 
@@ -19463,6 +19454,9 @@ msgstr "수정 내용은 이 창에 저장되어 있으며 서버가 돌아오�
 
 msgid "Your edits are saved on this device and sync when the connection is back."
 msgstr "수정 내용은 이 기기에 저장되어 있으며 연결이 돌아오면 동기화됩니다."
+
+msgid "Your edits are saved on this device first, for the account you made them with."
+msgstr "새로고침하기 전에 수정 내용이 수정할 때 사용한 계정용으로 이 기기에 저장됩니다."
 
 msgid "Your edits are saved on this device."
 msgstr "수정 내용을 이 기기에 저장했습니다."

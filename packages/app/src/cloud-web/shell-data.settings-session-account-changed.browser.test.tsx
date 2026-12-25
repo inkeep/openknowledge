@@ -38,7 +38,7 @@ describe('after the account session ends, the page stays bound to its account', 
     expect(screen.queryByRole('dialog')).toBeNull();
     act(() => reportPageAccountChanged());
 
-    const dialog = await screen.findByRole('dialog', { name: 'Your account changed' });
+    const dialog = await screen.findByRole('dialog', { name: 'Reload to check your account' });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     expect(notice.isConnected).toBe(true);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reload' }));
