@@ -10,13 +10,12 @@ import {
 } from './comment-audience';
 import type { CommentAwaitingDocument } from './comment-awaiting-document';
 import {
-  awaitingCommentFitsScope,
-  awaitingScopeKey,
   type CommentDraftScope,
   commentDraftStorageFailure,
   discardCommentAwaitingDocument,
   openCommentDraftSession,
   queueCommentAwaitingDocument,
+  scopeKeyOutsideBranches,
 } from './comment-draft-repository';
 import {
   COMMENT_CARD_CLASS,
@@ -82,7 +81,7 @@ function focusWasLost(): boolean {
 export function useAwaitingRemovals(listed: readonly CommentAwaitingDocument[]): AwaitingRemovals {
   const { t } = useLingui();
   const scope = useCommentDraftScope();
-  const key = scope === null ? '' : awaitingScopeKey(scope);
+  const key = scope === null ? '' : scopeKeyOutsideBranches(scope);
   const [state, setState] = useState<{ key: string; entries: readonly RemovedAwaiting[] }>({
     key: '',
     entries: [],
@@ -204,7 +203,7 @@ export function useAwaitingRemovals(listed: readonly CommentAwaitingDocument[]):
   }
 
   function undo(entry: RemovedAwaiting): void {
-    const { documentPath, draftId, operationId, clientCreatedAt, displayDraft, anchor, branch } =
+    const { documentPath, draftId, operationId, clientCreatedAt, displayDraft, anchor } =
       entry.comment;
     const timer = timers.current.get(operationId);
     if (timer === undefined) return;
@@ -214,13 +213,7 @@ export function useAwaitingRemovals(listed: readonly CommentAwaitingDocument[]):
     setFailed(false);
     update(operationId, { ...entry, restoring: true });
     focusAfter.current = { operationId, card: 'restored' };
-    const { backendId, brainKey, principalId } = entry.scope;
-    void openCommentDraftSession({
-      backendId,
-      brainKey,
-      principalId,
-      ...(branch === undefined ? {} : { branch }),
-    })
+    void openCommentDraftSession(entry.scope)
       .then((session) =>
         queueCommentAwaitingDocument(session, {
           documentPath,
@@ -245,9 +238,7 @@ export function useAwaitingRemovals(listed: readonly CommentAwaitingDocument[]):
   }
 
   return {
-    removed: entries.filter(
-      (entry) => scope !== null && awaitingCommentFitsScope(entry.comment, scope),
-    ),
+    removed: entries,
     remove,
     undo,
     claimFocus,

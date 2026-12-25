@@ -46,10 +46,6 @@ vi.mock('@/editor/extensions/wiki-link-suggestion', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/editor/extensions/wiki-link-suggestion')>()),
   fetchPages: async () => [{ documentPath: 'notes/plan.md', title: 'Plan', kind: 'page' }],
 }));
-vi.mock('@/lib/current-branch-store', () => ({
-  subscribeToBranch: () => () => {},
-  getBranchSnapshot: () => 'main',
-}));
 
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -169,7 +165,6 @@ function draftSession() {
     backendId: localBackend,
     brainKey: localBackend,
     principalId: 'principal-me',
-    branch: 'main',
   });
 }
 

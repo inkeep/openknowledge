@@ -92,6 +92,7 @@ const storedSchema = z.object({
   revision: z.number().int().positive(),
   record: recordSchema.nullable(),
 });
+const unfinishedSchema = z.object({ record: recordSchema.pick({ scope: true, updatedAt: true }) });
 const accountSchema = z.object({
   generation: z.number().int().nonnegative(),
   cleanupPending: z.boolean(),
@@ -129,7 +130,6 @@ const awaitingDocumentSchema = z.object({
   awaiting: z.literal('document'),
   account: z.string(),
   scope: z.string(),
-  branch: z.string().optional(),
   documentPath: z.string().min(1),
   draftId: z.string().min(1),
   operationId: CommentOperationIdSchema,
@@ -142,7 +142,7 @@ const awaitingDocumentSchema = z.object({
 export type CommentAwaitingDocument = z.infer<typeof awaitingDocumentSchema>;
 export type CommentAwaitingDocumentInput = Omit<
   CommentAwaitingDocument,
-  'schemaVersion' | 'awaiting' | 'account' | 'scope' | 'branch'
+  'schemaVersion' | 'awaiting' | 'account' | 'scope'
 >;
 export type CommentAwaitingDocumentBinding =
   | { readonly kind: 'bound'; readonly record: CommentOutboxRecord }
@@ -261,17 +261,49 @@ export function accountKey(backendId: string, principalId: string): string {
 export function scopeKey(scope: CommentDraftScope): string {
   return JSON.stringify([scope.backendId, scope.principalId, scope.brainKey, scope.branch ?? null]);
 }
+export function isFiledUnderBranch({ scope }: CommentOutboxRecord): boolean {
+  return !scope.endsWith(',null]');
+}
+function anyBranchPrefix(scope: CommentDraftScope): string {
+  const brain = JSON.stringify([scope.backendId, scope.principalId, scope.brainKey]);
+  return `${brain.slice(0, -1)},`;
+}
+function onAnyBranch(scope: CommentDraftScope, kind = ''): IDBKeyRange {
+  const prefix = kind + anyBranchPrefix(scope);
+  return IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+}
 export function sameCommentDraftScope(left: CommentDraftScope, right: CommentDraftScope): boolean {
-  return scopeKey(left) === scopeKey(right);
+  return anyBranchPrefix(left) === anyBranchPrefix(right);
 }
 function recordKey(scope: CommentDraftScope, id: string): string {
   return JSON.stringify([scopeKey(scope), id]);
 }
-function outboxKey(scope: CommentDraftScope, operationId: string): string {
-  return JSON.stringify([scopeKey(scope), operationId]);
+function outboxKey(record: CommentOutboxRecord): string {
+  return JSON.stringify([record.scope, record.operation.operationId]);
 }
-function outboxHoldKey(scope: CommentDraftScope): string {
-  return `outbox-hold:${scopeKey(scope)}`;
+const OUTBOX_HOLD = 'outbox-hold:';
+interface StoredRow {
+  readonly key: string;
+  readonly value: unknown;
+}
+function findOnAnyBranch(
+  store: IDBObjectStore,
+  scope: CommentDraftScope,
+  id: string,
+  found: (rows: readonly StoredRow[]) => void,
+): void {
+  const rows: StoredRow[] = [];
+  const scopes = store.index('scope').openKeyCursor(onAnyBranch(scope), 'nextunique');
+  scopes.onsuccess = () => {
+    const cursor = scopes.result;
+    if (cursor === null) return found(rows);
+    const key = JSON.stringify([cursor.key, id]);
+    const row = store.get(key);
+    row.onsuccess = () => {
+      if (row.result !== undefined) rows.push({ key, value: row.result });
+      cursor.continue();
+    };
+  };
 }
 function cleanupMarker(backendId: string, principalId: string): StoredItem | undefined {
   const server = parseCloudServer(backendId);
@@ -504,23 +536,50 @@ function withSession<T>(
     );
   });
 }
+function readDraftScope(
+  tx: IDBTransaction,
+  scope: CommentDraftScope,
+  id: string,
+  ready: (scope: CommentDraftScope) => void,
+): void {
+  findOnAnyBranch(tx.objectStore(RECORDS), scope, id, (rows) => {
+    const unfinished = rows.flatMap(({ value }) => {
+      const parsed = unfinishedSchema.safeParse(value);
+      return parsed.success ? [parsed.data.record] : [];
+    });
+    const [latest] = unfinished.sort((left, right) => right.updatedAt - left.updatedAt);
+    ready(latest?.scope ?? scope);
+  });
+}
 export async function openCommentDraftSession(
   scope: CommentDraftScope,
+  draftId?: string,
 ): Promise<CommentDraftSession> {
   ensureChangeChannel();
   const validated = parse(scopeSchema, scope);
   const account = accountKey(scope.backendId, scope.principalId);
   const localGeneration = localGenerations.get(account) ?? 0;
-  const state = await transaction<z.infer<typeof accountSchema>>('readonly', (tx, finish, fail) =>
-    readAccount(tx, account, finish, fail),
+  const { state, filedIn } = await transaction<{
+    state: z.infer<typeof accountSchema>;
+    filedIn: CommentDraftScope;
+  }>('readonly', (tx, finish, fail) =>
+    readAccount(
+      tx,
+      account,
+      (state) => {
+        if (draftId === undefined) finish({ state, filedIn: validated });
+        else readDraftScope(tx, validated, draftId, (filedIn) => finish({ state, filedIn }));
+      },
+      fail,
+    ),
   );
   if (state.cleanupPending || pendingCleanups.has(account) || cleanupMarked(validated)) {
     await purgeAccountRecords(scope.backendId, scope.principalId, false);
-    return openCommentDraftSession(validated);
+    return openCommentDraftSession(validated, draftId);
   }
   if ((localGenerations.get(account) ?? 0) !== localGeneration)
     throw new CommentDraftStorageError('invalidated');
-  return { scope: validated, generation: state.generation, localGeneration };
+  return { scope: filedIn, generation: state.generation, localGeneration };
 }
 export function loadCommentDraftState(
   session: CommentDraftSession,
@@ -548,8 +607,8 @@ export async function loadCommentDraft(
 export function listCommentDrafts(session: CommentDraftSession): Promise<CommentDraftRecord[]> {
   return withSession(session, 'readonly', (tx, finish) => {
     const index = tx.objectStore(RECORDS).index('scope');
-    const keys = index.getAllKeys(scopeKey(session.scope));
-    const values = index.getAll(scopeKey(session.scope));
+    const keys = index.getAllKeys(onAnyBranch(session.scope));
+    const values = index.getAll(onAnyBranch(session.scope));
     values.onsuccess = () => {
       finish(
         values.result.flatMap((value: unknown, position) => {
@@ -679,7 +738,7 @@ function queuedOutboxRecord(
   return {
     schemaVersion: 1,
     account: accountKey(session.scope.backendId, session.scope.principalId),
-    scope: scopeKey(session.scope),
+    scope: scopeKeyOutsideBranches(session.scope),
     ...fields,
     ...(anchor === undefined
       ? {}
@@ -739,7 +798,7 @@ export async function enqueueCommentOperation(
           );
           const store = tx.objectStore(OUTBOX);
           const queue = () => {
-            const put = store.add(outbox, outboxKey(session.scope, validated.operationId));
+            const put = store.add(outbox, outboxKey(outbox));
             put.onerror = () => fail(put.error);
             drafts.put(
               { ...previous, record: null, revision: previous.revision + 1 },
@@ -751,7 +810,7 @@ export async function enqueueCommentOperation(
             queue();
             return;
           }
-          const listed = store.index('scope').getAll(scopeKey(session.scope));
+          const listed = store.index('scope').getAll(onAnyBranch(session.scope));
           listed.onerror = () => fail(listed.error);
           listed.onsuccess = () => {
             try {
@@ -765,7 +824,7 @@ export async function enqueueCommentOperation(
               )
                 throw new CommentDraftStorageError('edit-in-flight');
               for (const record of earlier) {
-                store.delete(outboxKey(session.scope, record.operation.operationId));
+                store.delete(outboxKey(record));
                 replaced.push(record.operation.operationId);
               }
               queue();
@@ -785,7 +844,7 @@ export async function enqueueCommentOperation(
 
 export function listCommentOutbox(session: CommentDraftSession): Promise<CommentOutboxRecord[]> {
   return withSession(session, 'readonly', (tx, finish) => {
-    const request = tx.objectStore(OUTBOX).index('scope').getAll(scopeKey(session.scope));
+    const request = tx.objectStore(OUTBOX).index('scope').getAll(onAnyBranch(session.scope));
     request.onsuccess = () =>
       finish(
         readableOutboxRecords(request.result).sort((left, right) =>
@@ -810,8 +869,8 @@ export function listCommentOutboxEntries(
 ): Promise<CommentOutboxEntries> {
   return withSession(session, 'readonly', (tx, finish) => {
     const index = tx.objectStore(OUTBOX).index('scope');
-    const keys = index.getAllKeys(scopeKey(session.scope));
-    const values = index.getAll(scopeKey(session.scope));
+    const keys = index.getAllKeys(onAnyBranch(session.scope));
+    const values = index.getAll(onAnyBranch(session.scope));
     values.onsuccess = () => {
       const records: CommentOutboxRecord[] = [];
       const unreadable: UnreadableCommentOutboxRecord[] = [];
@@ -839,8 +898,13 @@ export async function removeUnreadableCommentOutbox(
     const request = store.get(key);
     request.onsuccess = () => {
       const stored: unknown = request.result;
-      const scoped = z.object({ scope: z.literal(scopeKey(session.scope)) }).safeParse(stored);
-      if (!scoped.success || readableOutbox(stored) !== null) return finish(false);
+      const scoped = z.object({ scope: z.string() }).safeParse(stored);
+      if (
+        !scoped.success ||
+        !onAnyBranch(session.scope).includes(scoped.data.scope) ||
+        readableOutbox(stored) !== null
+      )
+        return finish(false);
       store.delete(key);
       finish(true);
     };
@@ -849,7 +913,7 @@ export async function removeUnreadableCommentOutbox(
   return removed;
 }
 
-export function awaitingScopeKey(scope: CommentDraftScope): string {
+export function scopeKeyOutsideBranches(scope: CommentDraftScope): string {
   return scopeKey({
     backendId: scope.backendId,
     brainKey: scope.brainKey,
@@ -858,14 +922,7 @@ export function awaitingScopeKey(scope: CommentDraftScope): string {
 }
 
 function awaitingKey(scope: CommentDraftScope, operationId: string): string {
-  return JSON.stringify([awaitingScopeKey(scope), operationId]);
-}
-
-export function awaitingCommentFitsScope(
-  waiting: CommentAwaitingDocument,
-  scope: CommentDraftScope,
-): boolean {
-  return waiting.branch === undefined || waiting.branch === scope.branch;
+  return JSON.stringify([scopeKeyOutsideBranches(scope), operationId]);
 }
 
 export async function queueCommentAwaitingDocument(
@@ -877,8 +934,7 @@ export async function queueCommentAwaitingDocument(
     schemaVersion: 1,
     awaiting: 'document',
     account: accountKey(session.scope.backendId, session.scope.principalId),
-    scope: awaitingScopeKey(session.scope),
-    ...(session.scope.branch === undefined ? {} : { branch: session.scope.branch }),
+    scope: scopeKeyOutsideBranches(session.scope),
   });
   parse(CommentMessageInputSchema, {
     body: serializeCommentDraft(waiting.displayDraft.body, waiting.displayDraft.mentions),
@@ -900,15 +956,16 @@ export function listCommentsAwaitingDocument(
   session: CommentDraftSession,
 ): Promise<CommentAwaitingDocument[]> {
   return withSession(session, 'readonly', (tx, finish) => {
-    const request = tx.objectStore(OUTBOX).index('scope').getAll(awaitingScopeKey(session.scope));
+    const request = tx
+      .objectStore(OUTBOX)
+      .index('scope')
+      .getAll(scopeKeyOutsideBranches(session.scope));
     request.onsuccess = () =>
       finish(
         request.result
           .flatMap((value: unknown) => {
             const waiting = awaitingDocument(value);
-            return waiting === null || !awaitingCommentFitsScope(waiting, session.scope)
-              ? []
-              : [waiting];
+            return waiting === null ? [] : [waiting];
           })
           .sort(compareQueuedOperations),
       );
@@ -936,11 +993,7 @@ export async function bindCommentAwaitingDocument(
       request.onsuccess = () => {
         try {
           const waiting = awaitingDocument(request.result);
-          if (
-            waiting === null ||
-            waiting.documentPath !== page.documentPath ||
-            !awaitingCommentFitsScope(waiting, session.scope)
-          )
+          if (waiting === null || waiting.documentPath !== page.documentPath)
             return finish({ kind: 'not-waiting' });
           const audience = commentAudience(session.scope.backendId);
           const displayDraft = normalizeCommentDraftAudience(audience, waiting.displayDraft);
@@ -969,7 +1022,7 @@ export async function bindCommentAwaitingDocument(
             ),
           );
           store.delete(key);
-          const added = store.add(outbox, outboxKey(session.scope, waiting.operationId));
+          const added = store.add(outbox, outboxKey(outbox));
           added.onerror = () => fail(added.error);
           finish({ kind: 'bound', record: outbox });
         } catch (error) {
@@ -1006,10 +1059,11 @@ function readOutboxHold(
   ready: (notBefore: number) => void,
   fail: (error: unknown) => void,
 ): void {
-  const request = tx.objectStore(ACCOUNTS).get(outboxHoldKey(scope));
+  const request = tx.objectStore(ACCOUNTS).getAll(onAnyBranch(scope, OUTBOX_HOLD));
   request.onsuccess = () => {
     try {
-      ready(request.result === undefined ? 0 : parse(outboxHoldSchema, request.result).notBefore);
+      const holds = request.result.map((hold: unknown) => parse(outboxHoldSchema, hold).notBefore);
+      ready(Math.max(0, ...holds));
     } catch (error) {
       fail(error);
     }
@@ -1033,7 +1087,7 @@ export async function holdCommentOutbox(
       (current) => {
         tx.objectStore(ACCOUNTS).put(
           parse(outboxHoldSchema, { notBefore: Math.max(current, notBefore) }),
-          outboxHoldKey(session.scope),
+          OUTBOX_HOLD + scopeKey(session.scope),
         );
         finish();
       },
@@ -1054,25 +1108,25 @@ function reviseOutbox(
   fail: (error: unknown) => void,
 ): void {
   const store = tx.objectStore(OUTBOX);
-  const key = outboxKey(session.scope, operationId);
-  const request = store.get(key);
-  request.onsuccess = () => {
+  findOnAnyBranch(store, session.scope, operationId, ([row]) => {
     try {
-      if (request.result === undefined) return finish({ record: null, written: false });
-      const record = parseOutbox(request.result);
+      if (row === undefined) return finish({ record: null, written: false });
+      const record = parseOutbox(row.value);
       const next = revise(record);
       if (next === undefined) return finish({ record, written: false });
       if (next === null) {
-        store.delete(key);
+        store.delete(row.key);
         return finish({ record: null, written: true });
       }
-      const stored = storedOutbox(next);
+      const stored = storedOutbox({ ...next, scope: scopeKeyOutsideBranches(session.scope) });
+      const key = outboxKey(stored);
+      if (key !== row.key) store.delete(row.key);
       store.put(stored, key);
       finish({ record: stored, written: true });
     } catch (error) {
       fail(error);
     }
-  };
+  });
 }
 
 export async function updateCommentOutbox(
@@ -1126,7 +1180,7 @@ export async function restoreCommentOutbox(
   await withSession<void>(session, 'readwrite', (tx, finish, fail) => {
     const store = tx.objectStore(OUTBOX);
     const restore = () => {
-      const request = store.add(stored, outboxKey(session.scope, stored.operation.operationId));
+      const request = store.add(stored, outboxKey(stored));
       request.onerror = () => fail(request.error);
       request.onsuccess = () => finish();
     };
@@ -1134,7 +1188,7 @@ export async function restoreCommentOutbox(
       restore();
       return;
     }
-    const listed = store.index('scope').getAll(scopeKey(session.scope));
+    const listed = store.index('scope').getAll(onAnyBranch(session.scope));
     listed.onerror = () => fail(listed.error);
     listed.onsuccess = () => {
       if (
@@ -1175,7 +1229,7 @@ export function listCommentAnchorCleanups(
   session: CommentDraftSession,
 ): Promise<CommentAnchorCleanupRecord[]> {
   return withSession(session, 'readonly', (tx, finish, fail) => {
-    const request = tx.objectStore(REPAIRS).index('scope').getAll(scopeKey(session.scope));
+    const request = tx.objectStore(REPAIRS).index('scope').getAll(onAnyBranch(session.scope));
     request.onsuccess = () => {
       try {
         finish(request.result.map((item: unknown) => parse(cleanupSchema, item)));
@@ -1191,8 +1245,11 @@ export async function clearCommentAnchorCleanup(
   threadId: string,
 ): Promise<void> {
   await withSession<void>(session, 'readwrite', (tx, finish) => {
-    tx.objectStore(REPAIRS).delete(recordKey(session.scope, threadId));
-    finish();
+    const store = tx.objectStore(REPAIRS);
+    findOnAnyBranch(store, session.scope, threadId, (rows) => {
+      for (const { key } of rows) store.delete(key);
+      finish();
+    });
   });
   changed(session);
 }

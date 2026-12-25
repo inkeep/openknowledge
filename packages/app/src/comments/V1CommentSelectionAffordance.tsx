@@ -272,7 +272,7 @@ function SelectionComposer({
   }
 
   async function post() {
-    if (hold !== null || draft.setAside || draft.acknowledged || waitingOn === 'account') return;
+    if (hold !== null || draft.setAside || waitingOn === 'account') return;
     const trimmed = body.trim();
     if (trimmed.length === 0) return;
     const submittedRevision = draft.revision;
@@ -339,11 +339,6 @@ function SelectionComposer({
         minHeight={64}
         variant="bare"
       />
-      {draft.acknowledged && (
-        <p role="alert" className="text-xs text-destructive">
-          <Trans>Comment posted, but local recovery data could not be cleared.</Trans>
-        </p>
-      )}
       {draft.setAside ? (
         <UnreadableCommentDraft onSetAside={draft.setAside} inputRef={inputRef} />
       ) : (
@@ -448,8 +443,7 @@ function SelectionComposer({
               composer.inFlight ||
               !captured.text ||
               composer.state.kind === 'queued' ||
-              Boolean(draft.setAside) ||
-              draft.acknowledged
+              Boolean(draft.setAside)
             }
             aria-label={t`Add Comment (Enter)`}
           >

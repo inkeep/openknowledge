@@ -36,7 +36,6 @@ import {
   isServerInfoRefused,
   subscribeToServerCapabilities,
 } from './server-capabilities-store';
-import { readOpeningServerStatus } from './server-info-read';
 import {
   createSyncedReconnectGate,
   refreshServerInfo,
@@ -362,12 +361,11 @@ describe('startServerInfoRefresh keeps asking until the host answers', () => {
     expect(later.setExpectedServerInstanceId).toHaveBeenCalledWith('srv-2');
   });
 
-  test('the first read joins the opening read already under way, and every later one asks again', async () => {
+  test('a first read joins one already under way, and every later one asks again', async () => {
     const readAt = serveStatusInTurn();
-    const opening = readOpeningServerStatus();
+    start();
     const stop = start();
     await vi.advanceTimersByTimeAsync(0);
-    expect((await opening).outcome).toBe('answered');
     expect(readAt).toHaveLength(1);
     expect(localFiles()).toEqual(ANSWERED);
 
@@ -377,18 +375,6 @@ describe('startServerInfoRefresh keeps asking until the host answers', () => {
     start();
     await vi.advanceTimersByTimeAsync(0);
     expect(readAt).toHaveLength(3);
-  });
-
-  test.each([
-    { opening: 'answered 5 seconds ago', respond: answered, outcome: 'answered', agoMs: 5_000 },
-    { opening: 'got no answer', respond: unavailable, outcome: 'unavailable', agoMs: 0 },
-  ])('an opening read that $opening is not reused', async ({ respond, outcome, agoMs }) => {
-    const readAt = serveStatusInTurn(respond);
-    expect((await readOpeningServerStatus()).outcome).toBe(outcome);
-    await vi.advanceTimersByTimeAsync(agoMs);
-    start();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(readAt).toEqual([0, agoMs]);
   });
 
   test('does not ask a brain still being set up, and asks once setup finishes', async () => {

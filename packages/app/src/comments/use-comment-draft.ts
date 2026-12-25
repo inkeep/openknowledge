@@ -2,7 +2,6 @@ import type { CommentOperation } from '@inkeep/openknowledge-core/comments-api';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
-import { getBranchSnapshot, subscribeToBranch } from '@/lib/current-branch-store';
 import { pageBrainKey, subscribePageBrain } from '@/lib/storage-scope';
 import { type CommentAudience, normalizeCommentDraftAudience } from './comment-audience';
 import { registerCommentDraftFlush } from './comment-draft-lifecycle';
@@ -33,18 +32,6 @@ export type CommentDraftOptions = Omit<DraftInput, 'value'> & {
 
 const emptyValue: Value = { body: '', mentions: [] };
 const scopes = new Map<string, Scope>();
-const acknowledgedValues = new Map<string, { scope: Scope | null; value: string }>();
-subscribeCommentDraftChanges((event) => {
-  if (event.kind !== 'purged') return;
-  for (const [key, entry] of acknowledgedValues) {
-    if (
-      entry.scope?.backendId === event.backendId &&
-      entry.scope.principalId === event.principalId
-    ) {
-      acknowledgedValues.delete(key);
-    }
-  }
-});
 
 function withoutSent(value: Value, sent: Value | null): Value {
   if (sent === null) return value;
@@ -65,7 +52,6 @@ function withoutSent(value: Value, sent: Value | null): Value {
 
 export function useCommentDraftScope(): Scope | null {
   const context = useOptionalDocumentContext();
-  const branch = useSyncExternalStore(subscribeToBranch, getBranchSnapshot, () => null);
   const backendId = useSyncExternalStore(
     subscribePageBrain,
     resolveCommentDraftBackendId,
@@ -74,12 +60,7 @@ export function useCommentDraftScope(): Scope | null {
   const brainKey = useSyncExternalStore(subscribePageBrain, pageBrainKey, () => null);
   const principalId = context?.principal?.id;
   if (!principalId || !brainKey || !backendId || typeof window === 'undefined') return null;
-  const candidate: Scope = {
-    backendId,
-    brainKey,
-    principalId,
-    ...(branch ? { branch } : {}),
-  };
+  const candidate: Scope = { backendId, brainKey, principalId };
   const key = JSON.stringify(candidate);
   const existing = scopes.get(key);
   if (existing) return existing;
@@ -108,7 +89,6 @@ class DraftController {
     error: Error | null;
     originalMessage: DraftInput['originalMessage'];
     dirty: boolean;
-    acknowledged: boolean;
     waitingOn: 'account' | null;
   };
 
@@ -130,7 +110,6 @@ class DraftController {
       error: null,
       originalMessage: options.originalMessage,
       dirty: false,
-      acknowledged: false,
       waitingOn: null,
     };
   }
@@ -229,19 +208,16 @@ class DraftController {
   private async initialize(beforeDismiss?: () => void) {
     if (!this.scope || this.options.enabled === false) return;
     try {
-      this.session = await openCommentDraftSession(this.scope);
+      this.session = await openCommentDraftSession(this.scope, this.id);
       const loaded = await loadCommentDraftState(this.session, this.id);
       if (this.invalidated) return;
       const record = loaded.record;
       this.diskRevision = loaded.revision;
       if (record && this.state.revision === 0) {
         this.originalMessage = record.originalMessage;
-        const acknowledged =
-          acknowledgedValues.get(this.key)?.value === JSON.stringify(record.value);
         const value = this.withAudience(record.value);
-        const changed = !acknowledged && value !== record.value;
+        const changed = value !== record.value;
         this.update({
-          acknowledged,
           value,
           revision: changed ? 1 : 0,
           dirty: changed,
@@ -273,7 +249,6 @@ class DraftController {
       value: this.withAudience(value),
       revision: this.state.revision + 1,
       dirty: true,
-      acknowledged: false,
     });
     void this.flush().catch(() => {});
   };
@@ -331,23 +306,15 @@ class DraftController {
       this.update({ error: null, dirty: this.persistedRevision !== this.state.revision });
     }
   }
-  clearSubmitted = (revision: number): Promise<boolean> => this.clearValue(revision, true);
   discard = async (revision: number): Promise<boolean> => {
     try {
-      return await this.clearValue(revision, false);
+      return await this.clearValue(revision);
     } catch {
       return false;
     }
   };
-  private async clearValue(revision: number, submitted: boolean): Promise<boolean> {
+  private async clearValue(revision: number): Promise<boolean> {
     if (revision !== this.state.revision) return false;
-    if (submitted) {
-      acknowledgedValues.set(this.key, {
-        scope: this.scope,
-        value: JSON.stringify(this.state.value),
-      });
-      this.update({ acknowledged: true });
-    }
     if (!this.scope) {
       this.persistedRevision = revision;
       this.update({ value: emptyValue, restored: false, dirty: false, error: null });
@@ -372,11 +339,9 @@ class DraftController {
         }
       }
       if (revision !== this.state.revision) return false;
-      acknowledgedValues.delete(this.key);
       this.update({
         value: { ...this.state.value, body: '', mentions: [] },
         restored: false,
-        acknowledged: false,
       });
       return true;
     } catch (error) {
@@ -427,7 +392,6 @@ class DraftController {
             value: { ...this.state.value, body: '', mentions: [] },
             restored: false,
             dirty: false,
-            acknowledged: false,
             error: null,
           });
         } else if (operation.kind !== 'edit' && !(this.active && takeOutSent?.())) {
@@ -457,22 +421,11 @@ export function useCommentDraft(options: CommentDraftOptions) {
   if (controller.key !== key) {
     const next = new DraftController(key, scope, options);
     const identityJustResolved = controller.scope === null && scope !== null;
-    const branchJustResolved =
-      controller.scope !== null &&
-      scope !== null &&
-      controller.scope.backendId === scope.backendId &&
-      controller.scope.brainKey === scope.brainKey &&
-      controller.scope.principalId === scope.principalId &&
-      controller.scope.branch === undefined &&
-      scope.branch !== undefined;
     const sameOwner =
       controller.scope === null ||
       (scope !== null && sameCommentDraftScope(controller.scope, scope));
     const sameDraftRebound = controller.draftId === options.id && sameOwner;
-    if (
-      (identityJustResolved || branchJustResolved || sameDraftRebound) &&
-      controller.hasUnsavedValue()
-    ) {
+    if ((identityJustResolved || sameDraftRebound) && controller.hasUnsavedValue()) {
       next.carryUnscoped(controller.state.value, controller.state.revision);
     }
     setController(next);
@@ -498,7 +451,6 @@ export function useCommentDraft(options: CommentDraftOptions) {
     setAside: controller.unreadable ? controller.setAside : null,
     setValue: controller.setValue,
     flush: controller.flush,
-    clearSubmitted: controller.clearSubmitted,
     discard: controller.discard,
     enqueue: controller.enqueue,
   };

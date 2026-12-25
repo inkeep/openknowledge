@@ -20,7 +20,6 @@ import {
 } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
-import { getBranchSnapshot } from '@/lib/current-branch-store';
 import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
@@ -226,12 +225,10 @@ function nextFrame(): Promise<void> {
 }
 
 function commentSession() {
-  const branch = getBranchSnapshot();
   return openCommentDraftSession({
     backendId: `local/${brainId}`,
     brainKey: pageBrainKey() ?? expect.unreachable('the page shows a brain'),
     principalId: documentContext.principal.id,
-    ...(branch ? { branch } : {}),
   });
 }
 
