@@ -1,0 +1,516 @@
+diff --git a/packages/just-bash/src/commands/awk/awk.allocation-limits.test.ts b/packages/just-bash/src/commands/awk/awk.allocation-limits.test.ts
+index 529a43bb..37f8860b 100644
+--- a/packages/just-bash/src/commands/awk/awk.allocation-limits.test.ts
++++ b/packages/just-bash/src/commands/awk/awk.allocation-limits.test.ts
+@@ -101,17 +101,6 @@ describe("AWK prospective allocation limits", () => {
+     expect(result.exitCode).toBe(ExecutionLimitError.EXIT_CODE);
+   });
+ 
+-  it("rejects record arrays before splitting beyond maxArrayElements", async () => {
+-    const bash = new Bash({
+-      files: { "/records": "one\ntwo\nthree\n" },
+-      executionLimits: { maxArrayElements: 2 },
+-    });
+-    const result = await bash.exec("awk '{ print }' /records");
+-    expect(result.stdout).toBe("");
+-    expect(result.stderr).toBe("awk: record array limit exceeded (2)\n");
+-    expect(result.exitCode).toBe(ExecutionLimitError.EXIT_CODE);
+-  });
+-
+   it("does not retain all input files before processing", async () => {
+     const bash = new Bash({
+       files: {
+diff --git a/packages/just-bash/src/commands/awk/awk.records.test.ts b/packages/just-bash/src/commands/awk/awk.records.test.ts
+new file mode 100644
+index 00000000..a33e6970
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/awk.records.test.ts
+@@ -0,0 +1,95 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++import { ExecutionLimitError } from "../../interpreter/errors.js";
++
++const PAGE = "\n\none\ntwo\n\n\n\nthree\nfour\n\nfive\n";
++
++async function awk(args: string, stdin: string): Promise<string> {
++  const result = await new Bash().exec(`awk ${args}`, { stdin });
++  expect(result.stderr).toBe("");
++  expect(result.exitCode).toBe(0);
++  return result.stdout;
++}
++
++describe("awk RS", () => {
++  it.each([
++    [`-v RS= '/three/'`, PAGE, "three\nfour\n"],
++    [`-v RS= 'END { print NR }'`, PAGE, "3\n"],
++    [`-v RS= 'END { print NR }'`, "\n\n\n", "0\n"],
++    [`-v RS= '{ print NF, $2 }'`, PAGE, "2 two\n2 four\n1 \n"],
++    [`-v RS= -F: '{ print NF, $3 }'`, "a:b\nc:d\n", "4 c\n"],
++    [`-v RS= -F', *' '{ print NF, $1 }'`, "a\nb, c\n", "2 a\nb\n"],
++    [`-v RS= -v FS= '{ print NF }'`, "ab\nc\n", "4\n"],
++    [`-v RS= -F: '{ print split($0, v) }'`, "a:b\nc:d\n", "3\n"],
++    [`-v RS= '{ $1 = $1 } 1'`, "a b\nc\n", "a b c\n"],
++    [`'BEGIN { RS = ";" } { print NR ": " $0 }'`, "a;;c", "1: a\n2: \n3: c\n"],
++    [`-v RS=. '{ print $0 "<" }'`, "a.b\n", "a<\nb\n<\n"],
++    [`-v RS='---\\n' '{ printf "%s<", $0 }'`, "a\n---\nb\n", "a\n<b\n<"],
++    [`-v RS='[0-9]+' '{ print }'`, "a12b3c", "a\nb\nc\n"],
++    [`-v RS='x*' '{ print }'`, "axxb", "a\nb\n"],
++    [`-v RS='^a' '{ print $0 "<" }'`, "aba", "<\nba<\n"],
++    [`-v RS='^$' 'END { printf "%d %s", NR, $0 }'`, "a\nb\n", "1 a\nb\n"],
++  ])("awk %s", async (args, stdin, stdout) => {
++    expect(await awk(args, stdin)).toBe(stdout);
++  });
++
++  it("applies to the records after the one that sets it", async () => {
++    expect(
++      await awk(`'NR == 1 { RS = "" } { print $0 "<" }'`, "a\nb\nc\n\n\nd\n"),
++    ).toBe("a<\nb\nc<\nd<\n");
++    expect(
++      await awk(`-v RS= '{ RS = "\\n"; print $0 "<" }'`, "a\nb\n\n\nc\n\nd\n"),
++    ).toBe("a\nb<\nc<\n<\nd<\n");
++  });
++
++  it("can be set between files", async () => {
++    const bash = new Bash({ files: { "/lines": "a\nb\n", "/page": PAGE } });
++    const result = await bash.exec(
++      "awk '{ n++ } END { print n, FNR }' /lines RS= /page",
++    );
++    expect(result.stdout).toBe("5 3\n");
++  });
++
++  it("applies to every form of getline", async () => {
++    const bash = new Bash({ files: { "/page": PAGE } });
++    const result = await bash.exec(`awk -v RS= '
++      NR == 1 { getline; print $1, NR; getline x; print x, NR }
++      END {
++        while ((getline x < "/page") > 0) files++
++        while (("cat /page" | getline x) > 0) commands++
++        print files, commands
++      }' /page`);
++    expect(result.stdout).toBe("three 2\nfive 3\n3 3\n");
++  });
++
++  it("refuses an invalid pattern", async () => {
++    const result = await new Bash().exec(
++      `awk 'BEGIN { RS = "(("; print "ran" }'`,
++    );
++    expect(result.stdout).toBe("");
++    expect(result.stderr).toContain("Invalid regular expression");
++    expect(result.exitCode).toBe(2);
++  });
++
++  it("counts paragraphs against the record limit", async () => {
++    const bash = new Bash({ executionLimits: { maxAwkIterations: 2 } });
++    const command = "awk -v RS= 'END { print NR }'";
++    const two = await bash.exec(command, { stdin: "a\nb\nc\n\nd\n" });
++    expect(two.stdout).toBe("2\n");
++    const three = await bash.exec(command, { stdin: PAGE });
++    expect(three.stderr).toBe("awk: record limit exceeded (2)\n");
++    expect(three.exitCode).not.toBe(0);
++  });
++
++  it("counts empty matches of a pattern against the element limit", async () => {
++    const bash = new Bash({ executionLimits: { maxArrayElements: 4 } });
++    const command = "awk -v RS='x*' 1";
++    const four = await bash.exec(command, { stdin: "abcdxe" });
++    expect(four.stdout).toBe("abcd\ne\n");
++    const five = await bash.exec(command, { stdin: "abcdexf" });
++    expect(five.stderr).toBe(
++      "awk: regular expression result limit exceeded (4)\n",
++    );
++    expect(five.exitCode).toBe(ExecutionLimitError.EXIT_CODE);
++  });
++});
+diff --git a/packages/just-bash/src/commands/awk/awk2.ts b/packages/just-bash/src/commands/awk/awk2.ts
+index 448a9d08..403608d2 100644
+--- a/packages/just-bash/src/commands/awk/awk2.ts
++++ b/packages/just-bash/src/commands/awk/awk2.ts
+@@ -29,6 +29,7 @@ import {
+   AwkInterpreter,
+   createRuntimeContext,
+ } from "./interpreter/index.js";
++import { readRecord } from "./interpreter/records.js";
+ import { fromInput } from "./interpreter/type-coercion.js";
+ import type { AwkValue } from "./interpreter/types.js";
+ import { setVariable } from "./interpreter/variables.js";
+@@ -224,7 +225,6 @@ export const awkCommand2: RuntimeCommand = {
+         ctx.limits.maxInputBytes,
+         ctx.limits.maxStringLength,
+       );
+-      const maxRecords = ctx.limits.maxArrayElements;
+       let aggregateInputBytes = 0;
+ 
+       const processInput = async (
+@@ -240,40 +240,19 @@ export const awkCommand2: RuntimeCommand = {
+         }
+         aggregateInputBytes += contentBytes;
+ 
+-        let recordCount = content.length > 0 ? 1 : 0;
+-        for (let index = 0; index < content.length; index++) {
+-          if (content.charCodeAt(index) === 10) recordCount++;
+-          if (recordCount > maxRecords + 1) {
+-            throw new ExecutionLimitError(
+-              `record array limit exceeded (${maxRecords})`,
+-              "array_elements",
+-            );
+-          }
+-        }
+-
+-        const lines = content.split("\n");
+-        if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+-        if (lines.length > maxRecords) {
+-          throw new ExecutionLimitError(
+-            `record array limit exceeded (${maxRecords})`,
+-            "array_elements",
+-          );
+-        }
+-
+         runtimeCtx.FILENAME = fromInput(filename);
+         runtimeCtx.FNR = 0;
+-        runtimeCtx.lines = lines;
+-        runtimeCtx.lineIndex = -1;
++        const input = { text: content, offset: 0 };
++        runtimeCtx.input = input;
+         runtimeCtx.shouldNextFile = false;
+ 
+-        // Use while loop with lineIndex to support getline advancing the line
+-        while (runtimeCtx.lineIndex < lines.length - 1) {
+-          runtimeCtx.lineIndex++;
+-          const activeLineIndex = runtimeCtx.lineIndex;
++        // A getline in the program advances the same input
++        while (!runtimeCtx.shouldExit && !runtimeCtx.shouldNextFile) {
++          const record = readRecord(runtimeCtx, input);
++          if (record === undefined) break;
+           await withDefenseContext("line execution", () =>
+-            interp.executeLine(lines[activeLineIndex]),
++            interp.executeLine(record),
+           );
+-          if (runtimeCtx.shouldExit || runtimeCtx.shouldNextFile) break;
+         }
+       };
+ 
+diff --git a/packages/just-bash/src/commands/awk/interpreter/context.ts b/packages/just-bash/src/commands/awk/interpreter/context.ts
+index a7cc5bb6..a3959f34 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/context.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/context.ts
+@@ -4,9 +4,11 @@
+  * Holds all state for AWK program execution.
+  */
+ 
++import type { RegexLike } from "../../../regex/index.js";
+ import type { FeatureCoverageWriter } from "../../../types.js";
+ import type { AwkFunctionDef } from "../ast.js";
+ import { type FieldSplitter, splitOnWhitespace } from "./fields.js";
++import type { AwkInput } from "./records.js";
+ import type { AwkFileSystem, AwkValue } from "./types.js";
+ 
+ const DEFAULT_MAX_ITERATIONS = 10000;
+@@ -18,6 +20,7 @@ export interface AwkRuntimeContext {
+   FS: string;
+   OFS: string;
+   ORS: string;
++  RS: string;
+   OFMT: string;
+   NR: number;
+   NF: number;
+@@ -47,12 +50,13 @@ export interface AwkRuntimeContext {
+   functions: Map<string, AwkFunctionDef>;
+ 
+   // For getline support (current file)
+-  lines?: string[];
+-  lineIndex?: number;
++  input?: AwkInput;
+   /** Internal getline streams, isolated from the AWK variable namespace. */
+-  getlineCommandStreams: Map<string, { lines: string[]; index: number }>;
+-  getlineFileStreams: Map<string, { lines: string[]; index: number }>;
++  getlineCommandStreams: Map<string, AwkInput>;
++  getlineFileStreams: Map<string, AwkInput>;
+   fieldSep: FieldSplitter;
++  // RS as a regex, when it is longer than one character
++  recordSep?: RegexLike;
+ 
+   // Execution limits
+   maxIterations: number;
+@@ -137,6 +141,7 @@ export function createRuntimeContext(
+     FS: " ",
+     OFS: " ",
+     ORS: "\n",
++    RS: "\n",
+     OFMT: "%.6g",
+     NR: 0,
+     NF: 0,
+@@ -152,8 +157,8 @@ export function createRuntimeContext(
+ 
+     // Use null-prototype objects to prevent prototype pollution
+     // when user-controlled keys like "__proto__" or "constructor" are used
+-    // RS and CONVFMT hold their defaults but have no effect
+-    vars: Object.assign(Object.create(null), { RS: "\n", CONVFMT: "%.6g" }),
++    // CONVFMT holds its default but has no effect
++    vars: Object.assign(Object.create(null), { CONVFMT: "%.6g" }),
+     arrays: Object.create(null) as Record<string, Record<string, AwkValue>>,
+     locals: new Map(),
+     arrayAliases: new Map(),
+diff --git a/packages/just-bash/src/commands/awk/interpreter/expressions.ts b/packages/just-bash/src/commands/awk/interpreter/expressions.ts
+index 75796f69..fe1b58c9 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/expressions.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/expressions.ts
+@@ -23,6 +23,7 @@ import type {
+ import { awkBuiltins } from "../builtins.js";
+ import type { AwkRuntimeContext } from "./context.js";
+ import { getField, setCurrentLine } from "./fields.js";
++import { readRecord } from "./records.js";
+ import {
+   fromInput,
+   isTruthy,
+@@ -616,26 +617,19 @@ async function evalGetline(
+   }
+ 
+   // Plain getline - read from current input
+-  if (!ctx.lines || ctx.lineIndex === undefined) {
+-    return -1;
+-  }
+-
+-  const nextLineIndex = ctx.lineIndex + 1;
+-  if (nextLineIndex >= ctx.lines.length) {
+-    return 0; // No more lines
+-  }
++  if (!ctx.input) return -1;
+ 
+-  const nextLine = ctx.lines[nextLineIndex];
++  const record = readRecord(ctx, ctx.input);
++  if (record === undefined) return 0; // No more records
+ 
+   if (variable) {
+-    setVariable(ctx, variable, fromInput(nextLine));
++    setVariable(ctx, variable, fromInput(record));
+   } else {
+-    setCurrentLine(ctx, nextLine);
++    setCurrentLine(ctx, record);
+   }
+ 
+   ctx.NR++;
+   ctx.FNR++;
+-  ctx.lineIndex = nextLineIndex;
+ 
+   return 1;
+ }
+@@ -671,13 +665,8 @@ async function evalGetlineFromCommand(
+       );
+       // awk processes lines with regex / FS — decode bytes to UTF-8 so
+       // `getline cmd |` from a piped command keeps multibyte fields whole.
+-      const output = decodeBytesToUtf8(unsafeBytesFromLatin1(result.stdout));
+-      const lines = output.split("\n");
+-      // Remove trailing empty line if output ends with newline
+-      if (lines.length > 0 && lines[lines.length - 1] === "") {
+-        lines.pop();
+-      }
+-      stream = { lines, index: -1 };
++      const text = decodeBytesToUtf8(unsafeBytesFromLatin1(result.stdout));
++      stream = { text, offset: 0 };
+       ctx.getlineCommandStreams.set(cmd, stream);
+     } catch (e) {
+       rethrowFatalExecutionError(e);
+@@ -685,19 +674,13 @@ async function evalGetlineFromCommand(
+     }
+   }
+ 
+-  // Get next line
+-  const nextIndex = stream.index + 1;
+-  if (nextIndex >= stream.lines.length) {
+-    return 0; // EOF
+-  }
+-
+-  const line = stream.lines[nextIndex];
+-  stream.index = nextIndex;
++  const record = readRecord(ctx, stream);
++  if (record === undefined) return 0; // EOF
+ 
+   if (variable) {
+-    setVariable(ctx, variable, fromInput(line));
++    setVariable(ctx, variable, fromInput(record));
+   } else {
+-    setCurrentLine(ctx, line);
++    setCurrentLine(ctx, record);
+   }
+ 
+   // Note: command pipe getline does NOT update NR
+@@ -736,15 +719,10 @@ async function evalGetlineFromFile(
+   if (!stream) {
+     // First time reading this file
+     try {
+-      const content = await withDefenseContext(ctx, "getline file read", () =>
++      const text = await withDefenseContext(ctx, "getline file read", () =>
+         fs.readFile(filePath),
+       );
+-      const lines = content.split("\n");
+-      // Remove trailing empty line if file ends with newline
+-      if (lines.length > 0 && lines[lines.length - 1] === "") {
+-        lines.pop();
+-      }
+-      stream = { lines, index: -1 };
++      stream = { text, offset: 0 };
+       ctx.getlineFileStreams.set(filePath, stream);
+     } catch (e) {
+       rethrowFatalExecutionError(e);
+@@ -752,19 +730,13 @@ async function evalGetlineFromFile(
+     }
+   }
+ 
+-  // Get next line
+-  const nextIndex = stream.index + 1;
+-  if (nextIndex >= stream.lines.length) {
+-    return 0; // EOF
+-  }
+-
+-  const line = stream.lines[nextIndex];
+-  stream.index = nextIndex;
++  const record = readRecord(ctx, stream);
++  if (record === undefined) return 0; // EOF
+ 
+   if (variable) {
+-    setVariable(ctx, variable, fromInput(line));
++    setVariable(ctx, variable, fromInput(record));
+   } else {
+-    setCurrentLine(ctx, line);
++    setCurrentLine(ctx, record);
+   }
+ 
+   // Note: getline from file does NOT update NR
+diff --git a/packages/just-bash/src/commands/awk/interpreter/fields.ts b/packages/just-bash/src/commands/awk/interpreter/fields.ts
+index 78542723..dafbc945 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/fields.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/fields.ts
+@@ -34,7 +34,11 @@ function splitFields(ctx: AwkRuntimeContext, line: string): string[] {
+   // String.prototype.split treats its limit as a uint32, so leave huge or
+   // unlimited maxima unbounded rather than letting them wrap
+   const limit = max < 0xfffffffe ? max + 1 : undefined;
+-  const fields = ctx.fieldSep(line, limit);
++  const fields = ctx.fieldSep(
++    // In a paragraph a newline separates fields too, unless FS is a regex
++    ctx.RS === "" && ctx.FS.length === 1 ? line.replaceAll("\n", ctx.FS) : line,
++    limit,
++  );
+   if (fields.length > max) {
+     throw new ExecutionLimitError(
+       `field count limit exceeded (${max})`,
+diff --git a/packages/just-bash/src/commands/awk/interpreter/records.ts b/packages/just-bash/src/commands/awk/interpreter/records.ts
+new file mode 100644
+index 00000000..3ac4bdc7
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/interpreter/records.ts
+@@ -0,0 +1,84 @@
++/**
++ * AWK Record Reading
++ *
++ * Splits input into records by RS.
++ */
++
++import { ExecutionLimitError } from "../../../interpreter/errors.js";
++import { createUserRegex } from "../../../regex/index.js";
++import type { AwkRuntimeContext } from "./context.js";
++
++/** Text being read, and where its next record starts. */
++export interface AwkInput {
++  readonly text: string;
++  offset: number;
++}
++
++/**
++ * Update the record separator. More than one character is a regex.
++ */
++export function setRecordSeparator(ctx: AwkRuntimeContext, rs: string): void {
++  ctx.recordSep = rs.length > 1 ? createUserRegex(rs, "g") : undefined;
++  ctx.RS = rs;
++}
++
++/**
++ * Read the next record, or undefined at the end of the input. RS is looked up
++ * for each record, because a program can change it as it reads.
++ */
++export function readRecord(
++  ctx: AwkRuntimeContext,
++  input: AwkInput,
++): string | undefined {
++  const { text } = input;
++  if (ctx.RS === "") skipNewlines(input);
++  const start = input.offset;
++  if (start >= text.length) return undefined;
++
++  if (ctx.RS === "") {
++    const end = text.indexOf("\n\n", start);
++    if (end === -1) {
++      input.offset = text.length;
++      return text.slice(start, text.endsWith("\n") ? -1 : undefined);
++    }
++    input.offset = end;
++    skipNewlines(input);
++    return text.slice(start, end);
++  }
++
++  const [end, length] = findSeparator(ctx, text, start);
++  input.offset = end + length;
++  return text.slice(start, end);
++}
++
++/** Blank lines around a paragraph belong to no record. */
++function skipNewlines(input: AwkInput): void {
++  while (input.text[input.offset] === "\n") input.offset++;
++}
++
++/** The start and length of the next separator, or the end of the text. */
++function findSeparator(
++  ctx: AwkRuntimeContext,
++  text: string,
++  start: number,
++): [number, number] {
++  if (ctx.recordSep) {
++    ctx.recordSep.lastIndex = start;
++    let match = ctx.recordSep.exec(text);
++    // An empty match never ends a record, but costs a search, as in split
++    for (let ignored = 1; match?.[0] === ""; ignored++) {
++      if (ignored > ctx.maxArrayElements) {
++        throw new ExecutionLimitError(
++          `regular expression result limit exceeded (${ctx.maxArrayElements})`,
++          "array_elements",
++        );
++      }
++      match = ctx.recordSep.exec(text);
++    }
++    if (match) return [match.index, match[0].length];
++  } else {
++    const end = text.indexOf(ctx.RS, start);
++    if (end !== -1) return [end, 1];
++  }
++  return [text.length, 0];
++}
+diff --git a/packages/just-bash/src/commands/awk/interpreter/variables.ts b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+index 6bd89a63..48c738be 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/variables.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+@@ -20,6 +20,7 @@ import {
+   setField,
+   setFieldSeparator,
+ } from "./fields.js";
++import { setRecordSeparator } from "./records.js";
+ import { toAwkString, toNumber } from "./type-coercion.js";
+ import type { AwkValue } from "./types.js";
+ 
+@@ -34,6 +35,8 @@ export function getVariable(ctx: AwkRuntimeContext, name: string): AwkValue {
+       return ctx.OFS;
+     case "ORS":
+       return ctx.ORS;
++    case "RS":
++      return ctx.RS;
+     case "OFMT":
+       return ctx.OFMT;
+     case "NR":
+@@ -82,6 +85,9 @@ export function setVariable(
+     case "ORS":
+       ctx.ORS = toAwkString(value);
+       return;
++    case "RS":
++      setRecordSeparator(ctx, toAwkString(value));
++      return;
+     case "OFMT":
+       ctx.OFMT = toAwkString(value);
+       return;

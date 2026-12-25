@@ -1,0 +1,304 @@
+diff --git a/packages/just-bash/src/commands/awk/awk.arrays.test.ts b/packages/just-bash/src/commands/awk/awk.arrays.test.ts
+index 1a51c05d..c57fc4b5 100644
+--- a/packages/just-bash/src/commands/awk/awk.arrays.test.ts
++++ b/packages/just-bash/src/commands/awk/awk.arrays.test.ts
+@@ -312,4 +312,19 @@ describe("awk associative arrays", () => {
+       expect(result.exitCode).toBe(0);
+     });
+   });
++
++  it("keeps length() of an array right through every change", async () => {
++    const result = await new Bash({ env: {} }).exec(`awk '
++      function fill(B, own) { B["x"]; own[1]; own[2]; return length(B) length(own) }
++      BEGIN {
++        a[1]; a[1] = 5; a[2]++; delete a[1]; delete a[9]; printf "%d ", length(a)
++        split("p q r", a); printf "%d ", length(a)
++        split("p", a); printf "%d ", length(a)
++        printf "%s %s ", fill(a), fill(a)
++        delete a; printf "%d ", length(a)
++        a[3]; n = length(ENVIRON); ENVIRON["new"]; print length(a), length(ENVIRON) - n, length(ARGV)
++      }' operand`);
++    expect(result.stderr).toBe("");
++    expect(result.stdout).toBe("1 3 1 22 22 0 1 1 2\n");
++  });
+ });
+diff --git a/packages/just-bash/src/commands/awk/awk.compatibility.test.ts b/packages/just-bash/src/commands/awk/awk.compatibility.test.ts
+index 4e4df489..1b7423ac 100644
+--- a/packages/just-bash/src/commands/awk/awk.compatibility.test.ts
++++ b/packages/just-bash/src/commands/awk/awk.compatibility.test.ts
+@@ -42,6 +42,8 @@ describe("awk expressions and output", () => {
+     ["{ length[1] = 5 } 1", "Unexpected token: LBRACKET", 1],
+     ["{ ++length } 1", "Invalid increment operand", 1],
+     ["{ --length } 1", "Invalid decrement operand", 1],
++    ["{ print $++length }", "Invalid increment operand", 1],
++    ["{ print $--length($0) }", "Invalid decrement operand", 1],
+     ['{ split("a b", length) } 1', "second argument is not an array", 2],
+   ])("refuses to store into length in %s", async (program, error, exitCode) => {
+     const result = await new Bash().exec(`echo abc | awk '${program}'`);
+@@ -71,6 +73,18 @@ describe("awk expressions and output", () => {
+     });
+   });
+ 
++  it("writes the sign that + and a space ask for in floating-point output", async () => {
++    const result = await new Bash().exec(
++      `awk 'BEGIN { printf "%+.2f|%+g|%+e|%+.1f|%+07.2f|%-+7.1f|% f|%+ g|%+g\\n", 3, 3, 3, -3, 3, 3, 3, 3, 1e-10 }'`,
++    );
++    expect(result).toMatchObject({
++      stdout:
++        "+3.00|+3|+3.000000e+00|-3.0|+003.00|+3.0   | 3.000000|+3|+1e-10\n",
++      stderr: "",
++      exitCode: 0,
++    });
++  });
++
+   it("routes print and printf to the standard streams", async () => {
+     const result = await new Bash().exec(
+       `awk 'BEGIN { print "e" > "/dev/stderr"; printf "f\\n" >> "/dev/stderr"; print "o" > "/dev/stdout" }'`,
+diff --git a/packages/just-bash/src/commands/awk/awk2.ts b/packages/just-bash/src/commands/awk/awk2.ts
+index 403608d2..3d5ab56a 100644
+--- a/packages/just-bash/src/commands/awk/awk2.ts
++++ b/packages/just-bash/src/commands/awk/awk2.ts
+@@ -32,7 +32,7 @@ import {
+ import { readRecord } from "./interpreter/records.js";
+ import { fromInput } from "./interpreter/type-coercion.js";
+ import type { AwkValue } from "./interpreter/types.js";
+-import { setVariable } from "./interpreter/variables.js";
++import { countElements, setVariable } from "./interpreter/variables.js";
+ import { KEYWORDS } from "./lexer.js";
+ import { AwkParser } from "./parser2.js";
+ 
+@@ -180,7 +180,8 @@ export const awkCommand2: RuntimeCommand = {
+ 
+     // Set up ENVIRON from shell environment
+     runtimeCtx.arrays.ENVIRON = inputArray(ctx.env);
+-    runtimeCtx.arrayElementCount = files.length + 1 + ctx.env.size;
++    countElements(runtimeCtx, "ARGV", files.length + 1);
++    countElements(runtimeCtx, "ENVIRON", ctx.env.size);
+ 
+     // Create interpreter
+     const interp = new AwkInterpreter(runtimeCtx);
+diff --git a/packages/just-bash/src/commands/awk/builtins.ts b/packages/just-bash/src/commands/awk/builtins.ts
+index a160d50f..058cc9cd 100644
+--- a/packages/just-bash/src/commands/awk/builtins.ts
++++ b/packages/just-bash/src/commands/awk/builtins.ts
+@@ -20,6 +20,8 @@ import {
+ import type { AwkValue } from "./interpreter/types.js";
+ import {
+   type AwkReference,
++  arraySize,
++  countElements,
+   referTo,
+   resolveArrayName,
+   targetIndex,
+@@ -131,8 +133,8 @@ async function awkLength(
+     return ctx.line.length;
+   }
+   if (args[0].type === "variable") {
+-    const array = ctx.arrays[resolveArrayName(ctx, args[0].name)];
+-    if (array) return Object.keys(array).length;
++    const array = resolveArrayName(ctx, args[0].name);
++    if (ctx.arrays[array]) return arraySize(ctx, array);
+   }
+   const str = toAwkString(await evaluator.evalExpr(args[0]), ctx.CONVFMT);
+   return str.length;
+@@ -188,7 +190,7 @@ async function awkSplit(
+       ? toAwkString(await evaluator.evalExpr(sepExpr), ctx.CONVFMT)
+       : ctx.FS;
+ 
+-  const previousCount = Object.keys(ctx.arrays[arrayName] ?? {}).length;
++  const previousCount = arraySize(ctx, arrayName);
+   const available =
+     ctx.maxArrayElements - ctx.arrayElementCount + previousCount;
+   // Produce one part past the limit so an oversized split fails rather than
+@@ -212,7 +214,7 @@ async function awkSplit(
+   for (let i = 0; i < parts.length; i++) {
+     ctx.arrays[arrayName][String(i + 1)] = fromInput(parts[i]);
+   }
+-  ctx.arrayElementCount += parts.length - previousCount;
++  countElements(ctx, arrayName, parts.length - previousCount);
+ 
+   return parts.length;
+ }
+@@ -565,6 +567,19 @@ function unimplemented(name: string): AwkBuiltinFn {
+ 
+ const MAX_PRINTF_WIDTH = 10000;
+ 
++/** Apply the flags and width of %f, %e or %g to the digits of a number. */
++function signAndPad(str: string, flags: string, width: string): string {
++  const negative = str.startsWith("-");
++  const digits = negative ? str.slice(1) : str;
++  const positive = flags.includes("+") ? "+" : flags.includes(" ") ? " " : "";
++  const sign = negative ? "-" : positive;
++  const w = width ? parseInt(width, 10) : 0;
++  if (flags.includes("-")) return (sign + digits).padEnd(w);
++  return flags.includes("0")
++    ? sign + digits.padStart(w - sign.length, "0")
++    : (sign + digits).padStart(w);
++}
++
+ export function formatPrintf(
+   format: string,
+   values: AwkValue[],
+@@ -768,19 +783,8 @@ export function formatPrintf(
+               "string_length",
+             );
+           }
+-          let str = num.toFixed(prec);
+-          if (width) {
+-            const w = parseInt(width, 10);
+-            if (flags.includes("-")) {
+-              str = str.padEnd(w);
+-            } else {
+-              const sign = str.startsWith("-") ? "-" : "";
+-              str = flags.includes("0")
+-                ? sign + str.slice(sign.length).padStart(w - sign.length, "0")
+-                : str.padStart(w);
+-            }
+-          }
+-          append(str);
++          const str = num.toFixed(prec);
++          append(signAndPad(str, flags, width));
+           if (positionalIdx === undefined) valueIdx++;
+           break;
+         }
+@@ -797,18 +801,7 @@ export function formatPrintf(
+           }
+           let str = formatExponential(num, prec, flags.includes("#"));
+           if (spec === "E") str = str.toUpperCase();
+-          if (width) {
+-            const w = parseInt(width, 10);
+-            if (flags.includes("-")) {
+-              str = str.padEnd(w);
+-            } else {
+-              const sign = str.startsWith("-") ? "-" : "";
+-              str = flags.includes("0")
+-                ? sign + str.slice(sign.length).padStart(w - sign.length, "0")
+-                : str.padStart(w);
+-            }
+-          }
+-          append(str);
++          append(signAndPad(str, flags, width));
+           if (positionalIdx === undefined) valueIdx++;
+           break;
+         }
+@@ -825,18 +818,7 @@ export function formatPrintf(
+           }
+           let str = formatGeneral(num, prec, flags.includes("#"));
+           if (spec === "G") str = str.toUpperCase();
+-          if (width) {
+-            const w = parseInt(width, 10);
+-            if (flags.includes("-")) {
+-              str = str.padEnd(w);
+-            } else {
+-              const sign = str.startsWith("-") ? "-" : "";
+-              str = flags.includes("0")
+-                ? sign + str.slice(sign.length).padStart(w - sign.length, "0")
+-                : str.padStart(w);
+-            }
+-          }
+-          append(str);
++          append(signAndPad(str, flags, width));
+           if (positionalIdx === undefined) valueIdx++;
+           break;
+         }
+diff --git a/packages/just-bash/src/commands/awk/interpreter/context.ts b/packages/just-bash/src/commands/awk/interpreter/context.ts
+index dffd590a..4d5ae7ae 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/context.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/context.ts
+@@ -40,6 +40,7 @@ export interface AwkRuntimeContext {
+   // User variables and arrays
+   vars: Record<string, AwkValue>;
+   arrays: Record<string, Record<string, AwkValue>>;
++  arraySizes: Map<string, number>;
+   // Parameters of the running function: their values, and the arrays they name
+   locals: Map<string, AwkValue>;
+   arrayAliases: Map<string, string>;
+@@ -161,6 +162,7 @@ export function createRuntimeContext(
+     // when user-controlled keys like "__proto__" or "constructor" are used
+     vars: Object.create(null) as Record<string, AwkValue>,
+     arrays: Object.create(null) as Record<string, Record<string, AwkValue>>,
++    arraySizes: new Map(),
+     locals: new Map(),
+     arrayAliases: new Map(),
+ 
+diff --git a/packages/just-bash/src/commands/awk/interpreter/variables.ts b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+index 969b5204..1cc7c6eb 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/variables.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+@@ -151,6 +151,25 @@ export function resolveArrayName(
+   return ctx.arrayAliases.get(array) ?? array;
+ }
+ 
++/**
++ * The number of elements of an array, given its resolved name.
++ */
++export function arraySize(ctx: AwkRuntimeContext, array: string): number {
++  return ctx.arraySizes.get(array) ?? 0;
++}
++
++/**
++ * Record a change in the number of elements of an array.
++ */
++export function countElements(
++  ctx: AwkRuntimeContext,
++  array: string,
++  change: number,
++): void {
++  ctx.arraySizes.set(array, arraySize(ctx, array) + change);
++  ctx.arrayElementCount += change;
++}
++
+ /**
+  * Get an array element value. Reading an element creates it.
+  */
+@@ -188,7 +207,7 @@ function setArrayElement(
+         "array_elements",
+       );
+     }
+-    ctx.arrayElementCount++;
++    countElements(ctx, resolvedArray, 1);
+   }
+   ctx.arrays[resolvedArray][key] = value;
+ }
+@@ -217,7 +236,7 @@ export function deleteArrayElement(
+   // Resolve aliases for function parameter passing
+   const resolvedArray = resolveArrayName(ctx, array);
+   if (ctx.arrays[resolvedArray]) {
+-    if (key in ctx.arrays[resolvedArray]) ctx.arrayElementCount--;
++    if (key in ctx.arrays[resolvedArray]) countElements(ctx, resolvedArray, -1);
+     delete ctx.arrays[resolvedArray][key];
+   }
+ }
+@@ -228,7 +247,7 @@ export function deleteArrayElement(
+ export function deleteArray(ctx: AwkRuntimeContext, array: string): void {
+   // Resolve aliases for function parameter passing
+   const resolvedArray = resolveArrayName(ctx, array);
+-  ctx.arrayElementCount -= Object.keys(ctx.arrays[resolvedArray] ?? {}).length;
++  countElements(ctx, resolvedArray, -arraySize(ctx, resolvedArray));
+   delete ctx.arrays[resolvedArray];
+ }
+ 
+diff --git a/packages/just-bash/src/commands/awk/parser2.ts b/packages/just-bash/src/commands/awk/parser2.ts
+index 7908fcbf..2ab8ea46 100644
+--- a/packages/just-bash/src/commands/awk/parser2.ts
++++ b/packages/just-bash/src/commands/awk/parser2.ts
+@@ -1004,6 +1004,9 @@ export class AwkParser {
+         operand.type !== "field" &&
+         operand.type !== "array_access"
+       ) {
++        if (operand.type === "call") {
++          throw new Error("Invalid increment operand");
++        }
+         return {
+           type: "unary",
+           operator: "+",
+@@ -1024,6 +1027,9 @@ export class AwkParser {
+         operand.type !== "field" &&
+         operand.type !== "array_access"
+       ) {
++        if (operand.type === "call") {
++          throw new Error("Invalid decrement operand");
++        }
+         return {
+           type: "unary",
+           operator: "-",
