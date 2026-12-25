@@ -10,7 +10,7 @@ Use `<stem>.reads.ts` or `<stem>.reads.mjs` beside the test. The runtime lookup 
 export const ROUND_READS = {
   test: './my-guard.test.ts',
   reads: 'what this guard reads',
-  include: ['packages/example/src/**'],
+  include: ['packages/example/src/**', 'scripts/helper-loaded-by-path.mjs'],
   exclude: ['packages/example/src/**/*.test.ts'],
   roots: ['scripts/helper-loaded-by-path.mjs'],
 };
@@ -18,8 +18,8 @@ export const ROUND_READS = {
 
 - **`test`** (required): path to the guard test, relative to the declaration module and starting with `./` or `../`.
 - **`reads`** (required): non-empty summary of what the guard reads.
-- **`include` / `exclude`**: globs relative to the OpenKnowledge workspace root. A declaration with no `roots` needs at least one `include` glob.
-- **`roots`**: workspace-root-relative globs for modules loaded by path, including spawned scripts and `createRequire` targets. Use `include` for scanned directories. Imports from matched code and JSON files follow the nearest `tsconfig.json`’s `paths`. A shell or Python script covers only itself, so declare the files it reads separately.
+- **`include` / `exclude`**: globs relative to the OpenKnowledge workspace root. A declaration with no `roots` needs at least one `include` glob. List each file under `scripts/` here by its exact path, one in `roots` too. A script that no declaration, import, Turbo key or same-name test names runs every test when it changes, and a wildcard or a `roots` entry doesn't name it.
+- **`roots`**: workspace-root-relative globs for modules loaded by path, including spawned scripts and `createRequire` targets. They add what the module imports. Use `include` for scanned directories. Imports from matched code and JSON files follow the nearest `tsconfig.json`’s `paths`. A shell or Python script covers only itself, so declare the files it reads separately.
 
 **Authoring rules:**
 

@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, inject } from 'vitest';
@@ -7,6 +8,16 @@ import type { OkRulesFixtureLint } from './ok-rules-fixture-lint.ts';
 import { UNCACHED_TIER_CONFIG } from './uncached-tier';
 
 const OK_ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+const LINT_INPUTS = import.meta.glob(
+  [
+    '../lint-plugins/ok-rules/__fixtures__/*',
+    '../lint-plugins/ok-rules/rules/*',
+    '../lint-plugins/ok-rules/*.mjs',
+    '../oxlint.config.ts',
+  ],
+  { query: '?raw' },
+);
 
 interface OkRulesFixtureDiagnostic {
   code: string;
@@ -43,6 +54,10 @@ export function lintOkRulesFixture(fixtureRel: string): OkRulesFixtureDiagnostic
   const lint: OkRulesFixtureLint | undefined = inject('okRulesFixtureLint');
   if (lint === undefined) throw outsideTheTier();
   if ('error' in lint) throw new Error(lint.error);
+  if (!Object.hasOwn(LINT_INPUTS, `../${fixtureRel}`))
+    throw new Error(
+      `read-ok-rules-config: ${fixtureRel} is not on disk, so no diagnostic can name it`,
+    );
   return lint.diagnostics
     .filter((diagnostic) => diagnostic.filename === fixtureRel)
     .map((diagnostic) => {

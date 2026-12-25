@@ -1,8 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createStructuralFreshnessChecker, stripFrontmatter } from '@inkeep/openknowledge-core';
+import {
+  createStructuralFreshnessChecker,
+  MarkdownManager,
+  sharedExtensions,
+  stripFrontmatter,
+} from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
-import { mdManager } from './test-harness';
+import { DOCS_ROOT } from './structural-freshness-real-docs.reads.ts';
 
 type PmNodeJson = {
   type?: string;
@@ -11,7 +16,8 @@ type PmNodeJson = {
   content?: PmNodeJson[];
 };
 
-const CONTENT_DIR = resolve(import.meta.dirname, '../../../../docs/content');
+const mdManager = new MarkdownManager({ extensions: sharedExtensions });
+const CONTENT_DIR = resolve(import.meta.dirname, '../../../..', DOCS_ROOT);
 
 function corpusFiles(): string[] {
   return readdirSync(CONTENT_DIR, { recursive: true, encoding: 'utf8' })
