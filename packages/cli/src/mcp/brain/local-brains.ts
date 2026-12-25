@@ -30,9 +30,10 @@ import {
   readServerLock,
 } from '@inkeep/openknowledge-server';
 import {
+  brainFailure,
   forwardedToolFailure,
   namesLocalBrain,
-  toolError,
+  nothingRan as provenNothingRan,
   withoutSelectors,
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import type {
@@ -681,7 +682,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
 
   const failure = (tool: string, brain: ImportedLocalBrain, error: unknown): CallToolResult => {
     const fail = nothingRan(tool);
-    if (error instanceof ConnectionBlockedError) return error.result;
+    if (error instanceof ConnectionBlockedError) return provenNothingRan(tool, error.result);
     const label = `${LOCAL_BRAIN_SCOPE}/${brain.alias}`;
     if (error instanceof HostNotReadyError)
       return error.readiness === 'outdated'
@@ -808,12 +809,12 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
           true,
         );
       const interrupted = () =>
-        toolError(
+        brainFailure(
+          { tool: call.tool, readOnly: call.readOnly === true },
           'local-request-interrupted',
-          call.readOnly
-            ? 'The connection was interrupted. Retry.'
-            : 'The connection was interrupted and the command may have run. Inspect the brain result or history before retrying.',
-          call.readOnly === true,
+          'The connection was interrupted.',
+          false,
+          true,
         );
       let attempt: Promise<string> | undefined;
       const invalidate = () => {

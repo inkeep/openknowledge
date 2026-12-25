@@ -14,6 +14,7 @@ import { storageQuotaFigures, UploadErrorDataSchema } from '@inkeep/openknowledg
 import {
   relayedApiErrorCode,
   relayedApiRetryable,
+  relayedApiWait,
   wasNotSent,
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import { asSentence } from '../../utils/as-sentence.ts';
@@ -104,7 +105,8 @@ function guidanceFor(
   classification: PublicApiErrorClassification,
   exit: number,
 ): Guidance | undefined {
-  if (classification.source === 'gateway') return GATEWAY_ANSWER;
+  if (classification.source === 'gateway')
+    return classification.status === 429 ? kindGuidance()['rate-limited'] : GATEWAY_ANSWER;
   if (exit === EXIT.failed) return undefined;
   if (
     classification.kind === 'storage-full' &&
@@ -123,6 +125,12 @@ const RETRYABLE_READ_KINDS: ReadonlySet<PublicApiErrorKind> = new Set([
   'timeout',
   'network',
   'aborted',
+]);
+
+const WAITED_KINDS: ReadonlySet<PublicApiErrorKind> = new Set([
+  'network',
+  'unavailable',
+  'rate-limited',
 ]);
 
 const NOT_SENT = `Could not reach ${CLOUD}, so nothing was sent. Check your internet connection; running the command again is safe.`;
@@ -163,12 +171,16 @@ export function operationFailure(error: unknown, command: CommandFacts): Operati
   const classification = classifyPublicApiError(error);
   const relayedCode = relayedApiErrorCode(error, command.effect === 'read');
   const reference = publicApiErrorReference(error);
+  const wait = WAITED_KINDS.has(classification.kind) ? relayedApiWait(error) : undefined;
   const failed = (text: string, exit: number, retryable?: boolean) => ({
     code: relayedCode,
     message: reference === undefined ? text : `${asSentence(text)} Reference: ${reference}.`,
     exit,
     detail: {
       ...failureDetail(classification, exit, retryable),
+      ...(relayedCode === 'rate-limited' && !classification.defined && wait !== undefined
+        ? { data: { retryAfterSeconds: wait.seconds } }
+        : {}),
       ...(reference === undefined ? {} : { reference }),
     },
   });
@@ -193,13 +205,13 @@ export function operationFailure(error: unknown, command: CommandFacts): Operati
       ? EXIT.failed
       : answeredExit;
   const guidance = reason === undefined ? guidanceFor(classification, exit) : undefined;
-  if (guidance !== undefined)
+  if (guidance !== undefined) {
+    const next = wait?.advice ?? (warning === undefined ? guidance.next : undefined);
     return failed(
-      warning === undefined
-        ? `${guidance.what} ${guidance.next}`
-        : withWarning(guidance.what, warning),
+      withWarning(next === undefined ? guidance.what : `${guidance.what} ${next}`, warning),
       exit,
     );
+  }
   const message = error instanceof Error ? error.message : String(error);
   const code = classification.code === undefined ? '' : ` [${relayedCode}]`;
   const data =

@@ -46,7 +46,7 @@ const call = {
 const search = { ...call, tool: 'search', readOnly: true };
 
 const MAY_HAVE_RUN =
-  'The tool may already have run, so read the current state before trying again.';
+  'The tool may already have run, so if the command changes files, read the current state before trying again.';
 
 function project(response: Response, forwarded = call) {
   return forwardToolCall(answering(response), 'https://x/mcp', {}, forwarded, () =>
@@ -95,7 +95,10 @@ test('a missing brain and a refused sign-in are told apart when the caller asks'
     unknown,
     refused,
   );
-  expect(errorOf(missing).code).toBe('unknown-brain');
+  expect(errorOf(missing)).toMatchObject({
+    code: 'unknown-brain',
+    data: { appliedNothing: true },
+  });
   const unauthorized = await forwardToolCall(
     answering(new Response('', { status: 401 })),
     'https://x/mcp',
@@ -104,7 +107,11 @@ test('a missing brain and a refused sign-in are told apart when the caller asks'
     unknown,
     refused,
   );
-  expect(errorOf(unauthorized)).toMatchObject({ code: 'sign-in-refused', retryable: true });
+  expect(errorOf(unauthorized)).toMatchObject({
+    code: 'sign-in-refused',
+    retryable: true,
+    data: { appliedNothing: true },
+  });
   const hidden = await forwardToolCall(
     answering(new Response('', { status: 401 })),
     'https://x/mcp',
@@ -144,7 +151,11 @@ test('a brain mismatch returns nothing ran without caller opt-in', async () => {
   const result = await project(
     Response.json({ type: 'urn:openknowledge:error:brain-mismatch' }, { status: 421 }),
   );
-  expect(errorOf(result)).toMatchObject({ code: 'host-mismatch', retryable: false });
+  expect(errorOf(result)).toMatchObject({
+    code: 'host-mismatch',
+    retryable: false,
+    data: { appliedNothing: true },
+  });
   expect(errorOf(result).message).toContain('different brain');
   expect(errorOf(result).message).toContain('nothing ran');
   expect(errorOf(result).message).not.toContain('may');
@@ -584,6 +595,10 @@ test.each([
   const error = errorOf(await project(answer()));
   expect(error).toMatchObject({ code: 'brain-error', retryable: false });
   expect(error.message).toBe(`${said} ${MAY_HAVE_RUN}`);
+  const comments = errorOf(await project(answer(), { ...call, tool: 'comments' }));
+  expect(comments.message).toBe(
+    `${said} The tool may already have run, so read the current state before trying again.`,
+  );
 });
 
 const UNKNOWN_CODE_NOTE =
@@ -735,12 +750,12 @@ test('a brain server without the called tool is reported as an older server that
       'Tool brains not found',
     );
   const brains = { ...call, tool: 'brains', readOnly: true };
-  const forward = (options: { readonly brainServer?: true }) =>
+  const forward = (options: { readonly brainServer?: true }, forwarded = brains) =>
     forwardToolCall(
       answering(older()),
       'https://x/mcp',
       {},
-      brains,
+      forwarded,
       () => unknownProject('x'),
       undefined,
       options,
@@ -749,6 +764,10 @@ test('a brain server without the called tool is reported as an older server that
     code: 'server-outdated',
     message: `The OpenKnowledge server running this brain has no \`brains\` tool, so nothing ran. ${SERVER_OUTDATED_ADVICE}`,
     retryable: false,
+  });
+  expect(errorOf(await forward({ brainServer: true }, call))).toMatchObject({
+    code: 'server-outdated',
+    data: { appliedNothing: true },
   });
   expect(errorOf(await forward({}))).toEqual({
     code: 'unknown-tool',
@@ -854,15 +873,45 @@ test('a brain rate limit relays the wait for both exec and read-only tools', asy
       retryAfterSeconds: 60,
     });
   const expected = { code: 'rate-limited', retryable: true };
-  expect(errorOf(await project(refusal()))).toMatchObject({
+  const message = 'Request rate limit reached. Wait 60 seconds, then try again.';
+  expect(errorOf(await project(refusal()))).toEqual({
     ...expected,
+    message,
     data: { appliedNothing: true, retryAfterSeconds: 60 },
   });
-  expect(errorOf(await project(refusal(), search))).toMatchObject({
+  expect(errorOf(await project(refusal(), search))).toEqual({
     ...expected,
+    message,
     data: { retryAfterSeconds: 60 },
   });
 });
+
+test.each([
+  [
+    'an HTML page',
+    '<html>Too many requests</html>',
+    'The request returned HTTP 429: <html>Too many requests</html>.',
+  ],
+  ['an empty body', '', 'The request returned HTTP 429.'],
+])(
+  'a 429 that did not come from the brain, with %s, is a rate limit to wait out',
+  async (_name, body, said) => {
+    const throttled = () => new Response(body, { status: 429, headers: { 'retry-after': '30' } });
+    const wait = 'Wait 30 seconds, then try again.';
+    expect(errorOf(await project(throttled(), search))).toEqual({
+      code: 'rate-limited',
+      message: `${said} ${wait}`,
+      retryable: true,
+      data: { retryAfterSeconds: 30 },
+    });
+    expect(errorOf(await project(throttled()))).toEqual({
+      code: 'rate-limited',
+      message: `${said} ${wait} The tool may already have run, so if the command changes files, read the current state first.`,
+      retryable: false,
+      data: { appliedNothing: false, retryAfterSeconds: 30 },
+    });
+  },
+);
 
 test('a busy brain keeps its own refusal when it also returns HTTP 429', async () => {
   const refusal = mcpTransportError(429, 'brain-busy', 'The brain is busy. Retry shortly.', {

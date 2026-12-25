@@ -540,7 +540,11 @@ test('a gateway call fetch blocked before connecting is retried and then reporte
 
 test('an interrupted gateway call is reported as possibly run, without a retry', async () => {
   const route = stubDispatch({ errors: [timedOut] });
-  expect(JSON.stringify(await route.dispatch())).toContain('local-request-interrupted');
+  const answer = JSON.stringify(await route.dispatch());
+  expect(answer).toContain('local-request-interrupted');
+  expect(answer).toContain(
+    'The connection to the background process was interrupted. The tool may already have run, so if the command changes files, read the current state before trying again.',
+  );
   expect(route.sends()).toBe(1);
 });
 

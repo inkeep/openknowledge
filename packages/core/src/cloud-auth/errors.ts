@@ -41,8 +41,12 @@ export class CloudAuthError extends Error {
   readonly code: CloudAuthErrorCode;
   readonly unreachable: boolean;
 
-  constructor(code: CloudAuthErrorCode, message: string, options: { unreachable?: boolean } = {}) {
-    super(message);
+  constructor(
+    code: CloudAuthErrorCode,
+    message: string,
+    options: ErrorOptions & { unreachable?: boolean } = {},
+  ) {
+    super(message, options);
     this.name = 'CloudAuthError';
     this.code = code;
     this.unreachable = options.unreachable === true;

@@ -392,13 +392,19 @@ test("a Cloud brain list that failed keeps the Cloud's advice, such as how long 
       "The Cloud brain list could not be read. Retry after checking OpenKnowledge Cloud. The answer's code `bad-listing` is not one this version of OpenKnowledge knows.",
     retryable: false,
   });
-  expect(listed({ code: 'api-rate-limited', message: 'Wait 5 seconds.', retryable: true })).toEqual(
-    {
-      code: 'rate-limited',
-      message: 'The Cloud brain list could not be read. Wait 5 seconds.',
+  expect(
+    listed({
+      code: 'api-rate-limited',
+      message: 'Wait 5 seconds.',
       retryable: true,
-    },
-  );
+      data: { retryAfterSeconds: 5 },
+    }),
+  ).toEqual({
+    code: 'rate-limited',
+    message: 'The Cloud brain list could not be read. Wait 5 seconds.',
+    retryable: true,
+    data: { retryAfterSeconds: 5 },
+  });
   expect(listed({ code: 'internal', retryable: false })).toEqual({
     code: 'internal',
     message: 'The Cloud brain list could not be read. Retry after checking OpenKnowledge Cloud.',
@@ -554,7 +560,12 @@ test('a brain that could not be looked up answers its own error, with standing n
   );
   expect(call).not.toHaveBeenCalled();
   expect(result.structuredContent).toEqual({
-    error: { code: 'client-outdated', message, retryable: false },
+    error: {
+      code: 'client-outdated',
+      message,
+      retryable: false,
+      data: { appliedNothing: true },
+    },
   });
   expect(result.content.slice(1)).toEqual([{ type: 'text', text: folderNotice }]);
 });
@@ -583,7 +594,12 @@ test('a bare name that could not be looked up carries its own notice in the erro
     },
   );
   expect(result.structuredContent).toEqual({
-    error: { code: 'client-outdated', message: `${message} ${folderNotice}`, retryable: false },
+    error: {
+      code: 'client-outdated',
+      message: `${message} ${folderNotice}`,
+      retryable: false,
+      data: { appliedNothing: true },
+    },
   });
   expect(result.content.slice(1)).toEqual([]);
 });

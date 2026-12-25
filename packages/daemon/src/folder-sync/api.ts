@@ -220,13 +220,14 @@ function invalidRequest(error: unknown): FolderSyncFailure {
 
 function classifyFolderSyncError(error: unknown, qualification?: 'edit-access'): FolderSyncFailure {
   const failure = classifyPublicApiError(error);
-  if (failure.source === 'transport') return NO_ANSWER;
+  const retryAfterMs = publicApiRefusalRetryAfterMs(error, Date.now()) ?? null;
+  if (failure.source === 'transport')
+    return retryAfterMs === null ? NO_ANSWER : { kind: 'unavailable', cause: null, retryAfterMs };
   if (failure.source === 'response') return { kind: 'malformed' };
   if (failure.source === 'unknown' || (failure.source === 'client' && failure.kind === 'internal'))
     return NO_ANSWER;
   if (failure.source === 'client') return invalidRequest(error);
   const status = failure.status ?? 500;
-  const retryAfterMs = publicApiRefusalRetryAfterMs(error, Date.now()) ?? null;
   if (failure.source === 'gateway') {
     if (status === 404) return { kind: 'route-missing' };
     if (status >= 500 || status === 429) return { kind: 'unavailable', cause: null, retryAfterMs };

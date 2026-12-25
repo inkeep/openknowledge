@@ -80,6 +80,7 @@ import {
   signInNotInChat,
   signInOtherAccount,
   terminalSignInAdvice,
+  UNLOCK_KEYCHAIN,
 } from '../../../brain/sign-in-advice.ts';
 import { catalogAccount, tokenSubject } from '../../../brain/token-subject.ts';
 import type { UploadSleep } from '../../../brain/upload-part-digests.ts';
@@ -247,7 +248,7 @@ function brokerError(failure: CredentialFailure, stage?: 'before-sending'): Tool
     };
   return {
     code: 'cloud-unavailable',
-    message: `The ${CLOUD} account broker is temporarily unavailable. Retry shortly.`,
+    message: `The ${CLOUD} account broker is temporarily unavailable. Retry shortly. ${UNLOCK_KEYCHAIN}`,
     retryable: true,
   };
 }
@@ -986,10 +987,18 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         commitListed(
           answered !== undefined
             ? {
-                settled: catalogUnavailable(
-                  answered.retryable !== false,
-                  answered.code === 'client-outdated' ? answered.code : undefined,
-                ),
+                settled:
+                  answered.code === 'rate-limited'
+                    ? {
+                        reach: 'unavailable',
+                        retryable: answered.retryable !== false,
+                        code: answered.code,
+                        data: answered.data,
+                      }
+                    : catalogUnavailable(
+                        answered.retryable !== false,
+                        answered.code === 'client-outdated' ? answered.code : undefined,
+                      ),
                 notice: `Cloud brains are not listed: ${CLOUD} answered: ${answered.message}`,
               }
             : listed === undefined
@@ -1079,19 +1088,18 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       );
     },
     async call(brain, call, callOptions) {
-      const {
-        cloudOffline,
-        forwardToolCall,
-        toolError,
-        unknownProject: unknownBrain,
-        wasNotSent,
-      } = await loadFederatedTools();
+      const { cloudOffline, forwardToolCall, nothingRan, toolError, unknownProject, wasNotSent } =
+        await loadFederatedTools();
       const qualified = brain.id.slice(CLOUD_ID_PREFIX.length);
       const brainId = brain.projectId;
+      const unknownBrain = () => nothingRan(call.tool, unknownProject(qualified));
       const offline = () =>
-        cloudOffline(
-          qualified,
-          (brainId === undefined ? undefined : options.folderFor?.(brainId)) ?? {},
+        nothingRan(
+          call.tool,
+          cloudOffline(
+            qualified,
+            (brainId === undefined ? undefined : options.folderFor?.(brainId)) ?? {},
+          ),
         );
       const refused = (
         error: unknown,
@@ -1100,10 +1108,13 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       ) => {
         const failure = failed(error, attempt);
         if (failure.kind === 'offline') return offline();
-        return toolResult({ error: brokerError(failure, stage) });
+        return nothingRan(call.tool, toolResult({ error: brokerError(failure, stage) }));
       };
       const signInRequired = () =>
-        toolError('cloud-sign-in-required', localSignIn ?? notSignedInAdvice(), true);
+        nothingRan(
+          call.tool,
+          toolError('cloud-sign-in-required', localSignIn ?? notSignedInAdvice(), true),
+        );
       const read = beginRead();
       const attempt: { key?: string | undefined } = {};
       let signedIn: Credential;
@@ -1112,16 +1123,16 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       } catch (error) {
         return refused(error, attempt, 'before-sending');
       }
-      if (!observeCredential(read, signedIn)) return unknownBrain(qualified);
+      if (!observeCredential(read, signedIn)) return unknownBrain();
       if (!signedIn) {
         if (claim(read)) recordSignOut(attempt.key === undefined ? notSignedIn : needsRenewal);
         return signInRequired();
       }
       if (brainId === undefined || !isSafePathSegment(brainId))
-        return cloud.unreachable?.() ? offline() : unknownBrain(qualified);
+        return cloud.unreachable?.() ? offline() : unknownBrain();
       const identity = signedIn.selectionIdentity;
       if (identity === undefined || selectedUnder.get(brain)?.identity !== identity)
-        return unknownBrain(qualified);
+        return unknownBrain();
       const scope = callOptions?.callerScope;
       const owner = scope && !scope.aborted ? scope : undefined;
       let reports = owner && reportsByCaller.get(owner);
@@ -1156,7 +1167,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         { ...call, arguments: { ...call.arguments, brain: brainId } },
         () => {
           reusable = undefined;
-          return unknownBrain(qualified);
+          return unknownBrain();
         },
         signInRefused,
         { updateAdvice: brainCliUpdateAdvice() },

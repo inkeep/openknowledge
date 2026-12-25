@@ -217,9 +217,13 @@ test('direct skill reimport reports the wait while the brain is moving', async (
   expect(result.body.error).not.toHaveProperty('data.retryAfterSeconds');
 });
 
-test.for([429, 502, 503])(
+test.for([
+  [429, 'rate-limited'],
+  [502, 'api-unreachable'],
+  [503, 'api-unreachable'],
+] as const)(
   'direct skill read reports the wait on a gateway %i',
-  async (status, { signal }) => {
+  async ([status, code], { signal }) => {
     const response = new Response('Service unavailable', {
       status,
       headers: { 'retry-after': '19' },
@@ -234,7 +238,7 @@ test.for([429, 502, 503])(
       exit: 75,
       body: {
         error: {
-          code: 'api-unreachable',
+          code,
           retryable: true,
           message: expect.stringMatching(/\b19 seconds\b/),
         },
@@ -242,6 +246,27 @@ test.for([429, 502, 503])(
     });
   },
 );
+
+test('direct skill read reports the wait of a busy answer that breaks off on the way', async ({
+  signal,
+}) => {
+  const response = new Response(
+    new ReadableStream({ pull: (body) => body.error(new TypeError('terminated')) }),
+    { status: 503, headers: { 'retry-after': '19' } },
+  );
+  const result = await directFailure(
+    'skills',
+    { kind: 'get_upstream', name: 'sample' },
+    response,
+    signal,
+  );
+  expect(result).toMatchObject({
+    exit: 75,
+    body: {
+      error: { code: 'api-unreachable', message: expect.stringContaining('Wait 19 seconds') },
+    },
+  });
+});
 
 test('direct registry search reports the wait until an HTTP date', async ({
   signal,

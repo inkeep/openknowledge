@@ -35,6 +35,8 @@ test.each([
   ['brain-unavailable', true, 75],
   ['brain-unavailable', false, 69],
   ['brain-busy', false, 75],
+  ['rate-limited', true, 75],
+  ['rate-limited', false, 69],
   ['read-failed', true, 75],
   ['reserved-path', false, 65],
   ['invalid-name', false, 65],

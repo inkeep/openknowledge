@@ -128,12 +128,15 @@ async function readJson(
       ...(ISOLATED_PROFILE ? { redirect: 'error' } : {}),
       signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
     });
-  } catch {
+  } catch (cause) {
     if (optional) return null;
+    const { origin } = new URL(url);
     throw new CloudAuthError(
       'cloud-unreachable',
-      `Could not reach ${new URL(url).origin}. Check your internet connection and try again.`,
-      { unreachable: true },
+      cause instanceof Error && cause.name === 'TimeoutError'
+        ? `${origin} did not answer in time. Try again.`
+        : `Could not reach ${origin}. Check your internet connection and try again.`,
+      { unreachable: true, cause },
     );
   }
   if (!response.ok) return null;

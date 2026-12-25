@@ -318,10 +318,15 @@ test('the advertised exec output schema accepts forwarded errors with and withou
 
   const unselected = await exec(write, { stdin: replacement }, undefined, 'team/missing');
   expect(unselected.body).not.toHaveProperty('exitCode');
-  expect(unselected.body.error).toMatchObject({ code: 'unknown-brain' });
-  expect(unselected.body.error).not.toHaveProperty('data');
-  const refusal = validate(unselected.body);
-  expect(refusal.valid, refusal.errorMessage).toBe(true);
+  expect(unselected.body.error).toMatchObject({
+    code: 'unknown-brain',
+    data: { appliedNothing: true },
+  });
+  const { data: _data, ...withoutDisposition } = unselected.body.error;
+  for (const error of [unselected.body.error, withoutDisposition]) {
+    const refusal = validate({ ...unselected.body, error });
+    expect(refusal.valid, refusal.errorMessage).toBe(true);
+  }
   expect(
     validate({
       ...unselected.body,

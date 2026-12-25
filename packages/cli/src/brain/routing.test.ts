@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { serveCloudTokens } from '@inkeep/openknowledge-core/server';
 import { resolveFederated } from '@inkeep/openknowledge-server/brain-forwarding';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { createBrainRouting, hasBrainPin } from './routing.ts';
+import { createBrainDispatcher, createBrainRouting, hasBrainPin } from './routing.ts';
+import { DEVICE_ADVICE } from './running-product.ts';
 import { switchedServerFolders } from './synced-folder-registry.test-helper.ts';
 
 test('the direct CLI ignores a folder bound to the same brain ID on a dormant server', async () => {
@@ -27,4 +28,28 @@ test('the direct CLI ignores a folder bound to the same brain ID on a dormant se
     error: { code: 'brain-required' },
   });
   expect(readFileSync(registry)).toEqual(before);
+});
+
+test('exec on a Cloud brain says that nothing ran where the installation works with local brains only', async () => {
+  const { home } = switchedServerFolders();
+  const dispatch = createBrainDispatcher({
+    home,
+    startupCwd: home,
+    env: { OPENKNOWLEDGE_CHANNEL: 'oss' },
+    brain: 'team/one',
+  });
+  const result = await dispatch({
+    tool: 'exec',
+    arguments: { command: 'ls' },
+    client: undefined,
+    signal: new AbortController().signal,
+  });
+  expect(result.structuredContent).toEqual({
+    error: {
+      code: 'cloud-unavailable',
+      message: DEVICE_ADVICE,
+      retryable: false,
+      data: { appliedNothing: true },
+    },
+  });
 });

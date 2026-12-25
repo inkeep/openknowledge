@@ -372,9 +372,9 @@ export function createNamespaceListingSource(
         )
           return { kind: 'stale' };
         if (answeredMissing(failure) && request.path !== '') return missing();
-        if (answeredNothing(failure)) return { kind: 'network-error', cause: error };
         const wait = refusedForNow(error);
         if (wait !== null) return wait;
+        if (answeredNothing(failure)) return { kind: 'network-error', cause: error };
         return {
           kind: 'http-error',
           title:

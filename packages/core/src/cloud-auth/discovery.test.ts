@@ -502,6 +502,27 @@ describe('discoverIssuer issuer identity', () => {
 });
 
 describe('telling an unreachable network apart from a bad answer', () => {
+  it('blames the connection only when the connection failed, and keeps what went wrong', async () => {
+    const failing = (cause: Error) =>
+      fetchIssuerMetadata(LEGACY_ISSUER, { fetchImpl: () => Promise.reject(cause) }).catch(
+        (error: unknown) => error,
+      );
+    const slow = new DOMException('The operation timed out.', 'TimeoutError');
+    const timedOut = await failing(slow);
+    expect(timedOut).toMatchObject({
+      code: 'cloud-unreachable',
+      message: `${new URL(LEGACY_ISSUER).origin} did not answer in time. Try again.`,
+      cause: slow,
+    });
+    expect(isCloudUnreachableError(timedOut)).toBe(true);
+    const refused = new TypeError('fetch failed');
+    expect(await failing(refused)).toMatchObject({
+      code: 'cloud-unreachable',
+      message: expect.stringContaining('Check your internet connection'),
+      cause: refused,
+    });
+  });
+
   it('marks discovery that could not reach the issuer as unreachable', async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError('fetch failed');

@@ -146,9 +146,10 @@ export function runMcpRelay(options: RelayOptions): void {
   };
   const lostAnswer = ({ id, method, params }: McpMessage, reason: string) => {
     const readOnly = readOnlyTools.has(params?.name);
+    const exec = params?.name === 'exec';
     const message = readOnly
       ? `The connection to OpenKnowledge ended before the answer arrived (${reason}). Try again shortly.`
-      : `The connection to OpenKnowledge ended before the answer arrived (${reason}). The tool may already have run, so read the current state before trying again.`;
+      : `The connection to OpenKnowledge ended before the answer arrived (${reason}). The tool may already have run, so ${exec ? 'if the command changes files, ' : ''}read the current state before trying again.`;
     if (method !== 'tools/call')
       return reply({ id, error: { code: -32000, message: `${reason}. Try again.` } });
     const failure = {
@@ -156,7 +157,7 @@ export function runMcpRelay(options: RelayOptions): void {
         code: 'brain-unavailable',
         message,
         retryable: readOnly,
-        ...(params?.name === 'exec' ? { data: { appliedNothing: false } } : {}),
+        ...(exec ? { data: { appliedNothing: false } } : {}),
       },
     };
     return reply({

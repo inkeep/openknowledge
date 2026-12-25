@@ -183,7 +183,9 @@ test('gateway tool calls name their brain and a refused write changes neither fo
   statuses.length = 0;
   redirect = true;
   const refused = await exec('echo refused > refused.md');
-  expect(errorCode(refused), JSON.stringify(refused)).toBe('host-mismatch');
+  expect(refused.structuredContent).toMatchObject({
+    error: { code: 'host-mismatch', data: { appliedNothing: true } },
+  });
   expect(JSON.stringify(refused)).toContain(
     'The OpenKnowledge server running for `this-device/handbook` serves a different brain, so nothing ran. Stop it and retry.',
   );
@@ -282,7 +284,7 @@ test('a lost answer after gateway mismatch recovery never claims nothing ran or 
   const { exec } = await connect({ startupCwd: folder, brainsRoot, local });
   const result = await exec('echo gateway-once >> lost.md');
   expect(errorCode(result), JSON.stringify(result)).toBe('local-request-interrupted');
-  expect(JSON.stringify(result)).toContain('the command may have run');
+  expect(JSON.stringify(result)).toContain('The tool may already have run');
   expect(JSON.stringify(result)).not.toContain('nothing ran');
   const id = alpha.localBrain.project.projectId;
   expect(headers).toEqual([id, id]);
@@ -462,7 +464,7 @@ test('a lost gateway answer after a write ran is reported as possibly run and ne
   const { exec } = await connect({ startupCwd: folder, brainsRoot, local });
   const result = await exec('echo gateway-once >> lost.md');
   expect(errorCode(result), JSON.stringify(result)).toBe('local-request-interrupted');
-  expect(JSON.stringify(result)).toContain('the command may have run');
+  expect(JSON.stringify(result)).toContain('The tool may already have run');
   expect(JSON.stringify(result)).not.toContain('nothing ran');
   expect(toolCalls).toBe(1);
   expect(events(logs, 'request-interrupted')).toEqual([

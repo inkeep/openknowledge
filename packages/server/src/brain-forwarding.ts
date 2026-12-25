@@ -14,11 +14,13 @@ export {
 } from './mcp/brain/federated/dispatch.ts';
 export { FederatedBrainError } from './mcp/brain/federated/errors.ts';
 export {
+  brainFailure,
   type CloudOfflineContext,
   cloudOffline,
   forwardToolCall,
   HOST_ENDING_CODE,
   isCloudUnreachable,
+  nothingRan,
   serializeToolCall,
   toolError,
   unknownProject,
@@ -30,6 +32,7 @@ export {
   relayedApiErrorCode,
   relayedApiMessage,
   relayedApiRetryable,
+  relayedApiWait,
 } from './mcp/brain/federated/relay.ts';
 export { resolveFederated } from './mcp/brain/federated/resolve.ts';
 export type {

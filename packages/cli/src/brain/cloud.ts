@@ -30,6 +30,7 @@ import type { AppCloudToken } from '@inkeep/openknowledge-core/server';
 import type { BrainHrefBase } from '@inkeep/openknowledge-core/utils/asset-href';
 import { isCloudMcpWithheldCall } from '@inkeep/openknowledge-server/brain-cloud-api-tools';
 import {
+  brainFailure,
   type CallToolResult,
   cloudBrain,
   cloudOffline,
@@ -38,6 +39,7 @@ import {
   type ForwardedToolCall,
   forwardToolCall,
   isCloudUnreachable,
+  nothingRan,
   parseCloudBrains,
   requestCloudBrainList,
   toolError,
@@ -81,6 +83,7 @@ import {
   signInNotInChat,
   signInOpened,
   signInOtherAccount,
+  UNLOCK_KEYCHAIN,
 } from './sign-in-advice.ts';
 import { catalogAccount, tokenSubject } from './token-subject.ts';
 
@@ -173,7 +176,7 @@ function appTokenFailure(
     case 'unavailable':
     case 'invalid-response':
       return {
-        message: `${app} did not provide sign-in (${kind}), so nothing ran. Retry shortly; if it keeps failing, \`${brainCliProduct().cliCommandName} ps\` shows whether its background process is running.`,
+        message: `${app} did not provide sign-in (${kind}), so nothing ran. Retry shortly; if it keeps failing, \`${brainCliProduct().cliCommandName} ps\` shows whether its background process is running.${kind === 'unavailable' ? ` ${UNLOCK_KEYCHAIN}` : ''}`,
         retryable: true,
       };
   }
@@ -673,13 +676,17 @@ export function createAppCloudBrains(options: {
           : result;
       } catch (error) {
         if (call.signal.aborted) throw error;
-        if (error instanceof FederatedBrainError) return toolResult({ error: error.detail });
-        const unsent = unsentAnswer(brain, error);
-        if (unsent !== undefined) return unsent;
-        return toolError(
+        const unsent =
+          error instanceof FederatedBrainError
+            ? toolResult({ error: error.detail })
+            : unsentAnswer(brain, error);
+        if (unsent !== undefined) return nothingRan(call.tool, unsent);
+        return brainFailure(
+          { tool: call.tool, readOnly: call.readOnly === true },
           'cloud-request-interrupted',
-          'The Cloud connection was interrupted and the command may have run. Inspect the brain result or history before retrying.',
+          'The Cloud connection was interrupted.',
           false,
+          true,
         );
       }
     },

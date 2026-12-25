@@ -16,7 +16,7 @@ Call `brains` with no arguments. Copy the ID or qualified name from the result i
 
 - `acme/handbook` selects a cloud brain in the `acme` workspace.
 - `this-device/handbook` selects a local brain on this computer.
-- A short name works when it's unique and cloud brains can be checked (or when it's the pinned local brain's current name, while offline or after a sign-in expires). While offline or signed out with an expired sign-in, use `this-device/<name>` for a local brain, or reconnect and sign in again for a cloud brain. An exact cloud ID takes priority over a short name.
+- A short name works when it's unique and cloud brains can be checked. The pinned local brain's current name works even when they can't, for example while offline or after a sign-in expires. Then use `this-device/<name>` for any other local brain, or reconnect and sign in again for a cloud brain. An exact cloud ID takes priority over a short name.
 - A cloud brain's short name is also refused, in `brain` and in `--brain`, while a local brain that can't be checked may have the same name. Use the qualified name, such as `acme/handbook`.
 - Over `openknowledge mcp`, a call without `brain` uses the default brain: the one `--brain` or `--brain-id` names, or else the brain of the folder the command starts in. A folder synced with a cloud brain sets no default while local brains can't be listed. With no default, the call returns `brain-required`.
 - A short or qualified name can move to another brain. When a task reads a brain and then changes it, such as a `search` followed by an `exec` edit, send the brain's ID on every call.
@@ -46,7 +46,7 @@ For tools with several operations, put the operation name in `op.kind`. For pagi
 | `openknowledge mcp` over stdio | Local and cloud brains. The command starts the local server or background process when needed. |
 | `openknowledge mcp --port <port>` | One local folder brain on that port. |
 
-When the desktop app has a saved sign-in, `openknowledge mcp` uses that account for cloud calls, even if the CLI has a different sign-in. For `cloud-unavailable`, open the app and try again. For `cloud-cli-auth-unavailable`, follow the message to restore the CLI sign-in.
+When the desktop app has a saved sign-in, `openknowledge mcp` uses that account for cloud calls, even if the CLI has a different sign-in. For `cloud-unavailable`, open the app, unlock this computer's keychain if it's locked, and try again. For `cloud-cli-auth-unavailable`, follow the message to restore the CLI sign-in.
 
 Use OpenKnowledge to read a synced folder. The copy on disk can lag behind. Local MCP startup instructions can list synced folders, but some clients hide those instructions.
 
@@ -170,7 +170,7 @@ If the file that `sed -i`, `sort -o` or a `sed` `w` or `W` command writes is a s
 **After a write**, check `wrote` for changes and `unchanged` for attempts that had no effect. A shell error can leave earlier writes in place. A refused write cancels the whole command, even if the shell exits successfully.
 
 - If you get `duplicateOf`, check `changedSince`. Set `rerun: true` only to repeat the command deliberately.
-- If there's no receipt, only `error.data.appliedNothing: true` proves nothing changed. Otherwise read the target before retrying.
+- If there's no receipt, only `error.data.appliedNothing: true` proves nothing changed. Otherwise, if the command changes files, read the target before retrying.
 - Check `warnings` and `advisories` for problems that didn't stop the write.
 
 For binary files, use [`read_asset`](#read-an-asset). The shell skips binary content and reports `file_binary_not_read`. A recursive search can still print matches and exit with an error.
@@ -655,7 +655,7 @@ The table covers connection failures. Read operations include listing and gettin
 | Code | Retry a read | Retry a change | What to do |
 | --- | --- | --- | --- |
 | `api-unavailable` | `true` | `true` | The API returned `503` or the call couldn't start. Wait, then check `error.data.applied` before repeating a change. |
-| `rate-limited` | `true` | `true` | Wait the time in the message. |
+| `rate-limited` | `true` | `false` | Wait the time in the message. A change that OpenKnowledge turned away before it ran says `retryable: true`. |
 | `api-unreachable` | `true` | `false` | Check the connection and any proxy. |
 | `api-timeout` | `true` | `false` | No answer arrived in time. Check the result of a change. |
 | `api-canceled` | `true` | `false` | The call stopped before completion. |
@@ -668,7 +668,7 @@ The table covers connection failures. Read operations include listing and gettin
 | `connection-unauthorized` | `false` | `false` | Reconnect. Nothing ran. |
 | `internal` with `error.status` | `true` | `false` | The API returned `500` or `501`. Include `error.reference` when reporting the failure. |
 
-On a change, a `false` in this table can mean the change was already applied, except `api-not-sent` and `connection-unauthorized`. So after `api-unreachable`, `api-timeout`, `api-canceled`, `api-unreadable`, `output-too-large`, `api-blocked`, `api-overloaded`, `internal` or the last row, the message says to read the current state first.
+On a change, a `false` in this table can mean the change was already applied, except `api-not-sent` and `connection-unauthorized`. So after `rate-limited`, `api-unreachable`, `api-timeout`, `api-canceled`, `api-unreadable`, `output-too-large`, `api-blocked`, `api-overloaded`, `internal` or the last row, the message says to read the current state first.
 
 If a forwarded tool call returns an HTML 403 page, OpenKnowledge reports `api-blocked` without quoting the page. Tell the user rather than retrying. Include the Cloudflare Ray ID (`error.data.cfRay`) when reporting the block to support if present.
 

@@ -163,6 +163,31 @@ describe('a folder sync answer that asks for a wait', () => {
     },
   );
 
+  test.for([
+    ['7', { kind: 'unavailable', cause: null, retryAfterMs: 7_000 }],
+    [undefined, { kind: 'unreachable', answered: false }],
+  ] as const)(
+    'a 503 whose connection drops on the way, with Retry-After %s, is asked again after that wait',
+    async ([retryAfter, expected]) => {
+      const api = createFolderSyncApi(
+        URL_OF_BRAIN,
+        createAuthenticatedTransport(
+          URL_OF_BRAIN,
+          async () => ({ authorization: 'Bearer test' }),
+          async () =>
+            new Response(
+              new ReadableStream({ pull: (body) => body.error(new TypeError('terminated')) }),
+              {
+                status: 503,
+                headers: retryAfter === undefined ? {} : { 'Retry-After': retryAfter },
+              },
+            ),
+        ),
+      );
+      expect(await api.capabilities().catch(failureOf)).toEqual(expected);
+    },
+  );
+
   test.for([502, 503] as const)(
     'a gateway %i with a plain text body keeps its Retry-After',
     async (status) => {

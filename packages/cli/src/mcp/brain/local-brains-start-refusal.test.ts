@@ -73,11 +73,13 @@ async function callWithStart(fixture: 'linked-lock' | { serverScript: string }) 
     signal: new AbortController().signal,
   });
   const [content] = result.content;
+  const { error } = JSON.parse(content?.type === 'text' ? content.text : '{}');
+  expect(result.structuredContent).toEqual({ error });
   return {
     folderStarts: starts.length,
     serverStarts,
     lockPath,
-    error: JSON.parse(content?.type === 'text' ? content.text : '{}').error,
+    error,
   };
 }
 

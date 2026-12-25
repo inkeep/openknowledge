@@ -29,10 +29,12 @@ import {
   forwardedToolFailure,
   mapAnswerTextHead,
   mayHaveRunFailure,
+  mayHaveRunSubject,
   NOTHING_RAN_CODES,
   SERVER_OUTDATED_ADVICE,
   statesMayHaveRun,
   toolResult,
+  waitThenRetry,
 } from '../shared/tool-result.ts';
 import { federatedFailureOf } from './failure.ts';
 import { agentIdentityHeaders } from './identity-headers.ts';
@@ -109,36 +111,38 @@ function unansweredResult(answer: BrainAnswer): string {
     : 'The brain answered with something other than a result.';
 }
 
-function rateLimitDetails(response: Response, code: ErrorName) {
+function rateLimitSeconds(response: Response, code: ErrorName): number | undefined {
   if (response.status !== 429 || code !== 'rate-limited') return undefined;
   const waitMs = retryAfterMs(response.headers.get('retry-after'), Date.now());
   if (waitMs === undefined) return undefined;
   const retryAfterSeconds = Math.ceil(waitMs / 1000);
-  return Number.isSafeInteger(retryAfterSeconds) ? { data: { retryAfterSeconds } } : undefined;
+  return Number.isSafeInteger(retryAfterSeconds) ? retryAfterSeconds : undefined;
 }
 
 function brainFailureAdvice(
-  readOnly: boolean,
+  { tool, readOnly }: Pick<ForwardedToolCall, 'tool' | 'readOnly'>,
   message: string,
   appliedNothing: boolean,
   retryable: boolean,
+  wait?: string,
 ) {
-  if (appliedNothing) return { message, retryable };
+  const withNext = (next: string | undefined) =>
+    retryable && next !== undefined ? `${asSentence(message)} ${next}` : message;
+  if (appliedNothing) return { message: withNext(wait), retryable };
   if (statesMayHaveRun(message)) return { message, retryable: false };
-  if (readOnly)
-    return { message: retryable ? `${asSentence(message)} ${TRY_AGAIN}` : message, retryable };
-  return mayHaveRunFailure('tool', message);
+  if (readOnly) return { message: withNext(wait ?? TRY_AGAIN), retryable };
+  return mayHaveRunFailure(mayHaveRunSubject(tool), message, wait);
 }
 
 export function brainFailure(
-  call: Pick<ForwardedToolCall, 'readOnly'>,
+  call: Pick<ForwardedToolCall, 'tool' | 'readOnly'>,
   code: ErrorName,
   message: string,
   appliedNothing: boolean,
   retryable: boolean,
 ): CallToolResult {
   return toolResult({
-    error: { code, ...brainFailureAdvice(call.readOnly, message, appliedNothing, retryable) },
+    error: { code, ...brainFailureAdvice(call, message, appliedNothing, retryable) },
   });
 }
 
@@ -156,6 +160,29 @@ export function cancelledBeforeSending(tool: string): CallToolResult {
     },
     true,
   );
+}
+
+export function nothingRan(tool: string, result: CallToolResult): CallToolResult {
+  if (tool !== 'exec') return result;
+  const proven = (body: unknown) =>
+    isRecord(body) && isRecord(body.error)
+      ? {
+          ...body,
+          error: {
+            ...body.error,
+            data: { ...(isRecord(body.error.data) && body.error.data), appliedNothing: true },
+          },
+        }
+      : body;
+  return {
+    ...result,
+    content: result.content.map((block) =>
+      block.type === 'text' ? { ...block, text: mapAnswerTextHead(block.text, proven) } : block,
+    ),
+    ...(result.structuredContent !== undefined && {
+      structuredContent: proven(result.structuredContent),
+    }),
+  };
 }
 
 export const HOST_ENDING_CODE = 'host-ending' satisfies ErrorName;
@@ -335,16 +362,19 @@ export async function forwardToolCall(
     body: serializeToolCall(call),
   });
   const response = await send(request);
-  if (response.status === 404) return unreachable();
-  if (response.status === 401) return refused();
+  if (response.status === 404) return nothingRan(call.tool, unreachable());
+  if (response.status === 401) return nothingRan(call.tool, refused());
   const answer = await answerOf(response, request);
   const payload = payloadOf(answer.text);
   if (response.status === BRAIN_MISMATCH_STATUS && payload?.type === BRAIN_MISMATCH_PROBLEM_TYPE)
     return options.onHostMismatch
       ? options.onHostMismatch()
-      : toolError(
-          'host-mismatch',
-          'The running OpenKnowledge server serves a different brain, so nothing ran. Reconnect to the brain, then retry.',
+      : nothingRan(
+          call.tool,
+          toolError(
+            'host-mismatch',
+            'The running OpenKnowledge server serves a different brain, so nothing ran. Reconnect to the brain, then retry.',
+          ),
         );
   const data = payload?.error?.data;
   if (!response.ok && data?.code === HOST_ENDING_CODE && data.appliedNothing === true)
@@ -356,9 +386,12 @@ export async function forwardToolCall(
   const hasBrainAnswer = payload?.result !== undefined || payload?.error !== undefined;
   if (response.ok || (!transportRefusal && hasBrainAnswer)) options.onHostAnswer?.();
   if (options.brainServer && currentErrorCode(data?.code ?? '') === 'unknown-tool')
-    return toolError(
-      'server-outdated',
-      `The OpenKnowledge server running this brain has no \`${call.tool}\` tool, so nothing ran. ${SERVER_OUTDATED_ADVICE}`,
+    return nothingRan(
+      call.tool,
+      toolError(
+        'server-outdated',
+        `The OpenKnowledge server running this brain has no \`${call.tool}\` tool, so nothing ran. ${SERVER_OUTDATED_ADVICE}`,
+      ),
     );
   const message = clientOutdatedMessage(data, url, options.updateAdvice) ?? payload?.error?.message;
   const classified =
@@ -374,18 +407,22 @@ export async function forwardToolCall(
     code: ErrorName,
     message: string,
     retryable: boolean,
-    details: Pick<ToolError, 'data'> | undefined = rateLimitDetails(response, code),
-  ) =>
-    forwardedToolFailure(
+    details?: Pick<ToolError, 'data'>,
+  ) => {
+    const retryAfterSeconds = rateLimitSeconds(response, code);
+    const wait = retryAfterSeconds ? waitThenRetry(retryAfterSeconds) : undefined;
+    return forwardedToolFailure(
       call.tool,
       {
         code,
-        ...brainFailureAdvice(call.readOnly, message, appliedNothing, retryable),
-        ...details,
+        ...brainFailureAdvice(call, message, appliedNothing, retryable, wait),
+        ...(retryAfterSeconds === undefined ? details : { data: { retryAfterSeconds } }),
       },
       appliedNothing,
     );
+  };
   if (!response.ok) {
+    const throttled = response.status === 429;
     if (
       response.status === 403 &&
       payload === null &&
@@ -408,14 +445,14 @@ export async function forwardToolCall(
       : answer.text.replace(/\s+/g, ' ').trim().slice(0, 200);
     return failure(
       currentErrorName(
-        data?.code ?? 'brain-unavailable',
+        data?.code ?? (throttled ? 'rate-limited' : 'brain-unavailable'),
         response.status < 500 ? 'brain-error' : 'brain-unavailable',
       ),
       withUnlistedCodeNote(
         reported ?? `The request returned HTTP ${response.status}${quoted ? `: ${quoted}` : ''}.`,
         data?.code,
       ),
-      data?.retryable ?? response.status >= 500,
+      data?.retryable ?? (throttled || response.status >= 500),
     );
   }
   if (payload?.result) {

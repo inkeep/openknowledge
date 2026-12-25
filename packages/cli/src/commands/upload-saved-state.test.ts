@@ -173,14 +173,19 @@ async function upload(
   flags: readonly string[] = [],
   signal?: AbortSignal,
 ) {
+  const listed = listingCloudBrains(answeringBrainServer(fetchWith), [
+    { id: BRAIN_ID, scope: 'acme', name: 'wine' },
+  ]);
+  return uploadOver(listed, [path, '--brain', BRAIN_ID, ...flags], signal);
+}
+
+async function uploadOver(fetchAll: typeof fetch, args: readonly string[], signal?: AbortSignal) {
   for (const marker of AGENT_MARKERS) vi.stubEnv(marker, undefined);
   const out: string[] = [];
   const err: string[] = [];
-  const exit = await runCloudUpload([path, '--brain', BRAIN_ID, ...flags], {
+  const exit = await runCloudUpload([...args], {
     home: scratch,
-    fetch: listingCloudBrains(answeringBrainServer(fetchWith), [
-      { id: BRAIN_ID, scope: 'acme', name: 'wine' },
-    ]),
+    fetch: fetchAll,
     io: { out: (text) => out.push(text), err: (text) => err.push(text) },
     sleep: async () => undefined,
     ...(signal === undefined ? {} : { signal }),
@@ -601,6 +606,52 @@ test('a permission refusal of a page import says plainly that nothing was upload
       "error: You don't have permission to do this in OpenKnowledge Cloud, so nothing was uploaded. Ask someone who manages the workspace or brain for access.",
     ],
   });
+});
+
+const throttled = () => new Response('', { status: 429, headers: { 'retry-after': '13' } });
+const brokenOff = () =>
+  new Response(new ReadableStream({ pull: (body) => body.error(new TypeError('terminated')) }), {
+    status: 503,
+    headers: { 'retry-after': '13' },
+  });
+
+test.each([
+  {
+    on: 'a rate limited brain read',
+    selector: BRAIN_ID,
+    answer: throttled,
+    code: 'rate-limited',
+    data: { retryAfterSeconds: 13 },
+  },
+  {
+    on: 'a rate limited brain list',
+    selector: 'acme/wine',
+    answer: throttled,
+    code: 'rate-limited',
+    data: { retryAfterSeconds: 13 },
+  },
+  {
+    on: 'a busy brain read that breaks off',
+    selector: BRAIN_ID,
+    answer: brokenOff,
+    code: 'api-unreachable',
+    data: undefined,
+  },
+])('$on exits 75 as $code and says how long to wait', async ({ selector, answer, code, data }) => {
+  const fetchWith = (async () => answer()) as typeof fetch;
+
+  const run = await uploadOver(fetchWith, [file, '--brain', selector, '--json']);
+
+  expect(run.exit).toBe(75);
+  const errors = run.out.map((line) => JSON.parse(line).error);
+  expect(errors).toEqual([
+    expect.objectContaining({
+      code,
+      retryable: true,
+      message: expect.stringContaining('Wait 13 seconds, then try again.'),
+    }),
+  ]);
+  expect(errors[0].data).toEqual(data);
 });
 
 test.each([

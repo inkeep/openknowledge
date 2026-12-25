@@ -55,6 +55,7 @@ export function parseCloudBrains(
       ),
       retryable: 'retryable' in error && error.retryable === true,
       ...('status' in error && typeof error.status === 'number' ? { status: error.status } : {}),
+      ...('data' in error && isPublicApiAnswerObject(error.data) ? { data: error.data } : {}),
     });
   }
   if (!Array.isArray(content?.brains))

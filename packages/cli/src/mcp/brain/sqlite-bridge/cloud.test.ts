@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
-import { CloudAuthError } from '@inkeep/openknowledge-core/cloud-auth';
+import { accountTokenOrThrow, CloudAuthError } from '@inkeep/openknowledge-core/cloud-auth';
 import { asChat } from '@inkeep/openknowledge-core/cloud-token-client';
 import { serveCloudTokens, writeFederatedMcpPointer } from '@inkeep/openknowledge-core/server';
+import { dispatchFederatedTool } from '@inkeep/openknowledge-server/brain-forwarding';
 import {
   type FederatedBrain,
   type FederatedServeOptions,
@@ -614,6 +615,32 @@ test('a saved Cloud ID blocks a matching local alias while the app is closed', a
   appRunning = true;
   expect(await pinned.current?.()).toMatchObject({ projectId: brainId });
   expect(door.lists.count).toBe(1);
+});
+
+test('a pinned local brain opens by its short name while the saved Cloud sign-in cannot be read', async () => {
+  const home = await pointedHome('ok-cloud-unreadable-pinned-');
+  const stateRoot = join(home, DESKTOP_PRODUCTS.stable.userHomeDirName);
+  const notes = await createLocalFolderBrain('notes', { stateRoot });
+  const brains = createSqliteBrains({
+    startupCwd: home,
+    brainsRoot: join(stateRoot, 'brains'),
+    pinnedId: notes.projectId,
+    cloud: createCloudBrains({
+      home,
+      product: DESKTOP_PRODUCTS.stable,
+      readToken: async () => accountTokenOrThrow({ kind: 'unavailable' })?.accessToken,
+    }),
+  });
+  cleanups.push(() => brains.close());
+
+  expect(await brains.resolve?.('notes')).toMatchObject({
+    ok: true,
+    project: { scope: 'this-device', name: 'notes' },
+  });
+  expect(await brains.resolve?.('cheese')).toMatchObject({
+    ok: false,
+    error: { code: 'cloud-unavailable', message: expect.stringContaining('keychain') },
+  });
 });
 
 test('confirmed sign-out supersedes an already pending brain list', async () => {
@@ -1574,6 +1601,11 @@ test.each([
     'Cloud brains are not listed: OpenKnowledge Cloud answered: The request returned HTTP 502: <html>Bad gateway</html>. Try again shortly.',
   ],
   [
+    'a rate limit in front of Cloud',
+    () => new Response('', { status: 429, headers: { 'retry-after': '30' } }),
+    'Cloud brains are not listed: OpenKnowledge Cloud answered: The request returned HTTP 429. Wait 30 seconds, then try again.',
+  ],
+  [
     'a 5xx JSON-RPC error that does not say nothing ran',
     () =>
       Response.json(
@@ -1602,6 +1634,7 @@ test.each([
       fetch: async () => answer(),
     });
     expect(await cloud.list()).toEqual([]);
+    expect(cloud.settled()).toMatchObject({ reach: 'unavailable', retryable: true });
     expect(cloud.notice()).toBe(notice);
     expect(cloud.notice()).not.toContain('may already have run');
     expect(cloud.notice()).not.toContain('read the current state');
@@ -1617,6 +1650,42 @@ async function refusedPort(): Promise<number> {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   return address.port;
 }
+
+const throttled = () => new Response('', { status: 429, headers: { 'retry-after': '30' } });
+
+test.each([
+  ['acme/wine', 'on the list', brainNotFound, throttled],
+  ['wine', 'on the list', brainNotFound, throttled],
+  ['wine', 'on the lookup by ID', throttled, brainNotFound],
+])(
+  'a rate limit in front of Cloud keeps its name and its wait for %s %s, and exec learns that nothing ran',
+  async (selector, _where, exactRead, listRead) => {
+    const home = await pointedHome('ok-cloud-lookup-throttled-');
+    const brains = createSqliteBrains({
+      startupCwd: home,
+      brainsRoot: join(home, 'projects'),
+      cloud: createCloudBrains({
+        home,
+        fetch: async (input, init) =>
+          new Request(input, init).method === 'GET' ? exactRead() : listRead(),
+        readToken: async () => cloudTestToken('user'),
+      }),
+    });
+    cleanups.push(() => brains.close());
+    const result = await dispatchFederatedTool(brains, {
+      ...exec(),
+      arguments: { command: 'ls', brain: selector },
+    });
+    expect(result.structuredContent).toEqual({
+      error: {
+        code: 'rate-limited',
+        message: expect.stringContaining('Wait 30 seconds, then try again.'),
+        retryable: true,
+        data: { appliedNothing: true, retryAfterSeconds: 30 },
+      },
+    });
+  },
+);
 
 test.each([['acme/wine'], ['wine']])(
   'a Cloud that answers the brain list with a failure reports that for %s, not an unknown brain',
@@ -1805,7 +1874,7 @@ test('an unreachable Cloud answers cloud-offline with the synced folder while lo
   })) as { isError?: boolean; structuredContent?: unknown };
   expect(offline.isError).toBe(true);
   expect(offline.structuredContent).toMatchObject({
-    error: { code: 'cloud-offline', retryable: true },
+    error: { code: 'cloud-offline', retryable: true, data: { appliedNothing: true } },
     data: {
       project: 'acme/wine',
       syncedFolder: '/Users/me/Wine',
@@ -1888,13 +1957,32 @@ test('an unreachable Cloud during host sign-in answers cloud-offline and logs it
   expect(cloud.notice()).toContain('(cloud-offline)');
   expect(cloud.snapshot?.().reach).toBe('offline');
   expect((await cloud.call(wine, exec())).structuredContent).toMatchObject({
-    error: { code: 'cloud-offline', retryable: true },
+    error: { code: 'cloud-offline', retryable: true, data: { appliedNothing: true } },
   });
   expect(openSignIn).not.toHaveBeenCalled();
   expect(logged).toEqual([
     'cloud credential unavailable (cloud-unreachable)',
     'cloud credential unavailable (cloud-unreachable)',
   ]);
+});
+
+test('a saved sign-in that cannot be read names the keychain instead of blaming the connection', async () => {
+  const cloud = createCloudBrains({
+    home: await pointedHome('ok-cloud-auth-unreadable-'),
+    readToken: async () => accountTokenOrThrow({ kind: 'unavailable' })?.accessToken,
+  });
+  expect((await cloud.call(wine, exec())).structuredContent).toEqual({
+    error: {
+      code: 'cloud-unavailable',
+      message:
+        "The OpenKnowledge Cloud account broker is temporarily unavailable. Retry shortly. If this computer's keychain is locked, unlock it first. An agent should ask the user to do this instead of running it.",
+      retryable: true,
+      data: { appliedNothing: true },
+    },
+  });
+  expect(await cloud.list()).toEqual([]);
+  expect(cloud.notice()).not.toContain('cannot be reached');
+  expect(cloud.settled()).toMatchObject({ reach: 'unavailable', retryable: true });
 });
 
 test('an app below the Cloud floor gets update advice that retrying will not fix', async () => {
@@ -1978,7 +2066,7 @@ test('with a desktop pointer the app answers as signed out, the CLI sign-in is n
   expect(await cloud.list()).toEqual([]);
   expect(cloud.snapshot?.()).toMatchObject({ reach: 'signed-out', brains: [] });
   expect((await cloud.call(wine, exec())).structuredContent).toMatchObject({
-    error: { code: 'cloud-sign-in-required' },
+    error: { code: 'cloud-sign-in-required', data: { appliedNothing: true } },
   });
   expect(cliSignIn).not.toHaveBeenCalled();
   expect(door.authorizations).toEqual([]);
@@ -2034,7 +2122,7 @@ test('without any usable sign-in, the host still asks the app to sign in', async
   expect(await cloud.list()).toEqual([]);
   expect(openSignIn).toHaveBeenCalledTimes(1);
   expect((await cloud.call(wine, exec())).structuredContent).toMatchObject({
-    error: { code: 'cloud-sign-in-required' },
+    error: { code: 'cloud-sign-in-required', data: { appliedNothing: true } },
   });
 });
 
@@ -2237,6 +2325,7 @@ test.each(offlineErrors)(
       expect(result.structuredContent?.error).toMatchObject({
         code: 'cloud-offline',
         retryable: true,
+        data: { appliedNothing: true },
       });
       const message = String(result.structuredContent?.error?.message);
       expect(message).toMatch(/^OpenKnowledge Cloud (cannot|could not) be reached/);
@@ -2334,8 +2423,11 @@ test.each(offlineErrors)(
         brain: 'acme/wine',
         op: { kind: 'import', source: 'acme/normal' },
       },
-    })) as { structuredContent?: unknown };
-    expect(imported.structuredContent).toEqual(forwarded.structuredContent);
+    })) as { structuredContent?: { error?: Record<string, unknown> } };
+    expect(forwarded.structuredContent).toEqual({
+      ...imported.structuredContent,
+      error: { ...imported.structuredContent?.error, data: { appliedNothing: true } },
+    });
     expect(door.apiCalls).toEqual([]);
   },
   60_000,
@@ -2981,7 +3073,9 @@ const READERS = [
     async (cloud: ReturnType<typeof createCloudBrains>, selection: FederatedBrain) => {
       expect(cloud.snapshot?.().brains).toEqual([]);
       const answered = await cloud.call(selection, exec());
-      expect(answered).toMatchObject({ structuredContent: { error: { code: 'unknown-brain' } } });
+      expect(answered).toMatchObject({
+        structuredContent: { error: { code: 'unknown-brain', data: { appliedNothing: true } } },
+      });
       expect(JSON.stringify(answered)).not.toContain('/Users/me/Wine');
     },
   ],

@@ -16,6 +16,7 @@ import {
   classifyPublicApiError,
   publicApiCallMayHaveApplied,
   publicApiChangeMayHaveApplied,
+  publicApiRefusalRetryAfterMs,
   publicApiResponseIssueFields,
 } from './errors.ts';
 import type { CloudBrainSchema } from './schemas.ts';
@@ -63,6 +64,17 @@ function json(status: number, body: unknown): Responder {
 }
 
 const neverAnswer: Responder = () => {};
+
+function breakOff(status: number): Responder {
+  return (_request, response) => {
+    response.writeHead(status, {
+      'content-type': 'application/json',
+      'content-length': '1000',
+      'retry-after': '30',
+    });
+    response.write('{"code":', () => response.destroy());
+  };
+}
 
 const me = {
   id: 'u',
@@ -1205,6 +1217,64 @@ describe('public API client answers from outside the API', () => {
       status: 0,
       defined: false,
     });
+  });
+
+  it.each([
+    [200, undefined],
+    [403, 30_000],
+    [429, 30_000],
+    [503, 30_000],
+  ])(
+    'reads a %i whose body breaks off as a lost connection and keeps the wait a refusal asked for',
+    async (status, wait) => {
+      const { origin } = await serve(breakOff(status));
+      const api = createPublicApiClient({
+        connection: { connectionType: 'cli' },
+        origin,
+        validation: 'full',
+      });
+
+      const error = await rejection(api.me.get());
+      expect(classifyPublicApiError(error)).toMatchObject({ source: 'transport', kind: 'network' });
+      expect(publicApiRefusalRetryAfterMs(error, Date.now())).toBe(wait);
+    },
+  );
+
+  it('passes on the very error that ended the body of a refusal', async () => {
+    const ended = new Error('The answers this server has in progress are over the limit.');
+    const api = createPublicApiClient({
+      connection: { connectionType: 'cli' },
+      origin: 'https://app.example.test',
+      validation: 'full',
+      fetch: async () =>
+        new Response(new ReadableStream({ pull: (body) => body.error(ended) }), { status: 503 }),
+    });
+
+    expect(await rejection(api.me.get())).toBe(ended);
+  });
+
+  it('reads a deadline that passes while a refusal is still arriving as a timeout, not as its wait', async () => {
+    const bodyRead = Promise.withResolvers<void>();
+    const api = createPublicApiClient({
+      connection: { connectionType: 'cli' },
+      origin: 'https://app.example.test',
+      validation: 'full',
+      timeoutMs: 50,
+      fetch: async () =>
+        new Response(new ReadableStream({ pull: () => bodyRead.resolve() }, { highWaterMark: 0 }), {
+          status: 503,
+          headers: { 'retry-after': '30' },
+        }),
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const call = rejection(api.me.get());
+    await bodyRead.promise;
+    await vi.advanceTimersByTimeAsync(50);
+    const error = await call;
+
+    expect(classifyPublicApiError(error)).toMatchObject({ source: 'transport', kind: 'timeout' });
+    expect(publicApiRefusalRetryAfterMs(error, Date.now())).toBeUndefined();
   });
 });
 

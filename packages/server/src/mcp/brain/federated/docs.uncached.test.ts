@@ -42,7 +42,9 @@ const SECTION = MCP_REFERENCE.slice(SECTION_START, SECTION_END === -1 ? undefine
 
 const CAUSES: Readonly<Record<string, FederatedFailure>> = {
   'api-unavailable': { host: 'unavailable' },
-  'rate-limited': { host: 'rate-limited' },
+  'rate-limited': {
+    api: { source: 'gateway', kind: 'network', code: 'MALFORMED_ORPC_RESPONSE', status: 429 },
+  },
   'api-unreachable': {
     api: { source: 'transport', kind: 'network', code: undefined, status: undefined },
   },

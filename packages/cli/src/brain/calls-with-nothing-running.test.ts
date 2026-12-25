@@ -376,6 +376,7 @@ const ROWS: readonly Row[] = [
       expect(error(answer as CallToolResult)).toEqual({
         code: 'ambiguous-brain',
         message: ASK_WHICH,
+        data: { appliedNothing: true },
       }),
   },
   {
@@ -407,6 +408,7 @@ const ROWS: readonly Row[] = [
       expect(error(answer as CallToolResult)).toEqual({
         code: 'ambiguous-brain',
         message: ASK_WHICH,
+        data: { appliedNothing: true },
       });
     },
   },
@@ -631,6 +633,7 @@ const ROWS: readonly Row[] = [
       expect(error(answer as CallToolResult)).toEqual({
         code: 'ambiguous-brain',
         message: ASK_WHICH,
+        data: { appliedNothing: true },
       }),
   },
   {
@@ -641,7 +644,10 @@ const ROWS: readonly Row[] = [
     account: 'none',
     run: (at) => terminal(at, '../notes')('exec', { command: 'ls' }),
     check: (answer) =>
-      expect(error(answer as CallToolResult)).toMatchObject({ code: 'invalid-brain' }),
+      expect(error(answer as CallToolResult)).toMatchObject({
+        code: 'invalid-brain',
+        data: { appliedNothing: true },
+      }),
   },
   {
     caller: 'terminal',
@@ -651,7 +657,10 @@ const ROWS: readonly Row[] = [
     account: 'none',
     run: (at) => terminal(at)('exec', { command: 'ls' }),
     check: (answer) =>
-      expect(error(answer as CallToolResult)).toMatchObject({ code: 'brain-required' }),
+      expect(error(answer as CallToolResult)).toMatchObject({
+        code: 'brain-required',
+        data: { appliedNothing: true },
+      }),
   },
   {
     caller: 'terminal',

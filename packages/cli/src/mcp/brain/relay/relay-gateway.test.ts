@@ -152,7 +152,14 @@ test('a call cut off by the app is not sent again and says whether it may have r
   expect((await answerTo('write')).result).toMatchObject({
     isError: true,
     structuredContent: {
-      error: { code: 'brain-unavailable', retryable: false, data: { appliedNothing: false } },
+      error: {
+        code: 'brain-unavailable',
+        message: expect.stringContaining(
+          'The tool may already have run, so if the command changes files, read the current state',
+        ),
+        retryable: false,
+        data: { appliedNothing: false },
+      },
     },
   });
   expect((await answerTo('read')).result).toMatchObject({

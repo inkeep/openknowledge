@@ -126,7 +126,11 @@ function fetchFailure(error: unknown): string {
 function logValue(_key: string, value: unknown): unknown {
   if (!(value instanceof Error)) return value;
   const code = (value as { code?: unknown }).code;
-  return { message: value.message, ...(code === undefined ? {} : { code }) };
+  return {
+    message: value.message,
+    ...(code === undefined ? {} : { code }),
+    ...(value.cause instanceof Error ? { cause: value.cause } : {}),
+  };
 }
 
 export function hostLogLine(

@@ -233,11 +233,7 @@ const execRefusals = codes(
   'storage-quota-exceeded',
 );
 
-export function errorCodeExit(
-  answered: string,
-  retryable: unknown,
-  status?: unknown,
-): number | undefined {
+function errorCodeExit(answered: string, retryable: unknown, status?: unknown): number | undefined {
   const code = currentErrorCode(answered);
   if (code === 'client-outdated') return EXIT.outdated;
   if (refusedCodes.has(code)) return EXIT.refused;
@@ -245,7 +241,8 @@ export function errorCodeExit(
   if (retryDependentCodes.has(code)) return retryable === true ? EXIT.retry : EXIT.service;
   if (serviceCodes.has(code)) return EXIT.service;
   if (permissionCodes.has(code)) return retryable === true ? EXIT.retry : EXIT.refused;
-  if (typeof status !== 'number') return undefined;
+  if (typeof status !== 'number')
+    return code === 'rate-limited' && retryable === false ? EXIT.service : undefined;
   const byStatus = exitForStatus(status);
   if (byStatus === EXIT.retry && retryable === false) return undefined;
   return retryable === true && byStatus === EXIT.refused ? EXIT.retry : byStatus;

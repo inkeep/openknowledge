@@ -18,7 +18,7 @@ import {
 import { ORPCError } from '@orpc/server';
 import type { WriterActor } from '../../../../identity/resolve-actor.ts';
 import type { RunClientInfo } from '../../../../identity/run-binding.ts';
-import { type RetryAdvice, withRetryAdvice } from '../../federated/failure.ts';
+import { type RetryAdvice, retryWaitAdvice, withRetryAdvice } from '../../federated/failure.ts';
 import type {
   FederatedApiCall,
   ForwardedAgentIdentity,
@@ -101,10 +101,7 @@ function directRetryAdvice(
   const header = response.headers.get('retry-after');
   if (header === null)
     return source === 'direct-brain' && response.status === 503 ? { kind: 'lasting' } : undefined;
-  const waitMs = retryAfterMs(header, Date.now());
-  if (waitMs === undefined || waitMs <= 0) return undefined;
-  const seconds = Math.ceil(waitMs / 1000);
-  return Number.isSafeInteger(seconds) ? { kind: 'after', seconds } : undefined;
+  return retryWaitAdvice(retryAfterMs(header, Date.now()));
 }
 
 export function callApiProcedure(

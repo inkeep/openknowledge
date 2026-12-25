@@ -33,6 +33,7 @@ import {
   problemTypeName,
   publicApiChangeMayHaveApplied,
   publicApiRefusalSavedChanges,
+  publicApiRefusalSentRetryAfter,
   readingOwnIdFrom,
   retryAfterMs,
 } from '@inkeep/openknowledge-core/public-api';
@@ -104,7 +105,7 @@ import {
   publicAgentIdentityHeaders,
   unrepresentableIdentityMessage,
 } from '../brain/identity.ts';
-import { brainErrorExitCode, errorCodeExit } from '../brain/output.ts';
+import { brainErrorExitCode } from '../brain/output.ts';
 import { brainCliProduct, DEVICE_ADVICE } from '../brain/running-product.ts';
 import { appSignInAdvice, cliLoginAdvice } from '../brain/sign-in-advice.ts';
 import {
@@ -232,7 +233,7 @@ function credentialRefusal(error: unknown, fail: Fail): number {
     message,
     shown: code,
     detail,
-    exit: errorCodeExit(code, error.detail.retryable) ?? EXIT.service,
+    exit: brainErrorExitCode(code, error.detail.retryable, error.detail.status),
   });
 }
 
@@ -260,6 +261,14 @@ const CLOUD_UNREACHABLE: UploadFailure = {
   exit: EXIT.service,
   detail: { retryable: true },
 };
+
+function readFailure(error: unknown): UploadFailure {
+  const { kind, status } = classifyPublicApiError(error);
+  return kind === 'network' && status !== 429 && !publicApiRefusalSentRetryAfter(error)
+    ? CLOUD_UNREACHABLE
+    : operationFailure(error, { effect: 'read' });
+}
+
 const OLDER_CLOUD = `${CLOUD} runs an older version than this app, so it does not take uploads from it yet. Nothing was uploaded. Try again once ${CLOUD} is updated.`;
 
 const usage = () =>
@@ -297,7 +306,6 @@ async function resolveBrainId(
   deps: ReportingDeps & { readonly auth: UploadAuth },
 ): Promise<Resolved> {
   const failed = (failure: UploadFailure): Resolved => ({ ok: false, exit: deps.fail(failure) });
-  const unreachable = () => failed(CLOUD_UNREACHABLE);
   let token: Awaited<ReturnType<UploadAuth['token']>>;
   try {
     token = await deps.auth.token(resource);
@@ -339,8 +347,7 @@ async function resolveBrainId(
       if (deps.signal?.aborted) return { ok: false, exit: EXIT.cancelled };
       const refusal = classifyPublicApiError(error);
       if (refusal.source !== 'api' || refusal.code !== 'NOT_FOUND') {
-        if (refusal.kind === 'network') return unreachable();
-        return failed(operationFailure(error, { effect: 'read' }));
+        return failed(readFailure(error));
       }
     }
   }
@@ -372,7 +379,7 @@ async function resolveBrainId(
   }, lookupSignal).catch(() => undefined);
   if (deps.signal?.aborted) return { ok: false, exit: EXIT.cancelled };
   if (listSignal?.aborted) return failed(operationFailure(listSignal.reason, { effect: 'read' }));
-  if (listed === undefined) return unreachable();
+  if (listed === undefined) return failed(CLOUD_UNREACHABLE);
   const parsed = federatedBrainsOutputSchema.safeParse(listed.structuredContent);
   const brains = parsed.success ? parsed.data.brains : undefined;
   if (!brains) {
@@ -395,7 +402,7 @@ async function resolveBrainId(
       code: isErrorName(code) ? code : 'brains-unavailable',
       message,
       detail,
-      exit: errorCodeExit(code, error.retryable) ?? EXIT.service,
+      exit: brainErrorExitCode(code, error.retryable, error.status),
     });
   }
   const candidates = brains.flatMap(({ id, qualifiedName }) => {
@@ -541,18 +548,16 @@ async function waitForUploadBrain(
           ...notReady,
           message: `${waiting === undefined ? 'Could not confirm that the brain is ready' : `${CLOUD} is still ${waiting} the brain`}, so nothing was uploaded. Run the upload again later.`,
         });
+      const lastRead = readFailure(lastReadError);
       const lastFailure =
-        classifyPublicApiError(lastReadError).kind === 'network'
-          ? `${CLOUD} could not be reached.`
-          : operationFailure(lastReadError, { effect: 'read' }).message;
+        lastRead === CLOUD_UNREACHABLE ? `${CLOUD} could not be reached.` : lastRead.message;
       return fail({
         ...notReady,
         message: `Could not confirm that the brain is ready, so nothing was uploaded; run the upload again later. ${lastFailure}`,
       });
     }
     if (error instanceof FederatedBrainError) return credentialRefusal(error, fail);
-    if (classifyPublicApiError(error).kind === 'network') return fail(CLOUD_UNREACHABLE);
-    return fail(operationFailure(error, { effect: 'read' }));
+    return fail(readFailure(error));
   }
 }
 
@@ -1216,8 +1221,7 @@ async function uploadParsed(
     );
   } catch (error) {
     if (deps.signal?.aborted) return interruptedBeforeStart(file, fail);
-    if (classifyPublicApiError(error).kind === 'network') return fail(CLOUD_UNREACHABLE);
-    return fail(operationFailure(error, { effect: 'read' }));
+    return fail(readFailure(error));
   }
   const transfer = new AbortController();
   let credentialFailure: FederatedBrainError | undefined;

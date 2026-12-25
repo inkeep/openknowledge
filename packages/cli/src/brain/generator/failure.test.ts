@@ -87,6 +87,7 @@ const FAILURES: ReadonlyArray<readonly [string, () => typeof fetch, number, numb
   ['transport timeout', () => thrown(new DOMException('slow', 'TimeoutError')), 75, 69],
   ['network', () => thrown(new TypeError('fetch failed')), 75, 69],
   ['gateway page', () => reply(200, '<html>sign in</html>', 'text/html'), 69, 69],
+  ['gateway rate limit', () => reply(429, '<html>slow down</html>', 'text/html'), 75, 69],
   [
     'saved before failing',
     () =>
@@ -129,6 +130,33 @@ test.each(FAILURES)(
     }
   },
 );
+
+const breakingOff = async () =>
+  new Response(new ReadableStream({ pull: (body) => body.error(new TypeError('terminated')) }), {
+    status: 503,
+    headers: { 'retry-after': '13' },
+  });
+
+test.each([
+  [
+    'a proxy that limits requests',
+    reply(429, '<html>slow down</html>', 'text/html', { 'retry-after': '13' }),
+    'OpenKnowledge Cloud is receiving too many requests.',
+    { retryAfterSeconds: 13 },
+  ],
+  ['a busy answer that breaks off', breakingOff, 'Could not reach OpenKnowledge Cloud.', undefined],
+])('%s says how long to wait before anything else to do', async (_name, fetchImpl, what, data) => {
+  const wait = 'Wait 13 seconds, then try again.';
+  const read = operationFailure(await apiError(fetchImpl, 'me_invitations_get'), {
+    effect: 'read',
+  });
+  expect(read.message).toBe(`${what} ${wait}`);
+  expect(read.detail?.data).toEqual(data);
+  const change = await apiError(fetchImpl, 'me_invitations_decline');
+  expect(operationFailure(change, { effect: 'write' }).message).toBe(
+    `${what} ${wait} The change may already have been applied. Check the current state before running the command again.`,
+  );
+});
 
 test('a refusal naming another brain exits 64 with its own name, and so does a 421 without its code', async () => {
   for (const [name, effect, read] of [

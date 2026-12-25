@@ -27,6 +27,7 @@ import {
   fillRelayedRecordIds,
   listFederatedBrains,
   namesLocalBrain,
+  nothingRan,
   resolveBrain,
   resolveFederated,
   toolError,
@@ -340,7 +341,7 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
         );
       const folders = await openedFolders();
       if (folders.owns(target)) return folders.call(target, call);
-      return unknownProject(`${target.scope}/${target.name}`);
+      return nothingRan(call.tool, unknownProject(`${target.scope}/${target.name}`));
     },
   };
   return Object.assign(brains, {
@@ -631,7 +632,10 @@ export function createBrainDispatcher(
       const decided = await routeOf(call);
       if (decided.kind === 'direct') return { kind: 'direct' };
       if (decided.kind === 'refused')
-        return { kind: 'answered', result: toolResult({ error: decided.error }) };
+        return {
+          kind: 'answered',
+          result: nothingRan(call.tool, toolResult({ error: decided.error })),
+        };
       const started = await route.start(call.signal);
       return started.kind === 'live'
         ? { kind: 'process', gateway: started.gateway }
@@ -680,7 +684,7 @@ export function createBrainDispatcher(
         isAccountApiTool(call.tool, call.arguments) ||
         (selector?.includes('/') && !namesLocalBrain(selector)))
     )
-      return toolError('cloud-unavailable', DEVICE_ADVICE, false);
+      return nothingRan(call.tool, toolError('cloud-unavailable', DEVICE_ADVICE, false));
     const strayPaging = listsBrains(call) ? unscopedPagingError(call.arguments) : undefined;
     if (strayPaging) return toolResult({ error: strayPaging });
     if (options.gateway) {

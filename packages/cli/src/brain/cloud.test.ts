@@ -502,6 +502,7 @@ test('with the app signed in and not running, a Cloud call that cannot start it 
     message:
       "OpenKnowledge is not running, so the app's sign-in on this computer could not be used, and nothing ran.",
     retryable: true,
+    data: { appliedNothing: true },
   });
   expect(tokenCalls).toBe(0);
   expect(f.requests).toEqual([]);
@@ -595,7 +596,10 @@ for (const [status, code] of [
     await f.serveToken();
     f.response(status);
     const result = await createBrainDispatcher(f.options)(call({ brain: 'acme/notes' }));
-    expect(content(result).error?.code).toBe(code);
+    expect(content(result).error).toMatchObject({
+      code,
+      data: { appliedNothing: status !== 503 },
+    });
     expect(JSON.stringify(result)).not.toContain(BODY);
     expect(JSON.stringify(result)).not.toContain(TOKEN);
     expect(f.requests.map((request) => request.name)).toEqual(['exec']);
@@ -986,9 +990,27 @@ test('lost Cloud responses remain uncertain and are never replayed', async () =>
   expect(content(result).error).toMatchObject({
     code: 'cloud-request-interrupted',
     retryable: false,
-    message: expect.stringContaining('may have run'),
+    message:
+      'The Cloud connection was interrupted. The tool may already have run, so if the command changes files, read the current state before trying again.',
   });
-  expect(f.requests.map((request) => request.name)).toEqual(['exec']);
+  expect(JSON.stringify(result)).not.toContain('appliedNothing');
+  const comment = await dispatch({
+    ...call({ brain: 'acme/notes', op: { kind: 'reply', threadId: 't', body: 'Yes' } }),
+    tool: 'comments',
+  });
+  expect(content(comment).error?.message).toBe(
+    'The Cloud connection was interrupted. The tool may already have run, so read the current state before trying again.',
+  );
+  const search = await dispatch({
+    ...call({ brain: 'acme/notes', query: 'yes' }),
+    tool: 'search',
+    readOnly: true,
+  });
+  expect(content(search).error).toMatchObject({
+    message: 'The Cloud connection was interrupted. Try again shortly.',
+    retryable: true,
+  });
+  expect(f.requests.map((request) => request.name)).toEqual(['exec', 'comments', 'search']);
 });
 
 test.each([
@@ -1104,7 +1126,11 @@ test('an unreachable Cloud is cloud-offline, retryable and nothing is sent', asy
     },
   });
   const result = await dispatch(call({ brain: 'acme/notes' }));
-  expect(content(result).error).toMatchObject({ code: 'cloud-offline', retryable: true });
+  expect(content(result).error).toMatchObject({
+    code: 'cloud-offline',
+    retryable: true,
+    data: { appliedNothing: true },
+  });
   expect(f.requests).toEqual([]);
 });
 
@@ -1463,6 +1489,9 @@ test.each(['timeout', 'unavailable', 'invalid-response'] as const)(
     expect(error).toMatchObject({ code: `cloud-token-${kind}`, retryable: true });
     expect(error?.message).toContain('openknowledge ps');
     expect(error?.message).not.toContain('sign in, then retry');
+    expect(
+      error?.message?.includes('keychain is locked, unlock it first. An agent should ask'),
+    ).toBe(kind === 'unavailable');
     expect(f.requests).toEqual([]);
   },
 );
@@ -1720,8 +1749,8 @@ test('a Cloud API sign-in refusal on skill import and the skill registry gives t
   f.response(401);
   const forwarded = content(await dispatch(call({ brain: 'acme/notes' }))).error;
   expect(forwarded).toMatchObject({ code: 'cloud-sign-in-refused', retryable: true });
-  expect(content(imported).error).toEqual(forwarded);
-  expect(content(searched).error).toEqual(forwarded);
+  expect(content(searched).error).toEqual(content(imported).error);
+  expect(forwarded).toEqual({ ...content(imported).error, data: { appliedNothing: true } });
 });
 
 test('with only a CLI sign-in, skill import uses the brain token, the skill registry the API token, and a refusal asks for a CLI sign-in', async () => {
@@ -1800,8 +1829,8 @@ test('a sandbox proxy that refuses the Cloud API host on skill import and the sk
   });
   const forwarded = content(await dispatch(call({ brain: 'acme/notes' }))).error;
   expect(forwarded).toMatchObject({ code: 'local-connection-blocked', retryable: false });
-  expect(content(imported).error).toEqual(forwarded);
-  expect(content(searched).error).toEqual(forwarded);
+  expect(content(searched).error).toEqual(content(imported).error);
+  expect(forwarded).toEqual({ ...content(imported).error, data: { appliedNothing: true } });
   expect(f.apiRequests).toEqual([]);
 });
 
@@ -1835,7 +1864,7 @@ test('a skill import or registry search that never reached the Cloud API gives t
   });
   const forwarded = content(await dispatch(call({ brain: 'acme/notes' }))).error;
   expect(forwarded).toMatchObject({ code: 'cloud-offline', retryable: true });
-  expect(content(imported).error).toEqual(forwarded);
+  expect(forwarded).toEqual({ ...content(imported).error, data: { appliedNothing: true } });
   expect(content(searched).error).toMatchObject({
     code: 'cloud-offline',
     retryable: true,

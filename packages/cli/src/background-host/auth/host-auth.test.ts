@@ -431,6 +431,12 @@ test('host log lines keep the fields a logger passes, including an error and its
   ).toBe(
     'cloud-auth warn x {"resource":"https://cloud.example.com/mcp","err":{"message":"Cloud did not answer","code":"cloud-unreachable"}}',
   );
+  const slow = new Error('No answer.', {
+    cause: new DOMException('The operation timed out.', 'TimeoutError'),
+  });
+  expect(hostLogLine('cloud-auth', 'warn', { err: slow }, 'x')).toContain(
+    '"cause":{"message":"The operation timed out."',
+  );
   expect(hostLogLine('sync', 'info', {}, 'started')).toBe('sync started');
 });
 

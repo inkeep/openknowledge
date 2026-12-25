@@ -399,7 +399,10 @@ export function createCloudPipe(options: CloudPipeOptions): CloudPipe {
       if (live) return { kind: 'gateway', gateway: live };
       const route = await routeOf(call, device !== undefined);
       if (route.kind === 'direct') return answered(useFallback());
-      if (route.kind === 'refused') return answered(toolResult({ error: route.error }));
+      if (route.kind === 'refused')
+        return answered(
+          (await loadFederatedTools()).nothingRan(call.tool, toolResult({ error: route.error })),
+        );
       if (call.signal.aborted)
         return answered((await loadFederatedTools()).cancelledBeforeSending(call.tool));
       const started = await start(call.signal);

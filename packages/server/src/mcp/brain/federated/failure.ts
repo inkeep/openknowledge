@@ -58,3 +58,11 @@ export function retryAdviceOf(error: unknown): RetryAdvice | undefined {
 export function retryAfterAdvice(seconds: number | undefined): RetryAdvice | undefined {
   return seconds === undefined ? undefined : { kind: 'after', seconds };
 }
+
+export function retryWaitAdvice(
+  waitMs: number | undefined,
+): Extract<RetryAdvice, { kind: 'after' }> | undefined {
+  if (waitMs === undefined || waitMs <= 0) return undefined;
+  const seconds = Math.ceil(waitMs / 1000);
+  return Number.isSafeInteger(seconds) ? { kind: 'after', seconds } : undefined;
+}

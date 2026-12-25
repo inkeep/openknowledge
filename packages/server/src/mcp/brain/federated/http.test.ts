@@ -496,7 +496,7 @@ describe('federated MCP', () => {
       error: {
         code: 'brain-unavailable',
         message:
-          'The call to the brain failed before its answer arrived. The tool may already have run, so read the current state before trying again.',
+          'The call to the brain failed before its answer arrived. The tool may already have run, so if the command changes files, read the current state before trying again.',
         retryable: false,
         data: { appliedNothing: false },
       },
@@ -519,7 +519,7 @@ describe('federated MCP', () => {
       federatedFailure({ host: 'overloaded' }),
       ['exec', { command: 'rm notes.md', brain: 'beer' }],
       {
-        message: `OpenKnowledge Cloud is overloaded, so the call to the brain did not finish. The tool may already have run, ${READ_THEN_WAIT}`,
+        message: `OpenKnowledge Cloud is overloaded, so the call to the brain did not finish. ${OVERLOADED_WAIT} The tool may already have run, so if the command changes files, read the current state first.`,
         retryable: false,
         data: { appliedNothing: false },
       },
@@ -547,7 +547,7 @@ describe('federated MCP', () => {
       federatedFailure({ host: 'account-overloaded', retryAfterSeconds: 14 }),
       ['exec', { command: 'rm notes.md', brain: 'beer' }],
       {
-        message: `${ACCOUNT_LIMIT}, so the call to the brain did not finish. The tool may already have run, so read the current state before trying again. Wait 14 seconds before that read. ${ASK_FOR_LESS}`,
+        message: `${ACCOUNT_LIMIT}, so the call to the brain did not finish. Wait 14 seconds, then try again. ${ASK_FOR_LESS} The tool may already have run, so if the command changes files, read the current state first.`,
         retryable: false,
         data: { appliedNothing: false },
       },
@@ -579,7 +579,7 @@ describe('federated MCP', () => {
       {
         code: 'output-too-large',
         message:
-          "The brain's answer is too large for one reply. Ask for less at once, such as a smaller page or batch. The tool may already have run, so read the current state first.",
+          "The brain's answer is too large for one reply. Ask for less at once, such as a smaller page or batch. The tool may already have run, so if the command changes files, read the current state first.",
         retryable: false,
         data: { appliedNothing: false },
       },
@@ -590,7 +590,7 @@ describe('federated MCP', () => {
       ['exec', { command: 'rm notes.md', brain: 'beer' }],
       {
         message:
-          'The call to the brain failed inside OpenKnowledge Cloud. Tell the user rather than retrying. The tool may already have run, so read the current state first.',
+          'The call to the brain failed inside OpenKnowledge Cloud. Tell the user rather than retrying. The tool may already have run, so if the command changes files, read the current state first.',
         retryable: false,
         data: { appliedNothing: false },
       },
@@ -1368,6 +1368,9 @@ describe('federated MCP brain list failures', () => {
     ['brains.update', { brain: 'beer', op: { kind: 'update', name: 'Beer' } }],
   ] as const;
 
+  const unrunError = (name: string, error: { readonly data?: object }) =>
+    name === 'exec' ? { ...error, data: { ...error.data, appliedNothing: true } } : error;
+
   async function listingErrors(thrown: unknown) {
     const errors: Record<string, unknown> = {};
     for (const [name, args] of resolvingTools) {
@@ -1532,13 +1535,8 @@ describe('federated MCP brain list failures', () => {
     ],
   ])('relays %s from every tool that reads the list', async (_name, thrown, error) => {
     const errors = await listingErrors(thrown);
-    for (const [name] of resolvingTools) {
-      const expected =
-        name === 'exec' && error.code === 'rate-limited'
-          ? { ...error, data: { appliedNothing: true } }
-          : error;
-      expect(errors[name], name).toEqual({ error: expected });
-    }
+    for (const [name] of resolvingTools)
+      expect(errors[name], name).toEqual({ error: unrunError(name, error) });
   });
 
   test.each([
@@ -1585,7 +1583,8 @@ describe('federated MCP brain list failures', () => {
     'relays %s the public API client raised while listing as a read, because nothing ran',
     async (_name, failure, error) => {
       const errors = await listingErrors(await failure());
-      for (const [name] of resolvingTools) expect(errors[name], name).toEqual({ error });
+      for (const [name] of resolvingTools)
+        expect(errors[name], name).toEqual({ error: unrunError(name, error) });
     },
   );
 
@@ -1594,11 +1593,11 @@ describe('federated MCP brain list failures', () => {
     const errors = await listingErrors(thrown);
     for (const [name] of resolvingTools) {
       expect(errors[name], name).toEqual({
-        error: {
+        error: unrunError(name, {
           code: 'api-blocked',
           message: `${nothingRan} ${BLOCKED} Tell the user rather than retrying.`,
           retryable: false,
-        },
+        }),
       });
     }
   });
@@ -1716,7 +1715,7 @@ describe('federated MCP API tools', () => {
     ['a gateway outage page', 502, 'api-unreachable'],
     ['a proxy error page', 500, 'api-unreachable'],
     ['a proxy outage page', 503, 'api-unreachable'],
-    ['a proxy rate limit', 429, 'api-unreachable'],
+    ['a proxy rate limit', 429, 'rate-limited'],
     ['a gateway deadline', 504, 'api-timeout'],
     ['a proxy request timeout', 408, 'api-timeout'],
     ['a sign-in page reached with a 200', 200, 'api-blocked'],

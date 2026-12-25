@@ -1,10 +1,12 @@
-import { CLI_NAME } from '@inkeep/openknowledge-core/brain-discovery';
+import { AGENT_ASKS_USER, CLI_NAME } from '@inkeep/openknowledge-core/brain-discovery';
 import { CLOUD_SIGN_IN_FILE_RETRY_MS } from '@inkeep/openknowledge-core/cloud-token-client';
 import { DESKTOP_PRODUCTS, OK_CHANNEL_ENV } from '@inkeep/openknowledge-core/constants/product';
 import pkg from '../../package.json' with { type: 'json' };
 import { NPM_PACKAGE } from '../npm-package.ts';
 import { hostKindFor, runsFromNpxCache } from './cli-install-kind.ts';
 import { brainCliProduct, brainCliProductName } from './running-product.ts';
+
+export const UNLOCK_KEYCHAIN = `If this computer's keychain is locked, unlock it first. ${AGENT_ASKS_USER}`;
 
 export const appSignInAdvice = () =>
   `Sign in in the ${brainCliProduct().productName} app, then retry.`;

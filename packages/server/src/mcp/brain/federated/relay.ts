@@ -14,6 +14,7 @@ import {
   publicApiChangeMayHaveApplied,
   publicApiErrorReference,
   publicApiRefusalApplied,
+  publicApiRefusalRetryAfterMs,
   publicApiRefusalSentRetryAfter,
   readPublicApiRefusal,
 } from '@inkeep/openknowledge-core/public-api';
@@ -25,8 +26,11 @@ import {
   forwardedToolFailure,
   mayHaveRunFailure,
   mayHaveRunReadFirst,
+  mayHaveRunSubject,
   mayHaveRunUnreadable,
+  seconds,
   toolResult,
+  waitThenRetry,
 } from '../shared/tool-result.ts';
 import {
   type FederatedApiFailureFacts,
@@ -36,6 +40,7 @@ import {
   type RetryAdvice,
   retryAdviceOf,
   retryAfterAdvice,
+  retryWaitAdvice,
 } from './failure.ts';
 import { wasNotSent } from './forward.ts';
 
@@ -93,14 +98,6 @@ const NOTHING_RAN: Readonly<Record<Exclude<Step, 'call'>, string>> = {
 };
 
 const LASTING_NEXT = 'Tell the user rather than retrying.';
-
-function seconds(count: number): string {
-  return `${count} second${count === 1 ? '' : 's'}`;
-}
-
-function waitThenRetry(count: number): string {
-  return `Wait ${seconds(count)}, then try again.`;
-}
 
 const BACK_OFF =
   'If it is still overloaded, wait twice as long before each further try, and tell the user if it lasts more than a minute.';
@@ -286,7 +283,11 @@ function relayedOutcome(
     return {
       code,
       ...(readFirstWait === undefined
-        ? changeMayHaveApplied(voice, what, retryable ? undefined : next)
+        ? changeMayHaveApplied(
+            voice,
+            what,
+            retryable && outcome !== 'rate-limited' ? undefined : next,
+          )
         : mayHaveRunReadFirst(
             'change',
             what,
@@ -302,7 +303,7 @@ function answerOutcome(facts: AnswerFacts): Outcome {
     case 'timeout':
       return 'timeout';
     case 'network':
-      return 'unreachable';
+      return facts.status === 429 ? 'rate-limited' : 'unreachable';
     case 'aborted':
       return 'cancelled';
     case 'malformed-response':
@@ -519,6 +520,7 @@ export function projectCallFailed(
   signal: AbortSignal,
 ) {
   const labelled = federatedFailureOf(error);
+  const subject = mayHaveRunSubject(tool);
   if (labelled === undefined && signal.aborted && error === signal.reason)
     return forwardedToolFailure(
       tool,
@@ -526,7 +528,7 @@ export function projectCallFailed(
         code: 'api-canceled',
         ...(readOnly
           ? { message: 'The call was cancelled before it finished.', retryable: true }
-          : mayHaveRunFailure('tool', 'The call was cancelled after it was sent.')),
+          : mayHaveRunFailure(subject, 'The call was cancelled after it was sent.')),
       },
       false,
     );
@@ -553,9 +555,9 @@ export function projectCallFailed(
       code: outcome.code ?? 'brain-unavailable',
       ...(readOnly
         ? { message: `${outcome.what} ${next}`, retryable: outcome.retryable }
-        : outcome.readFirstWait === undefined
-          ? mayHaveRunFailure('tool', outcome.what, outcome.retryable ? undefined : next)
-          : mayHaveRunReadFirst('tool', outcome.what, outcome.readFirstWait(wait))),
+        : outcome.readFirstWait === undefined || subject === 'command'
+          ? mayHaveRunFailure(subject, outcome.what, outcome === INTERRUPTED ? undefined : next)
+          : mayHaveRunReadFirst(subject, outcome.what, outcome.readFirstWait(wait))),
     },
     false,
   );
@@ -575,6 +577,13 @@ export function relayedApiRetryable(error: unknown, read: boolean): boolean {
 
 export function relayedApiMessage(error: unknown, read: boolean): string {
   return apiCallFailed(error, read).structuredContent.error.message;
+}
+
+export function relayedApiWait(
+  error: unknown,
+): { readonly seconds: number; readonly advice: string } | undefined {
+  const wait = retryWaitAdvice(publicApiRefusalRetryAfterMs(error, Date.now()));
+  return wait && { seconds: wait.seconds, advice: waitThenRetry(wait.seconds) };
 }
 
 function recordGeneratedCallFailure(
@@ -618,7 +627,8 @@ export function apiCallFailed(
   if (call !== undefined && failure.source !== 'api')
     recordGeneratedCallFailure(call, failure, error);
   const declared = declaredRetryable(failure, error) ?? laterCauseRetryable(error);
-  const advice = retryAdviceOf(error);
+  const advice =
+    retryAdviceOf(error) ?? retryWaitAdvice(publicApiRefusalRetryAfterMs(error, Date.now()));
   const mayHaveApplied = read
     ? publicApiCallMayHaveApplied(failure)
     : publicApiChangeMayHaveApplied(failure);

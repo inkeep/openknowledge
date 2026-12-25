@@ -126,10 +126,14 @@ function notFromTheApi(response: Response): Error {
   });
 }
 
-function refusedNotFromTheApi(response: Response): Error {
-  const error = notFromTheApi(response);
+function keepRetryAfter(error: unknown, response: Response): void {
   const retryAfter = response.headers.get('retry-after');
   if (retryAfter !== null) recordRefusalRetryAfter(error, retryAfter);
+}
+
+function refusedNotFromTheApi(response: Response): Error {
+  const error = notFromTheApi(response);
+  keepRetryAfter(error, response);
   return error;
 }
 
@@ -191,6 +195,7 @@ async function apiAnswer(
   try {
     text = await untilAborted(response.text(), signal);
   } catch (error) {
+    if (!response.ok && !signal?.aborted) keepRetryAfter(error, response);
     throw transportFailure(error, signal);
   }
   const { statusText } = response;

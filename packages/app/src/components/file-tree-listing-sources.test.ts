@@ -523,6 +523,23 @@ describe('files listing source pages', () => {
     expect(await listing.listPage(request('docs'))).toMatchObject({ kind: 'network-error' });
   });
 
+  test('a refusal whose connection drops on the way still names the wait it asked for', async () => {
+    const { listing } = served(
+      () =>
+        new Response(
+          new ReadableStream({ pull: (body) => body.error(new TypeError('network error')) }),
+          { status: 503, headers: { 'retry-after': '10' } },
+        ),
+    );
+    expect(await listing.listPage(request('docs'))).toMatchObject({
+      kind: 'http-error',
+      retryAfterMs: 10_000,
+    });
+    expect(await listing.readRevisions(['docs'], new AbortController().signal)).toMatchObject({
+      kind: 'network-error',
+    });
+  });
+
   test('a connection that fails without a label reads as no answer, never as the exception text', async () => {
     const listing = createNamespaceListingSource(
       async () => {

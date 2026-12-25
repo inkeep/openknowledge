@@ -28,12 +28,12 @@ export function accountTokenOrThrow(result: AccountTokenResult): AccountToken | 
     case 'sign-in-required':
       throw new CloudAuthError('sign-in-required', 'Sign in to your account to continue.');
     case 'renewal-failed':
+    case 'unavailable':
       throw new CloudAuthError(
         'token-refresh-failed',
         'Account access is temporarily unavailable.',
       );
     case 'timeout':
-    case 'unavailable':
       throw new CloudAuthError('cloud-unreachable', 'Account sign-in could not be reached.');
   }
 }

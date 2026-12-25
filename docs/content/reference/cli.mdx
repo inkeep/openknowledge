@@ -435,7 +435,7 @@ Once `exec` runs a shell command, it returns that command's status. For other ou
 | 4 | `migrate notion` couldn't plan or apply the changes. If writing failed, retry on a fresh export copy. |
 | 64 | Invalid arguments, a missing document or other resource, or an ambiguous brain. Check the input and run `openknowledge status` if the CLI may be outdated. |
 | 65 | Refusal, such as an action your brain role does not allow, content that changed since you read it or `brain-open-failed`. For size errors, split Markdown into linked pages. |
-| 69 | Service, sign-in or connection failure. A connection that never opened sent nothing. For `local-connection-blocked`, the sandbox refused the connection and nothing ran. Check uncertain writes before retrying. |
+| 69 | Service, sign-in or connection failure, or a rate limit on a command that may have run. A connection that never opened sent nothing. For `local-connection-blocked`, the sandbox refused the connection and nothing ran. Check uncertain writes before retrying. |
 | 75 | Busy or retryable. Retry later, after the suggested delay. Check [special cases](#special-cases) for partial changes first. |
 | 78 | This version is too old. <PublicOnly otherwise="Internal builds do not update. Build a new copy from source with the same origins.">Open the desktop app and run its `openknowledge update`. With npm, follow the printed update command.</PublicOnly> |
 | 130 | Canceled with Ctrl+C, with Ctrl+D at an uninstall, upload or branch question, or by declining a folder upload. Check for interrupted writes. |

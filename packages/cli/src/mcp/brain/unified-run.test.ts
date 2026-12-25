@@ -273,6 +273,7 @@ test('fixed-port tool calls name the starting brain and refuse another brain wit
     error: {
       code: 'host-mismatch',
       message: `The server on port ${alpha.host.port} now serves a different brain than this connection started with, so nothing ran. Restart the connection, then retry.`,
+      data: { appliedNothing: true },
     },
   });
   expect(JSON.stringify(refused)).not.toContain('may have run');

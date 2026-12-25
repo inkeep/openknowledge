@@ -106,6 +106,7 @@ export type CloudReachState =
       readonly reach: 'unavailable';
       readonly retryable: boolean;
       readonly code?: Exclude<ToolError['code'], 'client-outdated'>;
+      readonly data?: ToolError['data'];
       readonly appAway?: never;
     };
 
@@ -346,9 +347,14 @@ export function createFederatedLocalBrains(
   const unavailableSelector = async (
     selector: string,
     localNames: readonly FederatedBrain[],
-    away: boolean,
+    failed: 'app-away' | 'offline' | BrainRefusal,
   ): Promise<BrainResolution<FederatedBrain>> => {
-    const unavailable = away ? cloudAppAway(selector) : cloudUnreachable(selector);
+    const away = failed === 'app-away';
+    const unavailable = away
+      ? cloudAppAway(selector)
+      : failed === 'offline'
+        ? cloudUnreachable(selector)
+        : failed;
     const known = options.cloud?.committed() ?? [];
     if (known.some((brain) => brain.projectId === selector)) return unavailable;
     const cloudNames = known.filter((brain) => brain.name === selector);
@@ -387,7 +393,7 @@ export function createFederatedLocalBrains(
         ? unavailableSelector(
             selector,
             locals.filter((brain) => brain.name === selector),
-            true,
+            'app-away',
           )
         : { ok: true, project: exactLocal };
     }
@@ -535,7 +541,9 @@ export function createFederatedLocalBrains(
         retryable: settled.retryable,
         ...(settled.code === 'cloud-cli-auth-unavailable'
           ? { data: { appliedNothing: true } }
-          : {}),
+          : settled.code === 'rate-limited'
+            ? { data: settled.data }
+            : {}),
       },
     };
   };
@@ -635,9 +643,10 @@ export function createFederatedLocalBrains(
       return locals.length === 0
         ? ((await formerLocal()) ?? unknownName(selector, allLocal))
         : resolveBrain(selector, locals);
-    if (exact === 'app-away' || exact === 'offline')
-      return unavailableSelector(selector, locals, exact === 'app-away');
-    if (exact !== undefined && exact !== 'not-found' && exact !== 'signed-out') return exact;
+    if (exact !== undefined && exact !== 'not-found' && exact !== 'signed-out')
+      return typeof exact === 'object' && exact.ok
+        ? exact
+        : unavailableSelector(selector, locals, exact);
     const listForSelector = async (fresh = false) => {
       const brains = await lookUpCloud(fresh);
       return exact === 'not-found'

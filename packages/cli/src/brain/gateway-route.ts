@@ -6,6 +6,7 @@ import {
 import { chatGatewayBearer } from '@inkeep/openknowledge-core/cloud-token-client';
 import { folderHeaderValue } from '@inkeep/openknowledge-core/public-api';
 import {
+  brainFailure,
   type CallToolResult,
   type ForwardedToolCall,
   forwardToolCall,
@@ -64,10 +65,12 @@ export function createGatewayRoute(options: {
   const interrupted = (call: ForwardedToolCall) =>
     call.tool === 'settings' && options.deviceSettings?.handles(call.arguments)
       ? deviceRequestInterrupted(call.readOnly)
-      : toolError(
+      : brainFailure(
+          { tool: call.tool, readOnly: call.readOnly === true },
           'local-request-interrupted',
-          'The connection to the background process was interrupted and the command may have run. Inspect the brain result or history before retrying.',
+          'The connection to the background process was interrupted.',
           false,
+          true,
         );
   const forwardTo = (
     gateway: LiveGateway,

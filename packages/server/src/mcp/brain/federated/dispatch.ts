@@ -5,12 +5,12 @@ import { chosenExtra, type FederatedApiTool, generatedTool } from '../generated/
 import { chosenApiOperation } from '../generated/tools/operations.ts';
 import { qualifiedName } from '../shared/brain.ts';
 import type { SkillsHintRequest } from '../shared/skills-hint.ts';
-import { forwardedToolFailure, toolResult } from '../shared/tool-result.ts';
+import { toolResult } from '../shared/tool-result.ts';
 import { fillRelayedBrainAnswer } from './answers.ts';
 import { runBrainsDelete } from './brain-delete.ts';
 import { FederatedBrainError } from './errors.ts';
 import { runBrainsFolderSync } from './folder-sync-ops.ts';
-import { cancelledBeforeSending } from './forward.ts';
+import { cancelledBeforeSending, nothingRan } from './forward.ts';
 import { runBrainsCreateLocal } from './local-brain-create.ts';
 import { projectCallFailed, brainsUnavailable as relayedBrainsUnavailable } from './relay.ts';
 import { resolveFederated } from './resolve.ts';
@@ -188,11 +188,7 @@ export async function dispatchFederatedTool(
   try {
     resolved = await resolveFederated(projects, selector, { fresh: !readOnly });
   } catch (error) {
-    const result = brainsUnavailable(error);
-    const refusal = result.structuredContent.error;
-    return call.tool === 'exec' && refusal.code === 'rate-limited'
-      ? forwardedToolFailure(call.tool, refusal, true)
-      : result;
+    return nothingRan(call.tool, brainsUnavailable(error));
   }
   if (!resolved.ok) {
     const { error } = resolved;
@@ -200,7 +196,11 @@ export async function dispatchFederatedTool(
       (notice) => !error.message.includes(notice),
     );
     const message = [error.message, ...about].join(' ');
-    return withNotices(toolResult({ error: { ...error, message } }), projects, message);
+    return withNotices(
+      nothingRan(call.tool, toolResult({ error: { ...error, message } })),
+      projects,
+      message,
+    );
   }
   const project = resolved.project;
   const result = await Promise.resolve(skillsHintFor?.(project))

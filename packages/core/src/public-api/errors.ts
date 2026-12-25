@@ -334,8 +334,7 @@ export function recordThrownFailure(error: unknown, failure: ThrownFailure): voi
 const refusalRetryAfter = new WeakMap<Error, string>();
 
 export function recordRefusalRetryAfter(error: unknown, retryAfter: string): void {
-  if (error instanceof ORPCError || error instanceof MalformedResponseError)
-    refusalRetryAfter.set(error, retryAfter);
+  if (error instanceof Error) refusalRetryAfter.set(error, retryAfter);
 }
 
 export function publicApiRefusalSentRetryAfter(error: unknown): boolean {
