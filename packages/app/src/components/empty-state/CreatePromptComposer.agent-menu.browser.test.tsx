@@ -26,6 +26,10 @@ vi.doMock('@/lib/use-brain', async (importOriginal) => {
     useBrain: () => workspaceValue,
   };
 });
+vi.doMock('@/lib/local-brain-folder', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/local-brain-folder')>()),
+  readShownLocalBrainFolder: async () => workspaceValue ?? undefined,
+}));
 
 vi.doMock('@/components/handoff/TargetIcon', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/handoff/TargetIcon')>();
@@ -287,6 +291,9 @@ describe('CreatePromptComposer External apps / Terminal sections', () => {
       expect(screen.getByTestId('create-with-agent').textContent).toContain('Ask Claude CLI');
     });
     await userEvent.click(screen.getByTestId('create-with-agent'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't send your prompt — please try again.",
+    );
     expect(launchCalls).toEqual([]);
   });
 

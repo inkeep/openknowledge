@@ -72,7 +72,7 @@ export async function probeViaLocalApi(
   return out;
 }
 
-const NOT_INSTALLED: SchemeStates = Object.fromEntries(
+export const NOT_INSTALLED: SchemeStates = Object.fromEntries(
   UNIQUE_SCHEMES.map((scheme) => [scheme, { installed: false }]),
 );
 
@@ -85,8 +85,11 @@ export function installedAppsAfter(
   known: InstalledApps | undefined,
   answered: SchemeStates,
 ): InstalledApps {
+  const foundInstalled = Object.fromEntries(
+    Object.entries(known?.states ?? {}).filter(([, { installed }]) => installed),
+  );
   return {
-    states: { ...NOT_INSTALLED, ...known?.states, ...answered },
+    states: { ...foundInstalled, ...answered },
     complete: UNIQUE_SCHEMES.every((scheme) => scheme in answered),
   };
 }

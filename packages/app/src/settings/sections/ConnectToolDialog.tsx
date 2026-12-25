@@ -13,13 +13,14 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { Info, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId, useReducer, useState } from 'react';
 import { ErrorDetails } from '@/components/ErrorDetails';
-import { renderEntityName, renderFilePath } from '@/components/entity-name';
+import { EntityName, renderEntityName, renderFilePath } from '@/components/entity-name';
 import {
   type AgentConnection,
   ConnectionAgentIcon,
   installedCount,
   partsForConnection,
   SETUP_PARTS,
+  setupBlockedBy,
 } from '@/components/settings/AgentConnectionDialogs';
 import {
   type ConnectionApplyOutcome,
@@ -144,6 +145,7 @@ export function ConnectToolDialog({
           : t`Choose what OpenKnowledge sets up for ${connection.label}.`;
 
   const name = connection.label;
+  const neverOpened = setupBlockedBy(connection) === 'structural-na';
   const overwriting = CONNECTION_PARTS.some((part) => {
     const cell = connection.cells[part];
     return effective[part] && cell !== undefined && requiresExplicitConsent(cell.state);
@@ -236,7 +238,14 @@ export function ConnectToolDialog({
             </span>
           </DialogTitle>
           <DialogDescription>
-            {introduction}
+            {neverOpened ? (
+              <Trans>
+                <EntityName>{name}</EntityName> has never been opened, so open it with your request
+                now and set it up next time.
+              </Trans>
+            ) : (
+              introduction
+            )}
             {routes.cliSkill ? (
               <>
                 {' '}

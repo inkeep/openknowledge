@@ -2620,7 +2620,11 @@ export function ThreadView({
             <div className={cn(CHAT_COLUMN_CLASS, 'flex min-h-0 flex-col')}>
               <div role="status" aria-live="polite" data-testid="agent-thread-drop-notice">
                 {sendError !== null ? (
-                  <div role="alert" className="text-sm text-destructive">
+                  <div
+                    key={`send-error-${composerSend.failures}`}
+                    role="alert"
+                    className="text-sm text-destructive"
+                  >
                     {sendError}
                   </div>
                 ) : null}

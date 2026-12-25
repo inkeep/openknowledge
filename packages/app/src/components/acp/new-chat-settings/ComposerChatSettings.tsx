@@ -23,6 +23,7 @@ import { type AgentOffer, type OfferedOption, useAgentOffer } from '@/lib/acp/ag
 import { meansAgentDefault, withoutAgentDefaults } from '@/lib/acp/config-value-hints';
 import type { RegisteredAgent } from '@/lib/acp/registered-agents';
 import { formatUnitList } from '@/lib/tool-list-format';
+import { usePersonalConnection } from '@/settings/root/personal-connection';
 import { ComposerChatSettingsItems } from './NewChatSettingsItems';
 import { useNewChatSettings } from './use-new-chat-settings';
 
@@ -36,7 +37,8 @@ export function ComposerChatSettings({
   menuAttributes?: MenuAttributes;
 }): ReactNode {
   const offer = useAgentOffer(agent.id);
-  if (offer === null) return null;
+  const { followsBrowser: keepsNoPersonalSettings } = usePersonalConnection();
+  if (offer === null || keepsNoPersonalSettings) return null;
   return <ComposerChatSettingsMenu agent={agent} offer={offer} menuAttributes={menuAttributes} />;
 }
 

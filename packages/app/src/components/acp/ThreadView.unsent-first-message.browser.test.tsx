@@ -1095,7 +1095,7 @@ test('a new chat whose start is not answered says it may already have started an
   expect(framesOf('create')).toHaveLength(2);
 });
 
-test('a message typed in the input that cannot reach the agent host says it was not sent, and keeps it', async () => {
+test('a message typed in the input that cannot reach the agent host says it was not sent each time, and keeps it', async () => {
   connectToCurrentHost();
   const info = await launchChat({});
   renderThread(info.threadId);
@@ -1108,8 +1108,18 @@ test('a message typed in the input that cannot reach the agent host says it was 
   await act(async () => screen.getByTestId('agent-thread-send').click());
   await act(async () => vi.advanceTimersByTimeAsync(8_000));
 
-  const alert = within(screen.getByTestId('agent-thread-drop-notice')).getByRole('alert');
-  expect(alert.textContent).toBe('Message not sent. Your draft was kept. Reconnect and try again.');
+  const notSent = 'Message not sent. Your draft was kept. Reconnect and try again.';
+  const shownAlert = () =>
+    within(screen.getByTestId('agent-thread-drop-notice')).getByRole('alert');
+  const first = shownAlert();
+  expect(first.textContent).toBe(notSent);
+
+  await act(async () => screen.getByTestId('agent-thread-send').click());
+  expect(shownAlert()).toBe(first);
+  await act(async () => vi.advanceTimersByTimeAsync(8_000));
+
+  expect(shownAlert()).not.toBe(first);
+  expect(shownAlert().textContent).toBe(notSent);
   expect(composer().textContent).toContain(typed);
   expect(framesOf('prompt')).toHaveLength(0);
 });

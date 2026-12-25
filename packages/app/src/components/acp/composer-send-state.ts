@@ -24,6 +24,7 @@ export interface ComposerSendState {
   readonly inFlight: readonly ComposerDraftInFlight[];
   readonly dispatches: number;
   readonly notSent: ComposerNotSent | null;
+  readonly failures: number;
   readonly heldUntilReady: boolean;
 }
 
@@ -55,6 +56,7 @@ export const COMPOSER_SEND_IDLE: ComposerSendState = Object.freeze({
   inFlight: [],
   dispatches: 0,
   notSent: null,
+  failures: 0,
   heldUntilReady: false,
 });
 
@@ -113,6 +115,7 @@ export function stepComposerSend(
     case 'message-not-sent':
       return move({
         ...state,
+        failures: state.failures + 1,
         notSent:
           event.notSent.kind === 'unconfirmed'
             ? { kind: 'unconfirmed', payloadKey: event.payloadKey }

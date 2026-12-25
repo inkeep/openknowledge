@@ -835,6 +835,7 @@ describe('a prompt sent from Home', () => {
     "keeps a prompt typed for $recipient and says it was not sent while the brain's folder is unknown",
     async ({ picked }) => {
       brainFolder.set(null);
+      readFolder.mockResolvedValue(undefined);
       enterLocalBrainOnDesktop(async () => ({ codex: true }));
       const launchInTerminal = settlingTerminalLaunch();
       saveStickyAgent(picked);

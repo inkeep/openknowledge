@@ -279,18 +279,22 @@ describe('detectProtocol', () => {
     expect(result).toEqual({ installed: false });
   });
 
-  test('returns installed:false on timeout (with osascript fallback also returning false)', async () => {
-    const result = await detectProtocol(
-      {
-        platform: 'darwin',
-        getApplicationInfoForProtocol: () => new Promise(() => {}),
-        runMacOsProbe: async () => false,
-        timeoutMs: 20,
-      },
-      'claude',
-    );
-    expect(result).toEqual({ installed: false });
-  });
+  test.each(['darwin', 'win32'] as const)(
+    'on %s, fails instead of answering when the lookup times out and the fallback finds nothing',
+    async (platform) => {
+      const check = detectProtocol(
+        {
+          platform,
+          getApplicationInfoForProtocol: () => new Promise(() => {}),
+          runMacOsProbe: async () => false,
+          runWindowsProbe: async () => false,
+          timeoutMs: 20,
+        },
+        'claude',
+      );
+      await expect(check).rejects.toThrow('timed out');
+    },
+  );
 
   for (const { name, platform, expected, cancelled } of [
     {
@@ -375,21 +379,32 @@ describe('detectProtocol', () => {
     expect(result).toEqual({ installed: false });
   });
 
-  test('Linux path returns installed:false when xdg-mime runner throws', async () => {
-    const result = await detectProtocol(
-      {
-        platform: 'linux',
-        getApplicationInfoForProtocol: async () => {
-          throw new Error('unused');
-        },
-        runXdgMime: async () => {
-          throw new Error('xdg-mime not installed');
-        },
-      },
-      'cursor',
-    );
-    expect(result).toEqual({ installed: false });
-  });
+  test.skipIf(process.platform === 'win32')(
+    'Linux path returns installed:false without xdg-mime, and fails when xdg-mime does not finish in time',
+    async ({ onTestFinished }) => {
+      const bin = mkdtempSync(join(tmpdir(), 'ok-xdg-mime-'));
+      vi.stubEnv('PATH', bin);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+        rmSync(bin, { recursive: true, force: true });
+      });
+      const check = (timeoutMs?: number) =>
+        detectProtocol(
+          {
+            platform: 'linux',
+            getApplicationInfoForProtocol: async () => {
+              throw new Error('unused');
+            },
+            timeoutMs,
+          },
+          'cursor',
+        );
+      expect(await check()).toEqual({ installed: false });
+
+      writeFileSync(join(bin, 'xdg-mime'), '#!/bin/sh\nexec /bin/sleep 30\n', { mode: 0o755 });
+      await expect(check(50)).rejects.toThrow('timed out');
+    },
+  );
 
   test('rejects malformed scheme strings (shell-injection guard)', async () => {
     let called = 0;

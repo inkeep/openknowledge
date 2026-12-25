@@ -117,6 +117,20 @@ test('an app whose later check fails keeps its last answer, and the next look as
   expect(result.current.complete).toBe(true);
 });
 
+test('an app found missing earlier is unknown to a send when the next check fails, and stays listed as missing', async () => {
+  const { result } = renderHook(() => useInstalledAgents());
+  await vi.waitFor(() => expect(result.current.states.codex.installed).toBe(false));
+
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11_000 });
+  detectProtocol.mockRejectedValue(new Error('the check failed'));
+  const checked = await act(() => result.current.refresh());
+
+  expect(checksOf('codex')).toBe(2);
+  expect(checked?.codex.installed).toBeNull();
+  expect(checked?.['claude-code'].installed).toBe(true);
+  expect(result.current.states.codex.installed).toBe(false);
+});
+
 test('an app whose first check fails is not left checking forever', async () => {
   detectProtocol.mockImplementation(async (scheme) => {
     if (scheme === 'codex') throw new Error('the check failed');

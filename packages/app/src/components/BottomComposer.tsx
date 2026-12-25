@@ -23,6 +23,7 @@ import {
   buildComposerThreadInput,
   buildComposerHandoffInput as buildExternalComposerHandoffInput,
   buildThreadLaunchInput,
+  composerBrain,
   getDisplayNameDefault,
   startAgentThreadForInput,
   useHandoffDispatch,
@@ -77,9 +78,11 @@ import {
   useRegisteredAgents,
 } from '@/lib/acp/registered-agents';
 import { useAgentThreadClient } from '@/lib/acp/thread-client';
+import { getBrainScopeSignal } from '@/lib/brain-scope';
 import { focusShownPage, useRegionFocusReturn } from '@/lib/focus-return';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
+import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
 import type { AgentSendOutcome } from '@/lib/local-diagnostics/diagnostic-entry';
 import { recordAgentSend } from '@/lib/local-diagnostics/recorder';
 import { isNoteWindow } from '@/lib/note-window-mode';
@@ -630,6 +633,7 @@ export function BottomComposer({
       instruction,
       mentions,
     }: Pick<ReturnType<ComposerMentionInputHandle['getContent']>, 'instruction' | 'mentions'>,
+    brain: typeof workspace,
   ) => {
     const allMentions = [...new Set([...fileChips, ...mentions])];
     if (isThreadSelected && resolveSlashTokenHint(instruction, agentCommands)?.kind === 'known') {
@@ -646,7 +650,7 @@ export function BottomComposer({
       return buildComposerHandoffInput({
         documentPath: null,
         ...(allMentions.includes(folderPath) ? { folderRelativePath: folderPath } : {}),
-        workspace,
+        workspace: brain,
         instruction,
         mentions: dispatchMentions,
         attachments: submission.attachments,
@@ -665,7 +669,7 @@ export function BottomComposer({
     return buildComposerHandoffInput({
       documentPath: leadPath,
       ...(leadPath !== null ? { docRelativePath: leadPath } : {}),
-      workspace,
+      workspace: brain,
       instruction,
       mentions: dispatchMentions,
       selection,
@@ -687,6 +691,15 @@ export function BottomComposer({
       const content = inputRef.current?.getContent() ?? { instruction: '', mentions: [] };
       const before = JSON.stringify(inputRef.current?.getContent());
       const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
+      const brainShown = getBrainScopeSignal();
+      const brain =
+        isThreadSelected || composerBrain(workspace) !== null
+          ? workspace
+          : ((await readShownLocalBrainFolder().catch(
+              (error: unknown) =>
+                void console.warn('[composer] reading the brain folder failed:', error),
+            )) ?? null);
+      if (brainShown.aborted) return 'not-sent';
       const submission =
         window.okDesktop?.chatAttachments !== undefined ||
         window.okDesktop?.project?.checkTargetExists !== undefined
@@ -696,7 +709,7 @@ export function BottomComposer({
       if (isEmpty && pinnedSelection === null && submission.attachments.length === 0)
         return 'empty';
       return dispatchComposed(
-        composeCurrentInput(submission, content),
+        composeCurrentInput(submission, content, brain),
         before,
         sentDraft,
         submission.attachments,

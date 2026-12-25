@@ -16,6 +16,7 @@ import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandof
 import { useHandoffDispatch } from '@/components/handoff/useHandoffDispatch';
 import { Button } from '@/components/ui/base-button';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import type { Brain } from '@/lib/brain-paths';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
@@ -25,15 +26,32 @@ vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activePath: null, activeTarget: null }),
   useOptionalDocumentContext: () => null,
 }));
-vi.mock('@/lib/use-brain', () => ({
-  useBrain: () => ({ contentDir: '/tmp/field-notes', pathSeparator: '/' }),
+const { folder, readFolder } = vi.hoisted(() => {
+  const known: Brain = { contentDir: '/tmp/field-notes', pathSeparator: '/' };
+  return {
+    folder: { known, listed: true },
+    readFolder: vi.fn<() => Promise<Brain | undefined>>(),
+  };
+});
+vi.mock('@/lib/use-brain', async (importOriginal) => {
+  const { useBrain } = await importOriginal<typeof import('@/lib/use-brain')>();
+  return {
+    useBrain: (options?: Parameters<typeof useBrain>[0]) => {
+      const read = useBrain(options);
+      return folder.listed ? folder.known : read;
+    },
+  };
+});
+vi.mock('@/lib/local-brain-folder', async () => ({
+  ...(await vi.importActual('@/lib/local-brain-folder')),
+  readShownLocalBrainFolder: readFolder,
 }));
 vi.mock('@/components/PageListContext', () => ({
   usePageList: () => ({ pageMeta: new Map() }),
   useOptionalPageList: () => null,
 }));
 const { openApp } = vi.hoisted(() => ({
-  openApp: vi.fn(async (_payload: { target: string }) => ({ ok: true })),
+  openApp: vi.fn(async (_payload: { target: string; projectDir: string }) => ({ ok: true })),
 }));
 vi.mock('@/lib/handoff/dispatch', () => ({ dispatchHandoff: openApp }));
 
@@ -50,18 +68,20 @@ const BOXES = [
 const openedApps = () => openApp.mock.calls.map(([{ target }]) => target);
 const openExternal = vi.fn(async (_url: string) => {});
 let answerCheck: (installed: boolean) => void = () => {};
+let failCheck: () => void = () => {};
 let query: QueryClient;
 
-function openOnDesktop() {
+function openOnDesktop(id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301') {
   const answer = Promise.withResolvers<{ installed: boolean }>();
   answerCheck = (installed) => answer.resolve({ installed });
+  failCheck = () => answer.reject(new Error('the check timed out'));
   window.okDesktop = {
     platform: 'linux',
     windowKind: 'main',
     config: {},
     shell: { detectProtocol: () => answer.promise, openExternal },
   } as unknown as OkDesktopBridge;
-  const brainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+  const brainId = parseDeviceBrainId(id);
   if (brainId === undefined) throw new Error('the brain id was refused');
   enterBrain({ brain: { host: 'device', brainId }, server: 'http://127.0.0.1:4100' });
 }
@@ -70,6 +90,7 @@ function openInLocalBrowserEditor() {
   const answer = Promise.withResolvers<Response>();
   answerCheck = (installed) =>
     answer.resolve(Response.json({ 'claude-cli': installed, codex: installed, cursor: installed }));
+  failCheck = () => answer.reject(new TypeError('Failed to fetch'));
   const beneath = globalThis.fetch;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
@@ -131,6 +152,9 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   openApp.mockClear();
   openExternal.mockClear();
+  folder.listed = true;
+  readFolder.mockReset();
+  readFolder.mockResolvedValue(folder.known);
 });
 
 afterEach(() => {
@@ -186,6 +210,26 @@ describe.each(BOXES)('a prompt sent from "$box" while installed apps are checked
     await expect
       .element(page.getByRole('textbox', { name: box }))
       .toHaveTextContent('Draft the launch post');
+  });
+
+  test.each([
+    { host: 'the desktop app', open: openOnDesktop },
+    { host: 'the local browser editor', open: openInLocalBrowserEditor },
+  ])('opens the app in $host when the check fails, and no download page', async ({ open }) => {
+    open();
+    const downloadPage = vi.spyOn(window, 'open').mockReturnValue(null);
+    saveStickyAgent('cursor');
+    setComposerDraftDoc(PROMPT);
+    render(editor(composer));
+
+    await pressSend(box);
+    await expect.element(sendingStatus()).toHaveTextContent('Sending');
+    failCheck();
+
+    await expect.element(sendingStatus()).not.toHaveTextContent('Sending');
+    expect(openedApps()).toEqual(['cursor']);
+    expect(openExternal).not.toHaveBeenCalled();
+    expect(downloadPage).not.toHaveBeenCalled();
   });
 
   test('keeps the keyboard on the send button while the app is checked and after', async () => {
@@ -247,6 +291,97 @@ describe.each(BOXES)('a prompt sent from "$box" while installed apps are checked
       .toHaveTextContent('Draft the launch post');
   });
 });
+
+describe.each(BOXES)(
+  'a prompt sent from "$box" when the brain\'s folder could not be read',
+  (sender) => {
+    const { box, composer } = sender;
+
+    beforeEach(() => {
+      folder.listed = false;
+    });
+
+    test('stays in the box while the folder stays unreadable, and is sent once it can be read', async () => {
+      openOnDesktop();
+      answerCheck(true);
+      saveStickyAgent('cursor');
+      setComposerDraftDoc(PROMPT);
+      readFolder.mockRejectedValue(new Error('the server is away'));
+      render(editor(composer));
+      await expect.poll(() => readFolder.mock.calls.length).toBe(1);
+
+      await pressSend(box);
+      await expect.poll(() => readFolder.mock.calls.length).toBe(2);
+      await expect.element(sendingStatus()).not.toHaveTextContent('Sending');
+      expect(openedApps()).toEqual([]);
+      await expect
+        .element(page.getByRole('textbox', { name: box }))
+        .toHaveTextContent('Draft the launch post');
+
+      readFolder.mockResolvedValue(folder.known);
+      await pressSend(box);
+      await expect.poll(openedApps).toEqual(['cursor']);
+      expect(openApp.mock.calls[0]?.[0].projectDir).toBe(folder.known.contentDir);
+      await expect.element(page.getByRole('textbox', { name: box })).toHaveTextContent('');
+    });
+
+    test('is sent when the folder is still being read for the first time', async () => {
+      openOnDesktop();
+      answerCheck(true);
+      saveStickyAgent('cursor');
+      setComposerDraftDoc(PROMPT);
+      readFolder.mockReturnValueOnce(new Promise(() => {}));
+      render(editor(composer));
+      await expect.poll(() => readFolder.mock.calls.length).toBe(1);
+
+      await pressSend(box);
+      await expect.poll(openedApps).toEqual(['cursor']);
+      expect(openApp.mock.calls[0]?.[0].projectDir).toBe(folder.known.contentDir);
+    });
+
+    test('never takes along words typed after Send, and keeps them in the box', async () => {
+      openOnDesktop();
+      answerCheck(true);
+      saveStickyAgent('cursor');
+      setComposerDraftDoc(PROMPT);
+      const read = Promise.withResolvers<Brain>();
+      readFolder.mockReturnValue(read.promise);
+      render(editor(composer));
+
+      await pressSend(box);
+      await expect.element(sendingStatus()).toHaveTextContent('Sending');
+      await userEvent.keyboard('{End} for Mon');
+      read.resolve(folder.known);
+
+      await expect.element(sendingStatus()).not.toHaveTextContent('Sending');
+      expect(JSON.stringify(openApp.mock.calls)).not.toContain('for Mon');
+      await expect
+        .element(page.getByRole('textbox', { name: box }))
+        .toHaveTextContent('Draft the launch post for Mon');
+    });
+
+    test('is not sent once another brain is shown', async () => {
+      openOnDesktop();
+      answerCheck(true);
+      saveStickyAgent('cursor');
+      setComposerDraftDoc(PROMPT);
+      readFolder.mockRejectedValueOnce(new Error('the server is away'));
+      render(editor(composer));
+      await expect.poll(() => readFolder.mock.calls.length).toBe(1);
+      const again = Promise.withResolvers<Brain>();
+      readFolder.mockReturnValue(again.promise);
+
+      await pressSend(box);
+      await expect.element(sendingStatus()).toHaveTextContent('Sending');
+      switchBrainScope({ brainPath: null });
+      openOnDesktop('8a4e3b11-3ad2-4c1e-9b0a-52d9f0a7c6e1');
+      again.resolve(folder.known);
+
+      await expect.element(sendingStatus()).not.toHaveTextContent('Sending');
+      expect(openedApps()).toEqual([]);
+    });
+  },
+);
 
 test.each([
   { installed: true, outcome: 'opens the app', apps: ['cursor'], pages: 0 },

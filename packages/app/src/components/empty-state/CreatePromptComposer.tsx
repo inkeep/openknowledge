@@ -60,7 +60,7 @@ import { useComposerAttachments } from '@/editor/use-composer-attachments';
 import { useAgentCommands } from '@/lib/acp/agent-commands';
 import { prepareChatLaunch, shownChatPlace } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
-import { enabledOverridesOnTheirWay } from '@/lib/acp/enabled-agents';
+import { enabledOverridesOnTheirWay, useEnabledOverridesSettled } from '@/lib/acp/enabled-agents';
 import {
   type LauncherRecipient,
   type LauncherSelection,
@@ -68,7 +68,7 @@ import {
   launcherSelectionName,
 } from '@/lib/acp/launcher-selection';
 import { useAgentThreadClient } from '@/lib/acp/thread-client';
-import { getShownBrain } from '@/lib/brain-scope';
+import { getBrainScopeSignal, getShownBrain } from '@/lib/brain-scope';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 import { hasValidPromptInput } from '@/lib/has-valid-prompt-input';
 import {
@@ -106,7 +106,6 @@ export interface ComposerHandOffAsk {
 }
 
 export type ComposerHandOffOutcome =
-  | { readonly kind: 'not-handed-off' }
   | { readonly kind: 'handed-off' }
   | { readonly kind: 'refused'; readonly reason: string };
 
@@ -192,6 +191,7 @@ export function CreatePromptComposer({
     discoveryFailed,
     retryDiscovery,
   } = launcher;
+  const agentUnsure = !useEnabledOverridesSettled() && launcher.picks === 0;
   const threadSelected = selection.kind === 'thread';
   const acceptsFiles = threadSelected;
   const agentCommands = useAgentCommands(threadSelected ? selection.agent.id : null);
@@ -216,7 +216,7 @@ export function CreatePromptComposer({
 
   const [launchError, setLaunchError] = useLaunchError();
   const threadClient = useAgentThreadClient();
-  const startsEarly = handOff === undefined;
+  const startsEarly = scenario !== 'home';
   const {
     pendingAttachments,
     pendingUploads,
@@ -324,7 +324,8 @@ export function CreatePromptComposer({
   const launchSequence = useRef(0);
   const submissionPending = useRef(false);
   const [pendingRecipient, setPendingRecipient] = useState<LauncherSelection | null>(null);
-  const showSubmissionPending = pendingRecipient !== null;
+  const [sendOwed, setSendOwed] = useState(false);
+  const showSubmissionPending = pendingRecipient !== null || sendOwed;
 
   function endArrival(arrival: string, sent: string) {
     if (arrivalInInput.current === arrival) {
@@ -364,7 +365,9 @@ export function CreatePromptComposer({
     if (pendingUploads.length > 0 || submissionPending.current) return;
     submissionPending.current = true;
     const sentFrom = shownChatPlace();
-    setPendingRecipient(agent === null ? { kind: 'none' } : { kind: 'thread', agent });
+    const named =
+      home === undefined && launcher.picks === 0 && enabledOverridesOnTheirWay() ? null : agent;
+    setPendingRecipient(named === null ? { kind: 'none' } : { kind: 'thread', agent: named });
     const operation = async () => {
       const carriedArrival = arrivalInInput.current;
       const before = JSON.stringify(inputRef.current?.getContent());
@@ -399,10 +402,7 @@ export function CreatePromptComposer({
       const attachedBefore = submission.attachments;
       await new Promise<void>((resolve) => {
         startAgentThreadForInput(input, {
-          ...(agent === null ||
-          (home === undefined && launcher.picks === 0 && enabledOverridesOnTheirWay())
-            ? {}
-            : { agent: { source: agent.source, id: agent.id } }),
+          ...(named === null ? {} : { agent: { source: named.source, id: named.id } }),
           clickedAt,
           entryPoint: home === undefined ? 'empty-state' : 'home',
           sentFrom,
@@ -584,7 +584,6 @@ export function CreatePromptComposer({
       agent,
       agentName,
     });
-    if (outcome.kind === 'not-handed-off') return false;
     if (outcome.kind === 'refused') {
       setLaunchError(outcome.reason);
       return true;
@@ -595,30 +594,52 @@ export function CreatePromptComposer({
     return true;
   }
 
-  async function readFolderAgain() {
+  async function readFolder() {
     submissionPending.current = true;
     setPendingRecipient(selection);
-    const folder = await readShownLocalBrainFolder().catch(() => undefined);
+    const folder = await readShownLocalBrainFolder().catch(
+      (error: unknown) => void console.warn('[composer] reading the brain folder failed:', error),
+    );
     submissionPending.current = false;
     setPendingRecipient(null);
     return folder;
   }
 
   async function sendOutsideApp() {
-    const brain =
-      folderUnreadable && composerBrain(workspace) === null ? await readFolderAgain() : workspace;
+    const brainShown = getBrainScopeSignal();
+    const sent = JSON.stringify(inputRef.current?.getContent());
+    const brain = composerBrain(workspace) === null ? await readFolder() : workspace;
+    if (brainShown.aborted || sent !== JSON.stringify(inputRef.current?.getContent())) return;
     if (cliSelected) launchCli(selectedCli, brain);
     else if (selectedAgentId !== null) handleCreate(selectedAgentId, brain);
   }
 
   function handleSubmit() {
-    if (submissionPending.current || pendingUploads.length > 0 || handedOff()) return;
+    if (submissionPending.current || pendingUploads.length > 0) return;
+    const waitsAsAChat = threadSelected && handOff === undefined;
+    const { instruction, mentions } = inputRef.current?.getContent() ?? {
+      instruction: '',
+      mentions: [],
+    };
+    if (agentUnsure && !waitsAsAChat && hasValidPromptInput(instruction, mentions, false)) {
+      setSendOwed(true);
+      return;
+    }
+    if (handedOff()) return;
     if (threadSelected) {
       launchThread();
     } else {
       void sendOutsideApp();
     }
   }
+
+  const sendOnceSure = useEffectEvent(() => {
+    setSendOwed(false);
+    handleSubmit();
+  });
+  useEffect(() => {
+    if (sendOwed && !agentUnsure && pendingUploads.length === 0) sendOnceSure();
+  }, [sendOwed, agentUnsure, pendingUploads.length]);
 
   function arrivalRoute(arrival: ArrivalAsk): LauncherRecipient | null {
     if (defaultThreadAgent !== null && threadAgentId(defaultThreadAgent) === arrival.agent)
@@ -884,6 +905,7 @@ export function CreatePromptComposer({
                 attachmentDrop={attachmentDrop}
                 onEmptyChange={handleEmptyChange}
                 onContentChange={(doc) => {
+                  setSendOwed(false);
                   if (transientDraft || arrivalInInput.current !== null) return;
                   if (
                     untouchedSeed.current !== null &&
@@ -1019,7 +1041,7 @@ export function CreatePromptComposer({
                     launcher={launcher}
                     onSend={handleSubmit}
                     sendDisabled={pendingUploads.length > 0}
-                    pendingRecipient={pendingRecipient}
+                    pendingRecipient={pendingRecipient ?? (sendOwed ? { kind: 'none' } : null)}
                     busy={showSubmissionPending}
                     unavailableTerminals={
                       terminalCliSource === 'window-terminal' && scenario !== 'home'

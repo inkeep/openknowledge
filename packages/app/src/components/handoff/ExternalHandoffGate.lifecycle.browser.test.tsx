@@ -223,6 +223,7 @@ describe('ExternalHandoffGate', () => {
       <SharedHookHarness
         target="codex"
         installState={{ installed: false, lastChecked: 1 }}
+        checkInstalled={async () => schemeStatesToTargetStates({ 'codex:': { installed: false } })}
         onOutcome={onOutcome}
       />,
     );
@@ -249,6 +250,35 @@ describe('ExternalHandoffGate', () => {
       ts: expect.any(String),
     });
   });
+
+  test.each([
+    { answer: 'no answer', installed: null },
+    { answer: 'that it is there', installed: true },
+  ])(
+    'an app that looked absent is checked again and opened, with no download page: $answer',
+    async ({ installed }) => {
+      const checkInstalled = async () => ({
+        ...schemeStatesToTargetStates({}),
+        codex: { installed },
+      });
+      const onOutcome = vi.fn();
+      renderGate(
+        vi.fn(async () => unavailableResult()),
+        <SharedHookHarness
+          target="codex"
+          installState={{ installed: false }}
+          checkInstalled={checkInstalled}
+          onOutcome={onOutcome}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Open from shared hook' }));
+
+      await waitFor(() => expect(onOutcome).toHaveBeenCalledOnce());
+      expect(moduleDispatch).toHaveBeenCalledOnce();
+      expect(openExternal).not.toHaveBeenCalled();
+    },
+  );
 
   test('unknown installation state still evaluates connection readiness', async () => {
     const applyConnections = vi.fn(async () => result(terminalAgentSnapshot(['claude'])));
@@ -446,6 +476,31 @@ describe('ExternalHandoffGate', () => {
     await waitFor(() => expect(moduleDispatch).toHaveBeenCalledTimes(2));
   });
 
+  test('a transport Retry goes out for an app that no check could find', async () => {
+    render(
+      <I18nProvider i18n={i18n}>
+        <BaseToaster />
+      </I18nProvider>,
+    );
+    moduleDispatch
+      .mockResolvedValueOnce({ ok: false, reason: 'dispatch-error' })
+      .mockResolvedValueOnce({ ok: true });
+    renderGate(
+      vi.fn(async () => unavailableResult()),
+      <SharedHookHarness
+        installState={{ installed: false }}
+        checkInstalled={async () => schemeStatesToTargetStates({})}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open from shared hook' }));
+    const notices = page.getByRole('region', { name: 'Notifications' });
+    await notices.getByRole('button', { name: 'Try again' }).click();
+
+    await waitFor(() => expect(moduleDispatch).toHaveBeenCalledTimes(2));
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
   test('in Chinese an app that cannot be reached says so in Chinese, each time it is tried', async () => {
     onTestFinished(() => dynamicActivate('en'));
     await dynamicActivate('zh-Hans');
@@ -521,6 +576,37 @@ describe('ExternalHandoffGate', () => {
       reason: 'setup-canceled',
       ts: expect.any(String),
     });
+  });
+
+  test('setup for an app that was never opened says to open it, and opens it with the prompt', async () => {
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    const snapshot = terminalAgentSnapshot();
+    const neverOpened = AGENT_REGISTRY.codex.satisfiers.filter(({ scope }) => scope === 'user');
+    renderGate(
+      async () =>
+        result({
+          ...snapshot,
+          probes: {
+            ...snapshot.probes,
+            satisfiers: {
+              ...snapshot.probes.satisfiers,
+              ...Object.fromEntries(neverOpened.map(({ id }) => [id, { state: 'structural-na' }])),
+            },
+          },
+        }),
+      <GateHarness rawDispatch={rawDispatch} target="codex" />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open codex' }));
+    const dialog = await screen.findByRole('dialog');
+    for (const choice of within(dialog).getAllByRole('checkbox', { name: /MCP server|Skill/ }))
+      expect(choice).toHaveAttribute('aria-disabled', 'true');
+    expect(dialog).toHaveAccessibleDescription(
+      'Codex has never been opened, so open it with your request now and set it up next time.',
+    );
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open Codex' }));
+    await waitFor(() => expect(rawDispatch).toHaveBeenCalledTimes(1));
   });
 
   test('opening the destination dispatches once without writing setup', async () => {

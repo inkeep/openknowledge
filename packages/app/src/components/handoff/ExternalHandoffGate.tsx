@@ -141,21 +141,14 @@ function settleWithoutDispatch(
   pending: PendingHandoff,
   reason: 'not-installed' | 'setup-canceled' | 'superseded',
 ): void {
-  recordWithoutDispatch(pending.target, reason);
-  pending.resolve({ ok: false, reason });
-}
-
-function recordWithoutDispatch(
-  target: HandoffTarget,
-  reason: 'not-installed' | 'setup-canceled' | 'superseded',
-): void {
   void recordHandoff({
-    target,
+    target: pending.target,
     host: typeof window !== 'undefined' && window.okDesktop != null ? 'electron' : 'web',
     outcome: 'error',
     reason,
     ts: new Date().toISOString(),
   });
+  pending.resolve({ ok: false, reason });
 }
 
 function externalReadiness(
@@ -387,11 +380,7 @@ export function ExternalHandoffGateProvider({
     }
 
     const id = ++requestVersion.current;
-    if (options.installState.installed === false) {
-      recordWithoutDispatch(target, 'not-installed');
-      offerDownload(target);
-      return Promise.resolve({ ok: false, reason: 'not-installed' });
-    }
+    const { installState, checkInstalled } = options;
     return new Promise<HandoffOutcome>((resolve, reject) => {
       const activeElement = deepActiveElement();
       const pending: PendingHandoff = {
@@ -418,13 +407,13 @@ export function ExternalHandoffGateProvider({
             : current,
         );
       }, CHECK_STATUS_DELAY_MS);
-      if (options.installState.installed !== null || options.checkInstalled === undefined) {
+      if (installState.installed === true || checkInstalled === undefined) {
         startCheck(pending);
         return;
       }
-      void options.checkInstalled().then((states) => {
+      void checkInstalled().then((states) => {
         if (!isActive(pending)) return;
-        if (states?.[target].installed === true) {
+        if (states !== null && states[target].installed !== false) {
           startCheck(pending);
           return;
         }

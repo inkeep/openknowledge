@@ -105,7 +105,8 @@ export async function detectProtocol(
   scheme: string,
 ): Promise<ProtocolDetection> {
   const result = await lookupProtocol(deps, scheme);
-  return result === 'timed-out' ? { installed: false } : result;
+  if (result === 'timed-out') throw new Error(`the check for a ${scheme} app timed out`);
+  return result;
 }
 
 async function lookupProtocol(

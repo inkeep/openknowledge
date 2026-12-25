@@ -98,8 +98,7 @@ function HomeComposerCard({
       ? NO_MENTION_PAGES
       : { kind: 'list', key: chosen.id, list: chosen.listPages };
 
-  const handOff = (ask: ComposerHandOffAsk): ComposerHandOffOutcome => {
-    if (chosen === null) return { kind: 'not-handed-off' };
+  const handOff = (chosen: HomeComposerBrain, ask: ComposerHandOffAsk): ComposerHandOffOutcome => {
     const kept = rememberHomeAsk(
       {
         brainPath: chosen.path,
@@ -155,7 +154,7 @@ function HomeComposerCard({
             <BrainPicker brains={brains} chosen={chosen} onChoose={setPickedId} />
           )
         }
-        handOff={handOff}
+        handOff={chosen === null ? undefined : (ask) => handOff(chosen, ask)}
         outsideApps={chosen !== null}
         terminalCliSource={terminalCliSource}
         pages={pages}

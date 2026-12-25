@@ -66,6 +66,7 @@ export function createFolderAgentThreads(
   const { filter, folder } = localBrain.project;
   return new AcpThreadManager({
     attachmentSources: 'project',
+    attachProjectSkill: () => true,
     contentDir: folder,
     localDir: lockDir,
     globalDir: options.globalDir ?? openKnowledgeUserHomeDir(),

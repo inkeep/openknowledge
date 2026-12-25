@@ -13,6 +13,7 @@ import { personalSettingsStandIn } from '@/lib/data/clients/personal-settings-st
 import { createQueryClient } from '@/lib/data/query-client';
 import { personalSettingsKey } from '@/settings/root/personal-settings';
 import { type PersonalSettingsPlace, SettingsRoot } from '@/settings/root/settings-root';
+import { TodaySettingsHost } from '@/settings/today/TodaySettingsHost';
 import { renderWithI18n } from '../../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../../tests/foundation/theme-cases.test-helper';
 import { ComposerChatSettings } from './ComposerChatSettings';
@@ -209,6 +210,35 @@ async function moveFocusByKeys(key: string, ...stops: readonly Locator[]): Promi
 test('does not show for an agent that has not run a chat on this computer', async () => {
   const { container } = await renderGear(null);
   expect(container.querySelector('button')).toBeNull();
+});
+
+test.each([
+  { editor: 'the local browser editor, which keeps no personal settings', buttons: 0 },
+  { editor: 'a window whose account is not known yet', buttons: 1 },
+])('shows $buttons settings buttons in $editor', async ({ editor, buttons }) => {
+  rememberOffer({ configOptions: [EFFORT] });
+  const queries = createQueryClient();
+  onTestFinished(() => queries.clear());
+  const box = (
+    <>
+      <ComposerChatSettings agent={CLAUDE} />
+      <p>Message box</p>
+    </>
+  );
+  renderWithI18n(
+    <QueryClientProvider client={queries}>
+      {editor.startsWith('the local browser editor') ? (
+        <TodaySettingsHost>{box}</TodaySettingsHost>
+      ) : (
+        <SettingsRoot place={null}>{box}</SettingsRoot>
+      )}
+    </QueryClientProvider>,
+  );
+
+  await expect.element(page.getByText('Message box')).toBeVisible();
+  expect(
+    page.getByRole('button', { name: /^New Claude Agent chat settings/ }).elements(),
+  ).toHaveLength(buttons);
 });
 
 test("lists the choices from the agent's last chat here, without description text under any row", async () => {

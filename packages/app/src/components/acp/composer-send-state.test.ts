@@ -14,6 +14,7 @@ const SENDING: ComposerSendState = {
   inFlight: [{ draftKey: 'draft-a', via: 'send', dispatch: null }],
   dispatches: 2,
   notSent: null,
+  failures: 0,
   heldUntilReady: false,
 };
 
@@ -21,6 +22,7 @@ const STEERING: ComposerSendState = {
   inFlight: [{ draftKey: 'draft-a', via: 'steer', dispatch: 2 }],
   dispatches: 2,
   notSent: null,
+  failures: 0,
   heldUntilReady: false,
 };
 
@@ -28,6 +30,7 @@ const REFUSED: ComposerSendState = {
   inFlight: [],
   dispatches: 2,
   notSent: { kind: 'refused', code: 'not-ready', reason: null, message: 'Echo is busy' },
+  failures: 1,
   heldUntilReady: false,
 };
 
@@ -127,6 +130,7 @@ describe('agent chat composer send machine', () => {
       { kind: 'message-not-sent', notSent: { kind: 'not-sent' }, payloadKey: 'payload-a' },
     ]);
     expect(composerSendLabel(state)).toBe('unconfirmed');
+    expect(state.failures).toBe(2);
     expect(
       composerSendLabel(
         run(COMPOSER_SEND_IDLE, [

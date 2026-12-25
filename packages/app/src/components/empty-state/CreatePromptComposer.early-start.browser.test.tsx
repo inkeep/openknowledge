@@ -6,7 +6,7 @@ import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/regi
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import type { Brain } from '@/lib/brain-paths';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
-import type { ComposerHandOffOutcome } from './CreatePromptComposer';
+import type { CreateScenario } from './use-create-suggestions';
 
 vi.doMock('@/components/handoff/useInstalledAgents', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/handoff/useInstalledAgents')>();
@@ -44,10 +44,10 @@ afterEach(() => {
   reloadRegisteredAgentsFromStorage();
 });
 
-async function renderComposer(handOff?: () => ComposerHandOffOutcome): Promise<HTMLElement> {
+async function renderComposer(scenario: CreateScenario = 'existing-repo'): Promise<HTMLElement> {
   renderWithI18n(
     <ExternalHandoffGateProvider>
-      <CreatePromptComposer scenario="existing-repo" {...(handOff ? { handOff } : {})} />
+      <CreatePromptComposer scenario={scenario} />
     </ExternalHandoffGateProvider>,
   );
   await waitFor(() => expect(screen.getByTestId('create-with-agent')).toBeTruthy());
@@ -73,8 +73,8 @@ test('focus on the agent menu starts no agent', async () => {
   expect(signalIntent).not.toHaveBeenCalled();
 });
 
-test('on Home, where the ask goes to another brain, focus on the text box starts no agent', async () => {
-  const input = await renderComposer(() => ({ kind: 'not-handed-off' }));
+test('on Home, where the ask can go to another brain, focus on the text box starts no agent', async () => {
+  const input = await renderComposer('home');
 
   await userEvent.click(input);
   await expect

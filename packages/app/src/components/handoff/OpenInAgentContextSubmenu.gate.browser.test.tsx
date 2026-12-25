@@ -186,6 +186,10 @@ describe('FileTree external handoff', () => {
 
   test('an explicitly enabled app that is absent opens its installer without showing setup', async () => {
     menuOverrides.current = { [desktopEnabledKey('codex')]: true };
+    window.okDesktop = {
+      platform: 'linux',
+      shell: { detectProtocol: async () => ({ installed: false }) },
+    } as unknown as OkDesktopBridge;
     const applyConnections = vi.fn(async () => ({
       ok: true,
       report: { actions: [], conflicts: [], withheld: [] },

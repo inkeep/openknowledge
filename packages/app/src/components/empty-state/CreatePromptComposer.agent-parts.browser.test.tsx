@@ -18,6 +18,7 @@ import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/regi
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { SettingsRoot } from '@/settings/root/settings-root';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { CreatePromptComposer } from './CreatePromptComposer';
 
@@ -108,16 +109,20 @@ function report(info: ThreadInfo): void {
 
 function showComposer(): void {
   const { unmount } = renderWithI18n(
-    <ExternalHandoffGateProvider>
-      <CreatePromptComposer
-        scenario="existing-repo"
-        pages={{
-          kind: 'list',
-          key: 'atlas-pages',
-          list: async () => [{ kind: 'page', documentPath: 'notes/roadmap.mdx', title: 'Roadmap' }],
-        }}
-      />
-    </ExternalHandoffGateProvider>,
+    <SettingsRoot place={null}>
+      <ExternalHandoffGateProvider>
+        <CreatePromptComposer
+          scenario="existing-repo"
+          pages={{
+            kind: 'list',
+            key: 'atlas-pages',
+            list: async () => [
+              { kind: 'page', documentPath: 'notes/roadmap.mdx', title: 'Roadmap' },
+            ],
+          }}
+        />
+      </ExternalHandoffGateProvider>
+    </SettingsRoot>,
   );
   onTestFinished(unmount);
 }

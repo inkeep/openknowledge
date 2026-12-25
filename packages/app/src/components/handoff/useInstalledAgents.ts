@@ -7,6 +7,7 @@ import { DEVICE_ROOT } from '@/lib/data/query-roots';
 import {
   type InstalledApps,
   installedAppsAfter,
+  NOT_INSTALLED,
   probeViaElectron,
   probeViaLocalApi,
   type SchemeStates,
@@ -62,7 +63,9 @@ interface UseInstalledAgentsResult {
 export function useInstalledAgents(): UseInstalledAgentsResult {
   const [check] = useState(() => thisHostsAppCheck());
   const { data } = useQuery(installedAppsReadOptions(check), queryClient);
-  const states = schemeStatesToTargetStates(data?.states ?? {});
+  const states = schemeStatesToTargetStates(
+    data === undefined ? {} : { ...NOT_INSTALLED, ...data.states },
+  );
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;

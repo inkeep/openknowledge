@@ -1937,6 +1937,9 @@ msgstr "<0>{folder}</0> کی مطابقت پذیری رک جائے گی اور �
 msgid "<0>{folder}</0> stops syncing and moves to the {trash}. {0} stays in the cloud."
 msgstr "<0>{folder}</0> کی مطابقت پذیری رک جائے گی اور یہ {trash} میں منتقل ہو جائے گا۔ {0} کلاؤڈ میں رہے گا۔"
 
+msgid "<0>{name}</0> has never been opened, so open it with your request now and set it up next time."
+msgstr "<0>{name}</0> کو پہلے کبھی نہیں کھولا گیا، اس لیے اسے ابھی اپنی درخواست کے ساتھ کھولیں اور اگلی بار سیٹ اپ کریں۔"
+
 #. Cloud first-launch checkbox that installs the user-global OpenKnowledge skill; skillName is the skill's folder name, shown as code with a leading slash the way agents invoke a skill
 msgid "<0>/{skillName}</0> Skill"
 msgstr "<0>/{skillName}</0> مہارت"

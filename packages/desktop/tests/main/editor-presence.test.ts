@@ -49,11 +49,11 @@ describe('editor presence', () => {
       const probes = setup('lmstudio', lookup);
       const direct = first === 'handoff' ? probes.handoff() : undefined;
       const pendingPresence = probes.presence();
-      const pendingHandoff = direct ?? probes.handoff();
+      const handoffTimesOut = expect(direct ?? probes.handoff()).rejects.toThrow('timed out');
       await vi.advanceTimersByTimeAsync(2000);
       expect(lookup).toHaveBeenCalledTimes(1);
       expect(lookup.mock.calls[0]?.[0].aborted).toBe(true);
-      expect(await pendingHandoff).toEqual({ installed: false });
+      await handoffTimesOut;
       expect((await pendingPresence).schemeHandler['lm-studio']).toBeUndefined();
 
       lookup.mockImplementation(() => Promise.resolve(handler));

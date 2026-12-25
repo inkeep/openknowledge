@@ -55,6 +55,7 @@ async function write(sessionId, { path, content }) {
 
 async function handlePrompt(msg) {
   const sessionId = msg.params.sessionId;
+  report(sessionId, 'PROMPT:' + JSON.stringify(msg.params.prompt));
   const text = (msg.params.prompt ?? []).find((block) => block.type === 'text')?.text ?? '';
   const lines = text.split('\\n').map((line) => line.trim()).filter((line) => line !== '');
   const { writes } = JSON.parse(lines[lines.length - 1] ?? '{}');
@@ -187,7 +188,7 @@ function eventLog() {
   };
 }
 
-function writeOutcomes(events: readonly ThreadEvent[]): WriteOutcome[] {
+function reported(events: readonly ThreadEvent[], label: string): string[] {
   const transcript = events
     .filter((event) => event.kind === 'session_update')
     .map((event) => {
@@ -197,8 +198,12 @@ function writeOutcomes(events: readonly ThreadEvent[]): WriteOutcome[] {
     .join('');
   return transcript
     .split('\n')
-    .filter((line) => line.startsWith('WROTE:'))
-    .map((line) => JSON.parse(line.slice('WROTE:'.length)) as WriteOutcome);
+    .filter((line) => line.startsWith(label))
+    .map((line) => line.slice(label.length));
+}
+
+function writeOutcomes(events: readonly ThreadEvent[]): WriteOutcome[] {
+  return reported(events, 'WROTE:').map((outcome) => JSON.parse(outcome) as WriteOutcome);
 }
 
 async function openWriter(threads: AcpThreadManager) {
@@ -210,6 +215,7 @@ async function openWriter(threads: AcpThreadManager) {
   );
   return {
     threadId: info.threadId,
+    prompts: () => reported(frames.events, 'PROMPT:'),
     async write(writes: readonly { path: string; content: string }[]): Promise<WriteOutcome[]> {
       const turns = () => frames.events.filter((event) => event.kind === 'turn_ended').length;
       const ended = turns();
@@ -251,6 +257,24 @@ async function expectAgentCreatesPage(name: DocumentPath): Promise<void> {
   expect(reopened.runtime.application.docRegistry.idForPath(name)).toBe(created);
   expect(await stored(reopened, name)).toBe(NEW_PAGE);
 }
+
+test(
+  "a chat's first message carries the OpenKnowledge skill's text and sends the agent to no file outside the folder",
+  async () => {
+    const { root, project: brain } = await openFolder({ 'journal/today.md': '# Today\n' });
+    const writer = await openWriter(await writerThreads(brain, root));
+
+    await writer.write([]);
+    await writer.write([]);
+
+    const [first, second] = writer.prompts();
+    expect(first).toContain('--- OpenKnowledge skill: SKILL.md ---');
+    expect(first).toContain('attached to this message');
+    expect(first).not.toContain(brain.lockDir);
+    expect(second).not.toContain('OpenKnowledge skill');
+  },
+  TEST_TIMEOUT_MS,
+);
 
 test(
   'an agent thread that writes a new page creates it, and the page reads back after the thread ends and after a restart',

@@ -38,11 +38,16 @@ import { SettingsPageOpenerContext } from '@/components/settings/settings-page-o
 import { BaseToaster } from '@/components/ui/base-toast';
 import { DROP_TEST_FILE_NAME, makeImageFile } from '@/editor/composer-drop.test-helper';
 import { recheckInstalledClis } from '@/hooks/use-installed-clis.test-helper';
+import { inAppEnabledKey } from '@/lib/acp/enabled-agents';
 import { MAX_EMBEDDED_FILE_BYTES } from '@/lib/acp/image-attachment';
-import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { queryClient } from '@/lib/data/query-client';
 import { peekHomeAsk, rememberHomeAsk } from '@/lib/home-ask';
 import { saveStickyAgent } from '@/lib/unified-agent-store';
+import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
+import { failedDeviceSettingsReadResponse } from '@/settings/root/device-settings-response.test-helper';
+
+vi.mock('@/lib/acp/agent-choices-wait', () => ({ AGENT_CHOICES_WAIT_MS: 60_000 }));
 
 const MIGRATION_PROMPT =
   "Help me migrate from my earlier OpenKnowledge. Read the whole upgrade guide, which is Markdown: https://openknowledge.com/docs/migrate/v0-to-v1.md Run the migration with the `openknowledge-cloud` command, not an OpenKnowledge MCP server. Do every step you can yourself. Ask me only to approve your plan, to sign in, to run a step only the app can do, or before deleting, uploading or overwriting anything the plan didn't cover.";
@@ -217,6 +222,93 @@ afterEach(() => {
 });
 
 describe('Home composer', () => {
+  async function openHomeWhileSettingsLoad() {
+    installDesktop();
+    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude' });
+    registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
+    const device = createDeviceSettingsFixture(queryClient);
+    await device.settings.update({
+      set: { 'agents.inMenus': { [inAppEnabledKey('registry', 'codex-acp')]: false } },
+    });
+    const saved = await device.settings.get(undefined);
+    const read = Promise.withResolvers<typeof saved | Response>();
+    device.endpoint.answerLocal('device.settings.get', () => read.promise);
+    const onOpen = vi.fn<(brain: HomeComposerBrain) => void>();
+    render(
+      <I18nProvider i18n={i18n}>
+        <device.Wrapper>
+          <HomeComposer brains={BRAINS} onOpen={onOpen} />
+        </device.Wrapper>
+      </I18nProvider>,
+    );
+    return {
+      onOpen,
+      settingsCome: () => read.resolve(saved),
+      settingsFail: () => read.resolve(failedDeviceSettingsReadResponse()),
+    };
+  }
+
+  const sendButton = () => page.getByTestId('create-with-agent');
+
+  test.each([
+    { settings: 'come', sentTo: 'Claude' },
+    { settings: 'cannot be read', sentTo: 'Codex' },
+  ])(
+    'holds a sent prompt until the settings $settings, then carries it for $sentTo',
+    async ({ settings, sentTo }) => {
+      const { onOpen, settingsCome, settingsFail } = await openHomeWhileSettingsLoad();
+      await chooseBrain('Choose a brain', 'launch-plan');
+      await askBox().fill('Draft the launch post');
+      await userEvent.keyboard('{Enter}');
+      await expect.element(sendButton()).toHaveAccessibleName('Ask an agent');
+      expect(onOpen).not.toHaveBeenCalled();
+      if (settings === 'come') settingsCome();
+      else settingsFail();
+
+      await expect.poll(() => onOpen.mock.calls.length).toBe(1);
+      expect(peekHomeAsk('/acme/launch-plan/')).toMatchObject({
+        prompt: 'Draft the launch post',
+        agentName: sentTo,
+      });
+      await expect.element(askBox()).toHaveTextContent('');
+    },
+  );
+
+  test.each([
+    { pressed: 'in an empty box', before: '' },
+    { pressed: 'before more words are typed', before: 'Draft the ' },
+  ])(
+    'Enter $pressed while the settings load sends nothing half-typed, and Send works again',
+    async ({ before }) => {
+      const { onOpen, settingsCome } = await openHomeWhileSettingsLoad();
+      await chooseBrain('Choose a brain', 'launch-plan');
+      await askBox().fill(before);
+      await askBox().click();
+      await userEvent.keyboard('{Enter}');
+      await userEvent.keyboard('launch post');
+      await expect.element(page.getByTestId('composer-submission-status')).toHaveTextContent('');
+      settingsCome();
+
+      await expect.element(sendButton()).toHaveAccessibleName('Ask Claude');
+      expect(onOpen).not.toHaveBeenCalled();
+      await expect.element(askBox()).toHaveTextContent(`${before}launch post`);
+
+      await userEvent.keyboard('{Enter}');
+      await expect.poll(() => onOpen.mock.calls.length).toBe(1);
+      expect(peekHomeAsk('/acme/launch-plan/')).toMatchObject({ prompt: `${before}launch post` });
+    },
+  );
+
+  test('a chat sent from Home with no brain chosen waits for the settings only where it starts', async () => {
+    const { onOpen } = await openHomeWhileSettingsLoad();
+    await askBox().fill('Sort my downloads');
+    await userEvent.keyboard('{Enter}');
+
+    await expect.poll(() => launches.length).toBe(1);
+    expect(launches[0]).toMatchObject({ agent: null, prompt: 'Sort my downloads' });
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   test('with no brains there is no brain picker, and Enter starts a chat on Home', async () => {
     installDesktopWithCodex({ installedApp: 'cursor' });
     saveStickyAgent('cursor');
