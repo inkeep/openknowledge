@@ -62,6 +62,35 @@ test('inputs keyed from the workspace root are judged within the package directo
   ]);
 });
 
+test('with a judged directory, the inputs of its other packages have to be declared too', () => {
+  expect(
+    undeclaredBundleInputs(
+      [
+        'src/entry.ts',
+        'package.json',
+        '../shared/src/index.ts',
+        '../shared/package.json',
+        '../other/src/index.ts',
+        '../../scripts/version.mjs',
+        '../../node_modules/.pnpm/yjs@13.6.27/node_modules/yjs/dist/yjs.mjs',
+      ],
+      { include: [...DEMO.include, 'packages/shared/src/**'] },
+      { packageDir: 'packages/demo', judgedDir: 'packages', inputsFromPackage: true },
+    ),
+  ).toEqual(['../shared/package.json', '../other/src/index.ts']);
+});
+
+test('a judged directory that does not hold the package is refused', () => {
+  const judge = (judgedDir: string) => () =>
+    undeclaredBundleInputs(['lib/other.ts'], DEMO, {
+      packageDir: 'packages/demo',
+      judgedDir,
+      inputsFromPackage: true,
+    });
+  expect(judge('package')).toThrow(/would judge no input/);
+  expect(judge('packages')()).toEqual(['lib/other.ts']);
+});
+
 test('a glob the check cannot evaluate the way the planner does is refused', () => {
   const judge = (declaration: { include: string[]; exclude?: string[] }) => () =>
     undeclaredBundleInputs(['src/entry.ts'], declaration, {

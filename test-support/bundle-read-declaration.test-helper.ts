@@ -45,14 +45,18 @@ export function undeclaredBundleInputs(
   declaration: BundleReadDeclaration,
   {
     packageDir,
+    judgedDir = packageDir,
     inputsFromPackage = false,
     inertNamespaces = [],
   }: {
     readonly packageDir: string;
+    readonly judgedDir?: string;
     readonly inputsFromPackage?: boolean;
     readonly inertNamespaces?: readonly string[];
   },
 ): string[] {
+  if (posix.relative(judgedDir, packageDir).startsWith('..'))
+    throw new Error(`${judgedDir} does not hold ${packageDir}, so this check would judge no input`);
   const included = declaration.include.map(includeTest);
   const excluded = (declaration.exclude ?? []).map(excludeTest);
   return inputs.filter((input) => {
@@ -60,9 +64,9 @@ export function undeclaredBundleInputs(
     const namespace = NAMESPACED_INPUT.exec(input)?.[1];
     if (namespace !== undefined) return !inertNamespaces.includes(namespace);
     const fromRoot = inputsFromPackage ? posix.join(packageDir, input) : posix.normalize(input);
-    const within = posix.relative(packageDir, fromRoot);
+    const within = posix.relative(judgedDir, fromRoot);
     if (within.startsWith('../') || within.startsWith('node_modules/')) return false;
-    if (PACKAGE_WIDE_INPUTS.has(within)) return false;
+    if (PACKAGE_WIDE_INPUTS.has(posix.relative(packageDir, fromRoot))) return false;
     const selected =
       included.some((test) => test(fromRoot)) && !excluded.some((test) => test(fromRoot));
     return !selected;
