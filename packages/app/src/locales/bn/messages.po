@@ -2874,6 +2874,12 @@ msgstr "অন্য একটি ব্রেইন এই URL আগেই ন
 msgid "Another change to {workspace} was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment."
 msgstr "{workspace}-এ আরেকটি পরিবর্তন এখনও প্রয়োগ করা হচ্ছিল, তাই আপনি এখনও যোগ দেননি। আপনার আমন্ত্রণ এখনও কার্যকর। একটু পরে আবার চেষ্টা করুন।"
 
+msgid "Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one."
+msgstr "এই স্কিলের অন্য একটি কপি এখন ব্যবহৃত হচ্ছে, তাই এই কপিটি এখানে বদলানো যাবে না। একটি কপি বেছে নিতে শুধু-পড়ার কপিটির মেনুতে \"সমাধান করুন\" বেছে নিন।"
+
+msgid "Another copy of this skill is in use now, so your edits were not saved. Copy them, then choose Resolve in the menu of the read-only copy to pick one."
+msgstr "এই স্কিলের অন্য একটি কপি এখন ব্যবহৃত হচ্ছে, তাই আপনার সম্পাদনা সংরক্ষিত হয়নি। সেগুলো কপি করুন, তারপর একটি কপি বেছে নিতে শুধু-পড়ার কপিটির মেনুতে \"সমাধান করুন\" বেছে নিন।"
+
 msgid "Another folder sync pause needs attention. Resolve it, then try applying the review. Nothing in this batch was applied."
 msgstr "ফোল্ডার সিঙ্কের অন্য একটি বিরতিতে মনোযোগ দরকার। সমস্যাটি সমাধান করে পর্যালোচনা প্রয়োগের চেষ্টা করুন। এই ব্যাচের কোনো পরিবর্তন প্রয়োগ করা হয়নি।"
 
@@ -15922,6 +15928,9 @@ msgstr "নামটি Agent Skills-এর নামকরণের নিয�
 
 msgid "the name is reserved for OpenKnowledge's own skill"
 msgstr "নামটি OpenKnowledge-এর নিজস্ব স্কিলের জন্য সংরক্ষিত"
+
+msgid "The name is taken by {path}. That file leads to another place, so it isn't listed in Skills."
+msgstr "নামটি {path} আগে থেকেই ব্যবহার করছে। সেই ফাইলটি অন্য জায়গায় নিয়ে যায়, তাই এটি স্কিলের তালিকায় নেই।"
 
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "ক্লাউডের সঙ্গে সংযোগ হলে এবং এতে লিংক করা পাতাগুলি সিঙ্ক হলে নতুন নামটি ব্রেইনে দেখা যাবে।"

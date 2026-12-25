@@ -2874,6 +2874,12 @@ msgstr "Un autre cerveau a pris cette URL en premier. Réessayez pour en obtenir
 msgid "Another change to {workspace} was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment."
 msgstr "Une autre modification de {workspace} était encore en cours d’application, vous n’avez donc pas encore rejoint cet espace. Votre invitation reste valable. Réessayez dans un instant."
 
+msgid "Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one."
+msgstr "Une autre copie de cette compétence est maintenant utilisée, donc celle-ci ne peut pas être modifiée ici. Choisissez Résoudre dans le menu de la copie en lecture seule pour en retenir une."
+
+msgid "Another copy of this skill is in use now, so your edits were not saved. Copy them, then choose Resolve in the menu of the read-only copy to pick one."
+msgstr "Une autre copie de cette compétence est maintenant utilisée : vos modifications n’ont donc pas été enregistrées. Copiez-les, puis choisissez Résoudre dans le menu de la copie en lecture seule pour en retenir une."
+
 msgid "Another folder sync pause needs attention. Resolve it, then try applying the review. Nothing in this batch was applied."
 msgstr "Une autre pause de synchronisation du dossier nécessite votre attention. Résolvez-la, puis réessayez d’appliquer la révision. Aucun changement de ce lot n’a été appliqué."
 
@@ -15922,6 +15928,9 @@ msgstr "le nom enfreint les règles de nommage d'Agent Skills"
 
 msgid "the name is reserved for OpenKnowledge's own skill"
 msgstr "le nom est réservé à la compétence propre à OpenKnowledge"
+
+msgid "The name is taken by {path}. That file leads to another place, so it isn't listed in Skills."
+msgstr "Le nom est déjà pris par {path}. Ce fichier mène à un autre emplacement, il ne figure donc pas dans Compétences."
 
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "Le nouveau nom apparaîtra dans le cerveau une fois la connexion au cloud rétablie et les pages qui y renvoient synchronisées."

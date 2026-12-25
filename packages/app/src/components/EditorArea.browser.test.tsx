@@ -592,12 +592,20 @@ describe.each(['sqlite', 'cloud-in-electron'] as const)(
         Reflect.deleteProperty(window, 'okDesktop');
       }
       setBrainRuntime(true);
-      serveSkillFile().answerLocal('device.skills.replace', async (request) => {
+      const endpoint = serveSkillFile();
+      endpoint.answerLocal('device.skills.replace', async (request) => {
         createdSkillInput = {
           route: `${request.method} ${new URL(request.url).pathname}`,
           body: await request.json(),
         };
-        return deviceSkill('blank-skill');
+        const created = deviceSkill('blank-skill');
+        endpoint.answerLocal('device.skills.list', () => ({
+          items: [created],
+          nextCursor: null,
+          etag: null,
+          hostAliases: {},
+        }));
+        return created;
       });
     });
 

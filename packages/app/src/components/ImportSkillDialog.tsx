@@ -19,7 +19,7 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultTab?: AddSkillTab;
-  onImported: (imported: { scope: SkillScope; name: string }) => void;
+  onImported: (imported: { scope: SkillScope; name: string; path?: string | undefined }) => void;
 }
 
 export function ImportSkillDialog({

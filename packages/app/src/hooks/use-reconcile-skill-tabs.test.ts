@@ -3,8 +3,10 @@ import { describe, expect, test } from 'vitest';
 import { skillFileTabId, skillPreviewTabId } from '@/editor/editor-tabs';
 import {
   computeSkillTabReconcile,
+  globalSkillFileHost,
   parseSkillTabPath,
   skillFileForPath,
+  skillRootTabId,
   tabIdsForSkill,
   tabIdsForSkillFile,
 } from './use-reconcile-skill-tabs';
@@ -120,6 +122,21 @@ describe('tabIdsForSkillFile', () => {
       );
     },
   );
+});
+
+describe('globalSkillFileHost', () => {
+  const skill = (hosts: string[]) => ({
+    scope: 'global' as const,
+    name: 'demo',
+    path: `${hosts[0]}/demo/SKILL.md`,
+    hosts,
+  });
+
+  test('names a tool whose name an address can carry, and no copy where only a custom folder holds the skill', () => {
+    expect(globalSkillFileHost([], skill(['claude', 'codex']), 'SKILL.md')).toBe('claude');
+    expect(globalSkillFileHost([], skill(['.tim/skills', 'codex']), 'SKILL.md')).toBe('codex');
+    expect(globalSkillFileHost([], skill(['.tim/skills']), 'SKILL.md')).toBeUndefined();
+  });
 });
 
 describe('skillFileForPath', () => {
@@ -246,6 +263,33 @@ describe('computeSkillTabReconcile', () => {
         fromDocumentPath: '.openknowledge/skills/demo/SKILL.md',
         toDocumentPath: skillLivePath('global', 'demo'),
       },
+    ]);
+  });
+
+  test('a brain tab whose skill moved to Global follows it to the tab that names its copy', () => {
+    const brainTab = '.claude/skills/demo/SKILL.md';
+    const moved = {
+      scope: 'global' as const,
+      name: 'demo',
+      path: '.agents/skills/demo/SKILL.md',
+      hosts: ['agents'],
+    };
+    const followed = skillLivePath('global', 'demo', 'agents');
+    expect(computeSkillTabReconcile([brainTab], [moved])).toEqual([
+      { kind: 'retarget', fromDocumentPath: brainTab, toDocumentPath: followed },
+    ]);
+    const companion = '.claude/skills/demo/references/notes.md';
+    expect(computeSkillTabReconcile([companion, skillRootTabId(followed)], [moved])).toEqual([
+      { kind: 'close', documentPath: companion },
+    ]);
+
+    const unnamed = skillLivePath('global', 'demo');
+    const openUnnamed = skillRootTabId(unnamed);
+    expect(computeSkillTabReconcile([brainTab, openUnnamed], [moved])).toEqual([
+      { kind: 'retarget', fromDocumentPath: brainTab, toDocumentPath: unnamed },
+    ]);
+    expect(computeSkillTabReconcile([companion, openUnnamed], [moved])).toEqual([
+      { kind: 'close', documentPath: companion },
     ]);
   });
 

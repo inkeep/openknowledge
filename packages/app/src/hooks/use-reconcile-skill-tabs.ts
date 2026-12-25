@@ -18,8 +18,13 @@ import {
   isSkillWritePending,
   pendingSkillWritesKey,
 } from '@/lib/documents-events';
-import { skillEntryFileLivePath, skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
+import {
+  skillEntryFileLivePath,
+  skillEntryLivePath,
+  skillLivePath,
+} from '@/lib/managed-artifact-doc-name';
 import { isSkillCopyOf, type SkillCopyEntry } from '@/lib/skill-scope';
+import { SKILL_MD_PATH } from '@/lib/skill-sort';
 import { isSkillsListCurrent, useSkills } from './use-skills';
 
 const NO_PAGES: ReadonlySet<string> = new Set();
@@ -84,6 +89,17 @@ export function tabIdsForSkillFile(
   });
 }
 
+export function globalSkillFileHost(
+  openTabIds: ReadonlyArray<string>,
+  skill: SkillCopyEntry & Pick<SkillsListEntry, 'name' | 'canonicalPath'>,
+  filePath: string,
+): string | undefined {
+  const shown = tabIdsForSkillFile(openTabIds, skill, filePath)
+    .map(parseEditorTabId)
+    .find((tab) => tab.kind === 'skill-file');
+  return shown === undefined ? skill.hosts.find((host) => !host.includes('/')) : shown.host;
+}
+
 export function skillFileForPath(
   documentPath: string,
   skills: ReadonlyArray<SkillsListEntry>,
@@ -112,7 +128,17 @@ export type SkillTabReconcileAction =
 type ReconciledSkill = Pick<
   SkillsListEntry,
   'name' | 'scope' | 'path' | 'canonicalPath' | 'hostQualifier'
-> & { readonly symlinkedHosts?: readonly string[] };
+> & { readonly hosts?: readonly string[]; readonly symlinkedHosts?: readonly string[] };
+
+function movedSkillPath(openTabIds: ReadonlyArray<string>, skill: ReconciledSkill): string {
+  if (skill.scope !== 'global') return skillEntryLivePath(skill);
+  const listed = { ...skill, hosts: [...(skill.hosts ?? [])] };
+  return skillLivePath(
+    'global',
+    skill.name,
+    globalSkillFileHost(openTabIds, listed, SKILL_MD_PATH),
+  );
+}
 
 function movedAwayPath(documentPath: string, skill: ReconciledSkill): string | null {
   const bundle = parseBrainSkillBundleDoc(documentPath);
@@ -161,7 +187,7 @@ export function computeSkillTabReconcile(
       actions.push({
         kind: 'retarget',
         fromDocumentPath: documentPath,
-        toDocumentPath: skillEntryLivePath(moved),
+        toDocumentPath: movedSkillPath(openTabIds, moved),
       });
     } else if (
       isBusy(tab.scope, tab.name) ||
@@ -170,13 +196,13 @@ export function computeSkillTabReconcile(
     } else if (
       moved !== undefined &&
       !carried.has(`${tab.scope}\u0000${tab.name}`) &&
-      !openTabIds.includes(skillRootTabId(skillEntryLivePath(moved)))
+      !openTabIds.includes(skillRootTabId(movedSkillPath(openTabIds, moved)))
     ) {
       carried.add(`${tab.scope}\u0000${tab.name}`);
       actions.push({
         kind: 'retarget',
         fromDocumentPath: documentPath,
-        toDocumentPath: skillEntryLivePath(moved),
+        toDocumentPath: movedSkillPath(openTabIds, moved),
       });
     } else {
       actions.push({ kind: 'close', documentPath });

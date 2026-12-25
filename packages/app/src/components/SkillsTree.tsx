@@ -659,7 +659,7 @@ export function SkillsTree({
       toast.show({ title: t`Couldn't copy: ${detail}`, tone: 'error' });
       return;
     }
-    openSkill(toScope, res.name);
+    openSkill(toScope, res.name, { path: res.path });
   }
   async function bulkMoveScope(entries: readonly SkillsListEntry[], toScope: SkillScope) {
     if (brainHold !== null) {

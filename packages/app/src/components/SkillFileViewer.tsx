@@ -1,6 +1,6 @@
 import { SKILL_FILE_ASSET_EXT, storedAssetMediaKind } from '@inkeep/openknowledge-core/asset-type';
 import { skillFileLivePath, skillLivePath } from '@inkeep/openknowledge-core/constants/cc1';
-import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
+import type { SkillScope, SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { isProtectedSkillName } from '@inkeep/openknowledge-core/skills-catalog/served-skill';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
@@ -183,9 +183,8 @@ export function SkillFileViewer({
   const globalRead = globalSkillsReadOptions();
   const globalList = useQuery({ ...globalRead, enabled: namesCopy }, queryClient);
   const listRead = globalList.data !== undefined;
-  const namedCopy = namesCopy
-    ? globalSkillCopy(globalList.data?.skills ?? [], { name, host })
-    : undefined;
+  const listedCopies = (globalList.data?.skills ?? []).filter((skill) => skill.name === name);
+  const namedCopy = namesCopy ? globalSkillCopy(listedCopies, { name, host }) : undefined;
   const differs = namedCopy !== undefined && isGlobalSkillFork(namedCopy);
   const editsListedCopy = !namesCopy || (namedCopy !== undefined && !differs);
   const [ownDraft, setOwnDraft] = useState<SkillFileDraft | null>(null);
@@ -201,7 +200,13 @@ export function SkillFileViewer({
   const { findOpen, setFindOpen } = useFindInViewer(isMarkdown && !showSource ? rootRef : inertRef);
   const [revision, setRevision] = useState(0);
   const loadKey = `${revision}:${readsOwnCopy}`;
-  const staleSave = draft !== null && (draft.stale === true || (!editsListedCopy && listRead));
+  const [refusedCopy, setRefusedCopy] = useState<SkillsListEntry | null>(null);
+  const anotherCopyInUse =
+    editsListedCopy || !listRead
+      ? refusedCopy !== null && refusedCopy === namedCopy
+      : listedCopies.some(isGlobalSkillFork);
+  const staleSave =
+    draft !== null && (draft.stale === true || anotherCopyInUse || (!editsListedCopy && listRead));
   const setDraft = (value: SetStateAction<SkillFileDraft | null>) => {
     if (onDraftChange) onDraftChange(value, view);
     else setOwnDraft(value);
@@ -269,6 +274,11 @@ export function SkillFileViewer({
     setSaving(false);
     if (fileAttempt !== undefined) write.settleSkillWrite(fileAttempt, result);
     if (!result.ok) {
+      if (result.anotherCopyInUse === true && namedCopy !== undefined) {
+        setSaveFailed(false);
+        setRefusedCopy(namedCopy);
+        return;
+      }
       if (result.conflict === true) {
         setSaveFailed(false);
         setDraft((current) => (current === null ? current : { ...current, stale: true }));
@@ -304,11 +314,13 @@ export function SkillFileViewer({
   const reloadLatest = () => {
     proseRef.current?.focus();
     latestDraftRef.current = null;
+    setRefusedCopy(null);
     setDraft(null);
     loadAgain();
   };
 
-  if (readsOwnCopy && !listRead && heldReadFailure(globalList, globalRead.queryKey) === undefined)
+  const listPending = !listRead || (namedCopy === undefined && globalList.isStale);
+  if (readsOwnCopy && listPending && heldReadFailure(globalList, globalRead.queryKey) === undefined)
     return <ViewerLoadingPane fileName={fileName} dataAttr="data-skill-file-viewer" />;
 
   const boldName = skillName;
@@ -426,7 +438,9 @@ export function SkillFileViewer({
       {staleSave ? (
         <div className="flex shrink-0 items-center gap-2 border-border border-b px-3 py-1.5 text-muted-foreground text-sm">
           <p role="alert" className="min-w-0 flex-1">
-            {t`This file changed since you opened it, so your edits were not saved. Copy them, then reload the latest version.`}
+            {anotherCopyInUse
+              ? t`Another copy of this skill is in use now, so your edits were not saved. Copy them, then choose Resolve in the menu of the read-only copy to pick one.`
+              : t`This file changed since you opened it, so your edits were not saved. Copy them, then reload the latest version.`}
           </p>
           <Button type="button" size="sm" variant="ghost" onClick={reloadLatest}>
             {t`Discard edits and reload`}

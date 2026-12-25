@@ -1946,7 +1946,11 @@ describe('brain API operations', () => {
         existingNames: new Set(['demo']),
       });
 
-      expect(duplicated).toEqual({ ok: true, name: 'demo-copy' });
+      expect(duplicated).toEqual({
+        ok: true,
+        name: 'demo-copy',
+        path: '.agents/skills/demo-copy/SKILL.md',
+      });
       expect(brains.folders.lookup.mock.calls).toEqual([
         [{ brainId: 'p1', path: '.claude/skills/demo' }, {}],
       ]);

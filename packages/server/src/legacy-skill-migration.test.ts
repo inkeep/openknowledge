@@ -87,3 +87,16 @@ test('a Global skill is never moved into an agent folder linked outside the home
     outside: readdirSync(join(outside, 'agents')),
   }).toEqual({ old: true, outside: [] });
 });
+
+test('an old Global skill that a SKILL.md in another folder links to stays where it is', async () => {
+  const { home } = homeAndOutside();
+  writeSkill(home, '.openknowledge/skills/gamma', '# Gamma');
+  const old = join(home, '.openknowledge/skills/gamma/SKILL.md');
+  mkdirSync(join(home, AGENTS_SKILLS_ROOT, 'gamma'), { recursive: true });
+  const link = join(home, AGENTS_SKILLS_ROOT, 'gamma/SKILL.md');
+  symlinkSync(old, link);
+
+  await migrateLegacySkillFolders({ home, log: quiet });
+
+  expect({ old: existsSync(old), linked: existsSync(link) }).toEqual({ old: true, linked: true });
+});

@@ -178,7 +178,10 @@ function failedWrite(error: unknown): FailedWrite {
   if (skillWriteMayHaveApplied(error)) emitSkillsChanged();
   return {
     ok: false,
-    error: refusal === undefined ? resolveErrorMessage(error, String(error)) : refusalText(refusal),
+    error:
+      refusal === undefined
+        ? resolveErrorMessage(error, String(error))
+        : (nameHeldElsewhere(refusal) ?? refusalText(refusal)),
     ...(answerLost(error, refusal) ? { unconfirmed: true } : {}),
     ...cutOf(error),
   };
@@ -512,7 +515,7 @@ export async function importSkill(
       alreadyImported: boolean;
       warnings: string[];
     }
-  | (FailedWrite & { status?: number })
+  | (FailedWrite & { status?: number; heldElsewhere?: true })
 > {
   try {
     const skills = await skillsIn(scope, { requestScope });
@@ -530,11 +533,14 @@ export async function importSkill(
     const failed = failedWrite(error);
     const invalid = /^Invalid skill bundle\. (\S+)$/.exec(failed.error)?.[1];
     const reasonText = invalid === undefined ? undefined : skillUnservableReasonText(invalid);
-    const status = refusalOf(error)?.status;
+    const refusal = refusalOf(error);
     return {
       ...failed,
       ...(reasonText === undefined ? {} : { error: t`Invalid skill bundle: ${reasonText}` }),
-      ...(status === undefined ? {} : { status }),
+      ...(refusal === undefined ? {} : { status: refusal.status }),
+      ...(refusal !== undefined && nameHeldElsewhere(refusal) !== undefined
+        ? { heldElsewhere: true as const }
+        : {}),
     };
   }
 }
@@ -624,6 +630,7 @@ export async function uploadSkill(
 ): Promise<
   WriteResult<{
     name: string;
+    path?: string;
     alreadyImported: boolean;
     warnings: string[];
   }>
@@ -668,13 +675,13 @@ export async function duplicateSkill(input: {
   name: string;
   host: string | undefined;
   existingNames: ReadonlySet<string>;
-}): Promise<WriteResult<{ name: string }>> {
+}): Promise<WriteResult<{ name: string; path: string }>> {
   try {
     const { name, host } = input;
     const toName = nextCopyName(name, input.existingNames);
     const copy = await (await skillsIn(input.scope)).duplicate({ name, host, toName });
     emitSkillsChanged();
-    return { ok: true, name: copy.name };
+    return { ok: true, name: copy.name, path: copy.path };
   } catch (error) {
     return failedWrite(error);
   }
@@ -721,7 +728,9 @@ interface RetainedBatch {
 
 const retainedBatches = new Map<SkillScope, RetainedBatch>();
 
-registerBrainScopeReset(() => retainedBatches.clear());
+registerBrainScopeReset(() => {
+  retainedBatches.delete('project');
+});
 
 function clearSkillMoveRetained(scope: SkillScope, name: string): void {
   toast.clear(skillMoveRetainedToastId(scope, name));
@@ -863,7 +872,7 @@ function retainedBatchNotice(toScope: SkillScope, { title, destinations }: Retai
     title,
     description,
     tone: 'warning',
-    scope: 'brain',
+    scope: toScope === 'project' ? 'brain' : undefined,
     id: skillMoveRetainedBatchToastId(toScope),
     lifetime: { kind: 'until-closed' },
   } as const;
@@ -875,10 +884,17 @@ function readField(body: unknown, key: string): unknown {
     : (body as Record<string, unknown>)[key];
 }
 
+function nameHeldElsewhere({ type, data: { path } }: Refusal): string | undefined {
+  if (type !== 'document-already-exists') return undefined;
+  if (typeof path !== 'string' || !path.startsWith('~/')) return undefined;
+  return t`The name is taken by ${path}. That file leads to another place, so it isn't listed in Skills.`;
+}
+
 function isNameTaken(error: unknown): boolean {
   const refusal = refusalOf(error);
   return (
     refusal?.status === 409 &&
+    nameHeldElsewhere(refusal) === undefined &&
     (refusal.type === 'document-already-exists' || refusal.type === 'name-collision')
   );
 }
@@ -886,7 +902,10 @@ function isNameTaken(error: unknown): boolean {
 function writeRefusalDescription(error: unknown, refusal: Refusal): string | undefined {
   const { status, type, message, data } = refusal;
   if (type === 'client-outdated') return clientOutdatedGuidance();
-  if (type === 'concurrent-operation' && error instanceof PageRefusal) return message;
+  const held = nameHeldElsewhere(refusal);
+  if (held !== undefined) return held;
+  if (error instanceof PageRefusal && (type === 'concurrent-operation' || type === 'skill-forked'))
+    return message;
   if (status === 403 && type === 'forbidden')
     return t`You don't have permission to change skills here.`;
   if (refusedAfterFailedOpen(error) || refusedWhileOpening(error)) return message;
@@ -945,7 +964,7 @@ async function moveDeviceSkillScope(
     return {
       ok: true,
       scope: toScope,
-      ...(toScope === 'project' ? { path: path.replace(/\/SKILL\.md$/, '') } : {}),
+      path: path.replace(/\/SKILL\.md$/, ''),
       droppedLocations: [],
       ...(warnings.length > 0 ? { warnings: warnings.map(({ detail }) => detail) } : {}),
     };
@@ -1172,6 +1191,7 @@ type SkillFileWriteResult<T> =
   | (FailedWrite & {
       noticeDescription?: string;
       conflict?: true;
+      anotherCopyInUse?: true;
       exists?: true;
       unsent?: true;
     });
@@ -1191,6 +1211,7 @@ export async function writeSkillFile(
       ...(refusal?.status === 409 && refusal.type === 'concurrent-operation'
         ? { conflict: true as const }
         : {}),
+      ...(refusal?.type === 'skill-forked' ? { anotherCopyInUse: true as const } : {}),
       ...(refusal?.status === 409 && refusal.type === 'document-already-exists'
         ? { exists: true as const }
         : {}),

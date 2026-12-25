@@ -11,7 +11,9 @@ import {
 } from '@/components/navigation-targets';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import type { TabOpenDisposition } from '@/editor/editor-panes';
+import { globalSkillFileHost } from '@/hooks/use-reconcile-skill-tabs';
 import { useSkills, whenSkillsListContains } from '@/hooks/use-skills';
+import { currentRoute } from '@/lib/app-route';
 import { readFailureText } from '@/lib/brain-call-failure';
 import { readSkillList } from '@/lib/data/skill-lists';
 import {
@@ -23,6 +25,7 @@ import { beginSkillWrite, endSkillWrite } from '@/lib/documents-events';
 import { skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
 import { openSkillPreviewTab } from '@/lib/open-managed-artifact-tab';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
+import { globalSkillCopy, globalSkillPathHost } from '@/lib/skill-scope';
 import { SKILL_MD_PATH } from '@/lib/skill-sort';
 import { toast } from '@/lib/toast';
 
@@ -31,13 +34,13 @@ export function useOpenSkill(): (
   name: string,
   opts?: {
     replaceActive?: boolean;
-    path?: string;
+    path?: string | undefined;
     replaceHistory?: boolean;
     host?: string;
     initialView?: SkillFileView;
   },
 ) => void {
-  const { openTarget } = useDocumentContext();
+  const { openTarget, openTabs } = useDocumentContext();
   const skillsState = useSkills();
   return (scope, name, opts) => {
     const skillName = renderEntityName(name);
@@ -56,12 +59,12 @@ export function useOpenSkill(): (
       if (opts?.replaceHistory) replaceHashWithoutNavigation(hash, disposition);
       else pushHashWithoutNavigation(hash, disposition);
     };
-    const openGlobalFile = () => {
+    const openGlobalFile = (host: string | undefined) => {
       const target = {
         scope,
         name,
         path: SKILL_MD_PATH,
-        ...(opts?.host ? { host: opts.host } : {}),
+        ...(host === undefined ? {} : { host }),
         ...(opts?.initialView === undefined ? {} : { initialView: opts.initialView }),
       };
       const disposition: TabOpenDisposition = opts?.replaceActive ? 'preview' : 'permanent';
@@ -110,7 +113,25 @@ export function useOpenSkill(): (
       });
       return;
     }
-    if (scope === 'global') return openGlobalFile();
+    if (scope === 'global') {
+      if (opts?.host === undefined && entry)
+        return openGlobalFile(globalSkillFileHost(openTabs, entry, SKILL_MD_PATH));
+      const host = opts?.host ?? globalSkillPathHost(opts?.path ?? '');
+      if (host !== undefined) return openGlobalFile(host);
+      const openedFrom = currentRoute();
+      void readSkillList('global', { fresh: true })
+        .then(
+          ({ skills }) => {
+            const copy = globalSkillCopy(skills, { name, host });
+            return copy && globalSkillFileHost(openTabs, copy, SKILL_MD_PATH);
+          },
+          () => undefined,
+        )
+        .then((listedHost) => {
+          if (currentRoute() === openedFrom) openGlobalFile(listedHost);
+        });
+      return;
+    }
     if (entry) return open(skillEntryLivePath(entry));
     if (scope === 'project' && opts?.path) return open(opts.path);
     void (async () => {

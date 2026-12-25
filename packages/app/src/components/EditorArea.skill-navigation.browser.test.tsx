@@ -162,6 +162,12 @@ describe.each(['sqlite', 'cloud-in-electron'] as const)(
         created = true;
         return deviceSkill('blank-skill');
       });
+      endpoint.answerLocal('device.skills.list', () => ({
+        items: created ? [deviceSkill('blank-skill')] : [],
+        nextCursor: null,
+        etag: null,
+        hostAliases: {},
+      }));
       endpoint.answerLocal('device.skills.files.get', (request) => {
         const { pathname, searchParams } = new URL(request.url);
         const path = searchParams.get('path') ?? '';

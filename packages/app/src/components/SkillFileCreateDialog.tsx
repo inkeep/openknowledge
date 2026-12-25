@@ -18,6 +18,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
 import { useDocumentContext } from '@/editor/DocumentContext';
+import { globalSkillFileHost } from '@/hooks/use-reconcile-skill-tabs';
 import { skillEntryFileLivePath } from '@/lib/managed-artifact-doc-name';
 import { isValidBundleFilePath, withoutFinalDots } from '@/lib/skill-bundle-paths';
 import { skillFileCopyHost } from '@/lib/skill-scope';
@@ -158,7 +159,7 @@ export function SkillFileCreateDialog({
           name: target.skill.name,
           path: effective,
           initialView: 'source',
-          ...(target.skill.conflictHosts?.length ? { host } : {}),
+          host: globalSkillFileHost([], target.skill, effective),
         }),
       );
     } else if (isMd) {

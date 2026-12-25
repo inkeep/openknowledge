@@ -219,7 +219,7 @@ export const BRAIN_CAUSES = {
     data: {
       path: z.string().min(1).optional().meta({
         description:
-          'Sent when a brain skill update stops before deleting or overwriting a local file: that file’s path in the brain. Move it, then update again.',
+          'Sent when a brain skill update stops before deleting or overwriting a local file: that file’s path in the brain. Move it, then update again. For a Global skill: the unlisted `SKILL.md` that holds the name, from `~/`.',
       }),
       ...writeProgressFields(
         'moveState',

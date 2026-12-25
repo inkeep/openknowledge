@@ -217,9 +217,9 @@ export function SkillsSidebarDock({ filesOpen = true }: { filesOpen?: boolean } 
             onOpenChange={(open) => {
               if (!open) setAddTab(null);
             }}
-            onImported={({ scope, name }) => {
+            onImported={({ scope, name, path }) => {
               setAddTab(null);
-              openSkill(scope, name);
+              openSkill(scope, name, { path });
             }}
           />
         </Suspense>

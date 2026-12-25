@@ -387,6 +387,24 @@ describe('the batch notice as its skills are dealt with', () => {
     expect(isNoticeActive(batchId('global'))).toBe(false);
   });
 
+  test('about Global outlives a change of brain, still following its skills, and one about the brain does not', async () => {
+    const tray = await openTray();
+    showBatch('global', [{ name: 'alpha', outcome: RETAINED_LOSSY }, intact('beta')]);
+    showBatch('project', [intact('gamma'), intact('delta')]);
+    expect([...tray.keys()]).toEqual([batchId('global'), batchId('project')]);
+
+    switchBrainScope({ brainPath: '/projects/b1058f9d-ef68-4ce4-88f1-02eab6d09ae4/' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+
+    expect([...tray.keys()]).toEqual([batchId('global')]);
+    expect(isNoticeActive(batchId('global'), 'until-closed')).toBe(true);
+    expect(tray.get(batchId('global'))?.text).toContain("for: alpha, beta. Don't delete");
+
+    setBrowserBrainId('brain-1');
+    await moveToGlobal('beta');
+    expect(tray.get(batchId('global'))?.text).toContain("for: alpha. Don't delete");
+  });
+
   test('drops a skill whose kept copy is deleted, but not for deleting one tool copy of it', async () => {
     const tray = await openTray();
     showBatch('project', [{ name: 'alpha', outcome: RETAINED_LOSSY }, intact('beta')]);

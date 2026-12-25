@@ -22,7 +22,8 @@ export async function migrateLegacySkillFolders(
       projectDir: home,
       skillsRoot: resolve(home, OPENKNOWLEDGE_DIR, SKILLS_STORE_DIRNAME),
       hostRoots: USER_HOST_ROOTS_BY_PRECEDENCE,
-      inPlaceNames: async () => genuineInPlaceNames(home, await scanGlobalInPlaceSkillsAsync(home)),
+      inPlaceNames: async () =>
+        genuineInPlaceNames(home, await scanGlobalInPlaceSkillsAsync(home, { linkedOut: true })),
     });
     if (gm.migrated.length + gm.skipped.length > 0) {
       log.info?.(

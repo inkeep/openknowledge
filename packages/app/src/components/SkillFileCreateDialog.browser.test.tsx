@@ -76,15 +76,16 @@ test.each([
     },
   },
   {
-    label: 'a Global skill with one copy, whose tabs name no tool,',
+    label: 'a Global skill with one copy',
     skill: { scope: 'global', path: '.codex/skills/demo/SKILL.md' },
     sentHost: 'codex',
     opened: {
       kind: 'skill-file',
-      target: 'global/demo/references/new.mdx',
+      target: 'global/demo:codex/references/new.mdx',
       scope: 'global',
       name: 'demo',
       path: 'references/new.mdx',
+      host: 'codex',
       initialView: 'source',
     },
   },

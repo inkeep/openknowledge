@@ -1,6 +1,7 @@
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
+import { emitSkillsChanged } from '@/lib/documents-events';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { setServerSkillMoves } from '@/lib/server-skill-moves';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -134,6 +135,51 @@ test('the other copy of a forked Global skill opens with its own text, read by t
   expect(reads).toEqual([`${fork} SKILL.md`]);
   expect(screen.getByText('The Codex copy')).toBeVisible();
   expect(screen.queryByRole('button', { name: /Edit|Rename|Delete|Duplicate|Add/ })).toBeNull();
+});
+
+test('the preview of another copy shows what is on disk when it is opened again, when the window is returned to, and after skills change, and says when it is gone', async () => {
+  const fork = '.codex/skills/followed/SKILL.md';
+  const endpoint = serveDeviceSkills([
+    deviceSkill('followed', { forks: [{ host: 'codex', path: fork, description: null }] }),
+  ]);
+  let onDisk = 'First text.\n';
+  endpoint.answerLocal('device.detectedSkills.files.get', () => ({
+    path: 'SKILL.md',
+    text: onDisk,
+    etag: ETAG,
+  }));
+  const open = () => preview({ source: fork, name: 'followed', level: 'global' });
+  open();
+  await waitFor(() => expect(viewerText()).toBe('First text.\n'));
+
+  onDisk = 'Changed while closed.\n';
+  cleanup();
+  open();
+  expect(viewerText()).toBe('First text.\n');
+  await waitFor(() => expect(viewerText()).toBe('Changed while closed.\n'));
+
+  onDisk = 'Changed in another window.\n';
+  act(() => window.dispatchEvent(new Event('focus')));
+  await waitFor(() => expect(viewerText()).toBe('Changed in another window.\n'));
+
+  onDisk = 'Changed by the app.\n';
+  act(() => emitSkillsChanged());
+  await waitFor(() => expect(viewerText()).toBe('Changed by the app.\n'));
+
+  endpoint.answerLocal('device.skills.list', () => ({
+    items: [deviceSkill('followed')],
+    nextCursor: null,
+    etag: null,
+    hostAliases: {},
+  }));
+  act(() => window.dispatchEvent(new Event('focus')));
+  const gone = "Couldn't load this skill: This skill is no longer detected.";
+  expect(await screen.findByRole('alert')).toHaveTextContent(gone);
+  expect(viewerText()).toBe('');
+  cleanup();
+  open();
+  expect(viewerText()).toBe('');
+  expect(await screen.findByRole('alert')).toHaveTextContent(gone);
 });
 
 test('a skill that is no longer detected shows no text', async () => {

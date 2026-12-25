@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useFindInViewer } from '@/hooks/use-find-in-viewer';
 import { subscribeToSkillsChanged } from '@/lib/documents-events';
 import { isPagePath } from '@/lib/listed-entry';
+import { subscribeToReturn } from '@/lib/return-refresh';
 import { cacheSkillCardCost, clearSkillCardCostCache } from '@/lib/skill-card-cost';
 import { skillTint } from '@/lib/skill-tint';
 import {
@@ -99,25 +100,30 @@ export function SkillBundlePreview({
           if (!installedScope) cacheSkillCardCost(source, name, res);
           setPreview(res);
           setLoadError(null);
-        } else if (installedScope) {
+        } else if (installedScope || detectedScope) {
+          previewCache.delete(key);
           setPreview(null);
           setLoadError(res.error);
         }
         setPreviewLoaded(true);
       });
     };
-    if (!previewCache.has(key)) load();
-    const unsub = subscribeToSkillsChanged(() => {
-      previewCache.clear();
-      clearSkillCardCostCache();
-      if (!installedScope) return;
+    const loadAgain = () => {
       controller.abort();
       controller = new AbortController();
       load();
+    };
+    if (detectedScope || !previewCache.has(key)) load();
+    const unsub = subscribeToSkillsChanged(() => {
+      previewCache.clear();
+      clearSkillCardCostCache();
+      if (installedScope || detectedScope) loadAgain();
     });
+    const stopReturns = detectedScope ? subscribeToReturn(loadAgain) : undefined;
     return () => {
       controller.abort();
       unsub();
+      stopReturns?.();
     };
   }, [installedScope, detectedScope, source, name]);
 
@@ -229,7 +235,7 @@ export function SkillBundlePreview({
         </div>
       ) : (
         <div className="flex flex-1 items-center justify-center p-4">
-          {installedScope && loadError ? (
+          {loadError ? (
             <p role="alert" className="text-muted-foreground text-sm">
               {t`Couldn't load this skill: ${loadError}`}
             </p>

@@ -33,6 +33,7 @@ let previewTabsEnabled = true;
 const dispositions: (string | undefined)[] = [];
 let contextMenuPath = 'Brain/';
 let activeTarget: ResolvedNavigationTarget | null = null;
+let openTabs: string[] = [];
 const opened: {
   kind: string;
   scope?: string;
@@ -40,6 +41,7 @@ const opened: {
   path?: string;
   flavor?: string;
   target?: string;
+  host?: string;
 }[] = [];
 
 vi.doMock('@lingui/react/macro', () => ({
@@ -84,7 +86,7 @@ vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
       },
       activePath: null,
       activeTarget,
-      openTabs: [],
+      openTabs,
       activateTab: () => {},
     }),
   };
@@ -114,6 +116,7 @@ const { setBrainRuntime } = await import('@/lib/runtime-profile');
 const { setServerSkillMoves } = await import('@/lib/server-skill-moves');
 const { SkillsSidebarSection } = await import('./SkillsSidebarSection');
 const { hashFromStudioPath } = await import('@/lib/doc-hash');
+const { skillFileTabId } = await import('@/editor/editor-tabs');
 
 const skills: SkillsListEntry[] = [
   {
@@ -420,7 +423,7 @@ describe('Skills dock on a store brain beside this machine', () => {
     expect(opened).toEqual([]);
   });
 
-  test('a global skill opens over HTTP', async () => {
+  test('a global skill opens over HTTP in a tab that names its one copy', async () => {
     await renderDock();
     await waitFor(() => expect(tree?.paths).toContain('Global/notes/SKILL.md'));
     opened.length = 0;
@@ -430,8 +433,34 @@ describe('Skills dock on a store brain beside this machine', () => {
       scope: 'global',
       name: 'notes',
       path: 'SKILL.md',
+      host: 'claude',
     });
   });
+
+  test.each([
+    ['one of its tools', { host: 'claude' }],
+    ['a tab that names no tool', {}],
+  ])(
+    'a global skill already open in %s goes back to that tab when another tool gets the same copy',
+    async (_, tab) => {
+      endpoint.answerLocal('device.skills.list', () => ({
+        items: [deviceSkill('notes', { hosts: ['agents', 'claude'] })],
+        etag: null,
+        hostAliases: {},
+        nextCursor: null,
+      }));
+      openTabs = [skillFileTabId({ scope: 'global', name: 'notes', path: 'SKILL.md', ...tab })];
+      onTestFinished(() => {
+        openTabs = [];
+      });
+      await renderDock();
+      await waitFor(() => expect(tree?.paths).toContain('Global/notes/SKILL.md'));
+      opened.length = 0;
+      act(() => tree?.onSelectionChange(['Global/notes/SKILL.md']));
+      expect(opened.at(-1)).toMatchObject({ kind: 'skill-file', name: 'notes' });
+      expect(opened.at(-1)?.host).toBe('host' in tab ? tab.host : undefined);
+    },
+  );
 
   test('the second copy of a forked global skill opens as a read-only preview of that copy', async () => {
     const fork = '.codex/skills/shared/SKILL.md';

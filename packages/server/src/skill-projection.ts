@@ -18,7 +18,11 @@ import {
   isSystemSkipFile,
 } from './content-filter.ts';
 import { tracedMkdirSync, tracedRenameSync, tracedRmSync, tracedSymlinkSync } from './fs-traced.ts';
-import { copyManagedSkillDir, removeManagedSkillCopy } from './managed-skill-copy.ts';
+import {
+  copyManagedSkillDir,
+  isSymlinkNotPermitted,
+  removeManagedSkillCopy,
+} from './managed-skill-copy.ts';
 import { isInternalBundleSkillName } from './skill-bundles.ts';
 import { reservedSkillNameError, validateSkillMdForInstall } from './skill-install-validity.ts';
 import { inspectSkillPathEntry } from './skill-path-entry.ts';
@@ -140,11 +144,6 @@ function isAliasOfCanonicalRoot(hostRoot: string, canonicalRoot: string): boolea
   } catch {
     return false;
   }
-}
-
-function isSymlinkNotPermitted(err: unknown): boolean {
-  const code = (err as NodeJS.ErrnoException | null)?.code;
-  return code === 'EPERM' || code === 'EACCES';
 }
 
 function linkOrCopySkillDir(linkTarget: string, dest: string, source: string): 'link' | 'copy' {

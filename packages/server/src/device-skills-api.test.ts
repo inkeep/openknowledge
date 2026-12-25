@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
@@ -5,8 +6,10 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmdirSync,
   rmSync,
@@ -2038,4 +2041,405 @@ test('a delete that names one host of a shared Global copy removes that copy fro
   expect(exists('.codex/skills')).toBe(false);
   expect(exists('.agents/skills')).toBe(true);
   expect(await remove('?host=codex', { 'If-Match': '*' })).toMatchObject({ status: 412 });
+});
+
+function linkManifestOut(home: string, root: string): string {
+  const manifest = join(home, root, 'writer/SKILL.md');
+  const elsewhere = join(home, 'dotfiles/writer.md');
+  mkdirSync(join(home, 'dotfiles'));
+  renameSync(manifest, elsewhere);
+  symlinkSync(elsewhere, manifest, 'file');
+  return elsewhere;
+}
+
+function skillBesideOutwardLink(): ReturnType<typeof forkedDeviceSkill> & {
+  untouched: () => void;
+  text: (path: string) => string;
+} {
+  const skill = forkedDeviceSkill();
+  const { home, read } = skill;
+  const agents = join(home, '.agents/skills/writer');
+  writeFileSync(join(agents, 'SKILL.md'), `${read('.agents/skills')}Run /writer for a draft.\n`);
+  const original = read('.agents/skills');
+  const elsewhere = linkManifestOut(home, '.agents/skills');
+  for (const root of ['.agents/skills', '.claude/skills']) {
+    mkdirSync(join(home, root, 'writer/references'));
+    writeFileSync(join(home, root, 'writer/references/guide.md'), `Guide in ${root}.`);
+  }
+  const text = (path: string) => readFileSync(join(home, path), 'utf8');
+  return {
+    ...skill,
+    text,
+    untouched: () => {
+      expect(readdirSync(agents, { recursive: true }).toSorted()).toEqual([
+        'SKILL.md',
+        'references',
+        join('references', 'guide.md'),
+      ]);
+      expect(readlinkSync(join(agents, 'SKILL.md'))).toBe(elsewhere);
+      expect(readFileSync(elsewhere, 'utf8')).toBe(original);
+      expect(text('.agents/skills/writer/references/guide.md')).toBe('Guide in .agents/skills.');
+    },
+  };
+}
+
+test('file calls and a rename reach the listed Global copy beside one whose SKILL.md links out of its folder', async () => {
+  const { request, text, untouched } = skillBesideOutwardLink();
+  const guide = 'writer/files?path=references/guide.md';
+  expect((await request('GET', '')).body.items).toMatchObject([
+    { path: '.claude/skills/writer/SKILL.md', hosts: ['claude'] },
+  ]);
+  expect(await request('GET', guide)).toMatchObject({
+    status: 200,
+    body: { text: 'Guide in .claude/skills.' },
+  });
+  expect(await request('PUT', guide, { text: 'Saved.' })).toMatchObject({ status: 200 });
+  expect(text('.claude/skills/writer/references/guide.md')).toBe('Saved.');
+  expect(
+    await request('PUT', 'writer/files?path=references/new.md', { text: 'New.' }),
+  ).toMatchObject({ status: 201 });
+  expect(text('.claude/skills/writer/references/new.md')).toBe('New.');
+  expect(
+    await request('POST', 'writer/files/move', {
+      from: 'references/new.md',
+      to: 'references/moved.md',
+    }),
+  ).toMatchObject({ status: 200 });
+  expect(text('.claude/skills/writer/references/moved.md')).toBe('New.');
+  expect(await request('DELETE', guide)).toMatchObject({ status: 200, body: { existed: true } });
+  expect(
+    await request('PATCH', 'writer', { listChanges: { tags: { add: ['draft'] } } }),
+  ).toMatchObject({ status: 200 });
+  expect(text('.claude/skills/writer/SKILL.md')).toContain('draft');
+  untouched();
+  expect(await request('POST', 'writer/rename', { toName: 'editor' })).toMatchObject({
+    status: 200,
+    body: { path: '.claude/skills/editor/SKILL.md' },
+  });
+  untouched();
+});
+
+test.each(['', '?host=claude'])(
+  'deleting the listed Global copy%s keeps the one whose SKILL.md links out of its folder, and its name stays taken',
+  async (query) => {
+    const { home, remove, exists, request, untouched } = skillBesideOutwardLink();
+    expect(await remove(query)).toMatchObject({
+      status: 200,
+      body: { existed: true, skill: { path: '.claude/skills/writer/SKILL.md' } },
+    });
+    expect(exists('.claude/skills')).toBe(false);
+    untouched();
+    expect((await request('GET', 'writer')).status).toBe(404);
+    expect((await request('GET', '../detected-skills')).body.items).toEqual([]);
+    expect(await remove(query)).toMatchObject({ status: 200, body: { existed: false } });
+    expect((await remove(query, { 'If-Match': '*' })).status).toBe(412);
+    const other = { frontmatter: { description: 'Another.' }, body: '' };
+    expect((await request('PUT', 'other', other)).status).toBe(201);
+    const files = [{ path: 'SKILL.md', text: globalSkillMd('writer') }];
+    const website = deviceSkillRequest(home, async (url) =>
+      String(url).endsWith('/index.json')
+        ? Response.json({ skills: [{ name: 'writer', files: ['SKILL.md'] }] })
+        : new Response(globalSkillMd('writer')),
+    );
+    for (const [method, path, body] of [
+      ['PUT', 'writer', other],
+      ['PUT', 'writer', { ...other, createOnly: true }],
+      ['POST', 'import', { source: 'upload:writer', skill: 'writer', files, replace: true }],
+      ['POST', 'import', { source: 'skills.fixture.example', skill: 'writer' }],
+      ['POST', 'other/rename', { toName: 'writer' }],
+      ['POST', 'other/duplicate', { toName: 'writer', idempotencyKey: randomUUID() }],
+    ] as const) {
+      expect(await website(method, path, body), path).toMatchObject({
+        status: 409,
+        body: {
+          code: 'DOCUMENT_ALREADY_EXISTS',
+          message:
+            'Something else named "writer" is already in ~/.agents/skills. Its SKILL.md leads to another place, so nothing was written.',
+          data: { path: '~/.agents/skills/writer/SKILL.md' },
+        },
+      });
+    }
+    expect(exists('.claude/skills')).toBe(false);
+    untouched();
+  },
+);
+
+test.each([
+  ['a SKILL.md that links out of it', (home: string) => linkManifestOut(home, '.agents/skills')],
+  [
+    'a SKILL.md link that lost its target',
+    (home: string) => rmSync(linkManifestOut(home, '.agents/skills')),
+  ],
+  ['no SKILL.md', (home: string) => rmSync(join(home, '.agents/skills/writer/SKILL.md'))],
+])(
+  'resolving a fork deletes nothing when a folder with %s holds the shared place',
+  async (_, occupy) => {
+    const { home, exists, request } = forkedDeviceSkill(undefined, [
+      ['.agents/skills', 'Agents copy.'],
+      ['.claude/skills', 'Claude copy.'],
+      ['.codex/skills', 'Codex copy.'],
+    ]);
+    occupy(home);
+    expect(await request('POST', 'writer/resolve-fork', { keep: 'claude' })).toMatchObject({
+      status: 409,
+      body: {
+        message:
+          'Something else named "writer" is already in ~/.agents/skills, so nothing was moved.',
+      },
+    });
+    for (const root of ['.agents/skills', '.claude/skills', '.codex/skills'])
+      expect(exists(root), root).toBe(true);
+  },
+);
+
+test('resolving a fork deletes nothing when the kept copy has a link to a file of another one', async () => {
+  const { home, exists, request } = forkedDeviceSkill();
+  const guide = (root: string) => join(home, root, 'writer/guide.md');
+  writeFileSync(guide('.claude/skills'), 'Guide.');
+  symlinkSync(guide('.claude/skills'), guide('.agents/skills'), 'file');
+  expect(await request('POST', 'writer/resolve-fork', { keep: 'agents' })).toMatchObject({
+    status: 400,
+    body: {
+      message:
+        'The copy of writer in ~/.agents/skills has a link to a file in ~/.claude/skills/writer, so nothing was deleted. Replace that link with the file, then try again.',
+    },
+  });
+  expect(exists('.claude/skills')).toBe(true);
+  expect((await request('POST', 'writer/resolve-fork', { keep: 'claude' })).status).toBe(200);
+  expect(readFileSync(guide('.agents/skills'), 'utf8')).toBe('Guide.');
+});
+
+test('resolving a fork goes ahead when the shared place already links to the kept copy', async () => {
+  const { home, request, read } = forkedDeviceSkill(undefined, [
+    ['.claude/skills', 'Kept.'],
+    ['.codex/skills', 'Other.'],
+  ]);
+  mkdirSync(join(home, '.agents/skills'), { recursive: true });
+  symlinkSync(
+    join(home, '.claude/skills/writer'),
+    join(home, '.agents/skills/writer'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  expect(await request('POST', 'writer/resolve-fork', { keep: 'claude' })).toMatchObject({
+    status: 200,
+    body: { path: '.agents/skills/writer/SKILL.md', forks: [] },
+  });
+  for (const root of ['.agents/skills', '.claude/skills', '.codex/skills'])
+    expect(read(root), root).toContain('Kept.');
+});
+
+test.each(
+  (['skill', 'skills folder'] as const).flatMap((linked) =>
+    (['delete', 'rename'] as const).map((action) => ({ linked, action })),
+  ),
+)(
+  'a $action of a Global skill leaves alone a $linked of the same name that is linked from outside the home folder',
+  async ({ linked, action }) => {
+    const { home, remove, request, exists, read } = forkedDeviceSkill(undefined, [
+      ['.agents/skills', 'Listed.'],
+    ]);
+    const outside = skillCopyFixture();
+    mkdirSync(join(outside, 'writer'));
+    writeFileSync(join(outside, 'writer/SKILL.md'), globalSkillMd('writer'));
+    mkdirSync(join(home, '.claude/skills'), { recursive: true });
+    if (linked === 'skills folder') rmdirSync(join(home, '.claude/skills'));
+    const link = join(home, linked === 'skill' ? '.claude/skills/writer' : '.claude/skills');
+    symlinkSync(
+      linked === 'skill' ? join(outside, 'writer') : outside,
+      link,
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    await recordSkillInstall(home, 'writer', {
+      scope: 'global',
+      hosts: ['agents', 'claude'],
+      scripts: false,
+      installedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const answer =
+      action === 'delete'
+        ? await remove()
+        : await request('POST', 'writer/rename', { toName: 'editor' });
+
+    expect(answer).toMatchObject({ status: 200 });
+    expect(exists('.agents/skills')).toBe(false);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(read('.claude/skills')).toBe(globalSkillMd('writer'));
+    expect(existsSync(join(outside, 'editor'))).toBe(false);
+  },
+);
+
+test('a Global copy whose SKILL.md link lost its target stays on a delete, and its name stays taken', async () => {
+  const { home, remove, exists, request } = forkedDeviceSkill(undefined, [
+    ['.agents/skills', 'Same.'],
+    ['.claude/skills', 'Same.'],
+  ]);
+  rmSync(linkManifestOut(home, '.agents/skills'));
+  expect(await remove()).toMatchObject({ status: 200, body: { existed: true } });
+  expect(exists('.claude/skills')).toBe(false);
+  expect(lstatSync(join(home, '.agents/skills/writer/SKILL.md')).isSymbolicLink()).toBe(true);
+  const other = { frontmatter: { description: 'Another.' }, body: '' };
+  expect(await request('PUT', 'writer', other)).toMatchObject({
+    status: 409,
+    body: { data: { path: '~/.agents/skills/writer/SKILL.md' } },
+  });
+});
+
+test('a Global copy stays listed, readable by host and deletable beside an identical one whose SKILL.md links out of its folder', async () => {
+  const { home, request, remove, exists } = forkedDeviceSkill(undefined, [
+    ['.agents/skills', 'Same.'],
+    ['.claude/skills', 'Same.'],
+    ['.codex/skills', 'Same.'],
+  ]);
+  const elsewhere = linkManifestOut(home, '.agents/skills');
+  const listed = { path: '.claude/skills/writer/SKILL.md', hosts: ['claude', 'codex'] };
+  expect((await request('GET', '')).body.items).toMatchObject([listed]);
+  expect(await request('GET', 'writer?host=claude')).toMatchObject({ status: 200, body: listed });
+  expect(
+    await request('PATCH', 'writer', { host: 'codex', listChanges: { tags: { add: ['draft'] } } }),
+  ).toMatchObject({ status: 200, body: { path: '.codex/skills/writer/SKILL.md' } });
+  expect(await remove('?host=claude')).toMatchObject({ status: 200, body: { existed: true } });
+  expect(exists('.claude/skills')).toBe(false);
+  expect(exists('.codex/skills')).toBe(true);
+  expect(readlinkSync(join(home, '.agents/skills/writer/SKILL.md'))).toBe(elsewhere);
+});
+
+test('a save keeps the listed Global copies the same, and one whose SKILL.md links out of its folder neither changes nor changes them', async () => {
+  const { home, request, read } = forkedDeviceSkill(undefined, [
+    ['.agents/skills', 'Same.'],
+    ['.claude/skills', 'Same.'],
+    ['.codex/skills', 'Same.'],
+  ]);
+  const elsewhere = linkManifestOut(home, '.agents/skills');
+  const update = { frontmatter: { description: 'Writes.' }, body: 'Saved.\n' };
+  expect(await request('PUT', 'writer', update)).toMatchObject({
+    status: 200,
+    body: { hosts: ['claude', 'codex'], forks: [] },
+  });
+  const saved = read('.claude/skills');
+  expect(saved).toContain('Saved.');
+  expect(read('.codex/skills')).toBe(saved);
+  expect(readFileSync(elsewhere, 'utf8')).toContain('Same.');
+
+  writeFileSync(elsewhere, `${saved}Edited elsewhere.\n`);
+  expect((await request('PUT', 'other', update)).status).toBe(201);
+  expect(read('.claude/skills')).toBe(saved);
+  expect(read('.codex/skills')).toBe(saved);
+});
+
+test('a save of a Global skill that holds linked files besides SKILL.md succeeds and leaves its copies the same', async () => {
+  const { home, request, read } = forkedDeviceSkill(undefined, [
+    ['.agents/skills', 'Same.'],
+    ['.claude/skills', 'Same.'],
+  ]);
+  const file = (root: string, path: string) => join(home, root, 'writer', path);
+  writeFileSync(join(home, 'shared.md'), 'Shared.');
+  for (const root of ['.agents/skills', '.claude/skills'])
+    writeFileSync(file(root, 'guide.md'), 'Guide.');
+  mkdirSync(file('.agents/skills', 'references'));
+  symlinkSync('../guide.md', file('.agents/skills', 'references/alias.md'), 'file');
+  symlinkSync(join(home, 'shared.md'), file('.agents/skills', 'shared.md'), 'file');
+  symlinkSync('editor-lock', file('.agents/skills', '.#SKILL.md'), 'file');
+  for (const body of ['First.\n', 'Second.\n']) {
+    const save = { frontmatter: { description: 'Writes.' }, body };
+    expect(await request('PUT', 'writer', save), body).toMatchObject({
+      status: 200,
+      body: { hosts: ['agents', 'claude'], forks: [] },
+    });
+    expect(read('.claude/skills')).toBe(read('.agents/skills'));
+    expect(realpathSync(file('.claude/skills', 'references/alias.md'))).toBe(
+      file('.claude/skills', 'guide.md'),
+    );
+    expect(readFileSync(file('.claude/skills', 'shared.md'), 'utf8')).toBe('Shared.');
+  }
+});
+
+test.each([
+  ['a file', 'references/guide.md', 'references/guide.md'],
+  ['a file under another name', 'references/guide.md', 'references/style.md'],
+  ['a folder', 'references', 'references'],
+])(
+  'a save leaves a Global copy alone when the saved copy holds %s only as a link into it',
+  async (_, held, link) => {
+    const { home, request, read } = forkedDeviceSkill(undefined, [
+      ['.agents/skills', 'Same.'],
+      ['.claude/skills', 'Same.'],
+    ]);
+    const inCopy = (root: string, path: string) => join(home, root, 'writer', path);
+    for (const root of ['.agents/skills', '.claude/skills']) {
+      mkdirSync(inCopy(root, 'references'));
+      writeFileSync(inCopy(root, 'references/guide.md'), 'Guide.');
+    }
+    const save = (body: string) =>
+      request('PUT', 'writer', { frontmatter: { description: 'Writes.' }, body });
+    expect((await save('First.\n')).status).toBe(200);
+    rmSync(inCopy('.agents/skills', held), { recursive: true });
+    symlinkSync(
+      inCopy('.claude/skills', held),
+      inCopy('.agents/skills', link),
+      link === 'references' ? 'dir' : 'file',
+    );
+    const saved = await save('Second.\n');
+    expect(readFileSync(inCopy('.claude/skills', 'references/guide.md'), 'utf8')).toBe('Guide.');
+    expect(saved).toMatchObject({ status: 200, body: { hosts: ['agents'] } });
+    expect(read('.claude/skills')).toContain('First.');
+  },
+);
+
+test('a recorded Global copy whose SKILL.md now links out of its folder keeps the link when the listed copy is saved', async () => {
+  const { home, request, read } = forkedDeviceSkill(undefined, [
+    ['.agents/skills', 'Same.'],
+    ['.claude/skills', 'Same.'],
+  ]);
+  const update = { frontmatter: { description: 'Writes.' }, body: 'First.\n' };
+  expect((await request('PUT', 'writer', update)).status).toBe(200);
+  expect(read('.claude/skills')).toBe(read('.agents/skills'));
+  const elsewhere = linkManifestOut(home, '.claude/skills');
+  expect(await request('PUT', 'writer', { ...update, body: 'Second.\n' })).toMatchObject({
+    status: 200,
+    body: { hosts: ['agents'] },
+  });
+  expect(readlinkSync(join(home, '.claude/skills/writer/SKILL.md'))).toBe(elsewhere);
+  expect(readFileSync(elsewhere, 'utf8')).toContain('First.');
+});
+
+test('a rename keeps an identical copy whose SKILL.md links out of its folder, also when the install record names its tool', async () => {
+  const { home, request, exists, read } = forkedDeviceSkill(undefined, [
+    ['.agents/skills', 'Same.'],
+    ['.claude/skills', 'Same.'],
+  ]);
+  const elsewhere = linkManifestOut(home, '.agents/skills');
+  await recordSkillInstall(home, 'writer', {
+    scope: 'global',
+    hosts: ['agents', 'claude'],
+    scripts: false,
+    installedAt: '2026-01-01T00:00:00.000Z',
+  });
+  expect(await request('POST', 'writer/rename', { toName: 'editor' })).toMatchObject({
+    status: 200,
+    body: { path: '.claude/skills/editor/SKILL.md', hosts: ['claude'] },
+  });
+  expect(exists('.claude/skills')).toBe(false);
+  expect(readlinkSync(join(home, '.agents/skills/writer/SKILL.md'))).toBe(elsewhere);
+  expect(read('.agents/skills')).toContain('name: writer');
+  expect(existsSync(join(home, '.agents/skills/editor'))).toBe(false);
+});
+
+test('a tool whose identical Global copy has a SKILL.md that links out of its folder is not named by the list and cannot be read, renamed or deleted by host', async () => {
+  const { home, request, remove, exists } = forkedDeviceSkill(undefined, [
+    ['.agents/skills', 'Same.'],
+    ['.claude/skills', 'Same.'],
+  ]);
+  linkManifestOut(home, '.claude/skills');
+  expect(await request('GET', 'writer?host=agents')).toMatchObject({
+    status: 200,
+    body: { hosts: ['agents'], forks: [] },
+  });
+  expect((await request('GET', 'writer?host=claude&includeContent=true')).status).toBe(404);
+  expect(
+    (await request('POST', 'writer/rename', { host: 'claude', toName: 'editor' })).status,
+  ).toBe(404);
+  expect(await remove('?host=claude')).toMatchObject({ status: 200, body: { existed: false } });
+  expect(exists('.claude/skills')).toBe(true);
+  expect(exists('.agents/skills')).toBe(true);
 });

@@ -5,7 +5,12 @@ import { lookupNotSent, notFound, PageRefusal, refusalOf } from '@/lib/brain-cal
 import { skillFolder, storedSkillsList } from '@/lib/brain-skill-answers';
 import { emitSkillsChanged } from '@/lib/documents-events';
 import { nextPageQuery } from '@/lib/list-pages';
-import { readEverySkill, skillFileChanged, skillFileExists } from '@/lib/skill-operation-shared';
+import {
+  ANOTHER_SKILL_COPY_IN_USE,
+  readEverySkill,
+  skillFileChanged,
+  skillFileExists,
+} from '@/lib/skill-operation-shared';
 import type {
   SayingWhichCopy,
   SkillCopy,
@@ -35,10 +40,12 @@ async function refuseUnlessListedCopy(
   options: CallOptions,
 ): Promise<void> {
   if (host === undefined) return;
-  const { hosts } = await lookupNotSent(skills.get({ name }, options));
+  const { hosts, forks } = await lookupNotSent(skills.get({ name }, options));
   if (hosts.includes(host)) return;
   emitSkillsChanged();
-  throw new PageRefusal(409, 'concurrent-operation', t`Nothing changed.`);
+  throw forks.length > 0
+    ? new PageRefusal(409, 'skill-forked', t(ANOTHER_SKILL_COPY_IN_USE))
+    : new PageRefusal(409, 'concurrent-operation', t`Nothing changed.`);
 }
 
 async function saveDeviceSkillFile(

@@ -25,3 +25,8 @@ export function removeManagedSkillCopy(path: string): void {
   makeManagedSkillCopyWritable(path);
   tracedRmSync(path, { recursive: true, force: true });
 }
+
+export function isSymlinkNotPermitted(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === 'EPERM' || code === 'EACCES';
+}

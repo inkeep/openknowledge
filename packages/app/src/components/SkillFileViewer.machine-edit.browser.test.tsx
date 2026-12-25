@@ -2,9 +2,10 @@ import { EditorView } from '@codemirror/view';
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { act, cleanup } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { readSkillList } from '@/lib/data/skill-lists';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { emitSkillsChanged } from '@/lib/documents-events';
 import { __resetBrainRuntimeForTests, setBrainRuntime } from '@/lib/runtime-profile';
@@ -25,6 +26,8 @@ const NO_BRAIN_SKILLS = {
 const NOT_SAVED = 'Not saved. Your edits stay here until you click Save.';
 const CHANGED_SINCE_OPENED =
   'This file changed since you opened it, so your edits were not saved. Copy them, then reload the latest version.';
+const ANOTHER_COPY =
+  'Another copy of this skill is in use now, so your edits were not saved. Copy them, then choose Resolve in the menu of the read-only copy to pick one.';
 const STOPPED =
   'Changes made outside OpenKnowledge no longer show here. Reopen the file to try again.';
 
@@ -273,6 +276,25 @@ test('a save from a tab that names the listed copy goes through beside a differi
   await expect.element(save).toBeDisabled();
 });
 
+test('a skill made a moment ago waits for the list to show it instead of opening read-only', async () => {
+  const skill = serveSkill('SKILL.md', SKILL_MD);
+  await readSkillList('global');
+  const listed = Promise.withResolvers<void>();
+  onTestFinished(() => listed.resolve());
+  skill.endpoint.answerLocal('device.skills.get', () => CLAUDE_LISTED);
+  skill.endpoint.answerLocal('device.skills.list', async () => {
+    await listed.promise;
+    return { items: [CLAUDE_LISTED], nextCursor: null, etag: null, hostAliases: {} };
+  });
+  emitSkillsChanged();
+  open('SKILL.md', 'claude');
+
+  await expect.element(page.getByText(/^Loading/)).toBeVisible();
+  expect(page.getByText(/^Read-only file/).query()).toBeNull();
+  listed.resolve();
+  await edit(SKILL_MD);
+});
+
 test('an unedited tab whose copy stops being the listed one shows its own text, read-only, and follows it', async () => {
   const skill = serveCopies(CLAUDE_LISTED);
   open('SKILL.md', 'claude');
@@ -316,7 +338,7 @@ test.each(['before', 'after'])(
     if (listed === 'after') act(() => emitSkillsChanged());
     else await save.click();
 
-    await expect.element(page.getByRole('alert')).toHaveTextContent(CHANGED_SINCE_OPENED);
+    await expect.element(page.getByRole('alert')).toHaveTextContent(ANOTHER_COPY);
     await expect.element(save).toBeDisabled();
     expect(skill.saves).toEqual([]);
     expect(editorText()).toBe(`${SKILL_MD}Meant for Claude.`);
@@ -326,6 +348,23 @@ test.each(['before', 'after'])(
     expect(save.query()).toBeNull();
   },
 );
+
+test('an edit refused for another copy can be saved once Resolve has kept its own', async () => {
+  const skill = serveCopies(CLAUDE_LISTED);
+  open('SKILL.md', 'claude');
+  await edit(SKILL_MD);
+  await typeAtEnd('Meant for Claude.');
+  skill.listNow(AGENTS_LISTED);
+  await save.click();
+  await expect.element(page.getByRole('alert')).toHaveTextContent(ANOTHER_COPY);
+
+  skill.listNow(deviceSkill('pdf', { hosts: ['agents', 'claude'], symlinkedHosts: ['claude'] }));
+  act(() => emitSkillsChanged());
+  await expect.element(save).toBeEnabled();
+  expect(page.getByRole('alert').query()).toBeNull();
+  await save.click();
+  await expect.poll(() => skill.saves).toEqual([`${SKILL_MD}Meant for Claude.`]);
+});
 
 test('a change made outside shows in an unedited file, in Preview and in Edit, and never replaces unsaved text', async () => {
   const skill = serveSkill('SKILL.md', SKILL_MD);

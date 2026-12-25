@@ -26,6 +26,7 @@ import { previewOpenDisposition } from '@/editor/preview-open-disposition';
 import { useCreateBlankSkill } from '@/hooks/use-create-blank-skill';
 import { useOpenSkill } from '@/hooks/use-open-skill';
 import { useOpenSkillForEdit } from '@/hooks/use-open-skill-for-edit';
+import { globalSkillFileHost } from '@/hooks/use-reconcile-skill-tabs';
 import { useSkills } from '@/hooks/use-skills';
 import { machineSkillsHidden, useDetectedSkillsEditable } from '@/lib/device-skills';
 import {
@@ -210,7 +211,9 @@ export function SkillsSidebarSection({ dockExpanded = false }: { dockExpanded?: 
       openSkillDoc(skillEntryFileLivePath(skill, filePath));
       return;
     }
-    const host = hostQualifierOf(skill);
+    const host = readsOverHttp(skill)
+      ? globalSkillFileHost(openTabs, skill, filePath)
+      : hostQualifierOf(skill);
     openTarget(
       skillFileNavigationTarget({
         scope: skill.scope,
@@ -481,9 +484,9 @@ export function SkillsSidebarSection({ dockExpanded = false }: { dockExpanded?: 
             onOpenChange={(open) => {
               if (!open) setAddSkill(null);
             }}
-            onImported={({ scope, name }) => {
+            onImported={({ scope, name, path }) => {
               setAddSkill(null);
-              openSkill(scope, name);
+              openSkill(scope, name, { path });
             }}
           />
         </Suspense>
