@@ -70,7 +70,7 @@ export function BareImg({ src, ...rest }: BareImgProps) {
   const assetPath = useAssetRenderPath(props.src);
   const { openFrom, viewer } = useImageViewer();
   if (frame.kind === 'refused') return null;
-  if (frame.kind === 'not-shared') return <MediaNotShared />;
+  if (frame.kind === 'not-shared') return <MediaNotShared className="ok-image-unavailable" />;
   const ready = (
     <>
       <ReadyImg {...props} local={local} expandable={{ fileName, assetPath, onExpand: openFrom }} />
@@ -79,7 +79,13 @@ export function BareImg({ src, ...rest }: BareImgProps) {
   );
   if (frame.kind === 'bare') return ready;
   if (frame.kind === 'placeholder')
-    return <AssetUploadPlaceholder view={frame.view} fileName={fileName} />;
+    return (
+      <AssetUploadPlaceholder
+        className="ok-image-unavailable"
+        view={frame.view}
+        fileName={fileName}
+      />
+    );
   return (
     <PendingLocalAsset view={frame.view} fileName={fileName}>
       {ready}
@@ -193,18 +199,19 @@ function ReadyImg(
       srcset.retry();
       void request.retry();
     };
+    const unavailable = <MediaUnavailable className="ok-image-unavailable" onRetry={retry} />;
     if (link?.unreachable && savedHref !== undefined) {
       return (
         <SavedImage
           key={JSON.stringify([getBrainScopeGeneration(), savedHref, link.attempt])}
           href={savedHref}
           whileShown={getBrainScopeSignal()}
-          unavailable={<MediaUnavailable onRetry={retry} />}
+          unavailable={unavailable}
           imageProps={imageProps}
         />
       );
     }
-    return <MediaUnavailable onRetry={retry} />;
+    return unavailable;
   }
   const linkedSrc = srcset.settled ? request.href : undefined;
   return (

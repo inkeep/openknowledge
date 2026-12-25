@@ -5500,6 +5500,9 @@ msgstr "无法保存更改。请重试。"
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "无法保存新对话的草稿。请在该对话中重新添加。"
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "无法保存 PDF。请重试。"
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "无法保存 {path} 的解决结果。"
 
@@ -11964,6 +11967,12 @@ msgstr "付款失败"
 
 msgid "Payment failed, ends {date}"
 msgstr "付款失败，{date} 结束"
+
+msgid "PDF saved"
+msgstr "已保存 PDF"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "PDF 已保存，缺少 {missingImages, plural, other {# 张图片}}"
 
 msgid "Peeking at {name}. Shh."
 msgstr "偷看 {name}。嘘。"

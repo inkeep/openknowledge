@@ -131,6 +131,7 @@ import type {
   OkWindowsTerminalShellsResult,
   SaveFileRequest,
   SaveFileResult,
+  SavePagePdfResult,
   SlidevOpenFailureReason,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { AcpCatalogSuccess } from '@inkeep/openknowledge-core/schemas/api';
@@ -614,6 +615,11 @@ export interface RequestChannels {
     args: [url: string];
     result: LoneFileLinkOutcome;
   };
+  'ok:shell:save-page-pdf': {
+    args: [title: string, frameToken: string | undefined];
+    result: SavePagePdfResult;
+  };
+  'ok:shell:reveal-page-pdf': { args: [id: string]; result: undefined };
   'ok:shell:save-file': {
     args: [request: SaveFileRequest];
     result: SaveFileResult;

@@ -5500,6 +5500,9 @@ msgstr "Couldn't save the changes. Try again."
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "Couldn't save the draft for your new chat. Add it again in that chat."
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "Couldn't save the PDF. Try again."
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "Couldn't save the resolution for {path}."
 
@@ -11964,6 +11967,12 @@ msgstr "Payment failed"
 
 msgid "Payment failed, ends {date}"
 msgstr "Payment failed, ends {date}"
+
+msgid "PDF saved"
+msgstr "PDF saved"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "PDF saved without {missingImages, plural, one {# image} other {# images}}"
 
 msgid "Peeking at {name}. Shh."
 msgstr "Peeking at {name}. Shh."

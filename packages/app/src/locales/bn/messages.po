@@ -5500,6 +5500,9 @@ msgstr "পরিবর্তনগুলি সংরক্ষণ করা য
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "আপনার নতুন চ্যাটের খসড়া সংরক্ষণ করা যায়নি। সেই চ্যাটে এটি আবার যোগ করুন।"
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "PDF সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।"
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path}-এর মীমাংসা সংরক্ষণ করা যায়নি।"
 
@@ -11964,6 +11967,12 @@ msgstr "পেমেন্ট ব্যর্থ"
 
 msgid "Payment failed, ends {date}"
 msgstr "পেমেন্ট ব্যর্থ, {date}-এ শেষ"
+
+msgid "PDF saved"
+msgstr "PDF সংরক্ষণ করা হয়েছে"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "{missingImages, plural, one {#টি ছবি} other {#টি ছবি}} ছাড়া PDF সংরক্ষণ করা হয়েছে"
 
 msgid "Peeking at {name}. Shh."
 msgstr "{name}-এ উঁকি দিচ্ছি। চুপ।"

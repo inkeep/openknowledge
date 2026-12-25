@@ -5500,6 +5500,9 @@ msgstr "Les modifications n’ont pas pu être enregistrées. Réessayez."
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "Impossible d’enregistrer le brouillon de votre nouveau chat. Ajoutez-le de nouveau dans ce chat."
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "Impossible d’enregistrer le PDF. Réessayez."
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "Impossible d'enregistrer la résolution pour {path}."
 
@@ -11964,6 +11967,12 @@ msgstr "Échec du paiement"
 
 msgid "Payment failed, ends {date}"
 msgstr "Échec du paiement, se termine le {date}"
+
+msgid "PDF saved"
+msgstr "PDF enregistré"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "PDF enregistré sans {missingImages, plural, one {# image} many {# images} other {# images}}"
 
 msgid "Peeking at {name}. Shh."
 msgstr "Je jette un œil à {name}. Chut."

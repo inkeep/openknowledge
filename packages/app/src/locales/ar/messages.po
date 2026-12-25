@@ -5500,6 +5500,9 @@ msgstr "تعذّر حفظ التغييرات. أعد المحاولة."
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "تعذّر حفظ مسودة محادثتك الجديدة. أضفها مرة أخرى في تلك المحادثة."
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "تعذّر حفظ ملف PDF. أعد المحاولة."
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "تعذّر حفظ الحل لـ {path}."
 
@@ -11964,6 +11967,12 @@ msgstr "فشل الدفع"
 
 msgid "Payment failed, ends {date}"
 msgstr "فشل الدفع، تنتهي في {date}"
+
+msgid "PDF saved"
+msgstr "تم حفظ ملف PDF"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "تم حفظ ملف PDF بدون {missingImages, plural, zero {# صورة} one {# صورة} two {# من الصور} few {# صور} many {# صورة} other {# صورة}}"
 
 msgid "Peeking at {name}. Shh."
 msgstr "أختلس النظر إلى {name}. صه."

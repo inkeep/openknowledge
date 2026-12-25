@@ -5502,6 +5502,9 @@ msgstr "Не удалось сохранить изменения. Повтор�
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "Не удалось сохранить черновик нового чата. Добавьте его снова в этом чате."
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "Не удалось сохранить PDF. Повторите попытку."
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "Не удалось сохранить решение для файла {path}."
 
@@ -11966,6 +11969,12 @@ msgstr "Платёж не прошёл"
 
 msgid "Payment failed, ends {date}"
 msgstr "Платёж не прошёл, завершается {date}"
+
+msgid "PDF saved"
+msgstr "PDF сохранён"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "PDF сохранён без {missingImages, plural, one {# изображения} few {# изображений} many {# изображений} other {# изображения}}"
 
 msgid "Peeking at {name}. Shh."
 msgstr "Подглядываю в {name}. Тсс."

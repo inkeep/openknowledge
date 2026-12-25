@@ -1,8 +1,10 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
+import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Copy, FileText, Link, Printer } from 'lucide-react';
 import { use, useId, useRef } from 'react';
+import { renderEntityName } from '@/components/entity-name';
 import { useAnchoredPageActionPopup } from '@/components/page-action-interaction';
 import { ToolbarFocusContext } from '@/components/toolbar-focus-context';
 import { Button } from '@/components/ui/base-button';
@@ -30,18 +32,13 @@ import { copyRelativePathWithToast } from '@/lib/copy-text-with-toast';
 import { hashFromDocOrArtifactName } from '@/lib/doc-hash';
 import { copyLinkForHash } from '@/lib/document-link';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
-import type { printPageContent } from '@/lib/print-page';
+import { revealInFileManagerMessage } from '@/lib/platform-labels';
 import { summaryOnDemand } from '@/lib/publish/page-summary-loader';
 import { scheduleClipboardWrite, tryExecCommandCopy } from '@/lib/share/clipboard-adapter';
 import { showStaleChunkToast } from '@/lib/stale-chunk-toast';
 import { useStudioPaths } from '@/lib/studio-doc-views';
-import { toast } from '@/lib/toast';
+import { toast, toastId } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-
-async function printOnDemand(...args: Parameters<typeof printPageContent>): Promise<void> {
-  const printing = await import('@/lib/print-page');
-  await printing.printPageContent(...args);
-}
 
 async function copyWithoutComments(source: string): Promise<boolean> {
   const shared = withoutMarkdownComments(source);
@@ -100,11 +97,38 @@ function usePageExport(documentPath: string, provider: HocuspocusProvider) {
       return;
     }
     const content = view.dom;
+    const desktop = window.okDesktop;
+    const failure = desktop
+      ? t`Couldn't save the PDF. Try again.`
+      : t`Could not open the print dialog.`;
     summaryOnDemand(provider, editor, documentPath, t`Untitled`, nameOf)
-      .then(({ title }) => printOnDemand(content, title, fallbackFocus))
-      .catch((error: unknown) =>
-        reportFailure('the print', error, t`Could not open the print dialog.`),
-      );
+      .then(async ({ title }) => {
+        const { printPageContent } = await import('@/lib/print-page');
+        const result = await printPageContent(content, title, fallbackFocus);
+        if (!desktop || !result || result.status === 'cancelled') return;
+        if (result.status === 'failed') {
+          toast.show({ title: failure, tone: 'error' });
+          return;
+        }
+        const { missingImages } = result;
+        toast.show({
+          id: toastId('page-pdf-saved'),
+          title: missingImages
+            ? t`PDF saved without ${plural(missingImages, { one: '# image', other: '# images' })}`
+            : t`PDF saved`,
+          description: renderEntityName(result.name),
+          tone: missingImages ? 'warning' : 'success',
+          lifetime: missingImages ? { kind: 'timed', ms: 30_000 } : undefined,
+          actions: {
+            main: {
+              kind: 'leave-app',
+              label: revealInFileManagerMessage(desktop.platform),
+              onSelect: () => void desktop.shell.revealPagePdf(result.id),
+            },
+          },
+        });
+      })
+      .catch((error: unknown) => reportFailure('the PDF export', error, failure));
   };
 
   return { copyMarkdown, printPage };

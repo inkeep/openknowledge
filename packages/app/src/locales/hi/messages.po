@@ -5500,6 +5500,9 @@ msgstr "बदलाव सहेजे नहीं जा सके। फि�
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "आपकी नई चैट का ड्राफ़्ट सहेजा नहीं जा सका। उसे उस चैट में फिर से जोड़ें।"
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "PDF सहेजी नहीं जा सकी। फिर से कोशिश करें।"
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path} का समाधान नहीं सहेजा जा सका।"
 
@@ -11964,6 +11967,12 @@ msgstr "भुगतान विफल"
 
 msgid "Payment failed, ends {date}"
 msgstr "भुगतान विफल, {date} को समाप्त"
+
+msgid "PDF saved"
+msgstr "PDF सहेजी गई"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "{missingImages, plural, one {# छवि} other {# छवियों}} के बिना PDF सहेजी गई"
 
 msgid "Peeking at {name}. Shh."
 msgstr "{name} में ताक-झाँक। श्श।"

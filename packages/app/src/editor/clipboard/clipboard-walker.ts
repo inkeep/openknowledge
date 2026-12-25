@@ -195,7 +195,7 @@ function cloneAndStyle(live: Element, env: WalkerEnv): Element {
   applyNonPortableInlineAtomReplacement(clone);
   applyUrlClassifierPostPass(live, clone, env);
   unwrapNodeViewContent(clone);
-  restoreLinks(clone);
+  restorePortableLinks(clone);
   replaceLucideIconsWithGlyphs(clone);
   promoteSoftBreaksToBr(clone);
   return clone;
@@ -433,7 +433,7 @@ function logClassifierThrow(tag: WalkerUrlSourceTag, err: unknown): void {
   });
 }
 
-function restoreLinks(root: Element): void {
+export function restorePortableLinks(root: Element): void {
   for (const shown of Array.from(root.querySelectorAll('span[data-link][href]'))) {
     try {
       if (classifyUrlAttr(shown.getAttribute('href') ?? '') !== null) continue;

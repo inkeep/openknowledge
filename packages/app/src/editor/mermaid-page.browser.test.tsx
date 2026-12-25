@@ -52,7 +52,7 @@ test('shows progress for pending diagrams and draws the next fence after malform
   expect(pendingFeedback).toContain('Loading preview');
 });
 
-test('a PDF requested during drawing contains the diagram and the failure for a malformed fence', async () => {
+test('a PDF waits past the image deadline for both a drawing and a diagram error', async () => {
   const { editor } = await renderDiagramPage(
     [
       'Field notes',
@@ -78,7 +78,11 @@ test('a PDF requested during drawing contains the diagram and the failure for a 
     frames.disconnect();
     document.querySelector('iframe[data-ok-print-frame]')?.remove();
   });
-  await printPageContent(editor.view.dom, 'Field notes', () => null);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const printing = printPageContent(editor.view.dom, 'Field notes', () => null);
+  vi.advanceTimersByTime(10_000);
+  vi.useRealTimers();
+  await printing;
   expect(printed).toHaveLength(1);
   const content = printed[0]?.body;
   expect(
