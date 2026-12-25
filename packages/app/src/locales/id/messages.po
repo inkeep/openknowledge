@@ -2910,6 +2910,9 @@ msgstr "Alasan lain sinkronisasi dijeda tetap berlaku sampai diselesaikan."
 msgid "Any scripts are shown for review, never run."
 msgstr "Skrip apa pun ditampilkan untuk ditinjau, tidak pernah dijalankan."
 
+msgid "Any that OpenKnowledge has already tried to send stay on this device."
+msgstr "Yang sudah pernah dicoba dikirim oleh OpenKnowledge tetap ada di perangkat ini."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "Siapa pun yang memiliki akun Google Workspace di <0>{domain}</0> dapat bergabung sebagai anggota, tanpa undangan."
 
@@ -4294,6 +4297,9 @@ msgstr "Komentar terlalu panjang untuk cloud"
 
 msgid "Comments, links, search and other brain data"
 msgstr "Komentar, tautan, pencarian, dan data otak lainnya"
+
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
+msgstr "Komentar, balasan, dan perubahan komentar yang belum terkirim dihapus dari perangkat ini saat Anda keluar."
 
 msgid "Community"
 msgstr "Komunitas"
@@ -11406,6 +11412,9 @@ msgstr "OpenKnowledge tidak dapat mengubah file ini untuk {name}."
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge tidak bisa memeriksa sinkronisasi folder untuk otak ini, jadi otak ini belum bisa dihapus sekarang. Mulai ulang OpenKnowledge lalu coba lagi."
 
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
+msgstr "OpenKnowledge tidak dapat memeriksa apakah ada komentar, balasan, dan perubahan komentar yang belum terkirim. Jika Anda keluar, semua yang dapat dijangkaunya akan dihapus."
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge tidak bisa memeriksa alat AI apa saja yang Anda miliki, jadi hubungkan dari Pengaturan > {agentConnectionsLabel}."
@@ -11787,6 +11796,9 @@ msgstr "Isi halaman"
 
 msgid "Page created"
 msgstr "Halaman dibuat"
+
+msgid "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in."
+msgstr "Perubahan halaman yang belum sampai di otak tetap ada di perangkat ini, dan ditambahkan saat berikutnya Anda masuk di sini dan membuka otak tempat Anda menulisnya."
 
 msgid "Page link"
 msgstr "Tautan halaman"
@@ -14274,6 +14286,9 @@ msgstr "Keluar dari {label}"
 
 msgid "Sign out {label}, this session"
 msgstr "Keluar dari {label}, sesi ini"
+
+msgid "Sign out and delete any unsent comments?"
+msgstr "Keluar dan hapus komentar yang belum terkirim?"
 
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "Keluar sebelum tulisan Anda sampai di {brains}?"
@@ -16950,6 +16965,9 @@ msgstr "Status sinkronisasi folder ini ditulis oleh versi OpenKnowledge yang leb
 msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 msgstr "Semua isi folder akan ikut dipindahkan. Pilih “Batalkan” sekarang atau minta pemilik otak memulihkannya nanti."
 
+msgid "This includes comments on {pages}."
+msgstr "Ini termasuk komentar di {pages}."
+
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "Undangan ini tidak dapat diterima saat ini. Minta undangan baru kepada {inviter}."
 
@@ -18998,9 +19016,6 @@ msgstr "Menulis berkas jembatan kecil yang dimuat {agent} dari proyek ini untuk 
 
 msgid "Writes an entry to"
 msgstr "Menulis entri ke"
-
-msgid "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in."
-msgstr "Tulisan yang belum sampai di otak tetap ada di perangkat ini, dan ditambahkan saat berikutnya Anda masuk di sini dan membuka otak tempat Anda menulisnya."
 
 msgid "Writing this file failed. Check the OpenKnowledge log for the reason."
 msgstr "Gagal menulis file ini. Periksa log OpenKnowledge untuk mengetahui alasannya."

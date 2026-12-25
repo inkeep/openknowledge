@@ -2910,6 +2910,9 @@ msgstr "Any other reason sync is paused stays until it's resolved."
 msgid "Any scripts are shown for review, never run."
 msgstr "Any scripts are shown for review, never run."
 
+msgid "Any that OpenKnowledge has already tried to send stay on this device."
+msgstr "Any that OpenKnowledge has already tried to send stay on this device."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 
@@ -4294,6 +4297,9 @@ msgstr "Comments too long for the cloud"
 
 msgid "Comments, links, search and other brain data"
 msgstr "Comments, links, search and other brain data"
+
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
+msgstr "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
 
 msgid "Community"
 msgstr "Community"
@@ -11406,6 +11412,9 @@ msgstr "OpenKnowledge couldn't change this file for {name}."
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
+msgstr "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
@@ -11787,6 +11796,9 @@ msgstr "Page content"
 
 msgid "Page created"
 msgstr "Page created"
+
+msgid "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in."
+msgstr "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in."
 
 msgid "Page link"
 msgstr "Page link"
@@ -14274,6 +14286,9 @@ msgstr "Sign out {label}"
 
 msgid "Sign out {label}, this session"
 msgstr "Sign out {label}, this session"
+
+msgid "Sign out and delete any unsent comments?"
+msgstr "Sign out and delete any unsent comments?"
 
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "Sign out before your writing reaches {brains}?"
@@ -16950,6 +16965,9 @@ msgstr "This folder's sync state was written by a newer version of OpenKnowledge
 msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 msgstr "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 
+msgid "This includes comments on {pages}."
+msgstr "This includes comments on {pages}."
+
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 
@@ -18998,9 +19016,6 @@ msgstr "Writes a small bridge file {agent} loads from this project to reach Open
 
 msgid "Writes an entry to"
 msgstr "Writes an entry to"
-
-msgid "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in."
-msgstr "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in."
 
 msgid "Writing this file failed. Check the OpenKnowledge log for the reason."
 msgstr "Writing this file failed. Check the OpenKnowledge log for the reason."

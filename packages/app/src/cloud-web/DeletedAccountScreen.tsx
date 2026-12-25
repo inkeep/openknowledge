@@ -1,6 +1,6 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useRouter } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useEffectEvent, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { renderEntityNameList } from '@/components/entity-name';
 import { SetupShell } from '@/components/setup/SetupShell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -37,17 +37,10 @@ function DeletedAccountScreen({
   const { t, i18n } = useLingui();
   const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | null;
   const [reactivation, setReactivation] = useState<ReactivationState>({ kind: 'idle' });
-  const {
-    busy: signingOut,
-    requestSignOut,
-    dialogs,
-    dismissFailure,
-  } = useShellSignOut(account.id, null);
+  const { busy: signingOut, requestSignOut, dialogs } = useShellSignOut(account.id, null);
   useEffect(() => {
     toast.clearAccountNotices();
   }, []);
-  const leaveScreen = useEffectEvent(dismissFailure);
-  useEffect(() => () => leaveScreen(), []);
 
   const deletedOn = absoluteTime(deactivatedAt, i18n.locale, 'longDate') ?? '';
   const reactivating = reactivation.kind === 'reactivating';

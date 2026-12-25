@@ -18,6 +18,7 @@ import {
   registerBrainSessionRecovery,
   saveBrainWorkBeforeSwitch,
 } from './brain-session-ended';
+import { DeviceReplayPending } from './device-save-failure';
 
 vi.mock('@/lib/toast', { spy: true });
 
@@ -107,7 +108,7 @@ test('leaving to sign in again goes ahead without a save warning when nothing is
 });
 
 function clickTryAgain(): void {
-  const action = saveFailures().at(-1)?.actions?.main;
+  const action = shownNotices().at(-1)?.actions?.main;
   if (action?.kind !== 'retry') throw new Error('Expected a save retry action');
   Reflect.apply(action.onSelect, undefined, []);
 }
@@ -164,6 +165,41 @@ test('Try again, once the device can keep a closed page’s edits again, keeps t
   expect(await navigateAfterBrainSave(leave, 'sign-in')).toBe(true);
   expect(leave).toHaveBeenCalledTimes(1);
 });
+
+test.each([
+  {
+    stoppedBy: 'a closed page’s edits that could not be kept',
+    stop: () => closedPageWithUnkeptEdits().freeDeviceStorage,
+  },
+  {
+    stoppedBy: 'edits waiting to sync',
+    stop: () => {
+      openWorkSave().mockRejectedValueOnce(new DeviceReplayPending(() => () => {}));
+      return () => {};
+    },
+  },
+])(
+  'Try again after a sign-out stopped by $stoppedBy does not wait for a comment draft that cannot be saved',
+  async ({ stop }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(
+      registerCommentDraftFlush(async () => {
+        throw storageFull();
+      }),
+    );
+    const mend = stop();
+    expect(await navigateAfterBrainSave(() => undefined, 'sign-out')).toBe(false);
+
+    mend();
+    clickTryAgain();
+
+    await vi.waitFor(() =>
+      expect(saveSuccesses().map((notice) => notice.title)).toEqual([
+        'Your edits are saved. Sign out again to continue.',
+      ]),
+    );
+  },
+);
 
 test('Try again while a closed page’s edits still cannot be kept tries to keep them again and shows the save warning again, not saved', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -341,7 +377,7 @@ test.each([
     unfinished: 'editor 10000ms, page-write 10000ms',
   },
 ])(
-  'a sign-out save that runs out of time on $held names that wait',
+  'a save before signing in again that runs out of time on $held names that wait',
   async ({ hold, unfinished }) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await hold();
@@ -350,7 +386,7 @@ test.each([
       vi.useRealTimers();
     });
 
-    const left = navigateAfterBrainSave(() => undefined, 'sign-out');
+    const left = navigateAfterBrainSave(() => undefined, 'sign-in');
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(await left).toBe(false);

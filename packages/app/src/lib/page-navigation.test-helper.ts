@@ -17,3 +17,14 @@ export function catchPageNavigations(): readonly CaughtNavigation[] {
   onTestFinished(() => navigation.removeEventListener('navigate', keepThisDocument));
   return caught;
 }
+
+export function nextPageNavigation(): Promise<void> {
+  const { navigation } = window;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  function noteLeaving(event: NavigateEvent): void {
+    if (!event.destination.sameDocument) resolve();
+  }
+  navigation.addEventListener('navigate', noteLeaving);
+  onTestFinished(() => navigation.removeEventListener('navigate', noteLeaving));
+  return promise;
+}

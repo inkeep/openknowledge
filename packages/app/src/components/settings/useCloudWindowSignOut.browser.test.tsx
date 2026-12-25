@@ -2,6 +2,7 @@ import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import { Button } from '@/components/ui/base-button';
 import { subscribeAccountSignOut } from '@/lib/account-sign-out';
 import { setControlPlaneLinks } from '@/lib/brain-capabilities';
@@ -9,6 +10,7 @@ import { switchBrainScope } from '@/lib/brain-scope';
 import { cancelBrainSessionSignOut, registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import { clients, installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
+import { nextPageNavigation } from '@/lib/page-navigation.test-helper';
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { useCloudWindowSignOut } from './useCloudWindowSignOut';
@@ -73,6 +75,25 @@ test('tells other tabs at once, saves work, signs the browser out with one accou
     .poll(() => reads, { message: 'what another open tab reads again, once it was answered' })
     .toEqual(['account']);
   await expect.poll(() => otherTab.outcomes, { message: 'whether it worked' }).toEqual([true]);
+});
+
+test('signs out although an open comment draft cannot be saved', async () => {
+  const navigations = recordDocumentNavigations();
+  openCloudBrainMenu(
+    async () => {},
+    async () => Response.json({ success: true }),
+  );
+  onTestFinished(
+    registerCommentDraftFlush(async () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    }),
+  );
+
+  const leaving = nextPageNavigation();
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+  await leaving;
+  expect(navigations.urls()).toHaveLength(1);
 });
 
 test.each([

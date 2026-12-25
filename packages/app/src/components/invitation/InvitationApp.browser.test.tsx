@@ -8,6 +8,14 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import {
+  answerUnsentCommentsQuestion,
+  unsentCommentsQuestion,
+} from '@/cloud-web/sign-out-question.test-helper';
+import {
+  leaveUnfinishedComment,
+  unfinishedComments,
+} from '@/comments/stored-comment-draft.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -1452,6 +1460,41 @@ describe('the invitation link opened by someone else', () => {
       await userEvent.click(screen.getByTestId('invitation-switch-account'));
       await waitFor(() => expect(assign).toHaveBeenCalledWith(destination));
       expect(signOutBrowser).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each([
+    { link: 'a workspace', invited: () => preview() },
+    { link: 'a brain', invited: () => preview({ kind: 'brain', viewer: 'other_account' }) },
+  ])(
+    'switching account on $link invitation says that unfinished comments go, then removes them',
+    async ({ invited }) => {
+      api.preview = async () => invited();
+      api.me = async () => ({
+        id: 'u2',
+        name: 'Bo',
+        email: 'bo@example.test',
+        deactivatedAt: null,
+      });
+      api.get = async () => refusal('NOT_FOUND');
+      signOutBrowser.mockResolvedValue('/');
+      await leaveUnfinishedComment('u2');
+      renderInvitation();
+      const switchAccount = await screen.findByRole('button', { name: 'Switch account' });
+      await userEvent.click(switchAccount);
+      await answerUnsentCommentsQuestion('Stay signed in');
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(switchAccount));
+      await userEvent.click(switchAccount);
+
+      await expect.element(unsentCommentsQuestion()).toBeVisible();
+      expect(signOutBrowser).not.toHaveBeenCalled();
+      const left = Promise.withResolvers<string>();
+      assign.mockImplementation(left.resolve);
+      await answerUnsentCommentsQuestion('Sign out');
+
+      await left.promise;
+      expect(await unfinishedComments('u2')).toEqual([]);
     },
   );
 

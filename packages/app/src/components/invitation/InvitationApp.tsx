@@ -7,7 +7,7 @@ import { DeletedAccountGate } from '@/cloud-web/DeletedAccountScreen';
 import { showSignedInAccount } from '@/cloud-web/shell-data';
 import { renderEntityName } from '@/components/entity-name';
 import { useFailureToast } from '@/components/failure-toast';
-import { useSignOut } from '@/components/launcher/use-sign-out';
+import { useSwitchAccount } from '@/components/launcher/use-switch-account';
 import { InvitationDetails, JoinWorkspaceForm } from '@/components/setup/JoinWorkspaceForm';
 import { NewsletterField, PersonNameField } from '@/components/setup/PersonFields';
 import { SetupShell } from '@/components/setup/SetupShell';
@@ -539,8 +539,9 @@ function WrongAccount({
   const {
     busy: switching,
     failed,
-    signOut: switchAccount,
-  } = useSignOut(() => navigation.assign(invitationSignInHref(invitationId, preview)));
+    switchAccount,
+    dialog,
+  } = useSwitchAccount(() => navigation.assign(invitationSignInHref(invitationId, preview)));
   const invitedEmail = <span className="font-medium text-foreground">{preview.email}</span>;
   const inviter = preview.inviterName === null ? null : renderEntityName(preview.inviterName);
   const workspace = useWorkspaceName(preview);
@@ -573,8 +574,10 @@ function WrongAccount({
         <>
           <GoHome variant="outline-mono" />
           <Button
-            onClick={() => void switchAccount()}
+            onClick={() => switchAccount(account.id)}
             disabled={switching}
+            focusableWhenDisabled
+            aria-busy={switching}
             data-testid="invitation-switch-account"
           >
             {switching ? <Spinner data-icon="inline-start" /> : null}
@@ -590,6 +593,7 @@ function WrongAccount({
           <Trans>Sign-out did not finish. Try again.</Trans>
         </FailureAlert>
       ) : null}
+      {dialog}
     </MessageScreen>
   );
 }

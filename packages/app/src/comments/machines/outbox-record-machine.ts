@@ -89,6 +89,15 @@ export function classifyOutboxRecord(record: CommentOutboxRecord): OutboxRecordS
   }
 }
 
+export function neverSent(record: CommentOutboxRecord): boolean {
+  return (
+    record.status !== 'attempting' &&
+    record.attempts === 0 &&
+    record.lastStatus === null &&
+    record.unconfirmed === undefined
+  );
+}
+
 interface AnswerFacts {
   readonly check: OutboxCheck | undefined;
   readonly lastStatus: number | null;

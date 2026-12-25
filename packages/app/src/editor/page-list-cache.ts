@@ -27,6 +27,7 @@ export interface PageListCacheSnapshot {
   readonly assetPaths?: ReadonlySet<string>;
   readonly filePaths?: ReadonlySet<string>;
   readonly pageIcons?: ReadonlyMap<string, string>;
+  readonly pagesByDocId?: ReadonlyMap<string, string>;
   readonly pageTitles?: ReadonlyMap<string, string>;
   readonly pageExtensions?: ReadonlyMap<string, string>;
   readonly assetSizes?: ReadonlyMap<string, number>;
@@ -99,6 +100,7 @@ function snapshotsEqual(prev: PageListCacheSnapshot | null, next: PageListCacheS
     setsEqual(prev.assetPaths ?? new Set(), next.assetPaths ?? new Set()) &&
     setsEqual(prev.filePaths ?? new Set(), next.filePaths ?? new Set()) &&
     mapsEqual(prev.pageIcons, next.pageIcons) &&
+    mapsEqual(prev.pagesByDocId, next.pagesByDocId) &&
     mapsEqual(prev.pageTitles, next.pageTitles) &&
     mapsEqual(prev.pageExtensions, next.pageExtensions) &&
     mapsEqual(prev.assetSizes, next.assetSizes) &&
@@ -139,6 +141,16 @@ export function buildPageIconsIndex(
     }
   }
   return index;
+}
+
+export function buildPagesByDocIdIndex(
+  pageMeta: ReadonlyMap<string, { docId?: string }>,
+): ReadonlyMap<string, string> {
+  return new Map(
+    [...pageMeta].flatMap(([documentPath, { docId }]) =>
+      docId === undefined ? [] : [[docId, documentPath] as const],
+    ),
+  );
 }
 
 export function getPageListCache(): PageListCacheSnapshot | null {

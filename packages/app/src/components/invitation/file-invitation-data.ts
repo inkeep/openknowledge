@@ -34,7 +34,7 @@ export type FileInvitationView =
   | {
       readonly kind: 'wrong-account';
       readonly preview: FileInvitationPreview;
-      readonly accountEmail: string;
+      readonly account: Pick<SignedInAccount, 'id' | 'email'>;
     }
   | { readonly kind: 'open'; readonly href: string };
 
@@ -105,7 +105,7 @@ async function otherAccountView(
   try {
     const account = await api.me.get(undefined, { signal });
     if (account.deactivatedAt !== null) return { kind: 'deactivated', account };
-    return { kind: 'wrong-account', preview, accountEmail: account.email };
+    return { kind: 'wrong-account', preview, account };
   } catch (error) {
     signal.throwIfAborted();
     if ((await failureOf(error)).kind === 'unauthorized') return { kind: 'signed-out', preview };

@@ -2910,6 +2910,9 @@ msgstr "يبقى أي سبب آخر لإيقاف المزامنة مؤقتًا �
 msgid "Any scripts are shown for review, never run."
 msgstr "تُعرض أي نصوص برمجية للمراجعة، ولا تُنفَّذ أبدًا."
 
+msgid "Any that OpenKnowledge has already tried to send stay on this device."
+msgstr "ما سبق أن حاول OpenKnowledge إرساله منها يبقى على هذا الجهاز."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "يمكن لأي شخص لديه حساب Google Workspace على <0>{domain}</0> الانضمام بصفة عضو، دون دعوة."
 
@@ -4294,6 +4297,9 @@ msgstr "تعليقات أطول من أن تُنقل إلى السحابة"
 
 msgid "Comments, links, search and other brain data"
 msgstr "التعليقات والروابط والبحث وبيانات الدماغ الأخرى"
+
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
+msgstr "تُحذف التعليقات والردود وتعديلات التعليقات التي لم تُرسل من هذا الجهاز عند تسجيل الخروج."
 
 msgid "Community"
 msgstr "المجتمع"
@@ -11406,6 +11412,9 @@ msgstr "تعذّر على OpenKnowledge تغيير هذا الملف لـ {name}
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "تعذّر على OpenKnowledge التحقق من مزامنة المجلد لهذا الدماغ، لذا لا يمكن حذفه الآن. أعد تشغيل OpenKnowledge ثم أعد المحاولة."
 
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
+msgstr "تعذّر على OpenKnowledge التحقق من وجود تعليقات أو ردود أو تعديلات على التعليقات لم تُرسل. يؤدي تسجيل الخروج إلى حذف ما يمكنه الوصول إليه منها."
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "تعذّر على OpenKnowledge التحقق من أدوات الذكاء الاصطناعي المتوفرة لديك، لذا اربطها من الإعدادات > {agentConnectionsLabel}."
@@ -11787,6 +11796,9 @@ msgstr "محتوى الصفحة"
 
 msgid "Page created"
 msgstr "تم إنشاء الصفحة"
+
+msgid "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in."
+msgstr "تعديلات الصفحات التي لم تصل إلى دماغ بعد تبقى على هذا الجهاز، وتُضاف في المرة التالية التي تسجّل فيها الدخول هنا وتفتح الدماغ الذي كتبتها فيه."
 
 msgid "Page link"
 msgstr "رابط صفحة"
@@ -14274,6 +14286,9 @@ msgstr "تسجيل الخروج من {label}"
 
 msgid "Sign out {label}, this session"
 msgstr "تسجيل الخروج من {label}، هذه الجلسة"
+
+msgid "Sign out and delete any unsent comments?"
+msgstr "هل تريد تسجيل الخروج وحذف أي تعليقات غير مرسلة؟"
 
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "هل تريد تسجيل الخروج قبل أن تصل كتابتك إلى {brains}؟"
@@ -16950,6 +16965,9 @@ msgstr "كُتبت حالة مزامنة هذا المجلد بإصدار أحد
 msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 msgstr "يشمل ذلك كل محتويات المجلدات. اختر «تراجع» فورًا أو اطلب من مالك الدماغ استعادتها لاحقًا."
 
+msgid "This includes comments on {pages}."
+msgstr "يشمل ذلك تعليقات في {pages}."
+
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "لا يمكن قبول هذه الدعوة الآن. اطلب دعوة جديدة من {inviter}."
 
@@ -18998,9 +19016,6 @@ msgstr "يكتب ملف جسر صغيرًا يحمّله {agent} من هذا ا�
 
 msgid "Writes an entry to"
 msgstr "يكتب إدخالًا في"
-
-msgid "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in."
-msgstr "الكتابة التي لم تصل إلى دماغ بعد تبقى على هذا الجهاز، وتُضاف في المرة التالية التي تسجّل فيها الدخول هنا وتفتح الدماغ الذي كتبتها فيه."
 
 msgid "Writing this file failed. Check the OpenKnowledge log for the reason."
 msgstr "فشلت كتابة هذا الملف. راجع سجل OpenKnowledge لمعرفة السبب."

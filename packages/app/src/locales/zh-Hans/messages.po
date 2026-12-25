@@ -2910,6 +2910,9 @@ msgstr "其他导致同步暂停的原因会一直保留，直到解决为止。
 msgid "Any scripts are shown for review, never run."
 msgstr "任何脚本都只会展示以供查看，绝不会运行。"
 
+msgid "Any that OpenKnowledge has already tried to send stay on this device."
+msgstr "其中 OpenKnowledge 已尝试发送过的内容会保留在此设备上。"
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "任何拥有 <0>{domain}</0> 的 Google Workspace 账号的人，无需邀请即可以成员身份加入。"
 
@@ -4294,6 +4297,9 @@ msgstr "评论过长，无法移到云端"
 
 msgid "Comments, links, search and other brain data"
 msgstr "评论、链接、搜索及其他大脑数据"
+
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
+msgstr "退出登录时，未发送的评论、回复和评论编辑会从此设备上删除。"
 
 msgid "Community"
 msgstr "社区"
@@ -11406,6 +11412,9 @@ msgstr "OpenKnowledge 无法更改 {name} 的这个文件。"
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge 无法检查这个大脑的文件夹同步，因此现在无法删除它。请重新启动 OpenKnowledge 后再试。"
 
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
+msgstr "OpenKnowledge 无法检查是否有未发送的评论、回复和评论编辑。退出登录会删除其中它能访问到的内容。"
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge 无法检查你有哪些 AI 工具，因此请在「设置 > {agentConnectionsLabel}」中连接它们。"
@@ -11787,6 +11796,9 @@ msgstr "页面内容"
 
 msgid "Page created"
 msgstr "已创建页面"
+
+msgid "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in."
+msgstr "尚未到达大脑的页面编辑会保留在此设备上，下次你在这里登录并打开写入这些编辑的大脑时会被添加进去。"
 
 msgid "Page link"
 msgstr "页面链接"
@@ -14274,6 +14286,9 @@ msgstr "退出 {label} 的登录"
 
 msgid "Sign out {label}, this session"
 msgstr "退出 {label} 的登录，当前会话"
+
+msgid "Sign out and delete any unsent comments?"
+msgstr "要退出登录并删除未发送的评论吗？"
 
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "要在你写的内容到达 {brains} 之前退出登录吗？"
@@ -16950,6 +16965,9 @@ msgstr "此文件夹的同步状态是由更新版本的 OpenKnowledge 写入的
 msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 msgstr "文件夹中的所有内容也会一并移到废纸篓。请立即选择“撤销”，或稍后请大脑所有者恢复这些内容。"
 
+msgid "This includes comments on {pages}."
+msgstr "其中包括 {pages} 上的评论。"
+
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "目前无法接受此邀请。请向 {inviter} 索取新的邀请。"
 
@@ -18998,9 +19016,6 @@ msgstr "写入一个小的桥接文件，{agent} 会从这个项目加载它来�
 
 msgid "Writes an entry to"
 msgstr "写入条目到"
-
-msgid "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in."
-msgstr "尚未到达大脑的内容会保留在此设备上，下次你在这里登录并打开写入该内容的大脑时会被添加进去。"
 
 msgid "Writing this file failed. Check the OpenKnowledge log for the reason."
 msgstr "写入此文件失败。请查看 OpenKnowledge 日志了解原因。"

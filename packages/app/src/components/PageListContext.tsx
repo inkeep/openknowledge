@@ -31,6 +31,7 @@ import {
   beginPageListRefresh,
   buildPageIconsIndex,
   buildPagesByBasenameIndex,
+  buildPagesByDocIdIndex,
   buildPagesBySlugIndex,
   cancelScheduledPageListRefresh,
   currentDocumentIndex,
@@ -760,6 +761,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
   const pagesBySlug = buildPagesBySlugIndex(pages, toWikiLinkSlug);
   const pagesByBasename = buildPagesByBasenameIndex(pages, toWikiLinkSlug);
   const pageIcons = buildPageIconsIndex(serverPageMeta);
+  const pagesByDocId = buildPagesByDocIdIndex(serverPageMeta);
   const pageExtensions = new Map(
     [...optimisticPageExtensions].filter(([name]) => optimisticPages.has(name)),
   );
@@ -790,6 +792,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
         assetPaths,
         filePaths,
         pageIcons,
+        pagesByDocId,
         pageTitles,
         pageExtensions,
         assetSizes,
@@ -813,6 +816,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
     assetPaths,
     filePaths,
     pageIcons,
+    pagesByDocId,
     pageTitles,
     pageExtensions,
     assetSizes,

@@ -24,7 +24,16 @@ import {
 import { page, userEvent } from 'vitest/browser';
 import { DESKTOP_CLOUD_SERVER } from '@/cloud-web/desktop-window/desktop-window.test-helper';
 import { installShellClients } from '@/cloud-web/shell-data';
+import {
+  answerUnsentCommentsQuestion,
+  unsentCommentsQuestion,
+} from '@/cloud-web/sign-out-question.test-helper';
 import { BRAIN_INVITATION, NORTHWIND_SHARED_FILE } from '@/cloud-web/workspace-join.test-helper';
+import {
+  leaveUnfinishedComment,
+  stopAnsweringStorage,
+  unfinishedComments,
+} from '@/comments/stored-comment-draft.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
 import { subscribeAccountSignOut } from '@/lib/account-sign-out';
@@ -34,6 +43,7 @@ import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-st
 import { queryClient } from '@/lib/data/query-client';
 import { i18n } from '@/lib/i18n';
 import { notePageAccountChanged, resetPageAccountForTests } from '@/lib/page-account';
+import { nextPageNavigation } from '@/lib/page-navigation.test-helper';
 import type { OfferedPlan, TrialOffer } from '@/lib/plan-offers';
 import {
   CREATOR_PLAN,
@@ -2755,6 +2765,44 @@ describe('SetupWorkspaceApp', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/auth/sign-out');
   });
 
+  test('switching account says that unfinished comments go, then removes them', async () => {
+    signedIn();
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ success: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    await leaveUnfinishedComment('u');
+    renderSetup();
+    const accountMenu = await screen.findByTestId('setup-account');
+    const mendStorage = await stopAnsweringStorage();
+    onTestFinished(mendStorage);
+    await userEvent.click(accountMenu);
+    const busyWhenFocused: (string | null)[] = [];
+    accountMenu.addEventListener('focus', () => {
+      busyWhenFocused.push(accountMenu.getAttribute('aria-busy'));
+    });
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Switch account' }));
+    await expect.element(unsentCommentsQuestion()).toBeVisible();
+    expect(busyWhenFocused).toEqual(['true']);
+    await answerUnsentCommentsQuestion('Stay signed in');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(accountMenu));
+    mendStorage();
+    await userEvent.click(accountMenu);
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Switch account' }));
+
+    await expect.element(unsentCommentsQuestion()).toBeVisible();
+    expect(fetchMock).not.toHaveBeenCalled();
+    const leaving = nextPageNavigation();
+    await answerUnsentCommentsQuestion('Sign out');
+
+    await leaving;
+    expect(await unfinishedComments('u')).toEqual([]);
+  });
+
   test('a switch account that cannot sign out stays on setup and says so', async () => {
     signedIn();
     const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
@@ -2775,7 +2823,7 @@ describe('SetupWorkspaceApp', () => {
     );
     expect(await noticeTitlesUntilNow()).toEqual([]);
     expect(navigations.urls()).toEqual([]);
-    expect(screen.getByTestId('setup-account').hasAttribute('disabled')).toBe(false);
+    expect(screen.getByTestId('setup-account')).toHaveAttribute('aria-disabled', 'false');
   });
 
   test('lets the desktop app go back to this computer when setup cannot reach OpenKnowledge Cloud', async () => {

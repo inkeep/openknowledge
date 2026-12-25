@@ -2910,6 +2910,9 @@ msgstr "सिंक रुकने का कोई भी दूसरा क
 msgid "Any scripts are shown for review, never run."
 msgstr "कोई भी स्क्रिप्ट समीक्षा के लिए दिखाई जाती है, कभी चलाई नहीं जाती।"
 
+msgid "Any that OpenKnowledge has already tried to send stay on this device."
+msgstr "इनमें से जिन्हें OpenKnowledge भेजने की कोशिश कर चुका है, वे इस डिवाइस पर बने रहते हैं।"
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "<0>{domain}</0> पर Google Workspace खाते वाला कोई भी व्यक्ति आमंत्रण के बिना सदस्य के रूप में जुड़ सकता है।"
 
@@ -4294,6 +4297,9 @@ msgstr "क्लाउड के लिए बहुत लंबी टिप�
 
 msgid "Comments, links, search and other brain data"
 msgstr "टिप्पणियाँ, लिंक, खोज और ब्रेन का अन्य डेटा"
+
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
+msgstr "साइन आउट करने पर वे टिप्पणियाँ, जवाब और टिप्पणियों के संपादन इस डिवाइस से हट जाते हैं जो भेजे नहीं गए हैं।"
 
 msgid "Community"
 msgstr "समुदाय"
@@ -11406,6 +11412,9 @@ msgstr "OpenKnowledge {name} के लिए इस फ़ाइल को ब�
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge इस ब्रेन का फ़ोल्डर सिंक जाँच नहीं सका, इसलिए इसे अभी हटाया नहीं जा सकता। OpenKnowledge फिर से शुरू करें और फिर कोशिश करें।"
 
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
+msgstr "OpenKnowledge यह जाँच नहीं सका कि ऐसी टिप्पणियाँ, जवाब या टिप्पणियों के संपादन हैं या नहीं जो भेजे नहीं गए हैं। साइन आउट करने पर इनमें से वे हट जाते हैं जिन तक वह पहुँच सकता है।"
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge जाँच नहीं सका कि आपके पास कौन-से AI टूल हैं, इसलिए उन्हें सेटिंग > {agentConnectionsLabel} से जोड़ें।"
@@ -11787,6 +11796,9 @@ msgstr "पेज की सामग्री"
 
 msgid "Page created"
 msgstr "पेज बनाया गया"
+
+msgid "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in."
+msgstr "पेज के जो संपादन अभी किसी ब्रेन तक नहीं पहुँचे हैं, वे इसी डिवाइस पर रहते हैं, और अगली बार जब आप यहाँ साइन इन करके वह ब्रेन खोलते हैं जिसमें आपने उन्हें लिखा था, तब जुड़ जाते हैं।"
 
 msgid "Page link"
 msgstr "पेज लिंक"
@@ -14274,6 +14286,9 @@ msgstr "{label} से साइन आउट करें"
 
 msgid "Sign out {label}, this session"
 msgstr "{label} से साइन आउट करें, यह सत्र"
+
+msgid "Sign out and delete any unsent comments?"
+msgstr "साइन आउट करके न भेजी गई टिप्पणियाँ हटाएँ?"
 
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "आपका लिखा {brains} तक पहुँचने से पहले साइन आउट करें?"
@@ -16950,6 +16965,9 @@ msgstr "इस फ़ोल्डर की सिंक स्थिति Open
 msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 msgstr "इसमें फ़ोल्डर की सारी सामग्री शामिल है। अभी «पूर्ववत करें» चुनें या बाद में ब्रेन के स्वामी से इसे वापस लाने को कहें।"
 
+msgid "This includes comments on {pages}."
+msgstr "इनमें यहाँ की टिप्पणियाँ भी शामिल हैं: {pages}।"
+
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "यह आमंत्रण अभी स्वीकार नहीं किया जा सकता। {inviter} से नया आमंत्रण माँगें।"
 
@@ -18998,9 +19016,6 @@ msgstr "एक छोटी ब्रिज फ़ाइल लिखता ह�
 
 msgid "Writes an entry to"
 msgstr "इसमें एक प्रविष्टि लिखता है"
-
-msgid "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in."
-msgstr "जो लिखा अभी किसी ब्रेन तक नहीं पहुँचा है, वह इसी डिवाइस पर रहता है, और अगली बार जब आप यहाँ साइन इन करके वह ब्रेन खोलते हैं जिसमें आपने लिखा था, तब जुड़ जाता है।"
 
 msgid "Writing this file failed. Check the OpenKnowledge log for the reason."
 msgstr "यह फ़ाइल लिखने में विफल रहा। कारण जानने के लिए OpenKnowledge लॉग देखें।"

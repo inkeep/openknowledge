@@ -11,7 +11,8 @@ import {
 } from '@tanstack/react-router';
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
+import { answerUnsentCommentsQuestion } from '@/cloud-web/sign-out-question.test-helper';
 import {
   listCommentDrafts,
   openCommentDraftSession,
@@ -20,7 +21,7 @@ import {
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
-import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
+import { catchPageNavigations, nextPageNavigation } from '@/lib/page-navigation.test-helper';
 import {
   notePendingWriting,
   recordAcceptedBrain,
@@ -28,6 +29,7 @@ import {
   signedInAccountUnacknowledgedWritingNames,
 } from '@/lib/pending-brain-record';
 import { isolateBroadcastChannels } from '@/test-utils/broadcast-channels.test-helper';
+import { recordBusyStates } from '@/test-utils/busy-states.test-helper';
 import { AccountSessionsSection } from './AccountSessionsSection';
 
 function mountCurrentSession() {
@@ -96,10 +98,16 @@ test('uses normal browser sign-out for this session, reports a refusal, then sig
   const action = await screen.findByRole('button', { name: 'Sign out Browser, this session' });
   await userEvent.tab();
   expect(document.activeElement).toBe(action);
+  const states = recordBusyStates(action);
   await userEvent.keyboard('{Enter}');
-  await waitFor(() => expect(action).toHaveAttribute('aria-busy', 'true'));
-  expect(action).toHaveAttribute('aria-disabled', 'true');
-  expect(document.activeElement).toBe(action);
+  await answerUnsentCommentsQuestion('Sign out');
+  await expect.element(page.elementLocator(action)).toHaveTextContent('Signing out');
+  expect(states()).toEqual([
+    { busy: 'true', disabled: 'true', label: 'Sign out' },
+    { busy: 'false', disabled: 'false', label: 'Sign out' },
+    { busy: 'true', disabled: 'true', label: 'Signing out' },
+  ]);
+  await waitFor(() => expect(document.activeElement).toBe(action));
   firstAnswer.resolve(Response.json({ success: false }));
   await screen.findByText("You couldn't be signed out. Try again.");
   expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -109,9 +117,10 @@ test('uses normal browser sign-out for this session, reports a refusal, then sig
   expect(await bodies(otherAccount)).toEqual([`draft of ${otherAccount}`]);
   succeeds = true;
   await userEvent.click(action);
-  await waitFor(() =>
-    expect(navigations.map(({ url }) => url)).toEqual([new URL('/', location.origin).href]),
-  );
+  const leaving = nextPageNavigation();
+  await answerUnsentCommentsQuestion('Sign out');
+  await leaving;
+  expect(navigations.map(({ url }) => url)).toEqual([new URL('/', location.origin).href]);
   expect(await bodies(SETTINGS_API_ACCOUNT.id)).toEqual([]);
   expect(await bodies(otherAccount)).toEqual([`draft of ${otherAccount}`]);
   expect(signOutRequests.map(({ method }) => method)).toEqual(['POST', 'POST']);
@@ -159,7 +168,7 @@ test('asks before signing out with unacknowledged writing, allows staying, then 
     name: 'Sign out before your writing reaches Field notes?',
   });
   expect(confirmation).toHaveAccessibleDescription(
-    "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in.",
+    "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in.",
   );
   expect(requests).toEqual([]);
   await userEvent.click(within(confirmation).getByRole('button', { name: 'Stay signed in' }));

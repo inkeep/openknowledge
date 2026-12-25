@@ -32,9 +32,9 @@ import { ownerOf } from '@inkeep/openknowledge-core/skills-catalog/source-fields
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
-import { createElement, Fragment, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { z } from 'zod';
-import { renderEntityName, renderFilePath } from '@/components/entity-name';
+import { renderEntityName, renderFilePath, renderShortNameList } from '@/components/entity-name';
 import {
   BrainApiUnavailableError,
   callBrainApi,
@@ -814,23 +814,6 @@ export function skillMoveRetainedCopyToast(input: {
   return { description, id, scope, lifetime: { kind: 'until-closed' } };
 }
 
-const RETAINED_NAMES_SHOWN = 3;
-
-function retainedNamesText(names: readonly string[]) {
-  const shown = createElement(
-    Fragment,
-    null,
-    names
-      .slice(0, RETAINED_NAMES_SHOWN)
-      .map((name, index) =>
-        createElement(Fragment, { key: name }, index === 0 ? null : ', ', renderEntityName(name)),
-      ),
-  );
-  if (names.length <= RETAINED_NAMES_SHOWN) return shown;
-  const more = names.length - RETAINED_NAMES_SHOWN;
-  return renderLocalizedMessage(msg({ message: '{shown} and {more} more' }), { shown, more });
-}
-
 export function skillMoveBatchTitle(moved: number, total: number, toScope: SkillScope) {
   return renderLocalizedMessage(
     msg({ message: 'Moved {moved} of {total} skills to {scopeLabel}' }),
@@ -860,7 +843,7 @@ export function skillMoveRetainedBatchToast(input: {
 
 function retainedBatchNotice(toScope: SkillScope, { title, destinations }: RetainedBatch) {
   const scopeLabel = renderLocalizedMessage(skillScopeLabel[toScope]);
-  const names = retainedNamesText([...destinations.keys()]);
+  const names = renderShortNameList([...destinations.keys()]);
   const description = [...destinations.values()].includes('uncertain')
     ? renderLocalizedMessage(
         msg({

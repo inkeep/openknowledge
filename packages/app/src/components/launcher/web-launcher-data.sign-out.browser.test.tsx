@@ -38,7 +38,7 @@ test('browser sign-out removes the three first-paint values before loading the s
   }
 
   await act(async () => {
-    expect(await result.current.signOut()).toBe('leaving');
+    expect(await result.current.signOut('account-a')).toBe('leaving');
   });
 
   expect(navigations).toHaveLength(1);
@@ -76,7 +76,7 @@ test('a desktop page using the browser sign-out path still keeps its appearance'
   const { result } = renderHook(() => useSignOut((href) => window.location.assign(href)));
 
   await act(async () => {
-    expect(await result.current.signOut()).toBe('leaving');
+    expect(await result.current.signOut('account-a')).toBe('leaving');
   });
 
   expect(navigations).toHaveLength(1);

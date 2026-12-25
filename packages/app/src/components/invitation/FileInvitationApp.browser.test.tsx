@@ -3,6 +3,14 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import {
+  answerUnsentCommentsQuestion,
+  unsentCommentsQuestion,
+} from '@/cloud-web/sign-out-question.test-helper';
+import {
+  leaveUnfinishedComment,
+  unfinishedComments,
+} from '@/comments/stored-comment-draft.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -24,6 +32,7 @@ vi.mock('@/lib/data/end-account-session', async (importOriginal) => ({
   endAccountSession,
 }));
 
+const OTHER_ACCOUNT_ID = 'usr_jamie_lee';
 const LINK = { invitationId: 'finv_1', token: 't'.repeat(43) };
 const RECIPIENT_LINK = { invitationId: 'finv_01mav2m0g0e008000000000001', token: 'A'.repeat(43) };
 const FUTURE = new Date(Date.now() + 7 * 86_400_000).toISOString();
@@ -169,7 +178,11 @@ beforeEach(() => {
   api = {
     preview: vi.fn(async () => preview()),
     mine: readAs('signed_out'),
-    me: vi.fn(async () => ({ email: 'jamie.lee@gmail.test', deactivatedAt: null })),
+    me: vi.fn(async () => ({
+      id: OTHER_ACCOUNT_ID,
+      email: 'jamie.lee@gmail.test',
+      deactivatedAt: null,
+    })),
     accept: vi.fn(async () =>
       invitationForYou({
         status: 'accepted',
@@ -266,6 +279,28 @@ describe('FileInvitationApp', () => {
     const query = linkQuery(assign.mock.calls[0]?.[0] ?? '');
     expect(query.get('email')).toBe('jamie@acme.test');
     expect(query.get('next')).toBe(`/file-invitations/finv_1?token=${LINK.token}`);
+  });
+
+  test('switching account says that unfinished comments go, then removes them', async () => {
+    api.mine = readAs('other_account');
+    signOutBrowser.mockResolvedValue('/');
+    await leaveUnfinishedComment(OTHER_ACCOUNT_ID);
+    renderPage();
+    const switchAccount = await screen.findByTestId('file-invitation-switch-account');
+    await userEvent.click(switchAccount);
+    await answerUnsentCommentsQuestion('Stay signed in');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(switchAccount));
+    await userEvent.click(switchAccount);
+
+    await expect.element(unsentCommentsQuestion()).toBeVisible();
+    expect(signOutBrowser).not.toHaveBeenCalled();
+    const left = Promise.withResolvers<string>();
+    assign.mockImplementation(left.resolve);
+    await answerUnsentCommentsQuestion('Sign out');
+
+    await left.promise;
+    expect(await unfinishedComments(OTHER_ACCOUNT_ID)).toEqual([]);
   });
 
   test('a failed sign-out keeps the visitor on the page with an alert', async () => {

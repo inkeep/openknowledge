@@ -2910,6 +2910,9 @@ msgstr "Cualquier otro motivo por el que la sincronización esté en pausa se ma
 msgid "Any scripts are shown for review, never run."
 msgstr "Los scripts se muestran para que los revises; nunca se ejecutan."
 
+msgid "Any that OpenKnowledge has already tried to send stay on this device."
+msgstr "Los que OpenKnowledge ya ha intentado enviar permanecen en este dispositivo."
+
 msgid "Anyone with a Google Workspace account at <0>{domain}</0> can join as a member, without an invitation."
 msgstr "Cualquier persona con una cuenta de Google Workspace de <0>{domain}</0> puede unirse como miembro, sin una invitación."
 
@@ -4294,6 +4297,9 @@ msgstr "Comentarios demasiado largos para la nube"
 
 msgid "Comments, links, search and other brain data"
 msgstr "Comentarios, enlaces, búsqueda y otros datos del cerebro"
+
+msgid "Comments, replies and comment edits that haven't been sent are deleted from this device when you sign out."
+msgstr "Los comentarios, las respuestas y los cambios en comentarios que no se han enviado se eliminan de este dispositivo al cerrar sesión."
 
 msgid "Community"
 msgstr "Comunidad"
@@ -11406,6 +11412,9 @@ msgstr "OpenKnowledge no pudo cambiar este archivo para {name}."
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge no pudo comprobar la sincronización de carpeta de este cerebro, así que ahora no se puede eliminar. Reinicia OpenKnowledge e inténtalo de nuevo."
 
+msgid "OpenKnowledge couldn't check for comments, replies and comment edits that haven't been sent. Signing out deletes any it can reach."
+msgstr "OpenKnowledge no pudo comprobar si hay comentarios, respuestas o cambios en comentarios que no se han enviado. Al cerrar sesión se eliminan los que estén a su alcance."
+
 #. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
 msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
 msgstr "OpenKnowledge no pudo comprobar qué herramientas de IA tienes, así que conéctalas desde Ajustes > {agentConnectionsLabel}."
@@ -11787,6 +11796,9 @@ msgstr "Contenido de la página"
 
 msgid "Page created"
 msgstr "Página creada"
+
+msgid "Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in."
+msgstr "Los cambios en páginas que aún no llegaron a un cerebro se quedan en este dispositivo, y se añaden la próxima vez que inicies sesión aquí y abras el cerebro en el que los escribiste."
 
 msgid "Page link"
 msgstr "Enlace a página"
@@ -14274,6 +14286,9 @@ msgstr "Cerrar la sesión de {label}"
 
 msgid "Sign out {label}, this session"
 msgstr "Cerrar la sesión de {label}, esta sesión"
+
+msgid "Sign out and delete any unsent comments?"
+msgstr "¿Cerrar sesión y eliminar los comentarios sin enviar?"
 
 msgid "Sign out before your writing reaches {brains}?"
 msgstr "¿Cerrar sesión antes de que lo que escribiste llegue a {brains}?"
@@ -16950,6 +16965,9 @@ msgstr "El estado de sincronización de esta carpeta lo escribió una versión m
 msgid "This includes all folder contents. Choose Undo right away or ask the brain owner to restore them later."
 msgstr "Se incluye todo el contenido de las carpetas. Elige «Deshacer» de inmediato o pídele al propietario del cerebro que lo restaure más tarde."
 
+msgid "This includes comments on {pages}."
+msgstr "Esto incluye comentarios en {pages}."
+
 msgid "This invitation cannot be accepted right now. Ask {inviter} for a new invitation."
 msgstr "Esta invitación no se puede aceptar ahora. Pide a {inviter} una nueva invitación."
 
@@ -18998,9 +19016,6 @@ msgstr "Escribe un pequeño archivo puente que {agent} carga desde este proyecto
 
 msgid "Writes an entry to"
 msgstr "Escribe una entrada en"
-
-msgid "Writing that hasn't reached a brain yet stays on this device, and is added the next time you sign in here and open the brain you wrote it in."
-msgstr "Lo que escribiste y aún no llegó a un cerebro se queda en este dispositivo, y se añade la próxima vez que inicies sesión aquí y abras el cerebro en el que lo escribiste."
 
 msgid "Writing this file failed. Check the OpenKnowledge log for the reason."
 msgstr "No se pudo escribir este archivo. Consulta el registro de OpenKnowledge para conocer el motivo."
