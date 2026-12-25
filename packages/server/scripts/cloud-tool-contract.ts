@@ -535,6 +535,13 @@ function compareSchema(
       !LIMITING_KEYWORDS.some((keyword) => keyword in after);
     if (removed.length > 0 && !unlimited)
       breaks.push(`${path}: enum lost ${JSON.stringify(removed)}`);
+    const opened = direction === 'tool-output' && !Array.isArray(after.enum);
+    if (Array.isArray(before.enum) && (direction === 'response' || opened))
+      for (const value of next)
+        if (!prior.some((entry) => same(entry, value)))
+          breaks.push(
+            `${path}: enum ${opened ? 'opened and ' : ''}gained ${JSON.stringify(value)}`,
+          );
   }
   if (direction === 'input') {
     const open = !Array.isArray(before.enum) && !('const' in before);
