@@ -152,7 +152,7 @@ test('adding local search indexes existing documents and queues titles before re
   expect(await paths('rviceabil')).toEqual(['notes/observability.md']);
   expect(await paths('Quantum notes')).toEqual(['notes/quantum.md']);
   expect(await paths('量子纠')).toEqual(['notes/quantum.md']);
-  expect(await paths('子纠')).toEqual([]);
+  expect(await paths('子纠')).toEqual(['notes/quantum.md']);
 });
 
 test('a document insert, rename, head mirror write and chunk removal keep the overlay objects in sync', async () => {

@@ -61,8 +61,14 @@ export class SearchQueryBudgetError extends SearchRefusedError {
   }
 }
 
+interface TermChunks {
+  readonly term: string;
+  readonly chunkIds: string;
+}
+
 interface SearchWork {
   chunkChecks: number;
+  readonly insideRuns?: readonly TermChunks[];
 }
 
 export function deletionKeys(term: string): string[] {
@@ -108,6 +114,17 @@ export function termTrigrams(term: string): TermTrigrams | undefined {
     match: [...trigrams].map((trigram) => `"${trigram.replaceAll('"', '""')}"`).join(' AND '),
     exact: chars.length === 3 && /^[a-z0-9_]+$/.test(term),
   };
+}
+
+function isShortDenseTerm(term: string): boolean {
+  return DENSE_SCRIPT.test(term) && termTrigrams(term) === undefined;
+}
+
+function searchesBodies({ intent, scopes }: SearchParameters): boolean {
+  return (
+    intent === 'full_text' &&
+    (scopes === undefined || scopes.includes('document') || scopes.includes('content'))
+  );
 }
 
 function mdSuffixSql(alias: string): string {
@@ -363,7 +380,7 @@ export function buildSearchQuery(
   const parts = input.split(/\s+(AND|OR|NOT)\s+/);
   let termCount = 0;
   let expansionCount = 0;
-  const body = params.intent === 'full_text' && (scopes.has('document') || scopes.has('content'));
+  const body = searchesBodies(params);
   const ftsMatch = (alternatives: readonly string[]) =>
     alternatives.map((alternative) => `"${alternative.replaceAll('"', '""')}"*`).join(' OR ');
   const plannedGroups: PlannedGroup[] = [];
@@ -426,6 +443,15 @@ export function buildSearchQuery(
     `coalesce((SELECT sum(json_extract(t.value,'$[0]')) FROM ${lexicalTerms} t WHERE ${lexicalMatch(row)}),0)`;
   let cost: SearchCost = { ...shape, bodies: 'none' };
   if (body) {
+    const insideRuns = plannedTerms.flatMap((planned) =>
+      (work.insideRuns ?? [])
+        .filter((hit) => hit.term === planned.term)
+        .map((hit) => [termBit(planned), hit.chunkIds]),
+    );
+    const insideRunHits =
+      insideRuns.length === 0
+        ? undefined
+        : `json_each(${stage(insideRuns)}) t CROSS JOIN json_each(json_extract(t.value,'$[1]')) i JOIN doc_md_chunks k ON k.chunk_id=i.value`;
     const verified: VerifiedTerm[] = plannedGroups.flatMap((group) =>
       group.terms.flatMap((planned) => {
         const trigrams = termTrigrams(planned.term);
@@ -462,7 +488,12 @@ export function buildSearchQuery(
               const trigrams = termTrigrams(planned.term);
               return trigrams === undefined ? [] : [[termBit(planned), trigrams.match]];
             }),
-          )} t CROSS JOIN search_trigram JOIN doc_md_chunks k ON k.chunk_id=search_trigram.rowid WHERE search_trigram MATCH json_extract(t.value,'$[1]'))`,
+          )} t CROSS JOIN search_trigram JOIN doc_md_chunks k ON k.chunk_id=search_trigram.rowid WHERE search_trigram MATCH json_extract(t.value,'$[1]')${
+            insideRunHits === undefined
+              ? ''
+              : `
+          UNION ALL SELECT k.doc_id,json_extract(t.value,'$[0]') FROM ${insideRunHits}`
+          })`,
             `narrow(doc_id,bit) AS (SELECT r.doc_id,json_extract(v.value,'$[0]') FROM (SELECT doc_id,sum(DISTINCT bit) AS mask FROM reach GROUP BY doc_id) r
           JOIN ${rows(narrowed.map((entry) => [termBit(entry.planned)]))} v ON CASE json_extract(v.value,'$[0]') ${narrowed
             .map((entry) => `WHEN ${termBit(entry.planned)} THEN ${entry.narrowing.holds}`)
@@ -553,6 +584,11 @@ export function buildSearchQuery(
           JOIN doc_md_heads h ON h.doc_id=c.doc_id
           JOIN docs d ON d.doc_id=h.doc_id AND d.current_epoch=h.epoch
           WHERE (instr(lower(c.md_text),g.needle)>0 OR instr(lower(c.overlap),g.needle)>0) AND d.brain_id=$2`,
+          ]),
+      ...(insideRunHits === undefined
+        ? []
+        : [
+            `SELECT 'page:'||k.doc_id,k.chunk_id,json_extract(t.value,'$[0]') FROM ${insideRunHits}`,
           ]),
     ];
     const bodyCte = (members: readonly string[]) =>
@@ -720,12 +756,64 @@ interface SearchRow {
   snippet: string | null;
 }
 
+function lookInsideRuns(
+  tx: BrainTransaction,
+  brainId: string,
+  terms: readonly string[],
+): SearchWork | undefined {
+  const liveChunks = `doc_md_chunks c JOIN doc_md_heads h ON h.doc_id=c.doc_id
+    JOIN docs d ON d.doc_id=h.doc_id AND d.current_epoch=h.epoch
+    WHERE d.brain_id=$1 AND d.deleted_at IS NULL LIMIT ${SEARCH_QUERY_CHUNK_CHECK_CAP + 1}`;
+  const chunkChecks = Number(
+    tx.query<{ n: number }>(`SELECT count(*) AS n FROM (SELECT 1 FROM ${liveChunks})`, [brainId])
+      .rows[0]?.n,
+  );
+  if (chunkChecks > SEARCH_QUERY_CHUNK_CHECK_CAP) return undefined;
+  return {
+    chunkChecks,
+    insideRuns: tx.query<TermChunks>(
+      `SELECT t.value AS term,json_group_array(r.chunk_id) AS "chunkIds"
+      FROM (SELECT c.chunk_id,lower(c.md_text) AS md_text,lower(c.overlap) AS overlap FROM ${liveChunks}) r
+      CROSS JOIN json_each($2) t WHERE instr(r.md_text,t.value)>0 OR instr(r.overlap,t.value)>0
+      GROUP BY t.value`,
+      [brainId, JSON.stringify(terms)],
+    ).rows,
+  };
+}
+
 export function runSearchQuery(
   tx: BrainTransaction,
   params: SearchParameters,
   brainId: string,
 ): SearchRun {
-  const work: SearchWork = { chunkChecks: 0 };
+  const terms = (params.query.match(/[\p{L}\p{N}_]+/gu) ?? [])
+    .filter((term) => !/^(?:AND|OR|NOT)$/.test(term))
+    .map((term) => term.toLowerCase());
+  const shortDense =
+    searchesBodies(params) && terms.length <= SEARCH_TERM_LIMIT
+      ? [...new Set(terms.filter(isShortDenseTerm))]
+      : [];
+  const work = shortDense.length === 0 ? undefined : lookInsideRuns(tx, brainId, shortDense);
+  if (work === undefined) return runWithin(tx, params, brainId, { chunkChecks: 0 });
+  try {
+    return runWithin(tx, params, brainId, work);
+  } catch (error) {
+    if (!(error instanceof SearchQueryBudgetError) || error.reason !== 'work_cap') throw error;
+  }
+  const { cost, ...answered } = runWithin(tx, params, brainId, { chunkChecks: 0 });
+  return {
+    ...answered,
+    cost:
+      cost.bodies === 'none' ? cost : { ...cost, chunkChecks: cost.chunkChecks + work.chunkChecks },
+  };
+}
+
+function runWithin(
+  tx: BrainTransaction,
+  params: SearchParameters,
+  brainId: string,
+  work: SearchWork,
+): SearchRun {
   const multiTerm = (params.query.match(/[\p{L}\p{N}_]+/gu)?.length ?? 0) > 1;
   let query = buildSearchQuery(tx, params, brainId, { fuzzy: !multiTerm }, work);
   let page = tx.query<SearchRow>(query.sql, query.bindings).rows;

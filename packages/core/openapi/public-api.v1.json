@@ -59436,7 +59436,7 @@
       "query": {
         "operationId": "brains_search",
         "summary": "Search brain content",
-        "description": "Searches documents, folders, and assets in a brain and returns ranked matches with IDs. Cloud search reflects edits within about a minute; 1- to 2-character CJK queries match document text at word starts only. If `truncated` is `true`, raise `limit`, set `ranking` to `relevance` or use more exact words to find the rest.\n\nDefault order: best match first, then equal matches by `path` ascending, then by `id` ascending. Keep the order the server returns; do not sort it again.\n\n### Required permissions\n\nCloud requests require `can_view` on the brain. Local requests need no credentials.",
+        "description": "Searches documents, folders and assets and returns ranked matches. Cloud reflects edits within about a minute. In large brains and broad queries, 1- to 2-character CJK terms match document text only at the start of a run of characters. If `truncated` is `true`, raise `limit`, set `ranking` to `relevance` or use more exact words.\n\nDefault order: best match first, then equal matches by `path` ascending, then by `id` ascending. Keep the order the server returns; do not sort it again.\n\n### Required permissions\n\nCloud requests require `can_view` on the brain. Local requests need no credentials.",
         "tags": ["search"],
         "parameters": [
           {

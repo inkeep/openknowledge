@@ -421,15 +421,39 @@ test('a text document is found by its content and its name, titled by its file n
   expect(await links(script)).toEqual([{ links: '[]' }]);
 });
 
-test('body search answers substrings of three or more characters and two-character dense-script substrings no longer match', async () => {
+test('body search answers substrings of three or more characters and dense-script substrings of any length', async () => {
   await createDoc('Plan', 'observability notes 量子纠缠 report');
   await runDueJobs();
   const paths = async (query: string) => (await search(query)).items.map((hit) => hit.path);
   expect(await paths('servabil')).toEqual(['notes/Plan.md']);
   expect(await paths('量子纠')).toEqual(['notes/Plan.md']);
   expect(await paths('量子纠缠')).toEqual(['notes/Plan.md']);
-  expect(await paths('子纠')).toEqual([]);
+  expect(await paths('子纠')).toEqual(['notes/Plan.md']);
+  expect(await paths('缠')).toEqual(['notes/Plan.md']);
   expect(await paths('ob')).toEqual(['notes/Plan.md']);
+  expect(await paths('se')).toEqual([]);
+});
+
+test('a one- or two-character word inside dense-script text combines with other terms and shows in the excerpt', async () => {
+  await createDoc('Weekly', '我们在本周的会议上讨论了预算和发布计划');
+  await createDoc('Schedule', '下次会议安排在星期五');
+  await createDoc('Korean', '다음주회의에서 예산을 정합니다');
+  await createDoc('Japanese', '来週の定例会議で予算を決めます');
+  await createDoc('Roadmap', `${'opening words '.repeat(80)}这个季度的预算`);
+  await runDueJobs();
+  const paths = async (query: string) =>
+    (await search(query)).items.map((hit) => hit.path.slice('notes/'.length, -'.md'.length));
+
+  expect(await paths('会议')).toEqual(['Schedule', 'Weekly']);
+  expect(await paths('期五')).toEqual(['Schedule']);
+  expect(await paths('회의')).toEqual(['Korean']);
+  expect(await paths('会議')).toEqual(['Japanese']);
+  expect(await paths('会议 预算')).toEqual(['Weekly']);
+  expect(await paths('预算 opening')).toEqual(['Roadmap']);
+  expect(await paths('penin 预算')).toEqual(['Roadmap']);
+  expect(await paths('会议 OR 회의')).toEqual(['Korean', 'Schedule', 'Weekly']);
+  expect(await paths('会议 NOT 预算')).toEqual(['Schedule']);
+  expect((await search('预算 opening')).items[0]?.snippet).toContain('季度的预算');
 });
 
 describe('an answer says when it leaves matches out', () => {
