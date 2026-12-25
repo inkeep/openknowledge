@@ -5,7 +5,7 @@ import { expectNoCanaryPageName, sentTransactions } from './sentry-envelopes.tes
 beforeAll(() => commands.sentryPageLoad('prepare'));
 afterAll(() => commands.sentryPageLoad('dispose'));
 
-test('a page that shows its content before tracing loads still reports vitals and stalls, ending at first content', async () => {
+test('a Cloud page address that shows its content before tracing loads still reports vitals and stalls, ending at first content', async () => {
   const report = await commands.sentryPageLoad('before-tracing');
   expect(report.largestPaintSeen).toBe(true);
   expect(report.stallSeen).toBe(true);
@@ -13,10 +13,12 @@ test('a page that shows its content before tracing loads still reports vitals an
 
   const [pageLoad] = sentTransactions(report.envelopes);
   expect(pageLoad.contexts.trace.op).toBe('pageload');
+  expect(pageLoad.transaction).toBe('/:workspace/:brain/~');
   for (const vital of ['fcp', 'lcp', 'ttfb']) {
     expect(pageLoad.measurements?.[vital]?.value).toBeGreaterThan(0);
   }
   expect(pageLoad.spans.map((span) => span.op)).toContain('ui.long_animation_frame');
+  expect(pageLoad.measurements?.['ok.startup.page_list_ready']?.value).toBeGreaterThan(0);
   const firstContentAt = pageLoad.measurements?.['ok.startup.first_content']?.value ?? Number.NaN;
   expect(pageLoad.timestamp * 1000).toBeCloseTo(report.timeOrigin + firstContentAt, -1);
   expectNoCanaryPageName(report.envelopes);

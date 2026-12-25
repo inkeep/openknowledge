@@ -6,6 +6,8 @@ import {
   getActiveSpan,
   setMeasurement,
 } from '@sentry/react';
+import { currentRoute } from '@/lib/app-route';
+import { isPagePath } from '@/lib/listed-entry';
 import { onFirstContent } from '@/lib/perf/startup-marks';
 
 function hiddenBeforeTracing(): boolean {
@@ -15,10 +17,12 @@ function hiddenBeforeTracing(): boolean {
   );
 }
 
-function opensPage(hash: string): boolean {
-  const route = parseDocRoute(hash);
+export function addressOpensPage(): boolean {
+  const address = currentRoute();
+  const route = parseDocRoute(address);
+  const isHashRoute = address === location.hash;
   return (
-    route?.kind === 'doc' ||
+    (route?.kind === 'doc' && (isHashRoute || isPagePath(route.path))) ||
     route?.kind === 'artifact' ||
     (route?.kind === 'skills' && route.documentPath !== undefined)
   );
@@ -30,7 +34,7 @@ function afterBufferedEntries(run: () => void): void {
 
 export function tracePageLoad(): void {
   if (hiddenBeforeTracing()) return;
-  const addressesPage = opensPage(location.hash);
+  const addressesPage = addressOpensPage();
   addIntegration(
     browserTracingIntegration({
       instrumentNavigation: false,

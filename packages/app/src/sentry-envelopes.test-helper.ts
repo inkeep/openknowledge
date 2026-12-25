@@ -2,6 +2,7 @@ import { expect } from 'vitest';
 import { CANARY_PAGE_PATH, CANARY_TOKEN } from './sentry-page-load.test-helper';
 
 export {
+  openAtAddress,
   sentErrors,
   sentTransactions,
   withStubTransport,

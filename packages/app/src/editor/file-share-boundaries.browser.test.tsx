@@ -19,6 +19,7 @@ import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
 import { queryClient } from '@/lib/data/query-client';
+import { __resetStartupMarksForTest, firstContent, onFirstContent } from '@/lib/perf/startup-marks';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { documentItem, linkedAssetItem } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -305,6 +306,15 @@ function linkEditor(href: string): { editor: Editor; nodeId: string } {
   if (nodeId === null) throw new Error('link mark not registered');
   return { editor: created, nodeId };
 }
+
+test('a page opened by someone who can read it alone counts as shown once its text is there', () => {
+  __resetStartupMarksForTest();
+  const shown = vi.fn();
+  onFirstContent(shown);
+  renderWithI18n(<Frame access={null}>Launch plan</Frame>);
+  firstContent();
+  expect(shown).toHaveBeenCalledOnce();
+});
 
 function mountLink(access: FileAccess | null, href = 'f2-linked.md') {
   const { editor: created, nodeId } = linkEditor(href);

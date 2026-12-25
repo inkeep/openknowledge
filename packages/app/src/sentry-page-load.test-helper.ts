@@ -1,4 +1,6 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { brainAddressOfRoute } from '@/lib/app-route';
+import { brainScopeFromPath, initializeBrainScope } from '@/lib/brain-scope';
 import { hashFromDocPath } from '@/lib/doc-hash';
 
 type SentryModule = typeof import('@sentry/react');
@@ -71,12 +73,15 @@ export function sentErrors(envelopes: unknown[]): SentError[] {
   return sentPayloads(envelopes, 'event') as SentError[];
 }
 
-export function addressCanaryPage(): void {
-  history.replaceState(
-    null,
-    '',
-    `/${CANARY_WORKSPACE}/${CANARY_BRAIN}/${hashFromDocPath(storedDocumentPath(`${CANARY_PAGE_PATH}.md`))}`,
-  );
+export function openAtAddress(address: string): void {
+  history.replaceState(null, '', address);
+  initializeBrainScope(brainScopeFromPath(location.pathname));
+}
+
+export function addressCanaryPage(form: 'cloud' | 'hash'): void {
+  const brainPath = `/${CANARY_WORKSPACE}/${CANARY_BRAIN}`;
+  const route = hashFromDocPath(storedDocumentPath(`${CANARY_PAGE_PATH}.md`));
+  openAtAddress(form === 'cloud' ? brainAddressOfRoute(brainPath, route) : `${brainPath}/${route}`);
 }
 
 export function navigateToCanaryInvitation(): void {

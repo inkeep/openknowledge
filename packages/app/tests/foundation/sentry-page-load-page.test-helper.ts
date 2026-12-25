@@ -46,7 +46,7 @@ function performanceEntry(
 }
 
 async function showContent(scenario: SentryPageLoadScenario): Promise<boolean> {
-  addressCanaryPage();
+  addressCanaryPage(scenario === 'before-tracing' ? 'cloud' : 'hash');
   const largestPaint = performanceEntry('largest-contentful-paint', () => true);
   const heading = document.createElement('h1');
   if (scenario === 'after-tracing') {

@@ -435,6 +435,7 @@ export function PageListProvider({
 }
 
 function SoleDocumentPageListProvider({ children }: { children: ReactNode }) {
+  useEffect(() => pageListReady(), []);
   const documentIndex = useSyncExternalStore(
     subscribeDocumentIndex,
     currentDocumentIndex,
