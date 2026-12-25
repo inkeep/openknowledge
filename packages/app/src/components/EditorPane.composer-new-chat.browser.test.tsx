@@ -486,6 +486,9 @@ describe("the Ask composer's chat settings gear", () => {
       .element(page.getByRole('menuitemradio', { name: 'Default', exact: true }))
       .toHaveAttribute('aria-checked', 'false');
     await userEvent.keyboard('{Escape}');
+    await expect
+      .element(page.getByRole('menuitemradio', { name: 'Manual' }))
+      .not.toBeInTheDocument();
 
     await expect
       .element(menu.getByTestId('agent-thread-config-effort'))

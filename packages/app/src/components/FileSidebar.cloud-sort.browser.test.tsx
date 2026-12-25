@@ -218,6 +218,8 @@ test('a blocked hidden-files choice gives the focused item its repair reason and
   trigger.focus();
   await userEvent.keyboard('{ArrowDown}');
   const item = await screen.findByTestId('tree-options-show-hidden-files');
+  const menu = screen.getByTestId('tree-options-menu');
+  await vi.waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
   await userEvent.keyboard('{Home}');
   await vi.waitFor(() => {
     expect(item).toHaveFocus();

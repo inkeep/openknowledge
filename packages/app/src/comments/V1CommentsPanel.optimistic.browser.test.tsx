@@ -77,6 +77,7 @@ import { refreshCommentThreads } from './v1-store';
 
 const DOC_ID = 'doc_01m7p56r9wf3jtg6dpvx1et063';
 const TEXT = 'Alpha passage and then the beta passage close the note.';
+const FRAME_HEIGHT = '400px';
 const QUOTES = {
   alpha: 'Alpha passage',
   beta: 'beta passage',
@@ -205,7 +206,7 @@ async function mountDocument(threads: readonly CommentThread[]): Promise<Editor>
   fixture.listThreads.mockResolvedValue(listed(threads));
   const frame = document.createElement('div');
   frame.style.overflowY = 'auto';
-  frame.style.height = '400px';
+  frame.style.height = FRAME_HEIGHT;
   frame.style.width = '640px';
   const host = document.createElement('div');
   frame.appendChild(host);
@@ -232,12 +233,14 @@ function renderDocument(editor: Editor): RenderResult {
     <>
       <V1CommentAnchorLayer editor={editor} docId={DOC_ID} />
       <CommentMarginRail editor={editor} docId={DOC_ID} documentPath="notes.md" />
-      <V1CommentsPanel
-        docId={DOC_ID}
-        documentPath="notes.md"
-        editor={editor}
-        principalId="principal-me"
-      />
+      <div style={{ height: `calc(100vh - ${FRAME_HEIGHT})` }}>
+        <V1CommentsPanel
+          docId={DOC_ID}
+          documentPath="notes.md"
+          editor={editor}
+          principalId="principal-me"
+        />
+      </div>
     </>,
   );
 }
