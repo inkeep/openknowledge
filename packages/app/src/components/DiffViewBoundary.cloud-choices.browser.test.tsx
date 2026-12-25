@@ -5,9 +5,10 @@ import type {
   CloudFolderResolution,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import { getFiletypeFromFileName, getHighlighterOptions, preloadHighlighter } from '@pierre/diffs';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Notice } from '@/lib/toast';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -44,6 +45,7 @@ vi.doMock('next-themes', async (importOriginal) => {
 const { enterBrain, switchBrainScope } = await import('@/lib/brain-scope');
 const { DiffViewBoundary } = await import('./DiffViewBoundary');
 const { _resetCloudFolderState } = await import('@/lib/cloud-folder-state');
+const { okPierreTheme } = await import('@/lib/pierre-theme');
 
 const CLOUD_SERVER = 'https://ok.example.com';
 const BRAIN_ID = '44444444-4444-4444-8444-444444444444';
@@ -77,6 +79,7 @@ let conflictFetches = 0;
 let revisions: string[] = ['rev-1'];
 let resolveResults: CloudFolderCommandResult[] = [];
 let sides: Sides = MERGEABLE_SIDES;
+let reason = 'block-conflict';
 
 function conflictContent(shape: CloudFolderConflictShape): CloudFolderConflictContent {
   const revision = revisions[Math.min(conflictFetches, revisions.length - 1)] ?? 'rev-1';
@@ -85,7 +88,7 @@ function conflictContent(shape: CloudFolderConflictShape): CloudFolderConflictCo
     documentPath: DOC,
     relPath: FILE,
     ...sides,
-    reason: 'block-conflict',
+    reason,
     shape,
     revision,
   };
@@ -141,6 +144,12 @@ function offeredButtons(): string[] {
     .sort();
 }
 
+beforeAll(async () => {
+  await preloadHighlighter(
+    getHighlighterOptions(getFiletypeFromFileName(FILE), { theme: okPierreTheme() }),
+  );
+});
+
 beforeEach(() => {
   resolveCalls.length = 0;
   toasts.length = 0;
@@ -148,6 +157,7 @@ beforeEach(() => {
   revisions = ['rev-1'];
   resolveResults = [];
   sides = MERGEABLE_SIDES;
+  reason = 'block-conflict';
   vi.stubGlobal('fetch', () => {
     throw new Error('the cloud conflict source must not use HTTP');
   });
@@ -167,6 +177,76 @@ afterEach(() => {
 });
 
 describe('DiffViewBoundary — the cloud conflict source', () => {
+  const FULL_PAGE =
+    '# Plan\n\n- ship in October\n- tell the team\n\n## Later\n\n- write the notes\n- thank everybody\n';
+  const EDITED_PAGE = FULL_PAGE.replace('tell the team', 'tell them all');
+  test.each([
+    {
+      what: 'cut short on this computer',
+      recorded: 'suspect-emptying',
+      ours: '# Plan\n',
+      theirs: FULL_PAGE,
+    },
+    {
+      what: 'emptied on this computer',
+      recorded: 'suspect-emptying',
+      ours: '',
+      theirs: FULL_PAGE,
+    },
+    {
+      what: 'cut short in the cloud',
+      recorded: 'suspect-emptying',
+      ours: FULL_PAGE,
+      theirs: '# Plan\n',
+    },
+    {
+      what: 'cut short on this computer and edited in the cloud',
+      recorded: 'suspect-emptying',
+      ours: '# Plan\n\n## Later\n',
+      theirs: EDITED_PAGE,
+    },
+    {
+      what: 'cut short on this computer and then repaired',
+      recorded: 'repair-divergence',
+      ours: '# Plan\n',
+      theirs: FULL_PAGE,
+    },
+    {
+      what: 'given a line that a merge would have dropped',
+      recorded: 'dropped-local-line',
+      ours: `${FULL_PAGE}- and me\n`,
+      theirs: EDITED_PAGE,
+    },
+  ])(
+    'a page that was $what shows both versions, and nothing is merged for the person',
+    async ({ recorded, ours, theirs }) => {
+      sides = { base: FULL_PAGE, ours, theirs };
+      reason = recorded;
+      installCloudWindow('both-modified');
+      render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+      await waitFor(() => {
+        const root = document.querySelector('diffs-container')?.shadowRoot;
+        expect(root?.querySelector('[data-merge-conflict="marker-start"]')).toBeTruthy();
+        expect(root?.textContent).toContain('thank everybody');
+      });
+      expect(offeredButtons()).toEqual([
+        'conflict-keep-both',
+        'conflict-keep-mine',
+        'conflict-use-theirs',
+      ]);
+      expect(screen.queryByRole('button', { name: 'Apply changes' })).toBeNull();
+    },
+  );
+
+  test('a repaired page that differs on both sides keeps a choice for each change', async () => {
+    reason = 'repair-divergence';
+    installCloudWindow('both-modified');
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+    expect(await screen.findByRole('button', { name: 'Show original' })).toBeTruthy();
+  });
+
   test('a both-modified conflict offers the three whole-version shortcuts and nothing else', async () => {
     installCloudWindow('both-modified');
     render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);

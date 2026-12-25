@@ -40,7 +40,10 @@ import {
   isCloudFolderReviewStaleCode,
   normalizeCloudFolderReviewDependencyGapReason,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import { CONTROL_MAX_FRAME_BYTES } from '@inkeep/openknowledge-core/server';
+import {
+  CONTROL_MAX_FOLDER_FRAME_BYTES,
+  CONTROL_MAX_FRAME_BYTES,
+} from '@inkeep/openknowledge-core/server';
 import type { FolderCommand } from './folder-host.ts';
 import { folderSafetyOf, isBrainUrlArgument, parseSafetyExpectation } from './folder-safety.ts';
 
@@ -52,7 +55,7 @@ const MAX_MESSAGE_LENGTH = 4096;
 const MAX_LIST_LENGTH = 100_000;
 const REVIEW_REVISION = /^[0-9a-f]{64}$/;
 
-export const MAX_STAGED_CONTENT_BYTES = CONTROL_MAX_FRAME_BYTES - 32 * 1024;
+export const MAX_STAGED_CONTENT_BYTES = CONTROL_MAX_FOLDER_FRAME_BYTES - 32 * 1024;
 export const REVIEW_ITEM_CONTENT_BUDGET_BYTES = CONTROL_MAX_FRAME_BYTES - 16 * 1024;
 
 const UNREADABLE_ANSWER = 'Cloud sync returned an unreadable answer.';

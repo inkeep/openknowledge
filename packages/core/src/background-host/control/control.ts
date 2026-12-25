@@ -49,7 +49,9 @@ export { CONTROL_ERROR_CODES, ControlError, type ControlErrorCode } from './cont
 export const CONTROL_PROTOCOL_VERSION = 4;
 const CONTROL_MIN_PROTOCOL_VERSION = 4;
 export const CONTROL_MAX_FRAME_BYTES = 256 * 1024;
-const MAX_FOLDER_STATE_BYTES = 4 * 1024 * 1024;
+export const CONTROL_MAX_FOLDER_FRAME_BYTES = 4 * 1024 * 1024;
+
+const FOLDER_KINDS: ReadonlySet<string> = new Set(['folder', 'folder-states']);
 
 const CLIENT_KINDS = ['app', 'cli', 'tray', 'pipe'] as const;
 export type ControlClientKind = (typeof CLIENT_KINDS)[number];
@@ -188,7 +190,7 @@ function readLines(
   socket: Socket,
   onLine: (line: string) => void,
   onOverflow: () => void,
-  maxBytes = CONTROL_MAX_FRAME_BYTES,
+  maxBytes: () => number,
 ): void {
   let pending = Buffer.alloc(0);
   socket.on('data', (chunk: Buffer) => {
@@ -200,7 +202,7 @@ function readLines(
       if (line.trim().length > 0) onLine(line);
       newline = pending.indexOf(10);
     }
-    if (pending.length > maxBytes) onOverflow();
+    if (pending.length > maxBytes()) onOverflow();
   });
 }
 
@@ -286,7 +288,7 @@ export async function serveControlSocket(
     };
     readonly topics: Set<ControlTopic>;
     greeted: boolean;
-    folderStateBytes: number;
+    folderFrameBytes: number;
     readonly asks: Map<string, (value: unknown) => void>;
   }
 
@@ -297,7 +299,7 @@ export async function serveControlSocket(
     const state: ConnectionState = {
       topics,
       greeted: false,
-      folderStateBytes: CONTROL_MAX_FRAME_BYTES,
+      folderFrameBytes: CONTROL_MAX_FRAME_BYTES,
       asks,
       connection: {
         id: nextConnectionId++,
@@ -330,6 +332,7 @@ export async function serveControlSocket(
         writeLine(socket, errorReply(null, 'bad-request', 'Frame too large.'));
         socket.destroy();
       },
+      () => state.folderFrameBytes,
     );
   });
 
@@ -383,8 +386,10 @@ export async function serveControlSocket(
         );
       state.connection.client = params.client;
       if (typeof params.version === 'string') state.connection.version = params.version;
-      state.folderStateBytes =
-        params.largeFolderStates === true ? MAX_FOLDER_STATE_BYTES : CONTROL_MAX_FRAME_BYTES;
+      state.folderFrameBytes =
+        params.largeFolderStates === true
+          ? CONTROL_MAX_FOLDER_FRAME_BYTES
+          : CONTROL_MAX_FRAME_BYTES;
       state.greeted = true;
       const owner = options.hello();
       return writeLine(socket, {
@@ -441,7 +446,7 @@ export async function serveControlSocket(
           progress: brainProgress(operation, progress, true),
         }),
       );
-      const maxBytes = kind === 'folder-states' ? state.folderStateBytes : CONTROL_MAX_FRAME_BYTES;
+      const maxBytes = FOLDER_KINDS.has(kind) ? state.folderFrameBytes : CONTROL_MAX_FRAME_BYTES;
       writeLine(
         socket,
         { id, ok: true, result: brainReply(operation, result ?? null, true) },
@@ -523,7 +528,7 @@ export async function serveControlSocket(
             },
             undefined,
             topic === 'folders' && event.kind === 'state'
-              ? state.folderStateBytes
+              ? state.folderFrameBytes
               : CONTROL_MAX_FRAME_BYTES,
           );
       return written;
@@ -719,7 +724,7 @@ async function connectAtProtocol(
       }
     },
     () => socket.destroy(),
-    MAX_FOLDER_STATE_BYTES,
+    () => CONTROL_MAX_FOLDER_FRAME_BYTES,
   );
 
   const request = (
@@ -758,7 +763,13 @@ async function connectAtProtocol(
             onProgress(recordOf(progress) ? brainProgress(kind, progress, false) : progress)),
       });
       const wire = toBrainRequest(kind, params);
-      writeLine(socket, { id, kind: wire.kind, params: wire.params });
+      writeLine(
+        socket,
+        { id, kind: wire.kind, params: wire.params },
+        undefined,
+        undefined,
+        FOLDER_KINDS.has(kind) ? CONTROL_MAX_FOLDER_FRAME_BYTES : CONTROL_MAX_FRAME_BYTES,
+      );
     });
 
   await new Promise<void>((resolve, reject) => {

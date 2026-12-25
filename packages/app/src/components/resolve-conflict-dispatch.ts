@@ -53,6 +53,11 @@ export type StageConflictResult =
       detail: string;
     };
 
+const REFUSED_MERGE_REASONS: ReadonlySet<string> = new Set([
+  'suspect-emptying',
+  'dropped-local-line',
+]);
+
 function cloudResolution(
   strategy: ConflictResolveStrategy,
   shape: CloudFolderConflictShape,
@@ -98,9 +103,10 @@ export const conflictSource: ConflictSource = {
     if (brainUrl === null) return null;
     const content = await fetchCloudFolderConflict(brainUrl, conflict.documentPath);
     if (content === null) return null;
+    const mergeAsksNothing = content.base === content.ours || content.base === content.theirs;
     return {
       file: content.relPath,
-      base: content.base,
+      base: mergeAsksNothing || REFUSED_MERGE_REASONS.has(content.reason) ? '' : content.base,
       ours: content.ours,
       theirs: content.theirs,
       kind: content.shape,

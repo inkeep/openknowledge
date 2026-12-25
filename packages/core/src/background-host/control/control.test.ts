@@ -12,6 +12,7 @@ import {
   answerGatewayOwnerProof,
   type BackgroundHostPaths,
   backgroundHostPaths,
+  CONTROL_MAX_FOLDER_FRAME_BYTES,
   CONTROL_MAX_FRAME_BYTES,
   CONTROL_PROTOCOL_VERSION,
   ControlError,
@@ -640,14 +641,20 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
 
   test('a client without large folder states keeps its connection after a large reply and event', async () => {
     const host = await start({
+      folder: () => ({ value: 'x'.repeat(CONTROL_MAX_FRAME_BYTES) }),
       'folder-states': () => ['x'.repeat(CONTROL_MAX_FRAME_BYTES)],
       status: () => ({ projects: 0 }),
     });
     const peer = await raw();
     peer.send({ id: 1, kind: 'hello', params: { protocol: 4, client: 'cli' } });
     expect(await peer.next()).toMatchObject({ ok: true });
-    peer.send({ id: 2, kind: 'folder-states', params: {} });
-    expect(await peer.next()).toMatchObject({ ok: false, error: { message: 'Reply too large.' } });
+    for (const kind of ['folder-states', 'folder']) {
+      peer.send({ id: 2, kind, params: {} });
+      expect(await peer.next()).toMatchObject({
+        ok: false,
+        error: { message: 'Reply too large.' },
+      });
+    }
     peer.send({ id: 3, kind: 'subscribe', params: { topics: ['folders'] } });
     expect(await peer.next()).toMatchObject({ id: 3, ok: true });
     expect(
@@ -692,6 +699,33 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
     } finally {
       client.close();
     }
+  });
+
+  test('a conflict on a large page reaches the app, and the text merged from it reaches the host', async () => {
+    const page = 'x'.repeat(CONTROL_MAX_FRAME_BYTES);
+    const conflict = { base: page, ours: 'cut short', theirs: page };
+    const resolution = { strategy: 'content', content: `${page}${page}` };
+    const resolved: unknown[] = [];
+    await start({
+      folder: ({ method, args }) => {
+        if (method === 'conflictContent') return { value: conflict };
+        resolved.push(args);
+        return { value: { ok: true } };
+      },
+    });
+    const client = await connectControlSocket(paths.controlSocketPath, {
+      unprovenForTest: true,
+      client: 'app',
+      version: '1',
+    });
+    onTestFinished(() => client.close());
+    expect(
+      await client.request('folder', { method: 'conflictContent', args: ['brain', 'page'] }),
+    ).toEqual({ value: conflict });
+    expect(
+      await client.request('folder', { method: 'resolveDoc', args: ['brain', 'page', resolution] }),
+    ).toEqual({ value: { ok: true } });
+    expect(resolved).toEqual([['brain', 'page', resolution]]);
   });
 
   test('a reply over the frame limit reaches the client as a refusal and is logged with the request it answered', async () => {
@@ -865,11 +899,22 @@ describe.runIf(process.platform !== 'win32')('control socket', () => {
     });
   });
 
-  test('an oversized frame closes only that connection', async () => {
+  test.each([
+    { from: 'a client that has not greeted', greets: false, limit: CONTROL_MAX_FRAME_BYTES },
+    { from: 'an app', greets: true, limit: CONTROL_MAX_FOLDER_FRAME_BYTES },
+  ])('an oversized frame from $from closes only that connection', async ({ greets, limit }) => {
     await start({ status: () => 'ok' });
     const peer = await raw();
+    if (greets) {
+      peer.send({
+        id: 1,
+        kind: 'hello',
+        params: { protocol: CONTROL_PROTOCOL_VERSION, client: 'app', largeFolderStates: true },
+      });
+      expect(await peer.next()).toMatchObject({ ok: true });
+    }
     const closed = new Promise((resolve) => peer.socket.once('close', resolve));
-    peer.socket.write('x'.repeat(CONTROL_MAX_FRAME_BYTES + 1));
+    peer.socket.write('x'.repeat(limit + 1));
     await closed;
     const client = await connectControlSocket(paths.controlSocketPath, {
       unprovenForTest: true,

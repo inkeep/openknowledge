@@ -1,3 +1,4 @@
+import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
 import type { CloudFolderSafety } from '@inkeep/openknowledge-core/desktop-bridge';
 import { describe, expect, test } from 'vitest';
 import { folderRelayArgsValid } from './folder-git-coverage.ts';
@@ -150,6 +151,10 @@ describe('host relay validation of review and staging calls', () => {
     expect(
       parseStageChoiceRequest({ ...base, strategy: 'content', manualContent: '# merged' }),
     ).toEqual({ ...base, strategy: 'content', manualContent: '# merged' });
+    const largestPage = 'x'.repeat(DOCUMENT_OPEN_BYTE_LIMIT);
+    expect(
+      parseStageChoiceRequest({ ...base, strategy: 'content', manualContent: largestPage }),
+    ).toEqual({ ...base, strategy: 'content', manualContent: largestPage });
     expect(parseStageChoiceRequest({ ...base, strategy: 'content' })).toBeNull();
     expect(parseStageChoiceRequest({ ...base, strategy: 'mine', manualContent: 'x' })).toBeNull();
     expect(parseStageChoiceRequest({ ...base, strategy: 'force' })).toBeNull();
