@@ -109,10 +109,12 @@ test('an app whose later check fails keeps its last answer, and the next look as
   comeBackLater(60_000);
   await vi.waitFor(() => expect(result.current.states.cursor.installed).toBe(false));
   expect(result.current.states.codex.installed).toBe(true);
+  expect(result.current.complete).toBe(false);
 
   detectProtocol.mockImplementation(async () => ({ installed: false }));
   await act(() => result.current.refresh());
   await vi.waitFor(() => expect(result.current.states.codex.installed).toBe(false));
+  expect(result.current.complete).toBe(true);
 });
 
 test('an app whose first check fails is not left checking forever', async () => {

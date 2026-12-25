@@ -189,7 +189,7 @@ function renderMenusBesideTheirReaders(
         <device.Wrapper>
           <TerminalLaunchProvider value={{ launchInTerminal: () => {}, installedClis }}>
             <AgentMenusSection
-              installed={{ apps, clis: installedClis }}
+              installed={{ apps, appsComplete: true, clis: installedClis }}
               location="Agent connections"
               open={() => {}}
             />
@@ -279,6 +279,65 @@ test('turning a terminal CLI off on the page removes it from the composer agent 
   );
   expect(await composerItems()).not.toContain('Codex CLI');
   expect(await openWithAiItems()).not.toContain('Codex CLI');
+});
+
+test('an agent that was turned on and then uninstalled keeps its switch, so it can be turned off', async () => {
+  switchBrainScope({ brainPath: null });
+  const device = createDeviceSettingsFixture();
+  await device.settings.update({
+    set: {
+      'agents.inMenus': {
+        'terminal:claude': true,
+        'desktop:cursor': true,
+        'terminal:copilot': false,
+        'terminal:opencode': true,
+      },
+    },
+  });
+  const { opencode: _notAnswered, ...answered } = installedClis;
+  const { claude: _noLongerAnswered, ...answeredLater } = answered;
+  const section = (appsComplete: boolean, clis = answered) => (
+    <I18nProvider i18n={i18n}>
+      <SettingsPageOpenerContext value={async () => {}}>
+        <device.Wrapper>
+          <AgentMenusSection
+            installed={{ apps: notInstalled(), appsComplete, clis }}
+            location="Agent connections"
+            open={() => {}}
+          />
+        </device.Wrapper>
+      </SettingsPageOpenerContext>
+    </I18nProvider>
+  );
+  const { rerender } = render(section(false));
+  const found = page.getByRole('group', { name: 'Also found on this computer' });
+  const claude = found.getByRole('switch', { name: 'Claude Terminal' });
+  await expect.element(claude).toBeChecked();
+  await expect.element(claude).toHaveAccessibleDescription('Not installed.');
+  expect(found.getByRole('switch').elements()).toHaveLength(2);
+  rerender(section(true));
+  await expect
+    .element(found.getByRole('switch', { name: 'Cursor External app' }))
+    .toHaveAccessibleDescription('Not installed.');
+  expect(found.getByRole('switch').elements()).toHaveLength(3);
+  expect(found.getByText(/Not installed/).elements()).toHaveLength(2);
+
+  await claude.click();
+
+  await vi.waitFor(async () =>
+    expect((await device.settings.get(undefined)).settings['agents.inMenus']?.value).toMatchObject({
+      'terminal:claude': false,
+      'desktop:cursor': true,
+    }),
+  );
+  await expect.element(claude).not.toBeChecked();
+  rerender(section(false, answeredLater));
+  expect(found.getByRole('switch').elements()).toHaveLength(3);
+  await expect.element(claude).toHaveAccessibleDescription('Not installed.');
+  cleanup();
+  render(section(true));
+  await expect.element(found.getByRole('switch', { name: 'Cursor External app' })).toBeChecked();
+  expect(claude.query()).toBeNull();
 });
 
 test('turning an agent off keeps what another window saved for another agent after this one last read them', async () => {

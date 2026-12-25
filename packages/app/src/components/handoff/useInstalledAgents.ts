@@ -55,6 +55,7 @@ export async function checkInstalledAgents(): Promise<Record<HandoffTarget, Inst
 interface UseInstalledAgentsResult {
   states: Record<HandoffTarget, InstallState>;
   detects: boolean;
+  complete: boolean;
   refresh: () => Promise<Record<HandoffTarget, InstallState> | null>;
 }
 
@@ -72,6 +73,7 @@ export function useInstalledAgents(): UseInstalledAgentsResult {
   return {
     states,
     detects: check !== null,
+    complete: data?.complete === true,
     refresh: async () => {
       const checked = await checkInstalledAgents();
       return mounted.current ? checked : null;

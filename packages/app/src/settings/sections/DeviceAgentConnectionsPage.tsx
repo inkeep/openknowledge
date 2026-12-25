@@ -19,9 +19,9 @@ export function DeviceAgentConnections() {
   const router = useRouter();
   const accountReturn = useAccountReturn();
   const [refreshKey, setRefreshKey] = useState(0);
-  const { states } = useInstalledAgents();
+  const { states, complete } = useInstalledAgents();
   const clis = useInstalledClis();
-  const installed = { apps: states, clis };
+  const installed = { apps: states, appsComplete: complete, clis };
   const bridge = window.okDesktop;
   const location = t(DEVICE_AGENT_CONNECTIONS_SECTION.label);
   const open = settingsPageOpener(

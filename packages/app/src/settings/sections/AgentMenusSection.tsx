@@ -82,6 +82,7 @@ function agentKey(agent: { readonly source: string; readonly id: string }): stri
 export interface AgentMenusSectionProps {
   readonly installed: {
     readonly apps: Readonly<Partial<Record<HandoffTarget, InstallState>>>;
+    readonly appsComplete: boolean;
     readonly clis: Readonly<Partial<Record<TerminalCli, boolean>>>;
   };
   readonly location: string;
@@ -102,6 +103,22 @@ export function AgentMenusSection({ installed, location, open }: AgentMenusSecti
     if (saved !== undefined) followSavedMenus(saved, catalogAgents ?? []);
   }, [saved, catalogAgents]);
   const registeredKeys = new Set(registered.map(agentKey));
+  const appFound = (id: HandoffTarget) => {
+    const found = installed.apps[id]?.installed;
+    return found === false && !installed.appsComplete ? null : found;
+  };
+  const found = new Map<string, boolean | null | undefined>([
+    ...TERMINAL_CLI_IDS.map((cli) => [terminalEnabledKey(cli), installed.clis[cli]] as const),
+    ...VISIBLE_TARGETS.map(({ id }) => [desktopEnabledKey(id), appFound(id)] as const),
+  ]);
+  const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
+  const newlyMissing = [...found.keys()].filter(
+    (key) => found.get(key) === false && overrides[key] === true && !missing.has(key),
+  );
+  if (newlyMissing.length > 0) setMissing(new Set([...missing, ...newlyMissing]));
+  const hasRow = (key: string) => found.get(key) === true || missing.has(key);
+  const absence = (key: string) =>
+    found.get(key) !== true && missing.has(key) ? { description: t`Not installed` } : {};
 
   const inApp: MenuRow[] = (catalog.data?.agents ?? [])
     .filter((agent) => agent.supported)
@@ -123,7 +140,7 @@ export function AgentMenusSection({ installed, location, open }: AgentMenusSecti
         folded: !onDevice && agent.source !== 'custom' && overrides[key] !== true,
       };
     });
-  const terminal: MenuRow[] = TERMINAL_CLI_IDS.filter((cli) => installed.clis[cli] === true).map(
+  const terminal: MenuRow[] = TERMINAL_CLI_IDS.filter((cli) => hasRow(terminalEnabledKey(cli))).map(
     (cli) => {
       const { displayName } = TERMINAL_CLIS[cli];
       const key = terminalEnabledKey(cli);
@@ -132,27 +149,29 @@ export function AgentMenusSection({ installed, location, open }: AgentMenusSecti
         label: displayName,
         icon: <TargetIcon id={cliIconTargetId(cli)} aria-hidden="true" className="size-4" />,
         shown: isTerminalCliEnabled(overrides, cli, installed.clis),
+        ...absence(key),
         opens: 'terminal',
         keywords: [t`Terminal`, t`CLI`],
         fullName: t`${displayName} CLI`,
       };
     },
   );
-  const external: MenuRow[] = VISIBLE_TARGETS.filter(
-    (target) => installed.apps[target.id]?.installed === true,
-  ).map((target) => {
-    const { displayName } = target;
-    const key = desktopEnabledKey(target.id);
-    return {
-      key,
-      label: displayName,
-      icon: <TargetIcon id={target.id} aria-hidden="true" className="size-4" />,
-      shown: isDesktopTargetEnabled(overrides, target.id, installed.apps[target.id]?.installed),
-      opens: 'app',
-      keywords: [t`External app`, t`Desktop`],
-      fullName: t`${displayName} Desktop`,
-    };
-  });
+  const external: MenuRow[] = VISIBLE_TARGETS.filter(({ id }) => hasRow(desktopEnabledKey(id))).map(
+    (target) => {
+      const { displayName } = target;
+      const key = desktopEnabledKey(target.id);
+      return {
+        key,
+        label: displayName,
+        icon: <TargetIcon id={target.id} aria-hidden="true" className="size-4" />,
+        shown: isDesktopTargetEnabled(overrides, target.id, installed.apps[target.id]?.installed),
+        ...absence(key),
+        opens: 'app',
+        keywords: [t`External app`, t`Desktop`],
+        fullName: t`${displayName} Desktop`,
+      };
+    },
+  );
   const rows = [...inApp, ...terminal, ...external];
   const registryNote =
     catalog.data?.stale === true
