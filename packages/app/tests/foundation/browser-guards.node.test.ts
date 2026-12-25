@@ -9,6 +9,7 @@ import { VITEST_RUN_EVIDENCE_OWNER_ENV } from '../../../../test-support/vitest-r
 const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const VITEST_CLI = fileURLToPath(new URL('vitest.mjs', import.meta.resolve('vitest/package.json')));
 const CONFIG = 'tests/foundation/fixtures/browser-guards/vitest.config.ts';
+const FIXTURES = Object.keys(import.meta.glob('./fixtures/browser-guards/*.fixture.ts'));
 const RUN_LIMIT_MS = 60_000;
 const RECORD = join(APP_ROOT, 'test-results', 'vitest-browser-guards');
 
@@ -107,6 +108,12 @@ function verdicts(name: string): Record<string, string> {
     ]),
   );
 }
+
+test('every planted fixture runs', () => {
+  expect([...files.keys()].toSorted()).toEqual(
+    FIXTURES.map((path) => basename(path, '.fixture.ts')).toSorted(),
+  );
+});
 
 test('a request to a host outside loopback fails the test that made it, even when the test caught the error or made it in its teardown', () => {
   expect(verdicts('01-outside-request')).toEqual({
