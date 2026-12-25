@@ -278,6 +278,7 @@ import {
   proxyFeedConfig,
   type StartAutoUpdaterHandle,
 } from './auto-updater.ts';
+import { createBackdropBlurWithoutGpu } from './backdrop-blur-without-gpu.ts';
 import {
   appHostLaunchFor,
   type CloudBackgroundHost,
@@ -6450,7 +6451,13 @@ function bootPrimaryInstance(): void {
     if (crashReason) flushDesktopLogger();
   });
 
+  const backdropBlur = createBackdropBlurWithoutGpu({
+    gpuCompositing: () => app.getGPUFeatureStatus().gpu_compositing,
+    logger: getLogger('backdrop-blur'),
+  });
+  app.on('gpu-info-update', () => backdropBlur.gpuChanged());
   app.on('web-contents-created', (_event, contents) => {
+    backdropBlur.watch(contents);
     attachRendererConsoleCapture(contents);
     contents.on('render-process-gone', (_e, details) => {
       let rendererPid: number | null = null;
