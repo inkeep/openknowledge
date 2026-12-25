@@ -2,6 +2,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
+      "env": ["HOME", "ImageVersion"],
       "inputs": [
         "Cargo.toml",
         "Cargo.lock",
