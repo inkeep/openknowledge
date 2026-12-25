@@ -1,11 +1,12 @@
 import DiffMatchPatch from 'diff-match-patch';
 import {
   type AlignmentBudget,
+  alignForMerge,
   alignmentBudget,
   alignTokens,
   type TokenHunk,
 } from './align-tokens.ts';
-import { diff3Merge, mergeAligned } from './diff3-merge.ts';
+import { type Diff3MergeRegion, diff3Merge, mergeAligned } from './diff3-merge.ts';
 import { substantiveLineCounts } from './growth-detect.ts';
 import { fnv1aDigest } from './hash-util.ts';
 import { checkSegments } from './segment-search.ts';
@@ -16,8 +17,18 @@ dmp.Diff_Timeout = Number.POSITIVE_INFINITY;
 dmp.Match_Threshold = 0.5;
 
 export function mergeThreeWay(baseline: string, userText: string, agentText: string): string {
-  const { merged, unplaced } = mergeThreeWayImpl(baseline, userText, agentText);
-  assertContentPreservation(baseline, userText, agentText, merged);
+  if (baseline === userText || baseline === agentText || userText === agentText) {
+    const merged = baseline === userText ? agentText : userText;
+    assertContentPreservation(baseline, userText, agentText, merged);
+    return merged;
+  }
+  const base = baseline.split('\n');
+  const user = alignForMerge(base, userText.split('\n'));
+  const agent = alignForMerge(base, agentText.split('\n'));
+  const regions = diff3Merge(user.side, base, agent.side, user.hunks, agent.hunks);
+  const budget = alignmentBudget(2 * baseline.length + userText.length + agentText.length);
+  const { merged, unplaced } = mergeRegions(regions, budget);
+  checkPreservation(baseline, userText, agentText, merged, user, agent);
   if (unplaced.length > 0) {
     throw new BridgeMergeContentLossError({
       baseline,
@@ -37,18 +48,8 @@ interface Merge {
   unplaced: string[];
 }
 
-function mergeThreeWayImpl(baseline: string, userText: string, agentText: string): Merge {
-  if (baseline === userText) return { merged: agentText, unplaced: [] };
-  if (baseline === agentText) return { merged: userText, unplaced: [] };
-  if (userText === agentText) return { merged: userText, unplaced: [] };
-
-  const userLines = userText.split('\n');
-  const baseLines = baseline.split('\n');
-  const agentLines = agentText.split('\n');
-  const regions = diff3Merge(userLines, baseLines, agentLines);
-
+function mergeRegions(regions: Diff3MergeRegion[], budget: AlignmentBudget): Merge {
   const admit = characterAdmission();
-  const budget = alignmentBudget(2 * baseline.length + userText.length + agentText.length);
   const stats = { tokenRegions: 0, incompatibleSpans: 0, units: 0 };
   const recordTokens = (units: number, incompatibleSpans: number) => {
     stats.tokenRegions++;
@@ -351,10 +352,13 @@ function* insertedRuns(
   }
 }
 
+type LineAlignment = ReturnType<typeof alignForMerge>;
+
 function extractUniqueSegments(
   base: string,
   derived: string,
   budget = alignmentBudget(base.length + derived.length),
+  lines?: LineAlignment,
 ): string[] {
   if (base === derived) return [];
   const units = base.length + derived.length;
@@ -369,9 +373,10 @@ function extractUniqueSegments(
     collect(base, derived);
     return out;
   }
-  const original = base.split('\n');
-  const changed = derived.split('\n');
-  for (const { baseStart, baseEnd, sideStart, sideEnd } of alignTokens(original, changed, budget)) {
+  const original = lines?.base ?? base.split('\n');
+  const changed = lines?.side ?? derived.split('\n');
+  const edits = lines ? lines.forPreservation(budget) : alignTokens(original, changed, budget);
+  for (const { baseStart, baseEnd, sideStart, sideEnd } of edits) {
     if (sideStart === sideEnd) continue;
     if (baseStart === baseEnd) {
       for (let i = sideStart; i < sideEnd; i++) {
@@ -408,9 +413,23 @@ export function assertContentPreservation(
   agentText: string,
   result: string,
 ): void {
+  checkPreservation(baseline, userText, agentText, result);
+}
+
+function checkPreservation(
+  baseline: string,
+  userText: string,
+  agentText: string,
+  result: string,
+  userLines?: LineAlignment,
+  agentLines?: LineAlignment,
+): void {
   const budget = alignmentBudget(baseline.length + Math.max(userText.length, agentText.length));
-  const user = checkSegments(result, extractUniqueSegments(baseline, userText, budget));
-  const agent = checkSegments(result, extractUniqueSegments(baseline, agentText, budget));
+  const user = checkSegments(result, extractUniqueSegments(baseline, userText, budget, userLines));
+  const agent = checkSegments(
+    result,
+    extractUniqueSegments(baseline, agentText, budget, agentLines),
+  );
   for (const side of ['user', 'agent'] as const) {
     const { missing } = side === 'user' ? user : agent;
     if (missing.length) {
@@ -442,9 +461,9 @@ export function assertContentPreservation(
 
   const resultCounts = substantiveLineCounts(result);
   if (!hasRepeatedLine(resultCounts)) return;
-  const baselineCounts = substantiveLineCounts(baseline);
-  const userCounts = substantiveLineCounts(userText);
-  const agentCounts = substantiveLineCounts(agentText);
+  const baselineCounts = substantiveLineCounts(userLines?.base ?? baseline);
+  const userCounts = substantiveLineCounts(userLines?.side ?? userText);
+  const agentCounts = substantiveLineCounts(agentLines?.side ?? agentText);
   for (const [line, count] of resultCounts) {
     if (count < 2) continue;
     const maxInput = Math.max(

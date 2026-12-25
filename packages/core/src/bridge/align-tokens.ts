@@ -329,6 +329,32 @@ function matchRanges(search: Search): Uint32Array {
   return matches;
 }
 
+export function alignForMerge(base: string[], side: string[]) {
+  const allowance = alignmentBudget(base.length + side.length);
+  const remaining = { ...allowance };
+  const hunks = alignTokens(base, side, remaining);
+  return {
+    base,
+    side,
+    hunks,
+    forPreservation(budget: AlignmentBudget) {
+      if (
+        remaining.histogram === 0 ||
+        remaining.myers === 0 ||
+        budget.histogram < allowance.histogram ||
+        budget.myers < allowance.myers ||
+        budget.sharedTokens !== allowance.sharedTokens
+      ) {
+        return alignTokens(base, side, budget);
+      }
+      budget.histogram -= allowance.histogram - remaining.histogram;
+      budget.myers -= allowance.myers - remaining.myers;
+      budget.sharedTokens = remaining.sharedTokens;
+      return hunks;
+    },
+  };
+}
+
 export function alignTokens(
   base: readonly string[],
   side: readonly string[],

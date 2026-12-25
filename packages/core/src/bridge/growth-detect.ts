@@ -12,11 +12,11 @@ export function isSubstantiveBodyLine(
 }
 
 export function substantiveLineCounts(
-  doc: string,
+  doc: string | readonly string[],
   minLength: number = DEFAULT_MIN_SUBSTANTIVE_LINE_LENGTH,
 ): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const raw of doc.split('\n')) {
+  for (const raw of typeof doc === 'string' ? doc.split('\n') : doc) {
     if (!isSubstantiveBodyLine(raw, minLength)) continue;
     const line = raw.trim();
     counts.set(line, (counts.get(line) ?? 0) + 1);

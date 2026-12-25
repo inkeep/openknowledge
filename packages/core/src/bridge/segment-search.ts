@@ -1,3 +1,5 @@
+const SHORT_SEGMENT_LIMIT = 64;
+
 function kmpEnd(text: string, from: number, pattern: string, prefix: Uint32Array): number {
   let matched = 0;
   for (let i = 1; i < pattern.length; i++) {
@@ -74,9 +76,15 @@ function missingByAhoCorasick(text: string, patterns: string[]): string[] {
 
 export function checkSegments(text: string, segments: string[]) {
   let cursor = 0;
-  const prefix = new Uint32Array(segments.reduce((max, s) => Math.max(max, s.length), 0));
+  let prefix: Uint32Array | undefined;
   for (const segment of segments) {
-    cursor = kmpEnd(text, cursor, segment, prefix);
+    if (segment.length > 0 && segment.length <= SHORT_SEGMENT_LIMIT) {
+      const start = text.indexOf(segment, cursor);
+      cursor = start < 0 ? -1 : start + segment.length;
+    } else {
+      prefix ??= new Uint32Array(segments.reduce((max, s) => Math.max(max, s.length), 0));
+      cursor = kmpEnd(text, cursor, segment, prefix);
+    }
     if (cursor < 0) {
       return { missing: missingByAhoCorasick(text, segments), outOfOrder: segment };
     }

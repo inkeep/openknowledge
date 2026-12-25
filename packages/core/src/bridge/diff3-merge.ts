@@ -20,8 +20,21 @@ export type Diff3MergeRegion =
       };
     };
 
-export function diff3Merge(a: string[], o: string[], b: string[]): Diff3MergeRegion[] {
-  return mergeAligned(a, o, b, alignLines(o, a), alignLines(o, b), 'compose-keeping-splits');
+export function diff3Merge(
+  a: string[],
+  o: string[],
+  b: string[],
+  left = alignTokens(o, a),
+  right = alignTokens(o, b),
+): Diff3MergeRegion[] {
+  return mergeAligned(
+    a,
+    o,
+    b,
+    alignLines(o, a, left),
+    alignLines(o, b, right),
+    'compose-keeping-splits',
+  );
 }
 
 function allBlank(lines: string[], start: number, end: number) {
@@ -31,7 +44,7 @@ function allBlank(lines: string[], start: number, end: number) {
   return true;
 }
 
-function alignLines(base: string[], side: string[]): TokenHunk[] {
+function alignLines(base: string[], side: string[], hunks: TokenHunk[]): TokenHunk[] {
   const changes: TokenHunk[] = [];
   const append = (change: TokenHunk) => {
     const prior = changes.at(-1);
@@ -39,7 +52,7 @@ function alignLines(base: string[], side: string[]): TokenHunk[] {
       changes[changes.length - 1] = { ...prior, baseEnd: change.baseEnd, sideEnd: change.sideEnd };
     } else changes.push(change);
   };
-  for (const hunk of alignTokens(base, side)) {
+  for (const hunk of hunks) {
     const { baseStart, baseEnd, sideStart, sideEnd } = hunk;
     if (
       sideStart === sideEnd &&
