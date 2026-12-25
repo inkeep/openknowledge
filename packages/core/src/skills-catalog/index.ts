@@ -9,6 +9,7 @@ export {
   type FetchedListing,
   fetchSource,
   fetchSourceListing,
+  installedGit,
   parseSkillsShSource,
   parseSource,
   SkillFetchError,

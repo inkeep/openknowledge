@@ -28,7 +28,7 @@ import {
 } from 'vitest';
 import { configureTestGitRepository } from '../../../../../test-support/configure-git-fixture.test-helper.ts';
 import { REFUSED_LOOPBACK_ORIGIN } from '../../../../../test-support/refused-loopback.test-helper.ts';
-import { gitReadExecutables } from '../../git/git-executable.ts';
+import { type DeveloperToolShim, gitReadExecutables } from '../../git/git-executable.ts';
 import { GitFetchFailedError, GitMissingError } from './errors.ts';
 import {
   fetchSource,
@@ -39,6 +39,9 @@ import {
 import { discoverSkillDirs, parseSkillDir, readSkillDirMeta } from './parse.ts';
 
 vi.mock(import('../../git/git-executable.ts'), { spy: true });
+const { gitReadExecutables: actualGitReadExecutables } = await vi.importActual<
+  typeof import('../../git/git-executable.ts')
+>('../../git/git-executable.ts');
 
 const OUTSIDE_SUBPATH_BLOB_BYTES = 2_000_000;
 const POSIX_NAMES = process.platform !== 'win32';
@@ -85,6 +88,19 @@ function sparseCloneSetsConeMode(repo: string): boolean {
     );
   }
   return cone.stdout.trim() === 'true';
+}
+
+function installGitOnlyIn(
+  usualPlaces: readonly string[],
+  developerToolShim: DeveloperToolShim | null = null,
+): void {
+  vi.stubEnv('PATH', mkdtempSync(join(root, 'no-git-')));
+  vi.mocked(gitReadExecutables).mockImplementation((env, fallbacks = usualPlaces) =>
+    actualGitReadExecutables(env, fallbacks, developerToolShim),
+  );
+  onTestFinished(() => {
+    vi.mocked(gitReadExecutables).mockReset();
+  });
 }
 
 function servedUrl(repo: 'filtering' | 'non-filtering'): string {
@@ -599,6 +615,22 @@ describe('git fetch errors', () => {
     expect(bytesServed).toBe(0);
   });
 
+  test('a Git in its usual folder fetches a source when the search path has none', async () => {
+    const installed = gitReadExecutables(process.env).next().value;
+    if (installed === undefined) throw new Error('This test needs an installed Git.');
+    installGitOnlyIn([installed]);
+
+    for (const attempt of [
+      () => fetchSource({ kind: 'git', url: servedUrl('filtering'), subpath: 'skills/alpha' }),
+      () => fetchSourceListing({ kind: 'git', url: servedUrl('filtering') }),
+    ]) {
+      const fetched = await attempt();
+      onTestFinished(fetched.cleanup);
+      expect(fetched.ref).toMatch(/^[0-9a-f]{40}$/);
+      expect(discoverSkillDirs(fetched.dir).map((skill) => skill.name)).toContain('alpha');
+    }
+  });
+
   test.each([
     [
       'https://someone:hunter2-secret@example.test/team/skills.git?private_token=hunter2-secret#hunter2-secret',
@@ -612,7 +644,7 @@ describe('git fetch errors', () => {
   ])(
     'on a computer without Git the error for %s says that %s needs Git, after one attempt',
     async (url, named) => {
-      vi.stubEnv('PATH', mkdtempSync(join(root, 'no-git-')));
+      installGitOnlyIn([]);
       for (const attempt of [
         () => fetchSource({ kind: 'git', url }),
         () => fetchSource({ kind: 'git', url, subpath: 'skills/alpha' }),
@@ -637,11 +669,8 @@ describe('git fetch errors', () => {
       const tools = mkdtempSync(join(root, 'placeholder-git-'));
       const placeholder = join(tools, 'git');
       writeFileSync(placeholder, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      installGitOnlyIn([placeholder], { path: placeholder, developerDirectoryGits: [] });
       vi.stubEnv('PATH', tools);
-      const macShim = { path: placeholder, developerDirectoryGits: [] };
-      vi.mocked(gitReadExecutables).mockImplementationOnce((env, fallbacks, shim = macShim) =>
-        gitReadExecutables(env, fallbacks, shim),
-      );
 
       await expect(
         fetchSource({ kind: 'git', url: 'https://example.test/team/skills.git' }),

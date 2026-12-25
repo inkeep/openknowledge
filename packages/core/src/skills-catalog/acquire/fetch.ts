@@ -116,9 +116,20 @@ function gitCwd(): string {
   return dirname(process.execPath);
 }
 
+export function installedGit(): string | undefined {
+  return gitReadExecutables(process.env).next().value;
+}
+
+function gitCommand(): string {
+  return installedGit() ?? 'git';
+}
+
 function headRef(repo: string): string | undefined {
   try {
-    return execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { cwd: gitCwd(), stdio: 'pipe' })
+    return execFileSync(gitCommand(), ['-C', repo, 'rev-parse', 'HEAD'], {
+      cwd: gitCwd(),
+      stdio: 'pipe',
+    })
       .toString()
       .trim();
   } catch {
@@ -133,7 +144,7 @@ function runGit(args: readonly string[], deadline: number, stdin?: string): Prom
       new Error(`git ${args.join(' ')} not started: the ${GIT_FETCH_BUDGET_MS}ms budget is spent`),
     );
   }
-  const run = execFileAsync('git', ['-c', 'core.symlinks=false', ...args], {
+  const run = execFileAsync(gitCommand(), ['-c', 'core.symlinks=false', ...args], {
     cwd: gitCwd(),
     timeout,
     maxBuffer: 16 * 1024 * 1024,
@@ -188,7 +199,7 @@ function failureOfEveryClone(
   deadline: number,
 ): GitFetchFailedError | undefined {
   if (budgetSpent(e, deadline)) return gitFetchTimedOut(url);
-  return gitReadExecutables(process.env, []).next().done ? gitMissing(url) : undefined;
+  return installedGit() === undefined ? gitMissing(url) : undefined;
 }
 
 async function cloneWholeRepository(
@@ -312,7 +323,7 @@ function budgetSpent(e: unknown, deadline: number): boolean {
 
 function headCommitLacks(repo: string, path: string): boolean {
   try {
-    execFileSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `HEAD:${path}`], {
+    execFileSync(gitCommand(), ['-C', repo, 'rev-parse', '--verify', '--quiet', `HEAD:${path}`], {
       cwd: gitCwd(),
       stdio: 'pipe',
     });

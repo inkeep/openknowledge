@@ -88,6 +88,42 @@ describe('withFileLock — stale-lock recovery', () => {
     },
   );
 
+  test('a stale lock that cannot be removed is not reported as cleared', async () => {
+    mkdirSync(join(lockPath, 'held'), { recursive: true });
+    const ancient = new Date('2000-01-01T00:00:00Z');
+    utimesSync(lockPath, ancient, ancient);
+    const warnings: string[] = [];
+
+    await expect(
+      withFileLock(lockPath, async () => 'never', {
+        timeoutMs: 100,
+        retryIntervalMs: 10,
+        onWarn: (message) => warnings.push(message),
+      }),
+    ).rejects.toMatchObject({
+      name: 'FileLockTimeoutError',
+      cause: { syscall: 'rmdir', path: lockPath },
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  test('a timeout behind a live lock does not name an earlier stale lock as its cause', async () => {
+    mkdirSync(join(lockPath, 'held'), { recursive: true });
+    const ancient = new Date('2000-01-01T00:00:00Z');
+    utimesSync(lockPath, ancient, ancient);
+
+    const waiting = withFileLock(lockPath, async () => 'never', {
+      timeoutMs: 100,
+      retryIntervalMs: 10,
+    });
+    rmSync(lockPath, { recursive: true });
+    writeFileSync(lockPath, '', { mode: 0o600 });
+
+    const timeout = await waiting.catch((error: unknown) => error);
+    expect(timeout).toBeInstanceOf(FileLockTimeoutError);
+    expect((timeout as FileLockTimeoutError).cause).toBeUndefined();
+  });
+
   test('onWarn that throws propagates the exception (no silent swallow)', async () => {
     writeFileSync(lockPath, '', { mode: 0o600 });
     const ancient = new Date('2000-01-01T00:00:00Z');
@@ -218,6 +254,27 @@ describe('withFileLockSync — stale-lock recovery', () => {
       }),
     ).toThrow(FileLockTimeoutError);
     expect(existsSync(lockPath)).toBe(true);
+  });
+
+  test('a stale lock that cannot be removed is not reported as cleared', () => {
+    mkdirSync(join(lockPath, 'held'), { recursive: true });
+    const ancient = new Date('2000-01-01T00:00:00Z');
+    utimesSync(lockPath, ancient, ancient);
+    const warnings: string[] = [];
+
+    expect(() =>
+      withFileLockSync(lockPath, () => 'never', {
+        timeoutMs: 100,
+        retryIntervalMs: 10,
+        onWarn: (message) => warnings.push(message),
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        name: 'FileLockTimeoutError',
+        cause: expect.objectContaining({ syscall: 'rmdir', path: lockPath }),
+      }),
+    );
+    expect(warnings).toEqual([]);
   });
 
   test('onWarn that throws propagates the exception (no silent swallow)', () => {

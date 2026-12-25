@@ -16,8 +16,8 @@ export class FileLockTimeoutError extends Error {
   readonly code = FILE_LOCK_TIMEOUT_CODE;
   readonly lockPath: string;
   readonly timeoutMs: number;
-  constructor(lockPath: string, timeoutMs: number) {
-    super(`Could not acquire file lock at ${lockPath} within ${timeoutMs}ms`);
+  constructor(lockPath: string, timeoutMs: number, cause?: unknown) {
+    super(`Could not acquire file lock at ${lockPath} within ${timeoutMs}ms`, { cause });
     this.name = 'FileLockTimeoutError';
     this.lockPath = lockPath;
     this.timeoutMs = timeoutMs;
@@ -34,10 +34,11 @@ export async function withFileLock<T>(
   const staleThresholdMs = opts.staleThresholdMs ?? timeoutMs * 2;
   const deadline = Date.now() + timeoutMs;
   let firstAttempt = true;
+  let failedRemoval: unknown;
 
   while (true) {
     if (!firstAttempt && Date.now() >= deadline) {
-      throw new FileLockTimeoutError(lockPath, timeoutMs);
+      throw new FileLockTimeoutError(lockPath, timeoutMs, failedRemoval);
     }
     firstAttempt = false;
     let fd: number;
@@ -47,6 +48,7 @@ export async function withFileLock<T>(
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== 'EEXIST') throw err;
 
+      failedRemoval = undefined;
       let ageMs: number | undefined;
       let removeLock = unlinkSync;
       try {
@@ -59,20 +61,24 @@ export async function withFileLock<T>(
 
       let cleared = false;
       if (ageMs > staleThresholdMs) {
+        try {
+          removeLock(lockPath);
+          cleared = true;
+        } catch (error) {
+          failedRemoval = error;
+        }
+      }
+
+      if (cleared) {
         opts.onWarn?.('cleared stale file lock', {
           lockPath,
           ageMs,
           staleThresholdMs,
         });
-        try {
-          removeLock(lockPath);
-          cleared = true;
-        } catch {}
+        continue;
       }
-
-      if (cleared) continue;
       if (Date.now() >= deadline) {
-        throw new FileLockTimeoutError(lockPath, timeoutMs);
+        throw new FileLockTimeoutError(lockPath, timeoutMs, failedRemoval);
       }
       await sleep(retryIntervalMs);
       continue;
@@ -106,10 +112,11 @@ export function withFileLockSync<T>(
   const staleThresholdMs = opts.staleThresholdMs ?? timeoutMs * 2;
   const deadline = Date.now() + timeoutMs;
   let firstAttempt = true;
+  let failedRemoval: unknown;
 
   while (true) {
     if (!firstAttempt && Date.now() >= deadline) {
-      throw new FileLockTimeoutError(lockPath, timeoutMs);
+      throw new FileLockTimeoutError(lockPath, timeoutMs, failedRemoval);
     }
     firstAttempt = false;
     let fd: number;
@@ -119,6 +126,7 @@ export function withFileLockSync<T>(
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== 'EEXIST') throw err;
 
+      failedRemoval = undefined;
       let ageMs: number | undefined;
       let removeLock = unlinkSync;
       try {
@@ -131,20 +139,24 @@ export function withFileLockSync<T>(
 
       let cleared = false;
       if (ageMs > staleThresholdMs) {
+        try {
+          removeLock(lockPath);
+          cleared = true;
+        } catch (error) {
+          failedRemoval = error;
+        }
+      }
+
+      if (cleared) {
         opts.onWarn?.('cleared stale file lock', {
           lockPath,
           ageMs,
           staleThresholdMs,
         });
-        try {
-          removeLock(lockPath);
-          cleared = true;
-        } catch {}
+        continue;
       }
-
-      if (cleared) continue;
       if (Date.now() >= deadline) {
-        throw new FileLockTimeoutError(lockPath, timeoutMs);
+        throw new FileLockTimeoutError(lockPath, timeoutMs, failedRemoval);
       }
       sleepSyncBusy(retryIntervalMs);
       continue;

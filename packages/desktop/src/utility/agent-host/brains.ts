@@ -329,7 +329,7 @@ export function createAgentBrains(
 ): AgentBrains {
   const log = getLogger('agent-host');
   const readSkills = reuseLastSkillSnapshot(readBrainSkillBundles, log);
-  const bundledSkillDir = () => resolveBundledSkillDir('discovery', { checkDesktop: false });
+  const bundledSkillDir = () => resolveBundledSkillDir('discovery');
   const readThreadSkills = withOpenKnowledgeSkill(readSkills, bundledSkillDir, (path, brain) =>
     log.info(
       {

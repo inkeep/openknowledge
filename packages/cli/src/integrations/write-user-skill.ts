@@ -106,7 +106,7 @@ export function writeUserSkill(editor: EditorId, home: string): UserSkillWriteRe
         };
       }
     }
-    const sourceDir = resolveBundledSkillDir('discovery', { checkDesktop: true });
+    const sourceDir = resolveBundledSkillDir('discovery');
     const action = replaceBundleDir(sourceDir, skillPath, (text) =>
       discoverySkillTextFor(text, product),
     );

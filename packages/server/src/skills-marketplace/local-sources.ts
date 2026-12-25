@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -10,6 +11,7 @@ import {
   type SkillDiscover,
   type SkillPreview,
   SkillRegistryUnreachableError,
+  SkillSubpathNotFoundError,
   stripFrontmatter,
 } from '@inkeep/openknowledge-core';
 import { fetchWebsiteSkill } from '@inkeep/openknowledge-core/server';
@@ -24,6 +26,7 @@ import {
   GitMissingError,
   inspectPluginBundleDir,
   inspectPluginSource,
+  installedGit,
   packMarkerOf,
   parseSkillDir,
   parseSkillsShWebsiteSource,
@@ -91,7 +94,6 @@ export interface OpenedSkillSource {
   readonly publisher?: string;
   readonly root?: string;
   readonly picked: ReadonlyMap<string, SkillSourcePicked>;
-  readonly viaMarketplace?: true;
   readonly close: () => void;
 }
 
@@ -149,41 +151,57 @@ async function fromMarketplace(
   scratch: string,
   preResolved: { readonly name: string; readonly source: ResolvedSkillsShImportSource } | undefined,
   websiteFetch: typeof fetch,
-): Promise<{ readonly picked: Map<string, SkillSourcePicked> } | { readonly miss: unknown }> {
-  const acquired: MarketplaceSkill[] = [];
+  recordedFolders: (name: string) => readonly string[],
+): Promise<{
+  readonly copies: ReadonlyMap<string, SkillSourcePicked>;
+  readonly enough: boolean;
+  readonly miss?: unknown;
+}> {
+  const acquired = new Map<string, MarketplaceSkill>();
+  const hasGit = installedGit() !== undefined;
+  let miss: unknown;
   for (const name of requested) {
     try {
-      acquired.push(
+      acquired.set(
+        name,
         await acquireMarketplaceSkill(
           source,
           name || undefined,
           { registry: fetchImpl, website: { fetch: websiteFetch } },
           { fileBytes: SKILL_IMPORT_MAX_FILE_BYTES, totalBytes: SKILL_IMPORT_MAX_TOTAL_BYTES },
           name === preResolved?.name ? preResolved.source : undefined,
+          recordedFolders(name),
         ),
       );
     } catch (error) {
-      if (marketplaceMiss(error)) return { miss: error };
-      throw error;
+      const another = error instanceof SkillSubpathNotFoundError;
+      if ((another && !hasGit) || !marketplaceMiss(error)) throw error;
+      if (!another) return { copies: new Map(), enough: false, miss: error };
+      miss = error;
     }
   }
-  const picked = new Map<string, SkillSourcePicked>();
-  for (const [index, skill] of acquired.entries()) {
+  const copies = new Map<string, SkillSourcePicked>();
+  for (const [name, skill] of acquired) {
     if (!isValidAgentSkillName(skill.name))
       throw sourceProblem(400, 'Invalid skill name.', skill.name);
-    const dir = join(scratch, String(index), skill.name);
+    const dir = join(scratch, String(copies.size), skill.name);
     for (const file of skill.files) {
       const abs = insideDir(dir, file.path);
       if (abs === null) throw new SkillFetchError(`Unsafe file path in skill: ${file.path}`);
       tracedMkdirSync(dirname(abs), { recursive: true });
       tracedWriteFileSync(abs, file.bytes);
     }
-    picked.set(requested[index] ?? skill.name, {
-      kind: 'picked',
-      pick: { dir, upstreamSkill: skill.name },
-    });
+    copies.set(name, { kind: 'picked', pick: { dir, upstreamSkill: skill.name } });
   }
-  return { picked };
+  const unproven = hasGit && [...acquired.values()].some((skill) => skill.unproven);
+  return { copies, enough: miss === undefined && !unproven, miss };
+}
+
+function holdsSkill(found: SkillSourcePicked | undefined): boolean {
+  const isOnlyLink = (text: string) => !text.includes('\n');
+  return (
+    found?.kind === 'picked' && !isOnlyLink(readFileSync(join(found.pick.dir, 'SKILL.md'), 'utf-8'))
+  );
 }
 
 function allowedSpec(spec: SourceSpec | null): SourceSpec {
@@ -325,7 +343,7 @@ interface ListedSkills {
 
 async function openSource(
   source: string,
-  names: readonly string[],
+  wanted: readonly Lookup[],
   fetchImpl: typeof fetch,
   websiteFetch: typeof fetch,
   fromSpec: (
@@ -333,37 +351,53 @@ async function openSource(
     cleanups: (() => void)[],
     skillsSh: ResolvedSkillsShImportSource | null,
   ) => Promise<ListedSkills>,
-  renamed?: string,
+  update?: {
+    readonly renamed: string | undefined;
+    readonly recordedFolders: (name: string) => readonly string[];
+  },
 ): Promise<OpenedSkillSource> {
   const scratch = await mkdtemp(join(tmpdir(), 'ok-skill-source-'));
   const cleanups: (() => void)[] = [() => tracedRmSync(scratch, { recursive: true, force: true })];
   const close = () => runAll(cleanups);
   try {
+    const names = [...new Set(wanted.map(([, name]) => name))];
     const [first = UNNAMED_SKILL] = names;
     const resolve = (skill: string | undefined) =>
       resolveSkillsShImportSource(source, skill, { fetchImpl });
     const skillsSh = await resolve(first || undefined).catch((error: unknown) => {
-      if (renamed === undefined) throw error;
-      return resolve(renamed);
+      if (update?.renamed === undefined) throw error;
+      return resolve(update.renamed);
     });
     const resolved = skillsSh?.source ?? source;
     const publisher = skillsSh?.publisher ?? publisherFromSource(resolved);
-    const marketplace = await fromMarketplace(
+    const { copies, enough, miss } = await fromMarketplace(
       source,
       names,
       fetchImpl,
       scratch,
       skillsSh ? { name: first, source: skillsSh } : undefined,
       websiteFetch,
+      update?.recordedFolders ?? (() => []),
     );
-    const listed =
-      'miss' in marketplace
-        ? await acquireDirectly(marketplace.miss, () =>
-            fromSpec(allowedSpec(skillsSh?.spec ?? parseSource(resolved)), cleanups, skillsSh),
-          )
-        : { picked: marketplace.picked, viaMarketplace: true as const };
+    const listed: ListedSkills = enough
+      ? { picked: new Map() }
+      : await acquireDirectly(miss, () =>
+          fromSpec(allowedSpec(skillsSh?.spec ?? parseSource(resolved)), cleanups, skillsSh),
+        ).catch((error: unknown) => {
+          if (miss !== undefined || update) throw error;
+          log.info(
+            { event: 'skill-source.folder-unread', err: error },
+            "[skill-sources] the named folder could not be fetched; keeping the marketplace's copy",
+          );
+          return { picked: new Map() };
+        });
+    const copied = wanted.flatMap(([key, name]) => {
+      const copy = copies.get(name);
+      return copy && !holdsSkill(listed.picked.get(key)) ? [[key, copy] as const] : [];
+    });
     return {
-      ...listed,
+      ...(copied.length < wanted.length && listed),
+      picked: new Map([...listed.picked, ...copied]),
       ...(publisher === undefined ? {} : { publisher }),
       close,
     };
@@ -385,7 +419,8 @@ export function openSkillSource(
   websiteFetch: typeof fetch = fetchWebsiteSkill,
 ): Promise<OpenedSkillSource> {
   const names = requestedNames(requested);
-  return openSource(source, names, fetchImpl, websiteFetch, async (spec, cleanups, skillsSh) => {
+  const wanted = names.map((name): Lookup => [name, name]);
+  return openSource(source, wanted, fetchImpl, websiteFetch, async (spec, cleanups, skillsSh) => {
     const lookups = names.map(
       (name): Lookup => [name, name === UNNAMED_SKILL ? (skillsSh?.skill ?? name) : name],
     );
@@ -401,42 +436,33 @@ function upstreamOf(want: SourceSkillWanted): string {
     : want.recordedSkill;
 }
 
-async function openSkillUpdate(
+function openSkillUpdate(
   source: string,
   wanted: readonly SourceSkillWanted[],
   fetchImpl: typeof fetch,
   websiteFetch: typeof fetch,
 ): Promise<OpenedSkillSource> {
-  const names = [...new Set(wanted.map(upstreamOf))];
-  const [first] = names;
-  const opened = await openSource(
+  const lookups = wanted.map((want): Lookup => [want.name, upstreamOf(want)]);
+  const [first] = lookups;
+  return openSource(
     source,
-    names,
+    lookups,
     fetchImpl,
     websiteFetch,
     async (spec, cleanups) =>
       spec.kind === 'well-known'
-        ? {
-            picked: await fromWebsite(
-              spec,
-              wanted.map((want): Lookup => [want.name, upstreamOf(want)]),
-              cleanups,
-              websiteFetch,
-            ),
-          }
+        ? { picked: await fromWebsite(spec, lookups, cleanups, websiteFetch) }
         : fromUpdateListing(spec, wanted, cleanups),
-    first === undefined ? undefined : renamedSkillName(first),
+    {
+      renamed: first && renamedSkillName(first[1]),
+      recordedFolders: (name) =>
+        wanted.flatMap((want) =>
+          upstreamOf(want) === name && want.recordedFolder !== undefined
+            ? [want.recordedFolder]
+            : [],
+        ),
+    },
   );
-  if (opened.viaMarketplace !== true) return opened;
-  return {
-    ...opened,
-    picked: new Map(
-      wanted.map(
-        (want) =>
-          [want.name, opened.picked.get(upstreamOf(want)) ?? { kind: 'not-found' }] as const,
-      ),
-    ),
-  };
 }
 
 async function discoverSkillSource(

@@ -60,6 +60,29 @@ describe('writeUserSkill', () => {
     expect(existsSync(join(home, '.claude', 'skills', DISCOVERY_DIR, 'SKILL.md'))).toBe(true);
   });
 
+  test('installs its own instructions on a Mac whose Applications folder holds another version of the app', () => {
+    mkdirSync(join(home, '.claude', 'skills'), { recursive: true });
+    const appSkills = 'OpenKnowledge.app/Contents/Resources/cli/dist/assets/skills';
+    seedSkill(
+      join(home, 'Applications', appSkills, 'discovery'),
+      '---\nname: openknowledge\n---\n# Another version\n',
+    );
+    const mac = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('OK_BUNDLED_SKILLS_DIR', undefined);
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+    onTestFinished(() => {
+      mac.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
+    expect(writeUserSkill('claude', home).action).toBe('written');
+
+    const installed = join(home, '.claude', 'skills', DISCOVERY_DIR, 'SKILL.md');
+    expect(readFileSync(installed, 'utf8')).toBe(writtenBy('stable'));
+  });
+
   test('replaces the copy an earlier build wrote under the retired name and keeps an unstamped one', () => {
     mkdirSync(join(home, '.cursor', 'skills'), { recursive: true });
     const retired = join(home, '.cursor', 'skills', 'open-knowledge');

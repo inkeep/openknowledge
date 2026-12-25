@@ -205,7 +205,7 @@ describe('stageBrainSkill', () => {
 
   test('stages the shipped openknowledge skill with the running app command', async () => {
     const localDir = tmp();
-    const source = resolveBundledSkillDir('discovery', { checkDesktop: false });
+    const source = resolveBundledSkillDir('discovery');
     const staged = await stageBrainSkill({ localDir, sourceDir: source, product, log });
     const text = readFileSync(join(staged, BRAIN_SKILL_ENTRY), 'utf8');
     expect(text).toMatch(/^name: openknowledge$/m);

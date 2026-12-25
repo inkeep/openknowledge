@@ -1,8 +1,11 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { gitReadExecutables } from '../../../core/src/git/git-executable.ts';
 import { acquireSkillSource } from './skill-source.ts';
+
+vi.mock('../../../core/src/git/git-executable.ts', { spy: true });
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -32,6 +35,10 @@ test('caller-local website acquisition reports the public-address refusal', asyn
 test('caller-local acquisition from a git address on a computer without Git says that Git is needed', async () => {
   const caller = await context();
   vi.stubEnv('PATH', caller.home);
+  vi.mocked(gitReadExecutables).mockImplementation(function* () {});
+  onTestFinished(() => {
+    vi.mocked(gitReadExecutables).mockReset();
+  });
   const refusal = await acquireSkillSource(
     'https://example.test/team/skills.git',
     undefined,

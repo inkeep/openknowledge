@@ -343,13 +343,20 @@ test('serves the exact image when the editor escapes punctuation in its name or 
     'docs/page.assets/R&D plan.png',
     'docs/page.assets/Take #2.png',
     'docs/R&D.assets/clean.png',
+    '.agents/skills/example/R&D plan.png',
+    '.agents/skills/example/Take #2.png',
   ];
-  if (process.platform !== 'win32') paths.push('docs/page.assets/What?.png');
+  if (process.platform !== 'win32')
+    paths.push('docs/page.assets/What?.png', '.agents/skills/example/What?.png');
   const images = Object.fromEntries(
     paths.map((path, index) => [path, Buffer.concat([PNG, Buffer.from([index])])]),
   );
   const versioned = Buffer.concat([PNG, Buffer.from([paths.length])]);
-  await seedTree({ ...images, 'docs/page.assets/R&D+plan.png': versioned });
+  await seedTree({
+    '.agents/skills/example/SKILL.md': '---\nname: example\ndescription: Example\n---\n',
+    ...images,
+    'docs/page.assets/R&D+plan.png': versioned,
+  });
   const brain = await boot();
 
   for (const [path, bytes] of Object.entries(images)) {
@@ -359,6 +366,27 @@ test('serves the exact image when the editor escapes punctuation in its name or 
     status: 200,
     sha256: sha256(versioned),
   });
+});
+
+test('punctuation in the name of a skill file never opens its SVG, HTML or script as a page', async () => {
+  const skill = '.agents/skills/example';
+  await seedTree({
+    [`${skill}/SKILL.md`]: '---\nname: example\ndescription: Example\n---\n',
+    [`${skill}/R&D.svg`]: '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>',
+    [`${skill}/R&D.html`]: '<script>1</script>',
+    [`${skill}/R&D.js`]: '1',
+  });
+  const brain = await boot();
+
+  const drawing = await fetch(`${server?.url}/${skill}/R%26D.svg`);
+  expect(drawing.status).toBe(200);
+  expect(drawing.headers.get('content-disposition')).toMatch(/^attachment/);
+  expect(drawing.headers.get('content-security-policy')).toMatch(/^sandbox; default-src 'none'/);
+  expect(drawing.headers.get('x-content-type-options')).toBe('nosniff');
+  for (const name of ['R&D.html', 'R&D.js'])
+    expect
+      .soft(await brain.served(`${skill}/${name}`), name)
+      .toEqual({ status: 404, sha256: null });
 });
 
 test('a file uploaded from a page lands beside it on disk, is served at its path and is listed as an asset', async () => {

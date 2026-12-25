@@ -186,7 +186,6 @@ export function createAssetServeMiddleware(
       ? contentDir === undefined || isServableContentFile(contentDir, requestUrl)
       : contentDir === undefined &&
         resolveTrackedFile === undefined &&
-        !skillFile &&
         IMAGE_EXTENSIONS.has(requestedExt) &&
         inlineExtensions.has(requestedExt) &&
         contentSirv.lookupPath?.(req) === rel &&

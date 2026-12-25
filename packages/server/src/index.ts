@@ -162,7 +162,6 @@ export {
 export type { PrecomputedParse } from './bridge-intake.ts';
 export {
   type BundleId,
-  type ResolveBundledSkillDirOptions,
   resolveBundledSkillDir,
 } from './build-skill-zip.ts';
 export {

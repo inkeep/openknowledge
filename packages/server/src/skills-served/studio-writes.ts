@@ -406,7 +406,17 @@ export async function commit(
     case 'refused':
       throw skillStoreRefusal(outcome.run.refusal);
     case 'busy':
-      throw operationProblem(503, 'concurrent-operation', outcome.error.message);
+      if (outcome.error.code !== 'brain-busy')
+        throw operationProblem(503, 'concurrent-operation', outcome.error.message);
+      log.warn(
+        { event: 'skill-write.busy', reason: outcome.error.message },
+        '[skills] the brain was too busy to save a skill change',
+      );
+      throw operationProblem(
+        503,
+        'concurrent-operation',
+        'The skill change was not saved. Nothing was applied. Try again in a few seconds.',
+      );
     case 'duplicate':
       throw operationProblem(409, 'concurrent-operation', outcome.message);
   }

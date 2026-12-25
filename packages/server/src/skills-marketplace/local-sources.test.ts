@@ -1,14 +1,27 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SkillRegistryUnreachableError } from '@inkeep/openknowledge-core';
 import * as coreServer from '@inkeep/openknowledge-core/server';
 import { parseSkillDir, WebsiteSkillPolicyError } from '@inkeep/openknowledge-core/skills-catalog';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { configureTestGitRepository } from '../../../../test-support/configure-git-fixture.test-helper.ts';
+import { gitReadExecutables } from '../../../core/src/git/git-executable.ts';
 import { BrainOperationError } from '../brain-operation-error.ts';
 import type { LocalSkillSources, SourceSkillResult } from '../skills-served/local-skill-sources.ts';
+import { acquireStudioSkill, skillSourceProblem } from '../skills-served/studio-marketplace.ts';
+import { publicSkillFetchTransports } from './fetch-transports.test-helper.ts';
 import {
   createLocalSkillImports,
   createLocalSkillSources,
@@ -19,6 +32,8 @@ vi.mock('@inkeep/openknowledge-core/skills-catalog', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@inkeep/openknowledge-core/skills-catalog')>();
   return { ...actual, parseSkillDir: vi.fn(actual.parseSkillDir) };
 });
+
+vi.mock('../../../core/src/git/git-executable.ts', { spy: true });
 
 let root: string;
 
@@ -477,6 +492,374 @@ describe('a GitHub source the marketplace does not serve', () => {
     });
   });
 
+  const COPY = '---\nname: access\ndescription: chat access.\n---\n\nBody of access.\n';
+  const inRepository = (path: string) => join(root, 'unlisted', path);
+
+  function gitHubAnswer(path: string): Response {
+    try {
+      const file = inRepository(path);
+      for (let parent = join(file, '..'); parent !== root; parent = join(parent, '..'))
+        if (lstatSync(parent).isSymbolicLink()) throw new Error('GitHub follows no link');
+      return new Response(
+        lstatSync(file).isSymbolicLink() ? readlinkSync(file) : readFileSync(file),
+      );
+    } catch {
+      return new Response('404: Not Found', { status: 404 });
+    }
+  }
+
+  function copiesAndGitHub(
+    names: readonly string[],
+    gitHub: (path: string) => Response = gitHubAnswer,
+  ): typeof fetch {
+    return (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const named = names.find((name) => url.endsWith(`/api/download/acme/unlisted/${name}`));
+      if (named !== undefined)
+        return Response.json({
+          files: [
+            { path: 'SKILL.md', contents: COPY.replaceAll('access', named) },
+            { path: 'from-skills-sh.md', contents: '' },
+          ],
+        });
+      const [, path] =
+        /^https:\/\/raw\.githubusercontent\.com\/acme\/unlisted\/HEAD\/(.*)$/.exec(url) ?? [];
+      return path === undefined ? new Response('missing', { status: 404 }) : gitHub(path);
+    }) as typeof fetch;
+  }
+
+  function withoutGit(): void {
+    vi.stubEnv('PATH', root);
+    vi.mocked(gitReadExecutables).mockImplementation(function* () {});
+    onTestFinished(() => {
+      vi.mocked(gitReadExecutables).mockReset();
+    });
+  }
+
+  const cameFrom = (files: readonly { readonly path: string }[]) =>
+    files.some((file) => file.path === 'from-skills-sh.md') ? 'copy' : 'folder';
+
+  const imported = (result: SourceSkillResult | undefined) =>
+    result?.kind === 'skill' ? cameFrom(result.skill.files) : result;
+
+  const skillAt = (path: string, manifest: string) => {
+    mkdirSync(inRepository(path), { recursive: true });
+    writeFileSync(join(inRepository(path), 'SKILL.md'), manifest);
+  };
+  const linkAt = (path: string, target: string) => {
+    mkdirSync(join(inRepository(path), '..'), { recursive: true });
+    symlinkSync(target, inRepository(path));
+  };
+  const MAIL = COPY.replace('chat', 'mail');
+  const holdsMail = () => skillAt('plugins/mail/skills/access', MAIL);
+  const answers = (status: number) => () => new Response('', { status });
+  const lostConnection = () => {
+    throw new TypeError('fetch failed');
+  };
+
+  interface FolderCase {
+    readonly shows: string;
+    readonly folder?: string;
+    readonly layout: () => void;
+    readonly gitHub?: (path: string) => Response;
+    readonly cloneFails?: true;
+    readonly withGit: 'copy' | 'folder';
+    readonly otherwise: 'copy' | 'refused';
+  }
+
+  const FOLDER_CASES: readonly FolderCase[] = [
+    {
+      shows: 'the same SKILL.md in skills/<name>',
+      layout: () => skillAt('plugins/mail/skills/access', COPY),
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'the same SKILL.md in <name>',
+      layout: () => skillAt('plugins/mail/access', COPY),
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'the same SKILL.md in itself',
+      folder: 'plugins/mail/access',
+      layout: () => skillAt('plugins/mail/access', COPY),
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'another description in skills/<name>',
+      layout: holdsMail,
+      withGit: 'folder',
+      otherwise: 'refused',
+    },
+    {
+      shows: 'another description in <name>',
+      layout: () => skillAt('plugins/mail/access', MAIL),
+      withGit: 'folder',
+      otherwise: 'refused',
+    },
+    {
+      shows: 'another description in itself',
+      folder: 'plugins/mail/access',
+      layout: () => skillAt('plugins/mail/access', MAIL),
+      withGit: 'folder',
+      otherwise: 'refused',
+    },
+    {
+      shows: 'another description in itself, under another folder name',
+      layout: () => skillAt('plugins/mail', MAIL),
+      withGit: 'folder',
+      otherwise: 'refused',
+    },
+    {
+      shows: 'a skill of its own and none of the name asked for',
+      layout: () => skillAt('plugins/mail', MAIL.replace('name: access', 'name: mail')),
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'another name',
+      layout: () =>
+        skillAt('plugins/mail/skills/access', COPY.replace('name: access', 'name: door')),
+      withGit: 'folder',
+      otherwise: 'refused',
+    },
+    {
+      shows: 'only another text below the same name and description',
+      layout: () => skillAt('plugins/mail/skills/access', `${COPY}More.\n`),
+      withGit: 'folder',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'a skill of its own above the one asked for',
+      layout: () => {
+        skillAt('plugins/mail', MAIL.replace('name: access', 'name: mail'));
+        skillAt('plugins/mail/skills/access', `${COPY}More.\n`);
+      },
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'a skill of its own, and no answer for the one asked for',
+      layout: () => {
+        skillAt('plugins/mail', MAIL.replace('name: access', 'name: mail'));
+        holdsMail();
+      },
+      gitHub: (path) => (path.includes('access') ? answers(503)() : gitHubAnswer(path)),
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'the skill further down only',
+      layout: () => skillAt('plugins/mail/parts/access', MAIL),
+      withGit: 'folder',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'no skill',
+      layout: () => writeSkill(inRepository('plugins/mail/scripts'), 'access', 'mail access.'),
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'nothing, being the name of the skill',
+      folder: 'access',
+      layout: holdsMail,
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'only a newer text, being the name of the skill',
+      folder: 'access',
+      layout: () => skillAt('access', `${COPY}More.\n`),
+      withGit: 'folder',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'a linked SKILL.md',
+      layout: () => {
+        skillAt('shared/access', COPY);
+        linkAt('plugins/mail/skills/access/SKILL.md', '../../../../shared/access/SKILL.md');
+      },
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'a linked skill folder',
+      layout: () => {
+        skillAt('shared/access', COPY);
+        linkAt('plugins/mail/skills/access', '../../../shared/access');
+      },
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'front matter that does not parse',
+      layout: () =>
+        skillAt('plugins/mail/skills/access', MAIL.replace('mail access.', 'Use when: asked')),
+      withGit: 'folder',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'no description',
+      layout: () => skillAt('plugins/mail/skills/access', '---\nname: access\n---\nMail.\n'),
+      withGit: 'folder',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'a list as the description',
+      layout: () =>
+        skillAt('plugins/mail/skills/access', MAIL.replace('mail access.', '[mail, access]')),
+      withGit: 'folder',
+      otherwise: 'copy',
+    },
+    ...[403, 429, 503].map(
+      (status): FolderCase => ({
+        shows: `no answer but HTTP ${status}`,
+        layout: holdsMail,
+        gitHub: answers(status),
+        withGit: 'folder',
+        otherwise: 'copy',
+      }),
+    ),
+    {
+      shows: 'no answer on a lost connection',
+      layout: holdsMail,
+      gitHub: lostConnection,
+      withGit: 'folder',
+      otherwise: 'copy',
+    },
+    {
+      shows: 'no answer on a lost connection, which stops Git too',
+      layout: holdsMail,
+      gitHub: lostConnection,
+      cloneFails: true,
+      withGit: 'copy',
+      otherwise: 'copy',
+    },
+  ];
+
+  const REFUSAL =
+    "skills.sh's copy of access is not the one in plugins/mail of acme/unlisted: it may be an older copy or another skill of that name. To take skills.sh's copy as it is, name acme/unlisted without the folder. A local brain on a computer with Git can import the folder's own.";
+
+  describe.each(FOLDER_CASES)(
+    'a folder that shows $shows',
+    ({ folder = 'plugins/mail', layout, gitHub, cloneFails, withGit, otherwise }) => {
+      const source = `acme/unlisted/${folder}`;
+      const refusal = {
+        problem: { status: 404, title: REFUSAL.replace('plugins/mail', folder) },
+      };
+
+      test(`gives the ${withGit} with Git`, async () => {
+        layout();
+        cloneRedirect('https://github.com/acme/unlisted.git');
+        if (cloneFails) redirectClonesTo(join(root, 'missing'));
+        const sources = createLocalSkillSources(copiesAndGitHub(['access'], gitHub));
+
+        const acquired = await sources.acquire(source, ['access']);
+
+        expect({
+          from: imported(acquired.results.get('access')),
+          commitRecorded: acquired.ref !== undefined,
+        }).toEqual({ from: withGit, commitRecorded: withGit === 'folder' });
+      });
+
+      test(`is ${otherwise} without Git, and in a cloud brain`, async () => {
+        layout();
+        withoutGit();
+        const started = join(root, 'git-started');
+        writeFileSync(join(root, 'git'), `#!/bin/sh\necho > '${started}'\n`, { mode: 0o755 });
+        const fetchImpl = copiesAndGitHub(['access'], gitHub);
+
+        const local = await createLocalSkillSources(fetchImpl)
+          .acquire(source, ['access'])
+          .then(({ results }) => imported(results.get('access')), skillSourceProblem);
+        const cloud = await acquireStudioSkill(
+          publicSkillFetchTransports(fetchImpl),
+          source,
+          'access',
+        ).then(
+          ({ files }) => cameFrom(files),
+          (error: unknown) => error,
+        );
+
+        for (const outcome of [local, cloud])
+          if (otherwise === 'copy') expect.soft(outcome).toBe('copy');
+          else expect.soft(outcome).toMatchObject(refusal);
+        expect(existsSync(started)).toBe(false);
+      });
+    },
+  );
+
+  test('a skill named right after the repository does not wait for Git where no folder has its name', async () => {
+    holdsMail();
+    const git = join(root, 'git');
+    const started = join(root, 'git-started');
+    writeFileSync(git, `#!/bin/sh\necho > '${started}'\nexit 1\n`, { mode: 0o755 });
+    vi.mocked(gitReadExecutables).mockImplementation(function* () {
+      yield git;
+    });
+    onTestFinished(() => {
+      vi.mocked(gitReadExecutables).mockReset();
+    });
+    const sources = createLocalSkillSources(copiesAndGitHub(['access']));
+
+    const { results } = await sources.acquire('acme/unlisted/access', ['access']);
+
+    expect({
+      from: imported(results.get('access')),
+      gitStarted: existsSync(started),
+    }).toEqual({ from: 'copy', gitStarted: false });
+  });
+
+  test('two skills from one folder each come from the folder, or from skills.sh where the folder only links to one', async () => {
+    holdsMail();
+    skillAt('shared/notes', COPY);
+    linkAt('plugins/mail/skills/notes/SKILL.md', '../../../../shared/notes/SKILL.md');
+    cloneRedirect('https://github.com/acme/unlisted.git');
+    const sources = createLocalSkillSources(copiesAndGitHub(['access', 'notes']));
+
+    const acquired = await sources.acquire('acme/unlisted/plugins/mail', ['access', 'notes']);
+
+    expect({
+      access: imported(acquired.results.get('access')),
+      notes: imported(acquired.results.get('notes')),
+    }).toEqual({ access: 'folder', notes: 'copy' });
+  });
+
+  test('updates each skill from the folder it was imported from, or from skills.sh where that folder is gone', async () => {
+    holdsMail();
+    skillAt('plugins/chat/skills/access', COPY);
+    cloneRedirect('https://github.com/acme/unlisted.git');
+    const sources = createLocalSkillSources(copiesAndGitHub(['access', 'notes']));
+
+    const { results } = await sources.update('acme/unlisted', [
+      { name: 'mail', recordedSkill: 'access', recordedFolder: 'plugins/mail/skills/access' },
+      { name: 'chat', recordedSkill: 'access', recordedFolder: 'plugins/chat/skills/access' },
+      { name: 'my-notes', recordedSkill: 'notes', recordedFolder: 'plugins/mail/skills/notes' },
+    ]);
+
+    for (const product of ['mail', 'chat'])
+      expect.soft(results.get(product), product).toMatchObject({
+        kind: 'skill',
+        skill: { description: `${product} access.` },
+      });
+    expect(imported(results.get('my-notes'))).toBe('copy');
+  });
+
+  test('an update whose folder shows a newer text fails when Git cannot fetch it', async () => {
+    skillAt('plugins/chat/skills/access', `${COPY}More.\n`);
+    redirectClonesTo(join(root, 'missing'));
+    const sources = createLocalSkillSources(copiesAndGitHub(['access']));
+
+    const updated = sources.update('acme/unlisted', [
+      { name: 'access', recordedFolder: 'plugins/chat/skills/access' },
+    ]);
+
+    await expect(updated).rejects.toThrow('git clone failed');
+  });
+
   const down = (async () => new Response('down', { status: 503 })) as typeof fetch;
 
   const failedFetches = [
@@ -508,7 +891,7 @@ describe('a GitHub source the marketplace does not serve', () => {
   test.each(failedFetches)(
     'that needs Git while the marketplace is down says so for %s on a computer without Git',
     async (_use, read) => {
-      vi.stubEnv('PATH', root);
+      withoutGit();
 
       const refused = await read(createLocalSkillSources(down)).catch((error: unknown) => error);
 

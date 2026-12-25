@@ -964,7 +964,7 @@ async function faultyMoveHost(fault: MoveFaults, seed?: (folder: string) => Prom
 }
 
 test.each([
-  ['import', 'nothing_written', 'Injected busy store.'],
+  ['import', 'nothing_written', 'The skill change was not saved.'],
   ['mismatch', 'partially_applied', 'The copy in project scope does not match the original'],
 ] as const)(
   'a move into the brain that fails at %s keeps the machine skill (%s)',

@@ -5,6 +5,7 @@ import {
   isOpenKnowledgePluginsRepo,
   isRegistryShorthandSource,
   OPENKNOWLEDGE_PLUGINS_REPO,
+  parseFrontmatterRecord,
   parseSkillsShPublisherPage,
   parseSkillsShWebsiteSource,
   parseSource,
@@ -15,9 +16,13 @@ import {
   SkillFetchError,
   SkillNotFoundError,
   SkillRegistryUnreachableError,
+  SkillSubpathNotFoundError,
   type SourceSpec,
 } from '@inkeep/openknowledge-core';
 import { z } from 'zod';
+import { getLogger } from '../runtime-logger.ts';
+
+const log = getLogger('skill-sources');
 
 interface MarketplaceSkillFile {
   readonly path: string;
@@ -27,6 +32,7 @@ interface MarketplaceSkillFile {
 export interface MarketplaceSkill {
   readonly name: string;
   readonly files: readonly MarketplaceSkillFile[];
+  readonly unproven?: boolean;
 }
 
 export interface WebsiteSkillTransport {
@@ -278,12 +284,67 @@ function importDestination(path: string): string {
   return posix.normalize(path.split('\\').join('/'));
 }
 
+function skillIdentity(manifest: Uint8Array): string | undefined {
+  const { name, description } = parseFrontmatterRecord(Buffer.from(manifest).toString()) ?? {};
+  const texts = [name, description].filter((value) => typeof value === 'string' && value !== '');
+  return texts.length === 2 ? texts.join('\n') : undefined;
+}
+
+function isNamed(name: string, folder: string, manifest: Uint8Array): boolean {
+  return (
+    posix.basename(folder) === name ||
+    parseFrontmatterRecord(Buffer.from(manifest).toString())?.name === name
+  );
+}
+
+function folderCheckSkipped(reason: { readonly status: number } | { readonly err: unknown }) {
+  log.warn(
+    { event: 'skill-source.folder-check-skipped', ...reason },
+    "[skill-sources] skills.sh's copy could not be compared with the folder on GitHub",
+  );
+  return 'unclear' as const;
+}
+
+async function compareWithFolder(
+  { name, files }: MarketplaceSkill,
+  folder: string,
+  repository: string,
+  fetchImpl: typeof fetch,
+  limits: SkillSizeLimits,
+): Promise<'same' | 'another' | 'unclear' | 'absent'> {
+  const copy = files.find((file) => file.path === 'SKILL.md')?.bytes ?? new Uint8Array();
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  let own: Buffer | undefined;
+  try {
+    for (const at of [folder, `${folder}/${name}`, `${folder}/skills/${name}`]) {
+      const path = `${at}/SKILL.md`.split('/').map(encodeURIComponent).join('/');
+      const response = await sizeLimitedFetch(fetchImpl, limits)(
+        `https://raw.githubusercontent.com/${repository}/HEAD/${path}`,
+        { signal },
+      );
+      if (!response.ok) await release(response.body);
+      if (response.status === 404) continue;
+      if (!response.ok) return folderCheckSkipped({ status: response.status });
+      const manifest = Buffer.from(await response.arrayBuffer());
+      if (manifest.equals(copy)) return 'same';
+      if (at !== folder || isNamed(name, folder, manifest)) own = manifest;
+    }
+  } catch (error) {
+    return folderCheckSkipped({ err: error });
+  }
+  if (own === undefined) return 'absent';
+  const shown = skillIdentity(own);
+  const served = skillIdentity(copy);
+  return shown && served && shown !== served ? 'another' : 'unclear';
+}
+
 async function fetchSkillsShSkill(
   url: string,
   subpath: string | undefined,
   skill: string | undefined,
   fetchImpl: typeof fetch,
   limits: SkillSizeLimits,
+  recorded: readonly string[],
 ): Promise<MarketplaceSkill> {
   const asked = gitHubRepo(url);
   let name = skill ?? subpathSkillName(subpath);
@@ -365,7 +426,19 @@ async function fetchSkillsShSkill(
     files.push({ path: file.path, bytes: encoder.encode(file.contents) });
     entries[index] = undefined;
   }
-  return { name, files };
+  const repository = `${owner}/${repo}`;
+  let unproven = false;
+  for (const named of [subpath, ...recorded]) {
+    const folder = named?.split('/').filter(Boolean).join('/');
+    if (!folder) continue;
+    const verdict = await compareWithFolder({ name, files }, folder, repository, fetchImpl, limits);
+    if (verdict === 'another')
+      throw new SkillSubpathNotFoundError(
+        `skills.sh's copy of ${name} is not the one in ${folder} of ${repository}: it may be an older copy or another skill of that name. To take skills.sh's copy as it is, name ${repository} without the folder. A local brain on a computer with Git can import the folder's own.`,
+      );
+    unproven ||= verdict === 'unclear' || (verdict === 'absent' && folder !== name);
+  }
+  return { name, files, unproven };
 }
 
 export async function acquireMarketplaceSkill(
@@ -374,6 +447,7 @@ export async function acquireMarketplaceSkill(
   transports: SkillFetchTransports,
   limits: SkillSizeLimits,
   resolvedSource?: { readonly spec: SourceSpec; readonly skill: string | undefined },
+  recorded: readonly string[] = [],
 ): Promise<MarketplaceSkill> {
   const fetchImpl = registryFetch(transports.registry, transports.signal);
   const resolved = resolvedSource ?? (await resolveSpec(source, skill, fetchImpl));
@@ -393,7 +467,7 @@ export async function acquireMarketplaceSkill(
     return acquired;
   }
   if (spec.kind === 'git')
-    return fetchSkillsShSkill(spec.url, spec.subpath, resolved.skill, fetchImpl, limits);
+    return fetchSkillsShSkill(spec.url, spec.subpath, resolved.skill, fetchImpl, limits, recorded);
   throw new SourceNotAvailableError('Local skill sources are not available in this workspace.');
 }
 

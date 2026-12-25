@@ -214,7 +214,7 @@ export class LaunchPreparation {
   private async stageProjectSkillFrom(source: string | undefined): Promise<string> {
     return stageBrainSkill({
       localDir: this.opts.localDir,
-      sourceDir: source ?? resolveBundledSkillDir('discovery', { checkDesktop: false }),
+      sourceDir: source ?? resolveBundledSkillDir('discovery'),
       product: currentDesktopProduct(),
       log: this.opts.log,
       logContext: { localDir: this.opts.localDir },

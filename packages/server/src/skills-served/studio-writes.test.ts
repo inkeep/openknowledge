@@ -831,6 +831,47 @@ function documentRig(
   return { store, steps, placements, skill };
 }
 
+test.each<[title: string, error: Extract<ExecCallOutcome, { kind: 'busy' }>['error']]>([
+  [
+    'The skill change was not saved. Nothing was applied. Try again in a few seconds.',
+    {
+      code: 'brain-busy',
+      message:
+        'Not saved: this exec stopped before it returned a result. Nothing was applied. Retry after 5 seconds. If it fails again, narrow the command to fewer files or a smaller search.',
+      retryable: true,
+    },
+  ],
+  [
+    'This brain accepts no changes.',
+    {
+      code: 'brain-open-failed',
+      message: 'This brain accepts no changes.',
+      retryable: false,
+    },
+  ],
+])('a skill edit the brain cannot save says "%s"', async (title, error) => {
+  const { store } = documentRig();
+  const logged = recordSkillLogs();
+  const refused = await putStudioSkill(
+    { ...store, run: async () => ({ kind: 'busy', error }) } as unknown as StudioSkillStore,
+    {
+      scope: 'project',
+      name: 'notes',
+      body: 'Notes.\n',
+      frontmatter: { name: 'notes', description: 'Notes.' },
+    },
+  ).catch((cause: unknown) => cause);
+
+  expect(refused).toMatchObject({
+    problem: { status: 503, type: 'urn:openknowledge:error:concurrent-operation', title },
+  });
+  expect(logged('skill-write.busy')).toEqual(
+    title === error.message
+      ? []
+      : [{ level: 'warn', event: 'skill-write.busy', reason: error.message }],
+  );
+});
+
 const move = (host: string) =>
   `rename .${host}/skills/pdf -> .${host}/skills/pdf-forms (skill-rename: pdf -> pdf-forms)`;
 const patch = (host: string, extra = '') =>

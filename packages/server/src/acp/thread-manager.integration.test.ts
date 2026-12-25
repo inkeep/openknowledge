@@ -14820,10 +14820,7 @@ process.stdin.on('data', (chunk) => {
 
   const bundledSkillText = (): string =>
     openKnowledgeSkillTextFor(
-      readFileSync(
-        join(resolveBundledSkillDir('discovery', { checkDesktop: false }), BRAIN_SKILL_ENTRY),
-        'utf8',
-      ),
+      readFileSync(join(resolveBundledSkillDir('discovery'), BRAIN_SKILL_ENTRY), 'utf8'),
       currentDesktopProduct(),
     );
 
