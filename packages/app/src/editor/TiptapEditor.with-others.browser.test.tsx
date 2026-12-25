@@ -6,7 +6,7 @@ import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { act, Suspense } from 'react';
 import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
-import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { PageListProvider } from '@/components/PageListContext';
 import { paintsOnTop } from '../../tests/foundation/paints-on-top.test-helper';
@@ -14,7 +14,6 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { getEditorForDoc } from './active-editor';
 import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports';
 import { __resetCacheForTests } from './editor-cache';
-import { textPosition } from './editor-rig.test-helper';
 import { sharedExtensions } from './extensions/shared';
 import { __resetMountPromiseCache } from './mount-promise';
 import {
@@ -22,9 +21,9 @@ import {
   applyRemoteChange,
   buildSeededPatternDProvider,
 } from './pattern-d-provider.test-helper';
+import { placePeerCaret } from './peer-caret.test-helper';
 import { SourceEditor } from './SourceEditor';
 import { TiptapEditor } from './TiptapEditor';
-import { toRelativePosition, ySyncPositions } from './ysync-positions';
 
 const context = vi.hoisted(() => ({
   activePath: '',
@@ -261,23 +260,6 @@ test.each(['light', 'dark'])(
     });
   },
 );
-
-function placePeerCaret({ editor, provider }: OpenPage, after: string): void {
-  const sync = ySyncPositions(editor.state);
-  assert(sync && provider.awareness);
-  const peerDoc = new Y.Doc();
-  const peer = new Awareness(peerDoc);
-  onTestFinished(() => {
-    peer.destroy();
-    peerDoc.destroy();
-  });
-  const head = toRelativePosition(sync, textPosition(editor, after) + after.length);
-  peer.setLocalState({
-    user: { type: 'human', name: 'Alex', color: '#2563eb', tabId: 'tab-alex' },
-    cursor: { anchor: head, head },
-  });
-  applyAwarenessUpdate(provider.awareness, encodeAwarenessUpdate(peer, [peer.clientID]), 'remote');
-}
 
 async function drawnPeer(): Promise<{ caret: HTMLElement; name: HTMLElement }> {
   await expect.poll(() => document.querySelector('.collaboration-cursor__caret')).not.toBeNull();

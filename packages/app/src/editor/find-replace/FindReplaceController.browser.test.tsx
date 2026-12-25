@@ -4,23 +4,44 @@ import {
   LINEAGE_DOC_ID_KEY,
 } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import { cleanup, fireEvent } from '@testing-library/react';
-import { Editor, isMacOS } from '@tiptap/core';
+import { act, cleanup, fireEvent } from '@testing-library/react';
+import { Editor, type EditorOptions, isMacOS } from '@tiptap/core';
 import { useState } from 'react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { setCommentsAvailable } from '@/comments/provider';
+import { emitOpenThread, requestThreadCardFocus } from '@/comments/thread-bus';
 import { V1CommentsPanel } from '@/comments/V1CommentsPanel';
 import { listCommentThreads } from '@/comments/v1-client';
 import { ListWidget } from '@/components/PropertyWidgets';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { setEditorDocument } from '@/editor/extensions/doc-context';
 import { sharedExtensions } from '@/editor/extensions/shared';
+import {
+  applyRemoteChange,
+  buildSeededPatternDProvider,
+  fakeClipboard,
+} from '@/editor/pattern-d-provider.test-helper';
+import { buildPatternDConstructorOptions } from '@/editor/TiptapEditor';
 import { switchBrainScope } from '@/lib/brain-scope';
+import { emitDocumentsChanged } from '@/lib/documents-events';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
-import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
+import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import {
+  codeBox,
+  codeIsDrawn,
+  commentThreadsOn,
+  fencedCode,
+  matchAsRead,
+  matchIsInView,
+  onWords,
+  panelAtRest,
+  panelScroller,
+  shownCommentMatch,
+  shownMatchHighlight,
+} from './comment-match.test-helper';
 import { FindReplaceController } from './FindReplaceController';
 
 vi.mock(import('@/comments/v1-client'), async (importOriginal) => ({
@@ -30,12 +51,18 @@ vi.mock(import('@/comments/v1-client'), async (importOriginal) => ({
 
 const DOC_NAME = 'notes/find-composition';
 const DOC_ID = 'doc_01m7p56r9wf3jtg6dpvx1et073';
+const commentThread = commentThreadsOn({ documentId: DOC_ID, path: `${DOC_NAME}.md` });
 const FIND_SHORTCUT = isMacOS() ? '{Meta>}f{/Meta}' : '{Control>}f{/Control}';
 
-function openPage(content: string): Editor {
+function openPage(page: string | Partial<EditorOptions>): Editor {
   const host = document.createElement('div');
   document.body.append(host);
-  const editor = new Editor({ element: host, extensions: sharedExtensions, content });
+  const editor = new Editor(
+    typeof page === 'string'
+      ? { element: null, extensions: sharedExtensions, content: page }
+      : page,
+  );
+  editor.mount(host);
   registerEditor(DOC_NAME, editor);
   onTestFinished(() => {
     cleanup();
@@ -85,47 +112,11 @@ test('Escape that belongs to an input method leaves Find open and the property d
   expect(commits).toEqual([]);
 });
 
-function commentThread(
-  id: string,
-  minute: number,
-  bodies: readonly string[],
-  status: CommentThread['status'] = 'open',
-): CommentThread {
-  const createdBy = { id: 'principal-other', name: 'Pip', image: null, email: '' };
-  const createdAt = new Date(minute * 60_000).toISOString();
-  return {
-    brainId: FIXTURE_BRAIN_ID,
-    id,
-    documentId: DOC_ID,
-    path: `${DOC_NAME}.md`,
-    target: { kind: 'document' },
-    visibility: 'shared',
-    createdBy,
-    actor: null,
-    status,
-    createdAt,
-    updatedAt: null,
-    passage: null,
-    messages: bodies.map((body, index) => ({
-      brainId: FIXTURE_BRAIN_ID,
-      documentId: DOC_ID,
-      id: `${id}-message-${index}`,
-      threadId: id,
-      createdBy,
-      actor: null,
-      resolvedDocuments: [],
-      resolvedMentions: [],
-      body,
-      createdAt,
-      updatedAt: null,
-    })),
-  };
-}
-
 async function findInCommentedPage(
-  content: string,
+  content: string | Partial<EditorOptions>,
   threads: readonly CommentThread[],
   query: string,
+  panel: { width?: number; height: number } = { height: 120 },
 ) {
   const brainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3302');
   if (brainId === undefined) throw new Error('the fixture brain id was refused');
@@ -148,7 +139,7 @@ async function findInCommentedPage(
   renderWithI18n(
     <>
       <FindReplaceController activePath={DOC_NAME} isSourceMode={false} />
-      <div style={{ height: 120 }}>
+      <div style={panel}>
         <V1CommentsPanel
           docId={DOC_ID}
           documentPath={DOC_NAME}
@@ -168,41 +159,12 @@ async function findInCommentedPage(
     bar,
     findInput,
     status: bar.getByRole('status'),
-  };
-}
-
-function matchIsInView(): boolean {
-  const [range] = shownMatchHighlight() ?? [];
-  const match = range?.startContainer.parentElement?.getBoundingClientRect();
-  if (match === undefined) return false;
-  const view = panelScroller().getBoundingClientRect();
-  return match.top >= view.top && match.bottom <= view.bottom;
-}
-
-function panelScroller(): Element {
-  const body = document.querySelector('[data-comments-state] [data-slot="panel-body"]');
-  if (body === null) throw new Error('The Comments panel is not on screen');
-  return body;
-}
-
-const shownMatchHighlight = () => CSS.highlights.get('ok-find-comment-match-active');
-
-function shownCommentMatch() {
-  const [range] = shownMatchHighlight() ?? [];
-  const host = range?.startContainer.parentElement;
-  const message = host?.closest('[data-comment-message-id]');
-  if (range === undefined || !host || !message) return null;
-  const before = document.createRange();
-  before.setStart(message, 0);
-  before.setEnd(range.startContainer, range.startOffset);
-  const text = document.createRange();
-  text.setStart(range.startContainer, range.startOffset);
-  text.setEnd(range.endContainer, range.endOffset);
-  return {
-    thread: host.closest('[data-comment-thread-card]')?.getAttribute('data-testid'),
-    message: message.textContent,
-    before: before.toString(),
-    text: text.toString(),
+    next: bar.getByRole('button', { name: 'Next match' }),
+    previous: bar.getByRole('button', { name: 'Previous match' }),
+    listThreads(now: readonly CommentThread[]) {
+      vi.mocked(listCommentThreads).mockResolvedValue({ ok: true, value: now });
+      act(() => emitDocumentsChanged(['comments']));
+    },
   };
 }
 
@@ -214,8 +176,8 @@ test('Find walks the comments in the order the panel lists them, past resolved o
     '<p>Two needles sit here.</p>',
     [
       commentThread('older', 1, ['Check the needle\n\nhaystack next']),
-      commentThread('newer', 2, ['A newer needle.', 'One needle and a second needle.']),
-      commentThread('closed', 3, ['A resolved needle.'], 'resolved'),
+      commentThread('newer', 2, ['İstanbul Needle!', 'İki needle, one more needle']),
+      commentThread('closed', 3, ['A resolved needle.'], { status: 'resolved' }),
     ],
     'needle',
   );
@@ -228,21 +190,23 @@ test('Find walks the comments in the order the panel lists them, past resolved o
   expect(activePageMatches()).toEqual(['needle']);
 
   const newer = 'comment-thread-newer';
-  const reply = 'One needle and a second needle.';
+  const reply = 'İki needle, one more needle';
   const inOlder = {
     thread: 'comment-thread-older',
     message: 'Check the needlehaystack next',
     before: 'Check the ',
+    text: 'needle',
   };
   for (const [index, match] of [
-    { thread: newer, message: 'A newer needle.', before: 'A newer ' },
-    { thread: newer, message: reply, before: 'One ' },
-    { thread: newer, message: reply, before: 'One needle and a second ' },
+    { thread: newer, message: 'İstanbul Needle!', before: 'İstanbul ', text: 'Needle' },
+    { thread: newer, message: reply, before: 'İki ', text: 'needle' },
+    { thread: newer, message: reply, before: 'İki needle, one more ', text: 'needle' },
     inOlder,
   ].entries()) {
     await userEvent.keyboard('{Enter}');
     await expect.element(status).toHaveTextContent(`${index + 2} / 5 in a comment`);
-    await expect.poll(shownCommentMatch).toEqual({ ...match, text: 'needle' });
+    await expect.poll(shownCommentMatch).toEqual(match);
+    await expect.poll(matchIsInView).toBe(true);
     expect(activePageMatches()).toEqual([]);
   }
 
@@ -257,43 +221,229 @@ test('Find walks the comments in the order the panel lists them, past resolved o
   await expect.element(status).toHaveTextContent('4 / 4 in a comment');
   await expect
     .poll(shownCommentMatch, { message: 'a word that ends a paragraph is a whole word' })
-    .toEqual({ ...inOlder, text: 'needle' });
+    .toEqual(inOlder);
   await findInput.click();
   await userEvent.keyboard('{Enter}');
   await expect.element(status).toHaveTextContent('1 / 4 in a comment');
 });
 
-test('a page edit leaves the Comments panel where the reader scrolled it, and Enter brings the match back', async () => {
-  const { editor, findInput, status } = await findInCommentedPage(
-    '<p>Body</p>',
-    [
-      commentThread('target', 1, ['The needle is in the oldest comment.']),
-      commentThread('filler', 2, ['Another comment.']),
-    ],
-    'needle',
-  );
-  await expect.element(status).toHaveTextContent('1 / 1 in a comment');
-  await expect.poll(matchIsInView).toBe(true);
-  await userEvent.wheel(panelScroller(), { delta: { y: -100_000 } });
-  await expect.poll(() => panelScroller().scrollTop).toBe(0);
-  expect(matchIsInView()).toBe(false);
+const TWO_COMMENTS = [
+  commentThread('target', 1, ['The needle is in the oldest comment.']),
+  commentThread('filler', 2, ['Another comment.']),
+];
 
-  const highlightBeforeEdit = shownMatchHighlight();
-  editor.commands.insertContentAt(1, 'Edited ');
+async function readerScrollsToTheTop(how: string): Promise<void> {
+  const panel = panelScroller();
+  if (how === 'wheel') {
+    await userEvent.wheel(panel, { delta: { y: -100_000 } });
+  } else {
+    if (how === 'click') await page.getByRole('heading', { name: 'Comments' }).click();
+    else await userEvent.keyboard('{Shift}');
+    panel.scrollTop = 0;
+  }
+  await expect.poll(() => panel.scrollTop).toBe(0);
+  expect(matchIsInView()).toBe(false);
+}
+
+const twoFrames = () =>
+  new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+async function untilPaintedAgain(change: () => unknown): Promise<void> {
+  const before = shownMatchHighlight();
+  await change();
   await expect
     .poll(() => {
-      const highlight = shownMatchHighlight();
-      return highlight !== undefined && highlight !== highlightBeforeEdit;
+      const now = shownMatchHighlight();
+      return now !== undefined && now !== before;
     })
     .toBe(true);
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  expect(panelScroller().scrollTop).toBe(0);
+  await twoFrames();
+}
 
-  await expect.element(findInput).toHaveFocus();
-  await userEvent.keyboard('{Enter}');
+async function untilFindHasReadTheReply(): Promise<void> {
+  await expect
+    .poll(() => CSS.highlights.get('ok-find-comment-match')?.size, {
+      message: 'the match in the reply is marked too',
+    })
+    .toBe(1);
+  await twoFrames();
+}
+
+test.each(['wheel', 'click', 'key press'])(
+  'once the reader moved the Comments panel by %s, a page edit and a reply that also matches leave it there, and Enter goes on to the next match',
+  async (how) => {
+    const { editor, findInput, status, listThreads } = await findInCommentedPage(
+      '<p>Body</p>',
+      TWO_COMMENTS,
+      'needle',
+    );
+    const [target, filler] = TWO_COMMENTS;
+    await expect.element(status).toHaveTextContent('1 / 1 in a comment');
+    await expect.poll(matchIsInView).toBe(true);
+    await readerScrollsToTheTop(how);
+
+    await untilPaintedAgain(() => editor.commands.insertContentAt(1, 'Edited '));
+    expect(panelScroller().scrollTop, 'after the edit').toBe(0);
+
+    await untilPaintedAgain(() =>
+      listThreads([
+        commentThread('target', 1, [target.messages[0].body, 'A late needle.']),
+        filler,
+      ]),
+    );
+    expect(panelScroller().scrollTop, 'as the reply is drawn').toBe(0);
+    await untilFindHasReadTheReply();
+    await expect.element(status).toHaveTextContent('1 / 2 in a comment');
+    expect(panelScroller().scrollTop, 'once Find has read the reply').toBe(0);
+
+    if (how === 'click') await findInput.click();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(status).toHaveTextContent('2 / 2 in a comment');
+    await expect.poll(shownCommentMatch).toMatchObject({ before: 'A late ', text: 'needle' });
+    await expect.poll(matchIsInView).toBe(true);
+  },
+);
+
+test('the comment a link asks for stays in view when a reply arrives while Find shows another match', async () => {
+  const { listThreads } = await findInCommentedPage('<p>Body</p>', TWO_COMMENTS, 'needle');
   await expect.poll(matchIsInView).toBe(true);
-  await expect.element(status).toHaveTextContent('1 / 1 in a comment');
+  const linked = page.getByTestId('comment-thread-filler');
+  await expect.element(linked).not.toBeInViewport();
+  onTestFinished(() => act(() => emitOpenThread(null)));
+
+  act(() => {
+    requestThreadCardFocus('filler');
+    emitOpenThread('filler');
+  });
+  await expect.element(linked).toHaveFocus();
+  await expect.element(linked).toBeInViewport();
+  const [target, filler] = TWO_COMMENTS;
+  await untilPaintedAgain(() =>
+    listThreads([commentThread('target', 1, [target.messages[0].body, 'A late needle.']), filler]),
+  );
+  await expect.element(page.getByText('A late needle.')).toBeInTheDocument();
+  await expect.element(linked, { message: 'as the reply is drawn' }).toBeInViewport();
+
+  await untilFindHasReadTheReply();
+  await expect.element(linked, { message: 'once Find has read the reply' }).toBeInViewport();
 });
+
+const TALL_CODE = Array.from({ length: 60 }, (_, index) => `line ${index + 1}`);
+const SIDE_PANEL = { width: 340, height: 500 };
+const LONG_TEXT = 'A folded sheet and a numbered square. '.repeat(100);
+
+test.each([
+  {
+    where: 'at both ends of a wide line of code',
+    bodies: [fencedCode([`needle ${'a'.repeat(170)} Needle`])],
+    matches: ['needle', 'Needle'],
+    inCode: true,
+    cannotShowAllAtOnce: () => codeBox().scrollWidth > codeBox().clientWidth,
+  },
+  {
+    where: 'in the last line of tall code',
+    bodies: [fencedCode([...TALL_CODE, 'Needle'])],
+    matches: ['Needle'],
+    inCode: true,
+    cannotShowAllAtOnce: () => codeBox().scrollHeight > codeBox().clientHeight,
+  },
+  {
+    where: 'at both ends of a long paragraph and beside it',
+    bodies: [`needle ${LONG_TEXT}needle`, 'Short needle.'],
+    matches: ['needle', 'needle', 'needle'],
+    inCode: null,
+    cannotShowAllAtOnce: () => panelScroller().scrollHeight > 2 * panelScroller().clientHeight,
+  },
+])(
+  'Next and Previous bring a match into clear view $where',
+  async ({ bodies, matches, inCode, cannotShowAllAtOnce }) => {
+    const { status, next, previous } = await findInCommentedPage(
+      '<p>One needle on the page.</p>',
+      [commentThread('talk', 1, bodies)],
+      'needle',
+      SIDE_PANEL,
+    );
+    if (inCode) await codeIsDrawn();
+    const total = matches.length + 1;
+    await expect.element(status).toHaveTextContent(`1 / ${total}`);
+    const forward = matches.map((text, index) => ({ button: next, at: index + 2, text }));
+    const back = forward.slice(0, -1).map((step) => ({ ...step, button: previous }));
+    for (const { button, at, text } of [...forward, ...back.reverse()]) {
+      await button.click();
+      await expect.element(status).toHaveTextContent(`${at} / ${total} in a comment`);
+      await expect.poll(matchAsRead).toEqual({ text, inView: true, inCode });
+      await panelAtRest();
+      expect(matchAsRead(), `result ${at}`).toEqual({ text, inView: true, inCode });
+    }
+    expect(cannotShowAllAtOnce()).toBe(true);
+  },
+);
+
+test.each([
+  {
+    scrolled: 'the panel',
+    scroller: panelScroller,
+    body: 'The needle is in the oldest comment.',
+    panel: { height: 120 },
+  },
+  {
+    scrolled: 'tall code',
+    scroller: codeBox,
+    body: fencedCode([...TALL_CODE, 'Needle']),
+    panel: SIDE_PANEL,
+  },
+])(
+  "somebody else's edit that takes the commented words away moves the matched comment to Context lost, still marked, and leaves $scrolled where the reader scrolled it",
+  async ({ scroller, body, panel }) => {
+    const shared = buildSeededPatternDProvider('find', (doc) =>
+      replaceRawBody(doc, 'Target passage.\n\nFiller line.\n'),
+    );
+    onTestFinished(shared.cleanup);
+    const { findInput, status } = await findInCommentedPage(
+      buildPatternDConstructorOptions({
+        provider: shared.provider,
+        clipboard: fakeClipboard,
+        ctorStart: 0,
+      }),
+      [
+        commentThread('target', 1, [body], onWords('Target passage')),
+        commentThread('filler', 2, ['Another comment.'], onWords('Filler line')),
+      ],
+      'needle',
+      panel,
+    );
+    await expect.element(status).toHaveTextContent('1 / 1 in a comment');
+    if (scroller === codeBox) await codeIsDrawn();
+    const shown = async () => {
+      await expect.poll(() => matchAsRead()?.inView).toBe(true);
+      await expect.poll(() => matchAsRead()?.inCode).not.toBe(false);
+      await panelAtRest();
+    };
+    await shown();
+    const lost = page.getByRole('region', { name: 'Context lost' });
+    expect(lost.query()).toBeNull();
+    await userEvent.wheel(scroller(), { delta: { y: -100_000 } });
+    await expect.poll(() => scroller().scrollTop).toBe(0);
+    const outOfView = () => !matchAsRead()?.inView || matchAsRead()?.inCode === false;
+    expect(outOfView()).toBe(true);
+
+    applyRemoteChange(shared.ydoc, (theirs) =>
+      replaceRawBody(theirs, 'Removed.\n\nFiller line.\n'),
+    );
+    await expect.element(lost.getByTestId('comment-thread-target')).toBeInTheDocument();
+    await expect
+      .poll(shownCommentMatch)
+      .toMatchObject({ thread: 'comment-thread-target', text: expect.stringMatching(/^needle$/i) });
+    await panelAtRest();
+    expect(scroller().scrollTop).toBe(0);
+    expect(outOfView()).toBe(true);
+
+    await expect.element(findInput).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(status).toHaveTextContent('1 / 1 in a comment');
+    await shown();
+  },
+);
 
 function FindOverAPanel() {
   const [covered, setCovered] = useState(true);

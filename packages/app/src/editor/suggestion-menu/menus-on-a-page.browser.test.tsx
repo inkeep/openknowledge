@@ -1,0 +1,297 @@
+import type { HeadingEntry } from '@inkeep/openknowledge-core';
+import { cleanup } from '@testing-library/react';
+import { Editor } from '@tiptap/core';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
+import type { BrainListing } from '@/lib/brain-listing';
+import { listingOf } from '@/lib/brain-listing.test-helper';
+import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
+import {
+  __resetServerCapabilitiesStoreForTests,
+  setAdvertisedServerCapabilities,
+} from '@/lib/server-capabilities-store';
+import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
+import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { createEditorClipboard } from '../clipboard';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
+import { EditorContent } from '../EditorContent';
+import { textPosition } from '../editor-rig.test-helper';
+import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
+import { savedMarkdown } from '../page-editor.test-helper';
+import {
+  appendToParagraph,
+  applyRemoteChange,
+  buildSeededPatternDProvider,
+} from '../pattern-d-provider.test-helper';
+import { placePeerCaret } from '../peer-caret.test-helper';
+import { buildPatternDConstructorOptions } from '../TiptapEditor';
+
+const { listHeadings, listEntries } = vi.hoisted(() => ({
+  listHeadings: vi.fn<(target: string) => Promise<HeadingEntry[]>>(),
+  listEntries: vi.fn<() => Promise<BrainListing>>(),
+}));
+vi.mock('@/lib/document-versions-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/document-versions-client')>()),
+  listWikiLinkTargetHeadings: listHeadings,
+}));
+vi.mock('@/lib/brain-listing', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/brain-listing')>()),
+  listBrainEntries: listEntries,
+}));
+
+beforeEach(() => {
+  setAdvertisedServerCapabilities({ linkGraph: false });
+  listEntries.mockResolvedValue(
+    listingOf(
+      ['Alpha', 'Alto'].map((title) => ({
+        kind: 'document',
+        documentPath: `menu-${title.toLowerCase()}.md`,
+        docExt: '.md',
+        title,
+      })),
+    ),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  __resetServerCapabilitiesStoreForTests();
+  __resetDocumentListInflightForTests();
+  listHeadings.mockReset();
+  listEntries.mockReset();
+  vi.unstubAllGlobals();
+});
+
+const popup = () => document.querySelector('[data-suggestion-popup]');
+const options = () =>
+  page
+    .getByRole('option')
+    .elements()
+    .map((option) => option.textContent);
+const twoFrames = () =>
+  new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+async function openPage(markdown: string, caretAfter: string) {
+  await page.viewport(1000, 800);
+  const { ydoc, provider, cleanup } = buildSeededPatternDProvider('menus', (doc) =>
+    replaceRawBody(doc, markdown),
+  );
+  const editor = new Editor(
+    buildPatternDConstructorOptions({
+      provider,
+      clipboard: createEditorClipboard({}),
+      ctorStart: 0,
+    }),
+  );
+  editor.mount(document.createElement('div'));
+  onTestFinished(() => {
+    editor.destroy();
+    cleanup();
+  });
+  renderWithI18n(
+    <>
+      <div
+        className={DOCUMENT_SCROLL_HOST_CLASS}
+        data-testid="editor-scroll-container"
+        style={{ width: 900, height: 700, overflowY: 'auto' }}
+      >
+        <EditorContent editor={editor} style={{ maxWidth: 800 }} />
+      </div>
+      <p>Outside the page</p>
+    </>,
+  );
+  const note = editor.view.dom;
+  const pane = page.getByTestId('editor-scroll-container').element() as HTMLElement;
+  const putCaretAfter = async (text: string) => {
+    editor.commands.setTextSelection(textPosition(editor, text) + text.length);
+    editor.view.focus();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  };
+  await putCaretAfter(caretAfter);
+  return {
+    editor,
+    note,
+    pane,
+    putCaretAfter,
+    somebodyElse: (change: (page: Y.XmlFragment) => void) =>
+      applyRemoteChange(ydoc, (theirs) => change(theirs.getXmlFragment('default'))),
+    async somebodyElsePutsTheirCaretAfter(text: string) {
+      placePeerCaret({ editor, provider }, text);
+      await expect
+        .poll(() => document.querySelector('.collaboration-cursor__caret'))
+        .not.toBeNull();
+    },
+  };
+}
+
+const THREE_LINES = 'Before line.\n\nTarget line.\n\nAfter line.\n';
+
+function wordsOf(page: Y.XmlFragment, paragraph: number): Y.XmlText {
+  const block = page.get(paragraph);
+  const words = block instanceof Y.XmlElement ? block.get(0) : undefined;
+  if (!(words instanceof Y.XmlText)) throw new Error(`no text in paragraph ${paragraph}`);
+  return words;
+}
+
+test('somebody else typing around an open menu leaves it and its highlighted item alone, and Enter picks that item', async () => {
+  const { editor, note, somebodyElse, somebodyElsePutsTheirCaretAfter } = await openPage(
+    THREE_LINES,
+    'Target line.',
+  );
+  await userEvent.keyboard(' [[[[menu-');
+  await expect.poll(options).toHaveLength(2);
+  await userEvent.keyboard('{ArrowDown}');
+  const highlighted = page.getByRole('option', { selected: true });
+  await expect.element(highlighted).toMatchTextContent('Alto');
+
+  await somebodyElsePutsTheirCaretAfter('Before line.');
+  await twoFrames();
+  await expect.element(highlighted).toMatchTextContent('Alto');
+
+  somebodyElse((theirs) => {
+    appendToParagraph(theirs, 0, ' From a peer.');
+    const line = new Y.XmlElement('paragraph');
+    line.insert(0, [new Y.XmlText('Their new line.')]);
+    theirs.insert(1, [line]);
+  });
+  somebodyElse((theirs) => wordsOf(theirs, 2).insert('Target'.length, 'ed'));
+  await expect.poll(() => note.textContent).toContain('Targeted line. [[menu-');
+  await twoFrames();
+
+  await expect.element(highlighted).toMatchTextContent('Alto');
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .poll(() => savedMarkdown(editor))
+    .toBe(
+      'Before line. From a peer.\n\nTheir new line.\n\nTargeted line. [[menu-alto]]\n\nAfter line.\n',
+    );
+});
+
+test('a menu dismissed with Escape stays closed while somebody else types and the word goes on', async () => {
+  const { note, somebodyElse, somebodyElsePutsTheirCaretAfter } = await openPage(
+    THREE_LINES,
+    'Target line.',
+  );
+  await userEvent.keyboard(' [[[[menu-');
+  await expect.poll(options).toHaveLength(2);
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(popup).toBeNull();
+
+  await somebodyElsePutsTheirCaretAfter('Before line.');
+  await twoFrames();
+  expect(popup()).toBeNull();
+
+  somebodyElse((theirs) => appendToParagraph(theirs, 0, ' From a peer.'));
+  await expect.poll(() => note.textContent).toContain('From a peer.');
+  await userEvent.keyboard('a');
+  await expect.poll(() => note.textContent).toContain('[[menu-a');
+  await twoFrames();
+
+  expect(popup()).toBeNull();
+});
+
+test('undoing a pick on a shared page brings the typed text back and no menu', async () => {
+  const { editor, note } = await openPage(THREE_LINES, 'Target line.');
+  await userEvent.keyboard(' [[[[menu-');
+  await expect.poll(options).toHaveLength(2);
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => savedMarkdown(editor)).toContain('Target line. [[menu-alpha]]');
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expect.poll(() => note.textContent).toContain('Target line. [[menu-');
+  await twoFrames();
+
+  expect(popup()).toBeNull();
+});
+
+test.each([
+  { typed: '[[[[roadmap', loads: 'the pages', saved: '[[roadmap]]' },
+  { typed: '#roadmap', loads: 'the tags', saved: '#roadmap' },
+])(
+  'Enter after $typed links or tags it while $loads still load, and adds nothing else',
+  async ({ typed, saved }) => {
+    const never = Promise.withResolvers<never>();
+    __resetServerCapabilitiesStoreForTests();
+    listEntries.mockReturnValue(never.promise);
+    stubApiRoutes({ '/v1/brains/local/tags': () => never.promise });
+    const { editor } = await openPage('Start.\n', 'Start.');
+    await userEvent.keyboard(`{Enter}${typed}`);
+    await expect.element(page.getByRole('status')).toMatchTextContent('Loading');
+    expect(options()).toEqual([]);
+
+    await userEvent.keyboard('{Enter}');
+
+    await expect.poll(() => savedMarkdown(editor)).toBe(`Start.\n\n${saved}\n`);
+  },
+);
+
+const MENUS = [
+  { typed: '/quo', next: 't', more: 'e' },
+  { typed: '@men', next: 'u', more: '-' },
+  { typed: '#pla', next: 'n', more: 's' },
+  { typed: '[[men', next: 'u', more: '-' },
+];
+
+test.each(MENUS)(
+  'pasting $typed opens no menu, typing on opens it, a press elsewhere closes it, typing on brings it back with its items, and Escape closes it',
+  async ({ typed, next, more }) => {
+    const { note, putCaretAfter } = await openPage(THREE_LINES, 'Target line.');
+    await userEvent.keyboard('{Enter}');
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', typed);
+    note.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+    await expect.poll(() => note.textContent).toContain(typed);
+    await twoFrames();
+    expect(popup()).toBeNull();
+
+    await userEvent.keyboard(next);
+    await expect.poll(popup).not.toBeNull();
+    await expect.poll(options).not.toEqual([]);
+
+    await userEvent.click(page.getByText('Outside the page'));
+    await expect.poll(popup).toBeNull();
+    await putCaretAfter(typed + next);
+    await twoFrames();
+    expect(popup()).toBeNull();
+    await userEvent.keyboard(more);
+    await expect.poll(popup).not.toBeNull();
+    await expect.poll(options).not.toEqual([]);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(popup).toBeNull();
+  },
+);
+
+test('a list that arrives after a small loading box moves to the side with room, at each opening', async () => {
+  layOutEveryBlock();
+  const lines = Array.from({ length: 60 }, (_, index) => `Line ${index}.`).join('\n\n');
+  const { editor, pane, putCaretAfter } = await openPage(lines, 'Line 30.');
+  const caretTop = () => editor.view.coordsAtPos(editor.state.selection.from).top;
+  const caretStaysAt = pane.getBoundingClientRect().bottom - 100;
+  const box = () => popup()?.getBoundingClientRect() ?? new DOMRect();
+
+  for (const line of ['Line 30.', 'Line 40.']) {
+    const headings = Promise.withResolvers<HeadingEntry[]>();
+    listHeadings.mockReturnValue(headings.promise);
+    await putCaretAfter(line);
+    pane.scrollTop += caretTop() - caretStaysAt;
+    await userEvent.keyboard(' [[[[menu-parts#');
+    await expect.element(page.getByRole('status')).toMatchTextContent('Loading headings');
+    expect(box().top, line).toBeGreaterThan(caretTop());
+    expect(Math.abs(caretTop() - caretStaysAt), line).toBeLessThan(2);
+
+    headings.resolve(
+      Array.from({ length: 12 }, (_, at) => ({ level: 2, text: `Part ${at}`, slug: `part-${at}` })),
+    );
+    await expect.poll(options).toHaveLength(8);
+
+    await expect.poll(() => box().height, { message: line }).toBeGreaterThan(200);
+    expect(box().bottom, line).toBeLessThanOrEqual(caretTop());
+    expect(box().top, line).toBeGreaterThanOrEqual(pane.getBoundingClientRect().top);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(popup).toBeNull();
+  }
+});

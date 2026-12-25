@@ -263,6 +263,59 @@ test.each([
   },
 );
 
+describe('headings that take a while', () => {
+  const heading = (text: string): HeadingEntry => ({ level: 2, text, slug: text.toLowerCase() });
+  const options = () => screen.queryAllByRole('option').map((option) => option.textContent);
+
+  test('are asked for once and listed for what was typed meanwhile', async () => {
+    const headings = Promise.withResolvers<HeadingEntry[]>();
+    listWikiLinkTargetHeadings.mockReturnValue(headings.promise);
+    listOnlyTheNote();
+    await openNote('brain');
+    await typeWikiQuery('alpha#');
+    await expect
+      .poll(() => screen.queryByRole('status')?.textContent)
+      .toContain('Loading headings');
+    await userEvent.keyboard('sum');
+
+    headings.resolve([heading('Overview'), heading('Summary')]);
+
+    await expect.poll(options).toEqual([expect.stringContaining('Summary')]);
+    expect(screen.getByRole('status').textContent).not.toContain('Loading headings');
+    expect(listWikiLinkTargetHeadings.mock.calls).toEqual([['alpha']]);
+  });
+
+  test('of another page: Enter links that page, not a heading of the last one', async () => {
+    const beta = Promise.withResolvers<HeadingEntry[]>();
+    listWikiLinkTargetHeadings.mockImplementation((target) =>
+      target === 'beta' ? beta.promise : Promise.resolve([heading('Summary'), heading('Overview')]),
+    );
+    listOnlyTheNote();
+    const note = await openNote('brain');
+    await typeWikiQuery('alpha#');
+    await expect.poll(options).toHaveLength(2);
+    await userEvent.keyboard('{ArrowDown}');
+    await vi.waitFor(() =>
+      expect(screen.getByRole('option', { selected: true }).textContent).toContain('Overview'),
+    );
+
+    const target = 1 + '[['.length;
+    act(() => {
+      note.view.dispatch(note.state.tr.insertText('beta', target, target + 'alpha'.length));
+    });
+    await expect.poll(() => listWikiLinkTargetHeadings.mock.calls).toEqual([['alpha'], ['beta']]);
+    await userEvent.keyboard('{Enter}');
+
+    expect(note.getJSON().content?.[0]?.content).toEqual([
+      {
+        type: 'wikiLink',
+        attrs: expect.objectContaining({ target: 'beta', alias: null, anchor: null }),
+      },
+    ]);
+    beta.resolve([]);
+  });
+});
+
 describe('the [[ menu under a non-English locale', () => {
   test('the single-file row and a failed page load are not shown in English', async () => {
     await act(() => dynamicActivate('fr'));

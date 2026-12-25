@@ -62,6 +62,42 @@ test('one Markdown editor toggle switches both panes and reflects the keyboard s
   await expect.element(page.getByRole('textbox', source)).not.toBeInTheDocument();
 });
 
+test('a menu open in the page closes when search opens over it and when the page turns to Markdown', async () => {
+  await openBrainWindow({
+    viewport: { width: 1440, height: 900 },
+    documents: ['menus.md'],
+  });
+  await page.getByRole('treeitem', { name: 'menus.md', exact: true }).dblClick();
+  const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+  const source = page.getByRole('textbox', { name: 'Markdown source', exact: true });
+  const menu = () => document.querySelector('[data-suggestion-popup]');
+  const modifier = primaryModifierKey();
+  const openMenu = async (trigger: string) => {
+    await text.click();
+    await userEvent.keyboard(`{Enter}${trigger}`);
+    await expect.poll(menu).not.toBeNull();
+  };
+  await expect.element(text).toBeVisible();
+
+  await openMenu('/');
+  await userEvent.keyboard(`{${modifier}>}k{/${modifier}}`);
+  await expect
+    .element(page.getByRole('dialog', { name: 'Workspace Command Palette' }).getByRole('combobox'))
+    .toHaveFocus();
+  await expect.poll(menu).toBeNull();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+
+  for (const trigger of ['/', '#menu', '@menu', '[[[[menu']) {
+    await openMenu(trigger);
+    await userEvent.keyboard(`{${modifier}>}{Alt>}m{/Alt}{/${modifier}}`);
+    await expect.element(source).toBeVisible();
+    await expect.poll(menu, { message: `${trigger} left open` }).toBeNull();
+    await userEvent.keyboard(`{${modifier}>}{Alt>}m{/Alt}{/${modifier}}`);
+    await expect.element(source).not.toBeInTheDocument();
+  }
+});
+
 test('a disconnected page can leave Markdown but needs a connection to enter it again', async () => {
   await openBrainWindow({
     viewport: { width: 1440, height: 900 },
