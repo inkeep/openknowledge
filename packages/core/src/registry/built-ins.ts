@@ -1,8 +1,5 @@
-import type { Node as PmNode } from '@tiptap/pm/model';
 import type { Code, Nodes as MdastNodes } from 'mdast';
-import { calloutTypeToken } from '../markdown/callout-transformer.ts';
 import { selectFenceChar } from '../markdown/code-fence.ts';
-import { findInlineCodeRegions, isInsideFence } from '../markdown/fence-regions.ts';
 import { setHtmlAttribute } from '../markdown/html-attribute.ts';
 import { authoredImageUrl, readWikiImageLabel } from '../markdown/resolve-image-url.ts';
 import type { CompatMeta, JsxComponentMeta, PropDef, PropDefString } from './types.ts';
@@ -65,20 +62,18 @@ export function serializeWikiEmbed(node: { attrs: { props?: unknown } }): MdastN
   } as unknown as MdastNodes;
 }
 
+const ALERT_CONTIGUOUS_BODY_TYPES: ReadonlySet<string> = new Set([
+  'paragraph',
+  'mdxJsxFlowElement',
+  'rawMdxFallback',
+]);
+
 const QUOTED_BLANK_LINE_RE = /^ {0,3}>[ \t\r]*$/;
 
-function leavesCodeOpen(title: string): boolean {
-  const code = findInlineCodeRegions(title);
-  return [...title.matchAll(/\\.|`/g)].some(
-    ({ 0: found, index }) => found === '`' && !isInsideFence(index, code),
-  );
-}
-
-function textFollowsOpener(callout: PmNode, title: string): boolean {
-  const { sourceRaw } = callout.attrs;
-  const first = callout.firstChild;
-  if (typeof sourceRaw !== 'string' || first?.type.name !== 'paragraph') return false;
-  if (first.childCount === 0 || leavesCodeOpen(title)) return false;
+function bodyFollowsOpener(sourceRaw: unknown, first: MdastNodes | undefined): boolean {
+  if (typeof sourceRaw !== 'string' || !first || !ALERT_CONTIGUOUS_BODY_TYPES.has(first.type)) {
+    return false;
+  }
   const lines = sourceRaw.split('\n', 2);
   return lines.length === 2 && !QUOTED_BLANK_LINE_RE.test(lines[1]);
 }
@@ -166,10 +161,7 @@ export function markdownCompatComponents(canonicalProps: CanonicalProps): Compat
           'quote',
         ]);
         const rawType = props?.type ?? 'note';
-        const type = calloutTypeToken(
-          ACCEPTED_TYPES.has(rawType.toLowerCase()) ? rawType : 'note',
-          node.attrs.sourceRaw,
-        );
+        const type = (ACCEPTED_TYPES.has(rawType.toLowerCase()) ? rawType : 'note').toUpperCase();
         const suffix = props?.collapsible ? (props.defaultOpen === false ? '-' : '+') : '';
         const titleSegment = props?.title ? ` ${props.title}` : '';
         const body = ctx.all(node).filter((child) => {
@@ -180,7 +172,7 @@ export function markdownCompatComponents(canonicalProps: CanonicalProps): Compat
         const marker = {
           type: 'html' as const,
           value: `[!${type}]${suffix}${titleSegment}`,
-          ...(textFollowsOpener(node, titleSegment)
+          ...(bodyFollowsOpener(node.attrs.sourceRaw, body[0])
             ? { data: { sourceContiguousNext: true } }
             : {}),
         };

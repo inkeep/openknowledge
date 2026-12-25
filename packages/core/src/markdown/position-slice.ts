@@ -613,7 +613,7 @@ type RawSourceMdxNode =
   | MdxFlowExpression
   | MdxTextExpression;
 
-type LinePrefixContainer = Blockquote | ListItem | FootnoteDefinition | MdxJsxFlowElement;
+type LinePrefixContainer = Blockquote | ListItem | FootnoteDefinition;
 
 interface PrefixConsumption {
   offset: number;
@@ -648,10 +648,7 @@ function isRawSourceMdxNode(node: Nodes): node is RawSourceMdxNode {
 
 function isLinePrefixContainer(node: Nodes): node is LinePrefixContainer {
   return (
-    node.type === 'blockquote' ||
-    node.type === 'listItem' ||
-    node.type === 'footnoteDefinition' ||
-    (node.type === 'mdxJsxFlowElement' && node.name === 'GFMCallout')
+    node.type === 'blockquote' || node.type === 'listItem' || node.type === 'footnoteDefinition'
   );
 }
 
@@ -780,7 +777,7 @@ function consumeLinePrefix(
 ): number | null {
   const { source } = scan;
   const container = containers[index];
-  if (container.type === 'blockquote' || container.type === 'mdxJsxFlowElement') {
+  if (container.type === 'blockquote') {
     let cursor = offset;
     while (source[cursor] === ' ') cursor++;
     if (source[cursor] !== '>') return null;

@@ -435,7 +435,7 @@ test.each<[string, string, (editor: Editor) => void, string, string]>([
     'First line.\n\nLast `code words` here.',
     (editor) => select(editor, 'code words'),
     'words',
-    'First line.\n\nLast `code `<https://example.com/>`words` here.\n',
+    'First line.\n\nLast `code `https://example.com/`words` here.\n',
   ],
   [
     'selected words of a code block',

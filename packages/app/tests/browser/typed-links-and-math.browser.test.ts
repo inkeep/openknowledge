@@ -1,17 +1,9 @@
-import {
-  renderWikiLink,
-  type WikiLinkAttrs,
-} from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { extractHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
-import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import type { listBrainEntries } from '@/lib/brain-listing';
-import { listingOf } from '@/lib/brain-listing.test-helper';
-import type { listWikiLinkTargetHeadings } from '@/lib/document-versions-client';
-import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import {
   dispatchClipboardEvent,
   markdown,
@@ -22,43 +14,13 @@ import { insertLocal, textPosition } from '../../src/editor/editor-rig.test-help
 import { headingAnchorTargets } from '../../src/editor/extensions/heading-anchors';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
 
-const listPages = vi.hoisted(() => vi.fn<typeof listBrainEntries>());
-vi.mock('@/lib/brain-listing', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-listing')>()),
-  listBrainEntries: listPages,
-}));
-const listHeadings = vi.hoisted(() => vi.fn<typeof listWikiLinkTargetHeadings>());
-vi.mock('@/lib/document-versions-client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/document-versions-client')>()),
-  listWikiLinkTargetHeadings: listHeadings,
-}));
-
-beforeEach(() => {
-  __resetDocumentListInflightForTests();
-  listHeadings.mockResolvedValue([]);
-  listPages.mockResolvedValue(
-    listingOf([
-      {
-        kind: 'document',
-        documentPath: 'Planets',
-        docExt: '.md',
-        title: 'Planets',
-        isSymlink: false,
-        targetPath: null,
-      },
-    ]),
-  );
-});
-
 type Shown =
   | string
   | { readonly text: string; readonly href: string; readonly linkStyle: 'gfm-autolink' | 'inline' }
-  | { readonly formula: string; readonly sourceDelimiter: '$' | '$$' }
-  | { readonly page: string };
+  | { readonly formula: string; readonly sourceDelimiter: '$' | '$$' };
 
 const address = (text: string): Shown => ({ text, href: text, linkStyle: 'gfm-autolink' });
 const link = (text: string, href: string): Shown => ({ text, href, linkStyle: 'inline' });
-const pageLink = (source: string): Shown => ({ page: source });
 const formula = (source: string, sourceDelimiter: '$' | '$$'): Shown => ({
   formula: source,
   sourceDelimiter,
@@ -69,9 +31,6 @@ function shown(editor: Editor): Shown[] {
   editor.state.doc.descendants((node) => {
     if (node.type.name === 'mathInline') {
       pieces.push({ formula: node.attrs.formula, sourceDelimiter: node.attrs.sourceDelimiter });
-    } else if (node.type.name === 'wikiLink') {
-      const { target, alias, anchor } = node.attrs as WikiLinkAttrs;
-      pieces.push({ page: renderWikiLink({ target, alias, anchor }) });
     } else if (node.isText) {
       const text = node.text ?? '';
       const mark = node.marks.find(({ type }) => type.name === 'link');
@@ -138,28 +97,6 @@ describe('typing into a page', () => {
     ],
     ['a Markdown link to nowhere', '[x]()', ['[x]()']],
     ['a Markdown link to a script', '[x](javascript:alert)', ['[x](javascript:alert)']],
-    [
-      'a page link and the rest of the sentence',
-      'See [[Plan]] ok',
-      ['See ', pageLink('[[Plan]]'), ' ok'],
-    ],
-    ['a page link to a heading', '[[Plan#Goals]]', [pageLink('[[Plan#Goals]]')]],
-    ['a page link with its own words', '[[Plan|the plan]]', [pageLink('[[Plan|the plan]]')]],
-    ['two page links in a row', '[[Plan]][[Notes]]', [pageLink('[[Plan]]'), pageLink('[[Notes]]')]],
-    ['a page link in brackets', '[[[Plan]]]', ['[', pageLink('[[Plan]]'), ']']],
-    ['a page link to nowhere', '[[ ]]', ['[[ ]]']],
-    ['a page embed', '![[Plan]]', ['![[Plan]]']],
-    ['a page link with a backslash before it', String.raw`\[[Plan]]`, [String.raw`\[[Plan]]`]],
-    [
-      'a page link behind a backslash of its own',
-      String.raw`\\[[Plan]]`,
-      [String.raw`\\`, pageLink('[[Plan]]')],
-    ],
-    [
-      'double brackets in the address of a link',
-      '[Board](./[[Plan]].md) ok',
-      [link('Board', './[[Plan]].md'), ' ok'],
-    ],
     ['a formula in double dollars', '$$x+y$$', [formula('x+y', '$$')]],
     ['a formula in single dollars', 'sum: $a+b$', ['sum: ', formula('a+b', '$')]],
     ['two prices', 'between $5 and $10', ['between $5 and $10']],
@@ -201,12 +138,7 @@ describe('typing into a page', () => {
 
     await type(' https://example.com ');
 
-    expect(shown(editor)).toEqual([
-      pageLink('[[Some Page]]'),
-      ' ',
-      address('https://example.com'),
-      ' ',
-    ]);
+    expect(shown(editor)).toEqual(['<wikiLink>', ' ', address('https://example.com'), ' ']);
   });
 });
 
@@ -524,46 +456,6 @@ describe('a link finished by an input method', () => {
   });
 });
 
-test('a page link typed to its end wins over the page highlighted in the menu', async () => {
-  const editor = await mountClipboardEditor('');
-  putCaretAtEnd(editor);
-
-  await type('See [[Plan');
-  await expect
-    .poll(() => document.querySelector('[role="option"][aria-selected="true"]')?.textContent)
-    .toContain('Planets');
-  await type(']] ok');
-
-  expect(shown(editor)).toEqual(['See ', pageLink('[[Plan]]'), ' ok']);
-});
-
-test('a page link typed with spaces inside its brackets is saved as typed', async () => {
-  const { editor } = openPage();
-
-  await type('[[ Plan | the plan ]]');
-
-  expect(shown(editor)).toEqual([pageLink('[[Plan|the plan]]')]);
-  expect(saved(editor)).toBe('[[ Plan | the plan ]]\n');
-});
-
-test('a page link typed with an empty heading is saved as the file would be', async () => {
-  const { editor } = openPage();
-
-  await type('[[Plan# |the plan]]');
-
-  expect(shown(editor)).toEqual([pageLink('[[Plan|the plan]]')]);
-  expect(saved(editor)).toBe(markdown.serialize(markdown.parse('[[Plan# |the plan]]')));
-});
-
-test('a page link typed in bold text stays bold', async () => {
-  const { editor } = openPage();
-
-  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
-  await type('see [[Plan]] now');
-
-  expect(saved(editor)).toBe('**see [[Plan]] now**\n');
-});
-
 describe('text that a program hands over in one piece', () => {
   const NEXT = 'Second short line stays.\n';
 
@@ -645,27 +537,9 @@ describe('what stays as it was typed', () => {
     putCaretAtEnd(editor);
     expect(editor.state.selection.$from.parent.type.name).toBe('codeBlock');
 
-    await type(' https://example.com [a](https://b.com) [[Plan]] $$a+b$$ ');
+    await type(' https://example.com [a](https://b.com) $$a+b$$ ');
 
-    expect(shown(editor)).toEqual(['x https://example.com [a](https://b.com) [[Plan]] $$a+b$$ ']);
-  });
-
-  test.each(['[a](https://b.com)', '[[Plan]]'])('%s in inline code', async (typed) => {
-    const { editor } = openPage();
-
-    await userEvent.keyboard('{ControlOrMeta>}e{/ControlOrMeta}');
-    await type(`x ${typed} y`);
-
-    expect(shown(editor)).toEqual([`x ${typed} y`]);
-  });
-
-  test.each(['[a](https://b.com)', '[[Plan]]'])('%s between two typed backticks', async (typed) => {
-    const { editor } = openPage();
-
-    await type(`see \`x ${typed} y\` ok`);
-
-    expect(saved(editor)).toBe(`see \`x ${typed} y\` ok\n`);
-    expect(shown(editor)).toEqual(['see ', `x ${typed} y`, ' ok']);
+    expect(shown(editor)).toEqual(['x https://example.com [a](https://b.com) $$a+b$$ ']);
   });
 
   test.each([
@@ -714,27 +588,6 @@ describe('what stays as it was typed', () => {
     expect(shown(editor)).toEqual(['[Draft](<unfinished [Board]', '(./Board.md)']);
     expect(markdown.serialize(editor.getJSON())).toContain('`[Draft](<unfinished [Board]`');
   });
-
-  test('brackets in a formula in double dollars', async () => {
-    const { editor } = openPage();
-
-    await type('$$a[[1]] + b$$');
-
-    expect(shown(editor)).toEqual([formula('a[[1]] + b', '$$')]);
-  });
-
-  test.each(['[a](https://b.com)', '[[Plan]]'])(
-    '%s in the source of a tag shown as text',
-    async (typed) => {
-      const editor = await mountClipboardEditor('a <Unknown title="x" /> b');
-      editor.view.focus();
-      editor.commands.setTextSelection(textPosition(editor, 'x" />'));
-
-      await type(typed);
-
-      expect(editor.state.doc.textContent).toBe(`a <Unknown title="${typed}x" /> b`);
-    },
-  );
 
   test('an address in inline code', async () => {
     const { editor } = openPage('`https://example.com`');
@@ -997,7 +850,6 @@ test('an address whose link was undone is saved so that it stays plain text', as
 describe.each<[string, Shown[]]>([
   ['https://example.com ', [address('https://example.com'), ' ']],
   ['[docs](https://example.com)', [link('docs', 'https://example.com')]],
-  ['[[Plan|the plan]]', [pageLink('[[Plan|the plan]]')]],
   ['$$x+y$$', [formula('x+y', '$$')]],
 ])('Undo after typing %s', (typed, converted) => {
   test('gives back what was typed, and Redo converts it again', async () => {

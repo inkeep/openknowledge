@@ -20,11 +20,10 @@ type MaybeTyped = {
 };
 type FlowNode = Parameters<Join>[0];
 
-function isWrittenRightBelow(left: FlowNode, right: FlowNode): boolean {
+function isContiguousHeadingWithParagraph(left: FlowNode, right: FlowNode): boolean {
   const lt = left as MaybeTyped;
   const rt = right as MaybeTyped;
-  if (lt.data?.sourceContiguousNext !== true) return false;
-  return isCalloutMarker(lt) || (lt.type === 'heading' && rt.type === 'paragraph');
+  return lt.type === 'heading' && lt.data?.sourceContiguousNext === true && rt.type === 'paragraph';
 }
 
 const HTML_BLOCK_NAMES: ReadonlySet<string> = new Set(['HtmlDetailsAccordion', 'HtmlAlignBlock']);
@@ -111,7 +110,7 @@ export const blankLineBeforeRunOnBlockJoin: Join = (left, right) =>
 
 export const positionAwareBlankLineJoin: Join = (left, right, parent, state) => {
   if (isBlankLineParagraph(left)) return 0;
-  if (isWrittenRightBelow(left, right)) return 0;
+  if (isContiguousHeadingWithParagraph(left, right)) return 0;
   const lp = (left as MaybePositioned).position;
   const rp = (right as MaybePositioned).position;
   const gap = lp && rp ? rp.start.line - lp.end.line - 1 : 0;

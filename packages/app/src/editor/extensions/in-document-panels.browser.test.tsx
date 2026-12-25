@@ -1,14 +1,13 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { ParkingActivity } from '@/lib/activity-park';
 import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { DocumentEditsContext } from '../document-access';
 import { EditorDocumentActivityProvider } from '../document-activity-context';
 import { EditorContent } from '../EditorContent';
-import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
 import { openProperties, openPropertyPage, propertiesPanel } from './property-page.test-helper';
 import { sharedExtensions } from './shared';
 
@@ -348,51 +347,6 @@ test('properties opened from the keyboard hand the focus on to where the person 
   await userEvent.keyboard('Y');
 
   expect(saved()).toBe('See <File src="/old.pdf" />X and <File src="/new.pdf" /> here.\n');
-});
-
-const PLAIN_CALLOUT = {
-  type: 'jsxInline',
-  attrs: { componentName: 'Callout', sourceRaw: '<Callout />', props: {} },
-};
-
-test.each([
-  ['at the end of its line', ['Before ', PLAIN_CALLOUT], '{Home}{End}', 'Before <Callout />QZ'],
-  ['at the start of its line', [PLAIN_CALLOUT, ' after'], '{End}{Home}', 'QZ<Callout /> after'],
-  ['alone on its line, behind it', [PLAIN_CALLOUT], '{Home}{End}', '<Callout />QZ'],
-  ['alone on its line, in front of it', [PLAIN_CALLOUT], '{End}{Home}', 'QZ<Callout />'],
-  [
-    'between two components',
-    [PLAIN_CALLOUT, PLAIN_CALLOUT],
-    '{Home}{ArrowRight}',
-    '<Callout />QZ<Callout />',
-  ],
-])('text typed next to a component %s is saved there', async (_where, line, keys, saved) => {
-  const stylesheet = document.head.appendChild(document.createElement('style'));
-  stylesheet.textContent = await commands.buildAppStylesheet();
-  onTestFinished(() => stylesheet.remove());
-  editor = new Editor({
-    extensions: sharedExtensions,
-    content: {
-      type: 'doc',
-      content: [
-        { type: 'paragraph', content: [{ type: 'text', text: 'Above' }] },
-        {
-          type: 'paragraph',
-          content: line.map((piece) =>
-            typeof piece === 'string' ? { type: 'text', text: piece } : piece,
-          ),
-        },
-      ],
-    },
-  });
-  renderWithI18n(<Documents shown="notes" />);
-  await inlineGear();
-  editor.view.focus();
-  editor.commands.setTextSelection(editor.state.doc.content.size - 1);
-
-  await userEvent.keyboard(`${keys}QZ`);
-
-  expect(getSharedMarkdownManager().serialize(editor.getJSON())).toBe(`Above\n\n${saved}\n`);
 });
 
 test('in a paragraph, a tag that is no component stays its source text, and a Mirror written with the older anchor shows it as its Name and saves it so', async () => {

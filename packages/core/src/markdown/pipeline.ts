@@ -9,6 +9,7 @@ import type { Root as MdastRoot, RootContent } from 'mdast';
 import type { Unsafe } from 'mdast-util-to-markdown';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
+import remarkGithubAlerts from 'remark-github-alerts';
 import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
@@ -20,7 +21,7 @@ import type { RespelledMarkup } from '../bridge/parse-equivalence.ts';
 import './mdast-augmentation.ts';
 import { restoreFromMdx } from './autolink-void-html-guard.ts';
 import { restoreBackslashEscapesPlugin } from './backslash-escape-guard.ts';
-import { calloutTransformerPlugin } from './callout-transformer.ts';
+import { calloutTransformerPlugin, REMARK_GITHUB_ALERTS_OPTIONS } from './callout-transformer.ts';
 import { commentPromoterPlugin } from './comment-promoter.ts';
 import {
   dedentBlockJsxClose,
@@ -107,6 +108,11 @@ export const ACTIVE_MDAST_PLUGINS = [
   { name: 'remark-math', plugin: remarkMath, options: { singleDollarTextMath: false } },
   { name: 'remark-wiki-link', plugin: remarkWikiLink },
   { name: 'remark-user-mention', plugin: remarkUserMention },
+  {
+    name: 'remark-github-alerts',
+    plugin: remarkGithubAlerts,
+    options: REMARK_GITHUB_ALERTS_OPTIONS,
+  },
   { name: 'callout-transformer', plugin: calloutTransformerPlugin },
   { name: 'restore-from-mdx', plugin: restoreFromMdx },
   { name: 'void-br-promoter', plugin: voidBrPromoterPlugin },

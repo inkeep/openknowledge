@@ -15705,6 +15705,11 @@ Homepage: https://github.com/remarkjs/remark-gfm
 
 Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
+### `remark-github-alerts@0.1.1`
+Homepage: https://github.com/hyoban/remark-github-alerts#readme
+
+Copyright (c) 2023 Stephen Zhou <https://github.com/hyoban>
+
 ### `remark-math@6.0.0`
 Homepage: https://github.com/remarkjs/remark-math/tree/main/packages/remark-math
 

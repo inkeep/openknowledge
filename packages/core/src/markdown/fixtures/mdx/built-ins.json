@@ -132,7 +132,7 @@
   {
     "componentName": "Callout-gfm-note",
     "blockForm": "> [!NOTE]\n> Body text\n",
-    "notes": "US-010 / FR-7: GFM alerts syntax — blockquote parses through callout-transformer → mdxJsxFlowElement(Callout, {type:'note'}); γ pristine preserves bytes"
+    "notes": "US-010 / FR-7: GFM alerts syntax — blockquote parses through remark-github-alerts + callout-transformer → mdxJsxFlowElement(Callout, {type:'note'}); γ pristine preserves bytes"
   },
   {
     "componentName": "Callout-gfm-tip",

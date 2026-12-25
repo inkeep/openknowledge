@@ -67,12 +67,12 @@ const fromTheEndOfTheLineBefore: Place = (editor) => {
 };
 
 describe.each([
-  ['plain words', 'one', 'one'],
-  ['a tag', '#one', '#one'],
-  ['a web address', 'https://example.com/one', '<https://example.com/one>'],
+  ['plain words', 'one'],
+  ['a tag', '#one'],
+  ['a web address', 'https://example.com/one'],
 ])(
   'a line with %s, selected with its line end as Shift and the down key select it',
-  (_what, words, inFrontOfLetters) => {
+  (_what, words) => {
     test.each<[string, string, Place, string]>([
       [
         'the end of a sentence',
@@ -92,7 +92,7 @@ describe.each([
         'the middle of a sentence',
         'left right',
         caretAt(startOf('right')),
-        `left Alpha ${inFrontOfLetters}.right\n`,
+        `left Alpha ${words}.right\n`,
       ],
     ])('leaves no empty line when pasted at %s', async (_where, target, place, expected) => {
       expect((await pasted(linesWith(words), lineWithItsEnd, target, place)).saved).toBe(expected);
@@ -100,12 +100,7 @@ describe.each([
 
     test.each<[string, string, Place, string]>([
       ['an empty page', '', () => {}, `Beta ${words}.\n`],
-      [
-        'the start of a heading',
-        '## Head',
-        caretAt(startOf('Head')),
-        `## Beta ${inFrontOfLetters}.Head\n`,
-      ],
+      ['the start of a heading', '## Head', caretAt(startOf('Head')), `## Beta ${words}.Head\n`],
     ])(
       'leaves nothing empty above %s, selected from the end of the line before',
       async (...row) => {

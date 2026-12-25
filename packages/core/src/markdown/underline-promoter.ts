@@ -3,7 +3,7 @@ import type { MdxJsxTextElement } from 'mdast-util-mdx';
 import type { UnderlineMdast } from './mdast-augmentation.ts';
 import { visitMdast } from './mdast-visit.ts';
 
-export const UNDERLINE_TAGS: ReadonlySet<string> = new Set<string>(['u', 'ins']);
+const UNDERLINE_TAGS = new Set<string>(['u', 'ins']);
 
 export function underlinePromoterPlugin() {
   return (tree: Root) => {

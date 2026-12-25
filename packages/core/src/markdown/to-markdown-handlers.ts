@@ -24,7 +24,6 @@ import {
   validateEscapeProvenance,
 } from './mdast-augmentation.ts';
 import { visitMdastNodes } from './mdast-visit.ts';
-import { protectParserSource } from './parser-reservations.ts';
 import { writeQuote } from './quote-markers.ts';
 import { TO_MARKDOWN_EXT } from './remark-mdx-agnostic.ts';
 import { memoizedRootHandler } from './serialize-block-memo.ts';
@@ -218,14 +217,42 @@ export const toMarkdownHandlers = {
     return escapeTypedTags(state, safeText(state, node.value ?? '', info));
   },
 
-  emphasis(node, parent, state, info) {
-    const marks = node.data?.sourceDelimiter ?? '*';
-    return serializeFormat('emphasis', marks, node, parent, state, info);
+  emphasis(node, _parent, state, info) {
+    const delim = node.data?.sourceDelimiter ?? '*';
+    const tracker = state.createTracker(info);
+    const exit = state.enter('emphasis');
+    let value = tracker.move(delim);
+    value += encodeAttentionBoundaries(
+      state.containerPhrasing(node, {
+        before: value,
+        after: delim,
+        ...tracker.current(),
+      }),
+      info,
+      delim,
+    );
+    value += tracker.move(delim);
+    exit();
+    return value;
   },
 
-  strong(node, parent, state, info) {
-    const marks = node.data?.sourceDelimiter ?? '**';
-    return serializeFormat('strong', marks, node, parent, state, info);
+  strong(node, _parent, state, info) {
+    const delim = node.data?.sourceDelimiter ?? '**';
+    const tracker = state.createTracker(info);
+    const exit = state.enter('strong');
+    let value = tracker.move(delim);
+    value += encodeAttentionBoundaries(
+      state.containerPhrasing(node, {
+        before: value,
+        after: delim,
+        ...tracker.current(),
+      }),
+      info,
+      delim,
+    );
+    value += tracker.move(delim);
+    exit();
+    return value;
   },
 
   link(node, parent, state, info) {
@@ -237,12 +264,11 @@ export const toMarkdownHandlers = {
       if (onlyChild?.type === 'text' && typeof onlyChild.value === 'string') {
         const literal = onlyChild.value;
         const form = gfmLiteralForm(literal, node.url);
-        const before = codeBefore(node, parent, info);
-        const behind = textBehind(literal, node, parent, state, info);
         if (form !== undefined) {
-          if (bareGfmLiteralReadsBack(form, before, behind)) return literal;
+          const neighbors = literalNeighborCodes(literal, node, parent, state, info);
+          if (bareGfmLiteralReadsBack(form, neighbors)) return literal;
           if (form === 'protocol' && readsBackAsAngleAutolink(literal)) return `<${literal}>`;
-        } else if (readsBackAsAddress(literal, node.url, info.before, behind)) return literal;
+        } else if (readsBackAsAddress(literal, node.url, info)) return literal;
       }
     }
     const tracker = state.createTracker(info);
@@ -733,8 +759,22 @@ export const toMarkdownHandlers = {
     return upstreamMdxJsxFlowHandler(delegated, parent, state, info);
   },
 
-  mark(node, parent, state, info) {
-    return serializeFormat('mark', '==', node as Parents, parent, state, info);
+  mark(node, _parent, state, info) {
+    const tracker = state.createTracker(info);
+    const exit = state.enter('mark');
+    let value = tracker.move('==');
+    value += encodeAttentionBoundaries(
+      state.containerPhrasing(node as Parents, {
+        before: value,
+        after: '==',
+        ...tracker.current(),
+      }),
+      info,
+      '==',
+    );
+    value += tracker.move('==');
+    exit();
+    return value;
   },
 
   underline(node, _parent, state, info) {
@@ -753,7 +793,7 @@ export const toMarkdownHandlers = {
     return value;
   },
 
-  comment(node, parent, state, info) {
+  comment(node, _parent, state, info) {
     const isHtml = node.data?.sourceForm === 'html';
     const isReadAcrossLines =
       isHtml && node.children.every(({ type }) => type === 'text' || type === 'tag');
@@ -765,7 +805,7 @@ export const toMarkdownHandlers = {
     let value = tracker.move(open);
     value += state.containerPhrasing(node as Parents, {
       before: value,
-      after: closeContent(close, node, parent, state, info),
+      after: close,
       ...tracker.current(),
     });
     value += tracker.move(close);
@@ -937,20 +977,10 @@ function gfmLiteralForm(text: string, href: string): GfmLiteralForm | undefined 
 
 const addressReader = unified().use(remarkParse).use(remarkGfm);
 
-function readsBackAsAddress(
-  literal: string,
-  href: string,
-  before: string,
-  behind: string,
-): boolean {
-  const page = addressReader.parse(protectParserSource(before + literal + behind));
-  const wordsEnd = before.length + literal.length;
+function readsBackAsAddress(literal: string, href: string, { before, after }: Info): boolean {
   let readsBack = false;
-  visitMdastNodes(page, 'link', ({ url, position }) => {
-    const start = position?.start.offset ?? -1;
-    const end = position?.end.offset ?? Number.POSITIVE_INFINITY;
-    if (start < before.length || end > wordsEnd) return;
-    readsBack ||= url === href || gfmLiteralForm(literal, url) !== undefined;
+  visitMdastNodes(addressReader.parse(protectFromMdx(before + literal + after)), 'link', (link) => {
+    readsBack ||= link.url === href || gfmLiteralForm(literal, link.url) !== undefined;
   });
   return readsBack;
 }
@@ -984,98 +1014,52 @@ function emailLiteralOpensAfter(code: number): boolean {
   return code !== 0x2f && !isEmailAtextCode(code);
 }
 
-const TRAILING_MARKS = `[!"'),.:;?*_~\\]]*`;
-
-const ONLY_TRAILING_MARKS_RE = new RegExp(`^${TRAILING_MARKS}$`);
-
-const ADDRESS_END_RE = new RegExp(`^${TRAILING_MARKS}(?:$|[\\s<]|(?<=\\])[([])`);
-
-interface ContentEnd {
-  readonly writeLast: (last: string) => string;
-  readonly textBehind: () => string;
+interface NeighborCodes {
+  readonly before: number;
+  readonly after: number;
+  readonly afterNext: number;
 }
 
-const contentEnds = new WeakMap<Nodes, ContentEnd>();
-
-function closeContent(
-  marks: string,
-  node: Nodes,
+function literalNeighborCodes(
+  literal: string,
+  node: Link,
   parent: Parents | undefined,
   state: State,
   info: Info,
-  writeLast = (last: string) => last,
-): string {
-  contentEnds.set(node, {
-    writeLast,
-    textBehind: () => marks + textBehind(marks, node, parent, state, info),
-  });
-  return marks;
-}
-
-function serializeFormat(
-  construct: 'emphasis' | 'strong' | 'strikethrough' | 'mark',
-  marks: string,
-  node: Parents,
-  parent: Parents | undefined,
-  state: State,
-  info: Info,
-): string {
-  const tracker = state.createTracker(info);
-  const exit = state.enter(construct);
-  const before = tracker.move(marks);
-  const after = closeContent(marks, node, parent, state, info, (last) =>
-    encodeSpaceAtEnd(last, info, marks),
-  );
-  const content = state.containerPhrasing(node, { before, after, ...tracker.current() });
-  exit();
-  return before + encodeAttentionBoundaries(content, info, marks) + after;
-}
-
-function textBehind(
-  written: string,
-  node: Nodes,
-  parent: Parents | undefined,
-  state: State,
-  info: Info,
-): string {
-  if (parent === undefined || info.after === '') return info.after;
-  const siblings: readonly Nodes[] = parent.children;
-  const end = contentEnds.get(parent);
-  const behind: string[] = [];
-  for (let next = siblings.indexOf(node) + 1; next < siblings.length; next++) {
-    const before = behind.at(-1) || written;
-    const text = state.handle(siblings[next], parent, state, { ...info, before, after: '' });
-    behind.push(end && next === siblings.length - 1 ? end.writeLast(text) : text);
-    if (!ONLY_TRAILING_MARKS_RE.test(text)) return behind.join('');
-  }
-  return behind.join('') + (end?.textBehind() ?? '');
-}
-
-function codeBefore(node: Link, parent: Parents | undefined, info: Info): number {
+): NeighborCodes {
   const siblings: readonly Nodes[] = parent?.children ?? [];
-  const previous = siblings[siblings.indexOf(node) - 1];
-  const before = previous?.type === 'text' ? previous.value : info.before;
-  return before.charCodeAt(before.length - 1);
+  const index = siblings.indexOf(node);
+  const previous = index > 0 ? siblings[index - 1] : undefined;
+  const next = index >= 0 ? siblings[index + 1] : undefined;
+  const beforeText = previous?.type === 'text' ? previous.value : info.before;
+  const afterText =
+    next === undefined
+      ? info.after
+      : state.handle(next, parent, state, {
+          ...state.createTracker(info).current(),
+          before: literal,
+          after: '',
+        });
+  return {
+    before: beforeText.charCodeAt(beforeText.length - 1),
+    after: afterText.charCodeAt(0),
+    afterNext: afterText.charCodeAt(1),
+  };
 }
 
 function emailDomainContinuesAt(after: number, afterNext: number): boolean {
   return isEmailDomainCode(after) || (after === 0x2e && isAsciiAlphanumeric(afterNext));
 }
 
-const EQUALS_SIGN = 0x3d;
-
-function bareGfmLiteralReadsBack(form: GfmLiteralForm, before: number, behind: string): boolean {
+function bareGfmLiteralReadsBack(
+  form: GfmLiteralForm,
+  { before, after, afterNext }: NeighborCodes,
+): boolean {
   if (form === 'email') {
-    return (
-      emailLiteralOpensAfter(before) &&
-      !emailDomainContinuesAt(behind.charCodeAt(0), behind.charCodeAt(1))
-    );
+    return emailLiteralOpensAfter(before) && !emailDomainContinuesAt(after, afterNext);
   }
-  const opens =
-    form === 'protocol'
-      ? !isAsciiAlpha(before)
-      : classifyFlank(before) !== 'other' && before !== EQUALS_SIGN;
-  return opens && ADDRESS_END_RE.test(protectParserSource(behind));
+  const opens = form === 'protocol' ? !isAsciiAlpha(before) : classifyFlank(before) !== 'other';
+  return opens && classifyFlank(after) !== 'other';
 }
 
 function readsBackAsAngleAutolink(url: string): boolean {
@@ -1458,26 +1442,20 @@ function escapeActiveDelimiterRuns(value: string, info: Info): string {
   return result;
 }
 
-function attentionMarker(marks: string): '*' | '_' {
-  return marks.startsWith('_') ? '_' : '*';
-}
-
-function encodeAttentionBoundaries(between: string, info: Info, marks: string): string {
+function encodeAttentionBoundaries(between: string, info: Info, delim: string): string {
+  const marker: '*' | '_' = delim.startsWith('_') ? '_' : '*';
   const before = info.before ?? '';
-  const outside = before.charCodeAt(before.length - 1);
-  const head = between.charCodeAt(0);
-  const content = shouldEncodeAttentionBoundary(outside, head, attentionMarker(marks))
-    ? encodeCharacterReference(head) + between.slice(1)
-    : between;
-  return encodeSpaceAtEnd(content, info, marks);
-}
-
-function encodeSpaceAtEnd(content: string, info: Info, marks: string): string {
-  const outside = (info.after ?? '').charCodeAt(0);
-  const tail = content.charCodeAt(content.length - 1);
-  return shouldEncodeAttentionBoundary(outside, tail, attentionMarker(marks))
-    ? content.slice(0, -1) + encodeCharacterReference(tail)
-    : content;
+  const after = info.after ?? '';
+  let result = between;
+  const head = result.charCodeAt(0);
+  if (shouldEncodeAttentionBoundary(before.charCodeAt(before.length - 1), head, marker)) {
+    result = encodeCharacterReference(head) + result.slice(1);
+  }
+  const tail = result.charCodeAt(result.length - 1);
+  if (shouldEncodeAttentionBoundary(after.charCodeAt(0), tail, marker)) {
+    result = result.slice(0, -1) + encodeCharacterReference(tail);
+  }
+  return result;
 }
 
 function shouldEncodeAttentionBoundary(
@@ -1558,12 +1536,26 @@ function serializeInlineMath(
 
 function serializeDelete(
   node: Extract<Nodes, { type: 'delete' }>,
-  parent: Parents | undefined,
+  _parent: Parents | undefined,
   state: State,
   info: Info,
 ): string {
-  const marks = node.data?.sourceDelimiter === '~' ? '~' : '~~';
-  return serializeFormat('strikethrough', marks, node, parent, state, info);
+  const delim = node.data?.sourceDelimiter === '~' ? '~' : '~~';
+  const tracker = state.createTracker(info);
+  const exit = state.enter('strikethrough');
+  let value = tracker.move(delim);
+  value += encodeAttentionBoundaries(
+    state.containerPhrasing(node, {
+      ...tracker.current(),
+      before: value,
+      after: '~',
+    }),
+    info,
+    delim,
+  );
+  value += tracker.move(delim);
+  exit();
+  return value;
 }
 
 function singleDollarMathReparses(value: string, info: Info): boolean {
