@@ -214,6 +214,7 @@ it.each([
   ],
   ['src/main/uninstall-window.ts', ['app main', 'uninstall result window']],
   ['src/main/desktop-uninstall-handoff.ts', ['app main']],
+  ['cli/src/require-node.ts', ['@inkeep/openknowledge CLI executable']],
   ['cli/src/bin.ts', ['@inkeep/openknowledge CLI executable']],
   ['cli/src/cli.ts', ['@inkeep/openknowledge CLI executable']],
   ...(process.platform === 'darwin'

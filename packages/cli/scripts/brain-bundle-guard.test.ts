@@ -167,6 +167,27 @@ test.each([
   },
 );
 
+test('a package that the start behind the cli entry loads fails its real build', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
+  roots.push(root);
+  const start = join(root, 'packages/cli/src/bin.ts');
+  mkdirSync(dirname(start), { recursive: true });
+  writeFileSync(
+    start,
+    `import { parse } from ${JSON.stringify(resolve('node_modules/smol-toml/dist/index.js'))}; console.log(parse(process.argv[2]));`,
+  );
+  writeFileSync(join(root, 'entry.ts'), `await import(${JSON.stringify(start)});`);
+  await expect(
+    build({
+      ...configs[0],
+      config: false,
+      entry: { cli: join(root, 'entry.ts') },
+      outDir: join(root, 'out'),
+      logLevel: 'silent',
+    }),
+  ).rejects.toThrow(/Forbidden packages in the cli entry[\s\S]*\/node_modules\/smol-toml\//);
+});
+
 test('a native addon the cli entry loads before the program is known fails its real build', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
   roots.push(root);

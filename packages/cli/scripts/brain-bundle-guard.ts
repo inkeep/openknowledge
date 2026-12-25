@@ -48,13 +48,18 @@ function chunksWith(bundle: Rolldown.OutputBundle, module: RegExp): string[] {
   );
 }
 
+const CLI_START = /packages\/cli\/src\/bin\.ts$/;
+
 export function lightEntryGuard(names: readonly string[]): TsdownPlugin {
   return {
     name: 'light-entry',
     generateBundle(_options, bundle) {
       for (const output of Object.values(bundle)) {
         if (output.type !== 'chunk' || !output.isEntry || !names.includes(output.name)) continue;
-        const { modules, externals } = loadedWith(bundle, [output.fileName]);
+        const { modules, externals } = loadedWith(bundle, [
+          output.fileName,
+          ...chunksWith(bundle, CLI_START),
+        ]);
         const packages = [
           ...[...modules].filter((id) => id.includes('/node_modules/')),
           ...[...externals].filter((id) => !id.startsWith('node:')),

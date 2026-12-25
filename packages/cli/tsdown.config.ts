@@ -157,7 +157,7 @@ export default defineConfig([
     // spawn `./parse-worker.mjs` next to dist/cli.mjs at runtime (the
     // published install has no node_modules to resolve through).
     entry: {
-      cli: 'src/bin.ts',
+      cli: 'src/require-node.ts',
       'parse-worker': 'src/parse-worker.ts',
       'imported-folder-check-worker': 'src/imported-folder-check-worker.ts',
     },

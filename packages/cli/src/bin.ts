@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { enableCompileCache } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { exportReleaseVersion } from '@inkeep/openknowledge-core/release-version';

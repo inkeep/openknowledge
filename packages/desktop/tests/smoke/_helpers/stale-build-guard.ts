@@ -70,6 +70,7 @@ const CHECKS: BuildArtifactCheck[] = [
     name: '@inkeep/openknowledge CLI executable',
     out: resolve(DESKTOP_PKG, '..', 'cli', 'dist', 'cli.mjs'),
     srcs: [
+      resolve(DESKTOP_PKG, '..', 'cli', 'src', 'require-node.ts'),
       resolve(DESKTOP_PKG, '..', 'cli', 'src', 'bin.ts'),
       resolve(DESKTOP_PKG, '..', 'cli', 'src', 'cli.ts'),
     ],
