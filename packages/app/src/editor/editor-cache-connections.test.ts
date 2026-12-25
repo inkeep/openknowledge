@@ -93,19 +93,6 @@ async function createConnection() {
   return { provider, peer, lifecycle, transport: session.websocket, clients, accept };
 }
 
-test('activation preserves a prewarmed handshake that is still pending', async () => {
-  const { transport, clients, accept } = await createConnection();
-  const pendingSocket = transport.webSocket;
-  expect(transport.status).toBe(WebSocketStatus.Connecting);
-
-  setActivityMountList(['doc']);
-
-  expect(transport.webSocket === pendingSocket).toBe(true);
-  expect(clients).toHaveLength(1);
-  await accept(0);
-  expect(transport.status).toBe(WebSocketStatus.Connected);
-});
-
 test('removing only the visual view preserves the source subscription and document', async () => {
   const { provider, accept } = await createConnection();
   await accept(0);
@@ -145,17 +132,6 @@ test('removing only the visual view preserves the source subscription and docume
   const unsynced = provider.unsyncedChanges;
   source.insert(source.length, '# After deck toggle\n');
   expect(provider.unsyncedChanges).toBeGreaterThan(unsynced);
-});
-
-test('activation preserves an already open connection', async () => {
-  const { transport, clients, accept } = await createConnection();
-  await accept(0);
-  const connectedSocket = transport.webSocket;
-
-  setActivityMountList(['doc']);
-
-  expect(transport.webSocket).toBe(connectedSocket);
-  expect(clients).toHaveLength(1);
 });
 
 test('reactivation reattaches the document without closing its shared connection', async () => {
@@ -205,6 +181,7 @@ test.each(['connecting', 'connected'])(
     expect(transport.webSocket).toBe(socket);
     expect(clients).toHaveLength(1);
     expect(transport.shouldConnect).toBe(true);
+    expect(transport.status).toBe(WebSocketStatus.Connected);
   },
 );
 

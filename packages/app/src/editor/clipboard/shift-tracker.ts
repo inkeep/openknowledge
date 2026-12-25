@@ -1,53 +1,28 @@
-let shiftHeldLatch = false;
-let listenersAttached = false;
-let attachedWindow: Window | null = null;
+// precedent #project-scope-as-one-unit app-wide: the state of a key on the keyboard, which belongs to no project.
+let shiftHeld = false;
+// precedent #project-scope-as-one-unit app-wide: the window's one set of key listeners.
+let watching = false;
 
-function onKeyDown(e: KeyboardEvent): void {
-  shiftHeldLatch = e.shiftKey;
+function onKeyDown(event: KeyboardEvent): void {
+  shiftHeld = event.shiftKey;
 }
 
-function onKeyUp(e: KeyboardEvent): void {
-  if (e.key === 'Shift' || !e.shiftKey) {
-    shiftHeldLatch = false;
-  }
+function onKeyUp(event: KeyboardEvent): void {
+  if (event.key === 'Shift' || !event.shiftKey) shiftHeld = false;
 }
 
 function onBlur(): void {
-  shiftHeldLatch = false;
-}
-
-function ensureAttached(): void {
-  if (listenersAttached) return;
-  if (typeof window === 'undefined') return;
-  window.addEventListener('keydown', onKeyDown, true);
-  window.addEventListener('keyup', onKeyUp, true);
-  window.addEventListener('blur', onBlur, true);
-  attachedWindow = window;
-  listenersAttached = true;
-}
-
-export function __resetShiftTrackerForTests(): void {
-  if (attachedWindow) {
-    attachedWindow.removeEventListener('keydown', onKeyDown, true);
-    attachedWindow.removeEventListener('keyup', onKeyUp, true);
-    attachedWindow.removeEventListener('blur', onBlur, true);
-    attachedWindow = null;
-  }
-  listenersAttached = false;
-  shiftHeldLatch = false;
+  shiftHeld = false;
 }
 
 export function installShiftTracker(): void {
-  ensureAttached();
+  if (watching || typeof window === 'undefined') return;
+  watching = true;
+  window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('keyup', onKeyUp, true);
+  window.addEventListener('blur', onBlur, true);
 }
 
 export function isShiftHeld(): boolean {
-  ensureAttached();
-  return shiftHeldLatch;
-}
-
-export function pasteShiftHeld(event: ClipboardEvent): boolean {
-  if (isShiftHeld()) return true;
-  const injected = (event as unknown as { shiftKey?: boolean }).shiftKey;
-  return injected === true;
+  return shiftHeld;
 }

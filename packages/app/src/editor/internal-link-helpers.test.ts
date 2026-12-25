@@ -2,10 +2,10 @@ import { classifyMarkdownHref } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { windowAt } from '@/test-utils/window-address.test-helper';
 import { deriveKnownFolderPaths } from '../components/navigation-targets';
-import { anchorFromHash } from '../lib/doc-hash';
+import { REPEAT_ANCHOR_NAV_EVENT } from './anchor-navigation-event';
 import { documentIndexOf } from './document-index';
 import {
   activateAssetLink,
@@ -14,7 +14,7 @@ import {
   currentLinkSourcePath,
   handleChipLinkClick,
   navigateToMarkdownTarget,
-  openAssetLinkInNewTab,
+  navigateToSection,
   openLinkInNewTab,
   toInternalHashHref,
   toMarkdownTargetHashHref,
@@ -26,9 +26,12 @@ import {
   setPageListCache,
 } from './page-list-cache';
 
-const originalWindow = globalThis.window;
+afterEach(() => {
+  vi.unstubAllGlobals();
+  __resetPageListCacheForTests();
+});
 
-function listDocuments(documentPaths: readonly string[]): void {
+function listDocuments(...documentPaths: readonly string[]): void {
   const paths = new Set(documentPaths.map(storedDocumentPath));
   const pages = createTargetNamespace('document', paths);
   setPageListCache({
@@ -40,701 +43,340 @@ function listDocuments(documentPaths: readonly string[]): void {
   });
 }
 
-describe('handleChipLinkClick', () => {
-  function makeEvent(
-    overrides: Partial<{ metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }> = {},
-  ) {
-    return {
-      metaKey: false,
-      ctrlKey: false,
-      shiftKey: false,
-      detail: 1,
-      preventDefault: vi.fn(() => {}),
-      ...overrides,
-    };
+function showWindow(address: string, okDesktop?: object) {
+  const tab = vi.fn<(...of: string[]) => null>(() => null);
+  const shown = Object.assign(windowAt(`http://localhost${address}`), { open: tab, okDesktop });
+  vi.stubGlobal('window', shown);
+  return { shown, tabs: () => tab.mock.calls };
+}
+
+const inNewTab = (address: string) => [[address, '_blank', 'noopener,noreferrer']];
+
+test.each([
+  { click: 'a click', keys: {}, asks: [false, false, false], followed: true, closes: true },
+  {
+    click: 'a Shift-click',
+    keys: { shiftKey: true },
+    asks: [false, false, true],
+    followed: true,
+    closes: true,
+  },
+  {
+    click: 'a Cmd-click',
+    keys: { metaKey: true },
+    asks: [true, false, true],
+    followed: true,
+    closes: false,
+  },
+  {
+    click: 'a Ctrl-click',
+    keys: { ctrlKey: true },
+    asks: [true, false, true],
+    followed: true,
+    closes: false,
+  },
+  {
+    click: 'a click on an address we do not follow',
+    keys: {},
+    asks: [false, false, false],
+    followed: false,
+    closes: false,
+  },
+])(
+  '$click in a link panel asks for tab, repeat and window as $asks, and closes the panel: $closes',
+  ({ keys, asks, followed, closes }) => {
+    const follow = vi.fn(() => followed);
+    const preventDefault = vi.fn();
+    const close = vi.fn();
+
+    handleChipLinkClick(
+      {
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        detail: 1,
+        preventDefault,
+        ...keys,
+      },
+      follow,
+      close,
+    );
+
+    expect(follow.mock.calls).toEqual([asks]);
+    expect(preventDefault).toHaveBeenCalledTimes(followed ? 1 : 0);
+    expect(close).toHaveBeenCalledTimes(closes ? 1 : 0);
+  },
+);
+
+describe('a link to a file', () => {
+  const LOCAL = '/';
+  const CLOUD = '/projects/12345678-1234-4234-8234-123456789012';
+
+  function follow(from: string, url: string, path: string, newTab: boolean) {
+    const { shown, tabs } = showWindow(from);
+    const title = path.split('/').at(-1) ?? path;
+    const ext = title.includes('.') ? (title.split('.').at(-1) ?? '') : '';
+    activateAssetLink({ url, brainRelPath: path, ext, title, newTab });
+    return { route: shown.location.hash, tabs: tabs() };
   }
 
-  it('bare click: navigates same-tab, suppresses native nav, closes the panel', () => {
-    const event = makeEvent();
-    const onNavigate = vi.fn((_newTab: boolean, _repeat: boolean) => true);
-    const onClose = vi.fn(() => {});
-
-    handleChipLinkClick(event, onNavigate, onClose);
-
-    expect(onNavigate).toHaveBeenCalledWith(false, false, false);
-    expect(event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('Shift click: navigates same-tab and asks for a new window for an outside address', () => {
-    const onNavigate = vi.fn((_newTab: boolean, _repeat: boolean, _newWindow: boolean) => true);
-
-    handleChipLinkClick(makeEvent({ shiftKey: true }), onNavigate, () => {});
-
-    expect(onNavigate).toHaveBeenCalledWith(false, false, true);
-  });
-
-  it('Cmd/Ctrl click: navigates new-tab, suppresses native nav, leaves panel open', () => {
-    for (const mod of [{ metaKey: true }, { ctrlKey: true }] as const) {
-      const event = makeEvent(mod);
-      const onNavigate = vi.fn((_newTab: boolean, _repeat: boolean) => true);
-      const onClose = vi.fn(() => {});
-
-      handleChipLinkClick(event, onNavigate, onClose);
-
-      expect(onNavigate).toHaveBeenCalledWith(true, false, true);
-      expect(event.preventDefault).toHaveBeenCalledTimes(1);
-      expect(onClose).not.toHaveBeenCalled();
-    }
-  });
-
-  it('handler declines (non-navigable / unsafe scheme): native <a href> proceeds, panel stays open', () => {
-    const event = makeEvent();
-    const onNavigate = vi.fn((_newTab: boolean, _repeat: boolean) => false);
-    const onClose = vi.fn(() => {});
-
-    handleChipLinkClick(event, onNavigate, onClose);
-
-    expect(onNavigate).toHaveBeenCalledWith(false, false, false);
-    expect(event.preventDefault).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
-  });
-});
-
-describe('activateAssetLink', () => {
-  const params = {
-    url: './report.html',
-    brainRelPath: 'docs/report.html',
-    ext: 'html',
-    title: 'report.html',
-  };
-
-  it('bare click navigates to the asset preview and does NOT OS-delegate', () => {
-    const navigate = vi.fn((_assetPath: string) => {});
-    const dispatch = vi.fn(async () => {});
-
-    activateAssetLink({ ...params, newTab: false }, { navigate, dispatch });
-
-    expect(navigate).toHaveBeenCalledTimes(1);
-    expect(navigate).toHaveBeenCalledWith('docs/report.html');
-    expect(dispatch).not.toHaveBeenCalled();
-  });
-
-  it('Cmd/Ctrl/middle-click OS-delegates (forceOsDelegation) and does NOT navigate', () => {
-    const navigate = vi.fn((_assetPath: string) => {});
-    const dispatch = vi.fn(async () => {});
-
-    activateAssetLink({ ...params, newTab: true }, { navigate, dispatch });
-
-    expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(dispatch).toHaveBeenCalledWith({
-      url: './docs/report.html',
-      brainRelPath: 'docs/report.html',
-      ext: 'html',
-      title: 'report.html',
-      forceOsDelegation: true,
-    });
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  afterEach(() => {
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: originalWindow,
-      writable: true,
+  test('a click shows it in the app', () => {
+    expect(follow(LOCAL, './report.html', 'docs/report.html', false)).toEqual({
+      route: '#/__asset__/docs/report.html',
+      tabs: [],
     });
   });
 
-  it('bare click with no injected deps assigns the canonical asset hash via the default navigate', () => {
-    const shown = windowAt('http://localhost/');
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: shown,
-      writable: true,
-    });
-
-    activateAssetLink({ ...params, newTab: false });
-
-    expect(shown.location.hash).toBe('#/__asset__/docs/report.html');
-  });
-
-  it.each([
-    ['a code file the server never streams raw', 'docs/script.py', 'py'],
-    ['an extensionless file', 'docs/Makefile', ''],
-  ])(
-    'Cmd/Ctrl/middle-click on %s hands the dispatcher the in-app asset route as its browser URL',
-    (_label, brainRelPath, ext) => {
-      const navigate = vi.fn((_assetPath: string) => {});
-      const dispatch = vi.fn(async () => {});
-      const title = brainRelPath.split('/').pop() ?? brainRelPath;
-
-      activateAssetLink(
-        { url: brainRelPath, brainRelPath, ext, title, newTab: true },
-        { navigate, dispatch },
-      );
-
-      expect(dispatch).toHaveBeenCalledTimes(1);
-      expect(dispatch).toHaveBeenCalledWith({
-        url: `#/__asset__/${brainRelPath}`,
-        brainRelPath,
-        ext,
-        title,
-        forceOsDelegation: true,
-      });
-      expect(navigate).not.toHaveBeenCalled();
-    },
-  );
-
-  it('Cmd/Ctrl/middle-click on an Excalidraw board opens the board in a new app tab, not the OS', () => {
-    const open = vi.fn(() => null);
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: { open },
-      writable: true,
-    });
-    const navigate = vi.fn((_assetPath: string) => {});
-    const dispatch = vi.fn(async () => {});
-
-    activateAssetLink(
-      {
-        url: './board.excalidraw',
-        brainRelPath: 'docs/board.excalidraw',
-        ext: 'excalidraw',
-        title: 'board.excalidraw',
-        newTab: true,
-      },
-      { navigate, dispatch },
-    );
-
-    expect(open).toHaveBeenCalledWith('#/docs/board.excalidraw', '_blank', 'noopener,noreferrer');
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it('Cmd/Ctrl-click on an Excalidraw board in a cloud brain opens its stored file in a new tab, not a board document', () => {
-    const open = vi.fn(() => null);
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: {
-        location: { pathname: '/projects/12345678-1234-4234-8234-123456789012', hash: '' },
-        open,
-      },
-      writable: true,
-    });
-    const navigate = vi.fn((_assetPath: string) => {});
-
-    activateAssetLink(
-      {
-        url: 'docs/board.excalidraw',
-        brainRelPath: 'docs/board.excalidraw',
-        ext: 'excalidraw',
-        title: 'board.excalidraw',
-        newTab: true,
-      },
-      { navigate },
-    );
-
-    expect(open).toHaveBeenCalledWith(
-      '#/__asset__/docs/board.excalidraw',
-      '_blank',
-      'noopener,noreferrer',
-    );
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it('Cmd/Ctrl-click in a cloud brain opens the asset preview in a new tab, not the relative href', () => {
-    const open = vi.fn(() => null);
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: {
-        location: { pathname: '/projects/12345678-1234-4234-8234-123456789012', hash: '' },
-        open,
-      },
-      writable: true,
-    });
-    const navigate = vi.fn((_assetPath: string) => {});
-
-    activateAssetLink(
-      {
-        url: 'docs/archive.zip',
-        brainRelPath: 'docs/archive.zip',
-        ext: 'zip',
-        title: 'archive.zip',
-        newTab: true,
-      },
-      { navigate },
-    );
-
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith(
-      '#/__asset__/docs/archive.zip',
-      '_blank',
-      'noopener,noreferrer',
-    );
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it('Cmd/Ctrl-click in a local brain still opens the raw file href', () => {
-    const open = vi.fn(() => null);
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: { location: { pathname: '/', hash: '' }, open },
-      writable: true,
-    });
-
-    activateAssetLink({
-      url: './media/photo.png',
-      brainRelPath: 'media/photo.png',
-      ext: 'png',
-      title: 'photo.png',
-      newTab: true,
-    });
-
-    expect(open).toHaveBeenCalledWith('./media/photo.png', '_blank', 'noopener,noreferrer');
-  });
-
-  it('Cmd/Ctrl-click on a relative link in a nested note opens the file beside the note, not a same-named root file', () => {
-    const open = vi.fn(() => null);
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: { location: { pathname: '/', hash: '' }, open },
-      writable: true,
-    });
-
-    activateAssetLink({
-      url: 'report.pdf',
-      brainRelPath: 'notes/report.pdf',
-      ext: 'pdf',
-      title: 'report.pdf',
-      newTab: true,
-    });
-
-    expect(open).toHaveBeenCalledWith('./notes/report.pdf', '_blank', 'noopener,noreferrer');
-  });
-
-  it.each([
+  test.each([
+    ['a picture', LOCAL, './media/photo.png', 'media/photo.png', './media/photo.png'],
     [
-      'a query and fragment from the link',
+      'the file beside the page, not one of that name at the root',
+      LOCAL,
+      'report.pdf',
+      'notes/report.pdf',
+      './notes/report.pdf',
+    ],
+    [
+      'the part of the file the link names',
+      LOCAL,
       'report.html?view=summary#results',
       'notes/report.html',
       './notes/report.html?view=summary#results',
     ],
     [
-      'a name with characters the local host serves as written',
+      'a name the server takes as written',
+      LOCAL,
       'R+D,v2;@=$.pdf',
       'notes/R+D,v2;@=$.pdf',
       './notes/R+D,v2;@=$.pdf',
     ],
     [
       'a name with spaces and percent signs',
+      LOCAL,
       'Q3%20plan%2050%25.pdf',
       'notes/Q3 plan 50%.pdf',
       './notes/Q3%20plan%2050%25.pdf',
     ],
     [
-      'a name with # through the asset route, keeping the fragment',
+      'a name with a # in it',
+      LOCAL,
       'c%23-notes.pdf#page=2',
       'notes/c#-notes.pdf',
       '/v1/brains/local/assets/download?path=notes%2Fc%23-notes.pdf#page=2',
     ],
     [
       'a name a browser would run as an address inside the brain',
+      LOCAL,
       'javascript: x.pdf',
       'javascript: x.pdf',
       './javascript:%20x.pdf',
     ],
-  ])('Cmd/Ctrl-click keeps %s', (_label, url, brainRelPath, opens) => {
-    const open = vi.fn(() => null);
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: { location: { pathname: '/', hash: '' }, open },
-      writable: true,
-    });
-
-    activateAssetLink({
-      url,
-      brainRelPath,
-      ext: brainRelPath.split('.').pop() ?? '',
-      title: 'file',
-      newTab: true,
-    });
-
-    expect(open).toHaveBeenCalledWith(opens, '_blank', 'noopener,noreferrer');
-  });
-
-  it('Open in new tab with a served asset URL keeps that URL', () => {
-    const open = vi.fn(() => null);
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: { location: { pathname: '/', hash: '' }, open },
-      writable: true,
-    });
-
-    openAssetLinkInNewTab({
-      url: '/v1/brains/local/assets/download?path=favicon.svg',
-      brainRelPath: 'favicon.svg',
-      ext: 'svg',
-      title: 'favicon.svg',
-    });
-
-    expect(open).toHaveBeenCalledWith(
+    [
+      'an address the server already gave',
+      LOCAL,
       '/v1/brains/local/assets/download?path=favicon.svg',
-      '_blank',
-      'noopener,noreferrer',
-    );
-  });
-
-  it('Cmd/Ctrl-click keeps the page the link points into', () => {
-    const open = vi.fn(() => null);
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: { location: { pathname: '/', hash: '' }, open },
-      writable: true,
-    });
-
-    activateAssetLink({
-      url: 'report.pdf#page=3',
-      brainRelPath: 'notes/report.pdf',
-      ext: 'pdf',
-      title: 'report.pdf',
-      newTab: true,
-    });
-
-    expect(open).toHaveBeenCalledWith('./notes/report.pdf#page=3', '_blank', 'noopener,noreferrer');
+      'favicon.svg',
+      '/v1/brains/local/assets/download?path=favicon.svg',
+    ],
+    [
+      'code, which the server never sends as it is',
+      LOCAL,
+      'docs/script.py',
+      'docs/script.py',
+      '#/__asset__/docs/script.py',
+    ],
+    [
+      'a file without an extension',
+      LOCAL,
+      'docs/Makefile',
+      'docs/Makefile',
+      '#/__asset__/docs/Makefile',
+    ],
+    [
+      'a drawing, which is a page here',
+      LOCAL,
+      './b.excalidraw',
+      'docs/b.excalidraw',
+      '#/docs/b.excalidraw',
+    ],
+    [
+      'a drawing in a cloud brain, which is a file there',
+      CLOUD,
+      'docs/b.excalidraw',
+      'docs/b.excalidraw',
+      '#/__asset__/docs/b.excalidraw',
+    ],
+    [
+      'any file in a cloud brain',
+      CLOUD,
+      'docs/archive.zip',
+      'docs/archive.zip',
+      '#/__asset__/docs/archive.zip',
+    ],
+  ])('a Cmd-click opens %s in a tab of its own', (_what, from, url, path, address) => {
+    expect(follow(from, url, path, true)).toEqual({ route: '', tabs: inNewTab(address) });
   });
 });
 
-describe('navigateToMarkdownTarget — external routing', () => {
-  afterEach(() => {
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: originalWindow,
-      writable: true,
-    });
+describe('a link out of the brain', () => {
+  const PAGE = 'https://example.com/guide';
+
+  test('in the desktop app the shell opens it, and hears when a window of its own was asked for', () => {
+    const openExternal = vi.fn(async () => {});
+    const { tabs } = showWindow('/', { shell: { openExternal } });
+
+    navigateToMarkdownTarget({ kind: 'external', url: PAGE });
+    openLinkInNewTab(PAGE);
+
+    expect(openExternal.mock.calls).toEqual([[PAGE], [PAGE, { newWindow: true }]]);
+    expect(tabs()).toEqual([]);
   });
 
-  function stubWindow(overrides: { okDesktop?: unknown; open?: unknown }): void {
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: { location: { hash: '' }, open: overrides.open, okDesktop: overrides.okDesktop },
-      writable: true,
-    });
-  }
+  test('in the browser it opens a tab', () => {
+    const { tabs } = showWindow('/');
 
-  it('desktop (bridge present): routes through okDesktop.shell.openExternal, NOT window.open', () => {
-    const openExternal = vi.fn(async (_url: string) => {});
-    const openWindow = vi.fn(() => null);
-    stubWindow({ okDesktop: { shell: { openExternal } }, open: openWindow });
+    navigateToMarkdownTarget({ kind: 'external', url: PAGE });
+    openLinkInNewTab('mailto:team@example.com');
 
-    navigateToMarkdownTarget({ kind: 'external', url: 'https://example.com/watch' });
-
-    expect(openExternal).toHaveBeenCalledTimes(1);
-    expect(openExternal).toHaveBeenCalledWith('https://example.com/watch');
-    expect(openWindow).not.toHaveBeenCalled();
+    expect(tabs()).toEqual([...inNewTab(PAGE), ...inNewTab('mailto:team@example.com')]);
   });
 
-  it('web (no bridge): falls back to window.open with the new-tab + noopener features', () => {
-    const openWindow = vi.fn(() => null);
-    stubWindow({ okDesktop: undefined, open: openWindow });
-
-    navigateToMarkdownTarget({ kind: 'external', url: 'https://example.com/web' });
-
-    expect(openWindow).toHaveBeenCalledTimes(1);
-    expect(openWindow).toHaveBeenCalledWith(
-      'https://example.com/web',
-      '_blank',
-      'noopener,noreferrer',
-    );
-  });
-
-  it('unsafe scheme is refused: neither the bridge nor window.open fires', () => {
-    const openExternal = vi.fn(async (_url: string) => {});
-    const openWindow = vi.fn(() => null);
-    stubWindow({ okDesktop: { shell: { openExternal } }, open: openWindow });
-
-    navigateToMarkdownTarget({ kind: 'external', url: 'javascript:alert(1)' });
-
+  test('a script is not run', () => {
+    const openExternal = vi.fn(async () => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const okDesktop of [undefined, { shell: { openExternal } }]) {
+      const { tabs } = showWindow('/', okDesktop);
+      navigateToMarkdownTarget({ kind: 'external', url: 'javascript:alert(1)' });
+      openLinkInNewTab('javascript:alert(1)');
+      expect(tabs()).toEqual([]);
+    }
     expect(openExternal).not.toHaveBeenCalled();
-    expect(openWindow).not.toHaveBeenCalled();
-  });
-});
-
-describe("openLinkInNewTab: the link popover's open-in-new-tab", () => {
-  afterEach(() => {
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: originalWindow,
-      writable: true,
-    });
   });
 
-  function stubWindow(overrides: { okDesktop?: unknown; open?: unknown }): void {
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: { location: { hash: '' }, open: overrides.open, okDesktop: overrides.okDesktop },
-      writable: true,
-    });
-  }
-
-  it.each(['mailto:team@example.com', 'https://example.com/guide'])(
-    'desktop: %s goes through the bridge, which opens an in-app page in a window of its own, and opens no browser window itself',
-    (url) => {
-      const openExternal = vi.fn(async (_url: string) => {});
-      const openWindow = vi.fn(() => null);
-      stubWindow({ okDesktop: { shell: { openExternal } }, open: openWindow });
-
-      openLinkInNewTab(url);
-
-      expect(openExternal).toHaveBeenCalledWith(url, { newWindow: true });
-      expect(openWindow).not.toHaveBeenCalled();
-    },
-  );
-
-  it("desktop: a link to one of the app's own routes opens it in a new tab", () => {
-    const openExternal = vi.fn(async (_url: string) => {});
-    const openWindow = vi.fn(() => null);
-    stubWindow({ okDesktop: { shell: { openExternal } }, open: openWindow });
+  test('a page of the app itself opens in a tab, also in the desktop app', () => {
+    const openExternal = vi.fn(async () => {});
+    const { tabs } = showWindow('/', { shell: { openExternal } });
 
     openLinkInNewTab('#/notes/intro');
 
-    expect(openWindow).toHaveBeenCalledWith('#/notes/intro', '_blank', 'noopener,noreferrer');
+    expect(tabs()).toEqual(inNewTab('#/notes/intro'));
     expect(openExternal).not.toHaveBeenCalled();
   });
+});
 
-  it('web (no bridge): a mail link opens in a new tab', () => {
-    const openWindow = vi.fn(() => null);
-    stubWindow({ okDesktop: undefined, open: openWindow });
+test.each([
+  ['a section', 'docs/guide.mdx', 'install', '#/docs/guide.mdx#install'],
+  ['a section with a space', 'docs/guide.mdx', 'hello world', '#/docs/guide.mdx#hello%20world'],
+  [
+    'a section with a percent sign',
+    'docs/guide',
+    '100%25 done',
+    '#/docs/guide.mdx#100%2525%20done',
+  ],
+  ['the page', 'docs/guide.mdx', null, '#/docs/guide.mdx'],
+  ['a page named without its extension', 'docs/guide', null, '#/docs/guide.mdx'],
+  ['a page whose name ends in .md.md', 'beta.md.md', null, '#/beta.md.md'],
+  ['a folder', 'docs', null, '#/docs/'],
+  ['a page that is not there yet', 'docs/Brand New', null, '#/docs/Brand%20New.md'],
+])('the address of %s is found from the list of pages', (_what, documentPath, anchor, address) => {
+  listDocuments('docs/guide.mdx', 'beta.md.md');
+  expect(toInternalHashHref({ documentPath, anchor })).toBe(address);
+});
 
-    openLinkInNewTab('mailto:team@example.com');
+test.each([
+  ['#/notes/index.md', 'notes/index.md'],
+  ['#/beta.md.md', 'beta.md.md'],
+  ['#/notes/index', ''],
+  ['#/__skill__/global/demo', '__skill__/global/demo'],
+  ['#/a%ZZ/page', ''],
+])('a link at %s is written on "%s"', (address, page) => {
+  listDocuments('notes/index.md', 'beta.md.md');
+  expect(currentLinkSourcePath(address)).toBe(page);
+});
 
-    expect(openWindow).toHaveBeenCalledWith(
-      'mailto:team@example.com',
-      '_blank',
-      'noopener,noreferrer',
-    );
+const STUDIO = '#/__skills__/.claude/skills/x/SKILL.md';
+
+test.each([
+  ['an open attachment', '#/__asset__/img/x.png', './b.md', 'img/b.md'],
+  [
+    'an open file of a skill',
+    '#/__skill-file__/global/trip-log/references/a.md',
+    './b.mdx',
+    '__skill__/global/trip-log/references/b.mdx',
+  ],
+  ['a skill in the Studio', STUDIO, './references/a.md', '.claude/skills/x/references/a.md'],
+  ['an address that cannot be read', '#/a%ZZ/page', './b.md', 'b.md'],
+])('a link on %s leads to the page beside it', (_where, address, href, documentPath) => {
+  expect(classifyCurrentMarkdownHref(href, address)).toEqual({
+    kind: 'doc',
+    documentPath,
+    anchor: null,
   });
 });
 
-describe('toInternalHashHref', () => {
-  afterEach(() => {
-    __resetPageListCacheForTests();
-  });
-
-  it('builds standard fragment anchors for document sections', () => {
-    listDocuments(['docs/guide.mdx']);
-    expect(toInternalHashHref({ documentPath: 'docs/guide.mdx', anchor: 'install' })).toBe(
-      '#/docs/guide.mdx#install',
-    );
-  });
-
-  it('encodes section anchors', () => {
-    listDocuments(['docs/guide.mdx']);
-    expect(toInternalHashHref({ documentPath: 'docs/guide.mdx', anchor: 'hello world' })).toBe(
-      '#/docs/guide.mdx#hello%20world',
-    );
-  });
-
-  it('omits the fragment for null anchors', () => {
-    listDocuments(['docs/guide.mdx']);
-    expect(toInternalHashHref({ documentPath: 'docs/guide.mdx', anchor: null })).toBe(
-      '#/docs/guide.mdx',
-    );
-  });
-
-  it('links extensionless link text to the listed page it names', () => {
-    listDocuments(['docs/guide.mdx']);
-    expect(toInternalHashHref({ documentPath: 'docs/guide', anchor: null })).toBe(
-      '#/docs/guide.mdx',
-    );
-  });
-
-  it('links a page whose path ends in .md.md to that file', () => {
-    listDocuments(['beta.md.md']);
-    expect(toInternalHashHref({ documentPath: 'beta.md.md', anchor: null })).toBe('#/beta.md.md');
-  });
-
-  it('links a folder at its folder address', () => {
-    listDocuments(['guides/setup.md']);
-    expect(toInternalHashHref({ documentPath: 'guides', anchor: null })).toBe('#/guides/');
-  });
-
-  it('links a page that does not exist yet to the .md file creating it would make', () => {
-    listDocuments(['docs/guide.mdx']);
-    expect(toInternalHashHref({ documentPath: 'docs/Brand New', anchor: null })).toBe(
-      '#/docs/Brand%20New.md',
-    );
-  });
+test.each([
+  ['an open attachment', '#/__asset__/img/x.png', 'img/b.md', './b.md'],
+  ['a skill in the Studio', STUDIO, '.claude/skills/x/references/a.mdx', './references/a.mdx'],
+  ['an address that cannot be read', '#/notes/%E0%A4%A', 'notes/b.md', './notes/b.md'],
+])('a page picked for a link on %s is written from there', (_where, address, picked, href) => {
+  expect(buildCurrentRelativeMarkdownHref(picked, null, address)).toBe(href);
 });
 
-describe('the page a link is written on', () => {
-  afterEach(() => {
-    __resetPageListCacheForTests();
-  });
-
-  it('is the document path listed at the address', () => {
-    listDocuments(['notes/index.md', 'beta.md.md']);
-    expect(currentLinkSourcePath('#/notes/index.md')).toBe('notes/index.md');
-    expect(currentLinkSourcePath('#/beta.md.md')).toBe('beta.md.md');
-    expect(currentLinkSourcePath('#/notes/index')).toBe('');
-    expect(currentLinkSourcePath('#/__skill__/global/demo')).toBe('__skill__/global/demo');
-  });
+test('a page picked for a link is the page the link then leads to', () => {
+  listDocuments('notes/index.md', 'notes/Agent Memory.mdx');
+  const href = buildCurrentRelativeMarkdownHref('notes/Agent Memory.mdx', null, '#/notes/index.md');
+  expect(href).toBe('./Agent%20Memory.mdx');
+  expect(addressOf(href, 'notes/index.md')).toBe('#/notes/Agent%20Memory.mdx');
 });
 
-describe('links written on a page that is not a document', () => {
-  it('resolves a relative link beside the open attachment', () => {
-    expect(classifyCurrentMarkdownHref('./b.md', '#/__asset__/img/x.png')).toEqual({
-      kind: 'doc',
-      documentPath: 'img/b.md',
-      anchor: null,
-    });
-    expect(buildCurrentRelativeMarkdownHref('img/b.md', null, '#/__asset__/img/x.png')).toBe(
-      './b.md',
+function addressOf(href: string, from: string): string | null {
+  const target = classifyMarkdownHref(href, from);
+  if (target?.kind !== 'doc') return expect.unreachable(`${href} is not a link to a page`);
+  return toMarkdownTargetHashHref(target);
+}
+
+describe('a link to a section', () => {
+  test('finds its page whatever the case, and keeps an encoded name as it is', () => {
+    listDocuments('notes/Roadmap.md');
+    expect(addressOf('roadmap.md#launch%20steps', 'notes/today.md')).toBe(
+      '#/notes/Roadmap.md#launch%20steps',
     );
   });
 
-  it('resolves a relative link against the open skill file, as the skill file viewer does', () => {
-    expect(
-      classifyCurrentMarkdownHref('./b.mdx', '#/__skill-file__/global/trip-log/references/a.md'),
-    ).toEqual({
-      kind: 'doc',
-      documentPath: '__skill__/global/trip-log/references/b.mdx',
-      anchor: null,
-    });
+  test('goes to the section of the other page', () => {
+    listDocuments('p.mdx', 'q.md');
+    const { shown } = showWindow('/#/q.md');
+    navigateToMarkdownTarget({ kind: 'doc', documentPath: 'p.mdx', anchor: 'my%20heading' });
+    expect(shown.location.hash).toBe('#/p.mdx#my%20heading');
   });
 
-  it('resolves a relative link beside the skill open in the Studio view, as at its file address', () => {
-    const studio = '#/__skills__/.claude/skills/x/SKILL.md';
-    expect(
-      buildCurrentRelativeMarkdownHref('.claude/skills/x/references/a.mdx', null, studio),
-    ).toBe('./references/a.mdx');
-    expect(classifyCurrentMarkdownHref('./references/a.md', studio)).toEqual({
-      kind: 'doc',
-      documentPath: '.claude/skills/x/references/a.md',
-      anchor: null,
-    });
+  test.each([
+    ['a page', '#/docs/guide.md', '#/docs/guide.md#my%20heading'],
+    ['a skill in the Studio', STUDIO, `${STUDIO}#my%20heading`],
+    ['an attachment, which has no sections', '#/__asset__/img/x.png', '#/__asset__/img/x.png'],
+  ])('of the same page stays on %s', (_where, address, after) => {
+    const { shown } = showWindow(`/${address}`);
+    navigateToMarkdownTarget({ kind: 'anchor', anchor: 'my%20heading' }, address);
+    expect(shown.location.hash).toBe(after);
   });
 
-  it('a malformed address no longer throws and resolves from the brain root', () => {
-    expect(currentLinkSourcePath('#/a%ZZ/page')).toBe('');
-    expect(classifyCurrentMarkdownHref('./b.md', '#/a%ZZ/page')).toEqual({
-      kind: 'doc',
-      documentPath: 'b.md',
-      anchor: null,
-    });
-    expect(buildCurrentRelativeMarkdownHref('notes/b.md', null, '#/notes/%E0%A4%A')).toBe(
-      './notes/b.md',
-    );
-  });
-});
-
-describe('section links written in markdown', () => {
-  afterEach(() => {
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: originalWindow,
-      writable: true,
-    });
+  test('of the open page is reached before the list of files has loaded', () => {
+    const { shown } = showWindow('/#/docs/guide.md');
+    navigateToSection('install', 'docs/guide.md');
+    expect(shown.location.hash).toBe('#/docs/guide.md#install');
   });
 
-  function stubLocation(hash: string) {
-    const shown = windowAt(`http://localhost/${hash}`);
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: shown,
-      writable: true,
-    });
-    return shown.location;
-  }
-
-  it('a markdown link spelled differently from its page lands on the page exact address', () => {
-    listDocuments(['notes/Roadmap.md']);
-    try {
-      const target = classifyMarkdownHref('roadmap.md#launch%20steps', 'notes/today.md');
-      expect(target?.kind).toBe('doc');
-      if (target?.kind !== 'doc') return;
-      expect(toMarkdownTargetHashHref(target)).toBe('#/notes/Roadmap.md#launch%20steps');
-    } finally {
-      __resetPageListCacheForTests();
-    }
-  });
-
-  it('an already-encoded anchor is decoded once, so it names the heading text', () => {
-    const target = classifyMarkdownHref('p.mdx#my%20heading', 'q.md');
-    expect(target?.kind).toBe('doc');
-    if (target?.kind !== 'doc') return;
-    listDocuments(['p.mdx']);
-    try {
-      const href = toMarkdownTargetHashHref(target);
-      expect(href).toBe('#/p.mdx#my%20heading');
-      expect(anchorFromHash(href)).toBe('my heading');
-    } finally {
-      __resetPageListCacheForTests();
-    }
-  });
-
-  it('navigating a markdown section link lands on the decoded anchor', () => {
-    const location = stubLocation('#/q.md');
-    listDocuments(['p.mdx', 'q.md']);
-    try {
-      navigateToMarkdownTarget({ kind: 'doc', documentPath: 'p.mdx', anchor: 'my%20heading' });
-      expect(location.hash).toBe('#/p.mdx#my%20heading');
-    } finally {
-      __resetPageListCacheForTests();
-    }
-  });
-
-  it('an in-page anchor on a document stays on that document', () => {
-    const location = stubLocation('#/docs/guide.md');
-    navigateToMarkdownTarget({ kind: 'anchor', anchor: 'my%20heading' }, '#/docs/guide.md');
-    expect(location.hash).toBe('#/docs/guide.md#my%20heading');
-  });
-
-  it('an in-page anchor in the Studio view of a skill stays in that view', () => {
-    const studio = '#/__skills__/.claude/skills/triage/SKILL.md';
-    const location = stubLocation(studio);
-    navigateToMarkdownTarget({ kind: 'anchor', anchor: 'my%20heading' }, studio);
-    expect(location.hash).toBe(`${studio}#my%20heading`);
-  });
-
-  it('an in-page anchor on an attachment page does not open a page named after the attachment', () => {
-    const location = stubLocation('#/__asset__/img/x.png');
-    navigateToMarkdownTarget({ kind: 'anchor', anchor: 'top' }, '#/__asset__/img/x.png');
-    expect(location.hash).toBe('#/__asset__/img/x.png');
-  });
-
-  it('a wiki-style anchor is literal text and is not decoded again', () => {
-    listDocuments(['p.md']);
-    try {
-      expect(toInternalHashHref({ documentPath: 'p', anchor: '100%25 done' })).toBe(
-        '#/p.md#100%2525%20done',
-      );
-    } finally {
-      __resetPageListCacheForTests();
-    }
-  });
-});
-
-describe('buildCurrentRelativeMarkdownHref — popover field round-trip', () => {
-  it('emits an href that leads straight back to the picked page', () => {
-    listDocuments(['notes/index.md', 'notes/Agent Memory.mdx']);
-    try {
-      const href = buildCurrentRelativeMarkdownHref(
-        'notes/Agent Memory.mdx',
-        null,
-        '#/notes/index.md',
-      );
-      expect(href).toBe('./Agent%20Memory.mdx');
-      const classified = classifyMarkdownHref(href, 'notes/index.md');
-      expect(classified?.kind).toBe('doc');
-      if (classified?.kind !== 'doc') return;
-      expect(toMarkdownTargetHashHref(classified)).toBe('#/notes/Agent%20Memory.mdx');
-    } finally {
-      __resetPageListCacheForTests();
-    }
-  });
-
-  it('shows the decoded name on the friendly display surface', () => {
-    const classified = classifyMarkdownHref('./Agent%20Memory.md', 'notes/index.md');
-    expect(classified?.kind === 'doc' && classified.documentPath).toBe('notes/Agent Memory.md');
+  test('that is open already asks the page to scroll there again', () => {
+    const open = '#/docs/guide.md#install';
+    const { shown } = showWindow(`/${open}`);
+    const asked = vi.spyOn(shown, 'dispatchEvent');
+    listDocuments('docs/guide.md');
+    navigateToMarkdownTarget({ kind: 'anchor', anchor: 'install' }, open);
+    navigateToMarkdownTarget({ kind: 'doc', documentPath: 'docs/guide.md', anchor: 'install' });
+    expect(asked.mock.calls.map(([event]) => event.type)).toEqual([
+      REPEAT_ANCHOR_NAV_EVENT,
+      REPEAT_ANCHOR_NAV_EVENT,
+    ]);
+    expect(shown.location.hash).toBe(open);
   });
 });

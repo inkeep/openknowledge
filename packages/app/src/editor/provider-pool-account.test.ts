@@ -28,7 +28,6 @@ function createPool(accountId: string, serverInstanceId = 'server-one') {
 async function open(pool: ProviderPool, documentPath: string) {
   const entry = pool.open(documentPath);
   if (entry?.kind !== 'active') throw new Error('Expected active document');
-  entry.observerCleanup = () => {};
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-one');
   emitProviderEvent(entry.provider, 'synced', { state: true });
   await expect.poll(() => entry.persistence).not.toBeNull();
@@ -216,7 +215,6 @@ test('recreated cloud documents do not hydrate previous lineage edits', async ({
   const freshPool = createPool('account-a', 'server-two');
   const entry = freshPool.open(documentPath);
   if (entry?.kind !== 'active') throw new Error('Expected entry');
-  entry.observerCleanup = () => {};
 
   let entryWasAbsentDuringDelete = false;
   otherTab.addEventListener(
@@ -294,7 +292,6 @@ test('a cloud tab re-authenticates claiming the document lineage it last synced'
   const pool = createPool('account-a');
   const entry = pool.open(`claim-${randomUUID()}`);
   if (entry?.kind !== 'active') throw new Error('Expected active document');
-  entry.observerCleanup = () => {};
   const claim = async () => parseHocuspocusAuthToken(await entry.provider.getToken());
   expect((await claim())?.expectedDocLineageEpoch).toBeUndefined();
 
@@ -308,11 +305,27 @@ test('a cloud tab re-authenticates claiming the document lineage it last synced'
   expect(await claim()).not.toHaveProperty('expectedServerInstanceId');
 });
 
+test('a page opened from a list names the listed document ID, until the server says that its name belongs to another page', async () => {
+  const pool = createPool('account-a');
+  const name = `listed-${randomUUID()}`;
+  const claimedId = async () => {
+    const page = pool.peek(name);
+    if (page?.kind !== 'active') throw new Error('Expected the page to be open');
+    return parseHocuspocusAuthToken(await page.provider.getToken())?.expectedDocumentId;
+  };
+  const entry = pool.open(name, false, 'document-listed');
+  if (entry?.kind !== 'active') throw new Error('Expected active document');
+  expect(await claimedId()).toBe('document-listed');
+
+  emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'doc-lineage-mismatch' });
+
+  await expect.poll(claimedId).toBeUndefined();
+});
+
 test('a cloud tab names the document ID its page holds whenever it authenticates, including one its first edit was given after it connected', async () => {
   const pool = createPool('account-a');
   const entry = pool.open(`first-edit-${randomUUID()}`);
   if (entry?.kind !== 'active') throw new Error('Expected active document');
-  entry.observerCleanup = () => {};
   const claim = async () => parseHocuspocusAuthToken(await entry.provider.getToken());
   emitProviderEvent(entry.provider, 'synced', { state: true });
   expect((await claim())?.expectedDocumentId).toBeUndefined();

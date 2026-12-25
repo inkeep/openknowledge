@@ -6,9 +6,6 @@ import * as Y from 'yjs';
 import { readCopyRows, writeRowsAsAnotherTab } from './another-tab-copy.test-helper';
 import {
   ClientPersistenceLineageMismatchError,
-  type ClientPersistenceProvider,
-  captureStateVector,
-  computeUnsyncedUpdate,
   createClientPersistence,
   mergeStateVectors,
   peekStoredLineageEpoch,
@@ -27,826 +24,262 @@ function copyName(branch: string, documentPath: string): string {
   return `ok@local/${TEST_LOCAL_BRAIN_ID}:ydoc-v1:${[branch, documentPath].map(encodeURIComponent).join(':')}`;
 }
 
-async function countPersistedUpdates(branch: string, documentPath: string): Promise<number> {
-  const dbName = copyName(branch, documentPath);
-  const dbs = await indexedDB.databases();
-  if (!dbs.some((d) => d.name === dbName)) return 0;
-
-  return new Promise<number>((resolve, reject) => {
-    const req = indexedDB.open(dbName);
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('updates')) {
-        db.close();
-        resolve(0);
-        return;
-      }
-      try {
-        const tx = db.transaction('updates', 'readonly');
-        const store = tx.objectStore('updates');
-        const countReq = store.count();
-        countReq.onsuccess = () => {
-          db.close();
-          resolve(countReq.result);
-        };
-        countReq.onerror = () => {
-          db.close();
-          reject(countReq.error);
-        };
-      } catch (err) {
-        db.close();
-        if ((err as Error)?.name === 'NotFoundError') {
-          resolve(0);
-          return;
-        }
-        reject(err);
-      }
-    };
-  });
+async function storedRows(branch: string, documentPath: string): Promise<Uint8Array[]> {
+  const name = copyName(branch, documentPath);
+  const databases = await indexedDB.databases();
+  return databases.some((database) => database.name === name) ? readCopyRows(name) : [];
 }
 
-async function readPersistedUpdates(branch: string, documentPath: string): Promise<unknown[]> {
-  const dbName = copyName(branch, documentPath);
-  const dbs = await indexedDB.databases();
-  if (!dbs.some((d) => d.name === dbName)) return [];
-
-  return new Promise<unknown[]>((resolve, reject) => {
-    const req = indexedDB.open(dbName);
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('updates')) {
-        db.close();
-        resolve([]);
-        return;
-      }
-      const tx = db.transaction('updates', 'readonly');
-      const getAll = tx.objectStore('updates').getAll();
-      getAll.onsuccess = () => {
-        db.close();
-        resolve(getAll.result as unknown[]);
-      };
-      getAll.onerror = () => {
-        db.close();
-        reject(getAll.error);
-      };
-    };
-  });
-}
-
-describe('createClientPersistence', () => {
-  test('creates provider for empty IDB and emits synced event', async () => {
-    const documentPath = uniquePath();
-    const doc = new Y.Doc();
-    const provider: ClientPersistenceProvider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-
-    expect(provider.synced).toBe(false);
-
-    const resolved = await provider.whenSynced;
-
-    expect(provider.synced).toBe(true);
-    expect(resolved).toBe('loaded');
-
-    await provider.destroy();
+function openPage(documentPath: string, branch = TEST_BRANCH, doc = new Y.Doc()) {
+  const copy = { storageScope: STORAGE_SCOPE, branch, documentPath };
+  const persistence = createClientPersistence({ ...copy, doc });
+  onTestFinished(async () => {
+    await persistence.destroy();
     doc.destroy();
   });
+  return { doc, persistence, copy, source: doc.getText('source') };
+}
 
-  test('persists updates across destroy then re-open with same documentPath', async () => {
+async function openLoadedPage(documentPath: string, branch = TEST_BRANCH) {
+  const opened = openPage(documentPath, branch);
+  await opened.persistence.whenSynced;
+  return opened;
+}
+
+const queuedWrites = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+async function writeThenClose(
+  documentPath: string,
+  write: (doc: Y.Doc) => void,
+  branch = TEST_BRANCH,
+): Promise<void> {
+  const { doc, persistence } = await openLoadedPage(documentPath, branch);
+  write(doc);
+  await queuedWrites();
+  await persistence.destroy();
+}
+
+describe("a page's copy on this device", () => {
+  test('is loaded with everything typed when the page is opened again', async () => {
     const documentPath = uniquePath();
-
-    const docA = new Y.Doc();
-    const providerA = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docA,
+    await writeThenClose(documentPath, (doc) => {
+      doc.getText('source').insert(0, 'typed ');
+      doc.getText('source').insert(6, 'before closing');
     });
-    await providerA.whenSynced;
-    docA.getMap('m').set('greeting', 'hello-persistence');
-    docA.getArray('a').push(['one', 'two']);
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    await providerA.destroy();
-    docA.destroy();
 
-    const docB = new Y.Doc();
-    const providerB = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docB,
-    });
-    await providerB.whenSynced;
+    const written = await storedRows(TEST_BRANCH, documentPath);
 
-    expect(docB.getMap('m').get('greeting')).toBe('hello-persistence');
-    expect(docB.getArray('a').toArray()).toEqual(['one', 'two']);
+    const { persistence, source } = openPage(documentPath);
+    expect(persistence.synced).toBe(false);
 
-    await providerB.destroy();
-    docB.destroy();
+    await expect(persistence.whenSynced).resolves.toBe('loaded');
+    expect(persistence.synced).toBe(true);
+    expect(source.toString()).toBe('typed before closing');
+    await queuedWrites();
+    expect(await storedRows(TEST_BRANCH, documentPath)).toHaveLength(written.length + 1);
   });
 
-  test('hydration does not re-write already-persisted updates (self-origin filter)', async () => {
-    const documentPath = uniquePath();
-
-    const docA = new Y.Doc();
-    const providerA = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docA,
-    });
-    await providerA.whenSynced;
-    docA.getText('t').insert(0, 'a');
-    docA.getText('t').insert(1, 'b');
-    docA.getText('t').insert(2, 'c');
-    docA.getText('t').insert(3, 'd');
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    await providerA.destroy();
-    docA.destroy();
-
-    const countBeforeHydrate = await countPersistedUpdates(TEST_BRANCH, documentPath);
-    expect(countBeforeHydrate).toBeGreaterThanOrEqual(4);
-
-    const docB = new Y.Doc();
-    const providerB = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docB,
-    });
-    await providerB.whenSynced;
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-    const countAfterHydrate = await countPersistedUpdates(TEST_BRANCH, documentPath);
-    expect(countAfterHydrate).toBe(countBeforeHydrate + 1);
-    expect(docB.getText('t').toString()).toBe('abcd');
-
-    await providerB.destroy();
-    docB.destroy();
-  });
-
-  test('clearData wipes persisted updates, and a later write from the same persistence does not restore them', async () => {
-    const documentPath = uniquePath();
-
-    const docA = new Y.Doc();
-    const providerA = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docA,
-    });
-    await providerA.whenSynced;
-    docA.getText('t').insert(0, 'will be wiped');
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-    expect(await countPersistedUpdates(TEST_BRANCH, documentPath)).toBeGreaterThan(0);
-
-    await providerA.clearData();
-    await providerA.storeUpdate(Y.encodeStateAsUpdate(docA));
-    docA.destroy();
-
-    expect(await countPersistedUpdates(TEST_BRANCH, documentPath)).toBe(0);
-
-    const docB = new Y.Doc();
-    const providerB = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docB,
-    });
-    await providerB.whenSynced;
-
-    expect(docB.getText('t').toString()).toBe('');
-
-    await providerB.destroy();
-    docB.destroy();
-  });
-
-  test('clearData onblocked logs structured event and settles via onsuccess once blocker closes', async () => {
-    const documentPath = uniquePath('cp-onblocked');
-    const dbName = copyName(TEST_BRANCH, documentPath);
-
-    const docA = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docA,
-    });
-    await provider.whenSynced;
-    docA.getText('t').insert(0, 'will-be-cleared');
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    expect(await countPersistedUpdates(TEST_BRANCH, documentPath)).toBeGreaterThan(0);
-
-    const blocker: IDBDatabase = await new Promise((resolve, reject) => {
-      const req = indexedDB.open(dbName);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    try {
-      const clearPromise = provider.clearData();
-
-      const settled = await Promise.race([
-        clearPromise.then(
-          () => 'resolved' as const,
-          () => 'rejected' as const,
-        ),
-        new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 50)),
-      ]);
-      expect(settled).toBe('pending');
-
-      const events = warnSpy.mock.calls.map((call) => String(call[0] ?? ''));
-      const blockedWarn = events.find((s) =>
-        s.includes('"event":"ok-client-persistence-clear-blocked"'),
-      );
-      expect(blockedWarn).toBeDefined();
-      expect(blockedWarn).toContain(dbName);
-
-      blocker.close();
-      await clearPromise;
-
-      expect(await countPersistedUpdates(TEST_BRANCH, documentPath)).toBe(0);
-    } finally {
-      warnSpy.mockRestore();
-      try {
-        blocker.close();
-      } catch {}
-      docA.destroy();
-    }
-  });
-
-  test('destroy preserves persisted data for the next open', async () => {
-    const documentPath = uniquePath();
-
-    const docA = new Y.Doc();
-    const providerA = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docA,
-    });
-    await providerA.whenSynced;
-    docA.getText('t').insert(0, 'survive-destroy');
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    await providerA.destroy();
-    docA.destroy();
-
-    expect(await countPersistedUpdates(TEST_BRANCH, documentPath)).toBeGreaterThan(0);
-
-    const docB = new Y.Doc();
-    const providerB = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docB,
-    });
-    await providerB.whenSynced;
-    expect(docB.getText('t').toString()).toBe('survive-destroy');
-
-    await providerB.destroy();
-    docB.destroy();
-  });
-
-  test('DB-name derivation is unique per (branch, documentPath)', async () => {
+  test('is kept apart for each branch and each page', async () => {
     const documentPath = uniquePath('db-name');
-    const copies = [
+    const pages = [
       { branch: 'main', documentPath },
       { branch: 'feature', documentPath },
       { branch: 'main', documentPath: `${documentPath}-other` },
     ];
+    for (const page of pages)
+      await writeThenClose(
+        page.documentPath,
+        (doc) => doc.getText('source').insert(0, `${page.branch} ${page.documentPath}`),
+        page.branch,
+      );
 
-    for (const copy of copies) {
-      const doc = new Y.Doc();
-      const provider = createClientPersistence({ storageScope: STORAGE_SCOPE, ...copy, doc });
-      await provider.whenSynced;
-      doc.getText('t').insert(0, `${copy.branch}-${copy.documentPath}`);
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      await provider.destroy();
-      doc.destroy();
-    }
-
-    const dbs = await indexedDB.databases();
-    const observedNames = new Set(
-      dbs.map((d) => d.name).filter((n): n is string => n !== undefined),
-    );
-    for (const copy of copies)
-      expect(observedNames.has(copyName(copy.branch, copy.documentPath))).toBe(true);
-  });
-});
-
-describe('peekStoredLineageEpoch', () => {
-  test('returns null when no database exists, without breaking a later attach', async () => {
-    const documentPath = uniquePath('cp-peek-absent');
-    const peeked = await peekStoredLineageEpoch({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-    });
-    expect(peeked).toBeNull();
-
-    const doc = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-    await provider.whenSynced;
-    doc.getText('t').insert(0, 'post-peek attach works');
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    await provider.destroy();
-    doc.destroy();
-
-    const docB = new Y.Doc();
-    const providerB = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docB,
-    });
-    await providerB.whenSynced;
-    expect(docB.getText('t').toString()).toBe('post-peek attach works');
-    await providerB.destroy();
-    docB.destroy();
+    for (const page of pages)
+      expect(await storedSource(page.documentPath, page.branch)).toBe(
+        `${page.branch} ${page.documentPath}`,
+      );
   });
 
-  test('reads the epoch carried in-band by the stored rows', async () => {
-    const documentPath = uniquePath('cp-peek-epoch');
-    const doc = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-    await provider.whenSynced;
-    doc.getMap('lifecycle').set('epoch', 'epoch-stored');
-    doc.getText('source').insert(0, 'content under epoch-stored');
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    await provider.destroy();
-    doc.destroy();
+  test('stays cleared when the page that cleared it writes again', async () => {
+    const documentPath = uniquePath();
+    const { doc, persistence, source } = await openLoadedPage(documentPath);
+    source.insert(0, 'will be wiped');
+    await queuedWrites();
+    expect(await storedRows(TEST_BRANCH, documentPath)).not.toEqual([]);
 
-    const peeked = await peekStoredLineageEpoch({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-    });
-    expect(peeked).toBe('epoch-stored');
+    await persistence.clearData();
+    await persistence.storeUpdate(Y.encodeStateAsUpdate(doc));
+
+    expect(await storedRows(TEST_BRANCH, documentPath)).toEqual([]);
   });
 
-  test('returns null for rows that carry no epoch (pre-epoch writer)', async () => {
-    const documentPath = uniquePath('cp-peek-noepoch');
-    const doc = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-    await provider.whenSynced;
-    doc.getText('source').insert(0, 'offline-first content, no lifecycle epoch');
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    await provider.destroy();
-    doc.destroy();
-
-    const peeked = await peekStoredLineageEpoch({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-    });
-    expect(peeked).toBeNull();
-  });
-
-  test('does not mutate the stored rows (read-only contract)', async () => {
-    const documentPath = uniquePath('cp-peek-readonly');
-    const doc = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-    await provider.whenSynced;
-    doc.getMap('lifecycle').set('epoch', 'epoch-ro');
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    await provider.destroy();
-    doc.destroy();
-
-    const before = await countPersistedUpdates(TEST_BRANCH, documentPath);
-    await peekStoredLineageEpoch({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-    });
-    const after = await countPersistedUpdates(TEST_BRANCH, documentPath);
-    expect(after).toBe(before);
-  });
-});
-
-describe('flushFullState', () => {
-  test('persists content the incremental listener never saw (post-sync attach gap-fill)', async () => {
-    const documentPath = uniquePath('cp-flush');
-    const doc = new Y.Doc();
-    doc.getText('source').insert(0, 'delivered before attach');
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-    await provider.whenSynced;
-    await provider.flushFullState?.();
-    await provider.destroy();
-    doc.destroy();
-
-    const docB = new Y.Doc();
-    const providerB = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc: docB,
-    });
-    await providerB.whenSynced;
-    expect(docB.getText('source').toString()).toBe('delivered before attach');
-    await providerB.destroy();
-    docB.destroy();
-  });
-
-  test('commits the flush transaction explicitly and still persists durably', async () => {
-    const documentPath = uniquePath('cp-flush-commit');
-    const doc = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-    await provider.whenSynced;
-    doc.getText('source').insert(0, 'commit me');
-
-    const commitSpy = vi.spyOn(IDBTransaction.prototype, 'commit');
-    try {
-      await provider.flushFullState();
-      expect(commitSpy).toHaveBeenCalled();
-    } finally {
-      commitSpy.mockRestore();
-    }
-
-    const rows = await readPersistedUpdates(TEST_BRANCH, documentPath);
-    expect(rows.length).toBe(1);
-    await provider.destroy();
-    doc.destroy();
-  });
-
-  test('resolves only after the full-state row is committed and superseded rows are trimmed', async () => {
-    const documentPath = uniquePath('cp-flush-durable');
-    const doc = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-    await provider.whenSynced;
-    doc.getText('source').insert(0, 'a');
-    doc.getText('source').insert(1, 'b');
-
-    await provider.flushFullState();
-
-    const rows = await readPersistedUpdates(TEST_BRANCH, documentPath);
-    expect(rows.length).toBe(1);
-    const fresh = new Y.Doc();
-    Y.applyUpdate(fresh, rows[0] as Uint8Array);
-    expect(fresh.getText('source').toString()).toBe('ab');
-    fresh.destroy();
-
-    await provider.destroy();
-    doc.destroy();
-  });
-
-  test('still saves a loaded copy when the page document is destroyed just before the flush', async () => {
-    const documentPath = uniquePath('cp-flush-after-destroy');
-    const doc = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-    await provider.whenSynced;
-    doc.getText('source').insert(0, 'typed before close');
-    doc.destroy();
-
-    await provider.flushFullState();
-
-    const stored = new Y.Doc();
-    for (const row of await readPersistedUpdates(TEST_BRANCH, documentPath)) {
-      Y.applyUpdate(stored, row as Uint8Array);
-    }
-    expect(stored.getText('source').toString()).toBe('typed before close');
-    stored.destroy();
-    await provider.destroy();
-  });
-
-  test('rejects instead of hanging when a stored row is malformed', async () => {
-    const documentPath = uniquePath('cp-flush-malformed');
-    const doc = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      doc,
-      documentPath,
-    });
-    await provider.whenSynced;
-    doc.getText('source').insert(0, 'healthy');
+  test('is cleared once a tab that holds it open lets go, and the wait is logged', async () => {
+    const documentPath = uniquePath('cp-onblocked');
     const dbName = copyName(TEST_BRANCH, documentPath);
-    await new Promise<void>((resolve, reject) => {
-      const req = indexedDB.open(dbName);
-      req.onerror = () => reject(req.error);
-      req.onsuccess = () => {
-        const db = req.result;
-        const tx = db.transaction('updates', 'readwrite');
-        tx.objectStore('updates').add(new Uint8Array([255, 255, 255]));
-        tx.oncomplete = () => {
-          db.close();
-          resolve();
-        };
-        tx.onabort = () => {
-          db.close();
-          reject(tx.error);
-        };
-      };
+    const { persistence, source } = await openLoadedPage(documentPath);
+    source.insert(0, 'will-be-cleared');
+    await queuedWrites();
+    const holder = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(dbName);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
     });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    onTestFinished(() => warn.mockRestore());
 
-    await expect(provider.flushFullState()).rejects.toThrow();
+    const clearing = persistence.clearData();
+    const cleared = observe(clearing);
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        JSON.stringify({ event: 'ok-client-persistence-clear-blocked', dbName }),
+      ),
+    );
+    expect(cleared.current).toEqual({ status: 'pending' });
 
-    await provider.destroy();
-    doc.destroy();
+    holder.close();
+    await clearing;
+
+    expect(await storedRows(TEST_BRANCH, documentPath)).toEqual([]);
   });
 });
 
-describe('peekStoredLineageEpoch without indexedDB.databases()', () => {
-  async function withoutDatabasesEnumeration(run: () => Promise<void>): Promise<void> {
+describe('looking up which version of a page its copy holds, before opening it', () => {
+  const lookUp = (documentPath: string) =>
+    peekStoredLineageEpoch({ storageScope: STORAGE_SCOPE, branch: TEST_BRANCH, documentPath });
+
+  test('answers the stored version, or nothing for a copy written before versions, and leaves the copy as it was', async () => {
+    const versioned = uniquePath('cp-peek-epoch');
+    await writeThenClose(versioned, (doc) =>
+      doc.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'version-one'),
+    );
+    const older = uniquePath('cp-peek-noepoch');
+    await writeThenClose(older, (doc) => doc.getText('source').insert(0, 'no version'));
+    const before = await storedRows(TEST_BRANCH, versioned);
+
+    expect(await lookUp(versioned)).toBe('version-one');
+    expect(await lookUp(older)).toBeNull();
+    const absent = uniquePath('cp-peek-absent');
+    expect(await lookUp(absent)).toBeNull();
+
+    expect(await storedRows(TEST_BRANCH, versioned)).toEqual(before);
+    expect((await indexedDB.databases()).map(({ name }) => name)).not.toContain(
+      copyName(TEST_BRANCH, absent),
+    );
+  });
+
+  test('in a browser that cannot list its databases, does not break the copy the page then makes', async () => {
     const factory = indexedDB as unknown as Record<string, unknown>;
-    const original = factory.databases;
+    const databases = factory.databases;
+    const documentPath = uniquePath('cp-peek-nodbs');
     factory.databases = undefined;
     try {
-      await run();
+      expect(await lookUp(documentPath)).toBeNull();
+      await writeThenClose(documentPath, (doc) => {
+        doc.getText('source').insert(0, 'written after the lookup');
+        doc.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'version-one');
+      });
+
+      const { source } = await openLoadedPage(documentPath);
+      expect(source.toString()).toBe('written after the lookup');
+      expect(await lookUp(documentPath)).toBe('version-one');
     } finally {
-      factory.databases = original;
+      factory.databases = databases;
     }
-  }
-
-  test('peek of a never-persisted doc returns null', async () => {
-    await withoutDatabasesEnumeration(async () => {
-      const documentPath = uniquePath('cp-peek-nodbs-null');
-      const epoch = await peekStoredLineageEpoch({
-        storageScope: STORAGE_SCOPE,
-        branch: TEST_BRANCH,
-        documentPath,
-      });
-      expect(epoch).toBeNull();
-    });
-  });
-
-  test('a peek-created DB does not break the later real attach, and a second peek reads its rows', async () => {
-    await withoutDatabasesEnumeration(async () => {
-      const documentPath = uniquePath('cp-peek-nodbs-attach');
-      const first = await peekStoredLineageEpoch({
-        storageScope: STORAGE_SCOPE,
-        branch: TEST_BRANCH,
-        documentPath,
-      });
-      expect(first).toBeNull();
-
-      const doc = new Y.Doc();
-      const provider = createClientPersistence({
-        storageScope: STORAGE_SCOPE,
-        branch: TEST_BRANCH,
-        documentPath,
-        doc,
-      });
-      await provider.whenSynced;
-      doc.getText('source').insert(0, 'written after peek-created DB');
-      doc.getMap('lifecycle').set('epoch', 'epoch-nodbs');
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      await provider.destroy();
-      doc.destroy();
-
-      const docB = new Y.Doc();
-      const providerB = createClientPersistence({
-        storageScope: STORAGE_SCOPE,
-        branch: TEST_BRANCH,
-        documentPath,
-        doc: docB,
-      });
-      await providerB.whenSynced;
-      expect(docB.getText('source').toString()).toBe('written after peek-created DB');
-      await providerB.destroy();
-      docB.destroy();
-
-      const second = await peekStoredLineageEpoch({
-        storageScope: STORAGE_SCOPE,
-        branch: TEST_BRANCH,
-        documentPath,
-      });
-      expect(second).toBe('epoch-nodbs');
-    });
   });
 });
 
-describe('captureStateVector', () => {
-  test('returns a non-empty Uint8Array for a non-empty doc', () => {
-    const doc = new Y.Doc();
-    doc.getText('t').insert(0, 'some content');
+describe('saving the whole page at once', () => {
+  test('leaves one row that holds all of it, text from before the copy was attached included', async () => {
+    const documentPath = uniquePath('cp-flush-durable');
+    const arrivedFirst = new Y.Doc();
+    arrivedFirst.getText('source').insert(0, 'sent before the copy was attached');
+    const { persistence, source } = openPage(documentPath, TEST_BRANCH, arrivedFirst);
+    await persistence.whenSynced;
+    source.insert(0, 'a ');
+    source.insert(2, 'page ');
+    const commit = vi.spyOn(IDBTransaction.prototype, 'commit');
+    onTestFinished(() => commit.mockRestore());
 
-    const sv = captureStateVector(doc);
+    await persistence.flushFullState();
 
-    expect(sv).toBeInstanceOf(Uint8Array);
-    expect(sv.byteLength).toBeGreaterThan(0);
-
-    doc.destroy();
-  });
-});
-
-describe('computeUnsyncedUpdate', () => {
-  test('with null lastAckedSV returns the full state update', () => {
-    const doc = new Y.Doc();
-    doc.getText('t').insert(0, 'full');
-
-    const fromHelper = computeUnsyncedUpdate(doc, null);
-    const full = Y.encodeStateAsUpdate(doc);
-
-    expect(fromHelper).toEqual(full);
-
-    doc.destroy();
+    expect(commit, 'a closing tab does not wait for the browser to commit').toHaveBeenCalledOnce();
+    expect(await storedRows(TEST_BRANCH, documentPath)).toHaveLength(1);
+    expect(await storedSource(documentPath)).toBe('a page sent before the copy was attached');
   });
 
-  test('round-trips: applying delta onto a peer at last-synced state yields equivalent content', () => {
-    const ackSnapshot = (() => {
-      const doc = new Y.Doc();
-      doc.getText('t').insert(0, 'acked-baseline');
-      const update = Y.encodeStateAsUpdate(doc);
-      doc.destroy();
-      return update;
-    })();
-
-    const clientDoc = new Y.Doc();
-    Y.applyUpdate(clientDoc, ackSnapshot);
-    const lastAckedSV = captureStateVector(clientDoc);
-    clientDoc.getText('t').insert(14, ' + burst');
-
-    const delta = computeUnsyncedUpdate(clientDoc, lastAckedSV);
-    expect(delta.byteLength).toBeGreaterThan(0);
-
-    const peerDoc = new Y.Doc();
-    Y.applyUpdate(peerDoc, ackSnapshot);
-    expect(peerDoc.getText('t').toString()).toBe('acked-baseline');
-
-    Y.applyUpdate(peerDoc, delta);
-    expect(peerDoc.getText('t').toString()).toBe(clientDoc.getText('t').toString());
-
-    clientDoc.destroy();
-    peerDoc.destroy();
-  });
-});
-
-describe('mergeStateVectors', () => {
-  test('returns the non-null arg when one side is null', () => {
-    const doc = new Y.Doc();
-    doc.getText('t').insert(0, 'hello');
-    const sv = Y.encodeStateVector(doc);
-    expect(mergeStateVectors(null, sv)).toBe(sv);
-    expect(mergeStateVectors(sv, null)).toBe(sv);
-    expect(mergeStateVectors(null, null)).toBeNull();
-    doc.destroy();
-  });
-
-  test('strictly-dominating SV wins regardless of arg order', () => {
-    const doc = new Y.Doc();
-    doc.getText('t').insert(0, 'A');
-    const svAfterA = Y.encodeStateVector(doc);
-    doc.getText('t').insert(1, 'B');
-    const svAfterAB = Y.encodeStateVector(doc);
+  test('still works when the page is closed just before it', async () => {
+    const documentPath = uniquePath('cp-flush-after-destroy');
+    const { doc, persistence, source } = await openLoadedPage(documentPath);
+    source.insert(0, 'typed before close');
     doc.destroy();
 
-    expect(mergeStateVectors(svAfterA, svAfterAB)).toEqual(svAfterAB);
-    expect(mergeStateVectors(svAfterAB, svAfterA)).toEqual(svAfterAB);
+    await persistence.flushFullState();
+
+    expect(await storedSource(documentPath)).toBe('typed before close');
   });
 
-  test('union-merges disjoint clientID sets', () => {
-    const docA = new Y.Doc();
-    docA.getText('t').insert(0, 'A1');
-    const svA = Y.encodeStateVector(docA);
-    const clientA = docA.clientID;
-    docA.destroy();
+  test('fails instead of waiting forever when a stored row cannot be read', async () => {
+    const documentPath = uniquePath('cp-flush-malformed');
+    const { persistence, source } = await openLoadedPage(documentPath);
+    source.insert(0, 'healthy');
+    await writeRowsAsAnotherTab(copyName(TEST_BRANCH, documentPath), [
+      new Uint8Array([255, 255, 255]),
+    ]);
 
-    const docB = new Y.Doc();
-    docB.getText('t').insert(0, 'B1');
-    const svB = Y.encodeStateVector(docB);
-    const clientB = docB.clientID;
-    docB.destroy();
-
-    expect(clientA).not.toBe(clientB);
-
-    const merged = mergeStateVectors(svA, svB);
-    if (merged === null) throw new Error('expected merged SV');
-    const decoded = Y.decodeStateVector(merged);
-    expect(decoded.has(clientA)).toBe(true);
-    expect(decoded.has(clientB)).toBe(true);
+    await expect(persistence.flushFullState()).rejects.toThrow();
   });
 
-  test('same-clientID picks the larger clock', () => {
-    const doc = new Y.Doc();
-    doc.getText('t').insert(0, 'A');
-    const svAfterA = Y.encodeStateVector(doc);
-    doc.getText('t').insert(1, 'B');
-    doc.getText('t').insert(2, 'C');
-    const svAfterABC = Y.encodeStateVector(doc);
-    const clientID = doc.clientID;
-    doc.destroy();
-
-    const mapA = Y.decodeStateVector(svAfterA);
-    const mapABC = Y.decodeStateVector(svAfterABC);
-    const clockAfterA = mapA.get(clientID);
-    const clockAfterABC = mapABC.get(clientID);
-    if (clockAfterA === undefined || clockAfterABC === undefined) {
-      throw new Error('expected clocks');
-    }
-    expect(clockAfterABC).toBeGreaterThan(clockAfterA);
-
-    const merged = mergeStateVectors(svAfterA, svAfterABC);
-    if (merged === null) throw new Error('expected merged SV');
-    const mergedMap = Y.decodeStateVector(merged);
-    expect(mergedMap.get(clientID)).toBe(clockAfterABC);
-  });
-
-  test('merging an SV with itself is idempotent', () => {
-    const doc = new Y.Doc();
-    doc.getText('t').insert(0, 'idempotent');
-    const sv = Y.encodeStateVector(doc);
-    doc.destroy();
-    expect(mergeStateVectors(sv, sv)).toEqual(sv);
-  });
-});
-
-describe('flushFullState cross-tab fold', () => {
-  test('folds cross-tab rows into the full state instead of trimming them away', async () => {
+  test('takes in what another tab wrote instead of deleting it with the old rows', async () => {
     const documentPath = uniquePath('cp-flush-crosstab');
-    const doc = new Y.Doc();
-    const provider = createClientPersistence({
-      storageScope: STORAGE_SCOPE,
-      branch: TEST_BRANCH,
-      documentPath,
-      doc,
-    });
-    await provider.whenSynced;
-    doc.getText('source').insert(0, 'tab-a edit\n');
-
+    const { doc, persistence, source } = await openLoadedPage(documentPath);
+    source.insert(0, 'this tab');
     const otherTab = new Y.Doc();
-    otherTab.getText('other').insert(0, 'tab-b edit not yet synced');
-    const otherTabRow = Y.encodeStateAsUpdate(otherTab);
+    otherTab.getText('other').insert(0, 'the other tab, not yet synced');
+    await writeRowsAsAnotherTab(copyName(TEST_BRANCH, documentPath), [
+      Y.encodeStateAsUpdate(otherTab),
+    ]);
     otherTab.destroy();
-    const dbName = copyName(TEST_BRANCH, documentPath);
-    await new Promise<void>((resolve, reject) => {
-      const req = indexedDB.open(dbName);
-      req.onerror = () => reject(req.error);
-      req.onsuccess = () => {
-        const db = req.result;
-        const tx = db.transaction('updates', 'readwrite');
-        tx.objectStore('updates').add(otherTabRow);
-        tx.oncomplete = () => {
-          db.close();
-          resolve();
-        };
-        tx.onabort = () => {
-          db.close();
-          reject(tx.error);
-        };
-      };
-    });
 
-    await expect(provider.flushFullState()).resolves.toBe('loaded-into-document');
+    await expect(persistence.flushFullState()).resolves.toBe('loaded-into-document');
 
-    const rows = await readPersistedUpdates(TEST_BRANCH, documentPath);
-    expect(rows.length).toBe(1);
-    const fresh = new Y.Doc();
-    Y.applyUpdate(fresh, rows[0] as Uint8Array);
-    expect(fresh.getText('source').toString()).toBe('tab-a edit\n');
-    expect(fresh.getText('other').toString()).toBe('tab-b edit not yet synced');
-    fresh.destroy();
-    expect(doc.getText('other').toString()).toBe('tab-b edit not yet synced');
-
-    await provider.destroy();
-    doc.destroy();
+    const rows = await storedRows(TEST_BRANCH, documentPath);
+    expect(rows).toHaveLength(1);
+    const stored = new Y.Doc();
+    for (const row of rows) Y.applyUpdate(stored, row);
+    for (const page of [stored, doc]) {
+      expect(page.getText('source').toString()).toBe('this tab');
+      expect(page.getText('other').toString()).toBe('the other tab, not yet synced');
+    }
+    stored.destroy();
   });
+});
+
+test('merging what two saves covered keeps the furthest point of each writer', () => {
+  const writer = (text: string) => {
+    const doc = new Y.Doc();
+    onTestFinished(() => doc.destroy());
+    doc.getText('t').insert(0, text);
+    return { doc, covered: Y.encodeStateVector(doc) };
+  };
+  const { doc: first, covered: early } = writer('A');
+  first.getText('t').insert(1, 'BC');
+  const late = Y.encodeStateVector(first);
+  const { doc: second, covered: other } = writer('D');
+
+  for (const [a, b] of [
+    [early, late],
+    [late, early],
+  ] as const)
+    expect(mergeStateVectors(a, b)).toEqual(late);
+  const both = mergeStateVectors(early, other) ?? expect.unreachable('both sides were given');
+  expect(Y.decodeStateVector(both)).toEqual(
+    new Map([
+      [first.clientID, 1],
+      [second.clientID, 1],
+    ]),
+  );
+  expect(mergeStateVectors(null, late)).toBe(late);
+  expect(mergeStateVectors(late, null)).toBe(late);
+  expect(mergeStateVectors(null, null)).toBeNull();
 });
 
 type Observed<T> =
@@ -967,12 +400,7 @@ describe('a local copy whose database never loads', () => {
 
     expect.soft(loaded.current).toEqual({ status: 'resolved', value: 'ended-before-load' });
     expect(flushed.current).toEqual({ status: 'resolved', value: 'stored-only' });
-    const stored = new Y.Doc();
-    for (const row of await readPersistedUpdates(TEST_BRANCH, documentPath)) {
-      Y.applyUpdate(stored, row as Uint8Array);
-    }
-    expect(stored.getText('source').toString()).toBe('unsent line');
-    stored.destroy();
+    expect(await storedSource(documentPath)).toBe('unsent line');
   });
 
   test('a caller waiting on its load can still flush the page when it is destroyed while its first read is queued', async () => {
@@ -998,12 +426,7 @@ describe('a local copy whose database never loads', () => {
 
     expect.soft(loaded.current).toEqual({ status: 'resolved', value: 'ended-before-load' });
     expect(flushed.current).toEqual({ status: 'resolved', value: 'stored-only' });
-    const stored = new Y.Doc();
-    for (const row of await readPersistedUpdates(TEST_BRANCH, documentPath)) {
-      Y.applyUpdate(stored, row as Uint8Array);
-    }
-    expect(stored.getText('source').toString()).toBe('typed while the first read waited');
-    stored.destroy();
+    expect(await storedSource(documentPath)).toBe('typed while the first read waited');
   });
 
   test('its load ends and a flush refuses to write when it is cleared before its database loads', async () => {
@@ -1097,11 +520,10 @@ function captureLostWriteReports(): () => Record<string, unknown>[] {
       .map((line) => JSON.parse(line as string) as Record<string, unknown>);
 }
 
-async function storedSource(documentPath: string): Promise<string> {
-  const rows = await readPersistedUpdates(TEST_BRANCH, documentPath);
+async function storedSource(documentPath: string, branch = TEST_BRANCH): Promise<string> {
   const stored = new Y.Doc();
   try {
-    for (const row of rows) Y.applyUpdate(stored, row as Uint8Array);
+    for (const row of await storedRows(branch, documentPath)) Y.applyUpdate(stored, row);
     return stored.getText('source').toString();
   } finally {
     stored.destroy();
@@ -1282,7 +704,7 @@ describe('a local copy another tab clears', () => {
     const rows = await readCopyRows(dbName);
     expect(rows).toHaveLength(1);
     const stored = new Y.Doc();
-    Y.applyUpdate(stored, rows[0] as Uint8Array);
+    for (const row of rows) Y.applyUpdate(stored, row);
     expect(stored.getText('source').toString()).toBe('Typed again.\nTyped here.\nSaved line.\n');
     expect(stored.getText('note').toString()).toBe('From the other tab.');
     stored.destroy();
@@ -1311,7 +733,7 @@ describe('a local copy another tab clears', () => {
     const { thisTab } = await openTwoTabsThenClearInTheOther('cp-snapshot-after-clear');
 
     await expect(
-      thisTab.recordServerSnapshot(pageVersion('version-one', 'Saved line.\n')),
+      thisTab.recordServerSnapshot?.(pageVersion('version-one', 'Saved line.\n')),
     ).resolves.toBeUndefined();
   });
 

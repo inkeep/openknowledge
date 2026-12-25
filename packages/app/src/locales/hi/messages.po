@@ -14561,9 +14561,6 @@ msgstr "कुछ ग़लत हो गया"
 msgid "Something went wrong on the server. Try again."
 msgstr "सर्वर पर कुछ गड़बड़ हो गई। फिर से कोशिश करें।"
 
-msgid "Something went wrong opening {name}."
-msgstr "{name} खोलते समय कुछ ग़लत हो गया।"
-
 msgid "Something went wrong opening this file (HTTP {status})."
 msgstr "यह फ़ाइल खोलते समय कुछ ग़लत हो गया (HTTP {status})।"
 

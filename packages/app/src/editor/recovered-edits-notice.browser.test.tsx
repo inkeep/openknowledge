@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { SyncStatusIndicator } from '@/components/SyncStatusDot';
@@ -10,7 +10,6 @@ import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { readRecoveredEdits, removeRecoveredEdit, saveRecoveredEdit } from './recovered-edits';
 import { showRecoveredEdit, showRecoveryFailure } from './recovered-edits-notice';
-import { saveRecoveredEditAsDocument } from './recovered-edits-save';
 import { clearRecoveryFailure } from './recovery-failure';
 import { localBrainScope } from './stored-names.test-helper';
 
@@ -126,34 +125,6 @@ test('the protected recovery notice downloads its stored bytes and discards only
   expect(await readRecoveredEdits(scope)).toEqual([other]);
 });
 
-test('an unsuccessful save leaves the rendered retry and discard buttons reachable', async () => {
-  const edit = await saveRecoveredEdit(scope, {
-    documentPath: 'offline.md',
-    branch: 'main',
-    markdown: 'draft',
-    editorKind: undefined,
-  });
-  vi.mocked(saveRecoveredEditAsDocument).mockRejectedValue(new TypeError('Failed to fetch'));
-  renderWithI18n(<BaseToaster />);
-  showRecoveredEdit(scope, edit);
-  await userEvent.click(await screen.findByRole('button', { name: 'Save as new document' }));
-  expect(
-    await screen.findByText(
-      'Could not save a new document. Your recovery copy is still on this device. Try again when connected.',
-    ),
-  ).toBeTruthy();
-  const failure = page.getByRole('dialog', { name: /Could not save a new document/ });
-  await expect.element(failure).toBeVisible();
-  await failure.getByRole('button', { name: 'Close toast' }).click();
-  await expect.element(failure).not.toBeInTheDocument();
-  expect(await readRecoveredEdits(scope)).toEqual([edit]);
-  await userEvent.click(await screen.findByRole('button', { name: 'Save as new document' }));
-  await waitFor(() => expect(saveRecoveredEditAsDocument).toHaveBeenCalledTimes(2));
-  await userEvent.click(await screen.findByRole('button', { name: 'Discard recovery copy' }));
-  await confirmDiscard();
-  await waitFor(async () => expect(await readRecoveredEdits(scope)).toEqual([]));
-});
-
 test('the standalone recovery failure reports a pending retry and keeps the notice when that retry fails', async ({
   onTestFinished,
 }) => {
@@ -190,7 +161,7 @@ test('the standalone recovery failure reports a pending retry and keeps the noti
   expect(card.element()).toHaveAccessibleDescription(/Still couldn't keep a copy/);
 });
 
-test('a persisted refused edit can be downloaded from the sync status after the original editor is gone', async () => {
+test('kept copies are read, downloaded and discarded from the sync status after their editors are gone, with no notice of their own', async () => {
   const originalViewport = { width: innerWidth, height: innerHeight };
   onTestFinished(() => page.viewport(originalViewport.width, originalViewport.height));
   await page.viewport(320, 800);
@@ -208,7 +179,7 @@ test('a persisted refused edit can be downloaded from the sync status after the 
     documentPath: 'Planning/refused.md',
     branch: 'main',
     markdown: 'Different field notes',
-    reason: 'edit-refused',
+    reason: 'document-changed',
     editorKind: undefined,
   });
   onTestFinished(() => removeRecoveredEdit(shownScope, other.id));
@@ -231,6 +202,9 @@ test('a persisted refused edit can be downloaded from the sync status after the 
   showRecoveredEdit(shownScope, other);
   await userEvent.click(screen.getByRole('button', { name: 'Show' }));
   const popover = await screen.findByTestId('sync-status-popover');
+  expect(popover.textContent).toContain(
+    'Unsent edits to Planning/refused were saved on this device because the document was changed elsewhere.',
+  );
   await page
     .elementLocator(popover)
     .getByRole('button', { name: 'Download recovery copy of Fieldwork/refused' })
@@ -254,6 +228,7 @@ test('a persisted refused edit can be downloaded from the sync status after the 
   await expect.element(discard).not.toBeInTheDocument();
   expect(await readRecoveredEdits(shownScope)).toEqual([other]);
   await page.getByRole('button', { name: 'Download recovery copy of refused' }).click();
+  expect(saved[1]?.name).toBe('refused-unsaved.md');
   expect(await saved[1]?.blob.text()).toBe(other.markdown);
   const lastDiscard = page.getByRole('button', { name: 'Discard recovery copy of refused' });
   await lastDiscard.click();
@@ -262,9 +237,9 @@ test('a persisted refused edit can be downloaded from the sync status after the 
   expect(await readRecoveredEdits(shownScope)).toEqual([]);
 });
 
-test('two stored versions of one path identify the chosen text before it is discarded', async () => {
+test('two stored versions of one page show which text is which, and a hidden control in its name, before either is discarded', async () => {
   const shownScope = { namespace: resolveStorageNamespace(), storageScope: localBrainScope() };
-  const documentPath = 'Fieldwork/Plan (final).md';
+  const documentPath = 'Fieldwork/Plan (final) \u202egnp.md';
   const create = (markdown: string) =>
     saveRecoveredEdit(shownScope, {
       documentPath,
@@ -301,13 +276,18 @@ test('two stored versions of one path identify the chosen text before it is disc
       .map((row) => row.textContent)
       .join(' '),
   ).toContain('north entrance');
-  const discard = south.getByRole('button', { name: /Discard recovery copy of Plan \(final\)/ });
+  const discard = south.getByRole('button', {
+    name: /Discard recovery copy of Plan \(final\) \\u202egnp/,
+  });
+  await expect.element(discard).toBeVisible();
+  expect(document.body.textContent).not.toContain('\u202e');
   expect(discard.element().ariaLabel).not.toBe(
     north.getByRole('button', { name: /Discard recovery/ }).element().ariaLabel,
   );
   await discard.click();
   const question = page.getByRole('alertdialog');
   await expect.element(question).toHaveAccessibleDescription(/south entrance/);
+  expect(document.body.textContent).not.toContain('\u202e');
   await expect.element(question.getByRole('button', { name: 'Keep copy' })).toHaveFocus();
   expect(await readRecoveredEdits(shownScope)).toEqual(expect.arrayContaining([first, second]));
   await confirmDiscard();
@@ -320,155 +300,3 @@ test('two stored versions of one path identify the chosen text before it is disc
   await confirmDiscard();
   await expect.element(rows).toHaveLength(0);
 });
-
-test.each([
-  [
-    'edit-refused',
-    'A recovery copy of src/evil\\u202etxt.exe is saved on this device after an edit was refused.',
-  ],
-  [
-    'document-changed',
-    'Unsent edits to src/evil\\u202etxt.exe were saved on this device because the document was changed elsewhere.',
-  ],
-  [
-    'document-deleted',
-    'Unsent edits to src/evil\\u202etxt.exe were saved on this device because the document was deleted elsewhere.',
-  ],
-  [
-    'document-converted',
-    'Unsent edits to src/evil\\u202etxt.exe were saved on this device because it was converted from a document to a file.',
-  ],
-  [
-    'document-deleted-here',
-    'You deleted src/evil\\u202etxt.exe while it had unsent edits. They were saved on this device.',
-  ],
-  [
-    'merge-unavailable',
-    'Unsent edits to src/evil\\u202etxt.exe were saved on this device because they could not be merged.',
-  ],
-] as const)(
-  'a recovery notice for %s shows a bidi control in the file name escaped',
-  async (reason, message) => {
-    const edit = await saveRecoveredEdit(scope, {
-      documentPath: 'src/evil‮txt.exe',
-      branch: 'main',
-      markdown: 'mine\n',
-      reason,
-      editorKind: undefined,
-    });
-    onTestFinished(() => removeRecoveredEdit(scope, edit.id));
-    renderWithI18n(<BaseToaster />);
-    showRecoveredEdit(scope, edit);
-
-    expect(await screen.findByRole('heading', { name: message })).toBeVisible();
-    expect(document.body.textContent).not.toContain('‮');
-    await userEvent.click(screen.getByRole('button', { name: 'Discard recovery copy' }));
-    await confirmDiscard();
-    await expect.poll(() => readRecoveredEdits(scope)).toEqual([]);
-  },
-);
-
-test('a refused edit names its page in the sync status with a bidi control escaped', async () => {
-  const shownScope = { namespace: resolveStorageNamespace(), storageScope: localBrainScope() };
-  const edit = await saveRecoveredEdit(shownScope, {
-    documentPath: 'src/evil‮txt.exe',
-    branch: 'main',
-    markdown: 'mine\n',
-    reason: 'edit-refused',
-    editorKind: undefined,
-  });
-  onTestFinished(() => removeRecoveredEdit(shownScope, edit.id));
-  renderWithI18n(
-    <SyncStatusIndicator
-      issues={[{ kind: 'save-refused', documentPaths: [edit.documentPath] }]}
-      brain="local"
-    />,
-  );
-  showRecoveredEdit(shownScope, edit);
-  await userEvent.click(screen.getByTestId('sync-status-dot'));
-
-  expect(
-    await screen.findByRole('button', { name: 'Download recovery copy of evil\\u202etxt.exe' }),
-  ).toBeTruthy();
-  expect(document.body.textContent).not.toContain('‮');
-  await userEvent.click(
-    screen.getByRole('button', { name: 'Discard recovery copy of evil\\u202etxt.exe' }),
-  );
-  await confirmDiscard();
-  await expect.poll(() => readRecoveredEdits(shownScope)).toEqual([]);
-});
-
-test('large refused copies keep their open action in the sync status for destination-host admission', async () => {
-  const shownScope = { namespace: resolveStorageNamespace(), storageScope: localBrainScope() };
-  const edit = await saveRecoveredEdit(shownScope, {
-    documentPath: 'too-big',
-    branch: 'main',
-    markdown: 'x'.repeat(524289),
-    reason: 'edit-refused',
-    editorKind: undefined,
-  });
-  onTestFinished(() => removeRecoveredEdit(shownScope, edit.id));
-  renderWithI18n(
-    <SyncStatusIndicator
-      issues={[{ kind: 'save-refused', documentPaths: ['too-big'] }]}
-      brain="local"
-    />,
-  );
-  showRecoveredEdit(shownScope, edit);
-  await userEvent.click(screen.getByTestId('sync-status-dot'));
-  expect(
-    await screen.findByRole('button', { name: 'Download recovery copy of too-big' }),
-  ).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Save as new document from too-big' })).toBeTruthy();
-  expect(saveRecoveredEditAsDocument).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole('button', { name: 'Discard recovery copy of too-big' }));
-  await confirmDiscard();
-  await expect.poll(() => readRecoveredEdits(shownScope)).toEqual([]);
-});
-
-test.each([
-  [
-    'document-changed',
-    'Unsent edits to plan were saved on this device because the document was changed elsewhere.',
-  ],
-] as const)(
-  'unsent edits recovered because of %s go to the sync status, which explains why, with no separate notice',
-  async (reason, why) => {
-    const shownScope = { namespace: resolveStorageNamespace(), storageScope: localBrainScope() };
-    const edit = await saveRecoveredEdit(shownScope, {
-      documentPath: 'plan',
-      branch: 'main',
-      markdown: 'draft',
-      reason,
-      editorKind: undefined,
-    });
-    onTestFinished(() => removeRecoveredEdit(shownScope, edit.id));
-    const saved = captureDownloads();
-    renderWithI18n(
-      <>
-        <BaseToaster />
-        <SyncStatusIndicator
-          issues={[{ kind: 'edits-kept', documentPaths: ['plan'] }]}
-          brain="local"
-        />
-      </>,
-    );
-    const aboutPlan = () => visibleToastTitles().filter((title) => title?.includes('plan'));
-    await waitFor(() => expect(aboutPlan()).toEqual(['Kept unsent edits to plan']));
-    showRecoveredEdit(shownScope, edit);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Show' }));
-    const popover = await screen.findByTestId('sync-status-popover');
-    await waitFor(() => expect(popover.textContent).toContain(why));
-    expect(aboutPlan()).toEqual(['Kept unsent edits to plan']);
-    await userEvent.click(
-      within(popover).getByRole('button', { name: 'Download recovery copy of plan' }),
-    );
-    expect(saved.map(({ name }) => name)).toEqual(['plan-unsaved.md']);
-    await userEvent.click(
-      within(popover).getByRole('button', { name: 'Discard recovery copy of plan' }),
-    );
-    await confirmDiscard();
-    await waitFor(async () => expect(await readRecoveredEdits(shownScope)).toEqual([]));
-  },
-);

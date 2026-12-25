@@ -87,10 +87,6 @@ function initialReferences(state: EditorState) {
   return { candidates, marks: referenceMarks(state, candidates) };
 }
 
-export function scanBrokenRefs(state: EditorState): DecorationSet {
-  return initialReferences(state).marks;
-}
-
 function inChangedLines(starts: number[], ends: number[], pos: number) {
   let low = 0;
   let high = starts.length;

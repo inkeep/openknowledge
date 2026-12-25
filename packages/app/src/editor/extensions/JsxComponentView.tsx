@@ -81,7 +81,6 @@ import {
   selectionInside,
   sourceHash,
 } from '../mdx-fallback-diagnostics.ts';
-import { markUserTyping } from '../observers.ts';
 import { getDescriptor, hasEditableChildren } from '../registry/index.ts';
 import {
   resolveDescriptorPlaceholder,
@@ -564,7 +563,6 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         attrsWithChangedProp(elementAttrs, elementDescriptor, propName, value),
       ),
     );
-    markUserTyping();
   };
 
   const changeProp = (propName: string, value: unknown) => {
@@ -1370,7 +1368,6 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
               editor.view.dispatch(
                 setNodeAttrsKeepingSelection(editor.state.tr, livePos, nextAttrs),
               );
-              markUserTyping();
             } catch (err) {
               if (!(err instanceof RangeError)) throw err;
               console.warn('[JsxComponentView] edit-save failed — position race', err);

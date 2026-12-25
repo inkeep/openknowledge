@@ -34,11 +34,7 @@ function mountEditor(content: string, extensions = sharedExtensions) {
   return editor;
 }
 
-describe('sharedExtensions module graph', () => {
-  test('loads under the browser test substrate without initialization cycles', () => {
-    expect(sharedExtensions.length).toBeGreaterThan(0);
-  });
-
+describe('keys and shortcuts in the shared editor', () => {
   const flushRaf = () =>
     new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -252,7 +248,7 @@ describe('sharedExtensions module graph', () => {
     editor.commands.setTextSelection({ from: 1, to: 6 });
 
     expect(editor.isActive('strike')).toBe(false);
-    pressEditorKey(editor, 'Mod-Shift-x');
+    expect(pressEditorKey(editor, 'Mod-Shift-x')).toEqual({ handled: true, docMoved: true });
     expect(editor.isActive('strike')).toBe(true);
     expect(editor.getHTML()).toContain('<s>alpha</s>');
   });

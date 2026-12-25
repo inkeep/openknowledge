@@ -76,5 +76,12 @@ describe('rich-text fallback for copied single-dollar formulas', () => {
         text(' now.'),
       ),
     ).toBe(`<p><em>Estimate</em>${formulaSpan('x+1')} now.</p>`);
+    expect(
+      copiedHtml(text('Then '), formula('x'), {
+        type: 'text',
+        text: 'unit',
+        marks: [{ type: 'emphasis' }],
+      }),
+    ).toBe(`<p>Then ${formulaSpan('x')}<em>unit</em></p>`);
   });
 });

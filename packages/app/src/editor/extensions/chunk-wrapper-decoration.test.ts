@@ -279,7 +279,7 @@ test('drawing replacement paragraphs avoids repeated reads of the first block de
       return decoration;
     });
     try {
-      const blocks = Array.from({ length: count }, (_, index) => paragraph('block ' + index));
+      const blocks = Array.from({ length: count }, (_, index) => paragraph(`block ${index}`));
       const next = state.apply(state.tr.replaceWith(0, state.doc.content.size, blocks));
       const source = plugin.props.decorations?.call(plugin, next);
       expect(source).toBeInstanceOf(DecorationSet);

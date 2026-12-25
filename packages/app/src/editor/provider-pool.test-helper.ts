@@ -21,6 +21,7 @@ type Options = Omit<ConstructorParameters<typeof ProductionProviderPool>[1], 'se
 
 export class ProviderPool extends ProductionProviderPool {
   private readonly ownsFixtureSession: boolean;
+  private openedPages: ReadonlySet<string> | null;
 
   constructor(maxSize: number, url: string, options: Options = {}) {
     const { lifecycle, liveness, session: fixtureSession, ...poolOptions } = options;
@@ -35,14 +36,27 @@ export class ProviderPool extends ProductionProviderPool {
       fixtureSession ??
       new CollaborationSession(url, lifecycle ?? getCollaborationLifecycle(), { liveness });
     super(maxSize, {
-      ...(poolOptions.accountId === undefined && poolOptions.backgroundSync === undefined
-        ? { backgroundSync: true, hiddenPagesStayConnected: true }
-        : {}),
+      hiddenPagesStayConnected: poolOptions.accountId === undefined,
       ...poolOptions,
       storageScope,
       session,
     });
     this.ownsFixtureSession = fixtureSession === undefined;
+    this.openedPages = poolOptions.accountId === undefined ? null : new Set();
+  }
+
+  override open(documentPath: string, backgroundOnly = false, listedDocumentId?: string) {
+    const entry = super.open(documentPath, backgroundOnly, listedDocumentId);
+    if (entry !== null && !backgroundOnly && this.openedPages !== null) {
+      this.openedPages = new Set([...this.openedPages, documentPath]);
+      super.setActivityPaths(this.openedPages);
+    }
+    return entry;
+  }
+
+  override setActivityPaths(names: ReadonlySet<string>): boolean {
+    this.openedPages = null;
+    return super.setActivityPaths(names);
   }
 
   override dispose(): void {

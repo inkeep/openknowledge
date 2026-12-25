@@ -627,7 +627,13 @@ test('Escape from the text or a button returns to the page, behind the passage a
     updateSelection: false,
   });
   const composer = await writeComment('Later');
+  const scrolled = Promise.withResolvers<Event>();
+  pane.addEventListener('scroll', scrolled.resolve, { once: true });
   pane.scrollTop = 500;
+  await scrolled.promise;
+  await flushCommentDrafts();
+  await expect.element(composer).toBeVisible();
+  await expect.element(composer).toHaveTextContent('Later');
 
   await userEvent.keyboard('{Escape}');
   await expect.element(composer).not.toBeInTheDocument();

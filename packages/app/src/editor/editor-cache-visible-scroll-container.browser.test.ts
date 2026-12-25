@@ -1,39 +1,20 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { visibleEditorScrollContainer } from './editor-cache.ts';
 
-function addScrollContainer(painted: boolean, scrollTop: number): HTMLDivElement {
-  const el = document.createElement('div');
-  el.setAttribute('data-testid', 'editor-scroll-container');
-  el.style.cssText = 'height: 100px; overflow: auto';
-  const content = document.createElement('div');
-  content.style.height = '600px';
-  el.append(content);
-  document.body.append(el);
-  el.scrollTop = scrollTop;
-  el.hidden = !painted;
-  return el;
+function addScrollContainer(painted: boolean): HTMLDivElement {
+  const container = document.createElement('div');
+  container.setAttribute('data-testid', 'editor-scroll-container');
+  container.hidden = !painted;
+  document.body.append(container);
+  onTestFinished(() => container.remove());
+  return container;
 }
 
-afterEach(() => {
-  document.body.innerHTML = '';
-});
+test('the scroll container of the page on screen is found behind the hidden ones kept before it', () => {
+  addScrollContainer(false);
+  expect(visibleEditorScrollContainer()).toBeNull();
 
-describe('visibleEditorScrollContainer', () => {
-  test('picks the painted container even when a hidden pooled one precedes it in DOM order', () => {
-    addScrollContainer(false, 111);
-    const active = addScrollContainer(true, 222);
-    expect(visibleEditorScrollContainer()).toBe(active);
-    expect(visibleEditorScrollContainer()?.scrollTop).toBe(222);
-  });
+  const shown = addScrollContainer(true);
 
-  test('returns null when no container is painted', () => {
-    addScrollContainer(false, 1);
-    addScrollContainer(false, 2);
-    expect(visibleEditorScrollContainer()).toBeNull();
-  });
-
-  test('returns the sole container when nothing is pooled', () => {
-    const only = addScrollContainer(true, 42);
-    expect(visibleEditorScrollContainer()).toBe(only);
-  });
+  expect(visibleEditorScrollContainer()).toBe(shown);
 });

@@ -14,7 +14,6 @@ import {
 import { findMarkIdAt } from '../extensions/mark-identity';
 import { createMarkInteractionBridgePlugin } from '../extensions/mark-interaction-bridge';
 import { getInteractionLayer } from '../interaction-layer-host';
-import { emitOpenLinkEditPopover } from './link-edit-popover-events';
 
 vi.doMock('@/components/PageListContext', () => ({
   usePageList: () =>
@@ -93,6 +92,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
   _resetPendingLinkEditForTest();
@@ -102,7 +102,7 @@ describe('LinkEditPopover', () => {
   test('prefills the current URL when editing an active collapsed link', () => {
     renderPopover(makeEditor({ href: 'https://example.com/docs' }));
 
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
 
     expect(linkInput().value).toBe('https://example.com/docs');
   });
@@ -113,7 +113,7 @@ describe('LinkEditPopover', () => {
     const before = editor.getJSON();
     renderPopover(editor);
 
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
 
     expect(linkInput().value).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Apply link' }));
@@ -125,7 +125,7 @@ describe('LinkEditPopover', () => {
     const editor = makeEditor({ active: false });
     renderPopover(editor);
 
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     const input = screen.getByRole('combobox', { name: 'Link URL' });
     fireEvent.change(input, { target: { value: '  https://example.com/new  ' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -139,7 +139,7 @@ describe('LinkEditPopover', () => {
     const editor = makeEditor({ href: '' });
     expect(editor.isActive('link')).toBe(true);
     renderPopover(editor);
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply link' }));
 
     expect(editor.isActive('link')).toBe(false);
@@ -150,10 +150,39 @@ describe('LinkEditPopover', () => {
     });
   });
 
+  test('from the keyboard, opens the current link of a mail address through the desktop app and removes it', async () => {
+    const opened: string[] = [];
+    vi.stubGlobal('okDesktop', {
+      shell: { openExternal: async (url: string) => opened.push(url) },
+    });
+    const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const editor = makeEditor({ href: 'mailto:team@example.com' });
+    renderPopover(editor);
+
+    screen.getByRole('button', { name: 'Insert link' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => document.activeElement).toBe(linkInput());
+    await userEvent.tab();
+    await userEvent.tab();
+    const open = screen.getByRole('button', { name: 'Open link in a new tab or window' });
+    expect(document.activeElement).toBe(open);
+    await userEvent.keyboard('{Enter}');
+    expect(opened).toEqual(['mailto:team@example.com']);
+    await userEvent.click(open);
+    expect(opened).toHaveLength(2);
+    expect(openWindow).not.toHaveBeenCalled();
+
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove link' }));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.isActive('link')).toBe(false);
+    expect(editor.getText()).toBe('docs');
+  });
+
   test('links the page picked from the list, which offers folders too', async () => {
     const editor = makeEditor({ active: false, selectionEmpty: false });
     renderPopover(editor);
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     await userEvent.fill(linkInput(), 'guides');
     expect(await screen.findByRole('option', { name: /Folder$/ })).toBeVisible();
     await userEvent.click(screen.getByRole('option', { name: /install.*Page$/ }));
@@ -166,7 +195,7 @@ describe('LinkEditPopover', () => {
     const editor = makeEditor({ active: false });
     const before = editor.getJSON();
     renderPopover(editor);
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     await userEvent.click(linkInput());
     await userEvent.keyboard('{Enter}');
 
@@ -181,39 +210,23 @@ describe('LinkEditPopover', () => {
 });
 
 describe('LinkEditPopover ⌘K dual-role claim', () => {
-  test('claims ⌘K and opens the URL input when the focused editor has a text selection', async () => {
+  test('claims ⌘K for selected text before the palette hears it, and opens the URL input with the copied address', async () => {
+    vi.mocked(navigator.clipboard.readText).mockResolvedValue('https://inkeep.com/');
+    const palette = vi.fn();
+    window.addEventListener('keydown', palette);
+    onTestFinished(() => window.removeEventListener('keydown', palette));
     renderPopover(makeEditor({ selectionEmpty: false }), {
       shortcutEnabled: true,
     });
 
     const event = cmdKEvent();
-    fireEvent(window, event);
+    fireEvent(document.body, event);
 
     expect(event.defaultPrevented).toBe(true);
+    expect(palette).not.toHaveBeenCalled();
     await waitFor(() => {
-      expect(screen.getByRole('combobox', { name: 'Link URL' })).toBeTruthy();
+      expect(linkInput().value).toBe('https://inkeep.com/');
     });
-  });
-
-  test('claims in the capture phase, starving window-bubble consumers like the palette', () => {
-    let bubbleFired = false;
-    const bubbleListener = () => {
-      bubbleFired = true;
-    };
-    window.addEventListener('keydown', bubbleListener);
-    try {
-      renderPopover(makeEditor({ selectionEmpty: false }), {
-        shortcutEnabled: true,
-      });
-
-      const event = cmdKEvent();
-      fireEvent(document.body, event);
-
-      expect(event.defaultPrevented).toBe(true);
-      expect(bubbleFired).toBe(false);
-    } finally {
-      window.removeEventListener('keydown', bubbleListener);
-    }
   });
 
   test('leaves ⌘K for the palette when the editor is not focused', () => {
@@ -268,28 +281,6 @@ describe('LinkEditPopover ⌘K dual-role claim', () => {
     expect(layer.getActiveNode()).toBe(markId);
     expect(screen.queryByRole('combobox', { name: 'Link URL' })).toBeNull();
   });
-
-  test('opens the URL input when the programmatic-open seam fires for the active editor', async () => {
-    renderPopover(makeEditor(), { shortcutEnabled: true });
-
-    act(() => {
-      emitOpenLinkEditPopover();
-    });
-
-    await waitFor(() => {
-      expect(screen.getByRole('combobox', { name: 'Link URL' })).toBeTruthy();
-    });
-  });
-
-  test('ignores the programmatic-open seam when not the active editor instance', () => {
-    renderPopover(makeEditor());
-
-    act(() => {
-      emitOpenLinkEditPopover();
-    });
-
-    expect(screen.queryByRole('combobox', { name: 'Link URL' })).toBeNull();
-  });
 });
 
 describe('LinkEditPopover clipboard pre-fill', () => {
@@ -300,7 +291,7 @@ describe('LinkEditPopover clipboard pre-fill', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
 
     renderPopover(makeEditor({ active: false }));
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     const input = linkInput();
     act(() => {
       vi.advanceTimersToNextFrame();
@@ -318,26 +309,11 @@ describe('LinkEditPopover clipboard pre-fill', () => {
     expect(input.selectionEnd).toBe(href.length);
   });
 
-  test('pre-fills when the ⌘K claim opens the popover for a text selection', async () => {
-    vi.mocked(navigator.clipboard.readText).mockImplementation(() =>
-      Promise.resolve('https://inkeep.com/'),
-    );
-    renderPopover(makeEditor({ selectionEmpty: false }), {
-      shortcutEnabled: true,
-    });
-
-    fireEvent(window, cmdKEvent());
-
-    await waitFor(() => {
-      expect(linkInput().value).toBe('https://inkeep.com/');
-    });
-  });
-
   test('leaves the input empty when the clipboard holds prose, with no error surfaced', async () => {
     const clipboard = Promise.withResolvers<string>();
     vi.mocked(navigator.clipboard.readText).mockReturnValue(clipboard.promise);
     renderPopover(makeEditor({ active: false }));
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     const input = linkInput();
 
     await act(async () => {
@@ -352,7 +328,7 @@ describe('LinkEditPopover clipboard pre-fill', () => {
     const clipboard = Promise.withResolvers<string>();
     vi.mocked(navigator.clipboard.readText).mockReturnValue(clipboard.promise);
     renderPopover(makeEditor({ active: false }));
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     const input = linkInput();
 
     await act(async () => {
@@ -370,7 +346,7 @@ describe('LinkEditPopover clipboard pre-fill', () => {
       Promise.resolve('https://clipboard.example/'),
     );
     renderPopover(makeEditor({ href: 'https://example.com/docs' }));
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     const input = linkInput();
     expect(input.value).toBe('https://example.com/docs');
 
@@ -386,7 +362,7 @@ describe('LinkEditPopover clipboard pre-fill', () => {
     const clipboard = Promise.withResolvers<string>();
     vi.mocked(navigator.clipboard.readText).mockReturnValue(clipboard.promise);
     renderPopover(makeEditor({ active: false }));
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Insert link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     const input = linkInput();
     fireEvent.change(input, { target: { value: 'guides/install' } });
 

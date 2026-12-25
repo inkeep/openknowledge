@@ -1,6 +1,6 @@
 import { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import {
   getSelectionContext,
@@ -38,54 +38,34 @@ afterEach(() => {
   }
 });
 
-describe('selection-context store', () => {
-  test('publish then get returns the snapshot; null clears it', () => {
-    const s = snap({ markdown: 'hello' });
-    publishSelectionContext('d', 'wysiwyg', s);
-    expect(getSelectionContext('d', 'wysiwyg')).toBe(s);
+describe('the selection the chat box reads', () => {
+  test('is kept per editor of a page, tells listeners once per real change, and goes when the selection does', () => {
+    let calls = 0;
+    onTestFinished(
+      subscribeSelectionContext(() => {
+        calls += 1;
+      }),
+    );
     publishSelectionContext('d', 'wysiwyg', null);
+    expect(calls).toBe(0);
+
+    const visual = snap({ markdown: 'visual' });
+    publishSelectionContext('d', 'wysiwyg', visual);
+    publishSelectionContext('d', 'wysiwyg', snap({ markdown: 'visual' }));
+    expect(calls).toBe(1);
+    expect(getSelectionContext('d', 'wysiwyg')).toBe(visual);
+
+    const next = snap({ markdown: 'next' });
+    publishSelectionContext('d', 'wysiwyg', next);
+    expect(calls).toBe(2);
+    expect(getSelectionContext('d', 'wysiwyg')).toBe(next);
+
+    const source = snap({ surface: 'source', markdown: 'source' });
+    publishSelectionContext('d', 'source', source);
+    publishSelectionContext('d', 'wysiwyg', null);
+    expect(calls).toBe(4);
     expect(getSelectionContext('d', 'wysiwyg')).toBeNull();
-  });
-
-  test('keyed by surface — wysiwyg and source for the same doc do not collide', () => {
-    const w = snap({ surface: 'wysiwyg', markdown: 'w' });
-    const src = snap({ surface: 'source', markdown: 's', sourceLineStart: 2, sourceLineEnd: 2 });
-    publishSelectionContext('d', 'wysiwyg', w);
-    publishSelectionContext('d', 'source', src);
-    expect(getSelectionContext('d', 'wysiwyg')).toBe(w);
-    expect(getSelectionContext('d', 'source')).toBe(src);
-  });
-
-  test('subscribe fires on change but not on a value-identical re-publish', () => {
-    let calls = 0;
-    const unsub = subscribeSelectionContext(() => {
-      calls += 1;
-    });
-    try {
-      publishSelectionContext('d', 'wysiwyg', snap({ markdown: 'a' }));
-      expect(calls).toBe(1);
-      const first = getSelectionContext('d', 'wysiwyg');
-      publishSelectionContext('d', 'wysiwyg', snap({ markdown: 'a' }));
-      expect(calls).toBe(1);
-      expect(getSelectionContext('d', 'wysiwyg')).toBe(first);
-      publishSelectionContext('d', 'wysiwyg', snap({ markdown: 'b' }));
-      expect(calls).toBe(2);
-    } finally {
-      unsub();
-    }
-  });
-
-  test('null publish only notifies when an entry existed', () => {
-    let calls = 0;
-    const unsub = subscribeSelectionContext(() => {
-      calls += 1;
-    });
-    try {
-      publishSelectionContext('d', 'wysiwyg', null);
-      expect(calls).toBe(0);
-    } finally {
-      unsub();
-    }
+    expect(getSelectionContext('d', 'source')).toBe(source);
   });
 
   test("a brain switch forgets the last brain's selection and tells subscribers", () => {
@@ -135,112 +115,65 @@ describe('selectionSnapshotFromSource', () => {
   });
 });
 
-describe('selectionSnapshotToCompose (inline vs reference rule)', () => {
-  test('single line under the char limit → inline verbatim', () => {
-    const out = selectionSnapshotToCompose(snap({ markdown: 'short', charLen: 5, lineCount: 1 }));
-    expect(out).toEqual({ kind: 'inline', markdown: 'short' });
-  });
+const LONG = 'a'.repeat(INLINE_SELECTION_MAX_CHARS);
 
-  test('single line at/over the char limit → reference (source → lines)', () => {
-    const long = 'a'.repeat(INLINE_SELECTION_MAX_CHARS);
-    const out = selectionSnapshotToCompose(
-      snap({
+describe('what a selection becomes in the chat box', () => {
+  test.each<
+    [string, Partial<SelectionSnapshot>, string, ReturnType<typeof selectionSnapshotToCompose>]
+  >([
+    [
+      'a few words of the visual editor go in as they are',
+      { markdown: '## short', charLen: 8 },
+      'notes.md (selection)',
+      { kind: 'inline', markdown: '## short' },
+    ],
+    [
+      'one long line of Markdown goes in by its line number',
+      {
         surface: 'source',
-        markdown: long,
-        charLen: long.length,
-        lineCount: 1,
+        markdown: LONG,
+        charLen: LONG.length,
         sourceLineStart: 4,
         sourceLineEnd: 4,
-      }),
-    );
-    expect(out).toEqual({ kind: 'lines', startLine: 4, endLine: 4 });
-  });
-
-  test('multi-line in source mode → line range', () => {
-    const out = selectionSnapshotToCompose(
-      snap({
+      },
+      'notes.md (4)',
+      { kind: 'lines', startLine: 4, endLine: 4 },
+    ],
+    [
+      'several lines of Markdown go in by their line numbers',
+      {
         surface: 'source',
         markdown: 'a\nb\nc',
         charLen: 5,
         lineCount: 3,
         sourceLineStart: 10,
         sourceLineEnd: 12,
-      }),
-    );
-    expect(out).toEqual({ kind: 'lines', startLine: 10, endLine: 12 });
-  });
-
-  test('multi-line in rich text (no line numbers) → anchor', () => {
-    const out = selectionSnapshotToCompose(
-      snap({ surface: 'wysiwyg', markdown: 'a\nb\nc', charLen: 5, lineCount: 3 }),
-    );
-    expect(out).toEqual({ kind: 'anchor', markdown: 'a\nb\nc' });
-  });
-});
-
-describe('selectionChipLabel (compact Cursor-style label)', () => {
-  test('a source line range shows `name (start-end)`', () => {
-    expect(
-      selectionChipLabel(
-        snap({ surface: 'source', sourceLineStart: 10, sourceLineEnd: 12, lineCount: 3 }),
-        'notes.md',
-      ),
-    ).toBe('notes.md (10-12)');
-  });
-
-  test('a single source line shows `name (line)`', () => {
-    expect(
-      selectionChipLabel(
-        snap({ surface: 'source', sourceLineStart: 7, sourceLineEnd: 7, lineCount: 1 }),
-        'notes.md',
-      ),
-    ).toBe('notes.md (7)');
-  });
-
-  test('a multi-line rich-text selection shows the extent; single-line shows `(selection)`', () => {
-    expect(selectionChipLabel(snap({ lineCount: 4 }), 'notes.md')).toBe('notes.md (4 lines)');
-    expect(selectionChipLabel(snap({ lineCount: 1 }), 'notes.md')).toBe('notes.md (selection)');
-  });
-
-  test('never leaks raw markdown from the passage', () => {
-    expect(
-      selectionChipLabel(snap({ markdown: '## Heading', lineCount: 1 }), 'notes.md'),
-    ).not.toContain('##');
+      },
+      'notes.md (10-12)',
+      { kind: 'lines', startLine: 10, endLine: 12 },
+    ],
+    [
+      'several lines of the visual editor, which has no line numbers, go in by their text',
+      { markdown: 'a\nb\nc', charLen: 5, lineCount: 3 },
+      'notes.md (3 lines)',
+      { kind: 'anchor', markdown: 'a\nb\nc' },
+    ],
+  ])('%s', (_name, selection, label, composed) => {
+    expect(selectionChipLabel(snap(selection), 'notes.md')).toBe(label);
+    expect(selectionSnapshotToCompose(snap(selection))).toEqual(composed);
   });
 });
 
-describe('lightRenderMarkdownPreview', () => {
-  test('strips heading markers; newlines collapse', () => {
-    expect(lightRenderMarkdownPreview('## Heading')).toBe('Heading');
-    expect(lightRenderMarkdownPreview('### A\n#### B')).toBe('A B');
-  });
-
-  test('list items become a • glyph (unordered + ordered)', () => {
-    expect(lightRenderMarkdownPreview('- one\n- two')).toBe('• one • two');
-    expect(lightRenderMarkdownPreview('* a\n+ b')).toBe('• a • b');
-    expect(lightRenderMarkdownPreview('1. first\n2. second')).toBe('• first • second');
-  });
-
-  test('a heading + list selection leaks no literal ## / - markdown', () => {
-    const preview = lightRenderMarkdownPreview('## Heading\n- item one\n- item two');
-    expect(preview).toContain('Heading');
-    expect(preview).toContain('• item one');
-    expect(preview).not.toContain('##');
-    expect(preview).not.toContain('- item');
-  });
-
-  test('code fence → `code`; table → `table`; MDX/HTML → `component`', () => {
-    expect(lightRenderMarkdownPreview('```ts\nconst x = 1;\n```')).toBe('code');
-    expect(lightRenderMarkdownPreview('| a | b |\n| - | - |\n| 1 | 2 |')).toBe('table');
-    expect(lightRenderMarkdownPreview('<Callout type="note">\nhi\n</Callout>')).toContain(
-      'component',
-    );
-  });
-
-  test('blockquote markers drop; prose preserved', () => {
-    expect(lightRenderMarkdownPreview('> quoted line')).toBe('quoted line');
-    expect(lightRenderMarkdownPreview('just prose')).toBe('just prose');
-  });
+test.each([
+  ['### A\n#### B', 'A B'],
+  ['## Heading\n- one\n* two\n+ three', 'Heading \u2022 one \u2022 two \u2022 three'],
+  ['1. first\n2. second', '\u2022 first \u2022 second'],
+  ['> quoted line\njust prose', 'quoted line just prose'],
+  ['```ts\nconst x = 1;\n```\nafter', 'code after'],
+  ['| a | b |\n| - | - |\n| 1 | 2 |', 'table'],
+  ['<Callout type="note">\nhi\n</Callout>', 'component hi component'],
+])('the preview of %j reads "%s", with no Markdown signs in it', (markdown, preview) => {
+  expect(lightRenderMarkdownPreview(markdown)).toBe(preview);
 });
 
 describe('selectionSnapshotFromFrontmatter', () => {

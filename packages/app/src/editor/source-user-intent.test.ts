@@ -1,64 +1,42 @@
-import { Annotation, Transaction as CMTransaction, EditorState } from '@codemirror/state';
+import { EditorState, type TransactionSpec } from '@codemirror/state';
 import type { ViewUpdate } from '@codemirror/view';
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { isUserIntentCmUpdate } from './source-user-intent';
 
-function cmUpdate(docChanged: boolean, userEvents: (string | undefined)[]): ViewUpdate {
-  return {
-    docChanged,
-    transactions: userEvents.map((userEvent) => ({
-      annotation: (type: unknown) => (type === CMTransaction.userEvent ? userEvent : undefined),
-    })),
-  } as unknown as ViewUpdate;
-}
+const TYPED: TransactionSpec = { changes: { from: 5, insert: '!' }, userEvent: 'input.type' };
+const RECEIVED: TransactionSpec = { changes: { from: 0, insert: 'New ' } };
 
-describe('isUserIntentCmUpdate', () => {
-  test('a typed character is a user edit', () => {
-    expect(isUserIntentCmUpdate(cmUpdate(true, ['input.type']))).toBe(true);
+test.each([
+  { update: 'typing', transactions: [TYPED], counts: true },
+  { update: 'a paste', transactions: [{ ...TYPED, userEvent: 'input.paste' }], counts: true },
+  {
+    update: 'a deletion',
+    transactions: [{ changes: { from: 0, to: 1 }, userEvent: 'delete' }],
+    counts: true,
+  },
+  { update: "someone else's edit", transactions: [RECEIVED], counts: false },
+  {
+    update: "typing in one update with someone else's edit",
+    transactions: [RECEIVED, TYPED],
+    counts: true,
+  },
+  {
+    update: 'a selection',
+    transactions: [{ selection: { anchor: 2 }, userEvent: 'select' }],
+    counts: false,
+  },
+])("$update counts as the person's own edit: $counts", ({ transactions, counts }) => {
+  let state = EditorState.create({ doc: 'hello' });
+  const applied = transactions.map((spec) => {
+    const transaction = state.update(spec);
+    state = transaction.state;
+    return transaction;
   });
 
-  test('paste and delete are user edits', () => {
-    expect(isUserIntentCmUpdate(cmUpdate(true, ['input.paste']))).toBe(true);
-    expect(isUserIntentCmUpdate(cmUpdate(true, ['delete.backward']))).toBe(true);
-  });
-
-  test('a y-codemirror sync dispatch carries no userEvent, so it is not', () => {
-    expect(isUserIntentCmUpdate(cmUpdate(true, [undefined]))).toBe(false);
-  });
-
-  test('selection-only updates are not edits', () => {
-    expect(isUserIntentCmUpdate(cmUpdate(false, ['select.pointer']))).toBe(false);
-  });
-
-  test('a mixed update promotes when any transaction is user-driven', () => {
-    expect(isUserIntentCmUpdate(cmUpdate(true, [undefined, 'input.type']))).toBe(true);
-  });
-});
-
-describe('isUserIntentCmUpdate against real CodeMirror transactions', () => {
-  const state = EditorState.create({ doc: 'hello' });
-
-  test('a userEvent-annotated change is detected', () => {
-    const transaction = state.update({
-      changes: { from: 5, insert: '!' },
-      userEvent: 'input.type',
-    });
-    expect(isUserIntentCmUpdate(cmUpdateFrom(transaction))).toBe(true);
-  });
-
-  test('a programmatic change with a foreign annotation is not', () => {
-    const foreign = Annotation.define<string>();
-    const transaction = state.update({
-      changes: { from: 5, insert: '!' },
-      annotations: foreign.of('sync'),
-    });
-    expect(isUserIntentCmUpdate(cmUpdateFrom(transaction))).toBe(false);
-  });
-
-  function cmUpdateFrom(transaction: ReturnType<typeof state.update>): ViewUpdate {
-    return {
-      docChanged: transaction.docChanged,
-      transactions: [transaction],
-    } as unknown as ViewUpdate;
-  }
+  expect(
+    isUserIntentCmUpdate({
+      docChanged: applied.some(({ docChanged }) => docChanged),
+      transactions: applied,
+    } as unknown as ViewUpdate),
+  ).toBe(counts);
 });

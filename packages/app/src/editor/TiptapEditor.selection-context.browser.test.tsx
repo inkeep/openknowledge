@@ -7,6 +7,7 @@ import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 
 import { page } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { useSelectionContext } from '../hooks/use-selection-context';
 import { __resetCacheForTests, mountTiptapEditor, type TiptapCacheEntry } from './editor-cache';
 import { sharedExtensions } from './extensions/shared';
@@ -50,13 +51,6 @@ vi.doMock('./table-controls/TableCellHandles', async (importOriginal) => {
   return {
     ...actual,
     TableCellHandles: () => <div />,
-  };
-});
-vi.doMock('@/components/editor/SelectionAnnouncer', async (importOriginal) => {
-  const actual = await importOriginal<object>();
-  return {
-    ...actual,
-    SelectionAnnouncer: () => <div />,
   };
 });
 
@@ -123,7 +117,7 @@ function textRange(doc: PmNode, text: string): { from: number; to: number } {
 
 async function renderEditor(): Promise<void> {
   await act(async () => {
-    render(
+    renderWithI18n(
       <Suspense fallback={null}>
         <TiptapEditor provider={entry.provider} isSourceMode={false} portalTarget={portalTarget} />
       </Suspense>,
@@ -244,4 +238,18 @@ test('a component reading the selection through useSelectionContext shows a new 
   await expect.poll(() => probe.element().textContent).toContain(PARAGRAPH);
   expect(renders).toBeLessThan(10);
   expect(consoleError).not.toHaveBeenCalled();
+});
+
+test('a screen reader hears which block component is selected', async () => {
+  entry.editor.commands.insertContentAt(0, {
+    type: 'jsxComponent',
+    attrs: { componentName: 'Callout', props: { type: 'note', title: 'Above' } },
+  });
+  await renderEditor();
+
+  entry.editor.commands.setNodeSelection(0);
+
+  await expect
+    .element(page.getByRole('status').filter({ hasText: 'Selected: Callout' }))
+    .toBeInTheDocument();
 });

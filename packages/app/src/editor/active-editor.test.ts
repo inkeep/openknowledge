@@ -1,49 +1,20 @@
-import type { Editor } from '@tiptap/core';
-import { afterEach, describe, expect, test } from 'vitest';
+import { sharedExtensions } from '@inkeep/openknowledge-core';
+import { expect, test } from 'vitest';
 import { getEditorForDoc, registerEditor, unregisterEditor } from './active-editor';
+import { headlessEditor } from './headless-editor.test-helper';
 
-const fakeEditor = (id: string): Editor => ({ __id: id }) as unknown as Editor;
+const open = () => headlessEditor({ content: { type: 'doc' }, extensions: sharedExtensions });
 
-describe('active-editor registry', () => {
-  afterEach(() => {
-    for (const doc of ['doc-a', 'doc-b', 'doc-concurrent']) {
-      const current = getEditorForDoc(doc);
-      if (current) unregisterEditor(doc, current);
-    }
-  });
+test('a page keeps its newest editor when an older one of the same page goes away late', () => {
+  const older = open();
+  const newer = open();
+  expect(getEditorForDoc('page')).toBeNull();
 
-  test('register + get returns the registered editor', () => {
-    const e = fakeEditor('e1');
-    registerEditor('doc-a', e);
-    expect(getEditorForDoc('doc-a')).toBe(e);
-  });
+  registerEditor('page', older);
+  registerEditor('page', newer);
+  unregisterEditor('page', older);
+  expect(getEditorForDoc('page')).toBe(newer);
 
-  test('unregister removes the entry when the ref matches', () => {
-    const e = fakeEditor('e1');
-    registerEditor('doc-a', e);
-    unregisterEditor('doc-a', e);
-    expect(getEditorForDoc('doc-a')).toBeNull();
-  });
-
-  test('unregister is a no-op when the ref does NOT match (StrictMode / HMR guard)', () => {
-    const a = fakeEditor('A');
-    const b = fakeEditor('B');
-    registerEditor('doc-concurrent', a);
-    registerEditor('doc-concurrent', b);
-    unregisterEditor('doc-concurrent', a);
-
-    expect(getEditorForDoc('doc-concurrent')).toBe(b);
-  });
-
-  test('getEditorForDoc returns null for unknown documentPaths', () => {
-    expect(getEditorForDoc('never-registered')).toBeNull();
-  });
-
-  test('registering the same documentPath overwrites last-writer-wins', () => {
-    const a = fakeEditor('A');
-    const b = fakeEditor('B');
-    registerEditor('doc-b', a);
-    registerEditor('doc-b', b);
-    expect(getEditorForDoc('doc-b')).toBe(b);
-  });
+  unregisterEditor('page', newer);
+  expect(getEditorForDoc('page')).toBeNull();
 });

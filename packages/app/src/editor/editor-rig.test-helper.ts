@@ -3,6 +3,7 @@ import { Editor, type Extensions, isiOS, isMacOS, type JSONContent } from '@tipt
 import Collaboration from '@tiptap/extension-collaboration';
 import StarterKit from '@tiptap/starter-kit';
 import { yUndoPluginKey } from '@tiptap/y-tiptap';
+import { expect } from 'vitest';
 import type * as Y from 'yjs';
 import { sharedExtensions } from './extensions/shared';
 
@@ -58,6 +59,12 @@ export function readUndoManager(editor: Editor): Y.UndoManager | null {
   return pluginState?.undoManager ?? null;
 }
 
+export function joinQuickChangesIntoOneUndoStep(editor: Editor): void {
+  const undoManager = readUndoManager(editor);
+  if (undoManager === null) throw new Error('The editor has no Undo');
+  undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+}
+
 function shortcutToKeydownEvent(shortcut: string): KeyboardEvent {
   const parts = shortcut.split(/-(?!$)/);
   let result = parts[parts.length - 1];
@@ -109,4 +116,14 @@ export function textPosition(editor: Editor, text: string): number {
   });
   if (position === undefined) throw new Error(`Missing text: ${JSON.stringify(text)}`);
   return position;
+}
+
+function paragraphsNotLaidOut(editor: Editor): (string | null)[] {
+  return [...editor.view.dom.querySelectorAll('p')]
+    .filter((paragraph) => !paragraph.checkVisibility({ contentVisibilityAuto: true }))
+    .map((paragraph) => paragraph.textContent);
+}
+
+export async function untilLaidOut(editor: Editor): Promise<void> {
+  await expect.poll(() => paragraphsNotLaidOut(editor)).toEqual([]);
 }

@@ -259,6 +259,7 @@ describe('a restored text document README beside a page README.md', () => {
 
     await reopenApp({ address });
     expect(shown('active-target')).toBe(`doc:${README}`);
+    expect(savedTabSessions().at(-1)).toContain(`"textTabIds":["${README}"]`);
     await list('List README.md as a page beside the text document README');
 
     expect(shown('active-target')).toBe(`doc:${README}`);

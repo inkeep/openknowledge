@@ -8,6 +8,12 @@ import { localBrainScope } from './stored-names.test-helper';
 
 let pool: ProviderPool | undefined;
 
+function fakeTimers() {
+  vi.useFakeTimers({
+    toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  });
+}
+
 afterEach(() => {
   pool?.dispose();
   vi.useRealTimers();
@@ -15,7 +21,7 @@ afterEach(() => {
 
 describe('provider pool suspension', () => {
   test('keeps a clean document and its undo manager across suspension', async () => {
-    vi.useFakeTimers();
+    fakeTimers();
     const lifecycle = new CollaborationLifecycle({ graceMs: 100 });
     lifecycle.setEnabled(true);
     pool = new ProviderPool(3, 'ws://localhost:1/collab', { lifecycle });
@@ -39,7 +45,7 @@ describe('provider pool suspension', () => {
   });
 
   test('does not suspend unpersisted edits even if handshake state says synced', async () => {
-    vi.useFakeTimers();
+    fakeTimers();
     const lifecycle = new CollaborationLifecycle({ graceMs: 100 });
     lifecycle.setEnabled(true);
     pool = new ProviderPool(3, 'ws://localhost:1/collab', { lifecycle });
@@ -89,7 +95,7 @@ describe('provider pool suspension', () => {
   });
 
   test('keeps visible windows connected regardless of elapsed time', async () => {
-    vi.useFakeTimers();
+    fakeTimers();
     const lifecycle = new CollaborationLifecycle({ graceMs: 100 });
     lifecycle.setEnabled(true);
     pool = new ProviderPool(3, 'ws://localhost:1/collab', { lifecycle });

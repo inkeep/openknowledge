@@ -1,0 +1,434 @@
+import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core';
+import { isMacOS } from '@tiptap/core';
+import { Editor, EditorContent } from '@tiptap/react';
+import { describe, expect, onTestFinished, test } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
+import { PageListProvider } from '@/components/PageListContext';
+import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { joinQuickChangesIntoOneUndoStep } from '../editor-rig.test-helper';
+import { buildSeededPatternDProvider, fakeClipboard } from '../pattern-d-provider.test-helper';
+import { buildPatternDConstructorOptions } from '../TiptapEditor';
+import { getSharedMarkdownManager } from '../utils/md-singleton';
+import { BubbleMenuBar } from './BubbleMenuBar';
+
+const FORMATTED =
+  'Plain **bold** _italic_ <u>underlined</u> ~~struck~~ `code` ==marked== [link](https://example.com) end.';
+const CLEARED = 'Plain bold italic underlined struck code marked [link](https://example.com) end.';
+const CLEAR_KEYS = '{ControlOrMeta>}{Alt>}\\{/Alt}{/ControlOrMeta}';
+const UNDO_KEYS = '{ControlOrMeta>}z{/ControlOrMeta}';
+
+function openEditor(markdown: string): Editor {
+  const seeded = buildSeededPatternDProvider('clear-formatting', (doc) =>
+    replaceRawBody(doc, `${markdown}\n`),
+  );
+  const editor = new Editor(
+    buildPatternDConstructorOptions({
+      provider: seeded.provider,
+      clipboard: fakeClipboard,
+      ctorStart: 0,
+    }),
+  );
+  const host = document.createElement('div');
+  document.body.append(host);
+  editor.mount(host);
+  onTestFinished(() => {
+    editor.destroy();
+    host.remove();
+    seeded.cleanup();
+  });
+  return editor;
+}
+
+function rangeOf(editor: Editor, text: string): { from: number; to: number } {
+  let from = -1;
+  editor.state.doc.descendants((node, pos) => {
+    const index = node.isText ? (node.text ?? '').indexOf(text) : -1;
+    if (from === -1 && index !== -1) from = pos + index;
+  });
+  if (from === -1) throw new Error(`"${text}" is not in the page`);
+  return { from, to: from + text.length };
+}
+
+async function select(editor: Editor, range: number | { from: number; to: number }): Promise<void> {
+  editor.chain().focus().setTextSelection(range).run();
+  await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+}
+
+async function selectFirstParagraph(editor: Editor): Promise<void> {
+  const paragraph = editor.state.doc.firstChild;
+  if (paragraph === null) throw new Error('The page is empty');
+  await select(editor, { from: 1, to: paragraph.nodeSize - 1 });
+}
+
+async function selectBlockAt(editor: Editor, position: number): Promise<void> {
+  editor.chain().focus().setNodeSelection(position).run();
+  await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+}
+
+const markdownOf = (editor: Editor): string =>
+  getSharedMarkdownManager().serialize(editor.getJSON()).trim();
+
+function commentedText(editor: Editor): string {
+  let text = '';
+  editor.state.doc.descendants((node) => {
+    if (node.marks.some((mark) => mark.type.name === COMMENT_THREAD_MARK_NAME)) text += node.text;
+  });
+  return text;
+}
+
+interface KeyboardLayout {
+  switchTo(backslashKeys: readonly string[]): void;
+  hangReads(): void;
+}
+
+function useKeyboardLayout(backslashKeys: readonly string[] | null): KeyboardLayout {
+  let layout = new Map((backslashKeys ?? []).map((code) => [code, '\\']));
+  let readsHang = false;
+  Object.defineProperty(navigator, 'keyboard', {
+    configurable: true,
+    value:
+      backslashKeys === null
+        ? undefined
+        : {
+            getLayoutMap: () => (readsHang ? new Promise(() => {}) : Promise.resolve(layout)),
+          },
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(navigator, 'keyboard');
+  });
+  return {
+    switchTo: (codes) => {
+      layout = new Map(codes.map((code) => [code, '\\']));
+    },
+    hangReads: () => {
+      readsHang = true;
+    },
+  };
+}
+
+async function returnToWindow(): Promise<void> {
+  window.dispatchEvent(new FocusEvent('focus'));
+  await Promise.resolve();
+}
+
+async function pressOption(): Promise<void> {
+  window.dispatchEvent(new KeyboardEvent('keydown', { altKey: true, key: 'Alt', code: 'AltLeft' }));
+  await Promise.resolve();
+}
+
+async function pressChord(
+  editor: Editor,
+  key: Pick<KeyboardEventInit, 'key' | 'code' | 'modifierAltGraph'>,
+): Promise<boolean> {
+  const held = { bubbles: true, cancelable: true, ctrlKey: !isMacOS(), metaKey: isMacOS() };
+  await pressOption();
+  const chord = new KeyboardEvent('keydown', { ...held, altKey: true, ...key });
+  return !editor.view.dom.dispatchEvent(chord);
+}
+
+test('Firefox, which reports Option as AltGraph and has no layout map, clears formatting with Command+Option+Backslash', async () => {
+  useKeyboardLayout(null);
+  const editor = openEditor(FORMATTED);
+  await selectFirstParagraph(editor);
+
+  const typesNothing = await pressChord(editor, {
+    key: '«',
+    code: 'Backslash',
+    modifierAltGraph: true,
+  });
+
+  expect(typesNothing).toBe(true);
+  expect(markdownOf(editor)).toBe(CLEARED);
+});
+
+const toolbar = page.getByTestId('bubble-menu-bar');
+
+function openWithToolbar(markdown: string): Editor {
+  const editor = openEditor(markdown);
+  renderWithI18n(
+    <PageListProvider enabled={false}>
+      <EditorContent editor={editor} />
+      <BubbleMenuBar editor={editor} />
+    </PageListProvider>,
+  );
+  return editor;
+}
+
+async function pressFromKeyboard(name: string): Promise<void> {
+  const button = toolbar.getByRole('button', { name, exact: true });
+  await expect.element(button).toBeVisible();
+  button.element().focus();
+  await userEvent.keyboard('{Enter}');
+}
+
+test('Clear formatting on the toolbar removes every toolbar format from the selection only, keeps its link and comment, and is one Undo step of its own', async () => {
+  await page.viewport(1000, 800);
+  const editor = openWithToolbar(`${FORMATTED}\n\nNext **paragraph** stays.`);
+  const formatted = `${markdownOf(editor)} More.`;
+  editor.chain().setTextSelection(rangeOf(editor, 'underlined')).setCommentThread('thread-1').run();
+  joinQuickChangesIntoOneUndoStep(editor);
+  await select(editor, rangeOf(editor, 'stays.').to);
+  await userEvent.keyboard(' More.');
+  await selectFirstParagraph(editor);
+
+  await toolbar.getByRole('button', { name: 'Clear formatting', exact: true }).click();
+
+  expect(markdownOf(editor)).toBe(`${CLEARED}\n\nNext **paragraph** stays. More.`);
+  expect(commentedText(editor)).toBe('underlined');
+
+  await userEvent.keyboard(UNDO_KEYS);
+  expect(markdownOf(editor)).toBe(formatted);
+});
+
+test('Command+Option+Backslash clears the same formats as the toolbar, and one Undo brings them back without taking the words typed just before', async () => {
+  const editor = openEditor(FORMATTED);
+  joinQuickChangesIntoOneUndoStep(editor);
+  await select(editor, rangeOf(editor, ' end.').to);
+  await userEvent.keyboard(' More.');
+  await selectFirstParagraph(editor);
+
+  await userEvent.keyboard(CLEAR_KEYS);
+  expect(markdownOf(editor)).toBe(`${CLEARED} More.`);
+
+  await userEvent.keyboard(UNDO_KEYS);
+  expect(markdownOf(editor)).toBe(`${FORMATTED} More.`);
+});
+
+const chord = (keys: string) => `{ControlOrMeta>}${keys}{/ControlOrMeta}`;
+
+test.each([
+  { name: 'Bold', keys: chord('b'), becomes: '**One two three**' },
+  { name: 'Strikethrough', keys: chord('{Shift>}x{/Shift}'), becomes: '~~One two three~~' },
+  { name: 'Heading 2', keys: chord('{Alt>}2{/Alt}'), becomes: '## One two three' },
+  { name: 'Bullet list', keys: chord('{Shift>}8{/Shift}'), becomes: '- One two three' },
+])(
+  '$name from the keyboard is undone without the words typed just before or after it',
+  async ({ keys, becomes }) => {
+    const editor = openEditor('One two');
+    joinQuickChangesIntoOneUndoStep(editor);
+    await select(editor, rangeOf(editor, 'two').to);
+    await userEvent.keyboard(' three');
+    await selectFirstParagraph(editor);
+
+    await userEvent.keyboard(keys);
+    await select(editor, rangeOf(editor, 'three').to);
+    await userEvent.keyboard(' four');
+    expect(markdownOf(editor)).toBe(becomes.replace('three', 'three four'));
+
+    const undone: string[] = [];
+    for (let step = 0; step < 3; step += 1) {
+      await userEvent.keyboard(UNDO_KEYS);
+      undone.push(markdownOf(editor));
+    }
+    expect(undone).toEqual([becomes, 'One two three', 'One two']);
+  },
+);
+
+test('text deleted by one Command or Ctrl Backspace after another comes back in one Undo', async () => {
+  const editor = openEditor('One two\n\nthree four five');
+  joinQuickChangesIntoOneUndoStep(editor);
+  await select(editor, rangeOf(editor, 'five').to);
+
+  await userEvent.keyboard(chord('{Backspace}{Backspace}{Backspace}'));
+  expect(editor.getText()).not.toContain('four');
+  await userEvent.keyboard(UNDO_KEYS);
+
+  expect(markdownOf(editor)).toBe('One two\n\nthree four five');
+});
+
+test('at a caret, Command+Option+Backslash turns off every format for the next typed text', async () => {
+  const editor = openEditor('Plain ***both*** end.');
+  await select(editor, rangeOf(editor, 'th').from);
+
+  await userEvent.keyboard(CLEAR_KEYS);
+  await userEvent.keyboard('X');
+
+  const runs: [string, string[]][] = [];
+  editor.state.doc.firstChild?.forEach((run) => {
+    runs.push([run.text ?? '', run.marks.map((mark) => mark.type.name).sort()]);
+  });
+  expect(runs).toEqual([
+    ['Plain ', []],
+    ['bo', ['emphasis', 'strong']],
+    ['X', []],
+    ['th', ['emphasis', 'strong']],
+    [' end.', []],
+  ]);
+});
+
+const BRITISH_PC = ['Backquote'];
+const US = ['Backslash'];
+
+test('Command+Option+Backslash follows a British PC layout, where Option turns the backslash key into a dead key', async () => {
+  useKeyboardLayout(BRITISH_PC);
+  const editor = openEditor(FORMATTED);
+  await pressOption();
+  await selectFirstParagraph(editor);
+
+  const typesNothing = await pressChord(editor, { key: 'Dead', code: 'Backquote' });
+
+  expect(typesNothing).toBe(true);
+  expect(markdownOf(editor)).toBe(CLEARED);
+});
+
+test.each([
+  {
+    where: 'inside the window',
+    switchLayout: async (layout: KeyboardLayout) => layout.switchTo(US),
+  },
+  {
+    where: 'in another app, even when the read at the Option key is slow',
+    switchLayout: async (layout: KeyboardLayout) => {
+      layout.switchTo(US);
+      await returnToWindow();
+      layout.hangReads();
+    },
+  },
+])(
+  'after a layout switch $where, the first Command+Option+Backslash uses the new layout',
+  async ({ switchLayout }) => {
+    const layout = useKeyboardLayout(BRITISH_PC);
+    const editor = openEditor(FORMATTED);
+    await pressOption();
+    await selectFirstParagraph(editor);
+
+    await switchLayout(layout);
+    const typesNothing = await pressChord(editor, { key: '«', code: 'Backslash' });
+
+    expect(typesNothing).toBe(true);
+    expect(markdownOf(editor)).toBe(CLEARED);
+  },
+);
+
+test('a key that types a backslash only with AltGr, as on a German layout, types it and does not clear formatting', async () => {
+  useKeyboardLayout([]);
+  const editor = openEditor(FORMATTED);
+  await pressOption();
+  await selectFirstParagraph(editor);
+
+  const typesNothing = await pressChord(editor, {
+    key: '\\',
+    code: 'Minus',
+    modifierAltGraph: true,
+  });
+
+  expect(typesNothing).toBe(false);
+  expect(markdownOf(editor)).toBe(FORMATTED);
+});
+
+describe('from the keyboard, the toolbar', () => {
+  test('gives each selected word the format of its button', async () => {
+    const editor = openWithToolbar('One two three four five six and **seven** and eight');
+
+    for (const [button, word] of [
+      ['bold', 'One'],
+      ['italic', 'two'],
+      ['underline', 'three'],
+      ['strikethrough', 'four'],
+      ['code', 'five'],
+      ['highlight', 'six'],
+      ['Clear formatting', 'seven'],
+      ['Convert selection to footnote', 'eight'],
+    ] as const) {
+      await select(editor, rangeOf(editor, word));
+      await pressFromKeyboard(button);
+    }
+
+    await expect
+      .poll(() => markdownOf(editor))
+      .toBe('**One** *two* <u>three</u> ~~four~~ `five` ==six== and seven and [^1]\n\n[^1]: eight');
+  });
+
+  test('turns each paragraph into the block its menu item names', async () => {
+    const editor = openWithToolbar('One\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix');
+
+    for (const [item, word] of [
+      ['Heading 3', 'One'],
+      ['Bullet List', 'Two'],
+      ['Quote', 'Three'],
+      ['Ordered List', 'Four'],
+      ['Code Block', 'Five'],
+      ['Task List', 'Six'],
+    ] as const) {
+      await select(editor, rangeOf(editor, word));
+      await pressFromKeyboard('Text');
+      const choice = page.getByRole('menuitem', { name: item });
+      await expect.element(choice).toBeVisible();
+      await expect.poll(() => page.getByRole('menu').element().matches(':focus-within')).toBe(true);
+      await userEvent.keyboard(item);
+      await expect.element(choice).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect.element(choice).not.toBeInTheDocument();
+    }
+
+    await expect
+      .poll(() => markdownOf(editor))
+      .toBe('### One\n\n- Two\n\n> Three\n\n1. Four\n\n```js\nFive\n```\n\n- [ ] Six');
+  });
+
+  test.each([
+    { reader: 'any reader', motion: 'no-preference' },
+    { reader: 'a reader who asked for less motion, at once', motion: 'reduce' },
+  ])(
+    'aligns the selected image or video, also an image not chosen yet, for $reader',
+    async ({ motion }) => {
+      onTestFinished(async () => {
+        await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+      });
+      await cdp().send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: motion }],
+      });
+      const editor = openWithToolbar(
+        '<img src="" />\n\n![A dot](/dot.png)\n\n<video src="/clip.mp4" />',
+      );
+
+      let position = 0;
+      for (let index = 0; index < 3; index += 1) {
+        await selectBlockAt(editor, position);
+        await pressFromKeyboard('Align right');
+        position += editor.state.doc.child(index).nodeSize;
+      }
+
+      await expect
+        .poll(() => markdownOf(editor))
+        .toBe(
+          '<img src="" align="right" />\n\n<img src="/dot.png" alt="A dot" align="right" />\n\n<video src="/clip.mp4" align="right" />',
+        );
+      if (motion !== 'reduce') return;
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      expect(document.querySelector('.ok-video')?.getAnimations()).toEqual([]);
+    },
+  );
+
+  test('moves between the align buttons, and one is always on, also after a press on it', async () => {
+    const editor = openWithToolbar('![A dot](/dot.png)');
+    await selectBlockAt(editor, 0);
+    const align = (side: string) => toolbar.getByRole('button', { name: `Align ${side}` });
+    await expect.element(align('center')).toHaveAttribute('aria-pressed', 'true');
+
+    for (let press = 0; press < 2; press += 1) {
+      await align('left').click();
+      await expect.element(align('left')).toHaveAttribute('aria-pressed', 'true');
+      await expect.element(editor.view.dom).toHaveFocus();
+    }
+    expect(markdownOf(editor)).toBe('<img src="/dot.png" alt="A dot" align="left" />');
+
+    align('left').element().focus();
+    await userEvent.keyboard('{ArrowRight}{Enter}');
+    await expect.element(align('center')).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(align('left')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test.each([
+    { selection: 'words that already hold a footnote', from: 'One', to: 'two' },
+    { selection: 'words in two paragraphs', from: 'two', to: 'three' },
+  ])('offers no footnote for $selection', async ({ from, to }) => {
+    const editor = openWithToolbar('One[^1] two\n\nthree\n\n[^1]: Note');
+    await select(editor, { from: rangeOf(editor, from).from, to: rangeOf(editor, to).to });
+
+    await expect
+      .element(toolbar.getByRole('button', { name: 'Convert selection to footnote' }))
+      .toBeDisabled();
+  });
+});

@@ -58,7 +58,12 @@ async function requested(
 describe('refreshDocumentsFromDisk', () => {
   it('asks the local server to re-read every open document, in batches the procedure accepts', async () => {
     const fetchMock = serve().mockImplementation(async () => counts());
-    const paths = Array.from({ length: DOCUMENT_REFRESH_MAX_DOCS + 6 }, (_, i) => `doc-${i}.md`);
+    const paths = [
+      'draft.mdx',
+      'README.MD',
+      'notes/config.yaml',
+      ...Array.from({ length: DOCUMENT_REFRESH_MAX_DOCS + 3 }, (_, i) => `doc-${i}.md`),
+    ];
 
     await refreshDocumentsFromDisk(paths);
 
@@ -68,15 +73,6 @@ describe('refreshDocumentsFromDisk', () => {
     expect(new Set(batches.map((batch) => batch.path))).toEqual(
       new Set(['/v1/local/documents/refresh']),
     );
-  });
-
-  it('refreshes restored MDX and text paths without waiting for a folder listing', async () => {
-    const fetchMock = serve().mockImplementation(async () => counts());
-    const paths = ['draft.mdx', 'draft.md', 'README.MD', 'notes/config.yaml'];
-
-    await refreshDocumentsFromDisk(paths);
-
-    expect(await requested(fetchMock)).toEqual([{ path: '/v1/local/documents/refresh', paths }]);
   });
 
   it('sends nothing when no document is open', async () => {
@@ -93,45 +89,32 @@ describe('refreshDocumentsFromDisk', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('keeps going after a failed request', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const fetchMock = serve()
-      .mockRejectedValueOnce(new TypeError('offline'))
-      .mockImplementation(async () => counts());
-    const paths = Array.from({ length: DOCUMENT_REFRESH_MAX_DOCS + 1 }, (_, i) => `doc-${i}.md`);
-
-    await refreshDocumentsFromDisk(paths);
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(warn.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
-      {
-        event: 'ok-document-refresh-request-failed',
-        docCount: DOCUMENT_REFRESH_MAX_DOCS,
-        message: 'offline',
-      },
-    ]);
-  });
-
-  it('logs a refused re-read with its status and still sends the next batch', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const fetchMock = serve()
-      .mockResolvedValueOnce(
+  it.each([
+    ['fails', () => Promise.reject(new TypeError('offline')), { message: 'offline' }],
+    [
+      'is refused',
+      async () =>
         Response.json(
           { code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' },
           { status: 500 },
         ),
-      )
+      { status: 500 },
+    ],
+  ])('logs a request that %s and still sends the next batch', async (_, answer, logged) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = serve()
+      .mockImplementationOnce(answer)
       .mockImplementation(async () => counts());
     const paths = Array.from({ length: DOCUMENT_REFRESH_MAX_DOCS + 1 }, (_, i) => `doc-${i}.md`);
 
     await refreshDocumentsFromDisk(paths);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((await requested(fetchMock)).flatMap((batch) => batch.paths)).toEqual(paths);
     expect(warn.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
       {
         event: 'ok-document-refresh-request-failed',
         docCount: DOCUMENT_REFRESH_MAX_DOCS,
-        status: 500,
+        ...logged,
       },
     ]);
   });

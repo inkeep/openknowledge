@@ -579,8 +579,7 @@ export function showsSkillChrome(documentPath: string, studio: boolean): boolean
   );
 }
 
-export function normalizeOpenTabs(value: unknown, limit: number): string[] {
-  if (!Array.isArray(value) || limit <= 0) return [];
+function normalizeOpenTabs(value: readonly string[]): string[] {
   const tabs: string[] = [];
   const seen = new Set<string>();
   for (const item of value) {
@@ -588,85 +587,16 @@ export function normalizeOpenTabs(value: unknown, limit: number): string[] {
     if (seen.has(item)) continue;
     seen.add(item);
     tabs.push(item);
-    if (tabs.length >= limit) break;
   }
   return tabs;
-}
-
-export function normalizePinnedTabIds(value: unknown, openTabs: readonly string[]): string[] {
-  const openTabSet = new Set(normalizeOpenTabs(openTabs, Number.MAX_SAFE_INTEGER));
-  return normalizeOpenTabs(value, Number.MAX_SAFE_INTEGER).filter((tabId) => openTabSet.has(tabId));
-}
-
-function capOpenTabsPreservingPinned(
-  tabs: readonly string[],
-  limit: number,
-  pinnedTabIds: readonly string[],
-): string[] {
-  if (limit <= 0) return [];
-  const pinned = new Set(normalizeOpenTabs(pinnedTabIds, Number.MAX_SAFE_INTEGER));
-  const normalized = normalizeOpenTabs(tabs, Number.MAX_SAFE_INTEGER);
-  if (pinned.size === 0 && normalized.length <= limit) return normalized;
-
-  const nextReversed: string[] = [];
-  let unpinnedCount = 0;
-  for (let index = normalized.length - 1; index >= 0; index--) {
-    const tabId = normalized[index];
-    if (pinned.has(tabId)) {
-      nextReversed.push(tabId);
-      continue;
-    }
-    if (unpinnedCount >= limit) continue;
-    unpinnedCount++;
-    nextReversed.push(tabId);
-  }
-  return nextReversed.reverse();
-}
-
-export function addPinnedTab(
-  pinnedTabIds: readonly string[],
-  tabId: string,
-  openTabs: readonly string[],
-): string[] {
-  const normalized = normalizePinnedTabIds(pinnedTabIds, openTabs);
-  if (!normalizeOpenTabs(openTabs, Number.MAX_SAFE_INTEGER).includes(tabId)) return normalized;
-  if (normalized.includes(tabId)) return normalized;
-  return [...normalized, tabId];
-}
-
-export function removePinnedTab(pinnedTabIds: readonly string[], tabId: string): string[] {
-  return normalizeOpenTabs(pinnedTabIds, Number.MAX_SAFE_INTEGER).filter(
-    (pinnedTabId) => pinnedTabId !== tabId,
-  );
 }
 
 export function filterClosableTabIds(
   tabIds: readonly string[],
   pinnedTabIds: readonly string[],
 ): string[] {
-  const pinned = new Set(normalizeOpenTabs(pinnedTabIds, Number.MAX_SAFE_INTEGER));
-  return normalizeOpenTabs(tabIds, Number.MAX_SAFE_INTEGER).filter((tabId) => !pinned.has(tabId));
-}
-
-export function applyDragPinMutation(
-  nextOpenTabs: readonly string[],
-  pinnedTabIds: readonly string[],
-  draggedTabId: string,
-): string[] {
-  const normalizedOpen = normalizeOpenTabs(nextOpenTabs, Number.MAX_SAFE_INTEGER);
-  const prevPinned = normalizePinnedTabIds(pinnedTabIds, normalizedOpen);
-  const draggedIdx = normalizedOpen.indexOf(draggedTabId);
-  if (draggedIdx < 0) return prevPinned;
-  const wasPinned = prevPinned.includes(draggedTabId);
-  const shouldBePinned = draggedIdx < prevPinned.length;
-  if (wasPinned === shouldBePinned) return prevPinned;
-  return shouldBePinned
-    ? addPinnedTab(prevPinned, draggedTabId, normalizedOpen)
-    : removePinnedTab(prevPinned, draggedTabId);
-}
-
-export function removeOpenTab(tabs: readonly string[], tabId: string): string[] {
-  return tabs.filter((tab) => tab !== tabId);
+  const pinned = new Set(normalizeOpenTabs(pinnedTabIds));
+  return normalizeOpenTabs(tabIds).filter((tabId) => !pinned.has(tabId));
 }
 
 export function reconcileVisibleTabOrder(
@@ -674,7 +604,7 @@ export function reconcileVisibleTabOrder(
   openTabs: readonly string[],
   newTabIds: readonly string[],
 ): string[] {
-  const regularTabs = normalizeOpenTabs(openTabs, Number.MAX_SAFE_INTEGER);
+  const regularTabs = normalizeOpenTabs(openTabs);
   const regularSet = new Set(regularTabs);
   const newTabSet = new Set(newTabIds);
   const seen = new Set<string>();
@@ -807,13 +737,11 @@ export function reconcileTabWithKnownTargets(
 export function remapOpenTabs(
   tabs: readonly string[],
   mappings: readonly RenamedDocMapping[],
-  limit: number,
   folderMappings: readonly RenamedFolderMapping[] = [],
-  pinnedTabIds: readonly string[] = [],
   assetMappings: readonly RenamedAssetMapping[] = [],
 ): string[] {
   if (mappings.length === 0 && folderMappings.length === 0 && assetMappings.length === 0) {
-    return normalizeOpenTabs(tabs, limit);
+    return normalizeOpenTabs(tabs);
   }
   const bySource = new Map(mappings.map((entry) => [entry.fromPath, entry.toPath]));
   const docToAssetBySource = new Map(
@@ -854,39 +782,8 @@ export function remapOpenTabs(
     if (seen.has(mapped)) continue;
     seen.add(mapped);
     next.push(mapped);
-    if (pinnedTabIds.length === 0 && next.length >= limit) break;
   }
-  if (pinnedTabIds.length === 0) return next;
-  const remappedPinnedTabIds = pinnedTabIds.flatMap((tabId) => {
-    if (!isValidTabId(tabId)) return [];
-    const parsed = parseEditorTabId(tabId);
-    const mapped =
-      parsed.kind === 'doc'
-        ? remapDocTabBase(parsed.documentPath, tabId)
-        : parsed.kind === 'folder'
-          ? folderTabId(remapPathForFolderRenames(parsed.folderPath, folderMappings))
-          : parsed.kind === 'asset'
-            ? remapAssetTabBase(parsed.assetPath)
-            : tabId;
-    return [mapped];
-  });
-  return capOpenTabsPreservingPinned(next, limit, remappedPinnedTabIds);
-}
-
-export function remapVisibleTabsForRename(
-  currentOrder: readonly string[],
-  renamed: readonly RenamedDocMapping[],
-  renamedFolders: readonly RenamedFolderMapping[] = [],
-  renamedAssets: readonly RenamedAssetMapping[] = [],
-): string[] {
-  return remapOpenTabs(
-    currentOrder,
-    renamed,
-    Number.MAX_SAFE_INTEGER,
-    renamedFolders,
-    [],
-    renamedAssets,
-  );
+  return next;
 }
 
 export function remapPathForFolderRenames(
@@ -908,37 +805,6 @@ function remapPathForAssetRenames(
     if (path === fromPath) return toPath;
   }
   return path;
-}
-
-export function nextActiveTabAfterClose(
-  tabs: readonly string[],
-  activeTabId: string | null,
-  closingTabId: string,
-): string | null {
-  if (activeTabId !== closingTabId) return activeTabId;
-  const index = tabs.indexOf(closingTabId);
-  if (index < 0) return tabs[0] ?? null;
-  return tabs[index + 1] ?? tabs[index - 1] ?? null;
-}
-
-export function nextActiveTabAfterCloseMany(
-  tabs: readonly string[],
-  activeTabId: string | null,
-  closingTabIds: Iterable<string>,
-): string | null {
-  if (!activeTabId) return null;
-  const closing = new Set(closingTabIds);
-  if (!closing.has(activeTabId)) return activeTabId;
-
-  const index = tabs.indexOf(activeTabId);
-  if (index < 0) return tabs.find((tab) => !closing.has(tab)) ?? null;
-  for (let i = index + 1; i < tabs.length; i++) {
-    if (!closing.has(tabs[i])) return tabs[i];
-  }
-  for (let i = index - 1; i >= 0; i--) {
-    if (!closing.has(tabs[i])) return tabs[i];
-  }
-  return null;
 }
 
 export function parseEditorTabSessionState(value: unknown): EditorTabSessionState {

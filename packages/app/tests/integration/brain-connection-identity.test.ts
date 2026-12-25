@@ -106,7 +106,7 @@ test.each(scenarios)(
       accountId: tabIdentity?.principalId,
       storageNamespace: a.contentDir,
       storageScope: localBrainScope(brainId),
-      backgroundSync: !held,
+      hiddenPagesStayConnected: held,
     });
     const pagePool = pool;
     if (tabIdentity !== undefined) pool.setTabIdentity(tabIdentity);

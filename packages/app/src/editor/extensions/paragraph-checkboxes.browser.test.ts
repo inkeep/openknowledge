@@ -4,8 +4,12 @@ import {
   MarkdownManager,
 } from '@inkeep/openknowledge-core';
 import { Editor } from '@tiptap/core';
+import Collaboration from '@tiptap/extension-collaboration';
 import { assert, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
+import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
+import { readUndoManager } from '../editor-rig.test-helper';
 import { sharedExtensions } from './shared';
 
 function mount(markdown: string) {
@@ -226,4 +230,57 @@ test('an inner table keeps its whole-cell checkbox', async () => {
     '<table><tbody><tr><td><table><tbody><tr><td><p>[ ]</p></td><td>Inner</td></tr></tbody></table></td></tr></tbody></table>',
   );
   await expect.element(page.getByRole('checkbox', { name: 'Inner' })).not.toBeChecked();
+});
+
+test('a click and Space change only their own marker in the saved page, each one Undo step', async () => {
+  const markdown = new MarkdownManager({ extensions: coreExtensions });
+  const source =
+    '[ ] Review the notes\n[x] Verify the build\n\n[X] **Publish** the changelog\n\n[ ]\n\nUse [x] in examples.\n';
+  const shared = new Y.Doc();
+  onTestFinished(() => shared.destroy());
+  const element = document.body.appendChild(document.createElement('div'));
+  onTestFinished(() => element.remove());
+  const editor = new Editor({
+    element,
+    extensions: [...sharedExtensions, Collaboration.configure({ document: shared })],
+  });
+  onTestFinished(() => editor.destroy());
+  editor.commands.setContent(markdown.parse(source));
+  const undoManager = readUndoManager(editor);
+  assert(undoManager);
+  undoManager.clear();
+  undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+  const saved = () => markdown.serialize(editor.getJSON());
+  expect(saved()).toBe(source);
+
+  expect(page.getByRole('checkbox').elements()).toHaveLength(4);
+  await expect.element(page.getByRole('checkbox', { name: 'Review the notes' })).not.toBeChecked();
+  await expect.element(page.getByRole('checkbox', { name: 'Publish the changelog' })).toBeChecked();
+  await expect.element(page.getByRole('checkbox').last()).not.toBeChecked();
+
+  await page.getByRole('checkbox', { name: 'Verify the build' }).click();
+  const unticked = source.replace('[x] Verify', '[ ] Verify');
+  expect(saved()).toBe(unticked);
+
+  const alone = page.getByRole('checkbox').last().element();
+  assert(alone instanceof HTMLInputElement);
+  alone.focus();
+  await userEvent.keyboard('[Space]');
+  expect(saved()).toBe(unticked.replace('[ ]\n\nUse', '[x]\n\nUse'));
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(unticked);
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(source);
+});
+
+test('in forced colors the browser draws the checkbox, tick included', async () => {
+  mount('[x] Ship');
+  const box = page.getByRole('checkbox', { name: 'Ship' }).element();
+  expect(getComputedStyle(box).appearance).toBe('none');
+
+  await emulateForcedColors('light');
+
+  expect(getComputedStyle(box).appearance).toBe('auto');
+  expect(getComputedStyle(box, '::after').content).toBe('none');
 });

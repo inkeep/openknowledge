@@ -299,18 +299,3 @@ describe('globals.css comment annotations stay legible', () => {
     expect(HIDING_DECLARATION.test(declaration)).toBe(false);
   });
 });
-
-describe('globals.css cascade layers', () => {
-  test('the suggestion picker shrink rule sits in a layer Tailwind utilities can override', () => {
-    const rule = BLOCKS.find(
-      (block) =>
-        normalizeSelector(block.prelude) === '[data-suggestion-popup][data-suggestion-clipped] *',
-    );
-    expect(rule).toBeDefined();
-    const layers = (rule?.ancestors ?? [])
-      .map((a) => a.trim().match(/^@layer\s+([\w-]+)$/)?.[1])
-      .filter((layer): layer is string => layer !== undefined);
-    expect(layers.length, 'an unlayered rule outranks every Tailwind utility').toBeGreaterThan(0);
-    expect(['theme', 'base', 'components']).toContain(layers.at(-1));
-  });
-});

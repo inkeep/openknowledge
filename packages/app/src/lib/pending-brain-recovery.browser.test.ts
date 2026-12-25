@@ -316,7 +316,6 @@ describe('creating the Brain again with the writing', () => {
       storageScope: cloudBrainScope(ACCOUNT, NEW_BRAIN, location.origin),
       accountId: ACCOUNT,
       storageNamespace: NEW_BRAIN,
-      backgroundSync: true,
       isPendingBrain: (brain) => brain === NEW_BRAIN,
     });
     pools.push(pool);

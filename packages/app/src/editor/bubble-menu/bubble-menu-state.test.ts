@@ -9,6 +9,7 @@ import {
   shouldShowBubbleMenu,
   shouldShowCommentOnlyBubble,
 } from './bubble-menu-state';
+import { isImageNodeSelected } from './ImageAlignButtons';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 
@@ -37,7 +38,7 @@ describe('resolveAddLinkShortcutAction', () => {
     expect(resolveAddLinkShortcutAction(editor)).toEqual({ kind: 'open-popover' });
   });
 
-  test('routes a cross-block text selection to the popover', () => {
+  test('routes a selection across two paragraphs to the popover', () => {
     const editor = editorWith('one\n\ntwo');
     select(editor, 2, 7);
     expect(resolveAddLinkShortcutAction(editor)).toEqual({ kind: 'open-popover' });
@@ -77,7 +78,7 @@ describe('resolveAddLinkShortcutAction', () => {
   });
 });
 
-describe('shouldShowBubbleMenu — text held in attributes', () => {
+describe('the toolbar over what is selected', () => {
   function selectNode(editor: Editor, typeName: string): void {
     let target: number | null = null;
     editor.state.doc.descendants((node, pos) => {
@@ -90,11 +91,38 @@ describe('shouldShowBubbleMenu — text held in attributes', () => {
     );
   }
 
-  test('opens over an inline atom, which carries the marks the bar applies', () => {
-    const editor = editorWith('A [[page]] word.');
-    selectNode(editor, 'wikiLink');
+  test('opens for text, without the image controls', () => {
+    const editor = editorWith('Just ordinary words.');
+    select(editor, 1, 5);
     expect(shouldShowBubbleMenu({ editor })).toBe(true);
+    expect(isImageNodeSelected(editor)).toBe(false);
   });
+
+  test.each([
+    { selected: 'a wiki link', markdown: 'A [[page]] word.', node: 'wikiLink' },
+    {
+      selected: 'a callout with text in it',
+      markdown: '<Callout type="note">\n\nText\n\n</Callout>',
+      node: 'jsxComponent',
+    },
+    { selected: 'an image', markdown: '![A dot](x.png)', node: 'jsxComponent', image: true },
+    { selected: 'an img tag', markdown: '<img src="x.png" />', node: 'jsxComponent', image: true },
+    { selected: 'a video', markdown: '<video src="x.mp4" />', node: 'jsxComponent', image: true },
+    {
+      selected: 'an embedded page',
+      markdown: '<Embed src="https://example.com" />',
+      node: 'jsxComponent',
+      image: true,
+    },
+  ])(
+    'opens over $selected, with the image controls: $image',
+    ({ markdown, node, image = false }) => {
+      const editor = editorWith(markdown);
+      selectNode(editor, node);
+      expect(shouldShowBubbleMenu({ editor })).toBe(true);
+      expect(isImageNodeSelected(editor)).toBe(image);
+    },
+  );
 
   test.each([
     ['clicked', (editor: Editor) => selectNode(editor, 'userMention')],
@@ -108,21 +136,12 @@ describe('shouldShowBubbleMenu — text held in attributes', () => {
     expect(shouldShowCommentOnlyBubble({ editor })).toBe(false);
   });
 
-  test('does NOT open over a mermaid diagram', () => {
-    const editor = editorWith('```mermaid\ngraph TD;\n  A-->B;\n```');
+  test.each([
+    { selected: 'a mermaid diagram', markdown: '```mermaid\ngraph TD;\n  A-->B;\n```' },
+    { selected: 'a math block', markdown: '$$\nx = 1\n$$' },
+  ])('stays away from $selected, whose text it cannot format', ({ markdown }) => {
+    const editor = editorWith(markdown);
     selectNode(editor, 'jsxComponent');
     expect(shouldShowBubbleMenu({ editor })).toBe(false);
-  });
-
-  test('does NOT open over a math block', () => {
-    const editor = editorWith('$$\nx = 1\n$$');
-    selectNode(editor, 'jsxComponent');
-    expect(shouldShowBubbleMenu({ editor })).toBe(false);
-  });
-
-  test('still opens over an ordinary text selection', () => {
-    const editor = editorWith('Just ordinary words.');
-    select(editor, 1, 5);
-    expect(shouldShowBubbleMenu({ editor })).toBe(true);
   });
 });

@@ -19,7 +19,3 @@ export function getInteractionLayer(editor: Editor): InteractionLayerHandle {
 
   return handle;
 }
-
-export function __hasInteractionLayerForTests(editor: Editor): boolean {
-  return layers.has(editor);
-}

@@ -1,0 +1,481 @@
+import { Editor, isMacOS, type JSONContent } from '@tiptap/core';
+import { type Plugin, TextSelection } from '@tiptap/pm/state';
+import { assert, describe, expect, onTestFinished, test } from 'vitest';
+import { MarkdownManager } from '../markdown/index.ts';
+import { setTaskBranchChecked } from './list.ts';
+import { sharedExtensions } from './shared.ts';
+
+const markdown = new MarkdownManager({ extensions: sharedExtensions });
+
+const CARET = '^';
+
+function openPage(source: string): Editor {
+  const editor = new Editor({
+    element: null,
+    extensions: sharedExtensions,
+    content: markdown.parse(source),
+  });
+  onTestFinished(() => editor.destroy());
+  const { state, extensionManager } = editor;
+  const carets: number[] = [];
+  state.doc.descendants((node, pos) => {
+    for (const { index } of node.text?.matchAll(/\^/g) ?? []) carets.push(pos + index);
+  });
+  const [start, end = start] = carets;
+  assert(start !== undefined);
+  const { tr } = state;
+  if (end !== start) tr.delete(end, end + 1);
+  tr.delete(start, start + 1);
+  tr.setSelection(TextSelection.create(tr.doc, start, end === start ? start : end - 1));
+  editor.view.updateState(state.apply(tr).reconfigure({ plugins: extensionManager.plugins }));
+  return editor;
+}
+
+function shown({ state }: Editor): string {
+  const { empty, from, to } = state.selection;
+  const tr = state.tr.insertText(CARET, to);
+  if (!empty) tr.insertText(CARET, from);
+  return markdown.serialize(tr.doc.toJSON());
+}
+
+type Content = JSONContent['content'];
+
+function blocks(editor: Editor): Content {
+  return editor.getJSON().content?.map(({ type, content }) => ({ type, content }));
+}
+
+function asTyped(text: string): Content {
+  return [{ type: 'paragraph', content: [{ type: 'text', text }] }];
+}
+
+function firstToHandle(editor: Editor, handle: (plugin: Plugin) => unknown): boolean {
+  return editor.state.plugins.some((plugin) => handle(plugin) === true);
+}
+
+function handles(editor: Editor, chord: string): boolean {
+  const [key, ...held] = chord.split('-').reverse();
+  const event = {
+    key,
+    altKey: false,
+    ctrlKey: held.includes('Mod') && !isMacOS(),
+    metaKey: held.includes('Mod') && isMacOS(),
+    shiftKey: held.includes('Shift'),
+  } as KeyboardEvent;
+  return firstToHandle(editor, (plugin) =>
+    plugin.props.handleKeyDown?.call(plugin, editor.view, event),
+  );
+}
+
+function insert(editor: Editor, text: string): void {
+  const { from, to } = editor.state.selection;
+  const plainly = () => editor.state.tr.insertText(text, from, to);
+  const handled = firstToHandle(editor, (plugin) =>
+    plugin.props.handleTextInput?.call(plugin, editor.view, from, to, text, plainly),
+  );
+  if (!handled) editor.view.dispatch(plainly());
+}
+
+function type(editor: Editor, keys: string): void {
+  for (const [key, chord] of keys.matchAll(/\{(.+?)\}|./g)) {
+    if (chord) expect(handles(editor, chord), `${chord} is left to the browser`).toBe(true);
+    else insert(editor, key);
+  }
+}
+
+interface Edit {
+  readonly name: string;
+  readonly page: string;
+  readonly keys: string;
+  readonly becomes: string;
+}
+
+function expectEdit({ page, keys, becomes }: Edit): void {
+  const editor = openPage(page);
+  type(editor, keys);
+  expect(shown(editor)).toBe(becomes);
+}
+
+const TASK_AFTER_NESTED = '- [ ] top\n  - [ ] child\n- [ ] ^next';
+const TASK_AFTER_TICKED = '- [ ] a\n  - [ ] b\n  - [x] c^\n- [ ] d';
+
+describe('Backspace and Delete in a list', () => {
+  test.each<Edit>([
+    {
+      name: 'Backspace joins a task to the nested task above it, still a task at that depth',
+      page: TASK_AFTER_NESTED,
+      keys: '{Backspace}',
+      becomes: '- [ ] top\n  - [ ] child^next\n',
+    },
+    {
+      name: 'Cmd or Ctrl Backspace does the same',
+      page: TASK_AFTER_NESTED,
+      keys: '{Mod-Backspace}',
+      becomes: '- [ ] top\n  - [ ] child^next\n',
+    },
+    {
+      name: 'Backspace joins a numbered item to the nested one above it',
+      page: '1. top\n   1. child\n2. ^next',
+      keys: '{Backspace}',
+      becomes: '1. top\n   1. child^next\n',
+    },
+    {
+      name: 'Backspace joins an item to one nested two deep',
+      page: '- a\n  - b\n    - c\n- ^d',
+      keys: '{Backspace}',
+      becomes: '- a\n  - b\n    - c^d\n',
+    },
+    {
+      name: 'Backspace joins an item to the code that ends the item above it',
+      page: '- top\n  - child\n\n    ```\n    fence\n    ```\n- ^next',
+      keys: '{Backspace}',
+      becomes: '- top\n  - child\n\n    ```\n    fence^next\n    ```\n',
+    },
+    {
+      name: 'Backspace keeps the second paragraph of the item it joins',
+      page: '- top\n  - child\n- ^next\n\n  second para',
+      keys: '{Backspace}',
+      becomes: '- top\n  - child^next\n\n  second para\n',
+    },
+    {
+      name: 'Backspace joins two tasks side by side',
+      page: '- [ ] alpha\n- [ ] bravo\n- [x] ^charlie',
+      keys: '{Backspace}',
+      becomes: '- [ ] alpha\n- [ ] bravo^charlie\n',
+    },
+    {
+      name: 'Backspace takes the first item out of its list, without joining the paragraph above',
+      page: 'above\n\n- ^alpha\n- bravo',
+      keys: '{Backspace}',
+      becomes: 'above\n\n^alpha\n\n- bravo\n',
+    },
+    {
+      name: 'Backspace takes an empty first item out of its list and leaves the link below it',
+      page: 'above\n\n- ^\n- [a](b)',
+      keys: '{Backspace}',
+      becomes: 'above\n\n^\n\n- [a](b)\n',
+    },
+    {
+      name: 'Backspace after leaving a list goes back into it, with no stray bullet',
+      page: '- item one^',
+      keys: '{Enter}{Enter}{Backspace}',
+      becomes: '- item one^\n',
+    },
+    {
+      name: 'Backspace removes a nested item just added',
+      page: '- top\n  - sub^',
+      keys: '{Enter}{Backspace}',
+      becomes: '- top\n  - sub^\n',
+    },
+    {
+      name: 'Backspace removes an emptied item below a nested one',
+      page: '- top\n  - child\n- ^next^',
+      keys: '{Delete}{Backspace}',
+      becomes: '- top\n  - child^\n',
+    },
+    {
+      name: 'Backspace over a selection that ends at the next item leaves that item in the list',
+      page: '- [ ] top\n  - [ ] ^child\n- [ ] ^next',
+      keys: '{Backspace}',
+      becomes: '- [ ] top\n- [ ] ^next\n',
+    },
+    {
+      name: 'Delete pulls the next task into a ticked nested one, which keeps its depth and tick',
+      page: TASK_AFTER_TICKED,
+      keys: '{Delete}',
+      becomes: '- [ ] a\n  - [ ] b\n  - [x] c^d\n',
+    },
+    {
+      name: 'Cmd or Ctrl Delete does the same',
+      page: TASK_AFTER_TICKED,
+      keys: '{Mod-Delete}',
+      becomes: '- [ ] a\n  - [ ] b\n  - [x] c^d\n',
+    },
+    {
+      name: 'Delete pulls the next item into one nested two deep',
+      page: '- a\n  - b\n    - c^\n  - d',
+      keys: '{Delete}',
+      becomes: '- a\n  - b\n    - c^d\n',
+    },
+    {
+      name: 'Delete keeps the second paragraph of the item it joins',
+      page: '- a\n  - b^\n- d\n\n  d two',
+      keys: '{Delete}',
+      becomes: '- a\n  - b^d\n\n  d two\n',
+    },
+    {
+      name: 'Delete takes out an item selected from the end of the one above it',
+      page: '- one^\n- two^\n- three',
+      keys: '{Delete}',
+      becomes: '- one^\n- three\n',
+    },
+    {
+      name: 'Cmd or Ctrl Delete takes it out too',
+      page: '- one^\n- two^\n- three',
+      keys: '{Mod-Delete}',
+      becomes: '- one^\n- three\n',
+    },
+    {
+      name: 'Delete joins two tasks side by side',
+      page: '- [ ] alpha\n- [ ] bravo^\n- [x] charlie',
+      keys: '{Delete}',
+      becomes: '- [ ] alpha\n- [ ] bravo^charlie\n',
+    },
+  ])('$name', expectEdit);
+});
+
+describe('Enter, Tab and Shift+Tab in a list', () => {
+  test.each<Edit>([
+    {
+      name: 'Enter starts another bullet',
+      page: '- one^',
+      keys: '{Enter}two',
+      becomes: '- one\n- two^\n',
+    },
+    {
+      name: 'Enter starts the next number',
+      page: '1. one^',
+      keys: '{Enter}two',
+      becomes: '1. one\n2. two^\n',
+    },
+    {
+      name: 'Enter repeats the number in a list numbered 1, 1',
+      page: '1. one\n1. two^',
+      keys: '{Enter}three',
+      becomes: '1. one\n1. two\n1. three^\n',
+    },
+    {
+      name: 'Enter after an open task starts an open one',
+      page: '- [ ] one^',
+      keys: '{Enter}two',
+      becomes: '- [ ] one\n- [ ] two^\n',
+    },
+    {
+      name: 'Enter after a ticked task starts an open one',
+      page: '- [x] one^',
+      keys: '{Enter}two',
+      becomes: '- [x] one\n- [ ] two^\n',
+    },
+    {
+      name: 'Enter inside a ticked task leaves both halves ticked',
+      page: '- [x] one^two',
+      keys: '{Enter}',
+      becomes: '- [x] one\n- [x] ^two\n',
+    },
+    {
+      name: 'Tab nests an item under the one above it',
+      page: '- one\n- two^',
+      keys: '{Tab}',
+      becomes: '- one\n  - two^\n',
+    },
+    {
+      name: 'Tab nests a numbered item in a numbered list',
+      page: '1. one\n2. two^\n3. three',
+      keys: '{Tab}',
+      becomes: '1. one\n   1. two^\n3. three\n',
+    },
+    {
+      name: 'Tab numbers an item on from the ones already nested there',
+      page: '1. one\n   1. in\n5. two^',
+      keys: '{Tab}',
+      becomes: '1. one\n   1. in\n   2. two^\n',
+    },
+    {
+      name: 'Tab leaves the numbers of the items already nested there',
+      page: '1. one\n   1. in\n   1. too\n2. two^',
+      keys: '{Tab}',
+      becomes: '1. one\n   1. in\n   1. too\n   1. two^\n',
+    },
+    {
+      name: 'Tab nests an item with the bracket its list is numbered with',
+      page: '1) one\n2) two^',
+      keys: '{Tab}',
+      becomes: '1) one\n   1) two^\n',
+    },
+    {
+      name: 'Tab nests an item with the marker its list is written with',
+      page: '* one\n* two^',
+      keys: '{Tab}',
+      becomes: '* one\n  * two^\n',
+    },
+    {
+      name: 'Tab adds an item to the list already nested there, whatever its kind',
+      page: '1. one\n   - in\n2. two^',
+      keys: '{Tab}',
+      becomes: '1. one\n   - in\n   - two^\n',
+    },
+    {
+      name: 'Tab over a selection that crosses levels nests every item it touches',
+      page: '1. one\n2. two\n   - ^in\n3. three^',
+      keys: '{Tab}',
+      becomes: '1. one\n   1. two\n      - ^in\n   2. three^\n',
+    },
+    {
+      name: 'Shift+Tab takes a nested item out again',
+      page: '- one\n  - two^',
+      keys: '{Shift-Tab}',
+      becomes: '- one\n- two^\n',
+    },
+  ])('$name', expectEdit);
+});
+
+describe('typing a list', () => {
+  test.each<Edit>([
+    {
+      name: '"1. " after leaving a bullet list starts a numbered one',
+      page: '- one^',
+      keys: '{Enter}{Enter}1. first',
+      becomes: '- one\n\n1. first^\n',
+    },
+    {
+      name: '"- " after leaving a numbered list starts a bullet list',
+      page: '1. one^',
+      keys: '{Enter}{Enter}- first',
+      becomes: '1. one\n\n- first^\n',
+    },
+    {
+      name: '"- " below a bullet list goes on with it',
+      page: '- one\n\n^',
+      keys: '- two',
+      becomes: '- one\n- two^\n',
+    },
+    {
+      name: '"1. " below a numbered list goes on with it',
+      page: '1. one\n\n^',
+      keys: '1. two',
+      becomes: '1. one\n2. two^\n',
+    },
+    {
+      name: '"5) " starts a list at 5, with that bracket',
+      page: '^',
+      keys: '5) fifth',
+      becomes: '5) fifth^\n',
+    },
+    {
+      name: '"[] " in an item makes it a task',
+      page: '- one^',
+      keys: '{Enter}[] two',
+      becomes: '- one\n- [ ] two^\n',
+    },
+  ])('$name', expectEdit);
+
+  test.each([
+    { typed: '[] ', becomes: '- [ ] milk^\n' },
+    { typed: '[ ] ', becomes: '- [ ] milk^\n' },
+    { typed: '[x] ', becomes: '- [x] milk^\n' },
+    { typed: '[X] ', becomes: '- [X] milk^\n' },
+    { typed: '- [] ', becomes: '- [ ] milk^\n' },
+    { typed: '- [ ] ', becomes: '- [ ] milk^\n' },
+    { typed: '* [x] ', becomes: '* [x] milk^\n' },
+    { typed: '+ [X] ', becomes: '+ [X] milk^\n' },
+  ])('"$typed" makes a task', ({ typed, becomes }) => {
+    const editor = openPage('^');
+    type(editor, `${typed}milk`);
+    expect(shown(editor)).toBe(becomes);
+  });
+
+  test.each([
+    { suggested: '- [] ', becomes: '- [ ] milk^\n' },
+    { suggested: '- [ ] ', becomes: '- [ ] milk^\n' },
+    { suggested: '- [x] ', becomes: '- [x] milk^\n' },
+  ])('"$suggested" put in at once makes a task', ({ suggested, becomes }) => {
+    const editor = openPage('^');
+    insert(editor, suggested);
+    type(editor, 'milk');
+    expect(shown(editor)).toBe(becomes);
+  });
+
+  test.each(['[[', '[a] ', '[xy] ', 'a[] ', 'see [x] '])('"%s" stays as typed', (typed) => {
+    const editor = openPage('^');
+    type(editor, typed);
+    expect(blocks(editor)).toEqual(asTyped(typed));
+  });
+});
+
+describe('Backspace right after what was typed became something else', () => {
+  test.each([
+    '- ',
+    '1. ',
+    '[x] ',
+    '# ',
+    '> ',
+    '*** ',
+    '**bold**',
+    '`code`',
+    '![a](https://e.com/i.png)',
+  ])('"%s" is back as it was typed', (typed) => {
+    const editor = openPage('^');
+    type(editor, typed);
+    expect(blocks(editor)).not.toEqual(asTyped(typed));
+
+    type(editor, '{Backspace}');
+
+    expect(blocks(editor)).toEqual(asTyped(typed));
+  });
+
+  test('"- " below a nested list is back in a paragraph of its own', () => {
+    const editor = openPage('- top\n  - child\n\n^');
+    type(editor, '- {Backspace}');
+    expect(shown(editor)).toBe('- top\n  - child\n\n\\- ^\n');
+  });
+
+  test.each(['[x] ', '[ ] '])('"%s" in a bullet is back in it, and it is no task', (typed) => {
+    const editor = openPage('- ^');
+    type(editor, `${typed}{Backspace}`);
+
+    const { doc } = editor.state;
+    expect(doc.childCount).toBe(1);
+    const item = doc.firstChild?.firstChild;
+    expect(item?.type.name).toBe('listItem');
+    expect(item?.attrs.checked).toBeNull();
+    expect(item?.textContent).toBe(typed);
+    expect(handles(editor, 'Backspace')).toBe(false);
+  });
+});
+
+describe('formats and lists from the keyboard', () => {
+  test.each<Edit>([
+    { name: 'Cmd or Ctrl B', page: '^word^', keys: '{Mod-b}', becomes: '**^word^**\n' },
+    { name: 'Cmd or Ctrl I', page: '^word^', keys: '{Mod-i}', becomes: '*^word^*\n' },
+    { name: 'Cmd or Ctrl Shift 7', page: 'word^', keys: '{Mod-Shift-7}', becomes: '1. word^\n' },
+    { name: 'Cmd or Ctrl Shift 8', page: 'word^', keys: '{Mod-Shift-8}', becomes: '- word^\n' },
+    { name: 'Cmd or Ctrl Shift 9', page: 'word^', keys: '{Mod-Shift-9}', becomes: '- [ ] word^\n' },
+  ])('$name', expectEdit);
+});
+
+describe('ticking a task', () => {
+  const PAGE = `- [ ] Deep linking
+  - [ ] within the app
+    - [x] links to another brain
+      - [ ] assigned to Alex
+  - from Slack
+    - [ ] app already installed
+- [ ] Offline
+`;
+
+  function tick(task: string, checked: boolean, source = PAGE): string {
+    const { state } = openPage(`${source}\n^`);
+    const { tr } = state;
+    state.doc.descendants((node, pos) => {
+      if (node.type.name === 'listItem' && node.firstChild?.textContent === task) {
+        setTaskBranchChecked(tr, pos, node, checked);
+      }
+    });
+    return `${markdown.serialize(tr.doc.toJSON()).trimEnd()}\n`;
+  }
+
+  test('ticks every task nested in it, and leaves plain items plain', () => {
+    const ticked = tick('Deep linking', true);
+    expect(ticked).toBe(PAGE.replaceAll('[ ]', '[x]').replace('[x] Offline', '[ ] Offline'));
+    expect(tick('Deep linking', false, ticked)).toBe(PAGE.replaceAll('[x]', '[ ]'));
+  });
+
+  test('leaves the task above it and the other branch alone', () => {
+    expect(tick('within the app', true)).toBe(
+      PAGE.replace('[ ] within', '[x] within').replace('[ ] assigned', '[x] assigned'),
+    );
+    const allTicked = PAGE.replaceAll('[ ]', '[x]');
+    expect(tick('within the app', false, allTicked)).toBe(
+      allTicked.replace(/\[x\] (within|links|assigned)/g, '[ ] $1'),
+    );
+  });
+});

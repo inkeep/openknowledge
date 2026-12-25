@@ -12,10 +12,6 @@ export function clearMountId(documentPath: string): void {
   mountIdByPath.delete(documentPath);
 }
 
-export function __getMountIdRegistry(): ReadonlyMap<string, string> {
-  return mountIdByPath;
-}
-
 export function __resetMountIdRegistry(): void {
   mountIdByPath.clear();
 }

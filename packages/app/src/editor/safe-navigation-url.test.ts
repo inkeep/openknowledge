@@ -1,49 +1,35 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { isSafeNavigationUrl } from './safe-navigation-url';
 
-describe('isSafeNavigationUrl', () => {
-  test('permits http + https', () => {
-    expect(isSafeNavigationUrl('http://example.com/path')).toBe(true);
-    expect(isSafeNavigationUrl('https://example.com')).toBe(true);
-    expect(isSafeNavigationUrl('https://example.com/a?b=1#c')).toBe(true);
-  });
+test.each([
+  'http://example.com/path',
+  'https://example.com/a?b=1#c',
+  'mailto:hi@example.com',
+  'tel:+15555551234',
+])('%s may be opened', (url) => {
+  expect(isSafeNavigationUrl(url)).toBe(true);
+});
 
-  test('permits mailto + tel (handled by OS, not renderer)', () => {
-    expect(isSafeNavigationUrl('mailto:hi@example.com')).toBe(true);
-    expect(isSafeNavigationUrl('tel:+15555551234')).toBe(true);
-  });
-
-  test('rejects javascript: URLs (browser RCE vector)', () => {
-    expect(isSafeNavigationUrl('javascript:alert(1)')).toBe(false);
-    expect(isSafeNavigationUrl('JAVASCRIPT:alert(1)')).toBe(false);
-    expect(isSafeNavigationUrl('  javascript:alert(1)  ')).toBe(false);
-    expect(isSafeNavigationUrl("javascript:fetch('/api/admin/reset',{method:'POST'})")).toBe(false);
-  });
-
-  test('rejects data: URLs', () => {
-    expect(isSafeNavigationUrl('data:text/html,<script>alert(1)</script>')).toBe(false);
-  });
-
-  test('rejects vbscript: (IE legacy, still dangerous)', () => {
-    expect(isSafeNavigationUrl('vbscript:msgbox(1)')).toBe(false);
-  });
-
-  test('rejects file:, ws:, blob:', () => {
-    expect(isSafeNavigationUrl('file:///etc/passwd')).toBe(false);
-    expect(isSafeNavigationUrl('ws://example.com/socket')).toBe(false);
-    expect(isSafeNavigationUrl('blob:https://example.com/abc')).toBe(false);
-  });
-
-  test('rejects relative + scheme-less strings (caller must use internal-link helpers)', () => {
-    expect(isSafeNavigationUrl('')).toBe(false);
-    expect(isSafeNavigationUrl('/path')).toBe(false);
-    expect(isSafeNavigationUrl('./doc.md')).toBe(false);
-    expect(isSafeNavigationUrl('documentPath')).toBe(false);
-    expect(isSafeNavigationUrl('#anchor')).toBe(false);
-  });
-
-  test('rejects non-string garbage shaped inputs via URL parse failure', () => {
-    expect(isSafeNavigationUrl('not a valid url at all')).toBe(false);
-    expect(isSafeNavigationUrl('http:// with space.com')).toBe(false);
-  });
+test.each([
+  'javascript:alert(1)',
+  'JAVASCRIPT:alert(1)',
+  '  javascript:alert(1)  ',
+  'java\nscript:alert(1)',
+  'java\tscript:alert(1)',
+  '\u0001javascript:alert(1)',
+  "javascript:fetch('/api/admin/reset',{method:'POST'})",
+  'data:text/html,<script>alert(1)</script>',
+  'vbscript:msgbox(1)',
+  'file:///etc/passwd',
+  'ws://example.com/socket',
+  'blob:https://example.com/abc',
+  '',
+  '/path',
+  './doc.md',
+  'documentPath',
+  '#anchor',
+  'not a valid url at all',
+  'http:// with space.com',
+])('%j may not be opened', (url) => {
+  expect(isSafeNavigationUrl(url)).toBe(false);
 });

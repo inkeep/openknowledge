@@ -42,7 +42,6 @@ async function cacheWhileOnline(documentPath: string, text: string) {
   const pool = createPool('server-one');
   const entry = pool.open(documentPath);
   if (entry?.kind !== 'active') throw new Error('expected active entry');
-  entry.observerCleanup = () => {};
   entry.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-one');
   entry.provider.document.getText('source').insert(0, text);
   entry.provider.unsyncedChanges = 0;

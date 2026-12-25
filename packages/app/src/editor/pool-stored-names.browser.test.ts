@@ -223,7 +223,6 @@ describe("the pool's records of a brain", () => {
     writer.setExpectedServerInstanceId('inst-1');
     const entry = writer.open('notes/plan');
     if (entry?.kind !== 'active') throw new Error('expected an active page');
-    entry.observerCleanup = () => {};
     entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-one');
     emitProviderEvent(entry.provider, 'synced', { state: true });
 
@@ -247,7 +246,6 @@ describe("the pool's records of a brain", () => {
           storageScope: cloudBrain,
           accountId: 'usr_1a2b',
           storageNamespace: 'brain',
-          backgroundSync: true,
         }),
       own: cloudBrain,
       others: [cloudBrainScope('usr_1a2b', SECOND_BRAIN), cloudBrainScope('usr_1')],
@@ -280,7 +278,6 @@ describe("the pool's records of a brain", () => {
     pool.setExpectedServerInstanceId('inst-1');
     const entry = pool.open('notes/plan');
     if (entry?.kind !== 'active') throw new Error('expected an active page');
-    entry.observerCleanup = () => {};
     entry.provider.document.getMap('lifecycle').set('epoch', 'epoch-one');
     emitProviderEvent(entry.provider, 'synced', { state: true });
     entry.provider.document.getText('source').insert(0, 'Typed here.');

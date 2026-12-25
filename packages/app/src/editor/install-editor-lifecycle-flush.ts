@@ -12,9 +12,8 @@ export interface EditorLifecycleFlushDeps {
 }
 
 export function installEditorLifecycleFlush(deps: EditorLifecycleFlushDeps): () => void {
-  const win = deps.win ?? (typeof window !== 'undefined' ? window : undefined);
-  const doc = deps.doc ?? (typeof document !== 'undefined' ? document : undefined);
-  if (win === undefined || doc === undefined) return () => {};
+  const win = deps.win ?? window;
+  const doc = deps.doc ?? document;
 
   let hidden = false;
   let lastResumeAt = Number.NEGATIVE_INFINITY;

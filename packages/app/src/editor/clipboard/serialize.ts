@@ -105,7 +105,7 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
   };
 }
 
-export function serializeCellSelectionAsText(
+function serializeCellSelectionAsText(
   selection: CellSelection,
   resolveName?: UserMentionNameResolver,
 ): string {
@@ -441,7 +441,7 @@ export function sliceToFallbackHtml(
   });
 }
 
-export function findDescriptorRoot(live: Element): Element | null {
+function findDescriptorRoot(live: Element): Element | null {
   let descriptorRoot: Element | null = null;
   let cur: Element | null = live;
   while (cur && !cur.classList.contains('ProseMirror')) {

@@ -5,6 +5,7 @@ import {
   consumeReplayOutboxEntry,
   queueReplayOutboxEntry,
   REPLAY_OUTBOX_TIMEOUT_MS,
+  type ReplayOutboxKey,
   ReplayOutboxTimeoutError,
   readReplayOutboxEntry,
   writeReplayOutboxEntry,
@@ -12,6 +13,7 @@ import {
 import { localBrainScope, TEST_LOCAL_BRAIN_ID } from './stored-names.test-helper';
 
 const SCOPE = localBrainScope();
+const SAVED_EDIT = { delta: new Uint8Array([1]), fullState: new Uint8Array([2]) };
 
 function outboxName(branch: string, documentPath: string, brainId = TEST_LOCAL_BRAIN_ID): string {
   return `ok@local/${brainId}:replay-outbox-v1:${encodeURIComponent(branch)}:${encodeURIComponent(documentPath)}`;
@@ -481,6 +483,30 @@ describe('replay-outbox', () => {
     expect(Array.from(entry?.delta ?? [])).toEqual([7]);
     expect(Array.from(entry?.fullState ?? [])).toEqual([8]);
   });
+});
+
+it.each([
+  ['read', readReplayOutboxEntry],
+  ['claim', consumeReplayOutboxEntry],
+  ['write', (key: ReplayOutboxKey) => writeReplayOutboxEntry(key, SAVED_EDIT)],
+])('a %s this device refuses fails at once, and the entry stays', async (_what, ask) => {
+  const key = { branch: 'main', documentPath: 'doc-refused', storageScope: SCOPE };
+  await writeReplayOutboxEntry(key, SAVED_EDIT);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const get = IDBObjectStore.prototype.get;
+  const refusal = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementationOnce(function (
+    this: IDBObjectStore,
+    id,
+  ) {
+    const request = get.call(this, id);
+    queueMicrotask(() => this.transaction.abort());
+    return request;
+  });
+
+  await expect(ask(key)).rejects.toThrow();
+
+  refusal.mockRestore();
+  expect(await readReplayOutboxEntry(key)).toEqual(SAVED_EDIT);
 });
 
 describe('replay-outbox merging', () => {

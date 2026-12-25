@@ -117,3 +117,39 @@ describe('CRLF documents keep their line endings from disk, through an edit, bac
     },
   );
 });
+
+test('a Markdown edit saves every other byte of the file, whatever its line endings and first bytes', async () => {
+  const documentPath = `mixed-line-endings-${crypto.randomUUID()}.md`;
+  const filePath = join(server.contentDir, documentPath);
+  const raw = '\uFEFF😀A\r\nB\u0000C\rD\nE\r\n';
+  writeFileSync(filePath, raw, 'utf-8');
+
+  const clients = await createTestClients(server.port, { count: 2, documentPath });
+  try {
+    await pollUntil(() => clients.every((client) => client.ytext.toString() === raw), 5000);
+    const [writer, peer] = clients;
+    const at = raw.indexOf('\u0000');
+    writer.doc.transact(() => {
+      writer.ytext.delete(at, 1);
+      writer.ytext.insert(at, 'X');
+    });
+
+    const expected = raw.replace('\u0000', 'X');
+    await pollUntil(() => peer.ytext.toString() === expected, 5000);
+    expect(
+      await pollDiskContentStable(filePath, (content) => content === expected, {
+        timeoutMs: 10_000,
+      }),
+    ).toBe(expected);
+
+    writer.doc.transact(() => {
+      writer.ytext.delete(at, 1);
+      writer.ytext.insert(at, '\u0000');
+    });
+    expect(
+      await pollDiskContentStable(filePath, (content) => content === raw, { timeoutMs: 10_000 }),
+    ).toBe(raw);
+  } finally {
+    for (const client of clients) await client.cleanup();
+  }
+});

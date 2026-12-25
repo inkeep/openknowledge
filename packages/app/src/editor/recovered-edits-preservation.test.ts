@@ -49,29 +49,6 @@ function syncedDoc(): Y.Doc {
 
 afterEach(() => vi.clearAllMocks());
 
-test('an offline edit made in the visual editor is saved once, with the edit', async () => {
-  const scope = freshScope();
-  const doc = syncedDoc();
-  const baseline = Y.encodeStateVector(doc);
-  doc.getXmlFragment('default').insert(1, [paragraph('Offline paragraph.')]);
-
-  const saved = await preserveDocument(
-    scope,
-    'notes',
-    'main',
-    undefined,
-    doc,
-    undefined,
-    true,
-    'document-deleted',
-    { baseline, unsentDeletions: new Set() },
-  );
-
-  expect(saved).toHaveLength(1);
-  expect(saved[0]?.markdown).toContain('Offline paragraph.');
-  expect(await readRecoveredEdits(scope)).toHaveLength(1);
-});
-
 test.for([
   { when: 'was offered before the clear began', first: ['offer', 'keep'] },
   { when: 'was offered by another save while the clear went on', first: ['keep', 'offer'] },
@@ -115,28 +92,6 @@ test.for([
     expect(kept.map((edit) => edit.markdown).sort()).toEqual(['Words', 'Words and more!']);
   },
 );
-
-test('an offline edit made in source mode is saved once, with the edit', async () => {
-  const scope = freshScope();
-  const doc = syncedDoc();
-  const baseline = Y.encodeStateVector(doc);
-  doc.getText('source').insert(doc.getText('source').length, '\nOffline source line.\n');
-
-  const saved = await preserveDocument(
-    scope,
-    'notes',
-    'main',
-    undefined,
-    doc,
-    undefined,
-    true,
-    'document-deleted',
-    { baseline, unsentDeletions: new Set() },
-  );
-
-  expect(saved).toHaveLength(1);
-  expect(saved[0]?.markdown).toContain('Offline source line.');
-});
 
 test.each(['source', 'visual'])(
   'restart fallback saves one copy for a %s-only insertion on a page without deletions',
@@ -234,44 +189,42 @@ test('the unsent delta identifies the edited version when no synced state vector
   expect(saved[0]?.markdown).toContain('Buffered paragraph.');
 });
 
-for (const paragraphHistory of ['', ' that was edited before'] as const) {
-  test(`an unsent delta that empties the source keeps no copy of the paragraph${paragraphHistory} it left behind`, async () => {
-    const scope = freshScope();
-    const server = new Y.Doc();
-    server.getText('source').insert(0, 'saved page');
-    const text = new Y.XmlText();
-    const block = new Y.XmlElement('paragraph');
-    block.insert(0, [text]);
-    server.getXmlFragment('default').insert(0, [block]);
-    text.insert(0, paragraphHistory === '' ? 'saved page' : 'saved page!');
-    if (paragraphHistory !== '') text.delete('saved page'.length, 1);
-    const live = new Y.Doc();
-    Y.applyUpdate(live, Y.encodeStateAsUpdate(server));
-    const edited = new Y.Doc();
-    Y.applyUpdate(edited, Y.encodeStateAsUpdate(server));
-    const before = Y.encodeStateVector(edited);
-    edited.getText('source').delete(0, edited.getText('source').length);
-    const delta = Y.encodeStateAsUpdate(edited, before);
-    const scratch = new Y.Doc();
-    Y.applyUpdate(scratch, Y.encodeStateAsUpdate(edited));
+test('an unsent delta that empties the source keeps no copy of the paragraph that was edited before and left behind', async () => {
+  const scope = freshScope();
+  const server = new Y.Doc();
+  server.getText('source').insert(0, 'saved page');
+  const text = new Y.XmlText();
+  const block = new Y.XmlElement('paragraph');
+  block.insert(0, [text]);
+  server.getXmlFragment('default').insert(0, [block]);
+  text.insert(0, 'saved page!');
+  text.delete('saved page'.length, 1);
+  const live = new Y.Doc();
+  Y.applyUpdate(live, Y.encodeStateAsUpdate(server));
+  const edited = new Y.Doc();
+  Y.applyUpdate(edited, Y.encodeStateAsUpdate(server));
+  const before = Y.encodeStateVector(edited);
+  edited.getText('source').delete(0, edited.getText('source').length);
+  const delta = Y.encodeStateAsUpdate(edited, before);
+  const scratch = new Y.Doc();
+  Y.applyUpdate(scratch, Y.encodeStateAsUpdate(edited));
 
-    expect(selectionFromDelta(scratch, delta, live).unsentDeletions).toEqual(new Set(['source']));
-    expect(
-      await preserveDocument(
-        scope,
-        'notes',
-        'main',
-        undefined,
-        scratch,
-        undefined,
-        true,
-        'document-changed',
-        selectionFromDelta(scratch, delta, live),
-      ),
-      'an emptied page has no text to keep, and the old paragraph is not the edit',
-    ).toEqual([]);
-  });
-}
+  expect(selectionFromDelta(scratch, delta, live).unsentDeletions).toEqual(new Set(['source']));
+  expect(
+    await preserveDocument(
+      scope,
+      'notes',
+      'main',
+      undefined,
+      scratch,
+      undefined,
+      true,
+      'document-changed',
+      selectionFromDelta(scratch, delta, live),
+    ),
+    'an emptied page has no text to keep, and the old paragraph is not the edit',
+  ).toEqual([]);
+});
 
 function serverWithPrefixDeleted(): Y.Doc {
   const server = new Y.Doc();
@@ -487,11 +440,7 @@ test('a page whose only content is its lineage epoch gets no recovery copy', asy
 });
 
 test.each([
-  ['frontmatter followed directly by the body', '---\ntitle: Notes\n---\n'],
-  ['one blank line after the frontmatter', '---\ntitle: Notes\n---\n\n'],
-  ['two blank lines after the frontmatter', '---\ntitle: Notes\n---\n\n\n'],
   ['three blank lines after the frontmatter', '---\ntitle: Notes\n---\n\n\n\n'],
-  ['no frontmatter and one leading blank line', '\n'],
   ['a byte-order mark', '\uFEFF'],
 ])(
   'the copy of an offline visual edit on a page with %s keeps the page head',

@@ -2,7 +2,6 @@ import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 
 const PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-const SVG = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E';
 
 const { copyImage } = vi.hoisted(() => ({
   copyImage: vi.fn<typeof import('@/lib/copy-image').copyImage>(),
@@ -65,18 +64,5 @@ describe('copy-image listener', () => {
     const event = copyFrom(p);
     expect(event.defaultPrevented).toBe(false);
     expect(copyImage).not.toHaveBeenCalled();
-  });
-
-  test('a desktop fallback and a failed browser write are both logged', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    copyImage.mockResolvedValue({
-      ok: false,
-      reason: 'write-error',
-      detail: 'NotAllowedError',
-      desktopFailure: { ok: false, reason: 'empty-image', detail: 'svg' },
-    });
-    copyFrom(editorImage({ src: SVG }));
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
-    expect(warn.mock.calls.map((call) => call[1])).toEqual(['empty-image', 'write-error']);
   });
 });

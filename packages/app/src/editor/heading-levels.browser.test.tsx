@@ -104,59 +104,49 @@ function typography(element: HTMLElement) {
   return { weight: style.fontWeight, size: style.fontSize, color: style.color };
 }
 
-describe('heading levels in the visual editor', () => {
-  test('every heading level from 1 to 6 reads apart from body text', async () => {
-    const editor = await mountHeadingsEditor();
-    const body = typography(renderedBlock(editor, 'p', BODY_TEXT));
-    for (const level of LEVELS) {
-      const heading = typography(renderedBlock(editor, `h${level}`, HEADING_TEXT[level]));
-      expect(
-        heading,
-        `h${level} renders exactly like body text ${JSON.stringify(body)}`,
-      ).not.toEqual(body);
-    }
-  });
-
-  test('a deeper heading level never renders larger than the level above it', async () => {
-    const editor = await mountHeadingsEditor();
-    const sizes = LEVELS.map((level) =>
-      Number.parseFloat(typography(renderedBlock(editor, `h${level}`, HEADING_TEXT[level])).size),
+test('every heading level reads apart from body text, and none is larger than the level above it', async () => {
+  const editor = await mountHeadingsEditor();
+  const body = typography(renderedBlock(editor, 'p', BODY_TEXT));
+  const headings = LEVELS.map((level) =>
+    typography(renderedBlock(editor, `h${level}`, HEADING_TEXT[level])),
+  );
+  for (const [index, heading] of headings.entries()) {
+    expect(heading, `h${index + 1} against body text`).not.toEqual(body);
+    if (index === 0) continue;
+    expect(Number.parseFloat(heading.size), `h${index + 1} against h${index}`).toBeLessThanOrEqual(
+      Number.parseFloat(headings[index - 1].size),
     );
-    for (let index = 1; index < sizes.length; index += 1) {
-      expect(sizes[index], `h${index + 1} against h${index}`).toBeLessThanOrEqual(sizes[index - 1]);
-    }
-  });
+  }
 });
 
-describe('heading levels in the styles menu', () => {
-  test('names the heading level the cursor is in, for every level from 1 to 6', async () => {
-    const editor = await mountHeadingsEditor();
-    for (const level of LEVELS) {
-      placeCursorIn(editor, HEADING_TEXT[level]);
-      await expect.element(page.getByRole('button', { name: `Heading ${level}` })).toBeVisible();
-    }
-  });
-
-  test.each(LEVELS)('turns the current line into a Heading %i', async (level) => {
-    const editor = await mountHeadingsEditor();
-    placeCursorIn(editor, BODY_TEXT);
-    await userEvent.click(page.getByRole('button', { name: 'Text' }));
+test('the styles menu names the level the cursor is in and turns the line into any other', async () => {
+  const editor = await mountHeadingsEditor();
+  placeCursorIn(editor, BODY_TEXT);
+  let shown = 'Text';
+  for (const level of LEVELS) {
+    await userEvent.click(page.getByRole('button', { name: shown }));
     await userEvent.click(page.getByRole('menuitem', { name: `Heading ${level}` }));
     await expect.poll(() => renderedBlock(editor, `h${level}`, BODY_TEXT)).toBeTruthy();
-  });
+    shown = `Heading ${level}`;
+    await expect.element(page.getByRole('button', { name: shown })).toBeVisible();
+  }
+
+  placeCursorIn(editor, HEADING_TEXT[2]);
+  await expect.element(page.getByRole('button', { name: 'Heading 2' })).toBeVisible();
 });
 
-describe('heading levels in the slash menu', () => {
-  test.each(LEVELS)('turns a new line into a Heading %i', async (level) => {
-    const editor = await mountHeadingsEditor();
-    editor.commands.focus('end');
-    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+test('the slash menu turns a new line into each heading level', async () => {
+  const editor = await mountHeadingsEditor();
+  editor.commands.focus('end');
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  for (const level of LEVELS) {
+    await userEvent.keyboard(`{Enter}/h${level}`);
     await userEvent.keyboard('{Enter}');
-    await userEvent.keyboard(`/h${level}`);
-    await userEvent.keyboard('{Enter}');
-    await userEvent.keyboard('New section');
-    await expect.poll(() => renderedBlock(editor, `h${level}`, 'New section')).toBeTruthy();
-  });
+    await userEvent.keyboard(`New section ${level}`);
+    await expect
+      .poll(() => renderedBlock(editor, `h${level}`, `New section ${level}`))
+      .toBeTruthy();
+  }
 });
 
 describe('heading levels in the default themes', () => {

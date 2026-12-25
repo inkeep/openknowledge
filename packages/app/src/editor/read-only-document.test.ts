@@ -164,6 +164,7 @@ test.each([
   ['doc-deleted', 'doc-deleted'],
   ['document-not-text', 'document-not-text'],
   ['edit-access-required', 'edit-access-required'],
+  ['permission-denied', 'permission-denied'],
 ] as const)(
   'read-only subscription stops on %s without waiting for a socket close',
   async (reason, rejection) => {
@@ -192,25 +193,3 @@ test.each([
     expect(onRejected).toHaveBeenCalledExactlyOnceWith(rejection);
   },
 );
-
-test('a serialized permission denial detaches and asks the stable file admission arbiter', async () => {
-  const session = new CollaborationSession('ws://localhost:1/collab', getCollaborationLifecycle(), {
-    websocket: { WebSocketPolyfill: WebSocket },
-  });
-  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
-  resources.push(() => session.dispose());
-  const onRejected = vi.fn();
-  const pool = new ProviderPool(1, {
-    session,
-    readOnlyDocument: { ...source, onRejected },
-  });
-  resources.push(() => pool.dispose());
-  const entry = pool.open(source.documentPath);
-  if (entry === null) throw new Error('Expected authorized file binding');
-  session.attach(entry.provider);
-  await Promise.resolve();
-  expect(entry.provider.isAttached).toBe(true);
-  entry.provider.permissionDeniedHandler('permission-denied');
-  expect(entry.provider.isAttached).toBe(false);
-  expect(onRejected).toHaveBeenCalledExactlyOnceWith('permission-denied');
-});

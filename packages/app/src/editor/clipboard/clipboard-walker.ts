@@ -16,13 +16,11 @@ import {
   URL_SCHEME_ATTRS,
   type UrlPortabilityReason,
 } from './clipboard-sanitize.ts';
-import { paletteFor } from './clipboard-walker-fallback-palette.ts';
 import { markClipboardFormula } from './inline-math-clipboard.ts';
 import {
   classifyError,
   logNonPortableRenderSourceEmitted,
   logUnmappedLucideIcon,
-  logWalkerFallback,
   logWalkerUrlBlocked,
   logWalkerUrlClassifierFailed,
   logWalkerUrlSourceEmitted,
@@ -77,7 +75,7 @@ export const CLASS_BLOCKLIST: ReadonlySet<string> = new Set([
   'ProseMirror-trailingBreak',
 ]);
 
-export const ATTR_BLOCKLIST: ReadonlySet<string> = new Set([
+const ATTR_BLOCKLIST: ReadonlySet<string> = new Set([
   'bulletmarker',
   'hardbreakstyle',
   'headingstyle',
@@ -143,11 +141,7 @@ export function stripBlocklistedClasses(
   return kept || null;
 }
 
-export function selectionPartiallyCoversTopLevelNode(
-  doc: PmNode,
-  from: number,
-  to: number,
-): boolean {
+function selectionPartiallyCoversTopLevelNode(doc: PmNode, from: number, to: number): boolean {
   let partial = false;
   doc.nodesBetween(from, to, (node, pos, parent) => {
     if (parent !== doc) return false;
@@ -172,13 +166,7 @@ export function walkLiveDomToInlineStyledFragment(
     if (parent !== view.state.doc) return false;
 
     const liveDom = view.nodeDOM(pos);
-    if (liveDom == null) {
-      logWalkerFallback({ descriptor: node.type.name, view: 'wysiwyg' });
-      const fallback = paletteFor(node);
-      if (fallback) fragment.appendChild(fallback);
-      return false;
-    }
-    if (!(liveDom instanceof Element)) return false;
+    if (!(liveDom instanceof Element)) throw new Error(`${node.type.name} has no element`);
     if (liveDom.getAttribute(OPT_OUT_ATTR) === 'true') return false;
 
     const sourceFallback = nonPortableRenderSourceFallback(node, document);
@@ -274,7 +262,7 @@ function applyNonPortableInlineAtomReplacement(clone: Element): void {
   }
 }
 
-export function buildWikiEmbedMarkdownSource(
+function buildWikiEmbedMarkdownSource(
   target: string,
   anchor: string | null,
   alias: string | null,
@@ -285,7 +273,7 @@ export function buildWikiEmbedMarkdownSource(
   return `![[${body}]]`;
 }
 
-export const LUCIDE_GLYPH_MAP: Record<string, string> = {
+const LUCIDE_GLYPH_MAP: Record<string, string> = {
   'lucide-chevron-right': '›',
   'lucide-chevron-down': '⌄',
   'lucide-info': 'ℹ',
@@ -296,12 +284,6 @@ export const LUCIDE_GLYPH_MAP: Record<string, string> = {
 };
 
 const LUCIDE_CLASS_RE = /(?:^|\s)(lucide-[a-z0-9-]+)(?:\s|$)/;
-
-export function glyphForLucide(className: string): string | null {
-  const match = className.match(LUCIDE_CLASS_RE);
-  if (!match) return null;
-  return LUCIDE_GLYPH_MAP[match[1]] ?? null;
-}
 
 function replaceLucideIconsWithGlyphs(root: Element): void {
   const svgs = root.querySelectorAll('svg');
@@ -323,7 +305,7 @@ function replaceLucideIconsWithGlyphs(root: Element): void {
   }
 }
 
-export function unhideErrorSlotImages(clone: Element, inErrorSlot = false): void {
+function unhideErrorSlotImages(clone: Element, inErrorSlot = false): void {
   const isErrorSlot = clone.getAttribute('data-image-error') === 'true';
   if (isErrorSlot) {
     clone.removeAttribute('data-image-error');
@@ -338,7 +320,7 @@ export function unhideErrorSlotImages(clone: Element, inErrorSlot = false): void
   }
 }
 
-export function reflectCheckboxCheckedState(live: Element, clone: Element): void {
+function reflectCheckboxCheckedState(live: Element, clone: Element): void {
   if (live.tagName.toUpperCase() !== 'INPUT') return;
   const input = live as HTMLInputElement;
   if (input.type !== 'checkbox') return;
@@ -422,7 +404,7 @@ function walkPair(live: Element, clone: Element, env: WalkerEnv): void {
   }
 }
 
-export function applyWikiLinkTransform(root: Element): void {
+function applyWikiLinkTransform(root: Element): void {
   const spans = root.querySelectorAll('span[data-wiki-link]');
   for (const span of Array.from(spans)) {
     const target = span.getAttribute('data-target') ?? '';
@@ -483,7 +465,7 @@ function isUrlLeafTag(tag: string): tag is WalkerUrlLeafTag {
   return (URL_LEAF_TAGS as ReadonlySet<string>).has(tag);
 }
 
-export function chooseEmissionClass(clone: Element): WalkerUrlSourceClass {
+function chooseEmissionClass(clone: Element): WalkerUrlSourceClass {
   return clone.closest('p') !== null ? 'mdx-inline' : 'mdx-component';
 }
 
@@ -641,7 +623,7 @@ function performSwap(
   }
 }
 
-export function applyUrlClassifierPostPass(live: Element, clone: Element, env: WalkerEnv): void {
+function applyUrlClassifierPostPass(live: Element, clone: Element, env: WalkerEnv): void {
   if (!env.serializeElementMarkdown) return;
   const tag = clone.tagName.toLowerCase();
 

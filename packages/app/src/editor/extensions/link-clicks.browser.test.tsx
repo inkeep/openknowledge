@@ -310,6 +310,25 @@ describe('a link to another file in a desktop single-file window', () => {
     expect(window.location.hash).toBe(NOTE_HASH);
   });
 
+  test("a right-click and a press of the mouse's Back button open nothing, where a middle-click opens the file", async () => {
+    const desktop = desktopSingleFileWindow(() => 'opened');
+    const { element, activeNode } = mountLink(wikiLink('packing-list'));
+    const press = (button: number) =>
+      element.dispatchEvent(
+        new MouseEvent('auxclick', { bubbles: true, cancelable: true, button }),
+      );
+
+    press(2);
+    press(3);
+    await releasePendingLinkOpens();
+    expect(desktop.requests.openLink).toEqual([]);
+    expect(activeNode()).toBeNull();
+
+    press(1);
+    await releasePendingLinkOpens();
+    expect(desktop.requests.openLink).toEqual([{ text: 'packing-list', kind: 'wiki' }]);
+  });
+
   test('a web link opens outside the app, and a link to the note itself or a place in it stays here', async () => {
     const desktop = installDesktopBridgeStandIn({
       windowKind: 'lone-file',

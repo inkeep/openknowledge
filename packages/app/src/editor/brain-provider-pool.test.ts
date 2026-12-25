@@ -93,7 +93,6 @@ function openDocument() {
   pool.setExpectedServerInstanceId('server-one');
   const entry = pool.open('notes');
   if (entry?.kind !== 'active') throw new Error('Expected active document');
-  entry.observerCleanup = () => {};
   return entry;
 }
 

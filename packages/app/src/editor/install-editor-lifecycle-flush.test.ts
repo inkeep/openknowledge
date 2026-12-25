@@ -1,203 +1,94 @@
-import { describe, expect, it, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { installEditorLifecycleFlush, RESUME_THROTTLE_MS } from './install-editor-lifecycle-flush';
 
-type Listener = (event: Event) => void;
-
-function makeFakeTarget() {
-  const listeners = new Map<string, Listener>();
+function openTab() {
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible' as DocumentVisibilityState,
+  });
+  const clock = { now: 10_000 };
+  const onHide = vi.fn();
+  const onVisible = vi.fn();
+  const onResume = vi.fn();
+  const uninstall = installEditorLifecycleFlush({
+    onHide,
+    onVisible,
+    onResume,
+    now: () => clock.now,
+    win: win as Window,
+    doc: doc as Document & typeof doc,
+  });
+  onTestFinished(uninstall);
   return {
-    addEventListener(type: string, listener: Listener) {
-      listeners.set(type, listener);
-    },
-    removeEventListener(type: string) {
-      listeners.delete(type);
-    },
-    emit(type: string) {
-      listeners.get(type)?.(new Event(type));
-    },
-    has(type: string) {
-      return listeners.has(type);
+    clock,
+    onHide,
+    onVisible,
+    onResume,
+    uninstall,
+    focus: () => win.dispatchEvent(new Event('focus')),
+    leave: () => win.dispatchEvent(new Event('pagehide')),
+    turn: (visibility: DocumentVisibilityState) => {
+      doc.visibilityState = visibility;
+      doc.dispatchEvent(new Event('visibilitychange'));
     },
   };
 }
 
-function makeFakeDoc(visibilityState: DocumentVisibilityState) {
-  const target = makeFakeTarget();
-  return Object.assign(target, {
-    visibilityState,
-    setVisibility(v: DocumentVisibilityState) {
-      (this as { visibilityState: DocumentVisibilityState }).visibilityState = v;
-    },
-  });
-}
+test('a page that is left is flushed, even if it was never hidden first', () => {
+  const tab = openTab();
 
-describe('installEditorLifecycleFlush', () => {
-  it('flushes on pagehide', () => {
-    const onHide = vi.fn();
-    const onVisible = vi.fn();
-    const win = makeFakeTarget();
-    const doc = makeFakeDoc('visible');
-    installEditorLifecycleFlush({ onHide, onVisible, win, doc });
+  tab.leave();
 
-    win.emit('pagehide');
+  expect(tab.onHide).toHaveBeenCalledTimes(1);
+  expect(tab.onVisible).not.toHaveBeenCalled();
+});
 
-    expect(onHide).toHaveBeenCalledTimes(1);
-    expect(onVisible).not.toHaveBeenCalled();
-  });
+test('a tab that is hidden is flushed once, closing it included, and again the next time it is hidden', () => {
+  const tab = openTab();
 
-  it('flushes on visibilitychange when hidden', () => {
-    const onHide = vi.fn();
-    const onVisible = vi.fn();
-    const win = makeFakeTarget();
-    const doc = makeFakeDoc('hidden');
-    installEditorLifecycleFlush({ onHide, onVisible, win, doc });
+  tab.turn('hidden');
+  expect(tab.onHide).toHaveBeenCalledTimes(1);
+  tab.leave();
+  expect(tab.onHide).toHaveBeenCalledTimes(1);
+  expect(tab.onVisible).not.toHaveBeenCalled();
 
-    doc.emit('visibilitychange');
+  tab.turn('visible');
+  expect(tab.onVisible).toHaveBeenCalledTimes(1);
+  tab.turn('hidden');
+  expect(tab.onHide).toHaveBeenCalledTimes(2);
+});
 
-    expect(onHide).toHaveBeenCalledTimes(1);
-    expect(onVisible).not.toHaveBeenCalled();
-  });
+test('coming back to the window asks once for a read from disk, and again only after a pause', () => {
+  const tab = openTab();
 
-  it('resyncs on visibilitychange when visible', () => {
-    const onHide = vi.fn();
-    const onVisible = vi.fn();
-    const win = makeFakeTarget();
-    const doc = makeFakeDoc('visible');
-    installEditorLifecycleFlush({ onHide, onVisible, win, doc });
+  tab.turn('visible');
+  tab.focus();
+  expect(tab.onVisible).toHaveBeenCalledTimes(1);
+  expect(tab.onResume).toHaveBeenCalledTimes(1);
 
-    doc.emit('visibilitychange');
+  tab.clock.now += RESUME_THROTTLE_MS;
+  tab.focus();
+  expect(tab.onResume).toHaveBeenCalledTimes(2);
+});
 
-    expect(onVisible).toHaveBeenCalledTimes(1);
-    expect(onHide).not.toHaveBeenCalled();
-  });
+test('a window that takes focus while its page is hidden does not ask', () => {
+  const tab = openTab();
+  tab.turn('hidden');
 
-  it('runs the hide work once for a real tab close, not once per listener', () => {
-    const onHide = vi.fn();
-    const onVisible = vi.fn();
-    const win = makeFakeTarget();
-    const doc = makeFakeDoc('visible');
-    installEditorLifecycleFlush({ onHide, onVisible, win, doc });
+  tab.focus();
 
-    doc.setVisibility('hidden');
-    doc.emit('visibilitychange');
-    win.emit('pagehide');
+  expect(tab.onResume).not.toHaveBeenCalled();
+});
 
-    expect(onHide).toHaveBeenCalledTimes(1);
-  });
+test('nothing is heard once uninstalled', () => {
+  const tab = openTab();
+  tab.uninstall();
 
-  it('re-arms the hide after the tab becomes visible again', () => {
-    const onHide = vi.fn();
-    const onVisible = vi.fn();
-    const win = makeFakeTarget();
-    const doc = makeFakeDoc('visible');
-    installEditorLifecycleFlush({ onHide, onVisible, win, doc });
+  tab.focus();
+  tab.turn('visible');
+  tab.turn('hidden');
+  tab.leave();
 
-    doc.setVisibility('hidden');
-    doc.emit('visibilitychange');
-    expect(onHide).toHaveBeenCalledTimes(1);
-
-    doc.setVisibility('visible');
-    doc.emit('visibilitychange');
-    doc.setVisibility('hidden');
-    doc.emit('visibilitychange');
-
-    expect(onVisible).toHaveBeenCalledTimes(1);
-    expect(onHide).toHaveBeenCalledTimes(2);
-  });
-
-  it('removes both listeners on uninstall', () => {
-    const onHide = vi.fn();
-    const onVisible = vi.fn();
-    const win = makeFakeTarget();
-    const doc = makeFakeDoc('hidden');
-    const uninstall = installEditorLifecycleFlush({ onHide, onVisible, win, doc });
-
-    uninstall();
-
-    expect(win.has('pagehide')).toBe(false);
-    expect(doc.has('visibilitychange')).toBe(false);
-    win.emit('pagehide');
-    doc.emit('visibilitychange');
-    expect(onHide).not.toHaveBeenCalled();
-    expect(onVisible).not.toHaveBeenCalled();
-  });
-
-  it('is a safe no-op when globals are absent', () => {
-    const onHide = vi.fn();
-    const onVisible = vi.fn();
-    const uninstall = installEditorLifecycleFlush({ onHide, onVisible });
-    expect(() => uninstall()).not.toThrow();
-    expect(onHide).not.toHaveBeenCalled();
-  });
-
-  it('asks for a re-read from disk when the window regains focus', () => {
-    const onResume = vi.fn();
-    const win = makeFakeTarget();
-    const doc = makeFakeDoc('visible');
-    let clock = 10_000;
-    installEditorLifecycleFlush({
-      onHide: vi.fn(),
-      onVisible: vi.fn(),
-      onResume,
-      now: () => clock,
-      win,
-      doc,
-    });
-
-    win.emit('focus');
-    expect(onResume).toHaveBeenCalledTimes(1);
-
-    clock += RESUME_THROTTLE_MS;
-    win.emit('focus');
-    expect(onResume).toHaveBeenCalledTimes(2);
-  });
-
-  it('asks once when the tab becomes visible and the window takes focus together', () => {
-    const onResume = vi.fn();
-    const onVisible = vi.fn();
-    const win = makeFakeTarget();
-    const doc = makeFakeDoc('visible');
-    installEditorLifecycleFlush({
-      onHide: vi.fn(),
-      onVisible,
-      onResume,
-      now: () => 10_000,
-      win,
-      doc,
-    });
-
-    doc.emit('visibilitychange');
-    win.emit('focus');
-
-    expect(onVisible).toHaveBeenCalledTimes(1);
-    expect(onResume).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not ask while the page is hidden, and stops asking once uninstalled', () => {
-    const onResume = vi.fn();
-    const win = makeFakeTarget();
-    const doc = makeFakeDoc('hidden');
-    let clock = 10_000;
-    const uninstall = installEditorLifecycleFlush({
-      onHide: vi.fn(),
-      onVisible: vi.fn(),
-      onResume,
-      now: () => clock,
-      win,
-      doc,
-    });
-
-    win.emit('focus');
-    expect(onResume).not.toHaveBeenCalled();
-
-    doc.setVisibility('visible');
-    win.emit('focus');
-    expect(onResume).toHaveBeenCalledTimes(1);
-
-    uninstall();
-    clock += RESUME_THROTTLE_MS;
-    expect(win.has('focus')).toBe(false);
-    win.emit('focus');
-    expect(onResume).toHaveBeenCalledTimes(1);
-  });
+  for (const heard of [tab.onHide, tab.onVisible, tab.onResume])
+    expect(heard).not.toHaveBeenCalled();
 });

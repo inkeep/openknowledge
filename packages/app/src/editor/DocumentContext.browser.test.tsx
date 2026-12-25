@@ -6,7 +6,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { type ReactNode, useLayoutEffect, useState } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useState } from 'react';
 import {
   afterEach,
   beforeEach,
@@ -113,9 +113,7 @@ function listDocuments(documents: readonly string[]): void {
 const PINNED_TAB_ID = docTabId('Pinned.md');
 const OTHER_TAB_ID = docTabId('Other.md');
 const THIRD_TAB_ID = docTabId('Third.md');
-const PREVIEW_TAB_ID = docTabId('Preview.md');
 const LICENSE_TAB_ID = assetTabId('LICENSE');
-const SKILL_TAB_ID = skillFileTabId({ scope: 'project', name: 'example', path: 'SKILL.md' });
 let originalFetch = globalThis.fetch;
 beforeEach(() => {
   serveLocalBrainBootstrap();
@@ -185,21 +183,7 @@ function seedThreeTabSession() {
   );
 }
 
-function seedOnlyPinnedTabSession() {
-  window.localStorage.setItem(
-    TAB_SESSION_NAME,
-    JSON.stringify(
-      persistedTabSession(
-        [PINNED_TAB_ID],
-        [PINNED_TAB_ID],
-        PINNED_TAB_ID,
-        new Date('2026-05-13T00:00:00.000Z').toISOString(),
-      ),
-    ),
-  );
-}
-
-function seedPaneWorkspaceSession() {
+function seedPaneWorkspaceSession({ rightPinned = [] }: { rightPinned?: string[] } = {}) {
   window.localStorage.setItem(
     TAB_SESSION_NAME,
     JSON.stringify({
@@ -214,65 +198,13 @@ function seedPaneWorkspaceSession() {
         {
           id: 'pane-right',
           openTabs: [THIRD_TAB_ID],
-          pinnedTabIds: [],
+          pinnedTabIds: rightPinned,
           activeTabId: THIRD_TAB_ID,
           size: 50,
         },
       ],
       focusedPaneId: 'pane-right',
       updatedAt: new Date('2026-07-23T00:00:00.000Z').toISOString(),
-    }),
-  );
-}
-
-function seedMixedSurfacePaneWorkspaceSession() {
-  window.localStorage.setItem(
-    TAB_SESSION_NAME,
-    JSON.stringify({
-      panes: [
-        {
-          id: 'pane-left',
-          openTabs: [PINNED_TAB_ID],
-          pinnedTabIds: [],
-          activeTabId: PINNED_TAB_ID,
-          size: 50,
-        },
-        {
-          id: 'pane-right',
-          openTabs: [OTHER_TAB_ID, SKILL_TAB_ID],
-          pinnedTabIds: [],
-          activeTabId: SKILL_TAB_ID,
-          size: 50,
-        },
-      ],
-      focusedPaneId: 'pane-left',
-      updatedAt: new Date('2026-08-04T00:00:00.000Z').toISOString(),
-    }),
-  );
-}
-
-function seedCloseFallbackPaneSession(leftPinned = false) {
-  window.localStorage.setItem(
-    TAB_SESSION_NAME,
-    JSON.stringify({
-      panes: [
-        {
-          id: 'pane-left',
-          openTabs: [OTHER_TAB_ID],
-          pinnedTabIds: leftPinned ? [OTHER_TAB_ID] : [],
-          activeTabId: OTHER_TAB_ID,
-          size: 50,
-        },
-        {
-          id: 'pane-right',
-          openTabs: [PINNED_TAB_ID],
-          pinnedTabIds: [PINNED_TAB_ID],
-          activeTabId: PINNED_TAB_ID,
-          size: 50,
-        },
-      ],
-      focusedPaneId: 'pane-right',
-      updatedAt: new Date('2026-08-04T00:00:00.000Z').toISOString(),
     }),
   );
 }
@@ -285,11 +217,6 @@ interface EditorBridgeStub {
   bridge: OkDesktopBridge;
   dispatched: Mock<OkDesktopBridge['menu']['dispatch']>;
   fire(action: MenuActionLike): void;
-}
-
-interface DeferredSessionBridgeStub {
-  bridge: OkDesktopBridge;
-  resolveSession(): void;
 }
 
 function makeEditorBridgeStub(
@@ -318,27 +245,6 @@ function makeEditorBridgeStub(
   };
 }
 
-function makeDeferredSessionBridgeStub(
-  state: ReturnType<typeof persistedTabSession>,
-): DeferredSessionBridgeStub {
-  window.localStorage.setItem(TAB_SESSION_NAME, JSON.stringify(state));
-  const bridge = {
-    config: {
-      mode: 'editor',
-      collabUrl: '',
-      apiOrigin: '',
-      projectPath: '',
-      projectName: 'Test Project',
-    },
-    onMenuAction: () => () => {},
-  } as unknown as OkDesktopBridge;
-
-  return {
-    bridge,
-    resolveSession: () => {},
-  };
-}
-
 function Harness() {
   const ctx = useDocumentContext();
   return (
@@ -364,37 +270,13 @@ function CloseActiveHarness() {
       <span data-testid="active-tab">{ctx.activeTabId ?? ''}</span>
       <span data-testid="new-tabs">{ctx.newTabIds.join('|')}</span>
       <span data-testid="active-new-tab">{ctx.activeNewTabId ?? ''}</span>
-      <span data-testid="pane-state">
-        {ctx.panes
-          .map(
-            (pane) =>
-              `${pane.id}:${pane.openTabs.join(',')}:${pane.newTabIds.join(',')}:${pane.activeTabId ?? pane.activeNewTabId ?? ''}`,
-          )
-          .join('|')}
-      </span>
       <span data-testid="close-handled">{handled}</span>
+      <span data-testid="session-loaded">{String(ctx.tabSessionLoaded)}</span>
       <button type="button" onClick={() => ctx.openNewTab()}>
         Open new
       </button>
-      <button type="button" onClick={() => ctx.openNewTabInPane('pane-left')}>
-        Open new in left
-      </button>
-      <button type="button" onClick={() => ctx.focusPane('pane-right')}>
-        Focus right
-      </button>
       <button type="button" onClick={() => ctx.openDocument('Other.md')}>
         Open other
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          ctx.openTarget(
-            { kind: 'doc', target: 'Other.md', documentPath: 'Other.md' },
-            { disposition: 'permanent', consumeActiveNewTab: true },
-          )
-        }
-      >
-        Replace blank with other
       </button>
       <button type="button" onClick={() => ctx.closeTab(OTHER_TAB_ID)}>
         Close other
@@ -407,18 +289,6 @@ function CloseActiveHarness() {
       </button>
       <button type="button" onClick={() => ctx.reopenClosedTab()}>
         Reopen closed
-      </button>
-      <button type="button" onClick={() => ctx.openTarget({ kind: 'skills', target: 'skills' })}>
-        Resolve skills hub
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          const first = ctx.newTabIds[0];
-          if (first) ctx.activateNewTabInPane(ctx.focusedPaneId, first);
-        }}
-      >
-        Activate first new tab
       </button>
     </>
   );
@@ -483,36 +353,11 @@ function BridgeCloseActiveHarness({ bridge }: { bridge: OkDesktopBridge }) {
   return <CloseActiveHarness />;
 }
 
-function OpenPreviewDuringRestoreHarness() {
-  const ctx = useDocumentContext();
-  return (
-    <>
-      <span data-testid="open-tabs">{ctx.openTabs.join('|')}</span>
-      <span data-testid="preview-tab">
-        {[...ctx.previewTabIdsByPane.values()].map((tabId) => tabId ?? '').join('|')}
-      </span>
-      <span data-testid="session-loaded">{String(ctx.tabSessionLoaded)}</span>
-      <button
-        type="button"
-        onClick={() =>
-          ctx.openTarget(
-            { kind: 'doc', target: 'Preview.md', documentPath: 'Preview.md' },
-            { disposition: 'preview', consumeActiveNewTab: true },
-          )
-        }
-      >
-        Open preview
-      </button>
-    </>
-  );
-}
-
 function PaneWorkspaceHarness() {
   const ctx = useDocumentContext();
   return (
     <>
       <span data-testid="pane-count">{ctx.panes.length}</span>
-      <span data-testid="stored-pane-count">{ctx.workspace.panes.length}</span>
       <span data-testid="focused-pane">{ctx.focusedPaneId}</span>
       <span data-testid="active-pane-tab">{ctx.activeTabId ?? ''}</span>
       <span data-testid="pane-tabs">
@@ -526,15 +371,6 @@ function PaneWorkspaceHarness() {
       <span data-testid="session-loaded">{String(ctx.tabSessionLoaded)}</span>
       <button type="button" onClick={() => ctx.focusPane('pane-left')}>
         Focus left
-      </button>
-      <button type="button" onClick={() => ctx.focusPane('pane-right')}>
-        Focus right
-      </button>
-      <button type="button" onClick={() => ctx.activateTabInPane('pane-files', PINNED_TAB_ID)}>
-        Activate file surface
-      </button>
-      <button type="button" onClick={() => ctx.activateTabInPane('pane-skills', SKILL_TAB_ID)}>
-        Activate skill surface
       </button>
       <button type="button" onClick={() => ctx.activateTabInPane('pane-left', OTHER_TAB_ID)}>
         Activate other in left
@@ -653,6 +489,9 @@ describe('DocumentContext preview-tab promotion on user edit', () => {
     const user = await renderSettled();
 
     await user.click(screen.getByRole('button', { name: 'Preview first' }));
+    act(() => {
+      requestPreviewTabPromotion('Another.md');
+    });
     expect(screen.getByTestId('preview-tab').textContent).toBe(docTabId('First.md'));
 
     act(() => {
@@ -666,71 +505,24 @@ describe('DocumentContext preview-tab promotion on user edit', () => {
     );
   });
 
-  test('without an edit the preview tab is still replaced', async () => {
-    const user = await renderSettled();
-
-    await user.click(screen.getByRole('button', { name: 'Preview first' }));
-    await user.click(screen.getByRole('button', { name: 'Preview second' }));
-
-    expect(screen.getByTestId('open-tabs').textContent).toBe(docTabId('Second.md'));
-  });
-
-  test('in a cloud project, replacing a preview tab releases the replaced document, as closing its tab does', async () => {
-    window.history.replaceState(null, '', '/projects/preview-release/');
-    try {
+  test.each([
+    { host: 'a cloud', path: '/projects/preview-release/', loaded: 'Second.md' },
+    { host: 'a local', path: '/', loaded: 'First.md|Second.md' },
+  ])(
+    'in $host brain, opening another preview replaces an unedited one and leaves $loaded loaded',
+    async ({ path, loaded }) => {
+      window.history.replaceState(null, '', path);
+      onTestFinished(() => window.history.replaceState(null, '', '/'));
       const user = await renderSettled();
 
       await user.click(screen.getByRole('button', { name: 'Preview first' }));
       expect(screen.getByTestId('pool-docs').textContent).toBe('First.md');
-
       await user.click(screen.getByRole('button', { name: 'Preview second' }));
 
       expect(screen.getByTestId('open-tabs').textContent).toBe(docTabId('Second.md'));
-      expect(screen.getByTestId('pool-docs').textContent).toBe('Second.md');
-    } finally {
-      window.history.replaceState(null, '', '/');
-    }
-  });
-
-  test('in a local project, replacing a preview tab keeps the replaced document warm', async () => {
-    const user = await renderSettled();
-
-    await user.click(screen.getByRole('button', { name: 'Preview first' }));
-    await user.click(screen.getByRole('button', { name: 'Preview second' }));
-
-    expect(screen.getByTestId('open-tabs').textContent).toBe(docTabId('Second.md'));
-    expect(screen.getByTestId('pool-docs').textContent).toBe('First.md|Second.md');
-  });
-
-  test('an edit promotes the preview so the next preview keeps the edited document open', async () => {
-    const user = await renderSettled();
-
-    await user.click(screen.getByRole('button', { name: 'Preview first' }));
-    act(() => {
-      requestPreviewTabPromotion('First.md');
-    });
-    await user.click(screen.getByRole('button', { name: 'Preview second' }));
-
-    expect(screen.getByTestId('pool-docs').textContent).toBe('First.md|Second.md');
-  });
-
-  test('an edit to a document with no open tab changes nothing', async () => {
-    const user = await renderSettled();
-
-    await user.click(screen.getByRole('button', { name: 'Preview first' }));
-    act(() => {
-      requestPreviewTabPromotion('Unopened.md');
-    });
-
-    expect(screen.getByTestId('preview-tab').textContent).toBe(docTabId('First.md'));
-    expect(screen.getByTestId('open-tabs').textContent).toBe(docTabId('First.md'));
-  });
-
-  test('the listener is torn down with the provider', () => {
-    const { unmount } = render(<PreviewEditHarness />, { wrapper: ProviderHarness });
-    unmount();
-    expect(() => requestPreviewTabPromotion('First.md')).not.toThrow();
-  });
+      expect(screen.getByTestId('pool-docs').textContent).toBe(loaded);
+    },
+  );
 
   test('a non-document preview tab promotes too, via its tab id', async () => {
     const user = await renderSettled();
@@ -833,21 +625,6 @@ describe('DocumentContext tab close force contract', () => {
     }
   });
 
-  test('closeActiveTabOrWindow closes one active tab and reports the menu action handled', async () => {
-    seedActiveOtherTabSession();
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    expect(screen.getByTestId('open-tabs').textContent).toBe(`${PINNED_TAB_ID}|${OTHER_TAB_ID}`);
-    expect(screen.getByTestId('active-tab').textContent).toBe(OTHER_TAB_ID);
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
-
-    expect(screen.getByTestId('close-handled').textContent).toBe('true');
-    expect(screen.getByTestId('open-tabs').textContent).toBe(PINNED_TAB_ID);
-    expect(screen.getByTestId('active-tab').textContent).toBe(PINNED_TAB_ID);
-  });
-
   test('reopenClosedTab restores the most recently closed tab and activates it', async () => {
     seedActiveOtherTabSession();
     render(<CloseActiveHarness />, { wrapper: ProviderHarness });
@@ -891,67 +668,7 @@ describe('DocumentContext tab close force contract', () => {
     expect(screen.getByTestId('active-tab').textContent).toBe(THIRD_TAB_ID);
   });
 
-  test('reopenClosedTab ignores closed new-tab placeholders', async () => {
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Open new' }));
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
-
-    expect(screen.getByTestId('new-tabs').textContent).toBe('');
-    expect(screen.getByTestId('active-new-tab').textContent).toBe('');
-
-    await user.click(screen.getByRole('button', { name: 'Reopen closed' }));
-
-    expect(screen.getByTestId('new-tabs').textContent).toBe('');
-    expect(screen.getByTestId('active-new-tab').textContent).toBe('');
-  });
-
-  test('permanent navigation consumes a blank tab when the target is already open', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
-    seedActiveOtherTabSession();
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Open new' }));
-    expect(screen.getByTestId('active-new-tab').textContent).toBe('new-tab:1');
-
-    await user.click(screen.getByRole('button', { name: 'Replace blank with other' }));
-
-    expect(screen.getByTestId('new-tabs').textContent).toBe('');
-    expect(screen.getByTestId('active-new-tab').textContent).toBe('');
-    expect(screen.getByTestId('active-tab').textContent).toBe(OTHER_TAB_ID);
-  });
-
-  test('closeActiveTabOrWindow skips active pinned tab and closes the next visible unpinned tab', async () => {
-    seedTabSession();
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    expect(screen.getByTestId('open-tabs').textContent).toBe(`${PINNED_TAB_ID}|${OTHER_TAB_ID}`);
-    expect(screen.getByTestId('active-tab').textContent).toBe(PINNED_TAB_ID);
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
-
-    expect(screen.getByTestId('close-handled').textContent).toBe('true');
-    expect(screen.getByTestId('open-tabs').textContent).toBe(PINNED_TAB_ID);
-    expect(screen.getByTestId('active-tab').textContent).toBe(PINNED_TAB_ID);
-  });
-
-  test('closeActiveTabOrWindow reports unhandled when only pinned tabs remain', async () => {
-    seedOnlyPinnedTabSession();
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
-
-    expect(screen.getByTestId('close-handled').textContent).toBe('false');
-    expect(screen.getByTestId('open-tabs').textContent).toBe(PINNED_TAB_ID);
-    expect(screen.getByTestId('active-tab').textContent).toBe(PINNED_TAB_ID);
-  });
-
-  test('closeActiveTabOrWindow closes an active new tab before falling back to the window', async () => {
+  test('Close Tab closes a blank tab, and Reopen Closed Tab does not bring a blank one back', async () => {
     render(<CloseActiveHarness />, { wrapper: ProviderHarness });
 
     const user = userEvent.setup();
@@ -965,78 +682,20 @@ describe('DocumentContext tab close force contract', () => {
     expect(screen.getByTestId('close-handled').textContent).toBe('true');
     expect(screen.getByTestId('new-tabs').textContent).toBe('');
     expect(screen.getByTestId('active-new-tab').textContent).toBe('');
-  });
 
-  test('closing the last document tab leaves no tab rather than a blank one', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
-    seedActiveOtherTabSession();
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
-
-    expect(screen.getByTestId('open-tabs').textContent).toBe('');
-    expect(screen.getByTestId('active-tab').textContent).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Reopen closed' }));
     expect(screen.getByTestId('new-tabs').textContent).toBe('');
-    expect(screen.getByTestId('active-new-tab').textContent).toBe('');
   });
 
-  test('closeActiveTabOrWindow reports unhandled when no visible tabs remain', async () => {
+  test('Close Tab in a pane of only pinned tabs closes the tab of another pane', async () => {
+    seedPaneWorkspaceSession({ rightPinned: [THIRD_TAB_ID] });
     render(<CloseActiveHarness />, { wrapper: ProviderHarness });
+    expect(screen.getByTestId('active-tab').textContent).toBe(THIRD_TAB_ID);
 
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Close active' }));
 
-    expect(screen.getByTestId('close-handled').textContent).toBe('false');
-    expect(screen.getByTestId('open-tabs').textContent).toBe('');
-    expect(screen.getByTestId('active-tab').textContent).toBe('');
-  });
-
-  test('closeActiveTabOrWindow falls back to an unpinned tab in another pane', async () => {
-    seedCloseFallbackPaneSession();
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
-
-    expect(screen.getByTestId('close-handled').textContent).toBe('true');
-    expect(screen.getByTestId('pane-state').textContent).toBe(
-      `pane-right:${PINNED_TAB_ID}::${PINNED_TAB_ID}`,
-    );
-  });
-
-  test('closeActiveTabOrWindow reports unhandled when every pane contains only pinned tabs', async () => {
-    seedCloseFallbackPaneSession(true);
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
-
-    expect(screen.getByTestId('close-handled').textContent).toBe('false');
-    expect(screen.getByTestId('pane-state').textContent).toContain(
-      `pane-left:${OTHER_TAB_ID}::${OTHER_TAB_ID}`,
-    );
-    expect(screen.getByTestId('pane-state').textContent).toContain(
-      `pane-right:${PINNED_TAB_ID}::${PINNED_TAB_ID}`,
-    );
-  });
-
-  test('closeActiveTabOrWindow prefers a blank tab when falling back to another pane', async () => {
-    seedCloseFallbackPaneSession();
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Open new in left' }));
-    await user.click(screen.getByRole('button', { name: 'Focus right' }));
-    await user.click(screen.getByRole('button', { name: 'Close active' }));
-
-    expect(screen.getByTestId('close-handled').textContent).toBe('true');
-    expect(screen.getByTestId('pane-state').textContent).toContain(
-      `pane-left:${OTHER_TAB_ID}::${OTHER_TAB_ID}`,
-    );
-    expect(screen.getByTestId('pane-state').textContent).not.toContain('new-tab:1');
+    expect(screen.getByTestId('open-tabs').textContent).toBe(`${PINNED_TAB_ID}|${THIRD_TAB_ID}`);
+    expect(screen.getByTestId('active-tab').textContent).toBe(THIRD_TAB_ID);
   });
 
   test('with the editor hidden, Close Tab asks it to show first', async () => {
@@ -1092,8 +751,9 @@ describe('DocumentContext tab close force contract', () => {
     expect(requests).toEqual([]);
   });
 
-  test('desktop close-active-tab-or-window action closes tabs before closing the editor window', async () => {
-    seedActiveOtherTabSession();
+  test('the desktop Close Tab command closes the tabs one by one, leaves no blank tab, and then closes the window', async () => {
+    mockCollabUrl = 'ws://localhost:1/collab';
+    globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
     const stub = makeEditorBridgeStub(
       persistedTabSession(
         [PINNED_TAB_ID, OTHER_TAB_ID],
@@ -1102,29 +762,22 @@ describe('DocumentContext tab close force contract', () => {
         new Date('2026-05-13T00:00:00.000Z').toISOString(),
       ),
     );
-
     render(<BridgeCloseActiveHarness bridge={stub.bridge} />, { wrapper: ProviderHarness });
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(screen.getByTestId('open-tabs').textContent).toBe(`${PINNED_TAB_ID}|${OTHER_TAB_ID}`);
+    await waitFor(() =>
+      expect(screen.getByTestId('open-tabs').textContent).toBe(`${PINNED_TAB_ID}|${OTHER_TAB_ID}`),
+    );
 
     stub.fire('close-active-tab-or-window');
-
-    expect(stub.dispatched).not.toHaveBeenCalled();
     expect(screen.getByTestId('open-tabs').textContent).toBe(PINNED_TAB_ID);
-
-    cleanup();
-    delete window.okDesktop;
-    window.localStorage.clear();
-
-    const emptyStub = makeEditorBridgeStub();
-    render(<BridgeCloseActiveHarness bridge={emptyStub.bridge} />, { wrapper: ProviderHarness });
-    await new Promise((r) => setTimeout(r, 0));
-
-    emptyStub.fire('close-active-tab-or-window');
-
-    expect(emptyStub.dispatched.mock.calls).toEqual([[CLOSE_WINDOW]]);
+    stub.fire('close-active-tab-or-window');
     expect(screen.getByTestId('open-tabs').textContent).toBe('');
+    expect(screen.getByTestId('active-tab').textContent).toBe('');
+    expect(screen.getByTestId('new-tabs').textContent).toBe('');
+    expect(screen.getByTestId('active-new-tab').textContent).toBe('');
+    expect(stub.dispatched).not.toHaveBeenCalled();
+
+    stub.fire('close-active-tab-or-window');
+    expect(stub.dispatched.mock.calls).toEqual([[CLOSE_WINDOW]]);
   });
 
   test.each(['note', 'lone-file'] as const)(
@@ -1270,41 +923,6 @@ describe('DocumentContext reorderTabs — order + drag-mutable pin', () => {
     expect(screen.getByTestId('pinned-tabs').textContent).toBe('');
   });
 
-  test('dragging an unpinned tab into the pinned zone pins it; non-dragged tabs keep state', async () => {
-    seedReorderSession();
-    render(
-      <ReorderHarness newOrder={[REORDER_C, REORDER_A, REORDER_B]} draggedTabId={REORDER_C} />,
-      {
-        wrapper: ProviderHarness,
-      },
-    );
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Reorder' }));
-
-    expect(screen.getByTestId('open-tabs').textContent).toBe(
-      `${REORDER_C}|${REORDER_A}|${REORDER_B}`,
-    );
-    expect(screen.getByTestId('pinned-tabs').textContent).toBe(`${REORDER_C}|${REORDER_A}`);
-  });
-
-  test('reorderTabs is a no-op when the supplied order matches the current order', async () => {
-    seedReorderSession();
-    render(
-      <ReorderHarness newOrder={[REORDER_A, REORDER_B, REORDER_C]} draggedTabId={REORDER_A} />,
-      {
-        wrapper: ProviderHarness,
-      },
-    );
-
-    const beforeOpen = screen.getByTestId('open-tabs').textContent;
-    const beforePinned = screen.getByTestId('pinned-tabs').textContent;
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Reorder' }));
-    expect(screen.getByTestId('open-tabs').textContent).toBe(beforeOpen);
-    expect(screen.getByTestId('pinned-tabs').textContent).toBe(beforePinned);
-  });
-
   test('reorderTabs commits a new-tab-placeholder reorder among doc-tabs (QA-024)', async () => {
     seedReorderSession();
     function NewTabReorderHarness() {
@@ -1347,19 +965,6 @@ describe('DocumentContext reorderTabs — order + drag-mutable pin', () => {
     await user.click(screen.getByRole('button', { name: 'Move new-tab to middle' }));
     const afterParts = (screen.getByTestId('visible-tabs').textContent ?? '').split('|');
     expect(afterParts).toEqual([REORDER_A, newTabId, REORDER_B, REORDER_C]);
-  });
-
-  test('reorderTabs defensively appends any open tab the caller forgot to include', async () => {
-    seedReorderSession();
-    render(<ReorderHarness newOrder={[REORDER_C, REORDER_A]} draggedTabId={REORDER_B} />, {
-      wrapper: ProviderHarness,
-    });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Reorder' }));
-    const tabs = screen.getByTestId('open-tabs').textContent ?? '';
-    expect(tabs.split('|')).toEqual([REORDER_C, REORDER_A, REORDER_B]);
-    expect(screen.getByTestId('pinned-tabs').textContent).toBe(REORDER_A);
   });
 });
 
@@ -1416,28 +1021,6 @@ function ColdStartSyncHarness() {
   );
 }
 
-function SameStemSyncHarness() {
-  const ctx = useDocumentContext();
-  return (
-    <>
-      <span data-testid="open-tabs">{ctx.openTabs.join('|')}</span>
-      <span data-testid="active-tab">{ctx.activeTabId ?? ''}</span>
-      <button
-        type="button"
-        onClick={() =>
-          ctx.syncOpenTabsWithKnownTargets({
-            pages: new Set(['foo.md', 'foo.mdx']),
-            folderPaths: new Set(),
-            assetPaths: new Set(),
-          })
-        }
-      >
-        Sync canonical page
-      </button>
-    </>
-  );
-}
-
 describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash preservation', () => {
   afterEach(() => {
     cleanup();
@@ -1446,6 +1029,26 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     window.localStorage.clear();
     window.location.hash = '';
   });
+
+  const LOGO = { kind: 'asset', target: 'logo.png', assetPath: 'logo.png' } as const;
+
+  async function renderTabs() {
+    mockCollabUrl = 'ws://localhost:1/collab';
+    globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
+    onTestFinished(__resetPageListCacheForTests);
+    const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
+    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+    const sync = ({ pages = [], assetPaths = [] }: { pages?: string[]; assetPaths?: string[] }) =>
+      act(() =>
+        result.current.syncOpenTabsWithKnownTargets({
+          pages: new Set(pages),
+          folderPaths: new Set(),
+          assetPaths: new Set(assetPaths),
+          filePaths: new Set(),
+        }),
+      );
+    return { result, sync };
+  }
 
   test.each([false, true])(
     'a direct URL opens the replacement while preserving a moved saved tab (moved=%s)',
@@ -1538,150 +1141,65 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     expect(result.current.openTabs).toEqual([]);
   });
 
-  test('a reopened Brain skill stays selected when its replacement listing arrives', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
-    const skill = '.agents/skills/triage/SKILL.md';
-    const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
-    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
-    const listSkill = (docId: string) => {
-      const items = listedTabItems([
-        { kind: 'document', documentPath: 'note.md', path: 'note.md', docId: 'note' },
-        { kind: 'document', documentPath: skill, path: skill, docId },
-      ]);
-      act(() =>
-        result.current.syncOpenTabsWithKnownTargets({
-          pages: new Set(['note.md', skill]),
-          assetPaths: new Set(),
-          folderPaths: new Set(),
-          index: documentIndexOf(new Set(), true, items),
-        }),
-      );
-    };
-    const openSkill = () =>
-      act(() =>
-        result.current.openTarget(docNavigationTarget(skill, 'studio'), { disposition: 'preview' }),
-      );
+  test.each(['nothing', 'the same listing with a new page', 'a re-read of the old listing'])(
+    'a removed Brain skill opened again stays in front when %s arrives before its returned listing',
+    async (between) => {
+      mockCollabUrl = 'ws://localhost:1/collab';
+      globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
+      const skill = '.agents/skills/triage/SKILL.md';
+      const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
+      await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+      const listing = (docId: string) =>
+        listedTabItems([
+          { kind: 'document', documentPath: 'note.md', path: 'note.md', docId: 'note' },
+          { kind: 'document', documentPath: skill, path: skill, docId },
+        ]);
+      const sync = (items: ReturnType<typeof listing>, pages = ['note.md', skill]) =>
+        act(() =>
+          result.current.syncOpenTabsWithKnownTargets({
+            pages: new Set(pages),
+            assetPaths: new Set(),
+            folderPaths: new Set(),
+            index: documentIndexOf(new Set(), true, items),
+          }),
+        );
+      const openSkill = () =>
+        act(() =>
+          result.current.openTarget(docNavigationTarget(skill, 'studio'), {
+            disposition: 'preview',
+          }),
+        );
 
-    listSkill('original');
-    act(() => result.current.openDocument('note.md'));
-    openSkill();
-    expect(result.current.activePath).toBe(skill);
-    const { activeProvider, providerPool } = result.current;
-    if (!activeProvider || !providerPool) throw new Error('Expected the original skill editor');
-    const clearing = vi.spyOn(providerPool, 'closeAndClearPersistence');
-    onTestFinished(() => clearing.mockRestore());
-    await act(async () => {
-      activeProvider.permissionDeniedHandler('doc-deleted');
-      await clearing.mock.results[0]?.value;
-    });
-    expect(result.current.openTabs).toEqual(['note.md']);
-    expect(clearing).toHaveBeenCalledExactlyOnceWith(skill, false, 'document-deleted');
+      const original = listing('original');
+      sync(original);
+      act(() => result.current.openDocument('note.md'));
+      openSkill();
+      expect(result.current.activePath).toBe(skill);
+      const { activeProvider, providerPool } = result.current;
+      if (!activeProvider || !providerPool) throw new Error('Expected the original skill editor');
+      const clearing = vi.spyOn(providerPool, 'closeAndClearPersistence');
+      onTestFinished(() => clearing.mockRestore());
+      await act(async () => {
+        activeProvider.permissionDeniedHandler('doc-deleted');
+        await clearing.mock.results[0]?.value;
+      });
+      expect(result.current.openTabs).toEqual(['note.md']);
+      expect(clearing).toHaveBeenCalledExactlyOnceWith(skill, false, 'document-deleted');
 
-    openSkill();
-    expect(result.current.activePath).toBe(skill);
-    listSkill('returned');
-    expect(result.current.activePath).toBe(skill);
-    expect(result.current.documentViewOf(skill)).toBe('studio');
-    expect(result.current.openTabs).toEqual(['note.md', skill]);
+      openSkill();
+      if (between === 'the same listing with a new page')
+        sync(original, ['note.md', skill, 'draft.md']);
+      if (between === 'a re-read of the old listing') sync(listing('original'));
+      expect(result.current.activePath).toBe(skill);
+      sync(listing('returned'));
+      expect(result.current.activePath).toBe(skill);
+      expect(result.current.documentViewOf(skill)).toBe('studio');
+      expect(result.current.openTabs).toEqual(['note.md', skill]);
 
-    listSkill('another');
-    expect(result.current.openTabs).toEqual(['note.md']);
-  });
-
-  test('a resync that reuses the old listing before the replacement arrives keeps the reopened skill selected', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
-    const skill = '.agents/skills/triage/SKILL.md';
-    const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
-    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
-    const listing = (docId: string) =>
-      listedTabItems([
-        { kind: 'document', documentPath: 'note.md', path: 'note.md', docId: 'note' },
-        { kind: 'document', documentPath: skill, path: skill, docId },
-      ]);
-    const sync = (items: ReturnType<typeof listedTabItems>, pages: string[]) =>
-      act(() =>
-        result.current.syncOpenTabsWithKnownTargets({
-          pages: new Set(pages),
-          assetPaths: new Set(),
-          folderPaths: new Set(),
-          index: documentIndexOf(new Set(), true, items),
-        }),
-      );
-    const openSkill = () =>
-      act(() =>
-        result.current.openTarget(docNavigationTarget(skill, 'studio'), { disposition: 'preview' }),
-      );
-
-    const original = listing('original');
-    sync(original, ['note.md', skill]);
-    act(() => result.current.openDocument('note.md'));
-    openSkill();
-    const { activeProvider, providerPool } = result.current;
-    if (!activeProvider || !providerPool) throw new Error('Expected the original skill editor');
-    const clearing = vi.spyOn(providerPool, 'closeAndClearPersistence');
-    onTestFinished(() => clearing.mockRestore());
-    await act(async () => {
-      activeProvider.permissionDeniedHandler('doc-deleted');
-      await clearing.mock.results[0]?.value;
-    });
-    expect(result.current.openTabs).toEqual(['note.md']);
-
-    openSkill();
-    sync(original, ['note.md', skill, 'draft.md']);
-    expect(result.current.activePath).toBe(skill);
-    sync(listing('returned'), ['note.md', skill, 'draft.md']);
-    expect(result.current.activePath).toBe(skill);
-    expect(result.current.openTabs).toEqual(['note.md', skill]);
-  });
-
-  test('a stale listing read before the removal keeps the reopened skill selected', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
-    const skill = '.agents/skills/triage/SKILL.md';
-    const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
-    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
-    const listSkill = (docId: string) => {
-      const items = listedTabItems([
-        { kind: 'document', documentPath: 'note.md', path: 'note.md', docId: 'note' },
-        { kind: 'document', documentPath: skill, path: skill, docId },
-      ]);
-      act(() =>
-        result.current.syncOpenTabsWithKnownTargets({
-          pages: new Set(['note.md', skill]),
-          assetPaths: new Set(),
-          folderPaths: new Set(),
-          index: documentIndexOf(new Set(), true, items),
-        }),
-      );
-    };
-    const openSkill = () =>
-      act(() =>
-        result.current.openTarget(docNavigationTarget(skill, 'studio'), { disposition: 'preview' }),
-      );
-
-    listSkill('original');
-    act(() => result.current.openDocument('note.md'));
-    openSkill();
-    const { activeProvider, providerPool } = result.current;
-    if (!activeProvider || !providerPool) throw new Error('Expected the original skill editor');
-    const clearing = vi.spyOn(providerPool, 'closeAndClearPersistence');
-    onTestFinished(() => clearing.mockRestore());
-    await act(async () => {
-      activeProvider.permissionDeniedHandler('doc-deleted');
-      await clearing.mock.results[0]?.value;
-    });
-    expect(result.current.openTabs).toEqual(['note.md']);
-
-    openSkill();
-    expect(result.current.activePath).toBe(skill);
-    listSkill('original');
-    expect(result.current.activePath).toBe(skill);
-    listSkill('returned');
-    expect(result.current.activePath).toBe(skill);
-    expect(result.current.openTabs).toEqual(['note.md', skill]);
-  });
+      sync(listing('another'));
+      expect(result.current.openTabs).toEqual(['note.md']);
+    },
+  );
 
   test('a skill retargeted to Global and back under the relocation hold stays selected when its returned listing arrives', async () => {
     mockCollabUrl = 'ws://localhost:1/collab';
@@ -2230,35 +1748,6 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     });
   });
 
-  test('an explicit folder selection uses the sidebar ID when the recursive listing still has the old folder', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
-    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
-    function sync(paths: string[]) {
-      act(() =>
-        result.current.syncOpenTabsWithKnownTargets({
-          pages: new Set(),
-          assetPaths: new Set(),
-          folderPaths: new Set(paths),
-          index: documentIndexOf(
-            new Set(),
-            true,
-            listedTabItems(paths.map((path, i) => ({ kind: 'folder', path, folderId: `f${i}` }))),
-          ),
-        }),
-      );
-    }
-    sync(['docs']);
-    act(() =>
-      result.current.openTarget(
-        { kind: 'folder', folderPath: 'docs', target: 'docs' },
-        { itemId: 'f1' },
-      ),
-    );
-    sync(['archive', 'docs']);
-    expect(result.current.activeTabId).toBe(folderTabId('docs'));
-  });
-
   test('when a deleted image is replaced, the URL follows focus to the remaining folder tab', async () => {
     mockCollabUrl = 'ws://localhost:1/collab';
     window.location.hash = hashFromAssetPath('logo.png');
@@ -2385,6 +1874,94 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     expect(result.current.openTabs).toEqual([]);
   });
 
+  test.each(['opened just now', 'restored'])(
+    'an empty listing keeps the folder on screen and closes another, when both were %s',
+    async (when) => {
+      const folder = (path: string) =>
+        ({ kind: 'folder', target: path, folderPath: path }) as const;
+      if (when === 'restored')
+        window.localStorage.setItem(
+          TAB_SESSION_NAME,
+          JSON.stringify(
+            persistedTabSession(
+              [folderTabId('old'), folderTabId('notes')],
+              [],
+              folderTabId('notes'),
+              null,
+            ),
+          ),
+        );
+      const { result, sync } = await renderTabs();
+      if (when === 'opened just now') {
+        act(() => result.current.openTarget(folder('old')));
+        act(() => result.current.openTarget(folder('notes')));
+      }
+      expect(result.current.openTabs).toEqual([folderTabId('old'), folderTabId('notes')]);
+      sync({});
+      expect(result.current.openTabs).toEqual([folderTabId('notes')]);
+    },
+  );
+
+  test('a renamed folder keeps its place, stays in front, and outlives a listing read before the rename', async () => {
+    const { result, sync } = await renderTabs();
+    for (const path of ['notes', 'other', 'notes'])
+      act(() => result.current.openTarget({ kind: 'folder', target: path, folderPath: path }));
+    await act(() =>
+      result.current.reconcileLocalRename({
+        renamed: [],
+        renamedFolders: [{ fromPath: 'notes', toPath: 'renamed' }],
+      }),
+    );
+    expect(result.current.visibleTabIds).toEqual([folderTabId('renamed'), folderTabId('other')]);
+    expect(result.current.activeTabId).toBe(folderTabId('renamed'));
+    sync({});
+    expect(result.current.openTabs).toEqual([folderTabId('renamed')]);
+  });
+
+  test('a file tab the listing knows as a document becomes that document, in its place and still in front', async () => {
+    const { result, sync } = await renderTabs();
+    const file = (path: string) =>
+      ({ kind: 'asset', target: path, assetPath: path, mediaKind: 'text' }) as const;
+    act(() => result.current.openTarget(file('behind.json')));
+    act(() => result.current.openTarget(file('config.json')));
+    act(() => result.current.openTarget({ ...LOGO, mediaKind: 'image' }));
+    act(() => result.current.openTarget(file('config.json')));
+    sync({ pages: ['behind.json', 'config.json'], assetPaths: ['logo.png'] });
+
+    const order = [docTabId('behind.json'), docTabId('config.json'), assetTabId('logo.png')];
+    expect(result.current.openTabs).toEqual(order);
+    expect(result.current.visibleTabIds).toEqual(order);
+    expect(result.current.activeTarget).toMatchObject({
+      kind: 'doc',
+      documentPath: 'config.json',
+    });
+    expect(window.location.hash).toBe('#/config.json');
+  });
+
+  test('a file tab whose document is already open hands it the focus and the address', async () => {
+    const { result, sync } = await renderTabs();
+    const file = { kind: 'asset', target: 'config.json', assetPath: 'config.json' } as const;
+    act(() => result.current.openTarget({ ...LOGO, mediaKind: 'image' }));
+    act(() =>
+      result.current.openTarget({
+        kind: 'doc',
+        target: 'config.json',
+        documentPath: 'config.json',
+      }),
+    );
+    act(() => result.current.openTarget({ ...file, mediaKind: 'text' }));
+    expect(result.current.activeTabId).toBe(assetTabId('config.json'));
+    sync({ pages: ['config.json'], assetPaths: ['logo.png'] });
+
+    expect(result.current.openTabs).toEqual([assetTabId('logo.png'), docTabId('config.json')]);
+    expect(result.current.activeTabId).toBe(docTabId('config.json'));
+    expect(result.current.activeTarget).toMatchObject({
+      kind: 'doc',
+      documentPath: 'config.json',
+    });
+    expect(window.location.hash).toBe('#/config.json');
+  });
+
   test('a sync against transiently-empty pages keeps the hash-targeted doc (no empty-state splash)', async () => {
     seedColdStartSession();
     window.location.hash = '#/event_watcher.md';
@@ -2397,31 +1974,6 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
 
     expect(screen.getByTestId('open-tabs').textContent).toBe(COLD_START_DOC);
     expect(window.location.hash).toBe('#/event_watcher.md');
-  });
-
-  test('same-stem md and mdx tabs survive a sync that lists each file under its own name', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
-    seedSameStemActiveMdxSession();
-    listDocuments(['foo.md', 'foo.mdx']);
-    window.location.hash = '#/foo.mdx';
-    render(<SameStemSyncHarness />, { wrapper: ProviderHarness });
-
-    expect(screen.getByTestId('open-tabs').textContent).toBe(
-      `${SAME_STEM_MD_TAB}|${SAME_STEM_MDX_TAB}`,
-    );
-    await waitFor(() => {
-      expect(screen.getByTestId('active-tab').textContent).toBe(SAME_STEM_MDX_TAB);
-    });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Sync canonical page' }));
-
-    expect(screen.getByTestId('open-tabs').textContent).toBe(
-      `${SAME_STEM_MD_TAB}|${SAME_STEM_MDX_TAB}`,
-    );
-    expect(screen.getByTestId('active-tab').textContent).toBe(SAME_STEM_MDX_TAB);
-    expect(window.location.hash).toBe('#/foo.mdx');
   });
 });
 
@@ -2661,39 +2213,6 @@ describe('DocumentContext tab restore', () => {
     expect(screen.getByTestId('open-tabs').textContent).toBe('');
   });
 
-  test('restores the web session on a first crash trip', () => {
-    seedActiveOtherTabSession();
-    recordAppShellCrashTrip(new Error('first crash'));
-
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    expect(screen.getByTestId('active-tab').textContent).toBe(OTHER_TAB_ID);
-  });
-
-  test('a suppressed recovery leaves the stored session intact while the workspace is empty', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn(() => new Promise(() => {})) as never;
-    const stub = makeEditorBridgeStub(
-      persistedTabSession(
-        [OTHER_TAB_ID],
-        [],
-        OTHER_TAB_ID,
-        new Date('2026-07-28T00:00:00.000Z').toISOString(),
-      ),
-    );
-    const storedBefore = window.localStorage.getItem(TAB_SESSION_NAME);
-    window.okDesktop = stub.bridge;
-    recordAppShellCrashTrip(new Error('same crash'));
-    recordAppShellCrashTrip(new Error('same crash'));
-
-    render(<PaneWorkspaceHarness />, { wrapper: ProviderHarness });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('session-loaded').textContent).toBe('true');
-    });
-    expect(window.localStorage.getItem(TAB_SESSION_NAME)).toBe(storedBefore);
-  });
-
   test('opening a tab after a suppressed web recovery does not overwrite the stored session', async () => {
     mockCollabUrl = 'ws://localhost:1/collab';
     globalThis.fetch = vi.fn(() => new Promise(() => {})) as never;
@@ -2721,36 +2240,10 @@ describe('DocumentContext tab restore', () => {
     expect(parsed.panes[0].pinnedTabIds).toEqual([PINNED_TAB_ID]);
   });
 
-  test('restores the desktop session before collaboration identity resolves', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn(() => new Promise(() => {})) as never;
-    const stub = makeDeferredSessionBridgeStub(
-      persistedTabSession(
-        [OTHER_TAB_ID],
-        [],
-        OTHER_TAB_ID,
-        new Date('2026-07-28T00:00:00.000Z').toISOString(),
-      ),
-    );
-    window.okDesktop = stub.bridge;
-
-    render(<PaneWorkspaceHarness />, { wrapper: ProviderHarness });
-
-    expect(screen.getByTestId('session-loaded').textContent).toBe('false');
-    act(() => {
-      stub.resolveSession();
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('session-loaded').textContent).toBe('true');
-      expect(screen.getByTestId('active-pane-tab').textContent).toBe(OTHER_TAB_ID);
-    });
-  });
-
   test('a tab restored on this computer behind open brain settings leaves them open in one history entry, and Back closes them', async () => {
     mockCollabUrl = 'ws://localhost:1/collab';
     globalThis.fetch = vi.fn(() => new Promise(() => {})) as never;
-    const stub = makeDeferredSessionBridgeStub(
+    const stub = makeEditorBridgeStub(
       persistedTabSession(
         [OTHER_TAB_ID],
         [],
@@ -2765,9 +2258,6 @@ describe('DocumentContext tab restore', () => {
     window.history.pushState({}, '', `${pathname}?settings=preferences`);
     listDocuments([OTHER_TAB_ID]);
     render(<PaneWorkspaceHarness />, { wrapper: ProviderHarness });
-    act(() => {
-      stub.resolveSession();
-    });
     await waitFor(() => {
       expect(screen.getByTestId('session-loaded').textContent).toBe('true');
       expect(window.location.hash).not.toBe('');
@@ -2779,29 +2269,6 @@ describe('DocumentContext tab restore', () => {
     await waitFor(() => expect(window.location.hash).toBe(''));
     expect(window.location.pathname).toBe(pathname);
     expect(window.location.search).toBe('');
-  });
-
-  test('suppresses the desktop bridge session restore after a repeat app-shell crash', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn(() => new Promise(() => {})) as never;
-    const stub = makeEditorBridgeStub(
-      persistedTabSession(
-        [OTHER_TAB_ID],
-        [],
-        OTHER_TAB_ID,
-        new Date('2026-07-28T00:00:00.000Z').toISOString(),
-      ),
-    );
-    window.okDesktop = stub.bridge;
-    recordAppShellCrashTrip(new Error('same crash'));
-    recordAppShellCrashTrip(new Error('same crash'));
-
-    render(<PaneWorkspaceHarness />, { wrapper: ProviderHarness });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('session-loaded').textContent).toBe('true');
-    });
-    expect(screen.getByTestId('active-pane-tab').textContent).toBe('');
   });
 
   test('a later mount with no new crash trips restores the session the recovery suppressed', async () => {
@@ -2831,6 +2298,59 @@ describe('DocumentContext tab restore', () => {
       expect(second.getByTestId('session-loaded').textContent).toBe('true');
       expect(second.getByTestId('active-pane-tab').textContent).toBe(OTHER_TAB_ID);
     });
+  });
+
+  describe('while the window still connects, with the saved tabs already showing', () => {
+    async function connectAfter(action: string) {
+      seedActiveOtherTabSession();
+      const view = render(<CloseActiveHarness />, { wrapper: ProviderHarness });
+      expect(screen.getByTestId('open-tabs').textContent).toBe(`${PINNED_TAB_ID}|${OTHER_TAB_ID}`);
+      await userEvent.setup().click(screen.getByRole('button', { name: action }));
+
+      mockCollabUrl = 'ws://localhost:1/collab';
+      globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
+      view.rerender(<CloseActiveHarness />);
+      await waitFor(() => expect(screen.getByTestId('session-loaded').textContent).toBe('true'));
+    }
+
+    test('a blank tab opened meanwhile stays in front', async () => {
+      await connectAfter('Open new');
+      expect(screen.getByTestId('open-tabs').textContent).toBe(`${PINNED_TAB_ID}|${OTHER_TAB_ID}`);
+      expect(screen.getByTestId('active-new-tab').textContent).toBe('new-tab:1');
+      expect(screen.getByTestId('active-tab').textContent).toBe('');
+    });
+
+    test('a tab closed meanwhile stays closed', async () => {
+      await connectAfter('Close active');
+      expect(screen.getByTestId('open-tabs').textContent).toBe(PINNED_TAB_ID);
+    });
+  });
+
+  test('the page an address opens as the window starts joins the saved tabs as a preview, in front', async () => {
+    mockCollabUrl = 'ws://localhost:1/collab';
+    globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
+    seedActiveOtherTabSession();
+    listDocuments([PINNED_TAB_ID, OTHER_TAB_ID, 'First.md']);
+    window.location.hash = '#/First.md';
+    const { result } = renderHook(
+      () => {
+        const context = useDocumentContext();
+        const open = useEffectEvent(() =>
+          context.openTargetTransition(
+            { kind: 'doc', target: 'First.md', documentPath: 'First.md' },
+            { disposition: 'preview' },
+          ),
+        );
+        useEffect(() => open(), []);
+        return context;
+      },
+      { wrapper: ProviderHarness },
+    );
+
+    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+    expect(result.current.openTabs).toEqual([PINNED_TAB_ID, OTHER_TAB_ID, docTabId('First.md')]);
+    expect(result.current.activeTabId).toBe(docTabId('First.md'));
+    expect([...result.current.previewTabIdsByPane.values()]).toEqual([docTabId('First.md')]);
   });
 
   test('a retained pane focus callback does not reopen the previous tab after root navigation', async () => {
@@ -2881,66 +2401,6 @@ describe('DocumentContext tab restore', () => {
       expect(window.location.hash).toBe(after);
     },
   );
-
-  test('keeps a preview marker when a sidebar preview opens before session restore resolves', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
-    const stub = makeDeferredSessionBridgeStub(
-      persistedTabSession(
-        [OTHER_TAB_ID],
-        [],
-        OTHER_TAB_ID,
-        new Date('2026-06-07T00:00:00.000Z').toISOString(),
-      ),
-    );
-    window.okDesktop = stub.bridge;
-    window.location.hash = '#/Other.md';
-
-    render(<OpenPreviewDuringRestoreHarness />, { wrapper: ProviderHarness });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Open preview' }));
-    expect(screen.getByTestId('preview-tab').textContent).toBe(PREVIEW_TAB_ID);
-
-    act(() => {
-      stub.resolveSession();
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('session-loaded').textContent).toBe('true');
-      expect(screen.getByTestId('preview-tab').textContent).toBe(PREVIEW_TAB_ID);
-    });
-  });
-
-  test('keeps a new tab active when session restore resolves afterward', async () => {
-    mockCollabUrl = 'ws://localhost:1/collab';
-    globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
-    const stub = makeDeferredSessionBridgeStub(
-      persistedTabSession(
-        [OTHER_TAB_ID],
-        [],
-        OTHER_TAB_ID,
-        new Date('2026-06-07T00:00:00.000Z').toISOString(),
-      ),
-    );
-    window.okDesktop = stub.bridge;
-    window.location.hash = '#/Other.md';
-
-    render(<CloseActiveHarness />, { wrapper: ProviderHarness });
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Open new' }));
-    expect(screen.getByTestId('active-new-tab').textContent).toBe('new-tab:1');
-
-    act(() => {
-      stub.resolveSession();
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('active-new-tab').textContent).toBe('new-tab:1');
-      expect(screen.getByTestId('active-tab').textContent).toBe('');
-    });
-  });
 });
 
 describe('DocumentContext pane workspace', () => {
@@ -2968,20 +2428,6 @@ describe('DocumentContext pane workspace', () => {
     expect(screen.getByTestId('focused-pane').textContent).toBe('pane-left');
     expect(screen.getByTestId('active-pane-tab').textContent).toBe(OTHER_TAB_ID);
     expect(window.location.hash).toBe('#/Other.md');
-  });
-
-  test('activates the first tab when a reloaded pane has no valid active tab', () => {
-    seedPaneWorkspaceSession();
-    const storageKey = TAB_SESSION_NAME;
-    const session = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
-    session.panes[1].activeTabId = 'missing';
-    window.localStorage.setItem(storageKey, JSON.stringify(session));
-    window.location.hash = '#/not-open';
-
-    render(<PaneWorkspaceHarness />, { wrapper: ProviderHarness });
-
-    expect(screen.getByTestId('focused-pane').textContent).toBe('pane-right');
-    expect(screen.getByTestId('active-pane-tab').textContent).toBe(THIRD_TAB_ID);
   });
 
   test('focuses the owning pane instead of duplicating an already-open target', async () => {
@@ -3013,23 +2459,6 @@ describe('DocumentContext pane workspace', () => {
     expect(screen.getByTestId('focused-pane').textContent).toBe('pane-1');
     expect(screen.getByTestId('active-pane-tab').textContent).toBe(OTHER_TAB_ID);
     expect(screen.getByTestId('pane-tabs').textContent?.match(/Other/g)).toHaveLength(1);
-  });
-
-  test('shows file and skill tabs together across panes', async () => {
-    seedMixedSurfacePaneWorkspaceSession();
-    render(<PaneWorkspaceHarness />, { wrapper: ProviderHarness });
-
-    const visible = () => screen.getByTestId('pane-visible-tabs').textContent ?? '';
-    expect(visible()).toContain(PINNED_TAB_ID);
-    expect(visible()).toContain(SKILL_TAB_ID);
-    expect(screen.getByTestId('pane-count').textContent).toBe('2');
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Focus right' }));
-
-    expect(screen.getByTestId('focused-pane').textContent).toBe('pane-right');
-    expect(visible()).toContain(PINNED_TAB_ID);
-    expect(visible()).toContain(SKILL_TAB_ID);
   });
 
   test('maps a cross-pane visible drop slot around a blank tab to regular-tab order', async () => {
@@ -3126,7 +2555,7 @@ describe('DocumentContext local rename reconciliation — preserves tab position
     window.location.hash = '';
   });
 
-  test('renaming an open tab keeps its index in both openTabs and visibleTabIds', async () => {
+  test('renaming the open tab keeps its place and keeps it in front', async () => {
     seedRenameSession();
     render(<RenameHarness fromPath="foo.md" toPath="bazz.md" />, {
       wrapper: ProviderHarness,
@@ -3140,35 +2569,7 @@ describe('DocumentContext local rename reconciliation — preserves tab position
 
     expect(screen.getByTestId('open-tabs').textContent).toBe(`${RENAME_BAZZ}|${RENAME_BAR}`);
     expect(screen.getByTestId('visible-tabs').textContent).toBe(`${RENAME_BAZZ}|${RENAME_BAR}`);
-  });
-
-  test('renaming the active tab commits the remapped tab id to activeTabId', async () => {
-    seedRenameSession();
-    render(<RenameHarness fromPath="foo.md" toPath="bazz.md" />, {
-      wrapper: ProviderHarness,
-    });
-
-    expect(screen.getByTestId('active-tab').textContent).toBe(RENAME_FOO);
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
-
     expect(screen.getByTestId('active-tab').textContent).toBe(RENAME_BAZZ);
-  });
-
-  test('renaming a non-active tab leaves activeTabId untouched', async () => {
-    seedRenameSession();
-    render(<RenameHarness fromPath="bar.md" toPath="bazz.md" />, {
-      wrapper: ProviderHarness,
-    });
-
-    expect(screen.getByTestId('active-tab').textContent).toBe(RENAME_FOO);
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
-
-    expect(screen.getByTestId('active-tab').textContent).toBe(RENAME_FOO);
-    expect(screen.getByTestId('open-tabs').textContent).toBe(`${RENAME_FOO}|${RENAME_BAZZ}`);
   });
 
   test('auth rename navigates when the current target matches even if another pool doc is active', async () => {

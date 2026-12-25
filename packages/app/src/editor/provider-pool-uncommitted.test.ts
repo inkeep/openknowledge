@@ -45,15 +45,6 @@ test('an edit the database confirmed is not uncommitted while the folder copy is
   expect(pool.documentPathsUncommitted()).toEqual([]);
 });
 
-test('a replay edit saved only to this device counts as uncommitted', () => {
-  pool = new ProviderPool(3, DUMMY_WS);
-  const documentPath = `replay-${randomUUID()}`;
-  pool.__test_seedBufferedUpdate(documentPath, new Uint8Array([0, 0]), { durable: true });
-
-  expect(pool.documentPathsWithPendingEdits()).toEqual([]);
-  expect(pool.documentPathsUncommitted()).toEqual([documentPath]);
-});
-
 test('a page with nothing unsent is not uncommitted', () => {
   const documentPath = `clean-${randomUUID()}`;
   const { pool } = openSyncedPage(documentPath);

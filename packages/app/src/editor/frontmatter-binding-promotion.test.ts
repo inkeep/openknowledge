@@ -1,113 +1,76 @@
 import { bindFrontmatterDoc, type FrontmatterBinding } from '@inkeep/openknowledge-core';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import {
-  MUTATING_BINDING_METHODS,
-  READ_ONLY_BINDING_METHODS,
-  subscribePreviewTabPromotion,
-  withPreviewTabPromotion,
-} from './preview-tab-promotion';
+import { subscribePreviewTabPromotion, withPreviewTabPromotion } from './preview-tab-promotion';
 
-let unsubscribePromotion: (() => void) | undefined;
+const PAGE = [
+  '---',
+  'title: Draft',
+  'metadata:',
+  '  version: "1"',
+  '  tags:',
+  '    - a',
+  '    - b',
+  '---',
+  '',
+].join('\n');
 
-function makeBinding(seed: string): FrontmatterBinding {
+const onUserEdit = vi.fn();
+
+beforeEach(() => {
+  onUserEdit.mockClear();
+  return subscribePreviewTabPromotion(onUserEdit);
+});
+
+function openProperties() {
   const doc = new Y.Doc();
-  const ytext = doc.getText('source');
-  doc.transact(() => ytext.insert(0, seed));
-  return bindFrontmatterDoc({ document: doc, on: () => {}, off: () => {} } as never);
+  const source = doc.getText('source');
+  source.insert(0, PAGE);
+  const binding = bindFrontmatterDoc({ document: doc, on: () => {}, off: () => {} } as never);
+  onTestFinished(() => binding.dispose());
+  return { properties: withPreviewTabPromotion(binding, 'notes/thing'), source };
 }
 
-afterEach(() => {
-  unsubscribePromotion?.();
-});
+const EDITS = {
+  patch: (properties) => properties.patch({ title: 'Published' }),
+  rename: (properties) => properties.rename('title', 'name'),
+  reorder: (properties) => properties.reorder(['metadata', 'title']),
+  patchPath: (properties) => properties.patchPath(['metadata', 'version'], '2'),
+  deletePath: (properties) => properties.deletePath(['metadata', 'version']),
+  renamePath: (properties) => properties.renamePath(['metadata', 'version'], 'edition'),
+  reorderPath: (properties) => properties.reorderPath(['metadata'], ['tags', 'version']),
+  reorderSeqPath: (properties) => properties.reorderSeqPath(['metadata', 'tags'], [1, 0]),
+} satisfies Partial<{
+  [Method in keyof FrontmatterBinding]: (properties: FrontmatterBinding) => { ok: boolean };
+}>;
 
-describe('withPreviewTabPromotion — coverage', () => {
-  test('every method on the binding is either wrapped as mutating or listed read-only', () => {
-    const binding = makeBinding('---\ntitle: Draft\n---\n');
-    const methods = Object.entries(binding)
-      .filter(([, value]) => typeof value === 'function')
-      .map(([key]) => key)
-      .sort();
+test.each(Object.entries(EDITS))(
+  'editing a property through %s changes it and keeps the preview tab',
+  (_, edit) => {
+    const { properties, source } = openProperties();
 
-    const accounted = [...MUTATING_BINDING_METHODS, ...READ_ONLY_BINDING_METHODS].sort();
+    expect(edit(properties)).toMatchObject({ ok: true });
 
-    expect(methods).toEqual(accounted);
-    binding.dispose();
-  });
-
-  test('the wrapper exposes every method the raw binding does', () => {
-    const binding = makeBinding('---\ntitle: Draft\n---\n');
-    const wrapped = withPreviewTabPromotion(binding, 'doc');
-
-    for (const key of Object.keys(binding)) {
-      expect(wrapped).toHaveProperty(key);
-    }
-    binding.dispose();
-  });
-});
-
-describe('withPreviewTabPromotion — announcement', () => {
-  test('a successful mutation announces exactly once', () => {
-    const onUserEdit = vi.fn();
-    unsubscribePromotion = subscribePreviewTabPromotion(onUserEdit);
-    const binding = makeBinding('---\ntitle: Draft\n---\n');
-    const wrapped = withPreviewTabPromotion(binding, 'notes/thing');
-
-    const result = wrapped.patch({ title: 'Published' });
-
-    expect(result.ok).toBe(true);
+    expect(source.toString()).not.toBe(PAGE);
     expect(onUserEdit).toHaveBeenCalledExactlyOnceWith('notes/thing');
-    binding.dispose();
-  });
+  },
+);
 
-  test('a nested path edit announces — this is the route that bypassed the panel', () => {
-    const onUserEdit = vi.fn();
-    unsubscribePromotion = subscribePreviewTabPromotion(onUserEdit);
-    const binding = makeBinding('---\nmetadata:\n  version: "1.0.0"\n---\n');
-    const wrapped = withPreviewTabPromotion(binding, 'notes/thing');
+test('every way to edit a property is tried above', () => {
+  const methods = Object.entries(openProperties().properties)
+    .filter(([, value]) => typeof value === 'function')
+    .map(([name]) => name);
 
-    const result = wrapped.patchPath(['metadata', 'version'], '2.0.0');
+  expect(methods.sort()).toEqual([...Object.keys(EDITS), 'current', 'subscribe', 'dispose'].sort());
+});
 
-    expect(result.ok).toBe(true);
-    expect(onUserEdit).toHaveBeenCalledWith('notes/thing');
-    binding.dispose();
-  });
+test('a refused edit, and reading, leave the preview tab as it was', () => {
+  const { properties, source } = openProperties();
 
-  test('a rejected mutation announces nothing', () => {
-    const onUserEdit = vi.fn();
-    unsubscribePromotion = subscribePreviewTabPromotion(onUserEdit);
-    const binding = makeBinding('---\ntitle: Draft\n---\n');
-    const wrapped = withPreviewTabPromotion(binding, 'notes/thing');
+  expect(properties.patch({ frontmatter: 'nope' }).ok).toBe(false);
+  properties.current();
+  properties.subscribe(() => {})();
+  expect(source.toString()).toBe(PAGE);
 
-    const result = wrapped.patch({ frontmatter: 'nope' });
-
-    expect(result.ok).toBe(false);
-    expect(onUserEdit).not.toHaveBeenCalled();
-    binding.dispose();
-  });
-
-  test('reads announce nothing', () => {
-    const onUserEdit = vi.fn();
-    unsubscribePromotion = subscribePreviewTabPromotion(onUserEdit);
-    const binding = makeBinding('---\ntitle: Draft\n---\n');
-    const wrapped = withPreviewTabPromotion(binding, 'notes/thing');
-
-    wrapped.current();
-    const unsub = wrapped.subscribe(() => {});
-    unsub();
-
-    expect(onUserEdit).not.toHaveBeenCalled();
-    binding.dispose();
-  });
-
-  test('the wrapped binding still returns the raw result to its caller', () => {
-    const binding = makeBinding('---\ntitle: Draft\n---\n');
-    const wrapped = withPreviewTabPromotion(binding, 'notes/thing');
-
-    const result = wrapped.patch({ title: 'Published' });
-
-    expect(result).toMatchObject({ ok: true, appliedKeys: ['title'] });
-    expect(wrapped.current().map.title).toBe('Published');
-    binding.dispose();
-  });
+  expect(onUserEdit).not.toHaveBeenCalled();
 });

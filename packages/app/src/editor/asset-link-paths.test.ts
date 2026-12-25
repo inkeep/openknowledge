@@ -28,8 +28,8 @@ function listAssets(...assetPaths: string[]): void {
     pages: new Set([DOC_NAME]),
     folderPaths: new Set(['notes', 'assets']),
     assetPaths: new Set(assetPaths),
-    pagesBySlug: buildPagesBySlugIndex([DOC_NAME], toWikiLinkSlug),
-    pagesByBasename: buildPagesByBasenameIndex([DOC_NAME], toWikiLinkSlug),
+    pagesBySlug: buildPagesBySlugIndex(new Set([DOC_NAME]), toWikiLinkSlug),
+    pagesByBasename: buildPagesByBasenameIndex(new Set([DOC_NAME]), toWikiLinkSlug),
   });
 }
 

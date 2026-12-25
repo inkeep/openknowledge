@@ -20,9 +20,8 @@ vi.doMock('@/lib/use-collab-url', () => ({
 
 const { skillFileFromHash } = await import('@/lib/doc-hash');
 const { DocumentProvider, useDocumentContext } = await import('./DocumentContext');
-const { docTabId, editorTabSessionItem, skillFileTabId, writeEditorTabSession } = await import(
-  './editor-tabs'
-);
+const { docTabId, editorTabSessionItem, skillFileTabId, skillPreviewTabId, writeEditorTabSession } =
+  await import('./editor-tabs');
 
 const GLOBAL_SKILL_DOC = '__skill__/global/demo@codex';
 const GLOBAL_REFERENCE_DOC = skillEntryFileLivePath(
@@ -215,6 +214,24 @@ describe('restoring a saved tab session', () => {
 
     expect(openTabs()).toBe(restored.join('|'));
     expect(activeTab()).toBe(active);
+  });
+
+  test('a skill preview and a project skill file come back as they were, with the preview in front', async () => {
+    withBrainRuntime();
+    const preview = skillPreviewTabId({
+      flavor: 'detected',
+      source: '/skills/ai-sdk',
+      name: 'ai-sdk',
+      subtitle: 'claude',
+      level: 'project',
+    });
+    const file = skillFileTabId({ scope: 'project', name: 'triage', path: 'scripts/run.sh' });
+    saveTabSession([preview, docTabId(NOTES_DOC), file], preview);
+
+    await renderProvider();
+
+    expect(openTabs()).toBe([preview, docTabId(NOTES_DOC), file].join('|'));
+    expect(activeTab()).toBe(preview);
   });
 
   test('the restored address of an active host-qualified skill file reads back with the host', async () => {

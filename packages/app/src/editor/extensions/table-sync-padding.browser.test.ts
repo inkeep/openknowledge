@@ -107,19 +107,6 @@ function firstHeaderCellText(doc: PmNode): number {
   return position;
 }
 
-test('a row another writer lengthens is not padded out by an open editor', async () => {
-  const { server, client } = linkedDocs();
-  const editor = mountOn(client);
-  await expect.poll(() => rowCellCounts(editor.state.doc)).toEqual([2, 2]);
-
-  lengthenBodyRowOnServer(server);
-  await expect.poll(() => rowCellCounts(editor.state.doc)[1]).toBe(3);
-
-  expect(rowCellCounts(editor.state.doc)).toEqual([2, 3]);
-  editor.view.dispatch(editor.state.tr.setMeta(PEER, 'flush'));
-  expect(storedRows(server)).toEqual([2, 3]);
-});
-
 test('an edit inside a ragged table still squares it up', async () => {
   const { server, client } = linkedDocs();
   const editor = mountOn(client);

@@ -1,6 +1,8 @@
 import { type Editor, Extension, getMarkType } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { matchesPrimaryModifier } from '@/lib/keyboard-shortcuts';
+import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation';
 
 const CLEARABLE_FORMAT_MARKS = [
   'strong',
@@ -14,22 +16,18 @@ const CLEARABLE_FORMAT_MARKS = [
 export type ClearableFormatMark = (typeof CLEARABLE_FORMAT_MARKS)[number];
 
 export function clearFormatting(editor: Editor): boolean {
-  return editor
-    .chain()
-    .focus()
-    .command(({ tr, state }) => {
-      const types = CLEARABLE_FORMAT_MARKS.map((name) => getMarkType(name, state.schema));
-      if (tr.selection.empty) {
-        const marks = tr.storedMarks ?? tr.selection.$head.marks();
-        tr.setStoredMarks(marks.filter((mark) => !types.includes(mark.type)));
-        return true;
-      }
-      for (const { $from, $to } of tr.selection.ranges) {
-        for (const type of types) tr.removeMark($from.pos, $to.pos, type);
-      }
-      return true;
-    })
-    .run();
+  const { tr, schema, selection, storedMarks } = editor.state;
+  const types = CLEARABLE_FORMAT_MARKS.map((name) => getMarkType(name, schema));
+  if (selection.empty) {
+    const marks = storedMarks ?? selection.$head.marks();
+    tr.setStoredMarks(marks.filter((mark) => !types.includes(mark.type)));
+  } else {
+    for (const { $from, $to } of selection.ranges) {
+      for (const type of types) tr.removeMark($from.pos, $to.pos, type);
+    }
+  }
+  dispatchAsOwnUndoStep(editor.view, tr);
+  return editor.commands.focus();
 }
 
 interface KeyboardLayoutSource {
@@ -69,6 +67,15 @@ function isClearFormattingChord(event: KeyboardEvent): boolean {
   return event.key === '\\' && !event.getModifierState('AltGraph');
 }
 
+function giveShortcutItsOwnUndoStep(view: EditorView, event: KeyboardEvent): false {
+  if (matchesPrimaryModifier(event) && event.key.length === 1) {
+    const undoManager = undoManagerOf(view.state);
+    undoManager?.stopCapturing();
+    queueMicrotask(() => undoManager?.stopCapturing());
+  }
+  return false;
+}
+
 export const FormattingShortcuts = Extension.create({
   name: 'formattingShortcuts',
 
@@ -87,6 +94,7 @@ export const FormattingShortcuts = Extension.create({
     return [
       new Plugin({
         props: {
+          handleDOMEvents: { keydown: giveShortcutItsOwnUndoStep },
           handleKeyDown: (_view, event) => isClearFormattingChord(event) && clearFormatting(editor),
         },
       }),

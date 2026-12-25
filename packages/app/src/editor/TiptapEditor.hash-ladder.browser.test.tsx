@@ -143,21 +143,12 @@ describe('TiptapEditor deep-link hash ladder', () => {
     return heading;
   }
 
-  test('anchor id is present so the ladder has a target to find', () => {
-    expect(editorEntry?.editor.view.dom.querySelector('#target-heading')).not.toBeNull();
-  });
-
   test('scrolls the hash anchor into view in visual mode', async () => {
     await renderEditor(false);
-    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollIntoView.mock.contexts).toContain(headingById('target-heading'));
   });
 
-  test('does not run the ladder while source mode is active', async () => {
-    await renderEditor(true);
-    expect(scrollIntoView).not.toHaveBeenCalled();
-  });
-
-  test('picks the hash up on the flip back out of source mode', async () => {
+  test('waits in source mode and picks the hash up on the flip back out of it', async () => {
     const result = await renderEditor(true);
     expect(scrollIntoView).not.toHaveBeenCalled();
 

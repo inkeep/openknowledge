@@ -1,8 +1,5 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { type Content, Editor, type Extensions } from '@tiptap/core';
-import { EditorContent, useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import { useEffect } from 'react';
+import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import {
   afterEach,
   assert,
@@ -20,7 +17,9 @@ import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabi
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
+import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
 import { findRenderedNodeText } from '../find-replace/find-node-text';
 import { findLiteralMatchesInDoc } from '../find-replace/literal-matcher';
 import {
@@ -29,31 +28,36 @@ import {
   MENTION_PEOPLE_REVALIDATE_MS,
 } from '../mentions/mention-discovery';
 import { sharedExtensions } from './shared';
-import { UserMention } from './user-mention';
 
-const userId = 'usr_7km2xp9qa4ls';
-const json = { 'content-type': 'application/json' };
-let editor: Editor | undefined;
-
-interface ListedPerson {
+interface Person {
   readonly userId: string;
   readonly displayName: string;
   readonly email?: string;
   readonly removed?: boolean;
 }
 
-function listed(...people: readonly ListedPerson[]) {
+const ALEX: Person = {
+  userId: 'usr_7km2xp9qa4ls',
+  displayName: 'Alex Rivera',
+  email: 'ar@example.com',
+};
+const SAM: Person = { userId: 'usr_9hn4yr2tb6mw', displayName: 'Sam Roe' };
+const NOBODY: Person = { userId: 'usr_0km2xp9qa4ls', displayName: 'nobody listed' };
+
+const mention = ({ userId }: Person) => `<@${userId}>`;
+
+function listed(...people: readonly Person[]) {
   return {
     candidates: people
       .filter((person) => person.removed !== true)
-      .map(({ userId: id, displayName, email = null }) => ({
-        userId: id,
-        displayName,
-        email,
-        mentionToken: `<@${id}>`,
+      .map((person) => ({
+        userId: person.userId,
+        displayName: person.displayName,
+        email: person.email ?? null,
+        mentionToken: mention(person),
       })),
-    people: people.map(({ userId: id, displayName, removed = false }) => ({
-      userId: id,
+    people: people.map(({ userId, displayName, removed = false }) => ({
+      userId,
       displayName,
       removed,
     })),
@@ -61,14 +65,32 @@ function listed(...people: readonly ListedPerson[]) {
   };
 }
 
+function answerPeople(answer: () => Response | Promise<Response>) {
+  const asked = vi.fn(answer);
+  stubApiRoutes({ '/v1/local/comments/mention-candidates': async () => asked() });
+  return asked;
+}
+
+const offerPeople = (...people: readonly Person[]) =>
+  answerPeople(() => Response.json(listed(...people)));
+
+function holdPeople() {
+  const answer = Promise.withResolvers<Response>();
+  return {
+    asked: answerPeople(() => answer.promise),
+    release: (...people: readonly Person[]) => answer.resolve(Response.json(listed(...people))),
+  };
+}
+
+const openEditors: Editor[] = [];
+
 beforeEach(() => {
   setBrowserBrainId('project-a');
   setCommentsAvailable(true);
 });
 
 afterEach(() => {
-  editor?.destroy();
-  editor = undefined;
+  for (const editor of openEditors.splice(0)) editor.destroy();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   __resetMentionDirectoryForTests();
@@ -77,72 +99,287 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function mount(
-  id = userId,
-  { before, after }: { readonly before?: string; readonly after?: string } = {},
-) {
-  const host = document.createElement('div');
-  document.body.append(host);
-  onTestFinished(() => host.remove());
-  editor = new Editor({
-    element: host,
-    extensions: [StarterKit, UserMention],
-    content: {
-      type: 'doc',
-      content: [
-        {
-          type: 'paragraph',
-          content: [
-            ...(before ? [{ type: 'text', text: before }] : []),
-            { type: 'userMention', attrs: { userId: id } },
-            ...(after ? [{ type: 'text', text: after }] : []),
-          ],
-        },
-      ],
-    },
-  });
-  return host;
+async function openPage(markdown: string, { editable = true } = {}): Promise<Editor> {
+  const ready = Promise.withResolvers<Editor>();
+  function Page() {
+    const editor = useEditor({
+      extensions: sharedExtensions,
+      immediatelyRender: true,
+      editable,
+      content: new MarkdownManager({ extensions: sharedExtensions }).parse(markdown),
+      onCreate: ({ editor: created }) => ready.resolve(created),
+    });
+    return <EditorContent editor={editor} />;
+  }
+  const view = renderWithI18n(<Page />);
+  onTestFinished(() => view.unmount());
+  const editor = await ready.promise;
+  openEditors.push(editor);
+  return editor;
 }
 
-test('shows and lets Find match the current person name without @, and keeps identity after a rename', async () => {
-  let displayName = 'Alex';
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async () =>
-        new Response(JSON.stringify(listed({ userId, displayName })), {
-          status: 200,
-          headers: json,
-        }),
-    ),
+function chips(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-user-mention]'));
+}
+
+const names = () => chips().map((chip) => chip.textContent);
+
+function mentioned(editor: Editor): string[] {
+  const ids: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === 'userMention') ids.push(node.attrs.userId);
+  });
+  return ids;
+}
+
+const search = page.getByRole('combobox', { name: 'Search people' });
+const unknown = page.getByRole('button', { name: /^Unknown user/ });
+
+test('a mention is loading until the brain can be asked and has answered', async () => {
+  __resetCommentsAvailabilityForTests();
+  const { asked, release } = holdPeople();
+  await openPage(`Ask ${mention(ALEX)}`);
+  const loading = page.getByTitle('Loading name…');
+  await expect.element(loading).toHaveTextContent('…Loading name…');
+  await expect.element(loading).toHaveAttribute('aria-busy', 'true');
+  expect(asked).not.toHaveBeenCalled();
+
+  setCommentsAvailable(true);
+  await expect.poll(() => asked.mock.calls).toHaveLength(1);
+  await expect.element(loading).toBeVisible();
+
+  release(ALEX);
+  await expect.poll(names).toEqual(['Alex Rivera']);
+  expect(chips()[0]?.hasAttribute('aria-busy')).toBe(false);
+});
+
+const LEFT = { ...SAM, removed: true };
+const { candidates } = listed(ALEX);
+
+test.each<{
+  brain: string;
+  answer: () => Response;
+  shows: readonly string[];
+  offersChange?: boolean;
+  editable?: boolean;
+}>([
+  {
+    brain: 'lists everyone',
+    answer: () => Response.json(listed(ALEX, LEFT)),
+    shows: ['Alex Rivera', 'Sam Roe Deactivated', 'Unknown user'],
+    offersChange: true,
+  },
+  {
+    brain: 'lists everyone, on a page that cannot be edited',
+    answer: () => Response.json(listed(ALEX, LEFT)),
+    shows: ['Alex Rivera', 'Sam Roe Deactivated', 'Unknown user'],
+    editable: false,
+  },
+  {
+    brain: 'cuts its list short',
+    answer: () => Response.json({ ...listed(ALEX, LEFT), peopleComplete: false }),
+    shows: ['Alex Rivera', 'Sam Roe Deactivated', 'Unknown user'],
+  },
+  {
+    brain: 'is from before it named people who left',
+    answer: () => Response.json({ candidates }),
+    shows: ['Alex Rivera', 'Unknown user', 'Unknown user'],
+  },
+  {
+    brain: 'cannot read its list',
+    answer: () => Response.json({}, { status: 500 }),
+    shows: ['Unknown user', 'Unknown user', 'Unknown user'],
+  },
+])(
+  'a brain that $brain shows $shows, and a change of the last is offered only if nobody can have been missed',
+  async ({ answer, shows, offersChange = false, editable }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answerPeople(answer);
+    const people = [ALEX, SAM, NOBODY];
+    const editor = await openPage(people.map(mention).join(' and '), { editable });
+
+    await expect.poll(names).toEqual(shows);
+    await expect.poll(() => unknown.elements()).toHaveLength(offersChange ? 1 : 0);
+    const last = chips().at(-1) ?? expect.unreachable('three people are mentioned');
+    expect(last.title).toBe(offersChange ? 'Choose who this mention is for' : '');
+    await userEvent.click(last);
+    if (offersChange) await expect.element(search).toBeVisible();
+    else await expect.element(search).not.toBeInTheDocument();
+    expect(mentioned(editor)).toEqual(people.map(({ userId }) => userId));
+  },
+);
+
+test('a brain that keeps no people is not asked, and offers no change', async () => {
+  setCommentsAvailable(false);
+  const asked = offerPeople(ALEX);
+  await openPage(`Ask ${mention(ALEX)}`);
+  await expect.poll(names).toEqual(['Unknown user']);
+  await expect.element(unknown).not.toBeInTheDocument();
+  expect(asked).not.toHaveBeenCalled();
+});
+
+const LOCAL_BRAIN = '11111111-2222-4333-8444-555555555555';
+
+test('after a reload the kept names show at once, and then follow the list', async () => {
+  setBrowserBrainId(null);
+  setBrowserBrainId(LOCAL_BRAIN);
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'ada'));
+  const savedAt = Date.now() - 10 * 60_000;
+  localStorage.setItem(
+    `ok@local/${LOCAL_BRAIN}:cache-v1:mention-people:4`,
+    JSON.stringify({
+      savedAt,
+      expiresAt: savedAt + 7 * 24 * 60 * 60_000,
+      value: listed(ALEX, SAM),
+    }),
   );
-  const host = mount();
-  const found = (query: string) => {
-    assert(editor);
-    return findLiteralMatchesInDoc(
+  const { asked, release } = holdPeople();
+  const editor = await openPage(`${mention(ALEX)} and ${mention(SAM)}`);
+  expect(names()).toEqual(['Alex Rivera', 'Sam Roe']);
+
+  await expect.poll(() => asked.mock.calls).toHaveLength(1);
+  release({ ...ALEX, displayName: 'Alexandra Rivera' });
+
+  await expect.poll(names).toEqual(['Alexandra Rivera', 'Unknown user']);
+  expect(asked).toHaveBeenCalledOnce();
+  expect(mentioned(editor)).toEqual([ALEX.userId, SAM.userId]);
+});
+
+test('coming back to the window reads the list again once it is old, nothing shows as loading meanwhile, and Find goes by the name that shows', async () => {
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  const asked = offerPeople(ALEX);
+  const editor = await openPage(`${mention(ALEX)} and ${mention(NOBODY)}`);
+  await expect.poll(names).toEqual(['Alex Rivera', 'Unknown user']);
+  const found = (query: string) =>
+    findLiteralMatchesInDoc(
       editor.state.doc,
       query,
       { caseSensitive: false, wholeWord: false },
       findRenderedNodeText,
     ).map(({ target, text }) => ({ target, text }));
-  };
-  await vi.waitFor(() =>
-    expect(host.querySelector('[data-user-mention]')?.textContent).toBe('Alex'),
-  );
   expect(found('andra')).toEqual([]);
-  displayName = 'Alexandra';
-  const now = Date.now();
-  vi.spyOn(Date, 'now').mockReturnValue(now + MENTION_PEOPLE_REVALIDATE_MS);
-  window.dispatchEvent(new Event('focus'));
-  await vi.waitFor(() =>
-    expect(host.querySelector('[data-user-mention]')?.textContent).toBe('Alexandra'),
-  );
+  const comeBackAfter = async (elapsed: number) => {
+    clock.mockReturnValue(now + elapsed);
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve));
+  };
+  await comeBackAfter(5_000);
+  await comeBackAfter(MENTION_PEOPLE_REVALIDATE_MS - 1_000);
+  expect(asked).toHaveBeenCalledOnce();
+
+  const later = holdPeople();
+  await comeBackAfter(MENTION_PEOPLE_REVALIDATE_MS);
+  await expect.poll(() => later.asked.mock.calls).toHaveLength(1);
+  expect(names()).toEqual(['Alex Rivera', 'Unknown user']);
+  later.release({ ...ALEX, displayName: 'Alexandra Rivera' });
+  await expect.poll(names).toEqual(['Alexandra Rivera', 'Unknown user']);
   expect(found('andra')).toEqual([{ target: 'atom', text: 'andra' }]);
-  expect(found(userId)).toEqual([]);
-  expect(editor?.getJSON().content?.[0].content?.[0].attrs).toMatchObject({ userId });
+  expect(found(ALEX.userId)).toEqual([]);
 });
 
-describe('person mention layout under the app stylesheet', () => {
+test('a name that arrives after a change of brain is not shown', async () => {
+  const { asked, release } = holdPeople();
+  await openPage(`Ask ${mention(ALEX)}`);
+  await expect.poll(() => asked.mock.calls).toHaveLength(1);
+
+  setBrowserBrainId('project-b');
+  offerPeople();
+  release(ALEX);
+
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(names()).not.toContain('Alex Rivera');
+});
+
+test('an Unknown user mention can be changed once something else reads the whole people list', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  answerPeople(() => Response.json({}, { status: 500 }));
+  await openPage(`Ask ${mention(NOBODY)}`);
+  const chip = page.getByText('Unknown user');
+  await expect.element(chip).toHaveAttribute('data-correctable', 'false');
+
+  offerPeople(ALEX);
+  await loadMentionPeople();
+
+  await expect.element(chip).toHaveAttribute('data-correctable', 'true');
+});
+
+describe('changing who a mention is for', () => {
+  test('typing a name or an address finds the person, a name nobody has stays in the field, and Enter chooses', async () => {
+    offerPeople(ALEX, SAM);
+    const editor = await openPage(`Ask ${mention(NOBODY)}`);
+    await unknown.click();
+    await expect.element(search).toHaveFocus();
+    const status = page.getByRole('dialog').getByRole('status', { includeHidden: true });
+    await expect.element(status).toBeEmptyDOMElement();
+    const announcer = status.element();
+
+    await userEvent.keyboard('zoe');
+    await expect.element(status).toHaveTextContent('No matches');
+    expect(status.element()).toBe(announcer);
+    await userEvent.keyboard('{Enter}');
+    await expect.element(search).toHaveFocus();
+    await expect.element(search).toHaveValue('zoe');
+
+    await userEvent.fill(search, 'ar@');
+    await expect.element(page.getByRole('option', { name: 'Sam Roe' })).not.toBeInTheDocument();
+    await expect.element(page.getByRole('option', { name: /^Alex Rivera/ })).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+
+    await expect.poll(names).toEqual(['Alex Rivera']);
+    expect(mentioned(editor)).toEqual([ALEX.userId]);
+    await expect.element(search).not.toBeInTheDocument();
+  });
+
+  test('Enter and Space open the picker for a selected mention and change nothing in the list it is in, Escape closes it, and a click chooses', async () => {
+    offerPeople(ALEX);
+    const editor = await openPage(`- Ask ${mention(NOBODY)} today\n`);
+    await expect.element(unknown).toBeVisible();
+    const before = editor.getJSON();
+    const position = editor.view.posAtDOM(unknown.element(), 0);
+    editor.commands.focus();
+    await expect.element(editor.view.dom).toHaveFocus();
+    for (const key of ['{Enter}', ' ']) {
+      editor.commands.setNodeSelection(position);
+      await userEvent.keyboard(key);
+      await expect.element(search).toHaveFocus();
+      expect(editor.getJSON()).toEqual(before);
+      await userEvent.keyboard('{Escape}');
+      await expect.element(search).not.toBeInTheDocument();
+      expect(editor.getJSON()).toEqual(before);
+      await expect.element(editor.view.dom).toHaveFocus();
+    }
+
+    await unknown.click();
+    await page.getByRole('option', { name: /^Alex Rivera/ }).click();
+    await expect.poll(() => mentioned(editor)).toEqual([ALEX.userId]);
+  });
+
+  test('the picker counts as open above the page, gives the text the focus back on Shift+Tab or a press on it, and closes when the brain changes', async () => {
+    offerPeople(ALEX);
+    const editor = await openPage(`Ask ${mention(NOBODY)}`);
+    for (const leave of [
+      () => userEvent.keyboard('{Shift>}{Tab}{/Shift}'),
+      () => page.getByText('Ask', { exact: false }).click({ position: { x: 4, y: 4 } }),
+    ]) {
+      await unknown.click();
+      await expect.element(search).toHaveFocus();
+      expect(isOverlayLayerOpen()).toBe(true);
+      await leave();
+      await expect.element(search).not.toBeInTheDocument();
+      await expect.element(editor.view.dom).toHaveFocus();
+      expect(isOverlayLayerOpen()).toBe(false);
+    }
+
+    await unknown.click();
+    await expect.element(search).toBeVisible();
+    switchBrainScope(getBrainScope());
+    await expect.element(search).not.toBeInTheDocument();
+    expect(mentioned(editor)).toEqual([NOBODY.userId]);
+  });
+});
+
+describe('a mention in a line of text, under the styles of the app', () => {
   let appStylesheet = '';
 
   beforeAll(async () => {
@@ -157,173 +394,96 @@ describe('person mention layout under the app stylesheet', () => {
     onTestFinished(() => stylesheet.remove());
   }
 
-  test('a wrapped person mention highlights each line of the resolved name', async () => {
-    applyAppStylesheet();
-
-    const displayName = 'Ivy Winterbourne';
-    offerPeople({ userId, displayName });
-    const host = mount();
-    host.style.padding = '12px';
-    host.style.backgroundColor = 'var(--background)';
-    const name = page.getByText(displayName, { exact: true });
-    await expect.element(name).toBeVisible();
-    await document.fonts.ready;
-    const range = document.createRange();
-    range.selectNodeContents(name.element());
-    host.style.boxSizing = 'content-box';
-    host.style.width = `${Math.floor(range.getBoundingClientRect().width * 0.9)}px`;
-
-    const words = document.createTreeWalker(name.element(), NodeFilter.SHOW_TEXT);
-    const lines: DOMRect[] = [];
-    for (let word = words.nextNode(); word; word = words.nextNode()) {
-      range.selectNodeContents(word);
-      lines.push(...Array.from(range.getClientRects()).filter((rect) => rect.width > 0));
-    }
-    expect(lines, 'the full name wraps onto two lines').toHaveLength(2);
-    const [first, second] = lines;
-    expect(first.bottom).toBeLessThanOrEqual(second.top);
-    expect(first.right).toBeLessThan(second.right);
-
-    const png = await page.screenshot({ element: host, scale: 'css', save: false });
-    const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
-    assert(context);
-    context.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    const box = host.getBoundingClientRect();
-    const pixel = (x: number, y: number) => [
-      ...context.getImageData(Math.floor(x - box.left), Math.floor(y - box.top), 1, 1).data,
-    ];
-    const pageFill = pixel(box.left + 2, box.top + 2);
-    for (const line of lines) {
-      const left = Math.ceil(line.left - box.left);
-      const top = Math.ceil(line.top - box.top);
-      const width = Math.floor(line.width);
-      const height = Math.floor(line.height);
-      const { data } = context.getImageData(left, top, width, height);
-      let filled = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        if (pageFill.some((channel, k) => channel !== data[i + k])) filled++;
-      }
-      expect(filled, 'the word has a visible highlight behind its letters').toBeGreaterThan(
-        width * height * 0.5,
-      );
-    }
-    const besideShortWord = pixel((first.right + second.right) / 2, first.top + first.height / 2);
-    expect(besideShortWord, 'empty space beside the shorter word shows the page').toEqual(pageFill);
-  });
-
-  test('a right-to-left person name stays before the punctuation that follows it', async () => {
-    applyAppStylesheet();
-
-    const displayName = 'سارة';
-    offerPeople({ userId, displayName });
-    const host = mount(userId, { before: 'Assigned to ', after: ' - مراجعة' });
-    const name = page.getByText(displayName, { exact: true });
-    await expect.element(name).toBeVisible();
-
-    const following = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-    let hyphen: DOMRect | undefined;
-    for (let text = following.nextNode(); text; text = following.nextNode()) {
-      const at = text.textContent?.indexOf('-') ?? -1;
+  function boxOf(letter: string): DOMRect {
+    const texts = document.createTreeWalker(
+      document.querySelector('.ProseMirror') ?? document,
+      NodeFilter.SHOW_TEXT,
+    );
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      const at = text.textContent?.indexOf(letter) ?? -1;
       if (at < 0) continue;
       const range = document.createRange();
       range.setStart(text, at);
       range.setEnd(text, at + 1);
-      hyphen = range.getBoundingClientRect();
+      return range.getBoundingClientRect();
     }
-    assert(hyphen, 'the hyphen after the mention is rendered');
-    expect(hyphen.width).toBeGreaterThan(0);
-    const mention = name.element().getBoundingClientRect();
-    expect(mention.top, 'mention and hyphen share a line').toBeLessThan(hyphen.bottom);
-    expect(mention.bottom).toBeGreaterThan(hyphen.top);
-    expect(mention.right, 'the mention reads before the hyphen').toBeLessThanOrEqual(hyphen.left);
-  });
+    return expect.unreachable(`${letter} is not on the page`);
+  }
 
-  test('punctuation inside a person name follows the name, not the interface language', async () => {
+  test.each([
+    {
+      what: 'an Arabic name stays before the dash after it',
+      displayName: 'سارة',
+      around: ['Assigned to', '- مراجعة'],
+      direction: 'ltr',
+      first: 'س',
+      next: '-',
+    },
+    {
+      what: 'the period of a name stays after it in an Arabic app',
+      displayName: 'Alex Jr.',
+      around: ['Assigned to', 'today'],
+      direction: 'rtl',
+      first: 'J',
+      next: '.',
+    },
+  ])('$what', async ({ displayName, around: [before, after], direction, first, next }) => {
     applyAppStylesheet();
     const root = document.documentElement;
-    const interfaceDirection = root.getAttribute('dir');
-    root.dir = 'rtl';
-    onTestFinished(() =>
-      interfaceDirection === null
-        ? root.removeAttribute('dir')
-        : root.setAttribute('dir', interfaceDirection),
-    );
+    const previous = root.dir;
+    root.dir = direction;
+    onTestFinished(() => {
+      root.dir = previous;
+    });
+    offerPeople({ ...ALEX, displayName });
+    await openPage(`${before} ${mention(ALEX)} ${after}`);
+    await expect.poll(names).toEqual([displayName]);
 
-    const displayName = 'Alex Jr.';
-    offerPeople({ userId, displayName });
-    mount(userId, { before: 'Assigned to ', after: ' today' });
-    const name = page.getByText(displayName, { exact: true });
-    await expect.element(name).toBeVisible();
-
-    const text = name.element().firstChild;
-    assert(text instanceof Text, 'the name is rendered as text');
-    const glyph = (at: number) => {
-      const range = document.createRange();
-      range.setStart(text, at);
-      range.setEnd(text, at + 1);
-      return range.getBoundingClientRect();
-    };
-    const period = glyph(displayName.indexOf('.'));
-    const lastLetter = glyph(displayName.indexOf('r'));
-    expect(period.left, 'the period sits after the last letter').toBeGreaterThan(lastLetter.left);
+    const letter = boxOf(first);
+    const mark = boxOf(next);
+    expect(letter.top).toBeLessThan(mark.bottom);
+    expect(letter.bottom).toBeGreaterThan(mark.top);
+    expect(letter.right).toBeLessThanOrEqual(mark.left);
   });
 
   test('the picker for a wrapped Unknown user mention opens at the line that was clicked', async () => {
     applyAppStylesheet();
 
-    offerPeople({ userId, displayName: 'Jane Doe' });
-    const instance = await mountInApp(neverSeen, true, {
-      extensions: [StarterKit, UserMention],
-      content: {
-        type: 'doc',
-        content: [
-          {
-            type: 'paragraph',
-            content: [
-              { type: 'text', text: 'Ask the reviewer about ' },
-              { type: 'userMention', attrs: { userId: neverSeen } },
-            ],
-          },
-        ],
-      },
-    });
+    offerPeople(ALEX);
+    const instance = await openPage(`Ask the reviewer about ${mention(NOBODY)}`);
     const chip = page.getByRole('button', { name: /^Unknown user/ });
     await expect.element(chip).toBeVisible();
     await document.fonts.ready;
-    const mention = chip.element();
-    const name = mention.firstChild;
+    const chipElement = chip.element();
+    const name = chipElement.firstChild;
     assert(name instanceof Text, 'the mention name is rendered as text');
     const firstWord = document.createRange();
     firstWord.setStart(name, 0);
     firstWord.setEnd(name, 'Unknown'.length);
-    const paragraph = mention.parentElement;
+    const paragraph = chipElement.parentElement;
     assert(paragraph, 'the mention sits in a paragraph');
     const frame = instance.view.dom.parentElement;
     assert(frame, 'the editor is mounted in a frame');
     frame.style.width = 'max-content';
     const lineEnd = paragraph.getBoundingClientRect().right;
     const breakAt =
-      (firstWord.getBoundingClientRect().right + mention.getBoundingClientRect().right) / 2;
+      (firstWord.getBoundingClientRect().right + chipElement.getBoundingClientRect().right) / 2;
     frame.style.width = `${frame.getBoundingClientRect().width - (lineEnd - breakAt)}px`;
 
-    const fragments = Array.from(mention.getClientRects());
+    const fragments = Array.from(chipElement.getClientRects());
     expect(fragments, 'the mention wraps onto two lines').toHaveLength(2);
     const [first, second] = fragments;
     expect(first.left, 'the two lines do not overlap horizontally').toBeGreaterThan(second.right);
-    const box = mention.getBoundingClientRect();
+    const box = chipElement.getBoundingClientRect();
     const x = first.left + first.width / 2;
     const y = first.top + first.height / 2;
-    expect(document.elementFromPoint(x, y)?.closest('[data-user-mention]')).toBe(mention);
+    expect(document.elementFromPoint(x, y)?.closest('[data-user-mention]')).toBe(chipElement);
     await userEvent.click(chip, { position: { x: x - box.left, y: y - box.top } });
 
     await expect.element(page.getByRole('combobox', { name: 'Search people' })).toBeVisible();
-    const picker = page.getByRole('dialog', { name: 'Choose who this mention is for' });
-    const placed = () => picker.element().getBoundingClientRect();
+    const placed = () => page.getByRole('dialog').element().getBoundingClientRect();
     await expect
-      .poll(() => placed().top, 'the picker opens below the clicked line')
+      .poll(() => placed().top, { message: 'the picker opens below the clicked line' })
       .toBeGreaterThanOrEqual(first.bottom);
     expect(placed().top, 'the picker does not drop below the next line').toBeLessThan(
       second.bottom,
@@ -333,582 +493,54 @@ describe('person mention layout under the app stylesheet', () => {
     await expect.element(search).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     await expect.element(search).not.toBeInTheDocument();
-    const [, next] = Array.from(mention.getClientRects());
+    const [, next] = Array.from(chipElement.getClientRects());
     assert(next, 'the mention still wraps onto two lines');
-    const nextBox = mention.getBoundingClientRect();
+    const nextBox = chipElement.getBoundingClientRect();
     const nextX = next.left + next.width / 2;
     const nextY = next.top + next.height / 2;
-    expect(document.elementFromPoint(nextX, nextY)?.closest('[data-user-mention]')).toBe(mention);
+    expect(document.elementFromPoint(nextX, nextY)?.closest('[data-user-mention]')).toBe(
+      chipElement,
+    );
     await userEvent.click(chip, { position: { x: nextX - nextBox.left, y: nextY - nextBox.top } });
     await expect.element(search).toBeVisible();
     await expect
-      .poll(
-        () => placed().top >= next.bottom || placed().bottom <= next.top,
-        'the picker opens at the second line',
-      )
+      .poll(() => placed().top >= next.bottom || placed().bottom <= next.top, {
+        message: 'the picker opens at the second line',
+      })
       .toBe(true);
   });
 
-  test('the picker stays inside the page area, low on the page and once its mention scrolls away', async () => {
-    applyAppStylesheet();
+  test.each([
+    { pane: 'low on a page that scrolls', width: 480, before: 5 },
+    { pane: 'in a pane narrower than it', width: 240, before: 0 },
+  ])(
+    'the picker $pane stays inside the pane, also once its mention scrolls away',
+    async ({ width, before }) => {
+      applyAppStylesheet();
 
-    offerPeople({ userId, displayName: 'Jane Doe' });
-    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
-    const instance = await mountInApp(neverSeen, true, {
-      extensions: [StarterKit, UserMention],
-      content: {
-        type: 'doc',
-        content: [
-          ...Array.from({ length: 5 }, () => paragraph('Before')),
-          { type: 'paragraph', content: [{ type: 'userMention', attrs: { userId: neverSeen } }] },
-          ...Array.from({ length: 30 }, () => paragraph('After')),
-        ],
-      },
-    });
-    const area = instance.view.dom.parentElement;
-    assert(area, 'the editor is mounted in a frame');
-    area.className = 'editor-doc-scroll';
-    area.style.cssText = 'position: fixed; inset: 80px 40px auto; height: 260px; overflow: auto';
-    await userEvent.click(page.getByRole('button', { name: /^Unknown user/ }));
-    await expect.element(page.getByRole('option', { name: 'Jane Doe' })).toBeVisible();
+      offerPeople(ALEX);
+      const line = (text: string) => (count: number) => Array.from({ length: count }, () => text);
+      const editor = await openPage(
+        [...line('Before')(before), mention(NOBODY), ...line('After')(30)].join('\n\n'),
+      );
+      const pane = editor.view.dom.parentElement;
+      assert(pane, 'the editor is mounted in a pane');
+      pane.className = DOCUMENT_SCROLL_HOST_CLASS;
+      pane.style.cssText = `position: fixed; inset: 80px auto auto 40px; width: ${width}px; height: 260px; overflow: auto`;
+      await unknown.click();
+      await expect.element(page.getByRole('option', { name: /^Alex Rivera/ })).toBeVisible();
 
-    const picker = () => page.getByRole('dialog').element().getBoundingClientRect();
-    const isInside = () => {
-      const { top, bottom } = area.getBoundingClientRect();
-      return picker().top >= top && picker().bottom <= bottom;
-    };
-    await expect.poll(isInside).toBe(true);
-    const openedAt = picker().top;
-    area.scrollTop = area.scrollHeight;
-    await expect.poll(() => picker().top).not.toBe(openedAt);
-    await expect.poll(isInside).toBe(true);
-  });
-});
-
-test('window focus re-reads the people list at most once per revalidation window', async () => {
-  const now = Date.now();
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
-  const fetchMock = vi.fn(
-    async (_request: RequestInfo | URL) =>
-      new Response(JSON.stringify(listed({ userId, displayName: 'Alex' })), {
-        status: 200,
-        headers: json,
-      }),
-  );
-  vi.stubGlobal('fetch', fetchMock);
-  const host = mount();
-  await vi.waitFor(() =>
-    expect(host.querySelector('[data-user-mention]')?.textContent).toBe('Alex'),
-  );
-  const mentionReads = () =>
-    fetchMock.mock.calls.filter(([request]) => {
-      const url = new URL(request instanceof Request ? request.url : request, location.origin);
-      return url.pathname === '/v1/local/comments/mention-candidates';
-    }).length;
-  expect(mentionReads()).toBe(1);
-  for (const elapsed of [5_000, 20_000, MENTION_PEOPLE_REVALIDATE_MS - 1_000]) {
-    clock.mockReturnValue(now + elapsed);
-    window.dispatchEvent(new Event('focus'));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-  expect(mentionReads()).toBe(1);
-  clock.mockReturnValue(now + MENTION_PEOPLE_REVALIDATE_MS);
-  window.dispatchEvent(new Event('focus'));
-  await vi.waitFor(() => expect(mentionReads()).toBe(2));
-});
-
-test('uses a cached display name without fetching on node construction', async () => {
-  setBrowserBrainId('picker-name-project');
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async () =>
-        new Response(JSON.stringify(listed({ userId, displayName: 'Alex' })), {
-          status: 200,
-          headers: json,
-        }),
-    ),
-  );
-  await loadMentionPeople();
-  let release: (response: Response) => void = () => {};
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => {
-      const { promise, resolve } = Promise.withResolvers<Response>();
-      release = resolve;
-      return promise;
-    }),
-  );
-  const host = mount();
-  expect(host.querySelector('[data-user-mention]')?.textContent).toBe('Alex');
-  expect(fetch).not.toHaveBeenCalled();
-  release(
-    new Response(JSON.stringify(listed({ userId, displayName: 'Alex' })), {
-      status: 200,
-      headers: json,
-    }),
-  );
-  await vi.waitFor(() =>
-    expect(host.querySelector('[data-user-mention]')?.textContent).toBe('Alex'),
-  );
-});
-
-test('shows a loading placeholder instead of Unknown user while the people list loads', async () => {
-  const { fetchMock, release } = heldPeopleResponse();
-  const host = mount();
-  const mention = () => host.querySelector('[data-user-mention]');
-  expect(mention()?.querySelector('[aria-hidden="true"]')?.textContent).toBe('…');
-  expect(mention()?.querySelector('.sr-only')?.textContent).toBe('Loading name…');
-  expect(mention()?.getAttribute('data-pending')).toBe('true');
-  expect(mention()?.getAttribute('data-unavailable')).toBe('false');
-  expect(mention()?.getAttribute('aria-busy')).toBe('true');
-  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-  release([{ userId, displayName: 'Alex' }]);
-  await vi.waitFor(() => expect(mention()?.textContent).toBe('Alex'));
-  expect(mention()?.getAttribute('data-pending')).toBe('false');
-  expect(mention()?.hasAttribute('aria-busy')).toBe(false);
-});
-
-test('waits for the brain directory to become available before naming a mention', async () => {
-  __resetCommentsAvailabilityForTests();
-  const { fetchMock, release } = heldPeopleResponse();
-  const host = mount();
-  const mention = () => host.querySelector('[data-user-mention]');
-  expect(mention()?.getAttribute('data-pending')).toBe('true');
-  expect(mention()?.getAttribute('data-unavailable')).toBe('false');
-  expect(fetchMock).not.toHaveBeenCalled();
-  setCommentsAvailable(true);
-  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-  release([{ userId, displayName: 'Alex' }]);
-  await vi.waitFor(() => expect(mention()?.textContent).toBe('Alex'));
-});
-
-test('shows Unknown user once the brain is known to have no people directory', async () => {
-  setCommentsAvailable(false);
-  const fetchMock = vi.fn();
-  vi.stubGlobal('fetch', fetchMock);
-  const host = mount();
-  const mention = () => host.querySelector('[data-user-mention]');
-  expect(mention()?.textContent).toBe('Unknown user');
-  expect(mention()?.getAttribute('data-correctable')).toBe('false');
-  expect(mention()?.hasAttribute('title')).toBe(false);
-  expect(fetchMock).not.toHaveBeenCalled();
-});
-
-test('a people list that cannot be read shows Unknown user without offering to change the mention', async () => {
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => new Response(JSON.stringify({}), { status: 500, headers: json })),
-  );
-  const instance = await mountInApp(userId);
-  const chip = page.getByText('Unknown user');
-  await expect.element(chip).toBeVisible();
-  await expect.element(chip).not.toHaveAttribute('title');
-  await expect.element(chip).toHaveAttribute('data-correctable', 'false');
-  await chip.click();
-  await expect
-    .element(page.getByRole('combobox', { name: 'Search people' }))
-    .not.toBeInTheDocument();
-  expect(mentionedId(instance)).toBe(userId);
-});
-
-test('an Unknown user mention can be changed once something else reads the whole people list', async () => {
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => new Response(JSON.stringify({}), { status: 500, headers: json })),
-  );
-  await mountInApp(neverSeen);
-  const chip = page.getByText('Unknown user');
-  await expect.element(chip).toHaveAttribute('data-correctable', 'false');
-  offerPeople({ userId, displayName: 'Jane Doe' });
-  await loadMentionPeople();
-  await expect.element(chip).toHaveAttribute('data-correctable', 'true');
-});
-
-test('Space on a selected Unknown user mention opens the picker too', async () => {
-  offerPeople({ userId, displayName: 'Jane Doe' });
-  const instance = await mountInApp(neverSeen);
-  await expect.element(page.getByRole('button', { name: /^Unknown user/ })).toBeVisible();
-  await selectNode(instance, 5);
-  await userEvent.keyboard(' ');
-  await expect.element(page.getByRole('combobox', { name: 'Search people' })).toHaveFocus();
-  expect(mentionedId(instance)).toBe(neverSeen);
-});
-
-test('a brain from before the people field still names mentions from its candidates', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            candidates: [
-              { userId, displayName: 'Alex', email: null, mentionToken: `<@${userId}>` },
-            ],
-          }),
-          { status: 200, headers: json },
-        ),
-    ),
-  );
-  const host = mount();
-  await vi.waitFor(() =>
-    expect(host.querySelector('[data-user-mention]')?.textContent).toBe('Alex'),
-  );
-});
-
-test('a brain from before the people field offers no change for a mention it cannot name', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            candidates: [
-              { userId, displayName: 'Alex', email: null, mentionToken: `<@${userId}>` },
-            ],
-          }),
-          { status: 200, headers: json },
-        ),
-    ),
-  );
-  const host = mount(neverSeen);
-  const mention = () => host.querySelector('[data-user-mention]');
-  await vi.waitFor(() => expect(mention()?.getAttribute('data-pending')).toBe('false'));
-  expect(mention()?.textContent).toBe('Unknown user');
-  expect(mention()?.getAttribute('data-correctable')).toBe('false');
-});
-
-test('a list the brain says was cut short still names people but offers no change for a mention it cannot name', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ ...listed({ userId, displayName: 'Alex' }), peopleComplete: false }),
-          { status: 200, headers: json },
-        ),
-    ),
-  );
-  const named = mount();
-  await vi.waitFor(() =>
-    expect(named.querySelector('[data-user-mention]')?.textContent).toBe('Alex'),
-  );
-  editor?.destroy();
-  const host = mount(neverSeen);
-  const mention = () => host.querySelector('[data-user-mention]');
-  await vi.waitFor(() => expect(mention()?.getAttribute('data-pending')).toBe('false'));
-  expect(mention()?.textContent).toBe('Unknown user');
-  expect(mention()?.getAttribute('data-correctable')).toBe('false');
-});
-
-test('a person missing from a loaded list stays Unknown user while the list is read again', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => new Response(JSON.stringify(listed()), { status: 200, headers: json })),
-  );
-  const host = mount();
-  const mention = () => host.querySelector('[data-user-mention]');
-  await vi.waitFor(() => expect(mention()?.getAttribute('data-unavailable')).toBe('true'));
-  const { fetchMock } = heldPeopleResponse();
-  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + MENTION_PEOPLE_REVALIDATE_MS);
-  window.dispatchEvent(new Event('focus'));
-  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-  expect(mention()?.textContent).toBe('Unknown user');
-  expect(mention()?.getAttribute('data-pending')).toBe('false');
-});
-
-test('keeps unresolved user identity without exposing an ID as the rendered label', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => new Response(JSON.stringify(listed()), { status: 200, headers: json })),
-  );
-  const host = mount();
-  await vi.waitFor(() =>
-    expect(host.querySelector('[data-user-mention]')?.getAttribute('data-unavailable')).toBe(
-      'true',
-    ),
-  );
-  expect(host.textContent).not.toContain(userId);
-  expect(editor?.getJSON().content?.[0].content?.[0].attrs).toMatchObject({ userId });
-});
-
-test('ignores a name lookup finishing after a brain change', async () => {
-  let release: (response: Response) => void = () => {};
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => {
-      const { promise, resolve } = Promise.withResolvers<Response>();
-      release = resolve;
-      return promise;
-    }),
-  );
-  setBrowserBrainId('a');
-  const host = mount();
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
-  setBrowserBrainId('b');
-  release(
-    new Response(JSON.stringify(listed({ userId, displayName: 'Private Alex' })), {
-      status: 200,
-      headers: json,
-    }),
-  );
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(host.textContent).not.toContain('Private Alex');
-});
-
-const LOCAL_BRAIN = '11111111-2222-4333-8444-555555555555';
-
-function reloadWithPersistedName(displayName: string): void {
-  setBrowserBrainId(null);
-  setBrowserBrainId(LOCAL_BRAIN);
-  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'ada'));
-  const savedAt = Date.now() - 10 * 60_000;
-  localStorage.setItem(
-    `ok@local/${LOCAL_BRAIN}:cache-v1:mention-people:4`,
-    JSON.stringify({
-      savedAt,
-      expiresAt: savedAt + 7 * 24 * 60 * 60_000,
-      value: listed({ userId, displayName }),
-    }),
-  );
-}
-
-function heldPeopleResponse() {
-  let release: (people: readonly ListedPerson[]) => void = () => {};
-  const fetchMock = vi.fn(
-    () =>
-      new Promise<Response>((resolve) => {
-        release = (people) =>
-          resolve(new Response(JSON.stringify(listed(...people)), { status: 200, headers: json }));
-      }),
-  );
-  vi.stubGlobal('fetch', fetchMock);
-  return { fetchMock, release: (people: readonly ListedPerson[]) => release(people) };
-}
-
-test('after a reload a persisted name shows at once and follows a rename when the list revalidates', async () => {
-  reloadWithPersistedName('Shelby Lee');
-  const { fetchMock, release } = heldPeopleResponse();
-  const host = mount();
-  const mention = () => host.querySelector('[data-user-mention]');
-  expect(mention()?.textContent).toBe('Shelby Lee');
-  expect(mention()?.getAttribute('data-unavailable')).toBe('false');
-
-  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-  release([{ userId, displayName: 'Shelby Renamed' }]);
-  await vi.waitFor(() => expect(mention()?.textContent).toBe('Shelby Renamed'));
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-});
-
-test('after a reload a persisted person removed from the brain becomes unavailable once the list revalidates', async () => {
-  reloadWithPersistedName('Shelby Lee');
-  const { fetchMock, release } = heldPeopleResponse();
-  const host = mount();
-  const mention = () => host.querySelector('[data-user-mention]');
-  expect(mention()?.textContent).toBe('Shelby Lee');
-
-  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-  release([]);
-  await vi.waitFor(() => expect(mention()?.getAttribute('data-unavailable')).toBe('true'));
-  expect(mention()?.textContent).toBe('Unknown user');
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-});
-
-const neverSeen = 'usr_0km2xp9qa4ls';
-
-function offerPeople(...people: readonly ListedPerson[]): void {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
-      async () => new Response(JSON.stringify(listed(...people)), { status: 200, headers: json }),
-    ),
-  );
-}
-
-async function mountInApp(
-  id: string,
-  editable = true,
-  setup: { readonly extensions: Extensions; readonly content: Content } = {
-    extensions: [StarterKit, UserMention],
-    content: {
-      type: 'doc',
-      content: [
-        {
-          type: 'paragraph',
-          content: [
-            { type: 'text', text: 'Ask ' },
-            { type: 'userMention', attrs: { userId: id } },
-          ],
-        },
-      ],
+      const picker = () => page.getByRole('dialog').element().getBoundingClientRect();
+      const isInside = () => {
+        const { top, right, bottom, left } = pane.getBoundingClientRect();
+        const box = picker();
+        return box.top >= top && box.right <= right && box.bottom <= bottom && box.left >= left;
+      };
+      await expect.poll(isInside).toBe(true);
+      const openedAt = picker().top;
+      pane.scrollTop = pane.scrollHeight;
+      await expect.poll(() => picker().top).not.toBe(openedAt);
+      await expect.poll(isInside).toBe(true);
     },
-  },
-): Promise<Editor> {
-  let mounted: Editor | null = null;
-  function MentionEditor() {
-    const instance = useEditor({
-      extensions: setup.extensions,
-      immediatelyRender: true,
-      editable,
-      content: setup.content,
-    });
-    useEffect(() => {
-      mounted = instance;
-    }, [instance]);
-    return <EditorContent editor={instance} />;
-  }
-  const view = renderWithI18n(<MentionEditor />);
-  onTestFinished(() => view.unmount());
-  await expect.poll(() => mounted).not.toBeNull();
-  if (mounted === null) throw new Error('The editor did not mount');
-  editor = mounted;
-  return mounted;
-}
-
-async function selectNode(instance: Editor, position: number): Promise<void> {
-  instance.chain().focus().setNodeSelection(position).run();
-  await expect.poll(() => document.activeElement).toBe(instance.view.dom);
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-}
-
-const mentionedId = (instance: Editor) =>
-  instance.getJSON().content?.[0].content?.[1].attrs?.userId as string | undefined;
-
-test('a name nobody has is announced as No matches in place, and Enter keeps it in the field', async () => {
-  offerPeople({ userId, displayName: 'Jane Doe' });
-  await mountInApp(neverSeen);
-  const chip = page.getByText('Unknown user');
-  await expect.element(chip).toBeVisible();
-  await chip.click();
-  await expect.element(page.getByRole('option', { name: 'Jane Doe' })).toBeVisible();
-  const status = document.querySelector('[role="dialog"] [role="status"]');
-  expect(status?.textContent).toBe('');
-  await expect.element(page.getByRole('combobox', { name: 'Search people' })).toHaveFocus();
-  await userEvent.keyboard('nobody');
-  await expect.poll(() => status?.textContent).toBe('No matches');
-  expect(document.querySelector('[role="dialog"] [role="status"]')).toBe(status);
-
-  await userEvent.keyboard('{Enter}');
-  const search = page.getByRole('combobox', { name: 'Search people' });
-  await expect.element(search).toHaveFocus();
-  await expect.element(search).toHaveValue('nobody');
-});
-
-test('a mention of someone who left the workspace shows their name, greyed and marked Deactivated', async () => {
-  offerPeople({ userId, displayName: 'Jane Doe', removed: true });
-  const host = mount();
-  const mention = () => host.querySelector('[data-user-mention]');
-  await vi.waitFor(() => expect(mention()?.getAttribute('data-deactivated')).toBe('true'));
-  expect([...(mention()?.children ?? [])].map((part) => part.textContent)).toEqual([
-    'Jane Doe',
-    'Deactivated',
-  ]);
-  expect(mention()?.getAttribute('data-unavailable')).toBe('false');
-});
-
-test('an ID the brain never saw shows Unknown user, and the author chooses who it is for', async () => {
-  offerPeople(
-    { userId, displayName: 'Jane Doe', email: 'jd@example.com' },
-    { userId: 'usr_9hn4yr2tb6mw', displayName: 'Sam Roe', email: 'sam@example.com' },
   );
-  const instance = await mountInApp(neverSeen);
-  const chip = page.getByText('Unknown user');
-  await expect.element(chip).toBeVisible();
-  await chip.click();
-  const search = page.getByRole('combobox', { name: 'Search people' });
-  await expect.element(search).toHaveFocus();
-  await userEvent.keyboard('jd@');
-  await expect.element(page.getByRole('option', { name: /^Jane Doe/ })).toBeVisible();
-  await expect.element(page.getByRole('option', { name: /^Sam Roe/ })).not.toBeInTheDocument();
-  await userEvent.keyboard('{Enter}');
-  await expect.poll(() => mentionedId(instance)).toBe(userId);
-  await expect
-    .element(page.getByRole('combobox', { name: 'Search people' }))
-    .not.toBeInTheDocument();
-  await expect.element(page.getByText('Jane Doe')).toBeVisible();
-  expect(instance.getText()).not.toContain(neverSeen);
-});
-
-test('Escape keeps an Unknown user mention as it was, and Enter on the selected mention reopens the picker', async () => {
-  offerPeople({ userId, displayName: 'Jane Doe' });
-  const instance = await mountInApp(neverSeen);
-  await page.getByText('Unknown user').click();
-  await expect.element(page.getByRole('combobox', { name: 'Search people' })).toHaveFocus();
-  await userEvent.keyboard('{Escape}');
-  await expect
-    .element(page.getByRole('combobox', { name: 'Search people' }))
-    .not.toBeInTheDocument();
-  await expect.poll(() => document.activeElement).toBe(instance.view.dom);
-  expect(mentionedId(instance)).toBe(neverSeen);
-  await selectNode(instance, 5);
-  await userEvent.keyboard('{Enter}');
-  await expect.element(page.getByRole('combobox', { name: 'Search people' })).toHaveFocus();
-  await page.getByRole('option', { name: 'Jane Doe' }).click();
-  await expect.poll(() => mentionedId(instance)).toBe(userId);
-});
-
-test('a read-only page shows Unknown user without offering to change it', async () => {
-  offerPeople({ userId, displayName: 'Jane Doe' });
-  await mountInApp(neverSeen, false);
-  const chip = page.getByText('Unknown user');
-  await expect.element(chip).toBeVisible();
-  await expect.element(chip).not.toHaveAttribute('title');
-  await chip.click();
-  await expect
-    .element(page.getByRole('combobox', { name: 'Search people' }))
-    .not.toBeInTheDocument();
-});
-
-test('Enter on a selected Unknown user mention in a list item opens the picker without splitting the item', async () => {
-  offerPeople({ userId, displayName: 'Jane Doe' });
-  const instance = await mountInApp(neverSeen, true, {
-    extensions: sharedExtensions,
-    content: new MarkdownManager({ extensions: sharedExtensions }).parse(
-      `- Ask <@${neverSeen}> today\n`,
-    ) as Content,
-  });
-  await expect.element(page.getByRole('button', { name: /^Unknown user/ })).toBeVisible();
-  let mentionAt = -1;
-  instance.state.doc.descendants((node, pos) => {
-    if (node.type.name === 'userMention') mentionAt = pos;
-  });
-  await selectNode(instance, mentionAt);
-  const before = instance.getJSON();
-  await userEvent.keyboard('{Enter}');
-  await expect.element(page.getByRole('combobox', { name: 'Search people' })).toHaveFocus();
-  expect(instance.getJSON()).toEqual(before);
-});
-
-test.each([
-  ['Shift+Tab', () => userEvent.keyboard('{Shift>}{Tab}{/Shift}')],
-  [
-    'a press on the page',
-    () => page.getByText('Ask', { exact: false }).click({ position: { x: 4, y: 4 } }),
-  ],
-])('the picker counts as an open overlay, and %s closes it', async (_how, leave) => {
-  offerPeople({ userId, displayName: 'Jane Doe' });
-  const instance = await mountInApp(neverSeen);
-  await page.getByText('Unknown user').click();
-  await expect.element(page.getByRole('combobox', { name: 'Search people' })).toHaveFocus();
-  expect(isOverlayLayerOpen()).toBe(true);
-  await leave();
-  await expect
-    .element(page.getByRole('combobox', { name: 'Search people' }))
-    .not.toBeInTheDocument();
-  await expect.poll(() => document.activeElement).toBe(instance.view.dom);
-  expect(isOverlayLayerOpen()).toBe(false);
-  expect(mentionedId(instance)).toBe(neverSeen);
-});
-
-test('the picker closes when the app switches to another brain', async () => {
-  offerPeople({ userId, displayName: 'Jane Doe' });
-  await mountInApp(neverSeen);
-  await page.getByText('Unknown user').click();
-  await expect.element(page.getByRole('option', { name: 'Jane Doe' })).toBeVisible();
-  switchBrainScope(getBrainScope());
-  await expect
-    .element(page.getByRole('combobox', { name: 'Search people' }))
-    .not.toBeInTheDocument();
 });

@@ -232,21 +232,6 @@ export class PendingDocumentSync {
     if (key === this.scopeKey) return;
     this.stopWatchingRecord?.();
     this.stopWatchingRecord = slot?.record.watch(() => this.schedule(0));
-    if (this.scopeKey !== null) {
-      for (const [documentPath, drain] of this.drains) this.finish(documentPath, drain);
-      this.pending.clear();
-      this.localRevisions.clear();
-      this.writtenRevisions.clear();
-      this.adoptedRevisions.clear();
-      this.lastEdits.clear();
-      this.openedEntries.clear();
-      this.retries.clear();
-      this.listed.clear();
-      this.savedMarkers.clear();
-      this.removalsUnreported = false;
-      this.reportedUnreadable = '';
-      this.unreadablePassMs = PASS_MS;
-    }
     this.cleanupDue = 0;
     this.cleanupDelay = PASS_MS;
     this.scopeKey = key;

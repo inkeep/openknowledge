@@ -19,7 +19,7 @@ import {
 import { isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
-import { installShiftTracker, pasteShiftHeld } from './shift-tracker.ts';
+import { installShiftTracker, isShiftHeld } from './shift-tracker.ts';
 
 export function createSourceClipboardExtension(): Extension {
   installShiftTracker();
@@ -31,7 +31,7 @@ export function createSourceClipboardExtension(): Extension {
   });
 }
 
-export function buildSourceModeHtml(markdown: string): string {
+function buildSourceModeHtml(markdown: string): string {
   const pre = document.createElement('pre');
   pre.className = 'mdx-component';
   const code = document.createElement('code');
@@ -40,11 +40,7 @@ export function buildSourceModeHtml(markdown: string): string {
   return pre.outerHTML;
 }
 
-export function handleCopyOrCut(
-  event: ClipboardEvent,
-  view: EditorView,
-  kind: 'copy' | 'cut',
-): boolean {
+function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' | 'cut'): boolean {
   const { from, to } = view.state.selection.main;
   if (from === to) {
     event.preventDefault();
@@ -83,7 +79,7 @@ export function handleCopyOrCut(
   }
 }
 
-export function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
+function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
   const dt = event.clipboardData;
   if (!dt || dt.types.length === 0) return false;
   if (refusedForLocalRenderUrl(event, dt)) return true;
@@ -94,7 +90,7 @@ export function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
   const html = htmlSayingMoreThanPlainText(dt);
   const vscodeData = dt.getData('vscode-editor-data');
 
-  if (pasteShiftHeld(event)) {
+  if (isShiftHeld()) {
     logSourceDetected({ view: 'source', branch: 'shift', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'shift', source });
     return false;
@@ -162,7 +158,7 @@ export function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
   return false;
 }
 
-export function handleDrop(event: DragEvent): boolean {
+function handleDrop(event: DragEvent): boolean {
   return event.dataTransfer !== null && refusedForLocalRenderUrl(event, event.dataTransfer);
 }
 

@@ -84,7 +84,7 @@ const ORIGIN_UNDO_CONTRACT: Record<string, UndoRow> = {
     clearsSourceUndoOnModeReturn: true,
     why: 'Recovery replay of buffered updates onto a recycled provider. The replayed bytes are durable but not Cmd+Z-undoable — post-recycle, the last pre-hiccup edits are recovery machinery, not a fresh user action. The replay reaches Y.Text(source), so one landing while source mode is inactive clears the source undo history on return.',
     contract:
-      'provider-pool-replay-diverged.test.ts, editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
+      'provider-pool-text-replay.test.ts, editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
   },
 };
 
@@ -124,10 +124,6 @@ const NON_CONTENT_ORIGINS: Record<string, string> = {
     'The bridge itself — Observer A/B cross-CRDT self-skip; routing it through a UndoManager or the content sweep would loop.',
   EFFECT_CAPTURE_ORIGIN:
     'agent-effects Y.Map ring-buffer side-channel; touches no Y.Text/XmlFragment content.',
-  ORIGIN_TREE_TO_TEXT:
-    'Client observer-direction baseline marker; the client cross-CRDT write path is deleted (precedent #single-writer-cross-crdt-sync), so it drives no content write.',
-  ORIGIN_TEXT_TO_TREE:
-    'Client observer-direction baseline marker; the client cross-CRDT write path is deleted (precedent #single-writer-cross-crdt-sync), so it drives no content write.',
   SELECTION_ORIGIN_META_KEY:
     'A ProseMirror selection transaction-meta key, not a Y.Doc transaction origin.',
   DEFAULT_INTAKE_ORIGIN:

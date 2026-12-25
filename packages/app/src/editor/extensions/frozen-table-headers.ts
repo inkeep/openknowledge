@@ -1,7 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import {
-  type FreezeRange,
   freezableTables,
   pinnedHeaderShiftPx,
   setChunkRenderingSkipped,
@@ -29,14 +28,20 @@ interface ScrollDrivenAnimationOptions extends KeyframeAnimationOptions {
   timeline?: AnimationTimeline | null;
 }
 
-export interface WrapperFreeze {
+interface FreezeRange {
+  startOffset: number;
+  endOffset: number;
+  maxShift: number;
+}
+
+interface WrapperFreeze {
   range: FreezeRange;
   timelineLength: number;
 }
 
 const toLayoutUnit = (px: number): number => Math.round(px * 64) / 64;
 
-export function computeWrapperFreeze(
+function computeWrapperFreeze(
   wrapperTop: number,
   wrapperHeight: number,
   tableTop: number,
@@ -78,7 +83,7 @@ function resetHeaderCells(firstRow: HTMLTableRowElement): void {
   }
 }
 
-export function buildShiftKeyframes(range: FreezeRange, timelineLength: number): Keyframe[] {
+function buildShiftKeyframes(range: FreezeRange, timelineLength: number): Keyframe[] {
   return buildFreezeKeyframes(range, timelineLength, (shift) => ({
     transform: `translateY(${shift}px)`,
   }));
@@ -155,7 +160,7 @@ function buildOccluderKeyframes(range: FreezeRange, timelineLength: number): Key
   return buildBoundaryFlipKeyframes(range, timelineLength, { opacity: '0' }, { opacity: '1' });
 }
 
-export function applyViewTimelineFreeze(
+function applyViewTimelineFreeze(
   cell: HTMLTableCellElement,
   timeline: AnimationTimeline,
   { range, timelineLength }: WrapperFreeze,
@@ -189,7 +194,7 @@ function anchoredAtTimelineStart(animation: Animation): boolean {
 
 let scrollDrivenStartTimeRejectionWarned = false;
 
-export function anchorScrollDrivenStartTime(animation: Animation): void {
+function anchorScrollDrivenStartTime(animation: Animation): void {
   try {
     animation.startTime = CSS.percent(0);
   } catch (error) {

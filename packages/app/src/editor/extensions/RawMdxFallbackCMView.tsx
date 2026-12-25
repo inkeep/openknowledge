@@ -41,7 +41,6 @@ import {
   serializesBackTo,
   sourceHash,
 } from '../mdx-fallback-diagnostics';
-import { markUserTyping } from '../observers';
 import { forgetRawMdxCaretArrival, rawMdxCaretArrivedAt } from '../raw-mdx-caret-arrival';
 import { failedToRender } from '../render-failed-sources';
 import { applySourceReadOnly, sourceReadOnly } from '../source-read-only';
@@ -449,22 +448,9 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
 
     cmViewRef.current = cmView;
 
-    const mark = () => markUserTyping();
-    const dom = cmView.contentDOM;
-    dom.addEventListener('keydown', mark);
-    dom.addEventListener('paste', mark);
-    dom.addEventListener('drop', mark);
-    dom.addEventListener('cut', mark);
-    const teardownTypingListeners = () => {
-      dom.removeEventListener('keydown', mark);
-      dom.removeEventListener('paste', mark);
-      dom.removeEventListener('drop', mark);
-      dom.removeEventListener('cut', mark);
-    };
-
     const { ownerDocument } = container;
     const keepSelectAllInBox = (event: Event) => {
-      if (ownerDocument.activeElement !== dom) return;
+      if (ownerDocument.activeElement !== cmView.contentDOM) return;
       if (event.target !== getEditorView(editor)?.dom) return;
       event.preventDefault();
       selectAll(cmView);
@@ -475,7 +461,6 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
     return () => {
       const { doc, selection } = cmView.state;
       focusedStateRef.current = cmView.hasFocus ? { doc, selection } : null;
-      teardownTypingListeners();
       ownerDocument.removeEventListener('selectstart', keepSelectAllInBox);
       cmView.destroy();
       cmViewRef.current = null;

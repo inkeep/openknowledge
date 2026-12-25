@@ -138,6 +138,7 @@ import {
   recordRecentlyClosedTab,
   type TabOpenDisposition,
   tabBucketIndexForVisibleInsertion,
+  tabToCloseNext,
   transitionEditorWorkspace,
   updateEditorPane,
 } from './editor-panes';
@@ -162,7 +163,6 @@ import {
   reconcileTabWithKnownTargets,
   reconcileVisibleTabOrder,
   remapOpenTabs,
-  remapVisibleTabsForRename,
   shouldPersistTabSession,
   skillFileTabId,
   skillPreviewTabId,
@@ -1426,18 +1426,11 @@ export function DocumentProvider({
   ) {
     markTabSessionClosedDuringRestore();
     const renameTabId = (tabId: string) =>
-      remapOpenTabs(
-        [tabId],
-        renamed,
-        Number.MAX_SAFE_INTEGER,
-        renamedFolders,
-        [],
-        renamedAssets,
-      )[0] ?? null;
+      remapOpenTabs([tabId], renamed, renamedFolders, renamedAssets)[0] ?? null;
     for (const [paneId, order] of visibleTabIdsByPaneRef.current) {
       visibleTabIdsByPaneRef.current.set(
         paneId,
-        remapVisibleTabsForRename(order, renamed, renamedFolders, renamedAssets),
+        remapOpenTabs(order, renamed, renamedFolders, renamedAssets),
       );
     }
     const focusedTabId = focusedPane(workspaceRef.current).activeTabId;
@@ -2294,49 +2287,10 @@ export function DocumentProvider({
 
   const closeActiveTabOrWindow = (): boolean => {
     if (showsOneDocument()) return false;
-    const pane = focusedPane(workspaceRef.current);
-    const activeNewTab = pane.activeNewTabId;
-    if (activeNewTab) {
-      closeNewTabInPaneById(pane.id, activeNewTab);
-      return true;
-    }
-
-    const pinnedTabSet = new Set(pane.pinnedTabIds);
-    const openTabSet = new Set(pane.openTabs.filter((id) => !pinnedTabSet.has(id)));
-    const activeOpenTab =
-      pane.activeTabId && openTabSet.has(pane.activeTabId) ? pane.activeTabId : null;
-    const visibleOrder = visibleTabIdsByPaneRef.current.get(pane.id) ?? [];
-    const targetTabId = activeOpenTab ?? visibleOrder.find((id) => openTabSet.has(id));
-    if (targetTabId) {
-      closeTabInPaneById(pane.id, targetTabId);
-      return true;
-    }
-
-    const newTabSet = new Set(pane.newTabIds);
-    const targetNewTabId = visibleOrder.find((id) => newTabSet.has(id));
-    if (targetNewTabId) {
-      closeNewTabInPaneById(pane.id, targetNewTabId);
-      return true;
-    }
-
-    const fallbackPane = workspaceRef.current.panes.find(
-      (candidate) =>
-        candidate.newTabIds.length > 0 ||
-        candidate.openTabs.some((tabId) => !candidate.pinnedTabIds.includes(tabId)),
-    );
-    if (!fallbackPane) return false;
-    const fallbackNewTab = fallbackPane.activeNewTabId ?? fallbackPane.newTabIds[0] ?? null;
-    if (fallbackNewTab) {
-      closeNewTabInPaneById(fallbackPane.id, fallbackNewTab);
-      return true;
-    }
-    const fallbackTab =
-      (fallbackPane.activeTabId && !fallbackPane.pinnedTabIds.includes(fallbackPane.activeTabId)
-        ? fallbackPane.activeTabId
-        : null) ??
-      fallbackPane.openTabs.find((tabId) => !fallbackPane.pinnedTabIds.includes(tabId));
-    if (!fallbackTab) return false;
-    closeTabInPaneById(fallbackPane.id, fallbackTab);
+    const next = tabToCloseNext(workspaceRef.current, visibleTabIdsByPaneRef.current);
+    if (next === null) return false;
+    const close = next.isNewTab ? closeNewTabInPaneById : closeTabInPaneById;
+    close(next.paneId, next.tabId);
     return true;
   };
 

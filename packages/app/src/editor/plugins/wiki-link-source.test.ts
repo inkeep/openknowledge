@@ -3,6 +3,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { PageItem } from '../extensions/wiki-link-suggestion';
 import {
   resetLinkValidationPolicyForTest,
   setLinkValidationVisible,
@@ -89,11 +90,14 @@ describe('wikiLinkSourceClass', () => {
       }
     }
 
-    const pages = Array.from({ length: 10_000 }, (_, index) => ({
-      kind: 'asset',
-      documentPath: `/images/image-${index}.png`,
-      title: '',
-    }));
+    const pages = Array.from(
+      { length: 10_000 },
+      (_, index): PageItem => ({
+        kind: 'asset',
+        documentPath: `/images/image-${index}.png`,
+        title: '',
+      }),
+    );
     const built = buildSourceWikiLinkLookup(pages);
     const assets = new CountedAssets(built.assetPaths);
     const lookup = { ...built, assetPaths: assets };
@@ -109,7 +113,7 @@ describe('wikiLinkSourceClass', () => {
 });
 
 describe('source decoration target extraction', () => {
-  const pages = [
+  const pages: PageItem[] = [
     { documentPath: 'SomePage', title: 'Some Page' },
     { documentPath: 'reports/index', title: 'Reports' },
     { documentPath: 'reports/q1/summary', title: 'Quarter One Summary' },

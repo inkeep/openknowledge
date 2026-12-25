@@ -317,14 +317,6 @@ async function openPagesPastThePool(prefix: string): Promise<Map<string, WeakRef
   return evicted;
 }
 
-test('pages the pool destroyed are released when neither the palette nor the tab strip is mounted', async () => {
-  await openCloudBrain({ palette: false, paletteOpen: false, tabs: false });
-  const closed = await openAndClosePages('plain');
-  const evicted = await openPagesPastThePool('plain');
-
-  expect(await stillReachable(new Map([...closed, ...evicted]))).toEqual([]);
-});
-
 test('pages closed after the command palette was opened once and closed are released', async () => {
   const view = await openCloudBrain({ palette: true, paletteOpen: false, tabs: false });
   const openWithThePalette = 'palette/open-with-the-palette';

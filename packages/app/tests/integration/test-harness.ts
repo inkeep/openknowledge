@@ -81,11 +81,6 @@ import {
   type SentFileAction,
 } from '../../../server/src/file-actions-by-path.test-helper.ts';
 import { SINGLE_FILE_PREVIEW_REFUSAL } from '../../../server/src/public-api/local-call-semantics';
-import {
-  ORIGIN_TEXT_TO_TREE,
-  ORIGIN_TREE_TO_TEXT,
-  setupObservers,
-} from '../../src/editor/observers';
 import { storedSkillsList } from '../../src/lib/brain-skill-answers';
 import { BrainListingError, readBrainListing } from '../brain-listing.test-helper.ts';
 import { readBrainServer } from '../brain-server.test-helper.ts';
@@ -744,14 +739,6 @@ export async function createTestClient(
     throw error;
   }
 
-  const observerCleanup = setupObservers({
-    doc,
-    xmlFragment: fragment,
-    ytext,
-    mdManager,
-    schema,
-  });
-
   const watcherDetach = options?.skipInvariantWatcher
     ? undefined
     : attachBridgeInvariantWatcher(doc);
@@ -776,7 +763,6 @@ export async function createTestClient(
     },
     cleanup: async () => {
       watcherDetach?.();
-      observerCleanup();
       if (options?.resetOnCleanup !== false) {
         try {
           await testReset(port, path);
@@ -2023,8 +2009,6 @@ export async function awaitConvergedServerText(
 }
 
 const BRIDGE_ENFORCING_NON_PAIRED_ORIGINS: Set<LocalTransactionOrigin> = new Set([
-  ORIGIN_TREE_TO_TEXT,
-  ORIGIN_TEXT_TO_TREE,
   OBSERVER_SYNC_ORIGIN,
 ]);
 
@@ -2100,7 +2084,7 @@ export interface ItemOriginProbe {
 
 /**
  * `trackedOrigins` must contain `LocalTransactionOrigin` OBJECT references per precedent #typed-transaction-origins
- * (AGENTS.md) — e.g., per-session `session.origin`, `ORIGIN_TREE_TO_TEXT`, `ORIGIN_TEXT_TO_TREE`,
+ * (AGENTS.md) — e.g., per-session `session.origin`,
  * `FILE_WATCHER_ORIGIN`, `ROLLBACK_ORIGIN`.
  */
 export function createItemOriginProbe(

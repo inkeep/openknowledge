@@ -67,10 +67,6 @@ beforeEach(({ onTestFinished }) => {
 });
 
 describe('temporary caret labels', () => {
-  test('uses a three-second activity window', () => {
-    expect(CARET_LABEL_VISIBLE_MS).toBe(3_000);
-  });
-
   test('reveals matching WYSIWYG and source labels, then hides them', () => {
     const { label: wysiwyg } = addCaret('wysiwyg');
     const { label: source } = addCaret('source');

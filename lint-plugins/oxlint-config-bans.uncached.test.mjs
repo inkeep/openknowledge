@@ -4,7 +4,6 @@ import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
-  BRIDGE_OBSERVER_FILES,
   COLLABORATION_CORE_MODULES,
   EDITOR_CACHE_IMPLEMENTATIONS,
   EDITOR_LIFECYCLE_FILES,
@@ -12,6 +11,7 @@ import {
   LOCAL_MENU_ACTION_BUS,
   PAGE_FUNCTION_MODULES,
   PLAYWRIGHT_SPECS,
+  SERVER_BRIDGE_OBSERVER,
   SOURCE_POLISH_DIR,
 } from '../oxlint.config.ts';
 import { gitCleanEnv } from '../scripts/git-clean-env.mjs';
@@ -118,13 +118,6 @@ describe('the bridge observers dispatch on settlement, never from a wall-clock t
       "doc.on('afterAllTransactions', drain);",
       '',
     ].join('\n'),
-    'packages/app/src/editor/observers.ts': [
-      'declare const flush: () => void;',
-      'declare const doc: { on(event: string, handler: () => void): void };',
-      'setTimeout(flush, 0);',
-      "doc.on('afterAllTransactions', flush);",
-      '',
-    ].join('\n'),
     'packages/server/src/idle-shutdown.ts': [
       'declare const scheduler: { setTimeout(cb: () => void, ms: number): number };',
       'export const timer = scheduler.setTimeout(() => {}, 5);',
@@ -132,10 +125,9 @@ describe('the bridge observers dispatch on settlement, never from a wall-clock t
     ].join('\n'),
   });
 
-  test('refuses timers, the sched clears and the Scheduler type in both observer files, and leaves settlement dispatch and other files alone', () => {
+  test('refuses timers, the sched clears and the Scheduler type in the observer file, and leaves settlement dispatch and other files alone', () => {
     expectLinted(run);
     expect(firesOf(run, [SYNTAX])).toEqual([
-      `packages/app/src/editor/observers.ts 3:1 ${SYNTAX}`,
       `packages/server/src/server-observers.ts 3:28 ${SYNTAX}`,
       `packages/server/src/server-observers.ts 7:1 ${SYNTAX}`,
       `packages/server/src/server-observers.ts 8:12 ${SYNTAX}`,
@@ -150,9 +142,8 @@ describe('the bridge observers dispatch on settlement, never from a wall-clock t
     }
   });
 
-  test('both observer files the ban names exist in the tree', () => {
-    expect(BRIDGE_OBSERVER_FILES).toHaveLength(2);
-    expect(scopedFilesMissing(BRIDGE_OBSERVER_FILES)).toEqual([]);
+  test('the observer file the ban names exists in the tree', () => {
+    expect(scopedFilesMissing([SERVER_BRIDGE_OBSERVER])).toEqual([]);
   });
 });
 
@@ -483,7 +474,6 @@ describe('the editor cache surfaces never reach editor.mount() or editor.unmount
 
 describe('app source listens for native menu actions only through the local bus', () => {
   const SYNTAX = 'eslint-js(no-restricted-syntax)';
-  const [APP_BRIDGE_OBSERVER, SERVER_BRIDGE_OBSERVER] = BRIDGE_OBSERVER_FILES;
   const [EDITOR_CACHE, TIPTAP_EDITOR] = EDITOR_LIFECYCLE_FILES;
   const listener = 'export const off = bridge.onMenuAction(handler);\n';
   const run = lintAtProductionPaths({
@@ -510,7 +500,6 @@ describe('app source listens for native menu actions only through the local bus'
     ].join('\n'),
     'packages/app/src/components/FileSidebar.menu-action.browser.test.tsx': listener,
     'packages/app/src/components/NavigatorApp.settings.test-helper.tsx': listener,
-    [APP_BRIDGE_OBSERVER]: listener,
     [EDITOR_CACHE]: `${EDITOR_CACHE_IMPLEMENTATIONS.map((name) => `export function ${name}() {}`).join('\n')}\n${listener}`,
     [TIPTAP_EDITOR]: listener,
     [`${SOURCE_POLISH_DIR}/view-plugin.ts`]: listener,
@@ -528,7 +517,6 @@ describe('app source listens for native menu actions only through the local bus'
       `packages/app/src/components/FileSidebar.tsx 4:25`,
       `packages/app/src/components/FileSidebar.tsx 5:21`,
       `${EDITOR_CACHE} 8:20`,
-      `${APP_BRIDGE_OBSERVER} 1:20`,
       `${SOURCE_POLISH_DIR}/view-plugin.ts 1:20`,
       `${TIPTAP_EDITOR} 1:20`,
     ]);

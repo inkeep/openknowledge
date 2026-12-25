@@ -4,7 +4,6 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import { markUserTyping } from '../../src/editor/observers';
 import { HARNESS_BOOT_TIMEOUT_MS } from './harness-boot-timeout';
 import {
   agentPatch,
@@ -598,9 +597,6 @@ describe('multi-client sync on an isolated document', () => {
     await pollUntil(() => clientA.ytext.toString().includes('Seed content.'), 5000);
     await pollUntil(() => clientB.ytext.toString().includes('Seed content.'), 5000);
 
-    const typingInterval = setInterval(() => markUserTyping(), 50);
-    markUserTyping();
-
     appendParagraphToFragment(clientA, 'CLIENT-A-LOCAL-TYPING');
 
     clientB.doc.transact(() => {
@@ -608,7 +604,6 @@ describe('multi-client sync on an isolated document', () => {
     }, 'user-edit');
 
     await wait(800);
-    clearInterval(typingInterval);
     await pollUntil(() => clientA.ytext.toString().includes('CLIENT-B-REMOTE-SOURCE'), 5000);
 
     expect(clientA.ytext.toString()).toContain('CLIENT-A-LOCAL-TYPING');
@@ -660,13 +655,9 @@ describe('multi-client FR-4: agent-origin Items preserved through Observer A', (
       await pollUntil(() => client.ytext.toString().includes('Agent paragraph'), 5000);
       await awaitConvergedServerText(server, client);
 
-      markUserTyping();
-      const typingInterval = setInterval(() => markUserTyping(), 30);
-
       appendParagraphToFragment(client, 'User added this.');
 
       await wait(200);
-      clearInterval(typingInterval);
 
       await vi.waitFor(
         () => {

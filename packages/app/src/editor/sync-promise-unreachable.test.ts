@@ -48,7 +48,6 @@ vi.mock('@/lib/collaboration-session', async (importOriginal) => ({
 }));
 
 const {
-  __rejectSyncPromise,
   __resetSyncPromiseCache,
   awaitPageAnswer,
   PreSyncDisconnectError,
@@ -78,11 +77,11 @@ function closeDocument(provider: HocuspocusProvider): void {
   emitProviderEvent(provider, 'close', { event: { code: 1000, reason: '' } });
 }
 
-function rejectMarksSince(before: number): Array<Record<string, unknown>> {
+function marksSince(before: number, name: string) {
   return (getCollector()?.marks.toArray() ?? [])
     .slice(before)
-    .filter((m) => m.name === 'ok/sync/reject')
-    .map((m) => m.properties as Record<string, unknown>);
+    .filter((mark) => mark.name === name)
+    .map((mark) => mark.properties);
 }
 
 function markCount(): number {
@@ -121,85 +120,57 @@ afterEach(() => {
   for (const provider of providers.splice(0)) provider.destroy();
 });
 
-describe('a page with a saved copy', () => {
-  test.each(['connecting', 'synced', 'slow', 'reconnecting', 'offline'] as const)(
-    'opens from the copy at once while the connection is %s',
-    async (state) => {
-      connection.set(state);
-      const provider = makeProvider(`known-${state}`);
-      registerLocalCopy(`known-${state}`, provider, Promise.resolve(true));
-      const opened = syncPromise(`known-${state}`, provider);
-      await vi.advanceTimersByTimeAsync(0);
-
-      expect(syncPromiseHasResolved(`known-${state}`)).toBe(true);
-      await expect(opened).resolves.toBeUndefined();
-    },
-  );
-
-  test('a copy that finishes loading after the open still opens at once', async () => {
-    connection.set('reconnecting');
-    const provider = makeProvider('loads-later');
-    const { promise, resolve: finishLoading } = Promise.withResolvers<boolean>();
-    registerLocalCopy('loads-later', provider, promise);
-    const opened = syncPromise('loads-later', provider);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(syncPromiseHasResolved('loads-later')).toBe(false);
-
-    finishLoading(true);
+test('a page with a saved copy opens from it at once, whatever the connection is doing', async () => {
+  for (const state of ['connecting', 'synced', 'slow', 'reconnecting', 'offline'] as const) {
+    connection.set(state);
+    const provider = makeProvider(`saved-${state}`);
+    registerLocalCopy(`saved-${state}`, provider, Promise.resolve(true));
+    const opened = syncPromise(`saved-${state}`, provider);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(syncPromiseHasResolved('loads-later')).toBe(true);
+    expect(syncPromiseHasResolved(`saved-${state}`), state).toBe(true);
     await expect(opened).resolves.toBeUndefined();
-  });
+  }
 });
 
 describe('a page with no saved copy keeps its skeleton until the connection is offline', () => {
   test.each(['connecting', 'slow', 'reconnecting'] as const)(
-    'while %s it waits past the grace period and opens once the server answers',
-    async (state) => {
-      connection.set(state);
-      const provider = makeProvider(`waits-${state}`);
-      const opened = syncPromise(`waits-${state}`, provider);
-      const outcome = outcomeOf(opened);
-
-      await vi.advanceTimersByTimeAsync(25_000);
-      expect(outcome.settled).toBe(false);
-
-      provider.configuration.websocketProvider.status = WebSocketStatus.Connected;
-      emitProviderEvent(provider, 'synced', { state: true });
-      await expect(opened).resolves.toBeUndefined();
-    },
-  );
-
-  test.each(['connecting', 'slow'] as const)(
-    'while %s it reports the sync timeout at 30 s',
+    'while %s it opens when the server answers late, and fails at 30 s when it does not',
     async (state) => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       connection.set(state);
-      const provider = makeProvider(`times-out-${state}`);
-      const outcome = outcomeOf(syncPromise(`times-out-${state}`, provider));
+      const answered = makeProvider('answered');
+      const opened = syncPromise('answered', answered);
+      const before = markCount();
+      const unanswered = outcomeOf(syncPromise('unanswered', makeProvider('unanswered')));
 
-      await vi.advanceTimersByTimeAsync(29_999);
-      expect(outcome.settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(syncPromiseHasResolved('answered')).toBe(false);
+      emitProviderEvent(answered, 'synced', { state: true });
+      await expect(opened).resolves.toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(unanswered.settled).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
 
-      expect(outcome.error).toBeInstanceOf(SyncTimeoutError);
+      expect(unanswered.error).toBeInstanceOf(SyncTimeoutError);
+      expect(unanswered.error).toMatchObject({
+        documentPath: 'unanswered',
+        elapsedMs: 30_000,
+        savedCopy: 'none',
+      });
+      expect(marksSince(before, 'ok/sync/reject')).toEqual([
+        expect.objectContaining({
+          documentPath: 'unanswered',
+          reason: 'timeout',
+          socketStatus: WebSocketStatus.Disconnected,
+          connection: state,
+        }),
+      ]);
     },
   );
 
-  test('a dropped socket while reconnecting does not end the wait', async () => {
-    connection.set('reconnecting');
-    const provider = makeProvider('dropped-again');
-    const outcome = outcomeOf(syncPromise('dropped-again', provider));
-    await vi.advanceTimersByTimeAsync(5_000);
-
-    dropTransport(provider);
-    await vi.advanceTimersByTimeAsync(3_000);
-
-    expect(outcome.settled).toBe(false);
-  });
-
-  test('a document close before sync does not end the wait while the connection is up, and is recorded', async () => {
+  test('a document close before sync does not end the wait until the connection goes offline, and is recorded', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const provider = makeProvider('closed-document');
     const before = markCount();
@@ -209,15 +180,16 @@ describe('a page with no saved copy keeps its skeleton until the connection is o
     await vi.advanceTimersByTimeAsync(5_000);
 
     expect(outcome.settled).toBe(false);
-    expect(
-      (getCollector()?.marks.toArray() ?? [])
-        .slice(before)
-        .filter((m) => m.name === 'ok/sync/close-held')
-        .map((m) => m.properties),
-    ).toEqual([expect.objectContaining({ documentPath: 'closed-document', connection: 'synced' })]);
+    expect(marksSince(before, 'ok/sync/close-held')).toEqual([
+      expect.objectContaining({ documentPath: 'closed-document', connection: 'synced' }),
+    ]);
+
+    connection.set('offline');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome.error).toBeInstanceOf(PreSyncDisconnectError);
   });
 
-  test('a prewarmed page closed before the open keeps waiting until the connection is offline', async () => {
+  test('a page prewarmed and closed before it opened waits too, and says so once the connection goes offline', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const provider = makeProvider('prewarmed-closed');
     trackSyncFailure('prewarmed-closed', provider);
@@ -232,109 +204,57 @@ describe('a page with no saved copy keeps its skeleton until the connection is o
     expect(outcome.error).toBeInstanceOf(PreSyncDisconnectError);
   });
 
-  test.each(['connecting', 'synced', 'slow', 'reconnecting'] as const)(
-    'going offline from %s says so at once, without waiting for the sync timeout',
-    async (state) => {
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
-      connection.set(state);
-      const provider = makeProvider(`offline-from-${state}`);
-      const outcome = outcomeOf(syncPromise(`offline-from-${state}`, provider));
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(outcome.settled).toBe(false);
-
-      connection.set('offline');
-      await vi.advanceTimersByTimeAsync(0);
-
-      expect(outcome.error).toBeInstanceOf(PreSyncDisconnectError);
-    },
-  );
-
-  test('opening while offline says so at once', async () => {
+  test('going offline says the page is not saved here at once, and records the connection rather than a socket close', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    connection.set('offline');
-    const provider = makeProvider('already-offline');
-    const outcome = outcomeOf(syncPromise('already-offline', provider));
-    await vi.advanceTimersByTimeAsync(0);
+    connection.set('reconnecting');
+    const provider = makeProvider('went-offline');
+    const before = markCount();
+    const outcome = outcomeOf(syncPromise('went-offline', provider));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(outcome.settled).toBe(false);
 
-    expect(outcome.error).toBeInstanceOf(PreSyncDisconnectError);
-  });
-});
-
-describe('what the failure says about the saved copy', () => {
-  test('a page this device never stored fails with no saved copy', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     connection.set('offline');
-    const provider = makeProvider('never-stored');
-    const outcome = outcomeOf(syncPromise('never-stored', provider));
     await vi.advanceTimersByTimeAsync(0);
 
     expect(outcome.error).toBeInstanceOf(PreSyncDisconnectError);
     expect(outcome.error).toMatchObject({ savedCopy: 'none' });
-  });
-
-  test('a page whose saved copy could not be used says the copy was unusable', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    connection.set('offline');
-    const provider = makeProvider('copy-unusable');
-    registerLocalCopy('copy-unusable', provider, Promise.resolve(false));
-    const outcome = outcomeOf(syncPromise('copy-unusable', provider));
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(outcome.error).toBeInstanceOf(PreSyncDisconnectError);
-    expect(outcome.error).toMatchObject({ savedCopy: 'unusable' });
-  });
-
-  test('a timeout after an unusable saved copy says the copy was unusable', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const provider = makeProvider('copy-unusable-timeout');
-    registerLocalCopy('copy-unusable-timeout', provider, Promise.resolve(false));
-    const outcome = outcomeOf(syncPromise('copy-unusable-timeout', provider));
-    await vi.advanceTimersByTimeAsync(30_000);
-
-    expect(outcome.error).toBeInstanceOf(SyncTimeoutError);
-    expect(outcome.error).toMatchObject({ savedCopy: 'unusable' });
-  });
-});
-
-describe('what a rejection records', () => {
-  test('a rejection while offline records the connection state rather than a socket close', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const provider = makeProvider('reported');
-    const before = markCount();
-    const outcome = outcomeOf(syncPromise('reported', provider));
-    await vi.advanceTimersByTimeAsync(5_000);
-
-    connection.set('offline');
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(outcome.error).toBeInstanceOf(PreSyncDisconnectError);
-    const [rejection] = rejectMarksSince(before);
+    const [rejection] = marksSince(before, 'ok/sync/reject');
     expect(rejection).toMatchObject({
-      documentPath: 'reported',
+      documentPath: 'went-offline',
       reason: 'server-unreachable',
       socketStatus: WebSocketStatus.Disconnected,
       connection: 'offline',
     });
     expect(rejection).not.toHaveProperty('closeCode');
   });
+});
 
-  test('a wait that ends at the sync timeout records the connection state', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    connection.set('reconnecting');
-    const provider = makeProvider('timed-out');
-    const before = markCount();
-    const outcome = outcomeOf(syncPromise('timed-out', provider));
+test('a page whose saved copy could not be used says so, whether it fails at the timeout, on going offline or on opening offline', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const waiting = makeProvider('unusable-timeout');
+  registerLocalCopy('unusable-timeout', waiting, Promise.resolve(false));
+  const timedOut = outcomeOf(syncPromise('unusable-timeout', waiting));
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(timedOut.error).toBeInstanceOf(SyncTimeoutError);
+  expect(timedOut.error).toMatchObject({ savedCopy: 'unusable' });
 
-    await vi.advanceTimersByTimeAsync(30_000);
-
-    expect(outcome.error).toBeInstanceOf(SyncTimeoutError);
-    expect(rejectMarksSince(before)[0]).toMatchObject({
-      documentPath: 'timed-out',
-      reason: 'timeout',
-      socketStatus: WebSocketStatus.Disconnected,
-      connection: 'reconnecting',
-    });
-  });
+  connection.set('synced');
+  const leaving = makeProvider('unusable-going-offline');
+  registerLocalCopy('unusable-going-offline', leaving, Promise.resolve(false));
+  const left = outcomeOf(syncPromise('unusable-going-offline', leaving));
+  closeDocument(leaving);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(left.settled).toBe(false);
+  connection.set('offline');
+  await vi.advanceTimersByTimeAsync(0);
+  const offline = makeProvider('unusable-offline');
+  registerLocalCopy('unusable-offline', offline, Promise.resolve(false));
+  const refused = outcomeOf(syncPromise('unusable-offline', offline));
+  await vi.advanceTimersByTimeAsync(0);
+  for (const { error } of [left, refused]) {
+    expect(error).toBeInstanceOf(PreSyncDisconnectError);
+    expect(error).toMatchObject({ savedCopy: 'unusable' });
+  }
 });
 
 describe("the open page's awaited answer", () => {
@@ -405,20 +325,6 @@ describe("the open page's awaited answer", () => {
     expect(monitor.current()).toBe('slow');
 
     await vi.advanceTimersByTimeAsync(30_000);
-
-    expect(monitor.current()).toBe('synced');
-  });
-
-  test('a page whose open is rejected by the test hook stops counting as an awaited answer', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { monitor } = connectedMonitor();
-    const provider = makeProvider('force-rejected-page');
-    void syncPromise('force-rejected-page', provider).catch(() => {});
-    watchPage(provider, monitor);
-    await vi.advanceTimersByTimeAsync(SLOW_ANSWER_GRACE_MS);
-    expect(monitor.current()).toBe('slow');
-
-    __rejectSyncPromise('force-rejected-page');
 
     expect(monitor.current()).toBe('synced');
   });

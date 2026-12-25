@@ -1,0 +1,425 @@
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { cleanup } from '@testing-library/react';
+import { Editor, isMacOS } from '@tiptap/core';
+import { EditorContent, useEditor } from '@tiptap/react';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { FileAccessContext } from '@/cloud-web/file-access';
+import { PageListProvider } from '@/components/PageListContext';
+import { registerEditor, unregisterEditor } from '@/editor/active-editor';
+import { BubbleMenuBar } from '@/editor/bubble-menu/BubbleMenuBar';
+import { shouldShowBubbleMenu } from '@/editor/bubble-menu/bubble-menu-state';
+import { scopeExtensionsToDocument, sharedExtensions } from '@/editor/extensions/shared';
+import { InteractionLayerView } from '@/editor/interaction-layer';
+import { getInteractionLayer } from '@/editor/interaction-layer-host';
+import {
+  applyRemoteChange,
+  buildSeededPatternDProvider,
+  fakeClipboard,
+} from '@/editor/pattern-d-provider.test-helper';
+import { buildPatternDConstructorOptions } from '@/editor/TiptapEditor';
+import { TableCellHandles } from '@/editor/table-controls/TableCellHandles';
+import { SingleFileModeProvider } from '@/lib/single-file-mode';
+import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
+import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { FindReplaceController } from './FindReplaceController';
+
+const DOC_NAME = 'notes/find-on-page';
+const FIND = '{ControlOrMeta>}f{/ControlOrMeta}';
+const REPLACE = isMacOS() ? '{Meta>}{Alt>}f{/Alt}{/Meta}' : '{Control>}h{/Control}';
+const NEXT_MATCH = '{ControlOrMeta>}g{/ControlOrMeta}';
+
+vi.mock(import('../mentions/mention-discovery'), async (load) => ({
+  ...(await load()),
+  getCachedMentionPerson: (userId) => ({ userId, displayName: 'Needle Smith', removed: false }),
+}));
+
+beforeEach(() => serveLocalBrainBootstrap());
+
+const extensions = scopeExtensionsToDocument(sharedExtensions, DOC_NAME);
+const markdownManager = new MarkdownManager({ extensions });
+
+function Page({ markdown, onEditor }: { markdown: string; onEditor: (editor: Editor) => void }) {
+  const editor = useEditor({
+    extensions,
+    content: markdownManager.parse(markdown, { sourcePath: DOC_NAME }) as object,
+    immediatelyRender: true,
+    onCreate: ({ editor }) => onEditor(editor),
+  });
+  return (
+    <FileAccessContext value={null}>
+      <SingleFileModeProvider>
+        <PageListProvider enabled={false}>
+          <FindReplaceController activePath={DOC_NAME} isSourceMode={false} />
+          <div
+            data-testid="editor-scroll-container"
+            className="tiptap-editor"
+            style={{ position: 'relative', height: 400, overflow: 'auto', padding: 48 }}
+          >
+            <EditorContent editor={editor} />
+            <TableCellHandles editor={editor} />
+          </div>
+          <BubbleMenuBar editor={editor} />
+          <InteractionLayerView store={getInteractionLayer(editor).store} />
+        </PageListProvider>
+      </SingleFileModeProvider>
+    </FileAccessContext>
+  );
+}
+
+async function openPage(markdown: string) {
+  await page.viewport(1000, 700);
+  const ready = Promise.withResolvers<Editor>();
+  renderWithI18n(<Page markdown={markdown} onEditor={ready.resolve} />);
+  const editor = await ready.promise;
+  registerEditor(DOC_NAME, editor);
+  onTestFinished(() => {
+    cleanup();
+    unregisterEditor(DOC_NAME, editor);
+  });
+  const bar = page.getByTestId('find-replace-bar');
+  return {
+    editor,
+    bar,
+    query: bar.getByRole('textbox', { name: 'Find', exact: true }),
+    replacement: bar.getByRole('textbox', { name: 'Replace', exact: true }),
+    paragraph: (text: string) => page.getByRole('paragraph').filter({ hasText: text }),
+    scroller: page.getByTestId('editor-scroll-container'),
+    markdown: () => markdownManager.serialize(editor.getJSON()),
+  };
+}
+
+function isShown(element: Element | null): boolean {
+  return element?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) === true;
+}
+
+test('the Find and Replace shortcuts bring typing back to an open Find, from the page and from its own fields', async () => {
+  const { editor, bar, query, replacement, paragraph, markdown } = await openPage(
+    'needle one needle two.\n\nKeep this.',
+  );
+  const before = markdown();
+  await userEvent.click(paragraph('Keep this.'));
+  await userEvent.keyboard(FIND);
+  await expect.element(query).toHaveFocus();
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+
+  for (const [from, shortcut, typed] of [
+    [query, FIND, 'a'],
+    [paragraph('Keep this.'), FIND, 'b'],
+    [paragraph('Keep this.'), REPLACE, 'c'],
+    [replacement, FIND, 'd'],
+  ] as const) {
+    await userEvent.click(from);
+    await userEvent.keyboard(shortcut);
+    await userEvent.keyboard(typed);
+    await expect.element(query).toHaveValue(typed);
+  }
+  await expect.element(replacement).toHaveValue('');
+  await userEvent.tripleClick(paragraph('Keep this.'));
+  await userEvent.keyboard(REPLACE);
+  await userEvent.keyboard('e');
+  await expect.element(query).toHaveValue('e');
+  expect(markdown()).toBe(before);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+});
+
+test('Match case and Whole word narrow what Find counts', async () => {
+  const { bar, query } = await openPage('Needle, needle, needles.');
+  await userEvent.click(page.getByText('Needle, needle, needles.'));
+  await userEvent.keyboard(FIND);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+
+  await bar.getByRole('button', { name: 'Match case' }).click();
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await bar.getByRole('button', { name: 'Whole word' }).click();
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+});
+
+test('stepping through matches keeps the selection toolbar away, and selecting the same words by hand brings it', async () => {
+  const { bar, query, paragraph } = await openPage('needle one.\n\nneedle two.\n\nKeep this.');
+  const toolbar = () => document.querySelector('[data-testid="bubble-menu-bar"]');
+  await userEvent.click(paragraph('Keep this.'));
+  await userEvent.keyboard(FIND);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+
+  await userEvent.tripleClick(paragraph('Keep this.'));
+  await expect.poll(() => isShown(toolbar())).toBe(true);
+  await expect.element(query).toHaveValue('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  await expect.poll(() => window.getSelection()?.toString()).toBe('needle');
+  await expect.poll(() => isShown(toolbar())).toBe(false);
+
+  await userEvent.dblClick(page.getByText('needle').nth(0));
+  await expect.poll(() => window.getSelection()?.toString()).toBe('needle');
+  await expect.poll(() => isShown(toolbar())).toBe(true);
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await expect.poll(() => isShown(toolbar())).toBe(false);
+});
+
+test('the arrow of a web link comes once, at its end, although a match splits the link', async () => {
+  const { bar, query } = await openPage('[https://nextra.site](https://nextra.site)');
+  await userEvent.keyboard(FIND);
+  await query.fill('nextra');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+
+  const pieces = [...document.querySelectorAll('[data-link] [data-resolution-state="external"]')];
+  expect(pieces.map(({ textContent }) => textContent)).toEqual(['https://', 'nextra', '.site']);
+  expect(pieces.map((piece) => getComputedStyle(piece, '::after').content.includes('↗'))).toEqual([
+    false,
+    false,
+    true,
+  ]);
+});
+
+test('the row and column options of a table stay away while Find steps through its cells', async () => {
+  const { bar, query } = await openPage('| Project |\n| --- |\n| clean |\n| clean up |\n');
+  const options = () =>
+    [...document.querySelectorAll('[data-testid="table-cell-handle"]')].filter(isShown).length;
+  await userEvent.click(page.getByText('clean up'));
+  await expect.poll(options).toBe(2);
+
+  await userEvent.keyboard(FIND);
+  await query.fill('clean');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await userEvent.click(page.getByText('up', { exact: false }));
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+
+  expect(options()).toBe(0);
+});
+
+test('Find lights up the name of a person and the title and description a component shows, also after the component draws them anew, offers no replace there, and leaves nothing lit', async () => {
+  const { bar, query } = await openPage(
+    'Before\n\nAsk <@usr_7km2xp9qa4ls>.\n\n<Accordion title="Needle setup" description="Where each needle goes">\n\nBody.\n\n</Accordion>\n',
+  );
+  const ranges = (name: string) => [...(CSS.highlights.get(name) ?? [])];
+  const lit = (name: string) =>
+    ranges(name).map(({ startContainer, startOffset, endOffset }) => ({
+      prop: startContainer.parentElement?.dataset.findProp,
+      text: startContainer.textContent?.slice(startOffset, endOffset),
+    }));
+  const title = document.querySelector<HTMLElement>('[data-find-prop="title"]');
+  if (title === null) throw new Error('The component shows no title');
+  const restingBackground = getComputedStyle(title).backgroundColor;
+  await userEvent.click(page.getByText('Before'));
+  await userEvent.keyboard(REPLACE);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+  await expect
+    .poll(() => lit('ok-find-node-match-active'))
+    .toEqual([{ prop: undefined, text: 'Needle' }]);
+  expect(lit('ok-find-node-match')).toEqual([
+    { prop: 'title', text: 'Needle' },
+    { prop: 'description', text: 'needle' },
+  ]);
+
+  await bar.getByRole('button', { name: 'Next match' }).click();
+  await expect
+    .poll(() => lit('ok-find-node-match-active'))
+    .toEqual([{ prop: 'title', text: 'Needle' }]);
+  expect(lit('ok-find-node-match')).toEqual([
+    { prop: undefined, text: 'Needle' },
+    { prop: 'description', text: 'needle' },
+  ]);
+  expect(getComputedStyle(title).backgroundColor).toBe(restingBackground);
+  await expect.element(bar.getByRole('button', { name: 'Replace current match' })).toBeDisabled();
+  await expect.element(bar.getByRole('button', { name: 'Replace all matches' })).toBeDisabled();
+
+  title.replaceChildren(document.createTextNode(title.textContent));
+  await expect
+    .poll(() => lit('ok-find-node-match-active'))
+    .toEqual([{ prop: 'title', text: 'Needle' }]);
+  const painted = [...ranges('ok-find-node-match'), ...ranges('ok-find-node-match-active')];
+  expect(painted.every((range) => range instanceof StaticRange)).toBe(true);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  expect(CSS.highlights.has('ok-find-node-match')).toBe(false);
+  expect(CSS.highlights.has('ok-find-node-match-active')).toBe(false);
+});
+
+const WAYS_TO_LEAVE_A_LINK = [
+  {
+    way: 'opening and closing Find',
+    leave: async (opened: Awaited<ReturnType<typeof openPage>>) => {
+      await userEvent.keyboard(FIND);
+      await opened.query.fill('Meeting');
+      await expect.element(opened.bar).toMatchTextContent(/1 \/ 1/);
+      await opened.bar.getByRole('button', { name: 'Close find' }).click();
+      await expect.element(opened.bar).not.toBeInTheDocument();
+      await expect.poll(() => opened.editor.view.hasFocus()).toBe(true);
+    },
+  },
+  {
+    way: 'Escape',
+    leave: async () => {
+      await userEvent.keyboard('{Escape}');
+    },
+  },
+  {
+    way: 'a look at another link and Escape',
+    leave: async () => {
+      await userEvent.hover(page.getByRole('button', { name: 'Wiki link: Project Alpha' }));
+      await expect
+        .element(page.getByRole('dialog', { name: /Project Alpha$/ }))
+        .toBeInTheDocument();
+      await userEvent.keyboard('{Escape}');
+    },
+  },
+];
+
+test.each(WAYS_TO_LEAVE_A_LINK)(
+  'after a click on a wiki link and $way, typing goes on after the link and then wherever the person clicks',
+  async ({ leave }) => {
+    const opened = await openPage(
+      'Another: [[Project Alpha]]\n\nMeeting notes.\n\nOld link: [[Roadmap 2024]]\n',
+    );
+    const toolbar = () => document.querySelector('[data-ok-prop-panel]');
+    await userEvent.click(page.getByRole('button', { name: 'Wiki link: Roadmap 2024' }));
+    await expect.poll(toolbar).not.toBeNull();
+
+    await leave(opened);
+    await expect.poll(toolbar).toBeNull();
+    await userEvent.keyboard('Z');
+    expect(opened.markdown()).toBe(
+      'Another: [[Project Alpha]]\n\nMeeting notes.\n\nOld link: [[Roadmap 2024]]Z\n',
+    );
+
+    await userEvent.click(opened.paragraph('Meeting notes.'));
+    await userEvent.keyboard('Y');
+    expect(opened.markdown()).toBe(
+      'Another: [[Project Alpha]]\n\nMeeting notes.Y\n\nOld link: [[Roadmap 2024]]Z\n',
+    );
+  },
+);
+
+test('Find steps back up to the title of a component and shows it, and once closed typing goes into its body and the component stays', async () => {
+  const filler = Array.from({ length: 40 }, (_, index) => `Filler ${index}`).join('\n\n');
+  const { editor, bar, query, paragraph, scroller, markdown } = await openPage(
+    `Before.\n\n<Callout type="note" title="Release notes">\n\nBody text.\n\n</Callout>\n\n${filler}\n\nAfter.\n`,
+  );
+  await userEvent.click(paragraph('After.'));
+  await userEvent.keyboard(FIND);
+  await query.fill('Release');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await userEvent.keyboard('{Enter}');
+  const top = (element: Element | null) => element?.getBoundingClientRect().top;
+  await expect
+    .poll(() => top(document.querySelector('[data-find-prop="title"]')))
+    .toBeGreaterThanOrEqual(top(scroller.element()) ?? 0);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+
+  await userEvent.keyboard('x');
+
+  expect(markdown()).toContain('<Callout type="note" title="Release notes">');
+  expect(markdown()).toContain('xBody text.');
+});
+
+test('closing Find leaves the match it stepped to selected, so typing replaces it', async () => {
+  const { bar, query, paragraph, markdown } = await openPage('Meeting notes live here.\n\nLast.');
+  await userEvent.click(paragraph('Last.'));
+  await userEvent.keyboard(FIND);
+  await query.fill('Meeting notes');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await userEvent.keyboard('{Enter}');
+  await bar.getByRole('button', { name: 'Close find' }).click();
+  await expect.poll(() => window.getSelection()?.toString()).toBe('Meeting notes');
+
+  await userEvent.keyboard('Z');
+
+  expect(markdown()).toBe('Z live here.\n\nLast.\n');
+});
+
+test('Escape closes Find and leaves the page where the person was reading, although the caret is elsewhere', async () => {
+  const lines = Array.from({ length: 80 }, (_, index) => `Paragraph ${index} needle`);
+  const { editor, bar, query, paragraph, scroller } = await openPage(lines.join('\n\n'));
+  await userEvent.click(paragraph('Paragraph 0 needle'));
+  const port = scroller.element();
+  port.scrollTop = port.scrollHeight / 2;
+  await userEvent.keyboard(FIND);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 80/);
+  const reading = port.scrollTop;
+  expect(reading).toBeGreaterThan(400);
+
+  await userEvent.keyboard('{Escape}');
+
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  expect(port.scrollTop).toBe(reading);
+});
+
+test('Escape closes Find while the tooltip of the button just pressed is still leaving', async () => {
+  const slowExit = document.head.appendChild(document.createElement('style'));
+  slowExit.textContent =
+    '[data-slot="tooltip-content"][data-closed]{animation-duration:60s!important}';
+  onTestFinished(() => slowExit.remove());
+  const { editor, bar, query, replacement, markdown } = await openPage('needle one needle two.');
+  await userEvent.click(page.getByText('needle one', { exact: false }));
+  await userEvent.keyboard(REPLACE);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await replacement.fill('marker');
+  const replaceAll = bar.getByRole('button', { name: 'Replace all matches' });
+  await userEvent.hover(replaceAll);
+  await expect.element(page.getByRole('tooltip')).toBeVisible();
+
+  await replaceAll.click();
+  await expect.element(replaceAll).toBeDisabled();
+  await expect
+    .poll(() => document.querySelector('[data-slot="tooltip-content"][data-closed]'))
+    .not.toBeNull();
+  await userEvent.keyboard('{Escape}');
+
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  expect(markdown()).toBe('marker one marker two.\n');
+});
+
+test("someone else's edit leaves the match selected and owned by Find, so no toolbar opens over it", async () => {
+  const shared = buildSeededPatternDProvider('find', (doc) =>
+    replaceRawBody(doc, 'Owner: Alex.\n\nThe launch date.\n'),
+  );
+  onTestFinished(shared.cleanup);
+  const editor = new Editor(
+    buildPatternDConstructorOptions({
+      provider: shared.provider,
+      clipboard: fakeClipboard,
+      ctorStart: 0,
+    }),
+  );
+  const host = document.body.appendChild(document.createElement('div'));
+  editor.mount(host);
+  onTestFinished(() => {
+    editor.destroy();
+    host.remove();
+  });
+  editor.view.focus();
+  editor.commands.setFindQuery('launch');
+  editor.commands.selectNextFindMatch();
+  expect(window.getSelection()?.toString()).toBe('launch');
+  expect(shouldShowBubbleMenu({ editor, view: editor.view })).toBe(false);
+
+  applyRemoteChange(shared.ydoc, (remote) =>
+    replaceRawBody(remote, 'Owner: Alex and the design team.\n\nThe launch date.\n'),
+  );
+
+  expect(host.textContent).toContain('Alex and the design team.');
+  expect(window.getSelection()?.toString()).toBe('launch');
+  expect(shouldShowBubbleMenu({ editor, view: editor.view })).toBe(false);
+});

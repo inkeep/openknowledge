@@ -10,17 +10,13 @@ const FLIP_ANIMATION_ID = 'ok-image-align-flip';
 
 const PIXEL_SHIFT_THRESHOLD = 0.5;
 
-function canScheduleAnimation(): boolean {
-  return typeof requestAnimationFrame === 'function';
-}
-
 function findAlignTarget(wrapper: HTMLElement | null | undefined): HTMLElement | null {
   if (!wrapper) return null;
   return wrapper.querySelector<HTMLElement>(ALIGN_TARGET_SELECTOR);
 }
 
 export function runWithAlignAnimation(wrapper: HTMLElement | null, mutate: () => void): void {
-  if (prefersReducedMotion() || !canScheduleAnimation()) {
+  if (prefersReducedMotion()) {
     mutate();
     return;
   }

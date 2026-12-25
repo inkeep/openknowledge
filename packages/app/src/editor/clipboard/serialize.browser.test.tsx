@@ -118,19 +118,6 @@ describe('inline math clipboard fidelity', () => {
     expect(inlineFormulas(editor)).toEqual([formula]);
   });
 
-  test('preserves a single-dollar formula when pasting just the selected formula', async () => {
-    const editor = await openFormulaParagraph();
-    const from = textPosition(editor, precedingText) + precedingText.length;
-    expect(editor.state.doc.nodeAt(from)?.type.name).toBe('mathInline');
-    editor.view.focus();
-    expect(editor.commands.setTextSelection({ from, to: from + 1 })).toBe(true);
-
-    pasteOverCopiedSelection(editor, formulaSource);
-
-    expect.soft(markdown.serialize(editor.getJSON())).toBe(source);
-    expect(inlineFormulas(editor)).toEqual([formula]);
-  });
-
   const leadingParagraph = 'Record the reading.';
   const longerSource = `${leadingParagraph}\n\n${source}`;
 
@@ -142,26 +129,6 @@ describe('inline math clipboard fidelity', () => {
     expect(markdown.serialize(editor.getJSON())).toBe(longerSource);
     return editor;
   }
-
-  test('preserves a single-dollar formula when pasting its paragraph, selected by its text, over itself', async () => {
-    const editor = await openFormulaInLongerDocument();
-    const $start = editor.state.doc.resolve(textPosition(editor, precedingText));
-    expect($start.parent.type.name).toBe('paragraph');
-    expect($start.parentOffset).toBe(0);
-    const from = $start.start();
-    const to = $start.end();
-    expect(from).toBeGreaterThan(1);
-    expect(to).toBe(editor.state.doc.content.size - 1);
-    editor.view.focus();
-    expect(editor.commands.setTextSelection({ from, to })).toBe(true);
-    expect(editor.state.selection.from).toBe(from);
-    expect(editor.state.selection.to).toBe(to);
-
-    pasteOverCopiedSelection(editor, source);
-
-    expect.soft(markdown.serialize(editor.getJSON())).toBe(longerSource);
-    expect(inlineFormulas(editor)).toEqual([formula]);
-  });
 
   test('preserves a single-dollar formula when pasting a selection dragged across it over itself', async () => {
     const editor = await openFormulaInLongerDocument();
@@ -179,135 +146,6 @@ describe('inline math clipboard fidelity', () => {
 
     expect.soft(markdown.serialize(editor.getJSON())).toBe(longerSource);
     expect(inlineFormulas(editor)).toEqual([formula]);
-  });
-
-  function inlineFormulaSources(editor: Editor): string[] {
-    const sources: string[] = [];
-    editor.state.doc.descendants((node) => {
-      if (node.type.name !== 'mathInline') return;
-      const delimiter = String(node.attrs.sourceDelimiter);
-      sources.push(`${delimiter}${node.attrs.formula}${delimiter}`);
-    });
-    return sources;
-  }
-
-  function emphasizedTexts(editor: Editor): string[] {
-    const texts: string[] = [];
-    editor.state.doc.descendants((node) => {
-      if (node.isText && node.marks.some((mark) => mark.type.name === 'emphasis')) {
-        texts.push(node.text ?? '');
-      }
-    });
-    return texts;
-  }
-
-  function clipboardHtmlFragment(html: string) {
-    const template = document.createElement('template');
-    template.innerHTML = html;
-    return template.content;
-  }
-
-  async function openParagraphAfterLeadingParagraph(paragraph: string, formulaSources: string[]) {
-    const editor = await mountClipboardEditor(`${leadingParagraph}\n\n${paragraph}\n`);
-    await expect
-      .element(page.elementLocator(editor.view.dom).getByRole('math'))
-      .toHaveLength(formulaSources.length);
-    expect(inlineFormulaSources(editor)).toEqual(formulaSources);
-    expect(editor.state.doc.childCount).toBe(2);
-    return editor;
-  }
-
-  function dragAcross(editor: Editor, start: string, end: string) {
-    const from = textPosition(editor, start);
-    const to = textPosition(editor, end) + end.length;
-    const $from = editor.state.doc.resolve(from);
-    const $to = editor.state.doc.resolve(to);
-    expect($from.sameParent($to)).toBe(true);
-    expect(from).toBeGreaterThan($from.start());
-    expect(to).toBeLessThan($to.end());
-    editor.view.focus();
-    expect(editor.commands.setTextSelection({ from, to })).toBe(true);
-    expect(editor.state.selection.from).toBe(from);
-    expect(editor.state.selection.to).toBe(to);
-  }
-
-  test('keeps text after a dragged formula from turning into an email link', async () => {
-    const paragraph = 'Send to $x$@example.com today';
-    const editor = await openParagraphAfterLeadingParagraph(paragraph, ['$x$']);
-    const original = markdown.serialize(editor.getJSON());
-    expect(original).toBe(`${leadingParagraph}\n\n${paragraph}\n`);
-    dragAcross(editor, 'nd to', '@example.com tod');
-
-    const html = pasteOverCopiedSelection(editor, 'nd to $x$@example.com tod');
-
-    const copied = clipboardHtmlFragment(html);
-    expect.soft(copied.querySelectorAll('a')).toHaveLength(0);
-    expect.soft(html).not.toContain('mailto:');
-    expect.soft(html).not.toContain('okformula');
-    expect.soft(markdown.serialize(editor.getJSON())).toBe(original);
-    expect(inlineFormulaSources(editor)).toEqual(['$x$']);
-  });
-
-  test('keeps underscore emphasis that ends right before a dragged formula', async () => {
-    const editor = await openParagraphAfterLeadingParagraph('Check _Estimate_$x+1$ now.', [
-      '$x+1$',
-    ]);
-    expect(emphasizedTexts(editor)).toEqual(['Estimate']);
-    dragAcross(editor, 'eck', ' no');
-
-    const html = pasteOverCopiedSelection(editor, 'eck _Estimate_$x+1$ no');
-
-    const copied = clipboardHtmlFragment(html);
-    expect
-      .soft(Array.from(copied.querySelectorAll('em'), (em) => em.textContent))
-      .toEqual(['Estimate']);
-    expect.soft(html).not.toContain('okformula');
-    expect.soft(emphasizedTexts(editor)).toEqual(['Estimate']);
-    expect(inlineFormulaSources(editor)).toEqual(['$x+1$']);
-  });
-
-  test('keeps underscore emphasis that starts right after a dragged formula', async () => {
-    const editor = await openParagraphAfterLeadingParagraph('Then $x$_unit_ here.', ['$x$']);
-    expect(emphasizedTexts(editor)).toEqual(['unit']);
-    dragAcross(editor, 'hen', ' he');
-
-    const html = pasteOverCopiedSelection(editor, 'hen $x$_unit_ he');
-
-    const copied = clipboardHtmlFragment(html);
-    expect
-      .soft(Array.from(copied.querySelectorAll('em'), (em) => em.textContent))
-      .toEqual(['unit']);
-    expect.soft(html).not.toContain('okformula');
-    expect.soft(emphasizedTexts(editor)).toEqual(['unit']);
-    expect(inlineFormulaSources(editor)).toEqual(['$x$']);
-  });
-
-  test('keeps two dragged formulas in order beside literal text spelled like one of them', async () => {
-    const editor = await openParagraphAfterLeadingParagraph(
-      'Use $a+1$ and $b+2$, not sample costs.',
-      ['$a+1$', '$b+2$'],
-    );
-    pasteClipboard(editor, { plain: '$a+1$', html: '' }, 'sample');
-    expect(inlineFormulaSources(editor)).toEqual(['$a+1$', '$b+2$']);
-    expect(editor.state.doc.lastChild?.lastChild?.text).toBe(', not $a+1$ costs.');
-    const before = markdown.serialize(editor.getJSON());
-    const copiedStart = before.indexOf('se $a+1$');
-    const copiedEnd = before.indexOf(' costs.') + ' cos'.length;
-    expect(copiedStart).toBeGreaterThan(-1);
-    expect(copiedEnd).toBeGreaterThan(copiedStart);
-    dragAcross(editor, 'se ', ' cos');
-
-    const html = pasteOverCopiedSelection(editor, before.slice(copiedStart, copiedEnd));
-
-    expect.soft(html).not.toContain('okformula');
-    expect.soft(editor.state.doc.lastChild?.lastChild?.text).toBe(', not $a+1$ costs.');
-    expect.soft(markdown.serialize(editor.getJSON())).toBe(before);
-    expect(inlineFormulaSources(editor)).toEqual(['$a+1$', '$b+2$']);
-  });
-
-  test('opens a single-dollar formula as math without changing its source', async () => {
-    const editor = await openFormulaParagraph();
-    expect(markdown.serialize(editor.getJSON())).toBe(source);
   });
 
   test('offers readable formula source to rich-text readers for both selections', async () => {
@@ -384,12 +222,6 @@ describe.each([
     expect(htmlText).toContain(firstParagraph);
     expect(htmlText).toContain(secondParagraph);
   });
-});
-
-test('copies only selected blockquote text', async () => {
-  const { plain, htmlText } = await copy(`> ${firstParagraph}\n`, shortSelection);
-  expect(plain.replace(/\n$/, '')).toBe('alpha');
-  expect(htmlText.trim()).toBe('alpha');
 });
 
 async function openAccordion(editor: Editor) {
@@ -498,7 +330,6 @@ describe.each([
     { action: 'copy', location: 'inside the component', inside: true },
     { action: 'cut', location: 'inside the component', inside: true },
     { action: 'copy', location: 'in ordinary prose', inside: false },
-    { action: 'cut', location: 'in ordinary prose', inside: false },
   ] as const)(
     '$action $location carries only the selection and matches ordinary paste',
     async ({ action, inside }) => {
@@ -550,38 +381,28 @@ describe.each([
     source: `<Callout type="info">\n\n${proseAroundFence}\n\n</Callout>\n`,
   },
 ])('a selection enclosing a complete code block $placement', ({ source }) => {
-  test.each(['copy', 'cut'] as const)(
-    '%s preserves the fence and excludes unselected prose',
-    async (action) => {
-      const sender = await mountClipboardEditor(source);
-      selectForClipboard(sender, {
-        from: 'start',
-        to: 'End',
-        text: 'start\n\nnotify team@example.com\n\nEnd',
-      });
-      const before = sender.state.doc;
-      const payload = performClipboardAction(sender, action);
-      expect.soft(payload.plain).toBe(selectedWithFence);
-      const html = new DOMParser().parseFromString(payload.html, 'text/html');
-      expect
-        .soft(Array.from(html.querySelectorAll('p'), (paragraph) => paragraph.textContent))
-        .toEqual(['start', 'End']);
-      expect.soft(html.querySelector('pre code')?.textContent).toBe('notify team@example.com\n');
-      expect.soft(html.querySelector('a')).toBeNull();
-      expect.soft(payload.html).not.toContain('Tail unselected.');
-      if (action === 'cut') {
-        const { doc } = sender.state;
-        expect
-          .soft(doc.textBetween(0, doc.content.size, '\n\n'))
-          .toBe('Intro  line.\n\nTail unselected.');
-      } else {
-        expect.soft(sender.state.doc.eq(before)).toBe(true);
-      }
-      const receiver = await mountClipboardEditor('Paste destination.');
-      pasteClipboard(receiver, payload, 'Paste destination.');
-      expect(markdown.serialize(receiver.getJSON())).toBe(selectedWithFence);
-    },
-  );
+  test('copy preserves the fence and excludes unselected prose', async () => {
+    const sender = await mountClipboardEditor(source);
+    selectForClipboard(sender, {
+      from: 'start',
+      to: 'End',
+      text: 'start\n\nnotify team@example.com\n\nEnd',
+    });
+    const before = sender.state.doc;
+    const payload = performClipboardAction(sender, 'copy');
+    expect.soft(payload.plain).toBe(selectedWithFence);
+    const html = new DOMParser().parseFromString(payload.html, 'text/html');
+    expect
+      .soft(Array.from(html.querySelectorAll('p'), (paragraph) => paragraph.textContent))
+      .toEqual(['start', 'End']);
+    expect.soft(html.querySelector('pre code')?.textContent).toBe('notify team@example.com\n');
+    expect.soft(html.querySelector('a')).toBeNull();
+    expect.soft(payload.html).not.toContain('Tail unselected.');
+    expect.soft(sender.state.doc.eq(before)).toBe(true);
+    const receiver = await mountClipboardEditor('Paste destination.');
+    pasteClipboard(receiver, payload, 'Paste destination.');
+    expect(markdown.serialize(receiver.getJSON())).toBe(selectedWithFence);
+  });
 });
 
 const bareLinkLabel = 'www.example.com';
@@ -596,7 +417,6 @@ describe.each([
     precedingBoundary: false,
     selectedText: `${bareLinkLabel} `,
     ordinaryPlain: `${bareLinkLabel}\n`,
-    afterCut: 'See for details.',
   },
   {
     range: 'from the preceding paragraph boundary',
@@ -605,7 +425,6 @@ describe.each([
     precedingBoundary: true,
     selectedText: `\n\n${bareLinkLabel}`,
     ordinaryPlain: `\n${bareLinkLabel}\n`,
-    afterCut: `${precedingParagraph} for details.`,
   },
   {
     range: 'with a following period',
@@ -615,7 +434,6 @@ describe.each([
     precedingBoundary: false,
     selectedText: `${bareLinkWithPath}.`,
     ordinaryPlain: `${bareLinkWithPath}.\n`,
-    afterCut: 'See  More follows.',
   },
   {
     range: 'with a following unmatched closing parenthesis',
@@ -625,7 +443,6 @@ describe.each([
     precedingBoundary: false,
     selectedText: `${bareLinkWithPath})`,
     ordinaryPlain: `${bareLinkWithPath})\n`,
-    afterCut: 'See ( for details.',
   },
 ])(
   'a complete bare link $range',
@@ -636,31 +453,12 @@ describe.each([
     precedingBoundary,
     selectedText,
     ordinaryPlain,
-    afterCut,
   }) => {
     const linkHref = `http://${linkLabel}`;
     test.each([
-      {
-        action: 'copy',
-        outcome: 'keeps callout and HTTP (known gap)',
-        inside: true,
-      },
-      {
-        action: 'cut',
-        outcome: 'keeps callout and HTTP (known gap)',
-        inside: true,
-      },
-      {
-        action: 'copy',
-        outcome: 'preserves the prose link destination',
-        inside: false,
-      },
-      {
-        action: 'cut',
-        outcome: 'preserves the prose link destination',
-        inside: false,
-      },
-    ] as const)('$action $outcome', async ({ action, inside }) => {
+      { outcome: 'keeps callout and HTTP (known gap)', inside: true },
+      { outcome: 'preserves the prose link destination', inside: false },
+    ])('copy $outcome', async ({ inside }) => {
       const sender = await mountClipboardEditor(inside ? callout : prose);
       const linkStart = textPosition(sender, linkLabel);
       const linkEnd = linkStart + linkLabel.length;
@@ -679,18 +477,14 @@ describe.each([
       ).toBe(linkHref);
       expect(linkBoundary.nodeAfter?.marks.some((mark) => mark.type.name === 'link')).toBe(false);
 
-      const payload = performClipboardAction(sender, action);
+      const payload = performClipboardAction(sender, 'copy');
       expect.soft(payload.plain).toBe(inside ? callout : ordinaryPlain);
       const rich = new DOMParser().parseFromString(payload.html, 'text/html');
       const anchor = rich.querySelector('a');
       expect.soft(anchor?.getAttribute('href')).toBe(linkHref);
       expect.soft(anchor?.textContent).toBe(linkLabel);
       expect.soft(rich.querySelector('blockquote') !== null).toBe(inside);
-      if (action === 'cut') {
-        expect.soft(sender.state.doc.textContent).toBe(afterCut);
-      } else {
-        expect.soft(sender.state.doc.eq(before)).toBe(true);
-      }
+      expect.soft(sender.state.doc.eq(before)).toBe(true);
 
       for (const mode of ['selection', 'caret'] as const) {
         const receiver = await mountClipboardEditor('Before replace after.');

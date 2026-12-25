@@ -44,7 +44,6 @@ import {
 } from '@/editor/document-refusals';
 import { MountAbortError } from '@/editor/mount-promise';
 import {
-  BridgeSetupError,
   type CollaborationError,
   invalidateSyncPromise,
   isRefusedOpenAttempting,
@@ -93,7 +92,6 @@ export function errorPath(error: unknown): string | null {
     error instanceof SyncTimeoutError ||
     error instanceof PreSyncDisconnectError ||
     error instanceof DocumentNotFoundError ||
-    error instanceof BridgeSetupError ||
     error instanceof ServerCapabilityMismatchError ||
     error instanceof MountAbortError
   ) {
@@ -215,13 +213,6 @@ export function errorCopy(error: unknown): ErrorCopy {
     return {
       title: t`Document not found`,
       summary: <Trans>{name} doesn't exist.</Trans>,
-    };
-  }
-  if (error instanceof BridgeSetupError) {
-    const name = <EntityName>{error.documentPath}</EntityName>;
-    return {
-      title: t`Couldn't open document`,
-      summary: <Trans>Something went wrong opening {name}.</Trans>,
     };
   }
   if (error instanceof ServerCapabilityMismatchError) {

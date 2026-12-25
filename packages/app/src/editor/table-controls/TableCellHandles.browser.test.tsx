@@ -4,9 +4,10 @@ import Collaboration from '@tiptap/extension-collaboration';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
+import { preferMotion } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { FrozenTableHeaders } from '../extensions/frozen-table-headers';
 import { sharedExtensions } from '../extensions/shared';
@@ -456,57 +457,6 @@ test('closing an Accordion hides the row and column options of the selected cell
   await expect.poll(() => shown(columnOptions.element())).toBe(true);
 });
 
-test('reopening an Accordion shows table handles without a hidden-anchor retry', async () => {
-  let mounted: Editor | undefined;
-  const view = renderWithI18n(<TableEditor onReady={(editor) => (mounted = editor)} />);
-  onTestFinished(() => {
-    view.unmount();
-    vi.useRealTimers();
-  });
-  await expect.poll(() => mounted).toBeDefined();
-  const editor = mounted as Editor;
-  const accordion = editor.view.dom.querySelector('details') as HTMLDetailsElement;
-  const ready = Array.from(editor.view.dom.querySelectorAll('td')).find(
-    (cell) => cell.textContent === 'Ready',
-  );
-  if (!ready) throw new Error('The table did not render');
-  await userEvent.click(ready);
-  const rowOptions = page.getByRole('button', { name: 'Row options', includeHidden: true });
-  const columnOptions = page.getByRole('button', { name: 'Column options', includeHidden: true });
-  await expect.poll(() => shown(rowOptions.element()) && shown(columnOptions.element())).toBe(true);
-
-  const summary = accordion.querySelector('summary') as HTMLElement;
-  const toggle = () =>
-    clickWithPointer(summary, {
-      x: Number.parseFloat(getComputedStyle(summary).paddingLeft) / 2,
-      y: summary.getBoundingClientRect().height / 2,
-    });
-  const waitForToggle = (open: boolean) =>
-    new Promise<void>((resolve) => {
-      const onToggle = () => {
-        if (accordion.open !== open) return;
-        accordion.removeEventListener('toggle', onToggle);
-        resolve();
-      };
-      accordion.addEventListener('toggle', onToggle);
-    });
-
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const closed = waitForToggle(false);
-  await toggle();
-  await closed;
-  await nextAnimationFrame();
-  expect(shown(rowOptions.element())).toBe(false);
-  expect(shown(columnOptions.element())).toBe(false);
-
-  const reopened = waitForToggle(true);
-  await toggle();
-  await reopened;
-  await Promise.resolve();
-  expect(shown(rowOptions.element())).toBe(true);
-  expect(shown(columnOptions.element())).toBe(true);
-});
-
 test('reopening an outer disclosure shows handles for a nested table without a hidden-anchor retry', async () => {
   const source = [
     '<Accordion title="Outer" defaultOpen={true}>',
@@ -573,6 +523,150 @@ test('reopening an outer disclosure shows handles for a nested table without a h
   await Promise.resolve();
   expect(shown(rowOptions.element())).toBe(true);
   expect(shown(columnOptions.element())).toBe(true);
+});
+
+const UNEVEN_TASKS = [
+  '| Task | Owner | Status |',
+  '| --- | --- | --- |',
+  '| Plan | Ada | Done |',
+  '| Build | Dima |',
+  '| Ship | Lee | Next |',
+].join('\n');
+
+async function openTasks() {
+  await preferMotion('reduce');
+  let mounted: Editor | undefined;
+  const view = renderWithI18n(
+    <TableEditor onReady={(editor) => (mounted = editor)} source={UNEVEN_TASKS} />,
+  );
+  onTestFinished(() => view.unmount());
+  await expect.poll(() => mounted).toBeDefined();
+  const editor = mounted as Editor;
+  const rows = () =>
+    Array.from(editor.view.dom.querySelectorAll('tr'), (row) =>
+      Array.from(
+        row.querySelectorAll('th, td:not(.ok-table-row-edge)'),
+        (cell) => cell.textContent,
+      ),
+    );
+  const choose = async (cell: string, options: string, item: string) => {
+    await userEvent.click(page.getByText(cell, { exact: true }));
+    await page.getByRole('button', { name: options, exact: true }).click();
+    const menu = page.getByRole('menu', { name: options, exact: true });
+    await menu.getByRole('menuitem', { name: item, exact: true }).click();
+    await expect.element(menu).not.toBeInTheDocument();
+  };
+  const drag = async (
+    cell: string,
+    options: string,
+    to: { x: number; y: number },
+    line?: { x: number } | { y: number },
+  ) => {
+    await userEvent.click(page.getByText(cell, { exact: true }));
+    const handle = page.getByRole('button', { name: options, exact: true });
+    await expect.element(handle).toBeVisible();
+    const box = handle.element().getBoundingClientRect();
+    await commands.mouse([
+      { to: { x: box.left + box.width / 2, y: box.top + box.height / 2 } },
+      'down',
+      { to, steps: 2 },
+    ]);
+    if (line)
+      await expect
+        .poll(
+          () => {
+            const box = view.container
+              .querySelector('.fixed[aria-hidden="true"]')
+              ?.getBoundingClientRect();
+            if (!box) return Infinity;
+            return 'x' in line
+              ? Math.abs((box.left + box.right) / 2 - line.x)
+              : Math.abs((box.top + box.bottom) / 2 - line.y);
+          },
+          { message: 'a line shows where it lands' },
+        )
+        .toBeLessThan(2);
+    await commands.mouse(['up']);
+  };
+  const tableBox = () => {
+    const table = editor.view.dom.querySelector('table');
+    if (!table) throw new Error('The table is gone');
+    return table.getBoundingClientRect();
+  };
+  return { editor, rows, choose, drag, tableBox };
+}
+
+test('each row and column option changes the table beside the cell in use', async () => {
+  const { editor, rows, choose } = await openTasks();
+  const selected = () =>
+    Array.from(editor.view.dom.querySelectorAll('.selectedCell'), (cell) => cell.textContent);
+  await userEvent.click(page.getByText('Ada', { exact: true }));
+  await page.getByRole('button', { name: 'Column options', exact: true }).click();
+  expect(selected()).toEqual(['Owner', 'Ada', 'Dima', 'Lee']);
+  await userEvent.keyboard('{Escape}');
+
+  await choose('Ada', 'Row options', 'Insert row above');
+  expect(rows()[1]).toEqual(['', '', '']);
+  await choose('Ada', 'Row options', 'Insert row below');
+  expect(rows().map(([first]) => first)).toEqual(['Task', '', 'Plan', '', 'Build', 'Ship']);
+  await choose('Ada', 'Row options', 'Delete row');
+  expect(rows().map(([first]) => first)).toEqual(['Task', '', '', 'Build', 'Ship']);
+
+  await choose('Lee', 'Column options', 'Insert column left');
+  expect(rows()[0]).toEqual(['Task', '', 'Owner', 'Status']);
+  await choose('Lee', 'Column options', 'Insert column right');
+  expect(rows()[0]).toEqual(['Task', '', 'Owner', '', 'Status']);
+  await choose('Lee', 'Column options', 'Delete column');
+  expect(rows()[0]).toEqual(['Task', '', '', 'Status']);
+  expect(rows().at(-1)).toEqual(['Ship', '', '', 'Next']);
+
+  await choose('Status', 'Row options', 'Toggle header row');
+  expect(editor.view.dom.querySelectorAll('th')).toHaveLength(0);
+  await choose('Ship', 'Column options', 'Toggle header column');
+  expect(Array.from(editor.view.dom.querySelectorAll('th'), (th) => th.textContent)).toEqual([
+    'Task',
+    '',
+    '',
+    'Build',
+    'Ship',
+  ]);
+  await choose('Next', 'Row options', 'Delete table');
+  expect(editor.view.dom.querySelector('table')).toBeNull();
+});
+
+test('a dragged row or column lands where it is let go, and the header row stays first', async () => {
+  const { rows, drag, tableBox } = await openTasks();
+  const first = () => rows().map(([cell]) => cell);
+  const { left, right, top, bottom } = tableBox();
+
+  const boxAround = (text: string, tag: 'tr' | 'th') => {
+    const found = page.getByText(text, { exact: true }).element().closest(tag);
+    if (!found) throw new Error(`${text} is gone`);
+    return found.getBoundingClientRect();
+  };
+
+  const underHeader = { y: boxAround('Task', 'tr').bottom };
+  await drag('Ship', 'Row options', { x: left + 20, y: top - 10 }, underHeader);
+  expect(first()).toEqual(['Task', 'Ship', 'Plan', 'Build']);
+  await drag('Ship', 'Row options', { x: left + 20, y: bottom + 10 }, { y: bottom });
+  expect(first()).toEqual(['Task', 'Plan', 'Build', 'Ship']);
+  const underBuild = boxAround('Build', 'tr').bottom;
+  await drag('Plan', 'Row options', { x: left + 20, y: underBuild - 4 }, { y: underBuild });
+  expect(first()).toEqual(['Task', 'Build', 'Plan', 'Ship']);
+  await drag('Plan', 'Row options', { x: left + 20, y: top + 4 }, underHeader);
+  expect(first()).toEqual(['Task', 'Plan', 'Build', 'Ship']);
+
+  const besideOwner = boxAround('Owner', 'th').right;
+  await drag('Task', 'Column options', { x: besideOwner - 4, y: top + 10 }, { x: besideOwner });
+  expect(rows()[0]).toEqual(['Owner', 'Task', 'Status']);
+  await drag('Task', 'Column options', { x: left - 10, y: top + 10 });
+
+  await drag('Status', 'Column options', { x: left - 10, y: top + 10 });
+  expect(rows()[0]).toEqual(['Status', 'Task', 'Owner']);
+  expect(rows().at(-1)).toEqual(['Next', 'Ship', 'Lee']);
+  await drag('Status', 'Column options', { x: right + 10, y: top + 10 });
+  expect(rows()[0]).toEqual(['Task', 'Owner', 'Status']);
+  expect(rows().at(-1)).toEqual(['Ship', 'Lee', 'Next']);
 });
 
 const WIDE_TABLE = [

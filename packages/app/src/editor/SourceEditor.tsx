@@ -43,7 +43,6 @@ import { fullPageCmCommands } from './full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
 import { markHumanPresenceActivity } from './human-presence-activity';
 import { getMountId } from './mount-id-registry';
-import { markUserTyping } from './observers';
 import { landingFlashSource } from './plugins/landing-flash-source';
 import { requestPreviewTabPromotion } from './preview-tab-promotion';
 import {
@@ -278,7 +277,6 @@ export function SourceEditor({
     const resolvedPath = provider.configuration.name ?? '';
 
     let entry: CmCacheEntry | null = null;
-    const mark = () => markUserTyping();
 
     try {
       const bytes = ytext.length;
@@ -382,11 +380,6 @@ export function SourceEditor({
               'source',
               selectionSnapshotFromSource(view, resolvedPath),
             );
-            const dom = view.contentDOM;
-            dom.addEventListener('keydown', mark);
-            dom.addEventListener('paste', mark);
-            dom.addEventListener('drop', mark);
-            dom.addEventListener('cut', mark);
             return {
               view,
               ydoc: provider.document,
@@ -462,18 +455,8 @@ export function SourceEditor({
       documentPath,
       mountId,
     });
-    const updateExtension = EditorView.updateListener.of((update) => {
-      if (!update.docChanged) return;
-      let charsDelta = 0;
-      update.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
-        charsDelta += inserted.length - (toA - fromA);
-      });
-      if (charsDelta === 0) return;
-      sampler.recordUserInput(0, charsDelta);
-    });
     const onInput = () => sampler.recordUserInput(0, 1);
     view.dom.addEventListener('input', onInput);
-    void updateExtension;
     return () => {
       view.dom.removeEventListener('input', onInput);
       sampler.detach();

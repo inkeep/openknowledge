@@ -156,7 +156,7 @@ describe('the image viewer', () => {
     await expect.element(page.getByRole('button', { name: 'Previous image' })).toBeDisabled();
   });
 
-  test('the side buttons page in both directions, including a press near their top edge', async () => {
+  test('the side buttons page both ways, also near their top edge, and leave the keyboard in the viewer at an end', async () => {
     await setWindowSize(1024, 768);
     await openViewer(THREE, 'first.png');
 
@@ -164,10 +164,6 @@ describe('the image viewer', () => {
     await expect.element(viewerNamed('second.png')).toBeVisible();
     await page.getByRole('button', { name: 'Previous image' }).click();
     await expect.element(viewerNamed('first.png')).toBeVisible();
-  });
-
-  test('keeps the keyboard in the viewer when a side button takes it to an end, where that button disables', async () => {
-    await openViewer(THREE, 'first.png');
 
     await page.getByRole('button', { name: 'Next image' }).click();
     await expect.element(viewerNamed('second.png')).toBeVisible();

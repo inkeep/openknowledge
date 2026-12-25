@@ -1,0 +1,398 @@
+import { EditorView as SourceView } from '@codemirror/view';
+import type { Editor } from '@tiptap/react';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { textPosition } from '../editor-rig.test-helper';
+import {
+  dispatchClipboardEvent,
+  markdown,
+  mountClipboardEditor,
+} from './clipboard-editor.test-helper';
+import { isLastCopiedMarkdown } from './own-clipboard-text';
+import { installPasteWithoutFormattingMenuRoute } from './plain-paste-request';
+import { createSourceClipboardExtension } from './source-clipboard';
+
+const PAGE = 'Plain **bold** and _italic_ words.';
+const AS_READ = 'Plain bold and italic words.';
+
+function copyEverything(editor: Editor, kind: 'copy' | 'cut' = 'copy'): string {
+  editor.view.focus();
+  editor.commands.selectAll();
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, kind, clipboard);
+  return clipboard.getData('text/plain');
+}
+
+function pasteInto(editor: Editor, text: string, html = ''): void {
+  const clipboard = new DataTransfer();
+  clipboard.setData('text/plain', text);
+  if (html) clipboard.setData('text/html', html);
+  dispatchClipboardEvent(editor, 'paste', clipboard);
+}
+
+async function pastedWithoutFormatting(copied: string, html?: string): Promise<unknown> {
+  const editor = await mountClipboardEditor('');
+  editor.view.focus();
+  await userEvent.keyboard('{Shift>}');
+  pasteInto(editor, copied, html);
+  await userEvent.keyboard('{/Shift}');
+  return editor.getJSON().content;
+}
+
+const plainText = (text: string) =>
+  text
+    .split('\n\n')
+    .map((part) => ({ type: 'paragraph', content: [{ type: 'text', text: part }] }));
+
+async function pressCopyWithNothingSelected(): Promise<void> {
+  const copies = vi.fn();
+  window.addEventListener('copy', copies);
+  await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}');
+  window.removeEventListener('copy', copies);
+  expect(copies).toHaveBeenCalledOnce();
+}
+
+function textField(value: string): HTMLInputElement {
+  const field = document.body.appendChild(document.createElement('input'));
+  onTestFinished(() => field.remove());
+  field.value = value;
+  field.focus();
+  return field;
+}
+
+function copyHere(target: Element, text: string): void {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  target.dispatchEvent(
+    new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }),
+  );
+}
+
+function copyInTextField(text: string): void {
+  textField(text).select();
+  copyHere(document.activeElement ?? document.body, text);
+}
+
+function dragEverything(editor: Editor): string {
+  editor.commands.selectAll();
+  const dataTransfer = new DataTransfer();
+  editor.view.dom.dispatchEvent(new DragEvent('dragstart', { dataTransfer, bubbles: true }));
+  return dataTransfer.getData('text/plain');
+}
+
+describe('Paste without formatting, for text from another app', () => {
+  test.each([
+    ['Markdown, with a formatted copy beside it', '# literal hash', '<h1>would-be heading</h1>'],
+    ['a lone web address', 'https://inkeep.com', undefined],
+    ['formatting signs in a sentence', 'Review the **launch checklist** with Sarah', undefined],
+  ])('keeps every character of %s', async (_what, text, html) => {
+    expect(await pastedWithoutFormatting(text, html)).toEqual(plainText(text));
+  });
+
+  const BOLD = [
+    {
+      type: 'paragraph',
+      content: [expect.objectContaining({ text: 'bold', marks: [expect.anything()] })],
+    },
+  ];
+
+  test.each([
+    ['Shift is let go', () => userEvent.keyboard('{/Shift}')],
+    ['the window loses focus while Shift is down', () => window.dispatchEvent(new Event('blur'))],
+    [
+      'another key comes up after Shift was let go elsewhere',
+      () => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a', shiftKey: false })),
+    ],
+  ])('an ordinary paste reads Markdown again once %s', async (_when, letGo) => {
+    const editor = await mountClipboardEditor('');
+    editor.view.focus();
+    await userEvent.keyboard('{Shift>}');
+    onTestFinished(async () => {
+      await userEvent.keyboard('{/Shift}');
+    });
+    await letGo();
+
+    pasteInto(editor, '**bold**');
+
+    expect(editor.getJSON().content).toEqual(BOLD);
+  });
+
+  describe('chosen in the desktop menu', () => {
+    const dispatched = vi.fn(async () => undefined);
+
+    function chooseInMenu(): void {
+      onTestFinished(installPasteWithoutFormattingMenuRoute({ dispatch: dispatched }));
+      emitLocalMenuAction('paste-without-formatting');
+    }
+
+    test('it asks the desktop for the paste and applies to that paste alone', async () => {
+      const editor = await mountClipboardEditor('');
+      editor.view.focus();
+
+      chooseInMenu();
+      pasteInto(editor, '**bold**');
+
+      expect(dispatched).toHaveBeenCalledExactlyOnceWith({
+        kind: 'role',
+        role: 'pasteAndMatchStyle',
+      });
+      expect(editor.getJSON().content).toEqual(plainText('**bold**'));
+
+      editor.commands.selectAll();
+      pasteInto(editor, '**bold**');
+      expect(editor.getJSON().content).toEqual(BOLD);
+    });
+
+    test.each([
+      ['a key', () => userEvent.keyboard('{Escape}')],
+      ['a click', (editor: Editor) => userEvent.click(editor.view.dom)],
+    ])('it is forgotten when %s comes before the paste', async (_what, act) => {
+      const editor = await mountClipboardEditor('');
+      editor.view.focus();
+
+      chooseInMenu();
+      await act(editor);
+      pasteInto(editor, '**bold**');
+
+      expect(editor.getJSON().content).toEqual(BOLD);
+    });
+  });
+});
+
+test('an ordinary paste of our own copy keeps its formatting when only its text arrives', async () => {
+  const editor = await mountClipboardEditor(PAGE);
+  const copied = copyEverything(editor);
+  const target = await mountClipboardEditor('');
+  target.view.focus();
+
+  pasteInto(target, copied);
+
+  expect(target.getJSON()).toEqual(editor.getJSON());
+});
+
+describe('Paste without formatting, for text copied from the visual editor', () => {
+  test.each([
+    [
+      'formatted words and links',
+      'Plain **bold** _italic_ <u>under</u> ~~struck~~ `code` ==marked== [[Page|Alias]] and a [link](https://example.com).',
+      'Plain bold italic under struck code marked Alias and a link.',
+    ],
+    [
+      'equations, as their formulas',
+      'Energy $E=mc^2$ and $$a$b$$ here.\n\n$$\na^2+b^2=c^2\n$$',
+      'Energy $E=mc^2$ and $$a$b$$ here.\n\n$$\na^2+b^2=c^2\n$$',
+    ],
+    [
+      'HTML blocks and link definitions, as the text they show',
+      'Before.\n\n<div>\nhi there\n</div>\n\n[x]: https://example.com\n\nAfter.',
+      'Before.\n\n<div>\nhi there\n</div>\n\n[x]: https://example.com\n\nAfter.',
+    ],
+  ])('pastes what the reader saw: %s', async (_what, source, seen) => {
+    const editor = await mountClipboardEditor(source);
+
+    expect(await pastedWithoutFormatting(copyEverything(editor))).toEqual(plainText(seen));
+  });
+
+  test('does the same after a cut', async () => {
+    const editor = await mountClipboardEditor(PAGE);
+
+    const cut = copyEverything(editor, 'cut');
+
+    expect(cut).toContain('**bold**');
+    expect(await pastedWithoutFormatting(cut)).toEqual(plainText(AS_READ));
+  });
+
+  test('knows its own text when the system hands it back with Windows line endings', async () => {
+    const editor = await mountClipboardEditor('First **bold** line.\n\nSecond line.');
+
+    const copied = copyEverything(editor).replaceAll('\n', '\r\n');
+
+    expect(await pastedWithoutFormatting(copied)).toEqual(
+      plainText('First bold line.\n\nSecond line.'),
+    );
+  });
+
+  test.each<[string, (editor: Editor) => Promise<void> | void]>([
+    [
+      'Copy at a caret in the visual editor',
+      async (editor) => {
+        editor.commands.setTextSelection(textPosition(editor, 'words'));
+        await pressCopyWithNothingSelected();
+      },
+    ],
+    [
+      'Copy at a caret in the Markdown editor',
+      async () => {
+        const source = new SourceView({
+          doc: PAGE,
+          extensions: [createSourceClipboardExtension()],
+          parent: document.body.appendChild(document.createElement('div')),
+        });
+        onTestFinished(() => source.destroy());
+        source.focus();
+        await pressCopyWithNothingSelected();
+      },
+    ],
+    [
+      'Copy at a caret in a text field',
+      async () => {
+        textField('a name').setSelectionRange(1, 1);
+        await pressCopyWithNothingSelected();
+      },
+    ],
+    [
+      'a drag of other words',
+      (editor) => {
+        editor.commands.setTextSelection({ from: 1, to: 4 });
+        editor.view.dom.dispatchEvent(
+          new DragEvent('dragstart', { dataTransfer: new DataTransfer(), bubbles: true }),
+        );
+      },
+    ],
+  ])('still knows the copied text after %s', async (_what, meanwhile) => {
+    const editor = await mountClipboardEditor(PAGE);
+    const copied = copyEverything(editor);
+
+    await meanwhile(editor);
+
+    expect(await pastedWithoutFormatting(copied)).toEqual(plainText(AS_READ));
+  });
+
+  test.each<[string, (copied: string, editor: Editor) => void]>([
+    ['elsewhere on the page', (copied) => copyHere(document.body, copied)],
+    ['in a text field', copyInTextField],
+    [
+      'in the text field it was dragged to',
+      (copied, editor) => {
+        expect(dragEverything(editor)).toBe(copied);
+        copyInTextField(copied);
+      },
+    ],
+  ])('keeps every character once the same text was copied %s', async (_where, copyAgain) => {
+    const editor = await mountClipboardEditor(PAGE);
+    const copied = copyEverything(editor);
+    expect(copied).toContain('**bold**');
+    document.getSelection()?.selectAllChildren(editor.view.dom);
+
+    copyAgain(copied, editor);
+
+    expect(await pastedWithoutFormatting(copied)).toEqual(plainText(copied));
+  });
+});
+
+interface OtherWindow extends Window {
+  readonly copies: typeof import('./own-clipboard-text');
+  readonly heard: { kind: string }[];
+  readonly ClipboardEvent: typeof ClipboardEvent;
+  readonly DataTransfer: typeof DataTransfer;
+}
+
+async function openAnotherWindow(): Promise<OtherWindow> {
+  const moduleUrl = new URL('./own-clipboard-text.ts', import.meta.url).href;
+  const frame = document.createElement('iframe');
+  frame.srcdoc = `<script>
+    window.heard = [];
+    const Channel = window.BroadcastChannel;
+    window.BroadcastChannel = class extends Channel {
+      constructor(name) {
+        super(name);
+        this.addEventListener('message', ({ data }) => window.heard.push(data));
+      }
+    };
+  </script>
+  <script type="module">
+    import * as copies from ${JSON.stringify(moduleUrl)};
+    window.copies = copies;
+  </script>`;
+  onTestFinished(() => frame.remove());
+  await new Promise((resolve) => {
+    frame.addEventListener('load', resolve, { once: true });
+    document.body.append(frame);
+  });
+  return frame.contentWindow as OtherWindow;
+}
+
+async function copyPageIn(other: OtherWindow, copied: string): Promise<void> {
+  const editor = await mountClipboardEditor(copied);
+  editor.commands.selectAll();
+  const { state } = editor;
+  const clipboardData = new other.DataTransfer();
+  const event = new other.ClipboardEvent('copy', {
+    clipboardData,
+    bubbles: true,
+    cancelable: true,
+  });
+  other.addEventListener(
+    'copy',
+    () => {
+      clipboardData.setData(
+        'text/plain',
+        other.copies.offerCopiedMarkdown(copied, state.selection.content(), state),
+      );
+      event.preventDefault();
+    },
+    { capture: true, once: true },
+  );
+  other.document.body.dispatchEvent(event);
+}
+
+const copyNews = (other: OtherWindow) => other.heard.filter(({ kind }) => kind === 'copied').length;
+
+describe('text copied in one window and pasted in another', () => {
+  test('is known to a window that was already open', async () => {
+    const editor = await mountClipboardEditor(PAGE);
+    const other = await openAnotherWindow();
+    other.copies.watchClipboardCopies();
+    const copied = copyEverything(editor);
+
+    await expect.poll(() => other.copies.isLastCopiedMarkdown(copied)).toBe(true);
+
+    await copyPageIn(other, 'Copied **over there**.');
+    await expect.poll(() => isLastCopiedMarkdown('Copied **over there**.')).toBe(true);
+    expect(await pastedWithoutFormatting('Copied **over there**.')).toEqual(
+      plainText('Copied over there.'),
+    );
+  });
+
+  test('is known to a window opened after the copy', async () => {
+    const editor = await mountClipboardEditor(PAGE);
+    const copied = copyEverything(editor);
+
+    const other = await openAnotherWindow();
+    other.copies.watchClipboardCopies();
+
+    await expect.poll(() => other.copies.isLastCopiedMarkdown(copied)).toBe(true);
+  });
+
+  test('is replaced there by a newer copy, though the clock moved back', async () => {
+    const editor = await mountClipboardEditor(PAGE);
+    copyEverything(editor);
+    const other = await openAnotherWindow();
+    other.copies.watchClipboardCopies();
+    await expect.poll(() => copyNews(other)).toBe(1);
+
+    const anHourAgo = Date.now() - 3_600_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(anHourAgo);
+    onTestFinished(() => clock.mockRestore());
+    editor.commands.setContent(markdown.parse('Newer _italic_ words.'));
+    const newer = copyEverything(editor);
+    clock.mockRestore();
+
+    await expect.poll(() => copyNews(other)).toBe(2);
+    expect(other.copies.isLastCopiedMarkdown(newer)).toBe(true);
+  });
+
+  test('does not come back over a newer copy when its window answers late', async () => {
+    const editor = await mountClipboardEditor(PAGE);
+    const older = copyEverything(editor);
+    const other = await openAnotherWindow();
+
+    other.copies.watchClipboardCopies();
+    await copyPageIn(other, 'Copied **over there**.');
+    await expect.poll(() => copyNews(other)).toBe(1);
+
+    expect(other.copies.isLastCopiedMarkdown(older)).toBe(false);
+    expect(other.copies.isLastCopiedMarkdown('Copied **over there**.')).toBe(true);
+  });
+});

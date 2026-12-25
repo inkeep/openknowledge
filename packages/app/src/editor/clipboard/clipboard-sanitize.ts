@@ -21,10 +21,10 @@ const URL_LIKE_TOKEN_RE =
 
 const DANGEROUS_STYLE_URL_RE = /url\s*\(\s*['"]?\s*(?:javascript|vbscript|data)\s*:/i;
 const DANGEROUS_STYLE_EXPRESSION_RE = /\bexpression\s*\(/i;
-export const MAX_STYLE_SCAN_LEN = 10_000;
+const MAX_STYLE_SCAN_LEN = 10_000;
 
 const MODERN_COLOR_RE = /(oklch|oklab|lab|lch)\(\s*([^)]+)\s*\)/gi;
-export const MAX_COLOR_VALUE_LEN = 10_000;
+const MAX_COLOR_VALUE_LEN = 10_000;
 
 export const OPT_OUT_ATTR = 'data-clipboard-omit' as const;
 export const ICON_GLYPH_ATTR = 'data-clipboard-icon-glyph' as const;

@@ -49,86 +49,31 @@ const PATHS = [
 ];
 
 describe('filterAssetsByAccept', () => {
-  test('image accept → only image extensions, svg included', () => {
-    const out = filterAssetsByAccept(PATHS, ALLOWED_IMAGE_MIME_TYPES, NO_CLASSES);
-    expect(out.sort()).toEqual(['assets/icon.svg', 'assets/photo.jpg', 'assets/photo.png'].sort());
+  const IMAGES = ['assets/photo.png', 'assets/photo.jpg', 'assets/icon.svg'];
+  const VIDEOS = ['assets/clip.mp4', 'assets/clip.webm'];
+  test.each<[string, readonly string[], readonly string[]]>([
+    ['images', ALLOWED_IMAGE_MIME_TYPES, IMAGES],
+    ['videos', ALLOWED_VIDEO_MIME_TYPES, VIDEOS],
+    ['sounds', ALLOWED_AUDIO_MIME_TYPES, ['assets/song.mp3', 'assets/song.wav']],
+    ['PDFs', ALLOWED_PDF_MIME_TYPES, ['docs/handbook.pdf']],
+    [
+      'images and videos, in the order they are listed',
+      [...ALLOWED_VIDEO_MIME_TYPES, ...ALLOWED_IMAGE_MIME_TYPES],
+      ['assets/photo.png', 'assets/photo.jpg', ...VIDEOS, 'assets/icon.svg'],
+    ],
+    ['anything', ['*/*'], PATHS],
+    ['images or anything', ['image/png', '*/*'], PATHS],
+    ['images and a type it does not know', ['image/png', 'application/x-custom'], IMAGES],
+    ['only a type it does not know', ['application/x-custom'], []],
+    ['nothing', [], []],
+  ])('a field that takes %s offers those files', (_takes, accept, offered) => {
+    expect(filterAssetsByAccept(PATHS, accept, NO_CLASSES)).toEqual(offered);
   });
 
-  test('video accept → only video extensions (mp4/webm)', () => {
-    const out = filterAssetsByAccept(PATHS, ALLOWED_VIDEO_MIME_TYPES, NO_CLASSES);
-    expect(out.sort()).toEqual(['assets/clip.mp4', 'assets/clip.webm'].sort());
-  });
-
-  test('audio accept → only audio extensions (mp3/wav)', () => {
-    const out = filterAssetsByAccept(PATHS, ALLOWED_AUDIO_MIME_TYPES, NO_CLASSES);
-    expect(out.sort()).toEqual(['assets/song.mp3', 'assets/song.wav'].sort());
-  });
-
-  test('pdf accept → only pdf', () => {
-    const out = filterAssetsByAccept(PATHS, ALLOWED_PDF_MIME_TYPES, NO_CLASSES);
-    expect(out).toEqual(['docs/handbook.pdf']);
-  });
-
-  test('wildcard ["*/*"] → every path (File descriptor case)', () => {
-    const out = filterAssetsByAccept(PATHS, ['*/*'], NO_CLASSES);
-    expect(out.sort()).toEqual([...PATHS].sort());
-  });
-
-  test('mixed accept (image + video) → union of kinds', () => {
-    const out = filterAssetsByAccept(
-      PATHS,
-      [...ALLOWED_IMAGE_MIME_TYPES, ...ALLOWED_VIDEO_MIME_TYPES],
-      NO_CLASSES,
-    );
-    expect(out.sort()).toEqual(
-      [
-        'assets/clip.mp4',
-        'assets/clip.webm',
-        'assets/icon.svg',
-        'assets/photo.jpg',
-        'assets/photo.png',
-      ].sort(),
-    );
-  });
-
-  test('wildcard mixed into a list → short-circuits to all', () => {
-    const out = filterAssetsByAccept(PATHS, ['image/png', '*/*'], NO_CLASSES);
-    expect(out.sort()).toEqual([...PATHS].sort());
-  });
-
-  test('unknown MIME types → silently drop those entries from the kind set', () => {
-    expect(filterAssetsByAccept(PATHS, ['application/x-custom'], NO_CLASSES)).toEqual([]);
-  });
-
-  test('mixed known + unknown MIME → known kinds still match', () => {
+  test('a file is judged by its extension in either case, and one without any is left out', () => {
     expect(
-      filterAssetsByAccept(PATHS, ['image/png', 'application/x-custom'], NO_CLASSES).sort(),
-    ).toEqual(['assets/icon.svg', 'assets/photo.jpg', 'assets/photo.png'].sort());
-  });
-
-  test('empty accept list → empty result (no kinds wanted)', () => {
-    expect(filterAssetsByAccept(PATHS, [], NO_CLASSES)).toEqual([]);
-  });
-
-  test('preserves input order (no implicit sort)', () => {
-    const ordered = ['z.png', 'a.png', 'm.png'];
-    expect(filterAssetsByAccept(ordered, ALLOWED_IMAGE_MIME_TYPES, NO_CLASSES)).toEqual([
-      'z.png',
-      'a.png',
-      'm.png',
-    ]);
-  });
-
-  test('files with no extension are skipped', () => {
-    expect(
-      filterAssetsByAccept(['README', 'LICENSE'], ALLOWED_IMAGE_MIME_TYPES, NO_CLASSES),
-    ).toEqual([]);
-  });
-
-  test('case-insensitive extension matching', () => {
-    expect(
-      filterAssetsByAccept(['assets/PHOTO.PNG'], ALLOWED_IMAGE_MIME_TYPES, NO_CLASSES),
-    ).toEqual(['assets/PHOTO.PNG']);
+      filterAssetsByAccept(['README', 'a/PHOTO.PNG'], ALLOWED_IMAGE_MIME_TYPES, NO_CLASSES),
+    ).toEqual(['a/PHOTO.PNG']);
   });
 
   test('image accept with stored classes → only drawable files the image src field accepts', () => {

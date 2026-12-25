@@ -71,7 +71,7 @@ interface SizeStats {
   bytes: number;
 }
 
-export function shouldCacheEditor(stats: SizeStats): boolean {
+function shouldCacheEditor(stats: SizeStats): boolean {
   if (stats.viewCount > 0 && stats.viewCount >= VIEW_COUNT_CACHE_THRESHOLD) return false;
   if (stats.bytes > BYTES_CACHE_THRESHOLD) return false;
   return true;
@@ -179,18 +179,6 @@ export function storeRenameSnapshot(toDocumentPath: string, snapshot: RenameSnap
 
 export function peekRenameSnapshot(documentPath: string): RenameSnapshot | null {
   return renameSnapshotStore.get(documentPath) ?? null;
-}
-
-export function __consumeRenameSnapshot(documentPath: string): RenameSnapshot | null {
-  const snapshot = renameSnapshotStore.get(documentPath) ?? null;
-  renameSnapshotStore.delete(documentPath);
-  mark('ok/cache/snapshot-consumed', {
-    documentPath,
-    hit: snapshot !== null,
-    hasScroll: snapshot !== null && snapshot.scrollTop > 0,
-    hasSelection: snapshot !== null && snapshot.selection !== null,
-  });
-  return snapshot;
 }
 
 export function clearRenameSnapshot(documentPath: string): void {
@@ -887,24 +875,12 @@ export function subscribePoolEviction(pool: {
   };
 }
 
-export function __getCacheSize(kind: 'tiptap' | 'cm'): number {
-  return kind === 'tiptap' ? tiptapCache.size : cmCache.size;
-}
-
-export function __getCacheOrder(kind: 'tiptap' | 'cm'): string[] {
-  return kind === 'tiptap' ? [...tiptapLru] : [...cmLru];
-}
-
 export function peekTiptap(documentPath: string): TiptapCacheEntry | undefined {
   return tiptapCache.get(documentPath);
 }
 
 export function __peekCm(documentPath: string): CmCacheEntry | undefined {
   return cmCache.get(documentPath);
-}
-
-export function __getActivityMountList(): string[] {
-  return [...activityMountList];
 }
 
 export function __resetCacheForTests(): void {

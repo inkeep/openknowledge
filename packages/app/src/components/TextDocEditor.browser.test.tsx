@@ -3,6 +3,7 @@ import { within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { publishAskComposerHeight } from '@/editor/ask-composer-inset';
 import { FULL_PAGE_CM_HOST_SELECTORS } from '@/editor/document-scrollports';
 import { getFullPageCmEntryForDoc, getMarkdownSourceViewForDoc } from '@/editor/full-page-cm-views';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -53,6 +54,25 @@ describe('TextDocEditor host contract', () => {
     ).toBe(container.querySelector('.cm-content'));
 
     unmount();
+  });
+
+  test('the last line of a long file scrolls clear of the Ask AI box', () => {
+    const askBoxHeight = 90;
+    publishAskComposerHeight(askBoxHeight);
+    onTestFinished(() => publishAskComposerHeight(null));
+    const { container } = mountTextDocEditor();
+    Object.assign(container.style, { position: 'fixed', inset: '0 0 auto', height: '300px' });
+    const view = getFullPageCmEntryForDoc(DOC_NAME)?.view;
+    if (view === undefined) throw new Error('the text editor did not mount');
+    view.dispatch({ changes: { from: 0, insert: `${'line\n'.repeat(200)}last line` } });
+
+    view.scrollDOM.scrollTop = view.scrollDOM.scrollHeight;
+
+    const lastLine = view.coordsAtPos(view.state.doc.length);
+    expect(view.scrollDOM.scrollTop).toBeGreaterThan(0);
+    expect(lastLine?.bottom).toBeLessThanOrEqual(
+      container.getBoundingClientRect().bottom - askBoxHeight,
+    );
   });
 
   test('registers its CodeMirror under the text document host until unmount', () => {

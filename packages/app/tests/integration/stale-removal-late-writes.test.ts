@@ -116,16 +116,11 @@ function holdFirstUnload(server: TestServer, documentPath: string) {
   return { reached: reached.promise, release: () => release.resolve() };
 }
 
-function openPoolTab(server: TestServer, documentPath: string, backgroundSync: boolean) {
-  const url = `ws://127.0.0.1:${server.port}/collab`;
-  const options = backgroundSync
-    ? {
-        backgroundSync: true,
-        storageScope: localBrainScope(crypto.randomUUID()),
-        storageNamespace: `stale-removal:${server.port}`,
-      }
-    : {};
-  const pool = new ProviderPool(3, url, options);
+function openPoolTab(server: TestServer, documentPath: string) {
+  const pool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`, {
+    storageScope: localBrainScope(crypto.randomUUID()),
+    storageNamespace: `stale-removal:${server.port}`,
+  });
   registerCleanup(() => pool.dispose());
   return seedPoolServerInstanceId({ port: server.port }, pool).then(() => {
     pool.open(documentPath);
@@ -244,10 +239,10 @@ test('an agent session opened before its page was deleted is refused at install 
   expect(fresh.ytext.toString()).not.toContain(LATE_EDIT);
 });
 
-async function poolTabFrameRefusedAfterDeletion(backgroundSync: boolean): Promise<void> {
+test('a pool tab attaches and delivers a frame typed into its page, and that frame is refused once the page is deleted under it', async () => {
   const scenario = await startDeletionScenario(registerCleanup);
   const attached = scenario.nextConnectAttempt();
-  const tab = await openPoolTab(scenario.server, scenario.documentPath, backgroundSync);
+  const tab = await openPoolTab(scenario.server, scenario.documentPath);
   await expect.poll(() => tab.provider.isSynced, { timeout: 10_000 }).toBe(true);
   await attached;
   const frame = holdFirstUpdateFrame(scenario.server, scenario.documentPath);
@@ -265,10 +260,4 @@ async function poolTabFrameRefusedAfterDeletion(backgroundSync: boolean): Promis
 
   expect(scenario.lineage()).toBeUndefined();
   expect(await scenario.snapshot()).toMatchObject({ disk: null, listed: false });
-}
-
-test('a pool tab by default attaches and delivers a frame typed into its page, and that frame is refused once the page is deleted under it', () =>
-  poolTabFrameRefusedAfterDeletion(false));
-
-test('a pool tab with background sync configured attaches and delivers a frame typed into its page, and that frame is refused once the page is deleted under it', () =>
-  poolTabFrameRefusedAfterDeletion(true));
+});

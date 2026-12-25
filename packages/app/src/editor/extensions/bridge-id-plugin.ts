@@ -17,26 +17,6 @@ export function getBridgeId(state: EditorState, pos: number): string | undefined
   return bridgeIdPluginKey.getState(state)?.posToId.get(pos);
 }
 
-export function assertBridgeIdInvariant(state: EditorState): void {
-  const pluginState = bridgeIdPluginKey.getState(state);
-  if (!pluginState) {
-    throw new Error('bridgeIdPlugin not installed');
-  }
-
-  const seen = new Set<string>();
-  state.doc.descendants((node, pos) => {
-    if (node.type.name !== 'jsxComponent') return;
-    const id = pluginState.posToId.get(pos);
-    if (!id) {
-      throw new Error(`jsxComponent at pos ${pos} has no bridgeId`);
-    }
-    if (seen.has(id)) {
-      throw new Error(`Duplicate bridgeId "${id}" at pos ${pos}`);
-    }
-    seen.add(id);
-  });
-}
-
 function getYMapping(state: EditorState): Map<Y.AbstractType<unknown>, unknown> | null {
   const syncState = ySyncPluginKey.getState(state);
   if (!syncState?.binding?.mapping) return null;

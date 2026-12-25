@@ -13,7 +13,6 @@ import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { showStaleChunkToast } from '@/lib/stale-chunk-toast';
 import { useEditorTakesEdits } from '../document-access';
 import { useRawMdxFallbackChrome } from '../extensions/raw-mdx-fallback-chrome';
-import { markUserTyping } from '../observers';
 import { noteRawMdxCaretArrival } from '../raw-mdx-caret-arrival';
 import { getEditorView } from '../utils/get-editor-view';
 
@@ -181,7 +180,6 @@ function RawMdxSourceText({ props, loading }: { props: NodeViewProps; loading: b
           onFocus={() => setEditing(true)}
           onBlur={() => setEditing(false)}
           onChange={(event) => {
-            markUserTyping();
             publish(event.currentTarget, true);
           }}
           onPointerUp={(event) => publish(event.currentTarget, false)}

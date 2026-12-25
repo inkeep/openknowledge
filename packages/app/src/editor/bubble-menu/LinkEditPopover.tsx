@@ -21,10 +21,6 @@ import { getInteractionLayer } from '../interaction-layer-host';
 import { buildCurrentRelativeMarkdownHref, openLinkInNewTab } from '../internal-link-helpers';
 import { type LinkPathSuggestion, LinkPathSuggestionInput } from '../link-path-suggestions';
 import { assertNeverAddLinkAction, resolveAddLinkShortcutAction } from './bubble-menu-state';
-import {
-  emitOpenLinkEditPopover,
-  subscribeToOpenLinkEditPopover,
-} from './link-edit-popover-events';
 
 type ClipboardPrefill = { href: string };
 type LinkInputDraft = string | ClipboardPrefill;
@@ -84,13 +80,6 @@ export function LinkEditPopover({
   const currentUrl = editor.getAttributes('link').href ?? '';
 
   useEffect(() => {
-    return subscribeToOpenLinkEditPopover(() => {
-      if (!shortcutEnabled) return;
-      openLinkInput(editor, setDraft, setShowInput);
-    });
-  }, [shortcutEnabled, editor]);
-
-  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (!shortcutEnabled) return;
       if (!matchesKeyboardShortcut(event, 'add-link')) return;
@@ -105,7 +94,7 @@ export function LinkEditPopover({
       event.stopImmediatePropagation();
       switch (action.kind) {
         case 'open-popover':
-          emitOpenLinkEditPopover();
+          openLinkInput(editor, setDraft, setShowInput);
           return;
         case 'edit-link': {
           const { markId } = action;
@@ -257,10 +246,8 @@ export function LinkEditPopover({
                     variant="ghost"
                     size="icon-xs"
                     aria-label={t`Remove link`}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      removeLink();
-                    }}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={removeLink}
                   />
                 }
               >
@@ -285,13 +272,8 @@ export function LinkEditPopover({
             size="icon-xs"
             aria-label={t`Insert link`}
             className={isLinkActive ? 'bg-accent text-primary' : 'text-accent-foreground'}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              openLinkInput(editor, setDraft, setShowInput);
-            }}
-            onClick={(e) => {
-              if (e.detail === 0) openLinkInput(editor, setDraft, setShowInput);
-            }}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => openLinkInput(editor, setDraft, setShowInput)}
           />
         }
       >

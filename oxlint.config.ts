@@ -218,9 +218,7 @@ export const BROWSER_STORAGE_ACCESSOR_FILES = [
 ];
 const appSourceSyntax = [...restrictedSyntax, noBridgeMenuListener];
 
-const APP_BRIDGE_OBSERVER = 'packages/app/src/editor/observers.ts';
-const SERVER_BRIDGE_OBSERVER = 'packages/server/src/server-observers.ts';
-export const BRIDGE_OBSERVER_FILES = [APP_BRIDGE_OBSERVER, SERVER_BRIDGE_OBSERVER];
+export const SERVER_BRIDGE_OBSERVER = 'packages/server/src/server-observers.ts';
 
 const SOURCE_POLISH_MESSAGE =
   'Source polish restyles text where it stands: every source character stays visible and cursor-reachable, and Cmd+A then Cmd+C copies the source byte for byte (precedent #no-hidden-content). Decoration.replace hides the characters it covers and atomicRanges makes the cursor skip them; use Decoration.mark, Decoration.line or Decoration.widget({ side: 1 }).';
@@ -683,16 +681,6 @@ export default defineConfig({
       ],
       rules: {
         'eslint-js/no-restricted-syntax': ['error', ...appSourceSyntax],
-      },
-    },
-    {
-      files: [APP_BRIDGE_OBSERVER],
-      rules: {
-        'eslint-js/no-restricted-syntax': [
-          'error',
-          ...appSourceSyntax,
-          noWallClockInBridgeObservers,
-        ],
       },
     },
     {

@@ -155,20 +155,11 @@ export function editorCollisionBoundary(editor: Editor, anchor: RegionAnchor) {
   };
 }
 
-export function deriveEditorSizeOptions(
-  editor: Editor,
-  { authorMaxWidth }: { authorMaxWidth?: string } = {},
-): () => EditorSizeOptions {
+export function deriveEditorSizeOptions(editor: Editor): () => EditorSizeOptions {
   return () => ({
     apply({ elements }) {
       const regionWidth = editorRegionWidthPx(editor);
-      if (regionWidth === null) {
-        elements.floating.style.maxWidth = '';
-        return;
-      }
-      elements.floating.style.maxWidth = authorMaxWidth
-        ? `min(${authorMaxWidth}, ${regionWidth}px)`
-        : `${regionWidth}px`;
+      elements.floating.style.maxWidth = regionWidth === null ? '' : `${regionWidth}px`;
     },
   });
 }

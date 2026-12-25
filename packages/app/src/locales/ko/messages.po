@@ -14561,9 +14561,6 @@ msgstr "문제가 발생했습니다"
 msgid "Something went wrong on the server. Try again."
 msgstr "서버에서 문제가 발생했습니다. 다시 시도하세요."
 
-msgid "Something went wrong opening {name}."
-msgstr "{name}을 여는 중 문제가 발생했습니다."
-
 msgid "Something went wrong opening this file (HTTP {status})."
 msgstr "이 파일을 여는 중 문제가 발생했습니다 (HTTP {status})."
 

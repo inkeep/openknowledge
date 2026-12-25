@@ -522,6 +522,16 @@ test.each([
 });
 
 describe('what stays as it was typed', () => {
+  test('an image, once Backspace takes the picture back', async () => {
+    const { editor } = openPage();
+    await type('![a](https://e.com/i.png)');
+    expect(shown(editor)).toEqual(['<image>']);
+
+    await userEvent.keyboard('{Backspace}');
+
+    expect(shown(editor)).toEqual(['![a](https://e.com/i.png)']);
+  });
+
   test('everything in a code block', async () => {
     const editor = await mountClipboardEditor('```\nx\n```');
     putCaretAtEnd(editor);

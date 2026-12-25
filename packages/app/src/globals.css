@@ -298,6 +298,7 @@ body:has([data-slot="shell-sidebar"] :focus-visible) .corner-card-column .floati
   }
 }
 
+/* WARN: this duration matches FLASH_DURATION_MS in flash-shared.ts. */
 .ok-landing-flash {
   animation: agent-flash 2s var(--ease-out-strong) forwards;
   border-radius: 3px;
@@ -3715,10 +3716,12 @@ html [data-slot="shell-sidebar"] > [data-slot="sidebar-inner"] {
   text-decoration: none;
 }
 
-.ProseMirror .jsx-component-wrapper[data-component-type="file"][data-selected="true"]::after,
-.ProseMirror
-  .jsx-component-wrapper[data-component-type="wikiembedfile"][data-selected="true"]::after {
-  --selection-halo-opacity: 0;
+@media (forced-colors: none) {
+  .ProseMirror .jsx-component-wrapper[data-component-type="file"][data-selected="true"]::after,
+  .ProseMirror
+    .jsx-component-wrapper[data-component-type="wikiembedfile"][data-selected="true"]::after {
+    --selection-halo-opacity: 0;
+  }
 }
 
 .ProseMirror
@@ -4256,12 +4259,6 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
 .ProseMirror td [data-image-error="true"] {
   display: block;
 }
-@layer components {
-  [data-suggestion-popup][data-suggestion-clipped] * {
-    max-width: 100%;
-  }
-}
-
 [data-suggestion-popup][data-suggestion-narrow] .ok-suggestion-preview {
   display: none;
 }

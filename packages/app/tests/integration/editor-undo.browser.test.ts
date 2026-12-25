@@ -3,13 +3,17 @@ import { Editor, isMacOS } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { createElement } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { page as screen, userEvent } from 'vitest/browser';
+import { cdp, page as screen, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { composeAndWriteRawBody, replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { AddPropertiesButton } from '../../src/components/AddPropertiesButton';
 import { PropertyProvider } from '../../src/components/PropertyContext';
 import { PropertyPanel } from '../../src/components/PropertyPanel';
-import { readUndoManager, textPosition } from '../../src/editor/editor-rig.test-helper';
+import {
+  joinQuickChangesIntoOneUndoStep,
+  readUndoManager,
+  textPosition,
+} from '../../src/editor/editor-rig.test-helper';
 import { getMarkdownSourceViewForDoc } from '../../src/editor/full-page-cm-views';
 import {
   appendToParagraph,
@@ -108,9 +112,11 @@ function openMarkdownEditor(
   };
 }
 
-async function typeAtEnd({ surface }: OpenEditor, text: string): Promise<void> {
+async function typeAtEndInOneStep({ surface }: OpenEditor, text: string): Promise<void> {
   await userEvent.click(surface);
-  await userEvent.keyboard(`{ControlOrMeta>}{End}{/ControlOrMeta}${text}`);
+  await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}');
+  if (text.startsWith('\n')) await userEvent.keyboard('{Enter}');
+  await cdp().send('Input.insertText', { text: text.replace(/^\n/, '') });
 }
 
 function serverRewrites(doc: Y.Doc, markdown: string): void {
@@ -178,7 +184,7 @@ test.each(ROWS)(
     expect(before.shown).toContain(writer.writes);
     expect(before.shared).toContain(writer.writes);
 
-    await typeAtEnd(opened, ' mine');
+    await typeAtEndInOneStep(opened, ' mine');
     expect(opened.read().shown).toContain(' mine');
     expect(opened.read().shared).toContain(' mine');
 
@@ -223,7 +229,7 @@ test.each(EDITORS.flatMap((editor) => REDO_KEYS.map((redo) => ({ ...editor, ...r
   '$keys in the $name editor brings back typing that Undo removed',
   async ({ open, press }) => {
     const opened = open();
-    await typeAtEnd(opened, ' mine');
+    await typeAtEndInOneStep(opened, ' mine');
     const typed = opened.read();
     expect(typed.shown).toContain(' mine');
 
@@ -237,7 +243,7 @@ test.each(EDITORS.flatMap((editor) => REDO_KEYS.map((redo) => ({ ...editor, ...r
 
 test('Redo in the visual editor with Caps Lock on and nothing to redo leaves the page as it is', async () => {
   const opened = openVisualEditor();
-  await typeAtEnd(opened, ' mine');
+  await typeAtEndInOneStep(opened, ' mine');
   const typed = opened.read();
 
   await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
@@ -249,7 +255,7 @@ test.each(EDITORS)(
   'Undo and Redo in the $name editor bring back nothing a restored version replaced',
   async ({ open }) => {
     const opened = open();
-    await typeAtEnd(opened, ' mine');
+    await typeAtEndInOneStep(opened, ' mine');
     applyRemoteChange(opened.page.ydoc, (remote) => replaceRawBody(remote, 'An older version\n'));
     const restored = opened.read();
     expect(restored.shown.trim()).toBe('An older version');
@@ -259,7 +265,7 @@ test.each(EDITORS)(
     await userEvent.keyboard(REDO_KEYS[0].press);
     expect(opened.read()).toEqual(restored);
 
-    await typeAtEnd(opened, ' again');
+    await typeAtEndInOneStep(opened, ' again');
     expect(opened.read().shared).toContain(' again');
     await userEvent.keyboard(UNDO);
     expect(opened.read()).toEqual(restored);
@@ -268,9 +274,7 @@ test.each(EDITORS)(
 
 test('Undo in the visual editor puts the caret back where the step began, and Redo where it ended', async () => {
   const visual = openVisualEditor('Meeting notes\n\nAgenda\n');
-  const undoManager = readUndoManager(visual.editor);
-  if (undoManager === null) throw new Error('The visual editor has no Undo');
-  undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+  joinQuickChangesIntoOneUndoStep(visual.editor);
   await userEvent.click(visual.surface);
   visual.editor.commands.setTextSelection('Meeting notes'.length + 1);
   await userEvent.keyboard('{Enter}Budget');
@@ -296,7 +300,7 @@ test('Undo keeps working in the visual editor after a plugin is added and remove
   const added = new PluginKey('added-while-open');
 
   opened.editor.registerPlugin(new Plugin({ key: added }));
-  await typeAtEnd(opened, ' mine');
+  await typeAtEndInOneStep(opened, ' mine');
   opened.editor.unregisterPlugin(added);
   await userEvent.keyboard(UNDO);
 
@@ -331,7 +335,7 @@ describe('Undo and Redo pressed while the keyboard is in Properties', () => {
     const opened = openVisualEditor('---\nstatus: draft\nowner: Ana\n---\nMeeting notes\n');
     showProperties(opened);
     const before = opened.read();
-    await typeAtEnd(opened, ' mine');
+    await typeAtEndInOneStep(opened, ' mine');
     const typed = opened.read();
     expect(typed.shown).toContain(' mine');
     const next = button('Drag owner to reorder');
@@ -355,7 +359,7 @@ describe('Undo and Redo pressed while the keyboard is in Properties', () => {
   test('take back what was typed in a text field there, and nothing in the page after that', async () => {
     const opened = openVisualEditor('---\nowner: Ana\n---\nMeeting notes\n');
     showProperties(opened);
-    await typeAtEnd(opened, ' mine');
+    await typeAtEndInOneStep(opened, ' mine');
     const typed = opened.read();
     expect(typed.shown).toContain(' mine');
     const field = screen.getByRole('textbox', { name: 'owner value', exact: true });
@@ -374,7 +378,7 @@ describe('Undo and Redo pressed while the keyboard is in Properties', () => {
   test('leave the page alone after its only property was removed, from the control that adds one to that page', async () => {
     const opened = openVisualEditor('---\nstatus: draft\n---\nMeeting notes\n');
     showProperties(opened);
-    await typeAtEnd(opened, ' mine');
+    await typeAtEndInOneStep(opened, ' mine');
     const typed = opened.read();
     expect(typed.shown).toContain(' mine');
 
@@ -467,7 +471,7 @@ describe('Undo of older steps after a change to the line was taken back', () => 
 describe('coming back to the Markdown editor from the visual editor', () => {
   test('Undo leaves words typed before the switch alone once the visual editor changed the page', async () => {
     const opened = openMarkdownEditor();
-    await typeAtEnd(opened, '\nTyped before the switch');
+    await typeAtEndInOneStep(opened, '\nTyped before the switch');
     opened.showVisualEditor(true);
     applyRemoteChange(opened.page.ydoc, (remote) =>
       serverRewrites(remote, `${remote.getText('source')}\n\nAdded in the visual editor\n`),
@@ -481,7 +485,7 @@ describe('coming back to the Markdown editor from the visual editor', () => {
     await userEvent.keyboard(UNDO);
     expect(opened.read()).toEqual(returned);
 
-    await typeAtEnd(opened, 'mine');
+    await typeAtEndInOneStep(opened, 'mine');
     expect(opened.read().shared).toContain('mine');
     await userEvent.keyboard(UNDO);
     expect(opened.read()).toEqual(returned);
@@ -490,7 +494,7 @@ describe('coming back to the Markdown editor from the visual editor', () => {
   test('Undo still takes back earlier typing after a look at an unchanged page', async () => {
     const opened = openMarkdownEditor();
     const before = opened.read();
-    await typeAtEnd(opened, 'mine');
+    await typeAtEndInOneStep(opened, 'mine');
     opened.showVisualEditor(true);
     opened.showVisualEditor(false);
 

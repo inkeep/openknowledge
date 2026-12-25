@@ -7,7 +7,6 @@ import {
 } from '@/editor/document-refusals';
 import { MountAbortError } from '@/editor/mount-promise';
 import {
-  BridgeSetupError,
   PreSyncDisconnectError,
   ServerCapabilityMismatchError,
   SyncBrainOpenFailedError,
@@ -53,12 +52,6 @@ describe('errorCopy', () => {
     const copy = errorCopy(new DocumentNotFoundError('missing.md'));
     expect(copy.title).toBe('Document not found');
     expect(renderedMessageText(copy.summary)).toContain('missing.md');
-  });
-
-  test('BridgeSetupError → "Couldn\'t open document" + doc name in summary', () => {
-    const copy = errorCopy(new BridgeSetupError('docs/troubled', new Error('observer wiring')));
-    expect(copy.title).toBe("Couldn't open document");
-    expect(renderedMessageText(copy.summary)).toContain('docs/troubled');
   });
 
   test('ServerCapabilityMismatchError → "Server can\'t open documents" + restart hint', () => {
@@ -108,7 +101,6 @@ describe('isServerReachError (gates the "Restart server" affordance)', () => {
 
   test('non-reach errors → false (restart would not help)', () => {
     expect(isServerReachError(new DocumentNotFoundError('missing.md'))).toBe(false);
-    expect(isServerReachError(new BridgeSetupError('docs/troubled', new Error('x')))).toBe(false);
     expect(isServerReachError(new ServerCapabilityMismatchError('docs/lost', 'ws'))).toBe(false);
     expect(isServerReachError(new MountAbortError('docs/abc'))).toBe(false);
     expect(isServerReachError(new Error('wss handshake rejected'))).toBe(false);
@@ -121,7 +113,6 @@ test('errorPath names the page a page error is about, and nothing for any other'
     new SyncTimeoutError('docs/a', 30_000, 'none'),
     new PreSyncDisconnectError('docs/a', 'none'),
     new DocumentNotFoundError('docs/a'),
-    new BridgeSetupError('docs/a', new Error('observer')),
     new ServerCapabilityMismatchError('docs/a', 'ws'),
     new MountAbortError('docs/a'),
   ])

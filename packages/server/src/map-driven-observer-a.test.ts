@@ -4,6 +4,9 @@ import {
   sharedExtensions,
 } from '@inkeep/openknowledge-core';
 import { getSchema, type JSONContent } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { liftListItem, sinkListItem, splitListItem } from '@tiptap/pm/schema-list';
+import { type Command, EditorState, TextSelection } from '@tiptap/pm/state';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -42,6 +45,31 @@ function populateFragment(doc: Y.Doc, xmlFragment: Y.XmlFragment, md: string): v
   const meta = { mapping: new Map(), isOMark: new Map() };
   updateYFragment(doc, xmlFragment, pmNode, meta);
 }
+
+function caretAtEndOf(page: PMNode, text: string): TextSelection {
+  let end: number | undefined;
+  page.child(1).descendants((node, pos) => {
+    if (node.isTextblock && node.textContent === text) {
+      end ??= page.child(0).nodeSize + 1 + pos + 1 + node.content.size;
+    }
+  });
+  if (end === undefined) throw new Error(`No item reads "${text}"`);
+  return TextSelection.create(page, end);
+}
+
+function enterAndType(text: string, itemAttrs?: Record<string, unknown>): Command {
+  return (state, dispatch) =>
+    splitListItem(schema.nodes.listItem, itemAttrs)(state, (tr) => dispatch?.(tr.insertText(text)));
+}
+
+const tickEveryTask: Command = (state, dispatch) => {
+  const { tr } = state;
+  state.doc.descendants((node, pos) => {
+    if (node.attrs.checked === false) tr.setNodeAttribute(pos, 'checked', true);
+  });
+  dispatch?.(tr);
+  return tr.docChanged;
+};
 
 interface CapturedDelta {
   readonly origin: unknown;
@@ -648,6 +676,73 @@ function recordObserverWrite(doc: Y.Doc, ytext: Y.Text, act: () => void): Observ
 }
 
 describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
+  test.each<{ edit: string; list: string; at: string; command: Command; becomes: string }>([
+    {
+      edit: 'Enter and a word in a list numbered 1, 1',
+      list: '1. a\n1. b\n',
+      at: 'b',
+      command: enterAndType('c'),
+      becomes: '1. a\n1. b\n1. c\n',
+    },
+    {
+      edit: 'Enter and a word after a ticked task',
+      list: '* [X] a\n',
+      at: 'a',
+      command: enterAndType('b', { checked: false }),
+      becomes: '* [X] a\n* [ ] b\n',
+    },
+    {
+      edit: 'Tab',
+      list: '- a\n- b\n',
+      at: 'b',
+      command: sinkListItem(schema.nodes.listItem),
+      becomes: '- a\n  - b\n',
+    },
+    {
+      edit: 'Shift+Tab',
+      list: '- a\n    - b\n',
+      at: 'b',
+      command: liftListItem(schema.nodes.listItem),
+      becomes: '- a\n- b\n',
+    },
+    {
+      edit: 'ticking a task and the one nested in it',
+      list: '- [ ] a\n    - [ ] b\n',
+      at: 'a',
+      command: tickEveryTask,
+      becomes: '- [x] a\n    - [x] b\n',
+    },
+    {
+      edit: 'taking an empty item from above a link',
+      list: '    -\n\n            - [a](b)\n',
+      at: '',
+      command: liftListItem(schema.nodes.listItem),
+      becomes: '\n- [a](b)\n',
+    },
+  ])('$edit respells nothing else on the page', ({ list, at, command, becomes }) => {
+    const pageWith = (written: string) =>
+      `x\n\n${written}\nWrapped\n   continuation line\n\n01. a\n02. b\n`;
+    const { doc, xmlFragment, ytext } = createTestDoc();
+    const cleanup = setupServerObservers({ doc, xmlFragment, ytext, mdManager, schema });
+    doc.transact(() => {
+      composeAndWriteRawBody(doc, pageWith(list), 'agent');
+    }, AGENT_WRITE_ORIGIN);
+    expect(ytext.toString()).toBe(pageWith(list));
+
+    const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+    const ran = command(
+      EditorState.create({ doc: page, selection: caretAtEndOf(page, at) }),
+      ({ doc: edited }) =>
+        doc.transact(() => {
+          updateYFragment(doc, xmlFragment, edited, { mapping: new Map(), isOMark: new Map() });
+        }, 'alice'),
+    );
+
+    expect(ran).toBe(true);
+    expect(ytext.toString()).toBe(pageWith(becomes));
+    cleanup();
+  });
+
   const words = Array.from({ length: 3000 }, (_, i) => `word${i}`).join(' ');
   const typed = words.replace('word1500', 'Zword1500');
 

@@ -14561,9 +14561,6 @@ msgstr "出了点问题"
 msgid "Something went wrong on the server. Try again."
 msgstr "服务器出错了。请重试。"
 
-msgid "Something went wrong opening {name}."
-msgstr "打开{name}时出了点问题。"
-
 msgid "Something went wrong opening this file (HTTP {status})."
 msgstr "打开这个文件时出了点问题（HTTP {status}）。"
 

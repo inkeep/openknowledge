@@ -97,7 +97,6 @@ function createPool(
     accountId: ACCOUNT,
     storageNamespace: namespace,
     storageScope: cloudBrainScope(ACCOUNT, namespace),
-    backgroundSync: true,
     isPendingBrain: (brain) => pendingBrains.has(brain),
   });
   pools.push(pool);
@@ -215,7 +214,6 @@ async function writeWhilePending(namespace: string, documentPath: string) {
 }
 
 function receiveFromServer(entry: ActiveEntry, documentPath: string) {
-  entry.observerCleanup = () => {};
   const server = new Y.Doc();
   Y.applyUpdate(server, Y.encodeStateAsUpdate(entry.provider.document));
   server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-minted-by-server');

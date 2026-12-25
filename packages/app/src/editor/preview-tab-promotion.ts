@@ -24,19 +24,6 @@ export function requestPreviewTabPromotion(documentPath: string): void {
   requestPreviewTabPromotionForTab(docTabId(documentPath));
 }
 
-export const READ_ONLY_BINDING_METHODS = ['current', 'subscribe', 'dispose'] as const;
-
-export const MUTATING_BINDING_METHODS = [
-  'patch',
-  'rename',
-  'reorder',
-  'patchPath',
-  'deletePath',
-  'renamePath',
-  'reorderPath',
-  'reorderSeqPath',
-] as const;
-
 export function withPreviewTabPromotion(
   binding: FrontmatterBinding,
   documentPath: string,

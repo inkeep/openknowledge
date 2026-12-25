@@ -162,7 +162,6 @@ class EditorWindow {
       () =>
         new ProviderPool(5, SERVER_URL, {
           session: this.session,
-          backgroundSync: true,
           hiddenPagesStayConnected: stage.host === 'desktop',
           storageNamespace: NAMESPACE,
           storageScope: stage.scope.storageScope,
@@ -191,7 +190,6 @@ class EditorWindow {
     this.act(() => {
       this.pool.open(path);
       this.pool.setActive(path);
-      this.entry(path).observerCleanup ??= () => {};
     });
     if (server === 'answers') await this.stage.answer(this);
     else await storageAtRest();
@@ -457,7 +455,6 @@ export class EditorStage {
       const page = this.served.get(path);
       if (page === undefined || entry.kind !== 'active') continue;
       if (!entry.provider.isAttached || entry.provider.synced) continue;
-      entry.observerCleanup ??= () => {};
       const { token } = entry.provider.configuration;
       const claim = JSON.parse(typeof token === 'function' ? String(token()) : String(token));
       const claimed = claim.expectedDocLineageEpoch;

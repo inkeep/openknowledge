@@ -1,47 +1,42 @@
-import { Schema } from '@tiptap/pm/model';
-import type { Editor } from '@tiptap/react';
-import { describe, expect, test } from 'vitest';
+import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import { TextSelection } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
+import { expect, test } from 'vitest';
 import { serializeWysiwygSelection } from './edit-with-ai-selection.ts';
+import { headlessEditor } from './headless-editor.test-helper';
 
-const schema = new Schema({
-  nodes: {
-    doc: { content: 'block+' },
-    paragraph: { group: 'block', content: 'text*', toDOM: () => ['p', 0] },
-    text: { group: 'inline' },
-  },
+function pageWith(markdown: string) {
+  return headlessEditor({
+    content: new MarkdownManager({ extensions: sharedExtensions }).parse(markdown),
+    extensions: sharedExtensions,
+  });
+}
+
+test.each([
+  { selected: 'two paragraphs', from: 1, to: 19, markdown: 'First **one**.\n\nSecond' },
+  { selected: 'part of a paragraph', from: 7, to: 10, markdown: '**one**' },
+  { selected: 'nothing', from: 3, to: 3, markdown: '' },
+])('a selection of $selected is handed over as Markdown', ({ from, to, markdown }) => {
+  const editor = pageWith('First **one**.\n\nSecond one.\n');
+  editor.view.dispatch(
+    editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to)),
+  );
+
+  expect(serializeWysiwygSelection(editor)).toBe(markdown);
 });
 
-function docOf(...paragraphs: string[]) {
-  return schema.node(
-    'doc',
-    null,
-    paragraphs.map((text) => schema.node('paragraph', null, text ? [schema.text(text)] : [])),
+test('a selection of table cells is handed over as a table', () => {
+  const editor = pageWith('| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n');
+  const cells: number[] = [];
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.spec.tableRole === 'cell') cells.push(pos);
+  });
+  const [first, , , last] = cells;
+  if (first === undefined || last === undefined) throw new Error('The table did not parse');
+  editor.view.dispatch(
+    editor.state.tr.setSelection(CellSelection.create(editor.state.doc, first, last)),
   );
-}
 
-function editorSelecting(doc: ReturnType<typeof docOf>, from: number, to: number): Editor {
-  return {
-    state: { selection: { content: () => doc.slice(from, to) }, schema },
-  } as unknown as Editor;
-}
-
-describe('serializeWysiwygSelection', () => {
-  test('serializes a single-paragraph selection to markdown', () => {
-    const doc = docOf('Rewrite this passage.');
-    expect(serializeWysiwygSelection(editorSelecting(doc, 0, doc.content.size))).toBe(
-      'Rewrite this passage.',
-    );
-  });
-
-  test('preserves block structure across a multi-paragraph selection', () => {
-    const doc = docOf('First paragraph.', 'Second paragraph.');
-    expect(serializeWysiwygSelection(editorSelecting(doc, 0, doc.content.size))).toBe(
-      'First paragraph.\n\nSecond paragraph.',
-    );
-  });
-
-  test('returns the empty string for an empty selection', () => {
-    const doc = docOf('hello');
-    expect(serializeWysiwygSelection(editorSelecting(doc, 1, 1))).toBe('');
-  });
+  const rows = serializeWysiwygSelection(editor).split('\n');
+  expect(rows.map((row) => row.replace(/\s/g, ''))).toEqual(['|1|2|', '|-|-|', '|3|4|']);
 });

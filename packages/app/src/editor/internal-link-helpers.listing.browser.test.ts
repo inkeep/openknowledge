@@ -30,6 +30,12 @@ function routeChanged(): Promise<void> {
   });
 }
 
+function retryOf(notice: PresentedNotice | undefined) {
+  const action = notice?.actions?.main;
+  if (action?.kind !== 'retry') return expect.unreachable('the notice offers no way to try again');
+  return action;
+}
+
 function linkToCopy(): string | null {
   return hashIfListed(currentDocumentIndex(), 'copy.md');
 }
@@ -51,16 +57,7 @@ test('a link to a page the listing has not named yet does not open once the pers
 
 test('a link followed while the page list cannot be read says so and offers Try again', async () => {
   window.history.replaceState(null, '', '#/other.md');
-  const shown: PresentedNotice[] = [];
-  onTestFinished(
-    attachToastHost({
-      add: (notice) => {
-        if (notice.data) shown.push(notice.data);
-        return notice.id ?? 'notice';
-      },
-      close: () => {},
-    }),
-  );
+  const { shown } = collectNotices();
   await Promise.resolve();
   const refresh = beginPageListRefresh();
   const followed = pushLinkedHashOnceListed('copy.md', linkToCopy);
@@ -68,9 +65,8 @@ test('a link followed while the page list cannot be read says so and offers Try 
   endPageListRefresh(refresh);
   await followed;
 
-  expect(shown.map((notice) => [notice.title, notice.actions?.main?.label])).toEqual([
-    ["Couldn't check this link.", 'Try again'],
-  ]);
+  expect(shown.map(({ title }) => title)).toEqual(["Couldn't check this link."]);
+  expect(retryOf(shown[0]).label).toBe('Try again');
   expect(window.location.hash).toBe('#/other.md');
 });
 
@@ -105,7 +101,7 @@ test('Try again after the page list could not be read asks for the list again an
   await Promise.resolve();
   await followWhileListingFails(linkToCopy);
 
-  shown[0]?.actions?.main?.onSelect(document.body);
+  retryOf(shown[0]).onSelect(document.body);
   await Promise.resolve();
   onTestFinished(showSoleDocument(storedDocumentPath('copy.md')));
   await Promise.resolve();
@@ -135,7 +131,7 @@ test('when two links into the same unlisted page wait for the list, the notice a
   await followWhileListingFails(linkTo('first'), linkTo('later'));
   expect(shown).toHaveLength(1);
 
-  shown[0]?.actions?.main?.onSelect(document.body);
+  retryOf(shown[0]).onSelect(document.body);
   await Promise.resolve();
   onTestFinished(showSoleDocument(storedDocumentPath('copy.md')));
   await Promise.resolve();

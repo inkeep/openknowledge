@@ -15,6 +15,7 @@ import { latestDocumentListRequest } from '@/lib/document-list-requests';
 import { fetchDocumentListShared } from '@/lib/documents-fetch';
 import { setBrowserSingleFileSession } from '@/lib/local-single-file-host';
 import { toast } from '@/lib/toast';
+import { documentItem, filePageAnswer } from '@/test-utils/file-items.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -228,6 +229,30 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a browser single-file ses
       if (latestDocumentListRequest() !== previousListing) await fetchDocumentListShared();
     }
   });
+});
+
+test('once the file list arrives, only a wiki link to a missing page is marked broken', async () => {
+  switchBrainScope({ brainPath: null });
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  const listing = Promise.withResolvers<Response>();
+  stubApiRoutes({ '/v1/brains/local/files': () => listing.promise });
+  const parent = document.body.appendChild(document.createElement('div'));
+  const view = new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: 'See [[packing-list]] and [[ghost]].',
+      extensions: [createWikiLinkSourceExtension(NOTE)],
+    }),
+  });
+  views.push(view);
+  const linksWith = (selector: string) =>
+    [...view.contentDOM.querySelectorAll(selector)].map(({ textContent }) => textContent);
+
+  expect(linksWith('.cm-wiki-link')).toEqual(['[[packing-list]]', '[[ghost]]']);
+  expect(linksWith('.cm-wiki-link-broken')).toEqual([]);
+
+  listing.resolve(filePageAnswer([documentItem('packing-list.md')]));
+  await expect.poll(() => linksWith('.cm-wiki-link-broken')).toEqual(['[[ghost]]']);
 });
 
 describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {

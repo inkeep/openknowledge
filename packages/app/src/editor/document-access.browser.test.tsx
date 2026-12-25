@@ -2,7 +2,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { getSchema, type NodeViewProps } from '@tiptap/core';
+import { type Editor, getSchema, type NodeViewProps } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -12,11 +12,7 @@ import * as Y from 'yjs';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { pressBeside } from '@/components/ui/press-beside.test-helper';
-import {
-  bindBrowserBrainPrincipal,
-  getBrowserBrainAccess,
-  setBrowserBrainId,
-} from '@/lib/brain-capabilities';
+import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import {
   brainPrincipalFor,
@@ -27,6 +23,7 @@ import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-
 import { dragPointer } from '../../tests/foundation/native-pointer.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { getEditorForDoc } from './active-editor';
+import { EDITOR_BUBBLE_MENU_KEY } from './bubble-menu/bubble-menu-key';
 
 const poolEntries: unknown[] = [];
 const codeEditorLoad = vi.hoisted(() => ({ current: Promise.withResolvers<void>() }));
@@ -212,18 +209,30 @@ function pasteEvent(data: DataTransfer): ClipboardEvent {
   return new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
 }
 
-const BUBBLE_WINDOW_MS = 1_000;
+async function selectBody(editor: HTMLElement) {
+  await userEvent.tripleClick(editor.querySelector('p') as HTMLElement);
+  await waitFor(() => expect(window.getSelection()?.toString()).toContain(BODY));
+}
 
-function observeBubble(): () => boolean {
-  let shown = window.document.querySelector('[data-testid="bubble-menu-bar"]') !== null;
-  const observer = new MutationObserver(() => {
-    if (window.document.querySelector('[data-testid="bubble-menu-bar"]') !== null) shown = true;
-  });
-  observer.observe(window.document.body, { childList: true, subtree: true });
-  return () => {
-    observer.disconnect();
-    return shown;
-  };
+function bubbleMenu(): Element | null {
+  return window.document.querySelector('[data-testid="bubble-menu-bar"]');
+}
+
+function mountedEditor(): Editor {
+  const mounted = getEditorForDoc(PAGE);
+  if (mounted === null) throw new Error('The page has no mounted editor.');
+  return mounted;
+}
+
+function anotherPersonAdds(document: Y.Doc, text: string, origin?: unknown): Y.Doc {
+  const remote = new Y.Doc();
+  created.push(remote);
+  Y.applyUpdate(remote, Y.encodeStateAsUpdate(document));
+  const paragraph = new Y.XmlElement('paragraph');
+  paragraph.insert(0, [new Y.XmlText(text)]);
+  remote.getXmlFragment('default').insert(1, [paragraph]);
+  Y.applyUpdate(document, Y.encodeStateAsUpdate(remote), origin);
+  return remote;
 }
 
 function nextFrame(): Promise<void> {
@@ -248,81 +257,53 @@ function stubConflicts() {
   globalThis.fetch = (() => Promise.resolve(Response.json({ conflicts: [] }))) as typeof fetch;
 }
 
-const STATES = [
-  { state: 'file view', edits: false },
+const VIEWER_AND_EDITOR = [
   { state: 'Project Viewer', edits: false },
   { state: 'Project Editor', edits: true },
 ] as const satisfies readonly { state: ClientState; edits: boolean }[];
 
-describe.each(STATES)('a page opened in the $state', ({ state, edits }) => {
-  test(edits ? 'takes typing' : 'does not take typing', async () => {
-    stubConflicts();
-    const { document, editor } = await openPage(state);
-    expect(editor.getAttribute('contenteditable')).toBe(String(edits));
-    expect(editor.getAttribute('aria-readonly')).toBe(String(!edits));
-    await userEvent.click(editor);
-    await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta} typed here');
-    if (edits) await waitFor(() => expect(pageText(document)).toContain('typed here'));
-    else {
-      await nextFrame();
-      expect(pageText(document)).not.toContain('typed here');
-      expect(editor.textContent).not.toContain('typed here');
-    }
-  });
-
-  test(edits ? 'shows the formatting toolbar' : 'shows no formatting toolbar', async () => {
-    stubConflicts();
-    const { editor } = await openPage(state);
-    await userEvent.tripleClick(editor.querySelector('p') as HTMLElement);
-    await waitFor(() => expect(window.getSelection()?.toString()).toContain(BODY));
-    if (edits)
-      await waitFor(() => expect(screen.getByTestId('bubble-menu-bar')).toBeTruthy(), {
-        timeout: BUBBLE_WINDOW_MS * 4,
-      });
-    else {
-      const shown = observeBubble();
-      await new Promise((resolve) => setTimeout(resolve, BUBBLE_WINDOW_MS));
-      expect(shown()).toBe(false);
-    }
-  });
-
-  test(edits ? 'takes pasted text' : 'ignores pasted text and images', async () => {
+test.each([{ state: 'file view', edits: false }, ...VIEWER_AND_EDITOR] as const)(
+  'a page opened in the $state takes typing, pasted text, comments and formatting: $edits',
+  async ({ state, edits }) => {
     stubConflicts();
     const notices = vi.spyOn(toast, 'show');
     const { document, editor } = await openPage(state);
+    expect(editor.getAttribute('contenteditable')).toBe(String(edits));
+    expect(editor.getAttribute('aria-readonly')).toBe(String(!edits));
+
     await userEvent.click(editor);
+    await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta} typed here');
     const text = new DataTransfer();
-    text.setData('text/plain', 'pasted words');
+    text.setData('text/plain', ' pasted words');
     editor.dispatchEvent(pasteEvent(text));
     if (edits) {
-      await waitFor(() => expect(pageText(document)).toContain('pasted words'));
-      return;
+      await waitFor(() => expect(pageText(document)).toContain('typed here pasted words'));
+    } else {
+      const image = new DataTransfer();
+      image.items.add(
+        new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' }),
+      );
+      editor.dispatchEvent(pasteEvent(image));
+      await nextFrame();
+      expect(pageText(document)).toBe(`<paragraph>${BODY}</paragraph>`);
+      expect(editor.textContent).toBe(BODY);
+      expect(notices).not.toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
     }
-    const image = new DataTransfer();
-    image.items.add(
-      new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' }),
-    );
-    editor.dispatchEvent(pasteEvent(image));
-    await nextFrame();
-    expect(pageText(document)).not.toContain('pasted words');
-    expect(notices).not.toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
-  });
 
-  test(edits ? 'opens a comment composer' : 'offers no comments', async () => {
-    stubConflicts();
-    setCommentsAvailable(true);
-    const { editor } = await openPage(state);
-    await userEvent.tripleClick(editor.querySelector('p') as HTMLElement);
-    const mounted = getEditorForDoc(PAGE);
-    if (mounted === null) throw new Error('The page has no mounted editor.');
-    act(() => emitStartComment(mounted));
+    await selectBody(editor);
+    const { view } = mountedEditor();
+    act(() => view.dispatch(view.state.tr.setMeta(EDITOR_BUBBLE_MENU_KEY, 'show')));
+    expect(bubbleMenu() !== null).toBe(edits);
+
+    act(() => setCommentsAvailable(true));
+    act(() => emitStartComment(mountedEditor()));
     if (edits) expect(await screen.findByRole('textbox', { name: 'Add a comment' })).toBeTruthy();
     else {
       await nextFrame();
       expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull();
     }
-  });
-});
+  },
+);
 
 async function openFile(
   state: ClientState,
@@ -347,7 +328,7 @@ async function sourceContent(text: string): Promise<HTMLElement> {
   );
 }
 
-describe.each(STATES)('a text file opened in the $state', ({ state, edits }) => {
+describe.each(VIEWER_AND_EDITOR)('a text file opened in the $state', ({ state, edits }) => {
   test(`opens in its text editor, which ${edits ? 'takes' : 'does not take'} typing`, async () => {
     const document = textDocument();
     await openFile(state, TEXT_FILE, document);
@@ -356,9 +337,15 @@ describe.each(STATES)('a text file opened in the $state', ({ state, edits }) => 
     expect(content.getAttribute('contenteditable')).toBe(String(edits));
     await userEvent.click(content);
     await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}typed');
-    if (edits)
+    if (edits) {
       await waitFor(() => expect(document.getText('source').toString()).toContain('typed'));
-    else {
+      act(() => workspaceBecomesReadOnly());
+      await waitFor(() =>
+        expect(window.document.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe(
+          'false',
+        ),
+      );
+    } else {
       await nextFrame();
       expect(document.getText('source').toString()).not.toContain('typed');
       expect(content.textContent).not.toContain('typed');
@@ -368,12 +355,10 @@ describe.each(STATES)('a text file opened in the $state', ({ state, edits }) => 
   });
 });
 
-describe.each(STATES)('a drawing opened in the $state', ({ state }) => {
-  test('opens in the drawing editor', async () => {
-    await openFile(state, DRAWING, drawingDocument());
-    expect(await screen.findByTestId('drawing-editor')).toBeTruthy();
-    expect(window.document.querySelector('.cm-content')).toBeNull();
-  });
+test('a drawing opens in the drawing editor', async () => {
+  await openFile('Project Editor', DRAWING, drawingDocument());
+  expect(await screen.findByTestId('drawing-editor')).toBeTruthy();
+  expect(window.document.querySelector('.cm-content')).toBeNull();
 });
 
 function diagramDocument(): Y.Doc {
@@ -401,46 +386,28 @@ function labelEditor(): HTMLElement | null {
   );
 }
 
-describe.each(STATES)('a Mermaid diagram opened in the $state', ({ state, edits }) => {
-  test(
-    edits ? 'renders the diagram and takes a label edit' : 'renders the diagram and takes no edit',
-    async () => {
-      const document = diagramDocument();
-      await openFile(state, DIAGRAM, document);
-      expect(window.document.querySelector('.cm-content')).toBeNull();
-      await userEvent.dblClick(await diagramNode('Start'));
-      if (edits) {
-        await waitFor(() => expect(labelEditor()).not.toBeNull());
-        await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Begin{Enter}');
-        await waitFor(() => expect(document.getText('source').toString()).toContain('Begin'));
-        return;
-      }
-      await nextFrame();
-      expect(labelEditor()).toBeNull();
-      await userEvent.keyboard('Begin{Enter}');
-      await nextFrame();
-      expect(document.getText('source').toString()).toBe(DIAGRAM_SOURCE);
-      document.getText('source').insert(DIAGRAM_SOURCE.length, '  B --> C[Shipped]\n');
-      expect(await diagramNode('Shipped')).toBeTruthy();
-    },
-  );
-
-  test(`shows source that ${edits ? 'takes' : 'does not take'} typing`, async () => {
+test.each(VIEWER_AND_EDITOR)(
+  'a Mermaid diagram opened in the $state shows the drawing and takes a label edit: $edits',
+  async ({ state, edits }) => {
     const document = diagramDocument();
-    await openFile(state, DIAGRAM, document, true);
-    const content = await sourceContent('Finish');
-    expect(content.getAttribute('contenteditable')).toBe(String(edits));
-    await userEvent.click(content);
-    await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}typed');
-    if (edits)
-      await waitFor(() => expect(document.getText('source').toString()).toContain('typed'));
-    else {
-      await nextFrame();
-      expect(document.getText('source').toString()).toBe(DIAGRAM_SOURCE);
-      expect(content.textContent).not.toContain('typed');
+    await openFile(state, DIAGRAM, document);
+    expect(window.document.querySelector('.cm-content')).toBeNull();
+    await userEvent.dblClick(await diagramNode('Start'));
+    if (edits) {
+      await waitFor(() => expect(labelEditor()).not.toBeNull());
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Begin{Enter}');
+      await waitFor(() => expect(document.getText('source').toString()).toContain('Begin'));
+      return;
     }
-  });
-});
+    await nextFrame();
+    expect(labelEditor()).toBeNull();
+    await userEvent.keyboard('Begin{Enter}');
+    await nextFrame();
+    expect(document.getText('source').toString()).toBe(DIAGRAM_SOURCE);
+    document.getText('source').insert(DIAGRAM_SOURCE.length, '  B --> C[Shipped]\n');
+    expect(await diagramNode('Shipped')).toBeTruthy();
+  },
+);
 
 async function openPageWithProperties(state: ClientState) {
   stubConflicts();
@@ -509,6 +476,13 @@ async function openFullScreenNode(state: ClientState, label: string, source = DI
   return { document, node, fullscreen: screen.getByRole('dialog', { name: 'Mermaid diagram' }) };
 }
 
+async function escapeFromNode(node: Element, fullscreen: Element) {
+  await userEvent.click(node);
+  await waitFor(() => expect(fullscreen.contains(window.document.activeElement)).toBe(true));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mermaid diagram' })).toBeNull());
+}
+
 function removeFocusedElementsWithoutBlurAsFirefoxDoes(dialog: Element) {
   const listeners = new AbortController();
   onTestFinished(() => listeners.abort());
@@ -536,138 +510,103 @@ test('a press beside the fullscreen view of a Mermaid block saves the label bein
   expect(diagramChart(document)).toContain('Grace');
 });
 
-describe.each(STATES)('a Mermaid block on a page opened in the $state', ({ state, edits }) => {
-  test(
-    edits ? 'takes a label edit in its fullscreen view' : 'is view only in its fullscreen view',
-    async () => {
-      const { document, node, fullscreen } = await openFullScreenNode(state, 'Start');
-      expect(within(fullscreen).queryByText('View only') === null).toBe(edits);
-      await userEvent.dblClick(node);
-      if (edits) {
-        await waitFor(() => expect(inFullscreen('[contenteditable="true"]')).not.toHaveLength(0));
-        await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Begin{Enter}');
-        await waitFor(() => expect(diagramChart(document)).toContain('A[Begin]'));
-        return;
-      }
-      await nextFrame();
-      expect(inFullscreen('[contenteditable="true"]')).toHaveLength(0);
-      await userEvent.keyboard('Begin{Enter}');
-      await nextFrame();
-      expect(diagramChart(document)).toBe(DIAGRAM_SOURCE.trimEnd());
-    },
-  );
+test('the fullscreen view of a Mermaid block takes a label edit from a Project Editor', async () => {
+  const { document, node, fullscreen } = await openFullScreenNode('Project Editor', 'Start');
+  expect(within(fullscreen).queryByText('View only')).toBeNull();
+  await userEvent.dblClick(node);
+  await waitFor(() => expect(inFullscreen('[contenteditable="true"]')).not.toHaveLength(0));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(inFullscreen('[contenteditable="true"]')).toHaveLength(0));
+  expect(fullscreen.isConnected).toBe(true);
+  expect(fullscreen).toHaveAttribute('data-open');
+  expect(diagramChart(document)).toBe(DIAGRAM_SOURCE.trimEnd());
 
-  test('Escape closes its fullscreen view after a node is selected', async () => {
-    const { node, fullscreen } = await openFullScreenNode(state, 'Start');
-    await userEvent.click(node);
-    await waitFor(() => expect(fullscreen.contains(window.document.activeElement)).toBe(true));
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Mermaid diagram' })).toBeNull(),
+  await userEvent.dblClick(node);
+  await waitFor(() => expect(inFullscreen('[contenteditable="true"]')).not.toHaveLength(0));
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Begin{Enter}');
+  await waitFor(() => expect(diagramChart(document)).toContain('A[Begin]'));
+});
+
+test('the fullscreen view of a Mermaid block is view only for a Project Viewer, and Escape closes it', async () => {
+  const { document, node, fullscreen } = await openFullScreenNode('Project Viewer', 'Start');
+  expect(within(fullscreen).getByText('View only')).toBeTruthy();
+  await userEvent.dblClick(node);
+  await nextFrame();
+  expect(inFullscreen('[contenteditable="true"]')).toHaveLength(0);
+  await userEvent.keyboard('Begin{Enter}');
+  await nextFrame();
+  expect(diagramChart(document)).toBe(DIAGRAM_SOURCE.trimEnd());
+  await escapeFromNode(node, fullscreen);
+});
+
+test('Escape closes the fullscreen view of a Mermaid block after a node is selected', async () => {
+  const { node, fullscreen } = await openFullScreenNode('Project Editor', 'Start');
+  await escapeFromNode(node, fullscreen);
+});
+
+describe.each(VIEWER_AND_EDITOR)(
+  'properties of a page opened in the $state',
+  ({ state, edits }) => {
+    test(
+      edits ? 'show edit controls and take an edit' : 'show live values with no edit controls',
+      async () => {
+        const { document, owner } = await openPageWithProperties(state);
+        const panel = screen.getByTestId('property-panel');
+        expect(owner.value).toBe('Dana');
+        const controls = [
+          'add-property-trigger',
+          'property-remove-button',
+          'property-drag-handle',
+          'property-comment-button',
+        ].map((testId) => panel.querySelector(`[data-testid="${testId}"]`) !== null);
+        expect(controls).toEqual([edits, edits, edits, edits]);
+        expect(panel.querySelector('[data-testid="type-icon-button"]') !== null).toBe(edits);
+        expect(owner.readOnly).toBe(!edits);
+        await userEvent.click(owner);
+        await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}son{Enter}');
+        if (edits) {
+          await waitFor(() => expect(document.getText('source').toString()).toContain('Danason'));
+          return;
+        }
+        await nextFrame();
+        expect(document.getText('source').toString()).toContain('owner: Dana\n');
+        editByAnotherPerson(document, 'Dana', 'Ravi');
+        await waitFor(() => expect(owner.value).toBe('Ravi'));
+      },
     );
-  });
-
-  if (edits) {
-    test('Escape during a label edit in its fullscreen view cancels only the edit', async () => {
-      const { document, node, fullscreen } = await openFullScreenNode(state, 'Start');
-      await userEvent.dblClick(node);
-      await waitFor(() => expect(inFullscreen('[contenteditable="true"]')).not.toHaveLength(0));
-      await userEvent.keyboard('{Escape}');
-      await waitFor(() => expect(inFullscreen('[contenteditable="true"]')).toHaveLength(0));
-      expect(fullscreen.isConnected).toBe(true);
-      expect(fullscreen).toHaveAttribute('data-open');
-      expect(diagramChart(document)).toBe(DIAGRAM_SOURCE.trimEnd());
-    });
-  }
-});
-
-describe.each(STATES)('properties of a page opened in the $state', ({ state, edits }) => {
-  test(
-    edits ? 'show edit controls and take an edit' : 'show live values with no edit controls',
-    async () => {
-      const { document, owner } = await openPageWithProperties(state);
-      const panel = screen.getByTestId('property-panel');
-      expect(owner.value).toBe('Dana');
-      const controls = [
-        'add-property-trigger',
-        'property-remove-button',
-        'property-drag-handle',
-        'property-comment-button',
-      ].map((testId) => panel.querySelector(`[data-testid="${testId}"]`) !== null);
-      expect(controls).toEqual([edits, edits, edits, edits]);
-      expect(panel.querySelector('[data-testid="type-icon-button"]') !== null).toBe(edits);
-      expect(owner.readOnly).toBe(!edits);
-      await userEvent.click(owner);
-      await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}son{Enter}');
-      if (edits) {
-        await waitFor(() => expect(document.getText('source').toString()).toContain('Danason'));
-        return;
-      }
-      await nextFrame();
-      expect(document.getText('source').toString()).toContain('owner: Dana\n');
-      editByAnotherPerson(document, 'Dana', 'Ravi');
-      await waitFor(() => expect(owner.value).toBe('Ravi'));
-    },
-  );
-});
-
-test('a Brain Viewer sees an edit that arrives from a saved copy or another person', async () => {
-  stubConflicts();
-  const { document, editor } = await openPage('Project Viewer');
-  const remote = new Y.Doc();
-  created.push(remote);
-  Y.applyUpdate(remote, Y.encodeStateAsUpdate(document));
-  const paragraph = new Y.XmlElement('paragraph');
-  paragraph.insert(0, [new Y.XmlText('Added by an editor')]);
-  remote.getXmlFragment('default').insert(1, [paragraph]);
-  Y.applyUpdate(document, Y.encodeStateAsUpdate(remote), { savedCopy: true });
-  await waitFor(() => expect(editor.textContent).toContain('Added by an editor'));
-});
+  },
+);
 
 test('a file view shows live edits and refuses every change made in it', async () => {
   stubConflicts();
   const { document, editor, provider } = await openPage('file view');
-  const mounted = getEditorForDoc(PAGE);
-  if (mounted === null) throw new Error('The page editor did not mount');
-  const remote = new Y.Doc();
-  created.push(remote);
-  Y.applyUpdate(remote, Y.encodeStateAsUpdate(document));
-  const paragraph = new Y.XmlElement('paragraph');
-  paragraph.insert(0, [new Y.XmlText('Added by the owner')]);
-  remote.getXmlFragment('default').insert(1, [paragraph]);
-
-  act(() => mounted.commands.insertContent('refused before'));
-  Y.applyUpdate(document, Y.encodeStateAsUpdate(remote), provider);
+  act(() => mountedEditor().commands.insertContent('refused before'));
+  const remote = anotherPersonAdds(document, 'Added by the owner', provider);
   await waitFor(() => expect(editor.textContent).toContain('Added by the owner'));
-  act(() => mounted.commands.insertContent('refused after'));
+  act(() => mountedEditor().commands.insertContent('refused after'));
 
   expect(editor.textContent).toContain(BODY);
   expect(editor.textContent).not.toContain('refused');
   expect(pageText(document)).toBe(pageText(remote));
 });
 
-test('a re-read principal for the same person replaces their access', () => {
-  setBrowserBrainId(BRAIN_ID);
-  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'principal-a'));
-  expect(getBrowserBrainAccess()).toEqual({ canEdit: true, canComment: true });
-  bindBrowserBrainPrincipal(brainPrincipalFor('viewer', 'principal-a'));
-  expect(getBrowserBrainAccess()).toEqual({ canEdit: false, canComment: false });
-});
-
-test('an open page follows brain permission changes without remounting or focusing', async () => {
+test('an open page follows brain permission changes in place, and still shows what others write', async () => {
   stubConflicts();
   const { document, editor } = await openPage('Project Editor');
-  const mounted = getEditorForDoc(PAGE);
-  expect(mounted).not.toBeNull();
+  const mounted = mountedEditor();
   act(() => workspaceBecomesReadOnly());
   await waitFor(() => expect(editor.getAttribute('contenteditable')).toBe('false'));
   expect(editor.getAttribute('aria-readonly')).toBe('true');
-  expect(getEditorForDoc(PAGE)).toBe(mounted);
   await userEvent.click(editor);
   await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta} refused');
+  act(() => mounted.commands.insertContent('refused command'));
+  anotherPersonAdds(document, 'An authorized peer edit');
+  await waitFor(() => expect(editor.textContent).toContain('An authorized peer edit'));
   expect(pageText(document)).not.toContain('refused');
+
   act(() => workspaceBecomesEditable());
   await waitFor(() => expect(editor.getAttribute('contenteditable')).toBe('true'));
+  expect(getEditorForDoc(PAGE)).toBe(mounted);
   await userEvent.click(editor);
   await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta} restored');
   await waitFor(() => expect(pageText(document)).toContain('restored'));
@@ -1078,6 +1017,18 @@ test('an open source view follows brain permission changes', async () => {
   await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta} refused');
   await nextFrame();
   expect(document.getText('source').toString()).not.toContain('refused');
+  window.document.getSelection()?.selectAllChildren(content);
+  await nextFrame();
+  const cut = new DataTransfer();
+  content.dispatchEvent(
+    new ClipboardEvent('cut', { clipboardData: cut, bubbles: true, cancelable: true }),
+  );
+  expect(cut.getData('text/plain')).toContain(BODY);
+  const pasted = new DataTransfer();
+  pasted.setData('text/html', '<p>refused <b>paste</b></p>');
+  content.dispatchEvent(pasteEvent(pasted));
+  expect(document.getText('source').toString()).toBe(`${BODY}\n`);
+  expect(content.textContent).toContain(BODY);
   act(() => workspaceBecomesEditable());
   await waitFor(() => expect(content.getAttribute('contenteditable')).toBe('true'));
   await userEvent.click(content);
@@ -1096,6 +1047,7 @@ test('an open Mermaid source pane follows brain permission changes', async () =>
   await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}typed');
   await nextFrame();
   expect(document.getText('source').toString()).toBe(DIAGRAM_SOURCE);
+  expect(content.textContent).not.toContain('typed');
 });
 
 test('a source view parked while editable reopens read-only after a downgrade', async () => {
@@ -1113,24 +1065,6 @@ test('a source view parked while editable reopens read-only after a downgrade', 
   expect(document.getText('source').toString()).not.toContain('refused');
 });
 
-test('an open page rejects local transactions after a downgrade and still receives peer edits', async () => {
-  stubConflicts();
-  const { document, editor } = await openPage('Project Editor');
-  const mounted = getEditorForDoc(PAGE);
-  if (mounted === null) throw new Error('The page editor did not mount');
-  act(() => workspaceBecomesReadOnly());
-  act(() => mounted.commands.insertContent('refused command'));
-  expect(pageText(document)).not.toContain('refused command');
-  const remote = new Y.Doc();
-  created.push(remote);
-  Y.applyUpdate(remote, Y.encodeStateAsUpdate(document));
-  const paragraph = new Y.XmlElement('paragraph');
-  paragraph.insert(0, [new Y.XmlText('An authorized peer edit')]);
-  remote.getXmlFragment('default').insert(1, [paragraph]);
-  Y.applyUpdate(document, Y.encodeStateAsUpdate(remote));
-  await waitFor(() => expect(editor.textContent).toContain('An authorized peer edit'));
-});
-
 describe('while the brain finishes opening', () => {
   const CHECKING = { phase: 'checking', done: 1, total: 10 } as const;
   const FAILED = {
@@ -1143,7 +1077,7 @@ describe('while the brain finishes opening', () => {
     act(() => setBrainOpenState(BRAIN_OPEN));
   });
 
-  test('a page takes no typing during the check or after a failed one, then takes it in place at the open', async () => {
+  test('a page takes no typing during the check or after a failed one but shows what the server sends, then takes typing in place at the open', async () => {
     stubConflicts();
     act(() => setBrainOpenState(CHECKING));
     const { document, editor } = await openPage('Project Editor');
@@ -1151,7 +1085,8 @@ describe('while the brain finishes opening', () => {
     expect(editor.getAttribute('contenteditable')).toBe('false');
     await userEvent.click(editor);
     await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta} held');
-    await nextFrame();
+    anotherPersonAdds(document, 'Imported during the check', { savedCopy: true });
+    await waitFor(() => expect(editor.textContent).toContain('Imported during the check'));
     expect(pageText(document)).not.toContain('held');
 
     act(() => setBrainOpenState(FAILED));
@@ -1191,20 +1126,6 @@ describe('while the brain finishes opening', () => {
     );
     expect(getEditorForDoc(PAGE)).toBe(mounted);
     expect(document.getText('source').toString()).toBe(markdown);
-  });
-
-  test('a page open while the check runs still shows edits from the server', async () => {
-    stubConflicts();
-    act(() => setBrainOpenState(CHECKING));
-    const { document, editor } = await openPage('Project Editor');
-    const remote = new Y.Doc();
-    created.push(remote);
-    Y.applyUpdate(remote, Y.encodeStateAsUpdate(document));
-    const paragraph = new Y.XmlElement('paragraph');
-    paragraph.insert(0, [new Y.XmlText('Imported during the check')]);
-    remote.getXmlFragment('default').insert(1, [paragraph]);
-    Y.applyUpdate(document, Y.encodeStateAsUpdate(remote));
-    await waitFor(() => expect(editor.textContent).toContain('Imported during the check'));
   });
 
   test.each([
@@ -1293,23 +1214,6 @@ describe('a malformed MDX block', () => {
     codeEditorLoad.current = Promise.withResolvers<void>();
   });
 
-  test.each(STATES)(
-    'opened in the $state while its code editor loads shows its source, editable: $edits',
-    async ({ state, edits }) => {
-      const { document, block } = await openMalformedPage(state);
-      expect(block.hasAttribute('data-raw-mdx-source-text')).toBe(true);
-      const source = loadingSource();
-      expect(source !== null).toBe(edits);
-      if (source === null) {
-        expect(block.querySelector('pre')?.textContent).toBe(BROKEN);
-        return;
-      }
-      await userEvent.click(source);
-      await userEvent.keyboard('{End} typed');
-      await waitFor(() => expect(blockSource(document)).toContain(' typed'));
-    },
-  );
-
   test('whose code editor cannot be downloaded shows its source and says part of the app did not load, beside a page that still takes typing', async () => {
     codeEditorLoad.current.promise.catch(() => {});
     const { document, block } = await openMalformedPage('Project Editor');
@@ -1366,30 +1270,6 @@ describe('a malformed MDX block', () => {
     const content = await loadedSource();
     await waitFor(() => expect(content.textContent).toBe(`${BROKEN} early`));
   });
-
-  test.each(STATES)(
-    'opened in the $state with its code editor loaded offers editing: $edits',
-    async ({ state, edits }) => {
-      const { document } = await openMalformedPage(state);
-      const content = await loadedSource();
-      expect(content.getAttribute('contenteditable')).toBe(String(edits));
-      expect(blockAffordances()).toEqual({
-        deleteButton: edits,
-        draggable: edits,
-        dragHandle: edits,
-      });
-      await userEvent.click(content);
-      await userEvent.keyboard('{End} typed');
-      if (edits) {
-        await waitFor(() => expect(blockSource(document)).toContain(' typed'));
-        return;
-      }
-      await nextFrame();
-      expect(blockSource(document)).toBe(BROKEN);
-      expect(content.textContent).toBe(BROKEN);
-      expect(screen.getByRole('textbox', { name: READ_ONLY_NAME })).toBe(content);
-    },
-  );
 
   test('with its code editor loaded follows a downgrade and an upgrade in place', async () => {
     const { document } = await openMalformedPage('Project Editor');

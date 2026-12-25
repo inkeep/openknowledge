@@ -281,6 +281,15 @@ describe.each(LINKS_REACHED_BY_KEYBOARD)('%s reached with Shift+Tab', (_name, ma
   );
 });
 
+test('the toolbar of a focused link goes when the link is deleted', async () => {
+  const { opened, link } = mountLinkInEditor();
+  link.focus();
+  await waitFor(() => expect(linkToolbar()).not.toBeNull());
+
+  act(() => void opened.commands.clearContent());
+  await expect.poll(linkToolbar).toBeNull();
+});
+
 test.each([
   ['the pointer rests on', (link: HTMLElement) => userEvent.hover(link)],
   ['the focus reaches', async (link: HTMLElement) => link.focus()],

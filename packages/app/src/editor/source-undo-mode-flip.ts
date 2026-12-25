@@ -14,13 +14,6 @@ export interface SourceUndoFlipTracker {
   destroy(): void;
 }
 
-function isTrackedOrigin(undoManager: Y.UndoManager, origin: unknown): boolean {
-  const tracked = undoManager.trackedOrigins as Set<unknown>;
-  if (tracked.has(origin)) return true;
-  if (!origin) return false;
-  return tracked.has(origin.constructor);
-}
-
 export function createSourceUndoFlipTracker(deps: SourceUndoFlipDeps): SourceUndoFlipTracker {
   const { documentPath, ytext, undoManager } = deps;
   let active = false;
@@ -29,7 +22,7 @@ export function createSourceUndoFlipTracker(deps: SourceUndoFlipDeps): SourceUnd
 
   const handler = (_event: Y.YTextEvent, transaction: Y.Transaction) => {
     if (active) return;
-    if (isTrackedOrigin(undoManager, transaction.origin)) return;
+    if (undoManager.trackedOrigins.has(transaction.origin)) return;
     sawUntrackedRewrite = true;
   };
   ytext.observe(handler);

@@ -1,193 +1,153 @@
-/**
- * There is no client "freeze": server parseWithFallback never throws, so an invalid span renders as
- * rawMdxFallback (client cross-CRDT write paths are deleted, precedent #single-writer-cross-crdt-sync).
- */
-
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import {
   expect,
+  placeCaretAtEndOfText,
   test,
   waitForPmCaretAt,
   waitForActiveProviderSynced as waitForProvider,
 } from './_helpers';
 
-const sourceToggle = (page: Page) =>
-  page.getByRole('button', { name: 'Markdown editor', pressed: false });
-const visualToggle = (page: Page) =>
-  page.getByRole('button', { name: 'Markdown editor', pressed: true });
-const INDENTED_STEPS = /\n[ \t]+<\/?Steps\b/;
+const visualEditor = (page: Page) => page.locator('.ProseMirror:not(.composer-prosemirror)');
+const markdownEditor = (page: Page) => page.locator('.cm-content:visible');
 
-const readSource = (page: Page) =>
-  page.evaluate(() => window.__activeProvider?.document?.getText('source')?.toString() ?? '');
-
-async function structure(page: Page) {
-  return page.evaluate(() => {
-    const pm = document.querySelector('.ProseMirror');
-    return {
-      h2: pm?.querySelectorAll('h2').length ?? 0,
-      p: pm?.querySelectorAll('p').length ?? 0,
-      rawFallback: document.querySelectorAll('[data-raw-mdx-fallback]').length,
-      wildcardCm: document.querySelectorAll('.cm-editor').length,
-    };
-  });
+async function showMarkdown(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Markdown editor', pressed: false }).click();
+  await expect(visualEditor(page)).toBeHidden();
 }
 
-let documentPath: string;
-test.beforeEach(async ({ page, api }) => {
-  documentPath = `qa-author-${randomUUID().slice(0, 8)}`;
-  await api.createPage(`${documentPath}.md`);
-  await page.goto(`/#/${documentPath}.md`);
-  await waitForProvider(page);
-  await page.waitForSelector('.ProseMirror');
-});
+async function showVisual(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Markdown editor', pressed: true }).click();
+  await expect(visualEditor(page)).toBeVisible();
+}
 
-test.describe('QA canary — authoring <Steps> across both modes', () => {
-  test('source: author nested <Steps> from empty; no whole-doc collapse, recovers to valid', async ({
-    page,
-    api,
-  }) => {
-    await api.replaceDoc(documentPath, '## Guide\n\nIntro paragraph.\n');
-    await page.waitForFunction(
-      () => document.querySelector('.ProseMirror')?.textContent?.includes('Guide'),
-      null,
-      { timeout: 10_000 },
-    );
-    await sourceToggle(page).click();
-    await page.waitForSelector('.cm-content');
-    await page.locator('.cm-content:visible').click();
-    await page.keyboard.press('ControlOrMeta+End');
-    await page.keyboard.type('\n<Steps>\n\n<Step>\n\nStep one body.\n\n', { delay: 12 });
-    const mid = await readSource(page);
-    expect(mid).toContain('<Steps>');
-    expect(mid).toContain('Step one body.');
-    await page.keyboard.type('</Step>\n\n</Steps>\n', { delay: 12 });
-    await page.waitForFunction(
-      () => window.__activeProvider?.document?.getText('source')?.toString()?.includes('</Steps>'),
-      null,
-      { timeout: 10_000 },
-    );
-    const src = await readSource(page);
-    expect(src).toContain('## Guide');
-    expect((src.match(/Step one body\./g) ?? []).length).toBe(1);
-    expect((src.match(/<Steps>/g) ?? []).length).toBe(1);
-    expect((src.match(/<\/Steps>/g) ?? []).length).toBe(1);
-    expect((src.match(/<Step>/g) ?? []).length).toBe(1);
-  });
-
-  test('wysiwyg: typing in prose adjacent to <Steps> does not flash the Steps render (jitter)', async ({
-    page,
-    api,
-  }) => {
-    const seed =
-      '## Heading\n\nEditable paragraph.\n\n<Steps>\n\n<Step>\n\nStep body.\n\n</Step>\n\n</Steps>\n\nTrailing paragraph.\n';
-    await api.replaceDoc(documentPath, seed);
-    await page.waitForFunction(
-      () => document.querySelector('.ProseMirror')?.textContent?.includes('Editable paragraph'),
-      null,
-      { timeout: 10_000 },
-    );
-    await expect(sourceToggle(page)).toBeVisible();
-    await page.waitForSelector('.ProseMirror:visible');
-    const before = await structure(page);
-    await page.getByText('Editable paragraph.', { exact: false }).first().click();
-    await page.keyboard.press('End');
-    await waitForPmCaretAt(page, { text: 'Editable paragraph.', edge: 'end' });
-    let maxFallback = before.rawFallback;
-    let minWildcard = before.wildcardCm;
-    for (const ch of 'NEWTEXT') {
-      await page.keyboard.type(ch, { delay: 60 });
-      const s = await structure(page);
-      maxFallback = Math.max(maxFallback, s.rawFallback);
-      minWildcard = Math.min(minWildcard, s.wildcardCm);
-    }
-    const after = await structure(page);
-    expect(minWildcard).toBe(before.wildcardCm);
-    expect(maxFallback).toBe(before.rawFallback);
-    expect(after.h2).toBe(before.h2);
-    await expect
-      .poll(() => readSource(page), { timeout: 10_000 })
-      .toContain('Editable paragraph.NEWTEXT');
-    const src = await readSource(page);
-    expect(src).toContain('Editable paragraph.NEWTEXT');
-    expect((src.match(/<Step>/g) ?? []).length).toBe(1);
-    expect((src.match(/<Steps>/g) ?? []).length).toBe(1);
-    expect(src).not.toMatch(INDENTED_STEPS);
-    expect(src.length).toBeLessThan(seed.length + 'NEWTEXT'.length + 32);
-  });
-
-  test('wysiwyg: editing inside the Step wildcard raw-source box persists, no corruption', async ({
-    page,
-    api,
-  }) => {
-    const seed = '## Heading\n\n<Steps>\n\n<Step>\n\nOriginal step body.\n\n</Step>\n\n</Steps>\n';
-    await api.replaceDoc(documentPath, seed);
-    await page.waitForFunction(
-      () => document.querySelector('.ProseMirror')?.textContent?.includes('Original step body'),
-      null,
-      { timeout: 10_000 },
-    );
-    await expect(sourceToggle(page)).toBeVisible();
-    await page.waitForSelector('.ProseMirror:visible');
-    await page.getByText('Original step body.', { exact: false }).first().click();
-    await page.keyboard.press('End');
-    await page.keyboard.type(' EDITED', { delay: 40 });
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(
-      () => window.__activeProvider?.document?.getText('source')?.toString()?.includes('EDITED'),
-      null,
-      { timeout: 10_000 },
-    );
-    const src = await readSource(page);
-    expect(src).toContain('Original step body. EDITED');
-    expect((src.match(/<Step>/g) ?? []).length).toBe(1);
-    expect((src.match(/<Steps>/g) ?? []).length).toBe(1);
-    expect(src).toContain('## Heading');
-    expect(src).not.toMatch(INDENTED_STEPS);
-    expect(src.length).toBeLessThan(seed.length + 32);
-  });
-
-  test('mode-flip mid-build: unclosed <Steps> survives a WYSIWYG round-trip and recovers', async ({
-    page,
-    api,
-  }) => {
-    await api.replaceDoc(documentPath, '## Title\n\nBefore.\n');
-    await page.waitForFunction(
-      () => document.querySelector('.ProseMirror')?.textContent?.includes('Title'),
-      null,
-      { timeout: 10_000 },
-    );
-    await sourceToggle(page).click();
-    await page.waitForSelector('.cm-content');
-    await page.locator('.cm-content:visible').click();
-    await page.keyboard.press('ControlOrMeta+End');
-    await page.keyboard.type('\n<Steps>\n\n<Step>\n\nMid build.\n', { delay: 12 });
-    await page.waitForFunction(
+function expectSource(page: Page, markdown: string): Promise<void> {
+  return expect
+    .poll(
       () =>
-        window.__activeProvider?.document?.getText('source')?.toString()?.includes('Mid build.'),
-      null,
+        page.evaluate(() => window.__activeProvider?.document.getText('source').toString() ?? ''),
       { timeout: 10_000 },
-    );
-    await visualToggle(page).click();
-    await page.waitForSelector('.ProseMirror:visible');
-    const broken = await readSource(page);
-    expect(broken).toContain('## Title');
-    expect(broken).toContain('Mid build.');
-    await sourceToggle(page).click();
-    await page.waitForSelector('.cm-content');
-    await page.locator('.cm-content:visible').click();
-    await page.keyboard.press('ControlOrMeta+End');
-    await page.keyboard.type('\n</Step>\n\n</Steps>\n', { delay: 12 });
-    await page.waitForFunction(
-      () => window.__activeProvider?.document?.getText('source')?.toString()?.includes('</Steps>'),
-      null,
-      { timeout: 10_000 },
-    );
-    const src = await readSource(page);
-    expect(src).toContain('## Title');
-    expect((src.match(/Mid build\./g) ?? []).length).toBe(1);
-    expect((src.match(/<Steps>/g) ?? []).length).toBe(1);
-    expect((src.match(/<\/Steps>/g) ?? []).length).toBe(1);
-    expect((src.match(/<Step>/g) ?? []).length).toBe(1);
+    )
+    .toBe(markdown);
+}
+
+function blankParagraphs(page: Page): Promise<number> {
+  return visualEditor(page).evaluate(
+    (editor) =>
+      [...editor.children].filter(({ tagName, textContent }) => tagName === 'P' && !textContent)
+        .length,
+  );
+}
+
+test('what a person types in both editors, blank lines and a half-written component included, reaches the file and survives a reload', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const documentPath = `qa-author-${randomUUID().slice(0, 8)}.md`;
+  await api.createPage(documentPath);
+  await page.goto(`/#/${documentPath}`);
+  await waitForProvider(page);
+
+  await test.step('a click on the empty page and the first words', async () => {
+    await visualEditor(page).click();
+    await page.keyboard.type('Above.');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Below.');
+    await expectSource(page, 'Above.\n\nBelow.\n');
   });
+
+  const typedVisually = '\n\nAbove.\n\n\n\n\nBelow.\n\n\n';
+  await test.step('blank lines typed at the top, in the middle and at the end', async () => {
+    await visualEditor(page).getByText('Below.').click();
+    await waitForPmCaretAt(page, { text: 'Below.', edge: 'end' });
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await placeCaretAtEndOfText(page, 'Above.');
+    for (let line = 0; line < 3; line += 1) await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+Home');
+    await waitForPmCaretAt(page, { text: 'Above.', edge: 'start' });
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expectSource(page, typedVisually);
+  });
+
+  const halfWritten = `${typedVisually}\n<Steps>\n\n<Step>\n\nStep body.`;
+  await test.step('a component left open in Markdown while the visual editor shows', async () => {
+    await showMarkdown(page);
+    await expect(markdownEditor(page)).toContainText('Below.');
+    await markdownEditor(page).click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('<Steps>');
+    await page.keyboard.insertText('\n\n<Step>\n\n');
+    await page.keyboard.type('Step body.');
+    await expectSource(page, halfWritten);
+    await showVisual(page);
+    for (const text of ['Above.', 'Below.', 'Step body.'])
+      await expect(visualEditor(page)).toContainText(text);
+    await expect.poll(() => blankParagraphs(page)).toBe(7);
+    await expectSource(page, halfWritten);
+  });
+
+  await test.step('Undo and Redo still work in Markdown after that look at the visual editor', async () => {
+    await showMarkdown(page);
+    await markdownEditor(page).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(markdownEditor(page)).not.toContainText('Step body.');
+    await page.keyboard.press('ControlOrMeta+Shift+Z');
+    await expectSource(page, halfWritten);
+  });
+
+  const closed = `${halfWritten}\n\n</Step>\n\n</Steps>\n\n\n`;
+  await test.step('the component finished in Markdown, with blank lines after it', async () => {
+    await markdownEditor(page).click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.insertText('\n\n</Step>\n\n</Steps>');
+    for (let line = 0; line < 3; line += 1) await page.keyboard.press('Enter');
+    await expectSource(page, closed);
+  });
+
+  const finished = closed
+    .replace('Below.', 'Below. Typed beside it.')
+    .replace('Step body.', 'Step body. Typed in it.');
+  await test.step('typing beside and inside the component in the visual editor', async () => {
+    await showVisual(page);
+    await expect.poll(() => blankParagraphs(page)).toBe(9);
+    const component = await visualEditor(page).locator('.cm-editor').elementHandle();
+    await placeCaretAtEndOfText(page, 'Below.');
+    await page.keyboard.type(' Typed beside it.');
+    expect(await component?.evaluate((drawn) => drawn.isConnected)).toBe(true);
+    await visualEditor(page).locator('.cm-line', { hasText: 'Step body.' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Typed in it.');
+    await expectSource(page, finished);
+  });
+
+  await test.step('Undo back in Markdown leaves everything typed before the switch', async () => {
+    await showMarkdown(page);
+    await markdownEditor(page).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await markdownEditor(page).getByText('Step body.').click();
+    await page.keyboard.press('Home');
+    await page.keyboard.type('First. ', { delay: 45 });
+    await expectSource(page, finished.replace('Step body.', 'First. Step body.'));
+    await page.keyboard.press('ControlOrMeta+z');
+    await expectSource(page, finished);
+    await showVisual(page);
+  });
+
+  await expect
+    .poll(() => readFileSync(join(workerServer.contentDir, documentPath), 'utf8'), {
+      timeout: 10_000,
+    })
+    .toBe(finished);
+  await page.reload();
+  await waitForProvider(page);
+  await expect(visualEditor(page)).toBeVisible();
+  await expect(visualEditor(page)).toContainText('Typed in it.');
+  await expectSource(page, finished);
+  await expect.poll(() => blankParagraphs(page)).toBe(9);
 });

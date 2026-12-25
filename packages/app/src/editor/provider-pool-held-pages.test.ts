@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { parseHocuspocusAuthToken } from '@inkeep/openknowledge-server';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -631,7 +632,7 @@ describe('a copy of a new page that a crashed window had already created', () =>
       const resumed: ResumedHeldPage[] = [];
       onTestFinished(
         pool.resumeHeldPages({
-          freeName: (name) => `${name}-2`,
+          freeName: (name) => storedDocumentPath(`${name}-2`),
           keyStillRemembered: () => false,
           resumed: (page) => resumed.push(page),
         }),
@@ -662,7 +663,7 @@ describe('a copy of a new page that a crashed window had already created', () =>
     const { promise: resumed, resolve } = Promise.withResolvers<ResumedHeldPage>();
     onTestFinished(
       pool.resumeHeldPages({
-        freeName: (name) => `${name}-2`,
+        freeName: (name) => storedDocumentPath(`${name}-2`),
         keyStillRemembered: () => true,
         resumed: resolve,
       }),
@@ -698,7 +699,7 @@ describe('a copy of a new page that a crashed window had already created', () =>
     const { promise: resumed, resolve } = Promise.withResolvers<ResumedHeldPage>();
     onTestFinished(
       pool.resumeHeldPages({
-        freeName: (name) => `${name}-2`,
+        freeName: (name) => storedDocumentPath(`${name}-2`),
         keyStillRemembered: () => true,
         resumed: resolve,
       }),

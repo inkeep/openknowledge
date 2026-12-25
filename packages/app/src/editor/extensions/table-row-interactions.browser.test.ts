@@ -1,12 +1,13 @@
 import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
 import { Editor } from '@tiptap/core';
-import { assert, expect, onTestFinished, test } from 'vitest';
+import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { printPageContent } from '@/lib/print-page';
 import { createEditorClipboard } from '../clipboard/editor-clipboard';
 import { tableWithMovedColumn } from '../table-controls/useTableDragReorder';
 import { sharedExtensions } from './shared';
+import { openTableEditor } from './table-editor.test-helper';
 
 const shortTable = new MarkdownManager({ extensions: coreExtensions }).parse(
   '| One | Two | Three |\n| --- | --- | --- |\n| Full | Tail | |\n| Short | Last |',
@@ -83,6 +84,43 @@ test('keeps focus as another edit changes a checkbox label and state', async () 
   await expect.element(box).toHaveFocus();
   await userEvent.keyboard('[Space]');
   expect(editor.state.doc.textContent).toBe('ItemGatePublish[ ]');
+});
+
+test('each tick is one undo step, and the keyboard stays on its box through undo, redo and more ticks', async () => {
+  const table = await openTableEditor(
+    '| Gate | Item |\n| --- | --- |\n| [ ] | Review |\n| [x] | Run |\n| [X] | Verify |',
+    { width: 800, height: 400 },
+  );
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const stored = () =>
+    [1, 2, 3].map((row) => table.editor.state.doc.child(0).child(row).child(0).textContent);
+  const run = page.getByRole('checkbox', { name: 'Gate: Run' });
+  await expect.element(run).toBeChecked();
+  await expect.element(page.getByRole('checkbox', { name: 'Gate: Verify' })).toBeChecked();
+  await page.getByRole('checkbox', { name: 'Gate: Review' }).click();
+  expect(stored()).toEqual(['[x]', '[x]', '[X]']);
+  run.element().focus();
+  await userEvent.keyboard('[Space]');
+  expect(stored()).toEqual(['[x]', '[ ]', '[X]']);
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(stored()).toEqual(['[x]', '[x]', '[X]']);
+  await expect.element(run).toHaveFocus();
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  expect(stored()).toEqual(['[x]', '[ ]', '[X]']);
+  await expect.element(run).toHaveFocus();
+  await userEvent.keyboard('[Space]');
+  expect(stored()).toEqual(['[x]', '[x]', '[X]']);
+  await expect.element(run).toBeChecked();
+  await userEvent.keyboard('[Space]');
+  expect(stored()).toEqual(['[x]', '[ ]', '[X]']);
+  await expect.element(run).toHaveFocus();
+  await expect.element(run).not.toBeChecked();
+  await userEvent.keyboard('{Tab}');
+  await expect.element(page.getByRole('checkbox', { name: 'Gate: Verify' })).toHaveFocus();
 });
 
 test('updates the name of an existing checkbox when the language changes', async () => {

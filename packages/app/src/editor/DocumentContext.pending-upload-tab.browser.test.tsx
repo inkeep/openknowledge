@@ -281,27 +281,16 @@ describe('a tab opened from a Retrying sidebar upload on Cloud web', () => {
     return queue;
   }
 
-  test('stays open and active when another upload leaves the listing', async () => {
+  test('stays open and active through listings that do not name it, and once one does', async () => {
     await openRetryingUploadTab();
 
     await syncListing([]);
-
     expectPendingTabOpenAndActive();
-  });
-
-  test('stays open and active when an unrelated file joins the listing', async () => {
-    await openRetryingUploadTab();
 
     await syncListing([OTHER_UPLOAD, UNRELATED_FILE]);
-
     expectPendingTabOpenAndActive();
-  });
-
-  test('stays open once the upload is in the listing', async () => {
-    await openRetryingUploadTab();
 
     await syncListing([PENDING_UPLOAD]);
-
     expectPendingTabOpenAndActive();
   });
 
@@ -400,13 +389,9 @@ async function openDesktopUploadTab(root: CloudAssetRoot): Promise<DesktopCloudH
   });
   expect(assetStatuses.has(PENDING_UPLOAD)).toBe(true);
   await openRowTab(
-    withPendingUploadRows(
-      listedEntries([OTHER_UPLOAD]),
-      assetStatuses,
-      new Set(),
-      VISIBILITY,
-      settledRows,
-    ),
+    withPendingUploadRows(listedEntries([OTHER_UPLOAD]), assetStatuses, new Set(), VISIBILITY, {
+      settled: settledRows,
+    }),
   );
   return host;
 }
@@ -414,32 +399,21 @@ async function openDesktopUploadTab(root: CloudAssetRoot): Promise<DesktopCloudH
 describe('a tab opened from a sidebar upload the Desktop staged for a brain with no synced folder', () => {
   const openStagedUploadTab = () => openDesktopUploadTab('staging');
 
-  test('stays open and active when another upload leaves the listing', async () => {
-    await openStagedUploadTab();
+  test('stays open and active through listings that do not name it, after the upload settles, and once a listing names it', async () => {
+    const host = await openStagedUploadTab();
 
     await syncListing([]);
-
     expectPendingTabOpenAndActive();
-  });
 
-  test('stays open and active after the upload settles and before the listing names it', async () => {
-    const host = await openStagedUploadTab();
     await act(async () => {
       host.emit({ kind: 'settled', relPath: PENDING_UPLOAD, finalPath: PENDING_UPLOAD });
     });
     expect(assetStatuses.has(PENDING_UPLOAD)).toBe(false);
     expect([...settledRows]).toEqual([PENDING_UPLOAD]);
-
     await syncListing([OTHER_UPLOAD, UNRELATED_FILE]);
-
     expectPendingTabOpenAndActive();
-  });
-
-  test('stays open once the upload is in the listing', async () => {
-    await openStagedUploadTab();
 
     await syncListing([PENDING_UPLOAD]);
-
     expectPendingTabOpenAndActive();
   });
 

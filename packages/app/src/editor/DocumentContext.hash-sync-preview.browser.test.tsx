@@ -312,26 +312,8 @@ describe('hash-sync preserve-active-target boundary', () => {
     expect(screen.getByTestId('preview-tab').textContent).toBe('');
   });
 
-  test('an already-active preview skips the draft flush entirely', async () => {
-    const replayCapture: ReplayCapture = { current: null };
-    const user = await renderTargetHarness(DOC_TARGET, OTHER_DOC_TARGET, replayCapture);
-    const tabId = await queuePreview(user, DOC_TARGET);
-    const flush = installSharedDeferredCommentFlush();
-    try {
-      await user.click(screen.getByRole('button', { name: 'Replay captured target' }));
-      expect(flush.calls()).toBe(0);
-      expect(screen.getByTestId('active-tab').textContent).toBe(tabId);
-      expect(screen.getByTestId('preview-tab').textContent).toBe(tabId);
-    } finally {
-      flush.unregister();
-      await act(async () => {
-        flush.release();
-      });
-    }
-  });
-
   test.each([false, true])(
-    'an already-active preview handles deliberate=%s at the transition guard',
+    'opening the preview already in front saves no draft and shows a hidden editor only when asked (deliberate=%s)',
     async (deliberate) => {
       const replayCapture: ReplayCapture = { current: null };
       const user = await renderTargetHarness(DOC_TARGET, OTHER_DOC_TARGET, replayCapture);

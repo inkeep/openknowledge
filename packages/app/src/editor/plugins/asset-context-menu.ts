@@ -233,16 +233,8 @@ interface AssetContextMenuPluginOpts {
 }
 
 export function createAssetContextMenuPlugin(opts: AssetContextMenuPluginOpts): Plugin {
-  let menuOwnsPressInProgress = false;
   return new Plugin({
     key: assetContextMenuKey,
-    props: {
-      handleClick() {
-        if (!menuOwnsPressInProgress) return false;
-        menuOwnsPressInProgress = false;
-        return true;
-      },
-    },
     view(editorView: EditorView) {
       let menu: ReactRenderer<unknown, AssetContextMenuProps> | null = null;
       let nextRequestId = 0;
@@ -272,9 +264,6 @@ export function createAssetContextMenuPlugin(opts: AssetContextMenuPluginOpts): 
       };
 
       const openMenu = (request: AssetContextMenuRequest) => {
-        if (request.target.kind === 'wiki-link') {
-          menuOwnsPressInProgress = true;
-        }
         setOpenRequest(request);
         if (menu === null) {
           const props: AssetContextMenuProps = { request, onClose };
@@ -324,18 +313,12 @@ export function createAssetContextMenuPlugin(opts: AssetContextMenuPluginOpts): 
         }
       };
 
-      const releasePressClaim = () => {
-        menuOwnsPressInProgress = false;
-      };
-
       editorView.dom.addEventListener('contextmenu', handler);
-      editorView.dom.addEventListener('mousedown', releasePressClaim, true);
       const stopFollowingSyncedFolder = subscribeSyncedFolderActive(closeMenuLeftWithoutEntries);
       return {
         destroy() {
           stopFollowingSyncedFolder();
           editorView.dom.removeEventListener('contextmenu', handler);
-          editorView.dom.removeEventListener('mousedown', releasePressClaim, true);
           setOpenRequest(null);
           menu?.destroy();
           menu = null;

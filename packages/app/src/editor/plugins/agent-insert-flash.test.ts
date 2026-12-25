@@ -28,67 +28,33 @@ function makeState() {
   });
 }
 
-describe('computeChangedRange', () => {
-  test('identical docs → null', () => {
-    expect(computeChangedRange(doc('alpha', 'omega'), doc('alpha', 'omega'))).toBeNull();
-  });
+test.each([
+  { change: 'a paragraph added at the end', after: ['alpha', 'omega', 'new'], lights: 'new' },
+  { change: 'a paragraph added at the top', after: ['new', 'alpha', 'omega'], lights: 'new' },
+  { change: 'a paragraph edited in place', after: ['alpha', 'OMEGA'], lights: 'OMEGA' },
+  { change: 'a paragraph taken away', after: ['alpha'], lights: null },
+  { change: 'nothing', after: ['alpha', 'omega'], lights: null },
+])('$change lights $lights', ({ after, lights }) => {
+  const changed = doc(...after);
+  const range = computeChangedRange(doc('alpha', 'omega'), changed);
 
-  test('an appended paragraph is the only changed range (not the whole doc)', () => {
-    const before = doc('alpha', 'omega');
-    const after = doc('alpha', 'omega', 'appended');
-    const range = computeChangedRange(before, after);
-    expect(range).not.toBeNull();
-    expect(range?.from).toBeGreaterThanOrEqual(before.content.size - 1);
-    expect(range?.to).toBeGreaterThan(range?.from ?? 0);
-    expect(range?.to).toBeLessThanOrEqual(after.content.size);
-  });
-
-  test('an edited middle paragraph is bounded to that paragraph', () => {
-    const before = doc('alpha', 'middle', 'omega');
-    const after = doc('alpha', 'MIDDLE-edited', 'omega');
-    const range = computeChangedRange(before, after);
-    expect(range).not.toBeNull();
-    expect(range?.from).toBeGreaterThan(0);
-    expect(range?.to).toBeLessThan(after.content.size);
-  });
-
-  test('a prepended paragraph starts at the top', () => {
-    const range = computeChangedRange(doc('omega'), doc('alpha', 'omega'));
-    expect(range?.from).toBeLessThanOrEqual(1);
-  });
-
-  test('pure deletion yields no positive range', () => {
-    const range = computeChangedRange(doc('alpha', 'omega'), doc('alpha'));
-    expect(range === null || range.to <= range.from).toBe(true);
-  });
+  expect(range && changed.textBetween(range.from, range.to)).toBe(lights);
 });
 
-describe('blockRangeToPositions', () => {
-  test('maps an appended block index to its tail PM range', () => {
-    const range = blockRangeToPositions(doc('alpha', 'omega', 'appended'), 2, 3);
-    expect(range).toEqual({ from: 14, to: 24 });
-  });
+test.each([
+  { from: 0, to: 1, lights: 'alpha' },
+  { from: 1, to: 3, lights: 'omeganew' },
+  { from: 1, to: 9, lights: 'omeganew' },
+  { from: 5, to: 9, lights: null },
+])(
+  'on a page of three paragraphs, a change reported as blocks $from to $to lights $lights',
+  ({ from, to, lights }) => {
+    const page = doc('alpha', 'omega', 'new');
+    const range = blockRangeToPositions(page, from, to);
 
-  test('maps the first block from the top', () => {
-    expect(blockRangeToPositions(doc('alpha', 'omega'), 0, 1)).toEqual({ from: 0, to: 7 });
-  });
-
-  test('spans multiple blocks', () => {
-    expect(blockRangeToPositions(doc('alpha', 'omega', 'appended'), 0, 2)).toEqual({
-      from: 0,
-      to: 14,
-    });
-  });
-
-  test('empty range → null', () => {
-    expect(blockRangeToPositions(doc('alpha'), 1, 1)).toBeNull();
-  });
-
-  test('out-of-bounds `to` clamps to the tail; fully-past range → null', () => {
-    expect(blockRangeToPositions(doc('alpha', 'omega'), 1, 9)).toEqual({ from: 7, to: 14 });
-    expect(blockRangeToPositions(doc('alpha', 'omega'), 5, 9)).toBeNull();
-  });
-});
+    expect(range && page.textBetween(range.from, range.to)).toBe(lights);
+  },
+);
 
 describe('agent-insert-flash plugin', () => {
   test('add meta decorates; sweep removes only expired decorations', () => {

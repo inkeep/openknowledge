@@ -246,6 +246,275 @@ test('a code block showing its live preview is copied as its source, without the
   expect(page.innerText.trim()).toBe(source.trim());
 });
 
+describe('what another app receives for something it could not load or draw', () => {
+  const COPIED_AS_ITS_SOURCE = 'pre.mdx-component, span.mdx-inline';
+
+  test.each([
+    ['an image file of the brain', '![chart](./q3.png)', '![chart](./q3.png)'],
+    [
+      'an image with one address that is a file of the brain',
+      '<img src="ftp://files.example/a.png" srcset="ftp://files.example/a.png 1x, ./a2.png 2x" alt="a" />',
+      '<img src="ftp://files.example/a.png" srcset="ftp://files.example/a.png 1x, ./a2.png 2x" alt="a" />',
+    ],
+    [
+      'an image inside a callout',
+      '<Callout type="note">\n\n![shot](./shot.png)\n\n</Callout>',
+      '![shot](./shot.png)',
+    ],
+    ['an embedded image', '![[photo.png]]', '![[photo.png]]'],
+    ['an embedded file', '![[report.pdf#page=3|Page 3]]', '![[report.pdf#page=3|Page 3]]'],
+    ['a video', '<video src="./clip.mp4" />', '<video src="./clip.mp4" />'],
+    ['a recording', '<audio src="./clip.mp3" />', '<audio src="./clip.mp3" />'],
+    ['a formula between dollar signs', '$$\nE = mc^2\n$$', '$$\nE = mc^2\n$$'],
+    ['a formula in a math block', '```math\na^2\n```', '$$\na^2\n$$'],
+    ['a diagram', '```mermaid\ngraph TD\nA-->B\n```', '```mermaid\ngraph TD\nA-->B\n```'],
+  ])('%s arrives as its source, in a block', async (_what, source, copied) => {
+    const editor = await mountClipboardEditor(`Before.\n\n${source}\n\nAfter.`);
+    editor.commands.selectAll();
+
+    const page = pageOf(take(editor));
+
+    const shown = page.querySelectorAll(COPIED_AS_ITS_SOURCE);
+    expect(Array.from(shown, (element) => [element.localName, element.textContent])).toEqual([
+      ['pre', copied],
+    ]);
+    expect(page.querySelector('img, video, audio, iframe, .katex')).toBeNull();
+    expect(page.textContent?.replace('ℹ', '')).toBe(`Before.${copied}After.`);
+  });
+
+  test('an embedded file inside a sentence arrives as its source on that line', async () => {
+    const editor = await mountClipboardEditor('');
+    editor.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'See ' },
+            {
+              type: 'wikiLinkEmbed',
+              attrs: { target: 'report.pdf', anchor: 'page=3', alias: 'Page 3' },
+            },
+            { type: 'text', text: ' first.' },
+          ],
+        },
+      ],
+    });
+    editor.commands.selectAll();
+
+    expect(pageOf(take(editor)).textContent).toBe('See ![[report.pdf#page=3|Page 3]] first.');
+  });
+
+  test('an image from the web stays an image, though it does not load here', async () => {
+    const editor = await mountClipboardEditor('![remote](ftp://files.example/missing.png)');
+    await expect.poll(() => editor.view.dom.querySelector('[data-image-error]')).not.toBeNull();
+    editor.commands.selectAll();
+
+    const page = pageOf(take(editor));
+
+    const image = page.querySelector('img[src="ftp://files.example/missing.png"]');
+    expect(image?.hasAttribute('hidden')).toBe(false);
+    expect(image?.getAttribute('alt')).toBe('remote');
+    expect(page.textContent).toBe('');
+    expect(page.innerHTML).not.toContain('data-image-error');
+    expect(page.querySelector(COPIED_AS_ITS_SOURCE)).toBeNull();
+  });
+
+  test('an image whose address is not one does not cost the rest of the page its look', async () => {
+    const editor = await mountClipboardEditor(
+      'Before.\n\n![one](./a.png)\n\n![bad](http://)\n\n![two](./b.png)\n\nAfter.',
+    );
+    editor.commands.selectAll();
+
+    const page = pageOf(take(editor));
+
+    expect(page.querySelector('p')?.style.fontSize).toMatch(/px$/);
+    expect(page.textContent).toBe('Before.![one](./a.png)![two](./b.png)After.');
+  });
+});
+
+test('a link to another page of the brain is copied with its name and what it points to', async () => {
+  const source = 'See [[Page|Alias]], [[Other Doc#Section Name]] and [[Café Menu]].';
+  const editor = await mountClipboardEditor(source);
+  editor.commands.selectAll();
+
+  const clipboard = take(editor);
+
+  expect(clipboard.getData('text/plain')).toBe(`${source}\n`);
+  const links = pageOf(clipboard).querySelectorAll<HTMLElement>('a.wiki-link');
+  expect(
+    Array.from(links, (link) => [link.textContent, link.getAttribute('href'), link.dataset.target]),
+  ).toEqual([
+    ['Alias', '#page', 'Page'],
+    ['Other Doc#Section Name', '#other-doc-section-name', 'Other Doc'],
+    ['Café Menu', '#cafe-menu', 'Café Menu'],
+  ]);
+  expect(links[0]?.getAttributeNames().join()).not.toContain('resolved');
+});
+
+test('an address that could run code or read this computer leaves in no copied HTML', async () => {
+  const editor = await mountClipboardEditor(
+    '[run](javascript:alert(1)) [data](data:text/html,x) [vb](vbscript:x) [file](file:///etc/passwd) [tip](https://example.com "javascript:alert(1)")',
+  );
+  editor.commands.selectAll();
+
+  const page = pageOf(take(editor));
+
+  expect(page.textContent).toBe('run data vb file tip');
+  expect(page.innerHTML).not.toMatch(/javascript:|data:text|vbscript:|file:/i);
+});
+
+test('components are copied as they look, without the tools around them', async () => {
+  const callouts = ['tip', 'important', 'warning', 'caution'].map(
+    (type) => `<Callout type="${type}">\n\n${type}\n\n</Callout>`,
+  );
+  const editor = await mountClipboardEditor(
+    `<Callout type="note" title="Hi" collapsible defaultOpen>\n\nbody\n\n</Callout>\n\n${callouts.join('\n\n')}\n\n<Accordion title="More" defaultOpen>\n\nrest\n\n</Accordion>`,
+  );
+  editor.commands.setNodeSelection(0);
+  await expect
+    .poll(() => editor.view.dom.querySelector('[data-clipboard-omit="true"] button'))
+    .not.toBeNull();
+  editor.commands.selectAll();
+
+  const page = pageOf(take(editor));
+
+  expect(page.innerText.split(/\s+/).filter(Boolean).join(' ')).toBe(
+    'ℹ Hi ⌄ body 💡 tip ❗ important ⚠ warning ⛔ caution › More rest',
+  );
+  expect(page.querySelector('svg, button')).toBeNull();
+  const styles = Array.from(page.querySelectorAll('[style]'), (el) => el.getAttribute('style'));
+  expect(styles.join()).toMatch(/background-color: rgba?\(/);
+  expect(styles.join()).not.toMatch(/okl(ch|ab)\(|(^|[\s;])(position|transform|display|animation)/);
+  expect(page.innerHTML).not.toMatch(/jsx-component-(wrapper|chrome)|ProseMirror-|contenteditable/);
+});
+
+test('table cells are copied as a table, and as text a spreadsheet splits into the same cells', async () => {
+  const editor = await mountClipboardEditor(
+    '| Region | Total |\n| - | - |\n| North | 12 |\n| South | say "hi" |',
+  );
+  const cellAt = (text: string) => editor.state.doc.resolve(textPosition(editor, text)).before(-1);
+  select(editor, CellSelection.create(editor.state.doc, cellAt('North'), cellAt('say')));
+
+  const clipboard = take(editor);
+
+  expect(clipboard.getData('text/plain')).toBe('North\t12\nSouth\t"say ""hi"""');
+  const rows = pageOf(clipboard).querySelectorAll('table tr');
+  expect(Array.from(rows, (row) => Array.from(row.children, (cell) => cell.textContent))).toEqual([
+    ['North', '12'],
+    ['South', 'say "hi"'],
+  ]);
+});
+
+test.each([
+  [
+    'a page',
+    '## Target\n\nSee [[Page|Alias]] and [[Thing]], **bold** here.\n\n<img src="x.png" alt="x" />\n',
+  ],
+  [
+    'a sentence whose text alone does not read as Markdown',
+    'Prefix [[Thing]], [[Page|Alias]] and [[Doc#Part]] suffix.\n',
+  ],
+])(
+  '%s copied from one editor and pasted into another keeps its Markdown',
+  async (_what, source) => {
+    const editor = await mountClipboardEditor(source);
+    editor.commands.selectAll();
+
+    const pasted = await pasteInto('replace me', take(editor), (target) =>
+      target.commands.selectAll(),
+    );
+
+    expect(pasted).toBe(source);
+  },
+);
+
+test('a page dropped in from another app is converted and lands where it is dropped', async () => {
+  const editor = await mountClipboardEditor('First.\n\nLast.');
+  const last = editor.view.coordsAtPos(textPosition(editor, 'Last'));
+  const dropped = new DataTransfer();
+  dropped.setData('text/plain', 'without its form');
+  dropped.setData(
+    'text/html',
+    '<p>Some <b>bold</b> words <span class="c-timestamp__label">11:24 AM</span></p>',
+  );
+  editor.commands.setTextSelection(textPosition(editor, 'Last'));
+  const event = new DragEvent('drop', {
+    dataTransfer: dropped,
+    bubbles: true,
+    cancelable: true,
+    clientX: last.left,
+    clientY: (last.top + last.bottom) / 2,
+  });
+
+  editor.view.dom.dispatchEvent(event);
+
+  expect(event.defaultPrevented).toBe(true);
+  expect(markdown.serialize(editor.getJSON())).toBe('First.\n\nSome **bold** wordsLast.\n');
+});
+
+test('words dragged to another place in the page move there with their formatting', async () => {
+  const editor = await mountClipboardEditor('Take **this** away.\n\nLast.');
+  const at = (text: string) => {
+    const { left, top, bottom } = editor.view.coordsAtPos(textPosition(editor, text));
+    return { bubbles: true, cancelable: true, clientX: left + 1, clientY: (top + bottom) / 2 };
+  };
+  editor.view.focus();
+  selectSpan(editor, 'this', 'this');
+  const dataTransfer = new DataTransfer();
+
+  editor.view.dom.dispatchEvent(new DragEvent('dragstart', { dataTransfer, ...at('this') }));
+  editor.view.dom.dispatchEvent(new DragEvent('drop', { dataTransfer, ...at('Last') }));
+
+  expect(markdown.serialize(editor.getJSON())).toBe('Take  away.\n\n**this**Last.\n');
+});
+
+test('a component pasted into a table cell is refused, and the table keeps its words', async () => {
+  const source = '| a | b |\n| - | - |\n| c | d |\n';
+  const callout = await mountClipboardEditor('<Callout type="note">\n\nnote\n\n</Callout>');
+  callout.commands.selectAll();
+  const clipboard = take(callout);
+  const table = await mountClipboardEditor(source);
+  table.commands.setTextSelection(textPosition(table, 'c'));
+  const before = table.getJSON();
+
+  dispatchClipboardEvent(table, 'paste', clipboard);
+
+  expect(table.getJSON()).toEqual(before);
+  expect(markdown.serialize(table.getJSON())).toBe(source);
+});
+
+test('text dragged out carries what a copy carries', async () => {
+  const editor = await mountClipboardEditor('# Drag me\n\nProse.');
+  editor.commands.selectAll();
+  const copied = take(editor);
+  const dragged = new DataTransfer();
+
+  editor.view.dom.dispatchEvent(
+    new DragEvent('dragstart', { dataTransfer: dragged, bubbles: true, cancelable: true }),
+  );
+
+  expect(copied.getData('text/plain')).toBe('# Drag me\n\nProse.\n');
+  for (const format of PUBLIC_FORMATS) expect(dragged.getData(format)).toBe(copied.getData(format));
+});
+
+test('a copy still carries the words and their formatting when a block has nothing drawn', async () => {
+  const editor = await mountClipboardEditor('Some **bold** words.\n\nLast.');
+  editor.commands.selectAll();
+  editor.view.focus();
+  const clipboard = new DataTransfer();
+  const unreadable = vi.spyOn(editor.view, 'nodeDOM').mockReturnValueOnce(null);
+
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+  expect(unreadable).toHaveReturnedWith(null);
+  unreadable.mockRestore();
+
+  expect(clipboard.getData('text/plain')).toBe('Some **bold** words.\n\nLast.\n');
+  const page = pageOf(clipboard);
+  expect(page.querySelector('strong')?.textContent).toBe('bold');
+  expect(page.innerText.split(/\n+/)).toEqual(['Some bold words.', 'Last.']);
+});
+
 const FAR_BELOW = 'line\n\n'.repeat(300);
 
 function wordsOf(text: string): string[] {

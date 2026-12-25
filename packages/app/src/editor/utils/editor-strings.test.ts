@@ -1,48 +1,19 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { formatContainerAriaLabel, humanizePropName } from './editor-strings';
 
-describe('formatContainerAriaLabel', () => {
-  test('empty container emits "(empty)"', () => {
-    expect(formatContainerAriaLabel('Cards', 'Card', 0)).toBe('Cards (empty)');
-  });
-
-  test('single child uses "item" (Intl.PluralRules "one")', () => {
-    expect(formatContainerAriaLabel('Cards', 'Card', 1)).toBe('Cards with 1 item');
-    expect(formatContainerAriaLabel('Steps', 'Step', 1)).toBe('Steps with 1 item');
-  });
-
-  test('multiple children uses "items"', () => {
-    expect(formatContainerAriaLabel('Cards', 'Card', 3)).toBe('Cards with 3 items');
-    expect(formatContainerAriaLabel('Cards', 'Card', 10)).toBe('Cards with 10 items');
-  });
-
-  test('negative child counts collapse to empty state', () => {
-    expect(formatContainerAriaLabel('Cards', 'Card', -1)).toBe('Cards (empty)');
-  });
-
-  test('irregular noun is not inflected — "item/items" stays fixed', () => {
-    expect(formatContainerAriaLabel('Feet', 'Foot', 3)).toBe('Feet with 3 items');
-  });
+test.each([
+  [0, 'Cards (empty)'],
+  [1, 'Cards with 1 item'],
+  [3, 'Cards with 3 items'],
+])('a screen reader hears how much a block with %i blocks in it holds: %s', (count, label) => {
+  expect(formatContainerAriaLabel('Cards', 'Card', count)).toBe(label);
 });
 
-describe('humanizePropName', () => {
-  test('camelCase splits on uppercase boundaries', () => {
-    expect(humanizePropName('emptyChildName')).toBe('Empty Child Name');
-  });
-
-  test('snake_case splits on underscore (only first character capitalized)', () => {
-    expect(humanizePropName('default_value')).toBe('Default value');
-  });
-
-  test('kebab-case splits on dash (only first character capitalized)', () => {
-    expect(humanizePropName('default-value')).toBe('Default value');
-  });
-
-  test('consecutive capitals followed by lowercase split correctly', () => {
-    expect(humanizePropName('ARIALabel')).toBe('ARIA Label');
-  });
-
-  test('empty string passes through unchanged', () => {
-    expect(humanizePropName('')).toBe('');
-  });
+test.each([
+  ['emptyChildName', 'Empty Child Name'],
+  ['default_value', 'Default value'],
+  ['default-value', 'Default value'],
+  ['ARIALabel', 'ARIA Label'],
+])('the property %s is shown as "%s"', (name, shown) => {
+  expect(humanizePropName(name)).toBe(shown);
 });

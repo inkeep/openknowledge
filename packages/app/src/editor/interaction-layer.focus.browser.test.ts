@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, onTestFinished, test } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { createInteractionLayer } from './interaction-layer';
 
 let fixture: HTMLDivElement;
@@ -27,31 +28,15 @@ function createFocusFixture() {
   return { chip, editor, layer, unrelated };
 }
 
-function appendPropPanelWithFocusableChild(): HTMLButtonElement {
-  const panel = document.createElement('div');
-  panel.setAttribute('data-ok-prop-panel', 'internal-link');
-  const panelButton = document.createElement('button');
-  panel.append(panelButton);
-  fixture.append(panel);
-  return panelButton;
-}
+const PROP_PANEL = 'data-ok-prop-panel';
 
-function appendLayerSpawnedWithFocusableChild(): HTMLButtonElement {
-  const spawned = document.createElement('div');
-  spawned.setAttribute('data-ok-layer-spawned', '');
-  const spawnedButton = document.createElement('button');
-  spawned.append(spawnedButton);
-  fixture.append(spawned);
-  return spawnedButton;
-}
-
-function appendInteractionLayerWithFocusableChild(): HTMLButtonElement {
-  const wrapper = document.createElement('div');
-  wrapper.setAttribute('data-ok-interaction-layer', '');
-  const wrapperButton = document.createElement('button');
-  wrapper.append(wrapperButton);
-  fixture.append(wrapper);
-  return wrapperButton;
+function appendSurfaceWithFocusableChild(attribute: string): HTMLButtonElement {
+  const surface = document.createElement('div');
+  surface.setAttribute(attribute, '');
+  const control = document.createElement('button');
+  surface.append(control);
+  fixture.append(surface);
+  return control;
 }
 
 describe('createInteractionLayer focus ownership', () => {
@@ -59,7 +44,7 @@ describe('createInteractionLayer focus ownership', () => {
     const { chip, layer } = createFocusFixture();
     chip.focus();
     expect(layer.getActiveNode()).toBe('link-1');
-    const panelButton = appendPropPanelWithFocusableChild();
+    const panelButton = appendSurfaceWithFocusableChild(PROP_PANEL);
     panelButton.focus();
     expect(document.activeElement).toBe(panelButton);
 
@@ -71,7 +56,7 @@ describe('createInteractionLayer focus ownership', () => {
   test('deactivation returns focus to the chip when its panel was removed with the focus inside', () => {
     const { chip, layer } = createFocusFixture();
     chip.focus();
-    const panelButton = appendPropPanelWithFocusableChild();
+    const panelButton = appendSurfaceWithFocusableChild(PROP_PANEL);
     panelButton.focus();
     panelButton.remove();
     expect(document.activeElement).toBe(document.body);
@@ -120,39 +105,17 @@ describe('createInteractionLayer focus ownership', () => {
     expect(document.activeElement).toBe(unrelated);
   });
 
-  test('deactivation returns focus to the editor when the closing panel owned it', () => {
+  test.each([
+    { owner: 'the closing panel', attribute: PROP_PANEL },
+    { owner: 'an element the layer opened', attribute: 'data-ok-layer-spawned' },
+    { owner: 'a layer toolbar control', attribute: 'data-ok-interaction-layer' },
+  ])('deactivation returns focus to the editor when $owner held it', ({ attribute }) => {
     const { editor, layer } = createFocusFixture();
+    const control = appendSurfaceWithFocusableChild(attribute);
 
     layer.setActiveNode('link-1');
-    const panelButton = appendPropPanelWithFocusableChild();
-    panelButton.focus();
-    expect(document.activeElement).toBe(panelButton);
-
-    layer.setActiveNode(null);
-
-    expect(document.activeElement).toBe(editor);
-  });
-
-  test('deactivation returns focus to the editor when a layer-spawned element owned it', () => {
-    const { editor, layer } = createFocusFixture();
-    const spawnedButton = appendLayerSpawnedWithFocusableChild();
-
-    layer.setActiveNode('link-1');
-    spawnedButton.focus();
-    expect(document.activeElement).toBe(spawnedButton);
-
-    layer.setActiveNode(null);
-
-    expect(document.activeElement).toBe(editor);
-  });
-
-  test('deactivation returns focus to the editor when a layer toolbar control owned it', () => {
-    const { editor, layer } = createFocusFixture();
-    const toolbarButton = appendInteractionLayerWithFocusableChild();
-
-    layer.setActiveNode('link-1');
-    toolbarButton.focus();
-    expect(document.activeElement).toBe(toolbarButton);
+    control.focus();
+    expect(document.activeElement).toBe(control);
 
     layer.setActiveNode(null);
 
@@ -171,3 +134,39 @@ describe('createInteractionLayer focus ownership', () => {
     expect(document.activeElement).toBe(editor);
   });
 });
+
+test.each([
+  { way: 'a click', follow: (chip: HTMLElement) => userEvent.click(chip) },
+  {
+    way: 'Enter',
+    follow: async (chip: HTMLElement) => {
+      chip.focus();
+      await userEvent.keyboard('{Enter}');
+    },
+  },
+])(
+  'following a link with $way closes its panel without telling it that it was dismissed',
+  async ({ follow }) => {
+    const { chip, layer } = createFocusFixture();
+    chip.textContent = 'A link';
+    const followed: string[] = [];
+    const dismissed: string[] = [];
+    layer.register({
+      nodeId: 'link-1',
+      type: 'wikiLink',
+      controls: {},
+      handlePrimary: ({ nodeId }) => {
+        followed.push(nodeId);
+        return true;
+      },
+      onDismiss: () => dismissed.push('link-1'),
+    });
+    layer.setActiveNode('link-1');
+
+    await follow(chip);
+
+    expect(followed).toEqual(['link-1']);
+    expect(layer.getActiveNode()).toBeNull();
+    expect(dismissed).toEqual([]);
+  },
+);

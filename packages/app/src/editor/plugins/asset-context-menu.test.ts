@@ -8,7 +8,7 @@ import {
 import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { getSchema } from '@tiptap/core';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import {
@@ -25,25 +25,21 @@ import {
 
 const schema = getSchema(sharedExtensions);
 
-function legacyEmbed(target: string, resolvedSrc: string | null = null) {
-  return schema.nodeFromJSON({ type: 'wikiLinkEmbed', attrs: { target, resolvedSrc } });
+function node(type: string, attrs?: Record<string, unknown>) {
+  return schema.nodeFromJSON({ type, ...(attrs && { attrs }) });
 }
 
-function image(src: string) {
-  return schema.nodeFromJSON({ type: 'image', attrs: { src } });
-}
+const image = (src: string) => node('image', { src });
+const component = (componentName: string, props: Record<string, unknown>) =>
+  node('jsxComponent', { componentName, props });
+const embed = (target: string, resolvedSrc: string | null = null) =>
+  node('wikiLinkEmbed', { target, resolvedSrc });
+const wikiLink = (target: string) => node('wikiLink', { target });
 
-function jsxBlock(componentName: string, props: Record<string, unknown>) {
-  return schema.nodeFromJSON({ type: 'jsxComponent', attrs: { componentName, props } });
-}
-
-function jsxInline(componentName: string, props: Record<string, unknown>) {
-  return schema.nodeFromJSON({ type: 'jsxInline', attrs: { componentName, props } });
-}
-
-function wikiLink(target: string) {
-  return schema.nodeFromJSON({ type: 'wikiLink', attrs: { target } });
-}
+afterEach(() => {
+  __resetPageListCacheForTests();
+  switchBrainScope({ brainPath: null });
+});
 
 function listPages(...documentPaths: string[]): void {
   const pages = createTargetNamespace('document', documentPaths);
@@ -55,312 +51,149 @@ function listPages(...documentPaths: string[]): void {
   });
 }
 
-afterEach(() => {
-  __resetPageListCacheForTests();
-  switchBrainScope({ brainPath: null });
-});
+const PAGE = 'notes/readme.md';
 
-describe('classifyContextMenuTarget on legacy wiki embeds', () => {
-  test('a file embed is an asset beside the document', () => {
-    expect(classifyContextMenuTarget(legacyEmbed('meeting.pdf'), 'notes/readme')).toEqual({
-      kind: 'asset',
-      relPath: 'notes/meeting.pdf',
-      title: 'meeting.pdf',
-    });
-  });
-
-  test('an embed target resolves literally while a markdown image decodes to its neighbour', () => {
-    expect(
-      classifyContextMenuTarget(legacyEmbed('100%20done.pdf'), 'notes/readme')?.relPath,
-    ).not.toBe('notes/100 done.pdf');
-    expect(classifyContextMenuTarget(image('./100%20done.png'), 'notes/readme')?.relPath).toBe(
-      'notes/100 done.png',
-    );
-  });
-
-  test('a resolved embed uses its stored brain path', () => {
-    expect(
-      classifyContextMenuTarget(legacyEmbed('diagram.png', '/assets/diagram.png'), 'notes/readme'),
-    ).toEqual({ kind: 'image', relPath: 'assets/diagram.png', title: 'diagram.png' });
-  });
-
-  test('an embed whose path escapes the brain root is not an asset', () => {
-    expect(
-      classifyContextMenuTarget(legacyEmbed('../../etc/passwd.pdf'), 'notes/readme'),
-    ).toBeNull();
-  });
-
-  test('an embed with an empty target is not an asset', () => {
-    expect(classifyContextMenuTarget(legacyEmbed(''), 'notes/readme')).toBeNull();
-  });
-
-  test('an embed of a markdown document is not an asset', () => {
-    expect(classifyContextMenuTarget(legacyEmbed('guide.md'), 'notes/readme')).toBeNull();
-  });
-});
-
-describe('classifyContextMenuTarget on images', () => {
-  test('a markdown image is an image resolved against the document', () => {
-    expect(classifyContextMenuTarget(image('./photo.png'), 'notes/readme')).toEqual({
-      kind: 'image',
-      relPath: 'notes/photo.png',
-      title: 'photo.png',
-    });
-  });
-
-  test.each([
-    { src: './c%23-snippets.png', title: 'c#-snippets.png' },
-    { src: './what%3F.png', title: 'what?.png' },
-  ])('a markdown image keeps the encoded filename $src', ({ src, title }) => {
-    expect(classifyContextMenuTarget(image(src), 'notes/index')).toEqual({
-      kind: 'image',
-      relPath: `notes/${title}`,
-      title,
-    });
-  });
-
-  test.each([
-    { src: './c%23-snippets.png', title: 'c#-snippets.png' },
-    { src: './what%3F.png', title: 'what?.png' },
-  ])('a CommonMarkImage keeps the encoded filename $src', ({ src, title }) => {
-    expect(classifyContextMenuTarget(jsxBlock('CommonMarkImage', { src }), 'notes/index')).toEqual({
-      kind: 'image',
-      relPath: `notes/${title}`,
-      title,
-    });
-  });
-
-  test('an external image is not an asset', () => {
-    expect(
-      classifyContextMenuTarget(image('https://example.com/photo.png'), 'notes/readme'),
-    ).toBeNull();
-  });
-
-  test.each(['./team photo.png', '/notes/team photo.png'])(
-    'a CommonMarkImage with src %s is the same brain image',
-    (src) => {
-      expect(
-        classifyContextMenuTarget(jsxBlock('CommonMarkImage', { src }), 'notes/readme'),
-      ).toEqual({ kind: 'image', relPath: 'notes/team photo.png', title: 'team photo.png' });
-    },
-  );
-
-  test('a wiki-embedded image uses its stored brain path, not its target', () => {
-    expect(
-      classifyContextMenuTarget(
-        jsxBlock('WikiEmbedImage', { src: '/assets/diagram.png', target: 'diagram.png' }),
-        'notes/readme',
-      ),
-    ).toEqual({ kind: 'image', relPath: 'assets/diagram.png', title: 'diagram.png' });
-  });
-
-  test('an unresolved wiki-embedded image keeps the percent sequences of its target literal', () => {
-    expect(
-      classifyContextMenuTarget(
-        jsxBlock('WikiEmbedImage', { src: '100%20done.png', target: '100%20done.png' }),
-        'notes/readme',
-      ),
-    ).toEqual({ kind: 'image', relPath: 'notes/100%20done.png', title: '100%20done.png' });
-  });
-
-  test('an inline JSX img is an image', () => {
-    expect(
-      classifyContextMenuTarget(jsxInline('img', { src: './inline chart.png' }), 'notes/readme'),
-    ).toEqual({ kind: 'image', relPath: 'notes/inline chart.png', title: 'inline chart.png' });
+test.each([
+  ['a picture', image('./photo.png'), 'image', 'notes/photo.png'],
+  [
+    'a picture with a coded name',
+    image('./c%23%3F-snippets.png'),
+    'image',
+    'notes/c#?-snippets.png',
+  ],
+  [
+    'a picture on its own line',
+    component('CommonMarkImage', { src: './team%20photo.png' }),
+    'image',
+    'notes/team photo.png',
+  ],
+  [
+    'a picture named from the root of the brain',
+    component('CommonMarkImage', { src: '/notes/team photo.png' }),
+    'image',
+    'notes/team photo.png',
+  ],
+  [
+    'a picture inside a line of components',
+    node('jsxInline', { componentName: 'img', props: { src: './inline chart.png' } }),
+    'image',
+    'notes/inline chart.png',
+  ],
+  [
+    'an embedded picture, by the path kept with it',
+    component('WikiEmbedImage', { src: '/assets/diagram.png', target: 'diagram.png' }),
+    'image',
+    'assets/diagram.png',
+  ],
+  [
+    'an embedded picture nobody has found yet, by its name as written',
+    component('WikiEmbedImage', { src: '100%20done.png', target: '100%20done.png' }),
+    'image',
+    'notes/100%20done.png',
+  ],
+  ['a file', component('File', { src: './file.pdf' }), 'asset', 'notes/file.pdf'],
+  [
+    'an embedded file nobody has found yet, by its name as written',
+    component('WikiEmbedFile', { src: '100%20done.pdf', target: '100%20done.pdf' }),
+    'asset',
+    'notes/100%20done.pdf',
+  ],
+  ['a file embedded the old way', embed('meeting.pdf'), 'asset', 'notes/meeting.pdf'],
+  ['a picture embedded the old way', embed('100%20done.png'), 'image', 'notes/100%20done.png'],
+  [
+    'a picture embedded the old way, by the path kept with it',
+    embed('diagram.png', '/assets/diagram.png'),
+    'image',
+    'assets/diagram.png',
+  ],
+])('%s is a file of the brain', (_what, clicked, kind, relPath) => {
+  expect(classifyContextMenuTarget(clicked, PAGE)).toEqual({
+    kind,
+    relPath,
+    title: relPath.split('/').at(-1),
   });
 });
 
-function imageReference(identifier: string) {
-  return schema.nodeFromJSON({
-    type: 'imageReference',
-    attrs: { identifier, label: identifier, alt: 'Chart' },
-  });
-}
+test.each([
+  ['a picture from elsewhere', image('https://example.com/photo.png')],
+  ['a file that is a page', component('File', { src: './guide.md' })],
+  ['another component', component('Callout', { src: './photo.png' })],
+  ['a path out of the brain', embed('../../etc/passwd.pdf')],
+  ['an embed of nothing', embed('')],
+  ['an embed of a page', embed('guide.md')],
+  ['a link to nothing', wikiLink('')],
+  ['text', node('paragraph')],
+])('%s is no file of the brain', (_what, clicked) => {
+  expect(classifyContextMenuTarget(clicked, PAGE)).toBeNull();
+});
 
-function documentWithDefinition(label: string, href: string) {
-  return schema.nodeFromJSON({
-    type: 'doc',
-    content: [
-      { type: 'paragraph', content: [imageReference(label).toJSON()] },
-      { type: 'linkRefDef', attrs: { label, href } },
-    ],
+test('a picture written with a reference is the one its definition names, if that is in the brain', () => {
+  const picture = (identifier: string) =>
+    node('imageReference', { identifier, label: identifier, alt: 'Chart' });
+  const page = (label: string, href: string) =>
+    schema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [picture(label).toJSON()] },
+        { type: 'linkRefDef', attrs: { label, href } },
+      ],
+    });
+  const here = page('chart', './charts/ref%20chart.png');
+  expect(classifyContextMenuTarget(picture('Chart'), PAGE, here)).toEqual({
+    kind: 'image',
+    relPath: 'notes/charts/ref chart.png',
+    title: 'ref chart.png',
   });
-}
+  expect(classifyContextMenuTarget(picture('missing'), PAGE, here)).toBeNull();
+  const elsewhere = page('chart', 'https://example.com/chart.png');
+  expect(classifyContextMenuTarget(picture('chart'), PAGE, elsewhere)).toBeNull();
+});
 
-describe('classifyContextMenuTarget on image references', () => {
-  test('an image reference is the image its definition points at', () => {
-    expect(
-      classifyContextMenuTarget(
-        imageReference('Chart'),
-        'notes/readme',
-        documentWithDefinition('chart', './charts/ref%20chart.png'),
-      ),
-    ).toEqual({ kind: 'image', relPath: 'notes/charts/ref chart.png', title: 'ref chart.png' });
-  });
-
-  test('an image reference without a matching definition is not a target', () => {
-    expect(
-      classifyContextMenuTarget(
-        imageReference('missing'),
-        'notes/readme',
-        documentWithDefinition('chart', './chart.png'),
-      ),
-    ).toBeNull();
-  });
-
-  test('an image reference whose definition is external is not a target', () => {
-    expect(
-      classifyContextMenuTarget(
-        imageReference('chart'),
-        'notes/readme',
-        documentWithDefinition('chart', 'https://example.com/chart.png'),
-      ),
-    ).toBeNull();
+test.each([
+  ['guides/install', 'guides/install.md'],
+  ['install', 'guides/install.md'],
+  ['guides/install.md', 'guides/install.md'],
+  ['Guides/Install', 'guides/install.md'],
+  ['guides', 'guides/index.md'],
+])('a link to "%s" is about the page a click opens', (target, documentPath) => {
+  listPages('guides/index.md', 'guides/install.md');
+  expect(classifyContextMenuTarget(wikiLink(target), PAGE)).toEqual({
+    kind: 'wiki-link',
+    title: target,
+    relPath: documentPath,
+    documentPath,
   });
 });
 
-describe('classifyContextMenuTarget on files and links', () => {
-  test('a File component is an asset', () => {
-    expect(
-      classifyContextMenuTarget(jsxBlock('File', { src: './file.pdf' }), 'notes/readme'),
-    ).toEqual({ kind: 'asset', relPath: 'notes/file.pdf', title: 'file.pdf' });
-  });
-
-  test('an unresolved wiki-embedded file keeps the percent sequences of its target literal', () => {
-    expect(
-      classifyContextMenuTarget(
-        jsxBlock('WikiEmbedFile', { src: '100%20done.pdf', target: '100%20done.pdf' }),
-        'notes/readme',
-      ),
-    ).toEqual({ kind: 'asset', relPath: 'notes/100%20done.pdf', title: '100%20done.pdf' });
-  });
-
-  test('a File component pointing at a markdown document is not an asset', () => {
-    expect(
-      classifyContextMenuTarget(jsxBlock('File', { src: './guide.md' }), 'docs/readme'),
-    ).toBeNull();
-  });
-
-  test('a wiki link targets the path of the linked markdown document', () => {
-    listPages('guides/install.mdx');
-    expect(classifyContextMenuTarget(wikiLink('guides/install'), 'docs/readme.md')).toEqual({
-      kind: 'wiki-link',
-      relPath: 'guides/install.mdx',
-      title: 'guides/install',
-      documentPath: 'guides/install.mdx',
-    });
-  });
-
-  test.each([
-    ['its basename', 'install'],
-    ['its markdown file name', 'guides/install.md'],
-    ['a slug of its name', 'Guides/Install'],
-  ])('a wiki link naming the document by %s carries the document its click opens', (_, target) => {
-    listPages('guides/install.md');
-    expect(classifyContextMenuTarget(wikiLink(target), 'docs/readme.md')).toMatchObject({
-      kind: 'wiki-link',
-      title: target,
-      documentPath: 'guides/install.md',
-    });
-  });
-
-  test('a wiki link to a folder with an index page carries the index page its click opens', () => {
-    listPages('guides/index.md', 'guides/install.md');
-    expect(classifyContextMenuTarget(wikiLink('guides'), 'docs/readme.md')).toEqual({
-      kind: 'wiki-link',
-      relPath: 'guides/index.md',
-      title: 'guides',
-      documentPath: 'guides/index.md',
-    });
-  });
-
-  test('a wiki link to no document carries no document, before or after the page list loads', () => {
-    expect(classifyContextMenuTarget(wikiLink('guides/install'), 'docs/readme.md')).toMatchObject({
-      documentPath: null,
-    });
-    listPages('guides/install.md');
-    expect(classifyContextMenuTarget(wikiLink('missing page'), 'docs/readme.md')).toEqual({
-      kind: 'wiki-link',
-      relPath: 'missing page',
-      title: 'missing page',
-      documentPath: null,
-    });
-  });
-
-  test('an unrelated JSX component is not a target', () => {
-    expect(
-      classifyContextMenuTarget(jsxBlock('Callout', { src: './photo.png' }), 'notes/readme'),
-    ).toBeNull();
-  });
-
-  test('a paragraph is not a target', () => {
-    expect(
-      classifyContextMenuTarget(schema.nodeFromJSON({ type: 'paragraph' }), 'notes/readme'),
-    ).toBeNull();
-  });
+test('a link to a page that is not there, or not listed yet, is about no page', () => {
+  const none = { kind: 'wiki-link', relPath: 'missing', title: 'missing', documentPath: null };
+  expect(classifyContextMenuTarget(wikiLink('missing'), PAGE)).toEqual(none);
+  listPages('guides/install.md');
+  expect(classifyContextMenuTarget(wikiLink('missing'), PAGE)).toEqual(none);
 });
 
-function cloudParsedEmbeds(documentPath: string) {
+test('embeds that a cloud brain keeps by name are about the listed files they show, once those are listed', () => {
   const parsed = new MarkdownManager({ extensions: sharedExtensions }).parse(
     '![[pic.png]]\n\n![[spec.pdf]]\n',
-    { sourcePath: documentPath },
+    { sourcePath: PAGE },
   );
-  const doc = schema.nodeFromJSON(parsed);
-  return { image: doc.child(0), file: doc.child(1) };
-}
-
-function listAssets(...assetPaths: string[]): void {
-  const pages = new Set(['notes/readme']);
-  setPageListCache({
-    pages,
-    folderPaths: new Set(['notes', 'assets']),
-    assetPaths: new Set(assetPaths),
-    pagesBySlug: buildPagesBySlugIndex(pages, toWikiLinkSlug),
-    pagesByBasename: buildPagesByBasenameIndex(pages, toWikiLinkSlug),
-  });
-}
-
-describe('classifyContextMenuTarget on bare wiki embeds a cloud brain stores unresolved', () => {
-  test('the parsed embeds keep the bare target as their src and carry no size', () => {
-    const { image: pic, file } = cloudParsedEmbeds('notes/readme');
-    expect(pic.attrs).toMatchObject({
-      componentName: 'WikiEmbedImage',
-      props: { src: 'pic.png', target: 'pic.png' },
+  const page = schema.nodeFromJSON(parsed);
+  const paths = () =>
+    [page.child(0), page.child(1)].map(
+      (embedded) => classifyContextMenuTarget(embedded, PAGE)?.relPath,
+    );
+  const listFiles = (...files: string[]) =>
+    setPageListCache({
+      pages: new Set([PAGE]),
+      folderPaths: new Set(['notes', 'assets']),
+      assetPaths: new Set(files),
+      pagesBySlug: new Map(),
     });
-    expect(file.attrs).toMatchObject({
-      componentName: 'WikiEmbedFile',
-      props: { src: 'spec.pdf', target: 'spec.pdf' },
-    });
-    expect(file.attrs.props.size ?? null).toBeNull();
-  });
 
-  test('an embedded image targets the listed asset it shows, not a file beside the page', () => {
-    listAssets('assets/pic.png', 'assets/spec.pdf');
-    const { image: pic } = cloudParsedEmbeds('notes/readme');
-    expect(classifyContextMenuTarget(pic, 'notes/readme')).toEqual({
-      kind: 'image',
-      relPath: 'assets/pic.png',
-      title: 'pic.png',
-    });
-  });
-
-  test('an embedded file targets the listed asset it shows, not a file beside the page', () => {
-    listAssets('assets/pic.png', 'assets/spec.pdf');
-    const { file } = cloudParsedEmbeds('notes/readme');
-    expect(classifyContextMenuTarget(file, 'notes/readme')).toEqual({
-      kind: 'asset',
-      relPath: 'assets/spec.pdf',
-      title: 'spec.pdf',
-    });
-  });
-
-  test('embeds parsed before their assets are listed target the assets once the listing has them', () => {
-    listAssets();
-    const { image: pic, file } = cloudParsedEmbeds('notes/readme');
-    listAssets('assets/pic.png', 'assets/spec.pdf');
-    expect(classifyContextMenuTarget(pic, 'notes/readme')?.relPath).toBe('assets/pic.png');
-    expect(classifyContextMenuTarget(file, 'notes/readme')?.relPath).toBe('assets/spec.pdf');
-  });
+  listFiles();
+  expect(paths()).toEqual(['notes/pic.png', 'notes/spec.pdf']);
+  listFiles('assets/pic.png', 'assets/spec.pdf');
+  expect(paths()).toEqual(['assets/pic.png', 'assets/spec.pdf']);
 });
 
 const BRIDGE = {} as NonNullable<Window['okDesktop']>;
@@ -405,45 +238,31 @@ const WIKI_LINK: ContextMenuTarget = {
   documentPath: 'guides/install',
 };
 
-describe('resolveContextMenuRoute', () => {
-  test.each([ASSET, IMAGE, WIKI_LINK])(
-    'a desktop window with a local filesystem sends a $kind to the native menu',
-    (target) => {
-      showLocalBrain();
-      expect(resolveContextMenuRoute(target, BRIDGE, false)).toEqual({
-        kind: 'native',
-        bridge: BRIDGE,
-      });
-    },
-  );
+const NOWHERE: ContextMenuTarget = { ...WIKI_LINK, documentPath: null };
+const NATIVE = { kind: 'native', bridge: BRIDGE };
+const OURS = { kind: 'in-app' };
+const BROWSERS = { kind: 'none' };
 
-  test.each([
-    { host: 'a desktop window without a local filesystem', bridge: BRIDGE },
-    { host: 'a browser', bridge: undefined },
-  ])(
-    '$host shows the in-app menu for assets and keeps the native menu for wiki links',
-    ({ bridge }) => {
-      showCloudBrain();
-      expect(resolveContextMenuRoute(ASSET, bridge, false)).toEqual({ kind: 'in-app' });
-      expect(resolveContextMenuRoute(IMAGE, bridge, false)).toEqual({ kind: 'in-app' });
-      expect(resolveContextMenuRoute(WIKI_LINK, bridge, false)).toEqual({ kind: 'none' });
-    },
-  );
-
-  test('a cloud desktop window whose folder sync runs shows the in-app menu for wiki links too', () => {
-    showCloudBrain();
-    expect(resolveContextMenuRoute(WIKI_LINK, BRIDGE, true)).toEqual({ kind: 'in-app' });
-    expect(resolveContextMenuRoute(ASSET, BRIDGE, true)).toEqual({ kind: 'in-app' });
-  });
-
-  test('a cloud desktop window whose folder sync runs keeps the native menu for a wiki link to no document', () => {
-    const unresolved: ContextMenuTarget = { ...WIKI_LINK, documentPath: null };
-    showCloudBrain();
-    expect(resolveContextMenuRoute(unresolved, BRIDGE, true)).toEqual({ kind: 'none' });
-    showLocalBrain();
-    expect(resolveContextMenuRoute(unresolved, BRIDGE, false)).toEqual({
-      kind: 'native',
-      bridge: BRIDGE,
-    });
-  });
-});
+test.each([
+  [
+    'a window that shows files on this computer',
+    showLocalBrain,
+    BRIDGE,
+    false,
+    NATIVE,
+    NATIVE,
+    NATIVE,
+  ],
+  ['a cloud window', showCloudBrain, BRIDGE, false, OURS, BROWSERS, BROWSERS],
+  ['a cloud window whose folder syncs', showCloudBrain, BRIDGE, true, OURS, OURS, BROWSERS],
+  ['a browser', showCloudBrain, undefined, false, OURS, BROWSERS, BROWSERS],
+])(
+  'which menu opens on a file, a link, and a link to no page, in %s',
+  (_where, enter, bridge, synced, onFile, onLink, onDeadLink) => {
+    enter();
+    const routed = [ASSET, IMAGE, WIKI_LINK, NOWHERE].map((target) =>
+      resolveContextMenuRoute(target, bridge, synced),
+    );
+    expect(routed).toEqual([onFile, onFile, onLink, onDeadLink]);
+  },
+);

@@ -2,12 +2,12 @@ import { codeFenceTitle } from '@inkeep/openknowledge-core/markdown/code-fence';
 
 const TOKEN_RE = /(?:"[^"]*"|'[^']*'|\S)+/g;
 
-export function splitMetaTokens(meta: string | null | undefined): string[] {
+function splitMetaTokens(meta: string | null | undefined): string[] {
   if (!meta) return [];
   return meta.match(TOKEN_RE) ?? [];
 }
 
-export function joinMetaTokens(tokens: readonly string[]): string | null {
+function joinMetaTokens(tokens: readonly string[]): string | null {
   const filtered = tokens.filter((t) => t.length > 0);
   if (filtered.length === 0) return null;
   return filtered.join(' ');
@@ -43,7 +43,7 @@ export function shouldShowPreview(
 const KV_RE = /^([a-zA-Z][a-zA-Z0-9_-]*)=(.+)$/;
 const HEIGHT_VALUE_RE = /^(\d+(?:\.\d+)?)(px|rem|em|vh|vw|%)?$/i;
 
-export function getMetaKeyValue(meta: string | null | undefined, key: string): string | null {
+function getMetaKeyValue(meta: string | null | undefined, key: string): string | null {
   for (const token of splitMetaTokens(meta)) {
     const m = token.match(KV_RE);
     if (m && m[1] === key) return m[2] ?? null;

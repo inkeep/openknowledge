@@ -29,7 +29,7 @@ function emitPropDroppedEvent(reason: string, key: string): void {
   }
 }
 
-export const URL_PROP_NAMES = new Set([
+const URL_PROP_NAMES = new Set([
   'href',
   'src',
   'action',
@@ -62,18 +62,18 @@ const DANGEROUS_PROP_NAMES = new Set([
 
 const MAX_STYLE_SCAN_LEN = 10_000;
 
-export function isDangerousPropName(rawName: string): boolean {
+function isDangerousPropName(rawName: string): boolean {
   const name = rawName.toLowerCase();
   if (DANGEROUS_PROP_NAMES.has(name)) return true;
   if (name.length >= 3 && name.startsWith('on')) return true;
   return false;
 }
 
-export function isUrlPropName(rawName: string): boolean {
+function isUrlPropName(rawName: string): boolean {
   return URL_PROP_NAMES.has(rawName.toLowerCase());
 }
 
-export function sanitizeUrlValue(raw: unknown): unknown {
+function sanitizeUrlValue(raw: unknown): unknown {
   if (typeof raw !== 'string') return raw;
   const value = raw.trim();
   if (!value) return raw;

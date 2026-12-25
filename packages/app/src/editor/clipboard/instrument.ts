@@ -7,8 +7,6 @@ type ClipboardEventName =
   | 'clipboard-source-detected'
   | 'clipboard-html-conversion-failed'
   | 'clipboard-serialize-failed'
-  | 'clipboard-hast-override-invoked'
-  | 'clipboard-walker-fallback-fired'
   | 'clipboard-walker-url-blocked'
   | 'clipboard-walker-unmapped-lucide-detected'
   | 'clipboard-walker-url-source-emitted'
@@ -132,16 +130,6 @@ export function logSerializeFail(info: SerializeFailInfo): void {
   );
 }
 
-export function logWalkerFallback(info: { descriptor: string; view: ClipboardView }): void {
-  console.warn(
-    JSON.stringify({
-      event: 'clipboard-walker-fallback-fired' satisfies ClipboardEventName,
-      descriptor: info.descriptor,
-      view: info.view,
-    }),
-  );
-}
-
 export function logNonPortableRenderSourceEmitted(info: {
   descriptor: string;
   view: ClipboardView;
@@ -228,10 +216,6 @@ export function logUnmappedLucideIcon(info: { lucideClass: string; view: Clipboa
       lucideClass: info.lucideClass,
     }),
   );
-}
-
-export function resetUnmappedLucideSeenForTest(): void {
-  unmappedLucideSeen.clear();
 }
 
 export function classifyError(err: unknown): string | undefined {

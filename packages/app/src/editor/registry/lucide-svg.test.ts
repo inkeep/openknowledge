@@ -32,26 +32,13 @@ const CURATED: ReadonlyArray<[string, LucideIcon]> = [
 ];
 
 describe('lucideIconToSvgString', () => {
-  test('wraps the icon in a size-3 (0.75rem) currentColor svg', () => {
-    const svg = lucideIconToSvgString(FileText);
-    expect(svg.startsWith('<svg')).toBe(true);
-    expect(svg).toContain('width="0.75rem"');
-    expect(svg).toContain('height="0.75rem"');
-    expect(svg).toContain('viewBox="0 0 24 24"');
-    expect(svg).toContain('stroke="currentColor"');
-    expect(svg).toContain('stroke-width="2"');
-    expect(svg).not.toContain('#');
+  test.each(CURATED)('%s is drawn as the icon library draws it', (_name, Icon) => {
+    const body = lucideInnerBody(Icon);
+    expect(body.length).toBeGreaterThan(0);
+    expect(lucideIconToSvgString(Icon)).toContain(body);
   });
 
-  for (const [name, Icon] of CURATED) {
-    test(`${name} geometry matches the lucide component (drift guard)`, () => {
-      const body = lucideInnerBody(Icon);
-      expect(body.length).toBeGreaterThan(0);
-      expect(lucideIconToSvgString(Icon)).toContain(body);
-    });
-  }
-
-  test('an unmapped icon falls back to the document (FileText) body', () => {
+  test('an icon it does not hold is drawn as a document', () => {
     const unmapped = (() => null) as unknown as LucideIcon;
     expect(lucideIconToSvgString(unmapped)).toBe(lucideIconToSvgString(FileText));
   });

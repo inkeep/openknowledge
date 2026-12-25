@@ -23,29 +23,40 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-for (const mode of ['wysiwyg', 'source', 'text'] as const) {
-  for (const identityOrder of ['after', 'before'] as const) {
-    test(`receives ${mode} editor focus when identity arrives ${identityOrder} the rename request`, () => {
-      const tree = document.createElement('file-tree-container');
-      tree.tabIndex = 0;
-      const destination = document.createElement('div');
-      destination.tabIndex = 0;
-      document.body.append(tree, destination);
-      tree.focus();
-      expect(document.activeElement).toBe(tree);
-
-      if (identityOrder === 'before')
-        publishRenameFocusIdentity({ documentPath: 'Untitled', mode });
-      beginExplicitRenameFocus('Untitled');
-      if (identityOrder === 'after') publishRenameFocusIdentity({ documentPath: 'Untitled', mode });
-      resolveExplicitRenameFocus([{ fromPath: 'Untitled', toPath: 'Named' }]);
-      publishRenameFocusIdentity({ documentPath: 'Named', mode });
-      claimRenameFocus('Named', mode, true, {}, destination, true, () => destination.focus());
-
-      expect(document.activeElement).toBe(destination);
-    });
-  }
+function treeWithFocusBesideAnEditor() {
+  const tree = document.createElement('file-tree-container');
+  tree.tabIndex = 0;
+  const destination = document.createElement('div');
+  destination.tabIndex = 0;
+  document.body.append(tree, destination);
+  tree.focus();
+  expect(document.activeElement).toBe(tree);
+  return { tree, destination };
 }
+
+test.each([
+  { opens: 'wysiwyg', shown: 'after', becomes: 'wysiwyg', named: 'Named' },
+  { opens: 'source', shown: 'before', becomes: 'source', named: 'Named' },
+  { opens: 'text', shown: 'after', becomes: 'text', named: 'Named' },
+  { opens: 'wysiwyg', shown: 'before', becomes: 'text', named: 'test.py' },
+  { opens: 'source', shown: 'after', becomes: 'text', named: 'test.py' },
+] as const)(
+  'a new $becomes page shown as $opens $shown it is named gets the focus once it is $named',
+  ({ opens, shown, becomes, named }) => {
+    const { destination } = treeWithFocusBesideAnEditor();
+    const show = () => publishRenameFocusIdentity({ documentPath: 'Untitled', mode: opens });
+
+    if (shown === 'before') show();
+    if (opens === becomes) beginExplicitRenameFocus('Untitled');
+    else beginExplicitRenameFocus('Untitled', 'text');
+    if (shown === 'after') show();
+    resolveExplicitRenameFocus([{ fromPath: 'Untitled', toPath: named }]);
+    publishRenameFocusIdentity({ documentPath: named, mode: becomes });
+    claimRenameFocus(named, becomes, true, {}, destination, true, () => destination.focus());
+
+    expect(document.activeElement).toBe(destination);
+  },
+);
 
 test('receives editor focus when only the resolved destination publishes an identity', () => {
   const destination = document.createElement('div');
@@ -60,8 +71,9 @@ test('receives editor focus when only the resolved destination publishes an iden
   expect(document.activeElement).toBe(destination);
 });
 
-for (const choice of ['a control', 'another document']) {
-  test(`abandons a rename request with unbound editor mode when the user chooses ${choice}`, () => {
+test.each(['a control', 'another document'])(
+  'abandons a rename request with unbound editor mode when the user chooses %s',
+  (choice) => {
     const tree = document.createElement('file-tree-container');
     tree.tabIndex = 0;
     const control = document.createElement('input');
@@ -80,44 +92,11 @@ for (const choice of ['a control', 'another document']) {
     claimRenameFocus('Named', 'wysiwyg', true, {}, destination, true, () => destination.focus());
 
     expect(document.activeElement).toBe(choice === 'a control' ? control : tree);
-  });
-}
-
-for (const sourceMode of ['wysiwyg', 'source'] as const) {
-  for (const identityOrder of ['after', 'before'] as const) {
-    test(`created text files receive focus when ${sourceMode} placeholder identity arrives ${identityOrder} the request`, () => {
-      const tree = document.createElement('file-tree-container');
-      tree.tabIndex = 0;
-      const destination = document.createElement('div');
-      destination.tabIndex = 0;
-      document.body.append(tree, destination);
-      tree.focus();
-      expect(document.activeElement).toBe(tree);
-
-      if (identityOrder === 'before') {
-        publishRenameFocusIdentity({ documentPath: 'Untitled', mode: sourceMode });
-      }
-      beginExplicitRenameFocus('Untitled', 'text');
-      if (identityOrder === 'after') {
-        publishRenameFocusIdentity({ documentPath: 'Untitled', mode: sourceMode });
-      }
-      resolveExplicitRenameFocus([{ fromPath: 'Untitled', toPath: 'test.py' }]);
-      publishRenameFocusIdentity({ documentPath: 'test.py', mode: 'text' });
-      claimRenameFocus('test.py', 'text', true, {}, destination, true, () => destination.focus());
-
-      expect(document.activeElement).toBe(destination);
-    });
-  }
-}
+  },
+);
 
 test('a text-file focus request is cancelled when the placeholder editor mode changes', () => {
-  const tree = document.createElement('file-tree-container');
-  tree.tabIndex = 0;
-  const destination = document.createElement('div');
-  destination.tabIndex = 0;
-  document.body.append(tree, destination);
-  tree.focus();
-  expect(document.activeElement).toBe(tree);
+  const { tree, destination } = treeWithFocusBesideAnEditor();
 
   publishRenameFocusIdentity({ documentPath: 'Untitled', mode: 'wysiwyg' });
   beginExplicitRenameFocus('Untitled', 'text');
@@ -131,12 +110,7 @@ test('a text-file focus request is cancelled when the placeholder editor mode ch
 });
 
 test('a keydown that carries no key, as browser autofill sends, raises no error and keeps the rename focus request', () => {
-  const tree = document.createElement('file-tree-container');
-  tree.tabIndex = 0;
-  const destination = document.createElement('div');
-  destination.tabIndex = 0;
-  document.body.append(tree, destination);
-  tree.focus();
+  const { tree, destination } = treeWithFocusBesideAnEditor();
 
   beginExplicitRenameFocus('Untitled');
   publishRenameFocusIdentity({ documentPath: 'Untitled', mode: 'wysiwyg' });

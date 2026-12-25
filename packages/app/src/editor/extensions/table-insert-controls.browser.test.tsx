@@ -369,6 +369,17 @@ test('PRD-12237 shows insertion controls for a table in an open accordion before
   for (const row of editor.view.dom.querySelectorAll('tr')) {
     expect(row.children).toHaveLength(columnsBefore + 1);
   }
+  expect(
+    Array.from(editor.view.dom.querySelectorAll('tr'), (row) =>
+      Array.from(row.children, (cell) => cell.textContent),
+    ),
+    'the new row is last and so is the new column',
+  ).toEqual([
+    ['Equipment', 'Count', ''],
+    ['Canoe', '2', ''],
+    ['Net', '4', ''],
+    ['', '', ''],
+  ]);
 });
 
 test('names the insertion controls in the app language, and again when it changes', async () => {

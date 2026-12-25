@@ -13,11 +13,6 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 
-function hasFootnoteSchema(editor: Editor): boolean {
-  const nodes = editor.schema.nodes;
-  return Boolean(nodes.footnoteReference && nodes.footnoteDefinition);
-}
-
 function selectionContainsFootnoteRef(editor: Editor): boolean {
   const { from, to } = editor.state.selection;
   let found = false;
@@ -48,7 +43,6 @@ function selectionShowsText(editor: Editor): boolean {
 
 function cannotMakeFootnote(editor: Editor): boolean {
   return (
-    !hasFootnoteSchema(editor) ||
     !selectionIsTextInOneBlock(editor) ||
     selectionContainsFootnoteRef(editor) ||
     !selectionShowsText(editor)
@@ -96,10 +90,8 @@ export function FootnoteBubbleButton({ editor }: { editor: Editor }): ReactNode 
             data-testid="footnote-bubble-button"
             className="text-accent-foreground/80"
             aria-label={t`Convert selection to footnote`}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              wrapSelection();
-            }}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={wrapSelection}
             disabled={disabled}
           />
         }

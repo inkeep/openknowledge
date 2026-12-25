@@ -48,7 +48,6 @@ function openInOtherApp(filePath: string): void {
     brainRelPath: filePath,
     ext: viewerExtensionOf(fileName).toLowerCase(),
     title: fileName,
-    forceOsDelegation: true,
   });
 }
 

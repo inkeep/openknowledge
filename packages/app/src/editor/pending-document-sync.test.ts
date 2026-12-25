@@ -1,477 +1,505 @@
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import type { WebStorageItem } from '@/lib/browser-storage/web-storage';
+import { expect, test, vi } from 'vitest';
+import { type BrowserWindow, openBrowser } from './browser-windows.test-helper';
 import {
   CLEANUP_RETRY_MAX_MS,
+  DRAIN_TIMEOUT_MS,
   PENDING_LEASE_MS,
-  PendingDocumentSync,
   UNREADABLE_PASS_MAX_MS,
 } from './pending-document-sync';
-import { ProviderPool } from './provider-pool.test-helper';
 
-let pool: ProviderPool;
-let sync: PendingDocumentSync;
+const NOTHING = { waiting: [], unreadable: [] };
 
-afterEach(() => {
-  sync?.dispose();
-  pool?.dispose();
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
+type Scene = ReturnType<typeof openBrowser>;
+
+function wordsLeftByClosedWindow({ openWindow }: Scene, seenBy: BrowserWindow): void {
+  const closed = openWindow();
+  closed.show('notes');
+  closed.goOffline();
+  closed.type('notes', 'from a closed window. ');
+  expect(seenBy.status().waiting).toEqual(['notes']);
+  closed.close();
+}
+
+test('a page waits from the first letter until the server has it, in this window’s status and in the record its other windows read', async () => {
+  const { browser, server, openWindow, pass } = openBrowser();
+  const window = openWindow();
+  window.show('notes');
+  window.answered = false;
+
+  window.type('notes', 'typed');
+
+  expect(window.reported).toEqual([{ waiting: ['notes'], unreadable: [] }]);
+  expect(Object.keys(browser.waiting)).toEqual(['notes']);
+  await pass(PENDING_LEASE_MS * 2);
+  expect(window.status().waiting).toEqual(['notes']);
+
+  window.answer();
+  await pass(100);
+
+  expect(server.text('notes')).toBe('typed');
+  expect(window.reported.at(-1)).toEqual(NOTHING);
+  expect(browser.waiting).toEqual({});
+  window.close();
+  expect(browser.waiting).toEqual({});
 });
 
-const changeListeners: (() => void)[] = [];
+test('a window leaves words to the window that typed them while that one lives, and sends them the moment it closes', async () => {
+  const { browser, server, openWindow, pass } = openBrowser();
+  const typing = openWindow();
+  const other = openWindow();
+  typing.show('notes');
+  typing.goOffline();
+  typing.type('notes', 'typed offline');
 
-function recordOver(read: () => string | null, write: (value: string) => void = () => {}) {
-  const record: WebStorageItem = {
-    readOrThrow: read,
-    read: () => {
-      try {
-        return read();
-      } catch (error) {
-        if (error instanceof DOMException) return null;
-        throw error;
-      }
-    },
-    write: (value) => {
-      write(value);
-      return true;
-    },
-    remove: () => true,
-    watch: (onChange) => {
-      const listener = () => onChange(read());
-      changeListeners.push(listener);
-      return () => changeListeners.splice(changeListeners.indexOf(listener), 1);
-    },
-  };
-  return () => ({ key: 'test-project', record });
-}
+  await pass(PENDING_LEASE_MS * 3);
+  expect(other.taken).toEqual([]);
+  expect(other.status().waiting).toEqual(['notes']);
 
-function syncOver(
-  records: () => Record<string, string>,
-  host: Partial<ConstructorParameters<typeof PendingDocumentSync>[0]> = {},
-) {
-  return new PendingDocumentSync({
-    slot: recordOver(() => JSON.stringify(records())),
-    entry: () => undefined,
-    open: () => null,
-    isMounted: () => false,
-    isShown: () => false,
-    blocked: () => false,
-    connect: () => {},
-    suspend: () => {},
-    release: () => {},
-    changed: () => {},
-    isLocalEdit: () => true,
-    ...host,
-  });
-}
+  typing.close();
+  await pass();
 
-test.each([false, true])(
-  'a renamed persisted document drains under its new name, destination already pending=%s',
-  async (targetPending) => {
-    vi.useFakeTimers();
-    let records = JSON.stringify({
-      old: 'source-revision',
-      ...(targetPending ? { renamed: 'target-revision' } : {}),
-    });
-    const open = vi.fn(() => null);
-    sync = new PendingDocumentSync({
-      slot: recordOver(
-        () => records,
-        (value) => {
-          records = value;
-        },
-      ),
-      entry: () => undefined,
-      open,
-      isMounted: () => false,
-      isShown: () => false,
-      blocked: () => false,
-      connect: () => {},
-      suspend: () => {},
-      release: () => {},
-      changed: () => {},
-      isLocalEdit: () => true,
-    });
-    sync.remapDocument('old', 'renamed');
-    expect(JSON.parse(records)).toEqual({
-      renamed: targetPending ? 'target-revision' : 'source-revision',
-    });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(open.mock.calls).toEqual([['renamed']]);
-    expect(sync.waitingPaths()).not.toHaveLength(0);
-  },
-);
-
-test('a timed-out background document does not starve other persisted documents or lose its slot', async () => {
-  vi.useFakeTimers();
-  pool = new ProviderPool(2, 'ws://127.0.0.1:1', { storageScope: undefined });
-  const first = pool.open('first');
-  const second = pool.open('second');
-  if (first?.kind !== 'active' || second?.kind !== 'active') throw new Error('expected entries');
-  const resident = new Map<string, typeof first>();
-  const pending = JSON.stringify({ first: 'revision-one', second: 'revision-two' });
-  const open = vi.fn((documentPath: string) => {
-    if (resident.size >= 2) return null;
-    const entry = documentPath === 'first' ? first : second;
-    resident.set(documentPath, entry);
-    return entry;
-  });
-  const release = vi.fn();
-  const suspend = vi.fn();
-  sync = new PendingDocumentSync({
-    slot: recordOver(() => pending),
-    entry: (documentPath) => resident.get(documentPath),
-    open,
-    isMounted: () => false,
-    isShown: () => false,
-    blocked: () => false,
-    connect: () => {},
-    suspend,
-    release,
-    changed: () => {},
-    isLocalEdit: () => true,
-  });
-  sync.wake();
-  await vi.advanceTimersByTimeAsync(500);
-  expect(open.mock.calls).toEqual([['first']]);
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(open.mock.calls).toEqual([['first'], ['second']]);
-  expect(suspend).toHaveBeenCalledWith(first);
-  expect(release).not.toHaveBeenCalled();
-  expect(resident.get('first')).toBe(first);
-  expect(resident.size).toBe(2);
-  expect(sync.waitingPaths()).not.toHaveLength(0);
+  expect(server.text('notes')).toBe('typed offline');
+  expect(other.status()).toEqual(NOTHING);
+  expect(browser.waiting).toEqual({});
+  expect(browser.markedBy.get('notes')).toEqual(new Set([typing]));
+  expect(other.pages.size).toBe(0);
 });
 
 test.each([
-  { written: 'by a tab that is still renewing it', age: 0, drainsAfter: PENDING_LEASE_MS },
-  { written: 'by a tab that stopped renewing it', age: PENDING_LEASE_MS, drainsAfter: 0 },
-  { written: 'by an earlier version of the app', age: null, drainsAfter: 0 },
+  { left: 'by a window that crashed', mark: () => `${Date.now()}.a`, sentAfter: PENDING_LEASE_MS },
+  {
+    left: 'by a window that crashed a while ago',
+    mark: () => `${Date.now() - PENDING_LEASE_MS}.a`,
+  },
+  { left: 'before the clock was set back', mark: () => `${Date.now() + 60_000}.a` },
+  { left: 'by an earlier version of the app', mark: () => 'a-mark-without-a-time' },
+])('words left $left are sent without being typed again', async ({ mark, sentAfter = 0 }) => {
+  const { openWindow, pass } = openBrowser();
+  const window = openWindow({ notes: mark() });
+
+  await pass(Math.max(sentAfter - 300, 0));
+  expect(window.taken).toEqual(sentAfter === 0 ? ['notes'] : []);
+  await pass(600);
+
+  expect(window.taken).toEqual(['notes']);
+  expect(window.status()).toEqual(NOTHING);
+});
+
+test('waiting pages are sent one at a time, and one the server does not answer gives its turn to the next', async () => {
+  const { openWindow, pass } = openBrowser();
+  const window = openWindow({ stuck: 'left', next: 'left' });
+  window.answered = false;
+
+  await pass(DRAIN_TIMEOUT_MS - 500);
+  expect(window.taken).toEqual(['stuck']);
+
+  await pass(1_000);
+  expect(window.taken).toEqual(['stuck', 'next']);
+  expect([...window.connected]).toEqual(['next']);
+  expect([...window.pages.keys()]).toEqual(['stuck', 'next']);
+
+  window.answer();
+  await pass(2_000);
+  expect(window.status()).toEqual(NOTHING);
+  expect(window.pages.size).toBe(0);
+  expect(window.mostConnectedAtOnce).toBe(1);
+});
+
+test('a page the server keeps not answering is tried after longer and longer waits, whatever other windows type, and at once when the network comes back', async () => {
+  const { browser, openWindow, pass } = openBrowser();
+  const window = openWindow({ stuck: 'left' });
+  window.answered = false;
+
+  for (let elapsed = 0; elapsed < 215_000; elapsed += 50) {
+    browser.tellWindows();
+    await pass(50);
+  }
+  const waits = window.takeovers
+    .slice(1)
+    .map(({ at }, index) => at - (window.takeovers[index]?.at ?? at) - DRAIN_TIMEOUT_MS);
+  expect(waits.map((wait) => Math.round(wait / 1_000))).toEqual([1, 2, 4, 8, 16, 30, 30, 30]);
+
+  expect(window.sync.reservePendingDrain()).toBe(false);
+  const before = window.takeovers.length;
+  window.sync.wake();
+  await pass(0);
+  expect(window.takeovers).toHaveLength(before + 1);
+});
+
+test('words typed just before their page is hidden are sent, and the page stays open here without a connection', async () => {
+  const { server, openWindow, pass } = openBrowser();
+  const window = openWindow();
+  window.show('notes');
+  await pass();
+  window.type('notes', 'last words');
+
+  window.hide('notes');
+  await pass();
+
+  expect(server.text('notes')).toBe('last words');
+  expect(window.status()).toEqual(NOTHING);
+  expect([...window.pages.keys()]).toEqual(['notes']);
+  expect(window.connected.size).toBe(0);
+});
+
+test.each([
+  { answers: 'before', silence: 1_000 },
+  { answers: 'after', silence: DRAIN_TIMEOUT_MS + 1_000 },
 ])(
-  'another tab’s pending document written $written is drained once its lease lapses',
-  async ({ age, drainsAfter }) => {
-    vi.useFakeTimers();
-    const revision = age === null ? 'legacy-revision' : `${Date.now() - age}.other-tab`;
-    const open = vi.fn(() => null);
-    sync = syncOver(() => ({ shared: revision }), { open });
-    sync.wake();
-    await vi.advanceTimersByTimeAsync(Math.max(drainsAfter - 300, 0));
-    expect(open).toHaveBeenCalledTimes(drainsAfter === 0 ? 1 : 0);
-    await vi.advanceTimersByTimeAsync(600);
-    expect(open.mock.calls[0]).toEqual(['shared']);
+  'two people’s words in a page this window shows both stop waiting when the server answers $answers the time limit, though the browser refuses to read the record',
+  async ({ silence }) => {
+    const scene = openBrowser();
+    const { browser, server, openWindow, pass } = scene;
+    const window = openWindow();
+    window.show('notes');
+    await pass();
+    window.answered = false;
+    wordsLeftByClosedWindow(scene, window);
+    await pass();
+    expect(window.textOf('notes')).toContain('from a closed window');
+    window.type('notes', 'from this one. ');
+    browser.readable = false;
+
+    await pass(silence);
+    expect(window.status().waiting).toEqual(['notes']);
+    window.answer();
+    await pass();
+
+    expect(server.text('notes')).toContain('from a closed window');
+    expect(server.text('notes')).toContain('from this one');
+    expect(window.status()).toEqual(NOTHING);
+    expect(window.takeovers).toHaveLength(1);
   },
 );
 
-function syncWithSavedMarker() {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  onTestFinished(() => warn.mockRestore());
-  const state = {
-    records: JSON.stringify({ saved: 'saved-revision', other: 'other-revision' }),
-    writable: false,
-    attempts: [] as number[],
-    savedMarkers: JSON.stringify({ saved: ['saved-revision'] }) as string | null,
+test('words that take longer to load from this device than the time limit wait until they are loaded and the server has them, though the browser refuses to read the record', async () => {
+  const scene = openBrowser();
+  const { browser, server, openWindow, pass } = scene;
+  const window = openWindow();
+  window.show('notes');
+  await pass();
+  const loading = Promise.withResolvers<void>();
+  window.copyLoad = async (load) => {
+    await loading.promise;
+    return load();
   };
-  sync = new PendingDocumentSync({
-    slot: () => ({
-      key: 'test-project',
-      record: {
-        readOrThrow: () => state.records,
-        read: () => state.records,
-        write: (value) => {
-          state.attempts.push(performance.now());
-          if (!state.writable) return false;
-          state.records = value;
-          return true;
-        },
-        remove: () => true,
-        watch: () => () => {},
-      },
-      savedMarkers: {
-        read: () => state.savedMarkers,
-        write: (value) => {
-          state.savedMarkers = value;
-          return true;
-        },
-        remove: () => {
-          state.savedMarkers = null;
-          return true;
-        },
-        watch: () => () => {},
-      },
-    }),
-    entry: () => undefined,
-    open: () => null,
-    isMounted: () => false,
-    isShown: () => false,
-    blocked: () => true,
-    connect: () => {},
-    suspend: () => {},
-    release: () => {},
-    changed: () => {},
-    isLocalEdit: () => true,
-  });
-  return state;
-}
+  wordsLeftByClosedWindow(scene, window);
+  await pass();
+  browser.readable = false;
+  await pass(DRAIN_TIMEOUT_MS + 1_000);
+  expect(window.status().waiting).toEqual(['notes']);
+  expect(window.takeovers).toHaveLength(1);
 
-test('a page saved before a reload is not reported as waiting, and its mark is removed after waits that double up to their cap while the browser refuses to write the record, though no storage event comes', async () => {
-  vi.useFakeTimers();
-  const state = syncWithSavedMarker();
+  window.answered = false;
+  loading.resolve();
+  await pass();
+  expect(window.textOf('notes')).toContain('from a closed window');
+  expect(window.status().waiting).toEqual(['notes']);
+  window.answer();
+  await pass();
 
-  sync.wake();
-  for (let elapsed = 0; elapsed < 150_000; elapsed += 100) {
-    expect(sync.waitingPaths()).toEqual(['other']);
-    await vi.advanceTimersByTimeAsync(100);
-  }
-  const waits = state.attempts.slice(1).map((at, index) => at - (state.attempts[index] ?? at));
-  const expected = [250, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000];
-  expect(waits).toHaveLength(expected.length);
-  expect(waits.map((wait, index) => Math.floor((wait - (expected[index] ?? 0)) / 100))).toEqual(
-    expected.map(() => 0),
-  );
-  expect(JSON.parse(state.records)).toEqual({ saved: 'saved-revision', other: 'other-revision' });
-
-  state.writable = true;
-  await vi.advanceTimersByTimeAsync(CLEANUP_RETRY_MAX_MS);
-
-  expect(JSON.parse(state.records)).toEqual({ other: 'other-revision' });
-  expect(state.savedMarkers).toBeNull();
+  expect(server.text('notes')).toContain('from a closed window');
+  expect(window.status()).toEqual(NOTHING);
 });
 
-test('a saved page’s mark that the browser refused to remove is removed after the first wait, though the wall clock moves back', async () => {
-  vi.useFakeTimers();
-  const state = syncWithSavedMarker();
-  sync.wake();
-  await vi.advanceTimersByTimeAsync(100);
-  expect(state.attempts).toHaveLength(1);
+test.each([
+  { page: 'a page it does not show opens it afresh and sends them', shown: false },
+  { page: 'a page it shows keeps it waiting until it reloads', shown: true },
+])('a window that cannot load a closed window’s words into $page', async ({ shown }) => {
+  const scene = openBrowser();
+  const { server, openWindow, reload, pass } = scene;
+  const window = openWindow();
+  window.show('notes');
+  await pass();
+  if (!shown) window.hide('notes');
+  const stale = window.pages.get('notes');
+  window.copyLoad = async (load) => (window.pages.get('notes') === stale ? 'stored-only' : load());
 
+  wordsLeftByClosedWindow(scene, window);
+  await pass(5_000);
+  expect(window.status().waiting).toEqual(shown ? ['notes'] : []);
+  expect(server.text('notes').includes('from a closed window')).toBe(!shown);
+
+  if (shown) {
+    reload(window);
+    await pass();
+    expect(server.text('notes')).toContain('from a closed window');
+  }
+});
+
+test('a page stays waiting when a third window types in it during the takeover, until that window’s words are saved, though no storage event comes', async () => {
+  const scene = openBrowser();
+  const { browser, server, openWindow, pass } = scene;
+  const window = openWindow();
+  window.answered = false;
+  wordsLeftByClosedWindow(scene, window);
+  await pass();
+  browser.waiting = { notes: `${Date.now()}.third-window` };
+
+  window.answer();
+  await pass();
+  expect(server.text('notes')).toContain('from a closed window');
+  expect(window.reported.map(({ waiting }) => waiting)).not.toContainEqual([]);
+  expect(window.status().waiting).toEqual(['notes']);
+
+  browser.waiting = {};
+  await pass();
+  expect(window.reported.at(-1)).toEqual(NOTHING);
+  expect(window.pages.size).toBe(0);
+});
+
+test.each(['this window', 'a closed window'])(
+  'words of %s that the server took while the browser refused the record stop waiting at once, and their mark goes when the browser allows it',
+  async (author) => {
+    const scene = openBrowser();
+    const { browser, server, openWindow, pass } = scene;
+    const window = openWindow();
+    window.answered = false;
+    if (author === 'this window') {
+      window.show('notes');
+      window.type('notes', 'typed here');
+    } else wordsLeftByClosedWindow(scene, window);
+    await pass();
+    browser.readable = false;
+    browser.writable = false;
+
+    window.answer();
+    await pass();
+    expect(server.text('notes')).not.toBe('');
+    expect(window.reported.at(-1)).toEqual(NOTHING);
+
+    browser.readable = true;
+    await pass(3_000);
+    expect(Object.keys(browser.waiting)).toEqual(['notes']);
+    expect(window.status()).toEqual(NOTHING);
+    browser.writable = true;
+    await pass(3_000);
+
+    expect(browser.waiting).toEqual({});
+    expect(window.takeovers).toHaveLength(author === 'this window' ? 0 : 1);
+  },
+);
+
+test('two edits saved while the browser refused the record leave no mark, though the renewal of the first was refused too', async () => {
+  const { browser, server, openWindow, pass } = openBrowser();
+  const window = openWindow();
+  window.show('notes');
+  window.answered = false;
+  window.type('notes', 'first. ');
+  browser.writable = false;
+  await pass(PENDING_LEASE_MS);
+  browser.readable = false;
+  window.answer();
+  await pass();
+  window.type('notes', 'second. ');
+  await pass();
+  expect(server.text('notes')).toBe('second. first. ');
+  expect(Object.keys(browser.waiting)).toEqual(['notes']);
+
+  browser.readable = true;
+  browser.writable = true;
+  expect(window.status()).toEqual(NOTHING);
+  await pass(3_000);
+
+  expect(browser.waiting).toEqual({});
+});
+
+test('a window that reloads after the browser refused the record removes the mark of the words it had sent, without sending them again', async () => {
+  const scene = openBrowser();
+  const { browser, openWindow, reload, pass } = scene;
+  const window = openWindow();
+  window.answered = false;
+  wordsLeftByClosedWindow(scene, window);
+  await pass();
+  browser.readable = false;
+  browser.writable = false;
+  window.answer();
+  await pass();
+
+  const reloaded = reload(window);
+  browser.readable = true;
+  await pass();
+  expect(reloaded.status()).toEqual(NOTHING);
+  expect(Object.keys(browser.waiting)).toEqual(['notes']);
+  browser.writable = true;
+  await pass(3_000);
+
+  expect(browser.waiting).toEqual({});
+  expect(reloaded.savedMarks).toBeNull();
+  expect(reloaded.taken).toEqual([]);
+});
+
+test('the mark of saved words is retried after waits that double up to a cap, and a clock set back does not lengthen them', async () => {
+  const { browser, openWindow, pass } = openBrowser();
+  const window = openWindow();
+  window.show('notes');
+  window.answered = false;
+  window.type('notes', 'typed here');
+  browser.writable = false;
+  browser.refusedWrites.length = 0;
+
+  window.answer();
+  await pass(1_000);
   vi.setSystemTime(Date.now() - 60_000);
-  state.writable = true;
-  await vi.advanceTimersByTimeAsync(1_000);
+  await pass(130_000);
 
-  expect(JSON.parse(state.records)).toEqual({ other: 'other-revision' });
+  const waits = browser.refusedWrites
+    .slice(1)
+    .map((at, index) => at - (browser.refusedWrites[index] ?? at));
+  const doubling = [250, 500, 1_000, 2_000, 4_000, 8_000, 16_000];
+  expect(waits.map((wait) => Math.round(wait / 250) * 250)).toEqual([
+    ...doubling,
+    CLEANUP_RETRY_MAX_MS,
+    CLEANUP_RETRY_MAX_MS,
+    CLEANUP_RETRY_MAX_MS,
+  ]);
+  browser.writable = true;
+  await pass(CLEANUP_RETRY_MAX_MS);
+  expect(browser.waiting).toEqual({});
 });
 
-test('another tab’s pending document is dropped once that tab acknowledges it', async () => {
-  vi.useFakeTimers();
-  let records: Record<string, string> = { shared: `${Date.now()}.other-tab` };
-  const open = vi.fn(() => null);
-  sync = syncOver(() => records, { open });
-  sync.wake();
-  await vi.advanceTimersByTimeAsync(1_000);
-  expect(sync.waitingPaths()).not.toHaveLength(0);
-  records = {};
-  await vi.advanceTimersByTimeAsync(PENDING_LEASE_MS);
-  expect(open).not.toHaveBeenCalled();
-  expect(sync.waitingPaths()).toHaveLength(0);
-});
+test('another window’s words are never reported as saved while the browser refuses the record, and the status hears when the refusal starts and ends', async () => {
+  const { browser, openWindow, pass } = openBrowser();
+  const window = openWindow({ notes: `${Date.now()}.other-window` });
+  expect(window.status()).toEqual({ waiting: ['notes'], unreadable: [] });
+  await pass(1_000);
+  expect(window.reported).toEqual([]);
 
-test('a page that another tab saves before this tab’s next pass is reported as saved', async () => {
-  vi.useFakeTimers();
-  let records: Record<string, string> = { shared: `${Date.now()}.other-tab` };
-  const reported: string[][] = [];
-  sync = syncOver(() => records, { changed: () => reported.push(sync.waitingPaths()) });
-  expect(sync.waitingPaths()).toEqual(['shared']);
+  browser.readable = false;
+  await pass(PENDING_LEASE_MS * 2);
+  expect(window.reported).toEqual([{ waiting: ['notes'], unreadable: ['notes'] }]);
+  expect(browser.refusedReads.length).toBeLessThan(20);
+  expect(window.taken).toEqual([]);
+  expect(window.sync.diagnostic('notes')).toEqual({ storedLease: 'unreadable', editedHere: null });
 
-  records = {};
-  for (const listener of changeListeners) listener();
-  await vi.advanceTimersByTimeAsync(0);
+  browser.waiting = { notes: `${Date.now()}.other-window` };
+  browser.readable = true;
+  await pass(UNREADABLE_PASS_MAX_MS);
+  expect(window.reported.at(-1)).toEqual({ waiting: ['notes'], unreadable: [] });
 
-  expect(reported).toEqual([[]]);
-});
-
-test('another tab’s pending document is not reported as saved while the browser refuses to read its record', async () => {
-  vi.useFakeTimers();
-  let refused = false;
-  let refusedReads = 0;
-  let records: Record<string, string> = { shared: `${Date.now()}.other-tab` };
-  const reported: string[][] = [];
-  const open = vi.fn(() => null);
-  sync = syncOver(
-    () => {
-      if (refused) {
-        refusedReads += 1;
-        throw new DOMException('The operation is insecure.', 'SecurityError');
-      }
-      return records;
-    },
-    { open, changed: () => reported.push(sync.waitingPaths()) },
-  );
-  expect(sync.waitingPaths()).toEqual(['shared']);
-  expect(sync.unreadablePaths()).toEqual([]);
-  sync.wake();
-  await vi.advanceTimersByTimeAsync(1_000);
-
-  refused = true;
-  await vi.advanceTimersByTimeAsync(PENDING_LEASE_MS * 2);
-  expect(refusedReads).toBeLessThanOrEqual(10);
-  expect(open).not.toHaveBeenCalled();
-  expect(reported).toEqual([['shared']]);
-  expect(sync.waitingPaths()).toEqual(['shared']);
-  expect(sync.unreadablePaths()).toEqual(['shared']);
-  expect(sync.diagnostic('shared')).toEqual({ storedLease: 'unreadable', editedHere: null });
-  expect(sync.diagnostic('never-listed')).toBeNull();
-  expect(sync.waitingPaths()).not.toHaveLength(0);
-  expect(sync.pendingPaths()).toEqual([]);
-
-  records = {};
-  refused = false;
-  await vi.advanceTimersByTimeAsync(UNREADABLE_PASS_MAX_MS);
-  expect(reported).toEqual([['shared'], []]);
-  expect(sync.waitingPaths()).toHaveLength(0);
-});
-
-test('the status hears when the browser starts and stops refusing to read the record of a page that still waits', async () => {
-  vi.useFakeTimers();
-  let refused = false;
-  const revision = `${Date.now()}.other-tab`;
-  const reported: string[][] = [];
-  sync = syncOver(
-    () => {
-      if (refused) throw new DOMException('The operation is insecure.', 'SecurityError');
-      return { shared: revision };
-    },
-    { changed: () => reported.push(sync.unreadablePaths()) },
-  );
-  expect(sync.waitingPaths()).toEqual(['shared']);
-  sync.wake();
-  await vi.advanceTimersByTimeAsync(1_000);
-  expect(reported).toEqual([]);
-
-  refused = true;
-  await vi.advanceTimersByTimeAsync(1_000);
-  expect(reported).toEqual([['shared']]);
-
-  refused = false;
-  await vi.advanceTimersByTimeAsync(UNREADABLE_PASS_MAX_MS);
-  expect(reported).toEqual([['shared'], []]);
-  expect(sync.waitingPaths()).toEqual(['shared']);
+  browser.waiting = {};
+  await pass(UNREADABLE_PASS_MAX_MS);
+  expect(window.reported.at(-1)).toEqual(NOTHING);
 });
 
 test.each([
-  { clock: 'steady', jumpMs: 0 },
-  { clock: 'moved forward by the system', jumpMs: 60_000 },
+  { clock: 'steady', jump: 0 },
+  { clock: 'moved forward', jump: 60_000 },
 ])(
-  'a storage change runs the next pass at once, though the browser’s refusal to read the record had spaced the passes out, with the wall clock $clock',
-  async ({ jumpMs }) => {
-    vi.useFakeTimers();
-    let refused = false;
-    let refusedReads = 0;
-    let records: Record<string, string> = { shared: `${Date.now()}.other-tab` };
-    const reported: string[][] = [];
-    sync = syncOver(
-      () => {
-        if (!refused) return records;
-        refusedReads += 1;
-        throw new DOMException('The operation is insecure.', 'SecurityError');
-      },
-      { changed: () => reported.push(sync.waitingPaths()) },
-    );
-    expect(sync.waitingPaths()).toEqual(['shared']);
-    sync.wake();
-    await vi.advanceTimersByTimeAsync(1_000);
-    refused = true;
-    await vi.advanceTimersByTimeAsync(UNREADABLE_PASS_MAX_MS * 3);
-    const readsBeforePass = refusedReads;
-    for (
-      let waited = 0;
-      refusedReads === readsBeforePass && waited <= UNREADABLE_PASS_MAX_MS;
-      waited += 10
-    )
-      await vi.advanceTimersByTimeAsync(10);
-    expect(refusedReads).toBe(readsBeforePass + 1);
-    vi.setSystemTime(Date.now() + jumpMs);
+  'a page another window saved is reported as saved at once when the browser says so, after a long refusal, with the clock $clock',
+  async ({ jump }) => {
+    const { browser, openWindow, pass } = openBrowser();
+    const window = openWindow({ notes: `${Date.now()}.other-window` });
+    await pass(1_000);
+    browser.readable = false;
+    await pass(UNREADABLE_PASS_MAX_MS * 3);
+    const asked = browser.refusedReads.length;
+    for (let waited = 0; browser.refusedReads.length === asked; waited += 10) {
+      expect(waited).toBeLessThanOrEqual(UNREADABLE_PASS_MAX_MS);
+      await pass(10);
+    }
+    vi.setSystemTime(Date.now() + jump);
 
-    refused = false;
-    records = {};
-    for (const listener of changeListeners) listener();
-    await vi.advanceTimersByTimeAsync(10);
+    browser.readable = true;
+    browser.waiting = {};
+    browser.tellWindows();
+    await pass(10);
 
-    expect(reported.at(-1)).toEqual([]);
-    expect(sync.waitingPaths()).toHaveLength(0);
+    expect(window.reported.at(-1)).toEqual(NOTHING);
   },
 );
 
-test('a page this tab already read as saved does not come back while the browser refuses to read its record', async () => {
-  vi.useFakeTimers();
-  let refused = false;
-  let records: Record<string, string> = { shared: `${Date.now()}.other-tab` };
-  const reported: string[][] = [];
-  sync = syncOver(
-    () => {
-      if (refused) throw new DOMException('The operation is insecure.', 'SecurityError');
-      return records;
-    },
-    { changed: () => reported.push(sync.waitingPaths()) },
-  );
-  expect(sync.waitingPaths()).toEqual(['shared']);
-  records = {};
-  expect(sync.waitingPaths()).toEqual([]);
+test('a page seen as saved does not come back while the browser refuses the record', async () => {
+  const { browser, openWindow, pass } = openBrowser();
+  const window = openWindow({ notes: `${Date.now()}.other-window` });
+  expect(window.status().waiting).toEqual(['notes']);
+  browser.waiting = {};
+  expect(window.status()).toEqual(NOTHING);
 
-  refused = true;
-  expect(sync.waitingPaths()).toEqual([]);
-  expect(sync.waitingPaths()).toHaveLength(0);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(reported).toEqual([[]]);
+  browser.readable = false;
+  expect(window.status()).toEqual(NOTHING);
+  await pass(0);
+  expect(window.reported).toEqual([NOTHING]);
 });
 
 test.each([
-  { gone: 'renamed', leave: () => sync.remapDocument('draft', 'launch-plan') },
-  { gone: 'discarded', leave: () => sync.forgetDocument('draft') },
+  { other: 'still wait', saved: false, seen: true, waits: true },
+  { other: 'were saved first', saved: true, seen: true, waits: false },
+  { other: 'were saved first, unseen by this window', saved: true, seen: false, waits: true },
 ])(
-  'a page $gone here while the browser refuses to read its record no longer waits under its old name',
+  'after this window’s words are saved while the browser refuses the record, the page waits only if another window’s words may: they $other',
+  async ({ saved, seen, waits }) => {
+    const { browser, server, openWindow, pass } = openBrowser();
+    const window = openWindow();
+    window.show('notes');
+    await pass();
+    browser.waiting = { notes: `${Date.now()}.other-window` };
+    expect(window.status().waiting).toEqual(['notes']);
+
+    if (saved) browser.waiting = {};
+    browser.readable = seen;
+    window.type('notes', 'typed here');
+    browser.readable = false;
+    await pass();
+
+    expect(server.text('notes')).toBe('typed here');
+    const expected = waits ? ['notes'] : [];
+    expect(window.status()).toEqual({ waiting: expected, unreadable: expected });
+  },
+);
+
+test.each([
+  { gone: 'renamed', leave: 'remapDocument' as const },
+  { gone: 'discarded', leave: 'forgetDocument' as const },
+])(
+  'a page $gone here no longer waits under its old name, though the browser refuses the record',
   ({ leave }) => {
-    vi.useFakeTimers();
-    let refused = false;
-    sync = syncOver(() => {
-      if (refused) throw new DOMException('The operation is insecure.', 'SecurityError');
-      return { draft: `${Date.now()}.other-tab` };
-    });
-    expect(sync.waitingPaths()).toEqual(['draft']);
-    refused = true;
+    const { browser, openWindow } = openBrowser();
+    const window = openWindow({ draft: `${Date.now()}.other-window` });
+    expect(window.status().waiting).toEqual(['draft']);
+    browser.readable = false;
 
-    leave();
+    window.sync[leave]('draft', 'launch-plan');
 
-    expect(sync.waitingPaths()).not.toContain('draft');
+    expect(window.status().waiting).not.toContain('draft');
   },
 );
 
-test('storage writes from a tab that is typing keep the retry backoff of a failing background document', async () => {
-  vi.useFakeTimers();
-  pool = new ProviderPool(1, 'ws://127.0.0.1:1', { storageScope: undefined });
-  const failing = pool.open('failing');
-  if (failing?.kind !== 'active') throw new Error('expected an entry');
-  const connect = vi.fn();
-  sync = syncOver(() => ({ failing: 'legacy-revision' }), { entry: () => failing, connect });
-  sync.wake();
-  await vi.advanceTimersByTimeAsync(10_100);
-  expect(connect).toHaveBeenCalledTimes(1);
-  expect(sync.reservePendingDrain()).toBe(false);
+test('a page discarded here stops waiting, and no window sends its words', async () => {
+  const { browser, openWindow, pass } = openBrowser();
+  const window = openWindow();
+  const other = openWindow();
+  window.show('notes');
+  window.goOffline();
+  window.type('notes', 'typed here');
 
-  for (let keystroke = 0; keystroke < 10; keystroke += 1) {
-    for (const listener of changeListeners) listener();
-    await vi.advanceTimersByTimeAsync(50);
-  }
-  expect(connect).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(1_000);
-  expect(connect).toHaveBeenCalledTimes(2);
-  expect(sync.reservePendingDrain()).toBe(true);
+  window.sync.forgetDocument('notes');
+
+  expect(window.reported.at(-1)).toEqual(NOTHING);
+  expect(browser.waiting).toEqual({});
+  await pass(PENDING_LEASE_MS);
+  expect([...window.taken, ...other.taken]).toEqual([]);
 });
 
-function trackingSync(read: () => string, write: (value: string) => void) {
-  return new PendingDocumentSync({
-    slot: recordOver(read, write),
-    entry: () => undefined,
-    open: () => null,
-    isMounted: () => false,
-    isShown: () => false,
-    blocked: () => false,
-    connect: () => {},
-    suspend: () => {},
-    release: () => {},
-    changed: () => {},
-    isLocalEdit: () => true,
-  });
-}
+test.each<{ before: Record<string, string>; kept: string }>([
+  { before: {}, kept: 'left-under-draft' },
+  { before: { 'launch-plan': 'left-under-plan' }, kept: 'left-under-plan' },
+])(
+  'words left in a renamed page are sent under its new name, with $before already waiting there',
+  async ({ before, kept }) => {
+    const { browser, openWindow, pass } = openBrowser();
+    const window = openWindow({ draft: 'left-under-draft', ...before });
+
+    window.sync.remapDocument('draft', 'launch-plan');
+    expect(browser.waiting).toEqual({ 'launch-plan': kept });
+    await pass(0);
+    expect(window.taken).toEqual(['launch-plan']);
+    await pass();
+
+    expect(window.taken).toEqual(['launch-plan']);
+    expect(window.status()).toEqual(NOTHING);
+  },
+);
 
 test.each([
   { origin: Object.freeze({ kind: 'tab-replay' }), label: 'tab-replay' },
@@ -479,56 +507,28 @@ test.each([
   { origin: null, label: 'none' },
   { origin: { binding: true }, label: 'object' },
 ])(
-  'a page edited in this window says how long ago and by what ($label), and pages it only found stored say whose lease they hold',
+  'a bug report says when and by what ($label) this window edited a waiting page, under its new name too, and who holds the others',
   ({ origin, label }) => {
-    vi.useFakeTimers();
-    let records = JSON.stringify({
+    const { openWindow } = openBrowser();
+    const window = openWindow({
       earlier: '0.released-by-a-closed-window',
       crashed: `${Date.now() - PENDING_LEASE_MS}.stopped-renewing`,
     });
-    pool = new ProviderPool(1, 'ws://127.0.0.1:1', { storageScope: undefined });
-    const entry = pool.open('notes');
-    if (entry?.kind !== 'active') throw new Error('expected an active entry');
-    sync = trackingSync(
-      () => records,
-      (value) => {
-        records = value;
-      },
-    );
-    sync.track(entry);
-    const document = entry.provider.document;
-    document.transact(() => document.getText('source').insert(0, 'typed'), origin);
+    window.show('draft');
+    window.type('draft', 'typed', origin);
     vi.setSystemTime(Date.now() + 1_000);
 
-    expect(sync.diagnostic('notes')).toEqual({
-      storedLease: 'live',
-      editedHere: { agoMs: 1_000, origin: label },
+    const edited = { storedLease: 'live', editedHere: { agoMs: 1_000, origin: label } };
+    expect(window.sync.diagnostic('draft')).toEqual(edited);
+    expect(window.sync.diagnostic('earlier')).toEqual({
+      storedLease: 'released',
+      editedHere: null,
     });
-    expect(sync.diagnostic('earlier')).toEqual({ storedLease: 'released', editedHere: null });
-    expect(sync.diagnostic('crashed')).toEqual({ storedLease: 'stale', editedHere: null });
-    expect(sync.diagnostic('never-edited')).toBeNull();
+    expect(window.sync.diagnostic('crashed')).toEqual({ storedLease: 'stale', editedHere: null });
+    expect(window.sync.diagnostic('never-edited')).toBeNull();
+
+    window.sync.remapDocument('draft', 'launch-plan');
+    expect(window.sync.diagnostic('launch-plan')).toEqual(edited);
+    expect(window.sync.diagnostic('draft')).toBeNull();
   },
 );
-
-test('a page edited in this window and then renamed still says this window edited it', () => {
-  vi.useFakeTimers();
-  let records = '{}';
-  pool = new ProviderPool(1, 'ws://127.0.0.1:1', { storageScope: undefined });
-  const entry = pool.open('draft');
-  if (entry?.kind !== 'active') throw new Error('expected an active entry');
-  sync = trackingSync(
-    () => records,
-    (value) => {
-      records = value;
-    },
-  );
-  sync.track(entry);
-  const document = entry.provider.document;
-  document.transact(() => document.getText('source').insert(0, 'typed'), null);
-  vi.setSystemTime(Date.now() + 500);
-
-  sync.remapDocument('draft', 'launch-plan');
-
-  expect(sync.diagnostic('launch-plan')?.editedHere).toEqual({ agoMs: 500, origin: 'none' });
-  expect(sync.diagnostic('draft')).toBeNull();
-});

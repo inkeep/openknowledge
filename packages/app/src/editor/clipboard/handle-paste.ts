@@ -36,7 +36,7 @@ import { isLastCopiedMarkdown, lastCopiedSlice } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { isRequestedPlainPaste } from './plain-paste-request.ts';
 import { codeOfOneBlock } from './serialize.ts';
-import { pasteShiftHeld } from './shift-tracker.ts';
+import { isShiftHeld } from './shift-tracker.ts';
 
 interface PasteDispatcherDeps {
   mdManager: MarkdownManager;
@@ -265,7 +265,7 @@ function isPlainPasteForSurface(
   surface: DispatchSurface,
 ): boolean {
   if (surface === 'paste') {
-    return pasteShiftHeld(event as ClipboardEvent) || isRequestedPlainPaste(event);
+    return isShiftHeld() || isRequestedPlainPaste(event);
   }
   return (event as DragEvent).shiftKey === true;
 }

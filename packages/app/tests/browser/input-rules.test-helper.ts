@@ -12,7 +12,7 @@ export function mountEditor() {
   return editor;
 }
 
-export function typeChunk(editor: Editor, text: string): boolean {
+function typeChunk(editor: Editor, text: string): boolean {
   const { view } = editor;
   const { from, to } = view.state.selection;
   return (

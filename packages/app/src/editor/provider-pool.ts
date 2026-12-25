@@ -121,7 +121,6 @@ import {
 } from './held-page-first-sync';
 import { isSystemDoc } from './is-system-doc';
 import { getMountId } from './mount-id-registry';
-import { setupObservers } from './observers';
 import { deferUntilPageReleased, isPageHeld } from './page-holds';
 import {
   getPageListCache,
@@ -222,14 +221,12 @@ import {
   readServerSyncUpdate,
 } from './server-sync-update';
 import {
-  BridgeSetupError,
   type CollaborationError,
   forgetLocalCopy,
   forgetSyncFailure,
   invalidateSyncPromise,
   markAwaitingCreate,
   registerLocalCopy,
-  rejectSyncPromise,
   retireSyncPromise,
   SyncAccessError,
   trackSyncFailure,
@@ -310,7 +307,6 @@ interface PoolEntryBase {
   poolEventId: string;
   syncState: SyncState;
   hasSynced: boolean;
-  bridgeSetupFailed: boolean;
   lastServerSyncedSV: Uint8Array | null;
   lastDiskAckedSV: Uint8Array | null;
   serverHeldClocks?: Map<number, number>;
@@ -339,8 +335,6 @@ interface ActivePoolEntry extends PoolEntryBase {
   serverContentHash?: Promise<string>;
   replacedLineage?: ReplacedLineage;
   persistence: ClientPersistenceProvider | null;
-  observerCleanup: (() => void) | null;
-  observerFireCounterCleanup: (() => void) | null;
   pendingRecycleTimer: ReturnType<typeof setTimeout> | null;
   persistenceAttachTask?: Promise<void>;
   replayLookup?: ReturnType<typeof readReplayOutboxEntry>;
@@ -357,8 +351,6 @@ interface ActivePoolEntry extends PoolEntryBase {
 interface TearingDownPoolEntry extends PoolEntryBase {
   kind: 'tearing-down';
   persistence: null;
-  observerCleanup: null;
-  observerFireCounterCleanup: null;
   pendingRecycleTimer: null;
   serverDrivenCloseReauthInFlight: false;
   serverDrivenCloseReauthAttempts: 0;
@@ -455,9 +447,6 @@ type RenameRedirectHandler = (args: {
   hadOpenProvider: boolean;
   hadSynced: boolean;
 }) => void;
-
-type ObserverCounterMap = { providerObserverFires: Record<string, number> };
-const counterGlobal = globalThis as unknown as { __okPerfCounters?: ObserverCounterMap };
 
 interface QueuedEdits {
   readonly buffered: BufferedReplayUpdate | undefined;
@@ -581,32 +570,6 @@ function sameLineageEditorKind(
     epoch === pageDoc.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY)
     ? editorKind
     : undefined;
-}
-
-function bumpObserverFire(documentPath: string): void {
-  if (import.meta.env.PROD === true) return;
-  let bag = counterGlobal.__okPerfCounters;
-  if (!bag) {
-    bag = { providerObserverFires: {} };
-    counterGlobal.__okPerfCounters = bag;
-  }
-  bag.providerObserverFires[documentPath] = (bag.providerObserverFires[documentPath] ?? 0) + 1;
-}
-
-function clearObserverFireCounter(documentPath: string): void {
-  if (import.meta.env.PROD === true) return;
-  const bag = counterGlobal.__okPerfCounters;
-  if (!bag) return;
-  delete bag.providerObserverFires[documentPath];
-}
-
-function installProviderObserverCounter(doc: Y.Doc, documentPath: string): () => void {
-  if (import.meta.env.PROD === true) return () => {};
-  const handler = (_doc: Y.Doc, transactions: Y.Transaction[]) => {
-    if (transactions.some((tx) => !tx.local)) bumpObserverFire(documentPath);
-  };
-  doc.on('afterAllTransactions', handler);
-  return () => doc.off('afterAllTransactions', handler);
 }
 
 type PoolChangeCallback = () => void;
@@ -839,7 +802,6 @@ export class ProviderPool {
       persistenceFactory?: ClientPersistenceFactory;
       peekStoredLineageEpoch?: PeekStoredLineageEpoch;
       session: CollaborationSession;
-      backgroundSync?: boolean;
       hiddenPagesStayConnected?: boolean;
       refreshEditAccess?: () => Promise<BrainAccess>;
       isPendingBrain?: (storageNamespace: string) => boolean;
@@ -878,62 +840,60 @@ export class ProviderPool {
               showRecoveredEdit(this.recoveryScope(), edit);
         })
         .catch((error: unknown) => console.warn('[Recovery] read failed', error));
-    this.hiddenPagesStayConnected =
-      options.hiddenPagesStayConnected ?? options.backgroundSync !== true;
-    this.pendingDocumentSync = options?.backgroundSync
-      ? new PendingDocumentSync({
-          slot: () => {
-            const storage = this.storage;
-            if (storage === undefined) return null;
-            const branch = UNKNOWN_BRANCH_SENTINEL;
-            const record = pendingDocumentsRecord(storage.scope, branch);
-            return record === undefined
-              ? null
-              : { key: branch, record, savedMarkers: savedMarkersRecord(storage.scope, branch) };
-          },
-          entry: (documentPath) => {
-            const entry = this._entries.get(documentPath);
-            return entry?.kind === 'active' ? entry : undefined;
-          },
-          open: (documentPath) => {
-            if (isSystemDoc(documentPath)) return null;
-            if (this._entries.size >= this.effectiveCapacity() && !this.evictLru()) return null;
-            const entry = this.prewarm(documentPath, true);
-            return entry?.kind === 'active' ? entry : null;
-          },
-          isMounted: (documentPath) =>
-            !this.lifecycle.isSuspended && this.isShownInEditor(documentPath),
-          isShown: (documentPath) => this.isShownInEditor(documentPath),
-          blocked: (documentPath, entry) =>
-            this.pagesAwaitingCreate.has(documentPath) ||
-            this.draftChangesInFlight > 0 ||
-            this.draftInUnsettledMove(documentPath) ||
-            this.offlineCachePath !== null ||
-            this.cachedServerInstanceId === null ||
-            this.mismatchInFlight !== null ||
-            (entry !== undefined &&
-              (this.pendingClears.has(entry.documentPath) ||
-                this.accountMismatchProviders.has(entry.provider) ||
-                this.outdatedClientProviders.has(entry.provider))),
-          connect: (entry) => {
-            if (this.hiddenPagesStayConnected) return;
-            entry.observerCleanup?.();
-            entry.observerCleanup = null;
-            entry.syncState = 'connecting';
-            this.session.attach(entry.provider);
-            this.managedProviders.get(entry.provider)?.resume();
-          },
-          suspend: (entry) => {
-            if (this.hiddenPagesStayConnected) return;
-            entry.syncState = 'suspended';
-            this.managedProviders.get(entry.provider)?.suspend();
-            this.notify();
-          },
-          release: (entry) => this.close(entry.documentPath),
-          changed: () => this.emitUnsyncedWork(),
-          isLocalEdit: isLocalDocumentEdit,
-        })
-      : null;
+    this.hiddenPagesStayConnected = options.hiddenPagesStayConnected ?? true;
+    this.pendingDocumentSync =
+      this.readOnlyDocument === undefined
+        ? new PendingDocumentSync({
+            slot: () => {
+              const storage = this.storage;
+              if (storage === undefined) return null;
+              const branch = UNKNOWN_BRANCH_SENTINEL;
+              const record = pendingDocumentsRecord(storage.scope, branch);
+              return record === undefined
+                ? null
+                : { key: branch, record, savedMarkers: savedMarkersRecord(storage.scope, branch) };
+            },
+            entry: (documentPath) => {
+              const entry = this._entries.get(documentPath);
+              return entry?.kind === 'active' ? entry : undefined;
+            },
+            open: (documentPath) => {
+              if (isSystemDoc(documentPath)) return null;
+              if (this._entries.size >= this.effectiveCapacity() && !this.evictLru()) return null;
+              const entry = this.prewarm(documentPath, true);
+              return entry?.kind === 'active' ? entry : null;
+            },
+            isMounted: (documentPath) =>
+              !this.lifecycle.isSuspended && this.isShownInEditor(documentPath),
+            isShown: (documentPath) => this.isShownInEditor(documentPath),
+            blocked: (documentPath, entry) =>
+              this.pagesAwaitingCreate.has(documentPath) ||
+              this.draftChangesInFlight > 0 ||
+              this.draftInUnsettledMove(documentPath) ||
+              this.offlineCachePath !== null ||
+              this.cachedServerInstanceId === null ||
+              this.mismatchInFlight !== null ||
+              (entry !== undefined &&
+                (this.pendingClears.has(entry.documentPath) ||
+                  this.accountMismatchProviders.has(entry.provider) ||
+                  this.outdatedClientProviders.has(entry.provider))),
+            connect: (entry) => {
+              if (this.hiddenPagesStayConnected) return;
+              entry.syncState = 'connecting';
+              this.session.attach(entry.provider);
+              this.managedProviders.get(entry.provider)?.resume();
+            },
+            suspend: (entry) => {
+              if (this.hiddenPagesStayConnected) return;
+              entry.syncState = 'suspended';
+              this.managedProviders.get(entry.provider)?.suspend();
+              this.notify();
+            },
+            release: (entry) => this.close(entry.documentPath),
+            changed: () => this.emitUnsyncedWork(),
+            isLocalEdit: isLocalDocumentEdit,
+          })
+        : null;
     this.settleInterruptedDraftMoves();
     this.stopWatchingDrafts = this.watchDraftsElsewhere();
     this.commitListeners.add((documentPath) => this.endCopiesOnceSaved(documentPath));
@@ -1733,15 +1693,12 @@ export class ProviderPool {
       lastAccessedAt: Date.now(),
       syncState: 'connecting',
       hasSynced: false,
-      bridgeSetupFailed: false,
       lastServerSyncedSV: null,
       lastDiskAckedSV: null,
       lineageEpochRecordAtOpen: null,
       pendingBrainCopy: false,
       persistenceBranch: '',
       persistence: null,
-      observerCleanup: null,
-      observerFireCounterCleanup: null,
       pendingRecycleTimer: null,
       serverDrivenCloseReauthInFlight: false,
       serverDrivenCloseReauthAttempts: 0,
@@ -1992,15 +1949,12 @@ export class ProviderPool {
       persistence,
       lastServerSyncedSV: null,
       lastDiskAckedSV: this.diskAckedSVs.get(documentPath) ?? null,
-      observerCleanup: null,
-      observerFireCounterCleanup: installProviderObserverCounter(provider.document, documentPath),
       syncState: 'connecting',
       documentPath,
       lastAccessedAt: Date.now(),
       poolEventId,
       hasSynced: false,
       pendingRecycleTimer: null,
-      bridgeSetupFailed: false,
       serverDrivenCloseReauthInFlight: false,
       serverDrivenCloseReauthAttempts: 0,
       lineageEpochRecordAtOpen,
@@ -2151,32 +2105,6 @@ export class ProviderPool {
         console.warn('[Recovery] kept copy could not be settled', error),
       );
       this.notify();
-
-      if (
-        !entry.observerCleanup &&
-        !entry.backgroundOnly &&
-        (!this.pendingDocumentSync?.isDraining(documentPath) ||
-          (!this.lifecycle.isSuspended && this.isShownInEditor(documentPath)))
-      ) {
-        try {
-          const doc = provider.document;
-          const mdMgr = new MarkdownManager({ extensions: sharedExtensions });
-          entry.observerCleanup = setupObservers({
-            doc,
-            xmlFragment: doc.getXmlFragment('default'),
-            ytext: doc.getText('source'),
-            mdManager: mdMgr,
-            schema: getEditorSchema(),
-            onSyncError: (direction, error) => {
-              console.warn(`[Sync] ${direction} failed for ${documentPath}:`, error.message);
-            },
-          });
-        } catch (err) {
-          console.error(`[ProviderPool] setupObservers init failed for ${documentPath}:`, err);
-          entry.bridgeSetupFailed = true;
-          rejectSyncPromise(documentPath, new BridgeSetupError(documentPath, err));
-        }
-      }
     };
     const onDisconnect = () => {
       connectionSynced = false;
@@ -4814,28 +4742,6 @@ export class ProviderPool {
     });
   }
 
-  __test_seedBufferedUpdate(
-    documentPath: string,
-    update: Uint8Array,
-    options: { fullState?: Uint8Array; durable?: boolean; branch?: string } = {},
-  ): void {
-    this.bufferedUpdates.set(documentPath, {
-      delta: update,
-      fullState: options.fullState ?? null,
-      branch: options.branch ?? UNKNOWN_BRANCH_SENTINEL,
-      durable: options.durable ?? false,
-    });
-  }
-  __test_bufferedUpdatesSize(): number {
-    return this.bufferedUpdates.size;
-  }
-  __test_hasBufferedUpdate(documentPath: string): boolean {
-    return this.bufferedUpdates.has(documentPath);
-  }
-  __test_getBufferedUpdate(documentPath: string): Uint8Array | undefined {
-    return this.bufferedUpdates.get(documentPath)?.delta;
-  }
-
   setActive(documentPath: string): void {
     const entry = this.entries.get(documentPath);
     if (!entry) {
@@ -5935,16 +5841,6 @@ export class ProviderPool {
 
   documentPathsWithPendingEdits(): string[] {
     const names = new Set(this.pendingDocumentSync?.pendingPaths() ?? []);
-    if (this.pendingDocumentSync === null) {
-      for (const entry of this._entries.values()) {
-        if (
-          entry.kind === 'active' &&
-          !this.pagesMovedAway.has(entry.documentPath) &&
-          this.hasPendingEdits(entry)
-        )
-          names.add(entry.documentPath);
-      }
-    }
     for (const [documentPath, buffered] of this.bufferedUpdates) {
       if (!buffered.durable) names.add(documentPath);
     }
@@ -6298,8 +6194,6 @@ export class ProviderPool {
     this.accountMismatchProviders.delete(entry.provider);
     this.outdatedClientProviders.delete(entry.provider);
     this.managedProviders.delete(entry.provider);
-    const observerCleanup = entry.observerCleanup;
-    const observerFireCounterCleanup = entry.observerFireCounterCleanup;
     const persistence = entry.persistence;
     const pageDoc = entry.provider.document;
     const serverHeld =
@@ -6337,8 +6231,6 @@ export class ProviderPool {
     const torn = entry as unknown as TearingDownPoolEntry;
     torn.kind = 'tearing-down';
     torn.persistence = null;
-    torn.observerCleanup = null;
-    torn.observerFireCounterCleanup = null;
     torn.pendingRecycleTimer = null;
     torn.serverDrivenCloseReauthInFlight = false;
     torn.serverDrivenCloseReauthAttempts = 0;
@@ -6348,17 +6240,6 @@ export class ProviderPool {
     retireSyncPromise(documentPath, torn.provider);
     forgetLocalCopy(documentPath, torn.provider);
     this.fireEvict(documentPath);
-    try {
-      observerCleanup?.();
-    } catch (err) {
-      console.warn(`[ProviderPool] observer cleanup threw for ${documentPath}:`, err);
-    }
-    try {
-      observerFireCounterCleanup?.();
-    } catch (err) {
-      console.warn(`[ProviderPool] observer-fire-counter cleanup threw for ${documentPath}:`, err);
-    }
-    clearObserverFireCounter(documentPath);
 
     const finish = () => {
       if (persistence !== null) {

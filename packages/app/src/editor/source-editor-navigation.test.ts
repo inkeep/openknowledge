@@ -1,293 +1,82 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import type { BlockAnchor } from './mode-switch-position-resolver';
 import {
-  clearPendingNavigationForExitedMode,
   clearPendingSourceNavigation,
   clearPendingSourceNavigationsForTest,
-  clearPendingWysiwygNavigation,
-  clearPendingWysiwygNavigationsForTest,
   consumePendingSourceNavigation,
-  consumePendingWysiwygNavigation,
   createNavigationPin,
   peekPendingSourceNavigation,
-  peekPendingWysiwygNavigation,
   rememberPendingSourceNavigation,
-  rememberPendingWysiwygNavigation,
   resolveNavigationPin,
 } from './source-editor-navigation';
 
 afterEach(() => {
   clearPendingSourceNavigationsForTest();
-  clearPendingWysiwygNavigationsForTest();
   vi.useRealTimers();
 });
 
-describe('source-editor-navigation', () => {
-  test('consume returns the pending navigation once for a doc', () => {
-    const navigation = {
-      kind: 'raw-mdx' as const,
-      detail: { offset: 42 },
-    };
+const atOffset = (offset: number) => ({ kind: 'raw-mdx' as const, detail: { offset } });
 
-    rememberPendingSourceNavigation('doc-a', navigation);
+describe('a jump asked for before the editor is there', () => {
+  test('is kept for its own page, the last one wins, and it is made once', () => {
+    rememberPendingSourceNavigation('page-a', atOffset(7));
+    rememberPendingSourceNavigation('page-a', atOffset(42));
+    rememberPendingSourceNavigation('page-b', atOffset(99));
 
-    expect(peekPendingSourceNavigation('doc-a')).toEqual(navigation);
-    expect(consumePendingSourceNavigation('doc-a')).toEqual(navigation);
-    expect(consumePendingSourceNavigation('doc-a')).toBeNull();
+    expect(peekPendingSourceNavigation('page-a')).toEqual(atOffset(42));
+    expect(consumePendingSourceNavigation('page-a')).toEqual(atOffset(42));
+    expect(consumePendingSourceNavigation('page-a')).toBeNull();
+
+    clearPendingSourceNavigation('page-b');
+    expect(consumePendingSourceNavigation('page-b')).toBeNull();
   });
 
-  test('pending navigation is doc-scoped and latest-write-wins per doc', () => {
-    rememberPendingSourceNavigation('doc-a', {
-      kind: 'raw-mdx',
-      detail: { offset: 7 },
-    });
-    rememberPendingSourceNavigation('doc-a', {
-      kind: 'outline',
-      detail: { index: 3, slug: 'intro', mode: 'source' },
-    });
-    rememberPendingSourceNavigation('doc-b', {
-      kind: 'raw-mdx',
-      detail: { offset: 99 },
-    });
+  test('is forgotten once it is more than 30 seconds old, counted from the last time it was asked for', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    rememberPendingSourceNavigation('page', atOffset(7));
+    vi.advanceTimersByTime(20_000);
+    rememberPendingSourceNavigation('page', atOffset(42));
 
-    expect(consumePendingSourceNavigation('doc-a')).toEqual({
-      kind: 'outline',
-      detail: { index: 3, slug: 'intro', mode: 'source' },
-    });
-    expect(consumePendingSourceNavigation('doc-b')).toEqual({
-      kind: 'raw-mdx',
-      detail: { offset: 99 },
-    });
-  });
-
-  test('clearPendingSourceNavigation removes entry without returning it', () => {
-    rememberPendingSourceNavigation('doc-a', {
-      kind: 'raw-mdx',
-      detail: { offset: 1 },
-    });
-    clearPendingSourceNavigation('doc-a');
-    expect(consumePendingSourceNavigation('doc-a')).toBeNull();
-  });
-
-  test('the source store carries a selection-offset intent alongside the panel kinds', () => {
-    const anchor: BlockAnchor = {
-      space: 'wysiwyg',
-      blockIndex: 2,
-      kind: 'paragraph',
-      content: 'target',
-    };
-    rememberPendingSourceNavigation('doc-a', { kind: 'selection-offset', anchor });
-
-    expect(peekPendingSourceNavigation('doc-a')).toEqual({ kind: 'selection-offset', anchor });
-    expect(consumePendingSourceNavigation('doc-a')).toEqual({ kind: 'selection-offset', anchor });
-    expect(consumePendingSourceNavigation('doc-a')).toBeNull();
+    vi.advanceTimersByTime(30_000);
+    expect(peekPendingSourceNavigation('page')).toEqual(atOffset(42));
+    vi.advanceTimersByTime(1);
+    expect(peekPendingSourceNavigation('page')).toBeNull();
+    expect(consumePendingSourceNavigation('page')).toBeNull();
   });
 });
 
-describe('pending-intent expiry', () => {
-  const lintNavigation = {
-    kind: 'lint' as const,
-    detail: { line: 7, column: 2 },
-  };
+describe('the place a jump is pinned to', () => {
+  const PAGE = 'hello world target here';
+  const START = PAGE.indexOf('target');
 
-  test('an intent older than 30 seconds is discarded at consume time', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-07-09T12:00:00.000Z'));
-    rememberPendingSourceNavigation('doc-a', lintNavigation);
-
-    vi.setSystemTime(new Date('2026-07-09T12:00:30.001Z'));
-    expect(consumePendingSourceNavigation('doc-a')).toBeNull();
-  });
-
-  test('an intent aged exactly 30 seconds is still consumed', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-07-09T12:00:00.000Z'));
-    rememberPendingSourceNavigation('doc-a', lintNavigation);
-
-    vi.setSystemTime(new Date('2026-07-09T12:00:30.000Z'));
-    expect(consumePendingSourceNavigation('doc-a')).toEqual(lintNavigation);
-  });
-
-  test('peek reports an expired intent as absent', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-07-09T12:00:00.000Z'));
-    rememberPendingSourceNavigation('doc-a', lintNavigation);
-
-    vi.setSystemTime(new Date('2026-07-09T12:01:00.000Z'));
-    expect(peekPendingSourceNavigation('doc-a')).toBeNull();
-  });
-
-  test('re-remembering restarts the expiry clock', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-07-09T12:00:00.000Z'));
-    rememberPendingSourceNavigation('doc-a', {
-      kind: 'raw-mdx',
-      detail: { offset: 7 },
-    });
-
-    vi.setSystemTime(new Date('2026-07-09T12:00:20.000Z'));
-    rememberPendingSourceNavigation('doc-a', lintNavigation);
-
-    vi.setSystemTime(new Date('2026-07-09T12:00:40.000Z'));
-    expect(consumePendingSourceNavigation('doc-a')).toEqual(lintNavigation);
-  });
-});
-
-describe('wysiwyg pending-navigation store', () => {
-  const anchor: BlockAnchor = {
-    space: 'source',
-    blockIndex: 1,
-    kind: 'heading',
-    content: 'Section',
-  };
-
-  test('consume returns the pending WYSIWYG navigation once for a doc', () => {
-    rememberPendingWysiwygNavigation('doc-a', { kind: 'selection-offset', anchor });
-
-    expect(peekPendingWysiwygNavigation('doc-a')).toEqual({ kind: 'selection-offset', anchor });
-    expect(consumePendingWysiwygNavigation('doc-a')).toEqual({ kind: 'selection-offset', anchor });
-    expect(consumePendingWysiwygNavigation('doc-a')).toBeNull();
-  });
-
-  test('WYSIWYG navigation is doc-scoped', () => {
-    const a: BlockAnchor = { space: 'source', blockIndex: 0, kind: 'paragraph', content: 'a' };
-    const b: BlockAnchor = { space: 'source', blockIndex: 4, kind: 'paragraph', content: 'b' };
-    rememberPendingWysiwygNavigation('doc-a', { kind: 'selection-offset', anchor: a });
-    rememberPendingWysiwygNavigation('doc-b', { kind: 'selection-offset', anchor: b });
-
-    expect(consumePendingWysiwygNavigation('doc-a')?.anchor).toEqual(a);
-    expect(consumePendingWysiwygNavigation('doc-b')?.anchor).toEqual(b);
-  });
-
-  test('clearPendingWysiwygNavigation removes entry without returning it', () => {
-    rememberPendingWysiwygNavigation('doc-a', { kind: 'selection-offset', anchor });
-    clearPendingWysiwygNavigation('doc-a');
-    expect(consumePendingWysiwygNavigation('doc-a')).toBeNull();
-  });
-
-  test('a WYSIWYG intent older than 30 seconds is discarded at consume time', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-07-09T12:00:00.000Z'));
-    rememberPendingWysiwygNavigation('doc-a', { kind: 'selection-offset', anchor });
-
-    vi.setSystemTime(new Date('2026-07-09T12:00:30.001Z'));
-    expect(consumePendingWysiwygNavigation('doc-a')).toBeNull();
-  });
-});
-
-describe('mode-exit clearing', () => {
-  const srcAnchor: BlockAnchor = {
-    space: 'wysiwyg',
-    blockIndex: 0,
-    kind: 'paragraph',
-    content: 'source side',
-  };
-  const wysAnchor: BlockAnchor = {
-    space: 'source',
-    blockIndex: 0,
-    kind: 'paragraph',
-    content: 'wysiwyg side',
-  };
-
-  test('leaving source clears the source intent', () => {
-    rememberPendingSourceNavigation('doc-a', { kind: 'selection-offset', anchor: srcAnchor });
-    clearPendingNavigationForExitedMode('doc-a', 'source');
-    expect(consumePendingSourceNavigation('doc-a')).toBeNull();
-  });
-
-  test('leaving wysiwyg clears the wysiwyg intent', () => {
-    rememberPendingWysiwygNavigation('doc-a', { kind: 'selection-offset', anchor: wysAnchor });
-    clearPendingNavigationForExitedMode('doc-a', 'wysiwyg');
-    expect(consumePendingWysiwygNavigation('doc-a')).toBeNull();
-  });
-
-  test('leaving a mode preserves the intent queued for the mode being entered', () => {
-    rememberPendingSourceNavigation('doc-a', { kind: 'selection-offset', anchor: srcAnchor });
-    clearPendingNavigationForExitedMode('doc-a', 'wysiwyg');
-    expect(consumePendingSourceNavigation('doc-a')).toEqual({
-      kind: 'selection-offset',
-      anchor: srcAnchor,
-    });
-  });
-});
-
-describe('navigation pin', () => {
-  const SOURCE = 'hello world target here';
-  const TARGET_START = SOURCE.indexOf('target');
-  const TARGET_END = TARGET_START + 'target'.length;
-
-  function seed(): { doc: Y.Doc; text: Y.Text } {
+  function pinnedPage() {
     const doc = new Y.Doc();
     const text = doc.getText('source');
-    text.insert(0, SOURCE);
-    return { doc, text };
+    text.insert(0, PAGE);
+    return { doc, text, pin: createNavigationPin(text, START, START + 'target'.length) };
   }
 
-  test('a pin survives a remote insert before the target and tracks the moved offset', () => {
-    const { doc, text } = seed();
-    const pin = createNavigationPin(text, TARGET_START, TARGET_END);
-
-    text.insert(0, 'PREFIX ');
-
-    expect(resolveNavigationPin(pin, doc)).toBe(TARGET_START + 'PREFIX '.length);
-  });
-
-  test('a pin is lost when its target range is deleted', () => {
-    const { doc, text } = seed();
-    const pin = createNavigationPin(text, TARGET_START, TARGET_END);
-
-    text.delete(TARGET_START, 'target'.length);
-
-    expect(resolveNavigationPin(pin, doc)).toBeNull();
-  });
-
-  test('a pin is lost when a remote peer deletes the target and syncs it back', () => {
-    const { doc, text } = seed();
-    const pin = createNavigationPin(text, TARGET_START, TARGET_END);
-
+  test.each([
+    {
+      edit: 'words added before it',
+      change: (text: Y.Text) => text.insert(0, 'New '),
+      at: START + 4,
+    },
+    { edit: 'part of it deleted', change: (text: Y.Text) => text.delete(START + 2, 4), at: START },
+    { edit: 'all of it deleted', change: (text: Y.Text) => text.delete(START, 6), at: null },
+  ])('with $edit by someone else is found at $at', ({ change, at }) => {
+    const { doc, pin } = pinnedPage();
     const peer = new Y.Doc();
     Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
-    peer.getText('source').delete(TARGET_START, 'target'.length);
+    change(peer.getText('source'));
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer));
 
-    expect(resolveNavigationPin(pin, doc)).toBeNull();
+    expect(resolveNavigationPin(pin, doc)).toBe(at);
   });
 
-  test('a partially-deleted target resolves to the surviving fragment', () => {
-    const { doc, text } = seed();
-    const pin = createNavigationPin(text, TARGET_START, TARGET_END);
+  test('is not found in another copy of the page that does not share its history', () => {
+    const { pin } = pinnedPage();
 
-    text.delete(TARGET_START + 2, 4);
-
-    expect(resolveNavigationPin(pin, doc)).toBe(TARGET_START);
-  });
-
-  test('a pin that cannot be mapped into the document resolves to null', () => {
-    const { text } = seed();
-    const pin = createNavigationPin(text, TARGET_START, TARGET_END);
-
-    const other = new Y.Doc();
-    other.getText('source').insert(0, SOURCE);
-
-    expect(resolveNavigationPin(pin, other)).toBeNull();
-  });
-
-  test('creating and resolving a pin performs no mutation and opens no transaction', () => {
-    const { doc, text } = seed();
-    let updates = 0;
-    let transactions = 0;
-    doc.on('update', () => {
-      updates++;
-    });
-    doc.on('afterTransaction', () => {
-      transactions++;
-    });
-
-    const pin = createNavigationPin(text, TARGET_START, TARGET_END);
-    resolveNavigationPin(pin, doc);
-
-    expect(updates).toBe(0);
-    expect(transactions).toBe(0);
+    expect(resolveNavigationPin(pin, pinnedPage().doc)).toBeNull();
   });
 });

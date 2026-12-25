@@ -213,7 +213,7 @@ function applyTaskItemRule(
   return true;
 }
 
-function setTaskBranchChecked(
+export function setTaskBranchChecked(
   tr: Transaction,
   itemPos: number,
   item: PmNode,

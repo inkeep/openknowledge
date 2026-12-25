@@ -1,0 +1,227 @@
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { Editor } from '@tiptap/core';
+import Collaboration from '@tiptap/extension-collaboration';
+import { expect, onTestFinished, test } from 'vitest';
+import { page as screen, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
+import { withEmptyFileList } from '../../tests/browser/editor-files.test-helper';
+import { createEditorClipboard } from './clipboard';
+import { dispatchClipboardEvent } from './clipboard/clipboard-editor.test-helper';
+import {
+  joinQuickChangesIntoOneUndoStep,
+  textPosition,
+  untilLaidOut,
+} from './editor-rig.test-helper';
+import { sharedExtensions } from './extensions/shared';
+import {
+  buildSeededPatternDProvider,
+  type SeededPatternDProvider,
+} from './pattern-d-provider.test-helper';
+import { buildPatternDConstructorOptions } from './TiptapEditor';
+
+withEmptyFileList();
+
+const markdown = new MarkdownManager({ extensions: sharedExtensions });
+const FROM_THE_OTHER_WRITER = Symbol('from the other writer');
+
+function relay(from: Y.Doc, to: Y.Doc): void {
+  from.on('update', (update: Uint8Array, origin: unknown) => {
+    if (origin !== FROM_THE_OTHER_WRITER) Y.applyUpdate(to, update, FROM_THE_OTHER_WRITER);
+  });
+}
+
+function mountIn(editor: Editor): Editor {
+  const host = document.body.appendChild(document.createElement('div'));
+  editor.mount(host);
+  onTestFinished(() => {
+    editor.destroy();
+    host.remove();
+  });
+  return editor;
+}
+
+function openShippedEditor(page: SeededPatternDProvider): Editor {
+  return mountIn(
+    new Editor(
+      buildPatternDConstructorOptions({
+        provider: page.provider,
+        clipboard: createEditorClipboard({}),
+        ctorStart: 0,
+      }),
+    ),
+  );
+}
+
+function openForTwoWriters(source: string): { writer: Editor; peer: Editor } {
+  const page = buildSeededPatternDProvider('caret', () => {});
+  const shared = new Y.Doc();
+  onTestFinished(() => {
+    page.cleanup();
+    shared.destroy();
+  });
+  relay(page.ydoc, shared);
+  relay(shared, page.ydoc);
+  const peer = mountIn(
+    new Editor({
+      element: null,
+      extensions: [...sharedExtensions, Collaboration.configure({ document: shared })],
+    }),
+  );
+  peer.commands.setContent(markdown.parse(source));
+  const writer = openShippedEditor(page);
+  writer.view.focus();
+  expect(writer.view.hasFocus()).toBe(true);
+  return { writer, peer };
+}
+
+function blocks(editor: Editor): string[] {
+  return editor.state.doc.content.content.map((node) =>
+    node.isTextblock ? node.textContent : node.type.name,
+  );
+}
+
+function deleteBlock(editor: Editor, index: number): void {
+  const { doc, tr } = editor.state;
+  let start = 0;
+  for (let i = 0; i < index; i++) start += doc.child(i).nodeSize;
+  editor.view.dispatch(tr.delete(start, start + doc.child(index).nodeSize));
+}
+
+const WORDS = 'Alpha\n\nBravo\n\nDelta\n\nSouth\n';
+
+test.each<{
+  name: string;
+  page: string;
+  caretAfter: string;
+  peerEdit: (peer: Editor) => void;
+  leaves: string[];
+}>([
+  {
+    name: 'someone else deletes the paragraph the caret is in: at the start of the next one',
+    page: WORDS,
+    caretAfter: 'Br',
+    peerEdit: (peer) => deleteBlock(peer, 1),
+    leaves: ['Alpha', 'KDelta', 'South'],
+  },
+  {
+    name: 'someone else deletes the paragraph above: where the caret was',
+    page: WORDS,
+    caretAfter: 'De',
+    peerEdit: (peer) => deleteBlock(peer, 1),
+    leaves: ['Alpha', 'DeKlta', 'South'],
+  },
+  {
+    name: 'someone else joins the paragraph to the one above: at the start of the next one',
+    page: WORDS,
+    caretAfter: 'Br',
+    peerEdit: (peer) => {
+      peer.commands.setTextSelection(textPosition(peer, 'Bravo'));
+      expect(peer.commands.joinBackward()).toBe(true);
+    },
+    leaves: ['AlphaBravo', 'KDelta', 'South'],
+  },
+  {
+    name: 'someone else deletes the only words, above a divider: above the divider',
+    page: 'a\n\n---\n',
+    caretAfter: 'a',
+    peerEdit: (peer) => deleteBlock(peer, 0),
+    leaves: ['K', 'thematicBreak'],
+  },
+  {
+    name: 'someone else deletes the only words, below a divider: below the divider',
+    page: '---\n\na\n',
+    caretAfter: 'a',
+    peerEdit: (peer) => deleteBlock(peer, 1),
+    leaves: ['thematicBreak', 'K'],
+  },
+])('where the next letter goes when $name', async ({ page, caretAfter, peerEdit, leaves }) => {
+  const { writer, peer } = openForTwoWriters(page);
+  writer.commands.setTextSelection(textPosition(writer, caretAfter) + caretAfter.length);
+
+  peerEdit(peer);
+  await userEvent.keyboard('K');
+
+  expect(blocks(writer)).toEqual(leaves);
+  expect(blocks(peer)).toEqual(leaves);
+});
+
+function paste(editor: Editor, html: string): void {
+  const data = new DataTransfer();
+  data.setData('text/html', html);
+  data.setData('text/plain', 'Cedar\n\nBirch');
+  dispatchClipboardEvent(editor, 'paste', data);
+}
+
+test.each<{
+  name: string;
+  edit: (writer: Editor) => Promise<void> | void;
+  added: string[];
+  caretIn: string;
+}>([
+  { name: 'Enter', edit: () => userEvent.keyboard('{Enter}'), added: [''], caretIn: '' },
+  {
+    name: 'a new line of text',
+    edit: () => userEvent.keyboard('{Enter}Z'),
+    added: ['Z'],
+    caretIn: 'Z',
+  },
+  {
+    name: 'pasted paragraphs of which the last is open',
+    edit: (writer) => paste(writer, '<p data-pm-slice="0 1 []">Cedar</p><p>Birch</p>'),
+    added: ['Cedar', 'Birch'],
+    caretIn: 'Birch',
+  },
+  {
+    name: 'pasted whole paragraphs',
+    edit: (writer) => paste(writer, '<p>Cedar</p><p>Birch</p>'),
+    added: ['Cedar', 'Birch'],
+    caretIn: 'Birch',
+  },
+])(
+  'after Undo takes back $name, the next letter goes where the edit was made',
+  async ({ edit, added, caretIn }) => {
+    const { writer, peer } = openForTwoWriters(WORDS);
+    joinQuickChangesIntoOneUndoStep(writer);
+    writer.commands.setTextSelection(textPosition(writer, 'Alpha') + 'Alpha'.length);
+    await edit(writer);
+    expect(blocks(writer)).toEqual(['Alpha', ...added, 'Bravo', 'Delta', 'South']);
+    expect(writer.state.selection.$head.parent.textContent).toBe(caretIn);
+
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(blocks(writer)).toEqual(['Alpha', 'Bravo', 'Delta', 'South']);
+    await userEvent.keyboard('K');
+
+    expect(blocks(writer)).toEqual(['AlphaK', 'Bravo', 'Delta', 'South']);
+    expect(blocks(peer)).toEqual(['AlphaK', 'Bravo', 'Delta', 'South']);
+  },
+);
+
+async function settledBlockBoxes(editor: Editor) {
+  const elements = [...editor.view.dom.children];
+  await expect.poll(() => elements.flatMap((element) => element.getAnimations()).length).toBe(0);
+  return elements.map((element) => {
+    const { top, height } = element.getBoundingClientRect();
+    return { text: element.textContent, top, height };
+  });
+}
+
+test('placing the caret in a block moves and resizes no block', async () => {
+  const { writer } = openForTwoWriters(
+    '# Index\n\n- first\n- usage\n\n## Below\n\n> A quoted line\n\nClosing\n',
+  );
+  await untilLaidOut(writer);
+  const boxes = await settledBlockBoxes(writer);
+  expect(boxes.map(({ text }) => text)).toEqual([
+    'Index',
+    'firstusage',
+    'Below',
+    'A quoted line',
+    'Closing',
+  ]);
+
+  for (const text of ['usage', 'A quoted line', 'Closing', 'Index']) {
+    await userEvent.click(screen.elementLocator(writer.view.dom).getByText(text, { exact: true }));
+    expect(writer.state.selection.$head.parent.textContent).toBe(text);
+    expect(await settledBlockBoxes(writer), `with the caret in "${text}"`).toEqual(boxes);
+  }
+});

@@ -11,7 +11,7 @@ const editorModeItem = localItem('ok-editor-mode-v1', {
     'the pre-paint script prepaint/app-prepaint.js reads this unscoped name before the window knows its brain or account',
 });
 
-export const EDITOR_MODE_VALUES = ['wysiwyg', 'source'] as const;
+const EDITOR_MODE_VALUES = ['wysiwyg', 'source'] as const;
 
 export type EditorModeValue = (typeof EDITOR_MODE_VALUES)[number];
 
@@ -23,7 +23,7 @@ declare global {
   }
 }
 
-export function isEditorModeValue(raw: unknown): raw is EditorModeValue {
+function isEditorModeValue(raw: unknown): raw is EditorModeValue {
   return (EDITOR_MODE_VALUES as readonly unknown[]).includes(raw);
 }
 

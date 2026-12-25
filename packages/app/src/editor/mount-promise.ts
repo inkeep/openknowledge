@@ -109,7 +109,7 @@ let visibilityHandlerInstalled = false;
 function visibilityHandler(): void {
   if (typeof document === 'undefined') return;
   if (document.visibilityState !== 'visible') return;
-  __reapStalledOnVisible(Date.now());
+  reapStalledOnVisible(Date.now());
 }
 
 function installVisibilityHandler(): void {
@@ -128,7 +128,7 @@ function uninstallVisibilityHandler(): void {
   visibilityHandlerInstalled = false;
 }
 
-export function __reapStalledOnVisible(now: number): void {
+function reapStalledOnVisible(now: number): void {
   const threshold = getStalledThresholdMs();
   for (const [documentPath, entry] of cache) {
     if (entry.settled) continue;
@@ -418,20 +418,4 @@ export function __resetMountPromiseCache(): void {
   cache.clear();
   stalledSubscribers.clear();
   uninstallVisibilityHandler();
-}
-
-export function __mountPromiseSettled(documentPath: string): boolean {
-  return cache.get(documentPath)?.settled ?? false;
-}
-
-export function __mountPromiseCacheSize(): number {
-  return cache.size;
-}
-
-export function __mountPromiseStalledEmitted(documentPath: string): boolean {
-  return cache.get(documentPath)?.stalledMarkEmitted ?? false;
-}
-
-export function __mountPromiseVisibilityHandlerInstalled(): boolean {
-  return visibilityHandlerInstalled;
 }

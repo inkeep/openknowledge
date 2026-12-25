@@ -1,6 +1,6 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import type { Compartment, Extension } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { GFM } from '@lezer/markdown';
 import type * as Y from 'yjs';
 import { codeLanguages } from '../markdown-code-languages';
@@ -17,8 +17,8 @@ interface NestedCMOptions {
   themeCompartment: Compartment;
   resolvedTheme: string | undefined;
   ydoc?: Y.Doc;
-  wordWrapCompartment?: Compartment;
-  wordWrap?: boolean;
+  wordWrapCompartment: Compartment;
+  wordWrap: boolean;
   extraKeymaps?: Extension;
   currentPath?: string | null;
   opensFileUrlLinks?: boolean;
@@ -27,7 +27,6 @@ interface NestedCMOptions {
 export function createNestedCMExtensions(options: NestedCMOptions): Extension[] {
   const { themeCompartment, resolvedTheme, ydoc } = options;
   const theme = resolvedTheme === 'dark' ? darkTheme : lightTheme;
-  const wordWrapExtension: Extension = (options.wordWrap ?? true) ? EditorView.lineWrapping : [];
 
   return [
     markdown({
@@ -39,11 +38,8 @@ export function createNestedCMExtensions(options: NestedCMOptions): Extension[] 
     createWikiLinkSourceExtension(options.currentPath ?? null),
     createMdLinkSourceExtension({ opensFileUrlLinks: options.opensFileUrlLinks }),
     ...(ydoc ? [createAgentFlashSourceExtension(ydoc)] : []),
-    keymap.of([]),
     themeCompartment.of(theme),
-    options.wordWrapCompartment
-      ? options.wordWrapCompartment.of(wordWrapExtension)
-      : wordWrapExtension,
+    options.wordWrapCompartment.of(options.wordWrap ? EditorView.lineWrapping : []),
     ...(options.extraKeymaps ? [options.extraKeymaps] : []),
   ];
 }

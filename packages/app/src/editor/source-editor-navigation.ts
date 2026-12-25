@@ -2,7 +2,6 @@ import * as Y from 'yjs';
 import type { OutlineNavDetail } from '@/components/OutlinePanel';
 import type { RawMdxNavDetail } from '@/editor/extensions/raw-mdx-nav-event';
 import type { LintNavDetail } from '@/editor/lint-nav';
-import type { EditorModeValue } from '@/editor/use-editor-mode';
 import type { BlockAnchor } from './mode-switch-position-resolver';
 
 export interface NavigationPin {
@@ -82,17 +81,6 @@ export const peekPendingWysiwygNavigation = wysiwygNavigations.peek;
 export const consumePendingWysiwygNavigation = wysiwygNavigations.consume;
 export const clearPendingWysiwygNavigation = wysiwygNavigations.clear;
 export const clearPendingWysiwygNavigationsForTest = wysiwygNavigations.clearForTest;
-
-export function clearPendingNavigationForExitedMode(
-  documentPath: string,
-  exitedMode: EditorModeValue,
-): void {
-  if (exitedMode === 'source') {
-    clearPendingSourceNavigation(documentPath);
-  } else {
-    clearPendingWysiwygNavigation(documentPath);
-  }
-}
 
 export function createNavigationPin(
   ytext: Y.Text,

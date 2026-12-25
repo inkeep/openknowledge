@@ -38,6 +38,8 @@ vi.mock('@/lib/documents-events', () => ({
 const DOC_NAME = 'notes/readme.md';
 const MARKDOWN = 'Before the file.\n\n![[spec.pdf]]\n';
 const SPEC_BYTES = 12_345;
+const SPEC_DOWNLOAD =
+  '/v1/brains/p1/assets/download?path=%2Fassets%2Fspec.pdf&disposition=attachment';
 
 function editorExtensions() {
   return scopeExtensionsToDocument(sharedExtensions, DOC_NAME);
@@ -203,10 +205,6 @@ async function downloadSelectedFile(editor: Editor): Promise<StartedDownload> {
   return started;
 }
 
-async function downloadHrefOfSelectedFile(editor: Editor): Promise<string | null> {
-  return (await downloadSelectedFile(editor)).href;
-}
-
 async function downloadButtonOfSelectedFile(editor: Editor): Promise<HTMLElement> {
   editor.commands.setNodeSelection(fileEmbed(editor).pos);
   return await screen.findByRole('button', { name: 'Download file' });
@@ -231,70 +229,33 @@ afterEach(() => {
 });
 
 describe('a bare-name file embed on a cloud page', () => {
-  test('the stored embed is unresolved: its src is the bare target and it has no size', async () => {
+  test('Download fetches the listed file under its own name, and the page shows its size as a local brain does', async () => {
     listEntries([PAGE_ROW, SPEC_ROW]);
-    const { editor } = await mountCloudPage();
-    const { node } = fileEmbed(editor);
-    expect(node.attrs.props).toMatchObject({ src: 'spec.pdf', target: 'spec.pdf' });
-    expect(node.attrs.props.size ?? null).toBeNull();
-  });
-
-  test('Download fetches the listed asset through the asset route', async () => {
-    listEntries([PAGE_ROW, SPEC_ROW]);
-    const { editor } = await mountCloudPage();
-    await vi.waitFor(() => {
-      expect(getPageListCache()?.assetPaths?.has('assets/spec.pdf')).toBe(true);
-    });
-
-    expect(await downloadHrefOfSelectedFile(editor)).toBe(
-      '/v1/brains/p1/assets/download?path=%2Fassets%2Fspec.pdf&disposition=attachment&filename=spec.pdf',
-    );
-  });
-
-  test('Download offers the listed file under its own name', async () => {
-    listEntries([PAGE_ROW, SPEC_ROW]);
-    const { editor } = await mountCloudPage();
-    await vi.waitFor(() => {
-      expect(getPageListCache()?.assetPaths?.has('assets/spec.pdf')).toBe(true);
-    });
-
-    expect((await downloadSelectedFile(editor)).fileName).toBe('spec.pdf');
-  });
-
-  test('Download offers the name the author gave the embed', async () => {
-    listEntries([PAGE_ROW, SPEC_ROW]);
-    const { editor } = await mountCloudPage('Before the file.\n\n![[spec.pdf|Quarterly spec]]\n');
-    await vi.waitFor(() => {
-      expect(getPageListCache()?.assetPaths?.has('assets/spec.pdf')).toBe(true);
-    });
+    const { editor, root } = await mountCloudPage();
+    const { props } = fileEmbed(editor).node.attrs;
+    expect(props).toMatchObject({ src: 'spec.pdf', target: 'spec.pdf' });
+    expect(props.size ?? null).toBeNull();
+    await expect.poll(() => sizeLabel(root), { timeout: 5_000 }).toBe(sizeLabelALocalBrainStores());
 
     expect(await downloadSelectedFile(editor)).toEqual({
-      href: '/v1/brains/p1/assets/download?path=%2Fassets%2Fspec.pdf&disposition=attachment&filename=Quarterly%20spec.pdf',
-      fileName: 'Quarterly spec.pdf',
+      href: `${SPEC_DOWNLOAD}&filename=spec.pdf`,
+      fileName: 'spec.pdf',
     });
   });
 
   test.each([
+    ['Quarterly spec', 'Quarterly spec.pdf'],
     ['Roadmap v1.2', 'Roadmap v1.2.pdf'],
     ['Roadmap v1.2.pdf', 'Roadmap v1.2.pdf'],
-  ])(
-    'Download keeps a dotted name the author gave, %s, and adds only the missing extension',
-    async (alias, fileName) => {
-      listEntries([PAGE_ROW, SPEC_ROW]);
-      const { editor } = await mountCloudPage(`Before the file.\n\n![[spec.pdf|${alias}]]\n`);
-      await vi.waitFor(() => {
-        expect(getPageListCache()?.assetPaths?.has('assets/spec.pdf')).toBe(true);
-      });
-
-      expect((await downloadSelectedFile(editor)).fileName).toBe(fileName);
-    },
-  );
-
-  test('the file row shows the listed size, as a local brain shows it', async () => {
+  ])('a file the author calls "%s" is saved as "%s"', async (alias, fileName) => {
     listEntries([PAGE_ROW, SPEC_ROW]);
-    const { root } = await mountCloudPage();
+    const { editor, root } = await mountCloudPage(`Before the file.\n\n![[spec.pdf|${alias}]]\n`);
+    await expect.poll(() => sizeLabel(root), { timeout: 5_000 }).not.toBeNull();
 
-    await expect.poll(() => sizeLabel(root), { timeout: 5_000 }).toBe(sizeLabelALocalBrainStores());
+    expect(await downloadSelectedFile(editor)).toEqual({
+      href: `${SPEC_DOWNLOAD}&filename=${encodeURIComponent(fileName)}`,
+      fileName,
+    });
   });
 
   test('a file the list does not have shows that it is not found and offers no download', async () => {
@@ -319,9 +280,7 @@ describe('a bare-name file embed on a cloud page', () => {
     await vi.waitFor(() => expect(download).toBeEnabled(), { timeout: 5_000 });
     expect(screen.queryByRole('status', { name: 'Loading spec.pdf' })).toBeNull();
     expect(root.querySelector('a.ok-file-attachment')).not.toBeNull();
-    expect(await downloadHrefOfSelectedFile(editor)).toBe(
-      '/v1/brains/p1/assets/download?path=%2Fassets%2Fspec.pdf&disposition=attachment&filename=spec.pdf',
-    );
+    expect((await downloadSelectedFile(editor)).href).toBe(`${SPEC_DOWNLOAD}&filename=spec.pdf`);
   });
 
   test('a file name that only a page carries is not found, while a text file with that name is offered', async () => {
@@ -371,9 +330,7 @@ describe('a bare-name file embed on a cloud page', () => {
 
     expect(fileEmbed(editor).node).toBe(before);
     await expect.poll(() => sizeLabel(root), { timeout: 5_000 }).toBe(sizeLabelALocalBrainStores());
-    expect(await downloadHrefOfSelectedFile(editor)).toBe(
-      '/v1/brains/p1/assets/download?path=%2Fassets%2Fspec.pdf&disposition=attachment&filename=spec.pdf',
-    );
+    expect((await downloadSelectedFile(editor)).href).toBe(`${SPEC_DOWNLOAD}&filename=spec.pdf`);
   });
 });
 

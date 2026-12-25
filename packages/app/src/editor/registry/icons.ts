@@ -42,10 +42,6 @@ const ICON_COMPONENTS: Record<string, LucideIcon> = {
   ZoomIn,
 };
 
-export function hasIconMapping(iconName: string): boolean {
-  return Object.hasOwn(ICON_COMPONENTS, iconName);
-}
-
 export function resolveIcon(iconName: string | undefined): LucideIcon {
   if (!iconName) return Box;
   return Object.hasOwn(ICON_COMPONENTS, iconName) ? ICON_COMPONENTS[iconName] : Box;

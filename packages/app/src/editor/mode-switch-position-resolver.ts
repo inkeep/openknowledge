@@ -14,19 +14,11 @@ import {
 
 export type ResolveConfidence = 'exact' | 'same-type-ordinal' | 'ordinal' | 'clamped';
 
-export const CONFIDENCE_ORDER = [
-  'exact',
-  'same-type-ordinal',
-  'ordinal',
-  'clamped',
-] as const satisfies readonly ResolveConfidence[];
-
 export interface BlockAnchor {
   space: 'source' | 'wysiwyg';
   blockIndex: number;
   kind: string;
   content?: string;
-  contentFingerprint?: string;
   selectionInBlock?: number;
 }
 
@@ -61,20 +53,7 @@ function normalizeBlockContent(content: string): string {
   return content.replace(/\s+/g, ' ').trim();
 }
 
-function fingerprintBlockContent(content: string): string {
-  const normalized = normalizeBlockContent(content);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < normalized.length; i++) {
-    hash ^= normalized.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
 function contentMatches(anchor: BlockAnchor, target: string): boolean {
-  if (anchor.contentFingerprint !== undefined) {
-    return anchor.contentFingerprint === fingerprintBlockContent(target);
-  }
   return (
     anchor.content !== undefined &&
     normalizeBlockContent(anchor.content) === normalizeBlockContent(target)

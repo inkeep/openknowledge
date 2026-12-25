@@ -4,12 +4,11 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { ASSET_TEXT_MAX_BYTES } from '@inkeep/openknowledge-core/schemas/api';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { toast } from '@/lib/toast';
 import { dispatchAssetClick } from './dispatcher.ts';
-import { AssetViewerRegistry, assetViewerRegistry } from './registry.ts';
 import type { AssetClickContext } from './types.ts';
 
 function bridgeWith(shell: Record<string, unknown>): NonNullable<typeof window.okDesktop> {
@@ -53,311 +52,135 @@ afterEach(() => {
   switchBrainScope({ brainPath: null });
 });
 
-function ctx(overrides: Partial<AssetClickContext> = {}): AssetClickContext {
-  return {
-    url: './meeting.pdf',
-    brainRelPath: 'notes/meeting.pdf',
-    ext: 'pdf',
-    title: 'meeting.pdf',
-    forceOsDelegation: false,
-    ...overrides,
-  };
+const REPORT: AssetClickContext = {
+  url: './meeting.pdf',
+  brainRelPath: 'notes/meeting.pdf',
+  ext: 'pdf',
+  title: 'Notes of the meeting',
+};
+const BIG_JSON: AssetClickContext = {
+  url: '/v1/brains/p1/assets/download?path=data%2Fbig.json',
+  brainRelPath: 'data/big.json',
+  ext: 'json',
+  title: 'Quarterly numbers',
+};
+const OVER_CAP = ASSET_TEXT_MAX_BYTES + 1;
+
+type OpenAnswer = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+async function click(
+  file: AssetClickContext,
+  {
+    bridgeFor,
+    answer = { ok: true },
+    size,
+  }: { bridgeFor?: typeof localBrainBridge; answer?: OpenAnswer; size?: number } = {},
+) {
+  const happened: string[] = [];
+  const desktopBridge = bridgeFor?.({
+    openAsset: async (path: string) => {
+      happened.push(`its app opens ${path}`);
+      return answer;
+    },
+    revealAsset: async (path: string) => {
+      happened.push(`shown in its folder: ${path}`);
+      return { ok: true };
+    },
+  });
+  const notices = vi.spyOn(toast, 'show');
+  onTestFinished(() => notices.mockRestore());
+  await dispatchAssetClick(file, {
+    desktopBridge,
+    openUrl: (url) => happened.push(`a tab opens ${url}`),
+    download: (url, name, path) => happened.push(`${url} is saved as ${name} from ${path}`),
+    assetByteLength: (path) => (path === file.brainRelPath ? size : undefined),
+  });
+  return { happened, told: notices.mock.calls.map(([notice]) => notice.tone) };
 }
 
-describe('dispatchAssetClick', () => {
-  beforeEach(() => {
-    assetViewerRegistry.clearForTests();
-  });
+const savedBigJson = `${BIG_JSON.url} is saved as big.json from data/big.json`;
 
-  test('empty registry + no desktop bridge → web fallback fires with url', async () => {
-    const openUrl = vi.fn((_: string) => {});
-    await dispatchAssetClick(ctx({ url: './meeting.pdf' }), {
-      desktopBridge: undefined,
-      openUrl,
+describe('a click on a file in a window that shows files on this computer', () => {
+  test.each([REPORT, BIG_JSON])('opens $brainRelPath in its app', async (file) => {
+    expect(await click(file, { bridgeFor: localBrainBridge, size: OVER_CAP })).toEqual({
+      happened: [`its app opens ${file.brainRelPath}`],
+      told: [],
     });
-    expect(openUrl).toHaveBeenCalledTimes(1);
-    expect(openUrl).toHaveBeenCalledWith('./meeting.pdf');
   });
 
-  test('registered viewer for ext fires with the context', async () => {
-    const openUrl = vi.fn((_: string) => {});
-    const viewer = { exts: ['pdf'] as const, render: vi.fn(() => {}) };
-    const r = new AssetViewerRegistry();
-    r.register(viewer);
-
-    const context = ctx();
-    await dispatchAssetClick(context, { registry: r, desktopBridge: undefined, openUrl });
-
-    expect(viewer.render).toHaveBeenCalledTimes(1);
-    expect(viewer.render).toHaveBeenCalledWith(context);
-    expect(openUrl).not.toHaveBeenCalled();
-  });
-
-  test('Cmd/Ctrl+click bypasses a registered viewer (D-A6)', async () => {
-    const openUrl = vi.fn((_: string) => {});
-    const viewer = { exts: ['pdf'] as const, render: vi.fn(() => {}) };
-    const r = new AssetViewerRegistry();
-    r.register(viewer);
-
-    await dispatchAssetClick(ctx({ forceOsDelegation: true }), {
-      registry: r,
-      desktopBridge: undefined,
-      openUrl,
-    });
-
-    expect(viewer.render).not.toHaveBeenCalled();
-    expect(openUrl).toHaveBeenCalledTimes(1);
-  });
-
-  test('desktop bridge present → openAsset fires with brainRelPath', async () => {
-    const openAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
-    const openUrl = vi.fn((_: string) => {});
-    const desktopBridge = localBrainBridge({ openAsset });
-
-    await dispatchAssetClick(ctx({ brainRelPath: 'notes/meeting.pdf' }), {
-      desktopBridge,
-      openUrl,
-    });
-
-    expect(openAsset).toHaveBeenCalledTimes(1);
-    expect(openAsset).toHaveBeenCalledWith('notes/meeting.pdf');
-    expect(openUrl).not.toHaveBeenCalled();
-  });
-
-  test('Cmd+click with desktop bridge present → openAsset still fires (Cmd only skips registry)', async () => {
-    const openAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
-    const viewer = { exts: ['pdf'] as const, render: vi.fn(() => {}) };
-    const r = new AssetViewerRegistry();
-    r.register(viewer);
-    const desktopBridge = localBrainBridge({ openAsset });
-
-    await dispatchAssetClick(ctx({ forceOsDelegation: true }), {
-      registry: r,
-      desktopBridge,
-    });
-
-    expect(viewer.render).not.toHaveBeenCalled();
-    expect(openAsset).toHaveBeenCalledTimes(1);
-  });
-
-  test('extension-blocked refusal reveals the asset in the file manager (no web fallback)', async () => {
-    const openAsset = vi.fn(
-      async (_: string) => ({ ok: false, reason: 'extension-blocked' }) as const,
-    );
-    const revealAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
-    const openUrl = vi.fn((_: string) => {});
-    const desktopBridge = localBrainBridge({ openAsset, revealAsset });
-
-    await dispatchAssetClick(ctx({ ext: 'html', brainRelPath: 'fishing-log/trip-viewer.html' }), {
-      desktopBridge,
-      openUrl,
-    });
-
-    expect(openAsset).toHaveBeenCalledTimes(1);
-    expect(revealAsset).toHaveBeenCalledTimes(1);
-    expect(revealAsset).toHaveBeenCalledWith('fishing-log/trip-viewer.html');
-    expect(openUrl).not.toHaveBeenCalled();
-  });
-
-  test('not-a-file refusal (a directory or app bundle) reveals it instead of opening', async () => {
-    const openAsset = vi.fn(async (_: string) => ({ ok: false, reason: 'not-a-file' }) as const);
-    const revealAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
-    const openUrl = vi.fn((_: string) => {});
-    const desktopBridge = localBrainBridge({ openAsset, revealAsset });
-
-    await dispatchAssetClick(ctx({ ext: 'app', brainRelPath: 'tools/Calculator.app' }), {
-      desktopBridge,
-      openUrl,
-    });
-
-    expect(revealAsset).toHaveBeenCalledWith('tools/Calculator.app');
-    expect(openUrl).not.toHaveBeenCalled();
-  });
-
-  test.each(['resolve-error', 'quarantined'])(
-    'a %s refusal is told once, with no reveal and no web fallback',
+  test.each(['extension-blocked', 'not-a-file'])(
+    'shows it in its folder when it may not be opened: %s',
     async (reason) => {
-      const openAsset = vi.fn(async (_: string) => ({ ok: false, reason }) as const);
-      const revealAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
-      const openUrl = vi.fn((_: string) => {});
-      const desktopBridge = localBrainBridge({ openAsset, revealAsset });
-      const notices = vi.spyOn(toast, 'show');
-      onTestFinished(() => notices.mockRestore());
-
-      await dispatchAssetClick(ctx(), { desktopBridge, openUrl });
-
-      expect(notices.mock.calls.map(([notice]) => notice.tone)).toEqual(['error']);
-      expect(revealAsset).not.toHaveBeenCalled();
-      expect(openUrl).not.toHaveBeenCalled();
+      const answer = { ok: false, reason } as const;
+      expect(await click(REPORT, { bridgeFor: localBrainBridge, answer })).toEqual({
+        happened: [
+          `its app opens ${REPORT.brainRelPath}`,
+          `shown in its folder: ${REPORT.brainRelPath}`,
+        ],
+        told: [],
+      });
     },
   );
 
-  test('dispatcher uses the module-level singleton registry when no deps passed', async () => {
-    const viewer = { exts: ['pdf'] as const, render: vi.fn(() => {}) };
-    assetViewerRegistry.register(viewer);
+  test.each(['resolve-error', 'quarantined'])(
+    'says so once when it cannot be opened, and tries nothing else: %s',
+    async (reason) => {
+      const answer = { ok: false, reason } as const;
+      expect(await click(REPORT, { bridgeFor: localBrainBridge, answer })).toEqual({
+        happened: [`its app opens ${REPORT.brainRelPath}`],
+        told: ['error'],
+      });
+    },
+  );
+});
 
-    const openUrl = vi.fn((_: string) => {});
-    await dispatchAssetClick(ctx(), { desktopBridge: undefined, openUrl });
-
-    expect(viewer.render).toHaveBeenCalledTimes(1);
-    expect(openUrl).not.toHaveBeenCalled();
+test.each([
+  ['a document', REPORT],
+  [
+    'a program',
+    { ...REPORT, url: '/tools/setup.exe', brainRelPath: 'tools/setup.exe', ext: 'exe' },
+  ],
+  ['a big text', BIG_JSON],
+])('a cloud window saves %s, and never opens it itself', async (_what, file) => {
+  const name = file.brainRelPath.split('/').at(-1);
+  expect(await click(file, { bridgeFor: cloudBrainBridge, size: OVER_CAP })).toEqual({
+    happened: [`${file.url} is saved as ${name} from ${file.brainRelPath}`],
+    told: [],
   });
 });
 
-describe('dispatchAssetClick without a local filesystem', () => {
-  beforeEach(() => {
-    assetViewerRegistry.clearForTests();
-  });
-
-  test('an injected cloud bridge reads its own capability instead of assuming a local disk, and saves a file it cannot show instead of opening it in a browser tab', async () => {
-    const openAsset = vi.fn(async () => ({ ok: true }) as never);
-    const openUrl = vi.fn((_: string) => {});
-    const download = vi.fn((_url: string, _fileName: string, _path: string) => {});
-    await dispatchAssetClick(ctx({ url: './meeting.pdf' }), {
-      desktopBridge: cloudBrainBridge({ openAsset }),
-      openUrl,
-      download,
-    });
-
-    expect({
-      openedByTheOs: openAsset.mock.calls,
-      openedInATab: openUrl.mock.calls,
-      saved: download.mock.calls,
-    }).toEqual({
-      openedByTheOs: [],
-      openedInATab: [],
-      saved: [['./meeting.pdf', 'meeting.pdf', 'notes/meeting.pdf']],
+describe('a click on a file in a browser', () => {
+  test.each([
+    ['a document', REPORT, undefined],
+    ['a text of the size the viewer still shows', BIG_JSON, ASSET_TEXT_MAX_BYTES],
+    ['a text whose size is not known', BIG_JSON, undefined],
+    [
+      'a big archive',
+      { ...BIG_JSON, url: '/data/big.zip', brainRelPath: 'data/big.zip', ext: 'zip' },
+      OVER_CAP,
+    ],
+    [
+      'a big text by its page in the app',
+      { ...BIG_JSON, url: '#/__asset__/data/big.json' },
+      OVER_CAP,
+    ],
+  ])('opens %s in a tab', async (_what, file, size) => {
+    expect(await click(file, { size })).toEqual({
+      happened: [`a tab opens ${file.url}`],
+      told: [],
     });
   });
 
-  test('an injected bridge with a local workspace still delegates to the OS handler', async () => {
-    const openAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
-    const openUrl = vi.fn((_: string) => {});
-    await dispatchAssetClick(ctx(), { desktopBridge: localBrainBridge({ openAsset }), openUrl });
-
-    expect(openAsset).toHaveBeenCalledTimes(1);
-    expect(openUrl).not.toHaveBeenCalled();
-  });
-
-  test('a cloud desktop window saves an executable file in the app, never through the OS blocklist path or a browser tab', async () => {
-    const openAsset = vi.fn(async () => ({ ok: false, reason: 'extension-blocked' }) as never);
-    const revealAsset = vi.fn(async () => ({ ok: true }) as never);
-    const openUrl = vi.fn((_: string) => {});
-    const download = vi.fn((_url: string, _fileName: string, _path: string) => {});
-    await dispatchAssetClick(
-      ctx({ url: '/p/acme/tools/setup.exe', brainRelPath: 'tools/setup.exe', ext: 'exe' }),
-      {
-        desktopBridge: cloudBrainBridge({ openAsset, revealAsset }),
-        openUrl,
-        download,
-      },
-    );
-
-    expect(openAsset).not.toHaveBeenCalled();
-    expect(revealAsset).not.toHaveBeenCalled();
-    expect(openUrl).not.toHaveBeenCalled();
-    expect(download).toHaveBeenCalledWith(
-      '/p/acme/tools/setup.exe',
-      'setup.exe',
-      'tools/setup.exe',
-    );
-  });
-
-  test('a cloud window falls through to the web fallback instead of the OS handler', async () => {
-    const openAsset = vi.fn(async () => ({ ok: true }) as never);
-    const openUrl = vi.fn((_: string) => {});
-    await dispatchAssetClick(ctx({ url: './meeting.pdf' }), {
-      desktopBridge: bridgeWith({ openAsset }),
-      localFs: false,
-      openUrl,
-    });
-
-    expect(openAsset).not.toHaveBeenCalled();
-    expect(openUrl).toHaveBeenCalledWith('./meeting.pdf');
-  });
-});
-
-describe('dispatchAssetClick on an inline text file over the text-viewer cap', () => {
-  const OVER_CAP = ASSET_TEXT_MAX_BYTES + 1;
-  const BIG_JSON = ctx({
-    url: '/v1/brains/p1/assets/download?path=data%2Fbig.json',
-    brainRelPath: 'data/big.json',
-    ext: 'json',
-    title: 'Quarterly numbers',
-    forceOsDelegation: true,
-  });
-
-  type Outcome =
-    | { readonly kind: 'opened'; readonly url: string }
-    | { readonly kind: 'downloaded'; readonly url: string; readonly fileName: string };
-
-  async function outcomeOf(
-    context: AssetClickContext,
-    byteLength: number | undefined,
-    desktopBridge?: typeof window.okDesktop,
-  ): Promise<Outcome[]> {
-    const outcomes: Outcome[] = [];
-    await dispatchAssetClick(context, {
-      desktopBridge,
-      openUrl: (url) => outcomes.push({ kind: 'opened', url }),
-      download: (url, fileName) => outcomes.push({ kind: 'downloaded', url, fileName }),
-      assetByteLength: (path) => (path === context.brainRelPath ? byteLength : undefined),
-    });
-    return outcomes;
-  }
-
-  beforeEach(() => {
-    assetViewerRegistry.clearForTests();
-  });
-
-  test('downloads it under its file name instead of opening it in a tab', async () => {
-    expect(await outcomeOf(BIG_JSON, OVER_CAP)).toEqual([
-      { kind: 'downloaded', url: BIG_JSON.url, fileName: 'big.json' },
-    ]);
-  });
-
-  test('a toml or lock file over the cap downloads as well', async () => {
-    const toml = { ...BIG_JSON, brainRelPath: 'cfg/app.toml', ext: 'toml', url: '/cfg/app.toml' };
-    const lock = { ...BIG_JSON, brainRelPath: 'Cargo.lock', ext: 'lock', url: '/Cargo.lock' };
-    expect([...(await outcomeOf(toml, OVER_CAP)), ...(await outcomeOf(lock, OVER_CAP))]).toEqual([
-      { kind: 'downloaded', url: '/cfg/app.toml', fileName: 'app.toml' },
-      { kind: 'downloaded', url: '/Cargo.lock', fileName: 'Cargo.lock' },
-    ]);
-  });
-
-  test('at exactly the cap, or with no listed size, it opens as before', async () => {
-    expect([
-      ...(await outcomeOf(BIG_JSON, ASSET_TEXT_MAX_BYTES)),
-      ...(await outcomeOf(BIG_JSON, undefined)),
-    ]).toEqual([
-      { kind: 'opened', url: BIG_JSON.url },
-      { kind: 'opened', url: BIG_JSON.url },
-    ]);
-  });
-
-  test('a large file of a type that is not inline text opens as before', async () => {
-    const zip = { ...BIG_JSON, brainRelPath: 'data/big.zip', ext: 'zip', url: '/data/big.zip' };
-    expect(await outcomeOf(zip, 50 * 1024 * 1024)).toEqual([
-      { kind: 'opened', url: '/data/big.zip' },
-    ]);
-  });
-
-  test('a new tab opening the in-app preview route is not turned into a download', async () => {
-    const preview = { ...BIG_JSON, url: '#/__asset__/data/big.json' };
-    expect(await outcomeOf(preview, OVER_CAP)).toEqual([
-      { kind: 'opened', url: '#/__asset__/data/big.json' },
-    ]);
-  });
-
-  test('a cloud desktop window downloads it too', async () => {
-    expect(await outcomeOf(BIG_JSON, OVER_CAP, cloudBrainBridge({}))).toEqual([
-      { kind: 'downloaded', url: BIG_JSON.url, fileName: 'big.json' },
-    ]);
-  });
-
-  test('a desktop window over a local disk still hands it to the OS handler', async () => {
-    const openAsset = vi.fn(async (_: string) => ({ ok: true }) as const);
-    expect(await outcomeOf(BIG_JSON, OVER_CAP, localBrainBridge({ openAsset }))).toEqual([]);
-    expect(openAsset).toHaveBeenCalledWith('data/big.json');
+  test('saves a text too big for the viewer, under its file name', async () => {
+    expect((await click(BIG_JSON, { size: OVER_CAP })).happened).toEqual([savedBigJson]);
+    for (const [path, ext] of [
+      ['cfg/app.toml', 'toml'],
+      ['Cargo.lock', 'lock'],
+    ] as const) {
+      const file = { ...BIG_JSON, url: `/${path}`, brainRelPath: path, ext };
+      expect((await click(file, { size: OVER_CAP })).happened).toEqual([
+        `/${path} is saved as ${path.split('/').at(-1)} from ${path}`,
+      ]);
+    }
   });
 });

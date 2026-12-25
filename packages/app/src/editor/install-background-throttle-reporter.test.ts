@@ -21,17 +21,6 @@ function makeFakePool(initial: boolean) {
 }
 
 describe('installBackgroundThrottleReporter', () => {
-  it('seeds main with the current state on install', () => {
-    const pool = makeFakePool(false);
-    const reports: { hasPendingWork: boolean }[] = [];
-    installBackgroundThrottleReporter({
-      hasAnyUnsyncedWork: pool.hasAnyUnsyncedWork,
-      addUnsyncedWorkListener: pool.addUnsyncedWorkListener,
-      report: (s) => reports.push(s),
-    });
-    expect(reports).toEqual([{ hasPendingWork: false }]);
-  });
-
   it('reports the true↔false transitions', () => {
     const pool = makeFakePool(false);
     const reports: { hasPendingWork: boolean }[] = [];

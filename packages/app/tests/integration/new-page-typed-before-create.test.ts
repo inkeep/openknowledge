@@ -574,7 +574,6 @@ describe('a new page typed into before the server has created it', () => {
     async () => {
       const server = await bootLocal();
       const pool = await openPool(server, {
-        backgroundSync: true,
         storageScope: localBrainScope(randomUUID()),
         storageNamespace: `new-page-held:${server.port}`,
       });

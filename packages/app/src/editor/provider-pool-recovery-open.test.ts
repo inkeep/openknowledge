@@ -55,7 +55,7 @@ test('the first recovery attempt opens the selected uncached document on the rec
     },
   );
   onTestFinished(() => session.dispose());
-  const pool = new ProviderPool(2, { session, backgroundSync: true });
+  const pool = new ProviderPool(2, { session, hiddenPagesStayConnected: false });
   onTestFinished(() => pool.dispose());
   pool.setActivityPaths(new Set(['control', target]));
   const control = pool.open('control');
@@ -130,7 +130,7 @@ test.for([
       { websocket: { WebSocketPolyfill: WebSocket } },
     );
     onTestFinished(() => session.dispose());
-    const pool = new ProviderPool(2, { session, backgroundSync: true });
+    const pool = new ProviderPool(2, { session, hiddenPagesStayConnected: false });
     onTestFinished(() => pool.dispose());
     pool.setActivityPaths(new Set([target]));
     const page = pool.open(target);

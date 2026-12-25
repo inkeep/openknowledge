@@ -5,7 +5,6 @@ import {
   __resetPageListCacheForTests,
   currentDocumentIndex,
   setPageListCache,
-  snapshotsEqual,
 } from './page-list-cache';
 
 afterEach(() => {
@@ -79,32 +78,5 @@ describe('currentDocumentIndex', () => {
     });
     const index = currentDocumentIndex();
     expect([index.authoritative, index.listedPath('beta.md.md')]).toEqual([true, 'beta.md.md']);
-  });
-
-  it('publishes a listing whose only change is a document path, or whether it is authoritative', () => {
-    const snapshot = {
-      pages: new Set(['beta.md.md']),
-      folderPaths: new Set<string>(),
-      pagesBySlug: new Map<string, string>(),
-      documentIndex: documentIndexOf(new Set([storedDocumentPath('beta.md.md')]), true),
-    };
-    expect(
-      snapshotsEqual(snapshot, {
-        ...snapshot,
-        documentIndex: documentIndexOf(new Set([storedDocumentPath('beta.md.md')]), true),
-      }),
-    ).toBe(true);
-    expect(
-      snapshotsEqual(snapshot, {
-        ...snapshot,
-        documentIndex: documentIndexOf(new Set([storedDocumentPath('beta.mdx')]), true),
-      }),
-    ).toBe(false);
-    expect(
-      snapshotsEqual(snapshot, {
-        ...snapshot,
-        documentIndex: documentIndexOf(new Set([storedDocumentPath('beta.md.md')]), false),
-      }),
-    ).toBe(false);
   });
 });

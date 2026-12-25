@@ -32,11 +32,11 @@ interface MarkIdentityPluginParams {
 
 export const markIdentityKey = new PluginKey<MarkIdentityState>('markIdentity');
 
-export function initialMarkIdentityState(): MarkIdentityState {
+function initialMarkIdentityState(): MarkIdentityState {
   return { byId: new Map(), counter: 0 };
 }
 
-export function computeMarkIdentity(
+function computeMarkIdentity(
   doc: PmNode,
   prev: MarkIdentityState,
   markTypeSet: Set<string>,
@@ -136,7 +136,7 @@ function attrsEqual(a: Record<string, unknown>, b: Record<string, unknown>): boo
   return true;
 }
 
-export function diffMarkIdentity(
+function diffMarkIdentity(
   prev: ReadonlySet<string>,
   next: MarkIdentityState,
   onRegister?: (info: MarkInfo) => void,

@@ -17,7 +17,14 @@ import {
   readServerSyncUpdate,
 } from './server-sync-update';
 
-function frame(update: Uint8Array, type = MessageType.Sync, syncType = messageYjsSyncStep2) {
+function frame(
+  update: Uint8Array,
+  type = MessageType.Sync,
+  syncType:
+    | typeof messageYjsSyncStep1
+    | typeof messageYjsSyncStep2
+    | typeof messageYjsUpdate = messageYjsSyncStep2,
+) {
   const encoder = createEncoder();
   writeVarString(encoder, 'document');
   writeVarUint(encoder, type);

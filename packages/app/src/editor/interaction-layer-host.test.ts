@@ -1,75 +1,20 @@
-import type { Editor } from '@tiptap/core';
-import { describe, expect, it } from 'vitest';
-import { __hasInteractionLayerForTests, getInteractionLayer } from './interaction-layer-host';
+import { sharedExtensions } from '@inkeep/openknowledge-core';
+import { expect, test } from 'vitest';
+import { headlessEditor } from './headless-editor.test-helper';
+import { getInteractionLayer } from './interaction-layer-host';
 
-function makeFakeEditor(): {
-  editor: Editor;
-  fireDestroy: () => void;
-} {
-  const destroyHandlers: Array<() => void> = [];
-  const editor = {
-    editorView: undefined,
-    view: undefined,
-    on(event: string, handler: () => void) {
-      if (event === 'destroy') destroyHandlers.push(handler);
-      return this;
-    },
-    off() {
-      return this;
-    },
-  } as unknown as Editor;
-  return {
-    editor,
-    fireDestroy: () => {
-      for (const h of destroyHandlers) h();
-    },
-  };
-}
+const open = () => headlessEditor({ content: { type: 'doc' }, extensions: sharedExtensions });
 
-describe('interaction-layer-host', () => {
-  describe('getInteractionLayer', () => {
-    it('creates a handle on first call', () => {
-      const { editor } = makeFakeEditor();
-      expect(__hasInteractionLayerForTests(editor)).toBe(false);
-      const handle = getInteractionLayer(editor);
-      expect(handle).toBeTruthy();
-      expect(__hasInteractionLayerForTests(editor)).toBe(true);
-    });
+test('an editor keeps one link layer of its own until it is destroyed', () => {
+  const editor = open();
+  const layer = getInteractionLayer(editor);
+  layer.register({ nodeId: 'link', type: 'internalLink', controls: {} });
+  layer.setActiveNode('link');
+  expect(getInteractionLayer(editor)).toBe(layer);
+  expect(getInteractionLayer(open())).not.toBe(layer);
 
-    it('returns the same handle on subsequent calls (singleton per editor)', () => {
-      const { editor } = makeFakeEditor();
-      const h1 = getInteractionLayer(editor);
-      const h2 = getInteractionLayer(editor);
-      const h3 = getInteractionLayer(editor);
-      expect(h1).toBe(h2);
-      expect(h2).toBe(h3);
-    });
+  editor.emit('destroy');
 
-    it('returns distinct handles for distinct editors', () => {
-      const { editor: ea } = makeFakeEditor();
-      const { editor: eb } = makeFakeEditor();
-      const a = getInteractionLayer(ea);
-      const b = getInteractionLayer(eb);
-      expect(a).not.toBe(b);
-    });
-
-    it('removes the handle when the editor fires destroy', () => {
-      const { editor, fireDestroy } = makeFakeEditor();
-      const handle = getInteractionLayer(editor);
-      expect(__hasInteractionLayerForTests(editor)).toBe(true);
-
-      fireDestroy();
-
-      expect(__hasInteractionLayerForTests(editor)).toBe(false);
-      expect(() => handle.setActiveNode(null)).not.toThrow();
-    });
-
-    it('a fresh getInteractionLayer call after destroy creates a new handle', () => {
-      const { editor, fireDestroy } = makeFakeEditor();
-      const h1 = getInteractionLayer(editor);
-      fireDestroy();
-      const h2 = getInteractionLayer(editor);
-      expect(h1).not.toBe(h2);
-    });
-  });
+  expect(layer.getActiveNode()).toBeNull();
+  expect(getInteractionLayer(editor)).not.toBe(layer);
 });

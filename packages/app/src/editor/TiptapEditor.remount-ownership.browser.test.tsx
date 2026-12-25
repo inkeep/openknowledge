@@ -12,6 +12,7 @@ import { i18n } from '@/lib/i18n';
 import russian from '@/locales/ru/messages.json';
 import { PresenceBar } from '@/presence/PresenceBar';
 import type { HumanParticipant } from '@/presence/participant-model';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { createEditorClipboard } from './clipboard';
 import { CARET_LABEL_VISIBLE_MS } from './cursor-label-visibility';
@@ -129,6 +130,7 @@ describe('TiptapEditor remount over one cached editor', () => {
   test('hover reveals a translated peer label and parking releases it until the editor returns', async ({
     onTestFinished,
   }) => {
+    makeTimeSkippable();
     i18n.load('ru', russian.messages as unknown as Messages);
     i18n.activate('ru');
     const remote = new Awareness(new Y.Doc());
@@ -162,11 +164,8 @@ describe('TiptapEditor remount over one cached editor', () => {
     await expect.poll(() => label()?.textContent).toBe('Гость');
     const first = label();
     assert(first);
-    await expect
-      .poll(() => first.classList.contains('is-temporarily-visible'), {
-        timeout: CARET_LABEL_VISIBLE_MS + 2_000,
-      })
-      .toBe(false);
+    await advanceTime(CARET_LABEL_VISIBLE_MS);
+    expect(first).not.toHaveClass('is-temporarily-visible');
     const avatars = renderWithI18n(<PresenceBar current={[peer]} crossDoc={[]} />);
     await page.getByRole('button', { name: 'Следовать · Гость' }).hover();
     expect(first).toHaveClass('is-temporarily-visible');

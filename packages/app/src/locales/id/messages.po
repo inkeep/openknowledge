@@ -14561,9 +14561,6 @@ msgstr "Ada yang tidak beres"
 msgid "Something went wrong on the server. Try again."
 msgstr "Terjadi kesalahan di server. Coba lagi."
 
-msgid "Something went wrong opening {name}."
-msgstr "Ada yang tidak beres saat membuka {name}."
-
 msgid "Something went wrong opening this file (HTTP {status})."
 msgstr "Ada yang tidak beres saat membuka berkas ini (HTTP {status})."
 

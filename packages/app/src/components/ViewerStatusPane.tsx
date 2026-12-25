@@ -91,7 +91,6 @@ export function ViewerErrorPane({
                 brainRelPath: openFile.brainRelPath,
                 ext: openFile.ext,
                 title: openFile.title,
-                forceOsDelegation: true,
               },
               openFile.openUrl ? { openUrl: openFile.openUrl } : {},
             );

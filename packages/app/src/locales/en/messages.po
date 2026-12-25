@@ -14561,9 +14561,6 @@ msgstr "Something went wrong"
 msgid "Something went wrong on the server. Try again."
 msgstr "Something went wrong on the server. Try again."
 
-msgid "Something went wrong opening {name}."
-msgstr "Something went wrong opening {name}."
-
 msgid "Something went wrong opening this file (HTTP {status})."
 msgstr "Something went wrong opening this file (HTTP {status})."
 

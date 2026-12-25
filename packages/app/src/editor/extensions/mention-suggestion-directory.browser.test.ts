@@ -142,17 +142,6 @@ test('rich-text @ lets a user select a person with stable identity', async () =>
   expect(document.querySelector('[data-suggestion-popup="document-mention"]')).toBeNull();
 });
 
-test('rich-text file selections insert a normal Markdown link', async () => {
-  const current = mount();
-  current.commands.insertContent('@Al');
-  fireEvent.click(await screen.findByRole('option', { name: /Alex plan.*Files/ }));
-  expect(current.getJSON().content?.[0].content?.[0]).toMatchObject({
-    type: 'text',
-    text: 'Alex plan',
-    marks: [{ type: 'link', attrs: { href: './plans/alex.md' } }],
-  });
-});
-
 test('loads the Cloud directory only when opened and filters later keystrokes locally', async () => {
   const current = mount();
   const fetchMock = vi.mocked(fetch);
@@ -228,62 +217,37 @@ test('refreshes a reopened picker with a newly added person', async () => {
   expect(peopleRequest).toBe(2);
 });
 
-test('refreshes a reopened picker with a newly added file', async () => {
-  let pagesRequest = 0;
-  const current = mount(async (input: string) => {
-    return new Response(
-      JSON.stringify(isPeople(input) ? { candidates: [], people: [], peopleComplete: false } : {}),
-      {
-        status: 200,
-        headers: json,
-      },
+test.each<[string, () => BrainListing, string]>([
+  ['had nothing', () => listedFiles(), 'No matches'],
+  [
+    'failed',
+    () => {
+      throw listingRefused('Service unavailable', 503);
+    },
+    LOAD_FAILED,
+  ],
+])(
+  'after a list that %s, the next @ asks again and offers the new file',
+  async (_first, answer, says) => {
+    const current = mount(async () =>
+      Response.json({ candidates: [], people: [], peopleComplete: false }),
     );
-  });
-  listBrainEntries.mockImplementation(async () => {
-    pagesRequest += 1;
-    return pagesRequest === 1
-      ? listedFiles()
-      : listedFiles(filePage('notes/new-file.md', 'New file'));
-  });
-  current.commands.insertContent('@');
-  await screen.findByText('No matches');
-  fireEvent.keyDown(current.view.dom, { key: 'Escape' });
-  current.commands.clearContent();
+    listBrainEntries.mockReset();
+    listBrainEntries.mockImplementationOnce(async () => answer());
+    listBrainEntries.mockResolvedValue(listedFiles(filePage('notes/new-file.md', 'New file')));
+    current.commands.insertContent('@');
+    await screen.findByText(says);
+    fireEvent.keyDown(current.view.dom, { key: 'Escape' });
+    current.commands.clearContent();
 
-  current.commands.insertContent('@Ne');
-  await screen.findByRole('option', { name: /New file.*Files/ });
-  current.commands.insertContent('w');
-  await screen.findByRole('option', { name: /New file.*Files/ });
+    current.commands.insertContent('@Ne');
+    await screen.findByRole('option', { name: /New file.*Files/ });
+    current.commands.insertContent('w');
+    await screen.findByRole('option', { name: /New file.*Files/ });
 
-  expect(pagesRequest).toBe(2);
-});
-
-test('retries a failed directory load when the picker next opens', async () => {
-  let pagesRequest = 0;
-  const current = mount(async (input: string) => {
-    return new Response(
-      JSON.stringify(isPeople(input) ? { candidates: [], people: [], peopleComplete: false } : {}),
-      {
-        status: 200,
-        headers: json,
-      },
-    );
-  });
-  listBrainEntries.mockImplementation(async () => {
-    pagesRequest += 1;
-    if (pagesRequest === 1) throw listingRefused('Service unavailable', 503);
-    return listedFiles(filePage('notes/recovered.md', 'Recovered file'));
-  });
-  current.commands.insertContent('@');
-  await screen.findByText(LOAD_FAILED);
-  fireEvent.keyDown(current.view.dom, { key: 'Escape' });
-  current.commands.clearContent();
-
-  current.commands.insertContent('@Rec');
-
-  await screen.findByRole('option', { name: /Recovered file.*Files/ });
-  expect(pagesRequest).toBe(2);
-});
+    expect(listBrainEntries).toHaveBeenCalledTimes(2);
+  },
+);
 
 test('source mode does not activate @ suggestions', () => {
   const current = mount();
@@ -362,58 +326,40 @@ test('shows cached files while people load and preserves keyboard selection on e
   expect(document.querySelector('[data-suggestion-popup="document-mention"]')).toBeNull();
 });
 
-test('cached file links remain selectable when live directory enrichment fails', async () => {
-  const current = mount(async () => new Response(JSON.stringify({}), { status: 503 }));
-  listBrainEntries.mockRejectedValue(listingRefused('Service unavailable', 503));
-  setPageListCache({
-    scope: currentMentionScope(),
-    pages: new Set(['cached.mdx']),
-    folderPaths: new Set(),
-    pagesBySlug: new Map(),
-    pageTitles: new Map([['cached.mdx', 'Cached title']]),
-    pageExtensions: new Map([['cached.mdx', '.mdx']]),
-  });
-  current.commands.insertContent('@Ca');
-  await screen.findByText(LOAD_FAILED, {}, { timeout: 3_000 });
-  fireEvent.click(screen.getByRole('option', { name: /Cached title.*Files/ }));
-  expect(current.getJSON().content?.[0].content?.[0]).toMatchObject({
-    text: 'Cached title',
-    marks: [{ type: 'link', attrs: { href: './cached.mdx' } }],
-  });
-});
-
 test.each([
+  { list: { pages: new Set(['cached.mdx']) }, title: 'Cached title', href: './cached.mdx' },
   {
-    key: 'assetPaths' as const,
-    path: 'images/chart space.pdf',
+    list: { assetPaths: new Set(['images/chart space.pdf']) },
     title: 'chart space.pdf',
     href: '/images/chart%20space.pdf',
   },
   {
-    key: 'filePaths' as const,
-    path: 'diagrams/chart.mmd',
+    list: { filePaths: new Set(['diagrams/chart.mmd']) },
     title: 'chart.mmd',
     href: '/diagrams/chart.mmd',
   },
-])('cached $key retain their real path on selection', async ({ key, path, title, href }) => {
-  const current = mount(async () => new Response(JSON.stringify({}), { status: 503 }));
-  listBrainEntries.mockRejectedValue(listingRefused('Service unavailable', 503));
-  setPageListCache({
-    scope: currentMentionScope(),
-    pages: new Set(),
-    folderPaths: new Set(),
-    pagesBySlug: new Map(),
-    pageTitles: new Map(),
-    pageExtensions: new Map(),
-    [key]: new Set([path]),
-  });
-  current.commands.insertContent('@chart');
-  fireEvent.click(await screen.findByRole('option', { name: new RegExp(`${title}.*Files`) }));
-  expect(current.getJSON().content?.[0].content?.[0]).toMatchObject({
-    text: title,
-    marks: [{ type: 'link', attrs: { href } }],
-  });
-});
+])(
+  '$title, known from before, is offered though the people cannot be read, and links to its own path',
+  async ({ list, title, href }) => {
+    const current = mount(async () => Response.json({}, { status: 403 }));
+    setPageListCache({
+      scope: currentMentionScope(),
+      pages: new Set(),
+      folderPaths: new Set(),
+      pagesBySlug: new Map(),
+      pageTitles: new Map([['cached.mdx', 'Cached title']]),
+      pageExtensions: new Map([['cached.mdx', '.mdx']]),
+      ...list,
+    });
+    current.commands.insertContent(`@${title.slice(0, 5)}`);
+    await screen.findByText(LOAD_FAILED);
+    fireEvent.click(screen.getByRole('option', { name: new RegExp(`${title}.*Files`) }));
+    expect(current.getJSON().content?.[0].content?.[0]).toMatchObject({
+      text: title,
+      marks: [{ type: 'link', attrs: { href } }],
+    });
+  },
+);
 
 test('reopened picker immediately shows cached people while the live roster revalidates', async () => {
   let peopleRequests = 0;

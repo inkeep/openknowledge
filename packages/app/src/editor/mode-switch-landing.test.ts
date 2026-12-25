@@ -1,0 +1,152 @@
+import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/openknowledge-core';
+import { getSchema } from '@tiptap/core';
+import type { Node as PmNode } from '@tiptap/pm/model';
+import { describe, expect, test } from 'vitest';
+import * as Y from 'yjs';
+import { blockRangeToPositions } from './block-spans.ts';
+import {
+  buildSourceLandingNav,
+  buildWysiwygLandingNav,
+  resolveSourceLandingTarget,
+  resolveWysiwygLandingTarget,
+} from './mode-switch-landing.ts';
+import { createApproxResolver } from './mode-switch-position-resolver.ts';
+
+const md = new MarkdownManager({ extensions: sharedExtensions });
+const schema = getSchema(sharedExtensions);
+const resolver = createApproxResolver(md);
+
+function openPage(markdown: string) {
+  const ydoc = new Y.Doc();
+  const ytext = ydoc.getText('source');
+  ytext.insert(0, markdown);
+  return {
+    ydoc,
+    ytext,
+    source: () => ytext.toString(),
+    doc: () => schema.nodeFromJSON(md.parse(stripFrontmatter(ytext.toString()).body)),
+  };
+}
+
+type OpenPage = ReturnType<typeof openPage>;
+
+function startInDoc(doc: PmNode, text: string): number {
+  const index = doc.children.findIndex((block) => block.textContent === text);
+  const range = blockRangeToPositions(doc, index, index + 1);
+  if (range === null) throw new Error(`The page has no block ${JSON.stringify(text)}`);
+  return range.from;
+}
+
+const WAYS = [
+  {
+    way: 'from the visual editor to Markdown',
+    leave: (page: OpenPage, reading: string) =>
+      buildSourceLandingNav(
+        page.doc(),
+        reading === '' ? 0 : startInDoc(page.doc(), reading) + 1,
+        page.ytext,
+        resolver,
+      ),
+    land: resolveSourceLandingTarget,
+    startOf: (page: OpenPage, text: string) => page.source().indexOf(text),
+  },
+  {
+    way: 'from Markdown to the visual editor',
+    leave: (page: OpenPage, reading: string) =>
+      buildWysiwygLandingNav(
+        page.source(),
+        page.source().indexOf(reading),
+        page.ytext,
+        resolver,
+        page.doc(),
+      ),
+    land: resolveWysiwygLandingTarget,
+    startOf: (page: OpenPage, text: string) => startInDoc(page.doc(), text),
+  },
+];
+
+describe.each(WAYS)('switching $way', ({ leave, land, startOf }) => {
+  test.each([
+    { meanwhile: 'nothing changed', edit: () => {}, landsOn: 'target para', confidence: 'exact' },
+    {
+      meanwhile: 'someone added a paragraph above it',
+      edit: ({ ytext, source }: OpenPage) =>
+        ytext.insert(source().indexOf('first para'), 'inserted para\n\n'),
+      landsOn: 'target para',
+      confidence: 'exact',
+    },
+    {
+      meanwhile: 'someone deleted it',
+      edit: ({ ytext, source }: OpenPage) => {
+        const start = source().indexOf('\n\ntarget para');
+        ytext.delete(start, ytext.length - start);
+      },
+      landsOn: 'first para',
+      confidence: 'clamped',
+    },
+  ])(
+    'lands on "$landsOn" when "target para" was being read and $meanwhile',
+    ({ edit, landsOn, confidence }) => {
+      const page = openPage('# Title\n\nfirst para\n\ntarget para');
+      const navigation = leave(page, 'target para');
+      if (navigation === null) throw new Error('The place that was read was not kept');
+
+      edit(page);
+
+      const target = land(navigation, {
+        source: page.source(),
+        pmDoc: page.doc(),
+        ydoc: page.ydoc,
+        resolver,
+      });
+      expect(target).toMatchObject({ blockStart: startOf(page, landsOn), confidence });
+    },
+  );
+
+  test('lands nowhere once someone emptied the page', () => {
+    const page = openPage('# Title\n\ntarget para');
+    const navigation = leave(page, 'target para');
+    if (navigation === null) throw new Error('The place that was read was not kept');
+
+    page.ytext.delete(0, page.ytext.length);
+
+    expect(
+      land(navigation, { source: '', pmDoc: page.doc(), ydoc: page.ydoc, resolver }),
+    ).toBeNull();
+  });
+
+  test('lands nowhere on an empty page', () => {
+    const page = openPage('');
+    const navigation = leave(page, '');
+
+    expect(
+      navigation && land(navigation, { source: '', pmDoc: page.doc(), ydoc: page.ydoc, resolver }),
+    ).toBeNull();
+  });
+});
+
+test.each([
+  { reading: 'the properties', at: 'title', visualEditorOpen: true, landsOn: 'Heading' },
+  { reading: 'a paragraph', at: 'target', visualEditorOpen: false, landsOn: 'target para' },
+])(
+  'switching to the visual editor from $reading lands on "$landsOn" (visual editor already open: $visualEditorOpen)',
+  ({ at, visualEditorOpen, landsOn }) => {
+    const page = openPage('---\ntitle: hi\n---\n\n# Heading\n\ntarget para');
+    const navigation = buildWysiwygLandingNav(
+      page.source(),
+      page.source().indexOf(at),
+      page.ytext,
+      resolver,
+      visualEditorOpen ? page.doc() : undefined,
+    );
+    if (navigation === null) throw new Error('The place that was read was not kept');
+
+    const target = resolveWysiwygLandingTarget(navigation, {
+      source: page.source(),
+      pmDoc: page.doc(),
+      ydoc: page.ydoc,
+      resolver,
+    });
+    expect(target?.blockStart).toBe(startInDoc(page.doc(), landsOn));
+  },
+);

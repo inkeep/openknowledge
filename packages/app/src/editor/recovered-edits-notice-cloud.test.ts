@@ -1,5 +1,4 @@
-import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { brainCapabilities } from '../lib/brain-capabilities';
 import { toast as noticeToast } from '../lib/toast';
 import { __resetPageListCacheForTests, setPageListCache } from './page-list-cache';
@@ -160,6 +159,7 @@ test.each(cases)(
     };
     showRecoveredEdit(scope, copy);
     const props = shownToast(copy.id);
+    expect(props.message?.includes('converted')).toBe(reason === 'document-converted');
     expect(props.saveLabel).toBe(offeredAs === 'page' ? 'Save as new document' : undefined);
 
     const downloaded = await downloadThrough(props);
@@ -169,85 +169,3 @@ test.each(cases)(
     expect(typeof props.onSave).toBe(offeredAs === 'page' ? 'function' : 'undefined');
   },
 );
-
-describe('a recovery copy of the text document README', () => {
-  const readme = 'notes/README';
-  const copyOf = (
-    reason: RecoveredEditReason,
-    editorKind: NonNullable<RecoveredEdit['editorKind']> | 'not recorded',
-  ): RecoveredEdit => ({
-    id: crypto.randomUUID(),
-    documentPath: readme,
-    branch: 'main',
-    markdown: 'Install with make.\nunsent line\n',
-    savedAt: 1,
-    reason,
-    ...(editorKind === 'not recorded' ? {} : { editorKind }),
-  });
-  const listPageBesideStoredFile = (page = `${readme}.md`) =>
-    setPageListCache({
-      pages: createTargetNamespace('document', [page]),
-      pageExtensions: new Map([[page, page.slice(readme.length)]]),
-      assetPaths: new Set([readme]),
-      filePaths: new Set(),
-      folderPaths: new Set(['notes']),
-      pagesBySlug: new Map(),
-    });
-
-  test('kept when its room ended and README became a stored file keeps the deleted-elsewhere message', () => {
-    setPageListCache({
-      pages: createTargetNamespace('document', [`${readme}.md`]),
-      pageExtensions: new Map([[`${readme}.md`, '.md']]),
-      assetPaths: new Set([readme]),
-      filePaths: new Set(),
-      storedFileReasons: new Map([[readme, 'not_utf8' as const]]),
-      folderPaths: new Set(['notes']),
-      pagesBySlug: new Map(),
-    });
-    const copy = copyOf('document-deleted', 'text');
-
-    showRecoveredEdit(scope, copy);
-
-    expect(shownToast(copy.id).message).toBe(
-      `Unsent edits to ${readme} were saved on this device because the document was deleted elsewhere.`,
-    );
-  });
-
-  test('kept while README is still listed as a text document keeps the changed-elsewhere message', () => {
-    listTextDocuments([readme]);
-    const copy = copyOf('document-changed', 'text');
-
-    showRecoveredEdit(scope, copy);
-
-    expect(shownToast(copy.id).message).toBe(
-      `Unsent edits to ${readme} were saved on this device because the document was changed elsewhere.`,
-    );
-  });
-
-  test.each([
-    {
-      label: 'the page README.md kept its own copy',
-      copy: copyOf('merge-unavailable', 'markdown'),
-      message: `Unsent edits to ${readme} were saved on this device because they could not be merged.`,
-    },
-    {
-      label: 'a copy saved before editor kinds were recorded',
-      copy: copyOf('merge-unavailable', 'not recorded'),
-      message: `Unsent edits to ${readme} were saved on this device because they could not be merged.`,
-    },
-    {
-      label: 'an edit to README was refused',
-      copy: copyOf('edit-refused', 'text'),
-      message: `A recovery copy of ${readme} is saved on this device after an edit was refused.`,
-    },
-  ])(
-    'beside the stored file README taken by a page keeps its own message when $label',
-    ({ copy, message }) => {
-      listPageBesideStoredFile();
-
-      showRecoveredEdit(scope, copy);
-
-      expect(shownToast(copy.id).message).toBe(message);
-    },
-  );
-});

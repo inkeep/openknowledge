@@ -24,7 +24,7 @@ export {
   relativeLuminance,
   rgbaBytesOf,
 } from './card-surface.ts';
-export { simulateCopyAndRead, simulateCutAndRead } from './clipboard.ts';
+export { simulateCopyAndRead } from './clipboard.ts';
 export { resetContentToFixtureBaseline } from './content-reset.ts';
 export {
   armDeferredHostingGate,

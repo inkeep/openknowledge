@@ -280,7 +280,6 @@ async function openStoredPage(pool: ProviderPool) {
   const documentPath = `closed-page-edits-${randomUUID()}`;
   const entry = pool.open(documentPath);
   if (entry?.kind !== 'active') throw new Error('expected an active pool entry');
-  entry.observerCleanup = () => {};
   await expect.poll(() => entry.persistence).not.toBeNull();
   const persistence = entry.persistence;
   if (persistence === null) throw new Error('expected persistence to attach');

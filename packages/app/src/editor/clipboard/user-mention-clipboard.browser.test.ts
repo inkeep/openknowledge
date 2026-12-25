@@ -8,16 +8,15 @@ import StarterKit from '@tiptap/starter-kit';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { CommentPersonMark } from '../../comments/comment-rich-text';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
-import { createCopyCutHandler } from './handle-copy.ts';
-import { createHandlePaste } from './handle-paste.ts';
-import { createClipboardHtmlSerializer, createClipboardTextSerializer } from './serialize.ts';
+import { createEditorClipboard } from './editor-clipboard.ts';
 
 const USER_ID = 'usr_mu72zqskkdfx';
+const TOKEN = `<@${USER_ID}>`;
 const NAMES: Record<string, string> = { [USER_ID]: 'Shelby Woods' };
-const resolveUserMentionName = (userId: string) => NAMES[userId] ?? 'Unknown';
 
 const md = new MarkdownManager({ extensions: sharedExtensions });
 const schema = getSchema(sharedExtensions);
+
 function mountEditor(props: ConstructorParameters<typeof EditorView>[1]) {
   const host = document.body.appendChild(document.createElement('div'));
   onTestFinished(() => host.remove());
@@ -27,19 +26,41 @@ function mountEditor(props: ConstructorParameters<typeof EditorView>[1]) {
 }
 
 function editorFor(markdown: string): EditorView {
-  const html = createClipboardHtmlSerializer({ mdManager: md, resolveUserMentionName });
-  const text = createClipboardTextSerializer({ mdManager: md });
-  const view = mountEditor({
-    state: EditorState.create({ schema, doc: schema.nodeFromJSON(md.parse(markdown)) }),
-    clipboardSerializer: html.serializer,
-    clipboardTextSerializer: (slice, v) => text(slice, v),
+  const clipboard = createEditorClipboard({
+    resolveUserMentionName: (userId) => NAMES[userId] ?? 'Unknown',
   });
-  html.setView(view);
+  const view = mountEditor({
+    ...clipboard.editorProps,
+    state: EditorState.create({ schema, doc: schema.nodeFromJSON(md.parse(markdown)) }),
+  });
+  clipboard.attach(view);
   return view;
 }
 
-function select(view: EditorView, selection: (doc: Node) => Selection): void {
+function send(view: EditorView, kind: 'copy' | 'paste', clipboardData: DataTransfer): void {
+  view.dom.dispatchEvent(
+    new ClipboardEvent(kind, { clipboardData, bubbles: true, cancelable: true }),
+  );
+}
+
+function copy(view: EditorView, selection: (doc: Node) => Selection): DataTransfer {
   view.dispatch(view.state.tr.setSelection(selection(view.state.doc)));
+  const data = new DataTransfer();
+  send(view, 'copy', data);
+  return data;
+}
+
+function pasted(data: DataTransfer): Node {
+  const target = editorFor('');
+  send(target, 'paste', data);
+  return target.state.doc;
+}
+
+function fromAnotherPage(html: string, plain: string): DataTransfer {
+  const data = new DataTransfer();
+  data.setData('text/html', html);
+  data.setData('text/plain', plain);
+  return data;
 }
 
 function textRange(doc: Node, from: string, to: string): TextSelection {
@@ -55,15 +76,14 @@ function textRange(doc: Node, from: string, to: string): TextSelection {
   return TextSelection.create(doc, start, end);
 }
 
-function copy(view: EditorView) {
-  const data = new DataTransfer();
-  const event = new ClipboardEvent('copy', { clipboardData: data, cancelable: true });
-  const handled = createCopyCutHandler({ mdManager: md, resolveUserMentionName })(
-    view,
-    event,
-    false,
-  );
-  return { handled, data, preventedDefault: event.defaultPrevented };
+function allCells(doc: Node): CellSelection {
+  const cells: number[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') cells.push(pos);
+  });
+  const last = cells.at(-1);
+  if (cells[0] === undefined || last === undefined) throw new Error('The table has no cells');
+  return CellSelection.create(doc, cells[0], last);
 }
 
 function mentionIds(doc: Node): string[] {
@@ -74,102 +94,68 @@ function mentionIds(doc: Node): string[] {
   return ids;
 }
 
-const SOURCE = `An LLM generates **likely continuations**, not truths. <@${USER_ID}>\n\nIt can still be wrong.`;
+describe('a mention copied out of a page', () => {
+  const PROSE = `An LLM generates **likely continuations**, not truths. ${TOKEN}\n\nIt can still be wrong.`;
+  const TABLE = `| Owner | Task |\n| --- | --- |\n| ${TOKEN} | Review |`;
 
-describe.each([
-  ['a partial text selection', (doc: Node) => textRange(doc, 'LLM', 'still')],
-  ['the whole document', (doc: Node) => new AllSelection(doc)],
-])('copying %s that contains a user mention', (_label, selection) => {
-  test('HTML shows the real name and keeps the id for OK', () => {
-    const view = editorFor(SOURCE);
-    select(view, selection);
-    const { handled, data, preventedDefault } = copy(view);
+  test.each<[string, string, (doc: Node) => Selection]>([
+    ['part of the text', PROSE, (doc) => textRange(doc, 'LLM', 'still')],
+    ['the whole page', PROSE, (doc) => new AllSelection(doc)],
+    ['table cells', TABLE, allCells],
+  ])('with %s shows the name, never the account id, to other apps', (_what, source, selection) => {
+    const data = copy(editorFor(source), selection);
 
-    expect(handled).toBe(true);
-    expect(preventedDefault).toBe(true);
-    const container = document.createElement('div');
-    container.innerHTML = data.getData('text/html');
-    const span = container.querySelector(`[data-user-id="${USER_ID}"]`);
-    expect(span?.textContent).toBe('Shelby Woods');
-    expect(container.textContent).not.toContain(USER_ID);
+    const page = document.createElement('div');
+    page.innerHTML = data.getData('text/html');
+    expect(page.querySelector(`[data-user-id="${USER_ID}"]`)?.textContent).toBe('Shelby Woods');
+    expect(page.textContent).not.toContain(USER_ID);
+    expect(data.getData('text/plain')).toContain('Shelby Woods');
+    expect(data.getData('text/plain')).not.toContain(USER_ID);
   });
 
-  test('plain text shows the real name, not the token', () => {
-    const view = editorFor(SOURCE);
-    select(view, selection);
-    const plain = copy(view).data.getData('text/plain');
+  test.each<[string, (doc: Node) => Selection]>([
+    ['part of the text', (doc) => textRange(doc, 'LLM', 'still')],
+    ['the whole page', (doc) => new AllSelection(doc)],
+  ])('with %s is the same mention again when pasted here', (_what, selection) => {
+    const data = copy(editorFor(PROSE), selection);
 
-    expect(plain).toContain('Shelby Woods');
-    expect(plain).not.toContain(USER_ID);
+    expect(data.getData(OK_INTERNAL_CLIPBOARD_MIME)).toContain(TOKEN);
+    const doc = pasted(data);
+    expect(mentionIds(doc)).toEqual([USER_ID]);
+    expect(doc.textContent).toContain('LLM generates likely continuations, not truths.');
   });
 
-  test('the OK clipboard format keeps the canonical token', () => {
-    const view = editorFor(SOURCE);
-    select(view, selection);
+  test('is not looked for in a copy without one, which carries no private format', () => {
+    const data = copy(editorFor('Plain **prose** only.'), (doc) => new AllSelection(doc));
 
-    expect(copy(view).data.getData(OK_INTERNAL_CLIPBOARD_MIME)).toContain(`<@${USER_ID}>`);
-  });
-
-  test('pasting the copy into another OK document recreates the mention', () => {
-    const view = editorFor(SOURCE);
-    select(view, selection);
-    const { data } = copy(view);
-    const target = editorFor('');
-
-    const paste = new ClipboardEvent('paste', { clipboardData: data, cancelable: true });
-    expect(createHandlePaste({ mdManager: md })(target, paste)).toBe(true);
-    expect(mentionIds(target.state.doc)).toEqual([USER_ID]);
+    expect([...data.types].sort()).toEqual(['text/html', 'text/plain']);
+    expect(data.getData('text/plain')).toBe('Plain **prose** only.\n');
   });
 });
 
-test('a copy without a user mention keeps the native clipboard path', () => {
-  const view = editorFor('Plain **prose** only.');
-  select(view, (doc) => new AllSelection(doc));
+describe('a mention copied from a comment and pasted into a page', () => {
+  test.each([
+    [
+      'from a posted comment',
+      `<p class="whitespace-pre-wrap">ask <span data-user-id="${USER_ID}" data-user-mention="" class="rounded px-0.5">Shelby</span> about it</p>`,
+    ],
+    [
+      'from a posted comment, without its paragraph',
+      `<meta charset='utf-8'><span style="color: black;">ask </span><span data-user-id="${USER_ID}" data-user-mention="" class="rounded" style="color: blue;">Shelby</span><span style="color: black;"> about it</span>`,
+    ],
+    [
+      'from an older version, which did not mark it',
+      `<meta charset='utf-8'><p data-pm-slice="1 1 []">ask <span data-user-id="${USER_ID}">Shelby Woods</span> about it</p>`,
+    ],
+  ])('%s is a mention inside its sentence', (_where, html) => {
+    const doc = pasted(fromAnotherPage(html, 'ask Shelby about it'));
 
-  const { handled, preventedDefault } = copy(view);
-  expect(handled).toBe(false);
-  expect(preventedDefault).toBe(false);
-});
-
-test('copying table cells shows the real name in both HTML and plain text', () => {
-  const view = editorFor(`| Owner | Task |\n| --- | --- |\n| <@${USER_ID}> | Review |`);
-  const cells: number[] = [];
-  view.state.doc.descendants((node, pos) => {
-    if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') cells.push(pos);
-  });
-  const first = cells[0];
-  const last = cells.at(-1);
-  if (first === undefined || last === undefined) throw new Error('The table has no cells');
-  select(view, (doc) => CellSelection.create(doc, first, last));
-  const { data } = copy(view);
-  const container = document.createElement('div');
-  container.innerHTML = data.getData('text/html');
-
-  expect(container.querySelector(`[data-user-id="${USER_ID}"]`)?.textContent).toBe('Shelby Woods');
-  expect(data.getData('text/plain')).toContain('Shelby Woods');
-  expect(data.getData('text/plain')).not.toContain(USER_ID);
-});
-
-function pasteEvent(html: string, plain: string): ClipboardEvent {
-  const clipboardData = new DataTransfer();
-  clipboardData.setData('text/html', html);
-  clipboardData.setData('text/plain', plain);
-  return new ClipboardEvent('paste', { clipboardData, cancelable: true });
-}
-
-describe('pasting a mention copied from a comment into a document', () => {
-  test('a posted comment (browser copy, no editor slice) becomes a mention', () => {
-    const target = editorFor('');
-    const html = `<p class="whitespace-pre-wrap">ask <span data-user-id="${USER_ID}" data-user-mention="" class="rounded px-0.5">Shelby</span> about it</p>`;
-
-    expect(
-      createHandlePaste({ mdManager: md })(target, pasteEvent(html, 'ask Shelby about it')),
-    ).toBe(true);
-    expect(mentionIds(target.state.doc)).toEqual([USER_ID]);
-    expect(target.state.doc.textContent).toContain('ask');
+    expect(mentionIds(doc)).toEqual([USER_ID]);
+    expect(doc.childCount).toBe(1);
+    expect(doc.textContent).toBe('ask  about it');
   });
 
-  test('a copy from the comment editor becomes a mention', () => {
+  test('from the comment editor is a mention', () => {
     const commentSchema = getSchema([StarterKit, CommentPersonMark]);
     const comment = mountEditor({
       state: EditorState.create({
@@ -193,39 +179,16 @@ describe('pasting a mention copied from a comment into a document', () => {
         }),
       }),
     });
-    const { dom } = comment.serializeForClipboard(new AllSelection(comment.state.doc).content());
-    const target = editorFor('');
-    target.pasteHTML(dom.innerHTML);
 
-    expect(mentionIds(target.state.doc)).toEqual([USER_ID]);
+    expect(mentionIds(pasted(copy(comment, (doc) => new AllSelection(doc))))).toEqual([USER_ID]);
   });
 
-  test('a posted comment copied without its paragraph keeps the mention inline', () => {
-    const target = editorFor('');
-    const html = `<meta charset='utf-8'><span style="color: black;">ask </span><span data-user-id="${USER_ID}" data-user-mention="" class="rounded" style="color: blue;">Shelby</span><span style="color: black;"> about it</span>`;
-
-    createHandlePaste({ mdManager: md })(target, pasteEvent(html, 'ask Shelby about it'));
-
-    expect(mentionIds(target.state.doc)).toEqual([USER_ID]);
-    expect(target.state.doc.childCount).toBe(1);
-  });
-
-  test('HTML copied by an older OK build (no marker) still pastes as a mention', () => {
-    const target = editorFor('');
-    target.pasteHTML(
-      `<meta charset='utf-8'><p data-pm-slice="1 1 []"><span data-user-id="${USER_ID}">Shelby Woods</span> archived note</p>`,
+  test('from another app, which only carries an id of its own, stays text', () => {
+    const doc = pasted(
+      fromAnotherPage('<p>ask <span data-user-id="U05ABCDEFGH">@bob</span></p>', 'ask @bob'),
     );
 
-    expect(mentionIds(target.state.doc)).toEqual([USER_ID]);
-  });
-
-  test('a span from another app that only carries data-user-id stays text', () => {
-    const target = editorFor('');
-    const html = '<p>ask <span data-user-id="U05ABCDEFGH">@bob</span></p>';
-
-    createHandlePaste({ mdManager: md })(target, pasteEvent(html, 'ask @bob'));
-
-    expect(mentionIds(target.state.doc)).toEqual([]);
-    expect(target.state.doc.textContent).toContain('@bob');
+    expect(mentionIds(doc)).toEqual([]);
+    expect(doc.textContent).toContain('@bob');
   });
 });

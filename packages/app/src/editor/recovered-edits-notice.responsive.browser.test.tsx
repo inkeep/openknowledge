@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { assert, expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -59,91 +59,7 @@ async function waitForWarningLayout(notifications: HTMLElement): Promise<void> {
     .toBe(false);
 }
 
-test('can discard the last recovery copy after the warning reflows', async () => {
-  const originalViewport = { width: innerWidth, height: innerHeight };
-  onTestFinished(async () => {
-    toast.clearAll();
-    cleanup();
-    await page.viewport(originalViewport.width, originalViewport.height);
-  });
-  await page.viewport(580, 800);
-  renderWithI18n(
-    <>
-      <h1>Workspace home</h1>
-      <BaseToaster />
-    </>,
-  );
-  await document.fonts.ready;
-
-  const scope = {
-    namespace: '/projects/recovery-notice-reflow',
-    storageScope: cloudBrainScope(
-      'test-account',
-      crypto.randomUUID(),
-      'https://recovery.example.test',
-    ),
-  };
-  const save = (name: string) =>
-    saveRecoveredEdit(scope, {
-      documentPath: LONG_PATH + name,
-      branch: 'main',
-      markdown: `# Unsaved field notes\n\n${name}`,
-      reason: 'document-changed',
-      editorKind: 'markdown',
-    });
-  const last = await save('Station 2');
-  const middle = await save('Station 1');
-  const first = await save('Station 3');
-  for (const copy of [last, middle, first]) showRecoveredEdit(scope, copy);
-
-  const notifications = await screen.findByRole('region', { name: /^Notifications$/ });
-  const findWarning = (documentPath: string) =>
-    page.elementLocator(notifications).getByRole('dialog', { name: new RegExp(documentPath) });
-  const storedIds = async () => (await readRecoveredEdits(scope)).map(({ id }) => id).sort();
-  await expect.element(findWarning(last.documentPath)).toBeInTheDocument();
-  expect(await storedIds()).toEqual([first.id, middle.id, last.id].sort());
-
-  for (const [copy, expected] of [
-    [first, [middle.id, last.id]],
-    [middle, [last.id]],
-  ] as const) {
-    const warning = findWarning(copy.documentPath);
-    await warning.getByRole('button', { name: DISCARD }).click();
-    await confirmDiscard();
-    await expect.element(warning).not.toBeInTheDocument();
-    expect(await storedIds()).toEqual([...expected].sort());
-  }
-
-  await page.getByRole('heading', { name: 'Workspace home' }).hover();
-  await page.viewport(320, 800);
-  expect(innerWidth).toBe(320);
-  const warning = within(notifications).getByRole('dialog');
-  expect(warning.textContent).toContain(last.documentPath);
-  const discard = within(warning).getByRole('button', { name: DISCARD });
-  await waitForWarningLayout(notifications);
-  const beforeHover = pointerPosition(discard);
-  assert(beforeHover, 'Discard is reachable before the pointer enters the warning');
-  await page.elementLocator(discard).hover({ position: beforeHover });
-  await waitForWarningLayout(notifications);
-  expect(warning.matches(':hover'), 'the pointer remains over the recovery warning').toBe(true);
-
-  const afterHover = pointerPosition(discard);
-  assert(
-    afterHover,
-    'Discard has a hit-tested point after pointer entry. Button bounds: ' +
-      JSON.stringify(discard.getBoundingClientRect().toJSON()) +
-      ' in ' +
-      innerWidth +
-      '×' +
-      innerHeight,
-  );
-  await page.elementLocator(discard).click({ position: afterHover });
-  await confirmDiscard();
-  await expect.element(findWarning(last.documentPath)).not.toBeInTheDocument();
-  expect(await storedIds()).toEqual([]);
-});
-
-test('can select a recovery copy behind another reflowed warning', async () => {
+test('every recovery copy can be discarded after the warnings reflow, the one behind another included', async () => {
   const originalViewport = { width: innerWidth, height: innerHeight };
   const failureSignal = new AbortController().signal;
   const unkept = 'Field notes still in this window';
@@ -216,6 +132,10 @@ test('can select a recovery copy behind another reflowed warning', async () => {
   await frontDiscard.hover({ position: beforeHover });
   await waitForWarningLayout(region);
   expect(front.element().matches(':hover')).toBe(true);
+  assert(
+    pointerPosition(frontDiscard.element()),
+    'the front action is still reachable once the pointer has entered its warning',
+  );
   const target = pointerPosition(rearDiscard.element());
   assert(target, 'the selected recovery action has a hit-tested point behind the front warning');
   await rearDiscard.click({ position: target });

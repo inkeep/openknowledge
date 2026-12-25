@@ -1,6 +1,8 @@
+import { EditorSelection, EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import type { Editor } from '@tiptap/core';
-import { describe, expect, test } from 'vitest';
+import { sharedExtensions } from '@inkeep/openknowledge-core';
+import { describe, expect, onTestFinished, test } from 'vitest';
+import { headlessEditor } from './headless-editor.test-helper';
 import {
   fixedEditingSurfaceFor,
   getSelectionStats,
@@ -10,136 +12,75 @@ import {
   subscribeSelectionStats,
 } from './selection-stats';
 
-describe('selection-stats store', () => {
-  test('get returns null for an unknown or null documentPath', () => {
-    expect(getSelectionStats('store-missing', 'wysiwyg')).toBeNull();
-    expect(getSelectionStats(null, 'wysiwyg')).toBeNull();
-  });
+const COUNT = { words: 2, chars: 11, tokens: 3 };
 
-  test('publish then get returns the stats; null clears the entry', () => {
-    const doc = 'store-roundtrip';
-    const stats = { words: 2, chars: 11, tokens: 3 };
-    publishSelectionStats(doc, 'wysiwyg', stats);
-    expect(getSelectionStats(doc, 'wysiwyg')).toEqual(stats);
-    publishSelectionStats(doc, 'wysiwyg', null);
-    expect(getSelectionStats(doc, 'wysiwyg')).toBeNull();
-  });
+test('the count of a selection is kept per page and editor, tells listeners once per real change, and goes with the selection', () => {
+  let calls = 0;
+  onTestFinished(
+    subscribeSelectionStats(() => {
+      calls += 1;
+    }),
+  );
+  publishSelectionStats('a', 'wysiwyg', null);
+  expect(calls).toBe(0);
+  expect(getSelectionStats(null, 'wysiwyg')).toBeNull();
 
-  test('entries are isolated per documentPath', () => {
-    publishSelectionStats('store-a', 'wysiwyg', { words: 1, chars: 1, tokens: 1 });
-    publishSelectionStats('store-b', 'wysiwyg', { words: 9, chars: 9, tokens: 9 });
-    expect(getSelectionStats('store-a', 'wysiwyg')).toEqual({ words: 1, chars: 1, tokens: 1 });
-    expect(getSelectionStats('store-b', 'wysiwyg')).toEqual({ words: 9, chars: 9, tokens: 9 });
-    publishSelectionStats('store-a', 'wysiwyg', null);
-    publishSelectionStats('store-b', 'wysiwyg', null);
-  });
+  publishSelectionStats('a', 'wysiwyg', COUNT);
+  publishSelectionStats('a', 'wysiwyg', { ...COUNT });
+  expect(calls).toBe(1);
+  expect(getSelectionStats('a', 'wysiwyg')).toBe(COUNT);
 
-  test('the two surfaces for one doc do not clobber each other', () => {
-    const doc = 'store-two-surface';
-    publishSelectionStats(doc, 'wysiwyg', { words: 5, chars: 30, tokens: 8 });
-    publishSelectionStats(doc, 'source', null);
-    expect(getSelectionStats(doc, 'wysiwyg')).toEqual({ words: 5, chars: 30, tokens: 8 });
-    expect(getSelectionStats(doc, 'source')).toBeNull();
-    publishSelectionStats(doc, 'source', { words: 2, chars: 4, tokens: 1 });
-    publishSelectionStats(doc, 'wysiwyg', null);
-    expect(getSelectionStats(doc, 'source')).toEqual({ words: 2, chars: 4, tokens: 1 });
-    expect(getSelectionStats(doc, 'wysiwyg')).toBeNull();
-    publishSelectionStats(doc, 'source', null);
-  });
-
-  test('subscribers fire on publish and on clearing an existing entry, not on no-op clears', () => {
-    const doc = 'store-notify';
-    let calls = 0;
-    const unsub = subscribeSelectionStats(() => {
-      calls++;
-    });
-    publishSelectionStats(doc, 'wysiwyg', { words: 1, chars: 1, tokens: 1 });
-    publishSelectionStats(doc, 'wysiwyg', null);
-    publishSelectionStats(doc, 'wysiwyg', null);
-    unsub();
-    publishSelectionStats(doc, 'wysiwyg', { words: 2, chars: 2, tokens: 2 });
-    expect(calls).toBe(2);
-    publishSelectionStats(doc, 'wysiwyg', null);
-  });
-
-  test('publishing identical values is a no-op (no notify, stable reference)', () => {
-    const doc = 'store-stable-ref';
-    publishSelectionStats(doc, 'wysiwyg', { words: 3, chars: 12, tokens: 3 });
-    const ref1 = getSelectionStats(doc, 'wysiwyg');
-    let calls = 0;
-    const unsub = subscribeSelectionStats(() => {
-      calls++;
-    });
-    publishSelectionStats(doc, 'wysiwyg', { words: 3, chars: 12, tokens: 3 });
-    expect(calls).toBe(0);
-    expect(getSelectionStats(doc, 'wysiwyg')).toBe(ref1);
-    publishSelectionStats(doc, 'wysiwyg', { words: 4, chars: 12, tokens: 3 });
-    expect(calls).toBe(1);
-    unsub();
-    publishSelectionStats(doc, 'wysiwyg', null);
-  });
+  publishSelectionStats('a', 'wysiwyg', { ...COUNT, words: 3 });
+  publishSelectionStats('a', 'source', COUNT);
+  publishSelectionStats('b', 'wysiwyg', COUNT);
+  publishSelectionStats('a', 'wysiwyg', null);
+  expect(calls).toBe(5);
+  expect(getSelectionStats('a', 'wysiwyg')).toBeNull();
+  expect(getSelectionStats('a', 'source')).toBe(COUNT);
+  expect(getSelectionStats('b', 'wysiwyg')).toBe(COUNT);
 });
 
-function fakeWysiwygEditor(text: string, empty: boolean): Editor {
-  return {
-    state: {
-      selection: { from: 0, to: text.length, empty },
-      doc: { textBetween: () => text },
+test.each([
+  { selected: 'hello world', from: 1, to: 12, count: { words: 2, chars: 11, tokens: 3 } },
+  { selected: 'nothing', from: 3, to: 3, count: null },
+  { selected: 'only a space', from: 6, to: 7, count: null },
+])('in the visual editor, $selected counts as $count', ({ from, to, count }) => {
+  const editor = headlessEditor({
+    content: {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hello world' }] }],
     },
-  } as unknown as Editor;
-}
-
-describe('selectionStatsFromWysiwyg', () => {
-  test('collapsed selection returns null', () => {
-    expect(selectionStatsFromWysiwyg(fakeWysiwygEditor('hello', true))).toBeNull();
+    extensions: sharedExtensions,
   });
+  editor.commands.setTextSelection({ from, to });
+  expect(selectionStatsFromWysiwyg(editor)).toEqual(count);
+});
 
-  test('whitespace-only selection returns null', () => {
-    expect(selectionStatsFromWysiwyg(fakeWysiwygEditor('   ', false))).toBeNull();
-  });
-
-  test('non-empty selection counts visible text directly', () => {
-    expect(selectionStatsFromWysiwyg(fakeWysiwygEditor('hello world', false))).toEqual({
-      words: 2,
-      chars: 11,
-      tokens: 3,
+test.each([
+  { selected: 'a heading', ranges: [[0, 8]], count: { words: 1, chars: 5, tokens: 2 } },
+  {
+    selected: 'words at two cursors',
+    ranges: [
+      [3, 8],
+      [9, 14],
+    ],
+    count: { words: 2, chars: 11, tokens: 3 },
+  },
+  { selected: 'nothing', ranges: [[3, 3]], count: null },
+  { selected: 'only a line break', ranges: [[8, 9]], count: null },
+])(
+  'in the Markdown editor, $selected counts the text a reader sees: $count',
+  ({ ranges, count }) => {
+    const state = EditorState.create({
+      doc: '## Hello\nworld',
+      extensions: EditorState.allowMultipleSelections.of(true),
+      selection: EditorSelection.create(
+        ranges.map(([from, to]) => EditorSelection.range(from, to)),
+      ),
     });
-  });
-});
-
-function fakeSourceView(ranges: Array<{ from: number; to: number; text: string }>): EditorView {
-  return {
-    state: {
-      selection: {
-        ranges: ranges.map((r) => ({ from: r.from, to: r.to, empty: r.from === r.to })),
-      },
-      sliceDoc: (from: number, to: number) =>
-        ranges.find((r) => r.from === from && r.to === to)?.text ?? '',
-    },
-  } as unknown as EditorView;
-}
-
-describe('selectionStatsFromSource', () => {
-  test('no non-empty ranges returns null', () => {
-    expect(selectionStatsFromSource(fakeSourceView([{ from: 3, to: 3, text: '' }]))).toBeNull();
-  });
-
-  test('raw markdown selection is stripped to visible-text stats', () => {
-    expect(
-      selectionStatsFromSource(fakeSourceView([{ from: 0, to: 8, text: '## Hello' }])),
-    ).toEqual({ words: 1, chars: 5, tokens: 2 });
-  });
-
-  test('multi-range (multi-cursor) selection sums across ranges', () => {
-    const stats = selectionStatsFromSource(
-      fakeSourceView([
-        { from: 0, to: 5, text: 'hello' },
-        { from: 10, to: 15, text: 'world' },
-      ]),
-    );
-    expect(stats?.words).toBe(2);
-  });
-});
+    expect(selectionStatsFromSource({ state } as EditorView)).toEqual(count);
+  },
+);
 
 describe('fixedEditingSurfaceFor fixes the editing surface only for documents with one editor', () => {
   test.each([

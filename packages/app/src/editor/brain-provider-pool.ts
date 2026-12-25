@@ -38,7 +38,6 @@ export function createBrainProviderPool(session: CollaborationSession): Provider
     session,
     storageNamespace: resolveStorageNamespace(),
     storageScope: brainStorageScope(),
-    backgroundSync: true,
     hiddenPagesStayConnected: !cloudWindow,
     ...(principal === null
       ? {}

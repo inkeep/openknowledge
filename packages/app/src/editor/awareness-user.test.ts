@@ -18,6 +18,8 @@ const gitConfigPrincipal: Principal = {
   id: 'principal-git-1',
   displayName: 'ada-kt-lovelace',
   displayEmail: 'miles@example.com',
+  display_name: 'ada-kt-lovelace',
+  display_email: 'miles@example.com',
   source: 'git_config',
   createdAt: '2026-04-27T00:00:00.000Z',
 };
@@ -26,6 +28,8 @@ const synthesizedPrincipal: Principal = {
   id: 'principal-synth-1',
   displayName: 'Local User',
   displayEmail: 'principal-synth-1@local.openknowledge',
+  display_name: 'Local User',
+  display_email: 'principal-synth-1@local.openknowledge',
   source: 'synthesized',
   createdAt: '2026-04-27T00:00:00.000Z',
 };
@@ -34,6 +38,8 @@ const authenticatedPrincipal: Principal = {
   id: 'principal-cloud-1',
   displayName: 'Ada Lovelace',
   displayEmail: 'ada@example.com',
+  display_name: 'Ada Lovelace',
+  display_email: 'ada@example.com',
   source: 'authenticated',
   createdAt: '2026-09-21T00:00:00.000Z',
 };

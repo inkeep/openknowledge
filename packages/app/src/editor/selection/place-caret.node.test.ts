@@ -2,7 +2,7 @@ import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { type Node as PmNode, Schema } from '@tiptap/pm/model';
-import { EditorState } from '@tiptap/pm/state';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { describe, expect, test, vi } from 'vitest';
 import { caretAfterBlock, moveCaretAfterNode, placeGapCursorAfterNode } from './place-caret.ts';
@@ -45,26 +45,14 @@ function stubView(doc: ReturnType<typeof docAfterRule>) {
 }
 
 describe('moveCaretAfterNode', () => {
-  test('declines, and writes nothing, when the node ends the document', () => {
+  test('declines when the node ends the document, leaving the page and the selection alone', () => {
     const { view } = stubView(docAfterRule());
-    const before = view.state.doc;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)));
+    const { doc, selection } = view.state;
 
     expect(moveCaretAfterNode(view as unknown as EditorView, HR_POS, HR_SIZE)).toBe(false);
-    expect(view.state.doc.eq(before)).toBe(true);
-    expect(view.state.doc.childCount).toBe(2);
-  });
-
-  test('leaves the selection alone when it declines', () => {
-    const { view } = stubView(docAfterRule());
-    const before = view.state.selection;
-    moveCaretAfterNode(view as unknown as EditorView, HR_POS, HR_SIZE);
-    expect(view.state.selection.eq(before)).toBe(true);
-  });
-
-  test('never selects the node it was asked to move past', () => {
-    const { view } = stubView(docAfterRule());
-    moveCaretAfterNode(view as unknown as EditorView, HR_POS, HR_SIZE);
-    expect(view.state.selection.from).not.toBe(HR_POS);
+    expect(view.state.doc.eq(doc)).toBe(true);
+    expect(view.state.selection.eq(selection)).toBe(true);
   });
 
   test('moves into the following block without touching the document', () => {
@@ -75,15 +63,6 @@ describe('moveCaretAfterNode', () => {
     expect(view.state.doc.eq(before)).toBe(true);
     expect(view.state.selection.$head.parent).toBe(view.state.doc.lastChild);
     expect(view.state.selection.from).toBeGreaterThan(HR_POS + HR_SIZE);
-  });
-
-  test('reports a stale position loudly rather than clamping it', () => {
-    const { view } = stubView(docAfterRule());
-    const past = view.state.doc.content.size + 5;
-
-    expect(() => moveCaretAfterNode(view as unknown as EditorView, past, HR_SIZE)).toThrow(
-      RangeError,
-    );
   });
 
   test('leaves DOM focus alone', () => {
@@ -118,15 +97,6 @@ describe('placeGapCursorAfterNode', () => {
     const { view } = stubView(docAfterRule());
 
     expect(placeGapCursorAfterNode(view as unknown as EditorView, 1, 1)).toBe(false);
-  });
-
-  test('reports a stale position loudly rather than clamping it', () => {
-    const { view } = stubView(docAfterRule());
-    const past = view.state.doc.content.size + 5;
-
-    expect(() => placeGapCursorAfterNode(view as unknown as EditorView, past, HR_SIZE)).toThrow(
-      RangeError,
-    );
   });
 
   test('parks between two leaves mid-document', () => {

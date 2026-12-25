@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   type DesktopCloudHost,
   type DesktopCloudHostOptions,
@@ -9,7 +9,6 @@ import { toast } from '@/lib/toast';
 import { activateAssetLink, openAssetLinkInNewTab } from '../internal-link-helpers.ts';
 import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache.ts';
 import { dispatchAssetClick } from './dispatcher.ts';
-import { assetViewerRegistry } from './registry.ts';
 import type { AssetClickContext } from './types.ts';
 
 const REPORT: AssetClickContext = {
@@ -17,7 +16,6 @@ const REPORT: AssetClickContext = {
   brainRelPath: 'reports/Q3.docx',
   ext: 'docx',
   title: 'Q3.docx',
-  forceOsDelegation: false,
 };
 
 const MISSING_COPY_REFUSALS = [
@@ -77,10 +75,6 @@ async function click(context: AssetClickContext): Promise<ClickOutcomes> {
   return outcomes;
 }
 
-beforeEach(() => {
-  assetViewerRegistry.clearForTests();
-});
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -96,7 +90,7 @@ function listTextDocument(documentPath: string): void {
   onTestFinished(__resetPageListCacheForTests);
 }
 
-describe('a non-viewer asset click in a cloud window whose folder sync runs', () => {
+describe('an asset click in a cloud window whose folder sync runs', () => {
   test('a click on a code, config or data file that is a document opens the synced copy of that document', async () => {
     const host = await syncedCloudWindow();
     listTextDocument('reports/data.csv');
@@ -106,7 +100,6 @@ describe('a non-viewer asset click in a cloud window whose folder sync runs', ()
       brainRelPath: 'reports/data.csv',
       ext: 'csv',
       title: 'data.csv',
-      forceOsDelegation: false,
     });
 
     expect({ opened: host.syncedOpens, ...outcomes }).toEqual({

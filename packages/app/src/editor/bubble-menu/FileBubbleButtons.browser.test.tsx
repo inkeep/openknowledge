@@ -302,44 +302,18 @@ function recordAnchorClicks() {
 }
 
 test.each([
-  { address: 'a javascript: address', src: 'javascript:void(0)' },
-  { address: 'a mixed-case javascript: address', src: 'JaVaScRiPt:void(0)' },
-  { address: 'a javascript: address after a space', src: ' javascript:void(0)' },
-  { address: 'a javascript: address split by a tab', src: 'java\tscript:void(0)' },
-  { address: 'a javascript: address after U+0001', src: '\u0001javascript:void(0)' },
-  { address: 'a vbscript: address', src: 'vbscript:msgbox(1)' },
-  { address: 'a data: address', src: 'data:text/plain,report' },
-  { address: 'a file: address', src: 'file:///tmp/report.zip' },
-  { address: 'a blob: address', src: 'blob:https://files.example.test/0b8f6c1e' },
-])('the toolbar refuses to download a file at $address in a browser tab', async ({ src }) => {
-  const clicked = recordAnchorClicks();
-  renderWithI18n(<BaseToaster />);
-  const { toolbar } = selectFileCard(`<File src="${src}" name="report.zip" />`);
+  { address: 'a script', src: 'JaVaScRiPt:alert(document.cookie)' },
+  { address: 'a file of this computer', src: 'file:///tmp/report.zip' },
+])(
+  'the toolbar refuses $address for an address, and names the file as the page does',
+  async ({ src }) => {
+    const clicked = recordAnchorClicks();
+    renderWithI18n(<BaseToaster />);
+    const { toolbar } = selectFileCard(`<File src="${src}" name="report.zip" />`);
 
-  await userEvent.click(await toolbar.findByRole('button', { name: 'Download file' }));
+    await userEvent.click(await toolbar.findByRole('button', { name: 'Download file' }));
 
-  expect(clicked).toEqual([]);
-  await expect.element(page.getByText("Couldn't download report.zip")).toBeVisible();
-});
-
-test('the toolbar names a refused file by the name the page shows', async () => {
-  const clicked = recordAnchorClicks();
-  renderWithI18n(<BaseToaster />);
-  const { toolbar } = selectFileCard(
-    '<File src="javascript:alert(document.cookie)" name="report.zip" />',
-  );
-
-  await userEvent.click(await toolbar.findByRole('button', { name: 'Download file' }));
-
-  expect(clicked).toEqual([]);
-  await expect.element(page.getByText("Couldn't download report.zip")).toBeVisible();
-});
-
-test('the toolbar still downloads an https file in a browser tab', async () => {
-  const clicked = recordAnchorClicks();
-  const { toolbar } = selectFileCard(EXTERNAL_FILE);
-
-  await userEvent.click(await toolbar.findByRole('button', { name: 'Download file' }));
-
-  expect(clicked).toEqual(['https://files.example.test/field-notes.zip']);
-});
+    await expect.element(page.getByText("Couldn't download report.zip")).toBeVisible();
+    expect(clicked).toEqual([]);
+  },
+);

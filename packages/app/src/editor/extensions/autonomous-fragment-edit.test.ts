@@ -14,26 +14,15 @@ function fakeEditor(): Editor {
   return {} as Editor;
 }
 
-describe('autonomousFragmentEditAllowed', () => {
-  test('allows autonomous structural edits in WYSIWYG mode (default)', () => {
-    expect(autonomousFragmentEditAllowed(fakeEditor())).toBe(true);
-  });
+test('only the editor hidden behind the Markdown one stops editing on its own', () => {
+  const hidden = fakeEditor();
+  const visible = fakeEditor();
+  setEditorSourceMode(hidden, true);
+  expect(autonomousFragmentEditAllowed(hidden)).toBe(false);
+  expect(autonomousFragmentEditAllowed(visible)).toBe(true);
 
-  test('re-allows when the editor flips back to WYSIWYG', () => {
-    const editor = fakeEditor();
-    setEditorSourceMode(editor, true);
-    expect(autonomousFragmentEditAllowed(editor)).toBe(false);
-    setEditorSourceMode(editor, false);
-    expect(autonomousFragmentEditAllowed(editor)).toBe(true);
-  });
-
-  test('tracks each editor independently (per-instance signal)', () => {
-    const hidden = fakeEditor();
-    const visible = fakeEditor();
-    setEditorSourceMode(hidden, true);
-    expect(autonomousFragmentEditAllowed(hidden)).toBe(false);
-    expect(autonomousFragmentEditAllowed(visible)).toBe(true);
-  });
+  setEditorSourceMode(hidden, false);
+  expect(autonomousFragmentEditAllowed(hidden)).toBe(true);
 });
 
 describe('isLocalUserActivityOrigin', () => {
@@ -55,20 +44,6 @@ describe('isLocalUserActivityOrigin', () => {
 
   test('local typing is user activity', () => {
     expect(isLocalUserActivityOrigin(editorState().tr.insertText('x', 1))).toBe(true);
-  });
-
-  test("a peer's edit applied through collaboration sync is not user activity", () => {
-    const tr = editorState()
-      .tr.insertText('x', 1)
-      .setMeta(ySyncPluginKey, { isChangeOrigin: true, isUndoRedoOperation: false });
-    expect(isLocalUserActivityOrigin(tr)).toBe(false);
-  });
-
-  test("the tab's own undo or redo is user activity", () => {
-    const tr = editorState()
-      .tr.insertText('x', 1)
-      .setMeta(ySyncPluginKey, { isChangeOrigin: true, isUndoRedoOperation: true });
-    expect(isLocalUserActivityOrigin(tr)).toBe(true);
   });
 
   test('a collaboration binding re-render is not user activity', () => {

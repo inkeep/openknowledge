@@ -22,7 +22,10 @@ import { hasAccountSessionEnded, noteAccountSessionEnded } from '@/lib/brain-ses
 import { bindCollaborationIdentity } from '@/lib/collaboration-identity';
 import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { CollaborationSession } from '@/lib/collaboration-session';
-import { getFileOpsCapabilities } from '@/lib/file-ops-capability-store';
+import {
+  getFileOpsCapabilities,
+  subscribeToFileOpsCapabilities,
+} from '@/lib/file-ops-capability-store';
 import { resetPageAccountForTests } from '@/lib/page-account';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -116,6 +119,10 @@ async function editorElement(selector: string): Promise<HTMLElement> {
     },
     { timeout: 15_000 },
   );
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 afterEach(() => {
@@ -217,20 +224,35 @@ test.for(CLOUD_STOPS)(
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     showCloudBrain();
     const document = pageDocument();
-    await openAsEditor(document);
+    const page = () => document.getXmlFragment('default').toString();
+    const source = () => document.getText('source').toString();
+    const view = await openAsEditor(document);
     const visual = await editorElement('.ProseMirror');
-    await typeAtEnd(visual, ' before-the-stop');
-    await waitFor(() =>
-      expect(document.getXmlFragment('default').toString()).toContain('before-the-stop'),
-    );
+    await typeAtEnd(visual, ' visual-before');
+    await waitFor(() => expect(page()).toContain('visual-before'));
+    await act(async () => view.rerender(pool(true)));
+    const markdown = await editorElement('.cm-content');
+    await typeAtEnd(markdown, ' source-before');
+    await waitFor(() => expect(source()).toContain('source-before'));
+    expect(getFileOpsCapabilities().createPage).toBe(true);
+    const fileOpsChanged = vi.fn();
+    onTestFinished(subscribeToFileOpsCapabilities(fileOpsChanged));
 
     act(() => stop());
     expect(stopped()).toEqual(expected);
+    expect(fileOpsChanged).toHaveBeenCalled();
     const session = boundSession();
 
+    await waitFor(() => expect(markdown.getAttribute('contenteditable')).toBe('false'));
+    await typeAtEnd(markdown, ' source-after');
+    await act(async () => view.rerender(pool(false)));
     await waitFor(() => expect(visual.getAttribute('contenteditable')).toBe('false'));
-    await typeAtEnd(visual, ' after-the-stop');
-    expect(document.getXmlFragment('default').toString()).not.toContain('after-the-stop');
+    await typeAtEnd(visual, ' visual-after');
+    await nextFrame();
+    expect(source()).not.toContain('source-after');
+    expect(page()).not.toContain('visual-after');
+    expect(markdown.textContent).not.toContain('source-after');
+    expect(visual.textContent).not.toContain('visual-after');
     expect(session.websocket.shouldConnect).toBe(false);
     expect(connectionsMade).toEqual([]);
     expect(Object.values(getFileOpsCapabilities()).some(Boolean)).toBe(false);

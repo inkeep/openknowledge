@@ -14561,9 +14561,6 @@ msgstr "حدث خطأ ما"
 msgid "Something went wrong on the server. Try again."
 msgstr "حدث خطأ ما في الخادم. حاول مرة أخرى."
 
-msgid "Something went wrong opening {name}."
-msgstr "حدث خطأ ما أثناء فتح {name}."
-
 msgid "Something went wrong opening this file (HTTP {status})."
 msgstr "حدث خطأ ما أثناء فتح هذا الملف (HTTP {status})."
 

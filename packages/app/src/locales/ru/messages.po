@@ -14563,9 +14563,6 @@ msgstr "Что-то пошло не так"
 msgid "Something went wrong on the server. Try again."
 msgstr "На сервере произошла ошибка. Повторите попытку."
 
-msgid "Something went wrong opening {name}."
-msgstr "При открытии документа {name} произошла ошибка."
-
 msgid "Something went wrong opening this file (HTTP {status})."
 msgstr "При открытии этого файла произошла ошибка (HTTP {status})."
 

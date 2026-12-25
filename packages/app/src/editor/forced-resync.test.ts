@@ -1,183 +1,131 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import {
-  QUIET_SOCKET_RESYNC_MS,
   resyncWhenDue,
   SETTLED_RESYNC_INTERVAL_MS,
   UNACKNOWLEDGED_RESYNC_MS,
 } from './forced-resync';
 
 const TICK_MS = 5_000;
+const MINUTE_IN_TICKS = SETTLED_RESYNC_INTERVAL_MS / TICK_MS;
 
-function harness(initial: { synced: boolean; hasUnsyncedChanges: boolean }, eventDriven = false) {
-  let onUnsyncedChanges: ((change: { number: number }) => void) | null = null;
-  const signals = {
-    ...initial,
-    unsyncedChanges: initial.hasUnsyncedChanges ? 1 : 0,
-    on: (_event: 'unsyncedChanges', listener: (change: { number: number }) => void) => {
-      onUnsyncedChanges = listener;
+type Hears = 'steadily' | 'nothing' | 'nothing yet';
+
+function openPage({
+  unsent = 0,
+  synced = true,
+  hears = 'steadily' as Hears,
+  serverSleeps = false,
+} = {}) {
+  let clock = 1_000_000;
+  let lastHeard = hears === 'nothing yet' ? 0 : clock;
+  let onUnsent = (_change: { number: number }) => {};
+  const page = {
+    synced,
+    unsyncedChanges: unsent,
+    hasUnsyncedChanges: unsent > 0,
+    on: (_event: 'unsyncedChanges', listener: typeof onUnsent) => {
+      onUnsent = listener;
     },
   };
-  let clock = 1_000_000;
-  let allowed = true;
-  let lastInboundAt = clock;
-  let chatty = true;
+  let mayAsk = true;
   const due = resyncWhenDue(
-    signals,
-    () => allowed,
-    () => lastInboundAt,
+    page,
+    () => mayAsk,
+    () => lastHeard,
     {
       now: () => clock,
-      eventDriven: () => eventDriven,
+      eventDriven: () => serverSleeps,
     },
   );
-  const ticks = (count: number): number => {
-    let forced = 0;
-    for (let tick = 0; tick < count; tick++) {
-      clock += TICK_MS;
-      if (chatty) lastInboundAt = clock;
-      if (due()) {
-        forced += 1;
-        lastInboundAt = clock;
-      }
-    }
-    return forced;
-  };
   return {
-    signals,
-    ticks,
-    silence: () => {
-      chatty = false;
-    },
-    awaitFirstFrame: () => {
-      chatty = false;
-      lastInboundAt = 0;
-    },
+    page,
     due,
-    advance: (ms: number) => {
+    pass: (ms: number) => {
       clock += ms;
     },
-    pending: (count: number) => {
-      signals.unsyncedChanges = count;
-      signals.hasUnsyncedChanges = count > 0;
-      onUnsyncedChanges?.({ number: count });
+    leaveUnsent: (number: number) => {
+      page.unsyncedChanges = number;
+      page.hasUnsyncedChanges = number > 0;
+      onUnsent({ number });
     },
-    block: () => {
-      allowed = false;
+    allow: (allowed: boolean) => {
+      mayAsk = allowed;
     },
-    unblock: () => {
-      allowed = true;
-    },
+    askedIn: (ticks: number) =>
+      Array.from({ length: ticks }).filter(() => {
+        clock += TICK_MS;
+        if (hears === 'steadily') lastHeard = clock;
+        if (!due()) return false;
+        if (hears === 'nothing') lastHeard = clock;
+        return true;
+      }).length,
   };
 }
 
-describe('forced resync policy', () => {
-  test('a settled document resyncs once per settled interval, not on every tick', () => {
-    const { ticks } = harness({ synced: true, hasUnsyncedChanges: false });
-    const ticksPerInterval = SETTLED_RESYNC_INTERVAL_MS / TICK_MS;
-
-    expect(ticks(ticksPerInterval - 1)).toBe(0);
-    expect(ticks(1)).toBe(1);
-    expect(ticks(ticksPerInterval * 3)).toBe(3);
-  });
-
-  test('a document whose handshake has not completed is retried on every tick', () => {
-    const { ticks } = harness({ synced: false, hasUnsyncedChanges: false });
-
-    expect(ticks(4)).toBe(4);
-  });
-
-  test('unacknowledged local updates are retried on every tick', () => {
-    const { ticks } = harness({ synced: true, hasUnsyncedChanges: true });
-
-    expect(ticks(4)).toBe(4);
-  });
-
-  test('once the gap closes the document falls back to the settled cadence', () => {
-    const { signals, ticks } = harness({ synced: false, hasUnsyncedChanges: true });
-    expect(ticks(2)).toBe(2);
-
-    signals.synced = true;
-    signals.hasUnsyncedChanges = false;
-
-    expect(ticks(SETTLED_RESYNC_INTERVAL_MS / TICK_MS - 1)).toBe(0);
-    expect(ticks(1)).toBe(1);
-  });
-
-  test('a resync the pool refuses is neither sent nor counted against the settled clock', () => {
-    const { block, unblock, ticks } = harness({ synced: true, hasUnsyncedChanges: false });
-    block();
-    expect(ticks(SETTLED_RESYNC_INTERVAL_MS / TICK_MS)).toBe(0);
-
-    unblock();
-
-    expect(ticks(1)).toBe(1);
-  });
-
-  test('a settled document whose socket has gone quiet resyncs before the provider liveness timeout', () => {
-    const { silence, ticks } = harness({ synced: true, hasUnsyncedChanges: false });
-    silence();
-    const ticksPerQuietWindow = QUIET_SOCKET_RESYNC_MS / TICK_MS;
-
-    expect(ticks(ticksPerQuietWindow - 1)).toBe(0);
-    expect(ticks(1)).toBe(1);
-    expect(ticks(ticksPerQuietWindow * 3)).toBe(3);
-  });
-
-  test('a socket still waiting for its first frame is left to the settled cadence', () => {
-    const { awaitFirstFrame, ticks } = harness({ synced: true, hasUnsyncedChanges: false });
-    awaitFirstFrame();
-
-    expect(ticks(SETTLED_RESYNC_INTERVAL_MS / TICK_MS - 1)).toBe(0);
-  });
+test.each([
+  { page: 'a settled page', is: {}, asks: 2 },
+  { page: 'a page the server never confirmed', is: { synced: false }, asks: 24 },
+  { page: 'a page with unsent words', is: { unsent: 1 }, asks: 24 },
+  { page: 'a settled page on a silent connection', is: { hears: 'nothing' as const }, asks: 6 },
+  {
+    page: 'a settled page that has heard nothing yet',
+    is: { hears: 'nothing yet' as const },
+    asks: 2,
+  },
+  { page: 'a settled page on a server that sleeps', is: { serverSleeps: true }, asks: 0 },
+  {
+    page: 'a page a server that sleeps never confirmed',
+    is: { serverSleeps: true, synced: false },
+    asks: 24,
+  },
+  {
+    page: 'a page with unsent words on a server that sleeps',
+    is: { serverSleeps: true, unsent: 1 },
+    asks: 24,
+  },
+])('$page asks for the server’s state $asks times in two minutes', ({ is, asks }) => {
+  expect(openPage(is).askedIn(MINUTE_IN_TICKS * 2)).toBe(asks);
 });
 
-describe('event-driven forced resync for a hibernating server', () => {
-  test('a settled document is never force-synced', () => {
-    const { ticks } = harness({ synced: true, hasUnsyncedChanges: false }, true);
+test('a page whose words were sent goes back to asking once a minute', () => {
+  const { page, askedIn, leaveUnsent } = openPage({ synced: false, unsent: 1 });
+  expect(askedIn(2)).toBe(2);
 
-    expect(ticks((SETTLED_RESYNC_INTERVAL_MS / TICK_MS) * 5)).toBe(0);
-  });
+  page.synced = true;
+  leaveUnsent(0);
 
-  test('a document whose handshake has not completed is retried on every tick', () => {
-    const { ticks } = harness({ synced: false, hasUnsyncedChanges: false }, true);
+  expect(askedIn(MINUTE_IN_TICKS - 1)).toBe(0);
+  expect(askedIn(1)).toBe(1);
+});
 
-    expect(ticks(4)).toBe(4);
-  });
+test('a page that may not ask does not, and asks as soon as it may', () => {
+  const { allow, askedIn } = openPage();
+  allow(false);
+  expect(askedIn(MINUTE_IN_TICKS)).toBe(0);
 
-  test('an update is resynced only once it has waited unacknowledged for the threshold', () => {
-    const { due, advance, pending } = harness({ synced: true, hasUnsyncedChanges: false }, true);
-    pending(1);
+  allow(true);
+  expect(askedIn(1)).toBe(1);
+});
 
-    advance(UNACKNOWLEDGED_RESYNC_MS - 1);
+test('a server that sleeps is asked about words only once it has left them unanswered for a while, not while it keeps answering someone who types', () => {
+  const { due, pass, leaveUnsent } = openPage({ serverSleeps: true });
+  leaveUnsent(1);
+  pass(UNACKNOWLEDGED_RESYNC_MS - 1);
+  leaveUnsent(2);
+  expect(due()).toBe(false);
+  pass(1);
+  expect(due()).toBe(true);
+
+  for (let keystroke = 0; keystroke < 20; keystroke += 1) {
+    leaveUnsent(2);
+    pass(1_000);
+    leaveUnsent(1);
+    pass(1_000);
     expect(due()).toBe(false);
-    advance(1);
-    expect(due()).toBe(true);
-  });
-
-  test('acknowledgements that keep arriving while typing hold the resync off', () => {
-    const { due, advance, pending } = harness({ synced: true, hasUnsyncedChanges: false }, true);
-    let forced = 0;
-    pending(1);
-    for (let keystroke = 0; keystroke < 20; keystroke++) {
-      advance(1_000);
-      pending(2);
-      advance(1_000);
-      pending(1);
-      if (due()) forced += 1;
-    }
-    expect(forced).toBe(0);
-
-    advance(UNACKNOWLEDGED_RESYNC_MS);
-    expect(due()).toBe(true);
-  });
-
-  test('an update still unacknowledged after a resync is retried every interval', () => {
-    const { ticks, pending } = harness({ synced: true, hasUnsyncedChanges: false }, true);
-    pending(1);
-
-    expect(ticks(3)).toBe(3);
-
-    pending(0);
-    expect(ticks(3)).toBe(0);
-  });
+  }
+  pass(UNACKNOWLEDGED_RESYNC_MS);
+  expect(due()).toBe(true);
+  leaveUnsent(0);
+  pass(UNACKNOWLEDGED_RESYNC_MS);
+  expect(due()).toBe(false);
 });

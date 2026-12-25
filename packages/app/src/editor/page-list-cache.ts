@@ -81,7 +81,7 @@ registerBrainScopeReset(() => {
   soleDocumentIndex = null;
 });
 
-export function setsEqual<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
+function setsEqual<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
   if (a === b) return true;
   if (a.size !== b.size) return false;
   for (const value of a) {
@@ -90,10 +90,7 @@ export function setsEqual<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
   return true;
 }
 
-export function snapshotsEqual(
-  prev: PageListCacheSnapshot | null,
-  next: PageListCacheSnapshot,
-): boolean {
+function snapshotsEqual(prev: PageListCacheSnapshot | null, next: PageListCacheSnapshot): boolean {
   if (prev === null) return false;
   if (prev === next) return true;
   return (

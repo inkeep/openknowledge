@@ -109,7 +109,7 @@ function commentedThread(): CommentThread {
     documentId: PAGE_ID,
     path: `${PAGE}.md`,
     passage: null,
-    target: { kind: 'text', quote: QUOTE },
+    target: { kind: 'text', quote: QUOTE, prefix: null, suffix: null },
     visibility: 'shared',
     createdBy: { id: 'principal-editor', name: '', image: null, email: '' },
     actor: null,
@@ -158,6 +158,8 @@ async function openPage(role: 'editor' | 'viewer' | 'pending-creator', sibling?:
         workspaceAlias: 'team',
         alias: 'handbook',
         name: 'Handbook',
+        description: '',
+        audience: 'team',
         createdAt: Date.now(),
         phase: 'accepted',
         wroteAt: null,
@@ -219,6 +221,10 @@ function showBubbleMenu(page: HTMLElement): void {
   view.dispatch(view.state.tr.setMeta(EDITOR_BUBBLE_MENU_KEY, 'show'));
 }
 
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
 function commentSession() {
   const branch = getBranchSnapshot();
   return openCommentDraftSession({
@@ -266,17 +272,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe.each([
-  ['while the project finishes opening', CHECKING],
-  ['after the project failed to finish opening', FAILED],
-  ['once the project is open', BRAIN_OPEN],
-] as const)('a commented page %s', (_name, state) => {
-  test('keeps its comment highlighted in the page', async () => {
-    fixture.threads = [commentedThread()];
+test('a commented page keeps its comment highlighted while the brain is checked, after the check fails and once it is open', async () => {
+  fixture.threads = [commentedThread()];
+  act(() => setBrainOpenState(CHECKING));
+  const editor = await openPage('editor');
+  await waitFor(() => expect(highlight(editor)?.textContent).toBe(QUOTE));
+
+  for (const state of [FAILED, BRAIN_OPEN]) {
     act(() => setBrainOpenState(state));
-    const editor = await openPage('editor');
-    await waitFor(() => expect(highlight(editor)?.textContent).toBe(QUOTE));
-  });
+    await nextFrame();
+    expect(highlight(editor)?.textContent).toBe(QUOTE);
+  }
 });
 
 test('a commented page shows a Brain Viewer no comments and no Comment on a selection while the brain finishes opening', async () => {
@@ -298,56 +304,46 @@ test('a commented page shows a Brain Viewer no comments and no Comment on a sele
   await waitFor(() => expect(highlight(editor)).toBeNull());
 });
 
-describe.each([
-  [
-    'while the project finishes opening',
-    () => setBrainOpenState(CHECKING),
-    () => setBrainOpenState(BRAIN_OPEN),
-    CHECKING_COMMENT_REASON,
-  ],
-  [
-    'after the project failed to finish opening',
-    () => setBrainOpenState(FAILED),
-    () => setBrainOpenState(BRAIN_OPEN),
-    FAILED_REASON,
-  ],
-] as const)('adding a comment %s', (_name, hold, release, reason) => {
-  test('offers only Comment on a selection and opens the composer with Add Comment held and its reason, posting nothing', async () => {
-    act(hold);
-    const editor = await openPage('editor');
-    await userEvent.tripleClick(editor.querySelector('p') as HTMLElement);
-    const bubble = await screen.findByTestId('bubble-menu-bar', {}, { timeout: 4_000 });
-    await waitFor(() =>
-      expect(
-        within(bubble)
-          .getAllByRole('button')
-          .map((button) => button.textContent),
-      ).toEqual(['Comment']),
-    );
-    await userEvent.click(within(bubble).getByRole('button', { name: 'Comment' }));
-    const input = await screen.findByRole('textbox', { name: 'Add a comment' });
-    await userEvent.click(input);
-    await userEvent.keyboard('Worth a second look');
-    const add = screen.getByRole('button', { name: 'Add Comment (Enter)' });
-    expect(add.getAttribute('aria-disabled')).toBe('true');
-    expect(add).toHaveAccessibleDescription(reason);
-    expect(screen.getByTestId('comment-composer').textContent).toContain(reason);
+test('adding a comment after a failed check, and while it runs again, offers only Comment, holds Add Comment with the reason, posts nothing, and takes the same comment at the open', async () => {
+  act(() => setBrainOpenState(FAILED));
+  const editor = await openPage('editor');
+  await userEvent.tripleClick(editor.querySelector('p') as HTMLElement);
+  const bubble = await screen.findByTestId('bubble-menu-bar', {}, { timeout: 4_000 });
+  await waitFor(() =>
+    expect(
+      within(bubble)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Comment']),
+  );
+  await userEvent.click(within(bubble).getByRole('button', { name: 'Comment' }));
+  const input = await screen.findByRole('textbox', { name: 'Add a comment' });
+  await userEvent.click(input);
+  await userEvent.keyboard('Worth a second look');
+  const add = screen.getByRole('button', { name: 'Add Comment (Enter)' });
 
+  for (const { state, reason } of [
+    { state: FAILED, reason: FAILED_REASON },
+    { state: CHECKING, reason: CHECKING_COMMENT_REASON },
+  ]) {
+    act(() => setBrainOpenState(state));
+    await waitFor(() => expect(add).toHaveAccessibleDescription(reason));
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByTestId('comment-composer').textContent).toContain(reason);
+    await userEvent.keyboard('{Enter}');
     await userEvent.click(add, { force: true });
     await userEvent.keyboard('{Enter}');
     expect(await queuedBodies()).toEqual([]);
-    expect(screen.getByTestId('comment-composer')).toBeTruthy();
     expect((input as HTMLElement).textContent).toContain('Worth a second look');
     expect(screen.queryByRole('alert')).toBeNull();
+  }
 
-    act(release);
-    await waitFor(() => expect(add.getAttribute('aria-disabled')).toBeNull());
-    expect(add).not.toHaveAccessibleDescription(reason);
-
-    await userEvent.click(add);
-    await waitFor(async () => expect(await queuedBodies()).toEqual(['Worth a second look']));
-    await waitFor(() => expect(screen.queryByTestId('comment-composer')).toBeNull());
-  });
+  act(() => setBrainOpenState(BRAIN_OPEN));
+  await waitFor(() => expect(add.getAttribute('aria-disabled')).toBeNull());
+  expect(add).not.toHaveAccessibleDescription(CHECKING_COMMENT_REASON);
+  await userEvent.click(add);
+  await waitFor(async () => expect(await queuedBodies()).toEqual(['Worth a second look']));
+  await waitFor(() => expect(screen.queryByTestId('comment-composer')).toBeNull());
 });
 
 test('while the Brain is still being set up, a comment on a selection is accepted at once and waits for the page to connect', async () => {

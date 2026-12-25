@@ -308,3 +308,18 @@ test('typing at the end of a wrapped paragraph scrolls the caret into the pane',
   view.dispatch(view.state.tr.insertText('!').scrollIntoView());
   expect(view.coordsAtPos(view.state.selection.head).bottom).toBeLessThanOrEqual(bottom + 1);
 });
+
+test('a keydown that carries no key, as browser autofill sends, raises no error in the visual editor', () => {
+  const editor = mountedEditor('Text\n');
+  editor.view.dom.focus();
+  expect(editor.isEditable).toBe(true);
+  const before = editor.getJSON();
+  const errors: unknown[] = [];
+  const recordError = (event: ErrorEvent) => errors.push(event.error);
+  window.addEventListener('error', recordError);
+  editor.view.dom.dispatchEvent(new Event('keydown', { bubbles: true, cancelable: true }));
+  window.removeEventListener('error', recordError);
+
+  expect(errors).toEqual([]);
+  expect(editor.getJSON()).toEqual(before);
+});

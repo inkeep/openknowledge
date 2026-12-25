@@ -1,242 +1,94 @@
-import { describe, expect, test } from 'vitest';
-import { buildTagSuggestionItems, type TagSummaryEntry, tagMatcher } from './tag-suggestion.ts';
+import { expect, test } from 'vitest';
+import { buildTagSuggestionItems, tagMatcher } from './tag-suggestion.ts';
 
-const tags = (entries: Array<[string, number]>): TagSummaryEntry[] =>
-  entries.map(([name, count]) => ({ name, count, isLeaf: true }));
+function offered(tags: Readonly<Record<string, number>>, query: string): string[] {
+  const summaries = Object.entries(tags).map(([name, count]) => ({ name, count, isLeaf: true }));
+  return buildTagSuggestionItems(summaries, query).map((item) =>
+    item.kind === 'create' ? `create ${item.value}` : `${item.value} (${item.count})`,
+  );
+}
 
-describe('buildTagSuggestionItems — filter + rank', () => {
-  test('empty query returns all tags sorted by count desc, then name asc', () => {
-    const out = buildTagSuggestionItems(
-      tags([
-        ['frontend', 5],
-        ['backend', 12],
-        ['design', 5],
-      ]),
-      '',
-    );
-    expect(out.map((i) => (i.kind === 'tag' ? i.value : `+${i.value}`))).toEqual([
-      'backend',
-      'design',
-      'frontend',
-    ]);
-  });
+test.each<[string, Record<string, number>, string, string[]]>([
+  [
+    'nothing typed offers the most used first, then by name',
+    { frontend: 5, backend: 12, design: 5 },
+    '',
+    ['backend (12)', 'design (5)', 'frontend (5)'],
+  ],
+  ['spaces count as nothing typed', { design: 1 }, '   ', ['design (1)']],
+  [
+    'a part of a name is found whatever its case, and can become a tag',
+    { frontend: 5, backend: 12, 'Frontend-mobile': 3 },
+    'front',
+    ['frontend (5)', 'Frontend-mobile (3)', 'create front'],
+  ],
+  [
+    'a name that starts with it comes before one that only has it, however often used',
+    { myweb: 100, webapp: 1 },
+    'web',
+    ['webapp (1)', 'myweb (100)', 'create web'],
+  ],
+  [
+    'a whole name is not offered as new, with the tags below it',
+    { proj: 10, 'proj/team': 4, 'proj/team/2026': 2 },
+    'proj',
+    ['proj (10)', 'proj/team (4)', 'proj/team/2026 (2)'],
+  ],
+  [
+    'the same name in another case is another tag',
+    { frontend: 5 },
+    'Frontend',
+    ['frontend (5)', 'create Frontend'],
+  ],
+  ['a name in another script can become a tag', { 日本: 2 }, '日本語', ['create 日本語']],
+  ['a name that starts with a digit cannot', {}, '9invalid', []],
+  ['a name that starts with a hyphen cannot', {}, '-bad', []],
+  [
+    'a listed tag that text cannot hold is not offered',
+    { '2024': 9, '-bad': 4, 'plan-2024': 1 },
+    '',
+    ['plan-2024 (1)'],
+  ],
+])('%s', (_rule, tags, query, expected) => {
+  expect(offered(tags, query)).toEqual(expected);
+});
 
-  test('non-empty query keeps matches only (case-insensitive substring)', () => {
-    const out = buildTagSuggestionItems(
-      tags([
-        ['frontend', 5],
-        ['backend', 12],
-        ['Frontend-mobile', 3],
-      ]),
-      'front',
-    );
-    const tagsOnly = out.filter((i) => i.kind === 'tag').map((i) => i.kind === 'tag' && i.value);
-    expect(tagsOnly).toEqual(['frontend', 'Frontend-mobile']);
-    expect(tagsOnly).not.toContain('backend');
-  });
+test('at most eight tags are offered', () => {
+  const tags = Object.fromEntries(Array.from({ length: 15 }, (_, at) => [`tag${at}`, 100 - at]));
+  expect(offered(tags, '')).toEqual(Array.from({ length: 8 }, (_, at) => `tag${at} (${100 - at})`));
+});
 
-  test('prefix-matches outrank substring matches', () => {
-    const out = buildTagSuggestionItems(
-      tags([
-        ['myweb', 100],
-        ['webapp', 1],
-      ]),
-      'web',
-    );
-    const tagsOnly = out.filter((i) => i.kind === 'tag').map((i) => i.kind === 'tag' && i.value);
-    expect(tagsOnly).toEqual(['webapp', 'myweb']);
-  });
-
-  test('caps result list at MAX_ITEMS (8)', () => {
-    const many = tags(
-      Array.from({ length: 15 }, (_, i) => [`tag${i}`, 100 - i] as [string, number]),
-    );
-    const out = buildTagSuggestionItems(many, '');
-    expect(out.length).toBe(8);
-  });
-
-  test('valid query with no exact match appends a Create row', () => {
-    const out = buildTagSuggestionItems(tags([['frontend', 5]]), 'front');
-    expect(out[0]).toEqual({ kind: 'tag', value: 'frontend', count: 5, isLeaf: true });
-    expect(out[out.length - 1]).toEqual({ kind: 'create', value: 'front' });
-  });
-
-  test('exact case-sensitive match suppresses Create row', () => {
-    const out = buildTagSuggestionItems(tags([['frontend', 5]]), 'frontend');
-    expect(out.find((i) => i.kind === 'create')).toBeUndefined();
-    expect(out[0]).toEqual({ kind: 'tag', value: 'frontend', count: 5, isLeaf: true });
-  });
-
-  test('different-case match still offers Create (tags are case-sensitive)', () => {
-    const out = buildTagSuggestionItems(tags([['frontend', 5]]), 'Frontend');
-    expect(out[out.length - 1]).toEqual({ kind: 'create', value: 'Frontend' });
-  });
-
-  test('invalid tag name (starts with digit) suppresses Create row', () => {
-    const out = buildTagSuggestionItems(tags([]), '9invalid');
-    expect(out).toEqual([]);
-  });
-
-  test('invalid tag name (leading hyphen) suppresses Create row', () => {
-    const out = buildTagSuggestionItems(tags([]), '-bad');
-    expect(out).toEqual([]);
-  });
-
-  test('tags that text cannot hold are not offered', () => {
-    const out = buildTagSuggestionItems(
-      tags([
-        ['2024', 9],
-        ['-bad', 4],
-        ['plan-2024', 1],
-      ]),
-      '',
-    );
-    expect(out.map(({ value }) => value)).toEqual(['plan-2024']);
-  });
-
-  test('non-ASCII tag names offer a Create row', () => {
-    const out = buildTagSuggestionItems(tags([['日本', 2]]), '日本語');
-    expect(out[out.length - 1]).toEqual({ kind: 'create', value: '日本語' });
-    expect(buildTagSuggestionItems(tags([]), 'café')).toEqual([{ kind: 'create', value: 'café' }]);
-  });
-
-  test('hierarchical tag names work end-to-end', () => {
-    const out = buildTagSuggestionItems(
-      tags([
-        ['proj', 10],
-        ['proj/team', 4],
-        ['proj/team/2026', 2],
-      ]),
-      'proj',
-    );
-    expect(out.filter((i) => i.kind === 'tag').map((i) => i.kind === 'tag' && i.value)).toEqual([
-      'proj',
-      'proj/team',
-      'proj/team/2026',
-    ]);
-    expect(out.find((i) => i.kind === 'create')).toBeUndefined();
-  });
-
-  test('whitespace-only query is treated as empty', () => {
-    const out = buildTagSuggestionItems(tags([['a', 1]]), '   ');
-    expect(out.find((i) => i.kind === 'create')).toBeUndefined();
-    expect(out[0]).toEqual({ kind: 'tag', value: 'a', count: 1, isLeaf: true });
-  });
-
-  test('count tiebreak prefers higher usage', () => {
-    const out = buildTagSuggestionItems(
-      tags([
-        ['design-systems', 1],
-        ['design', 100],
-      ]),
-      'design',
-    );
-    expect(out.map((i) => i.kind === 'tag' && i.value)).toEqual(['design', 'design-systems']);
-  });
-
-  test('alphabetical tiebreak when counts are equal', () => {
-    const out = buildTagSuggestionItems(
-      tags([
-        ['zebra', 5],
-        ['apple', 5],
-        ['mango', 5],
-      ]),
-      '',
-    );
-    expect(out.map((i) => i.kind === 'tag' && i.value)).toEqual(['apple', 'mango', 'zebra']);
+test.each([
+  ['#', ''],
+  ['#frontend', 'frontend'],
+  ['hello #fr', 'fr'],
+  ['#proj/team', 'proj/team'],
+  ['メモ #日本語', '日本語'],
+  ['\uFFFC#wip', 'wip'],
+])('"%s" asks for tags like "%s"', (typed, query) => {
+  const blockStart = 1;
+  const end = blockStart + typed.length;
+  expect(matchAt(typed, blockStart)).toEqual({
+    range: { from: end - query.length - 1, to: end },
+    query,
+    text: `#${query}`,
   });
 });
 
-describe('tagMatcher — boundary semantics', () => {
-  function stubPosition(textBefore: string, blockStart: number) {
-    const cursorPos = blockStart + textBefore.length;
-    return {
-      $position: {
-        parent: {
-          textBetween: () => textBefore,
-        },
-        parentOffset: textBefore.length,
-        start: () => blockStart,
-        pos: cursorPos,
-      },
-    };
-  }
+test.each(['# ', '# Heading', 'abc#tag', 'plain text', '#9foo', '#-bad'])(
+  '"%s" is no tag, so no menu opens',
+  (typed) => {
+    expect(matchAt(typed, 1)).toBeNull();
+  },
+);
 
-  test('bare `#` at start of block triggers with empty query', () => {
-    const result = tagMatcher(stubPosition('#', 1) as never);
-    expect(result).toEqual({
-      range: { from: 1, to: 2 },
-      query: '',
-      text: '#',
-    });
-  });
-
-  test('`#tag` at start of block triggers with the tag name as query', () => {
-    const result = tagMatcher(stubPosition('#frontend', 1) as never);
-    expect(result).toEqual({
-      range: { from: 1, to: 10 },
-      query: 'frontend',
-      text: '#frontend',
-    });
-  });
-
-  test('`#` after whitespace triggers (mid-paragraph)', () => {
-    const result = tagMatcher(stubPosition('hello #fr', 1) as never);
-    expect(result).toEqual({
-      range: { from: 7, to: 10 },
-      query: 'fr',
-      text: '#fr',
-    });
-  });
-
-  test('hierarchical `#proj/team` triggers with slashes preserved in query', () => {
-    const result = tagMatcher(stubPosition('#proj/team', 1) as never);
-    expect(result).toEqual({
-      range: { from: 1, to: 11 },
-      query: 'proj/team',
-      text: '#proj/team',
-    });
-  });
-
-  test('`# ` (heading shortcut) does NOT trigger — space disqualifies the body', () => {
-    expect(tagMatcher(stubPosition('# ', 1) as never)).toBeNull();
-  });
-
-  test('`# Heading` (heading with text) does NOT trigger', () => {
-    expect(tagMatcher(stubPosition('# Heading', 1) as never)).toBeNull();
-  });
-
-  test('`abc#tag` (mid-word) does NOT trigger — `#` requires whitespace/start prefix', () => {
-    expect(tagMatcher(stubPosition('abc#tag', 1) as never)).toBeNull();
-  });
-
-  test('text without `#` returns null', () => {
-    expect(tagMatcher(stubPosition('plain text here', 1) as never)).toBeNull();
-  });
-
-  test('`#9foo` (digit-leading) does NOT trigger — body must start with a letter', () => {
-    expect(tagMatcher(stubPosition('#9foo', 1) as never)).toBeNull();
-  });
-
-  test('`#-bad` (hyphen-leading) does NOT trigger', () => {
-    expect(tagMatcher(stubPosition('#-bad', 1) as never)).toBeNull();
-  });
-
-  test('`#日本語` triggers with the full non-ASCII query', () => {
-    const result = tagMatcher(stubPosition('メモ #日本語', 1) as never);
-    expect(result).toEqual({
-      range: { from: 4, to: 8 },
-      query: '日本語',
-      text: '#日本語',
-    });
-  });
-
-  test('matches `#tag` after an inline-atom placeholder (textBetween emits ￼)', () => {
-    const result = tagMatcher(stubPosition('￼#wip', 1) as never);
-    expect(result).toEqual({
-      range: { from: 2, to: 6 },
-      query: 'wip',
-      text: '#wip',
-    });
-  });
-});
+function matchAt(typed: string, blockStart: number) {
+  return tagMatcher({
+    $position: {
+      parent: { textBetween: () => typed },
+      parentOffset: typed.length,
+      start: () => blockStart,
+      pos: blockStart + typed.length,
+    },
+  } as never);
+}

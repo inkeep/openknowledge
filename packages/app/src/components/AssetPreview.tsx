@@ -489,7 +489,6 @@ export function AssetPreviewBody({
     void dispatchAssetClick({
       ...click,
       title: fileName,
-      forceOsDelegation: false,
     });
   };
   const download = () => triggerDownload(attachmentHref(src), fileName, assetPath);

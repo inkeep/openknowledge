@@ -80,16 +80,14 @@ export const ListBoundaryMerge = Extension.create({
       if (!previousItem) return listHelpers.handleBackspace(editor, 'listItem', ['list']);
       if (editor.commands.undoInputRule()) return true;
       if (!itemContainsSublist(previousItem)) return editor.commands.joinItemBackward();
-      const { state, view } = editor;
-      return joinTextblockBackward(state, view.dispatch, view);
+      return joinTextblockBackward(editor.state, editor.view.dispatch);
     };
     const forwardDelete = () => {
       const { editor } = this;
       if (!editor.state.selection.empty) return false;
       if (!isNestedBoundaryDelete(editor.state))
         return listHelpers.handleDelete(editor, 'listItem');
-      const { state, view } = editor;
-      return joinTextblockForward(state, view.dispatch, view);
+      return joinTextblockForward(editor.state, editor.view.dispatch);
     };
     return {
       Backspace: backspace,

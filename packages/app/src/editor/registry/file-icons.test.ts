@@ -1,68 +1,31 @@
 import { FileText, Film, FolderOpen, Image, Volume2 } from 'lucide-react';
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { getFileIcon, mentionPathToDescriptor } from './file-icons.ts';
 
-describe('getFileIcon', () => {
-  test('folder → FolderOpen', () => {
-    expect(getFileIcon({ kind: 'folder' })).toBe(FolderOpen);
-  });
-
-  test('markdown page → FileText', () => {
-    expect(getFileIcon({ kind: 'page' })).toBe(FileText);
-  });
-
-  test('name-only file with no media kind → FileText', () => {
-    expect(getFileIcon({ kind: 'file' })).toBe(FileText);
-    expect(getFileIcon({ kind: 'file', mediaKind: null })).toBe(FileText);
-  });
-
-  test('asset mediaKind drives the glyph', () => {
-    expect(getFileIcon({ kind: 'asset', mediaKind: 'image' })).toBe(Image);
-    expect(getFileIcon({ kind: 'asset', mediaKind: 'video' })).toBe(Film);
-    expect(getFileIcon({ kind: 'asset', mediaKind: 'audio' })).toBe(Volume2);
-    expect(getFileIcon({ kind: 'asset', mediaKind: 'pdf' })).toBe(FileText);
-    expect(getFileIcon({ kind: 'asset', mediaKind: 'text' })).toBe(FileText);
-  });
-
-  test('asset falls back to assetExt when mediaKind is absent', () => {
-    expect(getFileIcon({ kind: 'asset', assetExt: 'png' })).toBe(Image);
-    expect(getFileIcon({ kind: 'asset', assetExt: 'mp4' })).toBe(Film);
-    expect(getFileIcon({ kind: 'asset', assetExt: 'mp3' })).toBe(Volume2);
-    expect(getFileIcon({ kind: 'asset', assetExt: 'csv' })).toBe(FileText);
-  });
-
-  test('mediaKind wins over assetExt when both are present', () => {
-    expect(getFileIcon({ kind: 'asset', mediaKind: null, assetExt: 'png' })).toBe(FileText);
-  });
-
-  test('extension casing and a leading dot are tolerated', () => {
-    expect(getFileIcon({ kind: 'asset', assetExt: '.PNG' })).toBe(Image);
-  });
+test.each([
+  [{ kind: 'folder' }, FolderOpen],
+  [{ kind: 'page' }, FileText],
+  [{ kind: 'file' }, FileText],
+  [{ kind: 'asset', mediaKind: 'image' }, Image],
+  [{ kind: 'asset', mediaKind: 'video' }, Film],
+  [{ kind: 'asset', mediaKind: 'audio' }, Volume2],
+  [{ kind: 'asset', mediaKind: 'pdf' }, FileText],
+  [{ kind: 'asset', mediaKind: null, assetExt: 'png' }, FileText],
+  [{ kind: 'asset', assetExt: '.PNG' }, Image],
+  [{ kind: 'asset', assetExt: 'csv' }, FileText],
+] as const)('%j has its own icon', (entry, icon) => {
+  expect(getFileIcon(entry)).toBe(icon);
 });
 
-describe('mentionPathToDescriptor', () => {
-  test('no basename extension → folder', () => {
-    expect(mentionPathToDescriptor('specs/foo')).toEqual({ kind: 'folder' });
-    expect(mentionPathToDescriptor('specs')).toEqual({ kind: 'folder' });
-    expect(mentionPathToDescriptor('a.b/foo')).toEqual({ kind: 'folder' });
-  });
-
-  test('.md / .mdx basename → page', () => {
-    expect(mentionPathToDescriptor('notes.md')).toEqual({ kind: 'page' });
-    expect(mentionPathToDescriptor('specs/foo/SPEC.md')).toEqual({ kind: 'page' });
-    expect(mentionPathToDescriptor('doc.mdx')).toEqual({ kind: 'page' });
-  });
-
-  test('any other extension → asset carrying the lowercased ext', () => {
-    expect(mentionPathToDescriptor('docs/diagram.PNG')).toEqual({ kind: 'asset', assetExt: 'png' });
-    expect(mentionPathToDescriptor('clip.mp4')).toEqual({ kind: 'asset', assetExt: 'mp4' });
-  });
-
-  test('round-trips through getFileIcon to the right glyph', () => {
-    expect(getFileIcon(mentionPathToDescriptor('specs/foo'))).toBe(FolderOpen);
-    expect(getFileIcon(mentionPathToDescriptor('notes.md'))).toBe(FileText);
-    expect(getFileIcon(mentionPathToDescriptor('docs/diagram.png'))).toBe(Image);
-    expect(getFileIcon(mentionPathToDescriptor('clip.mp4'))).toBe(Film);
-    expect(getFileIcon(mentionPathToDescriptor('song.mp3'))).toBe(Volume2);
-  });
+test.each([
+  ['specs/foo', { kind: 'folder' }, FolderOpen],
+  ['a.b/foo', { kind: 'folder' }, FolderOpen],
+  ['specs/foo/SPEC.md', { kind: 'page' }, FileText],
+  ['doc.mdx', { kind: 'page' }, FileText],
+  ['docs/diagram.PNG', { kind: 'asset', assetExt: 'png' }, Image],
+  ['clip.mp4', { kind: 'asset', assetExt: 'mp4' }, Film],
+  ['song.mp3', { kind: 'asset', assetExt: 'mp3' }, Volume2],
+])('a mention of %s is shown as %j', (path, entry, icon) => {
+  expect(mentionPathToDescriptor(path)).toEqual(entry);
+  expect(getFileIcon(mentionPathToDescriptor(path))).toBe(icon);
 });

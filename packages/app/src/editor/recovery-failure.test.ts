@@ -35,7 +35,6 @@ function page(): string {
 function openPage(pool: ProviderPool, documentPath: string): ActiveEntry {
   const entry = pool.open(documentPath);
   if (entry?.kind !== 'active') throw new Error('expected an active pool entry');
-  entry.observerCleanup = () => {};
   return entry;
 }
 
@@ -196,7 +195,7 @@ test('a closing page whose edits fail to be kept after another brain opens is no
   const closing = page();
   const entry = openPage(pool, closing);
   const persistence = await attachedPersistence(entry);
-  const { promise: refused, reject: refuse } = Promise.withResolvers<void>();
+  const { promise: refused, reject: refuse } = Promise.withResolvers<never>();
   refused.catch(() => {});
   vi.spyOn(persistence, 'flushFullState').mockReturnValue(refused);
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -212,79 +211,39 @@ test('a closing page whose edits fail to be kept after another brain opens is no
   expect(currentRecoveryFailure()).toBeNull();
 });
 
-test('a page that closed without keeping its unsent edits holds them until Try again keeps them', async () => {
+test('a page that closed without keeping its unsent edits holds them, through a Try again that fails, until one keeps them', async () => {
   const pool = createPool();
   const closing = page();
   const entry = openPage(pool, closing);
   const persistence = await attachedPersistence(entry);
+  const { promise: retried, reject: refuseAgain } = Promise.withResolvers<never>();
+  retried.catch(() => {});
+  const quota = () => new DOMException('quota', 'QuotaExceededError');
   const flush = vi
     .spyOn(persistence, 'flushFullState')
-    .mockRejectedValueOnce(new DOMException('quota', 'QuotaExceededError'));
+    .mockRejectedValueOnce(quota())
+    .mockReturnValueOnce(retried);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   let released = false;
   entry.provider.on('destroy', () => {
     released = true;
   });
   typeUnsent(entry, 'Unsent line.\n');
+
   pool.close(closing);
-  await expect.poll(currentRecoveryFailure).not.toBeNull();
+  await expect.poll(currentRecoveryFailure).toMatchObject({ retrying: false, retryFailed: false });
+
+  currentRecoveryFailure()?.keepAgain?.();
+  expect(currentRecoveryFailure()?.retrying).toBe(true);
+  refuseAgain(quota());
+  await expect.poll(currentRecoveryFailure).toMatchObject({ retrying: false, retryFailed: true });
   expect(released).toBe(false);
   expect(entry.provider.document.getText('source').toString()).toBe('Unsent line.\n');
-  expect(currentRecoveryFailure()?.keepAgain).toBeTypeOf('function');
 
   currentRecoveryFailure()?.keepAgain?.();
-
-  await expect.poll(currentRecoveryFailure).toBeNull();
-  expect(flush).toHaveBeenCalledTimes(2);
-  expect(released).toBe(true);
-});
-
-test('Try again on a page that closed without keeping its edits shows the attempt running, then that it still could not keep them', async () => {
-  const pool = createPool();
-  const closing = page();
-  const entry = openPage(pool, closing);
-  const persistence = await attachedPersistence(entry);
-  const { promise: retried, reject: refuseAgain } = Promise.withResolvers<void>();
-  retried.catch(() => {});
-  const flush = vi
-    .spyOn(persistence, 'flushFullState')
-    .mockRejectedValueOnce(new DOMException('quota', 'QuotaExceededError'))
-    .mockReturnValueOnce(retried);
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-  typeUnsent(entry, 'Unsent line.\n');
-  pool.close(closing);
-  await expect.poll(currentRecoveryFailure).not.toBeNull();
-  expect(currentRecoveryFailure()).toMatchObject({ retrying: false, retryFailed: false });
-
-  currentRecoveryFailure()?.keepAgain?.();
-
-  expect(currentRecoveryFailure()?.retrying).toBe(true);
-  refuseAgain(new DOMException('quota', 'QuotaExceededError'));
-  await expect.poll(() => currentRecoveryFailure()?.retryFailed).toBe(true);
-  expect(flush).toHaveBeenCalledTimes(2);
-  expect(currentRecoveryFailure()?.keepAgain).toBeTypeOf('function');
-});
-
-test('Try again after a failed Try again tries once more and keeps the edits', async () => {
-  const pool = createPool();
-  const closing = page();
-  const entry = openPage(pool, closing);
-  const persistence = await attachedPersistence(entry);
-  const flush = vi
-    .spyOn(persistence, 'flushFullState')
-    .mockRejectedValueOnce(new DOMException('quota', 'QuotaExceededError'))
-    .mockRejectedValueOnce(new DOMException('quota', 'QuotaExceededError'));
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-  typeUnsent(entry, 'Unsent line.\n');
-  pool.close(closing);
-  await expect.poll(currentRecoveryFailure).not.toBeNull();
-  currentRecoveryFailure()?.keepAgain?.();
-  await expect.poll(() => currentRecoveryFailure()?.retryFailed).toBe(true);
-
-  currentRecoveryFailure()?.keepAgain?.();
-
   await expect.poll(currentRecoveryFailure).toBeNull();
   expect(flush).toHaveBeenCalledTimes(3);
+  expect(released).toBe(true);
 });
 
 test('Try again on a page that failed to keep its edits while it stays open keeps them once this device can, and the page stays open', async () => {

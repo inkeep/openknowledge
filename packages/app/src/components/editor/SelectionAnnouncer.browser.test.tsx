@@ -169,6 +169,34 @@ test('keeps a pending JSX selection announcement through unrelated transaction b
   expect(status.textContent).toBe('Selected: Callout');
 });
 
+test('of several blocks selected in quick succession, only the last is announced', () => {
+  const { cursor, settle, status } = setup(jsxContent);
+  const announced: (string | null)[] = [];
+  const observer = new MutationObserver(() => {});
+  observer.observe(status, { childList: true });
+  const step = () => {
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    if (observer.takeRecords().length > 0 && status.textContent) announced.push(status.textContent);
+  };
+
+  cursor('Inside');
+  step();
+  cursor('Other');
+  step();
+  cursor('Inside');
+  step();
+  cursor('Other');
+  step();
+  step();
+  settle();
+  observer.disconnect();
+
+  expect(announced).toEqual(['Selected: CustomBox (unregistered)']);
+  expect(status.textContent).toBe('Selected: CustomBox (unregistered)');
+});
+
 test('does not rewrite unchanged JSX selection messages and announces meaningful selection changes', () => {
   const { editor, cursor, status, settle } = setup(jsxContent);
   cursor('Inside');

@@ -95,18 +95,6 @@ export type CollaborationError =
   | SyncPageSizeError
   | SyncNotTextError;
 
-export class BridgeSetupError extends Error {
-  readonly documentPath: string;
-  readonly cause?: unknown;
-  constructor(documentPath: string, cause?: unknown) {
-    const causeMsg = cause instanceof Error ? cause.message : String(cause ?? 'unknown');
-    super(`Bridge setup failed for "${documentPath}": ${causeMsg}`);
-    this.name = 'BridgeSetupError';
-    this.documentPath = documentPath;
-    this.cause = cause;
-  }
-}
-
 export class ServerCapabilityMismatchError extends Error {
   readonly documentPath: string;
   readonly missingCapability: string;
@@ -978,7 +966,7 @@ export function whenRefusalClears(
   };
 }
 
-export function rejectSyncPromise(documentPath: string, error: Error): boolean {
+function rejectSyncPromise(documentPath: string, error: Error): boolean {
   const entry = cache.get(documentPath);
   if (!entry || entry.settled) return false;
   entry.settled = true;
@@ -1006,42 +994,10 @@ export function __syncPromiseSettled(documentPath: string): boolean {
   return cache.get(documentPath)?.settled ?? false;
 }
 
-export function __syncPromiseCacheSize(): number {
-  return cache.size;
-}
-
-export function __rejectSyncPromise(
-  documentPath: string,
-  kind: 'timeout' | 'disconnect' = 'timeout',
-): boolean {
-  const entry = cache.get(documentPath);
-  if (!entry || entry.settled) return false;
-  entry.settled = true;
-  const elapsed = Date.now() - entry.createdAt;
-  const error =
-    kind === 'timeout'
-      ? new SyncTimeoutError(
-          documentPath,
-          elapsed,
-          savedCopyAtFailure(documentPath, entry.provider),
-        )
-      : new PreSyncDisconnectError(documentPath, savedCopyAtFailure(documentPath, entry.provider));
-  console.warn(`[syncPromise] ${documentPath} force-rejected (test hook): ${error.message}`);
-  cancelCollaborationSubscription(entry.provider);
-  detach(entry);
-  if (!hasPendingEntries()) uninstallVisibilityHandler();
-  entry.reject(error);
-  return true;
-}
-
 export function __test_armPendingRejection(
   documentPath: string,
   kind: 'timeout' | 'predisconnect' = 'timeout',
 ): void {
   armedRejections.set(documentPath, kind);
   console.warn(`[syncPromise] ${documentPath} armed for rejection on next creation (kind=${kind})`);
-}
-
-export function __test_clearArmedRejection(documentPath: string): boolean {
-  return armedRejections.delete(documentPath);
 }

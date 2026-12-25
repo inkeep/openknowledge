@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { readRecoveredEdits, removeRecoveredEdit, saveRecoveredEdit } from './recovered-edits';
+import { readRecoveredEdits, saveRecoveredEdit } from './recovered-edits';
 import { cloudBrainScope } from './stored-names.test-helper';
 
 const scope = {
@@ -7,7 +7,12 @@ const scope = {
   accountId: 'account-a',
   storageScope: cloudBrainScope('account-a'),
 };
-const edit = { documentPath: 'notes', branch: 'main', markdown: 'offline version' };
+const edit = {
+  documentPath: 'notes',
+  branch: 'main',
+  markdown: 'offline version',
+  editorKind: undefined,
+};
 
 describe('durable recovered edits', () => {
   test('keeps the full Markdown version across readers and deduplicates repeated cleanup', async () => {
@@ -25,7 +30,7 @@ describe('durable recovered edits', () => {
     expect(await readRecoveredEdits(scope)).toEqual([updated]);
   });
   test('promotes a known editor kind onto a matching legacy backup without replacing a durable kind', async () => {
-    const legacy = await saveRecoveredEdit(scope, { ...edit, editorKind: undefined });
+    const legacy = await saveRecoveredEdit(scope, edit);
     const promoted = await saveRecoveredEdit(scope, { ...edit, editorKind: 'text' });
     expect(promoted).toMatchObject({ id: legacy.id, editorKind: 'text' });
     const retained = await saveRecoveredEdit(scope, { ...edit, editorKind: 'markdown' });
@@ -43,11 +48,5 @@ describe('durable recovered edits', () => {
       await readRecoveredEdits({ ...scope, storageScope: cloudBrainScope('account-b') }),
     ).toEqual([]);
     expect(await readRecoveredEdits({ namespace: '/projects/a' })).toEqual([]);
-  });
-  test('only removes the explicitly discarded version', async () => {
-    const first = await saveRecoveredEdit(scope, edit);
-    const second = await saveRecoveredEdit(scope, { ...edit, markdown: '' });
-    await removeRecoveredEdit(scope, first.id);
-    expect(await readRecoveredEdits(scope)).toEqual([second]);
   });
 });

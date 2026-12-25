@@ -193,9 +193,11 @@ function apiRead(answer: () => Response | Promise<Response>) {
     validation: 'except-outputs',
     fetch: async () => answer(),
   });
-  return vi.fn(async () =>
-    cloudBrainPrincipal(account, await api.brains.get({ brainId: 'project-1' })),
-  );
+  return vi.fn(async () => {
+    const brain = await api.brains.get({ brainId: 'project-1' });
+    if (brain.kind !== 'cloud') throw new Error('the stand-in answered with no Cloud brain');
+    return cloudBrainPrincipal(account, brain);
+  });
 }
 
 test.each([

@@ -123,7 +123,6 @@ import { type LandingHandle, startLanding } from './landing-controller';
 import { startWysiwygLanding } from './mode-switch-landing';
 import { getMountId } from './mount-id-registry';
 import { mountTiptapEditorPromise } from './mount-promise';
-import { markUserTyping } from './observers';
 import { editorOutline, editorRowIndex, outlineRowHeadings } from './outline-heading-target';
 import {
   AGENT_INSERT_FLASH_ACTIVATION_MS,
@@ -855,39 +854,6 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       sampler.detach();
     };
   }, [editor, provider]);
-
-  useEffect(() => {
-    const mark = () => markUserTyping();
-    let attachedDom: HTMLElement | null = null;
-    const attach = () => {
-      if (attachedDom || editor.isDestroyed) return;
-      const view = getEditorView(editor);
-      if (!view) return;
-      attachedDom = view.dom;
-      attachedDom.addEventListener('keydown', mark);
-      attachedDom.addEventListener('paste', mark);
-      attachedDom.addEventListener('drop', mark);
-      attachedDom.addEventListener('cut', mark);
-    };
-    const detach = () => {
-      if (!attachedDom) return;
-      attachedDom.removeEventListener('keydown', mark);
-      attachedDom.removeEventListener('paste', mark);
-      attachedDom.removeEventListener('drop', mark);
-      attachedDom.removeEventListener('cut', mark);
-      attachedDom = null;
-    };
-    const isMounted = !!getEditorView(editor);
-    if (isMounted) {
-      attach();
-    } else {
-      editor.on('create', attach);
-    }
-    return () => {
-      editor.off('create', attach);
-      detach();
-    };
-  }, [editor]);
 
   useEffect(() => {
     return () => {

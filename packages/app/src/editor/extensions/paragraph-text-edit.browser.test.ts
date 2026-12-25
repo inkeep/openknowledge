@@ -8,7 +8,10 @@ import { BridgeIdPlugin } from './bridge-id-plugin';
 import { chunkWrapperDecorationPlugin } from './chunk-wrapper-decoration';
 import { markIdentityKey, markIdentityPlugin } from './mark-identity';
 
-function mount(onDeregister?: (id: string) => void) {
+function mount(
+  onDeregister?: (id: string) => void,
+  onRegister?: (link: { readonly id: string }) => void,
+) {
   const editor = mountLightEditor({
     content: '<p>First</p><p>Second</p>',
     extensions: [
@@ -19,7 +22,7 @@ function mount(onDeregister?: (id: string) => void) {
         name: 'paragraphDecorations',
         addProseMirrorPlugins() {
           return [
-            markIdentityPlugin({ markTypes: ['link'], onDeregister }),
+            markIdentityPlugin({ markTypes: ['link'], onRegister, onDeregister }),
             chunkWrapperDecorationPlugin(),
           ];
         },
@@ -85,7 +88,8 @@ test('typing above an existing image keeps the decoration on its source', () => 
 
 test('typing above a link moves its range and deleting the last link unregisters it', () => {
   const deregister = vi.fn();
-  const { view } = mount(deregister);
+  const register = vi.fn();
+  const { view } = mount(deregister, register);
   const mark = view.state.schema.mark('link', { href: 'https://example.com' });
   view.dispatch(
     view.state.tr.insert(
@@ -101,6 +105,7 @@ test('typing above a link moves its range and deleting the last link unregisters
   assert(moved);
   expect(moved.from).toBe(link.from + prefix.length);
   expect(view.state.doc.textBetween(moved.from, moved.to)).toBe('example');
+  expect(register).toHaveBeenCalledOnce();
   expect(deregister).not.toHaveBeenCalled();
 
   view.dispatch(view.state.tr.delete(moved.from, moved.to));

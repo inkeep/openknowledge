@@ -714,6 +714,40 @@ export function splitTabToPane(
   return focusEditorPane(pruneEmptyEditorPanes({ ...workspace, panes }), newPaneId);
 }
 
+export interface NextTabToClose {
+  readonly paneId: EditorPaneId;
+  readonly tabId: string;
+  readonly isNewTab: boolean;
+}
+
+export function tabToCloseNext(
+  workspace: EditorWorkspaceState,
+  visibleTabIdsByPane: ReadonlyMap<EditorPaneId, readonly string[]>,
+): NextTabToClose | null {
+  const isClosable = (pane: EditorPaneState, tabId: string | null): tabId is string =>
+    tabId !== null && pane.openTabs.includes(tabId) && !pane.pinnedTabIds.includes(tabId);
+  const focused = focusedPane(workspace);
+  const visible = visibleTabIdsByPane.get(focused.id) ?? [];
+  const newTabId =
+    focused.activeNewTabId ?? visible.find((tabId) => focused.newTabIds.includes(tabId));
+  const tabId = isClosable(focused, focused.activeTabId)
+    ? focused.activeTabId
+    : visible.find((candidate) => isClosable(focused, candidate));
+  if (focused.activeNewTabId === null && tabId !== undefined)
+    return { paneId: focused.id, tabId, isNewTab: false };
+  if (newTabId !== undefined) return { paneId: focused.id, tabId: newTabId, isNewTab: true };
+
+  for (const pane of workspace.panes) {
+    const paneNewTabId = pane.activeNewTabId ?? pane.newTabIds[0];
+    if (paneNewTabId !== undefined) return { paneId: pane.id, tabId: paneNewTabId, isNewTab: true };
+    const paneTabId = isClosable(pane, pane.activeTabId)
+      ? pane.activeTabId
+      : pane.openTabs.find((candidate) => isClosable(pane, candidate));
+    if (paneTabId !== undefined) return { paneId: pane.id, tabId: paneTabId, isNewTab: false };
+  }
+  return null;
+}
+
 export function closeTabsInPane(
   workspace: EditorWorkspaceState,
   paneId: EditorPaneId,

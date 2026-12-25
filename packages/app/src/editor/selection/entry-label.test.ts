@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import type { BlockChainEntry } from '../extensions/selection-state-plugin.ts';
 import { getEntryLabel } from './entry-label.ts';
 
@@ -13,22 +13,9 @@ const unregistered: BlockChainEntry = {
   pos: 42,
 };
 
-describe('getEntryLabel', () => {
-  test('returns descriptor.displayName when registered (default)', () => {
-    expect(getEntryLabel(callout)).toBe('Callout');
-  });
-
-  test('returns entry.componentName for wildcard descriptor (default)', () => {
-    expect(getEntryLabel(unregistered)).toBe('DataViz');
-  });
-
-  test('appends " (unregistered)" for wildcard when unregisteredSuffix=true', () => {
-    expect(getEntryLabel(unregistered, { unregisteredSuffix: true })).toBe(
-      'DataViz (unregistered)',
-    );
-  });
-
-  test('does NOT append suffix for registered descriptors even with unregisteredSuffix=true', () => {
-    expect(getEntryLabel(callout, { unregisteredSuffix: true })).toBe('Callout');
-  });
+test('a component is named as its menu names it, and one nobody registered can say so', () => {
+  expect(getEntryLabel(callout)).toBe('Callout');
+  expect(getEntryLabel(callout, { unregisteredSuffix: true })).toBe('Callout');
+  expect(getEntryLabel(unregistered)).toBe('DataViz');
+  expect(getEntryLabel(unregistered, { unregisteredSuffix: true })).toBe('DataViz (unregistered)');
 });

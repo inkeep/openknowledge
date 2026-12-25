@@ -6,14 +6,11 @@ import { attachmentHref, downloadsInsteadOfOpening, triggerDownload } from '@/li
 import { assetFileName } from '@/lib/asset-file-name';
 import { brainCapabilities, hasLocalFs } from '@/lib/brain-capabilities';
 import { openSyncedFileOrReveal, syncedFolderActive } from '@/lib/synced-folder';
-import { type AssetViewerRegistry, assetViewerRegistry } from './registry.ts';
 import type { AssetClickContext } from './types.ts';
 
 interface DispatchAssetClickDeps {
-  readonly registry?: AssetViewerRegistry;
   readonly desktopBridge?: typeof window.okDesktop;
   readonly openUrl?: (url: string) => void;
-  readonly localFs?: boolean;
   readonly assetByteLength?: (brainRelPath: string) => number | undefined;
   readonly download?: (url: string, fileName: string, brainRelPath: string) => void;
   readonly syncedFolder?: boolean;
@@ -42,9 +39,9 @@ function desktopBridgeOf(deps: DispatchAssetClickDeps): typeof window.okDesktop 
 function osHandoffBridge(deps: DispatchAssetClickDeps): typeof window.okDesktop {
   const desktopBridge = desktopBridgeOf(deps);
   // WARN: localFs gate mirrors resolveContextMenuRoute in editor/plugins/asset-context-menu.ts (right-click) and fileLinkOpener in editor/file-url-link-click.ts (file: links).
-  const localFs =
-    deps.localFs ?? (desktopBridge !== undefined && hasLocalFs({ okDesktop: desktopBridge }));
-  return localFs ? desktopBridge : undefined;
+  return desktopBridge !== undefined && hasLocalFs({ okDesktop: desktopBridge })
+    ? desktopBridge
+    : undefined;
 }
 
 function opensSyncedCopies(deps: DispatchAssetClickDeps): boolean {
@@ -71,7 +68,7 @@ function delegationDownloads(
 
 export function openAssetWithItsApp(
   brainRelPath: string,
-  deps: Pick<DispatchAssetClickDeps, 'desktopBridge' | 'localFs'> = {},
+  deps: Pick<DispatchAssetClickDeps, 'desktopBridge'> = {},
 ): boolean {
   const desktopBridge = osHandoffBridge(deps);
   if (desktopBridge === undefined) return false;
@@ -94,16 +91,7 @@ export async function dispatchAssetClick(
   ctx: AssetClickContext,
   deps: DispatchAssetClickDeps = {},
 ): Promise<void> {
-  const registry = deps.registry ?? assetViewerRegistry;
   const openUrl = deps.openUrl ?? defaultOpenAssetTab;
-
-  if (!ctx.forceOsDelegation) {
-    const lookup = registry.lookup(ctx.ext);
-    if (lookup.ok) {
-      lookup.viewer.render(ctx);
-      return;
-    }
-  }
 
   const desktopBridge = osHandoffBridge(deps);
   if (desktopBridge) {

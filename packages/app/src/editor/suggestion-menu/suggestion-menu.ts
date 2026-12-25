@@ -4,10 +4,8 @@ import { closeHistory } from '@tiptap/pm/history';
 import type { Plugin } from '@tiptap/pm/state';
 import { ReactRenderer } from '@tiptap/react';
 import type { SuggestionProps } from '@tiptap/suggestion';
-import { yUndoPluginKey } from '@tiptap/y-tiptap';
 import type { ComponentType } from 'react';
-import type { UndoManager } from 'yjs';
-import { runAsOwnUndoStep } from '../undo-isolation';
+import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation';
 import {
   deriveEditorClipOptions,
   deriveEditorShiftOptions,
@@ -140,10 +138,9 @@ export function suggestionMenu<Item>({
   const { editor } = trigger;
 
   function asOwnUndoStep<Result>(change: () => Result): Result {
-    const undo: { undoManager?: UndoManager } | undefined = yUndoPluginKey.getState(editor.state);
     const startNewStep = () => editor.view.dispatch(closeHistory(editor.state.tr));
     startNewStep();
-    const result = runAsOwnUndoStep(undo?.undoManager, change);
+    const result = runAsOwnUndoStep(undoManagerOf(editor.state), change);
     startNewStep();
     return result;
   }
@@ -244,7 +241,6 @@ export function suggestionMenu<Item>({
           });
           const { element } = renderer;
           element.dataset.suggestionPopup = label;
-          if (insideEditorPane) element.dataset.suggestionClipped = '';
           const unmountList = props.mount(element);
           const stopFollowingText = props.mount(element, {
             autoUpdate: { animationFrame: true, elementResize: false },

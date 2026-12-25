@@ -1,312 +1,118 @@
 import { describe, expect, test } from 'vitest';
-import {
-  isDangerousPropName,
-  isUrlPropName,
-  sanitizeComponentProps,
-  sanitizeUrlValue,
-  URL_PROP_NAMES,
-} from './sanitize-url';
+import { sanitizeComponentProps } from './sanitize-url';
 
-describe('sanitizeUrlValue', () => {
-  test('passes http/https through unchanged', () => {
-    expect(sanitizeUrlValue('https://example.com')).toBe('https://example.com');
-    expect(sanitizeUrlValue('http://example.com/a?b=c#d')).toBe('http://example.com/a?b=c#d');
+describe('what a component of the page receives', () => {
+  test.each([
+    'https://example.com/a?b=c#d',
+    'http://example.com',
+    'mailto:a@b.com',
+    'tel:+1-800-555-1212',
+    'sms:+15551234567',
+    'ftp://files.example.com/x',
+    '//cdn.example.com/lib.js',
+    '/docs/foo',
+    './sibling',
+    '../up',
+    '#section',
+    'path/with:colon',
+    'query?x:y=1',
+    '',
+  ])('the address %j as it is', (href) => {
+    const props = { href, title: 'Note: hello', external: true };
+    expect(sanitizeComponentProps(props)).toBe(props);
   });
 
-  test('passes mailto/tel/ftp/sms through unchanged', () => {
-    expect(sanitizeUrlValue('mailto:a@b.com')).toBe('mailto:a@b.com');
-    expect(sanitizeUrlValue('tel:+1-800-555-1212')).toBe('tel:+1-800-555-1212');
-    expect(sanitizeUrlValue('ftp://files.example.com/x')).toBe('ftp://files.example.com/x');
-    expect(sanitizeUrlValue('sms:+15551234567')).toBe('sms:+15551234567');
-  });
-
-  test('passes relative paths and fragments through', () => {
-    expect(sanitizeUrlValue('/docs/foo')).toBe('/docs/foo');
-    expect(sanitizeUrlValue('./sibling')).toBe('./sibling');
-    expect(sanitizeUrlValue('../up')).toBe('../up');
-    expect(sanitizeUrlValue('#section')).toBe('#section');
-    expect(sanitizeUrlValue('path/with:colon')).toBe('path/with:colon');
-    expect(sanitizeUrlValue('query?x:y=1')).toBe('query?x:y=1');
-  });
-
-  test('passes protocol-relative URLs through', () => {
-    expect(sanitizeUrlValue('//cdn.example.com/lib.js')).toBe('//cdn.example.com/lib.js');
-  });
-
-  test('strips javascript: scheme', () => {
-    expect(sanitizeUrlValue('javascript:alert(1)')).toBe('#');
-    expect(sanitizeUrlValue('JavaScript:alert(1)')).toBe('#');
-    expect(sanitizeUrlValue(' javascript:alert(1) ')).toBe('#');
-  });
-
-  test('strips vbscript: scheme', () => {
-    expect(sanitizeUrlValue('vbscript:MsgBox(1)')).toBe('#');
-  });
-
-  test('strips data:text/html scheme (but other schemes still blocked too)', () => {
-    expect(sanitizeUrlValue('data:text/html,<script>alert(1)</script>')).toBe('#');
-    expect(sanitizeUrlValue('data:image/png;base64,XXXX')).toBe('#');
-  });
-
-  test('strips custom / uncommon schemes', () => {
-    expect(sanitizeUrlValue('file:///etc/passwd')).toBe('#');
-    expect(sanitizeUrlValue('chrome://settings')).toBe('#');
-  });
-
-  test('passes empty/falsy strings through', () => {
-    expect(sanitizeUrlValue('')).toBe('');
-    expect(sanitizeUrlValue(undefined)).toBe(undefined);
-    expect(sanitizeUrlValue(null)).toBe(null);
-  });
-
-  test('passes non-strings through (caller guards key against URL_PROP_NAMES)', () => {
-    expect(sanitizeUrlValue(42)).toBe(42);
-    expect(sanitizeUrlValue(true)).toBe(true);
-  });
-});
-
-describe('isDangerousPropName', () => {
-  test('rejects dangerouslySetInnerHTML (camelCase, lowercase, kebab)', () => {
-    expect(isDangerousPropName('dangerouslySetInnerHTML')).toBe(true);
-    expect(isDangerousPropName('dangerouslysetinnerhtml')).toBe(true);
-    expect(isDangerousPropName('DANGEROUSLYSETINNERHTML')).toBe(true);
-  });
-
-  test('rejects every on* event handler prop name', () => {
-    for (const n of ['onClick', 'onMouseDown', 'onFocus', 'onerror', 'onLoad', 'ONDRAG']) {
-      expect(isDangerousPropName(n)).toBe(true);
-    }
-  });
-
-  test('rejects React internals', () => {
-    expect(isDangerousPropName('ref')).toBe(true);
-    expect(isDangerousPropName('key')).toBe(true);
-    expect(isDangerousPropName('defaultValue')).toBe(true);
-    expect(isDangerousPropName('defaultChecked')).toBe(true);
-  });
-
-  test('accepts regular prop names', () => {
-    expect(isDangerousPropName('title')).toBe(false);
-    expect(isDangerousPropName('className')).toBe(false);
-    expect(isDangerousPropName('on')).toBe(false);
-    expect(isDangerousPropName('href')).toBe(false);
-  });
-
-  test('denies on*-prefix names defensively (both React camelCase and HTML lowercase)', () => {
-    expect(isDangerousPropName('onclick')).toBe(true);
-    expect(isDangerousPropName('onfoo')).toBe(true);
-    expect(isDangerousPropName('one')).toBe(true);
-  });
-});
-
-describe('isUrlPropName', () => {
-  test('matches camelCase React form of URL attrs', () => {
-    expect(isUrlPropName('formAction')).toBe(true);
-    expect(isUrlPropName('xlinkHref')).toBe(true);
-    expect(isUrlPropName('xlinkActuate')).toBe(true);
-  });
-
-  test('matches lowercase form', () => {
-    expect(isUrlPropName('href')).toBe(true);
-    expect(isUrlPropName('src')).toBe(true);
-    expect(isUrlPropName('action')).toBe(true);
-    expect(isUrlPropName('formaction')).toBe(true);
-  });
-
-  test('rejects non-URL props', () => {
-    expect(isUrlPropName('title')).toBe(false);
-    expect(isUrlPropName('className')).toBe(false);
-  });
-});
-
-describe('sanitizeComponentProps — URL-scheme filtering', () => {
-  test('rewrites only URL-typed props', () => {
-    const input = {
-      href: 'javascript:alert(1)',
+  test.each([
+    'javascript:alert(1)',
+    'JavaScript:alert(1)',
+    ' javascript:alert(1) ',
+    'java\nscript:alert(1)',
+    'vbscript:MsgBox(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'data:image/png;base64,XXXX',
+    'file:///etc/passwd',
+    'chrome://settings',
+  ])('"#" in place of the address %j, and everything beside it', (href) => {
+    expect(sanitizeComponentProps({ href, src: '/ok.png', title: 'Hello' })).toEqual({
+      href: '#',
+      src: '/ok.png',
       title: 'Hello',
-      external: true,
-      src: 'https://ok.example.com/x.png',
-    };
-    const output = sanitizeComponentProps(input);
-    expect(output.href).toBe('#');
-    expect(output.src).toBe('https://ok.example.com/x.png');
-    expect(output.title).toBe('Hello');
-    expect(output.external).toBe(true);
-  });
-
-  test('returns input unchanged when no URL-typed prop needs rewriting', () => {
-    const input = {
-      href: 'https://example.com',
-      title: 'Hello',
-    };
-    const output = sanitizeComponentProps(input);
-    expect(output).toBe(input);
-  });
-
-  test('covers all known URL prop names', () => {
-    const allMalicious: Record<string, string> = {};
-    for (const name of URL_PROP_NAMES) allMalicious[name] = 'javascript:alert(1)';
-    const output = sanitizeComponentProps(allMalicious);
-    for (const name of URL_PROP_NAMES) {
-      expect(output[name]).toBe('#');
-    }
-  });
-
-  test('filters camelCase formAction (case-insensitive match)', () => {
-    const output = sanitizeComponentProps({ formAction: 'javascript:alert(1)' });
-    expect(output.formAction).toBe('#');
-  });
-
-  test('filters SVG xlinkHref', () => {
-    const output = sanitizeComponentProps({ xlinkHref: 'javascript:alert(1)' });
-    expect(output.xlinkHref).toBe('#');
-  });
-});
-
-describe('sanitizeComponentProps — dangerous prop denylist', () => {
-  test('drops dangerouslySetInnerHTML entirely (XSS gadget)', () => {
-    const input = {
-      dangerouslySetInnerHTML: { __html: '<img src=x onerror=alert(1)>' },
-      title: 'safe',
-    };
-    const output = sanitizeComponentProps(input);
-    expect(output.dangerouslySetInnerHTML).toBeUndefined();
-    expect(Object.hasOwn(output, 'dangerouslySetInnerHTML')).toBe(false);
-    expect(output.title).toBe('safe');
-  });
-
-  test('drops onClick / onError / onMouseDown', () => {
-    const input = {
-      onClick: 'alert(1)',
-      onError: () => {},
-      onMouseDown: 'alert(2)',
-      title: 'safe',
-    };
-    const output = sanitizeComponentProps(input);
-    expect(output.onClick).toBeUndefined();
-    expect(output.onError).toBeUndefined();
-    expect(output.onMouseDown).toBeUndefined();
-    expect(output.title).toBe('safe');
-  });
-
-  test('drops React internals (ref/key/defaultValue)', () => {
-    const output = sanitizeComponentProps({
-      ref: { current: null },
-      key: 'stable-id',
-      defaultValue: 'seed',
-      title: 'safe',
     });
-    expect(Object.hasOwn(output, 'ref')).toBe(false);
-    expect(Object.hasOwn(output, 'key')).toBe(false);
-    expect(Object.hasOwn(output, 'defaultValue')).toBe(false);
-    expect(output.title).toBe('safe');
   });
 
-  test('accepts props whose names start with "on" but are not event handlers', () => {
-    const output = sanitizeComponentProps({ on: true, title: 'safe' });
-    expect(output.on).toBe(true);
-    expect(output.title).toBe('safe');
-  });
-});
-
-describe('sanitizeComponentProps — style handling', () => {
-  test('passes safe style strings through', () => {
-    const output = sanitizeComponentProps({ style: 'color: red; padding: 4px' });
-    expect(output.style).toBe('color: red; padding: 4px');
-  });
-
-  test('drops style string with javascript: url()', () => {
-    const output = sanitizeComponentProps({
-      style: 'background: url(javascript:alert(1))',
-    });
-    expect(output.style).toBe('');
-  });
-
-  test('drops style string with expression() (legacy IE gadget)', () => {
-    const output = sanitizeComponentProps({
-      style: 'width: expression(alert(1))',
-    });
-    expect(output.style).toBe('');
+  test.each([
+    'href',
+    'src',
+    'action',
+    'formAction',
+    'formaction',
+    'poster',
+    'cite',
+    'data',
+    'manifest',
+    'background',
+    'ping',
+    'xlinkHref',
+    'xlinkActuate',
+    'xlinkRole',
+    'xlinkArcrole',
+    'xlinkShow',
+    'url',
+    'link',
+  ])('no script address in %s', (name) => {
+    expect(sanitizeComponentProps({ [name]: 'javascript:alert(1)' })).toEqual({ [name]: '#' });
   });
 
-  test('drops object / non-string style values', () => {
-    const output = sanitizeComponentProps({
-      style: { background: 'url(javascript:alert(1))' },
-    });
-    expect(Object.hasOwn(output, 'style')).toBe(false);
-  });
-});
-
-describe('sanitizeComponentProps — nested URL traversal', () => {
-  test('sanitizes URLs inside nested array of objects (InlineTOC.items shape)', () => {
-    const input = {
-      items: [
-        { url: 'javascript:alert(1)', title: 'bad' },
-        { url: 'https://ok.example.com', title: 'good' },
-      ],
-    };
-    const output = sanitizeComponentProps(input) as {
-      items: Array<{ url: string; title: string }>;
-    };
-    expect(output.items[0].url).toBe('#');
-    expect(output.items[1].url).toBe('https://ok.example.com');
+  test.each([
+    'dangerouslySetInnerHTML',
+    'dangerouslysetinnerhtml',
+    'onClick',
+    'onMouseDown',
+    'onerror',
+    'ONDRAG',
+    'ref',
+    'key',
+    'defaultValue',
+    'defaultChecked',
+    '__proto__',
+    'constructor',
+    'prototype',
+  ])('no %s, at the top or inside a value', (name) => {
+    const hostile: Record<string, unknown> = JSON.parse(`{"title":"safe","${name}":"alert(1)"}`);
+    const props = sanitizeComponentProps({ items: [hostile], nested: hostile });
+    expect(Object.keys(sanitizeComponentProps(hostile))).toEqual(['title']);
+    expect(props).toEqual({ items: [{ title: 'safe' }], nested: { title: 'safe' } });
   });
 
-  test('sanitizes URLs inside nested object', () => {
-    const input = {
-      meta: { href: 'vbscript:alert(1)', label: 'x' },
-    };
-    const output = sanitizeComponentProps(input) as {
-      meta: { href: string; label: string };
-    };
-    expect(output.meta.href).toBe('#');
-    expect(output.meta.label).toBe('x');
+  test('a prop that is only called "on"', () => {
+    const props = { on: true, title: 'safe' };
+    expect(sanitizeComponentProps(props)).toBe(props);
   });
 
-  test('drops dangerous prop names inside nested object (Mi3 review fix)', () => {
-    const input = {
-      items: [
-        {
-          label: 'safe',
-          // biome-ignore lint/suspicious/noExplicitAny: deliberately exercising the dangerous-name path
-          onClick: 'alert(1)' as any,
-          dangerouslySetInnerHTML: { __html: '<script>x</script>' },
-        },
-      ],
-    };
-    const output = sanitizeComponentProps(input) as {
-      items: Array<Record<string, unknown>>;
-    };
-    expect(output.items[0]).toBeDefined();
-    expect(Object.hasOwn(output.items[0], 'label')).toBe(true);
-    expect(output.items[0].label).toBe('safe');
-    expect(Object.hasOwn(output.items[0], 'onClick')).toBe(false);
-    expect(Object.hasOwn(output.items[0], 'dangerouslySetInnerHTML')).toBe(false);
+  test.each([
+    { style: 'color: red; padding: 4px', becomes: { style: 'color: red; padding: 4px' } },
+    { style: 'background: url(javascript:alert(1))', becomes: { style: '' } },
+    { style: "background: URL( 'data:text/html,x')", becomes: { style: '' } },
+    { style: 'width: expression(alert(1))', becomes: { style: '' } },
+    { style: `color: red;${' '.repeat(10_000)}`, becomes: { style: '' } },
+    { style: { background: 'url(javascript:alert(1))' }, becomes: {} },
+  ])('the style $style as $becomes', ({ style, becomes }) => {
+    expect(sanitizeComponentProps({ style })).toEqual(becomes);
   });
 
-  test('sanitizes URL at depth 6 (no recursion cap)', () => {
-    const deep = { a: { b: { c: { d: { e: { url: 'javascript:alert(1)' } } } } } };
-    const output = sanitizeComponentProps(deep) as typeof deep;
-    expect(output.a.b.c.d.e.url).toBe('#');
-  });
-
-  test('sanitizes URL at depth 8 inside arrays-of-objects', () => {
-    const deep = {
+  test('no script address however deep it sits, and the good ones beside it', () => {
+    expect(
+      sanitizeComponentProps({
+        sections: [
+          { url: 'https://ok.example.com', title: 'good' },
+          { rows: [{ cells: [{ meta: { href: 'vbscript:msgbox', label: 'x' } }] }] },
+        ],
+      }),
+    ).toEqual({
       sections: [
-        {
-          rows: [
-            {
-              cells: [
-                {
-                  meta: { href: 'vbscript:msgbox' },
-                },
-              ],
-            },
-          ],
-        },
+        { url: 'https://ok.example.com', title: 'good' },
+        { rows: [{ cells: [{ meta: { href: '#', label: 'x' } }] }] },
       ],
-    };
-    const output = sanitizeComponentProps(deep) as typeof deep;
-    expect(output.sections[0].rows[0].cells[0].meta.href).toBe('#');
+    });
   });
 });

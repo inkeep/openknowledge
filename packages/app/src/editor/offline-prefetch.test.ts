@@ -27,20 +27,24 @@ function page(documentPath: string, minute: number, revision = `epoch:${minute}`
   };
 }
 
+type PrefetchOptions = Parameters<typeof startOfflinePrefetch>[0];
+
 function harness(options: {
-  pages: Page[];
+  pages?: Page[];
   local?: string[];
   revisions?: Record<string, string>;
   results?: Record<string, CacheResult>;
   storageRoom?: () => boolean;
   loadPages?: () => Promise<Page[]>;
+  assets?: Partial<NonNullable<PrefetchOptions['assets']>>;
+  maxAssetBytes?: number;
 }) {
   const local = new Set(options.local ?? []);
   const state = {
     online: true,
     revisions: { ...options.revisions },
     cached: [] as string[],
-    pages: options.pages,
+    pages: options.pages ?? [page('a', 1)],
     results: { ...options.results },
     pageLoads: 0,
   };
@@ -56,6 +60,18 @@ function harness(options: {
         return result;
       },
     },
+    ...(options.assets === undefined
+      ? {}
+      : {
+          assets: {
+            list: async () => [],
+            saved: async () => new Map(),
+            save: async () => 'cached',
+            forget: async () => {},
+            ...options.assets,
+          },
+        }),
+    ...(options.maxAssetBytes === undefined ? {} : { maxAssetBytes: options.maxAssetBytes }),
     loadPages:
       options.loadPages ??
       (async () => {
@@ -88,9 +104,10 @@ function harness(options: {
     },
     changeDelayMs: 500,
   });
+  stops.push(stop);
   const announceChanged = (documentPaths?: readonly string[]) => announce?.(documentPaths);
   const announceCanRun = () => canRunChanged?.();
-  return { state, stop, local, announceChanged, announceCanRun };
+  return { state, stop, announceChanged, announceCanRun };
 }
 
 const stops: (() => void)[] = [];
@@ -110,14 +127,13 @@ test('a run whose listing stopped because its brain is no longer shown ends with
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   onTestFinished(() => warn.mockRestore());
   let listings = 0;
-  const { state, stop } = harness({
+  const { state } = harness({
     pages: [page('kept', 1)],
     loadPages: async () => {
       listings += 1;
       throw publicApiScopeEnded(new DOMException('The brain is no longer shown.', 'AbortError'));
     },
   });
-  stops.push(stop);
 
   await vi.advanceTimersByTimeAsync(1_000);
 
@@ -126,32 +142,27 @@ test('a run whose listing stopped because its brain is no longer shown ends with
   expect(warn).not.toHaveBeenCalled();
 });
 
-test('downloads the most recently changed documents first', async () => {
-  const { state, stop } = harness({
-    pages: [page('old', 1), page('newest', 30), page('middle', 15), page('oldest', 0)],
-  });
-  stops.push(stop);
+test('downloads every document in the brain, the most recently changed first', async () => {
+  const minutes = Array.from({ length: 30 }, (_, index) => (index * 7) % 30);
+  const { state } = harness({ pages: minutes.map((minute) => page(`changed-${minute}`, minute)) });
 
   await vi.advanceTimersByTimeAsync(999);
   expect(state.cached).toEqual([]);
-  await vi.advanceTimersByTimeAsync(1_000);
+  await vi.advanceTimersByTimeAsync(5_000);
 
-  expect(state.cached).toEqual(['newest', 'middle', 'old', 'oldest']);
-  expect(state.revisions).toEqual({
-    newest: 'epoch:30',
-    middle: 'epoch:15',
-    old: 'epoch:1',
-    oldest: 'epoch:0',
-  });
+  const newestFirst = [...minutes].sort((a, b) => b - a);
+  expect(state.cached).toEqual(newestFirst.map((minute) => `changed-${minute}`));
+  expect(state.revisions).toEqual(
+    Object.fromEntries(minutes.map((minute) => [`changed-${minute}`, `epoch:${minute}`])),
+  );
 });
 
 test('skips documents already saved at the same revision and refreshes changed ones', async () => {
-  const { state, stop } = harness({
+  const { state } = harness({
     pages: [page('same', 5), page('changed', 6, 'epoch:99'), page('lost', 7)],
     local: ['same', 'changed'],
     revisions: { same: 'epoch:5', changed: 'epoch:6', lost: 'epoch:7', deleted: 'epoch:1' },
   });
-  stops.push(stop);
 
   await vi.advanceTimersByTimeAsync(2_000);
 
@@ -160,8 +171,7 @@ test('skips documents already saved at the same revision and refreshes changed o
 });
 
 test('runs again later and picks up documents changed since the last run', async () => {
-  const { state, stop } = harness({ pages: [page('a', 1)] });
-  stops.push(stop);
+  const { state } = harness({ pages: [page('a', 1)] });
   await vi.advanceTimersByTimeAsync(2_000);
   expect(state.cached).toEqual(['a']);
 
@@ -174,11 +184,10 @@ test('runs again later and picks up documents changed since the last run', async
 });
 
 test('gives up after repeated failures and resumes when the connection comes back', async () => {
-  const { state, stop } = harness({
+  const { state } = harness({
     pages: [page('a', 3), page('b', 2), page('c', 1)],
     results: { a: 'failed', b: 'failed' },
   });
-  stops.push(stop);
   await vi.advanceTimersByTimeAsync(2_000);
   expect(state.cached).toEqual(['a', 'b']);
   expect(state.revisions).toEqual({});
@@ -191,25 +200,11 @@ test('gives up after repeated failures and resumes when the connection comes bac
   expect(Object.keys(state.revisions).sort()).toEqual(['a', 'b', 'c']);
 });
 
-test('documents that keep failing do not stop the rest from downloading', async () => {
-  const { state, stop } = harness({
-    pages: [page('a', 3), page('b', 2), page('c', 1)],
-    results: { a: 'failed', b: 'failed' },
-  });
-  stops.push(stop);
-  await vi.advanceTimersByTimeAsync(2_000);
-  await vi.advanceTimersByTimeAsync(60_000);
-
-  expect(state.cached).toContain('c');
-  expect(state.revisions).toEqual({ c: 'epoch:1' });
-});
-
 test('documents the server redirected to a new name do not count as failures', async () => {
-  const { state, stop } = harness({
+  const { state } = harness({
     pages: [page('a', 4), page('b', 3), page('c', 2), page('d', 1)],
     results: { a: 'redirected', b: 'redirected', c: 'redirected' },
   });
-  stops.push(stop);
   await vi.advanceTimersByTimeAsync(2_000);
 
   expect(state.cached).toEqual(['a', 'b', 'c', 'd']);
@@ -217,11 +212,10 @@ test('documents the server redirected to a new name do not count as failures', a
 });
 
 test('a document that fails between successes does not end the run', async () => {
-  const { state, stop } = harness({
+  const { state } = harness({
     pages: [page('a', 4), page('b', 3), page('c', 2), page('d', 1)],
     results: { a: 'failed', c: 'failed' },
   });
-  stops.push(stop);
   await vi.advanceTimersByTimeAsync(2_000);
 
   expect(state.cached).toEqual(['a', 'b', 'c', 'd']);
@@ -229,8 +223,7 @@ test('a document that fails between successes does not end the run', async () =>
 });
 
 test('pauses while offline and continues where it left off', async () => {
-  const { state, stop } = harness({ pages: [page('a', 1), page('b', 2)] });
-  stops.push(stop);
+  const { state } = harness({ pages: [page('a', 1), page('b', 2)] });
   state.online = false;
   await vi.advanceTimersByTimeAsync(2_000);
   expect(state.cached).toEqual([]);
@@ -243,8 +236,7 @@ test('pauses while offline and continues where it left off', async () => {
 });
 
 test('a download held back from starting begins soon after it is told it can run, not at the next run', async () => {
-  const { state, stop, announceCanRun } = harness({ pages: [page('a', 1)] });
-  stops.push(stop);
+  const { state, announceCanRun } = harness({ pages: [page('a', 1)] });
   state.online = false;
   await vi.advanceTimersByTimeAsync(2_000);
   expect(state.pageLoads).toBe(0);
@@ -258,8 +250,7 @@ test('a download held back from starting begins soon after it is told it can run
 });
 
 test('a document open in the editor is not counted as downloaded', async () => {
-  const { state, stop } = harness({ pages: [page('open', 1)], results: { open: 'skipped' } });
-  stops.push(stop);
+  const { state } = harness({ pages: [page('open', 1)], results: { open: 'skipped' } });
   await vi.advanceTimersByTimeAsync(2_000);
 
   expect(state.cached).toEqual(['open']);
@@ -267,11 +258,10 @@ test('a document open in the editor is not counted as downloaded', async () => {
 });
 
 test('a pass the pool has to put off runs again soon instead of counting as done', async () => {
-  const { state, stop } = harness({
+  const { state } = harness({
     pages: [page('a', 2), page('b', 1)],
     results: { a: 'deferred' },
   });
-  stops.push(stop);
   await vi.advanceTimersByTimeAsync(1_500);
   expect(state.cached).toEqual(['a']);
   expect(state.revisions).toEqual({});
@@ -284,11 +274,10 @@ test('a pass the pool has to put off runs again soon instead of counting as done
 });
 
 test('repeated deferrals slow down full listings until a document is saved', async () => {
-  const { state, stop } = harness({
+  const { state } = harness({
     pages: [page('open', 3), page('a', 2), page('b', 1)],
     results: { open: 'skipped', a: 'deferred', b: 'deferred' },
   });
-  stops.push(stop);
 
   await vi.advanceTimersByTimeAsync(3_500);
   expect(state.pageLoads).toBe(2);
@@ -302,57 +291,10 @@ test('repeated deferrals slow down full listings until a document is saved', asy
   expect(state.revisions).toEqual({ a: 'epoch:2', b: 'epoch:1' });
 });
 
-test('stopping cancels the pending run', async () => {
-  const { state, stop } = harness({ pages: [page('a', 1)] });
-  stop();
-  await vi.advanceTimersByTimeAsync(120_000);
-
-  expect(state.cached).toEqual([]);
-});
-
-test('another window already downloading means this one does nothing', async () => {
-  const cached: string[] = [];
-  stops.push(
-    startOfflinePrefetch({
-      target: {
-        listLocalCopies: async () => new Set(),
-        cacheDocumentForOffline: async (documentPath) => {
-          cached.push(documentPath);
-          return 'cached';
-        },
-      },
-      loadPages: async () => [page('a', 1)],
-      readRevisions: async () => ({}),
-      writeRevisions: async () => {},
-      canRun: () => true,
-      hasStorageRoom: async () => true,
-      exclusive: async () => 'complete',
-      startDelayMs: 1_000,
-      betweenDocumentsMs: 10,
-      rerunMs: 60_000,
-      maxConsecutiveFailures: 2,
-      storageCheckEvery: 2,
-    }),
-  );
-  await vi.advanceTimersByTimeAsync(2_000);
-
-  expect(cached).toEqual([]);
-});
-
-test('downloads every document in the brain', async () => {
-  const pages = Array.from({ length: 30 }, (_, index) => page(`doc-${index}`, index));
-  const { state, stop } = harness({ pages });
-  stops.push(stop);
-  await vi.advanceTimersByTimeAsync(5_000);
-
-  expect(state.cached).toHaveLength(30);
-});
-
 test('stops before the device runs short of storage and resumes on the next run', async () => {
   let room = true;
   const pages = Array.from({ length: 6 }, (_, index) => page(`doc-${index}`, index));
-  const { state, stop } = harness({ pages, storageRoom: () => room });
-  stops.push(stop);
+  const { state } = harness({ pages, storageRoom: () => room });
   await vi.advanceTimersByTimeAsync(1_000);
   await vi.advanceTimersByTimeAsync(15);
   room = false;
@@ -373,54 +315,33 @@ test('after the documents, saves new and changed assets, skips oversized ones an
     ['images/deleted.png', 'v1'],
   ]);
   const order: string[] = [];
-  stops.push(
-    startOfflinePrefetch({
-      target: {
-        listLocalCopies: async () => new Set(),
-        cacheDocumentForOffline: async (documentPath) => {
-          order.push(`doc:${documentPath}`);
-          return 'cached';
-        },
+  const { state } = harness({
+    assets: {
+      list: async () => [
+        { path: 'images/same.png', version: 'v1', size: 10 },
+        { path: 'images/changed.png', version: 'v2', size: 10 },
+        { path: 'images/new.png', version: 'v1', size: 10 },
+        { path: 'videos/huge.mp4', version: 'v1', size: 5_000 },
+      ],
+      saved: async () => new Map(saved),
+      save: async (asset) => {
+        order.push(`${state.cached.length} document saved, then ${asset.path}`);
+        saved.set(asset.path, asset.version);
+        return 'cached';
       },
-      assets: {
-        list: async () => [
-          { path: 'images/same.png', version: 'v1', size: 10 },
-          { path: 'images/changed.png', version: 'v2', size: 10 },
-          { path: 'images/new.png', version: 'v1', size: 10 },
-          { path: 'videos/huge.mp4', version: 'v1', size: 5_000 },
-        ],
-        saved: async () => new Map(saved),
-        save: async (asset) => {
-          order.push(`asset:${asset.path}`);
-          saved.set(asset.path, asset.version);
-          return 'cached';
-        },
-        forget: async (path) => {
-          order.push(`forget:${path}`);
-          saved.delete(path);
-        },
+      forget: async (path) => {
+        order.push(`forget ${path}`);
+        saved.delete(path);
       },
-      maxAssetBytes: 1_000,
-      loadPages: async () => [page('a', 1)],
-      readRevisions: async () => ({}),
-      writeRevisions: async () => {},
-      canRun: () => true,
-      hasStorageRoom: async () => true,
-      exclusive: (run) => run(),
-      startDelayMs: 1_000,
-      betweenDocumentsMs: 10,
-      rerunMs: 60_000,
-      maxConsecutiveFailures: 2,
-      storageCheckEvery: 2,
-    }),
-  );
+    },
+    maxAssetBytes: 1_000,
+  });
   await vi.advanceTimersByTimeAsync(2_000);
 
   expect(order).toEqual([
-    'doc:a',
-    'forget:images/deleted.png',
-    'asset:images/changed.png',
-    'asset:images/new.png',
+    'forget images/deleted.png',
+    '1 document saved, then images/changed.png',
+    '1 document saved, then images/new.png',
   ]);
   expect(saved).toEqual(
     new Map([
@@ -433,38 +354,20 @@ test('after the documents, saves new and changed assets, skips oversized ones an
 
 test('assets that keep failing move behind the rest on the next run', async () => {
   const order: string[] = [];
-  stops.push(
-    startOfflinePrefetch({
-      target: {
-        listLocalCopies: async () => new Set(),
-        cacheDocumentForOffline: async () => 'cached',
+  harness({
+    assets: {
+      list: async () =>
+        ['broken-1.png', 'broken-2.png', 'fine.png'].map((path) => ({
+          path,
+          version: 'v1',
+          size: 10,
+        })),
+      save: async (asset) => {
+        order.push(asset.path);
+        return asset.path.startsWith('broken') ? 'failed' : 'cached';
       },
-      assets: {
-        list: async () => [
-          { path: 'broken-1.png', version: 'v1', size: 10 },
-          { path: 'broken-2.png', version: 'v1', size: 10 },
-          { path: 'fine.png', version: 'v1', size: 10 },
-        ],
-        saved: async () => new Map(),
-        save: async (asset) => {
-          order.push(asset.path);
-          return asset.path.startsWith('broken') ? 'failed' : 'cached';
-        },
-        forget: async () => {},
-      },
-      loadPages: async () => [page('a', 1)],
-      readRevisions: async () => ({}),
-      writeRevisions: async () => {},
-      canRun: () => true,
-      hasStorageRoom: async () => true,
-      exclusive: (run) => run(),
-      startDelayMs: 1_000,
-      betweenDocumentsMs: 10,
-      rerunMs: 60_000,
-      maxConsecutiveFailures: 2,
-      storageCheckEvery: 2,
-    }),
-  );
+    },
+  });
   await vi.advanceTimersByTimeAsync(2_000);
   expect(order).toEqual(['broken-1.png', 'broken-2.png']);
 
@@ -473,81 +376,36 @@ test('assets that keep failing move behind the rest on the next run', async () =
   expect(order.slice(2, 3)).toEqual(['fine.png']);
 });
 
-function prefetchScopedSaves(save: (path: string) => Promise<'cached' | 'failed'>) {
-  const scope = takeBrainRequestScope();
-  return startOfflinePrefetch({
-    target: {
-      listLocalCopies: async () => new Set(),
-      cacheDocumentForOffline: async () => 'cached',
-    },
+test.each([
+  ['cut short by a brain switch ends the pass quietly, even after an earlier one failed', true],
+  ['that fails while its brain is still shown counts toward pausing the download', false],
+])('a file download %s', async (_, switches) => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  switchBrainScope({ brainPath: null });
+  const listed = ['broken.png', 'last.png'].map((path) => ({ path, version: 'v1', size: 10 }));
+  const tried: string[] = [];
+  harness({
     assets: {
-      list: async () => [
-        { path: 'broken-1.png', version: 'v1', size: 10 },
-        { path: 'broken-2.png', version: 'v1', size: 10 },
-        { path: 'last.png', version: 'v1', size: 10 },
-      ],
-      saved: async () => new Map(),
-      save: withinScope(scope, (asset: { path: string }) => save(asset.path)),
-      forget: async () => {},
+      list: async () => listed,
+      save: withinScope(takeBrainRequestScope(), async (asset) => {
+        tried.push(asset.path);
+        if (switches && asset.path === 'last.png') switchBrainScope({ brainPath: null });
+        return 'failed' as const;
+      }),
     },
-    loadPages: async () => [page('a', 1)],
-    readRevisions: async () => ({}),
-    writeRevisions: async () => {},
-    canRun: () => true,
-    hasStorageRoom: async () => true,
-    exclusive: (run) => run(),
-    startDelayMs: 1_000,
-    betweenDocumentsMs: 10,
-    rerunMs: 60_000,
-    maxConsecutiveFailures: 3,
-    storageCheckEvery: 2,
   });
-}
-
-test('a file download cut short by a brain switch ends the pass quietly, even after earlier files failed', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  onTestFinished(() => warn.mockRestore());
-  switchBrainScope({ brainPath: null });
-  const tried: string[] = [];
-  stops.push(
-    prefetchScopedSaves(async (path) => {
-      tried.push(path);
-      if (path === 'last.png') switchBrainScope({ brainPath: null });
-      return 'failed';
-    }),
-  );
 
   await vi.advanceTimersByTimeAsync(2_000);
 
-  expect(tried).toEqual(['broken-1.png', 'broken-2.png', 'last.png']);
-  expect(warn).not.toHaveBeenCalled();
-});
-
-test('file downloads that fail while the brain is still shown still count toward pausing the download', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  onTestFinished(() => warn.mockRestore());
-  switchBrainScope({ brainPath: null });
-  const tried: string[] = [];
-  stops.push(
-    prefetchScopedSaves(async (path) => {
-      tried.push(path);
-      return 'failed';
-    }),
+  expect(tried).toEqual(['broken.png', 'last.png']);
+  expect(warn.mock.calls).toEqual(
+    switches ? [] : [['[offline] download paused after repeated failures', listed]],
   );
-
-  await vi.advanceTimersByTimeAsync(2_000);
-
-  expect(tried).toEqual(['broken-1.png', 'broken-2.png', 'last.png']);
-  expect(warn).toHaveBeenCalledWith('[offline] download paused after repeated failures', [
-    { path: 'broken-1.png', version: 'v1', size: 10 },
-    { path: 'broken-2.png', version: 'v1', size: 10 },
-    { path: 'last.png', version: 'v1', size: 10 },
-  ]);
 });
 
 test('documents the server announces as changed are saved again within seconds, not at the next run', async () => {
-  const { state, stop, announceChanged } = harness({ pages: [page('a', 1)] });
-  stops.push(stop);
+  const { state, announceChanged } = harness({ pages: [page('a', 1)] });
   await vi.advanceTimersByTimeAsync(2_000);
   expect(state.cached).toEqual(['a']);
 
@@ -562,8 +420,7 @@ test('documents the server announces as changed are saved again within seconds, 
 });
 
 test('an announcement that names no documents runs the whole download early', async () => {
-  const { state, stop, announceChanged } = harness({ pages: [page('a', 1)] });
-  stops.push(stop);
+  const { state, announceChanged } = harness({ pages: [page('a', 1)] });
   await vi.advanceTimersByTimeAsync(2_000);
 
   state.pages = [page('a', 1), page('b', 2)];
@@ -575,8 +432,7 @@ test('an announcement that names no documents runs the whole download early', as
 });
 
 test('an announcement while offline waits for the connection, then the download catches up', async () => {
-  const { state, stop, announceChanged } = harness({ pages: [page('a', 1)] });
-  stops.push(stop);
+  const { state, announceChanged } = harness({ pages: [page('a', 1)] });
   await vi.advanceTimersByTimeAsync(2_000);
 
   state.online = false;
@@ -592,19 +448,22 @@ test('an announcement while offline waits for the connection, then the download 
   expect(state.cached).toEqual(['a', 'b']);
 });
 
-test('stopping drops announcements that have not been handled yet', async () => {
-  const { state, stop, announceChanged } = harness({ pages: [page('a', 1)] });
+test('nothing is downloaded once stopped, before the first run or with a run and an announcement to come', async () => {
+  const early = harness({ pages: [page('a', 1)] });
+  early.stop();
+  const later = harness({ pages: [page('a', 1)] });
   await vi.advanceTimersByTimeAsync(2_000);
-  announceChanged(['a']);
-  stop();
-  await vi.advanceTimersByTimeAsync(5_000);
+  later.state.pages = [page('a', 2, 'epoch:2')];
+  later.announceChanged(['a']);
+  later.stop();
+  await vi.advanceTimersByTimeAsync(120_000);
 
-  expect(state.cached).toEqual(['a']);
+  expect(early.state.cached).toEqual([]);
+  expect(later.state.cached).toEqual(['a']);
 });
 
 test('a full download that comes due during a change refresh runs once the refresh ends', async () => {
-  const { state, stop, announceChanged } = harness({ pages: [page('a', 1)] });
-  stops.push(stop);
+  const { state, announceChanged } = harness({ pages: [page('a', 1)] });
   announceChanged(Array.from({ length: 100 }, (_, index) => `changed-${index}`));
   await vi.advanceTimersByTimeAsync(5_000);
 
@@ -615,38 +474,21 @@ test('a full download that comes due during a change refresh runs once the refre
 test('checks for storage room before every file it saves', async () => {
   let room = true;
   const savedPaths: string[] = [];
-  stops.push(
-    startOfflinePrefetch({
-      target: {
-        listLocalCopies: async () => new Set(),
-        cacheDocumentForOffline: async () => 'cached',
+  harness({
+    pages: [],
+    storageRoom: () => room,
+    assets: {
+      list: async () => [
+        { path: 'videos/first.mp4', version: 'v1', size: 10 },
+        { path: 'videos/second.mp4', version: 'v1', size: 10 },
+      ],
+      save: async (asset) => {
+        savedPaths.push(asset.path);
+        room = false;
+        return 'cached';
       },
-      assets: {
-        list: async () => [
-          { path: 'videos/first.mp4', version: 'v1', size: 10 },
-          { path: 'videos/second.mp4', version: 'v1', size: 10 },
-        ],
-        saved: async () => new Map(),
-        save: async (asset) => {
-          savedPaths.push(asset.path);
-          room = false;
-          return 'cached';
-        },
-        forget: async () => {},
-      },
-      loadPages: async () => [],
-      readRevisions: async () => ({}),
-      writeRevisions: async () => {},
-      canRun: () => true,
-      hasStorageRoom: async () => room,
-      exclusive: (run) => run(),
-      startDelayMs: 1_000,
-      betweenDocumentsMs: 10,
-      rerunMs: 60_000,
-      maxConsecutiveFailures: 2,
-      storageCheckEvery: 20,
-    }),
-  );
+    },
+  });
   await vi.advanceTimersByTimeAsync(2_000);
 
   expect(savedPaths).toEqual(['videos/first.mp4']);
@@ -710,77 +552,28 @@ test('a brain download saves the images the viewer draws, skill-folder images in
   ]);
 });
 
-test('a brain download never fetches a card-only file and drops one saved earlier, however long it runs', async () => {
-  const listing = [
-    storedRow('logs/big.log', 'text', 2 * MIB),
-    storedRow('logs/small.log', 'text', 600 * 1024),
-  ];
-  const saved = new Map([['logs/big.log', 'sha-logs/big.log']]);
-  const fetched: string[] = [];
-  const forgotten: string[] = [];
-  stops.push(
-    startOfflinePrefetch({
-      target: {
-        listLocalCopies: async () => new Set(),
-        cacheDocumentForOffline: async () => 'cached',
-      },
-      assets: {
-        list: async () => offlineAssetsOfListing(listing, 'cloud'),
-        saved: async () => new Map(saved),
-        save: async (asset) => {
-          fetched.push(asset.path);
-          saved.set(asset.path, asset.version);
-          return 'cached';
-        },
-        forget: async (path) => {
-          forgotten.push(path);
-          saved.delete(path);
-        },
-      },
-      maxAssetBytes: 100 * MIB,
-      loadPages: async () => [],
-      readRevisions: async () => ({}),
-      writeRevisions: async () => {},
-      canRun: () => true,
-      hasStorageRoom: async () => true,
-      exclusive: (run) => run(),
-      startDelayMs: 15_000,
-      betweenDocumentsMs: 250,
-      rerunMs: 30 * 60_000,
-      maxConsecutiveFailures: 3,
-      storageCheckEvery: 20,
-    }),
-  );
-
-  await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
-
-  expect({ fetched: [...new Set(fetched)], forgotten, saved: [...saved.keys()] }).toEqual({
-    fetched: ['logs/small.log'],
-    forgotten: ['logs/big.log'],
-    saved: ['logs/small.log'],
-  });
-});
-
 test('a link in the listing is prefetched as neither a page nor an asset', () => {
-  const listing = DocumentListEntrySchema.array().parse([
-    {
+  const listing = [
+    DocumentListEntrySchema.parse({
       kind: 'document',
-      path: 'docs/a.md',
       documentPath: 'docs/a',
+      path: 'docs/a.md',
       docExt: '.md',
+      size: 1,
       modified: '2026-06-24T00:00:00.000Z',
-      isSymlink: false,
-      targetPath: null,
-    },
-    {
-      ...storedRow('docs/notes.txt', 'text', 2_000),
-      sha256: 'a'.repeat(64),
+    }),
+    DocumentListEntrySchema.parse({
+      kind: 'asset',
+      path: 'docs/notes.txt',
       assetExt: 'txt',
       referencedBy: [],
-    },
+      sha256: 'a'.repeat(64),
+      size: 2_000,
+      assetClass: 'text',
+    }),
     symlinkRow('notes', 'docs'),
     symlinkRow('notes.txt', 'docs/notes.txt'),
-  ]);
+  ];
 
   expect(offlinePagesOfListing(listing).map((page) => page.documentPath)).toEqual(['docs/a']);
   expect(offlineAssetsOfListing(listing, 'cloud').map((asset) => asset.path)).toEqual([

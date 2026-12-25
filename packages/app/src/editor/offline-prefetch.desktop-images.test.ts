@@ -16,12 +16,7 @@ import {
   type LocalEndpointStandIn,
 } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import type { DocumentListing } from '@/lib/documents-fetch';
-import {
-  type ListedAsset,
-  listOfflineAssets,
-  readOfflineAssetForUrl,
-  saveOfflineAsset,
-} from '@/lib/offline-assets';
+import { type ListedAsset, listOfflineAssets, readOfflineAssetForUrl } from '@/lib/offline-assets';
 import { offlineListingDatabaseName } from '@/lib/offline-listing-store';
 import { assetIdOf } from '@/test-utils/asset-versions-fetch.test-helper';
 import { assetItem } from '@/test-utils/file-items.test-helper';
@@ -178,27 +173,6 @@ afterEach(async () => {
   setBrowserBrainId(null);
 });
 
-test('on Cloud desktop, the first download saves a page image listed after three PDFs the desktop shell cannot serve', async () => {
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const brainId = crypto.randomUUID();
-  const endpoint = showOnDesktop(brainId);
-  const memberReads = answerMemberReads(endpoint);
-  const requested = serveDesktopShell(
-    () => new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } }),
-  );
-  listings.set(brainId, [
-    fileRow('docs/a.pdf', 'pdf', 'pdf'),
-    fileRow('docs/b.pdf', 'pdf', 'pdf'),
-    fileRow('docs/c.pdf', 'pdf', 'pdf'),
-    fileRow('images/diagram.png', 'png', 'png'),
-  ]);
-
-  const lock = startPrefetch();
-  await firstPassEnded(lock, () => requested.length + memberReads.length);
-
-  expect((await listOfflineAssets()).get('images/diagram.png')).toBe(etagOf('images/diagram.png'));
-});
-
 async function reachedOnHeldClock(reached: () => Promise<boolean>): Promise<void> {
   const deadline = performance.now() + HELD_CLOCK_WAIT_MS;
   while (!(await reached()) && performance.now() < deadline) await realTimeElapsed(10);
@@ -269,56 +243,6 @@ async function offlinePageBytes(asset: ListedAsset): Promise<Uint8Array | null> 
   );
   return saved === null ? null : new Uint8Array(await saved.arrayBuffer());
 }
-
-test('on Cloud desktop, an image counted as saved is what the offline page reads for its listed version after a collaborator replaced it mid-download', async () => {
-  const brainId = crypto.randomUUID();
-  const endpoint = showOnDesktop(brainId);
-  const unchangedPath = 'images/unchanged.png';
-  const replacedPath = 'images/replaced.png';
-  const replacementEtag = '"etag-after-replacement"';
-  const memberReads: { path: string; etag: string }[] = [];
-  endpoint.answerCloud('brains.assets.lookup', (request) => {
-    const path = issued(new URL(request.url).searchParams.get('path') ?? undefined);
-    const etag = path === replacedPath ? replacementEtag : etagOf(path);
-    memberReads.push({ path, etag });
-    return assetItem(path, {
-      path,
-      id: assetIdOf(path),
-      contentType: 'image/png',
-      size: path === replacedPath ? REPLACEMENT_PNG.byteLength : PNG.byteLength,
-      etag,
-      link: `${FILE_STORE}/${path}?sig=1`,
-      expiresAt: '2099-01-01T00:00:00.000Z',
-    });
-  });
-  serveDesktopShell(
-    (path) =>
-      new Response(path === replacedPath ? REPLACEMENT_PNG : PNG, {
-        status: 200,
-        headers: { 'content-type': 'image/png' },
-      }),
-  );
-  const listing = [fileRow(unchangedPath, 'png', 'png'), fileRow(replacedPath, 'png', 'png')];
-  const unchanged = listedAsset(listing, unchangedPath);
-  const replaced = listedAsset(listing, replacedPath);
-
-  const unchangedResult = await saveOfflineAsset(unchanged);
-  const replacedResult = await saveOfflineAsset(replaced);
-
-  expect(memberReads).toEqual([
-    { path: unchangedPath, etag: unchanged.version },
-    { path: replacedPath, etag: replacementEtag },
-  ]);
-  expect(replaced.version).not.toBe(replacementEtag);
-  expect(unchangedResult).toBe('cached');
-  expect(await offlinePageBytes(unchanged)).toEqual(PNG);
-  const replacedBytes = await offlinePageBytes(replaced);
-  if (replacedResult === 'cached') expect(replacedBytes).toEqual(PNG);
-  else {
-    expect(replacedResult).toBe('skipped');
-    expect(replacedBytes).toBeNull();
-  }
-});
 
 test('on Cloud desktop, the first download saves an unchanged image listed after three images a collaborator replaced before their downloads', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});

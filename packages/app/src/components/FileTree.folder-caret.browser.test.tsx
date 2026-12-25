@@ -189,7 +189,7 @@ describe('Folder expand caret hitbox vs opening the folder', () => {
     },
   );
 
-  test('clicking the folder label opens the folder and notifies the mobile cover', async () => {
+  test('clicking the folder label opens the folder and notifies the mobile cover, and each further click closes or opens it in the tree', async () => {
     scenario.filesCover = true;
     await mountTree();
 
@@ -203,6 +203,11 @@ describe('Folder expand caret hitbox vs opening the folder', () => {
       }),
     );
     expect(scenario.sidebarSelections).toBeGreaterThan(0);
+
+    for (const expanded of ['true', 'false', 'true']) {
+      await expect.poll(() => row('New Folder/').getAttribute('aria-expanded')).toBe(expanded);
+      await userEvent.click(labelOf('New Folder/'));
+    }
   });
 
   test('with preview tabs off, a click on a page or a folder opens a tab that stays', async () => {

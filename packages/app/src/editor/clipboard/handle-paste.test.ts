@@ -7,11 +7,12 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { toast } from '@/lib/toast';
 import { headlessEditor } from '../headless-editor.test-helper';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
-import { createHandlePaste } from './handle-paste';
+import { createHandleDrop, createHandlePaste } from './handle-paste';
 import { resetPasteFailureThrottle } from './paste-failure-toast';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 const handlePaste = createHandlePaste({ mdManager });
+const handleDrop = createHandleDrop({ mdManager });
 
 type Clipboard = Readonly<Record<string, string>>;
 
@@ -33,13 +34,8 @@ function selectText(editor: Editor, text: string): void {
   editor.commands.setTextSelection({ from, to: from + text.length });
 }
 
-function paste(
-  editor: Editor,
-  clipboard: Clipboard,
-  { shiftKey = false, slice }: { shiftKey?: boolean; slice?: Slice } = {},
-): boolean {
+function paste(editor: Editor, clipboard: Clipboard, { slice }: { slice?: Slice } = {}): boolean {
   const event = {
-    shiftKey,
     clipboardData: {
       types: Object.keys(clipboard),
       getData: (type: string) => clipboard[type] ?? '',
@@ -47,6 +43,25 @@ function paste(
   } as unknown as ClipboardEvent;
   return handlePaste(editor.view, event, slice);
 }
+
+function drop(
+  editor: Editor,
+  data: Clipboard,
+  { shiftKey = false, files = 0, fromThisPage = false } = {},
+): boolean {
+  const { view } = editor;
+  if (fromThisPage) view.dragging = { slice: editor.state.selection.content(), move: true };
+  return handleDrop(view, {
+    shiftKey,
+    dataTransfer: {
+      types: Object.keys(data),
+      getData: (type: string) => data[type] ?? '',
+      files: { length: files },
+    },
+  } as unknown as DragEvent);
+}
+
+const savedMarkdown = (editor: Editor) => mdManager.serialize(editor.getJSON());
 
 const blocksOf = (editor: Editor) => editor.state.doc.content.toJSON();
 const readAsMarkdown = (markdown: string) => mdManager.parse(markdown).content;
@@ -101,6 +116,19 @@ describe('a paste into an empty paragraph', () => {
         'text/html': fromProseMirror('<pre><code>&lt;Callout&gt;</code></pre>'),
       },
       '<Callout type="note">body</Callout>',
+    ],
+    [
+      'an HTML disclosure copied from OpenKnowledge stays one',
+      {
+        'text/plain': '<details><summary>Q</summary>A</details>',
+        'text/html': fromProseMirror('<pre><code>&lt;details&gt;</code></pre>'),
+      },
+      '<details><summary>Q</summary>A</details>',
+    ],
+    [
+      'underlined words stay underlined',
+      { 'text/plain': 'before <u>underlined</u> after' },
+      'before <u>underlined</u> after',
     ],
     [
       'Markdown from another ProseMirror editor is parsed, not left to ProseMirror',
@@ -159,53 +187,32 @@ describe('a paste into an empty paragraph', () => {
     expect(blocksOf(editor)).toEqual(readAsMarkdown(markdown));
   });
 
-  test.each<[string, Clipboard, { shiftKey: boolean }, string]>([
+  test.each<[string, Clipboard, string]>([
     [
       'prose with no Markdown signal keeps its characters',
       { 'text/plain': 'keep [[this]] as typed' },
-      { shiftKey: false },
       'keep [[this]] as typed',
     ],
-    [
-      'a bare domain is not linked',
-      { 'text/plain': 'example.com' },
-      { shiftKey: false },
-      'example.com',
-    ],
+    ['a bare domain is not linked', { 'text/plain': 'example.com' }, 'example.com'],
     [
       'an address inside prose is not linked',
       { 'text/plain': 'see https://inkeep.com for the docs' },
-      { shiftKey: false },
       'see https://inkeep.com for the docs',
-    ],
-    [
-      'Cmd+Shift+V keeps Markdown syntax as text',
-      { 'text/plain': '# H', 'text/html': '<h1>H</h1>' },
-      { shiftKey: true },
-      '# H',
-    ],
-    [
-      'Cmd+Shift+V does not link a lone address',
-      { 'text/plain': 'https://inkeep.com' },
-      { shiftKey: true },
-      'https://inkeep.com',
     ],
     [
       'Markdown nested too deeply to parse still lands as its text',
       { 'text/x-gfm': `${'> '.repeat(5000)}deep`, 'text/plain': 'deep quote' },
-      { shiftKey: false },
       'deep quote',
     ],
     [
       'HTML too large to convert still lands as its text',
       { 'text/html': '<b>big</b>'.padEnd(HTML_MAX_BYTES + 1), 'text/plain': 'big page' },
-      { shiftKey: false },
       'big page',
     ],
-  ])('%s', (_name, clipboard, held, text) => {
+  ])('%s', (_name, clipboard, text) => {
     const editor = editorWith('');
 
-    expect(paste(editor, clipboard, held)).toBe(true);
+    expect(paste(editor, clipboard)).toBe(true);
     expect(blocksOf(editor)).toEqual(asTyped(text));
   });
 
@@ -228,6 +235,119 @@ const codeFromVsCode = (lines: readonly string[]) =>
   `<meta charset='utf-8'><div style="color: #cccccc;background-color: #1f1f1f;font-family: Menlo, Monaco, 'Courier New', monospace;font-weight: normal;font-size: 12px;line-height: 18px;white-space: pre;">${lines
     .map((line) => (line ? `<div><span style="color: #cccccc;">${line}</span></div>` : '<br>'))
     .join('')}</div>`;
+
+describe('a paste from another app drops what that app adds around the words', () => {
+  test.each([
+    [
+      'Google Docs, whose wrapper would make all of it bold',
+      '<b id="docs-internal-guid-0a1b" style="font-weight:normal"><h2>Plan</h2><p>Body text.</p></b>',
+      '## Plan\n\nBody text.\n',
+    ],
+    [
+      'Word, with its own elements between the words',
+      '<html xmlns:o="urn:schemas-microsoft-com:office:office"><p class="MsoNormal" style="mso-margin-top-alt:auto">Quarterly<o:p>hidden field</o:p> report</p></html>',
+      'Quarterly report\n',
+    ],
+    [
+      'Gmail, whose quoted reply stays a quote',
+      '<div dir="ltr">My answer</div><div class="gmail_quote">Their question</div>',
+      'My answer\n\n> Their question\n',
+    ],
+    [
+      'Notion, whose line breaks are bare newlines',
+      '<!-- notionvc: 1a2b --><p>line one\nline two</p>',
+      'line one\\\nline two\n',
+    ],
+    [
+      'a page that only mentions the mark Notion leaves, whose line breaks are spaces',
+      '<p>Notion ends its HTML with notionvc:\nand an ID.</p>',
+      'Notion ends its HTML with notionvc: and an ID.\n',
+    ],
+    [
+      'VS Code without its own format, one line per element',
+      codeFromVsCode(['const x = 1;', 'const y = 2;']),
+      '```\nconst x = 1;\nconst y = 2;\n```\n',
+    ],
+    [
+      'a web page, with a list inside a table cell',
+      '<table><tr><th>h</th></tr><tr><td><ul><li>one</li><li>two</li></ul></td></tr></table>',
+      '| h                |\n| ---------------- |\n| - one<br />- two |\n',
+    ],
+    [
+      'Slack, with the time of the message',
+      '<div class="c-message_kit__text">Ship it today <span class="c-timestamp__label">11:24 AM</span></div>',
+      'Ship it today\n',
+    ],
+  ])('%s', (_app, html, markdown) => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': 'words without their form', 'text/html': html })).toBe(
+      true,
+    );
+    expect(savedMarkdown(editor)).toBe(markdown);
+  });
+});
+
+describe('words pasted into a block stay in that block', () => {
+  const PAGE = '- fooo\n- \n\n## alpha\n\nMail _case\n';
+  const BOLD = { 'text/plain': 'foo', 'text/html': '<b>foo</b>' };
+
+  function caretAfter(editor: Editor, text: string): void {
+    selectText(editor, text);
+    editor.commands.setTextSelection(editor.state.selection.to);
+  }
+
+  test.each<[string, Clipboard, (editor: Editor) => void, string]>([
+    [
+      'bold words in an empty bullet',
+      BOLD,
+      (editor) => {
+        caretAfter(editor, 'fooo');
+        editor.commands.setTextSelection(editor.state.selection.to + 4);
+      },
+      '- fooo\n- **foo**\n\n## alpha\n\nMail \\_case\n',
+    ],
+    [
+      'an address in an empty bullet',
+      { 'text/plain': 'https://example.com' },
+      (editor) => {
+        caretAfter(editor, 'fooo');
+        editor.commands.setTextSelection(editor.state.selection.to + 4);
+      },
+      '- fooo\n- https://example.com\n\n## alpha\n\nMail \\_case\n',
+    ],
+    [
+      'an address right after a word, as a link',
+      { 'text/plain': 'https://example.com' },
+      (editor) => caretAfter(editor, 'fooo'),
+      '- fooo<https://example.com>\n- \n\n## alpha\n\nMail \\_case\n',
+    ],
+    [
+      'bold words over part of a bullet',
+      BOLD,
+      (editor) => selectText(editor, 'oo'),
+      '- f**foo**o\n- \n\n## alpha\n\nMail \\_case\n',
+    ],
+    [
+      'bold words in the middle of a heading',
+      BOLD,
+      (editor) => caretAfter(editor, 'al'),
+      '- fooo\n- \n\n## al**foo**pha\n\nMail \\_case\n',
+    ],
+    [
+      'an email right before an underscore',
+      { 'text/plain': 'a@b.com' },
+      (editor) => caretAfter(editor, 'Mail '),
+      '- fooo\n- \n\n## alpha\n\nMail [a@b.com](mailto:a@b.com)\\_case\n',
+    ],
+  ])('%s', (_what, clipboard, place, markdown) => {
+    const editor = editorWith(PAGE);
+    place(editor);
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(savedMarkdown(editor)).toBe(markdown);
+  });
+});
 
 const formulaHtml = (tex: string, display = '') =>
   `<span><math${display}><semantics><mi>x</mi><annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span>`;
@@ -569,6 +689,58 @@ describe('a lone address pasted over a selection', () => {
 
     expect(paste(editor, { 'text/plain': 'https://inkeep.com' })).toBe(true);
     expect(blocksOf(editor)).toEqual(asTyped('ohttps://inkeep.como'));
+  });
+});
+
+describe('content dropped into the page', () => {
+  test('is converted as a paste would be', () => {
+    const editor = editorWith('');
+
+    expect(drop(editor, { 'text/plain': 'rich', 'text/html': '<p>rich <b>html</b></p>' })).toBe(
+      true,
+    );
+    expect(savedMarkdown(editor)).toBe('rich **html**\n');
+  });
+
+  test('keeps every character while Shift is held', () => {
+    const editor = editorWith('');
+
+    expect(drop(editor, { 'text/plain': '# H' }, { shiftKey: true })).toBe(true);
+    expect(blocksOf(editor)).toEqual(asTyped('# H'));
+  });
+
+  test('is a link when it is a web address, and plain text in a code block', () => {
+    const page = editorWith('');
+    const code = editorWith('```\nx = \n```');
+
+    expect(drop(page, { 'text/plain': 'https://inkeep.com\n' })).toBe(true);
+    expect(drop(code, { 'text/plain': '# raw', 'text/html': '<b>raw</b>' })).toBe(true);
+
+    expect(blocksOf(page)).toEqual(readAsMarkdown('https://inkeep.com'));
+    expect(savedMarkdown(code)).toBe('```\nx = # raw\n```\n');
+  });
+
+  test.each([
+    ['with Shift held', 'one two', true],
+    ['out of a code block', '```\none two\n```', false],
+  ])(
+    'is left to ProseMirror to move when it was dragged from this page %s',
+    (_how, page, shiftKey) => {
+      const editor = editorWith(page);
+      const before = editor.state.doc;
+      const dragged = { 'text/plain': 'one', 'text/html': '<p data-pm-slice="1 1 []">one</p>' };
+
+      expect(drop(editor, dragged, { shiftKey, fromThisPage: true })).toBe(false);
+      expect(editor.state.doc.eq(before)).toBe(true);
+    },
+  );
+
+  test('is left to the upload when it brings files, whatever text comes with them', () => {
+    const editor = editorWith('');
+    const before = editor.state.doc;
+
+    expect(drop(editor, { 'text/plain': '# Title' }, { files: 1 })).toBe(false);
+    expect(editor.state.doc.eq(before)).toBe(true);
   });
 });
 
@@ -966,13 +1138,6 @@ describe('plain text with a blank line in it', () => {
     expect(paste(editor, { 'text/plain': text })).toBe(true);
     editor.view.dispatch(editor.state.tr.insertText('!'));
     expect(textBlocksOf(editor)).toEqual(blocks);
-  });
-
-  test('pasted without formatting becomes paragraphs too, and its Markdown stays text', () => {
-    const editor = editorWith('');
-
-    expect(paste(editor, { 'text/plain': '# red\n\n- blue' }, { shiftKey: true })).toBe(true);
-    expect(textBlocksOf(editor)).toEqual(['paragraph: # red', 'paragraph: - blue']);
   });
 
   test('takes on the formatting of the words it is pasted into, in each paragraph', () => {

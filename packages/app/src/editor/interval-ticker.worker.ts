@@ -25,3 +25,5 @@ scope.onmessage = (event) => {
     }
   }
 };
+
+export {};

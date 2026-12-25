@@ -128,10 +128,12 @@ test('a page highlighted before a look at another window is still the one Enter 
   expect(onEnter).not.toHaveBeenCalled();
 });
 
-test('an open list leaves the app its shortcuts and keeps Escape for itself', async () => {
+test('an open list belongs to the panel its field is in, leaves the app its shortcuts and keeps Escape for itself', async () => {
   const { field } = renderLinkTarget();
   await field.click();
   await expect.element(page.getByRole('option').first()).toBeVisible();
+  const list = page.getByRole('listbox', { name: 'Path suggestions' }).element();
+  expect(list.closest('[data-ok-layer-spawned]')).not.toBeNull();
   expect(isOverlayLayerOpen()).toBe(false);
   expect(isOverlayLayerOpen('Escape')).toBe(true);
 });
@@ -155,10 +157,15 @@ test.each([
   { loading: false, message: 'No matching paths' },
   { loading: true, message: 'Loading paths…' },
 ])(
-  'a path that starts with a slash and finds nothing says "$message"',
+  'a path that starts with a slash and finds nothing says "$message", and an address says nothing',
   async ({ loading, message }) => {
     const { field } = renderLinkTarget({ loading });
     await field.fill('/missing');
     await expect.element(page.getByRole('status')).toHaveTextContent(message);
+    for (const address of ['https://example.com', '#section']) {
+      await field.fill(address);
+      await expect.element(page.getByText(message)).not.toBeInTheDocument();
+      await expect.element(field).toHaveAttribute('aria-expanded', 'false');
+    }
   },
 );

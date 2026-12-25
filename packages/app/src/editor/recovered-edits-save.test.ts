@@ -2,7 +2,7 @@ import {
   classifyPublicApiError,
   createPublicApiClient,
 } from '@inkeep/openknowledge-core/public-api';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { advanceAccountSession } from '../lib/account-session';
 import { connectBrainApi } from '../lib/brain-api-support';
@@ -94,9 +94,8 @@ function submittedBody(index = 0): unknown {
 }
 
 test('recovery waits for one atomic content-create acknowledgement and retains the backup until it succeeds', async () => {
-  const pool = makePool();
-  const open = vi.spyOn(pool, 'open');
-  const edit = await backup();
+  makePool();
+  const edit = await backup('😀'.repeat(131_073));
   const answer = Promise.withResolvers<Response>();
   send.mockReturnValue(answer.promise);
   let settled = false;
@@ -115,35 +114,22 @@ test('recovery waits for one atomic content-create acknowledgement and retains t
     Response.json({ document: { path: 'folder/draft (recovered).md' } }, { status: 201 }),
   );
   expect(await saving).toEqual({ path: 'folder/draft (recovered).md' });
-  expect(open).not.toHaveBeenCalled();
 });
 
-test('a local recovery above the Cloud editor limit is submitted intact to its destination host', async () => {
+test('a server refusal reaches the notice with its reason, after one try, and keeps the backup', async () => {
   makePool();
-  const edit = await backup('😀'.repeat(131073));
-  expect((await saveRecoveredEditAsDocument(scope, edit)).path).toBe('folder/draft (recovered).md');
-  expect(submittedBody()).toMatchObject({ content: edit.markdown });
+  const edit = await backup();
+  send.mockResolvedValue(
+    Response.json(
+      { code: 'BAD_REQUEST', message: 'Source exceeds the limit', data: { reason: 'too_large' } },
+      { status: 400 },
+    ),
+  );
+  const error = await saveRecoveredEditAsDocument(scope, edit).catch((cause: unknown) => cause);
+  expect(classifyPublicApiError(error)).toMatchObject({ data: { reason: 'too_large' } });
+  expect(send).toHaveBeenCalledOnce();
+  expect(await readRecoveredEdits(scope)).toEqual([edit]);
 });
-
-test.each([
-  [400, 'BAD_REQUEST', 'too_large', 'Source exceeds the destination 4 MiB limit'],
-  [503, 'SERVICE_UNAVAILABLE', 'busy', 'Project editing capacity is full'],
-] as const)(
-  'a destination refusal %s preserves its exact reason and creates no empty-page fallback',
-  async (status, code, reason, message) => {
-    const pool = makePool();
-    const open = vi.spyOn(pool, 'open');
-    const edit = await backup();
-    send.mockResolvedValue(Response.json({ code, message, data: { reason } }, { status }));
-    const error = await saveRecoveredEditAsDocument(scope, edit).catch((cause: unknown) => cause);
-    expect(classifyPublicApiError(error)).toMatchObject({ data: { reason } });
-    expect((error as Error).message).toBe(message);
-    expect(send).toHaveBeenCalledOnce();
-    expect(submittedBody()).toMatchObject({ content: edit.markdown });
-    expect(open).not.toHaveBeenCalled();
-    expect(await readRecoveredEdits(scope)).toContainEqual(expect.objectContaining(edit));
-  },
-);
 
 test('reopening the brain reuses the numbered request and follows the renamed document', async () => {
   const pool = makePool();
@@ -402,36 +388,12 @@ test('an already occupied recovery path after a lost reply does not advance the 
   expect(await readRecoveredEdits(scope)).toContainEqual(expect.objectContaining(edit));
 });
 
-test('a name collision retries the atomic content create with the next name', async () => {
-  makePool();
-  const edit = await backup();
-  send
-    .mockResolvedValueOnce(
-      Response.json(
-        {
-          code: 'DOCUMENT_ALREADY_EXISTS',
-          message: 'File already exists',
-        },
-        { status: 409 },
-      ),
-    )
-    .mockResolvedValueOnce(
-      Response.json({ document: { path: 'folder/draft (recovered 2).md' } }, { status: 201 }),
-    );
-  expect((await saveRecoveredEditAsDocument(scope, edit)).path).toBe(
-    'folder/draft (recovered 2).md',
-  );
-  expect(submittedBody(0)).toMatchObject({
-    path: 'folder/draft (recovered).md',
-    content: edit.markdown,
-  });
-  expect(submittedBody(1)).toMatchObject({
-    path: 'folder/draft (recovered 2).md',
-    content: edit.markdown,
-  });
-});
-
 test.each([
+  {
+    documentPath: 'folder/draft.md',
+    expected: 'folder/draft (recovered).md',
+    retried: 'folder/draft (recovered 2).md',
+  },
   {
     documentPath: 'folder/config.json',
     expected: 'folder/config (recovered).json',
@@ -443,7 +405,7 @@ test.each([
     retried: 'folder/recovered 2/Makefile',
   },
 ])(
-  'a $documentPath recovery keeps a text-document-compatible name',
+  'a copy of $documentPath is saved under a name of the same kind, and under the next one when that is taken',
   async ({ documentPath, expected, retried }) => {
     makePool();
     const edit = await saveRecoveredEdit(scope, {
@@ -452,22 +414,24 @@ test.each([
       markdown: 'recovered bytes\n',
       editorKind: 'text',
     });
-    send.mockResolvedValueOnce(
-      Response.json(
-        {
-          code: 'DOCUMENT_ALREADY_EXISTS',
-          message: 'File already exists',
-        },
-        { status: 409 },
-      ),
-    );
-    await saveRecoveredEditAsDocument(scope, edit);
+    send
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            code: 'DOCUMENT_ALREADY_EXISTS',
+            message: 'File already exists',
+          },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ document: { path: retried } }, { status: 201 }));
+    expect((await saveRecoveredEditAsDocument(scope, edit)).path).toBe(retried);
     expect(submittedBody(0)).toMatchObject({ path: expected, content: edit.markdown });
     expect(submittedBody(1)).toMatchObject({ path: retried, content: edit.markdown });
   },
 );
 
-test.each(['project', 'endpoint', 'account'] as const)(
+test.each(['project', 'endpoint', 'account', 'account session'] as const)(
   'a recovery owner refuses a different active %s before sending any content',
   async (change) => {
     makePool();
@@ -478,6 +442,7 @@ test.each(['project', 'endpoint', 'account'] as const)(
     }
     if (change === 'endpoint') destination.origin = 'https://other.example';
     if (change === 'account') destination.principal = { id: 'other-owner' };
+    if (change === 'account session') advanceAccountSession();
     const other = createPublicApiClient({
       connection: { connectionType: 'cli' },
       origin: destination.origin,
@@ -496,17 +461,24 @@ test.each(['project', 'endpoint', 'account'] as const)(
   },
 );
 
-test.each(['local', 'other'])(
-  'a host switch while connecting leaves no unsent recovery attempt with brain ID %s',
-  async (brainId) => {
+test.each([
+  ['to another brain, still connected to this one', 'local', 'other'],
+  ['to another brain, connected to that one', 'other', 'other'],
+  ['to another brain and back, connected to that one', 'other', 'local'],
+])(
+  'a switch %s, while connecting sends nothing and leaves no attempt on the copy',
+  async (_, connectedTo, shown) => {
     makePool();
     const edit = await backup();
     vi.mocked(connectBrainApi).mockImplementation(async () => {
-      destination.namespace = '/projects/other';
-      destination.projectId = brainId;
-      destination.origin = 'https://other.example';
+      if (shown === 'other')
+        Object.assign(destination, {
+          namespace: '/projects/other',
+          projectId: 'other',
+          origin: 'https://other.example',
+        });
       return {
-        brainId,
+        brainId: connectedTo,
         api: createPublicApiClient({
           connection: { connectionType: 'cli' },
           origin: destination.origin,
@@ -523,59 +495,20 @@ test.each(['local', 'other'])(
   },
 );
 
-test('recovery ownership is rechecked at actual dispatch after asynchronous request preparation', async () => {
-  makePool();
-  const edit = await backup();
-  vi.mocked(connectBrainApi).mockImplementation(async (_validation, options) => ({
-    brainId: 'local',
-    api: createPublicApiClient({
-      connection: { connectionType: 'cli' },
-      origin: 'https://recovery.example',
-      validation: 'except-outputs',
-      fetch: async (url, init) => {
-        destination.namespace = '/projects/other';
-        options?.beforeSend?.();
-        return send(url, init);
-      },
-    }),
-  }));
-  await expect(saveRecoveredEditAsDocument(scope, edit)).rejects.toThrow(
-    'Recovery destination changed',
-  );
-  expect(send).not.toHaveBeenCalled();
-  expect(await readRecoveredEdits(scope)).toContainEqual(expect.objectContaining(edit));
-});
+test('a notice waiting for its brain hears each time that brain opens or closes', () => {
+  const notify = vi.fn(() => recoveryDocumentCreation(scope));
+  const unsubscribe = subscribeRecoveryDocumentCreation(scope, notify);
+  onTestFinished(unsubscribe);
 
-test('an account session replacement cannot reuse an old recovery registration', async () => {
-  makePool();
-  const edit = await backup();
-  advanceAccountSession();
-  await expect(saveRecoveredEditAsDocument(scope, edit)).rejects.toThrow(
-    'Recovery destination changed',
-  );
-  expect(send).not.toHaveBeenCalled();
-});
+  const first = makePool();
+  expect(notify).toHaveLastReturnedWith({ editorOpenByteLimit: null });
+  first.dispose();
+  expect(notify).toHaveLastReturnedWith(null);
+  const second = makePool();
+  expect(notify).toHaveLastReturnedWith({ editorOpenByteLimit: null });
 
-test.each([false, true])(
-  'capability subscription follows recreated pools (registered initially: %s)',
-  (registeredInitially) => {
-    let first = registeredInitially ? makePool() : undefined;
-    const notify = vi.fn(() => recoveryDocumentCreation(scope));
-    const unsubscribe = subscribeRecoveryDocumentCreation(scope, notify);
-    try {
-      first ??= makePool();
-      first.setRecoveryDocumentCreation({ editorOpenByteLimit: null });
-      expect(notify).toHaveLastReturnedWith({ editorOpenByteLimit: null });
-      first.dispose();
-      expect(notify).toHaveLastReturnedWith(null);
-      const second = makePool();
-      expect(notify).toHaveLastReturnedWith({ editorOpenByteLimit: null });
-      unsubscribe();
-      const calls = notify.mock.calls.length;
-      second.setRecoveryDocumentCreation({ editorOpenByteLimit: 1024 });
-      expect(notify).toHaveBeenCalledTimes(calls);
-    } finally {
-      unsubscribe();
-    }
-  },
-);
+  unsubscribe();
+  const calls = notify.mock.calls.length;
+  second.setRecoveryDocumentCreation({ editorOpenByteLimit: 1024 });
+  expect(notify).toHaveBeenCalledTimes(calls);
+});

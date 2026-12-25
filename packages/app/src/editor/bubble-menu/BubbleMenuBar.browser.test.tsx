@@ -3,11 +3,10 @@ import { screen } from '@testing-library/react';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useState } from 'react';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import { setCommentsAvailable } from '@/comments/provider';
 import { PageListProvider } from '@/components/PageListContext';
-import { TextWidget } from '@/components/PropertyWidgets';
 import { ComposerMentionInput } from '@/editor/ComposerMentionInput';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
@@ -22,14 +21,10 @@ const editorLabel = 'Document content';
 const MENTIONED_ID = 'usr_7km2xp9qa4ls';
 const composerLabel = 'Message assistant';
 
-type FocusDestination = 'composer' | 'properties';
-
 function DocumentWithToolbar({
-  destination = 'composer',
   showToolbar = true,
   onEditor,
 }: {
-  destination?: FocusDestination;
   showToolbar?: boolean;
   onEditor?: (editor: Editor) => void;
 }) {
@@ -49,16 +44,12 @@ function DocumentWithToolbar({
     <PageListProvider enabled={false}>
       <div className="grid grid-cols-2 gap-8 p-12">
         <EditorContent editor={editor} />
-        {destination === 'properties' ? (
-          <TextWidget keyName="description" value="Synthetic property" onCommit={() => {}} />
-        ) : (
-          <ComposerMentionInput
-            ariaLabel={composerLabel}
-            onEmptyChange={() => {}}
-            onSubmit={() => {}}
-            attachmentDrop={{ kind: 'host' }}
-          />
-        )}
+        <ComposerMentionInput
+          ariaLabel={composerLabel}
+          onEmptyChange={() => {}}
+          onSubmit={() => {}}
+          attachmentDrop={{ kind: 'host' }}
+        />
       </div>
       {showToolbar && mountedEditor && <BubbleMenuBar editor={mountedEditor} />}
     </PageListProvider>
@@ -71,9 +62,9 @@ function toolbarIsVisible(toolbar: Locator): boolean {
   );
 }
 
-async function showFormattingToolbar(destination: FocusDestination = 'composer') {
+async function showFormattingToolbar() {
   await page.viewport(1000, 800);
-  renderWithI18n(<DocumentWithToolbar destination={destination} />);
+  renderWithI18n(<DocumentWithToolbar />);
   return selectFormattingText();
 }
 
@@ -121,23 +112,30 @@ test('hides the visible formatting toolbar when the ACP composer receives focus'
   await expect.poll(() => toolbarIsVisible(toolbar)).toBe(false);
 });
 
-test('keeps the formatting toolbar available while using its block type menu', async () => {
-  const toolbar = await showFormattingToolbar();
+test('keeps the toolbar and its open block type menu while someone else changes the page', async () => {
+  await page.viewport(1000, 800);
+  const ready = Promise.withResolvers<Editor>();
+  renderWithI18n(<DocumentWithToolbar onEditor={ready.resolve} />);
+  const editor = await ready.promise;
+  const toolbar = await selectFormattingText();
   await expect.element(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
   await toolbar.getByRole('button', { name: 'Text' }).click();
   const menu = await screen.findByRole('menu');
   await expect.poll(() => menu.contains(document.activeElement)).toBe(true);
-  await expect.element(toolbar).toBeVisible();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  editor.view.dispatch(
+    editor.state.tr.insertText(' Agent note.', editor.state.doc.content.size - 1),
+  );
+  await vi.advanceTimersByTimeAsync(1000);
+  vi.useRealTimers();
+
+  expect(toolbarIsVisible(toolbar)).toBe(true);
   await page.getByRole('menuitem', { name: 'Heading 2' }).click();
   await expect.element(page.getByRole('heading', { name: selectedText, level: 2 })).toBeVisible();
-});
-
-test('keeps the formatting toolbar visible while its link field has focus', async () => {
-  const toolbar = await showFormattingToolbar();
-  await toolbar.getByRole('button', { name: 'Insert link' }).click();
-  const linkUrl = page.getByRole('combobox', { name: 'Link URL' });
-  await expect.element(linkUrl).toHaveFocus();
-  await expect.element(toolbar).toBeVisible();
 });
 
 function HeldDocumentWithFind({ onEditor }: { onEditor: (editor: Editor) => void }) {
@@ -210,6 +208,7 @@ async function openLinkField(toolbar: Locator) {
   await toolbar.getByRole('button', { name: 'Insert link' }).click();
   const linkUrl = page.getByRole('combobox', { name: 'Link URL' });
   await expect.element(linkUrl).toHaveFocus();
+  await expect.element(toolbar).toBeVisible();
   return linkUrl;
 }
 
@@ -235,17 +234,6 @@ test('discards an unsubmitted link when focus moves to the ACP composer', async 
   await typeLinkDraft(toolbar);
 
   await expectDismissedLinkDraft(toolbar, page.getByRole('textbox', { name: composerLabel }));
-});
-
-test('discards an unsubmitted link when focus moves to a Properties field', async ({
-  onTestFinished,
-}) => {
-  const clipboard = vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('');
-  onTestFinished(() => clipboard.mockRestore());
-  const toolbar = await showFormattingToolbar('properties');
-  await typeLinkDraft(toolbar);
-
-  await expectDismissedLinkDraft(toolbar, page.getByTestId('text-widget'));
 });
 
 async function expectDismissedLinkDraft(toolbar: Locator, destination: Locator) {

@@ -22,9 +22,10 @@ import {
   reorderPaneTabs,
   splitTabToPane,
   tabBucketIndexForVisibleInsertion,
+  tabToCloseNext,
   transitionEditorWorkspace,
 } from './editor-panes';
-import { folderTabId } from './editor-tabs';
+import { folderTabId, reconcileVisibleTabOrder } from './editor-tabs';
 
 function docTarget(documentPath: string) {
   return { kind: 'doc' as const, target: documentPath, documentPath };
@@ -51,7 +52,7 @@ describe('editor pane workspace', () => {
       panes: [
         {
           id: 'pane-a',
-          openTabs: ['a', 'a\u0000doc-tab:1', 'b', 42],
+          openTabs: ['a', '', 'a\u0000doc-tab:1', 'a', 'b', 42],
           pinnedTabIds: ['a\u0000doc-tab:1', 'missing'],
           activeTabId: 'a\u0000doc-tab:1',
           size: 0,
@@ -479,16 +480,198 @@ describe('editor pane workspace', () => {
     });
   });
 
-  test('reorders tabs in one pane and adjusts only the dragged tab pin state', () => {
+  test.each([
+    {
+      move: 'the only pinned tab off the front unpins it',
+      order: 'BAC',
+      pinned: 'A',
+      dragged: 'A',
+      after: '',
+    },
+    {
+      move: 'a tab among the pinned ones pins it',
+      order: 'DABC',
+      pinned: 'AB',
+      dragged: 'D',
+      after: 'DAB',
+    },
+    {
+      move: 'one of two pinned tabs past the other tabs unpins it alone',
+      order: 'BCAD',
+      pinned: 'AB',
+      dragged: 'A',
+      after: 'B',
+    },
+    {
+      move: 'a pinned tab past another pinned one keeps both pinned',
+      order: 'BACD',
+      pinned: 'AB',
+      dragged: 'A',
+      after: 'BA',
+    },
+    {
+      move: 'an unpinned tab past another leaves the pins alone',
+      order: 'ABDC',
+      pinned: 'AB',
+      dragged: 'D',
+      after: 'AB',
+    },
+    {
+      move: 'a blank tab leaves the pins alone',
+      order: 'AB',
+      pinned: 'A',
+      dragged: 'N',
+      after: 'A',
+    },
+    {
+      move: 'a tab to the front pins nothing when nothing is pinned',
+      order: 'CAB',
+      pinned: '',
+      dragged: 'C',
+      after: '',
+    },
+  ])('dragging $move', ({ order, pinned, dragged, after }) => {
     const workspace: EditorWorkspaceState = {
-      panes: [{ ...pane('pane-a', ['pinned', 'a', 'b'], 'a'), pinnedTabIds: ['pinned'] }],
+      panes: [{ ...pane('pane-a', [...order].sort(), 'A'), pinnedTabIds: [...pinned] }],
       focusedPaneId: 'pane-a',
     };
-
-    expect(reorderPaneTabs(workspace, 'pane-a', ['b', 'pinned', 'a'], 'b').panes[0]).toEqual({
-      ...pane('pane-a', ['b', 'pinned', 'a'], 'a'),
-      pinnedTabIds: ['b', 'pinned'],
+    expect(reorderPaneTabs(workspace, 'pane-a', [...order], dragged).panes[0]).toEqual({
+      ...pane('pane-a', [...order], 'A'),
+      pinnedTabIds: [...after],
     });
+  });
+
+  test.each([
+    {
+      closed: 'the open tab shows the one to its right',
+      open: 'ABC',
+      active: 'B',
+      closing: 'B',
+      shows: 'C',
+    },
+    {
+      closed: 'the last tab shows the one to its left',
+      open: 'AB',
+      active: 'B',
+      closing: 'B',
+      shows: 'A',
+    },
+    {
+      closed: 'several tabs shows the nearest one left on the right',
+      open: 'ABCD',
+      active: 'B',
+      closing: 'BC',
+      shows: 'D',
+    },
+    {
+      closed: 'several tabs at the end shows the nearest one left',
+      open: 'ABC',
+      active: 'C',
+      closing: 'BC',
+      shows: 'A',
+    },
+    {
+      closed: 'other tabs leaves the open one showing',
+      open: 'ABC',
+      active: 'A',
+      closing: 'BC',
+      shows: 'A',
+    },
+  ])('closing $closed', ({ open, active, closing, shows }) => {
+    const workspace: EditorWorkspaceState = {
+      panes: [pane('pane-a', [...open], active)],
+      focusedPaneId: 'pane-a',
+    };
+    expect(closeTabsInPane(workspace, 'pane-a', [...closing]).panes[0]).toMatchObject({
+      openTabs: [...open].filter((tab) => !closing.includes(tab)),
+      activeTabId: shows,
+    });
+  });
+
+  test('a tab opened while another was dragged stays, after the others', () => {
+    const workspace: EditorWorkspaceState = {
+      panes: [pane('pane-a', ['a', 'b', 'opened'], 'a')],
+      focusedPaneId: 'pane-a',
+    };
+    expect(reorderPaneTabs(workspace, 'pane-a', ['b', 'a'], 'b').panes[0]?.openTabs).toEqual([
+      'b',
+      'a',
+      'opened',
+    ]);
+  });
+
+  type ClosePane = { open?: string; pinned?: string; active?: string; blanks?: string[] };
+  test.each<{ rule: string; focused: ClosePane; other?: ClosePane; closes: string | null }>([
+    { rule: 'the tab in front', focused: { open: 'ABC', active: 'B' }, closes: 'B' },
+    {
+      rule: 'the tab in front before a blank tab behind it',
+      focused: { open: 'AB', active: 'B', blanks: ['new-1'] },
+      closes: 'B',
+    },
+    {
+      rule: 'the first unpinned tab when the one in front is pinned',
+      focused: { open: 'ABC', pinned: 'A', active: 'A' },
+      closes: 'B',
+    },
+    {
+      rule: 'the blank tab in front',
+      focused: { open: 'A', blanks: ['new-1'] },
+      closes: 'new-1',
+    },
+    {
+      rule: 'a blank tab behind a pinned one before the tabs of another pane',
+      focused: { open: 'A', pinned: 'A', active: 'A', blanks: ['new-1'] },
+      other: { open: 'B', active: 'B' },
+      closes: 'new-1',
+    },
+    {
+      rule: 'the tab in front of another pane when this one holds only pinned tabs',
+      focused: { open: 'A', pinned: 'A', active: 'A' },
+      other: { open: 'BC', active: 'C' },
+      closes: 'C',
+    },
+    {
+      rule: 'an unpinned tab of another pane before its pinned one',
+      focused: { open: 'A', pinned: 'A', active: 'A' },
+      other: { open: 'BC', pinned: 'B', active: 'B' },
+      closes: 'C',
+    },
+    {
+      rule: 'a blank tab of another pane before its files',
+      focused: { open: 'A', pinned: 'A', active: 'A' },
+      other: { open: 'B', active: 'B', blanks: ['new-1'] },
+      closes: 'new-1',
+    },
+    {
+      rule: 'nothing when every tab is pinned',
+      focused: { open: 'A', pinned: 'A', active: 'A' },
+      other: { open: 'B', pinned: 'B', active: 'B' },
+      closes: null,
+    },
+    { rule: 'nothing when no tab is open', focused: {}, closes: null },
+  ])('Close Tab closes $rule', ({ focused, other, closes }) => {
+    const paneOf = (id: string, { open = '', pinned = '', active, blanks = [] }: ClosePane) => ({
+      ...pane(id, [...open], active ?? null),
+      pinnedTabIds: [...pinned],
+      newTabIds: blanks,
+      activeNewTabId: active === undefined ? (blanks[0] ?? null) : null,
+    });
+    const workspace: EditorWorkspaceState = {
+      panes: [...(other ? [paneOf('pane-other', other)] : []), paneOf('pane-focused', focused)],
+      focusedPaneId: 'pane-focused',
+    };
+    const visible = new Map(
+      workspace.panes.map(({ id, openTabs, newTabIds }) => [
+        id,
+        reconcileVisibleTabOrder([], openTabs, newTabIds),
+      ]),
+    );
+    const next = tabToCloseNext(workspace, visible);
+    expect(next?.tabId ?? null).toBe(closes);
+    if (next !== null) {
+      const owner = workspace.panes.find(({ id }) => id === next.paneId);
+      expect(next.isNewTab ? owner?.newTabIds : owner?.openTabs).toContain(closes);
+    }
   });
 
   test('prunes empty panes, preserves one empty workspace, and focuses a surviving pane', () => {
@@ -876,9 +1059,18 @@ describe('editor pane workspace', () => {
     });
   });
 
-  test.each(['preview', 'permanent'] as const)(
-    'consumes an active blank independently of %s disposition',
-    (disposition) => {
+  test.each([
+    {
+      tabId: 'opened',
+      disposition: 'preview',
+      openTabs: ['existing', 'opened'],
+      preview: 'opened',
+    },
+    { tabId: 'opened', disposition: 'permanent', openTabs: ['existing', 'opened'], preview: null },
+    { tabId: 'existing', disposition: 'permanent', openTabs: ['existing'], preview: null },
+  ] as const)(
+    'opening the $tabId tab as $disposition takes the place of the blank tab in front',
+    ({ tabId, disposition, openTabs, preview }) => {
       const workspace: EditorWorkspaceState = {
         panes: [
           {
@@ -893,18 +1085,19 @@ describe('editor pane workspace', () => {
       const transition = transitionEditorWorkspace(workspace, {
         type: 'open-target',
         paneId: 'pane-a',
-        tabId: 'opened',
-        target: docTarget('opened'),
+        tabId,
+        target: docTarget(tabId),
         disposition,
         consumeActiveNewTab: true,
       });
 
       expect(transition.consumedNewTabId).toBe('new-tab:1');
       expect(transition.workspace.panes[0]).toMatchObject({
-        openTabs: ['existing', 'opened'],
+        openTabs,
+        activeTabId: tabId,
         newTabIds: [],
         activeNewTabId: null,
-        previewTabId: disposition === 'preview' ? 'opened' : null,
+        previewTabId: preview,
       });
     },
   );
@@ -1037,15 +1230,15 @@ describe('editor pane workspace', () => {
 
   test('records recently closed tabs once per tab and bounds history', () => {
     const entries = recordRecentlyClosedTab(
-      recordRecentlyClosedTab([], { paneId: 'pane-a', tabId: 'a' }),
-      { paneId: 'pane-b', tabId: 'a' },
+      recordRecentlyClosedTab([], { paneId: 'pane-a', tabId: 'a', view: 'plain' }),
+      { paneId: 'pane-b', tabId: 'a', view: 'plain' },
       2,
     );
 
-    expect(entries).toEqual([{ paneId: 'pane-b', tabId: 'a' }]);
-    expect(recordRecentlyClosedTab(entries, { paneId: 'pane-a', tabId: 'b' }, 1)).toEqual([
-      { paneId: 'pane-a', tabId: 'b' },
-    ]);
+    expect(entries).toEqual([{ paneId: 'pane-b', tabId: 'a', view: 'plain' }]);
+    expect(
+      recordRecentlyClosedTab(entries, { paneId: 'pane-a', tabId: 'b', view: 'plain' }, 1),
+    ).toEqual([{ paneId: 'pane-a', tabId: 'b', view: 'plain' }]);
   });
 
   test('accepts 25 persisted panes without applying an editor-count cap', () => {

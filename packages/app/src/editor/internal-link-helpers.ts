@@ -234,7 +234,6 @@ function dispatchAssetInNewTab(
     brainRelPath,
     ext,
     title,
-    forceOsDelegation: true,
     ...handOff,
     ...(excalidraw && { keepInApp: true }),
   });

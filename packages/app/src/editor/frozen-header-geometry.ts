@@ -1,30 +1,10 @@
-export interface FreezeRange {
-  startOffset: number;
-  endOffset: number;
-  maxShift: number;
-}
-
-export function computeFreezeRange(
-  scrollTop: number,
-  containerTop: number,
-  tableTop: number,
-  tableHeight: number,
-  headerHeight: number,
-): FreezeRange | null {
-  const maxShift = tableHeight - headerHeight;
-  if (maxShift <= 0) return null;
-  const startOffset = scrollTop + tableTop - containerTop;
-  return { startOffset, endOffset: startOffset + maxShift, maxShift };
-}
-
 export function pinnedHeaderShiftPx(
   containerTop: number,
   tableRect: Pick<DOMRect, 'top' | 'bottom' | 'height'>,
   headerHeight: number,
 ): number {
-  const range = computeFreezeRange(0, containerTop, tableRect.top, tableRect.height, headerHeight);
-  if (!range || tableRect.bottom <= containerTop) return 0;
-  return Math.max(0, Math.min(-range.startOffset, range.maxShift));
+  if (tableRect.bottom <= containerTop) return 0;
+  return Math.max(0, Math.min(containerTop - tableRect.top, tableRect.height - headerHeight));
 }
 
 const skippedChunks = new WeakSet<Element>();

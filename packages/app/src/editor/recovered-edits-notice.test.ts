@@ -1,23 +1,33 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { msg } from '@lingui/core/macro';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { getBrainScopeSignal } from '../lib/brain-scope';
+import { navigateToHash } from '../lib/doc-hash';
 import { emitDocumentsChanged } from '../lib/documents-events';
 import { downloadMarkdown, downloadRecoveredFile } from '../lib/download-markdown';
 import { toast as noticeToast, toastId } from '../lib/toast';
-import { lastRecoveredEditToast } from './recovered-edit-toast.test-helper';
+import {
+  lastRecoveredEditToast,
+  shownRecoveredEditToast,
+} from './recovered-edit-toast.test-helper';
+import * as store from './recovered-edits';
 import { type RecoveredEdit, readRecoveredEdits, saveRecoveredEdit } from './recovered-edits';
+import { showRecoveredEdit, showRecoveryFailure } from './recovered-edits-notice';
 import {
   ownsRecoveryBrain,
+  RecoveryDestinationChangedError,
   recoveryDocumentCreation,
   type SavedRecoveredDocument,
   saveRecoveredEditAsDocument,
 } from './recovered-edits-save';
+import { hostSyncStatus, recoveryCopyOffers } from './recovery-copy-offers';
+import { clearRecoveryFailure } from './recovery-failure';
 import { cloudBrainScope } from './stored-names.test-helper';
 
 vi.mock('../lib/toast', { spy: true });
+vi.mock('./recovered-edits', { spy: true });
 vi.mock('./recovered-edits-save', () => ({
   saveRecoveredEditAsDocument: vi.fn(),
   ownsRecoveryBrain: vi.fn(() => true),
@@ -34,30 +44,41 @@ vi.mock('../lib/doc-hash', () => ({
   hashFromDocPath: (path: string) => `#/${path}`,
   navigateToHash: vi.fn(),
 }));
-const scope = {
-  namespace: '/projects/a',
-  accountId: 'account-a',
-  storageScope: cloudBrainScope('account-a'),
-};
-let notice: typeof import('./recovered-edits-notice');
-let recoveries: typeof import('./recovery-copy-offers');
 
-beforeEach(async () => {
-  vi.mocked(ownsRecoveryBrain).mockReturnValue(true);
-  vi.mocked(recoveryDocumentCreation).mockReturnValue({
-    editorOpenByteLimit: null,
-  });
-  vi.resetModules();
-  notice = await import('./recovered-edits-notice');
-  recoveries = await import('./recovery-copy-offers');
+let scope: ReturnType<typeof freshScope>;
+
+function freshScope() {
+  const brainId = crypto.randomUUID();
+  return {
+    namespace: `/projects/${brainId}`,
+    accountId: 'account-a',
+    storageScope: cloudBrainScope('account-a', brainId),
+  };
+}
+
+beforeEach(() => {
+  scope = freshScope();
 });
+
 afterEach(() => {
-  vi.restoreAllMocks();
   noticeToast.clearAll();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
-const lastToast = lastRecoveredEditToast;
+function kept(
+  documentPath: string,
+  markdown: string,
+  reason?: RecoveredEdit['reason'],
+): Promise<RecoveredEdit> {
+  return saveRecoveredEdit(scope, {
+    documentPath,
+    branch: 'main',
+    markdown,
+    reason,
+    editorKind: undefined,
+  });
+}
+
 function shownMessages() {
   return vi.mocked(noticeToast.show).mock.calls.map(([notice]) => ({
     ...notice,
@@ -65,308 +86,185 @@ function shownMessages() {
   }));
 }
 
-function action() {
-  const props = lastToast();
-  expect(props.saveLabel).toBe('Save as new document');
-  if (!props.onSave) throw new Error('Expected a save action');
-  props.onSave();
-}
-function discard() {
-  const props = lastToast();
-  expect(props.discardLabel).toBe('Discard recovery copy');
-  props.onDiscard();
+function toastsAbout(...edits: RecoveredEdit[]) {
+  const ids = edits.map(({ id }) => toastId(`recovered-edit:${id}`));
+  return shownMessages().filter(({ id }) => id !== undefined && ids.includes(id));
 }
 
-const reasonCases = [
-  ['document-changed', 'the document was changed elsewhere'],
-  ['document-deleted', 'the document was deleted elsewhere'],
-  ['merge-unavailable', 'they could not be merged'],
-  ['page-not-created', "the page wasn't created"],
-  ['created-page-not-saved', "they didn't reach the page after it was created"],
-  [undefined, 'they could not be merged'],
-] as const;
-test.each(reasonCases)('explains %s, including legacy reason-less records', (reason, why) => {
-  notice.showRecoveredEdit(scope, {
-    id: 'legacy',
-    documentPath: 'notes.md',
-    branch: 'main',
-    markdown: 'draft',
-    savedAt: 1,
-    reason,
-  });
-  expect(lastToast().message).toBe(
-    `Unsent edits to notes were saved on this device because ${why}.`,
-  );
-  expect(vi.mocked(noticeToast.show).mock.calls.at(-1)?.[0]).toEqual(
-    expect.objectContaining({ lifetime: { kind: 'until-cleared' } }),
-  );
-});
+function pressSave() {
+  const { saveLabel, onSave } = lastRecoveredEditToast();
+  expect(saveLabel).toBe('Save as new document');
+  onSave?.();
+}
 
-test('explains a stored copy whose reason this version no longer has as one that could not be merged', async () => {
+async function showOnNextStart(): Promise<void> {
+  vi.mocked(noticeToast.show).mockClear();
+  vi.resetModules();
+  const nextStart = await import('./recovered-edits-notice');
+  for (const copy of await readRecoveredEdits(scope)) nextStart.showRecoveredEdit(scope, copy);
+}
+
+const BECAUSE = (why: string) =>
+  `Unsent edits to src/evil\\u202etxt.exe were saved on this device because ${why}.`;
+
+test.each([
+  ['document-changed', BECAUSE('the document was changed elsewhere')],
+  ['document-deleted', BECAUSE('the document was deleted elsewhere')],
+  ['document-converted', BECAUSE('it was converted from a document to a file')],
+  ['merge-unavailable', BECAUSE('they could not be merged')],
+  ['page-not-created', BECAUSE("the page wasn't created")],
+  ['created-page-not-saved', BECAUSE("they didn't reach the page after it was created")],
+  [
+    'document-deleted-here',
+    'You deleted src/evil\\u202etxt.exe while it had unsent edits. They were saved on this device.',
+  ],
+  [
+    'edit-refused',
+    'A recovery copy of src/evil\\u202etxt.exe is saved on this device after an edit was refused.',
+  ],
+  [undefined, BECAUSE('they could not be merged')],
+] as const)(
+  'a copy kept because of %s stays up saying so, with a hidden control in its name spelled out',
+  (reason, message) => {
+    showRecoveredEdit(scope, {
+      id: crypto.randomUUID(),
+      documentPath: 'src/evil‮txt.exe',
+      branch: 'main',
+      markdown: 'draft',
+      savedAt: 1,
+      reason,
+    });
+
+    expect(shownMessages()).toEqual([
+      expect.objectContaining({ title: message, lifetime: { kind: 'until-cleared' } }),
+    ]);
+  },
+);
+
+test('a stored copy whose reason this version no longer has is one that could not be merged', async () => {
   const { reason } = JSON.parse('{"reason":"branch-changed"}') as Pick<RecoveredEdit, 'reason'>;
-  const saved = await saveRecoveredEdit(scope, {
-    documentPath: 'notes.md',
-    branch: 'main',
-    markdown: 'draft',
-    reason,
-    editorKind: undefined,
-  });
-  const stored = (await readRecoveredEdits(scope)).find((edit) => edit.id === saved.id);
+  await kept('notes.md', 'draft', reason);
+  const [stored] = await readRecoveredEdits(scope);
   if (stored === undefined) throw new Error('the stored copy was not read back');
   expect(stored.reason).toBe('branch-changed');
 
-  notice.showRecoveredEdit(scope, stored);
+  showRecoveredEdit(scope, stored);
 
-  expect(lastToast().message).toBe(
+  expect(lastRecoveredEditToast().message).toBe(
     'Unsent edits to notes were saved on this device because they could not be merged.',
   );
 });
 
-test("unsent edits to a text document converted to a file say so, and download under the file's own name", () => {
-  notice.showRecoveredEdit(scope, {
-    id: 'converted',
-    documentPath: 'config.json',
-    branch: 'main',
-    markdown: '{"a":2}\n',
-    savedAt: 1,
-    reason: 'document-converted',
-  });
-  expect(lastToast().message).toBe(
-    'Unsent edits to config.json were saved on this device because it was converted from a document to a file.',
-  );
-  lastToast().onDownload();
-  expect(downloadRecoveredFile).toHaveBeenCalledWith('config.json', '{"a":2}\n', 'unsaved');
-  expect(downloadMarkdown).not.toHaveBeenCalled();
-});
+test.each([
+  ['a file by its extension', 'config.json', 'document-deleted', undefined, 'file', 'unsaved'],
+  ['a page turned into a file', 'Makefile', 'document-converted', undefined, 'file', 'unsaved'],
+  ['a page', 'notes.md', 'document-changed', undefined, 'page', 'unsaved'],
+  ['a page whose edit was refused', 'notes.md', 'edit-refused', undefined, 'page', 'recovery'],
+  [
+    'a name read as a page here, whatever kind was recorded',
+    'notes/Makefile',
+    'document-deleted',
+    'text',
+    'page',
+    'unsaved',
+  ],
+] as const)(
+  'on this computer the copy of %s downloads as one, and can be saved',
+  (_, documentPath, reason, editorKind, downloadedAs, suffix) => {
+    showRecoveredEdit(scope, {
+      id: crypto.randomUUID(),
+      documentPath,
+      branch: 'main',
+      markdown: 'kept text\n',
+      savedAt: 1,
+      reason,
+      ...(editorKind === undefined ? {} : { editorKind }),
+    });
 
-test('unsent edits to a document converted to a file outside the editable set download under its own name', () => {
-  notice.showRecoveredEdit(scope, {
-    id: 'converted-makefile',
-    documentPath: 'Makefile',
-    branch: 'main',
-    markdown: 'all:\n',
-    savedAt: 1,
-    reason: 'document-converted',
-  });
-  expect(lastToast().message).toBe(
-    'Unsent edits to Makefile were saved on this device because it was converted from a document to a file.',
-  );
-  lastToast().onDownload();
-  expect(downloadRecoveredFile).toHaveBeenCalledWith('Makefile', 'all:\n', 'unsaved');
-  expect(downloadMarkdown).not.toHaveBeenCalled();
-});
+    lastRecoveredEditToast().onDownload();
 
-test('unsent edits to a text document download under its own name and extension', () => {
-  notice.showRecoveredEdit(scope, {
-    id: 'text-document',
-    documentPath: 'config.json',
-    branch: 'main',
-    markdown: '{"a":2}\n',
-    savedAt: 1,
-    reason: 'document-deleted',
-  });
-  lastToast().onDownload();
-  expect(downloadRecoveredFile).toHaveBeenCalledWith('config.json', '{"a":2}\n', 'unsaved');
-  expect(downloadMarkdown).not.toHaveBeenCalled();
-});
+    const [used, unused] =
+      downloadedAs === 'file'
+        ? [downloadRecoveredFile, downloadMarkdown]
+        : [downloadMarkdown, downloadRecoveredFile];
+    expect(used).toHaveBeenCalledExactlyOnceWith(documentPath, 'kept text\n', suffix);
+    expect(unused).not.toHaveBeenCalled();
+    expect(lastRecoveredEditToast().onSave).toBeTypeOf('function');
+  },
+);
 
-test("on a by-name host a recovery copy's recorded kind leaves its toast unchanged", () => {
-  const offered = (edit: Parameters<typeof notice.showRecoveredEdit>[1]) => {
-    vi.mocked(downloadMarkdown).mockClear();
-    vi.mocked(downloadRecoveredFile).mockClear();
-    notice.showRecoveredEdit(scope, edit);
-    const props = lastToast();
-    props.onDownload();
-    return {
-      markdown: vi
-        .mocked(downloadMarkdown)
-        .mock.calls.map(([documentPath, , suffix]) => [documentPath, suffix]),
-      file: vi.mocked(downloadRecoveredFile).mock.calls.map(([path, , suffix]) => [path, suffix]),
-      save: props.onSave !== undefined,
-    };
-  };
-  const base = { documentPath: 'notes/Makefile', branch: 'main', savedAt: 1 } as const;
-  const kindless = offered({
-    ...base,
-    id: 'kindless',
-    markdown: 'all:\n',
-    reason: 'document-deleted',
-  });
-  const kinded = offered({
-    ...base,
-    id: 'kinded',
-    markdown: 'all:\n\techo hi\n',
-    reason: 'document-deleted',
-    editorKind: 'text',
-  });
-  expect(kindless.markdown.length + kindless.file.length).toBe(1);
-  expect(kinded).toEqual(kindless);
-});
+test('while its brain shows a sync status, a copy is offered there with its reason instead of as a toast, and goes once it is saved', async () => {
+  onTestFinished(hostSyncStatus(scope.namespace));
+  const refused = await kept('notes/plan.md', 'x'.repeat(524_289), 'edit-refused');
+  const changed = await kept('notes/ideas.md', 'late text', 'document-changed');
+  showRecoveredEdit(scope, refused);
+  showRecoveredEdit(scope, changed);
 
-test('unsent edits to a stored file the member deleted say the member deleted it, and offer the text', () => {
-  notice.showRecoveredEdit(scope, {
-    id: 'deleted-here',
-    documentPath: 'src/b.ts',
-    branch: 'main',
-    markdown: 'export const a = 0;\n// typed\n',
-    savedAt: 1,
-    reason: 'document-deleted-here',
-  });
-  expect(lastToast().message).toBe(
-    'You deleted src/b.ts while it had unsent edits. They were saved on this device.',
-  );
-  expect(lastToast().downloadLabel).toBe('Download recovery copy');
-});
-
-test('a refused edit is offered through the sync status instead of a toast', async () => {
-  recoveries.hostSyncStatus(scope.namespace);
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
+  expect(toastsAbout(refused, changed)).toEqual([]);
+  const [first, second] = recoveryCopyOffers();
+  expect(first).toMatchObject({
+    id: refused.id,
     documentPath: 'notes/plan.md',
-    branch: 'main',
-    markdown: 'refused text',
-    reason: 'edit-refused',
+    namespace: scope.namespace,
+    refused: true,
   });
-  notice.showRecoveredEdit(scope, edit);
-
-  expect(noticeToast.show).not.toHaveBeenCalled();
-  const [offered] = recoveries.recoveryCopyOffers();
-  expect(offered).toEqual(
-    expect.objectContaining({
-      id: edit.id,
-      documentPath: 'notes/plan.md',
-      namespace: scope.namespace,
-    }),
+  expect(second).toMatchObject({ id: changed.id, refused: false });
+  expect(renderedMessageText(second?.detail)).toBe(
+    'Unsent edits to notes/ideas were saved on this device because the document was changed elsewhere.',
   );
-  offered?.onDownload();
-  expect(downloadMarkdown).toHaveBeenCalledWith('notes/plan.md', 'refused text', 'recovery');
-  expect(recoveries.recoveryCopyOffers()).toHaveLength(1);
-});
 
-test('discarding a refused edit in the sync status deletes its copy and clears it', async () => {
-  recoveries.hostSyncStatus(scope.namespace);
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'notes/plan.md',
-    branch: 'main',
-    markdown: 'refused text',
-    reason: 'edit-refused',
-  });
-  notice.showRecoveredEdit(scope, edit);
-  await recoveries.recoveryCopyOffers()[0]?.onDiscard();
-
-  await vi.waitFor(() => expect(recoveries.recoveryCopyOffers()).toEqual([]));
-  expect(await readRecoveredEdits(scope)).toEqual([]);
-});
-
-test('opening a refused edit saves it as a new document, opens it and clears it', async () => {
-  recoveries.hostSyncStatus(scope.namespace);
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'notes/plan.md',
-    branch: 'main',
-    markdown: 'refused text',
-    reason: 'edit-refused',
-  });
   vi.mocked(saveRecoveredEditAsDocument).mockResolvedValueOnce({
     path: storedDocumentPath('notes/plan (recovered).md'),
   });
-  notice.showRecoveredEdit(scope, edit);
-  const save = recoveries.recoveryCopyOffers()[0]?.onSave;
-  if (save === undefined) throw new Error('Expected a save action');
-  save();
+  first?.onSave?.();
 
-  await vi.waitFor(() => expect(recoveries.recoveryCopyOffers()).toEqual([]));
-  const { navigateToHash } = await import('../lib/doc-hash');
+  await vi.waitFor(() => expect(recoveryCopyOffers().map(({ id }) => id)).toEqual([changed.id]));
   expect(navigateToHash).toHaveBeenCalledWith('#/notes/plan (recovered).md');
-  expect(await readRecoveredEdits(scope)).toEqual([]);
-  expect(noticeToast.show).not.toHaveBeenCalled();
+  expect(await readRecoveredEdits(scope)).toEqual([changed]);
+  expect(toastsAbout(refused, changed)).toEqual([]);
 });
 
-test('a refused edit keeps its toast while no sync status is shown for its brain, and moves to one once it is shown', async () => {
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'notes/plan.md',
-    branch: 'main',
-    markdown: 'refused text',
-    reason: 'edit-refused',
-  });
-  notice.showRecoveredEdit(scope, edit);
-  expect(lastToast().message).toBe(
-    'A recovery copy of notes/plan is saved on this device after an edit was refused.',
-  );
-  expect(recoveries.recoveryCopyOffers()).toEqual([]);
+test('a copy moves from its toast to the sync status once one is shown for its brain, and back when it goes', async () => {
+  const edit = await kept('notes/plan.md', 'refused text', 'edit-refused');
+  showRecoveredEdit(scope, edit);
+  expect(shownRecoveredEditToast(edit.id).message).toMatch(/^A recovery copy of notes\/plan /);
+  expect(recoveryCopyOffers()).toEqual([]);
 
-  const leave = recoveries.hostSyncStatus(scope.namespace);
+  const leave = hostSyncStatus(scope.namespace);
   expect(noticeToast.clear).toHaveBeenCalledWith(toastId(`recovered-edit:${edit.id}`));
-  expect(recoveries.recoveryCopyOffers().map((offered) => offered.id)).toEqual([edit.id]);
+  expect(recoveryCopyOffers().map((offered) => offered.id)).toEqual([edit.id]);
 
   vi.mocked(noticeToast.show).mockClear();
   leave();
-  expect(recoveries.recoveryCopyOffers()).toEqual([]);
-  expect(lastToast().message).toBe(
-    'A recovery copy of notes/plan is saved on this device after an edit was refused.',
-  );
+  expect(recoveryCopyOffers()).toEqual([]);
+  expect(shownRecoveredEditToast(edit.id).message).toMatch(/^A recovery copy of notes\/plan /);
 });
 
-test('with no sync status dot, a recovered edit that is not a refusal keeps its own toast and stays out of the sync status', async () => {
-  notice.showRecoveredEdit(scope, {
-    id: 'changed',
-    documentPath: 'notes.md',
-    branch: 'main',
-    markdown: 'draft',
-    savedAt: 1,
-    reason: 'document-changed',
-  });
-  expect(noticeToast.show).toHaveBeenCalledOnce();
-  expect(recoveries.recoveryCopyOffers()).toEqual([]);
-});
+test('save keeps the copy until the server has the document, then opens it and shows nothing on the next start', async () => {
+  const edit = await kept('folder/draft.md', '# Offline\n');
+  const answer = Promise.withResolvers<SavedRecoveredDocument>();
+  vi.mocked(saveRecoveredEditAsDocument).mockReturnValue(answer.promise);
+  showRecoveredEdit(scope, edit);
 
-test('save keeps the backup until acknowledged, then removes it and opens the document', async () => {
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'folder/draft.md',
-    branch: 'main',
-    markdown: '# Offline\n',
-  });
-  let acknowledge!: (saved: SavedRecoveredDocument) => void;
-  vi.mocked(saveRecoveredEditAsDocument).mockImplementation(() => {
-    const { promise, resolve } = Promise.withResolvers<SavedRecoveredDocument>();
-    acknowledge = resolve;
-    return promise;
-  });
-  notice.showRecoveredEdit(scope, edit);
-  action();
-  action();
+  pressSave();
+  pressSave();
+
   expect(saveRecoveredEditAsDocument).toHaveBeenCalledExactlyOnceWith(scope, edit);
   expect(await readRecoveredEdits(scope)).toEqual([edit]);
-  acknowledge({ path: storedDocumentPath('folder/draft (recovered).md') });
+
+  answer.resolve({ path: storedDocumentPath('folder/draft (recovered).md') });
+
   await vi.waitFor(async () => expect(await readRecoveredEdits(scope)).toEqual([]));
-  const { navigateToHash } = await import('../lib/doc-hash');
-  await vi.waitFor(() =>
-    expect(navigateToHash).toHaveBeenCalledWith('#/folder/draft (recovered).md'),
-  );
-  vi.mocked(ownsRecoveryBrain).mockReturnValue(true);
-  vi.mocked(recoveryDocumentCreation).mockReturnValue({
-    editorOpenByteLimit: null,
-  });
-  vi.resetModules();
-  const nextStart = await import('./recovered-edits-notice');
-  vi.mocked(noticeToast.show).mockClear();
-  for (const backup of await readRecoveredEdits(scope)) nextStart.showRecoveredEdit(scope, backup);
+  expect(navigateToHash).toHaveBeenCalledWith('#/folder/draft (recovered).md');
+  await showOnNextStart();
   expect(noticeToast.show).not.toHaveBeenCalled();
 });
 
-test('a failed save retains the copy, restores its actions and lets the user retry', async () => {
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'notes.md',
-    branch: 'main',
-    markdown: 'offline',
-  });
+test('a failed save keeps the copy, gives its buttons back and lets the person retry', async () => {
+  const edit = await kept('notes.md', 'offline');
   vi.mocked(saveRecoveredEditAsDocument).mockRejectedValueOnce(new TypeError('Failed to fetch'));
-  notice.showRecoveredEdit(scope, edit);
-  action();
+  showRecoveredEdit(scope, edit);
+  pressSave();
   await vi.waitFor(() =>
     expect(shownMessages()).toContainEqual({
       title:
@@ -375,75 +273,48 @@ test('a failed save retains the copy, restores its actions and lets the user ret
     }),
   );
   expect(await readRecoveredEdits(scope)).toEqual([edit]);
-  const presentations = vi
-    .mocked(noticeToast.show)
-    .mock.calls.map(([notice]) => notice)
-    .filter((notice) => notice.id === toastId(`recovered-edit:${edit.id}`));
-  expect(presentations.map((notice) => notice.actions?.main)).toMatchObject([
-    { label: msg`Save as new document`, busy: false },
-    { label: msg`Save as new document`, busy: true },
-    { label: msg`Save as new document`, busy: false },
+  const save = msg`Save as new document`;
+  expect(toastsAbout(edit)).toMatchObject([
+    { actions: { main: { label: save, busy: false } } },
+    { actions: { main: { label: save, busy: true } } },
+    { actions: { main: { label: save, busy: false } } },
   ]);
+
   vi.mocked(saveRecoveredEditAsDocument).mockResolvedValueOnce({
     path: storedDocumentPath('notes (recovered).md'),
   });
-  action();
+  pressSave();
+
   await vi.waitFor(async () => expect(await readRecoveredEdits(scope)).toEqual([]));
 });
 
-test('discard deletes only the saved copy and does not show it on the next start', async () => {
-  const first = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'notes.md',
-    branch: 'main',
-    markdown: 'first',
-  });
-  const second = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'notes.md',
-    branch: 'main',
-    markdown: 'second',
-  });
-  notice.showRecoveredEdit(scope, first);
-  discard();
+test('discard deletes only the copy it was pressed on, and the next start shows the other', async () => {
+  const first = await kept('notes.md', 'first');
+  const second = await kept('notes.md', 'second');
+  showRecoveredEdit(scope, first);
+
+  lastRecoveredEditToast().onDiscard();
+
   await vi.waitFor(async () => expect(await readRecoveredEdits(scope)).toEqual([second]));
   expect(noticeToast.clear).toHaveBeenCalledWith(toastId(`recovered-edit:${first.id}`));
-  vi.mocked(ownsRecoveryBrain).mockReturnValue(true);
-  vi.mocked(recoveryDocumentCreation).mockReturnValue({
-    editorOpenByteLimit: null,
-  });
-  vi.resetModules();
-  const nextStart = await import('./recovered-edits-notice');
-  vi.mocked(noticeToast.show).mockClear();
-  for (const backup of await readRecoveredEdits(scope)) nextStart.showRecoveredEdit(scope, backup);
-  expect(noticeToast.show).toHaveBeenCalledOnce();
-  expect(vi.mocked(noticeToast.show).mock.calls[0]?.[0].id).toBe(
-    toastId(`recovered-edit:${second.id}`),
-  );
+  await showOnNextStart();
+  expect(shownMessages().map(({ id }) => id)).toEqual([toastId(`recovered-edit:${second.id}`)]);
 });
 
-test('an unresolved copy is shown once per session, including pool recreation', async () => {
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'notes.md',
-    branch: 'main',
-    markdown: 'draft',
-  });
-  notice.showRecoveredEdit(scope, edit);
-  notice.showRecoveredEdit(scope, edit);
+test('a copy is shown once, however often its page is opened again', async () => {
+  const edit = await kept('notes.md', 'draft');
+  showRecoveredEdit(scope, edit);
+  showRecoveredEdit(scope, edit);
+
   expect(noticeToast.show).toHaveBeenCalledOnce();
-  vi.mocked(ownsRecoveryBrain).mockReturnValue(true);
-  vi.mocked(recoveryDocumentCreation).mockReturnValue({
-    editorOpenByteLimit: null,
-  });
-  vi.resetModules();
-  const nextStart = await import('./recovered-edits-notice');
-  for (const backup of await readRecoveredEdits(scope)) nextStart.showRecoveredEdit(scope, backup);
-  expect(noticeToast.show).toHaveBeenCalledTimes(2);
 });
 
-test('failure tells the user to keep the window open', () => {
-  notice.showRecoveryFailure('roadmap', getBrainScopeSignal());
+test('edits that could not be kept tell the person to leave the window open', () => {
+  const signal = getBrainScopeSignal();
+  onTestFinished(() => clearRecoveryFailure('roadmap', signal));
+
+  showRecoveryFailure('roadmap', signal);
+
   const shown = vi.mocked(noticeToast.show).mock.calls.at(-1)?.[0];
   expect({
     ...shown,
@@ -477,14 +348,9 @@ test.each([
   ],
   [503, 'SERVICE_UNAVAILABLE', 'busy', 'Project editing capacity is full', 'Try again.'],
 ] as const)(
-  'an authoritative destination refusal %s says what to do in place of the server message and retains the recovery action',
+  'a server refusal %s says what to do in place of the server message, and the copy can still be saved',
   async (status, code, reason, message, detail) => {
-    const edit = await saveRecoveredEdit(scope, {
-      editorKind: undefined,
-      documentPath: 'limit.md',
-      branch: 'main',
-      markdown: 'retained',
-    });
+    const edit = await kept('limit.md', 'retained');
     const client = createPublicApiClient({
       connection: { connectionType: 'cli' },
       origin: 'https://recovery.example',
@@ -499,77 +365,64 @@ test.each([
       .create({ brainId: 'local', path: 'limit.md', content: edit.markdown })
       .catch((cause: unknown) => cause);
     vi.mocked(saveRecoveredEditAsDocument).mockRejectedValue(error);
-    notice.showRecoveredEdit(scope, edit);
-    action();
+    showRecoveredEdit(scope, edit);
+    pressSave();
+
     await vi.waitFor(() =>
       expect(shownMessages()).toContainEqual({
         title: `Could not save a new document. Your recovery copy is still on this device. ${detail}`,
         tone: 'error',
       }),
     );
-    expect(await readRecoveredEdits(scope)).toContainEqual(edit);
-    expect(lastToast().onSave).toBeTypeOf('function');
+    expect(await readRecoveredEdits(scope)).toEqual([edit]);
+    expect(lastRecoveredEditToast().onSave).toBeTypeOf('function');
   },
 );
 
-test('a changed destination explains the refusal and retains the recovery action', async () => {
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'destination.md',
-    branch: 'main',
-    markdown: 'retained',
-  });
-  const { RecoveryDestinationChangedError } = await import('./recovered-edits-save');
+test('a save whose brain changed says so, and the copy can still be saved', async () => {
+  const edit = await kept('destination.md', 'retained');
   vi.mocked(saveRecoveredEditAsDocument).mockRejectedValue(new RecoveryDestinationChangedError());
-  notice.showRecoveredEdit(scope, edit);
-  action();
+  showRecoveredEdit(scope, edit);
+  pressSave();
+
   await vi.waitFor(() =>
     expect(shownMessages()).toContainEqual({
       title: 'The destination changed. Your recovery copy is still on this device.',
       tone: 'error',
     }),
   );
-  expect(await readRecoveredEdits(scope)).toContainEqual(edit);
-  expect(lastToast().onSave).toBeTypeOf('function');
+  expect(await readRecoveredEdits(scope)).toEqual([edit]);
+  expect(lastRecoveredEditToast().onSave).toBeTypeOf('function');
 });
 
-test('an already committed recovery save does not navigate once its brain is no longer shown', async () => {
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'left.md',
-    branch: 'main',
-    markdown: 'retained',
-  });
+test('a save that finishes after its brain was left does not open the document, and keeps the copy', async () => {
+  const edit = await kept('left.md', 'retained');
   vi.mocked(saveRecoveredEditAsDocument).mockImplementation(async () => {
     vi.mocked(ownsRecoveryBrain).mockReturnValue(false);
     return { path: storedDocumentPath('left (recovered).md') };
   });
-  notice.showRecoveredEdit(scope, edit);
-  action();
-  await vi.waitFor(async () =>
-    expect(await readRecoveredEdits(scope)).toEqual([
-      { ...edit, savedPath: 'left (recovered).md' },
-    ]),
+  showRecoveredEdit(scope, edit);
+  pressSave();
+
+  await vi.waitFor(() =>
+    expect(lastRecoveredEditToast().message).toBe(
+      'A new document was saved. Your recovery copy is still on this device.',
+    ),
   );
-  const { navigateToHash } = await import('../lib/doc-hash');
+  expect(await readRecoveredEdits(scope)).toEqual([{ ...edit, savedPath: 'left (recovered).md' }]);
   expect(navigateToHash).not.toHaveBeenCalled();
-  expect(vi.mocked(noticeToast.show).mock.calls.map(([{ tone }]) => tone)).not.toContain('error');
+  expect(shownMessages().map(({ tone }) => tone)).not.toContain('error');
 });
 
-test('backup cleanup failure after a committed save reports success separately and retains the copy', async () => {
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'cleanup.md',
-    branch: 'main',
-    markdown: 'retained',
-  });
-  const store = await import('./recovered-edits');
-  vi.spyOn(store, 'removeRecoveredEdit').mockRejectedValue(new Error('quota'));
+test('a copy that cannot be removed after its save says the document was saved, and cannot be saved twice', async () => {
+  const edit = await kept('cleanup.md', 'retained');
+  vi.mocked(store.removeRecoveredEdit).mockRejectedValueOnce(new Error('quota'));
   vi.mocked(saveRecoveredEditAsDocument).mockResolvedValue({
     path: storedDocumentPath('cleanup (recovered).md'),
   });
-  notice.showRecoveredEdit(scope, edit);
-  action();
+  showRecoveredEdit(scope, edit);
+  pressSave();
+
   await vi.waitFor(() =>
     expect(shownMessages()).toContainEqual({
       title: 'A new document was saved. Your recovery copy is still on this device.',
@@ -579,55 +432,39 @@ test('backup cleanup failure after a committed save reports success separately a
   expect(await readRecoveredEdits(scope)).toEqual([
     { ...edit, savedPath: 'cleanup (recovered).md' },
   ]);
-  expect(lastToast().onSave).toBeUndefined();
+  expect(lastRecoveredEditToast().onSave).toBeUndefined();
 });
 
-test('a saved page above the advertised open limit keeps its exact device copy across notice reload', async () => {
-  vi.mocked(recoveryDocumentCreation).mockReturnValue({
-    editorOpenByteLimit: 7,
-  });
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'large.md',
-    branch: 'main',
-    markdown: '😀😀',
-  });
+test('a copy too large to open here can still be saved, and stays on this device across a restart', async () => {
+  vi.mocked(recoveryDocumentCreation).mockReturnValue({ editorOpenByteLimit: 7 });
+  const edit = await kept('large.md', '😀😀');
   vi.mocked(saveRecoveredEditAsDocument).mockResolvedValue({
     path: storedDocumentPath('large (recovered).md'),
   });
-  notice.showRecoveredEdit(scope, edit);
-  action();
-  await vi.waitFor(() =>
-    expect(lastToast().message).toBe(
-      'A new document was saved, but it cannot be opened here. Your recovery copy is still on this device.',
-    ),
-  );
-  const copies = await readRecoveredEdits(scope);
-  expect(copies).toEqual([{ ...edit, savedPath: 'large (recovered).md' }]);
-  expect(lastToast().onSave).toBeUndefined();
-  const { navigateToHash } = await import('../lib/doc-hash');
+  const saved =
+    'A new document was saved, but it cannot be opened here. Your recovery copy is still on this device.';
+  showRecoveredEdit(scope, edit);
+  pressSave();
+
+  await vi.waitFor(() => expect(lastRecoveredEditToast().message).toBe(saved));
+  expect(await readRecoveredEdits(scope)).toEqual([{ ...edit, savedPath: 'large (recovered).md' }]);
+  expect(lastRecoveredEditToast().onSave).toBeUndefined();
   expect(navigateToHash).not.toHaveBeenCalled();
-  vi.resetModules();
-  const reloaded = await import('./recovered-edits-notice');
-  for (const copy of copies) reloaded.showRecoveredEdit(scope, copy);
-  expect(lastToast().message).toContain('cannot be opened here');
-  expect(lastToast().onSave).toBeUndefined();
+
+  await showOnNextStart();
+  expect(lastRecoveredEditToast().message).toBe(saved);
+  expect(lastRecoveredEditToast().onSave).toBeUndefined();
 });
 
-test('a missing receipt warns that saving after reload can duplicate the acknowledged document', async () => {
-  const edit = await saveRecoveredEdit(scope, {
-    editorKind: undefined,
-    documentPath: 'receipt.md',
-    branch: 'main',
-    markdown: 'kept',
-  });
-  const store = await import('./recovered-edits');
-  vi.spyOn(store, 'recordRecoveredEditSaved').mockRejectedValue(new Error('quota'));
+test('a save that could not be marked on this device warns that saving again can make a second document', async () => {
+  const edit = await kept('receipt.md', 'kept');
+  vi.mocked(store.recordRecoveredEditSaved).mockRejectedValueOnce(new Error('quota'));
   vi.mocked(saveRecoveredEditAsDocument).mockResolvedValue({
     path: storedDocumentPath('receipt (recovered).md'),
   });
-  notice.showRecoveredEdit(scope, edit);
-  action();
+  showRecoveredEdit(scope, edit);
+  pressSave();
+
   await vi.waitFor(() =>
     expect(shownMessages()).toContainEqual({
       title:
@@ -637,40 +474,30 @@ test('a missing receipt warns that saving after reload can duplicate the acknowl
   );
   expect(await readRecoveredEdits(scope)).toEqual([edit]);
   expect(emitDocumentsChanged).toHaveBeenCalledWith(['files', 'backlinks', 'graph']);
-  expect(lastToast().onSave).toBeUndefined();
+  expect(lastRecoveredEditToast().onSave).toBeUndefined();
 });
 
 test.each([null, 3])(
-  'a copy discarded during save refreshes files without claiming device retention (open limit %s)',
+  'a copy discarded while it was being saved lists the new document and only says it was saved (open limit %s)',
   async (editorOpenByteLimit) => {
-    vi.mocked(recoveryDocumentCreation).mockReturnValue({
-      editorOpenByteLimit,
-    });
-    const edit = await saveRecoveredEdit(scope, {
-      editorKind: undefined,
-      documentPath: 'discarded.md',
-      branch: 'main',
-      markdown: 'kept',
-    });
+    vi.mocked(recoveryDocumentCreation).mockReturnValue({ editorOpenByteLimit });
+    const edit = await kept('discarded.md', 'kept');
     const answer = Promise.withResolvers<SavedRecoveredDocument>();
     vi.mocked(saveRecoveredEditAsDocument).mockReturnValue(answer.promise);
-    notice.showRecoveredEdit(scope, edit);
-    action();
-    const store = await import('./recovered-edits');
+    showRecoveredEdit(scope, edit);
+    pressSave();
     await store.removeRecoveredEdit(scope, edit.id);
+
     answer.resolve({ path: storedDocumentPath('discarded (recovered).md') });
-    await vi.waitFor(() =>
-      expect(shownMessages()).toContainEqual({ title: 'Saved', tone: 'success' }),
-    );
-    expect(noticeToast.clear).toHaveBeenCalledWith(toastId(`recovered-edit:${edit.id}`));
-    expect(emitDocumentsChanged).toHaveBeenCalledWith(['files', 'backlinks', 'graph']);
+
     const id = toastId(`recovered-edit:${edit.id}`);
-    expect(vi.mocked(noticeToast.show).mock.calls.map(([notice]) => notice.id)).toEqual([
-      id,
-      id,
-      undefined,
-    ]);
-    expect(vi.mocked(noticeToast.show).mock.calls.map(([{ tone }]) => tone)).not.toContain('error');
+    await vi.waitFor(() =>
+      expect(shownMessages().slice(2)).toEqual([{ title: 'Saved', tone: 'success' }]),
+    );
+    expect(shownMessages().map((notice) => notice.id)).toEqual([id, id, undefined]);
+    expect(noticeToast.clear).toHaveBeenCalledWith(id);
+    expect(emitDocumentsChanged).toHaveBeenCalledWith(['files', 'backlinks', 'graph']);
+    expect(navigateToHash).not.toHaveBeenCalled();
     expect(await readRecoveredEdits(scope)).toEqual([]);
   },
 );

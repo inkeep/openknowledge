@@ -2,26 +2,8 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState, Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { GFM } from '@lezer/markdown';
-import { describe, expect, test, vi } from 'vitest';
-import { brokenRefField, scanBrokenRefs } from './broken-ref-field';
-
-function createState(doc: string): EditorState {
-  return EditorState.create({
-    doc,
-    extensions: [markdown({ base: markdownLanguage, extensions: [GFM] })],
-  });
-}
-
-function collectRanges(state: EditorState): Array<{ from: number; to: number }> {
-  const decos = scanBrokenRefs(state);
-  const ranges: Array<{ from: number; to: number }> = [];
-  const cursor = decos.iter();
-  while (cursor.value) {
-    ranges.push({ from: cursor.from, to: cursor.to });
-    cursor.next();
-  }
-  return ranges;
-}
+import { expect, test, vi } from 'vitest';
+import { brokenRefField } from './broken-ref-field';
 
 function observePrefixReads(doc: Text, seen: Set<string>): void {
   if (doc.children) {
@@ -103,118 +85,42 @@ test('appending a paragraph preserves reference marks without rereading a growin
   }
 });
 
-describe('broken-ref-field', () => {
-  test('broken reference gets marked', () => {
-    const state = createState('[click here][missing]\n\nSome text.');
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(1);
-    expect(ranges[0].from).toBe(0);
-    expect(ranges[0].to).toBe(21);
+test.each([
+  {
+    page: 'a missing definition',
+    text: '[click here][missing]\n\nText.',
+    broken: ['[click here][missing]'],
+  },
+  { page: 'a definition', text: '[click here][intro]\n\n[intro]: https://example.com', broken: [] },
+  {
+    page: 'a definition in other letters',
+    text: '[text][MyLabel]\n\n[mylabel]: /page',
+    broken: [],
+  },
+  {
+    page: 'some of its definitions',
+    text: '[a][one] [two][] [c][three] [four][]\n\n[one]: /page\n[two]: /page',
+    broken: ['[c][three]', '[four][]'],
+  },
+  { page: 'only a definition', text: '[label]: https://example.com', broken: [] },
+  { page: 'an inline link', text: 'Text with an [inline](url) link.', broken: [] },
+  {
+    page: 'references in code',
+    text: '```md\n[foo][missing]\n```\n\nUse `[label][missing]` for refs.\n\n[real][missing]',
+    broken: ['[real][missing]'],
+  },
+  {
+    page: 'a definition in code only',
+    text: '```md\n[foo]: https://example.com\n```\n\n[link][foo]',
+    broken: ['[link][foo]'],
+  },
+])('on a page with $page, $broken is marked broken', ({ text, broken }) => {
+  const state = EditorState.create({
+    doc: text,
+    extensions: [markdown({ base: markdownLanguage, extensions: [GFM] }), brokenRefField],
   });
 
-  test('valid reference does not get marked', () => {
-    const state = createState('[click here][intro]\n\n[intro]: https://example.com');
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(0);
-  });
-
-  test('case-insensitive label matching', () => {
-    const state = createState('[text][MyLabel]\n\n[mylabel]: https://example.com');
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(0);
-  });
-
-  test('removing a definition marks all its references', () => {
-    const withDef = createState('[a][foo] and [b][foo]\n\n[foo]: https://example.com');
-    expect(collectRanges(withDef)).toHaveLength(0);
-
-    const withoutDef = createState('[a][foo] and [b][foo]');
-    const ranges = collectRanges(withoutDef);
-    expect(ranges).toHaveLength(2);
-  });
-
-  test('adding a definition clears all its broken marks', () => {
-    const broken = createState('[text][new]');
-    expect(collectRanges(broken)).toHaveLength(1);
-
-    const fixed = createState('[text][new]\n\n[new]: https://example.com');
-    expect(collectRanges(fixed)).toHaveLength(0);
-  });
-
-  test('multiple definitions and references', () => {
-    const doc = [
-      '[a][one] [b][two] [c][three]',
-      '',
-      '[one]: https://one.com',
-      '[two]: https://two.com',
-    ].join('\n');
-    const state = createState(doc);
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(1);
-    const text = doc.slice(ranges[0].from, ranges[0].to);
-    expect(text).toBe('[c][three]');
-  });
-
-  test('definition lines are not matched as inline references', () => {
-    const state = createState('[label]: https://example.com');
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(0);
-  });
-
-  test('empty doc produces no decorations', () => {
-    const state = createState('');
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(0);
-  });
-
-  test('doc with no references produces no decorations', () => {
-    const state = createState('# Hello\n\nJust a paragraph with [inline](url) links.');
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(0);
-  });
-
-  test('references inside fenced code blocks are NOT marked', () => {
-    const doc = [
-      '# Fenced code example',
-      '',
-      '```markdown',
-      '[foo][missing] is a broken ref',
-      '',
-      '[real]: https://example.com',
-      '```',
-      '',
-      'After the fence: no refs here.',
-    ].join('\n');
-    const state = createState(doc);
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(0);
-  });
-
-  test('references inside inline code (backticks) are NOT marked', () => {
-    const state = createState('Use `[label][missing]` syntax for refs.');
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(0);
-  });
-
-  test('broken refs OUTSIDE a fence are still marked when fence-internal refs exist', () => {
-    const doc = ['```markdown', '[fenced][noexist]', '```', '', '[real-broken][also-missing]'].join(
-      '\n',
-    );
-    const state = createState(doc);
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(1);
-    const text = doc.slice(ranges[0].from, ranges[0].to);
-    expect(text).toBe('[real-broken][also-missing]');
-  });
-
-  test('definition INSIDE a fence does NOT resolve a real reference outside', () => {
-    const doc = ['```markdown', '[foo]: https://example.com', '```', '', '[link][foo]'].join('\n');
-    const state = createState(doc);
-    const ranges = collectRanges(state);
-    expect(ranges).toHaveLength(1);
-    const text = doc.slice(ranges[0].from, ranges[0].to);
-    expect(text).toBe('[link][foo]');
-  });
+  expect(brokenMarks(state).map(([from, to]) => text.slice(from, to))).toEqual(broken);
 });
 
 test('editing code fences updates distant reference marks in the same transaction', () => {
