@@ -110,6 +110,7 @@ function expectComposerSawSaved(...optionIds: readonly string[]) {
 
 async function openRow(name: RegExp): Promise<void> {
   await label.click();
+  await expect.element(menu).toHaveFocus();
   const row = menu.getByRole('menuitem', { name });
   await expect.element(row).toBeEnabled();
   row.element().focus();

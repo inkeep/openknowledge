@@ -368,6 +368,7 @@ describe('choosing new Owners while leaving', () => {
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
     const leave = within(dialog).getByRole('button', { name: 'Leave Acme' });
     expect(leave).toBeDisabled();
+    expect(await within(dialog).findByText('Loading brains')).toBeVisible();
 
     h.queries.setQueryData(
       brainListKey,

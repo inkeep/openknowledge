@@ -598,6 +598,7 @@ describe('the blob on Home', () => {
 
     await tapAfter([100, 100], advance);
     advance(DOUBLE_TAP_MS + 50);
+    act(() => skipFrames(4000));
 
     await expect.element(page.getByTestId('home-blob-peek'), { timeout: 4000 }).toBeVisible();
   });
@@ -700,7 +701,7 @@ describe('the blob on Home', () => {
           buttons: 0,
         }),
       );
-    await frames(30);
+    act(() => skipFrames(30 * FRAME_MS));
 
     const after = shell.getBoundingClientRect();
     expect(Math.abs(after.left - start.left)).toBeLessThan(10);
@@ -769,13 +770,14 @@ describe('the blob on Home', () => {
     await letOut();
     await cdp().send('Emulation.setEmulatedMedia', { features: [] });
     await expect.poll(() => matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(false);
-    await landed();
     const shell = page.getByTestId('home-blob-out').element();
+    await expect.poll(() => getComputedStyle(shell).touchAction).toBe('none');
+    await landed();
     const start = shell.getBoundingClientRect();
     const x = start.left + start.width / 2;
     const y = start.top + start.height / 2;
     for (let step = 1; step <= 6; step++) press(shell, 'pointermove', x, y - step * 20);
-    await frames(30);
+    act(() => skipFrames(30 * FRAME_MS));
 
     expect(shell.getBoundingClientRect().top).toBeGreaterThan(start.top - 10);
   });

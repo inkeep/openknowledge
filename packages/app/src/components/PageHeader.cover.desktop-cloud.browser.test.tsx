@@ -13,6 +13,7 @@ import {
 } from '@/lib/desktop-cloud-host.test-helper';
 import { assetIdOf } from '@/test-utils/asset-versions-fetch.test-helper';
 import { assetItem } from '@/test-utils/file-items.test-helper';
+import { recordEveryFrame } from '../../tests/foundation/frame-recorder.test-helper';
 import { markContrast } from '../../tests/foundation/painted-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { applyTheme, withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
@@ -443,18 +444,11 @@ describe('the page cover of a Desktop drop', () => {
       expect(image?.getAttribute('src')).toMatch(/^blob:/);
       expect(image?.complete === true && image.naturalWidth > 0).toBe(true);
     });
-    const frames: boolean[] = [];
-    let watching = true;
-    const sample = () => {
-      if (!watching) return;
-      frames.push(
-        [...banner().querySelectorAll('img')].some(
-          (image) => image.complete && image.naturalWidth > 0,
-        ),
-      );
-      requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
+    const frames = recordEveryFrame(() =>
+      [...banner().querySelectorAll('img')].some(
+        (image) => image.complete && image.naturalWidth > 0,
+      ),
+    );
 
     act(() => {
       const at = source.toString().indexOf("cover: ''");
@@ -473,9 +467,8 @@ describe('the page cover of a Desktop drop', () => {
         ),
       ).toBe(false),
     );
-    watching = false;
+    const painted = frames.stop();
     expect(reads).toBe(2);
-    expect(frames.length).toBeGreaterThan(0);
-    expect(frames.filter((painted) => !painted)).toHaveLength(0);
+    expect(painted).not.toContain(false);
   });
 });

@@ -196,16 +196,21 @@ test('a Cloud brain member reaches Share first and learns the audience at both t
   if (tabRow === null) throw new Error('The selected page has no tab row');
   const rowWidth = () => tabRow.getBoundingClientRect().width;
   const cutoff = 40 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const wideViewport = window.innerWidth - rowWidth() + cutoff;
-  await page.viewport(wideViewport, 900);
-  await expect.poll(rowWidth).toBe(cutoff);
+  const fitRowTo = (width: number) =>
+    expect
+      .poll(async () => {
+        const viewport = Math.round(window.innerWidth - rowWidth() + width);
+        if (viewport !== window.innerWidth) await page.viewport(viewport, 900);
+        return rowWidth();
+      })
+      .toBe(width);
+  await fitRowTo(cutoff);
   await expect.element(share).toHaveTextContent('Share');
   await share.hover();
   const tooltip = page.getByRole('tooltip');
   await expect.element(tooltip).toHaveTextContent('Everyone in Acme');
 
-  await page.viewport(wideViewport - 1, 900);
-  await expect.poll(rowWidth).toBe(cutoff - 1);
+  await fitRowTo(cutoff - 1);
   await expect.poll(() => share.element().textContent).toBe('');
   await share.hover();
   await expect.element(tooltip).toHaveTextContent('Share · Everyone in Acme');
@@ -384,12 +389,12 @@ test('the actions move above the tabs below 48rem and follow the swapped sidebar
   await page.viewport(768, 844);
   await expect.poll(() => [window.innerWidth, narrowWindow.matches]).toEqual([768, false]);
   await expect.poll(() => box(share).top).toBeLessThan(box(newTab).bottom);
-  expect(box(newTab).right).toBeLessThanOrEqual(box(share).left);
+  await expect.poll(() => box(share).left - box(newTab).right).toBeGreaterThanOrEqual(0);
 
   await page.viewport(767, 844);
   await expect.poll(() => [window.innerWidth, narrowWindow.matches]).toEqual([767, true]);
   await expect.poll(() => box(share).bottom - box(newTab).top).toBeLessThanOrEqual(0);
-  expect(box(files).right).toBeLessThanOrEqual(box(share).left);
+  await expect.poll(() => box(share).left - box(files).right).toBeGreaterThanOrEqual(0);
   const tabRect = box(newTab);
   await userEvent.pointer({
     keys: '[MouseRight]',

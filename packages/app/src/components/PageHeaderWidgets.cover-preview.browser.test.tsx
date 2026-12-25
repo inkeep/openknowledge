@@ -14,6 +14,7 @@ import {
   setFileOpsCapabilities,
 } from '@/lib/file-ops-capability-store';
 import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
+import { recordEveryFrame } from '../../tests/foundation/frame-recorder.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 type UploadResult = Awaited<ReturnType<typeof uploadFile>>;
@@ -194,23 +195,6 @@ async function settleUploadAnswer(upload: PromiseWithResolvers<UploadResult> | u
   await new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
-function watchFrames(surface: () => Element | null) {
-  const frames: boolean[] = [];
-  let watching = true;
-  const sample = () => {
-    if (!watching) return;
-    frames.push(paintsAnImage(surface()));
-    requestAnimationFrame(sample);
-  };
-  requestAnimationFrame(sample);
-  return {
-    stop() {
-      watching = false;
-      return frames;
-    },
-  };
-}
-
 test('a picked cover shows in the page banner and the cover preview before its upload finishes', async () => {
   const { provider } = renderPage();
   await expect.poll(() => shownIn(banner())).toBe(PREVIOUS_COVER);
@@ -233,7 +217,7 @@ test('the uploaded cover takes over from the picked one in the banner with no em
   pick();
   await expect.poll(() => paintsAnImage(banner())).toBe(true);
   expect(hasPickedImage(banner())).toBe(true);
-  const frames = watchFrames(banner);
+  const frames = recordEveryFrame(() => paintsAnImage(banner()));
 
   uploads[0]?.resolve({ url: UPLOADED_ASSET });
 
@@ -242,9 +226,7 @@ test('the uploaded cover takes over from the picked one in the banner with no em
   await expect.poll(() => hasPickedImage(thumbnail())).toBe(false);
   expect(decodeURIComponent(shownIn(banner()) ?? '')).toContain('uploaded-cover.png');
   expect(paintsAnImage(banner())).toBe(true);
-  const sampled = frames.stop();
-  expect(sampled.length).toBeGreaterThan(0);
-  expect(sampled.filter((painted) => !painted)).toHaveLength(0);
+  expect(frames.stop()).not.toContain(false);
 });
 
 test('each surface keeps the picked cover until its own copy of the uploaded cover has loaded', async () => {

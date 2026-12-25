@@ -248,7 +248,8 @@ describe("a brain's menu", () => {
     expect(document.activeElement).toBe(more);
 
     await userEvent.keyboard('{Enter}');
-    await screen.findByRole('menu');
+    const menu = await screen.findByRole('menu');
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
     expect(card.contains(document.activeElement)).toBe(false);
     await waitFor(() => expect(opacityOf(more)).toBe('1'));
   });

@@ -1,6 +1,6 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core';
 import { act, cleanup } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, assert, beforeAll, expect, test, vi } from 'vitest';
 import { cdp, commands } from 'vitest/browser';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -74,10 +74,17 @@ function shownDots(row: HTMLElement): HTMLElement | null {
 async function tapAtDotsOf(source: HTMLElement, row: HTMLElement): Promise<void> {
   const dots = shownDots(source);
   if (dots === null) throw new Error('the row shows no menu cue');
-  const { left, width } = dots.getBoundingClientRect();
-  const { top, height } = row.getBoundingClientRect();
-  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
-  const point = { x: frame.left + left + width / 2, y: frame.top + top + height / 2 };
+  const tree = row.getRootNode();
+  assert(tree instanceof ShadowRoot);
+  const point = await vi.waitFor(() => {
+    const { left, width } = dots.getBoundingClientRect();
+    const { top, height } = row.getBoundingClientRect();
+    const x = left + width / 2;
+    const y = top + height / 2;
+    expect(row.contains(tree.elementFromPoint(x, y))).toBe(true);
+    const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    return { x: frame.left + x, y: frame.top + y };
+  });
   await cdp().send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
   await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
