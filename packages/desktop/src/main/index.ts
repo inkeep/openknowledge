@@ -6970,6 +6970,12 @@ function bootPrimaryInstance(): void {
   const runTerminalQuitDrain = createTerminalQuitDrain({
     defer: (callback) => setImmediate(callback),
     drain: async () => {
+      crashDetection?.markCleanQuit();
+      getLogger('lifecycle').info(
+        { event: 'lifecycle.quit-cleanup-started' },
+        'quit clean-up started',
+      );
+      flushDesktopLogger();
       autoUpdaterHandle?.destroy();
       const results = await Promise.allSettled([
         brainFileJudge.dispose(),
@@ -7004,13 +7010,13 @@ function bootPrimaryInstance(): void {
             },
             'quit drain failed',
           );
+      getLogger('lifecycle').info({ event: 'lifecycle.quit-cleanup-ended' }, 'quit clean-up ended');
     },
     resumeQuit: () => app.quit(),
   });
   app.on('will-quit', (event) => {
     if (runTerminalQuitDrain(event)) return;
     getLogger('lifecycle').info({}, 'will-quit');
-    crashDetection?.markCleanQuit();
     if (crashSentinelHeartbeat !== null) {
       clearInterval(crashSentinelHeartbeat);
       crashSentinelHeartbeat = null;

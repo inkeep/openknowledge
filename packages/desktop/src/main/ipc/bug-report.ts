@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import {
@@ -54,6 +54,7 @@ import {
   isAgentChatThreadId,
   stageAgentChatTranscript,
 } from '../bug-report-agent-chat.ts';
+import { writeWholeTempFile } from '../bug-report-temp-file.ts';
 import { type BugReportSendTrace, beginSendTrace } from '../bug-report-trace.ts';
 import type {
   BoundMinidumpOmission,
@@ -571,17 +572,37 @@ export async function handleBugReportCreate(
   let localDiagnosticsTmpPath: string | null = null;
   const attachmentTmpPaths: string[] = [];
   const agentChatTmpPaths: string[] = [];
+  const stageOrLeaveOut = async (
+    sourcePath: string,
+    bytes: Uint8Array,
+    zipName: string,
+    event: string,
+  ): Promise<void> => {
+    try {
+      await writeWholeTempFile(sourcePath, bytes);
+      extraFiles.push({ sourcePath, zipName });
+    } catch (err) {
+      deps.logger?.warn(
+        { err, event, attached: false, reason: 'stage-failed' },
+        `bug-report: ${zipName} could not be staged; the report goes without it`,
+      );
+    }
+  };
   try {
     if (screenshotBytes !== null) {
       screenshotTmpPath = join(tmpdir(), `ok-bugreport-screenshot-${randomUUID()}.png`);
-      await writeFile(screenshotTmpPath, screenshotBytes, { mode: 0o600 });
-      extraFiles.push({ sourcePath: screenshotTmpPath, zipName: BUG_REPORT_SCREENSHOT_ZIP_NAME });
+      await stageOrLeaveOut(
+        screenshotTmpPath,
+        screenshotBytes,
+        BUG_REPORT_SCREENSHOT_ZIP_NAME,
+        'bug-report.screenshot',
+      );
     }
     for (const [index, attachment] of stagedAttachments.entries()) {
       const extension = BUG_REPORT_ATTACHMENT_EXTENSIONS[attachment.contentType];
       const tmpPath = join(tmpdir(), `ok-bugreport-attachment-${randomUUID()}.${extension}`);
-      await writeFile(tmpPath, attachment.bytes, { mode: 0o600 });
       attachmentTmpPaths.push(tmpPath);
+      await writeWholeTempFile(tmpPath, attachment.bytes);
       extraFiles.push({
         sourcePath: tmpPath,
         zipName: `${BUG_REPORT_ATTACHMENTS_ZIP_DIR}/${index + 1}.${extension}`,
@@ -598,11 +619,12 @@ export async function handleBugReportCreate(
         tmpdir(),
         `ok-bugreport-${randomUUID()}-${BUG_REPORT_LOCAL_DIAGNOSTICS_ZIP_NAME}`,
       );
-      await writeFile(localDiagnosticsTmpPath, request.localDiagnostics, { mode: 0o600 });
-      extraFiles.push({
-        sourcePath: localDiagnosticsTmpPath,
-        zipName: BUG_REPORT_LOCAL_DIAGNOSTICS_ZIP_NAME,
-      });
+      await stageOrLeaveOut(
+        localDiagnosticsTmpPath,
+        request.localDiagnostics,
+        BUG_REPORT_LOCAL_DIAGNOSTICS_ZIP_NAME,
+        'bug-report.local-diagnostics',
+      );
     }
     if (request.agentChatThreadId !== undefined) {
       extraFiles.push(
@@ -707,7 +729,7 @@ export async function handleBugReportCreate(
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   } finally {
     if (screenshotTmpPath !== null) {
-      await unlink(screenshotTmpPath).catch((err: unknown) => {
+      await rm(screenshotTmpPath, { force: true }).catch((err: unknown) => {
         deps.logger?.warn(
           { screenshotTmpPath, err },
           'bug-report: failed to remove temp screenshot file',
@@ -723,7 +745,7 @@ export async function handleBugReportCreate(
       });
     }
     if (localDiagnosticsTmpPath !== null) {
-      await unlink(localDiagnosticsTmpPath).catch((err: unknown) => {
+      await rm(localDiagnosticsTmpPath, { force: true }).catch((err: unknown) => {
         deps.logger?.warn(
           { localDiagnosticsTmpPath, err },
           'bug-report: failed to remove temp local diagnostics file',
@@ -731,7 +753,7 @@ export async function handleBugReportCreate(
       });
     }
     for (const attachmentTmpPath of attachmentTmpPaths) {
-      await unlink(attachmentTmpPath).catch((err: unknown) => {
+      await rm(attachmentTmpPath, { force: true }).catch((err: unknown) => {
         deps.logger?.warn(
           { attachmentTmpPath, err },
           'bug-report: failed to remove temp attachment file',
@@ -739,7 +761,7 @@ export async function handleBugReportCreate(
       });
     }
     for (const agentChatTmpPath of agentChatTmpPaths) {
-      await unlink(agentChatTmpPath).catch((err: unknown) => {
+      await rm(agentChatTmpPath, { force: true }).catch((err: unknown) => {
         deps.logger?.warn(
           { agentChatTmpPath, err },
           'bug-report: failed to remove temp agent chat file',

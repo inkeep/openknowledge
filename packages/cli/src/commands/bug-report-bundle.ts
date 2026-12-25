@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { freemem, type as osType, platform, release, totalmem, uptime } from 'node:os';
+import { arch, freemem, type as osType, platform, release, totalmem, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import {
   ACP_LAUNCH_FAILURE_LOG,
@@ -144,6 +144,7 @@ function collectSysinfo(): Record<string, unknown> {
   const info: Record<string, unknown> = {
     timestamp: new Date().toISOString(),
     platform: platform(),
+    arch: arch(),
     osType: osType(),
     osRelease: release(),
     hostname: '[redacted]',

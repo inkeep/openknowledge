@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { type FileHandle, lstat, open, writeFile } from 'node:fs/promises';
+import { type FileHandle, lstat, open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { BundleExtraFile } from '@inkeep/openknowledge';
@@ -13,6 +13,7 @@ import {
   isMintedThreadId,
   streamedChunkOf,
 } from '@inkeep/openknowledge-server';
+import { writeWholeTempFile } from './bug-report-temp-file.ts';
 
 const AGENT_CHAT_TRANSCRIPT_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -521,7 +522,7 @@ export async function stageAgentChatTranscript(opts: {
   ): Promise<void> => {
     const sourcePath = join(opts.tmpDir, `ok-bugreport-agent-chat-${randomUUID()}-${name}`);
     opts.tmpPaths.push(sourcePath);
-    await writeFile(sourcePath, text, { mode: 0o600 });
+    await writeWholeTempFile(sourcePath, text);
     files.push({ sourcePath, zipName: `${BUG_REPORT_AGENT_CHAT_ZIP_DIR}/${name}`, scrubbed });
   };
   const stageMetadata = async (dir: string): Promise<AgentChatMetadataOutcome> => {

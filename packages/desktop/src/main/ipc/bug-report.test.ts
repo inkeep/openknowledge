@@ -43,16 +43,48 @@ import { createMainSettingsClient } from '../endpoint-client/main-endpoint-clien
 const startedSpanNames: string[] = [];
 let reportFilesystem: { cachesDir: string; diagnosticReportsDir: string };
 
+const fullDisk = vi.hoisted(() => ({
+  on: false,
+  halfWritten: null as string | null,
+  halfWrittenHeldOpen: false,
+  error: () =>
+    Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }),
+}));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    writeFile: async (...args: Parameters<typeof actual.writeFile>) => {
+      const [path, data] = args;
+      if (!fullDisk.on || typeof path !== 'string') return actual.writeFile(...args);
+      if (typeof data !== 'string' && !(data instanceof Uint8Array)) throw fullDisk.error();
+      fullDisk.halfWritten = path;
+      await actual.writeFile(path, data.slice(0, data.length / 2));
+      throw fullDisk.error();
+    },
+    rm: async (...args: Parameters<typeof actual.rm>) => {
+      if (fullDisk.halfWrittenHeldOpen && args[0] === fullDisk.halfWritten) {
+        fullDisk.halfWrittenHeldOpen = false;
+        throw Object.assign(new Error('EBUSY: resource busy or locked, rm'), { code: 'EBUSY' });
+      }
+      return actual.rm(...args);
+    },
+  };
+});
+
 vi.mock('@inkeep/openknowledge', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@inkeep/openknowledge')>();
   return {
     ...actual,
-    collectReportBundle: (options: Parameters<typeof actual.collectReportBundle>[0]) =>
-      actual.collectReportBundle({
+    collectReportBundle: async (options: Parameters<typeof actual.collectReportBundle>[0]) => {
+      if (fullDisk.halfWritten !== null && existsSync(fullDisk.halfWritten)) throw fullDisk.error();
+      return actual.collectReportBundle({
         ...options,
         cachesDir: options.cachesDir ?? reportFilesystem.cachesDir,
         diagnosticReportsDir: options.diagnosticReportsDir ?? reportFilesystem.diagnosticReportsDir,
-      }),
+      });
+    },
   };
 });
 
@@ -4363,5 +4395,89 @@ describe('handleBugReportCreate — the crash dump that armed the invitation', (
 
       expect(result).toEqual({ ok: false, error: 'invalid-request' });
     }
+  });
+});
+
+describe('handleBugReportCreate — a file that does not fit on the disk', () => {
+  function fillDisk({ halfWrittenHeldOpen = false } = {}) {
+    fullDisk.on = true;
+    fullDisk.halfWrittenHeldOpen = halfWrittenHeldOpen;
+    onTestFinished(() => {
+      fullDisk.on = false;
+      fullDisk.halfWritten = null;
+      fullDisk.halfWrittenHeldOpen = false;
+    });
+  }
+
+  function halfWrittenPath(): string {
+    if (fullDisk.halfWritten === null) throw new Error('expected a half-written copy');
+    return fullDisk.halfWritten;
+  }
+
+  test.each([
+    ['the automatic screenshot', { includeScreenshot: true }],
+    ['the on-device recording', { localDiagnostics: new Uint8Array(64).fill(0x20) }],
+    ['the agent chat', { agentChatThreadId: '00000000-0000-4000-8000-000000000001' }],
+  ])('%s is left out, and gives its space back to the report', async (_label, optional) => {
+    const threadsDir = makeTmpDir('ok-bugreport-threads-');
+    writeAt(
+      threadsDir,
+      '00000000-0000-4000-8000-000000000001.ndjson',
+      '{"kind":"turn_started","ts":1}\n',
+    );
+    const deps = makeDeps({
+      projectDir: makeBrainDir(),
+      agentChatThreadDirs: [threadsDir],
+      screenshotPngBytes: () => Buffer.alloc(64, 0x20),
+    });
+    fillDisk();
+
+    const result = await handleBugReportCreate(deps, {
+      kind: 'create',
+      level: 'full',
+      ...optional,
+    });
+
+    expect(fullDisk.halfWritten).not.toBeNull();
+    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
+    expect(result.summary.files).not.toHaveLength(0);
+    expect(result.summary.files.filter((file) => file.startsWith('extra/'))).toEqual([]);
+  });
+
+  test('an attached image fails the report, and leaves no half-written copy behind', async () => {
+    fillDisk();
+
+    const result = await handleBugReportCreate(makeDeps(), {
+      kind: 'create',
+      level: 'standard',
+      attachments: [{ contentType: 'image/png', bytes: new Uint8Array(64) }],
+    });
+
+    expect(result).toEqual({ ok: false, error: fullDisk.error().message });
+    expect(existsSync(halfWrittenPath())).toBe(false);
+  });
+
+  test('a half-written copy that cannot be removed at once is removed at the end, and the log names the full disk', async () => {
+    const recorder = makeLogRecorder();
+    fillDisk({ halfWrittenHeldOpen: true });
+
+    await handleBugReportCreate(makeDeps({ logger: recorder.logger }), {
+      kind: 'create',
+      level: 'full',
+      localDiagnostics: new Uint8Array(64),
+    });
+
+    expect(fullDisk.halfWrittenHeldOpen).toBe(false);
+    expect(existsSync(halfWrittenPath())).toBe(false);
+    expect(recorder.lines.filter((l) => l.payload.err !== undefined)).toEqual([
+      expect.objectContaining({
+        payload: {
+          err: expect.objectContaining({ code: 'ENOSPC' }),
+          event: 'bug-report.local-diagnostics',
+          attached: false,
+          reason: 'stage-failed',
+        },
+      }),
+    ]);
   });
 });

@@ -1200,6 +1200,8 @@ it('the production quit drain waits for the rotated account credential to reach 
     nativeUpdateQuitPending: false,
     updateInstallSweep: null,
     autoUpdaterHandle: undefined,
+    crashDetection: undefined,
+    flushDesktopLogger: () => undefined,
     cloudBackgroundHost: undefined,
     app: { quit },
     getLogger: () => silent,

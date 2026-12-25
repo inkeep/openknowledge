@@ -352,6 +352,7 @@ describe('collectStandardBundle — brain bundle', () => {
     const sysinfo = JSON.parse(readZipEntry(zipPath, 'sysinfo.json'));
     expect(sysinfo.hostname).toBe('[redacted]');
     expect(typeof sysinfo.platform).toBe('string');
+    expect(sysinfo.arch).toBe(process.arch);
   });
 
   test('last-server-crash.json is packaged from the lock dir when the server recorded a crash', async () => {
