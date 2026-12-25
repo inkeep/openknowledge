@@ -10,14 +10,13 @@
   },
   "overrides": {
     "dompurify": "~3.5.1",
-    "hono": "4.13.26",
     "image-size": "2.0.3",
     "mermaid": "11.16.1",
     "katex": "0.18.10",
     "vite": "8.3.8"
   },
   "openKnowledge": {
-    "downloadMB": 112,
-    "installedMB": 530
+    "downloadMB": 115,
+    "installedMB": 549
   }
 }
