@@ -8,6 +8,7 @@ import {
   formatRawDestination,
 } from './angle-destination-escapes.ts';
 import {
+  escapeReadableTags,
   protectFromMdx,
   restoreFromMdxString,
   scanBraceSpans,
@@ -31,8 +32,8 @@ declare module 'mdast-util-to-markdown' {
   interface ConstructNameMap {
     mark: 'mark';
     underline: 'underline';
-    comment: 'comment';
     commentBlock: 'commentBlock';
+    htmlComment: 'htmlComment';
     strikethrough: 'strikethrough';
     okAtxHeading: 'okAtxHeading';
     okOneLineNote: 'okOneLineNote';
@@ -91,6 +92,10 @@ function escapeUnclosedFence(paragraph: string): string {
         : text,
     )
     .join('\n');
+}
+
+function escapeTypedTags(state: State, text: string): string {
+  return state.stack.includes('htmlComment') ? text : escapeReadableTags(text);
 }
 
 type JsxFlowChild = MdxJsxFlowElement['children'][number];
@@ -196,10 +201,10 @@ export const toMarkdownHandlers = {
       if (lastIdx < value.length) {
         appendPlain(value.slice(lastIdx), info.after);
       }
-      return result;
+      return escapeTypedTags(state, result);
     }
 
-    return safeText(state, node.value ?? '', info);
+    return escapeTypedTags(state, safeText(state, node.value ?? '', info));
   },
 
   emphasis(node, _parent, state, info) {
@@ -773,13 +778,14 @@ export const toMarkdownHandlers = {
   },
 
   comment(node, _parent, state, info) {
-    const sourceForm = node.data?.sourceForm;
-    const open = sourceForm === 'html' ? '<!-- ' : '%%';
-    const close = sourceForm === 'html' ? ' -->' : '%%';
-    const tracker = state.createTracker(info);
+    const isHtml = node.data?.sourceForm === 'html';
     const isReadAcrossLines =
-      sourceForm === 'html' && node.children.every(({ type }) => type === 'text');
-    const exit = state.enter(isReadAcrossLines ? 'comment' : 'okOneLineNote');
+      isHtml && node.children.every(({ type }) => type === 'text' || type === 'tag');
+    const open = isHtml ? '<!-- ' : '%%';
+    const close = isHtml ? ' -->' : '%%';
+    const tracker = state.createTracker(info);
+    const exitHtml = isHtml ? state.enter('htmlComment') : undefined;
+    const exitLine = isReadAcrossLines ? undefined : state.enter('okOneLineNote');
     let value = tracker.move(open);
     value += state.containerPhrasing(node as Parents, {
       before: value,
@@ -787,7 +793,8 @@ export const toMarkdownHandlers = {
       ...tracker.current(),
     });
     value += tracker.move(close);
-    exit();
+    exitLine?.();
+    exitHtml?.();
     return value;
   },
 
@@ -802,11 +809,13 @@ export const toMarkdownHandlers = {
 
     if (sourceForm === 'html' && isSingleParagraph) {
       const para = children[0] as Parents;
+      const htmlExit = state.enter('htmlComment');
       const inner = state.containerPhrasing(para, {
         before: '<!-- ',
         after: ' -->',
         ...tracker.current(),
       });
+      htmlExit();
       exit();
       return `<!-- ${inner} -->`;
     }
@@ -1116,7 +1125,7 @@ function lineBreakWithin(state: State, text = ''): ' ' | '<br />' | undefined {
   const { stack } = state;
   if (stack.includes('okOneLineNote')) return ' ';
   if (standsOnOneLine(state) || (stack.includes('okSetextHeading') && BLANK_LINE.test(text))) {
-    return stack.includes('comment') ? ' ' : '<br />';
+    return stack.includes('htmlComment') ? ' ' : '<br />';
   }
 }
 

@@ -56,7 +56,15 @@ function editorSession() {
     exchange();
   };
 
-  return { ytext, edit };
+  const editSource = (change: (source: Y.Text) => void): void => {
+    client.transact(() => change(client.getText('source')));
+    exchange();
+  };
+
+  const shown = (): JSONContent[] =>
+    yXmlFragmentToProseMirrorRootNode(clientFragment, schema).toJSON().content?.[0]?.content ?? [];
+
+  return { ytext, edit, editSource, shown };
 }
 
 function typeInFirstParagraph(
@@ -103,5 +111,38 @@ describe('a tag picked from the suggestion list after its whole word was typed',
       type: 'tag',
       attrs: { value: 'this' },
     });
+  });
+});
+
+describe('letters that look like a tag, and the tag itself', () => {
+  const letters = (nodes: JSONContent[]): string => nodes.map((node) => node.text).join('');
+
+  test('a real underline put in place of the typed letters reaches the source', () => {
+    const { ytext, edit } = editorSession();
+    typeInFirstParagraph(edit, '<u>x</u>');
+    expect(ytext.toString().trim()).toBe('\\<u>x\\</u>');
+
+    edit((tr) => {
+      tr.replaceWith(1, 1 + '<u>x</u>'.length, schema.text('x', [schema.mark('underline')]));
+    });
+    expect(ytext.toString().trim()).toBe('<u>x</u>');
+  });
+
+  test('a backslash taken out or put back in the source reaches the visual editor', () => {
+    const { edit, editSource, shown } = editorSession();
+    typeInFirstParagraph(edit, '<u>x</u>');
+    expect(letters(shown())).toBe('<u>x</u>');
+
+    editSource((source) => {
+      source.delete(source.toString().lastIndexOf('\\'), 1);
+      source.delete(source.toString().indexOf('\\'), 1);
+    });
+    expect(shown()).toEqual(inlineNodesOfFirstParagraph('<u>x</u>'));
+
+    editSource((source) => {
+      source.insert(source.toString().lastIndexOf('<'), '\\');
+      source.insert(source.toString().indexOf('<'), '\\');
+    });
+    expect(letters(shown())).toBe('<u>x</u>');
   });
 });

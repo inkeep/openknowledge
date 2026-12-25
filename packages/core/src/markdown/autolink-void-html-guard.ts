@@ -4,12 +4,12 @@ import {
   angleDestinationReproducesEscapeOf,
   isAsciiPunctuation,
 } from './angle-destination-escapes.ts';
-import { BACKSLASH_ESCAPE_PUA_MARK } from './backslash-escape-guard.ts';
+import { BACKSLASH_ESCAPE_PUA_MARK, encodeBackslashEscapes } from './backslash-escape-guard.ts';
 import {
   findFencedRegions,
   findInlineCodeRegions,
   isInsideFence,
-  type SortedRegions,
+  isTableDelimiterRow,
 } from './fence-regions.ts';
 import { closedHtmlComments } from './html-comments.ts';
 import { visitMdastNodes } from './mdast-visit.ts';
@@ -49,30 +49,24 @@ const LOWERCASE_JSX_CANONICAL_TAGS = new Set(['img', 'video', 'audio']);
 
 const LOWERCASE_PAIRED_JSX_TAGS = new Set(['mark', 'u', 'ins']);
 
+const HTML_OPEN_TAG_RE = /<([a-z][a-z0-9]*)(?=[\s/>])/g;
+
 function indexPairedOpeners(
   source: string,
-  tag: string,
-  fencedRegions: SortedRegions,
-  inlineCodeRegions: SortedRegions,
   destinations: AngleDestinationIndex,
-): number[] {
-  const openers: number[] = [];
-  const needle = `<${tag}`;
-  let gt = source.indexOf('>');
-  for (
-    let at = source.indexOf(needle);
-    at !== -1;
-    at = source.indexOf(needle, at + needle.length)
-  ) {
-    if (isReservedOpen(destinations, at)) continue;
-    const after = source[at + needle.length];
-    if (after !== undefined && after !== '>' && after !== '/' && !/\s/.test(after)) continue;
-    if (isInsideFence(at, fencedRegions) || isInsideFence(at, inlineCodeRegions)) continue;
-    if (gt !== -1 && gt < at) gt = source.indexOf('>', at);
-    if (gt !== -1 && source[gt - 1] === '/') continue;
-    openers.push(at);
+  isInCode: (offset: number) => boolean,
+  tagCloseAt: (offset: number) => number,
+): Map<string, number[]> {
+  const openersByTag = new Map<string, number[]>();
+  for (const { 1: tag, index: at } of source.matchAll(HTML_OPEN_TAG_RE)) {
+    if (!LOWERCASE_PAIRED_JSX_TAGS.has(tag) || destinations.opens.has(at) || isInCode(at)) continue;
+    const close = tagCloseAt(at);
+    if (close === -1 || source[close - 1] === '/') continue;
+    const openers = openersByTag.get(tag);
+    if (openers) openers.push(at);
+    else openersByTag.set(tag, [at]);
   }
-  return openers;
+  return openersByTag;
 }
 
 const UPPERCASE_CLOSE_TAG_INDEX_RE = /<\/([A-Z][A-Za-z0-9.]*)>/g;
@@ -96,7 +90,7 @@ function indexUppercaseCloseTagsByName(
   const re = new RegExp(UPPERCASE_CLOSE_TAG_INDEX_RE.source, 'g');
   let m = re.exec(source);
   while (m !== null) {
-    if (isReservedOpen(destinations, m.index)) {
+    if (destinations.opens.has(m.index)) {
       m = re.exec(source);
       continue;
     }
@@ -145,17 +139,9 @@ const DEFINITION_LABEL_SIZE_MAX = 999;
 
 const DEFINITION_LINE_START_RE = /(?<![^\n\r]) {0,3}\[/g;
 
-const TABLE_DELIMITER_ROW_RE =
-  /^[ \t]*(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \t]*)?$/;
-
 interface AngleDestinationIndex {
   readonly opens: ReadonlySet<number>;
   readonly closes: ReadonlySet<number>;
-  readonly forced: ReadonlySet<number>;
-}
-
-function isReservedOpen(index: AngleDestinationIndex, offset: number): boolean {
-  return index.opens.has(offset) || index.forced.has(offset);
 }
 
 function isGuardSentinel(ch: string | undefined): boolean {
@@ -223,21 +209,19 @@ function isTableDelimiterRowAfter(offset: number, source: string): boolean {
   lineStart = lineEndingEnd(lineStart, source) + 1;
   let lineEnd = lineStart;
   while (lineEnd < source.length && !isLineEnding(source[lineEnd])) lineEnd++;
-  const line = source.slice(lineStart, lineEnd);
-  return TABLE_DELIMITER_ROW_RE.test(line) && /[|:]/.test(line);
+  return isTableDelimiterRow(source.slice(lineStart, lineEnd));
 }
 
 function isSerializableAfterEscapedBackslash(ch: string | undefined): boolean {
   return ch === BACKSLASH_ESCAPE_PUA_MARK || angleDestinationEscapesBackslashBefore(ch);
 }
 
-function enclosedDestinationClose(offset: number, result: string, escapedOpens: number[]): number {
+function enclosedDestinationClose(offset: number, result: string): number {
   const scanCeil = Math.min(result.length, offset + 1 + ANGLE_DEST_SCAN_CAP);
   for (let j = offset + 1; j < scanCeil; j++) {
     const ch = result[j];
     if (ch === '>') return j;
     if (ch === BACKSLASH_ESCAPE_PUA_MARK && result[j + 1] === '<') {
-      escapedOpens.push(j + 1);
       j++;
       continue;
     }
@@ -277,14 +261,10 @@ function resourceEnd(offset: number, result: string): number {
   return afterTitle !== -1 && result[afterTitle] === ')' ? afterTitle : -1;
 }
 
-function resourceAngleDestinationClose(
-  offset: number,
-  result: string,
-  escapedOpens: number[],
-): number {
+function resourceAngleDestinationClose(offset: number, result: string): number {
   const labelStart = inlineLabelStart(offset - 2, result);
   if (labelStart === -1) return -1;
-  const destClose = enclosedDestinationClose(offset, result, escapedOpens);
+  const destClose = enclosedDestinationClose(offset, result);
   if (destClose === -1) return -1;
   const end = resourceEnd(destClose + 1, result);
   if (end === -1 || hasUnescapedPipe(labelStart, end, result)) return -1;
@@ -344,7 +324,6 @@ function indexDefinitionAngleDestinations(
   source: string,
   opens: Set<number>,
   closes: Set<number>,
-  forced: Set<number>,
 ): void {
   let lastDefinitionEnd = -1;
   for (const m of source.matchAll(DEFINITION_LINE_START_RE)) {
@@ -360,14 +339,12 @@ function indexDefinitionAngleDestinations(
     if (labelEnd === -1 || source[labelEnd + 1] !== ':') continue;
     const lt = skipSpacesAndTabs(labelEnd + 2, source);
     if (source[lt] !== '<') continue;
-    const escapedOpens: number[] = [];
-    const gt = enclosedDestinationClose(lt, source, escapedOpens);
+    const gt = enclosedDestinationClose(lt, source);
     if (gt === -1) continue;
     const end = definitionEnd(gt + 1, source);
     if (end === -1 || isTableDelimiterRowAfter(gt, source)) continue;
     opens.add(lt);
     closes.add(gt);
-    for (const at of escapedOpens) forced.add(at);
     lastDefinitionEnd = end;
   }
 }
@@ -375,62 +352,95 @@ function indexDefinitionAngleDestinations(
 function indexAngleDestinations(source: string): AngleDestinationIndex {
   const opens = new Set<number>();
   const closes = new Set<number>();
-  const forced = new Set<number>();
   let at = source.indexOf('](<');
   while (at !== -1) {
-    const escapedOpens: number[] = [];
-    const close = resourceAngleDestinationClose(at + 2, source, escapedOpens);
+    const close = resourceAngleDestinationClose(at + 2, source);
     if (close !== -1) {
       opens.add(at + 2);
       closes.add(close);
-      for (const forcedAt of escapedOpens) forced.add(forcedAt);
     }
     at = source.indexOf('](<', at + 3);
   }
-  indexDefinitionAngleDestinations(source, opens, closes, forced);
-  return { opens, closes, forced };
+  indexDefinitionAngleDestinations(source, opens, closes);
+  return { opens, closes };
 }
 
 function lastLiveCloser(source: string, tag: string, destinations: AngleDestinationIndex): number {
   const needle = `</${tag}>`;
   let last = -1;
   for (let at = source.indexOf(needle); at !== -1; at = source.indexOf(needle, at + 1)) {
-    if (!isReservedOpen(destinations, at)) last = at;
+    if (!destinations.opens.has(at)) last = at;
   }
   return last;
 }
 
-const LOWERCASE_TAG_NAME_RE = /[a-z][a-z0-9]*/y;
+const GUARDED_COMPONENT_RE = new RegExp(`${GUARD_OPEN}[A-Z]`);
+
+const COMPONENT_TAG_OR_BLANK_LINE_RE = new RegExp(
+  `(${GUARD_OPEN}|</?)([A-Z][A-Za-z0-9.]*)|\\n\\s*\\n`,
+  'g',
+);
+
+function guardClosersOfGuardedComponents(
+  source: string,
+  destinations: AngleDestinationIndex,
+  isInCode: (offset: number) => boolean,
+): string {
+  if (!GUARDED_COMPONENT_RE.test(source)) return source;
+  const tagEnds = new Map(indexUppercaseTagSpans(source, indexGreaterThan(source)));
+  const openersByTag = new Map<string, number>();
+  const guardedInParagraph = new Set<string>();
+  return source.replace(
+    COMPONENT_TAG_OR_BLANK_LINE_RE,
+    (match, open: string | undefined, tag: string, at: number) => {
+      if (open === undefined) guardedInParagraph.clear();
+      if (open === undefined || isInCode(at) || destinations.opens.has(at)) return match;
+      if (open === GUARD_OPEN) guardedInParagraph.add(tag);
+      const end = tagEnds.get(at);
+      if (end === undefined) return match;
+      const openers = openersByTag.get(tag) ?? 0;
+      if (open === '<') {
+        if (source[end - 1] !== '/') openersByTag.set(tag, openers + 1);
+      } else if (openers > 0) openersByTag.set(tag, openers - 1);
+      else if (guardedInParagraph.has(tag)) return `${GUARD_OPEN}${match.slice(1)}`;
+      return match;
+    },
+  );
+}
+
+const LOWERCASE_TAG_RE =
+  /<([a-z][a-z0-9]*)(\/|\s(?:=\s*"[^"]*"|=\s*'[^']*'|"[^"<>]*(?<!=)"|[^<>"])*)?(>)?/g;
+
+const TEXT_AFTER_SPACE_RE = /[ \t]+\S/y;
+
+function endsAtQuoteMark(paragraph: string, at: number, inside: string, end: number): boolean {
+  if (!/\n[ \t]*$/.test(inside)) return false;
+  const lineStart = paragraph.lastIndexOf('\n', at) + 1;
+  if (paragraph[skipSpacesAndTabs(lineStart, paragraph)] === '>') return true;
+  TEXT_AFTER_SPACE_RE.lastIndex = end;
+  return !inside.includes('=') && TEXT_AFTER_SPACE_RE.test(paragraph);
+}
 
 function replaceLowercaseHtmlTags(
   source: string,
   replace: (match: string, tag: string, offset: number) => string,
 ): string {
-  let result = '';
-  let copied = 0;
-  let closingAngle = source.indexOf('>');
-  const tagEnd = (nameEnd: number): number => {
-    const next = source[nameEnd];
-    if (next === '>') return nameEnd + 1;
-    if (next === '/') return source[nameEnd + 1] === '>' ? nameEnd + 2 : -1;
-    if (next === undefined || !/\s/.test(next)) return -1;
-    if (closingAngle !== -1 && closingAngle < nameEnd) closingAngle = source.indexOf('>', nameEnd);
-    return closingAngle === -1 ? -1 : closingAngle + 1;
+  let nextStart = 0;
+  const replaceInParagraph = (paragraph: string): string => {
+    const start = nextStart;
+    nextStart += paragraph.length;
+    return paragraph.replace(
+      LOWERCASE_TAG_RE,
+      (match, tag: string, inside: string | undefined, close: string | undefined, at: number) =>
+        close === undefined || endsAtQuoteMark(paragraph, at, inside ?? '', at + match.length)
+          ? match
+          : replace(match, tag, start + at),
+    );
   };
-  let at = source.indexOf('<');
-  while (at !== -1) {
-    LOWERCASE_TAG_NAME_RE.lastIndex = at + 1;
-    const tag = LOWERCASE_TAG_NAME_RE.exec(source)?.[0];
-    const end = tag === undefined ? -1 : tagEnd(at + 1 + tag.length);
-    if (tag === undefined || end === -1) {
-      at = source.indexOf('<', at + 1);
-      continue;
-    }
-    result += source.slice(copied, at) + replace(source.slice(at, end), tag, at);
-    copied = end;
-    at = source.indexOf('<', end);
-  }
-  return result + source.slice(copied);
+  return source
+    .split(/(\n\s*\n)/)
+    .map(replaceInParagraph)
+    .join('');
 }
 
 function guardHtmlComments(source: string): string {
@@ -460,19 +470,14 @@ function guardAngleBrackets(
   return out;
 }
 
-function isSelfClosingTagAt(
+function tagCloseInParagraph(
   offset: number,
-  result: string,
   greaterThanOffsets: number[],
   paragraphBreaks: number[],
-): boolean {
-  const gtIdx = lowerBound(greaterThanOffsets, offset);
-  if (gtIdx >= greaterThanOffsets.length) return false;
-  const tagClose = greaterThanOffsets[gtIdx];
-  const pbIdx = lowerBound(paragraphBreaks, offset);
-  const nextBlankLine = pbIdx < paragraphBreaks.length ? paragraphBreaks[pbIdx] : result.length;
-  if (tagClose >= nextBlankLine) return false;
-  return result[tagClose - 1] === '/';
+): number {
+  const tagClose = greaterThanOffsets[lowerBound(greaterThanOffsets, offset)] ?? -1;
+  const nextBlankLine = paragraphBreaks[lowerBound(paragraphBreaks, offset)] ?? Infinity;
+  return tagClose < nextBlankLine ? tagClose : -1;
 }
 
 function indexUppercaseTagEnds(
@@ -649,26 +654,32 @@ export function protectFromMdx(source: string): string {
   const angleDestinations = indexAngleDestinations(result);
 
   result = result.replace(AUTOLINK_RE, (match, uri: string, offset: number) => {
-    if (angleDestinations.opens.has(offset)) return match;
-    if (angleDestinations.forced.has(offset)) return `${GUARD_OPEN}${match.slice(1)}`;
+    if (angleDestinations.closes.has(offset + match.length - 1)) return match;
     const safe = uri.replaceAll(':', GUARD_COLON).replaceAll('@', GUARD_AT);
     return `${GUARD_OPEN}${safe}${GUARD_CLOSE}`;
   });
 
+  result = result.replaceAll(
+    `${BACKSLASH_ESCAPE_PUA_MARK}<`,
+    `${BACKSLASH_ESCAPE_PUA_MARK}${GUARD_OPEN}`,
+  );
+
   const exemptedClosers = new Map<string, number>();
-  const pairedOpeners = new Map<string, number[]>();
   const fencedRegions = findFencedRegions(result);
   const inlineCodeRegions = findInlineCodeRegions(result);
+  const isInCode = (offset: number) =>
+    isInsideFence(offset, fencedRegions) || isInsideFence(offset, inlineCodeRegions);
+  result = guardClosersOfGuardedComponents(result, angleDestinations, isInCode);
+  const paragraphBreaks = indexParagraphBreaks(result);
+  let greaterThanOffsets = indexGreaterThan(result);
+  const tagCloseAt = (offset: number) =>
+    tagCloseInParagraph(offset, greaterThanOffsets, paragraphBreaks);
+  const pairedOpeners = indexPairedOpeners(result, angleDestinations, isInCode, tagCloseAt);
   result = result.replace(HTML_CLOSE_TAG_RE, (match, tag: string, offset: number) => {
     if (angleDestinations.opens.has(offset)) return match;
-    if (angleDestinations.forced.has(offset)) return `${GUARD_OPEN}${match.slice(1)}`;
     if (LOWERCASE_PAIRED_JSX_TAGS.has(tag)) {
       const used = exemptedClosers.get(tag) ?? 0;
-      const openers =
-        pairedOpeners.get(tag) ??
-        indexPairedOpeners(result, tag, fencedRegions, inlineCodeRegions, angleDestinations);
-      pairedOpeners.set(tag, openers);
-      if (used < lowerBound(openers, offset)) {
+      if (used < lowerBound(pairedOpeners.get(tag) ?? [], offset)) {
         exemptedClosers.set(tag, used + 1);
         return match;
       }
@@ -678,9 +689,6 @@ export function protectFromMdx(source: string): string {
 
   result = replaceLowercaseHtmlTags(result, (match, tag, offset) => {
     if (angleDestinations.opens.has(offset)) return match;
-    if (angleDestinations.forced.has(offset)) {
-      return guardAngleBrackets(match, offset, angleDestinations);
-    }
     if (LOWERCASE_JSX_CANONICAL_TAGS.has(tag) && match.endsWith('/>')) {
       return match;
     }
@@ -700,15 +708,13 @@ export function protectFromMdx(source: string): string {
   );
 
   const closeTagOffsets = indexUppercaseCloseTagsByName(result, angleDestinations);
-  const paragraphBreaks = indexParagraphBreaks(result);
-  const greaterThanOffsets = indexGreaterThan(result);
+  greaterThanOffsets = indexGreaterThan(result);
   const uppercaseTagSpans = indexUppercaseTagSpans(result, greaterThanOffsets);
   let uppercaseSelfClosingTagEnds: Int32Array | undefined;
   const lastLiveClosers = new Map<string, number>();
 
   result = result.replace(/</g, (match, offset) => {
     if (angleDestinations.opens.has(offset)) return match;
-    if (angleDestinations.forced.has(offset)) return GUARD_OPEN;
 
     if (isOffsetInsideAnyRegion(offset, uppercaseTagSpans)) return match;
 
@@ -723,7 +729,7 @@ export function protectFromMdx(source: string): string {
     if (
       lowercaseNameMatch &&
       LOWERCASE_JSX_CANONICAL_TAGS.has(lowercaseNameMatch[1]) &&
-      isSelfClosingTagAt(offset, result, greaterThanOffsets, paragraphBreaks)
+      result[tagCloseAt(offset) - 1] === '/'
     ) {
       return match;
     }
@@ -738,7 +744,7 @@ export function protectFromMdx(source: string): string {
         lastLiveClosers.get(pairedTagName) ??
         lastLiveCloser(result, pairedTagName, angleDestinations);
       lastLiveClosers.set(pairedTagName, lastLive);
-      if (lastLive >= offset) {
+      if (lastLive >= offset && tagCloseAt(offset) !== -1) {
         return match;
       }
       return GUARD_OPEN;
@@ -792,6 +798,27 @@ export function protectFromMdx(source: string): string {
   }
 
   return result;
+}
+
+export function readableTagsOf(markdown: string): (at: number) => boolean {
+  const source = encodeBackslashEscapes(markdown);
+  const guarded = protectFromMdx(source);
+  const linkAddresses = indexAngleDestinations(source).opens;
+  const inlineCode = findInlineCodeRegions(source);
+  const braces = scanBraceSpans(source, { escapeAware: true }).matched.map(
+    ({ start, end }): [number, number] => [start, end - 1],
+  );
+  return (at) =>
+    guarded[at] === '<' &&
+    !linkAddresses.has(at) &&
+    !isInsideFence(at, inlineCode) &&
+    !isOffsetInsideAnyRegion(at, braces);
+}
+
+export function escapeReadableTags(markdown: string): string {
+  if (!markdown.includes('<')) return markdown;
+  const isReadAsTag = readableTagsOf(markdown);
+  return markdown.replace(/</g, (open, at: number) => (isReadAsTag(at) ? `\\${open}` : open));
 }
 
 function hasSentinels(s: string): boolean {

@@ -380,6 +380,26 @@ test.each([
   },
 );
 
+test.each([
+  ['a real underline', 'Write <u>this</u> down.\n'],
+  ['its words twice', 'Write Write <u>thisthis</u> down.\n'],
+])(
+  'a page stored with %s for an escaped tag shows its letters after a load, also where it is open',
+  async (_label, stored) => {
+    const source = 'Write \\<u>this\\</u> down.\n';
+    const open = new Y.Doc();
+    const { document } = await load(source, stored, 'notes', mdManager, {}, (loading) => {
+      Y.applyUpdate(open, Y.encodeStateAsUpdate(loading));
+    });
+    expect(rendered(open)).toBe(stored);
+    expect(readBridgeAttachCheck(document)).toBe('rebuilt');
+
+    Y.applyUpdate(open, Y.encodeStateAsUpdate(document, Y.encodeStateVector(open)));
+    expect(rendered(open)).toBe(source);
+    expect(open.getText('source').toString()).toBe(source);
+  },
+);
+
 function observerAMerges() {
   const metrics = getMetrics();
   return {

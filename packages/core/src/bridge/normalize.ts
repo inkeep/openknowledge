@@ -1,4 +1,6 @@
 import { stripFrontmatter } from '../extensions/frontmatter.ts';
+import { readableTagsOf } from '../markdown/autolink-void-html-guard.ts';
+import { CONTAINER_PREFIX_RE, PARAGRAPH_INTERRUPTER_RE } from '../markdown/fence-regions.ts';
 import { TAG_IN_TEXT_PATTERN_SOURCE } from '../markdown/tag-promotion.ts';
 import { bodyEdgeEmpties } from './doc-boundary-space.ts';
 
@@ -8,9 +10,9 @@ const LONE_COMMONMARK_ESCAPE_RE = /(?<!\\)\\([!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~]
 
 const ESCAPED_HASH_AT_WORD_START_RE = /(?<!\S)\\#/g;
 
-const WHITESPACE_RE = /\s/g;
+const ANGLE_RE = /((?<!\\)\\(?=<\/?[A-Za-z]))?</g;
 
-const CONTAINER_PREFIX_RE = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))*[ \t]*/;
+const WHITESPACE_RE = /\s/g;
 
 const TAG_AT_START_RE = new RegExp(`^${TAG_IN_TEXT_PATTERN_SOURCE}`, 'u');
 
@@ -19,9 +21,6 @@ const LINE_START_ESCAPE_RE =
 
 const BLOCK_START_OPENER_RE =
   /^(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$)/;
-
-const PARAGRAPH_INTERRUPTER_RE =
-  /^(?:[-+*][ \t]+\S|1[.)][ \t]+\S|#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$|(?:-[ \t]*){3,}$|-+[ \t]*$|=+[ \t]*$)/;
 
 const BLOCK_BOUNDARY_LINE_RE =
   /^(?:$|#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$)/;
@@ -64,19 +63,43 @@ function structuralEscapeOffsets(s: string): Set<number> {
       opensListItem || followsBlockBoundary ? BLOCK_START_OPENER_RE : PARAGRAPH_INTERRUPTER_RE;
     if (opener.test(unescapedContent)) offsets.add(markerStart + marker.indexOf('\\'));
   }
-  const isDefinitionLine = definitionLineReader(s);
-  let lineStart = 0;
-  let lineEnd = -1;
-  let isAttribute: (column: number) => boolean = () => false;
+  const isAttribute = attributeReader(s);
   for (const m of s.matchAll(ESCAPED_HASH_AT_WORD_START_RE)) {
     const hashStart = m.index + 1;
     WHITESPACE_RE.lastIndex = hashStart;
     const tokenEnd = WHITESPACE_RE.exec(s)?.index ?? s.length;
     const unescapedToken = s.slice(hashStart, tokenEnd).replace(COMMONMARK_ESCAPE_RE, '$1');
-    if (!TAG_AT_START_RE.test(unescapedToken)) continue;
-    if (m.index > lineEnd) {
-      lineStart = s.lastIndexOf('\n', m.index) + 1;
-      const nextNewline = s.indexOf('\n', m.index);
+    if (TAG_AT_START_RE.test(unescapedToken) && !isAttribute(m.index)) offsets.add(m.index);
+  }
+  return offsets;
+}
+
+function escapedAngleOrdinals(s: string): ReadonlySet<number> {
+  const angles = [...s.matchAll(ANGLE_RE)];
+  return new Set(
+    angles.flatMap(([, backslash], ordinal) => (backslash === undefined ? [] : [ordinal])),
+  );
+}
+
+function restoreTagEscapes(normalized: string, escapedAngles: ReadonlySet<number>): string {
+  if (escapedAngles.size === 0) return normalized;
+  const isReadAsTag = readableTagsOf(normalized);
+  const isAttribute = attributeReader(normalized);
+  let ordinal = 0;
+  return normalized.replace(/</g, (open, at: number) =>
+    escapedAngles.has(ordinal++) && isReadAsTag(at) && !isAttribute(at) ? `\\${open}` : open,
+  );
+}
+
+function attributeReader(s: string): (offset: number) => boolean {
+  const isDefinitionLine = definitionLineReader(s);
+  let lineStart = 0;
+  let lineEnd = -1;
+  let isAttribute: (column: number) => boolean = () => false;
+  return (offset) => {
+    if (offset > lineEnd) {
+      lineStart = s.lastIndexOf('\n', offset) + 1;
+      const nextNewline = s.indexOf('\n', offset);
       lineEnd = nextNewline === -1 ? s.length : nextNewline;
       if (isDefinitionLine(lineStart)) {
         isAttribute = () => true;
@@ -85,9 +108,8 @@ function structuralEscapeOffsets(s: string): Set<number> {
         isAttribute = (column) => depths[column] > 0;
       }
     }
-    if (!isAttribute(m.index - lineStart)) offsets.add(m.index);
-  }
-  return offsets;
+    return isAttribute(offset - lineStart);
+  };
 }
 
 function skipBlanks(text: string, from: number): number {
@@ -645,7 +667,7 @@ export function normalizeBridge(s: string): string {
   const { codeLines, columns: fenceColumns } = mapCodeLines(lines, scan);
   const tableRowLines = findTableRowLines(lines, codeLines);
   let nonBlankOrdinal = -1;
-  return lines
+  const normalized = lines
     .map((l, i) => {
       if (l.trim() === '') return '';
       nonBlankOrdinal++;
@@ -688,6 +710,7 @@ export function normalizeBridge(s: string): string {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/\n+$/, '');
+  return restoreTagEscapes(normalized, escapedAngleOrdinals(s));
 }
 
 export const BRIDGE_TOLERANCE_CLASSES = [

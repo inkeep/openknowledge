@@ -34,28 +34,86 @@ export function isInsideFence(offset: number, fences: SortedRegions): boolean {
   return lo < fences.length && fences[lo][0] <= offset;
 }
 
-const BACKTICK_RUN_RE = /`+/g;
+export const PARAGRAPH_INTERRUPTER_RE =
+  /^(?:[-+*][ \t]+\S|1[.)][ \t]+\S|#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$|(?:-[ \t]*){3,}$|-+[ \t]*$|=+[ \t]*$)/;
+
+export const CONTAINER_PREFIX_RE = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))*[ \t]*/;
+
+const LIST_ITEM_START_RE = /^(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+
+const TABLE_DELIMITER_ROW_RE =
+  /^[ \t]*(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \t]*)?$/;
+
+export function isTableDelimiterRow(line: string): boolean {
+  return TABLE_DELIMITER_ROW_RE.test(line) && /[|:]/.test(line);
+}
+
+const BACKTICK_RUN_OR_CELL_BORDER_RE = /(\\?)(`+)|\\[\\|]|\|/g;
+
+const MIN_FENCE_LENGTH = 3;
+
+const BLOCK_START = { end: 0, opens: 0, closes: 0 };
+
+function findBacktickRunsByBlock(src: string): Array<typeof BLOCK_START> {
+  const runs = [];
+  const lines = src.split('\n');
+  const unquoted = lines.map((line) => line.replace(/^[ \t\r>]*/, '').trimEnd());
+  let lineStart = 0;
+  let quoteDepth = 0;
+  let isInList = false;
+  let isInTable = false;
+  let isBlockOver = true;
+  for (const [index, line] of lines.entries()) {
+    const content = unquoted[index];
+    const container = CONTAINER_PREFIX_RE.exec(line)?.[0] ?? '';
+    const depth = container.split('>').length - 1;
+    if (isBlockOver && content !== '' && container === '') isInList = false;
+    if (
+      isBlockOver ||
+      content === '' ||
+      depth > quoteDepth ||
+      ((isInList || depth < quoteDepth) && LIST_ITEM_START_RE.test(content)) ||
+      PARAGRAPH_INTERRUPTER_RE.test(content)
+    ) {
+      runs.push(BLOCK_START);
+      quoteDepth = depth;
+      isInList ||= LIST_ITEM_START_RE.test(content);
+      isInTable = false;
+    }
+    isInTable ||= content.includes('|') && isTableDelimiterRow(unquoted[index + 1] ?? '');
+    if (isInTable) runs.push(BLOCK_START);
+    for (const match of line.matchAll(BACKTICK_RUN_OR_CELL_BORDER_RE)) {
+      const closes = match[2]?.length ?? 0;
+      const opens = closes - (match[1]?.length ?? 0);
+      if (closes > 0) runs.push({ end: lineStart + match.index + match[0].length, opens, closes });
+      else if (match[0] === '|' && isInTable) runs.push(BLOCK_START);
+    }
+    isBlockOver = content === '' || /^#{1,6}[ \t]/.test(content);
+    lineStart += line.length + 1;
+  }
+  return runs;
+}
 
 export function findInlineCodeRegions(src: string): SortedRegions {
-  const runs: Array<{ offset: number; length: number }> = [];
-  BACKTICK_RUN_RE.lastIndex = 0;
-  for (const match of src.matchAll(BACKTICK_RUN_RE)) {
-    runs.push({ offset: match.index, length: match[0].length });
-  }
+  const runs = src.includes('`') ? findBacktickRunsByBlock(src) : [];
 
-  const nextSameLength: number[] = new Array(runs.length);
+  const closerOf: number[] = new Array(runs.length);
   const laterRunByLength = new Map<number, number>();
   for (let i = runs.length - 1; i >= 0; i--) {
-    nextSameLength[i] = laterRunByLength.get(runs[i].length) ?? -1;
-    laterRunByLength.set(runs[i].length, i);
+    const { opens, closes } = runs[i];
+    if (closes === 0) {
+      for (let length = 1; length < MIN_FENCE_LENGTH; length++) laterRunByLength.delete(length);
+      continue;
+    }
+    closerOf[i] = laterRunByLength.get(opens) ?? -1;
+    laterRunByLength.set(closes, i);
   }
 
   const regions: Array<[number, number]> = [];
   for (let i = 0; i < runs.length; i++) {
-    const j = nextSameLength[i];
+    const j = closerOf[i] ?? -1;
     if (j === -1) continue;
-    const close = runs[j];
-    regions.push([runs[i].offset, close.offset + close.length]);
+    regions.push([runs[i].end - runs[i].opens, runs[j].end]);
     i = j;
   }
   return regions as SortedRegions;
