@@ -25,7 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
-import { getFindReplaceState } from '../find-replace/tiptap-find-replace-extension';
+import { findOwnsSelection } from '../find-replace/tiptap-find-replace-extension';
 import { isRenderedElement } from '../utils/rendered-element.ts';
 import { handleAnchorCellPos, selectTableAxis } from './table-axis-selection';
 import { useTableDragReorder } from './useTableDragReorder';
@@ -129,7 +129,7 @@ function rowItems(showHeaderToggle: boolean): MenuItem[] {
 
 function computeActiveCell(editor: Editor): ActiveCell | null {
   if (!editor.isEditable) return null;
-  if (getFindReplaceState(editor.state).query) return null;
+  if (findOwnsSelection(editor.state)) return null;
 
   const { state, view } = editor;
   let cellPos = handleAnchorCellPos(state.selection) ?? -1;
@@ -216,12 +216,18 @@ function CellHandle({
         })
         .catch(() => {});
     };
-    const cleanupAutoUpdate = autoUpdate(anchor, el, update);
+    let frame = 0;
+    const cleanupAutoUpdate = autoUpdate(anchor, el, () => {
+      update();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    });
     disclosures.forEach((disclosure) => {
       disclosure.addEventListener('toggle', update);
     });
     return () => {
       cleanupAutoUpdate();
+      cancelAnimationFrame(frame);
       disclosures.forEach((disclosure) => {
         disclosure.removeEventListener('toggle', update);
       });
@@ -310,10 +316,10 @@ export function TableCellHandles({ editor }: { editor: Editor }) {
         return next;
       });
     update();
-    editor.on('selectionUpdate', update);
+    editor.on('transaction', update);
     editor.on('update', update);
     return () => {
-      editor.off('selectionUpdate', update);
+      editor.off('transaction', update);
       editor.off('update', update);
     };
   }, [editor]);

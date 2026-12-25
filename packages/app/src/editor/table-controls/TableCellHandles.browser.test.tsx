@@ -1,9 +1,14 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { type Extensions, getSchema } from '@tiptap/core';
+import Collaboration from '@tiptap/extension-collaboration';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
 import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { FrozenTableHeaders } from '../extensions/frozen-table-headers';
 import { sharedExtensions } from '../extensions/shared';
 import { TableCellHandles } from './TableCellHandles';
 
@@ -24,17 +29,23 @@ const SOURCE = [
   'A paragraph after the checklist.',
 ].join('\n');
 
+function parseMarkdown(source: string): object {
+  return new MarkdownManager({ extensions: sharedExtensions }).parse(source) as object;
+}
+
 function TableEditor({
   onReady,
   source = SOURCE,
+  extensions = [],
 }: {
   onReady: (editor: Editor) => void;
-  source?: string;
+  source?: string | null;
+  extensions?: Extensions;
 }) {
   const editor = useEditor({
-    extensions: sharedExtensions,
+    extensions: [...sharedExtensions, ...extensions],
     immediatelyRender: true,
-    content: new MarkdownManager({ extensions: sharedExtensions }).parse(source) as object,
+    content: source === null ? null : parseMarkdown(source),
     onCreate: ({ editor }) => onReady(editor),
   });
   return (
@@ -43,6 +54,81 @@ function TableEditor({
       {editor && <TableCellHandles editor={editor} />}
     </div>
   );
+}
+
+const TASKS = [
+  '| Task | Owner | Status | Due |',
+  '| --- | --- | --- | --- |',
+  '| Prep | Ada | Open | May |',
+  '| Draft | Bo | Done | June |',
+  '| Ship | Cy | Next | July |',
+  '',
+  'A paragraph after the tasks.',
+].join('\n');
+
+async function mountTasks(document = new Y.Doc()): Promise<Editor> {
+  prosemirrorJSONToYXmlFragment(
+    getSchema(sharedExtensions),
+    parseMarkdown(TASKS),
+    document.getXmlFragment('default'),
+  );
+  let mounted: Editor | undefined;
+  const view = renderWithI18n(
+    <TableEditor
+      onReady={(editor) => (mounted = editor)}
+      source={null}
+      extensions={[Collaboration.configure({ document })]}
+    />,
+  );
+  onTestFinished(() => {
+    view.unmount();
+    document.destroy();
+  });
+  await expect.poll(() => mounted).toBeDefined();
+  return mounted as Editor;
+}
+
+function tableText(editor: Editor): string[] {
+  const rows: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.spec.tableRole === 'row')
+      rows.push(node.children.map((cell) => cell.textContent).join(' '));
+  });
+  return rows;
+}
+
+function typedAfterAda(rows: readonly string[]): string[] {
+  return rows.map((row) => row.replace('Ada', 'Ada!'));
+}
+
+const MOVES = [
+  {
+    axis: 'column',
+    to: 'May',
+    moved: [
+      'Task Status Due Owner',
+      'Prep Open May Ada',
+      'Draft Done June Bo',
+      'Ship Next July Cy',
+    ],
+    shortened: ['Task Status Owner', 'Prep Open Ada', 'Draft Done Bo', 'Ship Next Cy'],
+  },
+  {
+    axis: 'row',
+    to: 'Cy',
+    moved: [
+      'Task Owner Status Due',
+      'Draft Bo Done June',
+      'Ship Cy Next July',
+      'Prep Ada Open May',
+    ],
+    shortened: ['Task Owner Status Due', 'Draft Bo Done June', 'Prep Ada Open May'],
+  },
+] as const;
+
+async function placeCaretAfter(text: string): Promise<void> {
+  await userEvent.click(page.getByText(text, { exact: true }));
+  await userEvent.keyboard('{End}');
 }
 
 function shown(element: Element): boolean {
@@ -86,6 +172,167 @@ test('a dragged column keeps its values under its heading when the last two rows
     ['Ada', 'Prep', ''],
     ['', 'Draft', ''],
   ]);
+});
+
+describe.each(MOVES)('a table $axis dragged by its handle', ({ axis, to, moved, shortened }) => {
+  const name = axis === 'column' ? 'Column options' : 'Row options';
+
+  async function drag(): Promise<void> {
+    const target = page.getByText(to, { exact: true });
+    const { width, height } = target.element().getBoundingClientRect();
+    await userEvent.dragAndDrop(page.getByRole('button', { name, exact: true }), target, {
+      targetPosition: { x: width - 2, y: height - 2 },
+      steps: 6,
+    });
+  }
+
+  function pointerOnHandle(pointerType: 'mouse' | 'touch') {
+    const handle = page.getByRole('button', { name, exact: true }).element() as HTMLElement;
+    const { right, bottom } = page.getByText(to, { exact: true }).element().getBoundingClientRect();
+    handle.focus();
+    return (type: 'down' | 'move' | 'up' | 'cancel') => {
+      const [clientX, clientY] = type === 'down' ? [0, 0] : [right - 2, bottom - 2];
+      handle.dispatchEvent(
+        new PointerEvent(`pointer${type}`, { bubbles: true, pointerType, clientX, clientY }),
+      );
+    };
+  }
+
+  test('goes back with Undo, without a click into the page', async () => {
+    const editor = await mountTasks();
+    const before = tableText(editor);
+    await placeCaretAfter('Ada');
+    await drag();
+    expect(tableText(editor)).toEqual(moved);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(tableText(editor)).toEqual(before);
+  });
+
+  test('keeps the cursor in its cell for the next letter', async () => {
+    const editor = await mountTasks();
+    await placeCaretAfter('Ada');
+    await drag();
+    await userEvent.keyboard('!');
+    expect(tableText(editor)).toEqual(typedAfterAda(moved));
+  });
+
+  test('does not focus the page after a drag by touch', async () => {
+    const editor = await mountTasks();
+    await placeCaretAfter('Ada');
+    const pointer = pointerOnHandle('touch');
+    pointer('down');
+    pointer('move');
+    pointer('up');
+    expect(tableText(editor)).toEqual(moved);
+    expect(editor.view.hasFocus()).toBe(false);
+  });
+
+  test(`moves to the end when somebody else deletes the last ${axis} during the drag`, async () => {
+    const document = new Y.Doc();
+    const editor = await mountTasks(document);
+    await placeCaretAfter('Ada');
+    await expect.poll(() => editor.state.selection.$from.parentOffset).toBe('Ada'.length);
+    const pointer = pointerOnHandle('mouse');
+    pointer('down');
+    pointer('move');
+    const table = document.getXmlFragment('default').get(0) as Y.XmlElement;
+    const parents = axis === 'row' ? [table] : (table.toArray() as Y.XmlElement[]);
+    document.transact(() => {
+      for (const parent of parents) parent.delete(parent.length - 1);
+    });
+    pointer('up');
+    expect(tableText(editor)).toEqual(shortened);
+    await userEvent.keyboard('!');
+    expect(tableText(editor)).toEqual(typedAfterAda(shortened));
+  });
+
+  test('stays where it is when the system cancels the gesture', async () => {
+    const editor = await mountTasks();
+    const before = tableText(editor);
+    await placeCaretAfter('Ada');
+    const pointer = pointerOnHandle('touch');
+    const line = () => document.querySelectorAll('.ok-table-cell-handle-layer > [aria-hidden]');
+    pointer('down');
+    pointer('move');
+    await expect.poll(line).toHaveLength(1);
+    expect(document.body.style.cursor).toBe('grabbing');
+    pointer('cancel');
+    await expect.poll(line).toHaveLength(0);
+    expect(document.body.style.cursor).toBe('');
+    expect(document.body.style.userSelect).toBe('');
+    expect(tableText(editor)).toEqual(before);
+  });
+
+  test('opens its menu for a press, not for a press the system cancels', async () => {
+    await mountTasks();
+    await placeCaretAfter('Ada');
+    const pointer = pointerOnHandle('touch');
+    pointer('down');
+    pointer('cancel');
+    await nextAnimationFrame();
+    expect(page.getByRole('menu').elements()).toHaveLength(0);
+    pointer('down');
+    pointer('up');
+    await expect.element(page.getByRole('menu')).toBeVisible();
+  });
+});
+
+test('the row and column options step aside only while find has a match selected', async () => {
+  const editor = await mountTasks();
+  editor.commands.setFindQuery('Done');
+  await userEvent.click(page.getByText('Ada', { exact: true }));
+  const handles = page.getByRole('button', { name: /^(Row|Column) options$/ });
+  await expect.poll(() => handles.elements().filter(shown)).toHaveLength(2);
+
+  editor.commands.selectNextFindMatch();
+  await expect.poll(() => handles.elements()).toHaveLength(0);
+
+  editor.commands.clearFindMatches();
+  await expect.poll(() => handles.elements().filter(shown)).toHaveLength(2);
+
+  editor.commands.setFindQuery('Done');
+  editor.commands.selectNextFindMatch();
+  await expect.poll(() => handles.elements()).toHaveLength(0);
+});
+
+test('the column options stay on the pinned header in every frame of a scroll', async () => {
+  const rows = Array.from({ length: 60 }, (_, index) => `| Item ${index + 1} | ${index} |`);
+  let mounted: Editor | undefined;
+  const view = renderWithI18n(
+    <div
+      data-testid="editor-scroll-container"
+      style={{ position: 'relative', height: 300, overflowY: 'auto' }}
+    >
+      <TableEditor
+        onReady={(editor) => (mounted = editor)}
+        source={['| Name | Count |', '| --- | --- |', ...rows].join('\n')}
+        extensions={[FrozenTableHeaders]}
+      />
+    </div>,
+  );
+  onTestFinished(() => view.unmount());
+  await expect.poll(() => mounted).toBeDefined();
+  await userEvent.click(page.getByText('Item 2', { exact: true }));
+  const scroller = page.getByTestId('editor-scroll-container').element();
+  const heading = page.getByText('Name', { exact: true }).element().closest('th') as HTMLElement;
+  const handle = page.getByRole('button', { name: 'Column options', includeHidden: true });
+  await expect.poll(() => heading.getAnimations().length).toBeGreaterThan(0);
+  await expect.poll(() => shown(handle.element())).toBe(true);
+  const gap = () =>
+    Math.round(handle.element().getBoundingClientRect().top - heading.getBoundingClientRect().top);
+  const settledGap = gap();
+
+  const gaps: number[] = [];
+  for (let step = 0; step < 10; step++) {
+    scroller.scrollTop += 40;
+    await nextAnimationFrame();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    gaps.push(gap());
+  }
+
+  const pinnedOffset = heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  expect(Math.abs(pinnedOffset)).toBeLessThan(2);
+  expect(gaps).toEqual(Array(10).fill(settledGap));
 });
 
 test('closing an Accordion hides the row and column options of the selected cell in its table, and opening it shows them again', async () => {

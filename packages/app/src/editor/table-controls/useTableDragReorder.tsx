@@ -1,5 +1,5 @@
 import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model';
-import type { Transaction } from '@tiptap/pm/state';
+import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import { TableMap } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
@@ -102,7 +102,7 @@ export function useTableDragReorder({
       setIndicator(target);
     };
 
-    const onUp = (): void => {
+    const onUp = (upEvent: PointerEvent): void => {
       controller.abort();
       if (controllerRef.current === controller) controllerRef.current = null;
       document.body.style.cursor = '';
@@ -113,12 +113,13 @@ export function useTableDragReorder({
       setIsDragging(false);
       setIndicator(null);
 
-      if (!drag) return;
-      if (drag.isDragging && drag.lastTarget) {
-        commitReorder(editor, anchor, axis, drag.lastTarget.index);
-      } else if (!drag.isDragging) {
+      if (!drag || upEvent.type === 'pointercancel') return;
+      if (!drag.isDragging) {
         onClickGestureRef.current();
+        return;
       }
+      if (drag.lastTarget) commitReorder(editor, anchor, axis, drag.lastTarget.index);
+      if (upEvent.pointerType === 'mouse') editor.view.focus();
     };
 
     document.addEventListener('pointermove', onMove, { signal });
@@ -212,7 +213,8 @@ function commitReorder(
   if (targetIndex === sourceIndex || targetIndex === sourceIndex + 1) return;
 
   const { state, view } = editor;
-  const tablePos = findTablePos(state.selection.$from);
+  const { $from } = state.selection;
+  const tablePos = findTablePos($from);
   if (tablePos < 0) {
     console.warn('[table-drag-reorder] no table found at selection depth');
     return;
@@ -229,6 +231,15 @@ function commitReorder(
       ? tableWithMovedRow(table, sourceIndex, targetIndex)
       : tableWithMovedColumn(table, sourceIndex, targetIndex);
   applyTableReplacement(tr, tablePos, table, newTable);
+  const tableDepth = $from.doc.resolve(tablePos).depth + 1;
+  const map = TableMap.get(newTable);
+  const lastIndex = (axis === 'row' ? map.height : map.width) - 1;
+  const movedTo = Math.min(targetIndex > sourceIndex ? targetIndex - 1 : targetIndex, lastIndex);
+  const row = axis === 'row' ? movedTo : $from.index(tableDepth);
+  const column = axis === 'column' ? movedTo : $from.index(tableDepth + 1);
+  const cellStart = tablePos + 1 + map.positionAt(row, column, newTable) + 1;
+  const offsetInCell = $from.pos - $from.start(tableDepth + 2);
+  tr.setSelection(TextSelection.near(tr.doc.resolve(cellStart + offsetInCell)));
   view.dispatch(tr);
 }
 

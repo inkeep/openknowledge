@@ -1,8 +1,15 @@
-import { Table, TableCell, TableHeader, type TableOptions } from '@tiptap/extension-table';
+import {
+  Table,
+  TableCell,
+  TableHeader,
+  type TableOptions,
+  TableView,
+} from '@tiptap/extension-table';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import {
   cellAround,
+  columnResizing,
   columnResizingPluginKey,
   type Dragging,
   updateColumnsOnResize,
@@ -119,11 +126,28 @@ function columnDragRecovery(): Plugin {
   });
 }
 
+function storedColumnWidths(table: PmNode): string {
+  return JSON.stringify(table.firstChild?.children.map((cell) => cell.attrs.colwidth));
+}
+
+class StoredWidthTableView extends TableView {
+  override update(node: PmNode): boolean {
+    if (storedColumnWidths(node) !== storedColumnWidths(this.node)) {
+      this.colgroup.replaceChildren();
+    }
+    return super.update(node);
+  }
+}
+
 export const TableFidelity = Table.extend({
   priority: 60,
 
   addOptions(): TableOptions {
-    return { ...(this.parent?.() as TableOptions), cellMinWidth: CELL_MIN_WIDTH_PX };
+    return {
+      ...(this.parent?.() as TableOptions),
+      cellMinWidth: CELL_MIN_WIDTH_PX,
+      View: StoredWidthTableView,
+    };
   },
 
   addAttributes() {
@@ -135,11 +159,27 @@ export const TableFidelity = Table.extend({
     };
   },
 
+  addNodeView() {
+    return this.options.resizable ? null : (this.parent?.() ?? null);
+  },
+
   addProseMirrorPlugins() {
     const plugins = this.parent?.() ?? [];
-    if (!this.options.resizable || !this.editor.isEditable) return plugins;
+    const { resizable, handleWidth, cellMinWidth, View, lastColumnResizable } = this.options;
+    if (!resizable) return plugins;
     if (plugins.some((plugin) => plugin.spec.key === columnResizeClickGuardKey)) return plugins;
-    return [columnResizeClickGuard(this.options.cellMinWidth), columnDragRecovery(), ...plugins];
+    const resizing = plugins.some((plugin) => plugin.spec.key === columnResizingPluginKey)
+      ? []
+      : [
+          columnResizing({
+            handleWidth,
+            cellMinWidth,
+            defaultCellMinWidth: cellMinWidth,
+            View,
+            lastColumnResizable,
+          }),
+        ];
+    return [columnResizeClickGuard(cellMinWidth), columnDragRecovery(), ...resizing, ...plugins];
   },
 });
 

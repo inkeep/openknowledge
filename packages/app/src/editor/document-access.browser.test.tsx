@@ -671,10 +671,10 @@ test('an open page follows brain permission changes without remounting or focusi
   await waitFor(() => expect(pageText(document)).toContain('restored'));
 });
 
-async function openPageWithBlocks(markdown: string) {
-  enter('Project Editor');
-  openEntry('Project Editor', PAGE, pageWithBlocksDocument(`${BODY}\n\n${markdown}\n`));
-  await mount('Project Editor', PAGE);
+async function openPageWithBlocks(markdown: string, state: ClientState = 'Project Editor') {
+  enter(state);
+  openEntry(state, PAGE, pageWithBlocksDocument(`${BODY}\n\n${markdown}\n`));
+  await mount(state, PAGE);
 }
 
 test("an open page's Embed resize handles and block controls follow brain permission changes without remounting", async () => {
@@ -699,6 +699,63 @@ test("an open page's Embed resize handles and block controls follow brain permis
   expect(embedGear()).not.toBeNull();
   expect(window.document.querySelector('.ok-embed')).toBe(embed);
 });
+
+test('a table opened by a Project Viewer who becomes a Project Editor gets column resizing without remounting', async () => {
+  await openPageWithBlocks('| Task | Owner |\n| --- | --- |\n| Review | Dana |', 'Project Viewer');
+  const heading = await waitFor(() => {
+    const element = window.document.querySelector<HTMLElement>('.ProseMirror th');
+    expect(element).not.toBeNull();
+    return element as HTMLElement;
+  });
+  const pointAtColumnBorder = () => {
+    const { right, top } = heading.getBoundingClientRect();
+    heading.dispatchEvent(
+      new MouseEvent('mousemove', { bubbles: true, clientX: right - 2, clientY: top + 8 }),
+    );
+    return window.document.querySelector('.column-resize-handle');
+  };
+  expect(pointAtColumnBorder()).toBeNull();
+
+  act(() => {
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'principal-viewer'));
+  });
+  await waitFor(() => expect(heading.isContentEditable).toBe(true));
+  expect(pointAtColumnBorder()).not.toBeNull();
+  expect(heading.isConnected).toBe(true);
+});
+
+test.each([
+  { place: 'on the page', open: '', close: '' },
+  {
+    place: 'in an Accordion',
+    open: '<Accordion title="Weeks" defaultOpen={true}>',
+    close: '</Accordion>',
+  },
+])(
+  'a reader reaches the columns of a wide table $place with the keyboard, past a table that fits, until they can edit the page',
+  async ({ open, close }) => {
+    const row = (label: string) =>
+      `| ${Array.from({ length: 40 }, (_, column) => `${label} ${column + 1}`).join(' | ')} |`;
+    const table = `${row('Week')}\n|${' --- |'.repeat(40)}\n${row('[Plan](https://example.test)')}`;
+    const fitting = '| Task | Owner |\n| --- | --- |\n| Review | Dana |';
+    await openPageWithBlocks(`${fitting}\n\n${open}\n\n${table}\n\n${close}`, 'Project Viewer');
+    const scroller = await screen.findByRole('group', { name: 'Table' });
+    expect(screen.getByText('Dana').closest('.tableWrapper')?.hasAttribute('tabindex')).toBe(false);
+    await userEvent.click(screen.getByText(BODY));
+    const stopsBeforeTheTable = open === '' ? 0 : 1;
+    for (let stop = 0; stop <= stopsBeforeTheTable; stop++) await userEvent.keyboard('{Tab}');
+    expect(window.document.activeElement).toBe(scroller);
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(scroller.scrollLeft).toBeGreaterThan(0));
+
+    act(() => {
+      bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'principal-viewer'));
+    });
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Table' })).toBeNull());
+    expect(scroller.isConnected).toBe(true);
+    expect(scroller.hasAttribute('tabindex')).toBe(false);
+  },
+);
 
 test('Inline Math Properties closes when a brain permission change makes the page read-only', async () => {
   await openPageWithBlocks('Euler wrote $x^2$ once.');

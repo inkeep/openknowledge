@@ -167,6 +167,7 @@ test('a column drag keeps going when someone else edits the page mid-drag', asyn
     fragment.push([note]);
   });
   await settled();
+  expect(firstHeaderCell(editor).offsetWidth).toBe(startWidth + 30);
   mouse(window, 'mousemove', x + 60, y);
   mouse(window, 'mouseup', x + 60, y);
 
@@ -304,6 +305,26 @@ test('dragging a column border stores the new width on every cell of that column
   Y.applyUpdate(peer, Y.encodeStateAsUpdate(stored));
   const peerEditor = mountBound(peer, 900);
   expect(firstRenderedColumn(peerEditor).style.width).toBe(`${width}px`);
+});
+
+test('a column whose stored width is removed looks as it does in a page opened afterwards', () => {
+  const stored = storedDoc(TRACKER_TABLE_MD);
+  const editor = mountBound(stored, 900);
+  const width = widenFirstColumn(editor);
+  expect(firstHeaderCell(editor).offsetWidth).toBe(width);
+
+  const tr = editor.state.tr;
+  editor.state.doc.descendants((node, pos) => {
+    if (CELL_NODES.has(node.type.name)) tr.setNodeAttribute(pos, 'colwidth', null);
+  });
+  editor.view.dispatch(tr);
+
+  expect(storedColumnWidths(stored)).toEqual(Array(9).fill(null));
+  const openedAfterwards = mountBound(stored, 900);
+  expect(firstHeaderCell(editor).offsetWidth).toBe(firstHeaderCell(openedAfterwards).offsetWidth);
+  expect(firstRenderedColumn(editor).style.cssText).toBe(
+    firstRenderedColumn(openedAfterwards).style.cssText,
+  );
 });
 
 test('re-applying the widths a column already has does not produce a Yjs update', () => {

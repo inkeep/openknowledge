@@ -1,5 +1,23 @@
+import { t } from '@lingui/core/macro';
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
+
+function setKeyboardScrollStop(wrapper: Element, reachable: boolean): void {
+  if (wrapper.hasAttribute('tabindex') === reachable) return;
+  const attributes = { tabindex: '0', role: 'group', 'aria-label': t`Table` };
+  for (const [name, value] of Object.entries(attributes)) {
+    if (reachable) wrapper.setAttribute(name, value);
+    else wrapper.removeAttribute(name);
+  }
+}
+
+function updateKeyboardScrollStops(wrappers: Iterable<Element>, editable: boolean): void {
+  for (const wrapper of wrappers) {
+    if (editable) setKeyboardScrollStop(wrapper, false);
+    else if (wrapper.firstElementChild?.checkVisibility({ contentVisibilityAuto: true }))
+      setKeyboardScrollStop(wrapper, wrapper.scrollWidth > wrapper.clientWidth);
+  }
+}
 
 function tableLayoutPlugin(): Plugin {
   return new Plugin({
@@ -9,6 +27,7 @@ function tableLayoutPlugin(): Plugin {
       const run = () => {
         frame = null;
         if (observed.size === 0) return;
+        updateKeyboardScrollStops(observed, view.editable);
         const prose = view.dom.getBoundingClientRect();
         const style = getComputedStyle(view.dom);
         const proseWidth =
@@ -39,6 +58,7 @@ function tableLayoutPlugin(): Plugin {
               )
             : proseWidth;
         for (const wrapper of observed) {
+          if (wrapper.parentElement !== view.dom) continue;
           const width = wrapper.getBoundingClientRect().width;
           if (width <= 0) continue;
           const margin = `${width > proseWidth || width >= limit - 1 ? (proseWidth - width) / 2 : 0}px`;
@@ -49,14 +69,14 @@ function tableLayoutPlugin(): Plugin {
       const schedule = () => {
         if (observed.size > 0 && frame === null) frame = requestAnimationFrame(run);
       };
-      const observer = new ResizeObserver(schedule);
+      const observer = new ResizeObserver(() => reconcile());
       observer.observe(view.dom);
       const pane = view.dom.closest('.tiptap-editor');
       if (pane) observer.observe(pane);
       const wrappers = view.dom.getElementsByClassName('tableWrapper');
       const reconcile = () => {
         if (observed.size === 0 && !wrappers.item(0)) return;
-        const live = new Set(view.dom.querySelectorAll<HTMLElement>(':scope > .tableWrapper'));
+        const live = new Set(view.dom.querySelectorAll<HTMLElement>('.tableWrapper'));
         for (const wrapper of observed) {
           if (!live.has(wrapper)) {
             observer.unobserve(wrapper);
@@ -72,9 +92,11 @@ function tableLayoutPlugin(): Plugin {
         schedule();
       };
       reconcile();
+      view.dom.addEventListener('contentvisibilityautostatechange', schedule, true);
       return {
         update: reconcile,
         destroy() {
+          view.dom.removeEventListener('contentvisibilityautostatechange', schedule, true);
           observer.disconnect();
           if (frame !== null) cancelAnimationFrame(frame);
         },
