@@ -139,13 +139,13 @@ function shownBlock(text: string | RegExp): Element {
 
 async function scrollTo(text: string | RegExp, past = 0) {
   const target = shownBlock(text);
-  await expect
-    .poll(async () => {
-      scroller().scrollTop += topOf(target);
-      await frames(2);
-      return Math.abs(topOf(target));
-    })
-    .toBeLessThan(1);
+  const offTop = () => Math.abs(topOf(target));
+  for (let frame = 0; frame < MOST_FRAMES_TO_SETTLE; frame += 2) {
+    scroller().scrollTop += topOf(target);
+    await frames(2);
+    if (offTop() < 1) break;
+  }
+  expect(offTop()).toBeLessThan(1);
   if (past !== 0) {
     const from = scroller().scrollTop;
     await userEvent.wheel(scroller(), { delta: { y: past } });

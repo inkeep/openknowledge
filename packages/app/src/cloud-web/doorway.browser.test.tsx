@@ -64,11 +64,15 @@ beforeEach(() => {
   installNotificationsApi();
 });
 
-afterEach(() => {
+function closePage(): void {
   cleanup();
   if (openRouter !== undefined) closeShellRouter(openRouter);
   openRouter = undefined;
   switchBrainScope({ brainPath: null });
+}
+
+afterEach(() => {
+  closePage();
   onlineManager.setOnline(true);
   forgetCloudReporter();
   vi.unstubAllGlobals();
@@ -134,8 +138,7 @@ describe('the bare address for a signed-in member', () => {
         'the visit is remembered',
       ).toBe(HANDBOOK.brainId),
     );
-    cleanup();
-    switchBrainScope({ brainPath: null });
+    closePage();
     queryClient.clear();
     fake.requests.length = 0;
     const router = arriveAtTheBareAddress();
