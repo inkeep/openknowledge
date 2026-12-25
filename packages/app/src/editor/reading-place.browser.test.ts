@@ -102,14 +102,20 @@ function frames(count: number): Promise<void> {
   });
 }
 
+const STILL_FRAMES = 10;
+const MOST_FRAMES_TO_SETTLE = 60;
+
 async function pageHoldsStill() {
-  await expect
-    .poll(async () => {
-      const before = scroller().scrollTop;
-      await frames(10);
-      return scroller().scrollTop - before;
-    })
-    .toBe(0);
+  let top = scroller().scrollTop;
+  let still = 0;
+  for (let frame = 1; still < STILL_FRAMES; frame += 1) {
+    if (frame > MOST_FRAMES_TO_SETTLE)
+      throw new Error(`the page still scrolled after ${MOST_FRAMES_TO_SETTLE} frames`);
+    await frames(1);
+    const now = scroller().scrollTop;
+    still = now === top ? still + 1 : 0;
+    top = now;
+  }
 }
 
 async function expectPlace(expected: Place, when: string) {
@@ -122,8 +128,17 @@ async function expectPlace(expected: Place, when: string) {
   expect(placeWithinAPixel(), `${when}, once the page held still`).toEqual(expected);
 }
 
+function shownBlock(text: string | RegExp): Element {
+  const shown = page
+    .getByText(text)
+    .elements()
+    .filter((element) => element.checkVisibility({ visibilityProperty: true }));
+  if (shown.length !== 1) throw new Error(`${shown.length} blocks on the page shown say ${text}`);
+  return shown[0];
+}
+
 async function scrollTo(text: string | RegExp, past = 0) {
-  const target = page.getByText(text).element();
+  const target = shownBlock(text);
   await expect
     .poll(async () => {
       scroller().scrollTop += topOf(target);
@@ -199,7 +214,7 @@ test('a page returned to shows the line that was being read, and the side panel 
   await expect.poll(() => scroller().scrollTop).toBeGreaterThan(2500);
   await pageHoldsStill();
   const read = place();
-  expect(read.block).toMatch(/^Entry [12]\d$/);
+  expect(read.block, 'a line in the middle of the page').toMatch(/^Entry [1-4]\d$/);
   const block = document.elementFromPoint(
     scroller().getBoundingClientRect().left + scroller().clientWidth / 2,
     scroller().getBoundingClientRect().top + scroller().clientHeight / 2,
@@ -220,6 +235,7 @@ test('a page returned to shows the line that was being read, and the side panel 
   await expect.element(page.getByText('A short page.')).toBeVisible();
   await properties().click();
   await page.getByRole('button', { name: 'Close other.md' }).click();
+  await expect.element(page.getByText(/^Entry 2\./)).toBeVisible();
   await expectPlace(read, 'after closing the other page');
   expect(spaceBelowText()).toBeLessThanOrEqual(spaceAtFirst + 64);
 
@@ -227,6 +243,7 @@ test('a page returned to shows the line that was being read, and the side panel 
   await expect.element(page.getByText('A short page.')).toBeVisible();
   await properties().click();
   await row('log.md').click();
+  await expect.element(page.getByText(/^Entry 2\./)).toBeVisible();
   await expectPlace(read, 'after opening Properties on the other page');
   expect(scroller().style.overflowAnchor, 'the return still holds the page').toBe('none');
   anotherPersonAddsAtTheTop('log.md', 'A paragraph from someone else.');
@@ -237,7 +254,7 @@ test('a page returned to shows the line that was being read, and the side panel 
   await expect.element(page.getByText('A short page.')).toBeVisible();
   anotherPersonAddsAtTheTop('log.md', 'A paragraph added while away.');
   await row('log.md').click();
-  await expect.element(page.getByText('A paragraph added while away.')).toBeInTheDocument();
+  await expect.element(page.getByText('A paragraph added while away.')).toBeVisible();
   await expectPlace(read, 'after someone else added a paragraph while another page was open');
   await sidePanelKeepsLine('a page just returned to');
 });

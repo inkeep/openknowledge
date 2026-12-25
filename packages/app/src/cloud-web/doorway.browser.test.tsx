@@ -31,8 +31,9 @@ import {
 } from '@/test-utils/document-navigations.test-helper';
 import { structuredConsoleLines } from '@/test-utils/structured-console.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { closeShellRouter } from './close-shell-router.test-helper';
 import { findOpenedBrain } from './opened-brain.test-helper';
-import { createShellRouter } from './router';
+import { createShellRouter, type ShellRouter } from './router';
 import { NORTHWIND_SHARED_FILE } from './workspace-join.test-helper';
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
@@ -57,6 +58,7 @@ const ROADMAP = {
 };
 
 let installed: SettingsApiFake | undefined;
+let openRouter: ShellRouter | undefined;
 
 beforeEach(() => {
   installNotificationsApi();
@@ -64,6 +66,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  if (openRouter !== undefined) closeShellRouter(openRouter);
+  openRouter = undefined;
   switchBrainScope({ brainPath: null });
   onlineManager.setOnline(true);
   forgetCloudReporter();
@@ -82,6 +86,7 @@ function arriveAtTheBareAddress(path = '/') {
     clients: clients(),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
+  openRouter = router;
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
       <WindowReportHost>

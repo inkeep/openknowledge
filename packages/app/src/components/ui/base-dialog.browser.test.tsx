@@ -191,6 +191,7 @@ describe('Escape with a layer open inside the dialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Share page' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Access' }));
     expect(await screen.findByRole('menuitem', { name: 'Anyone with the link' })).toBeVisible();
+    await expect.element(page.getByRole('menu')).toHaveFocus();
 
     await userEvent.keyboard('{Escape}');
 
@@ -222,6 +223,7 @@ describe('Escape with a layer open inside the dialog', () => {
     expect(
       await screen.findByRole('menuitem', { name: 'Remove from recent brains' }),
     ).toBeVisible();
+    await expect.element(page.getByRole('menu')).toHaveFocus();
 
     await userEvent.keyboard('{Escape}');
 

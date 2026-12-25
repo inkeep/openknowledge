@@ -32,7 +32,9 @@ import { recordDocumentNavigations } from '@/test-utils/document-navigations.tes
 import { structuredConsoleLines } from '@/test-utils/structured-console.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import { closeShellRouter } from './close-shell-router.test-helper';
 import { findOpenedBrain } from './opened-brain.test-helper';
+import type { ShellRouter } from './router';
 import { readShellQuery, shellAccountApi, shellQueries } from './shell-data';
 
 const { signOutBrowser, beginCommentDraftSignOut } = vi.hoisted(() => ({
@@ -60,6 +62,7 @@ const HANDBOOK = {
 };
 
 let installed: SettingsApiFake | undefined;
+let openRouter: ShellRouter | undefined;
 
 withAppStylesheet();
 
@@ -69,6 +72,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  if (openRouter !== undefined) closeShellRouter(openRouter);
+  openRouter = undefined;
   switchBrainScope({ brainPath: null });
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -96,6 +101,7 @@ function openAddress(address: string) {
     defaultHashScrollIntoView: false,
     disableGlobalCatchBoundary: true,
   });
+  openRouter = router;
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
