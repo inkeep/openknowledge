@@ -249,6 +249,7 @@ import {
   bindGuardedDoc,
   DocLineageMismatchError,
   DocNotFoundError,
+  DocRedirectedError,
   DocumentOpenFailedError,
   type GuardedDocConnection,
   isMovedAwayRefusal,
@@ -355,6 +356,7 @@ import {
   scopedRouter,
 } from './folder-scope.ts';
 import { failureOf } from './folder-sync/api.ts';
+import { approvedWriteLanded } from './folder-sync/approved-write.ts';
 import type { AssetMoveLinks } from './folder-sync/asset-operations.ts';
 import {
   type AdmittedPageCreation,
@@ -366,6 +368,7 @@ import {
   type ConflictSides,
   HeldConflicts,
   type LocalEffectHalt,
+  type MovedPage,
   type StageRequest,
   type StageResult,
   type UnstageRequest,
@@ -1363,10 +1366,15 @@ function createdPage(outcome: CreatePageOutcome): outcome is CreatedPage {
 type ResolutionOutcome = 'applied' | 'self-conflict' | 'stale' | 'chosen-markers' | StoppedWrite;
 
 type PresentCloudRead =
-  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'text'; readonly text: string; readonly moved?: MovedPage }
   | { readonly kind: 'absent' };
 
 type CloudRead = PresentCloudRead | { readonly kind: 'failed' };
+
+interface MovedCloudPage {
+  readonly content: string;
+  readonly moved: MovedPage;
+}
 
 interface ConflictSnapshot {
   readonly row: ConflictRow;
@@ -2898,7 +2906,7 @@ export class SyncCoordinator {
           'the conflict view shows the stored sides because the local file is over the page limit',
         );
       }
-      const cloud = await this.#readCloud(entry.documentPath, entry.relPath);
+      const cloud = await this.#readReviewedCloud(entry);
       snapshot =
         cloud.kind === 'failed' || local.kind === 'refused' || local.kind === 'unadmitted'
           ? snapshot
@@ -4066,6 +4074,12 @@ export class SyncCoordinator {
             bytes,
           );
         },
+        moveToTrash: async (relPath, absPath, assertAdmitted) => {
+          await this.#trash.recover(relPath, absPath, () => {
+            assertAdmitted();
+            this.#assertDocumentAdmitted(relPath);
+          });
+        },
         retirePublication: (record, grant) => this.#retireReviewedPublication(record, grant),
         noteOwnLanding: (relPath) => this.#noteOwnLanding(relPath),
         noteOwnRemoval: (relPath) => this.#noteOwnRemoval(relPath),
@@ -4099,21 +4113,7 @@ export class SyncCoordinator {
                     targetPath(op.operation) === path,
                 ),
             ),
-        remoteWrote: (reviewId, path, digest) => {
-          const writes = session.journal
-            .batches()
-            .filter((batch) => batch.origin === 'approved' && batch.reviewId === reviewId)
-            .flatMap((batch) => batch.operations)
-            .filter(
-              (op) =>
-                'content' in op.operation &&
-                op.operation.content.digest === `sha256:${digest}` &&
-                targetPath(op.operation) === path,
-            );
-          if (writes.some((op) => op.remote === 'applied')) return true;
-          if (writes.some((op) => op.remote === 'sent')) throw new FolderSyncOutcomeUnknownError();
-          return false;
-        },
+        remoteWrote: (write) => approvedWriteLanded(session.journal.batches(), write),
         ...(halt === undefined ? {} : { haltAfter: halt }),
       },
       session,
@@ -4144,7 +4144,7 @@ export class SyncCoordinator {
     if (latest === undefined) return null;
     const accountedDisk = await this.#readLocal(admission.path);
     const retainedLocal = this.#retainedLocal(key, accountedDisk);
-    const cloud = await this.#readCloud(entry.documentPath, entry.relPath);
+    const cloud = await this.#readReviewedCloud(entry);
     if (cloud.kind === 'failed') return 'failed';
     const snapshot = conflictSnapshot(entry, latest, retainedLocal, cloud);
     return {
@@ -4156,6 +4156,7 @@ export class SyncCoordinator {
       oursPresent: retainedLocal !== null,
       theirs: snapshot.theirs,
       theirsPresent: cloud.kind === 'text',
+      ...(cloud.kind === 'text' && cloud.moved !== undefined && { moved: cloud.moved }),
       accountedDisk,
       retainedLocal,
     };
@@ -15689,10 +15690,52 @@ export class SyncCoordinator {
     this.#stuck.reshape(entry.docId, snapshot.shape);
   }
 
-  async #readCloud(documentPath: string, relPath: string): Promise<CloudRead> {
+  #readReviewedCloud(entry: StuckEntry): Promise<CloudRead> {
+    return this.#readCloud(
+      entry.documentPath,
+      entry.relPath,
+      this.#gate.holds().length === 0
+        ? null
+        : this.#savedCloudIdentity({ workspaceId: this.#workspaceId, docId: entry.docId }),
+    );
+  }
+
+  async #movedPage(itemId: string): Promise<MovedCloudPage | null> {
+    const session = this.folderSync;
+    const {
+      entries: [page],
+    } = await session.api.snapshot(await session.ready(), [
+      { kind: 'item', item: { kind: 'document', itemId } },
+    ]);
+    if (page === undefined || page.kind === 'unavailable')
+      throw new Error('the cloud could not serve the page at its current location');
+    if (page.kind !== 'document') return null;
+    if ((await this.#admitDocument(page.path)).kind !== 'admitted') return null;
+    return { content: page.content.source, moved: { itemId, path: page.path } };
+  }
+
+  async #readCloud(
+    documentPath: string,
+    relPath: string,
+    savedItemId: string | null = null,
+  ): Promise<CloudRead> {
     try {
-      const cloud = await this.#reader.fetchServerDoc(documentPath, relPath);
-      return cloud === null ? { kind: 'absent' } : { kind: 'text', text: cloud.content };
+      const here = await this.#reader
+        .fetchServerDoc(documentPath, relPath)
+        .catch((error: unknown) => {
+          if (error instanceof DocRedirectedError) return error;
+          throw error;
+        });
+      const occupant = here instanceof DocRedirectedError ? null : here;
+      if (
+        savedItemId !== null &&
+        (occupant === null || this.#cloudIdentity(occupant.replicaUpdate) !== savedItemId)
+      ) {
+        const page = await this.#movedPage(savedItemId);
+        if (page !== null) return { kind: 'text', text: page.content, moved: page.moved };
+      }
+      if (here instanceof DocRedirectedError) throw here;
+      return occupant === null ? { kind: 'absent' } : { kind: 'text', text: occupant.content };
     } catch (err) {
       if (err instanceof DocNotFoundError) return { kind: 'absent' };
       this.#log.warn(

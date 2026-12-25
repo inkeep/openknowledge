@@ -1844,6 +1844,7 @@ export interface CloudFolderReviewOperation {
 export interface CloudFolderReviewStagedChoice {
   readonly conflictId: string;
   readonly path: string;
+  readonly cloudPath?: string;
   readonly local: CloudFolderLocalPresence;
   readonly cloud: CloudFolderCloudGuard;
   readonly strategy: CloudFolderConflictStrategy;
@@ -1937,6 +1938,7 @@ export type CloudFolderReviewItemContentResult =
       readonly ok: true;
       readonly local: CloudFolderReviewItemSide;
       readonly cloud: CloudFolderReviewItemSide;
+      readonly removesLocal?: true;
     }
   | {
       readonly ok: false;

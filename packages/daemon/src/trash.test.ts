@@ -118,6 +118,38 @@ describe('Trash', () => {
     expect(existsSync(trashed)).toBe(false);
   });
 
+  test('a refusal that arrives while the trash folder is made leaves the file in place', async () => {
+    const source = join(boundFolder, 'note.md');
+    const refusal = new Error('Synthetic pause');
+    let denied = false;
+    let renames = 0;
+    writeFileSync(source, 'keep me');
+    const trash = new Trash({
+      boundFolder,
+      trashDir,
+      fsAdapter: {
+        mkdir: async (dir) => {
+          await fsp.mkdir(dir, { recursive: true });
+          denied = true;
+        },
+        rename: async (from, to) => {
+          renames++;
+          await fsp.rename(from, to);
+        },
+        copyFile: (from, to) => fsp.copyFile(from, to),
+        writeFile: (path, content) => fsp.writeFile(path, content),
+        rm: (path) => fsp.rm(path),
+      },
+    });
+    await expect(
+      trash.recover('note.md', source, () => {
+        if (denied) throw refusal;
+      }),
+    ).rejects.toBe(refusal);
+    expect(renames).toBe(0);
+    expect(readFileSync(source, 'utf8')).toBe('keep me');
+  });
+
   test.each(['before copy', 'after copy'] as const)(
     'cross-device recovery preserves excluded bytes %s',
     async (timing) => {

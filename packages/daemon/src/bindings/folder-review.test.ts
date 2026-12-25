@@ -413,6 +413,32 @@ describe('reading folder host review answers', () => {
     );
   });
 
+  test('a staged choice keeps where its page is in the cloud now', () => {
+    const choice = {
+      kind: 'staged-choice',
+      value: {
+        conflictId: 'notes/a.md',
+        path: 'notes/a.md',
+        cloudPath: 'archive/notes/a.md',
+        local: { kind: 'present', digest: 'local' },
+        cloud: { kind: 'version', itemId: 'document:doc_1', version: 'v1' },
+        strategy: 'mine',
+        manualDigest: null,
+      },
+    };
+    const read = (entry: unknown) =>
+      normalizeReviewPageResult({ ok: true, status: STATUS, review: SUMMARY, page: page([entry]) });
+
+    expect(read(choice)).toMatchObject({
+      ok: true,
+      page: { entries: [{ kind: 'staged-choice', value: { cloudPath: 'archive/notes/a.md' } }] },
+    });
+    expect(read({ ...choice, value: { ...choice.value, cloudPath: 7 } })).toMatchObject({
+      ok: false,
+      reason: 'unreadable-answer',
+    });
+  });
+
   test('a page that claims completion before its totals is unreadable, not complete', () => {
     expect(
       normalizeReviewPageResult({
@@ -457,6 +483,16 @@ describe('review item content', () => {
       local: { kind: 'asset', digest: 'sha', byteLength: 10, contentType: 'image/png' },
       cloud: { kind: 'absent' },
     });
+    const removal = {
+      ok: true,
+      local: { kind: 'document', text: 'old' },
+      cloud: { kind: 'absent' },
+      removesLocal: true,
+    };
+    expect(normalizeItemContentResult(removal)).toEqual(removal);
+    expect(normalizeItemContentResult({ ...removal, removesLocal: 'yes' })).not.toHaveProperty(
+      'removesLocal',
+    );
     expect(normalizeItemContentResult({ ok: false, reason: 'stale-review', message: 'x' })).toEqual(
       {
         ok: false,

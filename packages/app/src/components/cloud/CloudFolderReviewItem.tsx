@@ -205,13 +205,14 @@ function ItemContent({
   const { to, from } = reviewEntryPaths(entry);
   const name = to ?? from ?? '';
   const towardCloud = entry.kind !== 'local-effect';
+  const staysLocal = towardCloud || entry.value.kind === 'delete';
   return (
     <DocumentComparison
       name={name}
       before={towardCloud ? cloud : local}
       after={towardCloud ? local : cloud}
       beforeLabel={towardCloud ? reviewSideLabel('cloud') : reviewSideLabel('local')}
-      afterLabel={towardCloud ? reviewSideLabel('local') : reviewSideLabel('cloud')}
+      afterLabel={staysLocal ? reviewSideLabel('local') : reviewSideLabel('cloud')}
     />
   );
 }
@@ -311,6 +312,14 @@ export function CloudFolderReviewItem({
             : cloudPath === null
               ? t`This deletes ${path} from the cloud.`
               : t`This document was moved in the cloud to ${cloudPath}. This deletes it there.`}
+        </p>
+      ) : null}
+      {!deletes && cloudPath !== null ? (
+        <p
+          className="text-muted-foreground text-xs wrap-anywhere"
+          data-testid="cloud-folder-review-moved"
+        >
+          {t`moved in the cloud to ${cloudPath}`}
         </p>
       ) : null}
       {outside ? (

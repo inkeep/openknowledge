@@ -114,3 +114,57 @@ test.each(['leaf', 'parent'] as const)(
     expect(readFile).not.toHaveBeenCalled();
   },
 );
+
+test.each([
+  ['a manual merge', null],
+  ['a rebuilt review', { kind: 'version', itemId: 'item-1', version: '3' } as const],
+])(
+  'shows nothing left at the old path after removing a moved page source for %s',
+  async (_case, cloudSource) => {
+    const folder = await mkdtemp(join(tmpdir(), 'ok-review-reader-'));
+    folders.push(folder);
+    await mkdir(join(folder, 'notes'));
+    await writeFile(join(folder, 'notes', 'a.md'), '# Old file\n');
+    const snapshot = buildReviewSnapshot({
+      reviewId: 'review-1',
+      sequence: 1,
+      bindingId: 'binding-1',
+      safetyGeneration: 1,
+      coveragePolicyRevision: 'policy-1',
+      rootIdentity: 'root-1',
+      operations: [],
+      stagedChoices: [],
+      localEffects: [],
+      createdAtMs: 1,
+    });
+    const reader = new ReviewItemReader({
+      boundFolder: folder,
+      assertAdmitted: () => {},
+      session: {} as FolderSyncSession,
+      sources: () => new Map(),
+      manualFor: () => '# Merged text\n',
+    });
+    const content = await reader.read(
+      {
+        kind: 'local-effect',
+        value: {
+          effectId: 'remove-source:conflict-1',
+          kind: 'delete',
+          conflictId: 'conflict-1',
+          path: 'notes/a.md',
+          fromPath: null,
+          expectedLocal: { kind: 'present', digest: 'a'.repeat(64) },
+          landDigest: null,
+          cloudSource,
+          dependsOn: [],
+        },
+      },
+      snapshot,
+    );
+    expect(content).toEqual({
+      local: { kind: 'document', text: '# Old file\n' },
+      cloud: { kind: 'absent' },
+      removesLocal: true,
+    });
+  },
+);

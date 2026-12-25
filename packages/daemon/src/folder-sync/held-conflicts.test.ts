@@ -111,6 +111,7 @@ function fixture(
     readCloudDoc: vi.fn(async () => (theirsPresent ? cloud : null)),
     freeCopyPath: async () => null,
     preserveDisplaced: vi.fn(async () => {}),
+    moveToTrash: vi.fn(async (_relPath, absPath) => unlinkSync(absPath)),
     retirePublication: async () => null,
     noteOwnLanding: vi.fn(),
     noteOwnRemoval: vi.fn(),
@@ -125,15 +126,16 @@ function fixture(
     ...(haltAfter === undefined ? {} : { haltAfter }),
   };
   const held = new HeldConflicts(host, session);
-  const stage = (strategy: 'mine' | 'cloud' = 'cloud') =>
+  const stage = (strategy: 'mine' | 'cloud' | 'content' = 'cloud') =>
     held.stage({
       bindingId: gate.bindingId ?? '',
       generation: gate.generation,
       conflictId: 'notes',
       conflictRevision: 'rev-1',
       strategy,
+      ...(strategy === 'content' && { manualContent: '# Merged\n' }),
     });
-  const prepare = async (strategy: 'mine' | 'cloud' = 'cloud') => {
+  const prepare = async (strategy: 'mine' | 'cloud' | 'content' = 'cloud') => {
     expect(await stage(strategy)).toMatchObject({ ok: true });
     const content = await held.content();
     const review = buildReviewSnapshot({
@@ -738,7 +740,95 @@ describe('held conflict preparation', () => {
   });
 });
 
+function movePage({ host, snapshot }: ReturnType<typeof fixture>, ours: string) {
+  vi.spyOn(host, 'conflictSides').mockResolvedValue({
+    docId: 'notes',
+    documentPath: 'notes',
+    relPath: 'notes.md',
+    revision: 'rev-1',
+    ours,
+    oursPresent: ours !== '',
+    theirs: '# Cloud\n',
+    theirsPresent: true,
+    moved: { itemId: randomUUID(), path: 'archive/notes.md' },
+  });
+  const serve = snapshot.getMockImplementation();
+  snapshot.mockImplementation(async (...args) => {
+    const result = await serve?.(...args);
+    if (result === undefined) throw new Error('expected a snapshot');
+    return {
+      ...result,
+      entries: result.entries.map((entry) =>
+        entry.kind === 'document' ? { ...entry, path: 'archive/notes.md' } : entry,
+      ),
+    };
+  });
+}
+
+function receipts(host: HeldConflictHost, path: string, ...texts: string[]) {
+  const written = new Set(texts);
+  vi.spyOn(host, 'remoteApplied').mockImplementation(
+    (_reviewId, kind, at) => kind === 'document_update' && at === path && written.size > 0,
+  );
+  vi.spyOn(host, 'remoteWrote').mockImplementation(
+    (write) =>
+      write.path === path &&
+      write.replaces === 'ofs1.cloud' &&
+      [...written].some((text) => digest(text) === write.digest),
+  );
+  return written;
+}
+
+describe('reviewed removals', () => {
+  test('the old file of a moved page stays until the cloud has its text', async () => {
+    const setup = fixture();
+    const { held, host, prepare, path } = setup;
+    movePage(setup, '# Local\n');
+    const { review, grant } = await prepare('mine');
+    receipts(host, 'archive/notes.md', '# Earlier save\n');
+    expect(await held.applyLocal(review.reviewId, grant)).toEqual({
+      kind: 'stopped',
+      reason: 'remote-not-applied',
+      path: 'notes.md',
+    });
+    expect(readFileSync(path, 'utf8')).toBe('# Local\n');
+  });
+
+  test('a pause that starts while the trash folder is made keeps the file in place', async () => {
+    const { held, host, gate, prepare, path } = fixture('# Local\n', '', undefined, false);
+    const { review, grant } = await prepare('cloud');
+    vi.mocked(host.moveToTrash).mockImplementationOnce(
+      async (_relPath, absPath, assertAdmitted) => {
+        gate.raise('branch-mismatch', { repository: '.' });
+        assertAdmitted();
+        unlinkSync(absPath);
+      },
+    );
+    expect(await held.applyLocal(review.reviewId, grant)).toMatchObject({
+      kind: 'stopped',
+      reason: 'held',
+    });
+    expect(readFileSync(path, 'utf8')).toBe('# Local\n');
+  });
+});
+
 describe('held conflict recovery after a restart', () => {
+  test('merged text for a moved page stays open until the cloud has that text', async () => {
+    const setup = fixture();
+    const { host, prepare, path, session } = setup;
+    unlinkSync(path);
+    movePage(setup, '');
+    await prepare('content');
+    const writes = receipts(host, 'archive/notes.md', '# Earlier merge\n');
+    const restarted = new HeldConflicts(host, session);
+    await restarted.recover();
+    expect(host.resolved).not.toHaveBeenCalled();
+    expect(restarted.stagedChoice('notes', 'rev-1')).toMatchObject({ strategy: 'content' });
+    writes.add('# Merged\n');
+    await restarted.recover();
+    expect(host.resolved).toHaveBeenCalledWith('notes');
+  });
+
   test('a choice replaced between recovery passes stays staged and keeps the conflict open', async () => {
     const { held, host, gate, prepare, session } = fixture(undefined, undefined, 'landing');
     const { review, grant } = await prepare('cloud');
