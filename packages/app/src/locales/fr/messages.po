@@ -17106,6 +17106,9 @@ msgstr "Cette page a aussi un réglage d’accès de l’espace de travail que c
 msgid "This page also has a Workspace access setting that this version of OpenKnowledge doesn't recognize. Update the app to see it."
 msgstr "Cette page a aussi un réglage d’accès de l’espace de travail que cette version d’OpenKnowledge ne reconnaît pas. Mettez l’app à jour pour le voir."
 
+msgid "This page can no longer be opened. Contact support, or ask an agent to recover its text in a new page."
+msgstr "Cette page ne peut plus être ouverte. Contactez l’assistance ou demandez à un agent de récupérer son texte dans une nouvelle page."
+
 msgid "This page cannot be published as written."
 msgstr "Cette page ne peut pas être publiée telle quelle."
 

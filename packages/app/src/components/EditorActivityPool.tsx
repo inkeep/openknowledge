@@ -1130,7 +1130,10 @@ function ActivityEntry({
                   <>
                     {pendingPresence}
                     {warmHtml && isDualEditor ? (
-                      <WarmContentFallback html={warmHtml} isActive={isFocusedEditor} />
+                      <WarmContentFallback
+                        html={effectiveIsSourceMode ? null : warmHtml}
+                        isActive={isFocusedEditor}
+                      />
                     ) : (
                       <EditorSkeleton />
                     )}

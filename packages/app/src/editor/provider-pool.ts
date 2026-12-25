@@ -6,10 +6,8 @@ import type {
 import {
   addsBlankLines,
   composeWithSourceHead,
-  fnv1aDigest,
   normalizeBridge,
 } from '@inkeep/openknowledge-core/bridge';
-import { cloudBrainStorageKey } from '@inkeep/openknowledge-core/cloud-brain-url';
 import {
   BRAIN_STORAGE_FULL_REASON,
   CLOUD_REQUEST_MAX_BYTES,
@@ -96,6 +94,7 @@ import {
   documentContentHash,
   lineageEpochOf,
   listDocumentCopyNames,
+  mergeSnapshots,
   mergeStateVectors,
   type PeekStoredLineageEpochArgs,
   peekStoredLineageEpoch,
@@ -176,6 +175,7 @@ import {
 } from './recovered-edits';
 import { showRecoveredEdit, showRecoveryFailure } from './recovered-edits-notice';
 import {
+  brainInLogs,
   type ClearedPageEdits,
   type CopyAwaitingPage,
   captureRenamedEdits,
@@ -185,6 +185,7 @@ import {
   copyCanHoldAllOf,
   DocumentDeletionReceipts,
   everyEditedFormHasText,
+  hasContentChanges,
   hasUnsentDocumentContent,
   liveDeletedShownText,
   markdownForms,
@@ -195,6 +196,7 @@ import {
   type RecoveryCopySelection,
   type RenameRecoveryInput,
   type ReplacedLineage,
+  type RowsRead,
   selectionFromConfirmedState,
   selectionFromDelta,
 } from './recovered-edits-preservation';
@@ -620,10 +622,12 @@ type PeekStoredLineageEpoch = (args: PeekStoredLineageEpochArgs) => Promise<stri
 class ClientPersistenceClearTimeoutError extends Error {
   readonly documentPath: string;
   readonly timeoutMs: number;
-  constructor(documentPath: string, timeoutMs: number) {
+  readonly clearing: Promise<void>;
+  constructor(documentPath: string, timeoutMs: number, clearing: Promise<void>) {
     super(`client persistence clearData timed out for ${documentPath} after ${timeoutMs}ms`);
     this.documentPath = documentPath;
     this.timeoutMs = timeoutMs;
+    this.clearing = clearing;
     this.name = 'ClientPersistenceClearTimeoutError';
   }
 }
@@ -636,6 +640,13 @@ class StoredEpochPeekTimeoutError extends Error {
     this.documentPath = documentPath;
     this.timeoutMs = timeoutMs;
     this.name = 'StoredEpochPeekTimeoutError';
+  }
+}
+
+class StoredCopyReadTimeoutError extends Error {
+  constructor(documentPath: string, timeoutMs: number) {
+    super(`reading the stored copy of ${documentPath} took longer than ${timeoutMs}ms`);
+    this.name = 'StoredCopyReadTimeoutError';
   }
 }
 
@@ -1093,6 +1104,7 @@ export class ProviderPool {
     try {
       if (!isHeldByServer(stored) && !(await isServerSnapshot(stored.document, stored)))
         await preserveDocument(
+          'clear-earlier-page',
           this.recoveryScope(),
           documentPath,
           branch,
@@ -1343,7 +1355,7 @@ export class ProviderPool {
   private withClearDataTimeout(documentPath: string, clear: Promise<void>): Promise<void> {
     return this.withStorageDeadline(
       clear,
-      () => new ClientPersistenceClearTimeoutError(documentPath, this.clearDataTimeoutMs),
+      () => new ClientPersistenceClearTimeoutError(documentPath, this.clearDataTimeoutMs, clear),
     );
   }
 
@@ -1367,7 +1379,7 @@ export class ProviderPool {
       base.serverInstanceId = stale;
     }
     if (this.storageNamespace !== null) {
-      base.project = fnv1aDigest(cloudBrainStorageKey(this.storageNamespace));
+      base.project = brainInLogs(this.storageNamespace);
     }
     return base;
   }
@@ -2587,6 +2599,7 @@ export class ProviderPool {
               (typeof oldEpoch === 'string' && oldEpoch !== liveEpoch))
           ) {
             await preserveDocument(
+              'replay-other-page',
               this.recoveryScope(),
               documentPath,
               tokenBranch,
@@ -2625,6 +2638,7 @@ export class ProviderPool {
             const typed = selectionFromDelta(scratch, source.delta, document);
             if (source.requireSameLineage) Y.applyUpdate(document, source.delta, TAB_REPLAY_ORIGIN);
             replayBackups = await preserveDocument(
+              'replay-backup',
               this.recoveryScope(),
               documentPath,
               tokenBranch,
@@ -2731,6 +2745,7 @@ export class ProviderPool {
             Y.applyUpdate(scratch, source.fullState);
             const selection = selectionFromDelta(scratch, source.delta, document);
             kept = await preserveDocument(
+              'replay-abandoned',
               this.recoveryScope(),
               documentPath,
               tokenBranch,
@@ -3498,7 +3513,7 @@ export class ProviderPool {
           copy.destroy();
         }
       }
-      const stored = await readStoredDocument(key);
+      const stored = await this.withStoredCopyDeadline(documentPath, readStoredDocument(key));
       if (stored === null) return null;
       try {
         return documentLineageId(stored.document);
@@ -3830,11 +3845,30 @@ export class ProviderPool {
     return held;
   }
 
+  private withStoredCopyDeadline<T>(documentPath: string, read: Promise<T>): Promise<T> {
+    return this.withStorageDeadline(
+      read,
+      () => new StoredCopyReadTimeoutError(documentPath, this.clearDataTimeoutMs),
+    );
+  }
+
+  private reportUnreadableStoredCopy(documentPath: string, error: unknown): void {
+    this.emitStructuredClientRecoveryEvent({
+      event: 'ok-client-stored-copy-unreadable',
+      ...this.recoveryTelemetryBase(documentPath),
+      errorName: error instanceof Error ? error.name : 'non-error-throw',
+      errorMessage: error instanceof Error ? error.message : String(error),
+    });
+  }
+
   private async readStoredCopy(
     documentPath: string,
     branch: string,
   ): Promise<StoredDocument | null> {
-    const stored = await readStoredDocument({ branch, documentPath, ...this.recoveryScope() });
+    const stored = await this.withStoredCopyDeadline(
+      documentPath,
+      readStoredDocument({ branch, documentPath, ...this.recoveryScope() }),
+    );
     const written = this.diskAckedSVs.get(documentPath);
     if (stored === null || stored.confirmedServerState === null || written === undefined)
       return stored;
@@ -3880,12 +3914,7 @@ export class ProviderPool {
         (page !== undefined && this.hasPendingEdits(page.entry, page.doc))
       )
         throw error;
-      this.emitStructuredClientRecoveryEvent({
-        event: 'ok-client-stored-copy-unreadable',
-        ...this.recoveryTelemetryBase(documentPath),
-        errorName: error instanceof Error ? error.name : 'non-error-throw',
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
+      this.reportUnreadableStoredCopy(documentPath, error);
       return { storedCopy: 'unreadable' };
     }
     const leavesStoredCopy =
@@ -3919,6 +3948,7 @@ export class ProviderPool {
         !(await isServerSnapshot(page.doc, stored))
       ) {
         await preserveDocument(
+          'clear-open-page',
           this.recoveryScope(),
           documentPath,
           branch,
@@ -3953,6 +3983,7 @@ export class ProviderPool {
           !pageSpeaksForCopy;
         const unheld = selectionFromConfirmedState(stored.document, stored.confirmedServerState);
         const copies = await preserveDocument(
+          'clear-stored-copy',
           this.recoveryScope(),
           documentPath,
           branch,
@@ -3992,6 +4023,7 @@ export class ProviderPool {
         try {
           Y.applyUpdate(scratch, fullState);
           await preserveDocument(
+            'clear-queued-edits',
             this.recoveryScope(),
             documentPath,
             branch,
@@ -4066,13 +4098,11 @@ export class ProviderPool {
     const hasWaitingSource = () =>
       this.pendingDocumentSync?.waitingPaths().includes(fromDocumentPath) === true;
     const branch = entry?.persistenceBranch ?? UNKNOWN_BRANCH_SENTINEL;
+    const readSourceCopy = () =>
+      readStoredDocument({ ...this.recoveryScope(), branch, documentPath: fromDocumentPath });
     let storedSourceServerHeld: ReadonlySet<string> | undefined;
     if (entry === undefined && !this.bufferedUpdates.has(fromDocumentPath)) {
-      const stored = await readStoredDocument({
-        ...this.recoveryScope(),
-        branch,
-        documentPath: fromDocumentPath,
-      });
+      const stored = await this.withStoredCopyDeadline(fromDocumentPath, readSourceCopy());
       const hasStoredSource = stored !== null;
       if (stored !== null && (await isServerSnapshot(stored.document, stored)))
         storedSourceServerHeld = markdownForms(stored.document);
@@ -4112,8 +4142,32 @@ export class ProviderPool {
       }
     }
     const persistence = entry?.persistence;
-    const loadFailed = await localCopyLoadFailed(persistence);
+    const loadFailed = await this.withStoredCopyDeadline(
+      fromDocumentPath,
+      localCopyLoadFailed(persistence),
+    );
     let sourceClosed = false;
+    let sourceCopyWasRead = false;
+    let lateSourceCopy: ReturnType<typeof readSourceCopy> | undefined;
+    const readStoredSource = async () => {
+      if (lateSourceCopy !== undefined) return 'overdue';
+      const read = readSourceCopy();
+      try {
+        const stored = await this.withStoredCopyDeadline(fromDocumentPath, read);
+        sourceCopyWasRead = true;
+        return stored;
+      } catch (error) {
+        const unsentWordsAreHere =
+          sourceCopyWasRead ||
+          (entry?.kind === 'active' &&
+            persistence?.synced === true &&
+            (!hasWaitingSource() || this.hasPendingEdits(entry)));
+        if (!(error instanceof StoredCopyReadTimeoutError) || !unsentWordsAreHere) throw error;
+        lateSourceCopy = read;
+        this.reportUnreadableStoredCopy(fromDocumentPath, error);
+        return 'overdue';
+      }
+    };
     const hasPendingEdits: RenameRecoveryInput['hasPendingEdits'] = (stored) => {
       if (liveDoc === null || sourceClosed) return false;
       if (
@@ -4182,6 +4236,7 @@ export class ProviderPool {
         branch,
         fromDocumentPath,
         toDocumentPath,
+        readStoredSource,
         liveDoc,
         hasPendingEdits,
         hasWaitingSource,
@@ -4211,7 +4266,7 @@ export class ProviderPool {
       }
       return captured;
     };
-    const carry = async (): Promise<readonly Uint8Array[]> => {
+    const carry = async (): Promise<RowsRead> => {
       let { queued } = await capture();
       while (true) {
         if (queued !== null)
@@ -4225,24 +4280,33 @@ export class ProviderPool {
         if (queued === null && final.isCurrent()) return final.rowsRead;
       }
     };
-    let rowsRead = await carry();
-    this.closingForRename.add(fromDocumentPath);
-    let sourceCleared = this.runCloseAndClearPersistence(fromDocumentPath, {
-      alreadyKept: { rowsRead },
-    });
-    this.closingForRename.delete(fromDocumentPath);
-    sourceClosed = true;
     while (true) {
+      const rowsRead = await carry();
+      this.closingForRename.add(fromDocumentPath);
+      const sourceCleared =
+        rowsRead === 'overdue'
+          ? this.closeKeepingStoredCopy(fromDocumentPath, entry)
+          : this.runCloseAndClearPersistence(fromDocumentPath, { alreadyKept: { rowsRead } });
+      this.closingForRename.delete(fromDocumentPath);
+      sourceClosed = true;
       try {
         await sourceCleared;
         break;
       } catch (error) {
+        if (error instanceof ClientPersistenceClearTimeoutError) {
+          lateSourceCopy = error.clearing.then(() => null, readSourceCopy);
+          break;
+        }
         if (!(error instanceof StoredCopyChangedError)) throw error;
-        rowsRead = await carry();
-        sourceCleared = this.runCloseAndClearPersistence(fromDocumentPath, {
-          alreadyKept: { rowsRead },
-        });
       }
+    }
+    if (lateSourceCopy !== undefined) {
+      this.clearFailures.set(fromDocumentPath, null);
+      const moved = new Y.Doc();
+      if (liveDoc !== null) Y.applyUpdate(moved, Y.encodeStateAsUpdate(liveDoc));
+      if (published !== undefined) Y.applyUpdate(moved, published.fullState);
+      void this.offerWhatAMoveLacks(fromDocumentPath, branch, Y.snapshot(moved), lateSourceCopy);
+      moved.destroy();
     }
     this.discardBufferedUpdate(fromDocumentPath);
     this.deleteLineageRecord(fromDocumentPath);
@@ -4252,11 +4316,68 @@ export class ProviderPool {
       pageAtDestination(replayLineageEpoch(published.fullState))?.replayQueuedEdits?.();
   }
 
+  private async offerWhatAMoveLacks(
+    fromDocumentPath: string,
+    branch: string,
+    moved: Y.Snapshot,
+    lateCopy = this.readStoredCopy(fromDocumentPath, branch),
+  ): Promise<void> {
+    const whileShown = getBrainScopeSignal();
+    let stored: StoredDocument | null;
+    try {
+      stored = await lateCopy;
+    } catch (error) {
+      this.reportUnreadableStoredCopy(fromDocumentPath, error);
+      return;
+    }
+    if (stored === null) return;
+    const { document, rows, confirmedServerState } = stored;
+    const missing = selectionFromConfirmedState(
+      document,
+      confirmedServerState === null ? moved : mergeSnapshots(confirmedServerState, moved),
+    );
+    const offerThenDelete = async (): Promise<void> => {
+      try {
+        if (hasContentChanges(document, missing))
+          await preserveDocument(
+            'move-late-copy',
+            this.recoveryScope(),
+            fromDocumentPath,
+            branch,
+            undefined,
+            document,
+            undefined,
+            true,
+            undefined,
+            missing,
+          );
+        clearRecoveryFailure(document, whileShown);
+      } catch (error) {
+        console.warn(`[Recovery] the late copy of ${fromDocumentPath} was not kept`, error);
+        showRecoveryFailure(document, whileShown, offerThenDelete);
+        return;
+      }
+      const offered = mergeSnapshots(moved, Y.snapshot(document));
+      document.destroy();
+      try {
+        await this.withClearDataTimeout(
+          fromDocumentPath,
+          this.deleteStoredCopy(fromDocumentPath, branch, rows),
+        );
+      } catch (error) {
+        console.warn(`[Recovery] the late copy of ${fromDocumentPath} was not deleted`, error);
+        if (error instanceof StoredCopyChangedError)
+          void this.offerWhatAMoveLacks(fromDocumentPath, branch, offered);
+      }
+    };
+    await offerThenDelete();
+  }
+
   private async lineageAt(documentPath: string, branch: string): Promise<string | null> {
     const entry = this.entries.get(documentPath);
     if (entry?.kind === 'active') return lineageEpochOf(entry.provider.document);
     const key = { ...this.recoveryScope(), branch, documentPath };
-    const stored = await peekStoredLineageEpoch(key);
+    const stored = await this.withStoredCopyDeadline(documentPath, peekStoredLineageEpoch(key));
     if (stored !== null) return stored;
     const queued =
       this.bufferedUpdates.get(documentPath)?.fullState ??
@@ -4455,8 +4576,8 @@ export class ProviderPool {
       const discard = { branch, documentPath };
       beginPendingDraftDiscard(scope, discard);
       this.onDraftChange?.({ fromDocumentPath: documentPath, toDocumentPath: null });
-      this.pendingDocumentSync?.forgetDocument(documentPath);
       announceDraftChange(scope, { fromDocumentPath: documentPath, toDocumentPath: null });
+      this.pendingDocumentSync?.forgetDocument(documentPath);
       try {
         await this.clearDraftCopy(scope, branch, documentPath);
       } catch (error) {
@@ -4963,6 +5084,7 @@ export class ProviderPool {
     await this.lockHeldPageCopies(copies);
     if (copies.final !== null) return;
     const written = await preserveDocument(
+      'new-page',
       this.recoveryScope(),
       entry.documentPath,
       entry.persistenceBranch,
@@ -5515,7 +5637,7 @@ export class ProviderPool {
     homeDeparture?: AbortSignal,
   ): Promise<'open' | 'closed'> {
     const doc = entry.provider.document;
-    if (homeDeparture !== undefined) await this.waitForReplayLookups([entry]);
+    await this.waitForReplayLookups([entry]);
     this.assertNoLiveNavigationReplay(entry);
     const retryBeforeRead = entry.retryReplayLookup;
     const row = await readReplayOutboxEntry({
@@ -5523,7 +5645,7 @@ export class ProviderPool {
       documentPath: entry.documentPath,
       storageScope: this.storage?.scope,
     });
-    if (homeDeparture !== undefined) await this.waitForReplayLookups([entry]);
+    await this.waitForReplayLookups([entry]);
     homeDeparture?.throwIfAborted();
     const current = this._entries.get(entry.documentPath);
     if (this.mismatchInFlight !== null) throw new Error('Page changed during navigation save');
@@ -5625,6 +5747,7 @@ export class ProviderPool {
         this.reportCopyOfOtherLineage(entry.documentPath, 'navigation', error);
         if (this.hasPendingEdits(entry, pageDoc))
           await preserveDocument(
+            'navigation',
             this.recoveryScope(),
             entry.documentPath,
             entry.persistenceBranch,
@@ -5658,8 +5781,7 @@ export class ProviderPool {
     const waitedWrites = new Map<HeldPageCopies, Promise<void>>();
     const settle = async () => {
       for (;;) {
-        if (homeDeparture !== undefined)
-          await this.waitForReplayLookups([...checkedDeviceEntries.keys()]);
+        await this.waitForReplayLookups([...checkedDeviceEntries.keys()]);
         const pending: Promise<void>[] = [];
         for (const [entry, beforeSave] of newPageStates) {
           const path = entry.documentPath;
@@ -6259,6 +6381,7 @@ export class ProviderPool {
     const editorKind = torn.editorKind;
     const keepAsRecoveredEdit = (reason?: RecoveredEditReason) =>
       preserveDocument(
+        'teardown',
         this.recoveryScope(),
         documentPath,
         branch,

@@ -77,6 +77,12 @@ test('the copied page shows while its editor loads, out of reach of clicks and s
   expect(status.closest('[aria-busy="true"]')).toBeNull();
 });
 
+test('a page that loads without a copy to show announces it once', () => {
+  render(<WarmContentFallback html={null} isActive />);
+
+  expect(screen.getByRole('status').textContent).toBe('Loading document');
+});
+
 describe('typing refused while the copied page shows', () => {
   beforeEach(() => {
     toast.clearAll();

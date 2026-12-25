@@ -67,6 +67,7 @@ test.for([
     };
     const save = (during?: typeof cleared) =>
       preserveDocument(
+        'teardown',
         scope,
         'notes',
         'main',
@@ -174,6 +175,7 @@ test('the unsent delta identifies the edited version when no synced state vector
   Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc));
 
   const saved = await preserveDocument(
+    'teardown',
     scope,
     'notes',
     'main',
@@ -212,6 +214,7 @@ test('an unsent delta that empties the source keeps no copy of the paragraph tha
   expect(selectionFromDelta(scratch, delta, live).unsentDeletions).toEqual(new Set(['source']));
   expect(
     await preserveDocument(
+      'teardown',
       scope,
       'notes',
       'main',
@@ -309,7 +312,7 @@ test('without any sync information both differing versions are kept', async () =
   const doc = syncedDoc();
   doc.getXmlFragment('default').insert(1, [paragraph('Unknown origin.')]);
 
-  const saved = await preserveDocument(scope, 'notes', 'main', undefined, doc);
+  const saved = await preserveDocument('teardown', scope, 'notes', 'main', undefined, doc);
 
   expect(saved).toHaveLength(2);
   expect(saved.some((edit) => edit.markdown.includes('Unknown origin.'))).toBe(true);
@@ -426,6 +429,7 @@ test('a page whose only content is its lineage epoch gets no recovery copy', asy
 
   expect(
     await preserveDocument(
+      'teardown',
       scope,
       'blank',
       'main',
@@ -464,6 +468,7 @@ test.each([
     doc.transact(() => deriveFragment(doc, '# Notes\n\nSynced line, edited offline.\n'));
 
     const saved = await preserveDocument(
+      'teardown',
       freshScope(),
       'notes',
       'main',
@@ -479,3 +484,43 @@ test.each([
     expect(saved[0]?.markdown).toBe(`${head}# Notes\n\nSynced line, edited offline.\n`);
   },
 );
+
+test('each kept copy is logged once with its page, step and reason and without its text, and the running copy of a page still being created is not', async () => {
+  const scope = freshScope();
+  const doc = syncedDoc();
+  onTestFinished(() => doc.destroy());
+  doc.getText('source').insert(0, 'Private words. ');
+  const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+
+  const kept = await preserveDocument('replay-backup', scope, 'notes', 'main', undefined, doc);
+  await preserveDocument(
+    'new-page',
+    scope,
+    'untitled',
+    'main',
+    undefined,
+    doc,
+    undefined,
+    false,
+    'page-not-created',
+    undefined,
+    undefined,
+    { by: 'a lock', resume: undefined },
+  );
+
+  const lines = logged.mock.calls.map(([line]) => String(line));
+  expect(lines.map((line) => JSON.parse(line))).toEqual(
+    kept.map(({ id }, index) => ({
+      event: 'ok-recovered-edit-kept',
+      documentPath: 'notes',
+      step: 'replay-backup',
+      reason: 'merge-unavailable',
+      view: ['source', 'visual'][index],
+      copyId: id,
+      project: expect.any(String),
+    })),
+  );
+  expect(kept).toHaveLength(2);
+  expect(lines.join()).not.toMatch(/Private|Synced/);
+});

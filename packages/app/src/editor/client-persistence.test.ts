@@ -9,6 +9,7 @@ import {
   createClientPersistence,
   mergeStateVectors,
   peekStoredLineageEpoch,
+  SERVER_CONFIRMED_STATE_KEY,
 } from './client-persistence';
 import { localBrainScope, TEST_LOCAL_BRAIN_ID } from './stored-names.test-helper';
 
@@ -59,6 +60,36 @@ async function writeThenClose(
   await persistence.destroy();
 }
 
+function openCopy(dbName: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(dbName);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function readCopyOnceWritten(db: IDBDatabase): Promise<{ text: string; confirmed: boolean }> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['updates', 'custom']);
+    const rows = tx.objectStore('updates').getAll();
+    const confirmation = tx.objectStore('custom').get(SERVER_CONFIRMED_STATE_KEY);
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => {
+      const stored = new Y.Doc();
+      for (const row of rows.result) Y.applyUpdate(stored, row);
+      const text = stored.getText('source').toString();
+      const confirmed =
+        confirmation.result !== undefined &&
+        Y.snapshotContainsUpdate(
+          Y.decodeSnapshot(confirmation.result),
+          Y.encodeStateAsUpdate(stored),
+        );
+      stored.destroy();
+      resolve({ text, confirmed });
+    };
+  });
+}
+
 describe("a page's copy on this device", () => {
   test('is loaded with everything typed when the page is opened again', async () => {
     const documentPath = uniquePath();
@@ -99,6 +130,49 @@ describe("a page's copy on this device", () => {
       );
   });
 
+  test("a page closed at any moment leaves the server's text with the confirmation that covers it", async () => {
+    const documentPath = uniquePath('cp-confirmed');
+    const { doc, persistence } = await openLoadedPage(documentPath);
+    const server = new Y.Doc();
+    const db = await openCopy(copyName(TEST_BRANCH, documentPath));
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      db.close();
+      server.destroy();
+    });
+
+    const { transaction } = IDBDatabase.prototype;
+    const writes: string[][] = [];
+    const afterEachWrite: ReturnType<typeof readCopyOnceWritten>[] = [];
+    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      stores,
+      mode,
+    ) {
+      const started = transaction.call(this, stores, mode);
+      if (mode === 'readwrite') {
+        writes.push([...started.objectStoreNames]);
+        afterEachWrite.push(readCopyOnceWritten(db));
+      }
+      return started;
+    });
+
+    for (const text of ['First. ', 'Second. ']) {
+      server.getText('source').insert(0, text);
+      const update = Y.encodeStateAsUpdate(server, Y.encodeStateVector(doc));
+      void persistence.recordConfirmedServerState?.(Y.encodeSnapshot(Y.snapshot(server)));
+      Y.applyUpdate(doc, update);
+    }
+
+    expect(await Promise.all(afterEachWrite)).toEqual([
+      { text: '', confirmed: true },
+      { text: 'First. ', confirmed: true },
+      { text: 'First. ', confirmed: true },
+      { text: 'Second. First. ', confirmed: true },
+    ]);
+    expect(writes.every((stores) => stores.includes('updates'))).toBe(true);
+  });
+
   test('stays cleared when the page that cleared it writes again', async () => {
     const documentPath = uniquePath();
     const { doc, persistence, source } = await openLoadedPage(documentPath);
@@ -118,11 +192,7 @@ describe("a page's copy on this device", () => {
     const { persistence, source } = await openLoadedPage(documentPath);
     source.insert(0, 'will-be-cleared');
     await queuedWrites();
-    const holder = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(dbName);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+    const holder = await openCopy(dbName);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     onTestFinished(() => warn.mockRestore());
 

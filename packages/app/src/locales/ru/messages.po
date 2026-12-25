@@ -17108,6 +17108,9 @@ msgstr "У этой страницы также есть настройка до
 msgid "This page also has a Workspace access setting that this version of OpenKnowledge doesn't recognize. Update the app to see it."
 msgstr "У этой страницы также есть настройка доступа для рабочего пространства, которую эта версия OpenKnowledge не распознаёт. Обновите приложение, чтобы увидеть её."
 
+msgid "This page can no longer be opened. Contact support, or ask an agent to recover its text in a new page."
+msgstr "Эту страницу больше нельзя открыть. Обратитесь в службу поддержки или попросите агента восстановить её текст на новой странице."
+
 msgid "This page cannot be published as written."
 msgstr "Эту страницу нельзя опубликовать в текущем виде."
 

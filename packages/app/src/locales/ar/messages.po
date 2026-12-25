@@ -17106,6 +17106,9 @@ msgstr "لهذه الصفحة أيضًا إعداد للوصول لمساحة ا
 msgid "This page also has a Workspace access setting that this version of OpenKnowledge doesn't recognize. Update the app to see it."
 msgstr "لهذه الصفحة أيضًا إعداد للوصول لمساحة العمل لا يتعرّف عليه هذا الإصدار من OpenKnowledge. حدّث التطبيق لرؤيته."
 
+msgid "This page can no longer be opened. Contact support, or ask an agent to recover its text in a new page."
+msgstr "لم يعد من الممكن فتح هذه الصفحة. تواصل مع فريق الدعم، أو اطلب من وكيل استعادة نصها في صفحة جديدة."
+
 msgid "This page cannot be published as written."
 msgstr "لا يمكن نشر هذه الصفحة كما هي مكتوبة."
 

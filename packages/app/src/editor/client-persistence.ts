@@ -143,6 +143,7 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
   private _latestConfirmedState: Uint8Array | null = null;
   private _unwrittenConfirmedState: Uint8Array | null = null;
   private _confirmedStateWrites: Promise<void> = Promise.resolve();
+  private _latestConfirmedStateWrite: Promise<void> = Promise.resolve();
   readonly whenSynced: Promise<LocalCopyLoad>;
 
   constructor(args: CreateClientPersistenceArgs) {
@@ -152,6 +153,7 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
       throw new Error('createClientPersistence: the storage scope names no brain or file');
     this._dbName = dbName;
     const start = instrumentationDisabled() ? 0 : performance.now();
+    doc.on('update', this.confirmBeforeStoring);
     this._idb = storedDocumentCopy(this._dbName, doc);
     void this._idb._db.then(
       (db) => {
@@ -216,12 +218,22 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
     return write;
   }
 
-  private async writeUnwrittenConfirmedState(): Promise<void> {
+  private readonly confirmBeforeStoring = (_update: Uint8Array, origin: unknown): void => {
+    if (origin !== this._idb && this._idb.synced)
+      this.writeUnwrittenConfirmedState().catch(() => undefined);
+  };
+
+  private writeUnwrittenConfirmedState(): Promise<void> {
     const state = this._unwrittenConfirmedState;
-    if (state === null) return;
-    this._unwrittenConfirmedState = null;
-    const load = await this._databaseLoad;
-    if (load.kind !== 'loaded') return;
+    if (state !== null) {
+      this._unwrittenConfirmedState = null;
+      this._latestConfirmedStateWrite = this.writeConfirmedState(state);
+    }
+    return this._latestConfirmedStateWrite;
+  }
+
+  private async writeConfirmedState(state: Uint8Array): Promise<void> {
+    if (!this._idb.synced && (await this._databaseLoad).kind !== 'loaded') return;
     const db = this._idb.db;
     if (
       db === null ||
@@ -232,7 +244,7 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
     )
       return;
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(CUSTOM_STORE_NAME, 'readwrite');
+      const tx = db.transaction([UPDATES_STORE_NAME, CUSTOM_STORE_NAME], 'readwrite');
       putConfirmedServerState(tx.objectStore(CUSTOM_STORE_NAME), state);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('confirmed server state write failed'));
@@ -242,6 +254,7 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
 
   async destroy(): Promise<void> {
     const start = instrumentationDisabled() ? 0 : performance.now();
+    this._idb.doc.off('update', this.confirmBeforeStoring);
     try {
       await this._idb.destroy();
     } finally {
@@ -388,6 +401,7 @@ class ClientPersistenceImpl implements ClientPersistenceProvider {
 
   async clearData(rowsRead?: readonly Uint8Array[]): Promise<void> {
     this._cleared = true;
+    this._idb.doc.off('update', this.confirmBeforeStoring);
     const start = instrumentationDisabled() ? 0 : performance.now();
     try {
       await this._idb.destroy();
@@ -525,13 +539,13 @@ function putConfirmedServerState(
     }
     const writer = Y.decodeSnapshot(state);
     const own = Y.createSnapshot(Y.mergeDeleteSets([writer.ds]), new Map(writer.sv));
-    const merged = mergeConfirmedSnapshots(Y.decodeSnapshot(storedBytes), own);
+    const merged = mergeSnapshots(Y.decodeSnapshot(storedBytes), own);
     custom.put(Y.encodeSnapshot(merged), SERVER_CONFIRMED_STATE_KEY);
     onCoverage?.(Y.equalSnapshots(merged, own));
   };
 }
 
-function mergeConfirmedSnapshots(known: Y.Snapshot, added: Y.Snapshot): Y.Snapshot {
+export function mergeSnapshots(known: Y.Snapshot, added: Y.Snapshot): Y.Snapshot {
   const sv = new Map(known.sv);
   for (const [client, clock] of added.sv) sv.set(client, Math.max(clock, sv.get(client) ?? 0));
   return Y.createSnapshot(Y.mergeDeleteSets([known.ds, added.ds]), sv);
@@ -539,9 +553,7 @@ function mergeConfirmedSnapshots(known: Y.Snapshot, added: Y.Snapshot): Y.Snapsh
 
 function withConfirmedState(known: Uint8Array | null, added: Uint8Array): Uint8Array {
   if (known === null) return added;
-  return Y.encodeSnapshot(
-    mergeConfirmedSnapshots(Y.decodeSnapshot(known), Y.decodeSnapshot(added)),
-  );
+  return Y.encodeSnapshot(mergeSnapshots(Y.decodeSnapshot(known), Y.decodeSnapshot(added)));
 }
 
 function openStoreDatabase(dbName: StoredDatabaseName): Promise<IDBDatabase> {

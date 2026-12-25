@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { type HocuspocusProvider, MessageType } from '@hocuspocus/provider';
 import { LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import { createDecoder, readVarString, readVarUint } from 'lib0/decoding';
@@ -25,7 +26,7 @@ import {
   wireSessions,
 } from './provider-pool-scenes.test-helper';
 import { readStoredDocument } from './recovered-edits';
-import { showRecoveryFailure } from './recovered-edits-notice';
+import { showRecoveredEdit, showRecoveryFailure } from './recovered-edits-notice';
 import { readReplayOutboxEntry } from './replay-outbox';
 import { readServerSyncUpdate } from './server-sync-update';
 
@@ -821,6 +822,208 @@ test('a move whose words this device cannot store leaves the page and its words 
   expect(window.documentPathsUncommitted()).toEqual([page.name]);
 });
 
+const STEPS_OF_A_MOVE = [
+  'reads its copy',
+  'reads its copy again',
+  'checks its copy before deleting it',
+  'reads its copy once more because it changed',
+] as const;
+const STEPS_OF_MOVING_A_CLOSED_PAGE = [
+  'finds its copy',
+  'finds its version',
+  ...STEPS_OF_A_MOVE,
+] as const;
+
+type Step = (typeof STEPS_OF_MOVING_A_CLOSED_PAGE)[number] | 'deletes its copy' | 'loads its copy';
+
+function browserSilentOnce(
+  page: Page,
+  silentAt: Step,
+  openings: readonly Step[] = STEPS_OF_A_MOVE,
+  before: (step: Step | undefined) => void = () => {},
+) {
+  const copy = clientPersistenceDbName(storedAs(page.name));
+  const open = indexedDB.open.bind(indexedDB);
+  const remove = indexedDB.deleteDatabase.bind(indexedDB);
+  const silent = Promise.withResolvers<void>();
+  const answers: (() => void)[] = [];
+  let opened = 0;
+  const ask = (step: Step | undefined, request: () => IDBOpenDBRequest) => {
+    before(step);
+    if (step !== silentAt && answers.length === 0) return request();
+    const unanswered: IDBOpenDBRequest = Object.create(IDBOpenDBRequest.prototype, {
+      result: { value: undefined, writable: true },
+      onsuccess: { value: null, writable: true },
+      onerror: { value: null, writable: true },
+      onupgradeneeded: { value: null, writable: true },
+      onblocked: { value: null, writable: true },
+    });
+    answers.push(() => {
+      const answered = request();
+      answered.onsuccess = (event) => {
+        Object.assign(unanswered, { result: answered.result });
+        unanswered.onsuccess?.(event);
+      };
+    });
+    silent.resolve();
+    return unanswered;
+  };
+  const asking = [
+    vi
+      .spyOn(indexedDB, 'open')
+      .mockImplementation((name, version) =>
+        name === copy ? ask(openings[opened++], () => open(name, version)) : open(name, version),
+      ),
+    vi
+      .spyOn(indexedDB, 'deleteDatabase')
+      .mockImplementation((name) =>
+        name === copy ? ask('deletes its copy', () => remove(name)) : remove(name),
+      ),
+  ];
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const outlasting = async <T>(work: () => Promise<T>) => {
+    const working = work();
+    await silent.promise;
+    await vi.advanceTimersByTimeAsync(10_000);
+    const outcome = await working;
+    for (const spy of asking) spy.mockRestore();
+    vi.useRealTimers();
+    return outcome;
+  };
+  return {
+    outlasting,
+    outlastedByMoveIn: (window: Window) =>
+      outlasting(() => move(window, page).catch(() => 'not moved' as const)),
+    async answers() {
+      for (const answer of answers) answer();
+      for (let turn = 0; turn < 60; turn += 1) await nextTurn();
+    },
+  };
+}
+
+function wordsOf(text: string) {
+  return text.split(' ').toSorted().join(' ');
+}
+
+test.for([
+  ['an open', 'reads its copy', 'no words', 'mine', false],
+  ['an open', 'reads its copy', 'words from before', 'mine', true],
+  ['an open', 'reads its copy again', 'no words', 'mine', false],
+  ['an open', 'reads its copy again', 'words from before', 'mine theirs', false],
+  ['an open', 'reads its copy again', 'words of that moment', 'mine', true],
+  ['an unedited', 'reads its copy again', 'words from before', 'theirs', false],
+  ['a closed', 'reads its copy again', 'no words', 'mine', false],
+  ['an open', 'checks its copy before deleting it', 'no words', 'mine', false],
+  ['an open', 'checks its copy before deleting it', 'words of that moment', 'mine', true],
+  ['an open', 'reads its copy once more because it changed', 'no words', 'mine', false],
+  ['an open', 'reads its copy once more because it changed', 'words of that moment', 'mine', true],
+  ['a closed', 'reads its copy once more because it changed', 'words of that moment', 'mine', true],
+  ['an open', 'deletes its copy', 'no words', 'mine', false],
+  ['an open', 'deletes its copy', 'words from before', 'mine theirs', false],
+] as const)(
+  'when the browser falls silent as the move of %s page %s, with %s of another window in it, the page moves with "%s", and a late answer offers what the page lacks (%s) once',
+  async ([kind, silentAt, theirs, moves, offers], { signal }) => {
+    const page = pageOnServer();
+    const [window, other] = [openWindow(), openWindow()];
+    const words = await show(window, page);
+    const elsewhere = await show(other, page);
+    if (theirs === 'words from before') type(elsewhere, ' theirs');
+    const changesAt = STEPS_OF_A_MOVE[3] === silentAt ? STEPS_OF_A_MOVE[2] : silentAt;
+    const change = {
+      'words from before': () => {},
+      'words of that moment': () => type(elsewhere, ' theirs'),
+      'no words': () => serverSends(page, [other]),
+    }[theirs];
+    if (changesAt === silentAt && theirs !== 'words of that moment') {
+      await close(other, page.name);
+      closeWindow(other);
+    }
+    if (kind !== 'an unedited') type(words, ' mine');
+    if (kind === 'a closed') await close(window, page.name);
+    const browser = browserSilentOnce(
+      page,
+      silentAt,
+      kind === 'a closed' ? STEPS_OF_MOVING_A_CLOSED_PAGE : STEPS_OF_A_MOVE,
+      (step) => {
+        if (step === changesAt && other.has(page.name)) change();
+      },
+    );
+
+    const moved = await browser.outlastedByMoveIn(window);
+
+    if (moved === 'not moved') return expect.unreachable('the page moves');
+    expect(window.documentPathsUncommitted()).toEqual([moved.name]);
+    const { shown, onServer } = await openMoved(openWindow(), moved, signal);
+    expect(wordsOf(shown.source)).toBe(wordsOf(`${page.server.getText('source')} ${moves}`));
+    expect(onServer).toEqual(shown);
+    expect(await offeredFor(page)).toEqual([]);
+    await copyOnThisDevice(page.name);
+
+    await browser.answers();
+
+    expect((await offeredFor(page)).map(wordsOf)).toEqual(offers ? ['Page mine theirs'] : []);
+    expect(vi.mocked(showRecoveredEdit)).toHaveBeenCalledTimes(offers ? 1 : 0);
+    expect(window.documentPathsUncommitted()).not.toContain(page.name);
+    expect(await readStoredDocument(storedAs(page.name))).toBeNull();
+  },
+);
+
+function closedPageWhoseMoveStallsAt(silentAt: 'finds its copy' | 'finds its version') {
+  return async (page: Page) => {
+    const earlier = openWindow();
+    type(await show(earlier, page), ' draft');
+    await close(earlier, page.name);
+    closeWindow(earlier);
+    return {
+      window: openWindow(),
+      browser: browserSilentOnce(page, silentAt, STEPS_OF_MOVING_A_CLOSED_PAGE),
+    };
+  };
+}
+
+const movesOnlyOnceTheBrowserAnswers: Record<
+  string,
+  (page: Page) => Promise<{ window: Window; browser: ReturnType<typeof browserSilentOnce> }>
+> = {
+  'a page that is not open': closedPageWhoseMoveStallsAt('finds its copy'),
+  'a page that is not open and whose copy was found':
+    closedPageWhoseMoveStallsAt('finds its version'),
+  'an unedited page whose copy holds words of a closed window': async (page) => {
+    const [window, other] = [openWindow(), openWindow()];
+    await show(window, page);
+    type(await show(other, page), ' draft');
+    await close(other, page.name);
+    closeWindow(other);
+    return { window, browser: browserSilentOnce(page, 'reads its copy') };
+  },
+  'an edited page whose copy is still loading': async (page) => {
+    const window = openWindow();
+    await show(window, page);
+    await close(window, page.name);
+    const browser = browserSilentOnce(page, 'loads its copy', ['loads its copy']);
+    type(await showBeforeItsCopyLoads(window, page), ' draft');
+    return { window, browser };
+  },
+};
+
+test.for(Object.entries(movesOnlyOnceTheBrowserAnswers))(
+  '%s stays under the old name with its unsent words when the browser never answers for its copy',
+  async ([, scene]) => {
+    const page = pageOnServer();
+    const { window, browser } = await scene(page);
+
+    expect(await browser.outlastedByMoveIn(window)).toBe('not moved');
+
+    expect(window.documentPathsUncommitted()).toEqual([page.name]);
+    await browser.answers();
+    expect((await copyOnThisDevice(page.name)).getText('source').toString()).toBe('Page draft');
+    expect(await offeredFor(page)).toEqual([]);
+  },
+);
+
 test('a move to the name of a removed page offers the unsent words this device still holds of that page, and keeps those of the moved one', async ({
   signal,
 }) => {
@@ -1076,6 +1279,58 @@ test('Try again offers the words of a page moved onto an open text file once thi
   await tryAgain();
 
   expect(await offeredFor(page)).toContain('Page draft');
+});
+
+test('a copy the browser answered for late stays until this device can store its words, and Try again offers them, and then what came into it since', async () => {
+  const page = pageOnServer();
+  const [window, other] = [openWindow(), openWindow()];
+  const words = await show(window, page);
+  const elsewhere = await show(other, page);
+  type(elsewhere, ' theirs');
+  type(words, ' mine');
+  const browser = browserSilentOnce(page, 'reads its copy');
+  await browser.outlastedByMoveIn(window);
+  const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(quotaExceeded);
+
+  await browser.answers();
+
+  const tryAgain = vi.mocked(showRecoveryFailure).mock.lastCall?.[2];
+  if (tryAgain === undefined) return expect.unreachable('the person is told');
+  expect(await offeredFor(page)).toEqual([]);
+  full.mockRestore();
+  type(elsewhere, ' later');
+  await saved(other, page.name);
+
+  await tryAgain();
+
+  await vi.waitFor(async () => expect(await readStoredDocument(storedAs(page.name))).toBeNull());
+  expect((await offeredFor(page)).map(wordsOf).toSorted()).toEqual([
+    'Page later mine theirs',
+    'Page mine theirs',
+  ]);
+});
+
+test('Try again ends although the browser does not answer when the copy it has kept is deleted', async () => {
+  const page = pageOnServer();
+  const [window, other] = [openWindow(), openWindow()];
+  const words = await show(window, page);
+  type(await show(other, page), ' theirs');
+  await close(other, page.name);
+  type(words, ' mine');
+  const browser = browserSilentOnce(page, 'reads its copy');
+  await browser.outlastedByMoveIn(window);
+  const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(quotaExceeded);
+  await browser.answers();
+  const tryAgain = vi.mocked(showRecoveryFailure).mock.lastCall?.[2];
+  if (tryAgain === undefined) return expect.unreachable('the person is told');
+  full.mockRestore();
+  const silentLater = browserSilentOnce(page, 'deletes its copy');
+
+  await silentLater.outlasting(tryAgain);
+
+  expect((await offeredFor(page)).map(wordsOf)).toEqual(['Page mine theirs']);
+  await silentLater.answers();
+  expect(await readStoredDocument(storedAs(page.name))).toBeNull();
 });
 
 test('a page saved by an earlier version of the app, with nothing unsent, offers nothing when it moves onto an open text file', async () => {

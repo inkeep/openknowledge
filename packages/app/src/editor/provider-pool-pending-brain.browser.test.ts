@@ -694,6 +694,55 @@ test('a draft deleted in one tab closes in another that has it open, where a new
   expect(writtenText(next)).toBe('');
 });
 
+async function writesOfDiscarding(brain: string, documentPath: string) {
+  const before = { ...window.localStorage };
+  const pool = createPool(brain, new Set([brain]));
+  const writes: { key: string; newValue: string | null }[] = [];
+  const { setItem, removeItem } = Storage.prototype;
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    writes.push({ key, newValue: value });
+    setItem.call(this, key, value);
+  });
+  vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
+    writes.push({ key, newValue: null });
+    removeItem.call(this, key);
+  });
+  await pool.discardPendingDraft(documentPath);
+  pool.dispose();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+  for (const [key, value] of Object.entries(before)) window.localStorage.setItem(key, value);
+  return writes;
+}
+
+test('a draft deleted in one tab is reported deleted in another before it stops waiting there, and a second waiting draft stays', async () => {
+  const brain = newBrain();
+  await writeWhilePending(brain, 'untitled');
+  await writeWhilePending(brain, 'ideas');
+  const writes = await writesOfDiscarding(brain, 'untitled');
+  const { pool: other, listeners } = withStorageListeners(() =>
+    createPool(brain, new Set([brain])),
+  );
+  const seen: unknown[] = [other.documentPathsUncommitted()];
+  other.setOnDraftChange((change) => seen.push(change));
+
+  for (const { key, newValue } of writes) {
+    if (newValue === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, newValue);
+    const event = new StorageEvent('storage', { key, newValue, storageArea: window.localStorage });
+    for (const listener of listeners) listener(event);
+    const waiting = other.documentPathsUncommitted();
+    if (JSON.stringify(waiting) !== JSON.stringify(seen.at(-1))) seen.push(waiting);
+  }
+
+  expect(seen.slice(0, 3)).toEqual([
+    ['ideas', 'untitled'],
+    { fromDocumentPath: 'untitled', toDocumentPath: null },
+    ['ideas'],
+  ]);
+  expect(other.documentPathsUncommitted()).toEqual(['ideas']);
+});
+
 test.each([
   { setup: 'is still being set up', pending: true },
   { setup: 'is ready here already', pending: false },

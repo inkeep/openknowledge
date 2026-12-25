@@ -17106,6 +17106,9 @@ msgstr "此頁面還有一項這個版本的 OpenKnowledge 無法辨識的工作
 msgid "This page also has a Workspace access setting that this version of OpenKnowledge doesn't recognize. Update the app to see it."
 msgstr "此頁面還有一項這個版本的 OpenKnowledge 無法辨識的工作區存取權設定。請更新應用程式以查看。"
 
+msgid "This page can no longer be opened. Contact support, or ask an agent to recover its text in a new page."
+msgstr "這個頁面已無法再開啟。請聯絡支援團隊，或讓智慧代理將其文字復原到新頁面。"
+
 msgid "This page cannot be published as written."
 msgstr "此頁面依目前內容無法發布。"
 

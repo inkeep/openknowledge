@@ -17106,6 +17106,9 @@ msgstr "Halaman ini juga memiliki pengaturan akses ruang kerja yang tidak dikena
 msgid "This page also has a Workspace access setting that this version of OpenKnowledge doesn't recognize. Update the app to see it."
 msgstr "Halaman ini juga memiliki pengaturan akses ruang kerja yang tidak dikenali oleh versi OpenKnowledge ini. Perbarui aplikasi untuk melihatnya."
 
+msgid "This page can no longer be opened. Contact support, or ask an agent to recover its text in a new page."
+msgstr "Halaman ini tidak dapat dibuka lagi. Hubungi tim dukungan, atau minta agen memulihkan teksnya di halaman baru."
+
 msgid "This page cannot be published as written."
 msgstr "Halaman ini tidak dapat diterbitkan sebagaimana tertulis."
 
