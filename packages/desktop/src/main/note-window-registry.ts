@@ -8,6 +8,7 @@ export interface NoteWindowEntry<W> {
   readonly id: AppWindowId;
   readonly window: W;
   readonly brain: BrainIdentity;
+  readonly accountId?: string;
   readonly path: DocumentPath;
 }
 

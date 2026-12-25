@@ -790,6 +790,7 @@ describe('when the screens of a Windows computer change', () => {
       let tell: (change: BrainShownChange) => void = () => {};
       const noteWindows = installNoteWindows<(typeof notes)[number]>({
         presence: {
+          shownBrains: () => [],
           showing: () => [],
           onBrainShown(listener) {
             tell = listener;

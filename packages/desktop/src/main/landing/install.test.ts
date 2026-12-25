@@ -28,6 +28,7 @@ import { createShowGateRegistry } from '../show-gate.ts';
 import {
   type AppState,
   emptyState,
+  parseAppState,
   recordRecentBrain,
   type SavedWindow,
   setSavedWindows,
@@ -350,6 +351,59 @@ describe('saving the current reported placement', () => {
 
 describe('saving the note windows of a Cloud brain', () => {
   const wiki: WindowView = { kind: 'brain', brain: cloudBrainRef(1), name: 'Wiki' };
+  const otherAccount = { ...CLOUD_ACCOUNT, accountId: 'acct_two' };
+  const otherWiki: WindowView = { ...wiki, brain: { ...cloudBrainRef(1), account: otherAccount } };
+
+  function visitFromAnotherAccount() {
+    const r = installRig();
+    r.landing.openNewWindow();
+    r.report(1, wiki);
+    r.notes.open({ brain: cloudBrain(1), path: storedDocumentPath('agenda.md') });
+    r.report(1, { kind: 'signed-out-cloud-brain', brain: cloudBrain(1) });
+    r.report(1, otherWiki);
+    expect(r.notes.brainOf(r.id(3))).toBeUndefined();
+    return r;
+  }
+
+  test('the original account gets its page back after another account visits the brain', () => {
+    const r = visitFromAnotherAccount();
+    r.report(1, { kind: 'signed-out-cloud-brain', brain: cloudBrain(1) });
+    r.report(1, wiki);
+    expect(r.notes.brainOf(r.id(3))).toEqual(cloudBrain(1));
+  });
+
+  test('a restart during another account’s visit keeps the page for the original account', async () => {
+    const first = visitFromAnotherAccount();
+    first.landing.saveWindows();
+    const saved = parseAppState(first.state());
+    if (saved === null) throw new Error('The saved windows were unreadable');
+    const next = installRig({ initial: saved });
+    await next.landing.start({ waitForLaunchLinks: async () => {}, drainQueuedLinks: () => {} });
+    next.report(1, otherWiki);
+    expect(next.notes.brainOf(next.id(2))).toBeUndefined();
+    next.report(1, { kind: 'signed-out-cloud-brain', brain: cloudBrain(1) });
+    next.report(1, wiki);
+    expect(next.notes.brainOf(next.id(2))).toEqual(cloudBrain(1));
+  });
+
+  test('an already open Cloud brain restores older pages and holds the other account’s page', () => {
+    const r = installRig();
+    r.landing.openNewWindow();
+    r.report(1, wiki);
+    const brain = cloudBrain(1);
+    const path = storedDocumentPath('old.md');
+    const other = {
+      brain,
+      path: storedDocumentPath('other.md'),
+      accountId: otherAccount.accountId,
+    };
+    r.notes.restore([other, { brain, path }]);
+
+    expect(r.notes.restorable([])).toEqual([
+      { brain, path, accountId: CLOUD_ACCOUNT.accountId, bounds: FRAME },
+      { ...other, bounds: null },
+    ]);
+  });
 
   test.each<{ readonly left: string; readonly view: WindowView; readonly kept: boolean }>([
     {
@@ -370,7 +424,7 @@ describe('saving the note windows of a Cloud brain', () => {
     r.landing.saveWindows();
 
     expect(r.state().savedWindows?.filter(({ kind }) => kind === 'note')).toEqual(
-      kept ? [{ kind: 'note', ...note, bounds: FRAME }] : [],
+      kept ? [{ kind: 'note', ...note, accountId: CLOUD_ACCOUNT.accountId, bounds: FRAME }] : [],
     );
   });
 });
