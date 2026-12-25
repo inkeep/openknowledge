@@ -179,9 +179,11 @@ describe('signing out from the account menu', () => {
 
     await waitFor(() => expect(signOutRequests).toHaveBeenCalledTimes(2));
     await waitForToastRemovals();
-    expect(screen.getByText("You couldn't be signed out. Try again.")).toBeTruthy();
+    expect(await screen.findByText("You couldn't be signed out. Try again.")).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(signOutRequests).toHaveBeenCalledTimes(3));
+    await waitForToastRemovals();
+    expect(await screen.findByText("You couldn't be signed out. Try again.")).toBeTruthy();
     expect(navigations).toEqual([]);
   });
 
@@ -219,6 +221,8 @@ describe('signing out from the account menu', () => {
     heldAnswer.reject(new TypeError('Failed to fetch'));
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(signOutRequests).toBe(3));
+    await waitForToastRemovals();
+    expect(await screen.findByText("You couldn't be signed out. Try again.")).toBeTruthy();
     expect(navigations).toEqual([]);
   });
 

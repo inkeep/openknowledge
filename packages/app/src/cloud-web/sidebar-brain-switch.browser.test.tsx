@@ -153,7 +153,9 @@ test.each([
 
   act(() => shell.router.history.push(`/acme/${LAUNCH.alias}/${hash}`));
 
-  await screen.findByRole('heading', { name: "This page isn't available" });
+  await expect
+    .element(page.getByRole('heading', { name: "This page isn't available" }))
+    .toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: "This brain isn't available" })).toBeNull();
 });
 
@@ -256,10 +258,7 @@ test('Try again on a switch failure that fails again shows the new failure', asy
 
   await waitFor(() => expect(classifications.answered()).toEqual([GUIDES_PATH, GUIDES_PATH]));
   await waitFor(() => expect(first.isConnected).toBe(false));
-  await act(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  expect(failureToast("Couldn't open Guides")).toBeDefined();
+  await waitFor(() => expect(failureToast("Couldn't open Guides")).toBeDefined());
 });
 
 test('a failure shown on a workspace Home stays gone after you leave that page and come back', async () => {
@@ -304,6 +303,7 @@ test('a workspace chosen while a sidebar switch still waits on its access check 
   await userEvent.click(await sidebarRow(ROADMAP.name));
   await waitFor(() => expect(shell.router.state.location.pathname).toBe(`/acme/${ROADMAP.alias}/`));
 
+  await waitFor(() => expect(classifications.asked()).toEqual([`/acme/${ROADMAP.alias}`]));
   const switching = switchToWorkspace(shell.router, {
     workspace: DOCS.alias,
     name: DOCS.name,

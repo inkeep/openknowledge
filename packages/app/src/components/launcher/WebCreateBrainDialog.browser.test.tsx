@@ -394,18 +394,10 @@ describe('a busy answer while a brain is being created', () => {
   });
 
   test('keeps saying setup continues, reads the status again later and finishes the creation', async () => {
+    const firstRead = Promise.withResolvers<Response>();
+    const busyRead = Promise.withResolvers<Response>();
     const finalRead = Promise.withResolvers<Response>();
-    const statusAnswers: (() => Response | Promise<Response>)[] = [
-      () =>
-        Response.json({
-          kind: 'cloud',
-          id: 'prj_roadmap',
-          brainId: 'prj_roadmap',
-          status: 'pending',
-        }),
-      () => publicApiError(503, 'SERVICE_UNAVAILABLE', 'Workspace storage is busy; retry shortly'),
-      () => finalRead.promise,
-    ];
+    const statusAnswers = [firstRead, busyRead, finalRead];
     let statusReads = 0;
     const statusClient = createPublicApiClient({
       connection: { connectionType: 'cli' },
@@ -418,7 +410,7 @@ describe('a busy answer while a brain is being created', () => {
         const answer = statusAnswers[statusReads];
         statusReads += 1;
         if (answer === undefined) throw new Error('status read beyond the answers');
-        return answer();
+        return answer.promise;
       },
     });
     const onCreated = vi.fn();
@@ -454,8 +446,19 @@ describe('a busy answer while a brain is being created', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Create brain' }));
 
     await expect.poll(() => statusReads).toBe(1);
+    firstRead.resolve(
+      Response.json({
+        kind: 'cloud',
+        id: 'prj_roadmap',
+        brainId: 'prj_roadmap',
+        status: 'pending',
+      }),
+    );
     await advanceTime(LONGEST_WAIT_BETWEEN_CHECKS_MS);
     await expect.poll(() => statusReads).toBe(2);
+    busyRead.resolve(
+      publicApiError(503, 'SERVICE_UNAVAILABLE', 'Workspace storage is busy; retry shortly'),
+    );
     await advanceTime(2 * LONGEST_WAIT_BETWEEN_CHECKS_MS);
     await expect.poll(() => statusReads, { timeout: 10_000 }).toBe(3);
     await expect

@@ -3,6 +3,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import {
   assetBytes,
   installTestCloudUploadQueue,
@@ -335,7 +336,10 @@ describe('the upload-request dialog', () => {
     expect(cloud.createBodies).toEqual([]);
 
     await release();
-    expect((await within(dialog).findByTestId('upload-request-landed')).textContent).toContain(
+    await expect
+      .element(page.elementLocator(dialog).getByTestId('upload-request-landed'))
+      .toBeInTheDocument();
+    expect(within(dialog).getByTestId('upload-request-landed').textContent).toContain(
       'Done. You can return to your chat.',
     );
     expect(within(dialog).getByText('inbox/receipt.jpg')).toBeTruthy();

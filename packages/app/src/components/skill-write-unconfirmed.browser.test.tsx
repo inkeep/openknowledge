@@ -146,7 +146,7 @@ describe('a skill write whose answer is lost', () => {
 
     await press('Delete');
 
-    await expectNotice('Deleted 1 skills');
+    await expect.element(page.getByText('Deleted 1 skills', { exact: true })).toBeInTheDocument();
     await expectUnconfirmed('alpha');
   });
 

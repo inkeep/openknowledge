@@ -234,6 +234,7 @@ describe('a New tab request for a new file', () => {
     emitCreateUntitledFile({ paneId: 'pane-b' });
 
     await waitFor(() => expect(createdPaths).toEqual(['guides/untitled.md']));
+    await waitFor(() => expect(openedPaths()).toContain('guides/untitled.md'));
     expect(focusPaneMock).toHaveBeenCalledWith('pane-b');
     expect(focusPaneMock).not.toHaveBeenCalledWith('pane-a');
   });

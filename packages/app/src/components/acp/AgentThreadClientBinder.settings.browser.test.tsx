@@ -16,7 +16,9 @@ import { threadStatusReached } from './thread-status-wait.test-helper';
 
 test("P's agent remains watched when P's settings are opened directly from Q's editor", async ({
   signal,
+  task,
 }) => {
+  const deadline = performance.now() + task.timeout;
   const p = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ?? expect.unreachable();
   const q = parseDeviceBrainId('9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77') ?? expect.unreachable();
   const urls = await commands.agentThreadHosts({ kind: 'open' });
@@ -110,7 +112,11 @@ test("P's agent remains watched when P's settings are opened directly from Q's e
   });
   const observation = () => commands.agentThreadHosts({ kind: 'observe', brain: 'p', threadId });
   await threadStatusReached(pClient, threadId, 'running', signal);
-  await expect.poll(observation).toEqual({ connections: 1, subscribed: 1, removed: 0 });
+  const timeout = Math.floor(deadline - performance.now()) - 100;
+  if (timeout <= 0) throw new Error('No time left to observe the agent host');
+  await expect
+    .poll(observation, { timeout })
+    .toEqual({ connections: 1, subscribed: 1, removed: 0 });
   await page.router.navigate({ to: '/this-device/$brainId/', params: { brainId: q } });
   await expect.poll(() => getAgentThreadClient().getThreadScope()).toBe(urls.q);
   const qClient = getAgentThreadClient();

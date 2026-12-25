@@ -5,7 +5,7 @@ import {
 } from '@inkeep/openknowledge-core/launcher-shell';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import {
   type BrainStandIn,
@@ -647,6 +647,9 @@ describe('open tabs after a move', () => {
     };
     await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
 
+    await expect
+      .element(page.getByRole('img', { name: 'In .agents/skills, .claude/skills' }))
+      .toBeInTheDocument();
     await waitFor(() =>
       expect(tabs.retargeted).toEqual([
         ['.claude/skills/release-notes/SKILL.md', '.agents/skills/release-notes/SKILL.md'],

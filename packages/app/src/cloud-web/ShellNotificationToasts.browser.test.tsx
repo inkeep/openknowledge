@@ -223,6 +223,8 @@ test('the counts still load when the new notifications cannot be read', async ()
 test('the sidebar resumes its account count even outside a workspace', async () => {
   const { notifications } = await openShellAt('/~/account/profile', [], [], 'mounted');
   await waitFor(() => expect(notifications.countRequests).toHaveLength(1));
+  const counts = notificationKeys(SETTINGS_API_ACCOUNT.id).unreadCounts(null);
+  await waitFor(() => expect(queryClient.getQueryData(counts)).toEqual({ total: 0, workspace: 0 }));
   vi.useFakeTimers({ toFake: ['Date'] });
   onTestFinished(() => {
     vi.useRealTimers();

@@ -86,7 +86,13 @@ async function answerPermissionRequest(
   await commands.agentThreadHosts({ kind: 'answer', threadId, requestId });
 }
 
-async function setupHosts() {
+async function setupHosts(testTimeout: number) {
+  const deadline = performance.now() + testTimeout;
+  const hostWait = () => {
+    const timeout = Math.floor(deadline - performance.now()) - 100;
+    if (timeout <= 0) throw new Error('No time left to observe the agent host');
+    return { timeout };
+  };
   const urls = await commands.agentThreadHosts({ kind: 'open' });
   onTestFinished(() => commands.agentThreadHosts({ kind: 'close' }));
   const endpoint = vi.fn(async () => {
@@ -118,13 +124,13 @@ async function setupHosts() {
     switchBrainScope({ brainPath: null });
   });
   setBrainRuntime(true);
-  return { urls, banner };
+  return { urls, banner, hostWait };
 }
 
 test.for(['running', 'awaiting_permission'] as const)(
   'a turn in state %s stays watched after switching brains and returns with its unread activity',
-  async (status, { signal }) => {
-    const { urls, banner } = await setupHosts();
+  async (status, { task, signal }) => {
+    const { urls, banner, hostWait } = await setupHosts(task.timeout);
     show(p);
     const page = render(<AgentPage />);
     onTestFinished(() => page.unmount());
@@ -137,7 +143,7 @@ test.for(['running', 'awaiting_permission'] as const)(
     });
     await threadStatusReached(pClient, threadId, status, signal);
     const observeP = () => commands.agentThreadHosts({ kind: 'observe', brain: 'p', threadId });
-    await expect.poll(observeP).toEqual({ connections: 1, subscribed: 1, removed: 0 });
+    await expect.poll(observeP, hostWait()).toEqual({ connections: 1, subscribed: 1, removed: 0 });
     expect(page.getByRole('status').textContent).toBe(threadId);
 
     const other =
@@ -149,8 +155,10 @@ test.for(['running', 'awaiting_permission'] as const)(
     if (other) {
       await threadStatusReached(pClient, other.threadId, 'ready', signal);
       await expect
-        .poll(() =>
-          commands.agentThreadHosts({ kind: 'observe', brain: 'p', threadId: other.threadId }),
+        .poll(
+          () =>
+            commands.agentThreadHosts({ kind: 'observe', brain: 'p', threadId: other.threadId }),
+          hostWait(),
         )
         .toMatchObject({ subscribed: 1, removed: 0 });
       expect(await pClient.promptAndConfirm(other.threadId, 'ask permission')).toEqual({
@@ -186,13 +194,17 @@ test.for(['running', 'awaiting_permission'] as const)(
     if (status === 'awaiting_permission') {
       await answerPermissionRequest(pClient, threadId, signal);
       await threadStatusReached(pClient, threadId, 'ready', signal);
-      await expect.poll(observeP).toEqual({ connections: 1, subscribed: 1, removed: 1 });
+      await expect
+        .poll(observeP, hostWait())
+        .toEqual({ connections: 1, subscribed: 1, removed: 1 });
       await act(async () => show(p));
       await expect.poll(pClient.getThreadScope).toBe(urls.p);
       await pClient.listThreads();
       await expect.poll(() => page.getByRole('status').textContent).toBe(threadId);
       expect(getAgentThreadClient().getThreadUnread(threadId)).toBe(true);
-      expect(await observeP()).toEqual({ connections: 2, subscribed: 2, removed: 1 });
+      await expect
+        .poll(observeP, hostWait())
+        .toEqual({ connections: 2, subscribed: 2, removed: 1 });
     } else {
       await act(async () => show(p));
       await expect.poll(() => page.getByRole('status').textContent).toContain(threadId);
@@ -207,9 +219,10 @@ test.for(['running', 'awaiting_permission'] as const)(
 );
 
 test('ending the page account releases its background Cloud chat and keeps its shown Cloud chat connected', async ({
+  task,
   signal,
 }) => {
-  const { urls } = await setupHosts();
+  const { urls, hostWait } = await setupHosts(task.timeout);
   onTestFinished(resetPageAccountForTests);
   expect(bindPageAccount(account.accountId)).toBe(true);
   showCloud(p);
@@ -233,13 +246,13 @@ test('ending the page account releases its background Cloud chat and keeps its s
     commands.agentThreadHosts({ kind: 'observe', brain: 'p', threadId: waiting.threadId });
   const observeQ = () =>
     commands.agentThreadHosts({ kind: 'observe', brain: 'q', threadId: foreground.threadId });
-  await expect.poll(observeQ).toEqual(watched);
+  await expect.poll(observeQ, hostWait()).toEqual(watched);
   expect(await observeP()).toEqual(watched);
 
   act(() => {
     expect(endPageAccountSession()).toBe(true);
   });
-  await expect.poll(observeP).toEqual({ ...watched, removed: 1 });
+  await expect.poll(observeP, hostWait()).toEqual({ ...watched, removed: 1 });
   expect(first.getThreadScope()).toBeNull();
   expect(shown.getThreadScope()).toBe(urls.q);
   expect((await shown.refreshThreads()).map((thread) => thread.threadId)).toContain(
@@ -249,9 +262,10 @@ test('ending the page account releases its background Cloud chat and keeps its s
 });
 
 test('a Cloud chat shown when the page account ends is released once the window moves to another brain', async ({
+  task,
   signal,
 }) => {
-  const { urls } = await setupHosts();
+  const { urls, hostWait } = await setupHosts(task.timeout);
   onTestFinished(resetPageAccountForTests);
   expect(bindPageAccount(account.accountId)).toBe(true);
   showCloud(p);
@@ -267,7 +281,7 @@ test('a Cloud chat shown when the page account ends is released once the window 
   await threadStatusReached(cloud, waiting.threadId, 'awaiting_permission', signal);
   const observeP = () =>
     commands.agentThreadHosts({ kind: 'observe', brain: 'p', threadId: waiting.threadId });
-  await expect.poll(observeP).toEqual(watched);
+  await expect.poll(observeP, hostWait()).toEqual(watched);
 
   act(() => {
     expect(endPageAccountSession()).toBe(true);
@@ -278,14 +292,15 @@ test('a Cloud chat shown when the page account ends is released once the window 
   const local = getAgentThreadClient();
   onTestFinished(() => local.setUrl(null));
   await expect.poll(() => local.getThreadScope()).toBe(urls.q);
-  await expect.poll(observeP).toEqual({ ...watched, removed: 1 });
+  await expect.poll(observeP, hostWait()).toEqual({ ...watched, removed: 1 });
   expect(cloud.getThreadScope()).toBeNull();
 });
 
 test('ending the page account keeps a waiting chat of a brain on this computer connected', async ({
+  task,
   signal,
 }) => {
-  const { urls } = await setupHosts();
+  const { urls, hostWait } = await setupHosts(task.timeout);
   onTestFinished(resetPageAccountForTests);
   expect(bindPageAccount(account.accountId)).toBe(true);
   show(q);
@@ -301,7 +316,7 @@ test('ending the page account keeps a waiting chat of a brain on this computer c
   await threadStatusReached(local, waiting.threadId, 'awaiting_permission', signal);
   const observeQ = () =>
     commands.agentThreadHosts({ kind: 'observe', brain: 'q', threadId: waiting.threadId });
-  await expect.poll(observeQ).toEqual(watched);
+  await expect.poll(observeQ, hostWait()).toEqual(watched);
 
   await act(async () => showCloud(p));
   const cloud = getAgentThreadClient();

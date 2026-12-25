@@ -291,6 +291,10 @@ async function entrySummaries(): Promise<string[]> {
   });
 }
 
+async function sortedEntrySummaries(): Promise<string[]> {
+  return (await entrySummaries()).toSorted();
+}
+
 function markReadButtons(): HTMLElement[] {
   return within(screen.getByTestId('inbox-popover')).getAllByRole('button', {
     name: 'Mark as read',
@@ -301,7 +305,10 @@ async function clickMarkRead(button: HTMLElement | undefined): Promise<void> {
   const row = button?.parentElement?.querySelector<HTMLElement>('[data-notification-entry]');
   if (button === undefined || row === null || row === undefined)
     throw new Error('the Mark as read button has no entry beside it');
-  await userEvent.hover(row);
+  const entries = page.getByTestId('inbox-popover').getByRole('listitem');
+  const index = entries.elements().findIndex((entry) => entry.contains(row));
+  expect(index).toBeGreaterThanOrEqual(0);
+  await entries.nth(index).hover();
   await userEvent.click(button);
 }
 
@@ -632,12 +639,12 @@ describe('the inbox from a brain window', () => {
       }),
     ];
     await openBell();
-    await waitFor(async () =>
-      expect(await entrySummaries()).toEqual([
+    await expect
+      .poll(entrySummaries)
+      .toEqual([
         'Unread: Priya and Alex mentioned you in Roadmap, Notes',
         "Unread: Priya's Claude replied in Launch plan, Specs",
-      ]),
-    );
+      ]);
     expect(api.listRequests[0]).toEqual({
       workspaceId: WORKSPACE_ID,
       unread: false,
@@ -666,7 +673,7 @@ describe('the inbox from a brain window', () => {
     const alert = await screen.findByRole('alert', {}, { timeout: 5_000 });
     api.failList = false;
     await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
-    expect(await entrySummaries()).toEqual(['Unread: Alex replied in Roadmap, Notes']);
+    await expect.poll(entrySummaries).toEqual(['Unread: Alex replied in Roadmap, Notes']);
   });
 
   test('loads the next page on request and stops offering more at the end', async () => {
@@ -780,9 +787,9 @@ describe('the inbox from a brain window', () => {
     const popover = await openBell();
     await waitFor(() => expect(within(popover).getAllByRole('listitem')).toHaveLength(1));
     expect(within(popover).queryAllByRole('link')).toHaveLength(0);
-    expect(within(popover).getByRole('listitem').textContent).toMatch(
-      /^Unread: New activity in Lunch poll, Notes/,
-    );
+    await expect
+      .poll(() => within(popover).getByRole('listitem').textContent)
+      .toMatch(/^Unread: New activity in Lunch poll, Notes/);
   });
 
   test('moves between entries with the arrow, Home and End keys', async () => {
@@ -1366,10 +1373,9 @@ describe('marking notifications read', () => {
     await waitFor(() => expect(bellLabel()).toBe('Inbox (1 unread)'));
     await settleRequests();
     expect(bellLabel()).toBe('Inbox (1 unread)');
-    expect((await entrySummaries()).toSorted()).toEqual([
-      'Alex replied in Roadmap, Notes',
-      'Unread: Alex replied in Roadmap, Notes',
-    ]);
+    await expect
+      .poll(sortedEntrySummaries)
+      .toEqual(['Alex replied in Roadmap, Notes', 'Unread: Alex replied in Roadmap, Notes']);
   });
 
   test('a later read updates a fresh badge while an earlier request remains pending', async () => {
@@ -1426,10 +1432,9 @@ describe('marking notifications read', () => {
     first.release();
     await screen.findByText("Couldn't refresh notifications.", {}, { timeout: 5_000 });
     expect(bellLabel()).toBe('Inbox (1 unread)');
-    expect(await entrySummaries()).toEqual([
-      'Alex replied in Later update, Notes',
-      'Unread: Alex replied in Roadmap, Notes',
-    ]);
+    await expect
+      .poll(entrySummaries)
+      .toEqual(['Alex replied in Later update, Notes', 'Unread: Alex replied in Roadmap, Notes']);
   });
 
   test.each(['refusal', 'new mention'] as const)(
@@ -1491,7 +1496,10 @@ describe('marking notifications read', () => {
 
       if (outcome === 'refusal')
         await waitFor(() => expect(errorNotices().length).toBeGreaterThan(0));
-      else await screen.findByLabelText(/^Unread: Alex mentioned you/);
+      else
+        await expect
+          .element(page.getByLabelText(/^Unread: Alex mentioned you/))
+          .toBeInTheDocument();
       await reads.reach(1);
       await screen.findByRole('button', { name: 'Inbox (1 unread)' });
       await settleRequests();
@@ -1543,7 +1551,7 @@ describe('marking notifications read', () => {
       await screen.findByText("Couldn't refresh notifications.", {}, { timeout: 5_000 });
       expect(api.items.map((item) => item.readAt === null)).toEqual([false, true]);
       expect(bellLabel()).toBe(selection === 'entry' ? 'Inbox (1 unread)' : 'Inbox (2 unread)');
-      expect(await entrySummaries()).toEqual(['Unread: Alex replied in Roadmap, Notes']);
+      await expect.poll(entrySummaries).toEqual(['Unread: Alex replied in Roadmap, Notes']);
       expect(screen.queryByRole('button', { name: 'Mark as read', exact: true })).toBeNull();
 
       await act(() =>
@@ -1724,7 +1732,7 @@ describe('marking notifications read', () => {
     await waitFor(() => expect(bellLabel()).toBe('Inbox (1 unread)'));
     await settleRequests();
     expect(bellLabel()).toBe('Inbox (1 unread)');
-    expect(await entrySummaries()).toEqual(['Unread: Alex replied in Roadmap, Notes']);
+    await expect.poll(entrySummaries).toEqual(['Unread: Alex replied in Roadmap, Notes']);
   });
 
   test('a mark-read answered 503 under a code this build does not know may have applied, so the row is not offered again', async () => {
@@ -1754,7 +1762,7 @@ describe('marking notifications read', () => {
     await screen.findByText("Couldn't refresh notifications.", {}, { timeout: 5_000 });
     expect(issued(api.items[0]).readAt).not.toBeNull();
     api.items[0] = notification({ id, subject, eventName: 'comment_mention', at: Date.now() });
-    expect(await entrySummaries()).toEqual(['Unread: Alex replied in Roadmap, Notes']);
+    await expect.poll(entrySummaries).toEqual(['Unread: Alex replied in Roadmap, Notes']);
     expect(
       within(screen.getByTestId('inbox-popover')).queryByRole('button', { name: 'Mark as read' }),
     ).toBeNull();
@@ -1811,7 +1819,7 @@ describe('marking notifications read', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Mark all as read' }));
     await waitFor(() => expect(errorNotices().length).toBeGreaterThan(0));
     await screen.findByLabelText(/^Unread: Alex replied in Roadmap, Notes/);
-    expect(await entrySummaries()).toEqual(['Unread: Alex replied in Roadmap, Notes']);
+    await expect.poll(entrySummaries).toEqual(['Unread: Alex replied in Roadmap, Notes']);
     expect(await screen.findByRole('button', { name: 'Mark all as read' })).toBeTruthy();
   });
 
@@ -1929,6 +1937,12 @@ describe('marking notifications read', () => {
     renderBell();
     await waitFor(() => expect(api.countRequests.length).toBe(1));
     await settleRequests();
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(notificationKeys('account-sam').unreadCount(WORKSPACE_ID))
+          ?.status,
+      ).toBe('success'),
+    );
     act(() => emitOpenThread(threadIdFor('thread-a')));
     await settleRequests();
     expect(api.markReadBodies).toEqual([]);
@@ -1969,17 +1983,18 @@ describe('marking notifications read', () => {
 
     await openBell();
     await screen.findByRole('button', { name: 'Inbox (2 unread)' });
-    expect((await entrySummaries()).toSorted()).toEqual([
-      'Unread: Alex replied in Roadmap, Notes',
-      'Unread: Alex replied in Roadmap, Specs',
-    ]);
+    await expect
+      .poll(sortedEntrySummaries)
+      .toEqual([
+        'Unread: Alex replied in Roadmap, Notes',
+        'Unread: Alex replied in Roadmap, Specs',
+      ]);
     act(() => emitOpenThread(THREAD_A.threadId));
     await waitFor(() => expect(api.markReadBodies).toEqual([THREAD_A]));
     await screen.findByRole('button', { name: 'Inbox (1 unread)' });
-    expect((await entrySummaries()).toSorted()).toEqual([
-      'Alex replied in Roadmap, Notes',
-      'Unread: Alex replied in Roadmap, Specs',
-    ]);
+    await expect
+      .poll(sortedEntrySummaries)
+      .toEqual(['Alex replied in Roadmap, Notes', 'Unread: Alex replied in Roadmap, Specs']);
 
     api.items = api.items.filter((item) => item.brainId === SPECS);
     api.failList = true;
@@ -1988,10 +2003,12 @@ describe('marking notifications read', () => {
 
     await screen.findByRole('button', { name: 'Inbox (2 unread)' });
     await screen.findByText("Couldn't refresh notifications.", {}, { timeout: 5_000 });
-    expect((await entrySummaries()).toSorted()).toEqual([
-      'Unread: Alex replied in Roadmap, Notes',
-      'Unread: Alex replied in Roadmap, Specs',
-    ]);
+    await expect
+      .poll(sortedEntrySummaries)
+      .toEqual([
+        'Unread: Alex replied in Roadmap, Notes',
+        'Unread: Alex replied in Roadmap, Specs',
+      ]);
     barrier.postMessage('settled');
     await reads.reach(1);
     expect(reads.received).toEqual(['settled']);
@@ -2051,10 +2068,10 @@ describe('marking notifications read', () => {
 
     await screen.findByText("Couldn't refresh notifications.", {}, { timeout: 5_000 });
     expect(bellLabel()).toBe('Inbox (3 unread)');
-    expect(screen.queryByLabelText(/replied in Roadmap, Notes/)).toBeNull();
     expect(screen.getByLabelText(/mentioned you in New brief/)).toBeVisible();
     expect(screen.getByLabelText(/replied in Old handoff/)).toBeVisible();
-    expect(screen.getByLabelText(/^Unread: Alex replied in Roadmap, Specs/)).toBeVisible();
+    expect(await screen.findByLabelText(/^Unread: Alex replied in Roadmap, Specs/)).toBeVisible();
+    expect(screen.queryByLabelText(/replied in Roadmap, Notes/)).toBeNull();
     expect(errorNotices()).toHaveLength(0);
   });
 
@@ -2168,9 +2185,14 @@ describe('keeping the bell current', () => {
     api.items.push(...unreadNotifications(1));
     const returnToInbox = signalWhileHidden();
     returnToInbox();
-    await screen.findByRole('button', { name: `Inbox (${PAGE + 2} unread)` });
+    await expect
+      .element(page.getByRole('button', { name: `Inbox (${PAGE + 2} unread)` }))
+      .toBeInTheDocument();
     nextPage.release();
-    await waitFor(async () => expect(await entryRows()).toHaveLength(PAGE + 2));
+    await expect
+      .element(page.getByTestId('inbox-popover').getByRole('listitem'))
+      .toHaveLength(PAGE + 2);
+    expect(await entryRows()).toHaveLength(PAGE + 2);
   });
 
   test('a hidden signal lets the badge finish confirming Mark all as read', async () => {

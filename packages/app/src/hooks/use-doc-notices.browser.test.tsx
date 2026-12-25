@@ -1,6 +1,7 @@
 import type { DocNoticeWire } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import {
   DOC_NOTICES_PAGE_RETRY_MS,
@@ -213,11 +214,7 @@ test('a read whose later page keeps failing keeps the notices shown before besid
   act(() => emitDocumentsChanged(['sync-status']));
   const secondPageAsks = () => requests.filter((request) => request.cursor === '2').length;
 
-  await vi.waitFor(() => {
-    if (secondPageAsks() < DOC_NOTICES_PAGE_TRIES)
-      vi.advanceTimersByTime(DOC_NOTICES_PAGE_RETRY_MS);
-    expect(screen.getByTestId('notice-notes').textContent).toBe('n-1,n-2');
-  });
+  await expect.element(page.getByTestId('notice-notes')).toHaveProperty('textContent', 'n-1,n-2');
   expect(secondPageAsks()).toBe(DOC_NOTICES_PAGE_TRIES);
   expect(screen.getByTestId('notice-plans').textContent).toBe('n-old');
 
@@ -263,7 +260,7 @@ test('a dismissed notice is not shown again by a read that answers while its dis
   fireEvent.click(screen.getByRole('button', { name: 'dismiss n-1' }));
   serverNotices = [notice('n-1', 'notes'), notice('n-2', 'notes'), notice('n-3', 'notes')];
   act(() => emitDocumentsChanged(['sync-status']));
-  await vi.waitFor(() => expect(screen.getByTestId('notice-notes').textContent).toBe('n-2,n-3'));
+  await expect.element(page.getByTestId('notice-notes')).toHaveProperty('textContent', 'n-2,n-3');
 
   const held = Promise.withResolvers<void>();
   heldCursor = { cursor: '1', release: held.promise };
@@ -277,9 +274,9 @@ test('a dismissed notice is not shown again by a read that answers while its dis
   serverNotices = [notice('n-2', 'notes'), notice('n-3', 'notes'), notice('n-4', 'notes')];
   saved.resolve();
 
-  await vi.waitFor(() =>
-    expect(screen.getByTestId('notice-notes').textContent).toBe('n-2,n-3,n-4'),
-  );
+  await expect
+    .element(page.getByTestId('notice-notes'))
+    .toHaveProperty('textContent', 'n-2,n-3,n-4');
   expect(overlapping?.signal?.aborted).toBe(true);
   held.resolve();
 });

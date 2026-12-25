@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, waitFor } from '@testing-library/react';
-import { expect, vi } from 'vitest';
+import { act, cleanup } from '@testing-library/react';
+import { expect, onTestFinished, vi } from 'vitest';
 import { createShellRouter, type ShellRouter } from '@/cloud-web/router';
 import { LeaveRequestDialog } from '@/components/LeaveRequestDialog';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -111,7 +111,19 @@ export async function openShellAt(
     </QueryClientProvider>,
   );
   if (readyWhen === 'notifications-loaded') {
-    await waitFor(() => expect(queryClient.getQueryState(feed.queryKey)?.status).toBe('success'));
+    await new Promise<void>((resolve) => {
+      const check = () => {
+        const status = queryClient.getQueryState(feed.queryKey)?.status;
+        if (status === 'success' || status === 'error') {
+          unsubscribe();
+          resolve();
+        }
+      };
+      const unsubscribe = queryClient.getQueryCache().subscribe(check);
+      onTestFinished(unsubscribe);
+      check();
+    });
+    expect(queryClient.getQueryState(feed.queryKey)?.status).toBe('success');
   }
   const poll = async (...items: readonly NotificationItem[]) => {
     notifications.items.push(...items);

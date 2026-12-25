@@ -243,8 +243,10 @@ describe('the sign-out warning over time', () => {
   test('Wait focuses Sign out now and announces uploads until only refused files remain', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const count = scriptedCount();
-    const choices = await startSignOut(count.query);
-    await count.answer({ pending: 3, uploading: 2, online: true });
+    const query = vi
+      .fn(count.query)
+      .mockResolvedValueOnce({ pending: 3, uploading: 2, online: true });
+    const choices = await startSignOut(query);
     const wait = await screen.findByRole('button', { name: 'Wait for uploads' });
     const status = screen.getByRole('status');
     expect(status.textContent).toBe('');

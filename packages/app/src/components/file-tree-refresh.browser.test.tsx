@@ -274,6 +274,7 @@ describe('FileTree document-list refresh scheduling', () => {
     await waitFor(() =>
       expect([...namespaceRequests].sort()).toEqual(['children:', 'children:notes']),
     );
+    await waitFor(() => expect(model.getItem('archive/')).not.toBeNull());
     expect(documentsChangedListener).not.toBeNull();
 
     window.dispatchEvent(new Event('focus'));

@@ -55,6 +55,7 @@ async function renameBrain(settings: SettingsApiFake) {
   renameBrainOnServer(settings);
   const { queryKey } = shellQueries(SETTINGS_API_ACCOUNT.id).brains(ACME.workspaceId);
   await act(() => queryClient.invalidateQueries({ queryKey }));
+  await expect.poll(() => queryClient.getQueryState(queryKey)?.fetchStatus).toBe('idle');
   expect(queryClient.getQueryData(queryKey)?.items).toContainEqual(
     expect.objectContaining({ id: ROADMAP.brainId, ...RENAMED_BRAIN }),
   );

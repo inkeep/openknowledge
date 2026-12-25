@@ -7,7 +7,7 @@ import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
-import { readSkillList } from '@/lib/data/skill-lists';
+import { readSkillList, skillListState } from '@/lib/data/skill-lists';
 import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { emitSkillsChanged, isOptimisticallyMoving } from '@/lib/documents-events';
 import type { MoveSkillScopeResult } from '@/lib/skills-api';
@@ -214,6 +214,7 @@ test('a skill whose move may have happened stays away until a skills read succee
 
   skillReads[1]?.resolve(Response.json({ error: 'not served here' }, { status: 500 }));
   await settleRequests();
+  await expect.poll(() => skillListState('project')?.status).toBe('error');
   expect(isOptimisticallyMoving('project', 'beta')).toBe(true);
 
   readsSucceed = true;

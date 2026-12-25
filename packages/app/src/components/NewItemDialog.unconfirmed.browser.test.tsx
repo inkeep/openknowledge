@@ -2,7 +2,7 @@ import { STORAGE_LIMIT_REACHED_MESSAGES } from '@inkeep/openknowledge-core/cloud
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -107,7 +107,7 @@ describe.each(HOSTS)('$name', (host) => {
     );
 
     await userEvent.click(await screen.findByRole('button', { name: 'Create' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /new file/i })).toBeNull());
+    await expect.element(page.getByRole('dialog', { name: /new file/i })).not.toBeInTheDocument();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
