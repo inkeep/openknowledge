@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
+import { BrainAccessPicker } from '@/components/invite/BrainAccessPicker';
 import { Button } from '@/components/ui/base-button';
 import { shownNotices as shownToasts } from '@/components/ui/base-toast.test-helper';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
@@ -10,10 +12,12 @@ import {
   type SettingsApiFake,
   type SettingsApiWorkspaceSeed,
 } from '@/lib/data/settings-api.test-helper';
+import { workspaceBrainsReadOptions } from '@/lib/data/settings-reads';
 import {
   ListedWorkspace,
   mountSettingsSection,
 } from '@/lib/data/settings-section-harness.test-helper';
+import type { SettingsWriteHost } from '@/lib/data/settings-write';
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { pasteText } from '@/test-utils/chip-fields.test-helper';
 import { pickFromList } from '@/test-utils/pick-from-list.test-helper';
@@ -394,6 +398,61 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     await h.user.hover(trigger);
     expect((await screen.findByRole('tooltip')).textContent).toBe('Launch Plan · Editor');
   });
+
+  function AddedToEveryBrain({ host }: { readonly host: SettingsWriteHost }) {
+    const listed = useQuery(
+      workspaceBrainsReadOptions(host, {
+        accountId: SETTINGS_API_ACCOUNT.id,
+        workspaceId: WORKSPACE_ID,
+      }),
+    );
+    if (listed.data === undefined) return null;
+    return (
+      <div className="flex h-dvh items-center justify-center">
+        <BrainAccessPicker
+          email="dana@northwind.test"
+          workspaceName="Acme"
+          describedBy=""
+          chosen={new Map(listed.data.items.map(({ id }) => [id, 'editor']))}
+          choices={{ kind: 'ready', shareable: listed.data.items, openToEveryone: [] }}
+          host={host}
+          accountId={SETTINGS_API_ACCOUNT.id}
+          disabled={false}
+          choose={() => undefined}
+        />
+      </div>
+    );
+  }
+
+  test.each([
+    { count: 60, named: 10, rest: 'and 50 more' },
+    { count: 11, named: 11, rest: '' },
+  ])(
+    'hovering "Added to $count brains" names $named of them in a list that fits the window',
+    async ({ count, named, rest }) => {
+      const { innerWidth, innerHeight } = window;
+      onTestFinished(() => page.viewport(innerWidth, innerHeight));
+      await page.viewport(1280, 700);
+      const names = Array.from(
+        { length: count },
+        (_, index) => `Team brain ${String(index + 1).padStart(2, '0')}`,
+      );
+      const h = mountSettingsSection(AddedToEveryBrain, {
+        workspaces: [OWNER_VIEW],
+        brains: names.map((name, index) =>
+          brain(`0a8f2c1e-5b7d-4e3a-9c6b-2d1f0e9a8c${String(index + 1).padStart(2, '0')}`, name),
+        ),
+      });
+
+      await h.user.hover(await screen.findByRole('button', { name: `Added to ${count} brains` }));
+
+      const tooltip = await screen.findByRole('tooltip');
+      await expect.element(tooltip).toBeInViewport({ ratio: 1 });
+      expect(tooltip.textContent).toBe(
+        [...names.slice(-named).toReversed(), ''].join(' · Editor') + rest,
+      );
+    },
+  );
 
   test('the note about brains open to everyone names the brain when there is one', async () => {
     const one = mountManaged();

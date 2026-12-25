@@ -15886,6 +15886,9 @@ msgstr "Pozycja wskaźnika jest zaznaczona."
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "Podgląd blokuje zasoby niezgodne z jego zasadami bezpieczeństwa (na przykład zwykłe adresy http:// lub kod używający eval). Powyższa zawartość może renderować się niekompletnie."
 
+msgid "The price has changed. Check it, then try again."
+msgstr "Cena się zmieniła. Sprawdź ją i spróbuj ponownie."
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "Podpowiedź została wklejona, ale nie wysłana automatycznie. Sprawdź ją, a następnie naciśnij Enter, aby wysłać."
 
@@ -15984,6 +15987,9 @@ msgstr "Serwer zwrócił nieprawidłowe informacje o połączeniu"
 
 msgid "The server stopped before the import finished."
 msgstr "Serwer został zatrzymany przed zakończeniem importu."
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "Nie udało się odczytać odpowiedzi serwera. Spróbuj ponownie."
 
 msgid "The shell for this session was never started."
 msgstr "Powłoka tej sesji nigdy się nie uruchomiła."

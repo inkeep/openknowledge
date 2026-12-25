@@ -1010,6 +1010,34 @@ describe('a page that stays open while the plan changes elsewhere', () => {
       expect(screen.getByRole('heading', { name: plan })).toHaveFocus();
     },
   );
+
+  test('focus moves to the plan when it is cancelled while the cancel confirmation is open', async () => {
+    const h = mountBilling({ billing: TEAM_PAID });
+    await h.user.click(await screen.findByRole('button', { name: 'Cancel plan' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await vi.waitFor(() => expect(confirm).toContainElement(document.activeElement as HTMLElement));
+
+    h.fake.setBilling('ws_acme', CANCELLED.after);
+    await rereadBilling(h);
+
+    await vi.waitFor(() => expect(confirm).not.toBeInTheDocument());
+    await vi.waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Teams Pro' })).toHaveFocus(),
+    );
+  });
+
+  test('focus moves to the plan when Talk to sales goes because the plan is no longer sold', async () => {
+    const h = mountBilling({ assetUsage: 95, billing: TEAM_PAID });
+    const link = await screen.findByRole('link', { name: 'Talk to sales' });
+    link.focus();
+    expect(link).toHaveFocus();
+
+    h.fake.plans = [...TEAMS_PRO_NOT_SOLD];
+    await act(() => h.queries.invalidateQueries());
+
+    await vi.waitFor(() => expect(link).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Teams Pro' })).toHaveFocus();
+  });
 });
 
 describe('without a subscription', () => {
@@ -1103,7 +1131,8 @@ describe('a subscription', () => {
     const zone = within(screen.getByRole('region', { name: 'Subscription' }));
     expect(zone.getByText('Cancel Teams Pro')).toBeVisible();
     expect(zone.getByText('Stays active until January 1, 2027')).toBeVisible();
-    await h.user.click(zone.getByRole('button', { name: 'Cancel plan' }));
+    const cancelPlan = zone.getByRole('button', { name: 'Cancel plan' });
+    await h.user.click(cancelPlan);
     const confirm = within(
       await screen.findByRole('alertdialog', {
         name: 'Cancel Teams Pro?',
@@ -1116,9 +1145,10 @@ describe('a subscription', () => {
     );
     await h.user.click(confirm.getByRole('button', { name: 'Keep Teams Pro' }));
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await vi.waitFor(() => expect(cancelPlan).toHaveFocus());
     expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(0);
 
-    await h.user.click(zone.getByRole('button', { name: 'Cancel plan' }));
+    await h.user.click(cancelPlan);
     await h.user.click(await screen.findByRole('button', { name: 'Cancel in Stripe' }));
     await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
     expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
@@ -1556,6 +1586,37 @@ describe('a Stripe page that cannot be opened', () => {
     expect(card.queryByRole('alert')).toBeNull();
     await vi.waitFor(() => expect(toastTitles()).not.toContain(message));
   });
+
+  test.each([
+    {
+      listed: 'only by the month',
+      offered: { plans: TEAMS_PRO_MONTHLY_ONLY },
+      button: 'Add a card',
+    },
+    { listed: 'by the month and by the year', offered: {}, button: 'Continue with monthly' },
+  ])(
+    'a monthly Checkout refused for a plan listed $listed and now sold only by the year shows the yearly price and lets the owner buy it',
+    async ({ offered, button }) => {
+      const h = mountBilling(offered);
+      const card = within(await planCard());
+      const purchase = await card.findByRole('button', { name: button });
+      h.fake.plans = [...SOLD_YEARLY_ONLY];
+      h.fake.failNext('workspaces.billing.openCheckout', refusedCheckout('interval_not_offered'));
+
+      await h.user.click(purchase);
+
+      const message = 'The price has changed. Check it, then try again.';
+      await vi.waitFor(() => expect(card.getByRole('alert').textContent).toBe(message));
+      await vi.waitFor(() => expect(toastTitles()).toEqual([message]));
+      expect(card.getByText('$120 per seat a year after the trial')).toBeVisible();
+      expect(card.queryByRole('radiogroup', { name: 'Billing period' })).toBeNull();
+
+      await h.user.click(card.getByRole('button', { name: 'Add a card' }));
+
+      await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
+      expect(checkoutBodies(h.fake)).toEqual([{ interval: 'month' }, { interval: 'year' }]);
+    },
+  );
 
   test('a Checkout refused because the plan is not sold at all stays reported after the owner changes period', async () => {
     const h = mountBilling();

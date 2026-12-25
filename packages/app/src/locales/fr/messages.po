@@ -15886,6 +15886,9 @@ msgstr "La position du pointeur est marquée."
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "L'aperçu bloque les ressources qui ne respectent pas ses règles de sécurité (par exemple les URL http:// simples, ou le code qui utilise eval). Le contenu ci-dessus peut s'afficher de façon incomplète."
 
+msgid "The price has changed. Check it, then try again."
+msgstr "Le prix a changé. Vérifiez-le, puis réessayez."
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "Le prompt a été collé, mais pas envoyé automatiquement. Vérifiez-le, puis appuyez sur Entrée pour l’envoyer."
 
@@ -15984,6 +15987,9 @@ msgstr "Le serveur a renvoyé des informations de connexion invalides"
 
 msgid "The server stopped before the import finished."
 msgstr "Le serveur s'est arrêté avant la fin de l'importation."
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "Impossible de lire la réponse du serveur. Réessayez."
 
 msgid "The shell for this session was never started."
 msgstr "Le shell de cette session n'a jamais démarré."

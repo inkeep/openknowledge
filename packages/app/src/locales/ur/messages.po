@@ -15886,6 +15886,9 @@ msgstr "پوائنٹر کی جگہ نشان زد ہے۔"
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "پیش منظر ان وسائل کو روکتا ہے جو اس کے سیکیورٹی قواعد پر پورے نہ اتریں (مثلاً سادہ http:// والے URLs، یا وہ کوڈ جو eval استعمال کرے)۔ اوپر کا مواد نامکمل رینڈر ہو سکتا ہے۔"
 
+msgid "The price has changed. Check it, then try again."
+msgstr "قیمت بدل گئی ہے۔ اسے دیکھ لیں، پھر دوبارہ کوشش کریں۔"
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "پرامپٹ چسپاں کر دیا گیا لیکن خودکار طور پر جمع نہیں کیا گیا۔ اس کا جائزہ لیں، پھر بھیجنے کے لیے Enter دبائیں۔"
 
@@ -15984,6 +15987,9 @@ msgstr "سرور نے کنکشن کی غلط معلومات واپس کیں"
 
 msgid "The server stopped before the import finished."
 msgstr "درآمد مکمل ہونے سے پہلے سرور رک گیا۔"
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "سرور کا جواب نہیں پڑھا جا سکا۔ دوبارہ کوشش کریں۔"
 
 msgid "The shell for this session was never started."
 msgstr "اس سیشن کا شیل کبھی شروع نہیں ہوا۔"

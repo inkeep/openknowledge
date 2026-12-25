@@ -15886,6 +15886,9 @@ msgstr "已標示游標位置。"
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "預覽會擋掉不符合它安全性規則的資源（例如純 http:// 的 URL，或用了 eval 的程式碼）。上面的內容可能顯示不完整。"
 
+msgid "The price has changed. Check it, then try again."
+msgstr "價格已變更。請查看新價格後再試一次。"
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "提示詞已貼上，但未自動提交。請檢查內容，然後按 Enter 傳送。"
 
@@ -15984,6 +15987,9 @@ msgstr "伺服器傳回的連線資訊無效"
 
 msgid "The server stopped before the import finished."
 msgstr "匯入完成前伺服器已停止。"
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "無法讀取伺服器的回應。請再試一次。"
 
 msgid "The shell for this session was never started."
 msgstr "此工作階段的 shell 從未啟動。"

@@ -15886,6 +15886,9 @@ msgstr "पॉइंटर की स्थिति चिह्नित ह�
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "पूर्वावलोकन उन संसाधनों को रोकता है जो उसके सुरक्षा नियमों पर खरे नहीं उतरते (उदाहरण के लिए सादे http:// URL, या eval का उपयोग करने वाला कोड)। ऊपर की सामग्री अधूरी रेंडर हो सकती है।"
 
+msgid "The price has changed. Check it, then try again."
+msgstr "कीमत बदल गई है। उसे देख लें, फिर दोबारा कोशिश करें।"
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "प्रॉम्प्ट पेस्ट किया गया, लेकिन अपने आप सबमिट नहीं हुआ। इसकी समीक्षा करें, फिर भेजने के लिए Enter दबाएँ।"
 
@@ -15984,6 +15987,9 @@ msgstr "सर्वर ने अमान्य कनेक्शन जा�
 
 msgid "The server stopped before the import finished."
 msgstr "आयात पूरा होने से पहले सर्वर बंद हो गया।"
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "सर्वर का जवाब नहीं पढ़ा जा सका। फिर से कोशिश करें।"
 
 msgid "The shell for this session was never started."
 msgstr "इस सत्र का शेल कभी शुरू नहीं हुआ।"

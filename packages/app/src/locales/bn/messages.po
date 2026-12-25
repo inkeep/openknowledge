@@ -15886,6 +15886,9 @@ msgstr "পয়েন্টারের অবস্থান চিহ্ন�
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "প্রাকদর্শন সেসব সম্পদ আটকে দেয় যেগুলো তার নিরাপত্তা নিয়ম মানে না (উদাহরণস্বরূপ সাধারণ http:// URL, বা eval ব্যবহার করা কোড)। উপরের বিষয়বস্তু অসম্পূর্ণভাবে রেন্ডার হতে পারে।"
 
+msgid "The price has changed. Check it, then try again."
+msgstr "দাম বদলে গেছে। দামটি দেখে নিয়ে আবার চেষ্টা করুন।"
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "প্রম্পটটি পেস্ট করা হয়েছে, কিন্তু স্বয়ংক্রিয়ভাবে জমা দেওয়া হয়নি। এটি পর্যালোচনা করুন, তারপর পাঠাতে Enter চাপুন।"
 
@@ -15984,6 +15987,9 @@ msgstr "সার্ভার সংযোগের অবৈধ তথ্য �
 
 msgid "The server stopped before the import finished."
 msgstr "আমদানি শেষ হওয়ার আগেই সার্ভার বন্ধ হয়ে গেছে।"
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "সার্ভারের উত্তর পড়া যায়নি। আবার চেষ্টা করুন।"
 
 msgid "The shell for this session was never started."
 msgstr "এই সেশনের শেল কখনও চালু করা হয়নি।"

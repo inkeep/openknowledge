@@ -129,6 +129,7 @@ import {
   billingActionFailureAt,
   billingActionPending,
   billingActionToast,
+  checkoutIntervalWithdrawn,
   checkoutRefusedAsSubscribed,
   IDLE_BILLING_ACTION,
   type StripeSessionFailure,
@@ -462,7 +463,7 @@ function useStripeSessions(host: SettingsWriteHost, scope: SettingsLayerScope<'w
   }, [scope.workspaceId]);
   return useMutation({
     mutationKey: [...settingsScopeKey(scope), 'billing-session'],
-    mutationFn: async (request: StripeSessionRequest) => {
+    mutationFn: async (request: StripeSessionRequest, { client }) => {
       const { workspaceId } = scope;
       const portal = (switchTo: 'year' | null) =>
         host.accountApi.workspaces.billing.openPortal({
@@ -476,6 +477,8 @@ function useStripeSessions(host: SettingsWriteHost, scope: SettingsLayerScope<'w
           interval: request.interval,
         });
       } catch (error) {
+        if (checkoutIntervalWithdrawn(error))
+          await client.invalidateQueries({ queryKey: planOffersReadOptions(host, scope).queryKey });
         if (!checkoutRefusedAsSubscribed(error) || shownWorkspace.current !== workspaceId)
           throw error;
         return portal(null);
@@ -486,14 +489,19 @@ function useStripeSessions(host: SettingsWriteHost, scope: SettingsLayerScope<'w
 
 const RESTORED: BillingActionEvent = { kind: 'page-restored' };
 
-function stripeSessionMessage(reason: StripeSessionFailure, switching: boolean): string {
+function stripeSessionMessage(
+  reason: StripeSessionFailure,
+  switching: boolean,
+  choosesInterval: boolean,
+): string {
   switch (reason) {
     case REASON.billing_not_configured:
       return t(REASON_COPY.billing_not_configured());
     case REASON.interval_not_offered:
-      return switching
-        ? t`Annual billing isn't available right now.`
-        : t`This billing period can't be bought right now. Choose the other one.`;
+      if (switching) return t`Annual billing isn't available right now.`;
+      return choosesInterval
+        ? t`This billing period can't be bought right now. Choose the other one.`
+        : t`The price has changed. Check it, then try again.`;
     case REASON.switch_after_trial:
       return t`You can switch to annual billing when your trial ends.`;
     case REASON.not_switchable:
@@ -509,13 +517,17 @@ function stripeSessionMessage(reason: StripeSessionFailure, switching: boolean):
   }
 }
 
-function billingActionMessage(failed: BillingActionFailed | null, offered: string): string | null {
+function billingActionMessage(
+  failed: BillingActionFailed | null,
+  offered: string,
+  choosesInterval: boolean,
+): string | null {
   if (failed === null) return null;
   switch (failed.action) {
     case 'checkout':
-      return stripeSessionMessage(failed.reason, false);
+      return stripeSessionMessage(failed.reason, false, choosesInterval);
     case 'portal':
-      return stripeSessionMessage(failed.reason, failed.from === 'switch');
+      return stripeSessionMessage(failed.reason, failed.from === 'switch', choosesInterval);
     case 'trial-end': {
       const { fallback } = failed;
       if (failed.reason === 'trial_ended')
@@ -605,7 +617,11 @@ function BillingPage({
   const offeredName = details.plans.paid.name;
   const inlineFailure = useRef<HTMLSpanElement>(null);
   const failureAt = (surface: BillingActionSurface): ProseMessage | null => {
-    const text = billingActionMessage(billingActionFailureAt(action, surface), offeredName);
+    const text = billingActionMessage(
+      billingActionFailureAt(action, surface),
+      offeredName,
+      intervalChoice !== null,
+    );
     return text === null ? null : { text, rich: <span ref={inlineFailure}>{text}</span> };
   };
   const planChangeNotice =
@@ -780,7 +796,7 @@ function BillingPage({
   const nextChargeDate = details.billing?.nextCharge?.dueAt ?? null;
   const failure = billingActionToast(action);
   const clearFailureToast = useFailureToast(
-    billingActionMessage(failure, offeredName),
+    billingActionMessage(failure, offeredName, intervalChoice !== null),
     inlineFailure,
   );
   if (
@@ -1485,9 +1501,9 @@ function PlanSections({
   ) : null;
   const salesLink =
     !managesBilling || freePlan !== null || soldPrice(paid) === null || !showPlanLimits ? null : (
-      <TextLink href={CLOUD_LINKS.talkToSales}>
+      <PlanTextLink href={CLOUD_LINKS.talkToSales} focusFallback={headingRef}>
         <Trans>Talk to sales</Trans>
-      </TextLink>
+      </PlanTextLink>
     );
   const headerAction = choosesInterval ? null : action;
   const planActions =
@@ -2074,16 +2090,18 @@ function CancelPlanDialog({
   pending,
   failure,
   onConfirm,
+  finalFocus,
 }: {
   readonly plan: string;
   readonly endDate: string | null;
   readonly pending: boolean;
   readonly failure: ProseMessage | null;
   readonly onConfirm: () => void;
+  readonly finalFocus: () => HTMLElement | null;
 }) {
   const { t: translate } = useLingui();
   return (
-    <AlertDialogContent>
+    <AlertDialogContent finalFocus={finalFocus}>
       <AlertDialogHeader>
         <AlertDialogTitle>{translate`Cancel ${plan}?`}</AlertDialogTitle>
         <AlertDialogDescription>
@@ -2182,6 +2200,7 @@ function BillingSubscriptionSection({
             pending={pending}
             failure={failure}
             onConfirm={onCancel}
+            finalFocus={() => cancelRef.current ?? focusFallback.current}
           />
         ) : null}
       </Confirmation>

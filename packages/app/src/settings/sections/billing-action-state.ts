@@ -77,6 +77,10 @@ export function checkoutRefusedAsSubscribed(error: unknown): boolean {
   return conflict !== null && decodeRefusal(conflict.data).reason === REASON.already_subscribed;
 }
 
+export function checkoutIntervalWithdrawn(error: unknown): boolean {
+  return stripeSessionFailure(error) === REASON.interval_not_offered;
+}
+
 function trialChangeFailure(error: unknown): TrialChangeFailure {
   const conflict = conflictData(error);
   const reason = conflict === null ? null : decodeRefusal(conflict.data).reason;

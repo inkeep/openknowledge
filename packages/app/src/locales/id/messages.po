@@ -15886,6 +15886,9 @@ msgstr "Posisi penunjuk ditandai."
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "Pratinjau memblokir sumber daya yang tidak memenuhi aturan keamanannya (misalnya URL http:// polos, atau kode yang memakai eval). Konten di atas mungkin dirender tidak lengkap."
 
+msgid "The price has changed. Check it, then try again."
+msgstr "Harga telah berubah. Periksa harganya, lalu coba lagi."
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "Prompt telah ditempel, tetapi tidak dikirim secara otomatis. Tinjau prompt tersebut, lalu tekan Enter untuk mengirimnya."
 
@@ -15984,6 +15987,9 @@ msgstr "Server mengembalikan informasi koneksi yang tidak valid"
 
 msgid "The server stopped before the import finished."
 msgstr "Server berhenti sebelum impor selesai."
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "Jawaban server tidak dapat dibaca. Coba lagi."
 
 msgid "The shell for this session was never started."
 msgstr "Shell untuk sesi ini tidak pernah dimulai."

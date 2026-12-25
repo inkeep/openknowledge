@@ -33,6 +33,7 @@ const NO_ACCESS = 'none';
 type BrainAccessChoice = InvitedBrainRole | typeof NO_ACCESS;
 
 const PEOPLE_COUNT_FRESH_MS = 60_000;
+const TOOLTIP_BRAINS_LISTED = 10;
 
 export type BrainChoices =
   | { readonly kind: 'loading' }
@@ -75,6 +76,11 @@ export function BrainAccessPicker({
     const role = chosen.get(brain.id);
     return role === undefined ? [] : [{ name: brain.name, role }];
   });
+  const listed =
+    chosenBrains.length > TOOLTIP_BRAINS_LISTED + 1
+      ? chosenBrains.slice(0, TOOLTIP_BRAINS_LISTED)
+      : chosenBrains;
+  const hidden = chosenBrains.length - listed.length;
   const trigger = (
     <Button
       type="button"
@@ -106,11 +112,16 @@ export function BrainAccessPicker({
         {count === 0 ? null : (
           <TooltipContent>
             <span className="flex flex-col items-start gap-0.5">
-              {chosenBrains.map((brain) => (
+              {listed.map((brain) => (
                 <span key={brain.name}>
                   <span translate="no">{brain.name}</span> · {roleLabel(brain.role)}
                 </span>
               ))}
+              {hidden > 0 ? (
+                <span>
+                  <Plural value={hidden} one="and # more" other="and # more" />
+                </span>
+              ) : null}
             </span>
           </TooltipContent>
         )}

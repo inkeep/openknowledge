@@ -15888,6 +15888,9 @@ msgstr "Положение указателя отмечено."
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "Предпросмотр блокирует ресурсы, которые не соответствуют его правилам безопасности (например, адреса с обычным http:// или код с eval). Содержимое выше может отображаться не полностью."
 
+msgid "The price has changed. Check it, then try again."
+msgstr "Цена изменилась. Проверьте её и повторите попытку."
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "Запрос вставлен, но не отправлен автоматически. Проверьте его и нажмите Enter, чтобы отправить."
 
@@ -15986,6 +15989,9 @@ msgstr "Сервер вернул неверные сведения о подк�
 
 msgid "The server stopped before the import finished."
 msgstr "Сервер остановлен до завершения импорта."
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "Не удалось прочитать ответ сервера. Повторите попытку."
 
 msgid "The shell for this session was never started."
 msgstr "Оболочка для этого сеанса не была запущена."

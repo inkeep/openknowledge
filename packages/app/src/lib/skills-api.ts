@@ -68,7 +68,11 @@ import {
   thrownWriteMayHaveApplied,
   writeOutcomeUnknown,
 } from '@/lib/public-api-failure';
-import { clientOutdatedGuidance, unconfirmedSkillChangeGuidance } from '@/lib/public-api-guidance';
+import {
+  clientOutdatedGuidance,
+  gatewayFailureGuidance,
+  unconfirmedSkillChangeGuidance,
+} from '@/lib/public-api-guidance';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { statusMayClearByWaiting } from '@/lib/server-info-read';
 import { hasServerSkillMoves } from '@/lib/server-skill-moves';
@@ -154,9 +158,9 @@ function thrownText(error: unknown): string {
 
 export function readFailureText(error: unknown): string {
   const refusal = refusalOf(error);
-  return refusal === undefined
-    ? cloudLoadErrorMessage(error, thrownText(error))
-    : refusalText(refusal);
+  if (refusal !== undefined) return refusalText(refusal);
+  if (classifyPublicApiError(error).source === 'gateway') return gatewayFailureGuidance();
+  return cloudLoadErrorMessage(error, t`The server's answer couldn't be read. Try again.`);
 }
 
 function failedRead(error: unknown): { ok: false; error: string } {

@@ -8,13 +8,13 @@ import { clients } from '@/lib/data/clients/installed-clients';
 import { subscribeToReturn } from '@/lib/return-refresh';
 import {
   SettingsActionGroup,
-  SettingsActionRow,
   SettingsReadOnlyRow,
-  SettingsRowLabel,
+  SettingsViewOnlyRow,
 } from '@/settings/kit/settings-action-row';
-import { SettingsRowNote } from '@/settings/kit/settings-row-note';
 import { SettingsSectionLayout } from '@/settings/kit/settings-section-layout';
 import { SettingsUrlValue } from '@/settings/kit/settings-url-value';
+import { SettingsViewOnlySwitch } from '@/settings/kit/settings-view-only-focus';
+import { SettingsSearchRow } from '@/settings/search/settings-search';
 
 export interface AgentConnectionAddressesSectionProps {
   readonly origin?: string | null;
@@ -93,24 +93,32 @@ export function AgentConnectionAddressesSection({
             <SettingsUrlValue origin={origin} path="mcp" copyLabel={t`Copy Cloud MCP address`} />
           </SettingsReadOnlyRow>
         )}
-        {status === null ? null : processUp && unavailable ? (
-          <SettingsActionRow entry="deviceAgents.local" action={null}>
-            <SettingsRowLabel
-              description={device ? t`Local brains only` : t`Local and Cloud brains`}
+        {status === null ? null : (
+          <SettingsSearchRow entry="deviceAgents.local">
+            <SettingsViewOnlySwitch
+              viewOnly={processUp && unavailable}
+              view={
+                <SettingsViewOnlyRow
+                  entry="deviceAgents.local"
+                  description={device ? t`Local brains only` : t`Local and Cloud brains`}
+                  value={null}
+                  note={t`MCP address unavailable on this device`}
+                />
+              }
+              editable={
+                <SettingsReadOnlyRow
+                  entry="deviceAgents.local"
+                  description={device ? t`Local brains only` : undefined}
+                >
+                  <SettingsUrlValue
+                    origin={`http://127.0.0.1:${product.gatewayPort}`}
+                    path="mcp"
+                    copyLabel={t`Copy MCP URL`}
+                  />
+                </SettingsReadOnlyRow>
+              }
             />
-            <SettingsRowNote>{t`MCP address unavailable on this device`}</SettingsRowNote>
-          </SettingsActionRow>
-        ) : (
-          <SettingsReadOnlyRow
-            entry="deviceAgents.local"
-            description={device ? t`Local brains only` : undefined}
-          >
-            <SettingsUrlValue
-              origin={`http://127.0.0.1:${product.gatewayPort}`}
-              path="mcp"
-              copyLabel={t`Copy MCP URL`}
-            />
-          </SettingsReadOnlyRow>
+          </SettingsSearchRow>
         )}
       </SettingsActionGroup>
     </SettingsSectionLayout>

@@ -15886,6 +15886,9 @@ msgstr "已标记指针位置。"
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "预览会拦截不符合其安全规则的资源（例如纯 http:// 的 URL，或使用了 eval 的代码）。上面的内容可能渲染不完整。"
 
+msgid "The price has changed. Check it, then try again."
+msgstr "价格已变更。请查看新价格后重试。"
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "提示词已粘贴，但未自动提交。请检查内容，然后按 Enter 发送。"
 
@@ -15984,6 +15987,9 @@ msgstr "服务器返回了无效的连接信息"
 
 msgid "The server stopped before the import finished."
 msgstr "导入完成前服务器已停止。"
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "无法读取服务器的响应。请重试。"
 
 msgid "The shell for this session was never started."
 msgstr "此会话的 shell 从未启动。"

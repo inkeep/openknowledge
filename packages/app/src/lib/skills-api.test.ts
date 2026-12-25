@@ -16,6 +16,7 @@ import {
   deleteSkill,
   deleteSkillFile,
   duplicateSkill,
+  fetchInstalledSkillPreview,
   importSkill,
   importSkillsBulk,
   installSkill,
@@ -141,6 +142,39 @@ test('a link inside a Global skill to a name only the brain has resolves to the 
     scope: 'project',
     name: 'notes',
     dir: '.agents/skills/notes',
+  });
+});
+
+test.each([
+  {
+    answered: 'an answer that was cut off',
+    answer: () =>
+      new Response('{"name":"notes","descri', { headers: { 'content-type': 'application/json' } }),
+    error: "The server's answer couldn't be read. Try again.",
+  },
+  {
+    answered: 'a sign-in page',
+    answer: () =>
+      new Response('<p>Sign in</p>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
+    error:
+      'Something other than the OpenKnowledge server answered. A proxy, firewall or sign-in page may be in the way. Check your network and try again.',
+  },
+  {
+    answered: 'a refusal',
+    answer: () => refuse('NOT_FOUND', 'Skill not found.'),
+    error: 'Skill not found.',
+  },
+  {
+    answered: 'a lost connection to a brain on this computer',
+    answer: () => Promise.reject(new TypeError('Failed to fetch')),
+    error: 'Failed to fetch',
+  },
+])('previewing an installed skill after $answered says "$error"', async ({ answer, error }) => {
+  serveBrain().answer('brains.skills.get', answer);
+
+  expect(await fetchInstalledSkillPreview({ scope: 'project', name: 'notes' })).toEqual({
+    ok: false,
+    error,
   });
 });
 

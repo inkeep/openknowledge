@@ -15886,6 +15886,9 @@ msgstr "A posição do ponteiro está marcada."
 msgid "The preview blocks resources that don't meet its security rules (for example plain http:// URLs, or code that uses eval). The content above may render incompletely."
 msgstr "A pré-visualização bloqueia recursos que não atendem às regras de segurança dela (por exemplo, URLs http:// sem criptografia ou código que usa eval). O conteúdo acima pode ser renderizado de forma incompleta."
 
+msgid "The price has changed. Check it, then try again."
+msgstr "O preço mudou. Confira-o e tente novamente."
+
 msgid "The prompt was pasted but not submitted automatically. Review it, then press Enter to send it."
 msgstr "O prompt foi colado, mas não foi enviado automaticamente. Revise-o e pressione Enter para enviá-lo."
 
@@ -15984,6 +15987,9 @@ msgstr "O servidor retornou informações de conexão inválidas"
 
 msgid "The server stopped before the import finished."
 msgstr "O servidor parou antes de a importação terminar."
+
+msgid "The server's answer couldn't be read. Try again."
+msgstr "Não foi possível ler a resposta do servidor. Tente novamente."
 
 msgid "The shell for this session was never started."
 msgstr "O shell desta sessão nunca foi iniciado."

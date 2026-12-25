@@ -80,6 +80,47 @@ test('a process that could not start offers the product address and a status cha
   expect(shownAddress(section, 'app.example.com/mcp')).toBeVisible();
 });
 
+test.each([
+  {
+    held: 'its copy button',
+    control: () => screen.findByRole('button', { name: 'Copy MCP URL' }),
+    landsOn: () => screen.getByRole('group', { name: 'On this computer' }),
+  },
+  {
+    held: 'the address itself',
+    control: async () => {
+      const row = await screen.findByRole('region', { name: 'Connect an AI tool' });
+      return within(row).getAllByTitle('127.0.0.1:24819/mcp')[0]?.parentElement;
+    },
+    landsOn: () => screen.getByRole('group', { name: 'On this computer' }),
+  },
+  {
+    held: 'another address',
+    control: () => screen.findByRole('button', { name: 'Copy Cloud MCP address' }),
+    landsOn: () => screen.getByRole('button', { name: 'Copy Cloud MCP address' }),
+  },
+])(
+  'when the address on this computer becomes unavailable, the focus that was on $held is not lost',
+  async ({ control, landsOn }) => {
+    const background = backgroundProcessAt('could-not-start');
+    mountSettingsSection(() => (
+      <AgentConnectionAddressesSection
+        origin="https://app.example.com"
+        backgroundProcess={background}
+        readAddresses={async () => ({ localMcpUrl: null, cloudMcpUrl: null, logPath })}
+      />
+    ));
+    const focused = await control();
+    focused?.focus();
+    expect(focused).toHaveFocus();
+
+    act(() => background.change('running'));
+
+    expect(await screen.findByText('MCP address unavailable on this device')).toBeVisible();
+    expect(landsOn()).toHaveFocus();
+  },
+);
+
 test('returning to the window restores the Dev product address once it is available', async () => {
   vi.stubGlobal('okDesktop', { cliCommandName: 'openknowledge-dev' });
   let localMcpUrl: string | null = null;
