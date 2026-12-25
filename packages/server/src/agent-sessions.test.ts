@@ -941,6 +941,41 @@ describe('applyAgentUndo — step drain semantics (V0-14)', () => {
     },
   );
 
+  test("undo keeps the highlight of another agent's edit made after the undone one", async () => {
+    const undone = await manager.getSession('notes', 'undone');
+    const peer = await manager.getSession('notes', 'peer');
+    const doc = undone.dc.document;
+    const source = doc.getText('source');
+    const highlights = doc.getMap('agent-flash');
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    onTestFinished(() => clock.mockRestore());
+    const write = ({ origin, agentId, um }: typeof undone, text: string) => {
+      const before = source.toString();
+      doc.transact(() => {
+        source.insert(source.length, text);
+        flashAgentWrite(doc, before, { agentId });
+      }, origin);
+      um.stopCapturing();
+    };
+    write(peer, 'first');
+    now += ACTIVITY_TTL_MS + 1;
+    write(undone, ' second');
+    expect(highlights.has('peer')).toBe(false);
+    now += 1;
+    write(peer, ' third');
+    const fresh = highlights.get('peer');
+    expect(fresh).toMatchObject({ timestamp: now });
+
+    expect(applyAgentUndo(undone, 1).undone).toBe(true);
+    expect(source.toString()).toBe('first third');
+    expect(highlights.toJSON()).toEqual({ peer: fresh });
+
+    expect(applyAgentUndo(peer, 1).undone).toBe(true);
+    expect(source.toString()).toBe('first');
+    expect(highlights.toJSON()).toEqual({});
+  });
+
   test('last undo of a highlighted edit a collaborator removed leaves earlier edits in place', async () => {
     const session = await manager.getSession('notes', 'writer');
     const doc = session.dc.document;

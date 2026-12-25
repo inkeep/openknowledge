@@ -89,14 +89,33 @@ function graphNodeOf(node: LinkGraphNode): GraphNode | null {
   }
 }
 
+function placeOf(node: GraphNode): string {
+  return node.kind === 'external' || node.linkKind === 'document'
+    ? node.id
+    : `${node.documentPath.replace(/\/+$/, '')}/`;
+}
+
 export function graphDataOf(answer: LinkGraphSuccess): GraphData & { readonly truncated: boolean } {
-  const nodes = answer.nodes.flatMap((node) => graphNodeOf(node) ?? []);
-  const drawn = new Set(nodes.map(({ id }) => id));
+  const drawn = new Map<string, GraphNode>();
+  const drawnIds = new Map<string, string>();
+  for (const answered of answer.nodes) {
+    const node = graphNodeOf(answered);
+    if (node === null) continue;
+    const place = placeOf(node);
+    const placed = drawn.get(place) ?? node;
+    drawn.set(place, placed);
+    drawnIds.set(node.id, placed.id);
+  }
+  const links = new Map<string, GraphLink>();
+  for (const { from, to } of answer.links) {
+    const source = drawnIds.get(from);
+    const target = drawnIds.get(to);
+    if (source === undefined || target === undefined) continue;
+    links.set(`${source}\n${target}`, { source, target });
+  }
   return {
-    nodes,
-    links: answer.links
-      .filter((link) => drawn.has(link.from) && drawn.has(link.to))
-      .map((link) => ({ source: link.from, target: link.to })),
+    nodes: [...drawn.values()],
+    links: [...links.values()],
     truncated: answer.truncated,
   };
 }

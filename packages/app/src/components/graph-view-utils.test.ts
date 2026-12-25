@@ -463,6 +463,40 @@ describe('graphDataOf', () => {
     expect(graph.nodes.map(({ id }) => id)).toEqual(['a', 'b']);
     expect(graph.links).toEqual([{ source: 'a', target: 'b' }]);
   });
+
+  test.each([{ kind: 'folder' as const, path: 'hub' }, { kind: 'missing_document' as const }])(
+    'draws one node for a $kind that pages link with and without a closing slash',
+    (hub) => {
+      const graph = graphDataOf({
+        nodes: [
+          document('a'),
+          document('b'),
+          { ...hub, key: 'hub', target: 'hub' },
+          { ...hub, key: 'hub/', target: 'hub/' },
+        ],
+        links: [
+          { from: 'a', to: 'hub' },
+          { from: 'a', to: 'hub/' },
+          { from: 'b', to: 'hub/' },
+        ],
+        truncated: false,
+      });
+      expect(graph.nodes.map(({ id }) => id)).toEqual(['a', 'b', 'hub']);
+      expect(graph.links).toEqual([
+        { source: 'a', target: 'hub' },
+        { source: 'b', target: 'hub' },
+      ]);
+    },
+  );
+
+  test('keeps the closing slash of a missing page that is linked only that way', () => {
+    const { nodes } = graphDataOf({
+      nodes: [{ kind: 'missing_document', key: 'hub/', target: 'hub/' }],
+      links: [],
+      truncated: false,
+    });
+    expect(nodes).toMatchObject([{ id: 'hub/', label: 'hub/', documentPath: 'hub/' }]);
+  });
 });
 
 describe('reconcileGraphData', () => {

@@ -607,10 +607,10 @@ function previewUndoSource(session: SessionRecord, frames: number): string {
           item.redone = struct.redone;
         }
     });
-    const previewing = new Y.UndoManager(
-      [preview.getText('source'), preview.getMap('agent-flash')],
-      { ignoreRemoteMapChanges: true },
-    );
+    const previewing = new Y.UndoManager([
+      preview.getText('source'),
+      preview.getMap('agent-flash'),
+    ]);
     undoManager = previewing;
     previewing.undoStack = session.um.undoStack.slice(-frames);
     preview.transact(() => {
@@ -1483,7 +1483,6 @@ export class AgentSessionManager {
         trackedOrigins: new Set([origin]),
         captureTimeout: 500,
         captureTransaction: (tr: { origin: unknown }) => tr.origin !== undoOrigin,
-        ignoreRemoteMapChanges: true,
       },
     );
 
