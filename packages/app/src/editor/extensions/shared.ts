@@ -49,6 +49,7 @@ import { SelectionStatePlugin } from './selection-state-plugin';
 import { SlashCommand } from './slash-command';
 import { SourceDirtyObserver } from './source-dirty-observer';
 import { SuggestionCompositionEnd } from './suggestion-ime';
+import { SwitchedOnMarks } from './switched-on-marks';
 import { TabFocusTrap } from './tab-focus-trap';
 import { TableInsertControls } from './table-insert-controls';
 import { TableLayout } from './table-layout';
@@ -110,6 +111,7 @@ export const sharedExtensions = [
   }),
   SuggestionCompositionEnd,
   FormattingShortcuts,
+  SwitchedOnMarks,
   TabFocusTrap,
   Extension.create({
     name: 'uploadTransferBreadcrumbs',
