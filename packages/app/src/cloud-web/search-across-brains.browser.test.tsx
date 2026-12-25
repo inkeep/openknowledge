@@ -1,5 +1,5 @@
 import { commentMentionToken } from '@inkeep/openknowledge-core/comments-api';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
   PALETTE_BRAINS_SEARCH_MAX_ROWS,
@@ -261,6 +261,20 @@ test('a search of every brain shows the pages of a ready brain while another can
     askedAt.push(performance.now());
     return !ready;
   };
+  const answerTexts = vi.spyOn(Response.prototype, 'text');
+  onTestFinished(() => answerTexts.mockRestore());
+  const refusalRead = (code: string) =>
+    expect
+      .poll(() =>
+        answerTexts.mock.settledResults.some(
+          ({ type, value }) => type === 'fulfilled' && value.includes(code),
+        ),
+      )
+      .toBe(true);
+  const moveClockUntilAsked = async (times: number) => {
+    for (let second = 0; second < 80 && askedAt.length < times; second++)
+      await vi.advanceTimersByTimeAsync(1_000);
+  };
   const refuse = (failure: { readonly code: string; readonly data?: unknown }) =>
     fake.failEvery(
       'brains.search',
@@ -276,16 +290,18 @@ test('a search of every brain shows the pages of a ready brain while another can
   await input.fill('Roadmap');
   await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
   await expect.poll(() => askedAt).toHaveLength(1);
+  await refusalRead('DERIVED_INDEX_BUILDING');
   await expect.element(note('Searching')).toBeInTheDocument();
 
   refuse({ code: 'SERVICE_UNAVAILABLE' });
-  await vi.advanceTimersByTimeAsync(80_000);
+  await moveClockUntilAsked(2);
   await expect.poll(() => askedAt).toHaveLength(2);
+  await refusalRead('SERVICE_UNAVAILABLE');
   await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
   await expect.element(note('Searching')).toBeInTheDocument();
 
   ready = true;
-  await vi.advanceTimersByTimeAsync(80_000);
+  await moveClockUntilAsked(3);
   await expect.element(row('Archive', 'Roadmap.md')).toBeVisible();
   await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
   await expect.element(note('Searching')).not.toBeInTheDocument();

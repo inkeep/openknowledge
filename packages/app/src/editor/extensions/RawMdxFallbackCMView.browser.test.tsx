@@ -327,19 +327,24 @@ test('leaving the box turns source that now parses into its component, and keeps
       timeout: task.timeout / 2,
     })
     .not.toBeNull();
+  const replaceSource = async (source: string) => {
+    await sourceBox.click();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+    await cdp().send('Input.insertText', { text: source });
+    await expect.poll(() => editor.state.doc.child(0).textContent).toBe(source);
+  };
   const leave = async () => {
     await page.getByText('After.', { exact: true }).click();
     await expect.poll(boxHasFocus).toBe(false);
     await advanceTime(100);
   };
 
-  await sourceBox.fill('<Foo>text</Baz>');
+  await replaceSource('<Foo>text</Baz>');
   const typed = editor.state.doc.child(0);
-  expect(typed.textContent).toBe('<Foo>text</Baz>');
   await leave();
   expect(editor.state.doc.child(0)).toBe(typed);
 
-  await sourceBox.fill('<Callout type="info">\n\nfixed content\n\n</Callout>');
+  await replaceSource('<Callout type="info">\n\nfixed content\n\n</Callout>');
   await leave();
   expect(editor.state.doc.child(0).attrs.componentName).toBe('Callout');
   expect(markdown.serialize(editor.getJSON())).toBe(
