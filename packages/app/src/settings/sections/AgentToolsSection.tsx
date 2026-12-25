@@ -461,7 +461,9 @@ function ToolsContent({
           onOpenChange={(open) => {
             if (!open) sendDialog({ kind: 'dismissed' });
           }}
-          closeAfterSave={() => sendDialog({ kind: 'saved' })}
+          closeAfterSave={() => {
+            if (lastScope.current === promptScope) sendDialog({ kind: 'saved' });
+          }}
           finalFocus={() => {
             const target = rowNodes.current.get(configured.id) ?? title.current;
             target?.focus();
@@ -472,7 +474,11 @@ function ToolsContent({
           showRouteBadges={rows.some((row) => row.agentId === configured.id && row.connected)}
           onSave={async (parts, alsoRemove) => {
             const answer = await applyConnections(intentsForParts(configured, parts, alsoRemove));
-            sendRead({ kind: 'change-answered', answer });
+            sendRead(
+              lastScope.current === promptScope
+                ? { kind: 'change-answered', answer }
+                : { kind: 'invalidated' },
+            );
             return answer;
           }}
         />

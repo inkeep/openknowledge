@@ -30,22 +30,63 @@ function listParts(text: string): { readonly parts: string[]; readonly open: boo
   return { parts, open: quoted || angled };
 }
 
-function entriesOf(part: string): string[] {
+interface TypedEntry {
+  readonly entry: string;
+  readonly source: string;
+}
+
+function typedEntriesOf(part: string): TypedEntry[] {
   const tokens = [...part.matchAll(ENTRY_TOKEN)];
   const named = tokens.some(([, address]) => address !== undefined);
+  let nameStart = 0;
   return tokens
-    .flatMap(([text, address]) => {
-      if (address !== undefined) return [address];
-      if (!named) return [text];
-      return text.startsWith('"') || !text.includes('@') ? [] : [text];
+    .flatMap((token): TypedEntry[] => {
+      const [text, address] = token;
+      if (address === undefined && named && (text.startsWith('"') || !text.includes('@')))
+        return [];
+      const end = token.index + text.length;
+      const source = address === undefined ? text : part.slice(nameStart, end).trim();
+      nameStart = end;
+      return [{ entry: address ?? text, source }];
     })
-    .flatMap((entry) => entry.split(ENTRY_SEPARATOR))
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== '');
+    .flatMap(({ entry, source }) => {
+      const pieces = entry.split(ENTRY_SEPARATOR).map((piece) => piece.trim());
+      return pieces.map((piece) => ({ entry: piece, source: pieces.length > 1 ? piece : source }));
+    })
+    .filter(({ entry }) => entry !== '');
+}
+
+function entriesOf(part: string): string[] {
+  return typedEntriesOf(part).map(({ entry }) => entry);
 }
 
 export function splitEmailList(text: string): string[] {
   return listParts(text).parts.flatMap(entriesOf);
+}
+
+export function sortTypedEntries<Row extends { readonly key: string }>(
+  text: string,
+  listed: readonly Row[],
+  read: (entry: string) => Row,
+  sendable: (row: Row) => boolean,
+): { readonly added: readonly Row[]; readonly refused: readonly Row[]; readonly left: string } {
+  const known = new Set(listed.map((row) => row.key));
+  const added: Row[] = [];
+  const refused: Row[] = [];
+  const left = listParts(text).parts.map((part) =>
+    typedEntriesOf(part)
+      .filter(({ entry }) => {
+        const row = read(entry);
+        if (known.has(row.key)) return false;
+        known.add(row.key);
+        const sends = sendable(row);
+        (sends ? added : refused).push(row);
+        return !sends;
+      })
+      .map(({ source }) => source)
+      .join(' '),
+  );
+  return { added, refused, left: left.filter((part) => part !== '').join(', ') };
 }
 
 export function separateEmailDraft(text: string): {

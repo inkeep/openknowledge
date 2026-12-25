@@ -465,6 +465,48 @@ test('a brain switch reads the tools again and an open dialog drops its draft', 
   );
 });
 
+test('a save answered after a switch to another brain has that brain read again, and leaves its statuses and its open dialog alone until then', async () => {
+  const saved = Promise.withResolvers<ReturnType<typeof connectionAnswer>>();
+  const readAfterSave = Promise.withResolvers<ReturnType<typeof connectionAnswer>>();
+  const codexConnected = { 'codex/mcp/user/config-entry': { state: 'satisfied' } } as const;
+  let reads = 0;
+  act(() => enterBrain(BRAIN_A));
+  onTestFinished(() => switchBrainScope(getBrainScope()));
+  const h = mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={noInstalledTools}
+      applyConnections={(intents) => {
+        if (intents.length > 0) return saved.promise;
+        reads++;
+        return reads < 3
+          ? Promise.resolve(connectionAnswer(connectionSnapshot()))
+          : readAfterSave.promise;
+      }}
+    />
+  ));
+  await h.user.click(await screen.findByRole('button', { name: 'Set up Codex' }));
+  await h.user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save' }),
+  );
+  act(() => enterBrain(BRAIN_B));
+  await vi.waitFor(() => expect(reads).toBe(2));
+  await act(async () =>
+    saved.resolve(connectionAnswer(connectionSnapshot(['codex'], codexConnected))),
+  );
+  await vi.waitFor(() => expect(reads).toBe(3));
+  const codex = screen.getByRole('group', { name: 'Codex', hidden: true });
+  expect(within(codex).getByText('Not connected')).toBeInTheDocument();
+  const dialog = screen.getByRole('dialog', { name: 'Codex' });
+  await h.user.click(within(dialog).getByRole('checkbox', { name: 'Skill' }));
+  expect(within(dialog).getByRole('checkbox', { name: 'Skill' })).not.toBeChecked();
+
+  await act(async () =>
+    readAfterSave.resolve(connectionAnswer(connectionSnapshot(['codex'], codexConnected))),
+  );
+  await vi.waitFor(() => expect(within(codex).getByText('Connected')).toBeInTheDocument());
+  expect(within(dialog).getByRole('checkbox', { name: 'Skill' })).not.toBeChecked();
+});
+
 test('installed facts come from the app and terminal maps, and a configured tool that is not installed stays off the list', async () => {
   const snapshot = {
     ...connectionSnapshot([], {

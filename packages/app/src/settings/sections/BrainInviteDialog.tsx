@@ -30,6 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
+import { Field, FieldError } from '@/components/ui/base-field';
 import {
   Select,
   SelectContent,
@@ -65,7 +66,7 @@ import {
   WorkspaceActionError,
   workspaceActionOptions,
 } from '@/lib/data/workspace-actions';
-import { splitEmailList } from '@/lib/email-list';
+import { sortTypedEntries, splitEmailList } from '@/lib/email-list';
 import { announceInvitationsSent, type DeliveredInvitation } from '@/lib/invitation-email-toast';
 import { namedMessage, type ProseMessage } from '@/lib/named-message';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
@@ -100,6 +101,12 @@ type InviteRow =
     }
   | { readonly kind: 'on-brain'; readonly key: string; readonly entry: DirectoryEntry }
   | { readonly kind: 'invalid'; readonly key: string; readonly text: string };
+
+interface InviteBatch {
+  readonly members: readonly Extract<InviteRow, { readonly kind: 'member' }>[];
+  readonly invited: readonly Extract<InviteRow, { readonly kind: 'new' }>[];
+  readonly left: string;
+}
 
 type Suggestion =
   | { readonly kind: 'member'; readonly entry: DirectoryEntry }
@@ -213,9 +220,10 @@ export function BrainInviteForm({
   const [refused, setRefused] = useState<ReadonlySet<string>>(() => new Set());
   const [rows, setRows] = useState<readonly InviteRow[]>([]);
   const [query, setQuery] = useState('');
+  const [unsent, setUnsent] = useState('');
   const [listOpen, setListOpen] = useState(false);
   const [sending, setSending] = useState(false);
-  const [confirmingOwners, setConfirmingOwners] = useState(false);
+  const [confirming, setConfirming] = useState<InviteBatch | null>(null);
   const firstRole: InvitedBrainRole = restricted ? 'viewer' : 'editor';
   const memberRoles = ROLES.filter((choice) => choice !== 'owner' || canAddOwner);
   const usable = (choice: BrainRole) => !isRaisedRole(choice, workspaceEdits);
@@ -314,10 +322,9 @@ export function BrainInviteForm({
       };
     return invitationsKnown ? { kind: 'invitable' } : { kind: 'unknown' };
   };
-  const classify = (text: string): InviteRow | null => {
+  const classify = (text: string): InviteRow => {
     const trimmed = text.trim();
     const key = trimmed.toLowerCase();
-    if (key === '') return null;
     const entry = byEmail.get(key);
     if (entry !== undefined)
       return hasRole(entry)
@@ -342,7 +349,7 @@ export function BrainInviteForm({
   };
 
   const commitTyped = (text: string): boolean => {
-    const added = splitEmailList(text).flatMap((entry) => classify(entry) ?? []);
+    const added = splitEmailList(text).map(classify);
     if (added.length === 0) return false;
     addRows(added);
     setQuery('');
@@ -354,13 +361,16 @@ export function BrainInviteForm({
     row.kind === 'member' || (row.kind === 'new' && standingOf(row.email).kind === 'invitable');
 
   const chosenKeys = new Set(rows.map((row) => row.key));
-  const typedRow = (text: string): InviteRow | null => {
-    const typed = isInvitableEmail(text.trim()) ? classify(text) : null;
-    return typed === null || chosenKeys.has(typed.key) ? null : typed;
-  };
+  const typedAddresses = (text: string) =>
+    sortTypedEntries(
+      text.includes('@') || text === unsent ? text : '',
+      rows,
+      classify,
+      sendableRow,
+    );
   const keepsTyped = (text: string): boolean => {
-    const typed = typedRow(text);
-    return typed !== null && sendableRow(typed);
+    const { added, left } = typedAddresses(text);
+    return added.length > 0 || left !== '';
   };
 
   const needle = query.trim().toLowerCase();
@@ -422,10 +432,14 @@ export function BrainInviteForm({
     setListOpen(false);
   };
 
-  const draft = typedRow(query);
-  const listed = draft === null ? rows : [...rows, draft];
-  const memberRows = listed.flatMap((row) => (row.kind === 'member' ? [row] : []));
-  const newRows = listed.flatMap((row) => (row.kind === 'new' && sendableRow(row) ? [row] : []));
+  const typed = typedAddresses(query);
+  const listed = [...rows, ...typed.added];
+  const batch: InviteBatch = confirming ?? {
+    members: listed.flatMap((row) => (row.kind === 'member' ? [row] : [])),
+    invited: listed.flatMap((row) => (row.kind === 'new' && sendableRow(row) ? [row] : [])),
+    left: typed.left,
+  };
+  const { members: memberRows, invited: newRows } = batch;
   const sendable = memberRows.length + newRows.length;
   const owners = memberRows.filter((row) => row.role === 'owner');
   const ownerNames = owners.map((row) => directoryName(row.entry));
@@ -470,6 +484,26 @@ export function BrainInviteForm({
   };
   const failure = addition.isError ? additionFailure(addition.error) : null;
 
+  const reasonAgainst = (row: InviteRow): ReactNode => {
+    switch (row.kind) {
+      case 'member':
+        return null;
+      case 'new': {
+        const standing = standingOf(row.email);
+        return standing.kind === 'blocked' ? standing.reason : null;
+      }
+      case 'on-brain':
+        return t`Already in ${brainName}`;
+      case 'invalid':
+        return t`Not a valid email address`;
+      default:
+        return row satisfies never;
+    }
+  };
+  const [firstRefused] = typed.refused;
+  const unsentReason =
+    firstRefused !== undefined && query.trim() === unsent ? reasonAgainst(firstRefused) : null;
+
   const send = async () => {
     if (!accessReady || sending) return;
     setSending(true);
@@ -482,7 +516,7 @@ export function BrainInviteForm({
         return;
       }
     }
-    setConfirmingOwners(false);
+    setConfirming(null);
     const delivered: DeliveredInvitation[] = [];
     const failures = new Map<string, string>();
     const alreadyInvited: string[] = [];
@@ -537,7 +571,8 @@ export function BrainInviteForm({
     if (alreadyInvited.length > 0)
       setRefused((current) => new Set([...current, ...alreadyInvited]));
     announceAll();
-    if (failures.size === 0 && delivered.length === newRows.length) {
+    if (batch.left !== '') inputRef.current?.focus();
+    else if (failures.size === 0 && delivered.length === newRows.length) {
       finished();
       return;
     }
@@ -576,12 +611,11 @@ export function BrainInviteForm({
   const submit = () => {
     if (!accessReady || sendable === 0 || sending) return;
     addition.reset();
-    if (listed !== rows) {
-      setRows(listed);
-      setQuery('');
-      setListOpen(false);
-    }
-    if (owners.length > 0) setConfirmingOwners(true);
+    setRows(listed);
+    setQuery(batch.left);
+    setUnsent(batch.left);
+    setListOpen(false);
+    if (owners.length > 0) setConfirming(batch);
     else void send();
   };
 
@@ -718,7 +752,7 @@ export function BrainInviteForm({
             </p>
           )
         ) : (
-          <div className="flex flex-col gap-2">
+          <Field invalid={unsentReason !== null}>
             <span className="flex items-baseline justify-between gap-4">
               <label htmlFor={fieldId} className="text-sm font-medium">
                 <Trans>Add people by name or email</Trans>
@@ -770,7 +804,8 @@ export function BrainInviteForm({
               }
               readOnly={sending}
             />
-          </div>
+            {unsentReason === null ? null : <FieldError match>{unsentReason}</FieldError>}
+          </Field>
         )}
         <InviteeList label={t`People to invite`} afterLastRemoved={inputRef}>
           {rows.map((row) => (
@@ -779,7 +814,7 @@ export function BrainInviteForm({
               row={row}
               standing={row.kind === 'new' ? standingOf(row.email) : null}
               workspaceName={workspaceName}
-              brainName={brainName}
+              reason={reasonAgainst(row)}
               disabled={sending}
               remove={() => removeRow(row.key)}
               roleControl={
@@ -811,8 +846,8 @@ export function BrainInviteForm({
             </Button>
           </div>
         ) : null}
-        {confirmingOwners ? null : accessRetry}
-        {confirmingOwners ? null : <ConfirmationFailure failure={failure} />}
+        {confirming === null ? accessRetry : null}
+        {confirming === null ? <ConfirmationFailure failure={failure} /> : null}
         <DialogFooter className="mt-2">
           <ConfirmationCancel pending={sending}>
             <Trans>Cancel</Trans>
@@ -833,14 +868,15 @@ export function BrainInviteForm({
         </DialogFooter>
       </form>
       <Confirmation
-        open={confirmingOwners}
+        open={confirming !== null}
         pending={sending}
         onOpenChange={(next) => {
-          setConfirmingOwners(next);
-          if (!next) addition.reset();
+          if (next) return;
+          setConfirming(null);
+          addition.reset();
         }}
       >
-        {confirmingOwners ? (
+        {confirming !== null ? (
           <ConfirmationDialogContent
             title={
               owners.length === 1
@@ -950,7 +986,7 @@ function InviteRowView({
   row,
   standing,
   workspaceName,
-  brainName,
+  reason,
   disabled,
   remove,
   roleControl,
@@ -958,12 +994,11 @@ function InviteRowView({
   readonly row: InviteRow;
   readonly standing: EmailStanding | null;
   readonly workspaceName: string;
-  readonly brainName: string;
+  readonly reason: ReactNode;
   readonly disabled: boolean;
   readonly remove: () => void;
   readonly roleControl: ReactNode;
 }) {
-  const { t } = useLingui();
   const name = rowName(row);
   switch (row.kind) {
     case 'member':
@@ -996,9 +1031,7 @@ function InviteRowView({
               </span>
             ) : null
           }
-          control={
-            <span className="text-1sm text-muted-foreground">{t`Already in ${brainName}`}</span>
-          }
+          control={<span className="text-1sm text-muted-foreground">{reason}</span>}
           removeLabel={name}
           remove={remove}
           disabled={disabled}
@@ -1010,7 +1043,7 @@ function InviteRowView({
           <InviteeRow
             avatar={<InviteeProblemAvatar />}
             title={row.email}
-            detail={standing.reason}
+            detail={reason}
             problem
             control={null}
             removeLabel={name}
@@ -1043,7 +1076,7 @@ function InviteRowView({
         <InviteeRow
           avatar={<InviteeProblemAvatar />}
           title={row.text}
-          detail={t`Not a valid email address`}
+          detail={reason}
           problem
           control={null}
           removeLabel={name}

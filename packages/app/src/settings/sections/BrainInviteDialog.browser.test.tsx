@@ -147,6 +147,13 @@ async function choose(h: Harness, dialog: HTMLElement, name: string): Promise<vo
   await h.user.click(await screen.findByRole('option', { name: new RegExp(name) }));
 }
 
+async function chooseAsOwner(h: Harness, dialog: HTMLElement, name: string): Promise<void> {
+  await choose(h, dialog, name);
+  await vi.waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(0));
+  await h.user.click(within(dialog).getByRole('combobox', { name: `Role for ${name}` }));
+  await h.user.click(await screen.findByRole('option', { name: 'Owner' }));
+}
+
 async function typeEmail(h: Harness, dialog: HTMLElement, email: string): Promise<void> {
   await h.user.fill(field(dialog), email);
 }
@@ -504,6 +511,128 @@ describe('Invite people to a brain', () => {
         email: 'dana@northwind.test',
         brains: [{ brainId: DOCS_ID, role: 'viewer' }],
       }),
+    ]);
+  });
+
+  test.each([
+    { typed: 'kim@northwind', reason: 'Not a valid email address' },
+    { typed: 'ana@example.com', reason: 'Already in Docs' },
+    {
+      typed: 'lee@harbor.test',
+      reason: 'Already invited to Acme. You can add them to Docs once they join.',
+    },
+    { typed: 'ana@example.com lee@harbor.test', reason: 'Already in Docs' },
+  ])(
+    'an address typed but not entered that cannot be invited ($typed) stays in the field with why, and the dialog stays open',
+    async ({ typed, reason }) => {
+      const h = mountPeople(docs(), { ...OWNER_OF_ACME, invitations: [elsewhere()] }, [PLAYBOOK]);
+      const dialog = await openInvite(h);
+      await choose(h, dialog, 'Bea');
+      await typeEmail(h, dialog, typed);
+      await h.user.click(
+        await within(dialog).findByRole('button', { name: 'Invite 1 person', hidden: true }),
+      );
+
+      await vi.waitFor(() => expect(field(dialog)).toHaveFocus());
+      expect(field(dialog)).toHaveAccessibleDescription(reason);
+      expect(field(dialog)).toHaveValue(typed);
+      expect(field(dialog)).toBeInvalid();
+      expect(rows(dialog)).toEqual([]);
+      expect(sent(h.fake, 'brains.members.add')).toHaveLength(1);
+
+      await typeEmail(h, dialog, 'Kim Lee <kim@northwind.test>');
+      expect(field(dialog)).not.toHaveAccessibleDescription();
+      await h.user.click(
+        await within(dialog).findByRole('button', { name: 'Invite 1 person', hidden: true }),
+      );
+      await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(sent(h.fake, 'workspaces.invitations.create')).toEqual([
+        expect.objectContaining({ email: 'kim@northwind.test' }),
+      ]);
+    },
+  );
+
+  test.each([
+    {
+      typed: 'kim@northwind.test lee.northwind.test',
+      invite: 'Invite 2 people',
+      invited: ['kim@northwind.test'],
+      left: 'lee.northwind.test',
+    },
+    {
+      typed: 'Kim <kim lee@northwind.test>',
+      invite: 'Invite 1 person',
+      invited: [],
+      left: 'Kim <kim lee@northwind.test>',
+    },
+  ])(
+    'when Make Owner is asked first, only who was counted at Invite is invited and the rest of $typed stays in the field',
+    async ({ typed, invite, invited, left }) => {
+      const h = mountPeople();
+      const dialog = await openInvite(h);
+      await chooseAsOwner(h, dialog, 'Bea');
+      await typeEmail(h, dialog, typed);
+      await h.user.click(await within(dialog).findByRole('button', { name: invite, hidden: true }));
+      const asked = await screen.findByRole('alertdialog', { name: 'Make Bea an Owner of Docs?' });
+      await h.user.click(within(asked).getByRole('button', { name: 'Make Owner' }));
+
+      await vi.waitFor(() => expect(field(dialog)).toHaveFocus());
+      expect(field(dialog)).toHaveValue(left);
+      expect(field(dialog)).toHaveAccessibleDescription('Not a valid email address');
+      expect(rows(dialog)).toEqual([]);
+      expect(sent(h.fake, 'brains.members.add')).toHaveLength(1);
+      expect(sent(h.fake, 'workspaces.invitations.create')).toEqual(
+        invited.map((email) => expect.objectContaining({ email })),
+      );
+      await h.user.click(field(dialog));
+      await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'true'));
+      await h.user.keyboard('{Escape}');
+      await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'false'));
+      expect(field(dialog)).toHaveValue(left);
+    },
+  );
+
+  test('an address that turns out to be invitable while Make Owner is asked is not invited with that answer, and stays in the field', async () => {
+    const h = mountPeople();
+    const reading = h.fake.hold('workspaces.invitations.list', {
+      phase: 'request',
+      only: (request) => request.params.brainId === undefined,
+    });
+    onTestFinished(() => reading.release());
+    const dialog = await openInvite(h);
+    await chooseAsOwner(h, dialog, 'Bea');
+    await typeEmail(h, dialog, 'dana@northwind.test');
+    await h.user.click(
+      await within(dialog).findByRole('button', { name: 'Invite 1 person', hidden: true }),
+    );
+    const asked = await screen.findByRole('alertdialog', { name: 'Make Bea an Owner of Docs?' });
+    reading.release();
+    await within(dialog).findByText('2 people');
+    await h.user.click(within(asked).getByRole('button', { name: 'Make Owner' }));
+
+    await vi.waitFor(() => expect(field(dialog)).toHaveFocus());
+    expect(field(dialog)).toHaveValue('dana@northwind.test');
+    expect(rows(dialog)).toEqual([]);
+    expect(sent(h.fake, 'brains.members.add')).toHaveLength(1);
+    expect(sent(h.fake, 'workspaces.invitations.create')).toEqual([]);
+  });
+
+  test('a name typed to search is cleared when the suggestions close, and does not keep the dialog open', async () => {
+    const h = mountPeople();
+    const dialog = await openInvite(h);
+    await choose(h, dialog, 'Bea');
+    await typeEmail(h, dialog, 'Cy');
+    await screen.findByRole('option', { name: /Cy/ });
+    await h.user.keyboard('{Escape}');
+    await vi.waitFor(() => expect(field(dialog)).toHaveValue(''));
+
+    await typeEmail(h, dialog, 'Cy');
+    await h.user.click(
+      await within(dialog).findByRole('button', { name: 'Invite 1 person', hidden: true }),
+    );
+    await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(sent(h.fake, 'brains.members.add')).toEqual([
+      expect.objectContaining({ members: [{ userId: BEA.userId, role: 'viewer' }] }),
     ]);
   });
 

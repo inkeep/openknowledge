@@ -152,6 +152,7 @@ test('returning to the window restores the Dev product address once it is availa
 test.each([
   { status: 'running', offered: false },
   { status: 'shutdown-unconfirmed', offered: false },
+  { status: 'newer-host', offered: false },
   { status: 'could-not-start', offered: true },
 ] as const)(
   'with no address reported, a process at $status leaves the address to copy: $offered',

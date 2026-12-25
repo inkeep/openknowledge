@@ -28,7 +28,7 @@ import {
 } from '@/lib/color-themes';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { type SaveSavedThemeResult, useSavedThemes } from '@/lib/saved-themes-client';
-import { toast } from '@/lib/toast';
+import { type Notice, toast } from '@/lib/toast';
 import { ColorThemePicker, type ColorThemePickerProps } from './ColorThemePicker';
 
 interface SavedThemesTilesProps
@@ -112,7 +112,20 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
         { 0: renderEntityName(theme.label) },
       ),
       tone: 'error',
+      ...undoDeletion(theme, restore),
     });
+  }
+
+  function undoDeletion(
+    theme: { label: string },
+    restore: () => Promise<SaveSavedThemeResult>,
+  ): Pick<Notice, 'lifetime' | 'actions'> {
+    return {
+      lifetime: { kind: 'timed', ms: DELETE_UNDO_DURATION_MS },
+      actions: {
+        main: { kind: 'act', label: t`Undo`, onSelect: () => restoreTheme(theme, restore) },
+      },
+    };
   }
 
   async function removeTheme(id: string): Promise<boolean> {
@@ -152,14 +165,7 @@ export function SavedThemesTiles({ appearance, onAssign, ...pickerProps }: Saved
       title: renderLocalizedMessage(msg({ message: 'Deleted {0}.' }), {
         0: renderEntityName(deletedTheme.label),
       }),
-      lifetime: { kind: 'timed', ms: DELETE_UNDO_DURATION_MS },
-      actions: {
-        main: {
-          kind: 'act',
-          label: t`Undo`,
-          onSelect: () => restoreTheme(deletedTheme, result.restore),
-        },
-      },
+      ...undoDeletion(deletedTheme, result.restore),
     });
     return true;
   }

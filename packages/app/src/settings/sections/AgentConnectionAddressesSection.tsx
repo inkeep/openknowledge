@@ -44,7 +44,8 @@ export function AgentConnectionAddressesSection({
     background?.current ?? noStatus,
     noStatus,
   );
-  const processUp = status === 'running' || status === 'shutdown-unconfirmed';
+  const processUp =
+    status === 'running' || status === 'shutdown-unconfirmed' || status === 'newer-host';
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     if (status === null) return;

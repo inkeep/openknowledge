@@ -7,7 +7,7 @@ import {
 import { msg } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { ConfirmationFailure } from '@/components/confirmation/confirmation';
 import { renderEntityName } from '@/components/entity-name';
 import {
@@ -26,7 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/base-dialog';
-import { Field, FieldLabel } from '@/components/ui/base-field';
+import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import {
   Select,
   SelectContent,
@@ -50,7 +50,12 @@ import {
   WorkspaceActionError,
   workspaceActionOptions,
 } from '@/lib/data/workspace-actions';
-import { hasEmailListSeparator, separateEmailDraft, splitEmailList } from '@/lib/email-list';
+import {
+  hasEmailListSeparator,
+  separateEmailDraft,
+  sortTypedEntries,
+  splitEmailList,
+} from '@/lib/email-list';
 import { insertAtSelection } from '@/lib/insert-at-selection';
 import { announceInvitationsSent, type DeliveredInvitation } from '@/lib/invitation-email-toast';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
@@ -173,6 +178,7 @@ export function WorkspaceInviteForm({
       : [newInvitee(returningEmail)],
   );
   const [draft, setDraft] = useState('');
+  const [unsent, setUnsent] = useState('');
   const [sending, setSending] = useState(false);
   const [batchFailure, setBatchFailure] = useState<string | null>(null);
   const [refused, setRefused] = useState<ReadonlySet<string>>(() => new Set());
@@ -245,8 +251,16 @@ export function WorkspaceInviteForm({
     );
 
   const pendingDraft = draft.trim();
-  const listed = pendingDraft === '' ? invitees : add(invitees, [pendingDraft]);
-  const invitable = listed.filter((invitee) => standingOf(invitee).kind === 'invitable');
+  const isInvitable = (invitee: Invitee) => standingOf(invitee).kind === 'invitable';
+  const typed = sortTypedEntries(draft, invitees, newInvitee, isInvitable);
+  const listed = [...invitees, ...typed.added];
+  const invitable = listed.filter(isInvitable);
+  const reasonOf = useStandingReason(workspaceName, ownDomain);
+  const [firstRefused] = typed.refused;
+  const unsentReason =
+    firstRefused !== undefined && pendingDraft === unsent
+      ? reasonOf(standingOf(firstRefused))
+      : null;
   const returning =
     returningEmail !== null && listed.some((invitee) => invitee.key === inviteeKey(returningEmail));
 
@@ -255,7 +269,8 @@ export function WorkspaceInviteForm({
     const batch = invitable;
     if (batch.length === 0) return;
     setInvitees(listed.map((invitee) => ({ ...invitee, failure: null })));
-    setDraft('');
+    setDraft(typed.left);
+    setUnsent(typed.left);
     setBatchFailure(null);
     setSending(true);
     const delivered: DeliveredInvitation[] = [];
@@ -292,7 +307,8 @@ export function WorkspaceInviteForm({
       setRefused((current) => new Set([...current, ...alreadyInvited]));
     announceInvitationsSent(delivered);
     const sentKeys = new Set(delivered.map((entry) => inviteeKey(entry.email)));
-    if (failures.size === 0 && sentKeys.size === batch.length) {
+    if (typed.left !== '') field.current?.focus();
+    else if (failures.size === 0 && sentKeys.size === batch.length) {
       sent();
       return;
     }
@@ -352,7 +368,7 @@ export function WorkspaceInviteForm({
           void send();
         }}
       >
-        <Field>
+        <Field invalid={unsentReason !== null}>
           <span className="flex items-baseline justify-between gap-4">
             <FieldLabel>
               <Trans>Add people by email</Trans>
@@ -393,6 +409,7 @@ export function WorkspaceInviteForm({
               setDraft('');
             }}
           />
+          {unsentReason === null ? null : <FieldError match>{unsentReason}</FieldError>}
         </Field>
         <InviteeList label={t`People to invite`} afterLastRemoved={field}>
           {invitees.map((invitee) => (
@@ -482,6 +499,36 @@ function newInvitee(email: string): Invitee {
   };
 }
 
+function useStandingReason(
+  workspaceName: string,
+  ownDomain: string | null,
+): (standing: InviteeStanding) => ReactNode {
+  const { t } = useLingui();
+  return (standing) => {
+    switch (standing.kind) {
+      case 'unknown':
+      case 'invitable':
+        return null;
+      case 'invalid':
+        return t`Not a valid email address`;
+      case 'member':
+        return renderLocalizedMessage(msg({ message: 'Already in {workspaceName}' }), {
+          workspaceName: renderEntityName(workspaceName),
+        });
+      case 'invited':
+        return standing.resendable
+          ? t`Already invited. You can resend it from Members.`
+          : t`Already invited.`;
+      case 'outside-domain': {
+        const domain = `@${ownDomain ?? ''}`;
+        return t`You can invite only people with an ${domain} email address.`;
+      }
+      default:
+        return standing satisfies never;
+    }
+  };
+}
+
 function WorkspaceInviteeRow({
   invitee,
   standing,
@@ -510,6 +557,7 @@ function WorkspaceInviteeRow({
   const { t } = useLingui();
   const roleLabel = useInvitedRoleLabel();
   const titleId = useId();
+  const reason = useStandingReason(workspaceName, ownDomain)(standing);
   const { email } = invitee;
   switch (standing.kind) {
     case 'unknown':
@@ -525,11 +573,12 @@ function WorkspaceInviteeRow({
         />
       );
     case 'invalid':
+    case 'outside-domain':
       return (
         <InviteeRow
           avatar={<InviteeProblemAvatar />}
           title={email}
-          detail={t`Not a valid email address`}
+          detail={reason}
           problem
           control={null}
           removeLabel={email}
@@ -555,13 +604,7 @@ function WorkspaceInviteeRow({
               </span>
             ) : null
           }
-          control={
-            <span className="text-1sm text-muted-foreground">
-              {renderLocalizedMessage(msg({ message: 'Already in {workspaceName}' }), {
-                workspaceName: renderEntityName(workspaceName),
-              })}
-            </span>
-          }
+          control={<span className="text-1sm text-muted-foreground">{reason}</span>}
           removeLabel={standing.member.name || standing.member.email}
           remove={remove}
           disabled={disabled}
@@ -572,32 +615,13 @@ function WorkspaceInviteeRow({
         <InviteeRow
           avatar={<PendingPersonAvatar email={email} />}
           title={email}
-          detail={
-            standing.resendable
-              ? t`Already invited. You can resend it from Members.`
-              : t`Already invited.`
-          }
+          detail={reason}
           control={null}
           removeLabel={email}
           remove={remove}
           disabled={disabled}
         />
       );
-    case 'outside-domain': {
-      const domain = `@${ownDomain ?? ''}`;
-      return (
-        <InviteeRow
-          avatar={<InviteeProblemAvatar />}
-          title={email}
-          detail={t`You can invite only people with an ${domain} email address.`}
-          problem
-          control={null}
-          removeLabel={email}
-          remove={remove}
-          disabled={disabled}
-        />
-      );
-    }
     case 'invitable':
       return (
         <InviteeRow

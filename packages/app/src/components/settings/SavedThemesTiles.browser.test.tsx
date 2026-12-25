@@ -153,7 +153,7 @@ test('only saved themes can be edited, their pencil or the gallery closes the ed
   expect(screen.queryByRole('region', { name: 'Editing Ocean' })).toBeNull();
 });
 
-test('deleting a theme keeps focus among the palettes and Undo brings it back as it was, and a delete or an Undo that fails says so', async () => {
+test('deleting a theme keeps focus among the palettes and Undo brings it back as it was, a delete or an Undo that fails says so, and an Undo the server could not answer can be pressed again', async () => {
   const h = await openGallery({
     ...OCEAN_ACTIVE,
     themes: [
@@ -201,4 +201,29 @@ test('deleting a theme keeps focus among the palettes and Undo brings it back as
     await told(message);
     expect(screen.queryByRole('group', { name })).toBeNull();
   }
+  const failed = page.getByRole('dialog', { name: 'Couldn’t restore Harbor. Try again.' });
+  await failed.getByRole('button', { name: 'Undo' }).click();
+  expect(await tile('Harbor')).toBeVisible();
+  await expect.element(failed).not.toBeInTheDocument();
+});
+
+test('an Undo that got no answer but had saved the theme says it is restored when pressed again', async () => {
+  const h = await openGallery();
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete Ocean' }));
+  const listAgain = h.fake.failEvery('me.settings.themes.list', { answer: 'none', applied: false });
+  h.fake.failNext('me.settings.themes.create', { answer: 'none', applied: true });
+  await page
+    .getByRole('dialog', { name: 'Deleted Ocean.' })
+    .getByRole('button', { name: 'Undo' })
+    .click();
+  const unanswered = page.getByRole('dialog', { name: 'There was a problem restoring Ocean.' });
+  await expect.element(unanswered).toBeVisible();
+  expect(screen.queryByRole('group', { name: 'Ocean' })).toBeNull();
+
+  listAgain();
+  await unanswered.getByRole('button', { name: 'Undo' }).click();
+  await expect
+    .element(page.getByRole('dialog', { name: 'Restored Ocean.', exact: true }))
+    .toBeVisible();
+  expect(await tile('Ocean')).toBeVisible();
 });

@@ -342,6 +342,35 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     ).toBeTruthy();
   });
 
+  test.each([
+    { typed: 'kim@northwind', reason: 'Not a valid email address' },
+    { typed: 'Priya <priya@example.com>', reason: 'Already in Acme' },
+  ])(
+    'an address typed but not entered that cannot be invited ($typed) stays in the field with why, and the dialog stays open',
+    async ({ typed, reason }) => {
+      const h = mountManaged();
+      const dialog = await openInvite(h);
+      await addPeople(h, dialog, 'dana@northwind.test');
+      await h.user.fill(emailField(dialog), typed);
+      await h.user.click(within(dialog).getByRole('button', { name: 'Send 1 invite' }));
+
+      await vi.waitFor(() => expect(emailField(dialog)).toHaveFocus());
+      expect(emailField(dialog)).toHaveAccessibleDescription(reason);
+      expect(emailField(dialog)).toHaveValue(typed);
+      expect(emailField(dialog)).toBeInvalid();
+      expect(inviteeRows(dialog)).toEqual([]);
+
+      await h.user.fill(emailField(dialog), 'Kim Lee <kim@northwind.test>');
+      expect(emailField(dialog)).not.toHaveAccessibleDescription();
+      await h.user.click(within(dialog).getByRole('button', { name: 'Send 1 invite' }));
+      await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(created(h.fake)).toEqual([
+        expect.objectContaining({ email: 'dana@northwind.test' }),
+        expect.objectContaining({ email: 'kim@northwind.test' }),
+      ]);
+    },
+  );
+
   test('the brain picker offers only brains you can share, with their people, and lists brains open to everyone in their own section', async () => {
     const h = mountManaged(OWNER_VIEW, [...BRAINS, ONBOARDING]);
     const dialog = await openInvite(h);
