@@ -112,6 +112,7 @@ test.each([
   ],
   ['/Applications/OpenKnowledge.app/Contents/Resources/cli/bin/open-knowledge.sh', true],
   ['/opt/OpenKnowledge/resources/cli/bin/ok.sh', true],
+  ['C:\\Apps\\OpenKnowledge.app\\Contents\\Resources\\cli\\bin\\openknowledge-cloud.sh', true],
   ['/home/a/bin/openknowledge.sh', false],
   ['/home/a/project/resources/cli/bin/deploy.sh', false],
 ])('whether %s is the command wrapper of an app bundle', (path, ours) => {

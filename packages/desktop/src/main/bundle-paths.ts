@@ -56,7 +56,7 @@ export function commandWrapperPathInBundle(
 }
 
 const COMMAND_WRAPPER_IN_ANY_BUNDLE =
-  /\/(?:Contents\/Resources|resources)\/cli\/bin\/(?:ok|open-?knowledge(?:-[a-z0-9]+)*)\.sh$/;
+  /[\\/](?:Contents[\\/]Resources|resources)[\\/]cli[\\/]bin[\\/](?:ok|open-?knowledge(?:-[a-z0-9]+)*)\.sh$/;
 
 export function isCommandWrapperInAnyBundle(path: string): boolean {
   return COMMAND_WRAPPER_IN_ANY_BUNDLE.test(path);

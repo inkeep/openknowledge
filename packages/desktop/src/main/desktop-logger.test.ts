@@ -80,9 +80,11 @@ function noLogsFolder(logs: string): void {
   writeFileSync(logs, 'a file where the logs folder belongs');
 }
 
+const WINDOWS_OPENS_FOLDERS = process.platform === 'win32';
+
 test.for([
   { log: 'is on a full disk', arrange: logOnAFullDisk, drops: 1 },
-  { log: 'cannot be created', arrange: noLogFile, drops: 0 },
+  { log: 'cannot be created', arrange: noLogFile, drops: WINDOWS_OPENS_FOLDERS ? 1 : 0 },
   { log: 'has no folder', arrange: noLogsFolder, drops: 0 },
 ])(
   'a process whose log $log goes on, keeps no more than a bounded backlog, and still flushes and exits',
