@@ -79,7 +79,12 @@ import type { BrainDb, BrainTransaction } from '@inkeep/openknowledge-sqlite-sto
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { outsideEditAwaitsIntake } from './destination-holds.ts';
 import { forgetDisplacedVersions } from './displaced-versions.ts';
-import { documentPathOfFile, importedDocClassForFile, inImportScope } from './document-class.ts';
+import {
+  decodesStrictly,
+  documentPathOfFile,
+  importedDocClassForFile,
+  inImportScope,
+} from './document-class.ts';
 import { eventLoopTurnDue, nextEventLoopTurn, yieldIfEventLoopStarved } from './event-loop-turn.ts';
 import {
   type AttributeDiskChange,
@@ -147,6 +152,7 @@ import {
   deleteLocalFile,
   type LocalFileCreateClaim,
   type LocalNamespaceBinding,
+  releaseNeverFilledPage,
   renameLocalFile,
   renameLocalFolder,
   retireLocalFile,
@@ -161,6 +167,7 @@ import {
   type RecoveryHold,
 } from './projector.ts';
 import {
+  classifyFileFailure,
   type DiskChange,
   describePublicationFailure,
   type EntriesLeft,
@@ -329,6 +336,7 @@ const HOLD_PROBE_MS = 1_000;
 const HOLD_RECHECK_MS = 1_000;
 const STORE_HOLD_SETTLE_MS = 250;
 const LINKED_HOLD_PROBE_LIMIT = 256;
+const EARLY_WRITE_INTERVAL_MS = 250;
 const FAILED_PASS_RETRIES_MS: readonly number[] = [1_000, 5_000];
 export const BASE_SEQS_TEXT = 'SELECT doc_id, seq FROM base_content WHERE workspace_id = ?';
 
@@ -587,6 +595,11 @@ async function changedSinceInventory(root: RootIdentity, file: ImportedFile): Pr
     !birthsAgree(file.birthNs, observed.birthtimeNs > 0n ? String(observed.birthtimeNs) : null) ||
     fileSignature(observed) !== file.signature
   );
+}
+
+function holdsFileAsRead(root: RootIdentity, file: ImportedFile): boolean {
+  const onDisk = lstatSync(join(root.path, file.relPath), { bigint: true, throwIfNoEntry: false });
+  return onDisk !== undefined && fileSignature(onDisk) === file.signature;
 }
 
 function readInsideSettleWindow(file: ImportedFile): boolean {
@@ -1375,6 +1388,39 @@ export class LocalFileSync {
       if (!matches) return false;
     }
     return true;
+  }
+
+  #pagesEditedInPlace(
+    mayWrite: (relPath: string) => boolean,
+  ): Promise<ReadonlyMap<string, SyncedFile>> {
+    const { db, bindingId } = this.#options;
+    return db.transaction(
+      (tx) => {
+        const edited = new Map<string, SyncedFile>();
+        const binding = activeBinding(tx, bindingId);
+        if (binding === undefined) return edited;
+        const { workspaceId } = binding;
+        const custody = CustodyStore.fromTransaction(tx);
+        const pages = tx.query<{ rel_path: string; doc_id: string; file_identity: string | null }>(
+          `SELECT o.rel_path, o.doc_id, m.file_identity FROM local_projection_obligations o
+          LEFT JOIN doc_mapping m ON m.workspace_id = ? AND m.doc_id = o.doc_id
+          WHERE o.binding_id = ? AND o.generation = ? AND o.binding_epoch = ?
+            AND o.settled_at IS NULL AND o.superseded_by IS NULL
+          GROUP BY o.rel_path
+          HAVING MIN(m.rel_path IS o.rel_path) = 1 AND MAX(o.deleted) = 0`,
+          [workspaceId, bindingId, binding.generation, binding.bindingEpoch],
+        ).rows;
+        for (const { rel_path, doc_id, file_identity } of pages) {
+          if (!mayWrite(rel_path)) continue;
+          const key = { workspaceId, docId: doc_id };
+          const base = custody.readBase(key)?.baseBytes;
+          if (base !== undefined && custody.readConflicts(key).length === 0)
+            edited.set(rel_path, { bytes: base, fileIdentity: file_identity });
+        }
+        return edited;
+      },
+      { mode: 'deferred' },
+    );
   }
 
   async #onlyHostWrites(
@@ -2720,8 +2766,9 @@ export class LocalFileSync {
         file_identity: string | null;
         file_birth: string | null;
         content_hash: string | null;
+        current_epoch: string;
       }>(
-        'SELECT m.doc_id, m.rel_path, m.file_identity, m.file_birth, m.content_hash, d.deleted_at FROM doc_mapping m JOIN docs d ON d.doc_id = m.doc_id WHERE m.workspace_id = ?',
+        'SELECT m.doc_id, m.rel_path, m.file_identity, m.file_birth, m.content_hash, d.deleted_at, d.current_epoch FROM doc_mapping m JOIN docs d ON d.doc_id = m.doc_id WHERE m.workspace_id = ?',
         [workspaceId],
       )
     ).rows;
@@ -2807,10 +2854,57 @@ export class LocalFileSync {
         : file;
     };
     const files: ImportedFile[] = [];
+    const writable = new Set<string>();
+    const overtaken = new Set<string>();
+    let folderRefusesWrites = false;
+    let settledEarly = 0;
+    const writeEditedPages = async (): Promise<void> => {
+      const ready = new Set<string>();
+      const edited = await this.#pagesEditedInPlace(
+        (relPath) =>
+          writable.has(relPath) && !inWaitingFolder(relPath) && tolerate?.(relPath) !== true,
+      );
+      for (const [relPath, synced] of edited)
+        if (await stillHoldsSynced(join(root.path, relPath), synced)) ready.add(relPath);
+        else writable.delete(relPath);
+      if (ready.size === 0) return;
+      try {
+        const { settled, failedPublications = [] } = await projector.drain({
+          skip: (relPath) => !ready.has(relPath),
+          scope: 'pages',
+        });
+        settledEarly += settled;
+        for (const { relPath } of failedPublications) writable.delete(relPath);
+      } catch (error) {
+        if (error instanceof BrainFolderGoneError) throw error;
+        folderRefusesWrites = classifyFileFailure(error)?.stops === 'pass';
+        log.warn(
+          { err: error, outcome: 'mid-pass-projection-failed' },
+          'Writing edited pages during a file sync pass failed, so the end of the pass writes them',
+        );
+      }
+      await storage.transactCanonical((tx) => {
+        const custody = CustodyStore.fromTransaction(tx);
+        for (const relPath of ready) {
+          overtaken.add(relPath);
+          const mapping = byPath.get(relPath);
+          if (mapping === undefined) continue;
+          const written = custody.readMapping({ workspaceId, docId: mapping.doc_id });
+          mapping.file_identity = written?.fileIdentity ?? null;
+          mapping.file_birth = written?.fileBirth ?? null;
+        }
+      });
+    };
+    let nextEarlyWriteAt = this.#clock.now() + EARLY_WRITE_INTERVAL_MS;
+    const pause = async (): Promise<void> => {
+      await step();
+      if (folderRefusesWrites || this.#clock.now() < nextEarlyWriteAt) return;
+      await writeEditedPages();
+      nextEarlyWriteAt = this.#clock.now() + EARLY_WRITE_INTERVAL_MS;
+    };
     const directories = new Set<string>();
     const directoryIdentities = new Map<string, FolderIdentity>();
     const directoryListings = new Map<string, ReadonlySet<string>>();
-    const nestedRepositories = new Set<string>();
     const ownedOrDocument = (file: ImportedFile): boolean =>
       byPath.get(file.relPath)?.deleted_at === null ||
       mappings.some(
@@ -2890,13 +2984,35 @@ export class LocalFileSync {
         (previous?.hazard === 'held-unreadable' ? undefined : previous?.relPath);
       return (heldAt === undefined ? undefined : heldNames.get(heldAt)) ?? unreadableHold;
     };
+    const forgetNamesMovedAwayFrom = async (): Promise<void> => {
+      const identityNow = ({ relPath, device, inode }: ImportedFile): string =>
+        (overtaken.has(relPath) ? byPath.get(relPath)?.file_identity : null) ??
+        `${device}:${inode}`;
+      for (const { relPath } of seenTwice(files, identityNow)) {
+        if (!(await absentFromDisk(relPath))) continue;
+        writable.delete(relPath);
+        files.splice(
+          files.findIndex((file) => file.relPath === relPath),
+          1,
+        );
+      }
+      for (const [path] of seenTwice(
+        directoryIdentities,
+        ([, { device, inode }]) => `${device}:${inode}`,
+      )) {
+        if (!(await absentFromDisk(path))) continue;
+        directories.delete(path);
+        directoryIdentities.delete(path);
+      }
+    };
     const walk = async (): Promise<void> => {
       for (let attempt = 0; ; attempt++) {
         files.length = 0;
+        writable.clear();
+        overtaken.clear();
         directories.clear();
         directoryIdentities.clear();
         directoryListings.clear();
-        nestedRepositories.clear();
         reused.clear();
         heldAliases.clear();
         untrackedNames.clear();
@@ -2927,7 +3043,7 @@ export class LocalFileSync {
             onDirectoryListing: (directory, names) => {
               directoryListings.set(directory, names);
               const nested = relative(root.path, directory).split(sep).join('/');
-              if (nested !== '' && names.has('.git')) nestedRepositories.add(nested);
+              if (nested !== '' && names.has('.git')) gitFence?.learnNestedRoot(nested);
             },
             onHeldName: (relPath, hazard, entry) => {
               const held: HeldName =
@@ -2953,12 +3069,13 @@ export class LocalFileSync {
               : { nameRules: this.#options.nameRules }),
           })) {
             for (const file of batch) {
-              const turn = step();
-              if (turn !== undefined) await turn;
-              if (ownedOrDocument(file) && !insidePublicationPath(file.relPath))
-                files.push(snapshot && !reused.has(file) ? snapshot.save(file) : file);
+              await pause();
+              if (!ownedOrDocument(file) || insidePublicationPath(file.relPath)) continue;
+              files.push(snapshot && !reused.has(file) ? snapshot.save(file) : file);
+              writable.add(file.relPath);
             }
           }
+          await forgetNamesMovedAwayFrom();
           unreadableHold = unreadableHoldOf(unreadableEntries);
           return;
         } catch (error) {
@@ -3009,12 +3126,11 @@ export class LocalFileSync {
       }
     }
     this.#unconfirmedMissing = unconfirmed.size > 0;
-    if (gitFence !== undefined) {
-      for (const nested of nestedRepositories) gitFence.learnNestedRoot(nested);
-      guard();
-    }
+    guard();
     this.#racyRead = !(await this.#onlyHostWrites(
-      files.filter((file) => !reused.has(file) && readInsideSettleWindow(file)),
+      files.filter(
+        (file) => !reused.has(file) && !overtaken.has(file.relPath) && readInsideSettleWindow(file),
+      ),
       contentsOf,
       byPath,
       workspaceId,
@@ -3077,24 +3193,48 @@ export class LocalFileSync {
       byPath.clear();
       for (const mapping of mappings) byPath.set(mapping.rel_path, mapping);
     }
+    const reportDeletion = async (relPath: string, removed: DocLifetime): Promise<void> => {
+      accepted++;
+      const path = documentPathOfFile(relPath);
+      this.#options.onNamespaceChange?.({ kind: 'deleted', path });
+      await retireResident(this.#options, path, { status: 'deleted-upstream' }, removed);
+    };
     const undecodable = new Set<string>();
     const undecodableDocs = new Set<string>();
-    const toleratedUndecodable = new Set<string>();
+    const leftUndecoded = new Set<string>();
     for (const entry of files) {
       if (reused.has(entry)) continue;
       const file = contentsOf(entry);
-      let valid = true;
-      try {
-        new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(file.bytes);
-      } catch {
-        valid = false;
-      }
-      if (valid) continue;
+      const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+      const readableSoFar = decodesStrictly(decoder, file.bytes);
+      if (readableSoFar && decodesStrictly(decoder)) continue;
       if (tolerate?.(file.relPath) === true) {
-        toleratedUndecodable.add(entry.relPath);
+        leftUndecoded.add(entry.relPath);
         continue;
       }
-      const docId = byPath.get(file.relPath)?.doc_id ?? `unmapped:${file.namespaceKey}`;
+      const page = byPath.get(file.relPath);
+      if (
+        !readableSoFar &&
+        page?.deleted_at === null &&
+        this.#options.holdDocument?.(page.doc_id) !== true
+      ) {
+        await step();
+        guard();
+        await this.#assertRoot();
+        const lineage = { id: parseDocId(page.doc_id), epoch: page.current_epoch };
+        const typingQueued = (await this.#options.settleDocument?.(lineage, 0)) === false;
+        const release =
+          !typingQueued &&
+          (await releaseNeverFilledPage(storage, namespaceBinding, page, () =>
+            holdsFileAsRead(root, entry),
+          ));
+        if (typeof release === 'object') {
+          leftUndecoded.add(entry.relPath);
+          await reportDeletion(page.rel_path, release.removed);
+          continue;
+        }
+      }
+      const docId = page?.doc_id ?? `unmapped:${file.namespaceKey}`;
       await storage.transactCanonical((tx) => {
         CustodyStore.fromTransaction(tx).captureFile(
           { workspaceId, docId },
@@ -3131,9 +3271,8 @@ export class LocalFileSync {
       await this.#options.retireAssetForFolder?.(path);
     }
     for (const entry of files) {
-      const turn = step();
-      if (turn !== undefined) await turn;
-      if (undecodable.has(entry.relPath) || toleratedUndecodable.has(entry.relPath)) continue;
+      await pause();
+      if (undecodable.has(entry.relPath) || leftUndecoded.has(entry.relPath)) continue;
       const file = contentsOf(entry);
       const mapping = byPath.get(file.relPath);
       if (!reused.has(file)) guard();
@@ -3250,7 +3389,7 @@ export class LocalFileSync {
         continue;
       }
       if (mapping.deleted_at !== null) continue;
-      if (reused.has(file)) {
+      if (reused.has(file) || overtaken.has(file.relPath)) {
         settleObserved(file);
         continue;
       }
@@ -3294,6 +3433,7 @@ export class LocalFileSync {
       if (decision.kind === 'accepted') {
         ingest(file);
         accepted++;
+        writable.add(file.relPath);
         await publishResident(docId, decision);
       } else if (decision.kind !== 'unchanged') conflicts.push(docId);
     }
@@ -3373,7 +3513,7 @@ export class LocalFileSync {
           unplaced.add(mapping.doc_id);
           continue;
         }
-        await step();
+        await pause();
         guard();
         await this.#assertRoot();
         const deletion = withheldSidecar
@@ -3391,15 +3531,7 @@ export class LocalFileSync {
           if (!withheldSidecar)
             trashedThisPass.push({ relPath: mapping.rel_path, kind: 'doc', id: mapping.doc_id });
           ingestRemoval(mapping.rel_path);
-          accepted++;
-          const path = documentPathOfFile(mapping.rel_path);
-          this.#options.onNamespaceChange?.({ kind: 'deleted', path });
-          await retireResident(
-            this.#options,
-            path,
-            { status: 'deleted-upstream' },
-            deletion.removed,
-          );
+          await reportDeletion(mapping.rel_path, deletion.removed);
         }
       }
     }
@@ -3609,7 +3741,8 @@ export class LocalFileSync {
     await this.#rewriteMovedReferences();
     guard();
     keepNewer.settle();
-    const projection = await projector.drain(skip ? { skip } : {});
+    const drained = await projector.drain(skip ? { skip } : {});
+    const projection = { ...drained, settled: drained.settled + settledEarly };
     for (const held of projection.heldNames ?? []) {
       const found = heldNames.get(held.relPath);
       if (found === undefined) heldNames.set(held.relPath, held);
@@ -3723,6 +3856,13 @@ function carriedPath(moves: readonly FolderMove[], relPath: string): string {
   return carried;
 }
 
+function seenTwice<Sighting>(
+  sightings: Iterable<Sighting>,
+  identityOf: (sighting: Sighting) => string,
+): Sighting[] {
+  return [...Map.groupBy(sightings, identityOf).values()].filter(({ length }) => length > 1).flat();
+}
+
 class InventorySnapshot {
   readonly #db = new DatabaseSync('');
   readonly #save;
@@ -3803,6 +3943,15 @@ async function syncedFileOnDisk(
     throw error;
   }
   return file !== null && equalPublicationBytes(file.bytes, synced.bytes) ? entry : undefined;
+}
+
+async function stillHoldsSynced(path: string, synced: SyncedFile): Promise<boolean> {
+  try {
+    return (await syncedFileOnDisk(path, synced)) !== undefined;
+  } catch (error) {
+    if (boundedErrnoCode(error) === undefined) throw error;
+    return false;
+  }
 }
 
 async function nothingOnDisk(path: string): Promise<boolean> {

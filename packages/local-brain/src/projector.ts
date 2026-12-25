@@ -186,6 +186,8 @@ type PublicationAdmission =
   | { readonly kind: 'unrelated' }
   | { readonly kind: 'accounted' | 'conflict'; readonly docId: string };
 
+type ProjectionScope = AssetReconcileScope | 'pages';
+
 type ProjectorQueue =
   | { readonly kind: 'drain' | 'recover'; readonly operation: Promise<ProjectionPass> }
   | { readonly kind: 'admit'; readonly operation: Promise<PublicationAdmission> };
@@ -545,7 +547,7 @@ export class LocalProjector {
   drain(
     options: {
       readonly skip?: (relPath: string) => boolean;
-      readonly scope?: AssetReconcileScope;
+      readonly scope?: ProjectionScope;
     } = {},
   ): Promise<ProjectionPass> {
     return this.#enqueueProjection('drain', options);
@@ -574,7 +576,7 @@ export class LocalProjector {
 
   #enqueueProjection(
     kind: 'drain' | 'recover',
-    options: { readonly skip?: (relPath: string) => boolean; readonly scope?: AssetReconcileScope },
+    options: { readonly skip?: (relPath: string) => boolean; readonly scope?: ProjectionScope },
   ): Promise<ProjectionPass> {
     const queued = this.#queue;
     if (queued === undefined && this.#closed)
@@ -2518,7 +2520,7 @@ export class LocalProjector {
     skip: (relPath: string) => boolean,
     heldByName: (relPath: string, kind: HeldEntryKind) => boolean,
     hold: (held: HeldName) => void,
-    scope: AssetReconcileScope,
+    scope: ProjectionScope,
   ): Promise<ProjectionPass> {
     this.#assertRoot();
     await this.#transact(() => undefined);
@@ -2640,6 +2642,7 @@ export class LocalProjector {
           if (this.#closed) return;
           after = ticket.operationId;
           if (superseded.has(ticket.operationId)) continue;
+          if (scope === 'pages' && skip(ticket.relPath)) continue;
           const state = await this.#transact((tx) => {
             const custody = CustodyStore.fromTransaction(tx);
             const key = localCustodyKey(ticket);
@@ -2835,10 +2838,11 @@ export class LocalProjector {
     await publishPending('remaining');
     if (fenced) return { ...settledPass(), fenced };
     if (this.#closed) return { ...settledPass(), stopped: true };
-    await this.#assets?.reconcile(
-      (relPath) => heldSkip(relPath) || heldByName(relPath, 'file'),
-      scope,
-    );
+    if (scope !== 'pages')
+      await this.#assets?.reconcile(
+        (relPath) => heldSkip(relPath) || heldByName(relPath, 'file'),
+        scope,
+      );
     if (conflicts.size === 0 && failed.size === 0 && heldIds.size === 0) await finishFolders();
     await projectLocalLinks(this.#linkProjection(skip, reportedLinks));
     this.#reportedLinks = reportedLinks;

@@ -20,6 +20,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { getLogger } from '@inkeep/openknowledge-server';
+import type { DocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { DEFAULT_SEAL_THRESHOLDS } from '@inkeep/openknowledge-sqlite-storage/doclog/archive-settings';
 import { sealActivity } from '@inkeep/openknowledge-sqlite-storage/doclog/seal.test-helper';
 import { applySealThresholds } from '@inkeep/openknowledge-sqlite-storage/doclog/seal-thresholds';
@@ -716,7 +717,29 @@ test('an app-side write reaches disk on its own, well ahead of the periodic sync
   }
 });
 
-async function writeThroughApp(active: LocalBrainRuntime, name: DocumentPath, content: string) {
+async function commentOnPage(active: LocalBrainRuntime, documentId: DocId) {
+  const applied = await active.comments.commentsRepository?.store.applyOperation?.(
+    active.principal?.id ?? 'nobody',
+    {
+      kind: 'create',
+      operationId: crypto.randomUUID(),
+      payload: {
+        documentId,
+        target: { kind: 'document' },
+        visibility: 'shared',
+        body: 'What goes in here?',
+      },
+    },
+  );
+  expect(applied).toMatchObject({ thread: { documentId } });
+}
+
+async function writeThroughApp(
+  active: LocalBrainRuntime,
+  name: DocumentPath,
+  content: string,
+  onLoaded?: () => void,
+) {
   const document = new Y.Doc();
   type LoadPayload = Parameters<
     NonNullable<typeof active.storage.collaborationPersistence.extension.onLoadDocument>
@@ -725,6 +748,7 @@ async function writeThroughApp(active: LocalBrainRuntime, name: DocumentPath, co
     document,
     documentName: name,
   } as unknown as LoadPayload);
+  onLoaded?.();
   try {
     await active.storage.collaborationPersistence.captureAgentWrite?.({
       document,
@@ -1264,6 +1288,177 @@ test('a new Markdown file that is not UTF-8 stays a file while every other docum
     content: 'repaired',
   });
   expect(errors).toEqual([]);
+});
+
+describe("a note that isn't UTF-8, in a file that was empty when it became a page", () => {
+  const utf16 = Buffer.concat([
+    Buffer.from([0xff, 0xfe]),
+    Buffer.from('Plan for Tuesday\r\n', 'utf16le'),
+  ]);
+
+  async function openWithEmptyNote() {
+    const told: unknown[] = [];
+    const errors: unknown[] = [];
+    runtime = await openLocalBrainRuntime({
+      folder,
+      projectDir: folder,
+      stateRoot,
+      resident: async () => undefined,
+      invalidateResident: async (path, removal) => {
+        told.push([path, removal]);
+      },
+      onError: (error) => errors.push(error),
+    });
+    await writeFile(join(folder, 'note.md'), '');
+    await runtime.files.reconcile();
+    const id = runtime.storage.docRegistry.idForPath(storedDocumentPath('note.md'));
+    if (id === undefined) throw new Error('The empty note did not become a page');
+    return { active: runtime, id, told, errors };
+  }
+
+  test('is a file, not an empty page, and a page again once it is UTF-8', async () => {
+    const { active, told, errors } = await openWithEmptyNote();
+    const { docRegistry } = active.storage;
+
+    await writeFile(join(folder, 'note.md'), utf16);
+    const pass = await active.files.reconcile();
+
+    expect(pass.conflicts).toEqual([]);
+    expect(pass.unreadable).toBeUndefined();
+    expect(docRegistry.idForPath(storedDocumentPath('note.md'))).toBeUndefined();
+    expect(docRegistry.resolveAssetPath('note.md')).toBeDefined();
+    expect(await readFile(join(folder, 'note.md'))).toEqual(utf16);
+    expect(told).toEqual([['note.md', { status: 'deleted-upstream' }]]);
+
+    await writeFile(join(folder, 'note.md'), 'Plan for Tuesday\n');
+    expect((await active.files.reconcile()).conflicts).toEqual([]);
+    expect(docRegistry.resolveAssetPath('note.md')).toBeUndefined();
+    expect(
+      await active.storage.collaborationPersistence.readStoredHead(storedDocumentPath('note.md')),
+    ).toMatchObject({ ok: true, content: 'Plan for Tuesday\n' });
+    expect(errors).toEqual([]);
+  });
+
+  test('keeps its page while UTF-8 text is still being written and ends inside a character', async () => {
+    const { active, id, told, errors } = await openWithEmptyNote();
+    const text = Buffer.from('会議のメモ\n');
+
+    await writeFile(join(folder, 'note.md'), text.subarray(0, 7));
+    expect((await active.files.reconcile()).unreadable).toEqual(['note.md']);
+    expect(active.storage.docRegistry.idForPath(storedDocumentPath('note.md'))).toBe(id);
+    await writeFile(join(folder, 'note.md'), text);
+
+    expect((await active.files.reconcile()).conflicts).toEqual([]);
+    expect(active.storage.docRegistry.idForPath(storedDocumentPath('note.md'))).toBe(id);
+    expect(
+      await active.storage.collaborationPersistence.readStoredHead(storedDocumentPath('note.md')),
+    ).toMatchObject({ ok: true, content: '会議のメモ\n' });
+    expect(told).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('stays a held page with the text somebody already typed into it', async () => {
+    const { active, id, told, errors } = await openWithEmptyNote();
+
+    await writeThroughApp(active, storedDocumentPath('note.md'), 'typed in the app');
+    await writeFile(join(folder, 'note.md'), utf16);
+    const pass = await active.files.reconcile();
+
+    expect(pass.conflicts).toEqual([id]);
+    expect(pass.unreadable).toEqual(['note.md']);
+    expect(
+      await active.storage.collaborationPersistence.readStoredHead(storedDocumentPath('note.md')),
+    ).toMatchObject({ ok: true, content: 'typed in the app' });
+    expect(await readFile(join(folder, 'note.md'))).toEqual(utf16);
+    expect(told).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test.each<[happening: string, act: (active: LocalBrainRuntime, id: DocId) => Promise<unknown>]>([
+    ['somebody comments on it', commentOnPage],
+    [
+      'somebody types into it and takes the text out again',
+      async (active) => {
+        await writeThroughApp(active, storedDocumentPath('note.md'), 'typed in the app');
+        await writeThroughApp(active, storedDocumentPath('note.md'), '');
+      },
+    ],
+    [
+      'another program rewrites its file as UTF-8',
+      () => writeFile(join(folder, 'note.md'), 'Plan for Tuesday\n'),
+    ],
+  ])('keeps its page when %s right before the page is let go', async (_, act) => {
+    const { active, id, told, errors } = await openWithEmptyNote();
+    const { docRegistry } = active.storage;
+    const commit = docRegistry.runExecCommit;
+    const letGo = vi
+      .spyOn(docRegistry, 'runExecCommit')
+      .mockImplementationOnce(async (...args: Parameters<typeof commit>) => {
+        await act(active, id);
+        return commit.apply(docRegistry, args);
+      });
+
+    await writeFile(join(folder, 'note.md'), utf16);
+    await active.files.reconcile();
+
+    expect(letGo).toHaveBeenCalled();
+    expect(docRegistry.idForPath(storedDocumentPath('note.md'))).toBe(id);
+    expect(told).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('keeps its page while the first words typed into it are still on their way to storage', async () => {
+    const { active, id, told, errors } = await openWithEmptyNote();
+    const name = storedDocumentPath('note.md');
+    const { db } = active.project;
+    const transaction = db.transaction;
+    const onTheirWay = Promise.withResolvers<void>();
+    const storageAnswers = Promise.withResolvers<void>();
+    const typing = writeThroughApp(active, name, 'typed in the app', () => {
+      vi.spyOn(db, 'transaction').mockImplementationOnce(
+        async (...args: Parameters<typeof transaction>) => {
+          onTheirWay.resolve();
+          await storageAnswers.promise;
+          return transaction.apply(db, args);
+        },
+      );
+    });
+    await onTheirWay.promise;
+
+    await writeFile(join(folder, 'note.md'), utf16);
+    await active.files.reconcile();
+    const kept = active.storage.docRegistry.idForPath(name);
+    const storedMeanwhile = await active.storage.collaborationPersistence.readStoredHead(name);
+    storageAnswers.resolve();
+    await typing;
+
+    expect(storedMeanwhile).toMatchObject({ content: '' });
+    expect(kept).toBe(id);
+    expect(await active.storage.collaborationPersistence.readStoredHead(name)).toMatchObject({
+      ok: true,
+      content: 'typed in the app',
+    });
+    expect(told).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('stays a held page when the page had text before it was emptied', async () => {
+    const { active, id, told, errors } = await openWithEmptyNote();
+    await writeThroughApp(active, storedDocumentPath('note.md'), 'an earlier version');
+    await active.files.project();
+    await writeThroughApp(active, storedDocumentPath('note.md'), '');
+    await active.files.project();
+    expect(await readFile(join(folder, 'note.md'), 'utf8')).toBe('');
+
+    await writeFile(join(folder, 'note.md'), utf16);
+    const pass = await active.files.reconcile();
+
+    expect(pass.conflicts).toEqual([id]);
+    expect(pass.unreadable).toEqual(['note.md']);
+    expect(active.storage.docRegistry.idForPath(storedDocumentPath('note.md'))).toBe(id);
+    expect(told).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });
 
 test('recreating a deleted path creates a new identity and preserves the deleted history', async () => {

@@ -1,12 +1,13 @@
-import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { publicationArtifactPath } from '@inkeep/openknowledge-daemon';
 import { stageFileContent } from '@inkeep/openknowledge-server';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   forgetNativeSubscriptions,
@@ -52,19 +53,23 @@ async function openFolder(files: Readonly<Record<string, string | Uint8Array>>) 
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-local-project-commits-')));
   const folder = join(root, 'content');
   await mkdir(folder);
-  for (const [relPath, content] of Object.entries(files))
+  for (const [relPath, content] of Object.entries(files)) {
+    await mkdir(dirname(join(folder, relPath)), { recursive: true });
     await writeFile(join(folder, relPath), content);
+  }
   vi.useFakeTimers({
     toFake: ['setInterval', 'clearInterval', 'Date'],
     now: Date.now() + SETTLED_LONG_AGO_MS,
   });
-  const restoreClock = installWatcherClock(createManualClock());
+  const clock = createManualClock();
+  const restoreClock = installWatcherClock(clock);
   const passes: LocalFileSyncPass[] = [];
   const errors: unknown[] = [];
   const runtime = await openLocalBrainRuntime({
     folder,
     projectDir: folder,
     stateRoot: join(root, 'state'),
+    gitSettleMs: 0,
     resident: async () => undefined,
     invalidateResident: async () => undefined,
     onError: (error) => errors.push(error),
@@ -92,6 +97,10 @@ async function openFolder(files: Readonly<Record<string, string | Uint8Array>>) 
     passes,
     errors,
     close,
+    letAnEarlyWriteFallDue: () => clock.advance(250),
+    holdSavesOutsideAPass: () => {
+      vi.spyOn(runtime.files, 'requestProjection').mockImplementation(() => {});
+    },
     read: (relPath: string) => readFile(join(folder, relPath), 'utf8'),
     deliver: (
       ...events: ReadonlyArray<readonly [type: 'create' | 'update' | 'delete', relPath: string]>
@@ -135,6 +144,25 @@ async function openFolder(files: Readonly<Record<string, string | Uint8Array>>) 
 }
 
 type Folder = Awaited<ReturnType<typeof openFolder>>;
+
+function commitAll(folder: string): void {
+  for (const args of [
+    ['init', '-q'],
+    ['add', '-A'],
+    ['commit', '-q', '--allow-empty', '-m', 'notes'],
+  ])
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
+      cwd: folder,
+      stdio: 'pipe',
+      env: {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
+        ),
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+      },
+    });
+}
 
 async function endState(f: Folder, pass: LocalFileSyncPass, relPaths: readonly string[]) {
   const db = f.runtime.project.db;
@@ -281,6 +309,366 @@ test('an app edit with no request behind it reaches disk without a full file syn
   await f.runtime.files.project();
   expect(f.passes).toHaveLength(passesAtStart);
   expect(f.errors).toEqual([]);
+});
+
+function earlyWrites() {
+  const drain = vi.spyOn(LocalProjector.prototype, 'drain');
+  return () => drain.mock.calls.filter(([options]) => options?.scope === 'pages').length;
+}
+
+function onceTheWalkReaches(f: Folder, acts: Readonly<Record<string, () => void>>): void {
+  const { intakeFilter } = f.runtime.project;
+  const snapshot = intakeFilter.createWalkSnapshot;
+  const ahead = new Map(Object.entries(acts));
+  vi.spyOn(intakeFilter, 'createWalkSnapshot').mockImplementation(() => {
+    const view = snapshot();
+    return {
+      ...view,
+      isDirExcluded: (relPath, options) => {
+        const act = ahead.get(relPath);
+        ahead.delete(relPath);
+        act?.();
+        return view.isDirExcluded(relPath, options);
+      },
+    };
+  });
+}
+
+async function noteWhileNewFilesComeIn(
+  f: Folder,
+  note: string,
+  onFirstNewFile: () => Promise<void>,
+): Promise<Readonly<Record<string, string>>> {
+  for (const name of ['new-1.md', 'new-2.md', 'new-3.md'])
+    await writeFile(join(f.folder, name), `# ${name}\n`);
+  const seen: Record<string, string> = {};
+  const admit = LocalProjector.prototype.admitPublicationDestination;
+  vi.spyOn(LocalProjector.prototype, 'admitPublicationDestination').mockImplementation(
+    async function (this: LocalProjector, file, owner) {
+      if (file.relPath === 'new-1.md') await onFirstNewFile();
+      f.letAnEarlyWriteFallDue();
+      seen[file.relPath] = await f.read(note);
+      return admit.call(this, file, owner);
+    },
+  );
+  await f.runtime.files.reconcile();
+  return seen;
+}
+
+describe.each([
+  ['already looked at', 'a-note.md'],
+  ['not looked at yet', 'z-note.md'],
+])('a page the pass has %s while it takes in new files', (_, note) => {
+  test('has an edit made in the app in its file before the pass reaches the next new file', async () => {
+    const f = await openFolder({ [note]: '# Note\n' });
+
+    const seen = await noteWhileNewFilesComeIn(f, note, () =>
+      f.writeThroughApp(storedDocumentPath(note), '# Note\n\nTyped in the app.\n'),
+    );
+
+    expect(seen).toEqual({
+      'new-1.md': '# Note\n',
+      'new-2.md': '# Note\n\nTyped in the app.\n',
+      'new-3.md': '# Note\n\nTyped in the app.\n',
+    });
+    await f.runtime.files.reconcile();
+    expect(await f.read(note)).toBe('# Note\n\nTyped in the app.\n');
+    expect(await f.head(storedDocumentPath(note))).toMatchObject({
+      ok: true,
+      content: '# Note\n\nTyped in the app.\n',
+    });
+    expect(f.errors).toEqual([]);
+  });
+
+  test('keeps an edit made outside the app since the walk, and gets both once the pass has taken it in', async () => {
+    const f = await openFolder({ [note]: '# Note\n\nFirst.\n\nLast.\n' });
+    const outside = '# Note\n\nFirst, edited outside.\n\nLast.\n';
+
+    const seen = await noteWhileNewFilesComeIn(f, note, async () => {
+      await writeFile(join(f.folder, note), outside);
+      await f.writeThroughApp(
+        storedDocumentPath(note),
+        '# Note\n\nFirst.\n\nLast, typed in the app.\n',
+      );
+    });
+
+    expect(seen).toEqual({ 'new-1.md': outside, 'new-2.md': outside, 'new-3.md': outside });
+    await f.runtime.files.reconcile();
+    expect(await f.read(note)).toBe(
+      '# Note\n\nFirst, edited outside.\n\nLast, typed in the app.\n',
+    );
+    expect(f.errors).toEqual([]);
+  });
+});
+
+test('one pass brings together an outside edit it has read and an app edit made before it takes that page in', async () => {
+  const f = await openFolder({ 'z-note.md': '# Note\n\nFirst.\n\nLast.\n' });
+  await writeFile(join(f.folder, 'z-note.md'), '# Note\n\nFirst, edited outside.\n\nLast.\n');
+
+  await noteWhileNewFilesComeIn(f, 'z-note.md', () =>
+    f.writeThroughApp(
+      storedDocumentPath('z-note.md'),
+      '# Note\n\nFirst.\n\nLast, typed in the app.\n',
+    ),
+  );
+
+  expect(await f.read('z-note.md')).toBe(
+    '# Note\n\nFirst, edited outside.\n\nLast, typed in the app.\n',
+  );
+  expect(f.errors).toEqual([]);
+});
+
+test('an app edit brought together with an outside one is in its file before the pass has taken in the new files', async () => {
+  const f = await openFolder({
+    'a-note.md': '# Note\n\nFirst.\n\nLast.\n',
+    'b/inner/b.md': '# B\n',
+  });
+  const outside = '# Note\n\nFirst, edited outside.\n\nLast.\n';
+  const both = '# Note\n\nFirst, edited outside.\n\nLast, typed in the app.\n';
+  await writeFile(join(f.folder, 'a-note.md'), outside);
+  await f.writeThroughApp(
+    storedDocumentPath('a-note.md'),
+    '# Note\n\nFirst.\n\nLast, typed in the app.\n',
+  );
+  onceTheWalkReaches(f, { 'b/inner': f.letAnEarlyWriteFallDue });
+
+  const seen = await noteWhileNewFilesComeIn(f, 'a-note.md', async () => undefined);
+
+  expect(seen).toEqual({ 'new-1.md': outside, 'new-2.md': both, 'new-3.md': both });
+  expect(await f.read('a-note.md')).toBe(both);
+  expect(f.errors).toEqual([]);
+});
+
+test('an edit made after the pass read the page stays, also when Git just moved and an older copy would be a real change', async () => {
+  const f = await openFolder({ 'z-note.md': '# Note\n' });
+  commitAll(f.folder);
+  await f.runtime.files.reconcile();
+  await writeFile(join(f.folder, 'z-note.md'), '# Note\n');
+  commitAll(f.folder);
+
+  const seen = await noteWhileNewFilesComeIn(f, 'z-note.md', () =>
+    f.writeThroughApp(storedDocumentPath('z-note.md'), '# Note\n\nTyped in the app.\n'),
+  );
+
+  expect(seen['new-3.md']).toBe('# Note\n\nTyped in the app.\n');
+  expect(await f.read('z-note.md')).toBe('# Note\n\nTyped in the app.\n');
+  expect(await f.head(storedDocumentPath('z-note.md'))).toMatchObject({
+    ok: true,
+    content: '# Note\n\nTyped in the app.\n',
+  });
+  expect(f.errors).toEqual([]);
+});
+
+test('a page held by an outside edit is released and written by the pass that finds that edit undone', async () => {
+  const f = await openFolder({ 'a-note.md': '# Note\n', 'b.md': '# B\n' });
+  const drain = LocalProjector.prototype.drain;
+  vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(async function (
+    this: LocalProjector,
+    options,
+  ) {
+    const drained = await drain.call(this, options);
+    if (drained.conflicts.length > 0 && f.passes.length === passesAtStart)
+      writeFileSync(join(f.folder, 'a-note.md'), '# Note\n');
+    return drained;
+  });
+  const passesAtStart = f.passes.length;
+
+  await noteWhileNewFilesComeIn(f, 'a-note.md', async () => {
+    await writeFile(join(f.folder, 'a-note.md'), '# Edited outside\n');
+    await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nTyped in the app.\n');
+  });
+  await f.runtime.files.project();
+
+  const [held, released] = f.passes.slice(passesAtStart);
+  expect(held?.projection.conflicts).toHaveLength(1);
+  expect(released?.projection.conflicts).toEqual([]);
+  expect(await f.read('a-note.md')).toBe('# Note\n\nTyped in the app.\n');
+  expect(f.errors).toEqual([]);
+});
+
+test('a page moved to another folder right after a pass wrote an edit into it keeps its identity', async () => {
+  const f = await openFolder({
+    'a-note.md': '# Note\n',
+    'b/inner/b.md': '# B\n',
+    'z-folder/last/z.md': '# Z\n',
+  });
+  const { docRegistry } = f.runtime.storage;
+  const id = docRegistry.idForPath(storedDocumentPath('a-note.md'));
+  expect(id).toBeDefined();
+  let whenMoved: string | undefined;
+  onceTheWalkReaches(f, {
+    'b/inner': f.letAnEarlyWriteFallDue,
+    'z-folder/last': () => {
+      whenMoved = readFileSync(join(f.folder, 'a-note.md'), 'utf8');
+      renameSync(join(f.folder, 'a-note.md'), join(f.folder, 'z-folder/last/a-note.md'));
+    },
+  });
+  await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nTyped in the app.\n');
+
+  await f.runtime.files.reconcile();
+  await f.runtime.files.reconcile();
+
+  expect(whenMoved).toBe('# Note\n\nTyped in the app.\n');
+  expect(docRegistry.idForPath(storedDocumentPath('z-folder/last/a-note.md'))).toBe(id);
+  expect(docRegistry.idForPath(storedDocumentPath('a-note.md'))).toBeUndefined();
+  expect(await f.read('z-folder/last/a-note.md')).toBe('# Note\n\nTyped in the app.\n');
+  expect(f.errors).toEqual([]);
+});
+
+test('an edit waits while Git merges in a nested repository that the pass only finds on its walk', async () => {
+  const f = await openFolder({ 'sub/a.md': '# A\n', 'sub/b/inner/b.md': '# B\n' });
+  onceTheWalkReaches(f, { 'sub/b/inner': f.letAnEarlyWriteFallDue });
+  commitAll(join(f.folder, 'sub'));
+  await writeFile(join(f.folder, 'sub/.git/MERGE_HEAD'), `${'0'.repeat(40)}\n`);
+  await f.writeThroughApp(storedDocumentPath('sub/a.md'), '# A\n\nTyped in the app.\n');
+
+  const early = earlyWrites();
+  const pass = await f.runtime.files.reconcile();
+
+  expect(pass.fenced).toBeDefined();
+  expect(early()).toBe(1);
+  expect(await f.read('sub/a.md')).toBe('# A\n');
+  expect(f.errors).toEqual([]);
+});
+
+test('edits waiting when a pass starts are written together, before the pass has walked the rest of the folder', async () => {
+  const waiting = ['a-1.md', 'a-2.md', 'a-3.md', 'a-4.md'];
+  const f = await openFolder({
+    ...Object.fromEntries(waiting.map((relPath) => [relPath, '# Note\n'])),
+    'b/inner/b.md': '# B\n',
+    'z-folder/last/z.md': '# Z\n',
+  });
+  let whenLastFolderIsReached: readonly string[] = [];
+  onceTheWalkReaches(f, {
+    'b/inner': f.letAnEarlyWriteFallDue,
+    'z-folder/last': () => {
+      whenLastFolderIsReached = waiting.map((relPath) =>
+        readFileSync(join(f.folder, relPath), 'utf8'),
+      );
+    },
+  });
+  f.holdSavesOutsideAPass();
+  for (const relPath of waiting)
+    await f.writeThroughApp(storedDocumentPath(relPath), `# Note\n\nTyped in ${relPath}.\n`);
+  const early = earlyWrites();
+
+  await f.runtime.files.reconcile();
+
+  expect(whenLastFolderIsReached).toEqual(
+    waiting.map((relPath) => `# Note\n\nTyped in ${relPath}.\n`),
+  );
+  expect(early()).toBe(1);
+  expect(f.errors).toEqual([]);
+});
+
+test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+  'an edited page whose file cannot be read waits while the pass goes on, and is written once it can',
+  async () => {
+    const f = await openFolder({ 'a-note.md': '# Note\n' });
+    const passesAtStart = f.passes.length;
+
+    const seen = await noteWhileNewFilesComeIn(f, 'new-1.md', async () => {
+      await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nTyped in the app.\n');
+      await chmod(join(f.folder, 'a-note.md'), 0o000);
+    });
+
+    expect(Object.keys(seen)).toEqual(['new-1.md', 'new-2.md', 'new-3.md']);
+    expect(f.passes[passesAtStart]?.projection.failedPublications).toEqual([
+      expect.objectContaining({ relPath: 'a-note.md' }),
+    ]);
+    await chmod(join(f.folder, 'a-note.md'), 0o644);
+    await f.runtime.files.reconcile();
+    expect(await f.read('a-note.md')).toBe('# Note\n\nTyped in the app.\n');
+    expect(f.errors).toEqual([]);
+  },
+);
+
+test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+  'an edited page in a folder that takes no writes is tried once while new files come in, not at every early write',
+  async () => {
+    const f = await openFolder({ 'locked/a-note.md': '# Note\n' });
+    const locked = join(f.folder, 'locked');
+    onTestFinished(() => chmod(locked, 0o755));
+    f.holdSavesOutsideAPass();
+    await f.writeThroughApp(
+      storedDocumentPath('locked/a-note.md'),
+      '# Note\n\nTyped in the app.\n',
+    );
+    await chmod(locked, 0o555);
+    const drain = vi.spyOn(LocalProjector.prototype, 'drain');
+
+    await noteWhileNewFilesComeIn(f, 'new-1.md', async () => undefined);
+    const passes = await Promise.all(drain.mock.settledResults.map(({ value }) => value));
+
+    expect(drain.mock.calls.slice(0, 3).map(([options]) => options?.scope)).toEqual([
+      'pages',
+      'pages',
+      undefined,
+    ]);
+    expect(
+      passes.slice(0, 3).map(({ failedPublications = [] }) => failedPublications.length),
+    ).toEqual([1, 0, 1]);
+    await chmod(locked, 0o755);
+    await f.runtime.files.reconcile();
+    expect(await f.read('locked/a-note.md')).toBe('# Note\n\nTyped in the app.\n');
+    expect(f.errors).toEqual([]);
+  },
+);
+
+test.each([
+  {
+    failure: 'one that only that moment explains',
+    error: new Error('Publication file changed before being read'),
+    beforeTheLastNewFile: '# Note\n\nTyped in the app.\n',
+  },
+  {
+    failure: 'a full disk',
+    error: Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }),
+    beforeTheLastNewFile: '# Note\n',
+  },
+])(
+  'a write that fails while new files come in leaves the pass going: $failure',
+  async ({ error, beforeTheLastNewFile }) => {
+    const f = await openFolder({ 'a-note.md': '# Note\n' });
+    warnings.length = 0;
+
+    const seen = await noteWhileNewFilesComeIn(f, 'a-note.md', async () => {
+      await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nTyped in the app.\n');
+      vi.spyOn(LocalProjector.prototype, 'drain').mockRejectedValueOnce(error);
+    });
+
+    expect(warnings).toEqual([expect.objectContaining({ outcome: 'mid-pass-projection-failed' })]);
+    expect(seen).toMatchObject({ 'new-2.md': '# Note\n', 'new-3.md': beforeTheLastNewFile });
+    expect(await f.read('a-note.md')).toBe('# Note\n\nTyped in the app.\n');
+    expect(f.runtime.storage.docRegistry.idForPath(storedDocumentPath('new-3.md'))).toBeDefined();
+    expect(f.errors).toEqual([]);
+  },
+);
+
+test('a brain folder that an early write finds gone ends the pass and file sync, also once the folder is back', async () => {
+  const f = await openFolder({ 'a-note.md': '# Note\n' });
+  const away = `${f.folder}-away`;
+  const drain = LocalProjector.prototype.drain;
+  const folderGone = { name: 'BrainFolderGoneError', reason: 'missing' };
+
+  await expect(
+    noteWhileNewFilesComeIn(f, 'a-note.md', async () => {
+      await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nTyped in the app.\n');
+      vi.spyOn(LocalProjector.prototype, 'drain').mockImplementationOnce(async function (
+        this: LocalProjector,
+        options,
+      ) {
+        renameSync(f.folder, away);
+        try {
+          return await drain.call(this, options);
+        } finally {
+          renameSync(away, f.folder);
+        }
+      });
+    }),
+  ).rejects.toMatchObject(folderGone);
+
+  await expect(f.runtime.files.reconcile()).rejects.toMatchObject(folderGone);
 });
 
 test('a projection that fails on its own falls back to the full file sync pass, which projects the page', async () => {

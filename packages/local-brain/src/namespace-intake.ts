@@ -682,6 +682,7 @@ export async function deleteLocalFile(
   removal: {
     readonly rendersAsBaseline?: BaselinePredicate;
     readonly deletes: NonNullable<ExecCatalogRequest['deletes']>;
+    readonly onlyIf?: (tx: BrainTransaction, baseBytes: Uint8Array, logHead: number) => boolean;
   },
 ): Promise<LocalFileDeletion> {
   const { rendersAsBaseline } = removal;
@@ -699,6 +700,7 @@ export async function deleteLocalFile(
         const base = custody.readBase(key);
         const head = liveLogHead(tx, docId);
         if (!base || !head) return false;
+        if (removal.onlyIf?.(tx, base.baseBytes, head.seq) === false) return 'kept';
         const document = new Y.Doc();
         try {
           replayDocStateInTransaction(tx, document, docId, head.epoch, head.seq);
@@ -735,6 +737,29 @@ export function retireLocalFile(
     rendersAsBaseline: () => true,
     deletes: 'none',
   });
+}
+
+export async function releaseNeverFilledPage(
+  storage: Pick<BrainStorageBundle, 'transactCanonical' | 'docRegistry'>,
+  binding: LocalNamespaceBinding,
+  mapping: { readonly doc_id: string; readonly rel_path: string },
+  fileIsAsRead: () => boolean,
+): Promise<LocalFileDeletion> {
+  if (storage.docRegistry.pathForId(parseDocId(mapping.doc_id)) !== mapping.rel_path) return 'kept';
+  return deleteLocalFile(storage, binding, mapping, {
+    deletes: 'none',
+    onlyIf: (tx, baseBytes, logHead) =>
+      baseBytes.byteLength === 0 &&
+      logHead === 1 &&
+      !hasComments(tx, mapping.doc_id) &&
+      fileIsAsRead(),
+  });
+}
+
+function hasComments(tx: BrainTransaction, docId: string): boolean {
+  return (
+    tx.query('SELECT 1 FROM comment_threads WHERE doc_id = ? LIMIT 1', [docId]).rows.length > 0
+  );
 }
 
 function adoptLocalRename(

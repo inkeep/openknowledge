@@ -56,7 +56,7 @@ export function holdsDocumentBytes(file: {
   return admitsDocumentHead(docClass, file.bytes) && isUtf8(file.bytes);
 }
 
-function decodesStrictly(decoder: TextDecoder, bytes?: Uint8Array): boolean {
+export function decodesStrictly(decoder: TextDecoder, bytes?: Uint8Array): boolean {
   try {
     if (bytes === undefined) decoder.decode();
     else decoder.decode(bytes, { stream: true });
