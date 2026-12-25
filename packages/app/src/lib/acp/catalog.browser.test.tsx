@@ -75,7 +75,9 @@ describe('useAgentCatalogQuery', () => {
       expect(passiveObserver.error).toBe(fetchingObserver.error);
     });
     expect(
-      logged.mock.calls.filter(([message]) => message === '[acp-catalog] read failed'),
+      logged.mock.calls.filter(([message]) =>
+        String(message).startsWith('[acp-catalog] read failed'),
+      ),
     ).toHaveLength(1);
   });
 });

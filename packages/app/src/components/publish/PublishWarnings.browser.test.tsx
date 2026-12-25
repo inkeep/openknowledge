@@ -67,6 +67,20 @@ test('names the withheld file in English', () => {
   expect(screen.getByTestId('publish-warnings')).toHaveTextContent(CLIP_REFUSED.detail);
 });
 
+test('names every withheld file of a page with many', () => {
+  const refused = Array.from({ length: 45 }, (_, index) => ({
+    code: 'site_asset_download_refused' as const,
+    detail: `clip-${index + 1}.avi is not published, because a browser cannot show this type of file.`,
+  }));
+  renderLive(refused);
+
+  expect(
+    within(screen.getByTestId('publish-warnings'))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(refused.map(({ detail }) => detail));
+});
+
 test('says a file was withheld without its name in another language', () => {
   inFrench();
   renderLive([CLIP_REFUSED]);

@@ -730,6 +730,30 @@ describe('who gets Share and who gets Copy link', () => {
     expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
+  test.each([
+    { read: 'access', logged: 'document-access' },
+    { read: 'invitations', logged: 'document-invitations' },
+    { read: 'members', logged: 'brain-members' },
+    { read: 'workspaces', logged: 'workspace-access' },
+  ] as const)(
+    'a failed $read read says that access could not load, and one line names the read, its status and its code',
+    async ({ read, logged }) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      principal.id = SARAH.userId;
+      const fake = publicBrain();
+      retryReadsAtOnce();
+      fake.failNextRead(read, publicApiError(503, 'SERVICE_UNAVAILABLE', 'Try again later'), 2);
+      await renderShare(fake);
+      const dialog = await openDialog();
+
+      await within(dialog).findByText('Could not load who has access.', {}, { timeout: 5000 });
+
+      expect(warn.mock.calls).toEqual([
+        [`[${logged}] read failed 503 SERVICE_UNAVAILABLE`, expect.any(Error)],
+      ]);
+    },
+  );
+
   test('in a public brain a failed brain member list says so, and Try again reads it again', async () => {
     principal.id = SARAH.userId;
     const fake = publicBrain();

@@ -130,7 +130,7 @@ async function currentAccess(
 
 export function documentAccessReadOptions(scope: BrainReadScope, documentId: string) {
   return queryOptions({
-    ...channelReadPolicy(['project-authorization']),
+    ...channelReadPolicy(['project-authorization'], { diagnostic: 'document-access' }),
     queryKey: brainReadKey(scope, ['brains', 'documents', 'access', 'list'], {
       brainId: scope.brainId,
       documentId,
@@ -156,7 +156,7 @@ export function documentInvitationsReadOptions(
 ) {
   const { brainId } = scope;
   return queryOptions({
-    ...channelReadPolicy(['project-authorization']),
+    ...channelReadPolicy(['project-authorization'], { diagnostic: 'document-invitations' }),
     queryKey: brainReadKey(scope, INVITATIONS_LIST, {
       workspaceId,
       brainId,
@@ -284,6 +284,7 @@ export function shareWorkspacesReadOptions(scope: BrainReadScope) {
       ),
     select: shownShareWorkspaces,
     staleTime: 300_000,
+    meta: { diagnostic: 'workspace-access' },
   });
 }
 

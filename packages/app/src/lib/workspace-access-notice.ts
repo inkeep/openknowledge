@@ -74,7 +74,6 @@ export function useWorkspaceAccess(workspaceId: string | null): WorkspaceAccessR
         rereadDelay(listedAccess(state.data, workspaceId)?.access, state) ?? false,
       refetchIntervalInBackground: true,
       refetchOnWindowFocus: 'always',
-      meta: { diagnostic: 'workspace-access' },
     },
     queryClient,
   );

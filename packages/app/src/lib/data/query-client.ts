@@ -1,6 +1,7 @@
 import type { AccountKey } from '@inkeep/openknowledge-core/names';
 import {
   classifyPublicApiError,
+  publicApiErrorReference,
   publicApiResponseIssueFields,
 } from '@inkeep/openknowledge-core/public-api';
 import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
@@ -155,7 +156,7 @@ function operationName(queryKey: QueryKey): string {
 }
 
 function reportReadFailure({ meta, queryKey }: Query<unknown, unknown>, error: unknown): void {
-  const { kind, status } = classifyPublicApiError(error);
+  const { kind, status, code } = classifyPublicApiError(error);
   if (kind === 'malformed-response')
     warnUnreadablePublicApiResponse(
       'reads',
@@ -163,8 +164,12 @@ function reportReadFailure({ meta, queryKey }: Query<unknown, unknown>, error: u
       status ?? null,
       publicApiResponseIssueFields(error),
     );
-  if (typeof meta?.diagnostic === 'string' && linkIndexBuildingWaitMs(error) === undefined)
-    console.warn(`[${meta.diagnostic}] read failed`, error);
+  if (typeof meta?.diagnostic === 'string' && linkIndexBuildingWaitMs(error) === undefined) {
+    const answer = [status, code, publicApiErrorReference(error)].filter(
+      (fact) => fact !== undefined,
+    );
+    console.warn([`[${meta.diagnostic}] read failed`, ...answer].join(' '), error);
+  }
 }
 
 export type ServerReadOrder = number & { readonly __brand: 'ServerReadOrder' };

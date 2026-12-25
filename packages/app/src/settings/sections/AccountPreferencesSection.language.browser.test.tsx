@@ -164,6 +164,21 @@ test('offers every locale whose layout is finished, each named in itself', async
   ]);
 });
 
+test('starts every language with a capital letter, in the list and on the closed control', async () => {
+  await import('@/locales/es/messages.json');
+  const settings = await openPersonalSettingsPage('Cloud web', { 'appearance.language': 'es' });
+
+  const closed = within(await screen.findByRole('combobox', { name: 'Idioma' }));
+  expect(closed.getByText('español').innerText).toBe('Español');
+
+  const menu = await openLanguageMenu(settings, 'Idioma');
+  expect(
+    ['español', 'français', 'português (Brasil)', 'polski', 'русский'].map(
+      (name) => menu.getByText(name).innerText,
+    ),
+  ).toEqual(['Español', 'Français', 'Português (Brasil)', 'Polski', 'Русский']);
+});
+
 test('a language this version does not recognize puts the system language in effect, shows the menu with nothing picked, and saves a language picked next', async () => {
   await import('@/locales/es/messages.json');
   const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);

@@ -259,7 +259,7 @@ describe('OutlinePanel on a shared file page in Cloud web', () => {
       });
       await vi.waitFor(() => expect(screen.getByText('Failed to load headings')).toBeTruthy());
       expect(logged).toHaveBeenCalledWith(
-        '[page-headings] read failed',
+        '[page-headings] read failed 404 NOT_FOUND',
         expect.objectContaining({ code: 'NOT_FOUND' }),
       );
     } finally {

@@ -689,6 +689,7 @@ export function brainMembersReadOptions(
     },
     enabled: accountId !== null,
     staleTime: 0,
+    meta: { diagnostic: 'brain-members' },
   });
 }
 

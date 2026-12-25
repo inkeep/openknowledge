@@ -45,7 +45,7 @@ interface FakeInvitation {
   readonly role?: string;
 }
 
-type FakeRead = 'project' | 'access' | 'directory' | 'members' | 'workspaces';
+type FakeRead = 'project' | 'access' | 'invitations' | 'directory' | 'members' | 'workspaces';
 
 export interface FakeShareApi {
   readonly fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -399,6 +399,8 @@ export function fakeShareApi({
         method === 'GET' &&
         url.searchParams.get('brainId') === BRAIN_ID
       ) {
+        const failure = failedRead('invitations');
+        if (failure !== null) return failure;
         const kind = url.searchParams.get('kind');
         const status = url.searchParams.get('status');
         const documentId = url.searchParams.get('documentId');

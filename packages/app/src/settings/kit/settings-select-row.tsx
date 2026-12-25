@@ -32,7 +32,13 @@ export interface SettingsSelectOption {
 }
 
 function OptionText({ option }: { readonly option: SettingsSelectOption }) {
-  return option.lang === undefined ? option.label : <span lang={option.lang}>{option.label}</span>;
+  return option.lang === undefined ? (
+    option.label
+  ) : (
+    <span lang={option.lang} className="inline-block first-letter:uppercase">
+      {option.label}
+    </span>
+  );
 }
 
 export interface SettingsSelectRowBodyProps<TValues extends FieldValues, TIntent, TRead> {

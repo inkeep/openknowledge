@@ -171,7 +171,7 @@ export function PublishWarnings({ warnings }: { warnings: BuildWarnings }) {
         <Trans>Changes in the published page</Trans>
       </h3>
       <ul className="list-disc ps-5 text-muted-foreground text-sm" data-testid="publish-warnings">
-        {[...lines].slice(0, 20).map((line) => (
+        {[...lines].map((line) => (
           <li key={line} lang={english.has(line) ? 'en' : undefined}>
             {line}
           </li>
