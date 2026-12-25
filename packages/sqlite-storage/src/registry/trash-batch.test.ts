@@ -6,9 +6,20 @@ import { CLOUD_TRASH_LIFETIME_MS } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { ExecCatalogRequest } from '@inkeep/openknowledge-server/storage-runtime';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { boundFolderIdentityForTest } from '@inkeep/openknowledge-server/testing';
+import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import * as Y from 'yjs';
 import { applyLocalBrainMigrations } from '../db/migrate.ts';
 import { type NodeBrainDb, openNodeSqliteDb } from '../db/open.ts';
+import { runCleanupPass } from '../doclog/cleanup-pass.ts';
+import {
+  appendText,
+  createSealDoc,
+  openSealFixture,
+  type SealDoc,
+  type SealFixture,
+} from '../doclog/seal.test-helper.ts';
+import { replayContiguous } from '../persistence/replay.ts';
 import { createSqliteDocRegistry, type SqliteDocRegistry } from './registry.ts';
 
 const attribution = { actor: 'tester', session: 'trash-batch-test', summary: undefined };
@@ -56,11 +67,14 @@ async function upload(folder: string, filename: string): Promise<void> {
   if (!created.ok) throw new Error(`upload ${filename} failed: ${created.reason}`);
 }
 
-function commit(request: Partial<ExecCatalogRequest>): Promise<'committed' | string> {
-  return registry.runExecCommit(
+function commit(
+  request: Partial<ExecCatalogRequest>,
+  brain: Pick<SealFixture, 'db' | 'registry'> = { db, registry },
+): Promise<'committed' | string> {
+  return brain.registry.runExecCommit(
     async (plan) => {
       if (!plan.ok) return plan.reason;
-      await db.transaction((conn) => plan.sql(conn as never));
+      await brain.db.transaction((conn) => plan.sql(conn as never));
       plan.settle();
       return 'committed' as const;
     },
@@ -76,6 +90,61 @@ function commit(request: Partial<ExecCatalogRequest>): Promise<'committed' | str
       ...request,
     },
   );
+}
+
+function fileReplacing(document: DocumentPath, path: string) {
+  return {
+    path,
+    sha256: 'ab'.repeat(32),
+    ext: '',
+    byteLength: 3,
+    contentType: 'text/plain',
+    replacesDocument: document,
+  };
+}
+
+async function commentOn({ db }: SealFixture, page: SealDoc, body: string): Promise<void> {
+  const threadId = randomUUID();
+  await db.query(
+    `INSERT INTO principals (principal_id, display_name, display_email, source, created_at)
+     VALUES ('tester', 'Tester', NULL, 'local', $1)`,
+    [now],
+  );
+  await db.query(
+    `INSERT INTO comment_threads (thread_id, doc_id, target, visibility, created_by, status, created_at, updated_at)
+     VALUES ($1, $2, '{}', 'shared', 'tester', 'open', $3, $3)`,
+    [threadId, page.docId, now],
+  );
+  await db.query(
+    `INSERT INTO comment_messages (message_id, thread_id, created_by, body, created_at, updated_at)
+     VALUES ($1, $2, 'tester', $3, $4, $4)`,
+    [randomUUID(), threadId, body, now],
+  );
+}
+
+async function commentsOn({ db }: SealFixture, page: SealDoc): Promise<string[]> {
+  const { rows } = await db.query<{ body: string }>(
+    `SELECT m.body FROM comment_messages m JOIN comment_threads t ON t.thread_id = m.thread_id
+      WHERE t.doc_id = $1`,
+    [page.docId],
+  );
+  return rows.map((row) => row.body);
+}
+
+async function storedEdits({ db }: SealFixture, page: SealDoc): Promise<number> {
+  const { rows } = await db.query('SELECT seq FROM doc_updates WHERE doc_id = $1', [page.docId]);
+  return rows.length;
+}
+
+async function storedText({ db }: SealFixture, page: SealDoc): Promise<string> {
+  const doc = new Y.Doc();
+  try {
+    const replayed = await replayContiguous(db, doc, page.docId, page.epoch);
+    if (!replayed.ok) throw new Error('the page did not replay');
+    return doc.getText('source').toString();
+  } finally {
+    doc.destroy();
+  }
 }
 
 test('a batch that removes a folder and everything in it makes one folder entry', async () => {
@@ -140,25 +209,101 @@ test('a batch that asks for no trash deletes outside it', async () => {
   expect(await registry.listTrash()).toEqual([]);
 });
 
-test('a page that a staged file replaces is converted, not trashed', async () => {
+test('a page that a staged file replaces keeps its history and comments in the trash, and the file takes its executable bit', async () => {
+  const brain = await openSealFixture({
+    now: () => now,
+    deletedDocCleanup: true,
+    trashLifetimeMs: CLOUD_TRASH_LIFETIME_MS,
+  });
+  onTestFinished(() => brain.close());
+  const name = storedDocumentPath('notes.md');
+  const page = await createSealDoc(brain, name);
+  await appendText(brain, page, ['first words\n', 'later words\n']);
+  await commentOn(brain, page, 'keep this remark');
+  await brain.registry.setExecutable({
+    name,
+    executable: true,
+    boundFolder: boundFolderIdentityForTest(),
+  });
+
+  expect(
+    await commit(
+      { deletedDocs: [name], importedAssets: [fileReplacing(name, 'notes.bin')] },
+      brain,
+    ),
+  ).toBe('committed');
+
+  const cleanup = await runCleanupPass({
+    db: brain.db,
+    archive: brain.archive,
+    files: { deleteStoredFile: async () => ({ ok: true }) },
+    brainId: brain.brainId,
+    leaseKey: brain.brainId,
+    now: () => now,
+  });
+  expect(cleanup.run).toEqual({ outcome: 'idle' });
+  expect(cleanup.dueAt).toBe(T0 + CLOUD_TRASH_LIFETIME_MS);
+
+  const entries = await brain.registry.listTrash();
+  expect(entries.map(({ kind, path, expiresAt }) => ({ kind, path, expiresAt }))).toEqual([
+    { kind: 'file', path: 'notes.md', expiresAt: T0 + CLOUD_TRASH_LIFETIME_MS },
+  ]);
+  expect(
+    await brain.registry.restoreTrashEntry({ entryId: entries[0]?.id ?? '', attribution }),
+  ).toMatchObject({
+    ok: true,
+    restoredPath: 'notes.md',
+    restoredDocs: [{ id: page.docId, path: 'notes.md' }],
+  });
+  expect(await storedEdits(brain, page)).toBe(2);
+  expect(await storedText(brain, page)).toBe('first words\nlater words\n');
+  expect(await commentsOn(brain, page)).toEqual(['keep this remark']);
+  expect(brain.registry.resolveAssetPath('notes.bin')).toMatchObject({ executable: true });
+});
+
+test('a page whose own name the staged file takes comes back numbered beside it', async () => {
   await page(storedDocumentPath('notes.md'));
-  await registry.create(storedDocumentPath('config.json'), attribution);
+  await page(storedDocumentPath('config.json'));
 
   expect(
     await commit({
       deletedDocs: [storedDocumentPath('config.json'), storedDocumentPath('notes.md')],
-      importedAssets: [
-        {
-          path: 'config.json',
-          sha256: 'ab'.repeat(32),
-          ext: '',
-          byteLength: 3,
-          contentType: 'text/plain',
-          replacesDocument: storedDocumentPath('config.json'),
-        },
-      ],
+      importedAssets: [fileReplacing(storedDocumentPath('config.json'), 'config.json')],
     }),
   ).toBe('committed');
 
-  expect((await registry.listTrash()).map((entry) => entry.path)).toEqual(['notes.md']);
+  const entries = await registry.listTrash();
+  expect(entries.map((entry) => entry.path).sort()).toEqual(['config.json', 'notes.md']);
+  const stored = registry.resolveAssetPath('config.json');
+  expect(stored).toBeDefined();
+
+  const replaced = entries.find((entry) => entry.path === 'config.json');
+  expect(
+    await registry.restoreTrashEntry({ entryId: replaced?.id ?? '', attribution }),
+  ).toMatchObject({ ok: true, restoredPath: 'config-1.json' });
+  expect([...registry.list()]).toEqual(['config-1.json']);
+  expect(registry.resolveAssetPath('config.json')).toEqual(stored);
+});
+
+test('a page moved out of a folder as a file stays in the entry of the folder the batch removes', async () => {
+  await page(storedDocumentPath('docs/a.md'));
+  await page(storedDocumentPath('docs/b.md'));
+
+  expect(
+    await commit({
+      deletedDocs: [storedDocumentPath('docs/a.md'), storedDocumentPath('docs/b.md')],
+      deletedFolders: ['docs'],
+      importedAssets: [fileReplacing(storedDocumentPath('docs/a.md'), 'a.bin')],
+    }),
+  ).toBe('committed');
+
+  const entries = await registry.listTrash();
+  expect(entries.map(({ kind, path, fileCount }) => ({ kind, path, fileCount }))).toEqual([
+    { kind: 'folder', path: 'docs', fileCount: 2 },
+  ]);
+  expect(
+    await registry.restoreTrashEntry({ entryId: entries[0]?.id ?? '', attribution }),
+  ).toMatchObject({ ok: true, restoredPath: 'docs' });
+  expect([...registry.list()].sort()).toEqual(['docs/a.md', 'docs/b.md']);
+  expect(registry.resolveAssetPath('a.bin')).toBeDefined();
 });

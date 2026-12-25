@@ -219,7 +219,7 @@ Use [`links`](#link-reads) to check references first. Moving a page, folder or a
 - An asset move above the limits can fail with `exec-budget-exceeded`. The 32 MiB limit applies per batch of up to 200 search terms.
 - For `move_links_skipped`, `move_link_rewrite_failed` or `move_relink_refused_*`, the move stands. Check the affected pages before making repairs.
 
-**Changing a document to an asset filename can discard its document history.** For example, `mv notes.md notes.bak` starts a new asset history. Use `cp` to keep the original.
+**Changing a document to an asset filename moves the original to the [trash](#trash) with its history and comments.** For example, `mv notes.md notes.bak` starts a new asset history for `notes.bak` and puts `notes.md` in the trash, where you can restore it. Use `cp` to keep the original in place.
 
 Use `rm` or `rm -r` to move items to the [trash](#trash). For a symbolic link, `rm` removes only the link and skips the trash. Deleting a file through a folder link deletes the real file.
 

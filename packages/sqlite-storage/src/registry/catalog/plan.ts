@@ -120,11 +120,6 @@ export function planExecCatalog(
   const invalidDestination = (path: string, kind: 'file' | 'folder' = 'file') =>
     !request.observedOnDisk && !validateDestinationPath(path, kind).ok;
   const trashLifetimeMs = request.deletes === 'none' ? null : deps.trashLifetimeMs;
-  const convertedDocs = new Set(
-    (request.importedAssets ?? []).flatMap((asset) =>
-      asset.replacesDocument === undefined ? [] : [asset.replacesDocument],
-    ),
-  );
   const trashedAssets: { readonly assetId: string; readonly path: string }[] = [];
   const recordedVersions: AssetVersionRow[] = [];
   const recordVersion = (
@@ -424,8 +419,7 @@ export function planExecCatalog(
     const source = liveDoc(name);
     if (!source) return { ok: false, reason: 'not-found', subject: name };
     deletedDocBits.set(name, source.executable);
-    const lifetime = convertedDocs.has(name) ? null : trashLifetimeMs;
-    steps.push((conn) => sqlDeleteDoc(ctx, conn, source.id, name, attribution, lifetime));
+    steps.push((conn) => sqlDeleteDoc(ctx, conn, source.id, name, attribution, trashLifetimeMs));
     settlers.push(() => replica.removeNode(source.id));
     deletedDocs.push({ id: source.id, path: name, epoch: source.epoch });
     vacated.add(name);
@@ -902,9 +896,7 @@ export function planExecCatalog(
         const under = (path: string) => path.startsWith(`${folder}/`);
         const deletedAt = sqlJoinFolderTombstone(ctx, conn, folderId, {
           docIds: [
-            ...deletedDocs
-              .filter((doc) => under(doc.path) && !convertedDocs.has(doc.path))
-              .map((doc) => doc.id),
+            ...deletedDocs.filter((doc) => under(doc.path)).map((doc) => doc.id),
             ...(request.joinedRemovals?.docIds ?? []),
           ],
           assetIds: trashedAssets
