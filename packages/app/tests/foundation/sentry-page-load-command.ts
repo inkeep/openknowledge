@@ -131,7 +131,13 @@ async function createFixture(parent: BrowserContext, deadline: number): Promise<
           'zod',
         ],
       },
-      server: { host: '127.0.0.1', port: 0, strictPort: true, watch: null },
+      server: {
+        host: '127.0.0.1',
+        port: 0,
+        strictPort: true,
+        watch: null,
+        preTransformRequests: false,
+      },
     });
     resources.defer(() => server.close());
     evidence.phase = 'server listening';
