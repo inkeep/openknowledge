@@ -40,6 +40,19 @@ describe('Notion database pages', () => {
     expect(buildPlan(root, { removeCsv: true }).deletions).toEqual([join(root, 'Work_all.csv')]);
   });
 
+  test('does not use another row’s multiline property to absorb a body paragraph', () => {
+    const root = makeTree({
+      'Shows_all.csv': 'Show,Notes\nSetup,"Start\n\nCheck equipment"\nDoors,Start',
+      'Shows/Doors.md': '# Doors\n\nNotes: Start\n\nCheck equipment\n\nTurn on lights.',
+      'Shows/Setup.md': '# Setup\n\nNotes: Start\n\nCheck doors',
+    });
+    applyPlan(buildPlan(root));
+    expect(read(root, 'Shows/Setup.md')).toBe('---\nNotes: Start\n---\n\n# Setup\n\nCheck doors');
+    expect(read(root, 'Shows/Doors.md')).toBe(
+      '---\nNotes: Start\n---\n\n# Doors\n\nCheck equipment\n\nTurn on lights.',
+    );
+  });
+
   test('heading evidence outweighs more distinct statuses matching only filenames', () => {
     const root = makeTree({
       'Tasks_all.csv': 'Status,Task\nReady,One\nDone,Two',
@@ -49,6 +62,38 @@ describe('Notion database pages', () => {
     });
     applyPlan(buildPlan(root));
     expect(read(root, 'Tasks.md')).toContain('| Ready | [One](Tasks/Alpha.md) |\n| Done | Two |');
+  });
+
+  test('matches complete relation addresses with parentheses in the path', () => {
+    const path = `Sites/Main%20(East)%20${id}.md`;
+    const root = makeTree({
+      'Shows_all.csv': `Show,Venue\nSetup,Hall (East) (${path})`,
+      'Shows/Setup.md': `# Setup\n\nVenue: Hall (East) (../${path})`,
+      [`Sites/Main (East) ${id}.md`]: '# Hall',
+    });
+    applyPlan(buildPlan(root, { stripIds: true }));
+    expect(read(root, 'Shows/Setup.md')).toContain(
+      'Venue: "Hall (East) (../Sites/Main%20%28East%29.md)"',
+    );
+  });
+
+  test('links bare file names only when the page exists beside the table', () => {
+    const missing = `West%20${id}.md`;
+    const root = makeTree({
+      'Shows_all.csv': `Show,Venue,Notes,Guide,Copy,Other\nSetup,,Rewrite the guide (README.md),Read (Guide.md),,West (${missing})`,
+      'Shows/Setup.md': `# Setup\n\nVenue: Hall (../Hall%20${id}.md)\nNotes: Rewrite the guide (README.md)\nCopy: Keep (DRAFT.md)`,
+      'Guide.md': '# Guide',
+      [`Hall ${id}.md`]: '# Hall',
+    });
+    const plan = buildPlan(root, { stripIds: true });
+    applyPlan(plan);
+    expect(plan.report.unresolvedLinks).toEqual([
+      { path: join(root, 'Shows.md'), line: 5, href: missing, reason: 'missing' },
+    ]);
+    expect(read(root, 'Shows.md')).toContain(
+      '[Hall](Hall.md) | Rewrite the guide (README.md) | [Read](Guide.md) | Keep (DRAFT.md)',
+    );
+    expect(buildPlan(root, { removeCsv: true }).deletions).toEqual([join(root, 'Shows_all.csv')]);
   });
 
   test('only uses filename fallback when there is no heading evidence for any column', () => {
@@ -62,6 +107,15 @@ describe('Notion database pages', () => {
     expect(plan.report.unmatchedRows).toMatchObject([{ title: 'Missing', reason: 'no-match' }]);
   });
 
+  test('links a first-column relation even when there are no row pages', () => {
+    const root = makeTree({
+      'Shows_all.csv': `Venue,Show\nHall (https://www.notion.so/${id}),Setup`,
+      [`Sites/Hall ${id}.md`]: '# Hall',
+    });
+    applyPlan(buildPlan(root, { stripIds: true }));
+    expect(read(root, 'Shows.md')).toContain('| [Hall](Sites/Hall.md) | Setup |');
+  });
+
   test('leaves duplicate filename matches unresolved without corroborating evidence', () => {
     const root = makeTree({
       'Tasks_all.csv': 'Task\nOne',
@@ -71,6 +125,19 @@ describe('Notion database pages', () => {
     expect(buildPlan(root).report.unmatchedRows).toMatchObject([
       { title: 'One', reason: 'ambiguous' },
     ]);
+  });
+
+  test('does not adopt an unrelated flat folder on the next run after stripping source IDs', () => {
+    const root = makeTree({
+      [`Tour ${id}_Stops ${'2'.repeat(32)}_all.csv`]: 'City,Day\nOslo,Tuesday',
+      'Tour/Stops/Oslo.md': '# Oslo\n\nDay: Tuesday',
+      'Tour_Stops/Other.md': '# Other\n\nDay: Monday\n\nBody',
+    });
+    applyPlan(buildPlan(root, { stripIds: true }));
+    const repeat = buildPlan(root, { stripIds: true });
+    expect(repeat.changes).toEqual([]);
+    expect(repeat.report).toMatchObject({ rowsLinked: 0, unmatchedRows: [], skippedTables: [] });
+    expect(read(root, 'Tour_Stops/Other.md')).toBe('# Other\n\nDay: Monday\n\nBody');
   });
 
   test('does not append the same table again when a split overview already links to its continuation', () => {

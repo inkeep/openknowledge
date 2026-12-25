@@ -123,6 +123,7 @@ describe('buildPlan / applyPlan', () => {
     const secondPlan = buildPlan(root);
     expect(secondPlan.changes).toHaveLength(0);
     expect(secondPlan.assets).toHaveLength(0);
+    expect(secondPlan.report.skippedTables).toEqual([]);
     applyPlan(secondPlan);
 
     const afterSecond = snapshot(root);
@@ -687,7 +688,8 @@ test('can remove a retained CSV after stripping IDs from an untitled database', 
   });
   applyPlan(buildPlan(root, { stripIds: true }));
   const cleanup = buildPlan(root, { removeCsv: true });
-  expect(cleanup.report.rowsLinked).toBe(2);
+  expect(cleanup.report).toMatchObject({ rowsLinked: 0, unmatchedRows: [], skippedTables: [] });
+  expect(read(root, 'Untitled Database.md')).toContain('[One](Untitled/One.md)');
   expect(cleanup.deletions).toEqual([join(root, 'Untitled Database_all.csv')]);
   expect(cleanup.changes).toEqual([]);
 });
@@ -856,15 +858,22 @@ test('reserves empty and planned directories before moving or splitting files', 
   expect(read(root, 'Long - part 2.md/File.md')).toBe('# File');
 });
 
-test('keeps the database association for a shortened row folder until CSV removal', () => {
-  const csv = `Untitled Database ${R2}_all.csv`;
-  const root = makeTree({ [csv]: 'Name\nTwo\n', 'Untitled 2222-2222/Two.md': '# Two' });
-  applyPlan(buildPlan(root, { stripIds: true }));
-  const cleanup = buildPlan(root, { removeCsv: true });
-  expect(cleanup.report.rowsLinked).toBe(1);
-  expect(cleanup.deletions).toEqual([join(root, csv)]);
-  expect(cleanup.changes).toEqual([]);
-});
+test.each([false, true])(
+  'keeps the database association for a shortened row folder until CSV removal (links first: %s)',
+  (linksFirst) => {
+    const csv = `Untitled Database ${R2}_all.csv`;
+    const root = makeTree({ [csv]: 'Name\nTwo\n', 'Untitled 2222-2222/Two.md': '# Two' });
+    if (linksFirst) applyPlan(buildPlan(root, { stripIds: true, selected: new Set(['links']) }));
+    applyPlan(buildPlan(root, { stripIds: true }));
+    const cleanup = buildPlan(root, { removeCsv: true });
+    expect(cleanup.report).toMatchObject({ rowsLinked: 0, unmatchedRows: [], skippedTables: [] });
+    expect(read(root, `Untitled Database ${R2}.md`)).toContain(
+      '[Two](Untitled%202222-2222/Two.md)',
+    );
+    expect(cleanup.deletions).toEqual([join(root, csv)]);
+    expect(cleanup.changes).toEqual([]);
+  },
+);
 
 test('a failed copy leaves no duplicate files or folders to block the retry', () => {
   const root = makeTree({
@@ -916,4 +925,367 @@ test('releases the short-ID database name when deleting its CSV in the same run'
   });
   applyPlan(buildPlan(root, { stripIds: true, removeCsv: true }));
   expect(read(root, 'Tasks.md')).toContain('[One](Tasks%202222-2222/One.md)');
+});
+
+test('keeps multiline row properties and the fields after them separate from the body', () => {
+  const root = makeTree({
+    'Crew_all.csv':
+      'Task,Brief,Count\nSetup,"Move piano\nTune strings",5\nSetup,"Fit lights\n\nCount: spares\n",2',
+    'Crew/A.md':
+      '# Setup\r\n\r\nBrief: Move piano\r\nTune strings\r\nCount: 5\r\n\r\nStage plan.\r\n',
+    'Crew/B.md': '# Setup\n\nBrief: Fit lights\n\nCount: spares\n\nCount: 2\n\nBrief: prose',
+  });
+  const plan = buildPlan(root);
+  applyPlan(plan);
+  expect(read(root, 'Crew/A.md')).toBe(
+    '---\nBrief: "Move piano\\nTune strings"\nCount: "5"\n---\n\n# Setup\n\nStage plan.\n',
+  );
+  expect(read(root, 'Crew/B.md')).toBe(
+    '---\nBrief: "Fit lights\\n\\nCount: spares\\n"\nCount: "2"\n---\n\n# Setup\n\nBrief: prose',
+  );
+  expect(plan.report.rowsLinked).toBe(2);
+  expect(buildPlan(root)).toMatchObject({ changes: [], report: { skippedTables: [] } });
+});
+
+test('matches whole multiline values and later fields, keeping ambiguous properties intact', () => {
+  const root = makeTree({
+    'Shows_all.csv': [
+      'Show,Brief,Slot',
+      'Setup,"Same\nTwo",Dusk',
+      'Setup,"Same\nTwo",Noon',
+      'Setup,"Same\nThree",Noon',
+      'Setup,Same,Noon',
+      'Doors,"Open\nBoth",Night',
+      'Doors,"Open\nBoth",Night',
+    ].join('\n'),
+    'Shows/A.md': '# Setup\n\nBrief: Same\nTwo\nSlot: Noon',
+    'Shows/B.md': '# Setup\n\nBrief: Same\nTwo\nSlot: Dusk',
+    'Shows/C.md': '# Setup\n\nBrief: Same\nThree\nSlot: Noon',
+    'Shows/E.md': '# Setup\n\nBrief: Same\nSlot: Noon',
+    'Shows/D.md': '# Doors\n\nBrief: Open\nBoth\nSlot: Night\n\nBody',
+  });
+  const plan = buildPlan(root);
+  applyPlan(plan);
+  expect(read(root, 'Shows/D.md')).toBe(
+    '---\nBrief: "Open\\nBoth"\nSlot: Night\n---\n\n# Doors\n\nBody',
+  );
+  expect(read(root, 'Shows.md')).toContain(
+    '| [Setup](Shows/B.md) | Same<br>Two | Dusk |\n| [Setup](Shows/A.md) | Same<br>Two | Noon |\n| [Setup](Shows/C.md) | Same<br>Three | Noon |\n| [Setup](Shows/E.md) | Same | Noon |',
+  );
+  expect(plan.report.unmatchedRows.map((row) => row.row)).toEqual([6, 7]);
+});
+
+test.each([
+  ['frontmatter', new Set(['frontmatter', 'links'] as const), 3],
+  ['the original block', new Set(['links'] as const), 5],
+])('updates only row relations in %s and reports the missing page', (_, selected, line) => {
+  const relation = `Halls (east), [A] (../Sites/Main%20Hall%20${ID}.md#plan)`;
+  const missing = `../Sites/West%20${R2}.md`;
+  const original = `Venue: ${relation}, West (${missing})`;
+  const root = makeTree({
+    'Shows_all.csv': 'Show,Brief,Venue,Cost\nSetup,"Move piano\nTune strings",,',
+    [`Shows/Setup ${R1}.md`]: `# Setup\n\nBrief: Move piano\nTune strings\n${original}\nCost: Seats (pair)\n\n${original}\n`,
+    [`Sites/Main Hall ${ID}.md`]: '# Main Hall',
+    'Program.md': `---\nVenue: Main (Sites/Main%20Hall%20${ID}.md)\n---\n# Program`,
+    'Shows/Example.md': `# Example\n\n~~~\n${original}\n~~~`,
+  });
+  const opts = { stripIds: true, selected };
+  const plan = buildPlan(root, opts);
+  applyPlan(plan);
+  const updated = `Halls (east), [A] (../Sites/Main%20Hall.md#plan), West (${missing})`;
+  const page = read(root, 'Shows/Setup.md');
+  expect(page.split('\n')[line - 1]).toBe(line === 3 ? `Venue: "${updated}"` : `Venue: ${updated}`);
+  expect(page).toContain('Seats (pair)');
+  expect(page.endsWith(`\n\n${original}\n`)).toBe(true);
+  expect(read(root, 'Sites/Main Hall.md')).toBe('# Main Hall');
+  expect(read(root, 'Program.md')).toContain('Venue: Main (Sites/Main%20Hall.md)');
+  expect(read(root, 'Shows/Example.md')).toContain(original);
+  expect(plan.report.unresolvedLinks).toEqual([
+    { path: join(root, 'Shows/Setup.md'), line, href: missing, reason: 'missing' },
+  ]);
+  expect(buildPlan(root, opts)).toMatchObject({ changes: [], report: { skippedTables: [] } });
+});
+
+test.each([
+  ['retained CSV', ['Shows_all.csv'], 3],
+  ['removed CSV', ['Shows_all.csv'], 3],
+  ['skipped frontmatter', ['Shows_all.csv'], 4],
+  ['shared folder', [`Shows ${R1}_all.csv`, `Shows ${ID}_all.csv`], 4],
+  ['inferred folder', [`Shows Database ${ID}_all.csv`], 4],
+] as const)('repairs row relations when stripping IDs (%s)', (layout, csvs, line) => {
+  const missing = `../West%20${HOME}.md`;
+  const lifted = layout === 'retained CSV' || layout === 'removed CSV';
+  const venue = lifted ? `https://www.notion.so/${R2}` : `../Hall%20${R2}.md`;
+  const root = makeTree({
+    ...Object.fromEntries(
+      csvs.map((csv, i) => [
+        csv,
+        i === 0 ? 'Show,Slot,Venue\nCheck,Noon,Hall' : 'Show,Slot\nCheck,Noon',
+      ]),
+    ),
+    [`Shows/Check ${R1}.md`]: `# Check\n\nSlot: Noon\nVenue: Hall (${venue}), West (${missing})\n\nBody`,
+    [`Hall ${R2}.md`]: '# Hall',
+  });
+  if (layout === 'skipped frontmatter') {
+    applyPlan(buildPlan(root, { removeCsv: true, selected: new Set(['tables', 'links']) }));
+    expect(walkFiles(root)).not.toContain(join(root, 'Shows_all.csv'));
+  } else if (lifted) {
+    applyPlan(buildPlan(root, { removeCsv: layout === 'removed CSV' }));
+    expect(read(root, `Shows/Check ${R1}.md`)).toContain(`Venue: "Hall (${venue})`);
+  }
+  const plan = buildPlan(root, { stripIds: true });
+  applyPlan(plan);
+  const updated = `Hall (../Hall.md), West (${missing})`;
+  expect(read(root, 'Shows/Check.md')).toBe(
+    lifted
+      ? `---\nSlot: Noon\nVenue: "${updated}"\n---\n\n# Check\n\nBody`
+      : `# Check\n\nSlot: Noon\nVenue: ${updated}\n\nBody`,
+  );
+  expect(plan.report.unresolvedLinks).toEqual([
+    { path: join(root, 'Shows/Check.md'), line, href: missing, reason: 'missing' },
+  ]);
+});
+
+test('updates a relative property when only the row page moves', () => {
+  const root = makeTree({
+    [`${ID}/Shows/Check ${R1}.md`]: '# Check\n\nVenue: Hall (../../Hall.md)',
+    'Hall.md': '# Hall',
+  });
+  applyPlan(buildPlan(root, { stripIds: true }));
+  expect(read(root, 'Shows/Check.md')).toContain('Venue: Hall (../Hall.md)');
+});
+
+test.each([false, true])('links table relations to exported pages (strip IDs: %s)', (stripIds) => {
+  const url = `https://www.notion.so/Hall-${ID}?pvs=21#map`;
+  const missing = `https://www.notion.so/${R2}`;
+  const local = `Sites/Main%20Hall%20${ID}.md`;
+  const root = makeTree({
+    [`Shows ${R1}_all.csv`]: `Show,Venue,Notes\nSetup,"Hall (east), [A] (${url}), West (${missing}), Stage (${local})",Seats (pair)\nDoors,,`,
+    'Shows/Setup.md': '# Setup',
+    'Shows/Doors.md': `# Doors\n\nVenue: Hall (../${local})`,
+    [`Sites/Main Hall ${ID}.md`]: '# Hall',
+  });
+  const plan = buildPlan(root, { stripIds });
+  applyPlan(plan);
+  const path = stripIds ? 'Sites/Main%20Hall.md' : local;
+  const page = stripIds ? 'Shows.md' : `Shows ${R1}.md`;
+  const table = read(root, page);
+  expect(table).toContain(
+    `[Hall (east), \\[A\\]](${path}#map), West (${missing}), [Stage](${path}) | Seats (pair)`,
+  );
+  expect(table).toContain(`[Doors](Shows/Doors.md) | [Hall](${path})`);
+  expect(plan.report.unresolvedLinks).toEqual([
+    { path: join(root, page), line: 5, href: missing, reason: 'notion-missing' },
+  ]);
+  expect(plan.report.notionLinksFixed).toBe(1);
+  expect(buildPlan(root, { stripIds })).toMatchObject({
+    changes: [],
+    report: {
+      skippedTables: [],
+      unresolvedLinks: plan.report.unresolvedLinks,
+      notionLinksFixed: 0,
+      rowsLinked: 0,
+      cellsFilled: 0,
+    },
+  });
+});
+
+test('removes a retained CSV after stripping IDs without rematching linked rows by title', () => {
+  const root = makeTree({
+    'Shows_all.csv': `Show,Venue,Slot\nCheck,Hall (https://www.notion.so/${ID}),\nCheck,Hall (https://www.notion.so/${R1}),`,
+    [`Shows/A ${HOME}.md`]: `# Check\n\nVenue: Hall (../Sites/East%20${R1}.md)\nSlot: Noon`,
+    'Shows/B.md': `# Check\n\nVenue: Hall (../Sites/West%20${ID}.md)\nSlot: Dusk`,
+    [`Sites/East ${R1}.md`]: '# Hall',
+    [`Sites/West ${ID}.md`]: '# Hall',
+  });
+  const first = buildPlan(root);
+  expect(first.report.rowsLinked).toBe(2);
+  applyPlan(first);
+  const strip = buildPlan(root, { stripIds: true });
+  expect(strip.report.transforms.tables).toBe(0);
+  applyPlan(strip);
+  const table = read(root, 'Shows.md');
+  expect(table).toContain('| [Check](Shows/A.md) | [Hall](Sites/East.md) | Noon |');
+  expect(table).toContain('| [Check](Shows/B.md) | [Hall](Sites/West.md) | Dusk |');
+  expect(buildPlan(root, { stripIds: true })).toMatchObject({
+    changes: [],
+    report: { skippedTables: [], unmatchedRows: [], unresolvedLinks: [] },
+  });
+  const cleanup = buildPlan(root, { removeCsv: true });
+  expect(cleanup.deletions).toEqual([join(root, 'Shows_all.csv')]);
+  applyPlan(cleanup);
+  expect(read(root, 'Shows.md')).toBe(table);
+});
+
+test('links plain cells on a later run and keeps reporting missing relations', () => {
+  const missing = `Sites/West%20${R2}.md`;
+  const root = makeTree({
+    'Shows_all.csv': `Show,Venue,Slot\nCheck,Hall (Sites/Hall%20${ID}.md),\nDoors,West (${missing}),`,
+    'Shows/A.md': '# Typo',
+    'Shows/Doors.md': '# Doors\n\nSlot: Dusk',
+    [`Sites/Hall ${ID}.md`]: '# Hall',
+  });
+  applyPlan(buildPlan(root, { selected: new Set(['tables']) }));
+  const first = read(root, 'Shows.md');
+  expect(first).toContain(`| Check | Hall (Sites/Hall%20${ID}.md) |  |`);
+  writeFileSync(join(root, 'Shows.md'), first.replace('Dusk', 'Midnight'));
+  writeFileSync(join(root, 'Shows/A.md'), '# Check\n\nSlot: Noon');
+  const cleanup = buildPlan(root, { stripIds: true, removeCsv: true });
+  applyPlan(cleanup);
+  const table = read(root, 'Shows.md');
+  expect(table).toContain('| [Check](Shows/A.md) | [Hall](Sites/Hall.md) | Noon |');
+  expect(table).toContain(`| [Doors](Shows/Doors.md) | West (${missing}) | Midnight |`);
+  expect(cleanup.report).toMatchObject({
+    csvsRemoved: 1,
+    rowsLinked: 1,
+    unmatchedRows: [],
+    skippedTables: [],
+    unresolvedLinks: [{ href: missing, line: 6 }],
+  });
+});
+
+test('links saved relations in empty CSV cells and reports missing pages', () => {
+  const missing = `Sites/West%20${ID}.md`;
+  const root = makeTree({
+    'Shows_all.csv': 'Show,Venue\nCheck,\nDoors,',
+    'Shows.md': `# Shows\n\n| Show | Venue |\n| --- | --- |\n| Check | Hall \\| East (Sites/Hall.md) |\n| Doors | West (${missing}) |\n`,
+    'Shows/Check.md': '# Check\n\nVenue: New address',
+    'Shows/Doors.md': '# Doors\n\nVenue: West (../Sites/West.md)',
+    'Sites/Hall.md': '# Hall',
+    'Sites/West.md': '# West',
+  });
+  const plan = buildPlan(root);
+  applyPlan(plan);
+  expect(read(root, 'Shows.md')).toContain('[Hall \\| East](Sites/Hall.md)');
+  expect(plan.report.unresolvedLinks).toMatchObject([{ href: missing, line: 6 }]);
+});
+
+test('protects edits and reports a missing relation until its CSV is removed', () => {
+  const venue = `Hall (https://www.notion.so/${ID})`;
+  const page = `# Shows\n\n| Show | Venue | Slot |\n| --- | --- | --- |\n| Check | ${venue} | Noon |\n`;
+  const root = makeTree({
+    'Shows_all.csv': `Show,Venue,Slot\nCheck,${venue},Noon`,
+    'Shows.md': page,
+    'Shows/Check.md': '# Check',
+    'Hall.md': '# Hall',
+  });
+  for (const edited of [
+    page.replace(venue, 'TBD'),
+    page.replace('Check', '[Check](Shows/Check.md) note'),
+    page.replace('Check', '[Doors](Shows/Check.md)'),
+    page.replace(ID, R1),
+    page.replace(venue, '[Hall](https://example.com/Hall.md)'),
+    page.replace('Check', '[Check](https://example.com)'),
+    page.replace(venue, '[Stage](Hall.md)'),
+    page.replace('Noon', 'Dusk'),
+    page.replace('Check', 'Doors'),
+    page.replace('Noon |', 'Noon | More |'),
+    `${page}| Other |  |  |\n`,
+    `${page}\nNotes\n`,
+  ]) {
+    writeFileSync(join(root, 'Shows.md'), edited);
+    expect.soft(buildPlan(root, { removeCsv: true }), edited).toMatchObject({
+      changes: [],
+      deletions: [],
+      report: { skippedTables: [join(root, 'Shows.md')] },
+    });
+  }
+  writeFileSync(join(root, 'Shows.md'), page);
+  const first = buildPlan(root);
+  applyPlan(first);
+  expect(first.report.unresolvedLinks).toMatchObject([
+    { href: `https://www.notion.so/${ID}`, line: 5 },
+  ]);
+  const cleanup = buildPlan(root, { removeCsv: true });
+  expect(cleanup).toMatchObject({
+    changes: [],
+    deletions: [join(root, 'Shows_all.csv')],
+    report: { skippedTables: [], unresolvedLinks: first.report.unresolvedLinks },
+  });
+  applyPlan(cleanup);
+  expect(read(root, 'Shows.md')).toBe(page.replace('Check', '[Check](Shows/Check.md)'));
+});
+
+test('allows different spellings of a relation without guessing from its title', () => {
+  const venue = `Hall (https://www.notion.so/Hall-${ID})`;
+  const property = `Venue: Hall (../Hall%20${ID}.md)`;
+  const root = makeTree({
+    'Shows_all.csv': [
+      'Show,Slot,Venue',
+      `Check,Dusk,${venue}`,
+      `Check,Noon,${venue}`,
+      `Doors,,${venue}`,
+      `Doors,,${venue}`,
+      `Encore,Night,${venue}`,
+      `Encore,Day,${venue}`,
+      `Solo,,${venue}`,
+      `Solo,,Stage (https://www.notion.so/${R1})`,
+    ].join('\n'),
+    'Shows/First.md': `# Check\n\nSlot: Noon\n${property}`,
+    'Shows/Second.md': `# Check\n\nSlot: Dusk\n${property}`,
+    'Shows/A.md': `# Doors\n\n${property}`,
+    'Shows/B.md': `# Doors\n\n${property}`,
+    'Shows/C.md': `# Encore\n\nSlot: Night\nVenue: Hall (../Hall%20${R1}.md)`,
+    'Shows/E.md': '# Solo\n\nVenue: Hall (../Hall.md)',
+    'Shows/F.md': '# Solo\n\nVenue: Stage (../Stage.md)',
+    'Shows/D.md': `# Encore\n\nSlot: Day\nVenue: Stage (../Hall%20${ID}.md)`,
+    [`Hall ${ID}.md`]: '# Hall',
+    [`Hall ${R1}.md`]: '# Hall',
+  });
+  const plan = buildPlan(root);
+  applyPlan(plan);
+  const table = read(root, 'Shows.md');
+  expect(table).toContain('[Check](Shows/Second.md) | Dusk');
+  expect(table).toContain('[Check](Shows/First.md) | Noon');
+  expect(plan.report.unmatchedRows.map((row) => row.row)).toEqual([4, 5, 6, 7, 8, 9]);
+});
+
+test.each(['links', 'remove-csv'])('finds a named source after running %s first', (first) => {
+  const root = makeTree({
+    [`Tour ${ID}_Stops ${R1}_all.csv`]: 'City,Day\nOslo,Tuesday',
+    [`Tour/Stops/Oslo ${HOME}.md`]: '# Oslo\n\nDay: Tuesday',
+  });
+  const initial = buildPlan(
+    root,
+    first === 'links' ? { stripIds: true, selected: new Set(['links']) } : { removeCsv: true },
+  );
+  applyPlan(initial);
+  const plan = buildPlan(root, first === 'links' ? { removeCsv: true } : { stripIds: true });
+  applyPlan(plan);
+  expect(read(root, 'Tour_Stops.md')).toContain('# Tour: Stops');
+  expect(read(root, 'Tour_Stops.md')).toContain('[Oslo](Tour/Stops/Oslo.md)');
+  expect(plan.report.csvsRemoved + initial.report.csvsRemoved).toBe(1);
+});
+
+test('keeps named sources separate and strips only the IDs in database names', () => {
+  const root = makeTree({
+    [`Tour_Log ${ID}_Stops ${R1}_all.csv`]: 'City,Day\nOslo,Tuesday',
+    [`Tour_Log ${ID}_Hotels ${R2}_all.csv`]: 'City,Day\nOslo,Friday',
+    [`Tour_Log/Stops/Oslo ${HOME}.md`]: '# Oslo\n\nDay: Tuesday',
+    'Tour_Log/Hotels/Oslo.md': '# Oslo\n\nDay: Friday',
+    'Tour_Log/Oslo.md': '# Oslo\n\nDay: Monday',
+    [`Other_Log ${ID}_all.csv`]: 'City\nOslo',
+    'Other_Log/Oslo.md': '# Oslo',
+    'Other/Log/Oslo.md': '# Oslo',
+    'Index.md': `[Untitled](Tour_Log%20${ID}_Stops%20${R1}_all.csv)`,
+  });
+  const plan = buildPlan(root, { stripIds: true });
+  applyPlan(plan);
+  expect(plan.report.rowsLinked).toBe(3);
+  expect(read(root, 'Tour_Log_Stops.md')).toContain('# Tour_Log: Stops');
+  expect(read(root, 'Tour_Log_Stops.md')).toContain('[Oslo](Tour_Log/Stops/Oslo.md)');
+  expect(read(root, 'Tour_Log_Hotels.md')).toContain('[Oslo](Tour_Log/Hotels/Oslo.md)');
+  expect(read(root, 'Index.md')).toBe('[Tour_Log: Stops](Tour_Log_Stops.md)');
+  expect(read(root, 'Tour_Log/Stops/Oslo.md')).toContain('---\nDay: Tuesday\n---');
+  expect(read(root, 'Tour_Log/Oslo.md')).toBe('# Oslo\n\nDay: Monday');
+  expect(read(root, 'Other_Log.md')).toContain('[Oslo](Other_Log/Oslo.md)');
+  expect(buildPlan(root, { stripIds: true })).toMatchObject({
+    changes: [],
+    report: { skippedTables: [], unmatchedRows: [] },
+  });
+  expect(buildPlan(root, { removeCsv: true }).deletions.sort()).toEqual(
+    ['Other_Log_all.csv', 'Tour_Log_Hotels_all.csv', 'Tour_Log_Stops_all.csv'].map((csv) =>
+      join(root, csv),
+    ),
+  );
 });

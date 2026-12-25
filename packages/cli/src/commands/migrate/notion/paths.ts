@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import { windowsSegmentHazard } from '@inkeep/openknowledge-core/asset-naming';
+import { namedSource } from './databases.ts';
 import type { Report } from './plan.ts';
 
 export function pathKey(path: string) {
@@ -24,11 +25,19 @@ function attachmentExtension(path: string) {
   return null;
 }
 
-function stripped(name: string, file: boolean) {
+function stripped(path: string, files: ReadonlySet<string>, directories: ReadonlySet<string>) {
+  const name = basename(path);
+  const file = files.has(path);
   const suffix = file ? name.match(/(?:\.mdx?|_all\.csv)$/i)?.[0] : '';
   if (suffix === undefined) return name;
   const stem = name.slice(0, name.length - suffix.length);
-  const shorter = stem.replace(/\s+[a-f0-9]{32}$/i, '');
+  const named = file && namedSource(stem);
+  const shorter =
+    named &&
+    (files.has(join(dirname(path), `${stem}_all.csv`)) ||
+      directories.has(join(dirname(path), named.database, named.source)))
+      ? `${named.database}_${named.source}`
+      : stem.replace(/\s+[a-f0-9]{32}$/i, '');
   if (!shorter || shorter.startsWith('.') || windowsSegmentHazard(shorter)) return name;
   return shorter + suffix;
 }
@@ -66,7 +75,7 @@ export function planPaths(
       }
     } else if (stripIds && !keepIds.has(path)) {
       const flatten = !isFile && /^[a-f0-9]{32}$/i.test(name);
-      const next = flatten ? '' : stripped(name, isFile);
+      const next = flatten ? '' : stripped(path, files, directories);
       if (next !== name) names.set(path, next);
     }
   }
@@ -88,7 +97,11 @@ export function planPaths(
       (path) => pathKey(destination(path)),
     );
     for (const [key, paths] of groups) {
-      if (paths.length === 1 && !occupied.has(key)) continue;
+      const folderConflict =
+        key.endsWith('_all.csv') &&
+        groups.has(key.slice(0, -'_all.csv'.length)) &&
+        namedSource(basename(paths[0], '_all.csv'));
+      if (paths.length === 1 && !occupied.has(key) && !folderConflict) continue;
       for (const path of paths) {
         if (path === destination(path)) continue;
         let at = path;

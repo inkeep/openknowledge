@@ -348,6 +348,15 @@ describe.skipIf(!hostBlocksLockedFiles())(
       expect(JSON.parse(stdout).unreadable).toEqual([join(root, 'locked.md')]);
     });
 
+    test('previews an unreadable CSV before stripping IDs with only links selected', async () => {
+      const csv = `Work ${ID}_all.csv`;
+      const root = makeTree({ [csv]: 'Task\nCheck' });
+      restrict(join(root, csv), 0o000, 0o644);
+      const { code, stdout } = await run([root, '--only', 'links', '--strip-ids', '--json']);
+      expect(JSON.parse(stdout)).toMatchObject({ unreadable: [join(root, csv)], renames: [] });
+      expect(code).toBe(3);
+    });
+
     test('--remove-csv keeps every CSV when a later table page cannot be read', async () => {
       const files: Record<string, string> = {};
       for (const name of ['Alpha', 'Beta', 'Gamma']) {
@@ -485,10 +494,18 @@ test('reports a malformed CSV even when no file can change', async () => {
   expect(result.code).toBe(3);
   expect(result.stdout).toMatch(/malformed.*Work_all.csv/i);
   expect(result.stdout).not.toContain('Nothing to change');
+  expect((await run([root, '--only', 'frontmatter'])).code).toBe(3);
   expect(JSON.parse((await run([root, '--apply', '--json'])).stdout)).toMatchObject({
     malformedCsvs: [join(root, 'Work_all.csv')],
     skippedTables: [],
   });
+});
+
+test('does not report a skipped conversion for an empty CSV with --only links', async () => {
+  const root = makeTree({ 'Work_all.csv': '' });
+  const { code, stdout } = await run([root, '--only', 'links', '--json']);
+  expect(code).toBe(0);
+  expect(JSON.parse(stdout)).toMatchObject({ malformedCsvs: [], skippedTables: [] });
 });
 
 test('keeps both files and flags a collision even on an otherwise clean apply', async () => {
@@ -505,6 +522,7 @@ test('explains a repeat preview after stripping the last export marker', async (
   const retry = await run([root]);
   expect(retry.code).toBe(2);
   expect(retry.stderr).toContain('--strip-ids');
+  expect(retry.stderr).toContain('No files changed');
 });
 
 test('refuses ID stripping in a subfolder of a local brain even with the Cloud CLI', async () => {
@@ -580,4 +598,50 @@ test('leaves a CSV symlink intact when asked to remove it', async () => {
   symlinkSync('Source.csv', join(root, 'Tasks_all.csv'), 'file');
   expect((await run([root, '--apply', '--remove-csv'])).code).toBe(4);
   expect(readlinkSync(join(root, 'Tasks_all.csv'))).toBe('Source.csv');
+});
+
+describe('export format hints', () => {
+  test('explains how to unpack a ZIP while keeping the file refusal', async () => {
+    const root = makeTree({ 'Download.zip': 'archive' });
+    const file = join(root, 'Download.zip');
+    const { code, stdout, stderr } = await run([file, '--json']);
+    expect(code).toBe(4);
+    expect(stderr).toMatch(/unzip/i);
+    expect(JSON.parse(stdout)).toMatchObject({
+      reason: 'unreadable',
+      paths: [file],
+      message: stderr.trim(),
+    });
+  });
+
+  test.each([
+    ['ExportBlock-Part-1.zip', /unzip.*inner ZIP/i],
+    [`Page ${ID}.html`, /export.*Markdown & CSV/i],
+  ] as const)('explains what to do with %s', async (file, hint) => {
+    const root = makeTree({ [file]: 'export' });
+    const { code, stdout } = await run([root, '--json']);
+    expect(code).toBe(2);
+    expect(JSON.parse(stdout)).toMatchObject({
+      reason: 'not-a-notion-export',
+      message: expect.stringMatching(hint),
+    });
+    expect((await run([root])).stderr).toMatch(hint);
+  });
+
+  test('recognizes HTML exports even when a database CSV is present', async () => {
+    const root = makeTree({ [`Page ${ID}.html`]: 'html', 'Work_all.csv': 'Name\nOne' });
+    const { code, stderr } = await run([root, '--apply']);
+    expect(code).toBe(2);
+    expect(stderr).toContain('Markdown & CSV');
+    expect(readdirSync(root)).not.toContain('Work.md');
+  });
+
+  test('leaves the cleanup hint for Markdown folders with attachments', async () => {
+    const root = makeTree({
+      'Notes.md': '# Notes',
+      'Backup.zip': 'zip',
+      [`Old ${ID}.html`]: 'html',
+    });
+    expect((await run([root])).stderr).toContain('--strip-ids');
+  });
 });
