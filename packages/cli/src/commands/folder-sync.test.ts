@@ -410,7 +410,7 @@ describe('folder-sync status', () => {
     });
     const text = (await run(['status'], host)).out;
     expect(text).toContain(
-      'Review review-1 waits with 1 additions, 1 edits, 0 renames and 2 deletions.',
+      'Review review-1 waits with 1 addition, 1 edit, 0 renames and 2 deletions.',
     );
   });
 

@@ -2833,7 +2833,7 @@ const addBrainMembers = procedure(
     effect: 'action',
     mcp: {
       summary:
-        'Grant workspace members Viewer, Editor or Owner access to the whole brain. New additions may notify recipients in the app and by email. Owners can manage Owners, delete or transfer the brain; only Owners grant Owner roles. Identical assignments stay unchanged; use update for an existing different role. Access can take a moment to apply.',
+        'Grant workspace members Viewer, Editor or Owner access to the whole brain. New additions may notify recipients in the app and by email. Owners can manage Owners, delete or transfer the brain; only Owners grant Owner roles. Identical assignments stay unchanged; to change an existing role, update the member instead. Access can take a moment to apply.',
     },
     idempotent: false,
   },
@@ -3021,7 +3021,7 @@ const leaveBrain = procedure(
     credentials: 'api-client',
     permission: {
       requires: brainMembership,
-      text: `Requires \`can_view\` on the brain and \`participant\` on the workspace. The last Owner must assign another Owner before leaving (\`LAST_OWNER\`). Leaving cancels your pending invitations that include this brain.`,
+      text: `Requires \`can_view\` on the brain and \`participant\` on the workspace. The last Owner must assign another Owner before leaving (\`LAST_OWNER\`), and can’t leave a brain in their own Personal workspace. Leaving cancels your pending invitations that include this brain.`,
     },
     stability: 'beta',
     effect: 'action',

@@ -120,7 +120,7 @@ const PARTIAL_COUNT_REFUSAL = {
       code: 'upload-consent-required',
       message: 'Ask the user first.',
       retryable: false,
-      data: { folder: '/notes', files: 4, bytes: 12, countComplete: false },
+      data: { folder: '/notes', files: 1, bytes: 12, countComplete: false },
     },
   },
 };
@@ -175,7 +175,7 @@ test('a count the folder walk could not finish is asked about as a lower bound',
   }, PARTIAL_COUNT_REFUSAL);
   await cli.run(['brains', 'create_from_folder', '--op.folder', '/notes']);
   expect(asked).toEqual([
-    'The folder /notes has at least 4 files. Files that ignore rules or size limits skip stay on this computer. Upload the others to OpenKnowledge Cloud? [y/N] ',
+    'The folder /notes has at least 1 file. Files that ignore rules or size limits skip stay on this computer. Upload the others to OpenKnowledge Cloud? [y/N] ',
   ]);
 });
 

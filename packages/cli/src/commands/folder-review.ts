@@ -17,6 +17,7 @@ import {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { Command, Option } from 'commander';
 import { z } from 'zod';
+import { quantity } from '../brain/quantity.ts';
 import { type OutputFormatOptions, outputFormat } from '../output-format.ts';
 import { folderRecoveryText, onlyFolderRecovery } from './folder-recovery.ts';
 import type { FolderSyncBinding, FolderSyncControl, FolderSyncSafety } from './folder-sync.ts';
@@ -301,7 +302,7 @@ function reviewJson(review: ReviewSummary | null) {
 function countsText(review: ReviewSummary): string[] {
   const { byClass, byLane } = review.counts;
   const row = (label: string, key: keyof typeof byClass) =>
-    `${label}: ${byClass[key]} (${byLane.document[key]} documents, ${byLane.asset[key]} attachments)`;
+    `${label}: ${byClass[key]} (${quantity(byLane.document[key], 'document')}, ${quantity(byLane.asset[key], 'attachment')})`;
   const lines = [
     row('Additions', 'additions'),
     row('Edits', 'edits'),
@@ -428,13 +429,13 @@ function sideText(label: string, side: ItemSide): string {
     case 'absent':
       return `${label}: not present`;
     case 'too-large':
-      return `${label}: too large to show (${side.byteLength} bytes)`;
+      return `${label}: too large to show (${quantity(side.byteLength, 'byte')})`;
     case 'unavailable':
       return `${label}: cannot be shown right now (${side.reason})`;
     case 'asset':
-      return `${label}: ${side.byteLength} bytes, ${side.contentType ?? 'unknown type'}, sha256 ${side.digest}`;
+      return `${label}: ${quantity(side.byteLength, 'byte')}, ${side.contentType ?? 'unknown type'}, sha256 ${side.digest}`;
     case 'document':
-      return `${label}: ${side.text.length} characters`;
+      return `${label}: ${quantity(side.text.length, 'character')}`;
   }
 }
 

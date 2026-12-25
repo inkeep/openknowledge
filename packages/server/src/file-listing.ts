@@ -124,7 +124,7 @@ export type FileListingAnswer =
 
 export class ListingChangedError extends Error {
   constructor() {
-    super('The listing changed since its first page; list it again from the first page.');
+    super('The listing changed or is no longer available; list it again from the first page.');
     this.name = 'ListingChangedError';
   }
 }

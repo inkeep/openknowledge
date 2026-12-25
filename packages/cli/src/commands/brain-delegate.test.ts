@@ -210,7 +210,7 @@ describe('command ownership across CLI entry points', () => {
     expect(await delegateToMainCli(['host', 'mcp-proxy'], null)).toBeNull();
   });
 
-  test('the brain CLI hands a root version request to the main CLI, which prints the licence notice', async () => {
+  test('the brain CLI hands a root version request to the main CLI with its arguments', async () => {
     for (const argv of [['--version'], ['-V'], ['--no-color', '--version']]) {
       expect(await delegateToMainCli(argv, fakeBrainCli), argv.join(' ')).toBe(7);
       expect(JSON.parse(readFileSync(marker, 'utf8'))).toEqual(argv);

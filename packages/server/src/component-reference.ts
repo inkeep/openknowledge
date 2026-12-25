@@ -35,7 +35,9 @@ function propLine(prop: PropDef): string {
 }
 
 export function componentPropLines(component: ReferencedComponent): string[] {
-  return component.props.filter((prop) => prop.hidden !== true).map(propLine);
+  return component.props
+    .filter((prop) => prop.hidden !== true || prop.type === 'enum')
+    .map(propLine);
 }
 
 export function findComponent(

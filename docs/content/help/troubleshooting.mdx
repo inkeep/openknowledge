@@ -33,6 +33,32 @@ Ask a brain Owner or Editor for [edit access](../teams/workspaces-and-members.md
 
 If nobody on your team can edit, ask a workspace Owner to check **Billing**. The [trial or subscription](../teams/plans-and-billing.mdx#when-a-team-workspace-is-read-only) may have ended.
 
+## An AI tool can't start the `openknowledge` command [#ai-tool-cannot-start-command]
+
+In the tool's MCP settings, set `command` to the full path from `which openknowledge`, or `where.exe openknowledge` on Windows. A tool that you don't open from a terminal may not find the command by its name.
+
+<PublicOnly>
+
+If you installed the command with npm, the tool needs the path to Node.js too. Run these commands:
+
+```bash
+node -p process.execPath
+npm root -g
+```
+
+Set `command` to the path that the first one prints. The second one prints the folder that holds `@inkeep/openknowledge/dist/cli.mjs`. Put the full path of that file before `mcp` in `args`:
+
+```json
+{
+  "command": "/path/to/node",
+  "args": ["/path/to/node_modules/@inkeep/openknowledge/dist/cli.mjs", "mcp"]
+}
+```
+
+In a JSON file, write each backslash of a Windows path twice. Do all this again after you update Node.js or switch to another version.
+
+</PublicOnly>
+
 ## An AI tool can't find a brain [#unknown-brain]
 
 Ask the tool to list the brains it can open.

@@ -472,7 +472,7 @@ export const BRAIN_CAUSES = {
     status: 412,
     retryable: false,
     summary:
-      'The listing changed while you paged through it. Discard partial results and restart from the first page.',
+      'The listing changed or expired while you paged through it. Discard partial results and restart from the first page.',
     legacyReason: 'listing_changed',
   }),
 } as const;

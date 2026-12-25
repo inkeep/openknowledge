@@ -202,7 +202,7 @@ test('exec text mode does not count notices or tell a deduplicated write to reru
     wrote: [],
     advisories: [],
   });
-  expect(duplicate.err).toContain('Already applied at t');
+  expect(duplicate.err).toContain('Already applied at t (1 file; 0 changed since).');
   expect(duplicate.err).not.toContain('advisor');
   expect(duplicate.err).not.toContain('rerun with --json');
 });

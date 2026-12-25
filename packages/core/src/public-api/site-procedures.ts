@@ -312,7 +312,7 @@ export const unpublishSitePage = procedure(
     idempotent: false,
     mcp: {
       summary:
-        'Unpublish a page. After write-outcome-unknown, a 503 or a lost reply, call get_page before retrying. A retry can take down a newer version or cancel a new build.',
+        'Unpublish a page. After write-outcome-unknown, a 503 or a lost reply, check the published page before retrying. A retry can take down a newer version or cancel a new build.',
     },
   },
 )

@@ -857,7 +857,7 @@ describe('federated API tools', () => {
   test('unpublish tells the agent how to check the page before retrying', async () => {
     const publish = (await publishedApiTools()).find((tool) => tool.name === 'publish');
     expect(branch(publish, 'unpublish_page')?.description).toContain(
-      'call get_page before retrying',
+      'check the published page before retrying',
     );
   });
 

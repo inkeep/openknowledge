@@ -13,6 +13,7 @@ import {
   isClientOutdatedRefusal,
 } from './generator/exit-codes.ts';
 import { clientOutdatedGuidance } from './generator/failure.ts';
+import { quantity } from './quantity.ts';
 import { brainCliProduct, cliUpdateEligibility } from './running-product.ts';
 import { object } from './schema.ts';
 
@@ -361,7 +362,7 @@ function execChangeSummary(entries: readonly unknown[]): string {
   );
   const counted = (verb: string, noun: string, matches: (op: string) => boolean) => {
     const total = changes.filter((change) => matches(change.op)).length;
-    return total === 0 ? [] : [`${verb} ${total} ${noun}${total === 1 ? '' : 's'}`];
+    return total === 0 ? [] : [`${verb} ${quantity(total, noun)}`];
   };
   const parts = [
     ...counted('wrote', 'path', (op) => !['delete', 'rename', 'mkdir'].includes(op)),
@@ -501,7 +502,7 @@ export function printBrainResult(
       io.err(`${GLOBAL_SKILL_IMPORT_HINT}\n`);
   } else if (tool === 'exec' && object(body.duplicateOf)) {
     summary(
-      `Already applied at ${String(body.duplicateOf.committedAt)} (${count(body.duplicateOf.files)} files; ${count(body.duplicateOf.changedSince)} changed since). Nothing ran. Use --rerun only to execute this command again explicitly.`,
+      `Already applied at ${String(body.duplicateOf.committedAt)} (${quantity(count(body.duplicateOf.files), 'file')}; ${count(body.duplicateOf.changedSince)} changed since). Nothing ran. Use --rerun only to execute this command again explicitly.`,
     );
   } else if (tool === 'exec' && Array.isArray(body.wrote) && body.wrote.length > 0) {
     summary(execChangeSummary(body.wrote));

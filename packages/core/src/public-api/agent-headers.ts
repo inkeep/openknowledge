@@ -145,7 +145,7 @@ function agentIdentityHeaders(
 }
 
 export const AGENT_IDENTITY_HEADERS = agentIdentityHeaders(
-  `Include \`${SESSION_NAME_HEADER}\` to credit the agent. Otherwise, OpenKnowledge credits the signed-in user.`,
+  `Include \`${SESSION_NAME_HEADER}\` to credit the agent. Otherwise, OpenKnowledge credits the signed-in user, plus an agent if the connection type is an agent’s (\`cli\` isn’t).`,
 );
 
 export const AGENT_EDIT_IDENTITY_HEADERS = agentIdentityHeaders(
@@ -156,7 +156,7 @@ export const AGENT_LOGGED_IDENTITY_HEADERS = agentIdentityHeaders(
   'Tracks that an agent made the request without attributing it to an identity.',
   {
     ...CONNECTION_TYPE_PARAMETER,
-    description: 'Ignored by this operation; accepted for consistency with other routes.',
+    description: 'Not recorded by this operation. If sent, it must be one of the listed values.',
   },
 );
 

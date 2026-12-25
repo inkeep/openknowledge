@@ -149,7 +149,8 @@ export const WARNING_CODE_MEANINGS = {
   site_asset_download_refused: 'A file offered for download was withheld from the site',
   site_external_image: 'An image from another site was left out',
   site_component_unsupported: 'A component the site cannot render was left out',
-  site_link_unavailable: 'A link to a page that is not published was removed',
+  site_link_unavailable:
+    'A link was shown as plain text, for example because the page, section or file it points to is not published',
   site_lifecycle_notice: "A notice about the page's publishing state",
   site_path_collision: 'Two pages asked for the same site path',
   site_over_ceiling: 'A diagram was too large to publish',

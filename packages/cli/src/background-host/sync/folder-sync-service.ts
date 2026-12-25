@@ -43,6 +43,7 @@ import {
   type LocalFolderBindingManager,
   settleFolderPass,
 } from '@inkeep/openknowledge-daemon/bindings';
+import { quantity } from '../../brain/quantity.ts';
 import { brainCliUpdateAdvice } from '../../brain/running-product.ts';
 import { agentFolderPath } from '../children/local-brain-create.ts';
 import type { BrainSetupOutcome } from './brain-credentials.ts';
@@ -239,8 +240,8 @@ function sizeText(bytes: number): string {
 }
 
 function folderContents(size: FolderSize): string {
-  const counted = `${size.files} files (${sizeText(size.bytes)})`;
-  return size.complete ? counted : `at least ${counted}`;
+  const contents = `${quantity(size.files, 'file')} (${sizeText(size.bytes)})`;
+  return size.complete ? contents : `at least ${contents}`;
 }
 
 function blockerText(blocker: CloudFolderGitBlocker): string {
@@ -355,7 +356,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       case 'review-pending':
         return `Sync paused before a large change. Review it with \`${cliCommand} folder-sync review ${brainFlag}\`. ${whileRunning(folder)}`;
       case 'conflict':
-        return `A page changed on both sides. See which pages and what each needs with \`${cliCommand} folder-sync status ${brainFlag}\`. ${whileRunning(folder)}`;
+        return `A page needs you to resolve it before it can sync. See which pages and what each needs with \`${cliCommand} folder-sync status ${brainFlag}\`. ${whileRunning(folder)}`;
       case 'git-branches-required':
         return `Git needs a branch choice. See what it needs with \`${cliCommand} folder-sync status ${brainFlag}\`; when it names \`branch\`, \`${cliCommand} folder-sync branch ${brainFlag}\` syncs the brain with the checked-out branch. ${whileRunning(folder)}`;
       case 'auth-expired':
@@ -1389,7 +1390,8 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         { folder },
       );
     const brain = record.brainId ?? made;
-    const bindRoute = `call \`bind_folder\` with brain ${brain}, folder ${folder}${uploadConsent ? ' and uploadConsent true' : ''}, or run \`${retryOf(brain, folder, uploadConsent).command}\``;
+    const bindRoute = (consent: boolean) =>
+      `call \`bind_folder\` with brain ${brain}, folder ${folder}${consent ? ' and uploadConsent true' : ''}, or run \`${retryOf(brain, folder, consent).command}\``;
     if (record.brainId !== null) {
       if (refusal.code === 'cloud-brain-required') {
         dropOwned(record);
@@ -1401,7 +1403,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       }
       return refused(
         refusal.code,
-        `${sentence(refusal.message)} The brain ${brain}, which an earlier call made from this folder, exists. To sync the folder with it, ${bindRoute}.`,
+        `${sentence(refusal.message)} The brain ${brain}, which an earlier call made from this folder, exists. To sync the folder with it, ${bindRoute(uploadConsent)}.`,
         { folder },
       );
     }
@@ -1414,7 +1416,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       );
     return refused(
       refusal.code,
-      `${sentence(refusal.message)} An earlier call from this folder may already have made the brain ${made} before this answer. If listing brains shows it, ${bindRoute}; otherwise fix what the message names and call again.`,
+      `${sentence(refusal.message)} An earlier call from this folder may already have made the brain ${made} before this answer. If listing brains shows it, ${bindRoute(false)}; otherwise fix what the message names and call again.`,
       { folder },
     );
   };

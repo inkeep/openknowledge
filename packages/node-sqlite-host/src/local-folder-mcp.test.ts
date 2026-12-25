@@ -173,19 +173,25 @@ test('exec describes the page components, and a write that gives one a prop it d
     );
 
     const misused = await exec(
-      'cat > plan.md <<\'EOF\'\n# Plan\n\n<Callout kind="tip" type="hint">\nShip it.\n</Callout>\n\nSee <Mirror src="api-spec" name="auth" size="large" /> for the flow.\n\n<Callout type="">\nLater.\n</Callout>\nEOF',
+      'cat > plan.md <<\'EOF\'\n# Plan\n\n<Callout kind="tip" type="hint">\nShip it.\n</Callout>\n\nSee <Mirror src="api-spec" name="auth" size="large" /> for the flow.\n\n<Embed src="https://example.com" align="middle" />\n\n<Callout type="">\nLater.\n</Callout>\nEOF',
     );
     expect(misused.advisories.flatMap((advisory) => advisory.warnings ?? [])).toEqual([
       {
         code: 'component_prop_invalid',
         detail: expect.stringContaining(
-          '<Callout> on line 3 has no prop kind.\n<Callout> on line 3 sets type to "hint", a value that Callout does not allow.\n<Callout> on line 9 sets type to "", a value that Callout does not allow.\nCallout props:\n- type?: "note" | "tip"',
+          '<Callout> on line 3 has no prop kind.\n<Callout> on line 3 sets type to "hint", a value that Callout does not allow.\n<Callout> on line 11 sets type to "", a value that Callout does not allow.\nCallout props:\n- type?: "note" | "tip"',
         ),
       },
       {
         code: 'component_prop_invalid',
         detail: expect.stringContaining(
           '<Mirror> on line 7 has no prop size.\nMirror props:\n- src: string.',
+        ),
+      },
+      {
+        code: 'component_prop_invalid',
+        detail: expect.stringMatching(
+          /^<Embed> on line 9 sets align to "middle", a value that Embed does not allow\.\nEmbed props:\n(.*\n)*- align\?: "center" \| "left" \| "right"/,
         ),
       },
     ]);

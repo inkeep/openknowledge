@@ -269,7 +269,7 @@ export const GUIDES = {
       description: [
         'Paginated responses include `items` and `nextCursor`. To fetch the next page, pass `nextCursor` unchanged as the `cursor` query parameter. Stop when `nextCursor` is `null`.',
         'Set `limit` to choose the page size. Most lists default to 50 items and allow up to 100. Check each operation for its limits and whether results can change between pages.',
-        'If a list changed so that your cursor no longer works, it answers `412` `LISTING_CHANGED`. Discard the pages you have and restart from the first page.',
+        'If a list changed or expired so that your cursor no longer works, it answers `412` `LISTING_CHANGED`. Discard the pages you have and restart from the first page.',
       ].join('\n\n'),
     },
     {
@@ -291,7 +291,7 @@ export const GUIDES = {
         '### Agent attribution',
         'To credit an agent, send both `openknowledge-session-id` and `openknowledge-session-name`. Reuse both values when retrying an edit.',
         [
-          '- **Session ID.** Use a unique ID for each connection. Avoid the reserved prefixes `sign-in-` and `caller-`. An ID alone credits the signed-in user. Without either header, each edit starts a new session.',
+          '- **Session ID.** Use a unique ID for each connection. Avoid the reserved prefixes `sign-in-` and `caller-`. An ID alone credits the signed-in user. If `openknowledge-connection-type` is an agent’s, such as `local_mcp` but not `cli`, history also shows an agent, named `Agent` when its app is unknown. Without either header, each edit starts a new session.',
           '- **Session name.** A name alone credits the agent but does not group edits into a session. Use UTF-8 in the cloud and Latin-1 locally. Tabs and spaces are allowed. Other ASCII control characters are invalid.',
           '- **Undo.** Use the `sessionId` from the edit response.',
         ].join('\n'),

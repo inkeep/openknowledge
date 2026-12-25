@@ -278,7 +278,8 @@ export const ERROR_NAMES = {
   'legacy-arguments': 'The call used arguments from an earlier tool version.',
   'links-not-permitted': 'Links and tags are not available to this caller.',
   'links-not-ready': 'The link index is still building; try again shortly.',
-  'listing-changed': 'The listing changed since its first page; list it again from the first page.',
+  'listing-changed':
+    'The listing changed or is no longer available; list it again from the first page.',
   'local-brains-unavailable': 'The list of local brains could not be read.',
   'local-connection-blocked': 'The connection to the local OpenKnowledge app was blocked.',
   'local-host-refused': 'The local OpenKnowledge server refused the connection.',

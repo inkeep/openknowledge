@@ -195,7 +195,7 @@ export const createBrain = procedure(
     idempotent: true,
     mcp: {
       summary:
-        'Create a brain after checking the workspace’s createBrains capability. Call get with the new ID as brain until status is ready or failed. For plan-limit, wait until the workspace is below the limit or an Owner upgrades. For workspace-read-only, wait until an Owner subscribes. For billing-unavailable, retry later.',
+        'Create a brain after checking the workspace’s createBrains capability. Then check the new brain by its ID until its status is ready or failed. For plan-limit, wait until the workspace is below the limit or an Owner upgrades. For workspace-read-only, wait until an Owner subscribes. For billing-unavailable, retry later.',
       op: 'create',
       omit: ['contentSource'],
     },

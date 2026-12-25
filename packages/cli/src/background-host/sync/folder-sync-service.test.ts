@@ -1477,9 +1477,8 @@ test('a resend Cloud refuses for good after the brain was made names that brain 
     `refused brain-action-permission. The brain ${BRAIN_ID}, which an earlier call made from this folder, exists.`,
   );
   expect(refusal.message).toContain(
-    `call \`bind_folder\` with brain ${BRAIN_ID}, folder ${folder} and uploadConsent true`,
+    `call \`bind_folder\` with brain ${BRAIN_ID}, folder ${folder} and uploadConsent true, or run \`open-knowledge-cloud brains bind_folder --brain ${BRAIN_ID} --op.folder ${commandWord(folder)} --op.uploadConsent\`.`,
   );
-  expect(refusal.message).toContain(`open-knowledge-cloud brains bind_folder --brain ${BRAIN_ID}`);
   expect(pending.get(folder)).toMatchObject({ brainId: BRAIN_ID });
 });
 
@@ -1560,7 +1559,7 @@ test('after a create whose answer was lost, a taken alias frees the folder and s
   expect(r.created[2]?.idempotencyKey).not.toBe(r.created[0]?.idempotencyKey);
 });
 
-test('after a create whose answer was lost, a lasting refusal frees the folder and names the brain it may have made with the bind route', async () => {
+test('after a create whose answer was lost, a lasting refusal frees the folder and names the brain it may have made, with a bind route that asks before it uploads', async () => {
   const { r, service, pending } = rig();
   r.createAnswers = [
     refusedCall('cloud-unavailable', true, 'unknown'),
@@ -1573,7 +1572,9 @@ test('after a create whose answer was lost, a lasting refusal frees the folder a
   expect(refusal.message).toContain(
     'refused brain-action-permission. An earlier call from this folder may already have made the brain acme/notes',
   );
-  expect(refusal.message).toContain(`folder ${folder} and uploadConsent true`);
+  expect(refusal.message).toContain(
+    `call \`bind_folder\` with brain acme/notes, folder ${folder}, or run \`open-knowledge-cloud brains bind_folder --brain acme/notes --op.folder ${commandWord(folder)}\`; otherwise`,
+  );
   expect(pending.get(folder)).toBeNull();
 });
 

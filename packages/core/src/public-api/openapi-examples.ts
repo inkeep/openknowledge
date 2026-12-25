@@ -387,7 +387,8 @@ export const PUBLIC_API_OPERATION_EXAMPLES: readonly PublicApiOperationExample[]
         summary: 'The folder changed. Restart from the first page.',
         value: {
           code: 'LISTING_CHANGED',
-          message: 'The listing changed since its first page; list it again from the first page.',
+          message:
+            'The listing changed or is no longer available; list it again from the first page.',
         },
       },
     },

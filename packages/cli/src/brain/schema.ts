@@ -5,6 +5,7 @@ import {
 import { BRAIN_SELECTOR } from '@inkeep/openknowledge-server/brain-forwarding';
 import { type Command, InvalidArgumentError, Option } from 'commander';
 import type { z } from 'zod';
+import { quantity } from './quantity.ts';
 
 export type JsonSchema = z.core.JSONSchema.JSONSchema;
 export class UsageError extends Error {}
@@ -169,15 +170,15 @@ function bounds(
 }
 
 function constraints(node: JsonSchema): string | undefined {
-  const plural = (noun: string) => (count: number) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+  const counted = (noun: string) => (count: number) => quantity(count, noun);
   const parts = [
     bounds(node.minimum, node.maximum, String),
     typeof node.exclusiveMinimum === 'number'
       ? `Greater than ${node.exclusiveMinimum}.`
       : undefined,
     typeof node.exclusiveMaximum === 'number' ? `Less than ${node.exclusiveMaximum}.` : undefined,
-    bounds(node.minLength, node.maxLength, plural('character')),
-    bounds(node.minItems, node.maxItems, plural('item')),
+    bounds(node.minLength, node.maxLength, counted('character')),
+    bounds(node.minItems, node.maxItems, counted('item')),
     node.format === undefined ? undefined : `Format: ${node.format}.`,
     node.pattern === undefined || node.format !== undefined
       ? undefined

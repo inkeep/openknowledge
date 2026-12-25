@@ -776,7 +776,8 @@ export const BrainLeaveRefusalSchema = refusalDataSchema({
   id: 'BrainLeaveRefusal',
   description: 'Why you couldn’t leave the brain.',
   reasons: {
-    last_owner: 'You’re the last Owner. Assign another Owner before leaving.',
+    last_owner:
+      'You’re the last Owner. Assign another Owner before leaving. You can’t leave a brain in your own Personal workspace.',
     brain_access_blocked: BRAIN_ACCESS_BLOCKED_MEANING,
   },
 });

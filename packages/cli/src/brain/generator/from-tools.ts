@@ -21,6 +21,7 @@ import { addOutputFormatOptions, outputFormat } from '../../output-format.ts';
 import { brainOptionValue } from '../brain-option.ts';
 import { cliClientInfo } from '../identity.ts';
 import { printBrainResult, refusesOnlyArgument } from '../output.ts';
+import { quantity } from '../quantity.ts';
 import {
   addSchemaOptions,
   object,
@@ -97,8 +98,8 @@ function uploadConsentQuestion(
     typeof data.files !== 'number'
       ? 'files'
       : data.countComplete === false
-        ? `at least ${data.files} files`
-        : `${data.files} files`;
+        ? `at least ${quantity(data.files, 'file')}`
+        : quantity(data.files, 'file');
   const folder = typeof data.folder === 'string' ? ` ${printable(data.folder)}` : '';
   const uploadTo =
     typeof data.uploadTo === 'string' ? printable(data.uploadTo) : 'OpenKnowledge Cloud';

@@ -38,11 +38,11 @@
     },
     {
       "name": "Pagination",
-      "description": "Paginated responses include `items` and `nextCursor`. To fetch the next page, pass `nextCursor` unchanged as the `cursor` query parameter. Stop when `nextCursor` is `null`.\n\nSet `limit` to choose the page size. Most lists default to 50 items and allow up to 100. Check each operation for its limits and whether results can change between pages.\n\nIf a list changed so that your cursor no longer works, it answers `412` `LISTING_CHANGED`. Discard the pages you have and restart from the first page."
+      "description": "Paginated responses include `items` and `nextCursor`. To fetch the next page, pass `nextCursor` unchanged as the `cursor` query parameter. Stop when `nextCursor` is `null`.\n\nSet `limit` to choose the page size. Most lists default to 50 items and allow up to 100. Check each operation for its limits and whether results can change between pages.\n\nIf a list changed or expired so that your cursor no longer works, it answers `412` `LISTING_CHANGED`. Discard the pages you have and restart from the first page."
     },
     {
       "name": "Accounts and brains",
-      "description": "**Management operations** cover your account, workspaces, members, invitations and the brains you can access.\n\n**Brain operations** work with documents, folders, comments and settings in one brain. Document edits appear immediately in open editors.\n\nBrain operations use `/v1/brains/{brainId}/`. Management operations include `/v1/brains/{brainId}` itself and subpaths starting with `/audience`, `/document-shares`, `/leave`, `/members`, `/mention-candidates`, `/my-access`, `/preview-transfer`, `/site` and `/transfer`.\n\nThe [file transfer](#tag/file-transfer) endpoints for uploads have separate limits and errors. The [local server](#tag/local-server) supports most brain operations.\n\nA **member** has a role in a workspace or brain. A **folder** contains documents, assets and other folders. Use `/files` to list `FileEntry` items, `/folders/{folderId}` to read, move, copy or delete a folder and `/folders` to create one.\n\n### Permissions\n\n- Workspace Members have `can_discover`. Owners and Admins can manage the workspace. Only Owners have `can_remove_owners` and `can_manage_billing`.\n- Everyone, including workspace Owners, needs `can_view` to read a brain or list its members. A brain role or the Team audience can grant access.\n- Only “Get an invitation before signing in” (`invitations_get`) allows anonymous access. Keep the invitation ID secret.\n\n### Verify the account\n\nTo prevent a request from running under the wrong account, set `openknowledge-expected-principal-id` to the `id` from `GET /v1/me`. If the IDs differ, the API returns `PRINCIPAL_MISMATCH` (`409`) before running the request, and the `openknowledge-auth-error` header contains `principal_mismatch`.\n\n### Agent attribution\n\nTo credit an agent, send both `openknowledge-session-id` and `openknowledge-session-name`. Reuse both values when retrying an edit.\n\n- **Session ID.** Use a unique ID for each connection. Avoid the reserved prefixes `sign-in-` and `caller-`. An ID alone credits the signed-in user. Without either header, each edit starts a new session.\n- **Session name.** A name alone credits the agent but does not group edits into a session. Use UTF-8 in the cloud and Latin-1 locally. Tabs and spaces are allowed. Other ASCII control characters are invalid.\n- **Undo.** Use the `sessionId` from the edit response."
+      "description": "**Management operations** cover your account, workspaces, members, invitations and the brains you can access.\n\n**Brain operations** work with documents, folders, comments and settings in one brain. Document edits appear immediately in open editors.\n\nBrain operations use `/v1/brains/{brainId}/`. Management operations include `/v1/brains/{brainId}` itself and subpaths starting with `/audience`, `/document-shares`, `/leave`, `/members`, `/mention-candidates`, `/my-access`, `/preview-transfer`, `/site` and `/transfer`.\n\nThe [file transfer](#tag/file-transfer) endpoints for uploads have separate limits and errors. The [local server](#tag/local-server) supports most brain operations.\n\nA **member** has a role in a workspace or brain. A **folder** contains documents, assets and other folders. Use `/files` to list `FileEntry` items, `/folders/{folderId}` to read, move, copy or delete a folder and `/folders` to create one.\n\n### Permissions\n\n- Workspace Members have `can_discover`. Owners and Admins can manage the workspace. Only Owners have `can_remove_owners` and `can_manage_billing`.\n- Everyone, including workspace Owners, needs `can_view` to read a brain or list its members. A brain role or the Team audience can grant access.\n- Only “Get an invitation before signing in” (`invitations_get`) allows anonymous access. Keep the invitation ID secret.\n\n### Verify the account\n\nTo prevent a request from running under the wrong account, set `openknowledge-expected-principal-id` to the `id` from `GET /v1/me`. If the IDs differ, the API returns `PRINCIPAL_MISMATCH` (`409`) before running the request, and the `openknowledge-auth-error` header contains `principal_mismatch`.\n\n### Agent attribution\n\nTo credit an agent, send both `openknowledge-session-id` and `openknowledge-session-name`. Reuse both values when retrying an edit.\n\n- **Session ID.** Use a unique ID for each connection. Avoid the reserved prefixes `sign-in-` and `caller-`. An ID alone credits the signed-in user. If `openknowledge-connection-type` is an agent’s, such as `local_mcp` but not `cli`, history also shows an agent, named `Agent` when its app is unknown. Without either header, each edit starts a new session.\n- **Session name.** A name alone credits the agent but does not group edits into a session. Use UTF-8 in the cloud and Latin-1 locally. Tabs and spaces are allowed. Other ASCII control characters are invalid.\n- **Undo.** Use the `sessionId` from the edit response."
     },
     {
       "name": "Addressing brains",
@@ -2745,7 +2745,7 @@
           "id": {
             "type": "string",
             "pattern": "^saved-[a-z0-9-]{1,26}$",
-            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with."
+            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with or, for a local theme file, from the file’s name."
           },
           "etag": {
             "type": "string",
@@ -2949,7 +2949,7 @@
           "id": {
             "type": "string",
             "pattern": "^saved-[a-z0-9-]{1,26}$",
-            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with."
+            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with or, for a local theme file, from the file’s name."
           },
           "reason": {
             "type": "string",
@@ -21965,7 +21965,7 @@
           "id": {
             "type": "string",
             "pattern": "^saved-[a-z0-9-]{1,26}$",
-            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with."
+            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with or, for a local theme file, from the file’s name."
           },
           "createdAt": {
             "type": "string",
@@ -22500,7 +22500,7 @@
       "AgentSessionId": {
         "in": "header",
         "name": "openknowledge-session-id",
-        "description": "Identifies the agent’s connection. Reuse the same ID for each request from that connection. Include `openknowledge-session-name` to credit the agent. Otherwise, OpenKnowledge credits the signed-in user.",
+        "description": "Identifies the agent’s connection. Reuse the same ID for each request from that connection. Include `openknowledge-session-name` to credit the agent. Otherwise, OpenKnowledge credits the signed-in user, plus an agent if the connection type is an agent’s (`cli` isn’t).",
         "required": false,
         "schema": {
           "type": "string",
@@ -28604,7 +28604,7 @@
                           "enum": ["PRECONDITION_FAILED", "LISTING_CHANGED"],
                           "x-enumDescriptions": {
                             "PRECONDITION_FAILED": "A condition in the request no longer matches the resource. Review the current state before trying again.",
-                            "LISTING_CHANGED": "The listing changed while you paged through it. Discard partial results and restart from the first page. Retrying the same request does not help."
+                            "LISTING_CHANGED": "The listing changed or expired while you paged through it. Discard partial results and restart from the first page. Retrying the same request does not help."
                           }
                         }
                       }
@@ -41134,7 +41134,7 @@
           },
           "idempotent": true,
           "mcp": {
-            "summary": "Create a brain after checking the workspace’s createBrains capability. Call get with the new ID as brain until status is ready or failed. For plan-limit, wait until the workspace is below the limit or an Owner upgrades. For workspace-read-only, wait until an Owner subscribes. For billing-unavailable, retry later.",
+            "summary": "Create a brain after checking the workspace’s createBrains capability. Then check the new brain by its ID until its status is ready or failed. For plan-limit, wait until the workspace is below the limit or an Owner upgrades. For workspace-read-only, wait until an Owner subscribes. For billing-unavailable, retry later.",
             "op": "create",
             "omit": ["contentSource"]
           }
@@ -42346,7 +42346,7 @@
             "text": "Requires `can_share` on the brain (Owner or Editor) and `can_discover` on the workspace. Only Owners can add Owners (`can_manage_owners`).\n\nEveryone added must be an active workspace member (`MEMBERS_INELIGIBLE`). A read-only workspace blocks new Viewers and Editors (`WORKSPACE_READ_ONLY`). If another membership change is in progress (`CONCURRENT_OPERATION`), retry shortly."
           },
           "mcp": {
-            "summary": "Grant workspace members Viewer, Editor or Owner access to the whole brain. New additions may notify recipients in the app and by email. Owners can manage Owners, delete or transfer the brain; only Owners grant Owner roles. Identical assignments stay unchanged; use update for an existing different role. Access can take a moment to apply."
+            "summary": "Grant workspace members Viewer, Editor or Owner access to the whole brain. New additions may notify recipients in the app and by email. Owners can manage Owners, delete or transfer the brain; only Owners grant Owner roles. Identical assignments stay unchanged; to change an existing role, update the member instead. Access can take a moment to apply."
           },
           "idempotent": false
         }
@@ -43378,7 +43378,7 @@
       "post": {
         "operationId": "brains_leave",
         "summary": "Leave a brain",
-        "description": "Removes your own direct brain role without needing sharing permission (inherited workspace access may remain). Guests lose this brain role. Send ifMatch to leave only if your role has not changed.\n\n### Required permissions\n\nRequires `can_view` on the brain and `participant` on the workspace. The last Owner must assign another Owner before leaving (`LAST_OWNER`). Leaving cancels your pending invitations that include this brain.",
+        "description": "Removes your own direct brain role without needing sharing permission (inherited workspace access may remain). Guests lose this brain role. Send ifMatch to leave only if your role has not changed.\n\n### Required permissions\n\nRequires `can_view` on the brain and `participant` on the workspace. The last Owner must assign another Owner before leaving (`LAST_OWNER`), and can’t leave a brain in their own Personal workspace. Leaving cancels your pending invitations that include this brain.",
         "tags": ["brains"],
         "parameters": [
           {
@@ -43578,7 +43578,7 @@
                 "relation": "can_view"
               }
             },
-            "text": "Requires `can_view` on the brain and `participant` on the workspace. The last Owner must assign another Owner before leaving (`LAST_OWNER`). Leaving cancels your pending invitations that include this brain."
+            "text": "Requires `can_view` on the brain and `participant` on the workspace. The last Owner must assign another Owner before leaving (`LAST_OWNER`), and can’t leave a brain in their own Personal workspace. Leaving cancels your pending invitations that include this brain."
           },
           "idempotent": false
         }
@@ -45966,7 +45966,7 @@
           },
           "idempotent": false,
           "mcp": {
-            "summary": "Unpublish a page. After write-outcome-unknown, a 503 or a lost reply, call get_page before retrying. A retry can take down a newer version or cancel a new build."
+            "summary": "Unpublish a page. After write-outcome-unknown, a 503 or a lost reply, check the published page before retrying. A retry can take down a newer version or cancel a new build."
           }
         }
       }
@@ -52525,7 +52525,7 @@
                               "enum": ["PRECONDITION_FAILED", "LISTING_CHANGED"],
                               "x-enumDescriptions": {
                                 "PRECONDITION_FAILED": "A condition in the request no longer matches the resource. Review the current state before trying again.",
-                                "LISTING_CHANGED": "The listing changed while you paged through it. Discard partial results and restart from the first page. Retrying the same request does not help."
+                                "LISTING_CHANGED": "The listing changed or expired while you paged through it. Discard partial results and restart from the first page. Retrying the same request does not help."
                               }
                             }
                           }
@@ -52558,7 +52558,7 @@
                     "summary": "The folder changed. Restart from the first page.",
                     "value": {
                       "code": "LISTING_CHANGED",
-                      "message": "The listing changed since its first page; list it again from the first page."
+                      "message": "The listing changed or is no longer available; list it again from the first page."
                     }
                   }
                 }

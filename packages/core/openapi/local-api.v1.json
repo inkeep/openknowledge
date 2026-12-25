@@ -4783,7 +4783,7 @@
           "id": {
             "type": "string",
             "pattern": "^saved-[a-z0-9-]{1,26}$",
-            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with."
+            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with or, for a local theme file, from the file’s name."
           },
           "etag": {
             "type": "string",
@@ -5014,7 +5014,7 @@
           "id": {
             "type": "string",
             "pattern": "^saved-[a-z0-9-]{1,26}$",
-            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with."
+            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with or, for a local theme file, from the file’s name."
           },
           "reason": {
             "type": "string",
@@ -5151,7 +5151,7 @@
           "id": {
             "type": "string",
             "pattern": "^saved-[a-z0-9-]{1,26}$",
-            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with."
+            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with or, for a local theme file, from the file’s name."
           },
           "etag": {
             "type": "string",
@@ -5202,7 +5202,7 @@
           "id": {
             "type": "string",
             "pattern": "^saved-[a-z0-9-]{1,26}$",
-            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with."
+            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with or, for a local theme file, from the file’s name."
           },
           "reason": {
             "type": "string",
@@ -5430,7 +5430,7 @@
           "id": {
             "type": "string",
             "pattern": "^saved-[a-z0-9-]{1,26}$",
-            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with."
+            "description": "Unique custom theme ID starting with `saved-`. Derived from the name the theme was created with or, for a local theme file, from the file’s name."
           }
         },
         "required": ["kind", "id"],
@@ -7978,7 +7978,7 @@
                               "enum": ["PRECONDITION_FAILED", "LISTING_CHANGED"],
                               "x-enumDescriptions": {
                                 "PRECONDITION_FAILED": "A condition in the request no longer matches the resource. Review the current state before trying again.",
-                                "LISTING_CHANGED": "The listing changed while you paged through it. Discard partial results and restart from the first page. Retrying the same request does not help."
+                                "LISTING_CHANGED": "The listing changed or expired while you paged through it. Discard partial results and restart from the first page. Retrying the same request does not help."
                               }
                             }
                           }
@@ -9380,7 +9380,7 @@
           {
             "in": "header",
             "name": "openknowledge-connection-type",
-            "description": "Ignored by this operation; accepted for consistency with other routes.",
+            "description": "Not recorded by this operation. If sent, it must be one of the listed values.",
             "required": false,
             "schema": {
               "type": "string",
@@ -10142,7 +10142,7 @@
           {
             "in": "header",
             "name": "openknowledge-session-id",
-            "description": "Identifies the agent’s connection. Reuse the same ID for each request from that connection. Include `openknowledge-session-name` to credit the agent. Otherwise, OpenKnowledge credits the signed-in user.",
+            "description": "Identifies the agent’s connection. Reuse the same ID for each request from that connection. Include `openknowledge-session-name` to credit the agent. Otherwise, OpenKnowledge credits the signed-in user, plus an agent if the connection type is an agent’s (`cli` isn’t).",
             "required": false,
             "schema": {
               "type": "string",

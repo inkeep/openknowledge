@@ -55,6 +55,7 @@ import {
 import { inheritedBrainOptionValue } from '../brain/brain-option.ts';
 import { bindingOnServer } from '../brain/folder-binding.ts';
 import { EXIT, exitWith } from '../brain/generator/exit-codes.ts';
+import { quantity } from '../brain/quantity.ts';
 import { brainCliProduct } from '../brain/running-product.ts';
 import {
   addOutputFormatOptions,
@@ -1164,7 +1165,7 @@ export function cloudFolderSyncCommands(deps: FolderSyncDeps): {
           ...(review === null
             ? []
             : [
-                `Review ${review.reviewId} waits with ${review.counts.byClass.additions} additions, ${review.counts.byClass.edits - review.counts.relatedEdits} edits, ${review.counts.byClass.renames} renames and ${review.counts.byClass.deletions} deletions.`,
+                `Review ${review.reviewId} waits with ${quantity(review.counts.byClass.additions, 'addition')}, ${quantity(review.counts.byClass.edits - review.counts.relatedEdits, 'edit')}, ${quantity(review.counts.byClass.renames, 'rename')} and ${quantity(review.counts.byClass.deletions, 'deletion')}.`,
               ]),
           ...retiredText(retired),
         ].join('\n'),

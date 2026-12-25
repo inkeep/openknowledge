@@ -52,7 +52,7 @@ export const LocalSettingsThemeResourceSchema = z
       .literal(SETTINGS_THEME_SCHEMA_VERSION)
       .meta({ description: schemaVersionDescription }),
     id: SettingsThemeIdSchema.meta({
-      description: `${themeIdDescription} Derived from the name the theme was created with.`,
+      description: `${themeIdDescription} Derived from the name the theme was created with or, for a local theme file, from the file’s name.`,
     }),
     etag: StrongEtagSchema.meta({
       description: 'Send this value as `ifMatch` to update or delete the theme.',
