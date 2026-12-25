@@ -29,3 +29,16 @@ test('each tab controls its own labelled panel and keeps its deep link', () => {
     expect(panelId[1]).toBe(anchor);
   }
 });
+
+test('a named group gives its name to the tab list, not to the wrapper around it', () => {
+  const html = renderToStaticMarkup(
+    <Tabs groupId="exec-cat" aria-label="Read a file" items={['OpenKnowledge', 'raw disk']}>
+      <Tab>One</Tab>
+      <Tab>Two</Tab>
+    </Tabs>,
+  );
+  const named = html.match(/<[^>]*aria-label="Read a file"[^>]*>/g);
+  expect.assert(named);
+  expect(named).toHaveLength(1);
+  expect(named[0]).toContain('role="tablist"');
+});

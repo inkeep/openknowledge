@@ -9,10 +9,18 @@ import { Fragment, type ReactNode } from 'react';
 import { AgentIcons } from '@/components/agent-icons';
 import { ComponentPreview } from '@/components/component-preview';
 import { ComponentTypeTable } from '@/components/component-type-table';
+import {
+  EditingSurfaces,
+  EditLog,
+  EntityDossier,
+  LinkGraphViews,
+  LinkPair,
+  RetrievalLoop,
+  WikiLoop,
+} from '@/components/concept-figures';
 import { CopyPrompt } from '@/components/copy-prompt';
 import { CtaButton } from '@/components/cta-button';
 import { DownloadButton } from '@/components/download-button';
-import { HtmlPreview } from '@/components/html-preview';
 import { McpInstall } from '@/components/mcp-install';
 import { Mermaid } from '@/components/mermaid';
 import { LayerStack, WhereToStart } from '@/components/overview-blocks';
@@ -71,13 +79,17 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     CopyPrompt,
     CtaButton,
     DownloadButton,
+    EditingSurfaces,
+    EditLog,
     EmbedPreview,
+    EntityDossier,
     FilePreview,
-    HtmlPreview,
     Image: ImageZoom,
     ImgPreview,
     InlineIcon,
     LayerStack,
+    LinkGraphViews,
+    LinkPair,
     MathPreview,
     McpInstall,
     Mermaid,
@@ -87,6 +99,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     pre: ScrollableCode,
     PublicInstall: Fragment,
     PublicOnly,
+    RetrievalLoop,
     Step,
     Steps,
     WhereToStart,
@@ -98,6 +111,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     VideoPreview,
     TypeTable,
     VerifyExec,
+    WikiLoop,
     ...components,
   };
 }

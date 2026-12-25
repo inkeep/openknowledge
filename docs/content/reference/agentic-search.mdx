@@ -8,40 +8,9 @@ OpenKnowledge lets agents search a brain without a vector database. An agent can
 
 ## Retrieval is a loop
 
-```html preview
-<div style="padding:18px">
-  <div id="row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:stretch"></div>
-  <div class="cap">Each step is an MCP tool call; the model picks the next one. A wrong hit just loops back. No fixed pipeline.</div>
-</div>
-<style>
-#row .node{flex:1;min-width:112px;border:1px solid var(--border);border-radius:12px;padding:11px 13px;background:var(--card);transition:box-shadow .3s,border-color .3s;cursor:pointer}
-#row .node .t{font-weight:600;font-size:13px}
-#row .node .s{color:var(--muted-foreground);font-size:11.5px;margin-top:2px}
-#row .node.on{border-color:var(--primary);box-shadow:0 0 0 3px var(--accent-soft)}
-#row .node.on .t{color:var(--accent-ink)}
-#row .arrow{align-self:center;color:var(--muted-foreground)}
-.cap{margin-top:12px;color:var(--muted-foreground);font-size:12.5px}
-.cap::before{content:"\21BB  ";color:var(--primary);font-weight:700}
-@media (prefers-reduced-motion:reduce){#row .node{transition:none}}
-</style>
-<script>
-var steps=[["Ask","your question"],["search / grep / ls","over live files"],["read a file","with graph context"],["decide","enough to answer?"],["answer","with citations"]];
-var row=document.getElementById("row"),nodes=[];
-steps.forEach(function(s,i){
-  if(i){var a=document.createElement("div");a.className="arrow";a.textContent="→";row.appendChild(a);}
-  var d=document.createElement("div");d.className="node";
-  var t=document.createElement("div");t.className="t";t.textContent=s[0];
-  var sub=document.createElement("div");sub.className="s";sub.textContent=s[1];
-  d.appendChild(t);d.appendChild(sub);
-  d.onclick=function(){pinned=true;set(i);};
-  row.appendChild(d);nodes.push(d);
-});
-var cur=0,pinned=false;
-function set(i){cur=i;nodes.forEach(function(n,j){n.classList.toggle("on",j===i);});}
-set(0);
-if(!matchMedia("(prefers-reduced-motion:reduce)").matches){setInterval(function(){if(!pinned)set((cur+1)%nodes.length);},1400);}
-</script>
-```
+<RetrievalLoop>
+  Each step is an MCP tool call; the model picks the next one. A wrong hit just loops back. No fixed pipeline.
+</RetrievalLoop>
 
 For example, an agent looking for a budget decision can search for the project, read the meeting notes and follow a link to the approved plan. Each result helps it choose the next step.
 
@@ -49,94 +18,76 @@ For example, an agent looking for a budget decision can search for the project, 
 
 Use `cat` through `exec` to read a page and its frontmatter. The result can also include a version, a backlink count with up to five linking documents, and a count of open comment threads you can read. Use `versions`, `comments` and `links` for history, messages and outbound links.
 
-```html preview
-<div style="padding:18px">
-  <div class="seg">
-    <button data-v="raw">raw disk &middot; cat</button>
-    <button data-v="ok" class="on">OpenKnowledge &middot; exec</button>
-  </div>
-  <pre id="code"></pre>
-  <div id="rich"><div class="inner"></div></div>
-</div>
-<style>
-.seg{display:inline-flex;border:1px solid var(--border);border-radius:9px;padding:2px;background:var(--muted);margin-bottom:12px}
-.seg button{border:0;background:transparent;color:var(--muted-foreground);font:inherit;font-size:12.5px;padding:6px 12px;border-radius:7px;cursor:pointer}
-.seg button.on{background:var(--card);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.1)}
-#code{margin:0;background:var(--muted);border-radius:10px;padding:12px 14px;font:12.5px ui-monospace,Menlo,monospace;color:var(--foreground);white-space:pre-wrap}
-.fm{color:var(--muted-foreground)}
-.dim{color:var(--muted-foreground)}
-#rich{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .45s ease,opacity .45s ease}
-#rich.show{grid-template-rows:1fr;opacity:1;margin-top:12px}
-#rich .inner{overflow:hidden}
-.card{border:1px dashed var(--primary);border-radius:10px;padding:13px}
-.hd{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--accent-ink);margin-bottom:10px}
-.rowk{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:9px;font-size:12.5px}
-.k{width:80px;flex:none;color:var(--muted-foreground);font-family:ui-monospace,monospace}
-.chip{border:1px solid var(--border);background:var(--card);border-radius:7px;padding:1px 7px;font-family:ui-monospace,monospace;font-size:11.5px}
-.ver{display:flex;flex-direction:column;gap:3px;font-family:ui-monospace,monospace;font-size:11.5px}
-.ver b{color:var(--foreground)}
-</style>
-<script>
-var code=document.getElementById("code"),rich=document.getElementById("rich"),btns=document.querySelectorAll(".seg button");
-var file='<span class="fm">---\ntitle: Authentication\nstatus: canonical\n---</span>\n# Authentication\n...the file...';
-rich.querySelector(".inner").innerHTML='<div class="card"><div class="hd">attached by exec &middot; graph</div>'
-+'<div class="rowk"><span class="k">backlinks</span><span class="chip">login.md</span><span class="chip">sessions.md</span><span class="chip">sso.md</span><span class="dim">who points here</span></div>'
-+'</div>';
-function set(v){
-  code.innerHTML=(v==="ok"?'<span class="dim">exec("cat architecture/auth.md")</span>':'<span class="dim">$ cat architecture/auth.md</span>')+"\n"+file;
-  rich.classList.toggle("show",v==="ok");
-  btns.forEach(function(b){b.classList.toggle("on",b.dataset.v===v);});
-}
-btns.forEach(function(b){b.onclick=function(){set(b.dataset.v);};});
-set("ok");
-</script>
+<Tabs groupId="exec-cat" aria-label="Read a file" items={['OpenKnowledge · exec', 'Raw disk · cat']}>
+
+<Tab>
+
+```txt
+exec("cat architecture/auth.md")
+---
+title: Authentication
+status: canonical
+---
+# Authentication
+...the file...
 ```
+
+Attached by `exec` from the link graph:
+
+```txt
+backlinks  login.md  sessions.md  sso.md  (who points here)
+```
+
+</Tab>
+
+<Tab>
+
+```txt
+$ cat architecture/auth.md
+---
+title: Authentication
+status: canonical
+---
+# Authentication
+...the file...
+```
+
+</Tab>
+
+</Tabs>
 
 Use `ls` to list names in a folder, then `cat` to read selected pages. `grep` returns matching lines. The `exec` result can also include metadata for files the command read, even those with no matches.
 
-```html preview
-<div style="padding:18px">
-  <div class="seg">
-    <button data-v="raw">raw disk &middot; grep</button>
-    <button data-v="ok" class="on">OpenKnowledge &middot; exec</button>
-  </div>
-  <pre id="code"></pre>
-  <div id="rich"><div class="inner"></div></div>
-</div>
-<style>
-.seg{display:inline-flex;border:1px solid var(--border);border-radius:9px;padding:2px;background:var(--muted);margin-bottom:12px}
-.seg button{border:0;background:transparent;color:var(--muted-foreground);font:inherit;font-size:12.5px;padding:6px 12px;border-radius:7px;cursor:pointer}
-.seg button.on{background:var(--card);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.1)}
-#code{margin:0;background:var(--muted);border-radius:10px;padding:12px 14px;font:12.5px ui-monospace,Menlo,monospace;color:var(--foreground);white-space:pre-wrap;line-height:1.7}
-.dim{color:var(--muted-foreground)}
-.m{color:var(--accent-ink);background:var(--accent-soft);border-radius:3px;padding:0 2px;font-weight:600}
-#rich{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .45s ease,opacity .45s ease}
-#rich.show{grid-template-rows:1fr;opacity:1;margin-top:12px}
-#rich .inner{overflow:hidden}
-.card{border:1px dashed var(--primary);border-radius:10px;padding:13px}
-.hd{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--accent-ink);margin-bottom:10px}
-.rowk{display:flex;gap:9px;flex-wrap:wrap;align-items:baseline;margin-bottom:9px;font-size:12.5px}
-.k{width:94px;flex:none;color:var(--foreground);font-family:ui-monospace,monospace}
-.chip{border:1px solid var(--border);background:var(--card);border-radius:7px;padding:1px 7px;font-size:11.5px}
-</style>
-<script>
-var code=document.getElementById("code"),rich=document.getElementById("rich"),btns=document.querySelectorAll(".seg button");
-var hl=function(s){return s.replace(/token refresh/g,'<span class="m">token refresh</span>');};
-var lines=hl('architecture/auth.md:42:  the token refresh flow re-issues a short-lived token\narchitecture/sessions.md:88:  a token refresh extends the session silently');
-rich.querySelector(".inner").innerHTML='<div class="card"><div class="hd">added by OpenKnowledge &middot; metadata for files read</div>'
-+'<div class="rowk"><span class="k">auth.md</span><span class="chip">Authentication</span><span class="dim">4 backlinks</span></div>'
-+'<div class="rowk"><span class="k">sessions.md</span><span class="chip">Session lifecycle</span><span class="dim">2 backlinks</span></div>'
-+'</div>';
-function set(v){
-  var cmd=v==="ok"?'<span class="dim">exec("grep -rn \'token refresh\' architecture/")</span>':'<span class="dim">$ grep -rn "token refresh" architecture/</span>';
-  code.innerHTML=cmd+"\n"+lines;
-  rich.classList.toggle("show",v==="ok");
-  btns.forEach(function(b){b.classList.toggle("on",b.dataset.v===v);});
-}
-btns.forEach(function(b){b.onclick=function(){set(b.dataset.v);};});
-set("ok");
-</script>
+<Tabs groupId="exec-grep" aria-label="Search files" items={['OpenKnowledge · exec', 'Raw disk · grep']}>
+
+<Tab>
+
+```txt
+exec("grep -rn 'token refresh' architecture/")
+architecture/auth.md:42:  the token refresh flow re-issues a short-lived token
+architecture/sessions.md:88:  a token refresh extends the session silently
 ```
+
+Metadata OpenKnowledge adds for the files read:
+
+```txt
+auth.md      Authentication     4 backlinks
+sessions.md  Session lifecycle  2 backlinks
+```
+
+</Tab>
+
+<Tab>
+
+```txt
+$ grep -rn "token refresh" architecture/
+architecture/auth.md:42:  the token refresh flow re-issues a short-lived token
+architecture/sessions.md:88:  a token refresh extends the session silently
+```
+
+</Tab>
+
+</Tabs>
 
 | Tool | Use it to |
 | --- | --- |
@@ -148,45 +99,33 @@ set("ok");
 
 When an agent writes a Markdown page with `exec`, the result can include warnings and broken links.
 
-```html preview
-<div style="padding:18px">
-  <div class="seg">
-    <button data-v="raw">raw shell &middot; cat &gt;&gt;</button>
-    <button data-v="ok" class="on">OpenKnowledge &middot; exec</button>
-  </div>
-  <pre id="code"></pre>
-  <div id="rich"><div class="inner"></div></div>
-</div>
-<style>
-.seg{display:inline-flex;border:1px solid var(--border);border-radius:9px;padding:2px;background:var(--muted);margin-bottom:12px}
-.seg button{border:0;background:transparent;color:var(--muted-foreground);font:inherit;font-size:12.5px;padding:6px 12px;border-radius:7px;cursor:pointer}
-.seg button.on{background:var(--card);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.1)}
-#code{margin:0;background:var(--muted);border-radius:10px;padding:12px 14px;font:12.5px ui-monospace,Menlo,monospace;color:var(--foreground);white-space:pre-wrap}
-.dim{color:var(--muted-foreground)}
-#rich{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .45s ease,opacity .45s ease}
-#rich.show{grid-template-rows:1fr;opacity:1;margin-top:12px}
-#rich .inner{overflow:hidden}
-.card{border:1px dashed var(--primary);border-radius:10px;padding:13px}
-.hd{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--accent-ink);margin-bottom:10px}
-.rowk{display:flex;gap:9px;flex-wrap:wrap;align-items:baseline;margin-bottom:9px;font-size:12.5px}
-.k{width:74px;flex:none;color:var(--muted-foreground);font-family:ui-monospace,monospace}
-.warn{color:var(--chart-5);font-weight:600}
-.good{color:var(--chart-2);font-weight:600}
-</style>
-<script>
-var code=document.getElementById("code"),rich=document.getElementById("rich"),btns=document.querySelectorAll(".seg button");
-rich.querySelector(".inner").innerHTML='<div class="card"><div class="hd">example write advisory</div>'
-+'<div class="rowk"><span class="k">links</span><span><span class="warn">1 broken</span>: oauth-v2.md &rarr; not found</span></div>'
-+'</div>';
-function set(v){
-  code.innerHTML=(v==="ok"?'<span class="dim">exec("cat &gt;&gt; architecture/auth.md")</span>\nwritten.':'<span class="dim">$ cat &gt;&gt; architecture/auth.md</span>\nbytes appended. silence.');
-  rich.classList.toggle("show",v==="ok");
-  btns.forEach(function(b){b.classList.toggle("on",b.dataset.v===v);});
-}
-btns.forEach(function(b){b.onclick=function(){set(b.dataset.v);};});
-set("ok");
-</script>
+<Tabs groupId="exec-write" aria-label="Append to a file" items={['OpenKnowledge · exec', 'Raw shell · cat >>']}>
+
+<Tab>
+
+```txt
+exec("cat >> architecture/auth.md")
+written.
 ```
+
+Example write advisory:
+
+```txt
+links  1 broken: oauth-v2.md → not found
+```
+
+</Tab>
+
+<Tab>
+
+```txt
+$ cat >> architecture/auth.md
+bytes appended. silence.
+```
+
+</Tab>
+
+</Tabs>
 
 Check `brokenLinks` in the write result. If `brokenLinkSuppression` appears or the report is missing, [check the links separately](./mcp.mdx#write-responses). A successful write doesn't guarantee that links work.
 

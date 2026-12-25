@@ -7,51 +7,9 @@ description: Keep a page for each person or company and link updates to dated me
 
 An entity vault is a brain organized around people, companies and concepts. Give each one a page with a current summary and a dated timeline. Keep the original meeting notes separate and link back to them.
 
-```html preview
-<div style="padding:18px">
-  <div id="dv" style="max-width:430px;margin:0 auto;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--card)">
-    <div style="padding:10px 14px;border-bottom:1px solid var(--border);font-weight:600;font-size:13px">Jane Founder <span style="color:var(--muted-foreground);font-weight:400">· person</span></div>
-    <div style="padding:11px 14px">
-      <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground)">Compiled truth</div>
-      <div id="dv-truth" style="font-size:12.5px;margin-top:4px;line-height:1.45"></div>
-    </div>
-    <div style="padding:11px 14px;border-top:1px dashed var(--border)">
-      <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground)">Timeline (append-only)</div>
-      <div id="dv-tl" style="margin-top:6px;display:flex;flex-direction:column;gap:5px"></div>
-    </div>
-  </div>
-  <div class="cap">Two zones per person, company, or concept dossier: a compiled truth the agent rewrites as evidence changes, and a timeline it only ever appends to.</div>
-</div>
-<style>
-.cap{margin-top:12px;color:var(--muted-foreground);font-size:12.5px;text-align:center}
-.cap::before{content:"\1F9E0  ";font-weight:700}
-#dv-truth{display:grid}
-#dv-truth span{grid-area:1/1}
-#dv [aria-hidden=true]{visibility:hidden}
-#dv-tl > div{font-size:11.5px;color:var(--muted-foreground);border-left:2px solid var(--accent-soft);padding-left:8px}
-@media (prefers-reduced-motion:no-preference){#dv-tl > div[aria-hidden=false]{animation:dvin .4s ease}}
-@keyframes dvin{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
-</style>
-<script>
-var truths=["Co-founder and CEO of Jane Co.","Co-founder and CEO of Jane Co. Ex-profiler; sharp on cost-per-token economics.","Co-founder and CEO of Jane Co. Ex-profiler; sharp on cost-per-token economics. Go-to-market still forming."];
-var bullets=["2026-05-12 · coffee — described the observability wedge","2026-05-13 · agent enrichment — prior OSS profiler work","2026-05-20 · intro from Alex — GTM still developing"];
-var truth=document.getElementById("dv-truth"),tl=document.getElementById("dv-tl");
-function add(parent,tag,text){
-  var item=document.createElement(tag);
-  item.textContent=text;
-  parent.appendChild(item);
-  return item;
-}
-var summaries=truths.map(function(text){return add(truth,"span",text);});
-var rows=bullets.map(function(text){return add(tl,"div",text);});
-function render(i){
-  summaries.forEach(function(item,j){item.setAttribute("aria-hidden",j!==i);});
-  rows.forEach(function(item,j){item.setAttribute("aria-hidden",j>i);});
-}
-var cur=0;render(0);
-if(!matchMedia("(prefers-reduced-motion:reduce)").matches){setInterval(function(){cur=(cur+1)%3;render(cur);},1800);}
-</script>
-```
+<EntityDossier>
+  Two zones per person, company, or concept dossier: a compiled truth the agent rewrites as evidence changes, and a timeline it only ever appends to.
+</EntityDossier>
 
 ## The division of labor
 

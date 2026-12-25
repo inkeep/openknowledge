@@ -45,6 +45,7 @@ function LinkedTabs({
   updateAnchor,
   children,
   label,
+  'aria-label': listLabel,
   defaultIndex = 0,
   defaultValue,
   ...rest
@@ -64,7 +65,7 @@ function LinkedTabs({
       updateAnchor={updateAnchor}
       defaultValue={defaultValue ?? tabs[defaultIndex].value}
     >
-      <TabsList activateOnFocus>
+      <TabsList activateOnFocus aria-label={listLabel}>
         {label && <span className="my-auto me-auto text-sm font-medium">{label}</span>}
         {tabs.map(({ id, value, item }) => (
           <TabsTrigger key={id} id={`${id}-tab`} value={value} aria-controls={id}>

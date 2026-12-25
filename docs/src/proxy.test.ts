@@ -117,7 +117,6 @@ describe.each(LEGACY_HOSTS)('%s', (host) => {
     '/_vercel/insights',
     '/ingest/decide',
     '/og/docs/overview',
-    '/html-preview/example',
     ...'xml txt json svg png jpg jpeg gif webp avif ico pdf woff woff2 css js mjs map mp4 webm'
       .split(' ')
       .map((ext) => `/assets/example.${ext}`),
@@ -411,7 +410,6 @@ describe('public HTML policy', () => {
     '/docs/overview.md',
     '/api/search',
     '/download/stable',
-    '/html-preview/example',
     '/ingest/decide',
     '/llms.mdx/overview',
     '/og/docs/overview',

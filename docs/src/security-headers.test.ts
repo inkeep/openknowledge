@@ -53,12 +53,4 @@ describe('docs security headers', () => {
     const bareShareHeaders = await headersFor('/d');
     expect(bareShareHeaders.get('referrer-policy')).toEqual(['origin']);
   });
-
-  test('leaves Referrer-Policy on HTML preview documents to the route handler', async () => {
-    const previewHeaders = await headersFor(
-      '/html-preview/2a695094a2bf610ceb6a4c2174742e6885a755e526ff32ccc6c2856571c2526b',
-    );
-    expect(previewHeaders.get('x-content-type-options')).toEqual(['nosniff']);
-    expect(previewHeaders.has('referrer-policy')).toBe(false);
-  });
 });

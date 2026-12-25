@@ -2,6 +2,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { visit } from 'unist-util-visit';
 import { AGENTS } from '@/components/agent-icons';
+import {
+  BRAIN_FILES,
+  DOSSIER,
+  EDIT_LOG,
+  EDITING_SURFACES,
+  type FlowStep,
+  LINK_GRAPH_VIEWS,
+  LINK_PAIR,
+  RETRIEVAL_STEPS,
+  WIKI_STEPS,
+} from '@/components/concept-figures';
 import { mcpInstallMarkdown } from '@/components/mcp-install';
 import { LAYERS, PATHS } from '@/components/overview-blocks';
 import { verifyExecMarkdown } from '@/components/verify-exec';
@@ -12,7 +23,6 @@ import {
   WEB_APP_HREF,
   WEB_APP_LABEL,
 } from '@/lib/download-targets';
-import { reviewedHtmlPreviews } from '@/lib/html-preview-catalogue';
 import { parseAttributeLiteral } from '@/lib/mdx-attribute-literal';
 import {
   type ComponentDisposition,
@@ -68,7 +78,7 @@ const accordion: ComponentDisposition = (node, api) => {
   return titledBlockquote(api.attribute(node, 'title'), body);
 };
 
-function nestTabHeadings(tabs: readonly MdxJsxNode[]): number {
+function nestTabHeadings(tabs: readonly MdxJsxNode[]): number | undefined {
   let shallowest = Number.POSITIVE_INFINITY;
   for (const tab of tabs) {
     let panelDepth = Number.POSITIVE_INFINITY;
@@ -82,7 +92,7 @@ function nestTabHeadings(tabs: readonly MdxJsxNode[]): number {
     }
     shallowest = Math.min(shallowest, panelDepth);
   }
-  return Number.isFinite(shallowest) ? Math.max(2, shallowest - 1) : 3;
+  return Number.isFinite(shallowest) ? Math.max(2, shallowest - 1) : undefined;
 }
 
 function tabLabels(node: MdxJsxNode): string[] {
@@ -130,15 +140,17 @@ function tabs(...childNames: string[]): ComponentDisposition {
   return (node, api) => {
     const labels = tabLabels(node);
     const panels = childNames.flatMap((name) => collectItems(node, name, node.name ?? ''));
-    const depth = '#'.repeat(nestTabHeadings(panels));
+    const depth = nestTabHeadings(panels);
     return panels
       .map((panel, index) => {
-        const label =
+        const label = escapeInlineProse(
           api.attribute(panel, 'value') ??
-          api.attribute(panel, 'label') ??
-          labels[index] ??
-          `Tab ${index + 1}`;
-        return `${depth} ${escapeInlineProse(label)}\n\n${api.children(panel)}`;
+            api.attribute(panel, 'label') ??
+            labels[index] ??
+            `Tab ${index + 1}`,
+        );
+        const lead = depth ? `${'#'.repeat(depth)} ${label}` : `**${label}**`;
+        return `${lead}\n\n${api.children(panel)}`;
       })
       .join('\n\n');
   };
@@ -173,14 +185,6 @@ function fence(info: string, body: string): string {
   const marker = '`'.repeat(Math.max(2, longestBacktickRun(body)) + 1);
   return `${marker}${info}\n${body}\n${marker}`;
 }
-
-const htmlPreview: ComponentDisposition = (node, api) => {
-  const id = api.attribute(node, 'id');
-  if (!id || !/^[a-f0-9]{64}$/.test(id)) throw new Error('<HtmlPreview> needs a valid preview id.');
-  const preview = reviewedHtmlPreviews().get(id);
-  if (!preview) throw new Error('<HtmlPreview> id is not in the reviewed catalogue.');
-  return fence('html preview', preview.markup.replace(/\n$/, ''));
-};
 
 const mermaid: ComponentDisposition = (node, api) => {
   const expression = api.expressionAttribute(node, 'chart');
@@ -267,6 +271,23 @@ const whereToStart: ComponentDisposition = (_node, api) =>
     (path, index) => `${index + 1}. ${markdownLink(path.title, api.url(path.href))} — ${path.desc}`,
   ).join('\n');
 
+function figure(...diagram: string[]): ComponentDisposition {
+  return (node, api) => [diagram.join('\n'), api.children(node)].filter(Boolean).join('\n\n');
+}
+
+function flowSteps(steps: readonly FlowStep[]): string[] {
+  return steps.map(
+    ({ title, detail, loop }, index) =>
+      `${index + 1}. **${title}**: ${detail}${loop ? ` ${loop.note}` : ''}`,
+  );
+}
+
+const video: ComponentDisposition = (node, api) =>
+  markdownLink(
+    `Video: ${escapeInlineProse(requiredLiteral(node, api, 'aria-label'))}`,
+    api.url(requiredLiteral(node, api, 'src')),
+  );
+
 const agentIcons: ComponentDisposition = () => AGENTS.map((agent) => agent.name).join(', ');
 
 const iconLabel: ComponentDisposition = (node, api) => {
@@ -307,9 +328,35 @@ export const DOCS_SERIALIZER_REGISTRY: SerializerRegistry = {
     return href ? markdownLink(label, api.url(href)) : label;
   },
   DownloadButton: downloadButton,
-  HtmlPreview: htmlPreview,
+  EditingSurfaces: figure(
+    ...EDITING_SURFACES.map(({ title, detail }) => `- **${title}**: ${detail}`),
+    '',
+    `Each edits ${code(BRAIN_FILES.title)} (${BRAIN_FILES.detail}).`,
+  ),
+  EditLog: figure(...EDIT_LOG.map(({ time, who, change }) => `- ${time} **${who}**: ${change}`)),
+  EntityDossier: figure(
+    `**${DOSSIER.name}** · ${DOSSIER.kind}`,
+    '',
+    `**Compiled truth**: ${DOSSIER.truth}`,
+    '',
+    '**Timeline (append-only)**',
+    '',
+    ...DOSSIER.timeline.map((entry) => `- ${entry}`),
+  ),
   Image: image,
   LayerStack: layerStack,
+  LinkGraphViews: figure(
+    ...LINK_GRAPH_VIEWS.map(
+      ({ name, file, finding, meaning }) =>
+        `- ${code(name)}: ${meaning} Example: ${code(file)} (${finding})`,
+    ),
+  ),
+  LinkPair: figure(
+    ...LINK_PAIR.map(
+      ({ file, relation, target, note }) =>
+        `- ${code(file)}: ${relation} ${code(target)} (${note})`,
+    ),
+  ),
   McpInstall: (node, api) => {
     const editor = escapeInlineProse(api.attribute(node, 'editor') ?? 'your editor');
     const notes = api.children(node);
@@ -319,6 +366,7 @@ export const DOCS_SERIALIZER_REGISTRY: SerializerRegistry = {
     ].join('\n');
   },
   Mermaid: mermaid,
+  RetrievalLoop: figure(...flowSteps(RETRIEVAL_STEPS)),
   Snippet: snippet,
   Tab: tabPanel,
   TabPreview: tabPanel,
@@ -328,6 +376,7 @@ export const DOCS_SERIALIZER_REGISTRY: SerializerRegistry = {
   VerifyExec: (node, api) =>
     verifyExecMarkdown(escapeInlineProse(api.attribute(node, 'subject') ?? 'The agent')),
   WhereToStart: whereToStart,
+  WikiLoop: figure(...flowSteps(WIKI_STEPS)),
 
   Accordions: 'flatten',
   PublicInstall: 'flatten',
@@ -366,4 +415,5 @@ export const DOCS_SERIALIZER_REGISTRY: SerializerRegistry = {
   img: image,
   pre: 'flatten',
   table: 'flatten',
+  video,
 };

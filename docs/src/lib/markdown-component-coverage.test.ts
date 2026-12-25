@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { readCorpus } from '@/lib/docs-corpus.test-helper';
+import { type CorpusPage, readCorpus } from '@/lib/docs-corpus.test-helper';
 import { componentNames } from '@/lib/mdx-serializer';
 import { DOCS_SERIALIZER_REGISTRY } from '@/lib/mdx-serializer-registry';
 import { getMDXComponents } from '@/mdx-components';
@@ -27,6 +27,12 @@ function originOf(name: string): string {
   return `imported by ${page}`;
 }
 
+function markdownPagesUsingComponents(pages: readonly Pick<CorpusPage, 'file' | 'source'>[]) {
+  return pages
+    .filter((page) => page.file.endsWith('.md') && componentNames(page.source).length > 0)
+    .map((page) => page.file);
+}
+
 describe('markdown component coverage', () => {
   test('every component a page can render has a disposition', () => {
     const missing = [...renderable]
@@ -52,6 +58,21 @@ describe('markdown component coverage', () => {
       orphaned,
       `dispositions in ${REGISTRY} for components neither the map nor the corpus has; restore the component or drop the entry`,
     ).toEqual([]);
+  });
+
+  test('no .md page uses a component, because the site drops JSX from .md files', () => {
+    expect(markdownPagesUsingComponents(corpus)).toEqual([]);
+  });
+
+  test('a component is reported in a .md page and accepted in a .mdx page', () => {
+    const source = '<Cards />';
+    expect(
+      markdownPagesUsingComponents([
+        { file: 'content/a.md', source },
+        { file: 'content/b.mdx', source },
+        { file: 'content/c.md', source: 'Text only.' },
+      ]),
+    ).toEqual(['content/a.md']);
   });
 
   test('the component map is read at runtime, spread keys included', () => {
