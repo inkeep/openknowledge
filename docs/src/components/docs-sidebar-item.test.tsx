@@ -47,7 +47,6 @@ vi.doMock('../lib/github-stars', () => ({
 vi.doMock('fumadocs-ui/provider/next', () => ({ RootProvider: Fragment }));
 
 vi.doMock('next/font/google', () => ({
-  Inter: () => ({ style: { fontFamily: 'Inter' } }),
   JetBrains_Mono: () => ({ style: { fontFamily: 'JetBrains Mono' } }),
 }));
 
