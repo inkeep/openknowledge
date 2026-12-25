@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { act, cleanup, waitFor } from '@testing-library/react';
 import { expect, vi } from 'vitest';
-import { createShellRouter } from '@/cloud-web/router';
+import { createShellRouter, type ShellRouter } from '@/cloud-web/router';
 import { LeaveRequestDialog } from '@/components/LeaveRequestDialog';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { switchBrainScope } from '@/lib/brain-scope';
@@ -23,6 +23,7 @@ import {
 } from '@/notifications/notifications-api.test-helper';
 import type { NotificationItem } from '@/notifications/notifications-client';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { closeShellRouter } from './close-shell-router.test-helper';
 import { readSignedInAccount, shellQueries } from './shell-data';
 
 export const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
@@ -47,12 +48,15 @@ const HANDBOOK = {
 };
 
 let installed: SettingsApiFake | undefined;
+let openRouter: ShellRouter | undefined;
 
 export async function closeShell(): Promise<void> {
   act(() => {
     toast.clearAll();
   });
   cleanup();
+  if (openRouter !== undefined) closeShellRouter(openRouter);
+  openRouter = undefined;
   switchBrainScope({ brainPath: null });
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   queryClient.clear();
@@ -98,6 +102,7 @@ export async function openShellAt(
     clients: clients(),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
+  openRouter = router;
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

@@ -248,7 +248,8 @@ test('brain settings open over the page being read and close back onto it, with 
 
 test('brain settings are still open over the page after a reload, where Back closes them, and open again over that page from workspace Storage', async () => {
   const pages = handbookPages();
-  const first = await openHandbook({ history: browserHistoryAt(NOTES), pages });
+  const beforeReload = browserHistoryAt(NOTES);
+  await openHandbook({ history: beforeReload, pages });
   const note = line('Note line 1.');
   await expect.element(note).toBeVisible();
   await settingsLink.click();
@@ -257,7 +258,7 @@ test('brain settings are still open over the page after a reload, where Back clo
   expect(shownAddress()).toBe(`${NOTES}?settings=preferences`);
 
   cleanupCloudWeb();
-  first.router.history.destroy();
+  beforeReload.destroy();
   const { router } = await openHandbook({ history: createBrowserHistory(), pages });
   await expect.element(settingsAt('Files and links')).toBeVisible();
   await expect.element(note).toBeVisible();

@@ -12,7 +12,7 @@ import {
 import { cleanup, waitFor } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
 import { expect, onTestFinished, vi } from 'vitest';
-import { createShellRouter } from '@/cloud-web/router';
+import { createShellRouter, type ShellRouter } from '@/cloud-web/router';
 import { resetWatchedCreationsForTests } from '@/components/launcher/creation-watch';
 import { stopPendingBrainFollowersForTests } from '@/components/launcher/pending-brain-follower';
 import { stopCreationFollowersForTests } from '@/components/launcher/web-launcher-data';
@@ -29,6 +29,7 @@ import { toast } from '@/lib/toast';
 import { installNotificationsApi } from '@/notifications/notifications-api.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { resetBrainSwitchForTests } from './brain-switch';
+import { closeShellRouter } from './close-shell-router.test-helper';
 import type { ShellWindowKind } from './router-context';
 import { installShellClients, resetShellAccountExitForTests } from './shell-data';
 import { resetTopBarJoinForTests } from './top-bar-join';
@@ -37,6 +38,7 @@ import { resetReopeningBrainsForTests } from './use-reopening-brains';
 export type UnroutedAnswer = (url: URL, init: RequestInit) => Promise<Response> | undefined;
 
 let installed: SettingsApiFake | undefined;
+let openRouter: ShellRouter | undefined;
 let cloudWebMark: HTMLMetaElement | undefined;
 
 export function markPageAsCloudWeb(): HTMLMetaElement {
@@ -90,6 +92,7 @@ export function renderCloudWebAt(
     history: shell.history ?? createMemoryHistory({ initialEntries: [path] }),
     windowKind: shell.windowKind,
   });
+  openRouter = router;
   const page = (
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
@@ -122,6 +125,8 @@ export function cleanupCloudWeb(): void {
   resetShellAccountExitForTests();
   resetReopeningBrainsForTests();
   resetTopBarJoinForTests();
+  if (openRouter !== undefined) closeShellRouter(openRouter);
+  openRouter = undefined;
   queryClient.clear();
   const fake = installed;
   installed = undefined;
