@@ -159,7 +159,6 @@ export function createCloudPipe(options: CloudPipeOptions): CloudPipe {
   const product = DESKTOP_PRODUCTS[slot];
   const paths = options.paths ?? backgroundHostPaths(product);
   const version = options.version ?? RUNTIME_VERSION;
-  const waitMs = options.waitMs ?? GATEWAY_START_WAIT_MS;
   const send = options.fetch ?? fetch;
   const cliEntry = options.cliEntry ?? process.argv[1] ?? '';
   const expectation =
@@ -266,7 +265,7 @@ export function createCloudPipe(options: CloudPipeOptions): CloudPipe {
     client: 'pipe',
     expectation,
     launch,
-    waitMs,
+    waitMs: options.waitMs,
     onLive: handOver,
   });
   const observe = () => gateways.live();

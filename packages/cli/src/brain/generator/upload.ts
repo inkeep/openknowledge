@@ -15,7 +15,7 @@ export function cloudUploadCommand(deps: {
   readonly cwd: string;
   readonly io: BrainIo;
   readonly env: AgentEnvironment;
-  readonly start?: () => Promise<GatewayStart>;
+  readonly start?: (signal?: AbortSignal) => Promise<GatewayStart>;
 }): Command {
   return new Command('upload')
     .description(

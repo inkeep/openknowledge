@@ -32,7 +32,7 @@ import { runBrainCli } from '../../brain-cli.ts';
 import * as endpoint from '../endpoint/local-endpoint.ts';
 import { createHostHome } from '../testing/host-process.test-helper.ts';
 import { createLocalFolderBrain } from '../testing/local-folder-brain.test-helper.ts';
-import { GATEWAY_START_WAIT_MS } from './gateway-client.ts';
+import { GATEWAY_LAUNCH_WAIT_MS } from './gateway-client.ts';
 import { launchBackgroundHost } from './launch.ts';
 import { runBackgroundHost } from './run-host.ts';
 import { TEST_LOGIN_ITEM_TOOL_ENV } from './start-at-login.ts';
@@ -137,7 +137,7 @@ process.stdout.write(JSON.stringify({ system: existsSync(path) ? 'registered' : 
           return;
         }
         held.set(child, message.held);
-        elapsed = GATEWAY_START_WAIT_MS;
+        elapsed = GATEWAY_LAUNCH_WAIT_MS;
       });
     };
     launches.subscribe(observe);

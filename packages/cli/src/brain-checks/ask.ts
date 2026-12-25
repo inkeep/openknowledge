@@ -114,6 +114,7 @@ export interface BrainChecksOptions {
   readonly discovery: BrainCheckDiscovery;
   readonly boundMs?: number;
   readonly bound?: () => Promise<void>;
+  readonly recordsWait?: () => Promise<void>;
   readonly exitWait?: () => Promise<void>;
   readonly listingHelpers?: number;
   readonly onLateAnswer?: (checked: CheckedBrain) => void;
@@ -493,7 +494,10 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
         outstanding.delete(pending);
       }
     };
-    const listed = await waitFor('name-candidates', ask({ kind: 'name-candidates', discovery }));
+    const listed = await waitFor(
+      'name-candidates',
+      ask({ kind: 'name-candidates', discovery }, { key: 'name-candidates' }),
+    );
     if (listed.kind !== 'answered') return listed;
     const waiting = [...listed.value.candidates];
     const failed: BackfillLocalBrainsResult['failed'][number][] = [];
@@ -630,6 +634,36 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     for (const [brainId, checked] of round.inTime) kept.set(brainId, checked);
   };
 
+  const changes = options.changes ?? (() => 0);
+  let recordsAskedAt = changes();
+  const readRecords = async () => {
+    for (;;) {
+      const reading = shared.get('records');
+      if (reading === undefined) recordsAskedAt = changes();
+      if (recordsAskedAt === changes())
+        return ask({ kind: 'records', discovery, damageReasons: true }, { key: 'records' });
+      await reading?.outcome;
+    }
+  };
+  const askRecords = async (): Promise<BrainCheckOutcome<BrainAnswer<'records'>>> => {
+    if (detachesEnded !== undefined) await detachesEnded.promise;
+    const wait = startTimer(SPAWN_STARTUP_DEADLINE_MS, options.recordsWait);
+    try {
+      return await Promise.race([
+        readRecords(),
+        wait.fired.then(() => {
+          event(
+            { event: 'brain-checks.unanswered', question: 'records' },
+            'the brain records were not read within the wait',
+          );
+          return UNANSWERED;
+        }),
+      ]);
+    } finally {
+      wait.cancel();
+    }
+  };
+
   const runRound = async (): Promise<Round> => {
     const timer = startBound();
     let expired = false;
@@ -637,7 +671,7 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
       expired = true;
     });
     try {
-      const records = await ask({ kind: 'records', discovery, damageReasons: true });
+      const records = await askRecords();
       if (records.kind !== 'answered') throw new BrainListUnreadError();
       if (records.value.bindingRefusal !== undefined)
         options.onBindingRefusal?.(records.value.bindingRefusal);
@@ -675,7 +709,6 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     }
   };
 
-  const changes = options.changes ?? (() => 0);
   const runListing = async (): Promise<CheckedBrain[]> => {
     for (;;) {
       const seen = changes();

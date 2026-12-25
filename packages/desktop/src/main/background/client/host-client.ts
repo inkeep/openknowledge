@@ -55,6 +55,7 @@ import {
   type HostSafetyDiagnostic,
   hostShutdownCause,
   inspectGatewayOwner,
+  inspectGatewayRecord,
   isProcessAlive,
   LOCAL_ENDPOINT_REQUEST,
   LocalEndpointReplySchema,
@@ -104,6 +105,7 @@ import type { BrainServerConnection } from './brain-server.ts';
 import { BackgroundHostDrainError } from './update-drain.ts';
 
 export const BACKGROUND_RECONNECT_MS = 2_000;
+const STARTING_WITHOUT_ANSWER_MS = 60_000;
 
 const gatewayLock = { assess: assessLockHolder, holds: verdictHoldsLock };
 
@@ -333,6 +335,8 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
   let control: ControlClient | null = null;
   let connecting: Promise<ControlClient | null> | null = null;
   let status: BackgroundHostStatus = 'connecting';
+  const startWaitMs = deps.startWaitMs ?? 20_000;
+  let answeredPid: number | null = null;
   let firstConnect = true;
   let replacement: 'idle' | 'pending' | 'cancelled' = 'idle';
   let replacementTriesSpent = false;
@@ -408,6 +412,19 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     return saved;
   };
 
+  const stillStarting = (owner: {
+    readonly pid: number;
+    readonly category: GatewayOwnerFailure;
+  }): boolean => {
+    if (owner.category !== 'control-unanswered' || owner.pid === answeredPid) return false;
+    const listed = inspectGatewayRecord(deps.paths);
+    return (
+      listed.kind === 'host' &&
+      listed.discovery.pid === owner.pid &&
+      (deps.now ?? Date.now)() - Date.parse(listed.discovery.startedAt) < STARTING_WITHOUT_ANSWER_MS
+    );
+  };
+
   const reportUnverifiedOwner = (owner: {
     readonly pid: number;
     readonly cause: string;
@@ -438,7 +455,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       category: owner.category,
       diagnosticSaved: saved,
     };
-    setStatus('unverified');
+    setStatus(stillStarting(owner) ? 'connecting' : 'unverified');
   };
 
   const unverifiedMessage = () => {
@@ -953,6 +970,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
         if (owner.kind === 'owner') {
           const { pid, startedAt } = owner.discovery;
           trayHosts.set(owner.control, { pid, startedAt });
+          answeredPid = pid;
         }
         return owner;
       };
@@ -1128,7 +1146,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
         setStatus('connecting');
         deps.launch(asked === 'user' ? 'user' : 'app', expectation);
         const waitStarted = Date.now();
-        const deadline = waitStarted + (deps.startWaitMs ?? 20_000);
+        const deadline = waitStarted + startWaitMs;
         while (!confirmed && !closed && Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, 200));
           const next = await inspect();
@@ -1454,7 +1472,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       return status;
     },
     async serviceAtStart() {
-      const startEnds = Date.now() + (deps.startWaitMs ?? 20_000);
+      const startEnds = Date.now() + startWaitMs;
       let attaching: Promise<unknown> | null = connect('app').finally(() => {
         attaching = null;
       });

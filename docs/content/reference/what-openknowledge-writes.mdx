@@ -287,7 +287,7 @@ A global installation puts `openknowledge` on your `PATH`. The package includes 
 
 ### Running brain commands [#background-process]
 
-Commands such as `brains create_local` and `exec` start the background process when needed. Run `openknowledge ps` to see it. After ten idle minutes it stops.
+Commands such as `brains create_local` and `exec` start the background process when needed. Run `openknowledge ps` to see it. It stops after ten idle minutes or once an npm update has replaced it.
 
 - `~/.openknowledge/run/` holds connection and lock files.
 - `~/.openknowledge/background/start-at-login.json` stores the desktop startup choice.

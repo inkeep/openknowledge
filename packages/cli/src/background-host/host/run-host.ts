@@ -223,7 +223,12 @@ import { appAccountOwnsSync, cliSyncFrontDoor } from '../sync/cli-sync-front-doo
 import { folderNotKeptInStep } from '../sync/folder-sync-running.ts';
 import { createBrainFromFolderHandler, hostFolderSync } from '../sync/host-folder-sync.ts';
 import { startHostSync } from '../sync/sync.ts';
-import { type HostBundleWatch, readHostBundle, watchHostBundle } from './bundle-watch.ts';
+import {
+  type HostBundleWatch,
+  npmCommandOf,
+  readHostBundle,
+  watchHostBundle,
+} from './bundle-watch.ts';
 import { limitEndpointLog } from './endpoint-log.ts';
 import { recordEventLoopGaps } from './event-loop-record.ts';
 import { ENDING_WAIT_MS } from './gateway-client.ts';
@@ -533,7 +538,7 @@ export async function runBackgroundHost(
   const bundle =
     options.bundlePath === undefined
       ? resources === null
-        ? null
+        ? npmCommandOf(cliEntry)
         : join(resources, 'app.asar')
       : options.bundlePath;
   const bundleAtStart = bundle === null ? undefined : readHostBundle(bundle);
@@ -2553,6 +2558,7 @@ export async function runBackgroundHost(
       },
       log,
       bundleAtStart,
+      resources !== null,
     );
     const { stop: stopBundleWatch } = bundleWatch;
     void stopped.then(stopBundleWatch);

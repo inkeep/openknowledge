@@ -305,6 +305,27 @@ test('a call cancelled while the background process fails to start says nothing 
   });
 });
 
+test('a tool call that launches the process is answered by it when it takes longer to come up than finding one that already runs', async () => {
+  let now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  onTestFinished(() => clock.mockRestore());
+  const { pipe: created } = pipe({
+    appSignedIn: () => true,
+    waitMs: undefined,
+    launch: () => ({
+      failure: () => {
+        if (hosts.length === 0) {
+          now += GATEWAY_START_WAIT_MS + 2_000;
+          startHost();
+        }
+        return undefined;
+      },
+      logWriteError: () => undefined,
+    }),
+  });
+  expect(text(await created.relay.call(call('brains')))).toContain('notes');
+}, 60_000);
+
 test('when no gateway appears in time, a call the table sends to the process is answered with why, never in-process, and the next call tries again', async () => {
   let launches = 0;
   const logged: string[] = [];

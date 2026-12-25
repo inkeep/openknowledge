@@ -180,7 +180,7 @@ export interface CloudUploadDeps {
   readonly signal?: AbortSignal;
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly auth?: UploadAuth;
-  readonly start?: () => Promise<GatewayStart>;
+  readonly start?: (signal?: AbortSignal) => Promise<GatewayStart>;
 }
 
 interface UploadAuth {
@@ -1092,11 +1092,13 @@ async function uploadParsed(
     ...identity.headers,
     ...cloudAppVersionHeaders(),
   };
-  const auth = deps.auth ?? (await signedInAuth(deps.home, deps.start));
+  const { start, signal } = deps;
+  const auth = deps.auth ?? (await signedInAuth(deps.home, start && (() => start(signal))));
   let pointer: Awaited<ReturnType<UploadAuth['pointer']>>;
   try {
     pointer = await auth.pointer();
   } catch (error) {
+    if (signal?.aborted) return interruptedBeforeStart(file, fail);
     return credentialRefusal(error, fail);
   }
   if (!pointer)

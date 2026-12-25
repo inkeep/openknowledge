@@ -122,6 +122,7 @@ export async function loadGatewayClient(options: {
   readonly brainEntry: string;
   readonly cliEntry?: string;
   readonly env?: NodeJS.ProcessEnv;
+  readonly onStillStarting?: () => void;
 }): Promise<{
   readonly client: GatewayClient;
   readonly clientCwdHeader: string;
@@ -149,6 +150,7 @@ export async function loadGatewayClient(options: {
     version: options.version,
     client: 'cli',
     expectation,
+    onStillStarting: options.onStillStarting,
     launch: (pinned) =>
       launchBackgroundHost({
         cliEntry,
@@ -182,6 +184,7 @@ export async function loadGatewayRoute(options: {
   readonly cliEntry?: string;
   readonly deviceSettings?: FederatedDeviceSettings;
   readonly env?: NodeJS.ProcessEnv;
+  readonly onStillStarting?: () => void;
 }): Promise<BrainGatewayRoute> {
   const { client, clientCwdHeader, brainHeader, brainIdHeader } = await loadGatewayClient(options);
   return createGatewayRoute({

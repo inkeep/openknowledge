@@ -19,7 +19,9 @@ import { earlierBackgroundProcessAdvice } from '../../brain/running-product.ts';
 import type { LaunchedHost } from './launch.ts';
 
 export const GATEWAY_START_WAIT_MS = 6_000;
+export const GATEWAY_LAUNCH_WAIT_MS = 30_000;
 export const ENDING_WAIT_MS = 10_000;
+const STILL_STARTING_AFTER_MS = 3_000;
 const WAIT_STEP_MS = 150;
 
 export interface LiveGateway {
@@ -70,6 +72,7 @@ export interface GatewayClientOptions {
   readonly waitMs?: number;
   readonly endingWaitMs?: number;
   readonly onLive?: (gateway: LiveGateway) => void;
+  readonly onStillStarting?: () => void;
 }
 
 export interface GatewayClient {
@@ -79,8 +82,10 @@ export interface GatewayClient {
 
 export function createGatewayClient(options: GatewayClientOptions): GatewayClient {
   const waitMs = options.waitMs ?? GATEWAY_START_WAIT_MS;
+  const launchWaitMs = options.waitMs ?? GATEWAY_LAUNCH_WAIT_MS;
   const endingWaitMs = options.endingWaitMs ?? ENDING_WAIT_MS;
   let launching: Promise<GatewayStart> | undefined;
+  let launchWaiters = 0;
   let expectation = options.expectation;
 
   const blocked = (): Extract<GatewayStart, { kind: 'failed' }> => ({
@@ -157,7 +162,10 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
     return gateway;
   };
 
-  const start = async (signal?: AbortSignal): Promise<GatewayClientStart> => {
+  const start = async (
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<GatewayClientStart> => {
+    if (launching !== undefined && !signal.aborted) return joinLaunch(signal);
     const state = await settle(signal);
     switch (state.kind) {
       case 'live': {
@@ -198,14 +206,26 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
         code: 'still-ending',
         cause: `${options.productName} was still ending after ${Math.round(endingWaitMs / 1000)} seconds, so the call was not sent to it. Try again in a moment.`,
       };
-    if (signal?.aborted === true)
-      return failed(signal.reason instanceof Error ? signal.reason.message : String(signal.reason));
+    if (signal.aborted) return stoppedWaiting(signal);
+    return joinLaunch(signal);
+  };
+
+  const joinLaunch = async (signal: AbortSignal): Promise<GatewayClientStart> => {
     const launchRequested = launching === undefined;
+    launchWaiters += 1;
     launching ??= launchAndWait().finally(() => {
       launching = undefined;
     });
-    const result = await launching;
-    return result.kind === 'live' ? { ...result, launchRequested } : result;
+    const stopped = Promise.withResolvers<GatewayStart>();
+    const stop = () => stopped.resolve(stoppedWaiting(signal));
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      const result = await Promise.race([launching, stopped.promise]);
+      return result.kind === 'live' ? { ...result, launchRequested } : result;
+    } finally {
+      launchWaiters -= 1;
+      signal.removeEventListener('abort', stop);
+    }
   };
 
   const failed = (cause: string): Extract<GatewayStart, { kind: 'failed' }> => ({
@@ -213,15 +233,18 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
     code: 'not-started',
     cause,
   });
+  const stoppedWaiting = ({ reason }: AbortSignal) =>
+    failed(reason instanceof Error ? reason.message : String(reason));
   const details = `Details: ${options.paths.logPath}`;
   const notStarted = (logLine: string) =>
     failed(
-      `${options.productName} didn't start within ${Math.round(waitMs / 1000)} seconds. ${logLine}`,
+      `${options.productName} didn't start within ${Math.round(launchWaitMs / 1000)} seconds. ${logLine}`,
     );
 
   const launchAndWait = async (): Promise<GatewayStart> => {
     const launched = options.launch(expectation);
-    const deadline = Date.now() + waitMs;
+    const launchedAt = Date.now();
+    let announced = false;
     if (launched?.refused !== undefined)
       return {
         kind: 'failed',
@@ -233,7 +256,10 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
       return unwritten === undefined ? details : `Its log could not be written: ${unwritten}.`;
     };
     for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, WAIT_STEP_MS));
+      await new Promise((resolve) => {
+        const step = setTimeout(resolve, WAIT_STEP_MS);
+        if (launchWaiters === 0) step.unref();
+      });
       const state = await inspect();
       if (state.kind === 'conflict')
         return { kind: 'failed', code: 'refused', cause: GATEWAY_CONFLICT };
@@ -248,7 +274,12 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
       }
       const failure = launched?.failure();
       if (failure !== undefined) return failed(`${failure} ${logLine()}`);
-      if (Date.now() >= deadline)
+      const waitedMs = Date.now() - launchedAt;
+      if (!announced && waitedMs >= STILL_STARTING_AFTER_MS) {
+        announced = true;
+        options.onStillStarting?.();
+      }
+      if (waitedMs >= launchWaitMs)
         return state.kind === 'unverified'
           ? gatewayConflictRefusal(state.error)
           : notStarted(logLine());

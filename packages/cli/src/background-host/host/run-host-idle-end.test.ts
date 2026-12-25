@@ -1,6 +1,7 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
+import { dirname, join } from 'node:path';
 import {
   APP_WINDOWS_REQUEST,
   type ControlClient,
@@ -17,11 +18,12 @@ import {
   thisComputersSettingsFile,
 } from '@inkeep/openknowledge-core/server';
 import { MCP_SESSION_ID_HEADER } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { AGENT_HEARTBEAT_PATH } from '../status/activity.ts';
 import { controlledClock } from '../testing/controlled-clock.test-helper.ts';
 import { createHostHome, freePort, type HostHome } from '../testing/host-process.test-helper.ts';
+import { BUNDLE_POLL_MS } from './bundle-watch.ts';
 import type { SteadyClock } from './holds.ts';
 import { type BackgroundHost, runBackgroundHost } from './run-host.ts';
 
@@ -46,7 +48,7 @@ afterEach(async () => {
   hostHome.remove();
 }, 60_000);
 
-async function start(trigger: HostTrigger, clock?: SteadyClock) {
+async function start(trigger: HostTrigger, clock?: SteadyClock, cliEntry?: string) {
   for (const [name, value] of Object.entries({
     HOME: hostHome.home,
     OPENKNOWLEDGE_CHANNEL: 'cloud',
@@ -61,7 +63,7 @@ async function start(trigger: HostTrigger, clock?: SteadyClock) {
     home: hostHome.home,
     ...inProcessHost(hostHome.home),
     port: await freePort(),
-    bundlePath: null,
+    ...(cliEntry === undefined ? { bundlePath: null } : { cliEntry }),
     ...(clock === undefined ? {} : { clock }),
   });
   if (typeof started === 'string') throw new Error(`the host did not start (${started})`);
@@ -305,3 +307,34 @@ test('a change of the computer’s date and time moves nothing', async () => {
     );
   }
 }, 60_000);
+
+test.each(['in place', 'moved aside'] as const)(
+  'a process started from an npm install with its command %s keeps serving while the command is away and ends once npm has put it back',
+  async (atStart) => {
+    const prefix = join(hostHome.home, 'npm');
+    const windows = process.platform === 'win32';
+    const modules = join(prefix, ...(windows ? [] : ['lib']), 'node_modules');
+    const entry = join(modules, '@inkeep', 'openknowledge', 'dist', 'cli.mjs');
+    const command = windows
+      ? join(prefix, 'openknowledge.cmd')
+      : join(prefix, 'bin', 'openknowledge');
+    for (const file of [entry, command]) mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(entry, '');
+    if (atStart === 'in place') writeFileSync(command, '');
+    const intervals = vi.spyOn(globalThis, 'setInterval');
+    onTestFinished(() => intervals.mockRestore());
+    const { started, ps } = await start('pipe', undefined, entry);
+    const polls = intervals.mock.calls.filter(([, ms]) => ms === BUNDLE_POLL_MS);
+    expect(polls).toHaveLength(1);
+    const poll = () => polls[0]?.[0]();
+
+    rmSync(command, { force: true });
+    poll();
+    expect(await lifetimeOf(ps)).toMatchObject({ state: 'serving' });
+
+    writeFileSync(command, '');
+    poll();
+    expect(await started.stopped).toBe('bundle-replaced');
+    host = undefined;
+  },
+);

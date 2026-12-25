@@ -38,6 +38,7 @@ import {
   heldRead,
   STAND_IN_HELPER,
 } from './brain-checks.test-helper.ts';
+import { recordsHelper } from './held-records.test-helper.ts';
 import { AskedSchema, type BrainQuestion, type CheckedBrain } from './questions.ts';
 import { STAND_IN_ENV } from './stand-in-faults.test-helper.ts';
 
@@ -142,10 +143,12 @@ function checksWith(
   extra: {
     bound?: () => Promise<void>;
     exitWait?: () => Promise<void>;
+    recordsWait?: () => Promise<void>;
     onLateAnswer?: (checked: CheckedBrain) => void;
     listingHelpers?: number;
     changes?: () => number;
     event?: (fields: BrainChecksEvent) => void;
+    onFork?: (child: ChildProcess) => void;
   } = {},
   helper = BUILT_HELPER_WITH_FAULTS,
 ): HeldBrainChecks {
@@ -528,6 +531,80 @@ test('a read fails, and never answers an empty list, when no helper can be start
   const { checks } = checksWith({}, {}, { entry: join(home, 'no-such-helper.mjs'), args: [] });
 
   await expect(checks.list()).rejects.toBeInstanceOf(BrainListUnreadError);
+});
+
+test.each([
+  ['answers', 1],
+  ['is gone', 2],
+] as const)(
+  'while one read of the records hangs, listings asked for after changes fail in time and start no other helper, and once that read %s a listing shows what the changes brought',
+  async (end, helpers) => {
+    const before = await folderBrain('before');
+    const waits = heldBounds();
+    let changes = 0;
+    const heldReads: ChildProcess[] = [];
+    const { checks, children } = checksWith(
+      {},
+      {
+        bound: neverEnds,
+        recordsWait: waits.bound,
+        changes: () => changes,
+        onFork: (child) =>
+          child.on('message', (message) => {
+            if (typeof message === 'object' && message !== null && 'held' in message)
+              heldReads.push(child);
+          }),
+      },
+      { entry: recordsHelper, args: [] },
+    );
+    const readHeldAt = (index: number) =>
+      vi.waitFor(() => heldReads[index] ?? expect.unreachable('no read is held yet'), {
+        timeout: 20_000,
+      });
+    const first = checks.list();
+    const hanging = await readHeldAt(0);
+    waits.fire();
+    await expect(first).rejects.toBeInstanceOf(BrainListUnreadError);
+    const after = await folderBrain('after');
+    for (changes = 1; changes < 4; changes += 1) {
+      const listing = checks.list();
+      waits.fire();
+      await expect(listing).rejects.toBeInstanceOf(BrainListUnreadError);
+    }
+    expect(children).toHaveLength(1);
+
+    const listing = checks.list();
+    if (end === 'answers') hanging.send('release');
+    else hanging.kill('SIGKILL');
+    (await readHeldAt(1)).send('release');
+    const listed = await listing;
+    expect(entryOf(listed, before)).toMatchObject({ kind: 'imported' });
+    expect(entryOf(listed, after)).toMatchObject({ kind: 'imported' });
+    expect(children).toHaveLength(helpers);
+  },
+);
+
+test('naming asked again while the helper asked for its candidates has not answered starts no other', async () => {
+  await folderBrain('kept', 'unnamed');
+  const read = await heldRead(home);
+  reads.push(read);
+  const bounds = heldBounds();
+  const { checks, children } = checksWith(
+    {
+      [STAND_IN_ENV.name]: '',
+      [STAND_IN_ENV.kind]: 'name-candidates',
+      [STAND_IN_ENV.hold]: read.path,
+    },
+    { bound: bounds.bound },
+  );
+  const first = checks.nameBrains();
+  await read.engaged();
+  bounds.fire();
+  expect(await first).toEqual({ kind: 'unanswered' });
+  const second = checks.nameBrains();
+  bounds.fire();
+  expect(await second).toEqual({ kind: 'unanswered' });
+  expect(children).toHaveLength(1);
 });
 
 test('an open that stops waiting leaves another open of the same brain waiting for its answer', async () => {

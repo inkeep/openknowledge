@@ -187,6 +187,7 @@ type StartupContext =
 export interface LocalBrains {
   list(purpose?: 'delete'): Promise<FederatedBrain[]>;
   notices(): string[];
+  mayHide(name?: string): boolean;
   complete(): boolean;
   owns(brain: FederatedBrain): boolean;
   hasLiveHost(brainId: string): boolean;
@@ -753,6 +754,17 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
             : [],
       ),
     ],
+    mayHide: (name) =>
+      discoveryError !== undefined ||
+      (name !== undefined &&
+        entries.some(
+          (entry) =>
+            entry.kind === 'unavailable' &&
+            !movedToCloud(entry) &&
+            (entry.alias === undefined
+              ? entry.projectId !== undefined && options.aliasOwner?.(name) === entry.projectId
+              : entry.alias === name),
+        )),
     complete: () =>
       discoveryError === undefined &&
       entries.every((entry) => entry.kind !== 'unavailable' || movedToCloud(entry)),

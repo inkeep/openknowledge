@@ -39,6 +39,7 @@ Ask the tool to list the brains it can open.
 
 - If two brains have the same name, include the workspace name, such as `acme/handbook`.
 - If a short name is refused with `ambiguous-brain` while offline or after your sign-in expired, use `this-device/<name>` for a local brain, or reconnect and sign in again for a cloud brain.
+- If a cloud brain's short name is refused with `ambiguous-brain` while you're online and signed in, a local brain that can't be checked may have the same name. Include the workspace name, such as `acme/handbook`.
 - If a cloud brain is missing, reconnect OpenKnowledge in the tool. Sign in with the account you use to open that brain.
 
 In Claude Code, run `/mcp` and select `openknowledge` to reconnect.

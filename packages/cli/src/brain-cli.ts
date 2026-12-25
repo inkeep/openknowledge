@@ -138,7 +138,10 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
   const releaseVersion = env.OK_RELEASE_VERSION?.trim() || undefined;
   const ossCliEntry = () =>
     productName === 'oss' && process.argv[1] ? process.argv[1] : undefined;
-  const startHost = async () => {
+  const onStillStarting = process.stderr.isTTY
+    ? () => io.err(`Waiting for ${product.productName} to start on this computer...\n`)
+    : undefined;
+  const startHost = async (signal?: AbortSignal) => {
     const { loadGatewayClient } = await import('./brain/gateway-route.ts');
     const cliEntry = ossCliEntry();
     const { client } = await loadGatewayClient({
@@ -147,8 +150,9 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
       brainEntry: fileURLToPath(import.meta.url),
       ...(cliEntry === undefined ? {} : { cliEntry }),
       env: launchEnv,
+      onStillStarting,
     });
-    return client.start();
+    return client.start(signal);
   };
   const start = options.gateway ? startHost : undefined;
   let resolvedHost: Promise<ResolvedHost> | undefined;
@@ -387,6 +391,7 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
                   ...(cliEntry === undefined ? {} : { cliEntry }),
                   ...(deviceSettings ? { deviceSettings } : {}),
                   env: launchEnv,
+                  onStillStarting,
                 });
               },
             }

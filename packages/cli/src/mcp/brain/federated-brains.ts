@@ -270,6 +270,7 @@ export function createFederatedLocalBrains(
     }
     return list;
   };
+  const localMayHide = (name?: string) => discoveryUnavailable !== undefined || local.mayHide(name);
 
   let remoteCatalogRefresh: Promise<void> | undefined;
   let remoteCatalogSignIn: CloudSignIn | undefined;
@@ -373,7 +374,10 @@ export function createFederatedLocalBrains(
   const unionPin = async (
     selector: string,
   ): Promise<BrainResolution<FederatedBrain> | undefined> => {
-    const [locals, cloud] = await Promise.all([localList(), lookUpCloud()]);
+    const [{ locals, mayHide }, cloud] = await Promise.all([
+      localList().then((locals) => ({ locals, mayHide: localMayHide(selector) })),
+      lookUpCloud(),
+    ]);
     if (appAway()) {
       pinUnresolved = undefined;
       const exactLocal = locals.find(
@@ -397,6 +401,10 @@ export function createFederatedLocalBrains(
       return undefined;
     }
     const current = resolveBrain(selector, [...locals, ...cloud]);
+    if (mayHide && current.ok && current.project.name === selector) {
+      pinUnresolved = `\`--brain ${selector}\` is a cloud brain, but local brains could not be checked for the same name, so no brain is the default; pin \`${qualified(current.project)}\` to always use the cloud one.`;
+      return undefined;
+    }
     const former =
       !current.ok && current.error.code === 'unknown-brain' && !scoped
         ? await local.pinnedFor(selector)
@@ -418,10 +426,17 @@ export function createFederatedLocalBrains(
   const startupPin = async (place: StartingPlace | undefined) => {
     const nearest = place === undefined ? undefined : await local.startupContextAt(place.cwd);
     const found = place?.synced;
+    pinUnresolved =
+      found && localMayHide()
+        ? 'This folder is synced with a cloud brain, but local brains could not be checked for a nearer one, so no brain is the default; pass `brain` on each call.'
+        : undefined;
     const depth = found ? found.folder.length : -1;
     return {
       nearest: nearest && nearest.depth > depth ? nearest : undefined,
-      binding: found && (!nearest || nearest.depth < depth) ? found : undefined,
+      binding:
+        found && pinUnresolved === undefined && (!nearest || nearest.depth < depth)
+          ? found
+          : undefined,
     };
   };
 
@@ -554,7 +569,7 @@ export function createFederatedLocalBrains(
       if (options.cloud === undefined) return undefined;
       const [locals, cloud] = await Promise.all([localList(), lookUpCloud()]);
       const resolved = resolveBrain(undefined, [...locals, ...cloud]);
-      return cloudNamesKnown() ? resolved : unchecked(resolved);
+      return cloudNamesKnown() && !localMayHide() ? resolved : unchecked(resolved);
     }
     const slash = selector.indexOf('/');
     if (slash !== -1) {
@@ -582,6 +597,20 @@ export function createFederatedLocalBrains(
         : unknownName(selector, [...(await localList()), ...relisted]);
     }
     const allLocal = await localList(purpose);
+    const mayHide = localMayHide(selector);
+    const resolveFoundInCloud = (
+      found: readonly FederatedBrain[],
+    ): BrainResolution<FederatedBrain> => {
+      const resolved = resolveBrain(selector, found);
+      if (!mayHide || !resolved.ok || resolved.project.name !== selector) return resolved;
+      return unchecked({
+        ok: false,
+        error: {
+          code: 'ambiguous-brain',
+          message: `\`${selector}\` is a cloud brain, but local brains could not be checked for the same name. Pass \`${qualified(resolved.project)}\` to use the cloud one.`,
+        },
+      });
+    };
     const exactLocal = allLocal.find(
       (brain) => brain.id === selector || brain.projectId === selector,
     );
@@ -622,7 +651,7 @@ export function createFederatedLocalBrains(
     if (exactCloud !== undefined) return { ok: true, project: exactCloud };
     const cloud = allCloud.filter((brain) => brain.name === selector);
     if (locals.length > 0 && cloud.length > 0) return resolveBrain(selector, [...locals, ...cloud]);
-    if (cloud.length > 0) return resolveBrain(selector, cloud);
+    if (cloud.length > 0) return resolveFoundInCloud(cloud);
     if (locals.length === 0) {
       const former = await formerLocal();
       if (former?.ok) {
@@ -631,7 +660,7 @@ export function createFederatedLocalBrains(
             ? await listForSelector(true)
             : [];
         const taken = relisted.filter((brain) => brain.name === selector);
-        if (taken.length > 0) return resolveBrain(selector, taken);
+        if (taken.length > 0) return resolveFoundInCloud(taken);
         if (cloudBrainsRead()) return former;
         const known = options.cloud
           .committed()
@@ -639,7 +668,7 @@ export function createFederatedLocalBrains(
             (brain) =>
               brain.name === selector && (exact !== 'not-found' || brain.projectId !== selector),
           );
-        if (known.length > 0) return resolveBrain(selector, known);
+        if (known.length > 0) return resolveFoundInCloud(known);
         return unchecked({
           ok: false,
           error: {
@@ -656,7 +685,7 @@ export function createFederatedLocalBrains(
         (brain) => brain.name === selector || brain.id === selector || brain.projectId === selector,
       );
       return found.length > 0
-        ? resolveBrain(selector, found)
+        ? resolveFoundInCloud(found)
         : unknownName(selector, [...allLocal, ...relisted]);
     }
     if (!cloudBrainsRead()) {

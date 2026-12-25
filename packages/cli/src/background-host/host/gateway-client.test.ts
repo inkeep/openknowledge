@@ -32,7 +32,11 @@ import {
   startHostProcess,
   stopHostAndServers,
 } from '../testing/host-process.test-helper.ts';
-import { createGatewayClient, GATEWAY_START_WAIT_MS } from './gateway-client.ts';
+import {
+  createGatewayClient,
+  GATEWAY_LAUNCH_WAIT_MS,
+  GATEWAY_START_WAIT_MS,
+} from './gateway-client.ts';
 import { type LaunchedHost, launchBackgroundHost } from './launch.ts';
 
 let hostHome: HostHome;
@@ -380,13 +384,85 @@ test('a launch whose own reads take longer than the start wait still gives the p
     version: 'test',
     client: 'cli',
     launch: () => {
-      heldNow += GATEWAY_START_WAIT_MS;
+      heldNow += GATEWAY_LAUNCH_WAIT_MS;
       hosts.push(startHostProcess(hostHome, ['--port', String(port)]));
       return { failure: () => undefined, logWriteError: () => undefined };
     },
   });
   expect(await gateways.start()).toMatchObject({ kind: 'live' });
 }, 60_000);
+
+test('a launched process that has not failed gets longer to come up than finding one that already runs, and the wait is announced once', async () => {
+  const port = await freePort();
+  let heldNow = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => heldNow);
+  const stillStarting = vi.fn();
+  const gateways = createGatewayClient({
+    paths: hostHome.paths,
+    productName: DESKTOP_PRODUCTS.cloud.productName,
+    version: 'test',
+    client: 'cli',
+    launch: () => ({
+      failure: () => {
+        if (hosts.length === 0) {
+          heldNow += GATEWAY_START_WAIT_MS + 2_000;
+          hosts.push(startHostProcess(hostHome, ['--port', String(port)]));
+        }
+        return undefined;
+      },
+      logWriteError: () => undefined,
+    }),
+    onStillStarting: stillStarting,
+  });
+  expect(await gateways.start()).toMatchObject({ kind: 'live' });
+  expect(stillStarting).toHaveBeenCalledOnce();
+}, 60_000);
+
+test('a caller that stops waiting for a launch is answered at once, and another caller still gets the process', async () => {
+  const port = await freePort();
+  const launched = Promise.withResolvers<void>();
+  const gateways = client(() => {
+    launched.resolve();
+    return { failure: () => undefined, logWriteError: () => undefined };
+  });
+  const stopping = new AbortController();
+  const stopped = gateways.start(stopping.signal);
+  await launched.promise;
+  const waiting = gateways.start();
+  stopping.abort(new Error('SIGINT interrupted the command'));
+  expect(await stopped).toEqual({
+    kind: 'failed',
+    code: 'not-started',
+    cause: 'SIGINT interrupted the command',
+  });
+  hosts.push(startHostProcess(hostHome, ['--port', String(port)]));
+  expect(await waiting).toMatchObject({ kind: 'live', launchRequested: false });
+}, 60_000);
+
+test('a start asked for after the only caller of a launch stopped waiting launches no other process and hears why that one failed', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+  onTestFinished(() => vi.useRealTimers());
+  let failure: string | undefined;
+  const launch = vi.fn(
+    (): LaunchedHost => ({ failure: () => failure, logWriteError: () => undefined }),
+  );
+  const gateways = client(launch);
+  const stopping = new AbortController();
+  const stopped = gateways.start(stopping.signal);
+  await vi.advanceTimersByTimeAsync(1_000);
+  stopping.abort(new Error('SIGINT interrupted the command'));
+  expect(await stopped).toMatchObject({ cause: 'SIGINT interrupted the command' });
+  await vi.advanceTimersByTimeAsync(1_000);
+  const next = gateways.start();
+  await vi.advanceTimersByTimeAsync(1_000);
+  failure = 'The process ran out of memory.';
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(await next).toMatchObject({
+    code: 'not-started',
+    cause: expect.stringContaining('The process ran out of memory.'),
+  });
+  expect(launch).toHaveBeenCalledOnce();
+});
 
 function installedApp(root: string) {
   const contents = join(root, 'OpenKnowledge Cloud.app', 'Contents');
@@ -699,7 +775,7 @@ test('a start that finds the process still ending waits for it on a limit of its
   expect(launches).toBe(1);
 }, 60_000);
 
-function ossClient(launch: () => LaunchedHost | undefined, waitMs: number) {
+function ossClient(launch: () => LaunchedHost | undefined, waitMs?: number) {
   return createGatewayClient({
     paths: hostHome.paths,
     productName: DESKTOP_PRODUCTS.cloud.productName,
@@ -750,6 +826,27 @@ test('an OSS start whose discovery record stays unreadable past its wait is refu
     expect.objectContaining({ cause: expect.stringContaining(hostHome.paths.discoveryPath) }),
   );
   expect(launch).not.toHaveBeenCalled();
+});
+
+test('an OSS start asked for while this client’s own launch cannot be verified yet waits as long as that launch does and launches nothing', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+  onTestFinished(() => vi.useRealTimers());
+  const launch = vi.fn((): LaunchedHost => {
+    writeUnreadableDiscovery();
+    return { failure: () => undefined, logWriteError: () => undefined };
+  });
+  const gateways = ossClient(launch);
+  const first = gateways.start();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(launch).toHaveBeenCalledOnce();
+  const second = gateways.start();
+  const settled = vi.fn();
+  second.then(settled, settled);
+  await vi.advanceTimersByTimeAsync(GATEWAY_START_WAIT_MS + 2_000);
+  expect(settled).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(GATEWAY_LAUNCH_WAIT_MS);
+  expect(await second).toEqual(await first);
+  expect(launch).toHaveBeenCalledOnce();
 });
 
 test('an OSS live check whose discovery record stays unreadable past its wait refuses with the same discovery cause a start gives', async () => {

@@ -17,7 +17,8 @@ Call `brains` with no arguments. Copy the ID or qualified name from the result i
 - `acme/handbook` selects a cloud brain in the `acme` workspace.
 - `this-device/handbook` selects a local brain on this computer.
 - A short name works when it's unique and cloud brains can be checked (or when it's the pinned local brain's current name, while offline or after a sign-in expires). While offline or signed out with an expired sign-in, use `this-device/<name>` for a local brain, or reconnect and sign in again for a cloud brain. An exact cloud ID takes priority over a short name.
-- Over `openknowledge mcp`, a call without `brain` uses the default brain: the one `--brain` or `--brain-id` names, or else the brain of the folder the command starts in. With no default, it returns `brain-required`.
+- A cloud brain's short name is also refused, in `brain` and in `--brain`, while a local brain that can't be checked may have the same name. Use the qualified name, such as `acme/handbook`.
+- Over `openknowledge mcp`, a call without `brain` uses the default brain: the one `--brain` or `--brain-id` names, or else the brain of the folder the command starts in. A folder synced with a cloud brain sets no default while local brains can't be listed. With no default, the call returns `brain-required`.
 - A short or qualified name can move to another brain. When a task reads a brain and then changes it, such as a `search` followed by an `exec` edit, send the brain's ID on every call.
 
 Use the listing even if the tool description names a brain. The description can be incomplete. For `brain-required`, `unknown-brain` or `ambiguous-brain`, nothing ran. List again and specify the target.

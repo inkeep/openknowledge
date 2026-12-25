@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CreateLocalBrainRequest } from '@inkeep/openknowledge-core/server';
 import type { LocalBrainEntry } from '@inkeep/openknowledge-local-brain';
+import * as localBrainModule from '@inkeep/openknowledge-local-brain';
 import { resolveFederated } from '@inkeep/openknowledge-server/brain-forwarding';
 import type { FederatedBrain } from '@inkeep/openknowledge-server/brain-mcp';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { createGatewayBrains } from './gateway-brains.ts';
 import { createLocalBrains } from './local-brains.ts';
 
@@ -208,6 +209,215 @@ test.each([
   },
 );
 
+const cloudPlans: FederatedBrain = { id: 'cloud-plans', scope: 'team', name: 'plans' };
+
+function unopened(
+  entry: { readonly alias?: string } & (
+    | { readonly reason: 'not-answered' | 'folder-missing' | 'record-unreadable' }
+    | { readonly reason: 'converted'; readonly conversionState: 'converting' | 'converted' }
+  ),
+): LocalBrainEntry {
+  const fields = {
+    kind: 'unavailable',
+    projectId: 'id-hidden',
+    directory: join(root, 'hidden'),
+    message: 'This brain cannot be used right now.',
+  } as const;
+  return entry.reason === 'converted'
+    ? { ...fields, ...entry, projectUrl: 'https://cloud.example.test/projects/cloud-plans' }
+    : { ...fields, ...entry };
+}
+
+test.each([
+  { state: 'the list could not be read', refused: true, list: 'unreadable' },
+  { state: 'the part that reads the list could not be loaded', refused: true, list: 'unloadable' },
+  {
+    state: 'a local brain of that name has not answered in time',
+    refused: true,
+    list: [{ reason: 'not-answered', alias: 'plans' }],
+  },
+  {
+    state: 'the folder of a local brain of that name is gone',
+    refused: true,
+    list: [{ reason: 'folder-missing', alias: 'plans' }],
+  },
+  {
+    state: 'a local brain of that name has not finished moving to Cloud',
+    refused: true,
+    list: [{ reason: 'converted', conversionState: 'converting', alias: 'plans' }],
+  },
+  {
+    state: 'the local brain that holds that name has an unreadable record',
+    refused: true,
+    list: [{ reason: 'record-unreadable' }],
+  },
+  {
+    state: 'only local brains of other names are unavailable',
+    refused: false,
+    list: [
+      { reason: 'not-answered', alias: 'drafts' },
+      { reason: 'folder-missing', alias: 'journal' },
+    ],
+  },
+  {
+    state: 'the local brain of that name moved to Cloud',
+    refused: false,
+    list: [{ reason: 'converted', conversionState: 'converted', alias: 'plans' }],
+  },
+] as const)(
+  'a short name found only in Cloud, and a --brain pin to it, when $state: refused is $refused; an ID and the longer name always select it',
+  async ({ list, refused }) => {
+    if (list === 'unloadable')
+      vi.spyOn(localBrainModule, 'localBrainsRoot').mockImplementation(() => {
+        throw new Error('this build cannot open them');
+      });
+    onTestFinished(() => void vi.restoreAllMocks());
+    const discover = () => {
+      if (list === 'unreadable') throw new Error('the folder did not answer');
+      return list === 'unloadable' ? [] : [...entries, ...list.map(unopened)];
+    };
+    const brains = createGatewayBrains({
+      local: createLocalBrains({
+        discover,
+        keepalive: false,
+        log: () => undefined,
+        aliasOwner: (alias) => (alias === 'plans' ? 'id-hidden' : undefined),
+      }),
+      discover,
+      stateRoot: root,
+      cloud: cloudCatalog(true, () => [cloudPlans]),
+    });
+    onTestFinished(() => brains.close());
+    const found = { ok: true, project: { id: 'cloud-plans' } };
+    const expected = refused
+      ? {
+          ok: false,
+          error: { code: 'ambiguous-brain', message: expect.stringContaining('Pass `team/plans`') },
+        }
+      : found;
+    const pinnedLong = brains.brainsFor({ pinned: 'team/plans' });
+    const pinnedShort = brains.brainsFor({ pinned: 'plans' });
+    for (const view of [brains.brainsFor({}), pinnedLong, pinnedShort]) {
+      expect(await resolveFederated(view, 'plans')).toMatchObject(expected);
+      expect(await resolveFederated(view, 'plans', { purpose: 'delete' })).toMatchObject(
+        refused ? { ok: false, error: { code: 'ambiguous-brain' } } : found,
+      );
+      expect(await resolveFederated(view, 'cloud-plans')).toMatchObject(found);
+      expect(await resolveFederated(view, 'team/plans')).toMatchObject(found);
+    }
+    expect((await pinnedLong.current?.())?.id).toBe('cloud-plans');
+    expect((await pinnedShort.current?.())?.id).toBe(refused ? undefined : 'cloud-plans');
+    const pin = expect.stringContaining('pin `team/plans`');
+    expect(pinnedShort.notices?.()).toEqual(
+      refused ? expect.arrayContaining([pin]) : expect.not.arrayContaining([pin]),
+    );
+  },
+);
+
+test.each(['a short name', 'a --brain pin'])(
+  "%s is still refused when another call's listing succeeds while this call, whose own failed, looks in Cloud",
+  async (named) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const failed = Promise.withResolvers<void>();
+    const discover = vi.fn(() => entries);
+    discover.mockImplementationOnce(() => {
+      failed.resolve();
+      throw new Error('the folder did not answer');
+    });
+    const local = createLocalBrains({ discover, keepalive: false, log: () => undefined });
+    const brains = createGatewayBrains({
+      local,
+      discover,
+      stateRoot: root,
+      cloud: {
+        ...cloudCatalog(true),
+        list: async () => {
+          await failed.promise;
+          await new Promise((resolve) => setImmediate(resolve));
+          vi.setSystemTime(Date.now() + 60_000);
+          expect(await local.list()).toHaveLength(entries.length);
+          return [cloudPlans];
+        },
+      },
+    });
+    onTestFinished(() => brains.close());
+    if (named === 'a short name')
+      expect(await resolveFederated(brains.brainsFor({}), 'plans')).toMatchObject({
+        ok: false,
+        error: { code: 'ambiguous-brain' },
+      });
+    else expect(await brains.brainsFor({ pinned: 'plans' }).current?.()).toBeUndefined();
+    expect(discover).toHaveBeenCalledTimes(2);
+  },
+);
+
+test('while the local brains cannot be listed, the folder a call starts in makes no Cloud brain the default, and does again once they can', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => void vi.useRealTimers());
+  let readable = false;
+  const discover = () => {
+    if (!readable) throw new Error('the folder did not answer');
+    return entries;
+  };
+  const synced = {
+    folder: root,
+    projectId: 'cloud-plans',
+    projectUrl: 'https://cloud.example.test/projects/cloud-plans',
+  };
+  const brains = createGatewayBrains({
+    local: createLocalBrains({ discover, keepalive: false, log: () => undefined }),
+    discover,
+    stateRoot: root,
+    selectedServer: 'https://cloud.example.test',
+    startingPlace: { ask: async (cwd) => ({ cwd, synced }), generation: () => 'unchanged' },
+    cloud: { ...cloudCatalog(true, () => [cloudPlans]), bound: () => cloudPlans },
+  });
+  onTestFinished(() => brains.close());
+  const view = brains.brainsFor({ cwd: join(root, 'notes') });
+  expect(await resolveFederated(view, undefined)).toMatchObject({
+    ok: false,
+    error: { code: 'brain-required' },
+  });
+  const withheld = expect.stringContaining(
+    'so no brain is the default; pass `brain` on each call.',
+  );
+  expect(view.notices?.()).toContainEqual(withheld);
+  expect(await resolveFederated(view, 'plans')).toMatchObject({
+    ok: false,
+    error: { code: 'ambiguous-brain' },
+  });
+
+  readable = true;
+  vi.setSystemTime(Date.now() + 60_000);
+  expect((await view.current?.())?.name).toBe('notes');
+  expect((await brains.brainsFor({ cwd: root }).current?.())?.id).toBe('cloud-plans');
+  expect(view.notices?.()).not.toContainEqual(withheld);
+  expect(await resolveFederated(view, 'plans')).toMatchObject({
+    ok: true,
+    project: { id: 'cloud-plans' },
+  });
+});
+
+test('while the local brains cannot be listed, a short name that a new Cloud listing finds is refused as well', async () => {
+  const discover = () => {
+    throw new Error('the folder did not answer');
+  };
+  const brains = createGatewayBrains({
+    local: createLocalBrains({ discover, keepalive: false, log: () => undefined }),
+    discover,
+    stateRoot: root,
+    cloud: cloudCatalog(true, ({ fresh }) => (fresh ? [cloudPlans] : [])),
+  });
+  onTestFinished(() => brains.close());
+  const view = brains.brainsFor({});
+  expect(await resolveFederated(view, 'plans')).toMatchObject({
+    ok: false,
+    error: { code: 'ambiguous-brain' },
+  });
+  expect(await resolveFederated(view, 'cloud-plans')).toMatchObject({ ok: true });
+});
+
 function withFormerAlias(complete: boolean, cloud = cloudCatalog(complete)) {
   const discover = () => entries;
   return createGatewayBrains({
@@ -248,6 +458,24 @@ test('a Cloud brain that took a former local alias since the catalog was last li
     await brains.close();
   }
 });
+
+test.each(['a fresh Cloud listing', 'the last known Cloud listing'])(
+  'a former alias that %s shows for a Cloud brain is refused while an unavailable local brain has it as its name',
+  async (shownBy) => {
+    entries.push(unopened({ reason: 'not-answered', alias: 'old-wiki' }));
+    const taken: FederatedBrain = { id: 'cloud-old-wiki', scope: 'team', name: 'old-wiki' };
+    const fresh = shownBy === 'a fresh Cloud listing';
+    const brains = withFormerAlias(fresh, {
+      ...cloudCatalog(fresh, (options) => (options.fresh ? [taken] : [])),
+      committed: () => (fresh ? [] : [taken]),
+    });
+    onTestFinished(() => brains.close());
+    expect(await resolveFederated(brains.brainsFor({}), 'old-wiki')).toMatchObject({
+      ok: false,
+      error: { code: 'ambiguous-brain', message: expect.stringContaining('Pass `team/old-wiki`') },
+    });
+  },
+);
 
 test('while the Cloud catalog is incomplete, a former alias is not taken as the local brain', async () => {
   const brains = withFormerAlias(false);

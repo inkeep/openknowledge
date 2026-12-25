@@ -1,8 +1,17 @@
-import { mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { BUNDLE_POLL_MS, readHostBundle, watchHostBundle } from './bundle-watch.ts';
+import { BUNDLE_POLL_MS, npmCommandOf, readHostBundle, watchHostBundle } from './bundle-watch.ts';
 
 let root: string;
 let close: (() => void) | undefined;
@@ -107,3 +116,61 @@ test.skipIf(process.platform === 'win32')(
     expect(replaced).toHaveBeenCalledOnce();
   },
 );
+
+function npmInstall(kind: 'global' | 'local', platform: 'linux' | 'win32') {
+  const prefix = join(realpathSync.native(root), 'prefix');
+  const modules = join(prefix, ...(platform === 'win32' ? [] : ['lib']), 'node_modules');
+  const entry = join(modules, '@inkeep', 'openknowledge', 'dist', 'cli.mjs');
+  const folder =
+    kind === 'local' ? join(modules, '.bin') : platform === 'win32' ? prefix : join(prefix, 'bin');
+  const command = join(folder, platform === 'win32' ? 'openknowledge.cmd' : 'openknowledge');
+  const putCommand = () => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(command, '');
+  };
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(entry, '');
+  putCommand();
+  return { entry, command, putCommand };
+}
+
+test.each([
+  ['global', 'linux'],
+  ['global', 'win32'],
+  ['local', 'linux'],
+  ['local', 'win32'],
+] as const)(
+  'the command of a %s npm install on %s is found from its program, also while npm has it aside',
+  (kind, platform) => {
+    const install = npmInstall(kind, platform);
+    expect(npmCommandOf(install.entry, platform)).toBe(install.command);
+    rmSync(install.command);
+    expect(npmCommandOf(install.entry, platform)).toBe(install.command);
+  },
+);
+
+test('a program outside an npm install has no command to watch', () => {
+  const checkout = join(root, 'packages', 'cli', 'dist', 'cli.mjs');
+  mkdirSync(dirname(checkout), { recursive: true });
+  writeFileSync(checkout, '');
+  expect(npmCommandOf(checkout, 'linux')).toBeNull();
+});
+
+test('an npm install counts as replaced once npm has put its command back, not while it is under way, and not when npm undoes one that failed', () => {
+  const { command, putCommand } = npmInstall('global', 'linux');
+  const aside = join(root, '.openknowledge-retired');
+  const replaced = vi.fn();
+  close = watchHostBundle(command, replaced, vi.fn(), undefined, false).stop;
+
+  renameSync(command, aside);
+  vi.advanceTimersByTime(BUNDLE_POLL_MS * 2);
+  renameSync(aside, command);
+  vi.advanceTimersByTime(BUNDLE_POLL_MS);
+  expect(replaced).not.toHaveBeenCalled();
+
+  renameSync(command, aside);
+  vi.advanceTimersByTime(BUNDLE_POLL_MS);
+  putCommand();
+  vi.advanceTimersByTime(BUNDLE_POLL_MS);
+  expect(replaced).toHaveBeenCalledOnce();
+});

@@ -887,7 +887,7 @@ test('a process whose install is replaced takes no new call: one sent to it whil
   answer.open();
   expect(await inProgress).toEqual({ answered: { outcome: 'stayed' } });
   expect(await exited(host)).toBe(0);
-  expect(announced).toEqual(['bundle-replaced']);
+  await vi.waitFor(() => expect(announced).toEqual(['bundle-replaced']), SEEN_WITHIN);
   expect(JSON.stringify(await resent)).not.toContain('"isError":true');
   expect(launches).toBe(1);
   const read = (await joined(dispatch(exec('cat once.md')))) as {

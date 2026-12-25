@@ -31,6 +31,7 @@ export function heldBrainChecks(
     readonly env: NodeJS.ProcessEnv;
     readonly cwd: string;
     readonly helper?: HelperEntry;
+    readonly onFork?: (child: ChildProcess) => void;
   },
 ): HeldBrainChecks {
   const helper = options.helper ?? BUILT_HELPER;
@@ -46,6 +47,7 @@ export function heldBrainChecks(
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       });
       children.push(child);
+      options.onFork?.(child);
       return child;
     },
   });
