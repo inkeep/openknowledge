@@ -1,9 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
-  ACCEPTED_IMAGE_TYPES,
   formatFileSize,
   imageAttachmentsProblem,
-  isImageAttachmentType,
   MAX_IMAGE_ATTACHMENTS_TOTAL_BYTES,
   totalImageAttachmentBytes,
 } from './image-attachments.ts';
@@ -13,14 +11,6 @@ function fakeFile(name: string, type: string, size: number): File {
   Object.defineProperty(file, 'size', { value: size });
   return file;
 }
-
-describe('isImageAttachmentType', () => {
-  test('accepts exactly the three wire types', () => {
-    for (const type of ACCEPTED_IMAGE_TYPES) expect(isImageAttachmentType(type)).toBe(true);
-    expect(isImageAttachmentType('image/gif')).toBe(false);
-    expect(isImageAttachmentType('application/zip')).toBe(false);
-  });
-});
 
 describe('imageAttachmentsProblem', () => {
   test('an empty or in-bounds list has no problem', () => {

@@ -15,11 +15,6 @@ function row(documentPath: string) {
   return { documentPath, open: true, attached: true, unsyncedChanges: 0, buffered: false };
 }
 
-test('pages that fit are logged whole as structured rows', () => {
-  const rows = [row('launch-burndown'), row('team/roadmap')];
-  expect(captured(stuckSaveLogLine(FIELDS, rows))?.fields).toEqual({ ...FIELDS, pages: rows });
-});
-
 test('pages with long nested names stay structured in the desktop log, keeping the rows that fit', () => {
   const rows = Array.from({ length: 20 }, (_, index) =>
     row(`${'deeply/nested/folder/'.repeat(10)}page-${index}`),

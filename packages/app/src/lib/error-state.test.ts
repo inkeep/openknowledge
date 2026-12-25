@@ -1,7 +1,13 @@
 import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import { toast, toastId } from '@/lib/toast';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
-import { resolveErrorMessage } from './error-state';
+import { resolveErrorMessage, runWithToast } from './error-state';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const VIEW_ONLY =
   'You can view this brain but not change it. Ask a brain Owner or Editor for edit access.';
@@ -29,4 +35,35 @@ test('a refusal for a missing edit permission says the person can only view', as
 
 test('a refusal because access changed during the request does not say the person can only view', async () => {
   expect(resolveErrorMessage(await refusalFor('superseded'), 'fallback')).not.toBe(VIEW_ONLY);
+});
+
+test.each([
+  {
+    failure: 'a lost connection in a Cloud brain',
+    pathname: '/sample-space/sample-brain',
+    error: new TypeError('Failed to fetch'),
+    title: "You're offline or can't reach the cloud. Reconnect and try again.",
+  },
+  {
+    failure: 'any other failure in a Cloud brain',
+    pathname: '/sample-space/sample-brain',
+    error: new Error('Permission denied'),
+    title: 'Permission denied',
+  },
+  {
+    failure: 'a lost connection to a local brain',
+    pathname: '/',
+    error: new TypeError('Failed to fetch'),
+    title: 'Failed to fetch',
+  },
+])('the error toast of a failed action explains $failure', async ({ pathname, error, title }) => {
+  vi.stubGlobal('window', { location: { pathname } });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const show = vi.spyOn(toast, 'show').mockReturnValue(toastId('shown'));
+
+  await runWithToast(async () => {
+    throw error;
+  }, 'Action failed');
+
+  expect(show.mock.calls).toEqual([[{ title, tone: 'error' }]]);
 });

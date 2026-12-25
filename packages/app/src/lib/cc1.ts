@@ -1,7 +1,6 @@
-import { CC1_CONTRACT_VERSION, SYSTEM_DOC_NAME } from '@inkeep/openknowledge-core/constants/cc1';
+import { SYSTEM_DOC_NAME } from '@inkeep/openknowledge-core/constants/cc1';
 import {
   CC1_CHANNEL_BRAIN_OPEN,
-  CC1_CHANNEL_DISK_ACK,
   CC1_DISK_ACK_PATH,
   type CC1AgentReplyPayload,
   CC1AgentReplyPayloadSchema,
@@ -19,14 +18,14 @@ import {
 import type { z } from 'zod';
 import { getBrainDataPath } from './brain-scope';
 
-export { CC1_CHANNEL_DISK_ACK, CC1_CONTRACT_VERSION, type DerivedViewChannel, SYSTEM_DOC_NAME };
+export { type DerivedViewChannel, SYSTEM_DOC_NAME };
 
 interface CC1DiskAckParsed {
   readonly documentPath: string;
   readonly sv: Uint8Array;
 }
 
-export function parseCC1DerivedView(payload: string): CC1DerivedViewPayload | null {
+function parseCC1DerivedView(payload: string): CC1DerivedViewPayload | null {
   return safeParseJson(payload, CC1DerivedViewPayloadSchema);
 }
 
@@ -34,7 +33,7 @@ function parseCC1ServerInfo(payload: string): CC1ServerInfoPayload | null {
   return safeParseJson(payload, CC1ServerInfoPayloadSchema);
 }
 
-export function parseCC1DiskAck(payload: string): CC1DiskAckParsed | null {
+function parseCC1DiskAck(payload: string): CC1DiskAckParsed | null {
   const validated = safeParseJson(payload, CC1DiskAckPayloadSchema);
   if (!validated) return null;
   try {

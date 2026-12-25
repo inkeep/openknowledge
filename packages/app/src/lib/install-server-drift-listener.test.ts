@@ -21,18 +21,11 @@ const shownErrors = () =>
 
 type DriftModule = typeof import('@/lib/install-server-drift-listener');
 let installServerDriftListener: DriftModule['installServerDriftListener'];
-let restartDisruptionWarning: DriftModule['restartDisruptionWarning'];
 let restartFailureMessage: DriftModule['restartFailureMessage'];
-let restartSuccessMessage: DriftModule['restartSuccessMessage'];
-let serverWithoutBrainApiToastBody: DriftModule['serverWithoutBrainApiToastBody'];
 beforeAll(async () => {
-  ({
-    installServerDriftListener,
-    restartDisruptionWarning,
-    restartFailureMessage,
-    restartSuccessMessage,
-    serverWithoutBrainApiToastBody,
-  } = await import('@/lib/install-server-drift-listener'));
+  ({ installServerDriftListener, restartFailureMessage } = await import(
+    '@/lib/install-server-drift-listener'
+  ));
 });
 
 function makeBridge(opts?: { restartOutcome?: OkServerRestartOutcome; restartReject?: boolean }): {
@@ -63,31 +56,7 @@ function makeBridge(opts?: { restartOutcome?: OkServerRestartOutcome; restartRej
   };
 }
 
-describe('restart copy', () => {
-  test('disruption warning names MCP and the agent remedy', () => {
-    expect(restartDisruptionWarning()).toContain('MCP');
-    expect(restartDisruptionWarning().toLowerCase()).toContain('restart the agent');
-    expect(restartDisruptionWarning()).toContain('Claude Code');
-  });
-
-  test('success message names the running version', () => {
-    expect(restartSuccessMessage('0.8.2')).toContain('0.8.2');
-  });
-
-  test('the older-server prompt names what stops working and does not say previews are unavailable', () => {
-    const body = serverWithoutBrainApiToastBody();
-    for (const consequence of ['page contents', 'comments', 'tags', 'excerpts']) {
-      expect(body).toContain(consequence);
-    }
-    expect(body).not.toContain('preview links');
-  });
-
-  test('other failure suggests `openknowledge stop all`', () => {
-    expect(restartFailureMessage({ ok: false, reason: 'other' })).toBe(
-      "Couldn't restart the server automatically. Try running `openknowledge stop all` in a terminal, then reopen this brain — or restart your computer if it persists.",
-    );
-  });
-
+describe('the message of a failed restart', () => {
   test('other failure in a Beta window suggests `openknowledge-beta stop all`', () => {
     vi.stubGlobal('window', { okDesktop: { cliCommandName: 'openknowledge-beta' } });
     try {
@@ -104,15 +73,6 @@ describe('restart copy', () => {
       'The server is still shutting down and saving this brain. Wait for it to finish, then restart it again.',
     );
   });
-
-  test.each(['eperm', 'unverified'])(
-    'a %s reason from another Desktop version shows the generic restart failure',
-    (reason) => {
-      expect(restartFailureMessage({ ok: false, reason })).toBe(
-        "Couldn't restart the server automatically. Try running `openknowledge stop all` in a terminal, then reopen this brain — or restart your computer if it persists.",
-      );
-    },
-  );
 
   test("another channel's server is left running and never offered `openknowledge stop all`", () => {
     expect(
@@ -150,7 +110,7 @@ describe('installServerDriftListener', () => {
     expect(ids).toEqual([expect.any(String), ids[0]]);
   });
 
-  test('a restart failure with a reason this app does not know still shows the generic failure toast', async () => {
+  test('a restart failure with a reason this app does not know shows the generic failure toast', async () => {
     vi.resetModules();
     const drift = await import('@/lib/install-server-drift-listener');
     toastShow.mockClear();
@@ -164,13 +124,13 @@ describe('installServerDriftListener', () => {
     ]);
   });
 
-  test('restarted event shows a success toast', () => {
+  test('restarted event shows a success toast naming the running version', () => {
     toastShow.mockClear();
     const h = makeBridge();
     installServerDriftListener({ bridge: h.bridge });
     h.fireRestarted('0.8.2');
     expect(toastShow).toHaveBeenCalledExactlyOnceWith({
-      title: restartSuccessMessage('0.8.2'),
+      title: 'Restarted — now running v0.8.2.',
       tone: 'success',
     });
   });

@@ -134,22 +134,13 @@ describe('listBrainEntries', () => {
         ? page([doc('a'), doc('b')], { nextCursor: 'page-2' })
         : cursor === 'page-2'
           ? page([doc('c')], { nextCursor: 'page-3' })
-          : page([doc('d')]),
+          : page([doc('d'), documentItem('a.mdx')]),
     );
 
     const listing = await listBrainEntries({ recursive: true });
 
-    expect(names(listing)).toEqual(['a.md', 'b.md', 'c.md', 'd.md']);
+    expect(names(listing)).toEqual(['a.md', 'b.md', 'c.md', 'd.md', 'a.mdx']);
     expect(asked.map(({ cursor }) => cursor)).toEqual([null, 'page-2', 'page-3']);
-  });
-
-  test('keeps same-stem pages on different cursor pages addressable by their full paths', async () => {
-    answer(({ cursor }) =>
-      cursor === null
-        ? page([doc('plan')], { nextCursor: 'second' })
-        : page([documentItem('plan.mdx')]),
-    );
-    expect(names(await listBrainEntries({ recursive: true }))).toEqual(['plan.md', 'plan.mdx']);
   });
 
   test('reads the whole brain at the largest page size the route allows', async () => {

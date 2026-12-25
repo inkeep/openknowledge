@@ -124,24 +124,16 @@ describe('where Cmd/Ctrl+Z undoes the last file operation', () => {
     finishBeforeUndo(pending.promise);
     expect(press(document.body)).toBe('undo');
     expect(press(document.body, { shiftKey: true, key: 'Z' })).toBe(null);
+    expect(press(document.body, { key: 'y' })).toBe(null);
   });
 });
 
 describe('where Shift+Cmd/Ctrl+Z, and Ctrl+Y off macOS, redo it', () => {
-  test('nothing to redo leaves both chords alone', () => {
-    expect(press(document.body, { shiftKey: true, key: 'Z' })).toBe(null);
-    expect(press(document.body, { key: 'y' })).toBe(null);
-  });
-
-  test('an undone operation answers both redo chords, and the plain chord keeps undoing', async () => {
+  test('an undone operation answers both redo chords except while typing, and the plain chord keeps undoing', async () => {
     await moveOneStepToRedo();
     expect(press(document.body, { shiftKey: true, key: 'Z' })).toBe('redo');
     expect(press(row, { key: 'y' })).toBe(isMacOS() ? null : 'redo');
     expect(press(document.body)).toBe('undo');
-  });
-
-  test('never while typing', async () => {
-    await moveOneStepToRedo();
     const input = document.createElement('input');
     fixture.append(input);
     expect(press(input, { shiftKey: true, key: 'Z' })).toBe(null);

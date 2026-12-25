@@ -1,3 +1,4 @@
+import type { BrainOpenPhase } from '@inkeep/openknowledge-core/schemas/cc1';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   BRAIN_OPEN,
@@ -14,12 +15,12 @@ afterEach(() => {
   setBrainOpenState(BRAIN_OPEN);
 });
 
-const FAILED = {
+const FAILED: Extract<BrainOpenPhase, { phase: 'failed' }> = {
   phase: 'failed',
   reason: 'copy-mismatch',
   failures: [{ file: 'notes/a.md', mismatch: 'history' }],
   failureCount: 2,
-} as const;
+};
 
 describe('brain open store', () => {
   test('a host that says nothing about the open leaves the brain editable', () => {

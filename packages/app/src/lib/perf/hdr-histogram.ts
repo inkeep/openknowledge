@@ -57,10 +57,6 @@ export class Histogram {
     }
   }
 
-  static __resetHighPrecisionWarning(): void {
-    highPrecisionWarned = false;
-  }
-
   private indexFor(value: number): number {
     const bucketIndex = Math.max(0, this.bucketIndex(value));
     const subBucketIndex = this.subBucketIndex(value, bucketIndex);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isChunkLoadError, isChunkLoadMessage } from '@/lib/chunk-load-error';
+import { isChunkLoadError } from '@/lib/chunk-load-error';
 
 describe('isChunkLoadError', () => {
   test.each([
@@ -30,19 +30,5 @@ describe('isChunkLoadError', () => {
 
   test('a thrown non-Error value is not a failed chunk load, even when it spells a chunk message', () => {
     expect(isChunkLoadError('Importing a module script failed.')).toBe(false);
-  });
-});
-
-describe('isChunkLoadMessage', () => {
-  test('classifies a chunk-load message that reached the caller as a plain string', () => {
-    expect(
-      isChunkLoadMessage(
-        'Failed to fetch dynamically imported module: https://app.openknowledge.com/assets/flowDiagram-v2-DxQ1hR8a.js',
-      ),
-    ).toBe(true);
-  });
-
-  test('a Mermaid syntax error string is not a failed chunk load', () => {
-    expect(isChunkLoadMessage("Parse error on line 2: Expecting 'SEMI', got 'EOF'")).toBe(false);
   });
 });

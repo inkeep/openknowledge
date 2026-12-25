@@ -74,6 +74,19 @@ function folderState(overrides: Partial<CloudFolderState> = {}): CloudFolderStat
   };
 }
 
+function infoRow(overrides: Partial<CloudFolderActivityRow>): CloudFolderActivityRow {
+  return {
+    id: 'row-1',
+    path: 'notes/a.md',
+    kind: 'info',
+    at: 1_700_000_000_000,
+    detail: null,
+    reason: 'delete-lost-to-edit',
+    unseen: true,
+    ...overrides,
+  };
+}
+
 interface Harness {
   emit: (event: CloudFolderStateEvent) => void;
   unsubscribeBridge: ReturnType<typeof vi.fn>;
@@ -218,57 +231,34 @@ describe('cloud folder store', () => {
     unsubscribe();
   });
 
-  test('a bridge event supersedes a slower seed and later updates the snapshot', async () => {
-    const harness = installBridge(folderState({ phase: 'starting' }));
-    const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => {});
+  test.each([
+    ['unlink', null],
+    ['progress', folderState({ phase: 'syncing' })],
+  ])(
+    'a desktop %s event that lands before an older linked reply stays shown',
+    async (_name, state) => {
+      const reply = Promise.withResolvers<CloudFolderState | null>();
+      onTestFinished(() => reply.resolve(null));
+      const getFolderState = vi.fn(() => reply.promise);
+      const harness = installBridge(null, { getFolderState });
+      onTestFinished(subscribeCloudFolderState(BRAIN_URL, () => {}));
+      expect(getFolderState).toHaveBeenCalledWith({ projectUrl: BRAIN_URL });
 
-    harness.emit({ projectUrl: BRAIN_URL, state: folderState({ phase: 'syncing' }) });
-    await Promise.resolve();
-    await Promise.resolve();
+      harness.emit({ projectUrl: BRAIN_URL, state });
+      reply.resolve(folderState());
+      await reply.promise;
 
-    expect(getCloudFolderState(BRAIN_URL)?.phase).toBe('syncing');
+      expect({
+        state: getCloudFolderState(BRAIN_URL),
+        read: cloudFolderStateIsRead(BRAIN_URL),
+      }).toEqual({ state, read: true });
+    },
+  );
 
-    harness.emit({ projectUrl: BRAIN_URL, state: null });
-    expect(getCloudFolderState(BRAIN_URL)).toBeNull();
-    unsubscribe();
-  });
-
-  test('a desktop unlink event that lands before an older linked reply keeps the folder unlinked', async () => {
-    const reply = Promise.withResolvers<CloudFolderState | null>();
-    onTestFinished(() => reply.resolve(null));
-    const getFolderState = vi.fn(() => reply.promise);
-    const harness = installBridge(null, { getFolderState });
-    onTestFinished(subscribeCloudFolderState(BRAIN_URL, () => {}));
-    expect(getFolderState).toHaveBeenCalledWith({ projectUrl: BRAIN_URL });
-
-    harness.emit({ projectUrl: BRAIN_URL, state: null });
-    reply.resolve(folderState());
-    await reply.promise;
-
-    expect({
-      state: getCloudFolderState(BRAIN_URL),
-      read: cloudFolderStateIsRead(BRAIN_URL),
-    }).toEqual({ state: null, read: true });
-  });
-
-  test('dropping the last subscriber detaches the bridge and stops notifying', async () => {
-    const harness = installBridge(folderState());
-    const changes: string[] = [];
-    const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => changes.push('change'));
-    await Promise.resolve();
-    await Promise.resolve();
-
-    unsubscribe();
-    expect(harness.unsubscribeBridge).toHaveBeenCalledTimes(1);
-
-    const before = changes.length;
-    harness.emit({ projectUrl: BRAIN_URL, state: folderState({ phase: 'error' }) });
-    expect(changes.length).toBe(before);
-  });
-
-  test('resubscribing after a detach re-seeds from the bridge', async () => {
+  test('dropping the last subscriber detaches the bridge, and subscribing again re-seeds from it', async () => {
     const harness = installBridge(folderState({ phase: 'up-to-date' }));
     subscribeCloudFolderState(BRAIN_URL, () => {})();
+    expect(harness.unsubscribeBridge).toHaveBeenCalledTimes(1);
     harness.getFolderState.mockImplementation(async () =>
       folderState({ phase: 'needs-attention' }),
     );
@@ -283,84 +273,37 @@ describe('cloud folder store', () => {
   });
 
   test('a desktop unlink answered after activity was marked seen on return replaces the shown folder and notifies', async () => {
-    const server = 'https://ok.example.com';
-    const brainId = '11111111-1111-4111-8111-111111111111';
-    const projectUrl = cloudBrainBaseUrl(server, brainId);
-    const view = WindowViewSchema.parse({
-      kind: 'brain',
-      brain: {
-        host: 'cloud',
-        account: { server, accountId: 'usr_ada' },
-        workspaceId: 'workspace',
-        brainId,
-      },
-      name: 'Notes',
-    });
     const linked = folderState({
-      projectUrl,
+      projectUrl: RETURN_BRAIN_URL,
       unseen: 1,
-      activity: [
-        {
-          id: 'collision',
-          kind: 'info',
-          path: 'notes/a.md',
-          at: 1_700_000_000_000,
-          detail: 'notes/a-copy.md',
-          reason: 'create-collision-suffixed',
-          unseen: true,
-        },
-      ],
+      activity: [infoRow({ reason: 'create-collision-suffixed', detail: 'notes/a-copy.md' })],
     });
-    const { getFolderState } = installBridge(linked, { windowKind: 'main' });
-    onTestFinished(_resetAppliedWindowView);
-    noteAppliedReport(view);
-    const leave = subscribeCloudFolderState(projectUrl, () => {});
-    await expect.poll(() => getCloudFolderState(projectUrl)).toEqual(linked);
-    leave();
-    noteAppliedReport({ kind: 'home', place: { host: 'device' } });
-
-    const reply = Promise.withResolvers<CloudFolderState | null>();
-    onTestFinished(() => reply.resolve(null));
-    getFolderState.mockClear();
-    getFolderState.mockReturnValue(reply.promise);
+    const reply = await returnWithPendingRead(linked);
+    await markCloudFolderSeen(RETURN_BRAIN_URL);
+    expect(getCloudFolderState(RETURN_BRAIN_URL)).toMatchObject({
+      folder: linked.folder,
+      unseen: 0,
+    });
     const notified: { state: CloudFolderState | null | undefined; read: boolean }[] = [];
     onTestFinished(
-      subscribeCloudFolderState(projectUrl, () =>
+      subscribeCloudFolderState(RETURN_BRAIN_URL, () =>
         notified.push({
-          state: getCloudFolderState(projectUrl),
-          read: cloudFolderStateIsRead(projectUrl),
+          state: getCloudFolderState(RETURN_BRAIN_URL),
+          read: cloudFolderStateIsRead(RETURN_BRAIN_URL),
         }),
       ),
     );
-    noteAppliedReport(view);
-    await expect.poll(() => getFolderState.mock.lastCall).toEqual([{ projectUrl }]);
-    await markCloudFolderSeen(projectUrl);
-    expect(getCloudFolderState(projectUrl)).toMatchObject({ folder: linked.folder, unseen: 0 });
-    const notifiedBeforeReply = notified.length;
 
     reply.resolve(null);
-    await expect.poll(() => getCloudFolderState(projectUrl)).toBeNull();
-    expect({
-      state: getCloudFolderState(projectUrl),
-      notifiedAfterReply: notified.slice(notifiedBeforeReply).at(-1),
-    }).toEqual({ state: null, notifiedAfterReply: { state: null, read: true } });
+    await expect.poll(() => getCloudFolderState(RETURN_BRAIN_URL)).toBeNull();
+    expect(notified.at(-1)).toEqual({ state: null, read: true });
   });
 
   test('activity marked seen while the return read is pending stays seen when the still-linked answer lands', async () => {
     const linked = folderState({
       projectUrl: RETURN_BRAIN_URL,
       unseen: 1,
-      activity: [
-        {
-          id: 'collision',
-          kind: 'info',
-          path: 'notes/a.md',
-          at: 1_700_000_000_000,
-          detail: 'notes/a-copy.md',
-          reason: 'create-collision-suffixed',
-          unseen: true,
-        },
-      ],
+      activity: [infoRow({ reason: 'create-collision-suffixed', detail: 'notes/a-copy.md' })],
     });
     const reply = await returnWithPendingRead(linked);
     await markCloudFolderSeen(RETURN_BRAIN_URL);
@@ -378,7 +321,7 @@ describe('cloud folder store', () => {
     expect({
       unseen: state?.unseen,
       activity: state?.activity.map(({ id, unseen }) => ({ id, unseen })),
-    }).toEqual({ unseen: 0, activity: [{ id: 'collision', unseen: false }] });
+    }).toEqual({ unseen: 0, activity: [{ id: 'row-1', unseen: false }] });
   });
 
   test('a newer safety generation a command returned while the return read is pending survives the still-linked answer', async () => {
@@ -408,17 +351,7 @@ describe('cloud folder store', () => {
       projectUrl: RETURN_BRAIN_URL,
       safety: safety(4, []),
       unseen: 1,
-      activity: [
-        {
-          id: 'collision',
-          kind: 'info',
-          path: 'notes/a.md',
-          at: 1_700_000_000_000,
-          detail: 'notes/a-copy.md',
-          reason: 'create-collision-suffixed',
-          unseen: true,
-        },
-      ],
+      activity: [infoRow({ reason: 'create-collision-suffixed', detail: 'notes/a-copy.md' })],
     });
     const relinked = folderState({
       projectUrl: RETURN_BRAIN_URL,
@@ -494,8 +427,8 @@ describe('cloud folder commands', () => {
   test('path refusals explain both sync inclusion and folder containment', () => {
     const message =
       "Couldn't sync this path. Check that it's included in sync and stays inside the folder.";
-    expect.soft(cloudFolderCommandFailureCopy('path-refused'), 'command copy').toBe(message);
-    expect.soft(cloudFolderStuckReasonCopy('path-refused', null, null), 'stuck copy').toBe(message);
+    expect(cloudFolderCommandFailureCopy('path-refused')).toBe(message);
+    expect(cloudFolderStuckReasonCopy('path-refused', null, null)).toBe(message);
   });
 
   test('each command forwards to its bridge method', async () => {
@@ -570,58 +503,13 @@ describe('cloud folder commands', () => {
     await markCloudFolderSeen(BRAIN_URL);
   });
 
-  test('marking seen clears the unseen counter before the host answers', async () => {
+  test('marking seen clears what is unseen and tells the host, but leaves a possible loss of unsaved edits unseen and counted', async () => {
     const harness = installBridge(
       folderState({
         unseen: 2,
         activity: [
-          {
-            id: 'row-1',
-            path: 'notes/a.md',
-            kind: 'info',
-            at: 1_700_000_000_000,
-            detail: null,
-            reason: 'delete-lost-to-edit',
-            unseen: true,
-          },
-        ],
-      }),
-    );
-    const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => {});
-    await Promise.resolve();
-    await Promise.resolve();
-
-    await markCloudFolderSeen(BRAIN_URL);
-
-    expect(getCloudFolderState(BRAIN_URL)?.unseen).toBe(0);
-    expect(getCloudFolderState(BRAIN_URL)?.activity[0]?.unseen).toBe(false);
-    expect(harness.markFolderSeen).toHaveBeenCalledWith({ projectUrl: BRAIN_URL });
-    unsubscribe();
-  });
-
-  test('marking seen leaves a possible loss of unsaved edits unseen and counted', async () => {
-    installBridge(
-      folderState({
-        unseen: 2,
-        activity: [
-          {
-            id: 'row-2',
-            path: 'notes/a.md',
-            kind: 'info',
-            at: 1_700_000_000_001,
-            detail: null,
-            reason: 'delete-lost-to-edit',
-            unseen: true,
-          },
-          {
-            id: 'row-1',
-            path: '',
-            kind: 'info',
-            at: 1_700_000_000_000,
-            detail: null,
-            reason: 'unsaved-edits-may-be-lost',
-            unseen: true,
-          },
+          infoRow({ id: 'row-2' }),
+          infoRow({ id: 'row-1', path: '', reason: 'unsaved-edits-may-be-lost' }),
         ],
       }),
     );
@@ -636,179 +524,62 @@ describe('cloud folder commands', () => {
       false,
       true,
     ]);
+    expect(harness.markFolderSeen).toHaveBeenCalledWith({ projectUrl: BRAIN_URL });
     unsubscribe();
   });
 
-  test.each([
-    {
-      reason: 'delete-lost-to-edit',
-      explanation:
-        "notes/a.md didn't delete: it changed in the cloud after your last sync, so your copy is back.",
-    },
-    {
-      reason: 'link-delete-lost-to-change',
-      explanation:
+  async function toastsFor(...reports: CloudFolderActivityRow[][]): Promise<string[]> {
+    const harness = installBridge(folderState());
+    onTestFinished(subscribeCloudFolderState(BRAIN_URL, () => {}));
+    await Promise.resolve();
+    await Promise.resolve();
+    for (const activity of reports)
+      harness.emit({
+        projectUrl: BRAIN_URL,
+        state: folderState({ unseen: activity.length, activity }),
+      });
+    return toastCalls.map((call) => call.text);
+  }
+
+  test('two rows for one path inside the coalesce window explain the restoration once', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const first = infoRow({ id: 'row-1' });
+    expect(await toastsFor([first], [infoRow({ id: 'row-2' }), first])).toEqual([
+      "notes/a.md didn't delete: it changed in the cloud after your last sync, so your copy is back.",
+    ]);
+  });
+
+  test.each<[CloudFolderActivityRow['reason'], string | null, string[]]>([
+    [
+      'link-delete-lost-to-change',
+      null,
+      [
         "notes/a.md didn't delete: this link's target changed in the cloud since your last sync, so it's back with the new target.",
-    },
-  ] as const)(
-    'two $reason rows for one path inside the coalesce window explain the restoration once',
-    async ({ reason, explanation }) => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      onTestFinished(() => {
-        vi.useRealTimers();
-      });
-      vi.setSystemTime(1_700_000_000_000);
-      const harness = installBridge(folderState());
-      const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => {});
-      await Promise.resolve();
-      await Promise.resolve();
-
-      const infoRow = (id: string): CloudFolderActivityRow => ({
-        id,
-        path: 'notes/a.md',
-        kind: 'info',
-        at: 1_700_000_000_000,
-        detail: null,
-        reason,
-        unseen: true,
-      });
-
-      harness.emit({
-        projectUrl: BRAIN_URL,
-        state: folderState({ unseen: 1, activity: [infoRow('row-1')] }),
-      });
-      harness.emit({
-        projectUrl: BRAIN_URL,
-        state: folderState({ unseen: 2, activity: [infoRow('row-2'), infoRow('row-1')] }),
-      });
-
-      expect(toastCalls.length).toBe(1);
-      expect(toastCalls[0]?.text).toBe(explanation);
-      unsubscribe();
-    },
-  );
-
-  test('a collision notice toasts the destination path the host sent', async () => {
-    const harness = installBridge(folderState());
-    const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => {});
-    await Promise.resolve();
-    await Promise.resolve();
-
-    harness.emit({
-      projectUrl: BRAIN_URL,
-      state: folderState({
-        unseen: 1,
-        activity: [
-          {
-            id: 'collision-1',
-            path: 'notes/plan.md',
-            kind: 'info',
-            at: 1_700_000_000_000,
-            detail: 'notes/plan (local).md',
-            reason: 'create-collision-suffixed',
-            unseen: true,
-          },
-        ],
-      }),
-    });
-
-    expect(toastCalls.length).toBe(1);
-    expect(toastCalls[0]?.text).toBe(
-      'Your new notes/plan.md is now notes/plan (local).md: the cloud already had a notes/plan.md.',
-    );
-    unsubscribe();
+      ],
+    ],
+    [
+      'link-delete-refused',
+      null,
+      ["notes/a.md didn't delete: this account can't delete it from this brain, so it's back."],
+    ],
+    [
+      'link-delete-workspace-read-only',
+      null,
+      ["notes/a.md didn't delete: this workspace is read-only, so it's back."],
+    ],
+    [
+      'create-collision-suffixed',
+      'notes/a (local).md',
+      ['Your new notes/a.md is now notes/a (local).md: the cloud already had a notes/a.md.'],
+    ],
+    ['create-collision-suffixed', null, []],
+    ['create-collision-suffixed', '', []],
+  ])('a new %s notice with the detail %j toasts %j', async (reason, detail, toasts) => {
+    expect(await toastsFor([infoRow({ reason, detail })])).toEqual(toasts);
   });
-
-  test('a link delete the cloud refused toasts that the link is back', async () => {
-    const harness = installBridge(folderState());
-    const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => {});
-    await Promise.resolve();
-    await Promise.resolve();
-
-    harness.emit({
-      projectUrl: BRAIN_URL,
-      state: folderState({
-        unseen: 1,
-        activity: [
-          {
-            id: 'link-delete-1',
-            path: '.claude/skills/pdf',
-            kind: 'info',
-            at: 1_700_000_000_000,
-            detail: null,
-            reason: 'link-delete-refused',
-            unseen: true,
-          },
-        ],
-      }),
-    });
-
-    expect(toastCalls.map((call) => call.text)).toEqual([
-      ".claude/skills/pdf didn't delete: this account can't delete it from this brain, so it's back.",
-    ]);
-    unsubscribe();
-  });
-
-  test('a link delete refused because the workspace is read-only toasts that the workspace is read-only', async () => {
-    const harness = installBridge(folderState());
-    const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => {});
-    await Promise.resolve();
-    await Promise.resolve();
-
-    harness.emit({
-      projectUrl: BRAIN_URL,
-      state: folderState({
-        unseen: 1,
-        activity: [
-          {
-            id: 'link-delete-2',
-            path: '.claude/skills/pdf',
-            kind: 'info',
-            at: 1_700_000_000_000,
-            detail: null,
-            reason: 'link-delete-workspace-read-only',
-            unseen: true,
-          },
-        ],
-      }),
-    });
-
-    expect(toastCalls.map((call) => call.text)).toEqual([
-      ".claude/skills/pdf didn't delete: this workspace is read-only, so it's back.",
-    ]);
-    unsubscribe();
-  });
-
-  test.each([[null], ['']] as const)(
-    'a collision notice with no destination path stays quiet for %p',
-    async (detail) => {
-      const harness = installBridge(folderState());
-      const unsubscribe = subscribeCloudFolderState(BRAIN_URL, () => {});
-      await Promise.resolve();
-      await Promise.resolve();
-
-      harness.emit({
-        projectUrl: BRAIN_URL,
-        state: folderState({
-          unseen: 1,
-          activity: [
-            {
-              id: 'collision-blank',
-              path: 'notes/plan.md',
-              kind: 'info',
-              at: 1_700_000_000_000,
-              detail,
-              reason: 'create-collision-suffixed',
-              unseen: true,
-            },
-          ],
-        }),
-      });
-
-      expect(toastCalls).toEqual([]);
-      unsubscribe();
-    },
-  );
 
   test('an open request notifies subscribers', () => {
     installBridge(folderState());

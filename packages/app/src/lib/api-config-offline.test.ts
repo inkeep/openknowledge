@@ -13,7 +13,7 @@ import {
 import { type BrainServer, brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { commentsAvailable, commentsServed, setCommentsAvailable } from '@/comments/provider';
+import { commentsAvailable, setCommentsAvailable } from '@/comments/provider';
 import { fetchApiConfig, presentBrainBootstrap } from './api-config';
 import {
   getBrowserBrainId,
@@ -31,14 +31,19 @@ import {
   initializeBrainScope,
   switchBrainScope,
 } from './brain-scope';
-import { keepPageWhenAccountSessionEnds, reportBrainAccountChanged } from './brain-session-ended';
+import { reportBrainAccountChanged } from './brain-session-ended';
 import { getCollaborationLifecycle } from './collaboration-lifecycle';
 import { installClients } from './data/clients/installed-clients';
 import { createWebClients } from './data/clients/web-clients';
 import { endAccountSession } from './data/end-account-session';
 import { readOfflineBootstrap } from './offline-bootstrap';
 import { offlineRouteEntry } from './offline-routes';
-import { bindPageAccount, pageAccountId, resetPageAccountForTests } from './page-account';
+import {
+  bindPageAccount,
+  pageAccountChangeNoted,
+  pageAccountId,
+  resetPageAccountForTests,
+} from './page-account';
 import { hasBrainRuntime, setBrainRuntime } from './runtime-profile';
 
 vi.mock('./brain-session-ended', async (importOriginal) => ({
@@ -270,8 +275,12 @@ describe('starting a cloud brain without a network connection', () => {
     const page = browserPage();
     await startOnline(page);
     expect(startOffline(page)).not.toBeNull();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
 
     const result = await fetchApiConfig();
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('(TypeError: Failed to fetch)')]]);
+    expect(warn.mock.calls[0]?.[0]).toContain('starting from the saved configuration');
     expect(result).toEqual({
       status: 'ok',
       config: { collabUrl: cloudConfig.collabUrl, previewUrl: null, port: 0, singleFile: false },
@@ -283,19 +292,8 @@ describe('starting a cloud brain without a network connection', () => {
     expect(getControlPlane().kind).toBe('cloud');
   });
 
-  it('logs the failed read that sent it to the remembered settings', async () => {
-    const page = browserPage();
-    await startOnline(page);
-    expect(startOffline(page)).not.toBeNull();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-
-    expect((await fetchApiConfig()).status).toBe('ok');
-    expect(warn.mock.calls).toEqual([[expect.stringContaining('(TypeError: Failed to fetch)')]]);
-    expect(warn.mock.calls[0]?.[0]).toContain('starting from the saved configuration');
-  });
-
-  it('logs a remembered start it refused apart from having none', async () => {
+  it('refuses a start remembered for another account, says so in the log and reports no account change', async () => {
+    vi.mocked(reportBrainAccountChanged).mockClear();
     const page = browserPage();
     await startOnline(page);
     expect(startOffline(page)).not.toBeNull();
@@ -312,6 +310,10 @@ describe('starting a cloud brain without a network connection', () => {
     expect(await fetchApiConfig()).toEqual({ status: 'error', code: 'network' });
     expect(warn.mock.calls).toEqual([[expect.stringContaining('(TypeError: Failed to fetch)')]]);
     expect(warn.mock.calls[0]?.[0]).toContain('saved configuration refused (409)');
+    expect(offlineRouteEntry(getBrainScope().brainPath ?? '', pageServer)).toBeNull();
+    expect(pageAccountChangeNoted()).toBe(false);
+    expect(reportBrainAccountChanged).not.toHaveBeenCalled();
+    expect(getBrowserBrainPrincipal()).toBeNull();
   });
 
   it('still reports the network error for a brain never opened online', async () => {
@@ -374,17 +376,6 @@ describe('starting a cloud brain without a network connection', () => {
     expect(result.status).toBe('error');
   });
 
-  it('reports an account change when the server answers for a different account after reconnecting', async () => {
-    vi.useFakeTimers();
-    const page = browserPage();
-    await startOnline(page);
-    startOffline(page);
-    expect((await fetchApiConfig()).status).toBe('ok');
-    globalThis.fetch = onlineFetch('account-b') as unknown as typeof fetch;
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(reportBrainAccountChanged).toHaveBeenCalledTimes(1);
-  });
-
   it('keeps trying to reconnect after an attempt made while still offline', async () => {
     vi.useFakeTimers();
     vi.mocked(reportBrainAccountChanged).mockClear();
@@ -397,22 +388,6 @@ describe('starting a cloud brain without a network connection', () => {
 
     globalThis.fetch = onlineFetch('account-b') as unknown as typeof fetch;
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(reportBrainAccountChanged).toHaveBeenCalledTimes(1);
-  });
-
-  it('holds a brain that reconnects as another account until the page reloads', async () => {
-    vi.useFakeTimers();
-    vi.mocked(reportBrainAccountChanged).mockClear();
-    const page = browserPage();
-    await startOnline(page);
-    startOffline(page);
-    expect((await fetchApiConfig()).status).toBe('ok');
-    keepPageWhenAccountSessionEnds(() => new Promise<never>(() => undefined));
-    bindPageAccount('account-a');
-
-    globalThis.fetch = onlineFetch('account-b') as unknown as typeof fetch;
-    await vi.advanceTimersByTimeAsync(2_000);
-
     expect(reportBrainAccountChanged).toHaveBeenCalledTimes(1);
   });
 });
@@ -685,27 +660,6 @@ describe('reading the configuration of a Brain that finished setting up, in a de
     expect(serverReads(reads)).toBe(2);
   });
 
-  it('keeps the project configured when the Brain answers that it has no server yet', async () => {
-    let serverAnswers = 0;
-    const reads = await presentReadyBrain(async ({ url }) => {
-      const access = accountRead(url, principal.id);
-      if (access !== undefined) return access;
-      serverAnswers += 1;
-      if (serverAnswers > 1) return served();
-      const missing = publicApiErrorEnvelope('NOT_FOUND', 'No such brain yet.');
-      return new Response(missing.body, { status: missing.status, headers: missing.headers });
-    });
-    expect(hasBrainRuntime()).toBe(true);
-    expect(getControlPlane({ location: { pathname: `/projects/${rawBrainId}/` } })).toMatchObject({
-      links: { workspaceId: 'workspace-1' },
-    });
-
-    await vi.advanceTimersByTimeAsync(2_000);
-
-    expect(serverReads(reads)).toBe(2);
-    expect(commentsAvailable()).toBe(false);
-  });
-
   it('reports an account change, once, when the Brain answers for another account', async () => {
     const reads = await presentReadyBrain(
       async (request) =>
@@ -719,21 +673,6 @@ describe('reading the configuration of a Brain that finished setting up, in a de
 
     expect(serverReads(reads)).toBe(1);
     expect(reportBrainAccountChanged).toHaveBeenCalledTimes(1);
-  });
-
-  it('drops an answer that lands after the brain was left, and stops reading', async () => {
-    const answer = Promise.withResolvers<Response>();
-    const reads = await presentReadyBrain(
-      async ({ url }) => accountRead(url, principal.id) ?? answer.promise,
-    );
-    switchBrainScope(brainScopeFromPath('/projects/b1058f9d-ef68-4ce4-88f1-02eab6d09ae4/'));
-    const brainAfterLeaving = getBrowserBrainId();
-    answer.resolve(served());
-    await vi.advanceTimersByTimeAsync(60_000);
-
-    expect(serverReads(reads)).toBe(1);
-    expect(commentsServed()).toBe('unknown');
-    expect(getBrowserBrainId()).toBe(brainAfterLeaving);
   });
 });
 

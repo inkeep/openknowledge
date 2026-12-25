@@ -670,7 +670,7 @@ test.each(['web', 'desktop'] as const)(
   },
 );
 
-test('the desktop client rejects a settings reply without its map and accepts an empty map', async () => {
+test('the desktop client rejects a settings reply without its map, accepts an empty map and keeps the mark of a reply given while the Cloud is unreachable', async () => {
   const { client, endpoint } = clientOn('desktop');
   endpoint.answerLocal('me.settings.get', () => Response.json({}));
   endpoint.answerLocal('me.settings.update', () => Response.json({}));
@@ -678,4 +678,8 @@ test('the desktop client rejects a settings reply without its map and accepts an
   await expect.soft(client.change({ reset: ['appearance.theme'] }, false)).rejects.toThrow();
   endpoint.answerLocal('me.settings.get', () => Response.json({ settings: {} }));
   expect((await client.read()).settings).toEqual({});
+
+  const cloudUnreachable = { readAt: '2026-11-17T10:00:00.000Z' };
+  endpoint.answerLocal('me.settings.get', () => Response.json({ settings: {}, cloudUnreachable }));
+  expect((await client.read()).cloudUnreachable).toEqual(cloudUnreachable);
 });

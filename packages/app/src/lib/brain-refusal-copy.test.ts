@@ -7,6 +7,7 @@ test('a denied purge calls for workspace membership even when the guest already 
   const client = createPublicApiClient({
     connection: { connectionType: 'cli' },
     origin: 'https://app.example.test',
+    validation: 'except-outputs',
     fetch: async () =>
       serverActionRefusal('permission', {
         permission: 'can_purge_trash',

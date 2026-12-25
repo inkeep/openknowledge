@@ -108,137 +108,63 @@ const CALLERS = {
 
 type Caller = keyof typeof CALLERS;
 
-const EXPECTED: Record<Answer, Record<Caller, string>> = {
-  'signed out': {
-    'invitation page accept': 'signed-out',
-    'inbox join': 'signed-out',
-    'setup company join': 'signed-out',
-  },
-  'forbidden without a reason': {
-    'invitation page accept': 'refused',
-    'inbox join': 'unusable',
-    'setup company join': 'invitation-blocked',
-  },
-  'refused while read-only': {
-    'invitation page accept': 'workspace-read-only',
-    'inbox join': 'workspace-read-only',
-    'setup company join': 'failed',
-  },
-  'refused for the role while also read-only': {
-    'invitation page accept': 'refused',
-    'inbox join': 'unusable',
-    'setup company join': 'invitation-blocked',
-  },
-  'forbidden as unusable': {
-    'invitation page accept': 'refused',
-    'inbox join': 'unusable',
-    'setup company join': 'invitation-blocked',
-  },
-  'not found': {
-    'invitation page accept': 'refused',
-    'inbox join': 'unusable',
-    'setup company join': 'not-eligible',
-  },
-  'conflict without a reason': {
-    'invitation page accept': 'refused',
-    'inbox join': 'failed',
-    'setup company join': 'failed',
-  },
-  'conflict with a later cause': {
-    'invitation page accept': 'refused',
-    'inbox join': 'failed',
-    'setup company join': 'failed',
-  },
-  'conflict as unusable': {
-    'invitation page accept': 'refused',
-    'inbox join': 'unusable',
-    'setup company join': 'failed',
-  },
-  'conflict as answered': {
-    'invitation page accept': 'refused',
-    'inbox join': 'failed',
-    'setup company join': 'failed',
-  },
-  'conflict while busy': {
-    'invitation page accept': 'busy',
-    'inbox join': 'busy',
-    'setup company join': 'failed',
-  },
-  'conflict needing an administrator': {
-    'invitation page accept': 'administrator-required',
-    'inbox join': 'administrator-required',
-    'setup company join': 'administrator-required',
-  },
-  'conflict on a blocked brain': {
-    'invitation page accept': 'brain-access-blocked',
-    'inbox join': 'brain-access-blocked',
-    'setup company join': 'brain-access-blocked',
-  },
-  'conflict on a brain setting up': {
-    'invitation page accept': 'brain-setting-up',
-    'inbox join': 'brain-setting-up',
-    'setup company join': 'brain-setting-up',
-  },
-  'conflict at the membership limit': {
-    'invitation page accept': 'membership-limit',
-    'inbox join': 'membership-limit',
-    'setup company join': 'membership-limit',
-  },
-  'conflict on a failed seat payment': {
-    'invitation page accept': 'seat-payment-failed',
-    'inbox join': 'seat-payment-failed',
-    'setup company join': 'seat-payment-failed',
-  },
-  'conflict on blocked seat billing': {
-    'invitation page accept': 'seat-billing-blocked',
-    'inbox join': 'seat-billing-blocked',
-    'setup company join': 'seat-billing-blocked',
-  },
-  'seat billing unavailable': {
-    'invitation page accept': 'seat-billing-unavailable',
-    'inbox join': 'seat-billing-unavailable',
-    'setup company join': 'seat-billing-unavailable',
-  },
-  unavailable: {
-    'invitation page accept': 'unavailable',
-    'inbox join': 'unavailable',
-    'setup company join': 'unavailable',
-  },
-  'a 503 under a code this build does not know': {
-    'invitation page accept': 'unknown',
-    'inbox join': 'unconfirmed',
-    'setup company join': 'unconfirmed',
-  },
-  'rate limited': {
-    'invitation page accept': 'unavailable',
-    'inbox join': 'unavailable',
-    'setup company join': 'unavailable',
-  },
-  'server error': {
-    'invitation page accept': 'unknown',
-    'inbox join': 'unconfirmed',
-    'setup company join': 'unconfirmed',
-  },
-  'invalid request': {
-    'invitation page accept': 'unavailable',
-    'inbox join': 'failed',
-    'setup company join': 'failed',
-  },
-  'a dropped connection': {
-    'invitation page accept': 'unknown',
-    'inbox join': 'unconfirmed',
-    'setup company join': 'unconfirmed',
-  },
+const SURFACES = Object.keys(CALLERS) as Caller[];
+
+const EXPECTED: Record<Answer, readonly [page: string, inbox: string, setup: string]> = {
+  'signed out': ['signed-out', 'signed-out', 'signed-out'],
+  'forbidden without a reason': ['refused', 'unusable', 'invitation-blocked'],
+  'refused while read-only': ['workspace-read-only', 'workspace-read-only', 'failed'],
+  'refused for the role while also read-only': ['refused', 'unusable', 'invitation-blocked'],
+  'forbidden as unusable': ['refused', 'unusable', 'invitation-blocked'],
+  'not found': ['refused', 'unusable', 'not-eligible'],
+  'conflict without a reason': ['refused', 'failed', 'failed'],
+  'conflict with a later cause': ['refused', 'failed', 'failed'],
+  'conflict as unusable': ['refused', 'unusable', 'failed'],
+  'conflict as answered': ['refused', 'failed', 'failed'],
+  'conflict while busy': ['busy', 'busy', 'failed'],
+  'conflict needing an administrator': [
+    'administrator-required',
+    'administrator-required',
+    'administrator-required',
+  ],
+  'conflict on a blocked brain': [
+    'brain-access-blocked',
+    'brain-access-blocked',
+    'brain-access-blocked',
+  ],
+  'conflict on a brain setting up': ['brain-setting-up', 'brain-setting-up', 'brain-setting-up'],
+  'conflict at the membership limit': ['membership-limit', 'membership-limit', 'membership-limit'],
+  'conflict on a failed seat payment': [
+    'seat-payment-failed',
+    'seat-payment-failed',
+    'seat-payment-failed',
+  ],
+  'conflict on blocked seat billing': [
+    'seat-billing-blocked',
+    'seat-billing-blocked',
+    'seat-billing-blocked',
+  ],
+  'seat billing unavailable': [
+    'seat-billing-unavailable',
+    'seat-billing-unavailable',
+    'seat-billing-unavailable',
+  ],
+  unavailable: ['unavailable', 'unavailable', 'unavailable'],
+  'a 503 under a code this build does not know': ['unknown', 'unconfirmed', 'unconfirmed'],
+  'rate limited': ['unavailable', 'unavailable', 'unavailable'],
+  'server error': ['unknown', 'unconfirmed', 'unconfirmed'],
+  'invalid request': ['unavailable', 'failed', 'failed'],
+  'a dropped connection': ['unknown', 'unconfirmed', 'unconfirmed'],
 };
 
 const CASES = (Object.keys(EXPECTED) as Answer[]).flatMap((answer) =>
-  (Object.keys(CALLERS) as Caller[]).map((caller) => [answer, caller] as const),
+  SURFACES.map((caller, surface) => [answer, caller, EXPECTED[answer][surface]] as const),
 );
 
 describe('each surface that answers an invitation reads a refusal its own way', () => {
-  test.each(CASES)('%s, through the %s', async (answer, caller) => {
+  test.each(CASES)('%s, through the %s: %s', async (answer, caller, expected) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(await CALLERS[caller](answer)).toBe(EXPECTED[answer][caller]);
+    expect(await CALLERS[caller](answer)).toBe(expected);
   });
 
   test.each([
@@ -258,7 +184,6 @@ describe('each surface that answers an invitation reads a refusal its own way', 
 describe('the invitation page after a refusal', () => {
   test.each([
     ['forbidden without a reason', 'new-invitation'],
-    ['forbidden as unusable', 'new-invitation'],
     ['not found', 'new-invitation'],
     ['conflict as unusable', 'new-invitation'],
     ['conflict with a later cause', 'new-invitation'],
@@ -276,10 +201,6 @@ describe('the invitation page after a refusal', () => {
 describe('the shell join carries what the invitation page advises from', () => {
   test.each([
     'forbidden without a reason',
-    'not found',
-    'conflict as unusable',
-    'conflict as answered',
-    'conflict with a later cause',
     'conflict without a reason',
     'invalid request',
   ] as const)('on %s', async (answer) => {

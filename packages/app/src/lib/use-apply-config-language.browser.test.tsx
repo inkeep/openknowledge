@@ -1,226 +1,277 @@
-import { LAYOUT_DEFERRED_LOCALES, type LanguagePreference } from '@inkeep/openknowledge-core';
-import { act, cleanup, render } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, onTestFinished, test } from 'vitest';
+import type { LanguagePreference, SupportedLocale } from '@inkeep/openknowledge-core';
+import { act, cleanup } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, page } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNoticeCards, shownNotices } from '@/components/ui/base-toast.test-helper';
+import { toast } from '@/lib/toast';
+import { useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { dynamicActivate } from './activate-locale';
+import { activatePseudoLocale } from './dev-pseudo-locale';
 import { i18n } from './i18n';
+import { showLocaleLoadFailureNotice } from './locale-load-failure-notice';
 import {
   applyLanguageToDom,
   LANGUAGE_CACHE_STORAGE_KEY,
+  readCachedLanguagePreference,
   useApplyConfigLanguage,
 } from './use-apply-config-language';
 
-const WARM_LOCALES = ['es', 'zh-Hans', 'zh-Hant', 'fr', 'ar'] as const;
-const COLD_LOCALE = 'hi';
+const UNKNOWN_TO_THIS_VERSION = 'ja' as LanguagePreference;
 
-function LanguageHarness({
-  preference,
-  userConfigSynced,
-}: {
-  preference: LanguagePreference | undefined;
-  userConfigSynced: boolean;
-}) {
+interface Setting {
+  readonly preference: LanguagePreference | undefined;
+  readonly userConfigSynced?: boolean;
+}
+
+function Language({ preference, userConfigSynced = true }: Setting) {
   useApplyConfigLanguage({ preference, userConfigSynced });
   return null;
 }
 
-let restoreBrowserLanguages: (() => void) | null = null;
+function tree(setting: Setting) {
+  return (
+    <>
+      <BaseToaster />
+      <Language {...setting} />
+    </>
+  );
+}
 
-function stubBrowserLanguages(languages: readonly string[]): void {
-  const nav: object = globalThis.navigator;
-  const previous = Object.getOwnPropertyDescriptor(nav, 'languages');
-  Object.defineProperty(nav, 'languages', { value: languages, configurable: true });
-  restoreBrowserLanguages = () => {
-    if (previous === undefined) Reflect.deleteProperty(nav, 'languages');
-    else Object.defineProperty(nav, 'languages', previous);
+async function renderLanguage(setting: Setting) {
+  const view = await act(async () => renderWithI18n(tree(setting)));
+  return {
+    unmount: view.unmount,
+    set: (next: Setting) => act(async () => view.rerender(tree(next))),
   };
 }
 
-async function renderHarness(
-  preference: LanguagePreference | undefined,
-  userConfigSynced: boolean,
-) {
-  let rendered!: ReturnType<typeof render>;
-  await act(async () => {
-    rendered = render(
-      <LanguageHarness preference={preference} userConfigSynced={userConfigSynced} />,
-    );
+function askForLanguages(languages: readonly string[]): void {
+  Object.defineProperty(navigator, 'languages', { value: languages, configurable: true });
+  onTestFinished(() => {
+    Reflect.deleteProperty(navigator, 'languages');
   });
-  return rendered;
 }
 
-beforeAll(async () => {
-  for (const locale of WARM_LOCALES) await dynamicActivate(locale);
-  await dynamicActivate('en');
-});
-
-afterEach(async () => {
-  cleanup();
-  restoreBrowserLanguages?.();
-  restoreBrowserLanguages = null;
-  document.documentElement.removeAttribute('lang');
-  document.documentElement.removeAttribute('dir');
-  localStorage.clear();
-  await dynamicActivate('en');
-});
+function refuseCatalogs(...locales: [SupportedLocale, ...SupportedLocale[]]): Promise<void> {
+  onTestFinished(() => commands.stopServingPathBytes());
+  const [first, ...rest] = locales.map((locale) => ({
+    pathname: `/src/locales/${locale}/messages.json`,
+    contentType: 'text/plain',
+    status: 503,
+    body: '',
+  }));
+  return commands.servePathBytes(first, ...rest);
+}
 
 const painted = () => ({
   lang: document.documentElement.getAttribute('lang'),
   dir: document.documentElement.getAttribute('dir'),
 });
 
-const cached = () =>
-  JSON.parse(localStorage.getItem(LANGUAGE_CACHE_STORAGE_KEY) ?? 'null') as unknown;
+const cached = (): unknown =>
+  JSON.parse(localStorage.getItem(LANGUAGE_CACHE_STORAGE_KEY) ?? 'null');
 
-describe('useApplyConfigLanguage', () => {
-  test('a saved language becomes the active catalog, over what the browser asks for', async () => {
-    stubBrowserLanguages(['fr-CA', 'en-US']);
+beforeAll(async () => {
+  for (const locale of ['es', 'zh-Hant', 'fr', 'ar'] as const) await dynamicActivate(locale);
+  await activatePseudoLocale();
+  await dynamicActivate('en');
+});
 
-    await renderHarness('es', true);
+afterEach(async () => {
+  vi.restoreAllMocks();
+  act(() => toast.clearAll());
+  cleanup();
+  document.documentElement.removeAttribute('lang');
+  document.documentElement.removeAttribute('dir');
+  localStorage.removeItem(LANGUAGE_CACHE_STORAGE_KEY);
+  await dynamicActivate('en');
+});
 
-    expect(i18n.locale).toBe('es');
-  });
+describe('the language the app speaks, paints on the page and keeps for the next first paint', () => {
+  test.for<{
+    name: string;
+    saved: LanguagePreference | undefined;
+    browser: readonly string[];
+    speaks: { lang: SupportedLocale; dir: 'ltr' | 'rtl' };
+  }>([
+    {
+      name: 'is the saved one over the browser’s',
+      saved: 'es',
+      browser: ['fr-CA', 'en-US'],
+      speaks: { lang: 'es', dir: 'ltr' },
+    },
+    {
+      name: 'runs right to left when that is saved',
+      saved: 'ar',
+      browser: ['en-US'],
+      speaks: { lang: 'ar', dir: 'rtl' },
+    },
+    {
+      name: 'is the browser’s, script and all',
+      saved: 'system',
+      browser: ['zh-TW'],
+      speaks: { lang: 'zh-Hant', dir: 'ltr' },
+    },
+    {
+      name: 'is the browser’s with nothing saved',
+      saved: undefined,
+      browser: ['fr-CA', 'en-US'],
+      speaks: { lang: 'fr', dir: 'ltr' },
+    },
+    {
+      name: 'skips one it cannot lay out unasked',
+      saved: 'system',
+      browser: ['ar-EG', 'fr-CA'],
+      speaks: { lang: 'fr', dir: 'ltr' },
+    },
+    {
+      name: 'is the browser’s for an unknown one',
+      saved: UNKNOWN_TO_THIS_VERSION,
+      browser: ['fr-CA'],
+      speaks: { lang: 'fr', dir: 'ltr' },
+    },
+  ])('$name', async ({ saved, browser, speaks }) => {
+    askForLanguages(browser);
 
-  test("'system' follows the browser, script and all", async () => {
-    stubBrowserLanguages(['zh-TW']);
+    await renderLanguage({ preference: saved });
 
-    await renderHarness('system', true);
-
-    expect(i18n.locale).toBe('zh-Hant');
-  });
-
-  test('no saved language behaves exactly like following the browser', async () => {
-    stubBrowserLanguages(['fr-CA', 'en-US']);
-
-    await renderHarness(undefined, true);
-
-    expect(i18n.locale).toBe('fr');
-  });
-
-  test('the bootstrap catalog stands until the user layer has loaded', async () => {
-    stubBrowserLanguages(['fr-CA', 'en-US']);
-
-    const { rerender } = await renderHarness('es', false);
-    expect(i18n.locale).toBe('en');
-
-    await act(async () => {
-      rerender(<LanguageHarness preference="es" userConfigSynced />);
-    });
-    expect(i18n.locale).toBe('es');
-  });
-
-  test('changing the saved language switches in place', async () => {
-    const { rerender } = await renderHarness('es', true);
-    expect(i18n.locale).toBe('es');
-
-    await act(async () => {
-      rerender(<LanguageHarness preference="zh-Hans" userConfigSynced />);
-    });
-
-    expect(i18n.locale).toBe('zh-Hans');
-  });
-
-  test('a catalog that is not in memory yet is fetched and then activated', async () => {
-    const initialLocale = i18n.locale;
-    const localeChanged = Promise.withResolvers<void>();
-    const unsubscribe = i18n.on('change', () => {
-      if (i18n.locale !== initialLocale) localeChanged.resolve();
-    });
-    onTestFinished(unsubscribe);
-
-    await renderHarness(COLD_LOCALE, true);
-    await localeChanged.promise;
-
-    expect(i18n.locale).toBe(COLD_LOCALE);
-  });
-
-  test('the browser alone cannot put the chrome in a language it cannot lay out', async () => {
-    expect(LAYOUT_DEFERRED_LOCALES).toContain('ar');
-    stubBrowserLanguages(['ar-EG', 'fr-CA']);
-
-    await renderHarness('system', true);
-
-    expect(i18n.locale).toBe('fr');
-    expect(painted()).toEqual({ lang: 'fr', dir: 'ltr' });
-  });
-
-  test('asking for one of those languages by name still works', async () => {
-    stubBrowserLanguages(['en-US']);
-
-    await renderHarness('ar', true);
-
-    expect(i18n.locale).toBe('ar');
+    expect(i18n.locale).toBe(speaks.lang);
+    expect(painted()).toEqual(speaks);
+    expect(cached()).toEqual({ pref: saved ?? 'system', locale: speaks.lang, dir: speaks.dir });
+    expect(shownNotices()).toEqual([]);
   });
 });
 
-describe('useApplyConfigLanguage — first paint', () => {
-  test('the active language reaches `<html>`, so the next load starts there', async () => {
-    await renderHarness('zh-Hans', true);
+test('the language the last session painted stands until the saved settings have loaded', async () => {
+  askForLanguages(['fr-CA']);
+  applyLanguageToDom({ preference: 'zh-Hans', locale: 'zh-Hans' });
+  const lastSession = { pref: 'zh-Hans', locale: 'zh-Hans', dir: 'ltr' };
 
-    expect(painted()).toEqual({ lang: 'zh-Hans', dir: 'ltr' });
-    expect(cached()).toEqual({ pref: 'zh-Hans', locale: 'zh-Hans', dir: 'ltr' });
+  const language = await renderLanguage({ preference: undefined, userConfigSynced: false });
+  expect(i18n.locale).toBe('en');
+  expect(painted()).toEqual({ lang: 'zh-Hans', dir: 'ltr' });
+  expect(cached()).toEqual(lastSession);
+
+  await language.set({ preference: undefined });
+  expect(i18n.locale).toBe('fr');
+  expect(painted()).toEqual({ lang: 'fr', dir: 'ltr' });
+  expect(cached()).toEqual({ pref: 'system', locale: 'fr', dir: 'ltr' });
+});
+
+test('a language that arrives after another was chosen, or after the page is gone, is not painted', async () => {
+  const spanish = { pref: 'es', locale: 'es', dir: 'ltr' };
+  const language = await renderLanguage({ preference: 'bn' });
+  await language.set({ preference: 'es' });
+  await act(async () => {
+    await import('@/locales/bn/messages.json');
   });
+  expect(i18n.locale).toBe('es');
+  expect(painted()).toEqual({ lang: 'es', dir: 'ltr' });
+  expect(cached()).toEqual(spanish);
 
-  test('a right-to-left language reaches `<html>` with its direction', async () => {
-    await renderHarness('ar', true);
-
-    expect(i18n.locale).toBe('ar');
-    expect(painted()).toEqual({ lang: 'ar', dir: 'rtl' });
-    expect(cached()).toEqual({ pref: 'ar', locale: 'ar', dir: 'rtl' });
+  await language.set({ preference: 'ur' });
+  language.unmount();
+  await act(async () => {
+    await dynamicActivate('ur');
   });
+  expect(i18n.locale).toBe('ur');
+  expect(painted()).toEqual({ lang: 'es', dir: 'ltr' });
+  expect(cached()).toEqual(spanish);
+});
 
-  test('following the system caches the sentinel, not the locale it resolved to', async () => {
-    stubBrowserLanguages(['zh-TW']);
+describe('a language that cannot be loaded', () => {
+  test('leaves the one being read in place and says so once, in its words, until another one works', async () => {
+    useControlledTime();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await dynamicActivate('es');
+    applyLanguageToDom({ preference: 'es', locale: 'es' });
+    await refuseCatalogs('ko', 'hi');
+    const titles = () => shownNotices().map(({ title }) => title);
 
-    await renderHarness('system', true);
-
-    expect(cached()).toEqual({ pref: 'system', locale: 'zh-Hant', dir: 'ltr' });
-  });
-
-  test('an unset preference caches the sentinel too', async () => {
-    stubBrowserLanguages(['fr-CA']);
-
-    await renderHarness(undefined, true);
-
-    expect(cached()).toEqual({ pref: 'system', locale: 'fr', dir: 'ltr' });
-  });
-
-  test('config wins over what the last session cached', async () => {
-    applyLanguageToDom({ preference: 'ar', locale: 'ar' });
-    expect(painted()).toEqual({ lang: 'ar', dir: 'rtl' });
-
-    await renderHarness('es', true);
-
+    const language = await renderLanguage({ preference: 'ko' });
+    await expect.poll(titles, { timeout: 10_000 }).toEqual([expect.stringMatching(/coreano/i)]);
+    await language.set({ preference: 'hi' });
+    await expect.poll(titles, { timeout: 10_000 }).toEqual([expect.stringMatching(/hindi/i)]);
+    expect(i18n.locale).toBe('es');
     expect(painted()).toEqual({ lang: 'es', dir: 'ltr' });
     expect(cached()).toEqual({ pref: 'es', locale: 'es', dir: 'ltr' });
+
+    act(() => {
+      toast.show({ title: 'Saved to disk', lifetime: { kind: 'until-closed' } });
+    });
+    await language.set({ preference: 'fr' });
+    await expect.poll(titles).toEqual(['Saved to disk']);
+    expect(painted()).toEqual({ lang: 'fr', dir: 'ltr' });
   });
 
-  test('the pre-paint values stand until the user layer has loaded', async () => {
-    applyLanguageToDom({ preference: 'zh-Hans', locale: 'zh-Hans' });
-    stubBrowserLanguages(['fr-CA']);
+  test('is not mentioned once the person has moved on to another', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await refuseCatalogs('id');
 
-    await renderHarness('zh-Hans', false);
+    const language = await renderLanguage({ preference: 'id' });
+    await language.set({ preference: 'fr' });
+    await expect
+      .poll(() => warn.mock.calls.flat().join('\n'), { timeout: 10_000 })
+      .toContain('"locale":"id"');
+    await act(async () => {});
 
-    expect(painted()).toEqual({ lang: 'zh-Hans', dir: 'ltr' });
+    expect(i18n.locale).toBe('fr');
+    expect(shownNoticeCards()).toHaveLength(0);
   });
 
-  test('no `storage` listener is registered for the language cache', () => {
-    const before = window.localStorage.getItem(LANGUAGE_CACHE_STORAGE_KEY);
-    let delivered = 0;
-    const count = () => {
-      delivered += 1;
-    };
-    window.addEventListener('storage', count);
-    try {
-      applyLanguageToDom({ preference: 'es', locale: 'es' });
-      window.dispatchEvent(
-        new StorageEvent('storage', { key: LANGUAGE_CACHE_STORAGE_KEY, newValue: 'x' }),
-      );
-    } finally {
-      window.removeEventListener('storage', count);
-    }
+  test('can be asked for again from its notice', async () => {
+    const reload = vi.fn();
+    await renderLanguage({ preference: 'en' });
 
-    expect(delivered).toBe(1);
-    expect(cached()).toEqual({ pref: 'es', locale: 'es', dir: 'ltr' });
-    expect(before).toBeNull();
+    act(() => showLocaleLoadFailureNotice({ locale: 'es', reload }));
+    await page.getByRole('button', { name: 'Reload' }).click();
+
+    expect(reload).toHaveBeenCalledOnce();
   });
+});
+
+test('a browser that refuses storage still gets its language', async () => {
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+  });
+
+  await renderLanguage({ preference: 'ar' });
+
+  expect(painted()).toEqual({ lang: 'ar', dir: 'rtl' });
+  expect(shownNotices()).toEqual([]);
+});
+
+test('the choice an earlier session kept is read back, and anything else kept there is ignored', () => {
+  const readBack = (kept: string) => {
+    localStorage.setItem('ok-language-v1', kept);
+    return readCachedLanguagePreference();
+  };
+
+  expect(readCachedLanguagePreference()).toBeUndefined();
+  expect(readBack('{"pref":"zh-Hans","locale":"zh-Hans","dir":"ltr"}')).toBe('zh-Hans');
+  expect(readBack('{"pref":"system","locale":"fr","dir":"ltr"}')).toBe('system');
+  expect(readBack('{"pref":"kl-GL","locale":"en","dir":"ltr"}')).toBeUndefined();
+  expect(readBack('{not json')).toBeUndefined();
+});
+
+test('the pseudolocale asked for in the address shows before settings load and leaves nothing behind', async () => {
+  const address = location.href;
+  const pseudo = new URL(address);
+  pseudo.searchParams.set('lang', 'pseudo');
+  history.replaceState(history.state, '', pseudo);
+  onTestFinished(() => history.replaceState(history.state, '', address));
+
+  const language = await renderLanguage({ preference: 'es', userConfigSynced: false });
+  await expect.poll(() => i18n.locale).toBe('pseudo');
+  await act(() => dynamicActivate('en'));
+  await language.set({ preference: 'es' });
+  await expect.poll(() => i18n.locale).toBe('pseudo');
+  expect(painted()).toEqual({ lang: null, dir: null });
+  expect(cached()).toBeNull();
+
+  history.replaceState(history.state, '', address);
+  await language.set({ preference: 'fr' });
+  expect(i18n.locale).toBe('fr');
 });

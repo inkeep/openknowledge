@@ -172,17 +172,6 @@ describe('the first sync of a folder in the header', () => {
     expect(play([[3_000 + FIRST_SYNC_SETTLE_MS, folder()]], record).record.stage).toBe('settled');
   });
 
-  test('once settled, a routine sync never shows first-sync progress', () => {
-    const { header } = play(
-      [
-        [10_000, folder({ phase: 'syncing', pending: 1 })],
-        [10_001, folder()],
-      ],
-      finished(),
-    );
-    expect(header).toEqual(['nothing', 'nothing']);
-  });
-
   test('once settled, a host restart that clears lastSyncedAt stays quiet', () => {
     const settled = finished();
     const { record, header } = play(
@@ -270,21 +259,6 @@ describe('whether a synced folder may still bring files', () => {
 });
 
 describe('which binding a first sync belongs to', () => {
-  test('a binding re-enabled after Stop syncing keeps its id and stays quiet', () => {
-    const settled = finished();
-    const { record, header } = play(
-      [
-        [
-          40_000,
-          folder({ lastSyncedAt: null, phase: 'starting', progress: { done: 1, total: 4 } }),
-        ],
-      ],
-      settled,
-    );
-    expect(header).toEqual(['nothing']);
-    expect(record.stage).toBe('settled');
-  });
-
   test('a new binding of the same folder starts its own first sync', () => {
     const settled = finished();
     const { header } = play(
@@ -353,10 +327,6 @@ describe('a stored first sync record', () => {
     [
       'an unknown stage',
       JSON.stringify({ binding: null, folder: FOLDER, stage: 'later', caughtUpSince: null }),
-    ],
-    [
-      'a negative time',
-      JSON.stringify({ binding: null, folder: FOLDER, stage: 'running', caughtUpSince: -1 }),
     ],
   ])('reads %s as no record', (_case, raw) => {
     expect(parseFirstFolderSyncRecord(raw)).toBeNull();

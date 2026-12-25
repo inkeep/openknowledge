@@ -18,22 +18,16 @@ afterEach(() => {
 });
 
 describe("a Cloud tab's diagnostics log", () => {
-  test('survives a reload while the same account stays signed in', () => {
-    uninstall = installCloudDiagnosticsAccountReset();
-    saveDiagnosticsRings();
-
-    window.dispatchEvent(new Event('pagehide'));
-
-    expect(sessionStorage.getItem('ok-cloud-console')).toBe(RING);
-    expect(sessionStorage.getItem('ok-cloud-diagnostics')).toBe(RING);
-  });
-
-  test('is gone for the next account once the account session ends, even what the page saved after the end', async () => {
+  test('survives a reload of the same account session and is gone for the next account, even what the page saved after the end', async () => {
     uninstall = installCloudDiagnosticsAccountReset();
     sessionStorage.setItem('ok-narrow-workspace-v1:p1', 'narrow');
+    saveDiagnosticsRings();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(sessionStorage.getItem('ok-cloud-console')).toBe(RING);
+    expect(sessionStorage.getItem('ok-cloud-diagnostics')).toBe(RING);
+
     await endAccountSession();
     saveDiagnosticsRings();
-
     window.dispatchEvent(new Event('pagehide'));
 
     expect(sessionStorage.getItem('ok-cloud-console')).toBeNull();

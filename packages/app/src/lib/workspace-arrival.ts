@@ -1,6 +1,6 @@
 import { workspacePathById } from '@inkeep/openknowledge-core/notifications-api';
 
-export const ARRIVAL_REASONS = ['created', 'joined', 'invited'] as const;
+const ARRIVAL_REASONS = ['created', 'joined', 'invited'] as const;
 
 export type ArrivalReason = (typeof ARRIVAL_REASONS)[number];
 

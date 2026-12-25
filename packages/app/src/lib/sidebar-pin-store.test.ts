@@ -5,6 +5,7 @@ import {
   readPins,
   resolveEffectiveState,
   SIDEBAR_PINS_KEY,
+  type StoredPins,
 } from './sidebar-pin-store.ts';
 
 function pinsSavedAs(raw: string | null) {
@@ -40,49 +41,27 @@ describe('readPins', () => {
   });
 });
 
-describe('resolveEffectiveState (Per-Partition Pins)', () => {
-  test('no pin returns smart default for above', () => {
-    expect(resolveEffectiveState('left', 'above', {})).toBe('open');
+describe('where a sidebar was never opened or closed', () => {
+  test.each([
+    { partition: 'above', state: 'open', opens: true },
+    { partition: 'below', state: 'collapsed', opens: undefined },
+    { partition: 'embedded', state: 'collapsed', opens: undefined },
+  ] as const)('$partition the threshold it is $state', ({ partition, state, opens }) => {
+    expect(resolveEffectiveState('left', partition, {})).toBe(state);
+    expect(openIntentAfterPartitionChange('left', partition, {})).toBe(opens);
   });
+});
 
-  test('no pin returns smart default for below', () => {
-    expect(resolveEffectiveState('right', 'below', {})).toBe('collapsed');
-  });
-
-  test('no pin returns smart default for embedded', () => {
-    expect(resolveEffectiveState('left', 'embedded', {})).toBe('collapsed');
-  });
-
-  test('partition slot overrides smart default', () => {
-    const pins = { left: { below: 'open' as const } };
-    expect(resolveEffectiveState('left', 'below', pins)).toBe('open');
-  });
-
-  test('absent slot for current partition falls back to smart default', () => {
-    const pins = { left: { above: 'collapsed' as const } };
-    expect(resolveEffectiveState('left', 'below', pins)).toBe('collapsed');
-    expect(resolveEffectiveState('left', 'embedded', pins)).toBe('collapsed');
-  });
-
-  test('sides are independent', () => {
-    const pins = {
-      left: { above: 'collapsed' as const },
-      right: { below: 'open' as const },
-    };
-    expect(resolveEffectiveState('left', 'above', pins)).toBe('collapsed');
-    expect(resolveEffectiveState('right', 'above', pins)).toBe('open');
-    expect(resolveEffectiveState('left', 'below', pins)).toBe('collapsed');
-    expect(resolveEffectiveState('right', 'below', pins)).toBe('open');
-  });
-
-  test('each partition slot is resolved independently for the same side', () => {
-    const pins = {
-      right: { above: 'collapsed' as const, below: 'open' as const },
-    };
-    expect(resolveEffectiveState('right', 'above', pins)).toBe('collapsed');
-    expect(resolveEffectiveState('right', 'below', pins)).toBe('open');
-    expect(resolveEffectiveState('right', 'embedded', pins)).toBe('collapsed');
-  });
+test('a choice to open or close a sidebar holds for that sidebar and width only', () => {
+  const pins: StoredPins = { left: { above: 'collapsed', below: 'open' } };
+  expect(resolveEffectiveState('left', 'above', pins)).toBe('collapsed');
+  expect(resolveEffectiveState('left', 'below', pins)).toBe('open');
+  expect(resolveEffectiveState('left', 'embedded', pins)).toBe('collapsed');
+  expect(resolveEffectiveState('right', 'above', pins)).toBe('open');
+  expect(resolveEffectiveState('right', 'below', pins)).toBe('collapsed');
+  expect(openIntentAfterPartitionChange('left', 'above', pins)).toBe(false);
+  expect(openIntentAfterPartitionChange('left', 'below', pins)).toBe(true);
+  expect(openIntentAfterPartitionChange('right', 'below', pins)).toBeUndefined();
 });
 
 test('a toggle saves one state for every width of its side, replacing its earlier slots', () => {
@@ -101,19 +80,11 @@ test('a toggle saves one state for every width of its side, replacing its earlie
   );
 });
 
-describe('openIntentAfterPartitionChange', () => {
-  test('a pinned partition returns its pin', () => {
-    expect(openIntentAfterPartitionChange('left', 'above', { left: { above: 'collapsed' } })).toBe(
-      false,
-    );
-    expect(openIntentAfterPartitionChange('right', 'below', { right: { below: 'open' } })).toBe(
-      true,
-    );
-  });
-
-  test('an unpinned partition opens only where the default is open', () => {
-    expect(openIntentAfterPartitionChange('left', 'above', {})).toBe(true);
-    expect(openIntentAfterPartitionChange('left', 'below', {})).toBeUndefined();
-    expect(openIntentAfterPartitionChange('right', 'embedded', {})).toBeUndefined();
-  });
+test('storage the browser refuses counts as no choice, and a toggle still goes through', () => {
+  const refuse = () => {
+    throw new DOMException('The operation is insecure.', 'SecurityError');
+  };
+  vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse });
+  expect(readPins()).toEqual({});
+  expect(() => applyToggleAtEveryWidth('left', 'collapsed')).not.toThrow();
 });

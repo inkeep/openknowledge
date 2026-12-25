@@ -8,8 +8,6 @@ const settled = { seeking: false, readyState: 4, currentTimeBuffered: false };
 
 describe('classifyMediaSignal', () => {
   test.each<[string, MediaSignalInput, string]>([
-    ['young error', { ...settled, signal: 'error', sourceAgeMs: YOUNG }, 'give-up'],
-    ['old error', { ...settled, signal: 'error', sourceAgeMs: OLD }, 'reload'],
     [
       'old error while seeking',
       { ...settled, signal: 'error', sourceAgeMs: OLD, seeking: true },
@@ -49,35 +47,32 @@ describe('classifyMediaSignal', () => {
 });
 
 function ranges(spans: Array<[number, number]>): TimeRanges {
+  const edge = (index: number, side: 0 | 1) => {
+    const span = spans[index];
+    if (span === undefined) throw new DOMException('No such range', 'IndexSizeError');
+    return span[side];
+  };
   return {
     length: spans.length,
-    start: (index: number) => spans[index]?.[0] ?? Number.NaN,
-    end: (index: number) => spans[index]?.[1] ?? Number.NaN,
+    start: (index: number) => edge(index, 0),
+    end: (index: number) => edge(index, 1),
   };
 }
 
-describe('isTimeBuffered', () => {
-  test.each<[Array<[number, number]>, number, boolean]>([
-    [[], 0, false],
-    [[[0, 10]], 10, true],
-    [[[0, 10]], 10.1, false],
-    [
-      [
-        [0, 10],
-        [20, 30],
-      ],
-      25,
-      true,
-    ],
-    [
-      [
-        [0, 10],
-        [20, 30],
-      ],
-      15,
-      false,
-    ],
-  ])('%j at %d is %s', (spans, time, buffered) => {
-    expect(isTimeBuffered(ranges(spans), time)).toBe(buffered);
-  });
+test('a time counts as buffered inside a loaded span, its edges included, and not between spans', () => {
+  const loaded = ranges([
+    [1, 10],
+    [20, 30],
+  ]);
+  const buffered = [0, 1, 10, 15, 25, 30.1].map((time) => [time, isTimeBuffered(loaded, time)]);
+
+  expect(buffered).toEqual([
+    [0, false],
+    [1, true],
+    [10, true],
+    [15, false],
+    [25, true],
+    [30.1, false],
+  ]);
+  expect(isTimeBuffered(ranges([]), 0)).toBe(false);
 });

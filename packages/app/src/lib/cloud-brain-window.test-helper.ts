@@ -19,7 +19,6 @@ function issued<T>(value: T | undefined): T {
 
 const CLOUD_SERVER = issued(parseCloudServer('http://127.0.0.1:1'));
 export const BRAIN_ID = issued(parseCloudBrainId('b1058f9d-ef68-4ce4-88f1-02eab6d09ae4'));
-export const OTHER_BRAIN_ID = issued(parseCloudBrainId('5d0c7a9e-3f42-4b1e-9a6d-2c8e1f7b4a30'));
 
 const ACCOUNT_ID = 'account-a';
 
@@ -54,10 +53,6 @@ export interface ServerRead {
 export interface CloudBrainWindow {
   fail(fault: CloudReadFault): void;
   serverReadsOf(brainId: string): ServerRead[];
-}
-
-export function collabUrlOf(brainId: string): string {
-  return `ws://127.0.0.1:1/brains/${brainId}/collab`;
 }
 
 export function cloudBrain(brainId: CloudBrainRef['brainId']): CloudBrainRef {

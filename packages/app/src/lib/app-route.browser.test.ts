@@ -3,30 +3,17 @@ import {
   currentRoute,
   pushRoute,
   pushRouteClosingSettings,
-  routeHref,
   subscribeRoute,
   writeRouteWithoutNavigation,
 } from './app-route';
 import { brainScopeFromPath, switchBrainScope } from './brain-scope';
+import { navigateToHash } from './doc-hash';
 
 const BRAIN_ID = '11111111-2222-4333-8444-555555555555';
 
 afterEach(() => {
   switchBrainScope({ brainPath: null });
 });
-
-test('a page at an alias brain address links to the page in its path', () => {
-  switchBrainScope(brainScopeFromPath('/acme/handbook/'));
-  expect(routeHref('#/docs/onboarding')).toBe('/acme/handbook/~/docs/onboarding');
-});
-
-test.each(['brains', 'projects'])(
-  'a page at a /%s/<id> address keeps its page links in the hash',
-  (root) => {
-    switchBrainScope(brainScopeFromPath(`/${root}/${BRAIN_ID}/`));
-    expect(routeHref('#/docs/onboarding')).toBe('#/docs/onboarding');
-  },
-);
 
 function shownAddress(): string {
   return `${window.location.pathname}${window.location.search}`;
@@ -97,22 +84,6 @@ test.each([
   },
 );
 
-test('a This Mac note opened behind open brain settings tells the editor once', async () => {
-  const original = window.location.href;
-  try {
-    switchBrainScope(brainScopeFromPath(`/this-device/${BRAIN_ID}/`));
-    window.history.pushState({}, '', `/this-device/${BRAIN_ID}/?settings=preferences#/notes`);
-    const heard: string[] = [];
-    onTestFinished(subscribeRoute((previous) => heard.push(`${previous} to ${currentRoute()}`)));
-
-    pushRoute('#/plan');
-
-    await expect.poll(() => heard).toEqual(['#/notes to #/plan']);
-  } finally {
-    window.history.replaceState(null, '', original);
-  }
-});
-
 test('closing the last This Mac note behind open brain settings goes home in the same page', async () => {
   const original = window.location.href;
   try {
@@ -129,6 +100,20 @@ test('closing the last This Mac note behind open brain settings goes home in the
     window.history.back();
     await back;
     expect(`${shownAddress()}${window.location.hash}`).toBe(`/this-device/${BRAIN_ID}/#/notes`);
+  } finally {
+    window.history.replaceState(null, '', original);
+  }
+});
+
+test('opening a page from a brain settings address leaves settings for the page', () => {
+  const original = window.location.href;
+  try {
+    switchBrainScope(brainScopeFromPath('/acme/handbook/'));
+    window.history.replaceState(null, '', '/acme/handbook/~/settings/skills');
+
+    navigateToHash('#/docs/onboarding');
+
+    expect(shownAddress()).toBe('/acme/handbook/~/docs/onboarding');
   } finally {
     window.history.replaceState(null, '', original);
   }

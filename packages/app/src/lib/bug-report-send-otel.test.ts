@@ -71,14 +71,6 @@ describe('renderer bug-report send span', () => {
     expect(byOutcome.get('failed')?.spanContext().spanId).toBe(headerB.spanId);
   });
 
-  test('a joined duplicate is recorded, since main never sees it', () => {
-    const span = beginBugReportSendSpan();
-    span.end('joined');
-    expect(exporter.getFinishedSpans()[0].attributes['ok.bug_report.renderer_outcome']).toBe(
-      'joined',
-    );
-  });
-
   test('end is idempotent', () => {
     const span = beginBugReportSendSpan();
     span.end('sent');

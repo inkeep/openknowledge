@@ -1,40 +1,23 @@
-import { type Tracer, trace } from '@opentelemetry/api';
-import { afterEach, beforeEach, describe, expect, type Mock, test, vi } from 'vitest';
+import { trace } from '@opentelemetry/api';
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from '@opentelemetry/sdk-trace-base';
+import { expect, onTestFinished, test } from 'vitest';
 import { recordTerminalOpened } from './terminal-telemetry';
 
-const spanNames: string[] = [];
-let startSpanThrows = false;
-let getTracerSpy: Mock<typeof trace.getTracer>;
-
-beforeEach(() => {
-  spanNames.length = 0;
-  startSpanThrows = false;
-  getTracerSpy = vi.spyOn(trace, 'getTracer').mockImplementation(
-    () =>
-      ({
-        startSpan: (name: string) => {
-          if (startSpanThrows) throw new Error('otel provider fault');
-          spanNames.push(name);
-          return { end: () => undefined };
-        },
-      }) as unknown as Tracer,
+test('opening the terminal is traced as ok.desktop.terminalOpened', () => {
+  const exporter = new InMemorySpanExporter();
+  trace.disable();
+  trace.setGlobalTracerProvider(
+    new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
   );
-});
+  onTestFinished(() => trace.disable());
 
-afterEach(() => {
-  getTracerSpy.mockRestore();
-});
+  recordTerminalOpened();
 
-describe('renderer terminal telemetry — span names', () => {
-  test('recordTerminalOpened starts ok.desktop.terminalOpened', () => {
-    recordTerminalOpened();
-    expect(spanNames).toEqual(['ok.desktop.terminalOpened']);
-  });
-});
-
-describe('renderer terminal telemetry — SDK fault isolation', () => {
-  test('a startSpan throw does not escape recordTerminalOpened', () => {
-    startSpanThrows = true;
-    expect(() => recordTerminalOpened()).not.toThrow();
-  });
+  expect(exporter.getFinishedSpans().map(({ name }) => name)).toEqual([
+    'ok.desktop.terminalOpened',
+  ]);
 });

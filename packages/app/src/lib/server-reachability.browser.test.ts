@@ -112,20 +112,7 @@ test('an answer to a request sent before the browser reported going offline does
   expect(offlineWithoutServer(), 'a request sent after the report').toBe(false);
 });
 
-test('the page asks the server when the browser reports going offline, and its answer shows the server answering', async () => {
-  const held = brainPageWithHeldRequests();
-
-  browserReportsGoingOffline();
-  const asked = await pageReachesNetwork(held, 1);
-  expect(offlineWithoutServer(), 'before the server answers').toBe(true);
-
-  asked.reply.resolve(Response.json({}));
-  await expect
-    .poll(() => offlineWithoutServer(), { message: 'after the server answers' })
-    .toBe(false);
-});
-
-test('a frame on a socket opened before the browser reported going offline is not an answer, but asks the server again', async () => {
+test('the page asks the server when the browser reports going offline, and after that request failed a frame on an earlier socket is not an answer, but asks again', async () => {
   const held = brainPageWithHeldRequests();
   const session = sessionOnSocketOpenedNow();
 

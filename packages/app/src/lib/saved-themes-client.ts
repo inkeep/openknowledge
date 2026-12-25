@@ -149,7 +149,7 @@ function haveSameColors(left: SavedThemeScheme, right: SavedThemeScheme): boolea
   );
 }
 
-export function savedThemesSnapshot(
+function savedThemesSnapshot(
   list: Pick<LocalSettingsThemeList, 'items' | 'unusable'>,
 ): SavedThemesSnapshot {
   const schemes = new Map(list.items.map((item) => [item.id, savedThemeScheme(item.scheme)]));

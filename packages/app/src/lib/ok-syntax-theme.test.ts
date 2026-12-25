@@ -1,8 +1,40 @@
+import { javascript } from '@codemirror/lang-javascript';
+import { highlightTree } from '@lezer/highlight';
 import langTsx from '@shikijs/langs/tsx';
 import { createHighlighterCore } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
-import { beforeAll, describe, expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
+import { okSyntaxHighlight } from '@/editor/extensions/cm-theme';
 import { OK_SYNTAX_THEME_NAME, okSyntaxTheme } from './ok-syntax-theme';
+
+function slotOf(color: string | undefined): string | null {
+  const match = color?.match(/^var\(--([a-z0-9-]+)\)$/);
+  return match ? match[1] : null;
+}
+
+function cmClassToSlot(): Map<string, string> {
+  const rules = okSyntaxHighlight.module?.getRules() ?? '';
+  const map = new Map<string, string>();
+  for (const rule of rules.matchAll(/\.(\S+?)\s*\{([^}]*)\}/g)) {
+    const slot = slotOf(rule[2].match(/color:\s*(var\([^)]*\))/)?.[1]);
+    if (slot) map.set(rule[1], slot);
+  }
+  return map;
+}
+
+function cmSlots(source: string): Array<string | null> {
+  const classToSlot = cmClassToSlot();
+  const tree = javascript({ jsx: true, typescript: true }).language.parser.parse(source);
+  const out: Array<string | null> = new Array(source.length).fill(null);
+  highlightTree(tree, okSyntaxHighlight, (from, to, classes) => {
+    for (const cls of classes.split(' ')) {
+      const slot = classToSlot.get(cls);
+      if (!slot) continue;
+      for (let i = from; i < to; i += 1) out[i] = slot;
+    }
+  });
+  return out;
+}
 
 let highlighter: Awaited<ReturnType<typeof createHighlighterCore>>;
 
@@ -14,65 +46,64 @@ beforeAll(async () => {
   });
 });
 
-function colorOf(code: string, content: string): string | undefined {
-  const { tokens } = highlighter.codeToTokens(code, {
+function compare(source: string): Array<{ text: string; shiki: string | null; cm: string | null }> {
+  const cm = cmSlots(source);
+  const { tokens } = highlighter.codeToTokens(source, {
     lang: 'tsx',
     theme: OK_SYNTAX_THEME_NAME,
   });
-  return tokens.flat().find((token) => token.content.trim() === content)?.color;
+  const rows: Array<{ text: string; shiki: string | null; cm: string | null }> = [];
+  for (const line of tokens) {
+    for (const token of line) {
+      if (token.content.trim() === '') continue;
+      let cmSlot: string | null = null;
+      for (let i = token.offset; i < token.offset + token.content.length; i += 1) {
+        if (cm[i]) {
+          cmSlot = cm[i];
+          break;
+        }
+      }
+      rows.push({ text: token.content, shiki: slotOf(token.color), cm: cmSlot });
+    }
+  }
+  return rows;
 }
 
-describe('okSyntaxTheme', () => {
-  test('loads under its registered name', () => {
-    expect(highlighter.getLoadedThemes()).toContain(OK_SYNTAX_THEME_NAME);
-  });
+function disagreements(source: string) {
+  return compare(source).filter((row) => row.shiki && row.cm && row.shiki !== row.cm);
+}
 
-  test('paints tokens with the custom properties the CodeMirror theme uses', () => {
-    const code = 'const answer = 42; // note\n';
-    expect(colorOf(code, 'const')).toBe('var(--syntax-keyword)');
-    expect(colorOf(code, '42')).toBe('var(--syntax-number)');
-    expect(colorOf(code, '// note')).toBe('var(--syntax-comment)');
-  });
+const SAMPLE = [
+  '// a comment',
+  'import { readFile } from "node:fs";',
+  'export const LIMIT = 100;',
+  'type Shape = { kind: string; size: number };',
+  'const fn = (a, b) => a ?? b;',
+  'const re = /ab+c/gi;',
+  'const obj = { key: "value", nested: { flag: true, missing: null } };',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: fixture source that must contain a real template literal for both engines to tokenize
+  'function greet(name = "world") { return `hi ${name}`; }',
+  'class Widget extends Thing { static x = 1; render(count) { return format(count); } }',
+  'class A { get y() { return 2; } }',
+  'for (let i = 0; i < 10; i++) { obj.key = String(i); }',
+  'if (LIMIT > 0) greet();',
+  'try { greet(); } catch (err) { console.error(err); }',
+  '',
+].join('\n');
 
-  test('paints a string and its delimiters from the one string slot', () => {
-    expect(colorOf('const s = "hi";\n', '"hi"')).toBe('var(--syntax-string)');
-  });
+test('code looks the same in the editor and in a rendered block, except where the two parsers disagree', () => {
+  expect(disagreements(SAMPLE)).toEqual([
+    { text: 'error', shiki: 'syntax-func', cm: 'syntax-attr' },
+  ]);
+});
 
-  test('resolves the editor foreground to an app token, not a baked color', () => {
-    const { fg, bg } = highlighter.codeToTokens('x\n', {
-      lang: 'tsx',
-      theme: OK_SYNTAX_THEME_NAME,
-    });
-    expect(fg).toBe('var(--foreground)');
-    expect(bg).toBe('var(--background)');
+test('no color in a rendered block is baked in, so every one follows the app theme', () => {
+  const { tokens, fg, bg } = highlighter.codeToTokens(SAMPLE, {
+    lang: 'tsx',
+    theme: OK_SYNTAX_THEME_NAME,
   });
-
-  test('declares no chrome colors — only the editor foreground and background', () => {
-    expect(Object.keys(okSyntaxTheme.colors ?? {})).toEqual([
-      'editor.foreground',
-      'editor.background',
-    ]);
-  });
-
-  test('no token can pin a baked color', () => {
-    const code = [
-      'import type { Thing } from "./thing";',
-      '// a comment',
-      'export class Widget extends Thing {',
-      '  render(count = 42, flag = true) {',
-      '    return String(count) ?? /re/g;',
-      '  }',
-      '}',
-      '',
-    ].join('\n');
-    const { tokens } = highlighter.codeToTokens(code, {
-      lang: 'tsx',
-      theme: OK_SYNTAX_THEME_NAME,
-    });
-    const colors = tokens.flat().map((token) => token.color);
-    expect(colors.length).toBeGreaterThan(30);
-    for (const color of colors) {
-      expect(color).toMatch(/^var\(--[a-z0-9-]+\)$/);
-    }
-  });
+  const colors = [fg, bg, ...tokens.flat().map((token) => token.color)];
+  expect(colors.length).toBeGreaterThan(100);
+  expect(colors.filter((color) => !/^var\(--[a-z0-9-]+\)$/.test(color ?? ''))).toEqual([]);
+  expect(tokens.flat().filter((token) => token.color === bg)).toEqual([]);
 });

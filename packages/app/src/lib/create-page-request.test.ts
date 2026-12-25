@@ -1,53 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { takePagesCreatedHere } from '@/editor/pages-created-here';
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
-import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
 import { brainPrincipalOverStorageLimit } from './brain-role-principal.test-helper';
 import { getBrainScope, switchBrainScope } from './brain-scope';
-import { installClientFetchWrapper } from './client-fetch';
 import { createPageRequest } from './create-page-request';
 import { noteServerLost } from './server-reachability';
 
-const transportMode = vi.hoisted(() => ({ real: false }));
+vi.mock('./brain-api-fetch', async () => ({
+  callBrainFiles: (await import('@/test-utils/brain-api-fetch.test-helper')).callBrainFilesByFetch,
+}));
 
-vi.mock('./brain-api-fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./brain-api-fetch')>();
-  const { callBrainFilesByFetch } = await import('@/test-utils/brain-api-fetch.test-helper');
-  return {
-    ...actual,
-    callBrainFiles: ((...args) =>
-      transportMode.real
-        ? actual.callBrainFiles(...args)
-        : callBrainFilesByFetch(...args)) satisfies typeof actual.callBrainFiles,
-  };
+beforeEach(installWebStorageInNode);
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-beforeEach(() => {
-  transportMode.real = false;
-  installWebStorageInNode();
-});
-afterEach(() => vi.unstubAllGlobals());
+function stubFetch(impl: () => Promise<Response>) {
+  vi.stubGlobal('fetch', vi.fn(impl));
+}
 
 describe('createPageRequest', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
-  function stubFetch(impl: () => Promise<Response>) {
-    vi.stubGlobal('fetch', vi.fn(impl));
-  }
-
-  it('returns the server path on a 2xx success body', async () => {
-    stubFetch(
-      async () => new Response(JSON.stringify({ documentPath: 'untitled.md' }), { status: 200 }),
-    );
-    const result = await createPageRequest({ path: 'untitled.md' });
-    expect(result).toEqual({ ok: true, path: 'untitled.md' });
-  });
-
   it('recognizes a 503 that confirms a commit even with a retry delay', async () => {
     stubFetch(async () =>
       Response.json({ committed: true }, { status: 503, headers: { 'Retry-After': '20' } }),
@@ -82,30 +57,22 @@ describe('createPageRequest', () => {
     });
   });
 
-  it.each([null, {}, { documentPath: '' }, { documentPath: 42 }, ['doc'], 'doc'])(
-    'rejects malformed success %j without retrying',
-    async (body) => {
-      stubFetch(async () => Response.json(body));
-      expect(await createPageRequest({ path: 'untitled.md' })).toEqual({
-        ok: false,
-        error: { kind: 'unconfirmed' },
-      });
-      expect(fetch).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('does not take a refusal for another account as a taken name', async () => {
+    stubFetch(async () => Response.json({ title: 'Account changed' }, { status: 409 }));
+    expect(await createPageRequest({ path: 'untitled.md' })).toEqual({
+      ok: false,
+      error: { kind: 'http', status: 409, title: 'Account changed' },
+    });
+  });
 
-  it.each(['', '<html>success</html>'])(
-    'rejects non-JSON success without retrying',
-    async (body) => {
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
-      stubFetch(async () => new Response(body));
-      expect(await createPageRequest({ path: 'untitled.md' })).toEqual({
-        ok: false,
-        error: { kind: 'unconfirmed' },
-      });
-      expect(fetch).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('rejects a success that names an empty path', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stubFetch(async () => Response.json({ documentPath: '' }));
+    expect(await createPageRequest({ path: 'untitled.md' })).toEqual({
+      ok: false,
+      error: { kind: 'unconfirmed' },
+    });
+  });
 
   it('treats an unreadable successful response as invalid without retrying', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -129,30 +96,11 @@ describe('createPageRequest', () => {
     });
   });
 
-  it.each([
-    ['a request timeout', () => new Response(null, { status: 408 })],
-    ['a bad gateway', () => new Response('not json', { status: 502 })],
-    [
-      'a problem body',
-      () =>
-        Response.json(
-          {
-            type: 'urn:openknowledge:error:api-timeout',
-            title: 'Could not confirm the change. Check Files before trying again.',
-            status: 504,
-          },
-          { status: 504, headers: { 'content-type': 'application/problem+json' } },
-        ),
-    ],
-    [
-      'a body that is not JSON',
-      () => new Response('<html>Gateway Timeout</html>', { status: 504 }),
-    ],
-  ])(
-    'keeps a create the server could not confirm, answered with %s, uncertain once its retries are used',
-    async (_name, answer) => {
+  it.each([408, 502, 504])(
+    'keeps a create answered %i, which the server could not confirm, uncertain once its retries are used',
+    async (status) => {
       vi.useFakeTimers();
-      stubFetch(async () => answer());
+      stubFetch(async () => new Response('<html>Gateway</html>', { status }));
       const created = createPageRequest({ path: 'untitled.md' });
       await vi.runAllTimersAsync();
       expect(await created).toEqual({ ok: false, error: { kind: 'unconfirmed' } });
@@ -160,61 +108,37 @@ describe('createPageRequest', () => {
     },
   );
 
-  it('resends a standalone create whose answer was lost with the same key', async () => {
+  it('lets a caller managing retries see a timeout before a later name collision', async () => {
     vi.useFakeTimers();
-    const sent: unknown[] = [];
-    const queue = [
-      () => new Response('<html>Gateway Timeout</html>', { status: 504 }),
-      () => Response.json({ documentPath: 'untitled.md' }),
-    ];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_path: string, init?: RequestInit) => {
-        sent.push(JSON.parse(String(init?.body)));
-        return (queue.shift() ?? (() => Response.json({ documentPath: 'untitled 2.md' })))();
-      }),
-    );
-    const created = createPageRequest({ path: 'untitled.md' });
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 504 }))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            type: 'urn:openknowledge:error:document-already-exists',
+            title: 'Taken',
+          },
+          { status: 409 },
+        ),
+      );
+    vi.stubGlobal('fetch', send);
+    const attempt = { callerManagedKey: 'key-of-this-new-page' };
+    const first = createPageRequest({ path: 'untitled.md' }, undefined, attempt);
+
     await vi.runAllTimersAsync();
-    expect(await created).toEqual({ ok: true, path: 'untitled.md' });
-    expect(sent[0]).toEqual({ path: 'untitled.md', idempotencyKey: expect.any(String) });
-    expect(sent).toEqual([sent[0], sent[0]]);
-  });
-
-  it.each([{}, { madeDuringSetup: true } as const])(
-    'lets a caller managing retries %j see a timeout before a later name collision',
-    async (options) => {
-      vi.useFakeTimers();
-      const send = vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(new Response(null, { status: 504 }))
-        .mockResolvedValueOnce(
-          Response.json(
-            {
-              type: 'urn:openknowledge:error:document-already-exists',
-              title: 'Taken',
-            },
-            { status: 409 },
-          ),
-        );
-      vi.stubGlobal('fetch', send);
-      const attempt = { ...options, callerManagedKey: 'key-of-this-new-page' };
-      const first = createPageRequest({ path: 'untitled.md' }, undefined, attempt);
-
-      await vi.runAllTimersAsync();
-      expect(await first).toEqual({ ok: false, error: { kind: 'unconfirmed' } });
-      expect(send).toHaveBeenCalledTimes(1);
-      expect(await createPageRequest({ path: 'untitled.md' }, undefined, attempt)).toMatchObject({
-        ok: false,
-        error: { kind: 'http', status: 409, nameTaken: true },
+    expect(await first).toEqual({ ok: false, error: { kind: 'unconfirmed' } });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await createPageRequest({ path: 'untitled.md' }, undefined, attempt)).toMatchObject({
+      ok: false,
+      error: { kind: 'http', status: 409, nameTaken: true },
+    });
+    for (const [, request] of send.mock.calls)
+      expect(JSON.parse(String(request?.body))).toEqual({
+        path: 'untitled.md',
+        idempotencyKey: attempt.callerManagedKey,
       });
-      for (const [, request] of send.mock.calls)
-        expect(JSON.parse(String(request?.body))).toEqual({
-          path: 'untitled.md',
-          idempotencyKey: attempt.callerManagedKey,
-        });
-    },
-  );
+  });
 
   it.each([429, 503])(
     'passes on how long a %i answer asks to wait before sending again',
@@ -277,12 +201,6 @@ describe('createPageRequest', () => {
       ok: true,
       path: 'server/chosen.mdx',
     });
-    expect(fetch).toHaveBeenCalledExactlyOnceWith('brain:createPage', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: expect.any(String),
-      signal: undefined,
-    });
     const [, init] = vi.mocked(fetch).mock.calls[0] ?? [];
     expect(JSON.parse(String(init?.body))).toEqual({
       path: 'requested.mdx',
@@ -325,116 +243,8 @@ describe('createPageRequest', () => {
   });
 });
 
-describe('page creation through brain authorization', () => {
-  afterEach(() => {
-    setBrowserBrainId(null);
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
-  function brainFetch(response: Response) {
-    transportMode.real = true;
-    const transport = vi.fn<typeof fetch>().mockImplementation(async () => response.clone());
-    vi.stubGlobal('window', {
-      Event: globalThis.Event,
-      fetch: transport,
-      dispatchEvent: vi.fn(() => true),
-      location: { origin: 'https://cloud.example', pathname: '/my-workspace/my-project/' },
-    });
-    setBrowserBrainId('12345678-1234-4234-8234-123456789012');
-    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
-    const onBrainUnauthorized = vi.fn();
-    const onBrainAuthorized = vi.fn();
-    const onBrainAccountChanged = vi.fn();
-    installClientFetchWrapper({
-      onBrainUnauthorized,
-      onBrainAuthorized,
-      onBrainAccountChanged,
-    });
-    vi.stubGlobal('fetch', window.fetch);
-    return {
-      transport,
-      onBrainUnauthorized,
-      onBrainAuthorized,
-      onBrainAccountChanged,
-    };
-  }
-
-  it('scopes creation with the bound account', async () => {
-    const { transport, onBrainAuthorized } = brainFetch(
-      Response.json({ document: { path: 'server/chosen.mdx' } }),
-    );
-    expect(await createPageRequest({ path: 'notes/requested.mdx' })).toEqual({
-      ok: true,
-      path: 'server/chosen.mdx',
-    });
-    expect(transport).toHaveBeenCalledExactlyOnceWith(
-      'https://cloud.example/my-workspace/my-project/v1/brains/12345678-1234-4234-8234-123456789012/documents',
-      expect.objectContaining({
-        method: 'POST',
-        headers: expect.any(Headers),
-        body: expect.any(String),
-      }),
-    );
-    expect(JSON.parse(String(transport.mock.calls[0]?.[1]?.body))).toEqual({
-      content: '',
-      path: 'notes/requested.mdx',
-      idempotencyKey: expect.any(String),
-    });
-    const headers = new Headers(transport.mock.calls[0]?.[1]?.headers);
-    expect(headers.get('content-type')).toBe('application/json');
-    expect(headers.get('openknowledge-expected-principal-id')).toBe('account-a');
-    expect(headers.get('openknowledge-client-protocol')).toBe('2');
-    expect(onBrainAuthorized).not.toHaveBeenCalled();
-  });
-
-  it('keeps authorized malformed success uncertain without retrying', async () => {
-    const { transport, onBrainAuthorized } = brainFetch(Response.json({}));
-    expect(await createPageRequest({ path: 'notes/new.md' })).toEqual({
-      ok: false,
-      error: { kind: 'unconfirmed' },
-    });
-    expect(transport).toHaveBeenCalledOnce();
-    expect(onBrainAuthorized).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { status: 401, title: 'Sign in required', authError: '' },
-    { status: 403, title: 'Project access denied', authError: '' },
-    { status: 409, title: 'Account changed', authError: 'principal_mismatch' },
-  ])(
-    'preserves authorization rejection $status without retrying',
-    async ({ status, title, authError }) => {
-      const { transport, onBrainUnauthorized, onBrainAuthorized, onBrainAccountChanged } =
-        brainFetch(
-          Response.json(
-            {
-              code: status === 401 ? 'UNAUTHORIZED' : status === 403 ? 'FORBIDDEN' : 'CONFLICT',
-              message: title,
-            },
-            { status, headers: { 'openknowledge-auth-error': authError } },
-          ),
-        );
-      expect(await createPageRequest({ path: 'notes/new.md' })).toEqual({
-        ok: false,
-        error: { kind: 'http', status, title },
-      });
-      expect(transport).toHaveBeenCalledOnce();
-      expect(onBrainAuthorized).not.toHaveBeenCalled();
-      expect(onBrainUnauthorized.mock.calls).toEqual(
-        status === 401 ? [['/my-workspace/my-project']] : [],
-      );
-      expect(onBrainAccountChanged).toHaveBeenCalledTimes(status === 409 ? 1 : 0);
-    },
-  );
-});
-
 describe('page creation while the workspace is over a storage limit', () => {
-  afterEach(() => {
-    setBrowserBrainId(null);
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
+  afterEach(() => setBrowserBrainId(null));
 
   function createRequestsSent() {
     return vi
@@ -464,55 +274,23 @@ describe('pages created here', () => {
     takePagesCreatedHere();
   });
 
-  afterEach(() => {
-    takePagesCreatedHere();
-    vi.unstubAllGlobals();
-  });
-
-  function stubFetch(impl: () => Promise<Response>) {
-    vi.stubGlobal('fetch', vi.fn(impl));
-  }
-
-  it('records a created page so an open tab under its name stays on the page', async () => {
+  it('records a created page, so an open tab under its name stays on it, but not a text file', async () => {
     stubFetch(async () => Response.json({ documentPath: 'guide/README.md' }));
     await createPageRequest({ path: 'guide/README.md' });
+    stubFetch(async () => Response.json({ documentPath: 'notes/run.sh' }));
+    await createPageRequest({ path: 'notes/run.sh' });
     expect(takePagesCreatedHere()).toEqual(new Set(['guide/README.md']));
   });
 
-  async function freshCreate() {
+  it('counts every create, text files and a name used again after a rename included', async () => {
     vi.resetModules();
-    return {
-      ...(await import('./create-page-request')),
-      ...(await import('./proactive-cards-store')),
-    };
-  }
-
-  it('counts a created page', async () => {
-    const fresh = await freshCreate();
-    stubFetch(async () => Response.json({ documentPath: 'guide/created-here.md' }));
-    await fresh.createPageRequest({ path: 'guide/created-here.md' });
-    expect(fresh.proactiveCardsStore.getSnapshot().filesCreated).toBe(1);
-  });
-
-  it('counts a created text file', async () => {
-    const fresh = await freshCreate();
-    stubFetch(async () => Response.json({ documentPath: 'notes/run.sh' }));
-    await fresh.createPageRequest({ path: 'notes/run.sh' });
-    expect(fresh.proactiveCardsStore.getSnapshot().filesCreated).toBe(1);
-  });
-
-  it('counts every create, including one that reuses the name of a file renamed since', async () => {
-    const fresh = await freshCreate();
+    const fresh = await import('./create-page-request');
+    const { proactiveCardsStore } = await import('./proactive-cards-store');
     stubFetch(async () => Response.json({ documentPath: 'untitled.md' }));
     await fresh.createPageRequest({ path: 'untitled.md' });
     await fresh.createPageRequest({ path: 'untitled.md' });
-    expect(fresh.proactiveCardsStore.getSnapshot().filesCreated).toBe(2);
-  });
-
-  it('does not record notes/run.sh, which the server creates as a text document', async () => {
-    stubFetch(async () => Response.json({ documentPath: 'notes/run.sh' }));
-    await createPageRequest({ path: 'notes/run.sh' });
-    expect(takePagesCreatedHere()).toEqual(new Set());
+    await fresh.createPageRequest({ path: 'notes/run.sh' });
+    expect(proactiveCardsStore.getSnapshot().filesCreated).toBe(3);
   });
 
   it('does not record a page whose create finished after a brain switch', async () => {

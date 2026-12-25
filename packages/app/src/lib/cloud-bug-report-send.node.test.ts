@@ -5,10 +5,7 @@ import type {
   CloudBugReportResult,
   PreparedCloudBugReport,
 } from './cloud-bug-report';
-import {
-  cloudBugReportFailureRetries,
-  createCloudBugReportSendManager,
-} from './cloud-bug-report-send';
+import { createCloudBugReportSendManager } from './cloud-bug-report-send';
 
 const DRAFT: CloudBugReportDraft = {
   note: 'Synthetic note',
@@ -94,60 +91,51 @@ describe('sending a Cloud report in the background', () => {
     expect(manager.file(started.operationId)).toBeUndefined();
   });
 
-  test('a retry sends the report prepared at Send, never a fresh one', async () => {
+  test('a busy or failed send can be retried, always with the report prepared at Send', async () => {
     const { manager, prepared, sent } = harness(
       { status: 'busy' },
+      { status: 'failed' },
       { status: 'sent', reference: 'PRD-1' },
     );
     const { operationId } = manager.start(DRAFT);
 
     expect((await settled(manager))[0]).toMatchObject({ status: 'failed', reason: 'busy' });
     manager.retry(operationId);
+    expect((await settled(manager))[0]).toMatchObject({ status: 'failed', reason: 'failed' });
+    manager.retry(operationId);
 
-    expect((await settled(manager))[0]).toMatchObject({ status: 'sent', attempt: 2 });
+    expect((await settled(manager))[0]).toMatchObject({ status: 'sent', attempt: 3 });
     expect(prepared).toHaveLength(1);
+    expect(sent).toHaveLength(3);
+    expect(new Set(sent).size).toBe(1);
+  });
+
+  test.each(['too-large', 'unconfirmed'] as const)(
+    'a report that ended %s is not sent again, and its file stays downloadable',
+    async (reason) => {
+      const { manager, sent } = harness({ status: reason });
+      const { operationId } = manager.start(DRAFT);
+
+      expect((await settled(manager))[0]).toMatchObject({ status: 'failed', reason });
+      manager.retry(operationId);
+      await settled(manager);
+
+      expect(sent).toHaveLength(1);
+      expect(await manager.file(operationId)?.text()).toBe('file 1');
+    },
+  );
+
+  test('a second retry is ignored while the first is still in flight', async () => {
+    const { manager, sent } = harness({ status: 'failed' });
+    const { operationId } = manager.start(DRAFT);
+    await settled(manager);
+
+    manager.retry(operationId);
+    await settled(manager);
+    manager.retry(operationId);
+    await settled(manager);
+
     expect(sent).toHaveLength(2);
-    expect(sent[1]).toBe(sent[0]);
-  });
-
-  test('the download is the file prepared at Send', async () => {
-    const { manager } = harness({ status: 'failed' });
-    const { operationId } = manager.start(DRAFT);
-    await settled(manager);
-
-    expect(await manager.file(operationId)?.text()).toBe('file 1');
-  });
-
-  test('a report refused as too large is not retried', async () => {
-    const { manager, sent } = harness({ status: 'too-large' });
-    const { operationId } = manager.start(DRAFT);
-
-    expect((await settled(manager))[0]).toMatchObject({ status: 'failed', reason: 'too-large' });
-    manager.retry(operationId);
-
-    expect(sent).toHaveLength(1);
-  });
-
-  test('a report that may already be filed is not sent again, and its file stays downloadable', async () => {
-    const { manager, sent } = harness({ status: 'unconfirmed' });
-    const { operationId } = manager.start(DRAFT);
-
-    expect((await settled(manager))[0]).toMatchObject({ status: 'failed', reason: 'unconfirmed' });
-    manager.retry(operationId);
-    await settled(manager);
-
-    expect(sent).toHaveLength(1);
-    expect(await manager.file(operationId)?.text()).toBe('file 1');
-  });
-
-  test('a retry is ignored while a send is still in flight', async () => {
-    const { manager, sent } = harness();
-    const { operationId } = manager.start(DRAFT);
-    await settled(manager);
-
-    manager.retry(operationId);
-
-    expect(sent).toHaveLength(1);
   });
 
   test('a dismissed failure lets go of its report', async () => {
@@ -174,6 +162,7 @@ describe('sending a Cloud report in the background', () => {
       note: 'Synthetic note',
     });
     manager.retry(operationId);
+    await settled(manager);
     expect(sent).toHaveLength(0);
     expect(manager.file(operationId)).toBeUndefined();
   });
@@ -190,12 +179,5 @@ describe('sending a Cloud report in the background', () => {
     pending[0]?.({ status: 'failed' });
 
     expect(await settled(manager)).toEqual([]);
-  });
-
-  test('only a busy or failed report is offered a retry', () => {
-    expect(cloudBugReportFailureRetries('busy')).toBe(true);
-    expect(cloudBugReportFailureRetries('failed')).toBe(true);
-    expect(cloudBugReportFailureRetries('too-large')).toBe(false);
-    expect(cloudBugReportFailureRetries('unconfirmed')).toBe(false);
   });
 });

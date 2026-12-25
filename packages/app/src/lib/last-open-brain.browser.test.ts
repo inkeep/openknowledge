@@ -53,35 +53,17 @@ test("the account's last place is kept in this browser under the account name", 
   expect(readLastWorkspace(scope.accountId)).toBe('wsp_9z8y');
 });
 
-test("another account's records, including one whose id begins with this account's, are not read", () => {
-  rememberLastOpenBrain({ accountId: 'usr_12', workspaceId: 'wsp_9z8y' }, 'brn_other');
-  rememberLastWorkspace('usr_12', 'wsp_other');
+test('what was last open in another account or workspace is not read, even where one id begins with the other', () => {
+  const elsewhere = { accountId: 'usr_12', workspaceId: 'wsp_12' };
+  rememberLastOpenBrain(elsewhere, 'brn_other');
+  rememberLastWorkspace(elsewhere.accountId, elsewhere.workspaceId);
+  expect(readLastOpenBrains(elsewhere)).toEqual({ tab: 'brn_other', browser: 'brn_other' });
+  expect(readLastWorkspace(elsewhere.accountId)).toBe('wsp_12');
 
-  expect(readLastOpenBrains({ accountId: 'usr_12', workspaceId: 'wsp_9z8y' })).toEqual({
-    tab: 'brn_other',
-    browser: 'brn_other',
-  });
-  expect(readLastWorkspace('usr_12')).toBe('wsp_other');
-  expect(readLastOpenBrains({ accountId: 'usr_1', workspaceId: 'wsp_9z8y' })).toEqual({
-    tab: null,
-    browser: null,
-  });
+  for (const here of [
+    { ...elsewhere, accountId: 'usr_1' },
+    { ...elsewhere, workspaceId: 'wsp_1' },
+  ])
+    expect(readLastOpenBrains(here)).toEqual({ tab: null, browser: null });
   expect(readLastWorkspace('usr_1')).toBeNull();
-});
-
-test("another workspace's last brain, including one whose id begins with this workspace's, is not read", () => {
-  rememberLastOpenBrain({ accountId: 'usr_1a2b', workspaceId: 'wsp_12' }, 'brn_other');
-
-  expect(readLastOpenBrains({ accountId: 'usr_1a2b', workspaceId: 'wsp_12' }).browser).toBe(
-    'brn_other',
-  );
-  expect(readLastOpenBrains({ accountId: 'usr_1a2b', workspaceId: 'wsp_1' })).toEqual({
-    tab: null,
-    browser: null,
-  });
-});
-
-test('nothing stored reads as no last open brain and no last place', () => {
-  expect(readLastOpenBrains(scope)).toEqual({ tab: null, browser: null });
-  expect(readLastWorkspace(scope.accountId)).toBeNull();
 });

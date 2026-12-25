@@ -22,10 +22,6 @@ export function setObservedProtocolVersion(next: number | undefined): void {
   for (const listener of listeners) listener();
 }
 
-export function getObservedProtocolVersion(): number | null {
-  return observed;
-}
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

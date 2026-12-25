@@ -9,21 +9,6 @@ import { BUG_REPORT_ITEM_MESSAGES, bugReportItemMessages } from './bug-report-co
 import { i18n } from './i18n';
 
 describe('bug report consent copy', () => {
-  test('the dialog translates exactly the copy keys the shared model gives every reporter', () => {
-    for (const id of BUG_REPORT_ITEM_IDS) {
-      const messages = BUG_REPORT_ITEM_MESSAGES[id];
-      expect({
-        id,
-        label: messages.label.message,
-        description: messages.description.message,
-      }).toEqual({
-        id,
-        label: BUG_REPORT_ITEMS[id].copy.label,
-        description: BUG_REPORT_ITEMS[id].copy.description,
-      });
-    }
-  });
-
   test('each host gets the copy the shared model gives that host', () => {
     for (const host of BUG_REPORT_HOSTS)
       for (const id of BUG_REPORT_ITEM_IDS) {

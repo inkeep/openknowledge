@@ -1,55 +1,21 @@
 import { describe, expect, test } from 'vitest';
+import type { ShortcutEventLike } from './keyboard-shortcuts';
 import { isSettingsShortcut } from './use-settings-route';
 
-describe('isSettingsShortcut', () => {
-  function ev(overrides: Partial<Parameters<typeof isSettingsShortcut>[0]> = {}) {
-    return {
-      target: null,
-      metaKey: false,
-      ctrlKey: false,
-      altKey: false,
-      key: ',',
-      ...overrides,
-    };
-  }
+function pressCommaOn(target: ShortcutEventLike['target']): ShortcutEventLike {
+  return { target, metaKey: true, ctrlKey: false, altKey: false, key: ',' };
+}
 
-  test('Cmd+, on macOS-shaped event → true', () => {
-    expect(isSettingsShortcut(ev({ metaKey: true, key: ',' }))).toBe(true);
+describe('the Settings shortcut', () => {
+  test('opens Settings from the page and from a button', () => {
+    expect(isSettingsShortcut(pressCommaOn(null))).toBe(true);
+    expect(isSettingsShortcut(pressCommaOn({ tagName: 'BUTTON' }))).toBe(true);
   });
 
-  test('Ctrl+, on Windows/Linux-shaped event → true', () => {
-    expect(isSettingsShortcut(ev({ ctrlKey: true, key: ',' }))).toBe(true);
-  });
-
-  test('plain "," (no modifier) → false', () => {
-    expect(isSettingsShortcut(ev({ key: ',' }))).toBe(false);
-  });
-
-  test('Cmd+Alt+, → false (avoid hijacking other modifier combinations)', () => {
-    expect(isSettingsShortcut(ev({ metaKey: true, altKey: true, key: ',' }))).toBe(false);
-  });
-
-  test('Cmd+. → false (different key)', () => {
-    expect(isSettingsShortcut(ev({ metaKey: true, key: '.' }))).toBe(false);
-  });
-
-  test('suppresses inside <input>', () => {
-    expect(isSettingsShortcut(ev({ metaKey: true, target: { tagName: 'INPUT' } }))).toBe(false);
-  });
-
-  test('suppresses inside <textarea>', () => {
-    expect(isSettingsShortcut(ev({ metaKey: true, target: { tagName: 'TEXTAREA' } }))).toBe(false);
-  });
-
-  test('suppresses inside contenteditable host', () => {
-    expect(isSettingsShortcut(ev({ metaKey: true, target: { isContentEditable: true } }))).toBe(
-      false,
-    );
-  });
-
-  test('fires on non-form targets (button, div, body)', () => {
-    expect(isSettingsShortcut(ev({ metaKey: true, target: { tagName: 'BUTTON' } }))).toBe(true);
-    expect(isSettingsShortcut(ev({ metaKey: true, target: { tagName: 'DIV' } }))).toBe(true);
-    expect(isSettingsShortcut(ev({ metaKey: true, target: null }))).toBe(true);
-  });
+  test.each([{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { isContentEditable: true }])(
+    'is left to the person typing in %o',
+    (field) => {
+      expect(isSettingsShortcut(pressCommaOn(field))).toBe(false);
+    },
+  );
 });

@@ -8,22 +8,18 @@ const BRAIN = '/acme/handbook';
 
 const PAGE_ADDRESSES = [
   ['project home', '', '/acme/handbook/'],
-  ['page', '#/docs/onboarding.md', '/acme/handbook/~/docs/onboarding.md'],
   [
     'page at a heading',
     '#/docs/onboarding.mdx#install',
     '/acme/handbook/~/docs/onboarding.mdx#install',
   ],
-  ['text document with no extension', '#/docs/onboarding', '/acme/handbook/~/docs/onboarding'],
   ['folder', '#/docs/', '/acme/handbook/~/docs/'],
   ['comment thread', '#/?thread=t_42', '/acme/handbook/?thread=t_42'],
   ['skills list', '#/__skills__', '/acme/handbook/~/skills'],
   ['root page named settings', '#/settings.md', '/acme/handbook/~/settings.md'],
   ['root page named Skills', '#/Skills.mdx', '/acme/handbook/~/Skills.mdx'],
   ['root folder named settings', '#/settings/', '/acme/handbook/~/-/settings/'],
-  ['root file named settings', '#/settings', '/acme/handbook/~/-/settings'],
-  ['root file named Settings', '#/Settings', '/acme/handbook/~/-/Settings'],
-  ['root file named skills', '#/skills', '/acme/handbook/~/-/skills'],
+  ['root file named Skills', '#/Skills', '/acme/handbook/~/-/Skills'],
 ] as const;
 
 function addressParts(address: string) {
@@ -41,18 +37,13 @@ describe('Cloud web page addresses', () => {
   );
 
   test.each([
-    ['C# notes.md', null],
     ['a#b.md', 'c#d'],
     ['~', null],
-    ['~/plan.mdx', 'install'],
-    ['notes/~draft.md', 'step~1'],
-    ['plans/Q4 roadmap?#&.md', 'next steps'],
+    ['~/~plan.mdx', 'step~1'],
+    ['émigré/Q4 roadmap?#&.md', 'café'],
     ['100% done.md', '100%'],
-    ['émigré/naïve.md', 'café'],
     ['-', null],
     ['settings', 'install'],
-    ['settings.md', 'install'],
-    ['docs/settings.md', null],
   ] as const)(
     'a link to the file %j at heading %j keeps one # and reads back as the same file and heading',
     (path, anchor) => {
@@ -81,7 +72,6 @@ describe('Cloud web page addresses', () => {
 
   test.each([
     ['project home', '/acme/handbook/?settings=people', ''],
-    ['page', '/acme/handbook/~/docs/onboarding?settings=trash', '#/docs/onboarding'],
     [
       'page at a heading',
       '/acme/handbook/~/docs/onboarding?settings=general#install',

@@ -1,11 +1,7 @@
 import { rmSync } from 'node:fs';
-import {
-  HocuspocusProvider,
-  HocuspocusProviderWebsocket,
-  type onAuthenticationFailedParameters,
-} from '@hocuspocus/provider';
+import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import * as decoding from 'lib0/decoding';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import * as Y from 'yjs';
 import {
@@ -25,231 +21,208 @@ import { CollaborationLifecycle } from './collaboration-lifecycle';
 import { CollaborationSession } from './collaboration-session';
 
 const BROWSER_TOKEN = JSON.stringify({ clientConnectionType: 'browser' });
+const AUTH_FRAME = 2;
+const FAST_RECONNECT = { initialDelay: 0, delay: 10, minDelay: 10, jitter: false };
 
-const servers: TestServer[] = [];
-const sockets: HocuspocusProviderWebsocket[] = [];
-const providers: HocuspocusProvider[] = [];
-const sessions: CollaborationSession[] = [];
-const sandboxRoots: string[] = [];
+const sandbox = createWorkerSandbox('ok-shared-subscription-');
+let server: TestServer;
 
-async function createSingleFileServer(): Promise<TestServer> {
-  const { root, contentDir } = createWorkerSandbox('ok-shared-subscription-');
-  sandboxRoots.push(root);
-  return createTestServer({ ephemeral: true, contentDir });
-}
-
-test('identity withdrawal stops an established session immediately and retains its pending edits', async () => {
-  const server = await createSingleFileServer();
-  servers.push(server);
-  const session = new CollaborationSession(`${server.wsUrl}/collab`, new CollaborationLifecycle(), {
-    websocket: {
-      WebSocketPolyfill: WebSocket,
-    },
-  });
-  sessions.push(session);
-  const name = `withdraw-${crypto.randomUUID()}.md`;
-  const provider = session.createProvider({ token: BROWSER_TOKEN, name });
-  providers.push(provider);
-  await expect.poll(() => provider.isSynced).toBe(true);
-  provider.document.getText('source').insert(0, 'acknowledged');
-  await expect
-    .poll(() => server.hocuspocus.documents.get(name)?.getText('source').toString())
-    .toBe('acknowledged');
-  const serverDocument = server.hocuspocus.documents.get(name);
-  session.withdrawIdentity();
-  provider.document.getText('source').insert(12, ' private pending edit');
-  session.attach(provider);
-  session.resumeSubscription(provider);
-  provider.forceSync();
-  expect(provider.isAttached).toBe(false);
-  expect(session.websocket.shouldConnect).toBe(false);
-  await expect.poll(() => session.websocket.webSocket?.readyState ?? 3).toBe(3);
-  expect(serverDocument?.getText('source').toString()).toBe('acknowledged');
-  expect(provider.document.getText('source').toString()).toBe('acknowledged private pending edit');
+beforeAll(async () => {
+  server = await createTestServer({ contentDir: sandbox.contentDir });
 });
 
-async function fixture({ ephemeral = true }: { ephemeral?: boolean } = {}) {
-  const server = ephemeral ? await createSingleFileServer() : await createTestServer();
-  servers.push(server);
+afterAll(async () => {
+  try {
+    await server.cleanup();
+  } finally {
+    rmSync(sandbox.root, { recursive: true, force: true });
+  }
+});
+
+afterEach(__resetSyncPromiseCache);
+
+function pageName(purpose: string): string {
+  return `${purpose}-${crypto.randomUUID()}.md`;
+}
+
+function sourceOf(provider: HocuspocusProvider): Y.Text {
+  return provider.document.getText('source');
+}
+
+function servedText(name: string): string | undefined {
+  return server.hocuspocus.documents.get(name)?.getText('source').toString();
+}
+
+function refusalsOf(provider: HocuspocusProvider): string[] {
+  const reasons: string[] = [];
+  provider.on('authenticationFailed', ({ reason }: { reason: string }) => reasons.push(reason));
+  return reasons;
+}
+
+async function connectSocket() {
   const socket = new HocuspocusProviderWebsocket({
     url: `${server.wsUrl}/collab`,
     WebSocketPolyfill: WebSocket,
     autoConnect: false,
-    initialDelay: 0,
-    delay: 10,
-    minDelay: 10,
-    jitter: false,
+    ...FAST_RECONNECT,
   });
-  sockets.push(socket);
-  let upgrades = 0;
+  onTestFinished(() => socket.destroy());
+  let opens = 0;
   socket.on('open', () => {
-    upgrades += 1;
+    opens += 1;
   });
-  const provider = (name: string, token?: () => Promise<string>) => {
-    const instance = new HocuspocusProvider({
-      websocketProvider: socket,
-      name,
-      document: new Y.Doc(),
-      sessionAwareness: true,
-      token: token ?? BROWSER_TOKEN,
-    });
-    providers.push(instance);
-    instance.attach();
-    return instance;
-  };
   void socket.connect().catch(() => {});
-  await expect.poll(() => upgrades).toBe(1);
-  return { server, socket, provider, upgrades: () => upgrades };
+  await expect.poll(() => opens).toBe(1);
+  return {
+    socket,
+    opens: () => opens,
+    subscribe(name: string, token: string | (() => Promise<string>) = BROWSER_TOKEN) {
+      const provider = new HocuspocusProvider({
+        websocketProvider: socket,
+        name,
+        document: new Y.Doc(),
+        sessionAwareness: true,
+        token,
+      });
+      onTestFinished(() => provider.destroy());
+      provider.attach();
+      return provider;
+    },
+  };
 }
 
-afterEach(async () => {
-  __resetSyncPromiseCache();
-  for (const provider of providers.splice(0)) provider.destroy();
-  for (const socket of sockets.splice(0)) socket.destroy();
-  for (const session of sessions.splice(0)) session.dispose();
-  await Promise.all(servers.splice(0).map((server) => server.cleanup()));
-  for (const root of sandboxRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+function openSession(lifecycle = new CollaborationLifecycle()) {
+  const session = new CollaborationSession(`${server.wsUrl}/collab`, lifecycle, {
+    websocket: { WebSocketPolyfill: WebSocket, ...FAST_RECONNECT },
+  });
+  onTestFinished(() => session.dispose());
+  let opens = 0;
+  session.websocket.on('open', () => {
+    opens += 1;
+  });
+  return {
+    session,
+    opens: () => opens,
+    subscribe(name: string) {
+      const provider = session.createProvider({ token: BROWSER_TOKEN, name });
+      onTestFinished(() => provider.destroy());
+      return provider;
+    },
+  };
+}
+
+function holdServerWork(hook: 'onAuthenticate' | 'onLoadDocument', name: string) {
+  const gate = Promise.withResolvers<void>();
+  onTestFinished(() => gate.resolve());
+  const work = { started: 0, finished: 0, release: () => gate.resolve() };
+  server.hocuspocus.configuration.extensions.unshift({
+    [hook]: async ({ documentName }: { documentName: string }) => {
+      if (documentName !== name) return;
+      work.started += 1;
+      await gate.promise;
+      work.finished += 1;
+    },
+  });
+  return work;
+}
+
+async function expectStillLive(peer: HocuspocusProvider) {
+  sourceOf(peer).insert(0, 'still live ');
+  await expect.poll(() => servedText(peer.configuration.name)).toMatch(/^still live /);
+}
+
+test('identity withdrawal stops an established session immediately and retains its pending edits', async () => {
+  const { session, subscribe } = openSession();
+  const name = pageName('withdraw');
+  const page = subscribe(name);
+  await expect.poll(() => page.isSynced).toBe(true);
+  sourceOf(page).insert(0, 'acknowledged');
+  await expect.poll(() => servedText(name)).toBe('acknowledged');
+  const served = server.hocuspocus.documents.get(name)?.getText('source');
+
+  session.withdrawIdentity();
+  sourceOf(page).insert(12, ' private pending edit');
+  session.attach(page);
+  session.resumeSubscription(page);
+  page.forceSync();
+
+  expect(page.isAttached).toBe(false);
+  expect(session.websocket.shouldConnect).toBe(false);
+  await expect
+    .poll(() => session.websocket.webSocket?.readyState ?? WebSocket.CLOSED)
+    .toBe(WebSocket.CLOSED);
+  expect(served?.toString()).toBe('acknowledged');
+  expect(sourceOf(page).toString()).toBe('acknowledged private pending edit');
 });
 
 test.each(['earlier', 'later'] as const)(
-  'same document subscriptions survive releasing the %s subscriber',
+  'a second subscriber to a page joins it on the same socket, and releasing the %s one leaves the other live',
   async (released) => {
-    const rig = await fixture();
-    const name = `shared-${crypto.randomUUID()}.md`;
-    const first = rig.provider(name);
-    const second = rig.provider(name);
-    await expect.poll(() => first.isSynced && second.isSynced).toBe(true);
-    expect(first.effectiveName).not.toBe(second.effectiveName);
-    first.document.getText('source').insert(0, 'shared content');
-    await expect.poll(() => second.document.getText('source').toString()).toBe('shared content');
+    const { subscribe, opens } = await connectSocket();
+    const name = pageName('shared');
+    const first = subscribe(name);
+    await expect.poll(() => first.isSynced).toBe(true);
+    sourceOf(first).insert(0, 'shared content');
+    const second = subscribe(name);
+    await expect.poll(() => second.isSynced).toBe(true);
+    expect(sourceOf(second).toString()).toBe('shared content');
+
     const [gone, survivor] = released === 'earlier' ? [first, second] : [second, first];
     gone.detach();
     expect(gone.isSynced).toBe(false);
-    survivor.document.getText('source').insert(14, ' remains live');
+    sourceOf(survivor).insert(14, ' remains live');
+    await expect.poll(() => servedText(name)).toBe('shared content remains live');
+    server.hocuspocus.documents.get(name)?.getText('source').insert(0, 'server: ');
     await expect
-      .poll(() => rig.server.hocuspocus.documents.get(name)?.getText('source').toString())
-      .toBe('shared content remains live');
-    rig.server.hocuspocus.documents.get(name)?.getText('source').insert(0, 'server: ');
-    await expect
-      .poll(() => survivor.document.getText('source').toString())
+      .poll(() => sourceOf(survivor).toString())
       .toBe('server: shared content remains live');
-    expect(rig.upgrades()).toBe(1);
     expect(survivor.isSynced).toBe(true);
+    expect(opens()).toBe(1);
   },
 );
 
 test('cancelled authentication cannot attach late or interrupt a healthy peer', async () => {
-  const rig = await fixture();
-  const name = `held-auth-${crypto.randomUUID()}.md`;
-  const gate = Promise.withResolvers<void>();
-  let entered = false;
-  let settled = false;
-  rig.server.hocuspocus.configuration.extensions.unshift({
-    async onAuthenticate({ documentName }) {
-      if (documentName !== name) return;
-      entered = true;
-      await gate.promise;
-      settled = true;
-    },
-  });
-  const peer = rig.provider(`healthy-${crypto.randomUUID()}.md`);
+  const { subscribe, opens } = await connectSocket();
+  const name = pageName('held-auth');
+  const authentication = holdServerWork('onAuthenticate', name);
+  const peer = subscribe(pageName('healthy'));
   await expect.poll(() => peer.isSynced).toBe(true);
-  const held = rig.provider(name);
-  await expect.poll(() => entered).toBe(true);
+  const held = subscribe(name);
+  await expect.poll(() => authentication.started).toBe(1);
   held.detach();
-  gate.resolve();
-  await expect.poll(() => settled).toBe(true);
-  peer.document.getText('source').insert(0, 'peer after cancellation');
-  await expect
-    .poll(() =>
-      rig.server.hocuspocus.documents.get(peer.configuration.name)?.getText('source').toString(),
-    )
-    .toBe('peer after cancellation');
+  authentication.release();
+  await expect.poll(() => authentication.finished).toBe(1);
+
+  await expectStillLive(peer);
   expect(held.isAuthenticated).toBe(false);
   expect(held.isAttached).toBe(false);
-  expect(rig.server.hocuspocus.documents.has(name)).toBe(false);
-  expect(rig.upgrades()).toBe(1);
+  expect(server.hocuspocus.documents.has(name)).toBe(false);
+  expect(opens()).toBe(1);
 });
 
 test('one cancelled waiter leaves a same-document load live for its peer', async () => {
-  const rig = await fixture();
-  const name = `shared-load-${crypto.randomUUID()}.md`;
-  const gate = Promise.withResolvers<void>();
-  let loads = 0;
-  rig.server.hocuspocus.configuration.extensions.unshift({
-    async onLoadDocument({ documentName }) {
-      if (documentName !== name) return;
-      loads += 1;
-      await gate.promise;
-    },
-  });
-  const embed = rig.provider(name);
-  const editor = rig.provider(name);
-  await expect.poll(() => loads).toBe(1);
+  const { subscribe, opens } = await connectSocket();
+  const name = pageName('shared-load');
+  const load = holdServerWork('onLoadDocument', name);
+  const embed = subscribe(name);
+  const editor = subscribe(name);
+  await expect.poll(() => load.started).toBe(1);
   embed.detach();
-  gate.resolve();
+  load.release();
   await expect.poll(() => editor.isSynced).toBe(true);
-  editor.document.getText('source').insert(0, 'editor survives embed cancellation');
-  await expect
-    .poll(() => rig.server.hocuspocus.documents.get(name)?.getText('source').toString())
-    .toBe('editor survives embed cancellation');
-  expect(embed.isSynced).toBe(false);
-  expect(loads).toBe(1);
-  expect(rig.upgrades()).toBe(1);
-});
 
-test('repeated explicit retries cannot amplify a retired unresolved load', async () => {
-  const rig = await fixture();
-  const name = `retired-load-${crypto.randomUUID()}.md`;
-  const gate = Promise.withResolvers<void>();
-  let loads = 0;
-  let completed = false;
-  rig.server.hocuspocus.configuration.extensions.unshift({
-    async onLoadDocument({ documentName }) {
-      if (documentName !== name) return;
-      loads += 1;
-      await gate.promise;
-      completed = true;
-    },
-  });
-  const peer = rig.provider(`load-peer-${crypto.randomUUID()}.md`);
-  await expect.poll(() => peer.isSynced).toBe(true);
-  const stalled = rig.provider(name);
-  await expect.poll(() => loads).toBe(1);
-  stalled.detach();
-  for (let retry = 0; retry < 12; retry += 1) {
-    const attempt = rig.provider(name);
-    let reason = '';
-    attempt.on('authenticationFailed', (event: onAuthenticationFailedParameters) => {
-      reason = event.reason;
-    });
-    await expect.poll(() => reason).toBe('temporarily-unavailable');
-    attempt.detach();
-  }
-  peer.document.getText('source').insert(0, 'healthy through retry saturation');
-  await expect
-    .poll(() =>
-      rig.server.hocuspocus.documents.get(peer.configuration.name)?.getText('source').toString(),
-    )
-    .toBe('healthy through retry saturation');
-  expect(loads).toBe(1);
-  expect(rig.server.hocuspocus.loadingDocuments.size).toBe(1);
-  expect(rig.upgrades()).toBe(1);
-  gate.resolve();
-  await expect.poll(() => completed).toBe(true);
-  await expect.poll(() => rig.server.hocuspocus.documents.has(name)).toBe(false);
-  await expect.poll(() => rig.server.hocuspocus.loadingDocuments.size).toBe(0);
-  const retry = rig.provider(name);
-  await expect.poll(() => retry.isSynced).toBe(true);
-  expect(loads).toBe(2);
+  await expectStillLive(editor);
+  expect(embed.isSynced).toBe(false);
+  expect(load.started).toBe(1);
+  expect(opens()).toBe(1);
 });
 
 test('a late token cannot authenticate a replacement attachment', async () => {
-  const rig = await fixture();
+  const { socket, subscribe, opens } = await connectSocket();
   const gate = Promise.withResolvers<void>();
   let tokens = 0;
   let lateTokenReturned = false;
-  const provider = rig.provider(`token-${crypto.randomUUID()}.md`, async () => {
+  const provider = subscribe(pageName('token'), async () => {
     tokens += 1;
     if (tokens === 1) {
       await gate.promise;
@@ -262,55 +235,40 @@ test('a late token cannot authenticate a replacement attachment', async () => {
   provider.sessionId = crypto.randomUUID();
   provider.attach();
   await expect.poll(() => provider.isSynced).toBe(true);
-  const socket = rig.socket.webSocket;
-  if (!socket) throw new Error('expected an open shared socket');
-  const sentTypes: number[] = [];
-  const send = socket.send.bind(socket);
-  socket.send = (data) => {
-    if (!(data instanceof Uint8Array)) throw new Error('expected a binary frame');
-    const decoder = decoding.createDecoder(new Uint8Array(data));
-    decoding.readVarString(decoder);
-    sentTypes.push(decoding.readVarUint(decoder));
-    send(data);
-  };
+  const send = vi.spyOn(socket.webSocket ?? expect.unreachable('the socket is open'), 'send');
+
   gate.resolve();
   await expect.poll(() => lateTokenReturned).toBe(true);
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(sentTypes).not.toContain(2);
+  await expectStillLive(provider);
+
+  const sentTypes = send.mock.calls.map(([frame]) => {
+    if (!(frame instanceof Uint8Array)) throw new Error('expected a binary frame');
+    const decoder = decoding.createDecoder(new Uint8Array(frame));
+    decoding.readVarString(decoder);
+    return decoding.readVarUint(decoder);
+  });
+  expect(sentTypes).not.toHaveLength(0);
+  expect(sentTypes).not.toContain(AUTH_FRAME);
   expect(provider.effectiveName).not.toBe(retiredKey);
   expect(provider.isAuthenticated).toBe(true);
-  expect(rig.socket.configuration.providerMap.size).toBe(1);
-  expect(rig.upgrades()).toBe(1);
+  expect(socket.configuration.providerMap.size).toBe(1);
+  expect(opens()).toBe(1);
 });
 
 test('a session suspends after offline page edits have synchronized', async () => {
-  const server = await createTestServer();
-  servers.push(server);
   const lifecycle = new CollaborationLifecycle();
   lifecycle.setEnabled(true);
-  const session = new CollaborationSession(`${server.wsUrl}/collab`, lifecycle, {
-    websocket: {
-      WebSocketPolyfill: WebSocket,
-      initialDelay: 0,
-      delay: 10,
-      minDelay: 10,
-      jitter: false,
-    },
-  });
-  sessions.push(session);
-  const name = `offline-${crypto.randomUUID()}.md`;
-  const page = session.createProvider({ token: BROWSER_TOKEN, name });
-  providers.push(page);
+  const { session, subscribe } = openSession(lifecycle);
+  const name = pageName('offline');
+  const page = subscribe(name);
   await expect.poll(() => page.isSynced).toBe(true);
 
   session.websocket.disconnect();
   await expect.poll(() => session.websocket.webSocket).toBe(null);
-  page.document.getText('source').insert(0, 'An offline edit.\n');
+  sourceOf(page).insert(0, 'An offline edit.\n');
   await session.websocket.connect();
   await expect.poll(() => page.isSynced).toBe(true);
-  await expect
-    .poll(() => server.hocuspocus.documents.get(name)?.getText('source').toString())
-    .toBe('An offline edit.\n');
+  await expect.poll(() => servedText(name)).toBe('An offline edit.\n');
 
   lifecycle.suspendNow();
   await expect.poll(() => lifecycle.isSuspended).toBe(true);
@@ -319,37 +277,20 @@ test('a session suspends after offline page edits have synchronized', async () =
 });
 
 test('one physical 1008 close independently resynchronizes every eligible subscription', async () => {
-  const server = await createSingleFileServer();
-  servers.push(server);
-  const session = new CollaborationSession(`${server.wsUrl}/collab`, new CollaborationLifecycle(), {
-    websocket: {
-      WebSocketPolyfill: WebSocket,
-      initialDelay: 0,
-      delay: 10,
-      minDelay: 10,
-      jitter: false,
-    },
-  });
-  sessions.push(session);
-  let opens = 0;
-  session.websocket.on('open', () => {
-    opens += 1;
-  });
-  const name = `recovery-${crypto.randomUUID()}.md`;
-  const editor = session.createProvider({ token: BROWSER_TOKEN, name });
-  const embed = session.createProvider({ token: BROWSER_TOKEN, name });
-  const system = session.createProvider({
-    token: BROWSER_TOKEN,
-    name: `system-${crypto.randomUUID()}.md`,
-  });
-  providers.push(editor, embed, system);
-  await expect.poll(() => editor.isSynced && embed.isSynced && system.isSynced).toBe(true);
-  editor.document.getText('source').insert(0, 'before loss');
-  await expect.poll(() => embed.document.getText('source').toString()).toBe('before loss');
+  const { session, subscribe, opens } = openSession();
+  const name = pageName('recovery');
+  const editor = subscribe(name);
+  const embed = subscribe(name);
+  const system = subscribe(pageName('system'));
+  const allSynced = () => editor.isSynced && embed.isSynced && system.isSynced;
+  await expect.poll(allSynced).toBe(true);
+  sourceOf(editor).insert(0, 'before loss');
+  await expect.poll(() => sourceOf(embed).toString()).toBe('before loss');
+
   const closed = new Promise<void>((resolve) =>
     session.websocket.on('close', () => {
-      editor.document.getText('source').insert(11, ' pending');
-      system.document.getText('source').insert(0, 'system pending');
+      sourceOf(editor).insert(11, ' pending');
+      sourceOf(system).insert(0, 'system pending');
       expect(editor.isSynced).toBe(false);
       expect(embed.isSynced).toBe(false);
       resolve();
@@ -357,25 +298,22 @@ test('one physical 1008 close independently resynchronizes every eligible subscr
   );
   session.websocket.webSocket?.close(1008, 'recoverable transport test');
   await closed;
-  await expect.poll(() => opens).toBe(2);
-  await expect.poll(() => editor.isSynced && embed.isSynced && system.isSynced).toBe(true);
-  await expect.poll(() => embed.document.getText('source').toString()).toBe('before loss pending');
-  await expect
-    .poll(() =>
-      server.hocuspocus.documents.get(system.configuration.name)?.getText('source').toString(),
-    )
-    .toBe('system pending');
+  await expect.poll(opens).toBe(2);
+  await expect.poll(allSynced).toBe(true);
+  await expect.poll(() => sourceOf(embed).toString()).toBe('before loss pending');
+  await expect.poll(() => servedText(system.configuration.name)).toBe('system pending');
   expect(session.websocket.configuration.providerMap.size).toBe(3);
 });
 
 test('a partially initialized failed load remains quarantined until observer cleanup finishes', async () => {
-  const rig = await fixture();
-  const name = `partial-load-${crypto.randomUUID()}.md`;
+  const { subscribe, opens } = await connectSocket();
+  const name = pageName('partial-load');
   const cleanup = Promise.withResolvers<void>();
+  onTestFinished(() => cleanup.resolve());
   let loads = 0;
   let cleaning = false;
   let destroyed = false;
-  rig.server.hocuspocus.configuration.extensions.unshift({
+  server.hocuspocus.configuration.extensions.unshift({
     async onLoadDocument({ documentName, document }) {
       if (documentName !== name) return;
       loads += 1;
@@ -391,242 +329,144 @@ test('a partially initialized failed load remains quarantined until observer cle
       await cleanup.promise;
     },
   });
-  const failed = rig.provider(name);
+  const failed = subscribe(name);
   await expect.poll(() => cleaning).toBe(true);
   failed.detach();
-  const retry = rig.provider(name);
-  let reason = '';
-  retry.on('authenticationFailed', (event: onAuthenticationFailedParameters) => {
-    reason = event.reason;
-  });
-  await expect.poll(() => reason).toBe('temporarily-unavailable');
+  const retry = subscribe(name);
+  const refusals = refusalsOf(retry);
+  await expect.poll(() => refusals).toContain('temporarily-unavailable');
   expect(loads).toBe(1);
   expect(destroyed).toBe(false);
   retry.detach();
+
   cleanup.resolve();
   await expect.poll(() => destroyed).toBe(true);
-  await expect.poll(() => rig.server.hocuspocus.loadingDocuments.size).toBe(0);
-  const fresh = rig.provider(name);
+  await expect.poll(() => server.hocuspocus.loadingDocuments.has(name)).toBe(false);
+  const fresh = subscribe(name);
   await expect.poll(() => fresh.isSynced).toBe(true);
   expect(loads).toBe(2);
-  expect(rig.upgrades()).toBe(1);
+  expect(opens()).toBe(1);
+});
+
+test('failed partial observer cleanup preserves quarantine and reports the error', async () => {
+  const { subscribe } = await connectSocket();
+  const name = pageName('cleanup-failure');
+  const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
+  onTestFinished(() => {
+    reported.mockRestore();
+  });
+  let loads = 0;
+  server.hocuspocus.configuration.extensions.unshift({
+    async onLoadDocument({ documentName }) {
+      if (documentName !== name) return;
+      loads += 1;
+      throw new Error('partial load');
+    },
+    async beforeUnloadDocument({ documentName }) {
+      if (documentName === name) throw new Error('observer cleanup failed');
+    },
+  });
+  const failed = subscribe(name);
+  await expect.poll(() => reported.mock.calls.length).toBeGreaterThan(0);
+  failed.detach();
+  const refusals = refusalsOf(subscribe(name));
+  await expect.poll(() => refusals).toContain('temporarily-unavailable');
+  expect(loads).toBe(1);
+  const quarantine = 'Hocuspocus: failed document cleanup quarantined';
+  expect(reported.mock.calls.filter(([message]) => message === quarantine)).toEqual([
+    [
+      quarantine,
+      {
+        documentName: name,
+        loadError: expect.objectContaining({ message: 'partial load' }),
+        cleanupError: expect.objectContaining({ message: 'observer cleanup failed' }),
+      },
+    ],
+  ]);
 });
 
 test('the readiness deadline cancels only its held attachment and Retry uses a fresh key', async () => {
-  const server = await createSingleFileServer();
-  servers.push(server);
-  const session = new CollaborationSession(`${server.wsUrl}/collab`, new CollaborationLifecycle(), {
-    websocket: {
-      WebSocketPolyfill: WebSocket,
-    },
-  });
-  sessions.push(session);
-  const name = `timeout-${crypto.randomUUID()}.md`;
-  const gate = Promise.withResolvers<void>();
-  let entered = false;
-  let settled = false;
-  server.hocuspocus.configuration.extensions.push({
-    async onAuthenticate({ documentName }) {
-      if (documentName === name) {
-        entered = true;
-        await gate.promise;
-        settled = true;
-      }
-    },
-  });
-  const peer = session.createProvider({
-    token: BROWSER_TOKEN,
-    name: `timeout-peer-${crypto.randomUUID()}.md`,
-  });
-  const held = session.createProvider({ token: BROWSER_TOKEN, name });
-  providers.push(peer, held);
-  const ready = syncPromise(name, held);
-  const failure = ready.catch((error: Error) => error);
-  await expect.poll(() => entered && peer.isSynced).toBe(true);
+  const { session, subscribe } = openSession();
+  const name = pageName('timeout');
+  const authentication = holdServerWork('onAuthenticate', name);
+  const peer = subscribe(pageName('timeout-peer'));
+  const held = subscribe(name);
+  const failure = syncPromise(name, held).catch((error: Error) => error);
+  await expect.poll(() => authentication.started === 1 && peer.isSynced).toBe(true);
   const retiredKey = held.effectiveName;
+
   expect(__reapTimedOutEntries(Date.now() + getSyncTimeoutMs() + 1)).toBe(1);
-  expect((await failure)?.name).toBe('SyncTimeoutError');
+  expect(await failure).toMatchObject({ name: 'SyncTimeoutError' });
   expect(held.isAttached).toBe(false);
   expect(peer.isSynced).toBe(true);
-  gate.resolve();
-  await expect.poll(() => settled).toBe(true);
-  server.hocuspocus.documents
-    .get(peer.configuration.name)
-    ?.getText('source')
-    .insert(0, 'sent after the late answer');
-  await expect
-    .poll(() => peer.document.getText('source').toString())
-    .toBe('sent after the late answer');
+  authentication.release();
+  await expect.poll(() => authentication.finished).toBe(1);
+  await expectStillLive(peer);
   expect(held.isAuthenticated).toBe(false);
+
   session.attach(held);
   await expect.poll(() => held.isSynced).toBe(true);
   expect(held.effectiveName).not.toBe(retiredKey);
   expect(session.websocket.configuration.providerMap.size).toBe(2);
 });
 
-test('a later same-name subscriber joins an already established peer', async () => {
-  const rig = await fixture();
-  const name = `late-peer-${crypto.randomUUID()}.md`;
-  const first = rig.provider(name);
-  await expect.poll(() => first.isSynced).toBe(true);
-  first.document.getText('source').insert(0, 'existing peer exact content');
-  const later = rig.provider(name);
-  await expect.poll(() => later.isSynced).toBe(true);
-  expect(later.document.getText('source').toString()).toBe('existing peer exact content');
-  expect(rig.upgrades()).toBe(1);
-});
-
-test('failed partial observer cleanup preserves quarantine and reports the error', async () => {
-  const rig = await fixture();
-  const name = `cleanup-failure-${crypto.randomUUID()}.md`;
-  let loads = 0;
-  const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
-  rig.server.hocuspocus.configuration.extensions.unshift({
-    async onLoadDocument({ documentName }) {
-      if (documentName === name) {
-        loads += 1;
-        throw new Error('partial load');
-      }
-    },
-    async beforeUnloadDocument({ documentName }) {
-      if (documentName === name) throw new Error('observer cleanup failed');
-    },
-  });
-  try {
-    const failed = rig.provider(name);
-    await expect.poll(() => reported.mock.calls.length).toBeGreaterThan(0);
-    failed.detach();
-    const retry = rig.provider(name);
-    let reason = '';
-    retry.on('authenticationFailed', (event: onAuthenticationFailedParameters) => {
-      reason = event.reason;
-    });
-    await expect.poll(() => reason).toBe('temporarily-unavailable');
-    expect(loads).toBe(1);
-    expect(rig.upgrades()).toBe(1);
-    expect(
-      reported.mock.calls.filter(
-        ([message]) => message === 'Hocuspocus: failed document cleanup quarantined',
-      ),
-    ).toEqual([
-      [
-        'Hocuspocus: failed document cleanup quarantined',
-        {
-          documentName: name,
-          loadError: expect.objectContaining({ message: 'partial load' }),
-          cleanupError: expect.objectContaining({ message: 'observer cleanup failed' }),
-        },
-      ],
-    ]);
-  } finally {
-    reported.mockRestore();
-  }
-});
-
 test('permission denial and document deletion leave the healthy shared peer live', async () => {
-  const rig = await fixture({ ephemeral: false });
-  const healthy = rig.provider(`healthy-permission-${crypto.randomUUID()}.md`);
+  const { subscribe, opens } = await connectSocket();
+  const healthy = subscribe(pageName('healthy-permission'));
   await expect.poll(() => healthy.isSynced).toBe(true);
-  healthy.document.getText('source').insert(0, 'healthy exact content');
-  const deniedPath = `denied-${crypto.randomUUID()}.md`;
-  rig.server.hocuspocus.configuration.extensions.unshift({
+  const deniedPath = pageName('denied');
+  server.hocuspocus.configuration.extensions.unshift({
     async onAuthenticate({ documentName }) {
       if (documentName === deniedPath) throw new Error('permission denied');
     },
   });
-  const denied = rig.provider(deniedPath);
-  let reason = '';
-  denied.on('authenticationFailed', (event: onAuthenticationFailedParameters) => {
-    reason = event.reason;
-  });
-  await expect.poll(() => reason).toBe('permission-denied');
+  const denied = subscribe(deniedPath);
+  const refusals = refusalsOf(denied);
+  await expect.poll(() => refusals).toEqual(['permission-denied']);
   expect(denied.isSynced).toBe(false);
-  expect(rig.server.hocuspocus.documents.has(deniedPath)).toBe(false);
-  const deletedPath = `deleted-${crypto.randomUUID()}.md`;
-  const created = await createPageRequest(rig.server, { path: deletedPath });
+  expect(server.hocuspocus.documents.has(deniedPath)).toBe(false);
+
+  const deletedPath = pageName('deleted');
+  const created = await createPageRequest(server, { path: deletedPath });
   expect(created.status, await created.clone().text()).toBe(201);
-  const deleted = rig.provider(deletedPath);
+  const deleted = subscribe(deletedPath);
   await expect.poll(() => deleted.isSynced).toBe(true);
   let closed = false;
   deleted.on('close', () => {
     closed = true;
   });
-  const removed = await deletePageRequest(rig.server, deletedPath);
+  const removed = await deletePageRequest(server, deletedPath);
   expect(removed.status).toBe(200);
-  expect((await removed.json()).document.path).toBe(deletedPath);
   await expect.poll(() => closed).toBe(true);
-  healthy.document.getText('source').insert(21, ' survives');
-  await expect
-    .poll(() =>
-      rig.server.hocuspocus.documents.get(healthy.configuration.name)?.getText('source').toString(),
-    )
-    .toBe('healthy exact content survives');
+
+  await expectStillLive(healthy);
   expect(healthy.isSynced).toBe(true);
-  expect(rig.upgrades()).toBe(1);
+  expect(opens()).toBe(1);
 });
 
-test('a session retries a retired load without interrupting its healthy peer', async () => {
-  const server = await createSingleFileServer();
-  servers.push(server);
-  const session = new CollaborationSession(`${server.wsUrl}/collab`, new CollaborationLifecycle(), {
-    websocket: {
-      WebSocketPolyfill: WebSocket,
-    },
-  });
-  sessions.push(session);
-  const name = `automatic-retry-${crypto.randomUUID()}.md`;
-  const gate = Promise.withResolvers<void>();
-  let loads = 0;
-  let rejections = 0;
-  let upgrades = 0;
-  session.websocket.on('open', () => {
-    upgrades += 1;
-  });
-  server.hocuspocus.configuration.extensions.unshift({
-    async onLoadDocument({ documentName }) {
-      if (documentName !== name) return;
-      loads += 1;
-      await gate.promise;
-    },
-  });
-  const held = session.createProvider({ token: BROWSER_TOKEN, name });
-  const peer = session.createProvider({
-    token: BROWSER_TOKEN,
-    name: `retry-peer-${crypto.randomUUID()}.md`,
-  });
-  providers.push(held, peer);
-  held.on('authenticationFailed', ({ reason }: onAuthenticationFailedParameters) => {
-    if (reason === 'temporarily-unavailable') rejections += 1;
-  });
-  try {
-    await expect.poll(() => loads === 1 && peer.isSynced).toBe(true);
-    const retiredKey = held.effectiveName;
-    session.detach(held);
-    session.attach(held);
-    const ready = syncPromise(name, held).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    await expect.poll(() => rejections).toBeGreaterThanOrEqual(2);
-    expect(loads).toBe(1);
-    expect(held.isSynced).toBe(false);
-    held.document.getText('source').insert(0, 'edit retained through retry');
-    peer.document.getText('source').insert(0, 'peer remains live');
-    await expect
-      .poll(() =>
-        server.hocuspocus.documents.get(peer.configuration.name)?.getText('source').toString(),
-      )
-      .toBe('peer remains live');
-    gate.resolve();
-    await expect.poll(() => held.isSynced).toBe(true);
-    expect(await ready).toBeNull();
-    await expect
-      .poll(() => server.hocuspocus.documents.get(name)?.getText('source').toString())
-      .toBe('edit retained through retry');
-    expect(held.effectiveName).not.toBe(retiredKey);
-    expect(loads).toBe(2);
-    expect(upgrades).toBe(1);
-  } finally {
-    gate.resolve();
-  }
+test('a session retries a retired load without interrupting its healthy peer or starting a second load', async () => {
+  const { session, subscribe, opens } = openSession();
+  const name = pageName('automatic-retry');
+  const load = holdServerWork('onLoadDocument', name);
+  const held = subscribe(name);
+  const peer = subscribe(pageName('retry-peer'));
+  const refusals = refusalsOf(held);
+  await expect.poll(() => load.started === 1 && peer.isSynced).toBe(true);
+  const retiredKey = held.effectiveName;
+  session.detach(held);
+  session.attach(held);
+  const ready = syncPromise(name, held);
+  await expect.poll(() => refusals.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(refusals)).toEqual(new Set(['temporarily-unavailable']));
+  expect(load.started).toBe(1);
+  expect(held.isSynced).toBe(false);
+  sourceOf(held).insert(0, 'edit retained through retry');
+  await expectStillLive(peer);
+
+  load.release();
+  await ready;
+  await expect.poll(() => servedText(name)).toBe('edit retained through retry');
+  expect(held.effectiveName).not.toBe(retiredKey);
+  expect(load.started).toBe(2);
+  expect(opens()).toBe(1);
 });

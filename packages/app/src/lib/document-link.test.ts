@@ -4,10 +4,12 @@ import {
   parseCloudServer,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
-import { brainCapabilities, documentCapabilities } from '@inkeep/openknowledge-core/public-api';
+import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type FileAccess, setPresentedBrainAccess } from '@/cloud-web/file-access';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { attachToastHost, toast } from '@/lib/toast';
+import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { setBrowserBrainId } from './brain-capabilities';
 import { enterBrain, initializeBrainScope, switchBrainScope } from './brain-scope';
 import {
@@ -25,7 +27,6 @@ import {
   documentLink,
   loadDocumentLinkAddress,
 } from './document-link';
-import { toast } from './toast';
 
 const BRAIN_ID = '11111111-1111-4111-8111-111111111111';
 const FILE_RENDERER = { origin: 'null', pathname: '/Applications/OpenKnowledge.app/index.html' };
@@ -76,10 +77,24 @@ describe('document links', () => {
       location: { origin: 'https://cloud.example.com', pathname: '/acme/docs/' },
     });
     vi.stubGlobal('navigator', { clipboard: { writeText: copied } });
+    const notices: string[] = [];
+    toast.clearAll();
+    const detach = attachToastHost({
+      add: ({ id = '', data }) => {
+        notices.push(renderedMessageText(data?.title));
+        return id;
+      },
+      close: () => {},
+    });
+    onTestFinished(() => {
+      toast.clearAll();
+      detach();
+    });
     initializeBrainScope({ brainPath: '/acme/docs' });
     setBrowserBrainId(BRAIN_ID);
 
     copyLinkForHash('#/folder/note.md');
+    await vi.waitFor(() => expect(notices).toEqual(['Link copied']));
 
     expect
       .soft(copied.mock.calls)
@@ -89,50 +104,22 @@ describe('document links', () => {
     );
   });
 
-  test('an .mdx page links at its own file', () => {
-    vi.stubGlobal('window', {
-      location: { origin: 'https://cloud.example.com', pathname: '/acme/docs/' },
-    });
-    initializeBrainScope({ brainPath: '/acme/docs' });
-    setBrowserBrainId(BRAIN_ID);
-    expect(documentLink('folder/note.mdx')).toBe(
-      'https://cloud.example.com/acme/docs/~/folder/note.mdx',
-    );
-  });
-
   test('browser Cloud links use the current brain name when opened at a former name', () => {
     vi.stubGlobal('window', {
       location: { origin: 'https://cloud.example.com', pathname: '/acme/former/' },
     });
     initializeBrainScope({ brainPath: '/acme/former' });
     setBrowserBrainId(BRAIN_ID);
-    setPresentedBrainAccess('/acme/former', {
-      kind: 'member',
-      principalId: 'usr_ada',
-      brain: {
-        id: BRAIN_ID,
-        workspaceId: '33333333-2222-4333-8444-555555555555',
-        name: 'Docs',
-        alias: 'current',
-        description: '',
-        audience: 'team',
-        status: 'ready',
-        origin: null,
-        url: null,
-        collabUrl: null,
-        createdAt: '2026-09-01T09:00:00.000Z',
-        updatedAt: '2026-10-02T10:30:00.000Z',
-        ...brainCapabilities({
-          kind: 'role',
-          standing: 'member',
-          role: 'editor',
-          workspaceReadOnly: false,
-        }),
-      },
+    const brain = cloudBrainAnswer({
+      brainId: BRAIN_ID,
+      workspaceId: 'workspace',
+      alias: 'current',
     });
+    if (brain.kind !== 'cloud') throw new Error('the answer is not a Cloud brain');
+    setPresentedBrainAccess('/acme/former', { kind: 'member', principalId: 'usr_ada', brain });
 
-    expect(documentLink('folder/note.md', 'a & b')).toBe(
-      'https://cloud.example.com/acme/current/~/folder/note.md#a%20%26%20b',
+    expect(documentLink('folder/note.mdx', 'a & b')).toBe(
+      'https://cloud.example.com/acme/current/~/folder/note.mdx#a%20%26%20b',
     );
   });
 
@@ -270,17 +257,6 @@ describe('document links', () => {
     enterCloudBrain('https://cloud.example.com');
     expect(documentLink('note.md', null, await loadDocumentLinkAddress())).toBe(
       'https://cloud.example.com/acme/docs/~/note.md',
-    );
-  });
-
-  test('a Cloud link to a root page or file named like an app view keeps it a page or file', () => {
-    vi.stubGlobal('window', { location: FILE_RENDERER, okDesktop: {} });
-    enterCloudBrain('https://cloud.example.com');
-    expect(documentLink('Settings.md', null, { workspace: 'acme', brain: 'docs' })).toBe(
-      'https://cloud.example.com/acme/docs/~/Settings.md',
-    );
-    expect(documentLink('skills', null, { workspace: 'acme', brain: 'docs' })).toBe(
-      'https://cloud.example.com/acme/docs/~/-/skills',
     );
   });
 

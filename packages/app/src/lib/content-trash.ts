@@ -327,14 +327,6 @@ export function recordFileOp(step: FileOpStep): void {
   setStacks({ undo: [...stacks.undo, step], redo: [] });
 }
 
-export function replaceFileOp(previous: FileOpStep, next: FileOpStep | null): void {
-  if (!stacks.undo.includes(previous)) return;
-  setStacks({
-    ...stacks,
-    undo: stacks.undo.flatMap((step) => (step !== previous ? [step] : next === null ? [] : [next])),
-  });
-}
-
 function pruneTrashed(keep: (entry: TrashedItem) => boolean): {
   readonly next: Readonly<Record<FileOpDirection, readonly FileOpStep[]>>;
   readonly changed: boolean;

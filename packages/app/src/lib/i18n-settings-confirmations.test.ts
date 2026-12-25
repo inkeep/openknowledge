@@ -14,17 +14,12 @@ function formatConfirmation({ id, values }: MessageDescriptor): string {
 }
 
 describe('French settings confirmations', () => {
-  test.for([
-    { label: 'Langue', choice: 'français', expected: 'Langue : français' },
-    {
-      label: 'Liens internes cassés',
-      choice: 'Ne pas afficher',
-      expected: 'Liens internes cassés : Ne pas afficher',
-    },
-  ])('uses correct agreement when setting $label', ({ label, choice, expected }) => {
-    const confirmation = formatConfirmation(msg`${{ label }} set to ${{ choice }}`);
+  test('uses correct agreement when setting a value', () => {
+    const confirmation = formatConfirmation(
+      msg`${{ label: 'Liens internes cassés' }} set to ${{ choice: 'Ne pas afficher' }}`,
+    );
 
-    expect(confirmation).toBe(expected);
+    expect(confirmation).toBe('Liens internes cassés : Ne pas afficher');
   });
 
   test('uses correct agreement when enabling preview tabs', () => {
@@ -39,12 +34,9 @@ describe('French settings confirmations', () => {
     expect(confirmation).toBe("Option désactivée : Onglets d'aperçu");
   });
 
-  test.for([
-    { setting: 'Langue', expected: 'Paramètre enregistré : Langue' },
-    { setting: previewTabs, expected: "Paramètre enregistré : Onglets d'aperçu" },
-  ])('uses correct agreement when resetting $setting', ({ setting, expected }) => {
-    const confirmation = formatConfirmation(msg`${{ setting }} saved`);
+  test('uses correct agreement when resetting preview tabs', () => {
+    const confirmation = formatConfirmation(msg`${{ setting: previewTabs }} saved`);
 
-    expect(confirmation).toBe(expected);
+    expect(confirmation).toBe("Paramètre enregistré : Onglets d'aperçu");
   });
 });

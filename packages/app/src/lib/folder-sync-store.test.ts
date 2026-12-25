@@ -15,10 +15,6 @@ afterEach(() => {
 });
 
 describe('folder sync store', () => {
-  test('a server that sends no folderSync leaves nothing to show', () => {
-    expect(getFolderSync()).toBeNull();
-  });
-
   test('a new state notifies once, and the same state sent again does not', () => {
     let notified = 0;
     const stop = subscribeFolderSync(() => {

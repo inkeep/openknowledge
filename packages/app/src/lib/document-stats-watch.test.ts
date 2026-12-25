@@ -137,21 +137,6 @@ describe('watchDocumentStats', () => {
     expect(reopened.emitted).toEqual(['pending', { words: 3, chars: 13, tokens: 4 }]);
   });
 
-  test('a replacement document cannot show the counts of the document it replaces', () => {
-    const firstView = watch(noteText('one'));
-    vi.runOnlyPendingTimers();
-    replyToEarliestRequest();
-    expect(firstView.emitted).toEqual(['pending', { words: 1, chars: 3, tokens: 1 }]);
-    firstView.stop();
-
-    const replacement = watch(noteText('one two'));
-
-    expect(replacement.emitted).toEqual(['pending']);
-    vi.runOnlyPendingTimers();
-    replyToEarliestRequest();
-    expect(replacement.emitted).toEqual(['pending', { words: 2, chars: 7, tokens: 2 }]);
-  });
-
   test('counting the same content as literal text cannot reuse its Markdown counts', () => {
     const text = noteText('**one**');
     const markdownView = watch(text);

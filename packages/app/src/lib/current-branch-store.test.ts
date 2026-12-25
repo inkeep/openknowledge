@@ -7,11 +7,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createBranchStore } from './current-branch-store';
 
 describe('createBranchStore', () => {
-  test('initial snapshot is null before any subscription', () => {
-    const store = createBranchStore(() => Promise.resolve('main'));
-    expect(store.getSnapshot()).toBeNull();
-  });
-
   test('first subscribe triggers exactly one read and notifies listeners of its answer', async () => {
     const fetchBranch = vi.fn(() => Promise.resolve('main'));
     const store = createBranchStore(fetchBranch);

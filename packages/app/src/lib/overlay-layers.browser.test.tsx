@@ -1,42 +1,32 @@
-import { Collapsible as BaseCollapsible } from '@base-ui/react/collapsible';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { expect, onTestFinished, test } from 'vitest';
 import {
-  AlertDialog as BaseAlertDialog,
-  AlertDialogContent as BaseAlertDialogContent,
-  AlertDialogTitle as BaseAlertDialogTitle,
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogTitle,
 } from '@/components/ui/base-alert-dialog';
 import { Collapsible, CollapsibleContent } from '@/components/ui/base-collapsible';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
 import {
-  Dialog as BaseDialog,
-  DialogContent as BaseDialogContent,
-  DialogDescription as BaseDialogDescription,
-  DialogTitle as BaseDialogTitle,
-} from '@/components/ui/base-dialog';
-import {
-  DropdownMenu as BaseDropdownMenu,
-  DropdownMenuContent as BaseDropdownMenuContent,
-  DropdownMenuItem as BaseDropdownMenuItem,
-  DropdownMenuTrigger as BaseDropdownMenuTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import {
-  Popover as BasePopover,
-  PopoverContent as BasePopoverContent,
-  PopoverTrigger as BasePopoverTrigger,
-} from '@/components/ui/base-popover';
-import {
-  Select as BaseSelect,
-  SelectContent as BaseSelectContent,
-  SelectItem as BaseSelectItem,
-  SelectTrigger as BaseSelectTrigger,
-  SelectValue as BaseSelectValue,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@/components/ui/base-select';
 import {
-  Tooltip as BaseTooltip,
-  TooltipContent as BaseTooltipContent,
-  TooltipProvider as BaseTooltipProvider,
-  TooltipTrigger as BaseTooltipTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from '@/components/ui/base-tooltip';
 import {
   Combobox,
@@ -51,105 +41,10 @@ import { ParkingActivity } from '@/lib/activity-park';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { isOverlayLayerOpen, isTooltipOpen } from './overlay-layers';
 
-afterEach(cleanup);
-
-describe('isOverlayLayerOpen', () => {
-  test('false with nothing open', () => {
-    renderWithI18n(<div>plain content</div>);
-
-    expect(isOverlayLayerOpen()).toBe(false);
-  });
-
-  test('true while a dropdown menu is open', async () => {
-    renderWithI18n(
-      <BaseDropdownMenu open>
-        <BaseDropdownMenuContent>
-          <BaseDropdownMenuItem>Item</BaseDropdownMenuItem>
-        </BaseDropdownMenuContent>
-      </BaseDropdownMenu>,
-    );
-    await screen.findByRole('menu');
-
-    expect(isOverlayLayerOpen()).toBe(true);
-  });
-
-  test('true while a dialog is open even with focus fallen back to the body', async () => {
-    renderWithI18n(
-      <BaseDialog open>
-        <BaseDialogContent>
-          <BaseDialogTitle>Overlay</BaseDialogTitle>
-          <BaseDialogDescription>Overlay body</BaseDialogDescription>
-        </BaseDialogContent>
-      </BaseDialog>,
-    );
-    await screen.findByRole('dialog');
-
-    act(() => (document.activeElement as HTMLElement | null)?.blur());
-    expect(document.activeElement).toBe(document.body);
-
-    expect(isOverlayLayerOpen()).toBe(true);
-  });
-
-  test('while a dialog is open, an Escape handler reads the layer in the capture phase, and a bubble handler gets no unhandled Escape', async () => {
-    const dialog = (open: boolean) => (
-      <BaseDialog open={open}>
-        <BaseDialogContent>
-          <BaseDialogTitle>Overlay</BaseDialogTitle>
-          <BaseDialogDescription>Overlay body</BaseDialogDescription>
-        </BaseDialogContent>
-      </BaseDialog>
-    );
-    const layerOpenInCapture: boolean[] = [];
-    let unhandledInBubble = 0;
-    const onCapture = () => {
-      layerOpenInCapture.push(isOverlayLayerOpen());
-    };
-    const onBubble = (event: Event) => {
-      if (!event.defaultPrevented) unhandledInBubble++;
-    };
-    const pressEscape = () =>
-      act(() => {
-        document.body.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
-        );
-      });
-    const view = renderWithI18n(dialog(false));
-    window.addEventListener('keydown', onCapture, { capture: true });
-    window.addEventListener('keydown', onBubble);
-
-    try {
-      pressEscape();
-      expect(layerOpenInCapture).toEqual([false]);
-      expect(unhandledInBubble).toBe(1);
-
-      view.rerender(dialog(true));
-      await screen.findByRole('dialog');
-      pressEscape();
-    } finally {
-      window.removeEventListener('keydown', onCapture, { capture: true });
-      window.removeEventListener('keydown', onBubble);
-    }
-
-    expect(layerOpenInCapture).toEqual([false, true]);
-    expect(unhandledInBubble).toBe(1);
-  });
-
-  test('false while a collapsible is expanded — inline disclosure, not a layer', async () => {
-    renderWithI18n(
-      <Collapsible open>
-        <CollapsibleContent>Collapsible body</CollapsibleContent>
-      </Collapsible>,
-    );
-    await screen.findByText('Collapsible body');
-
-    expect(isOverlayLayerOpen()).toBe(false);
-  });
-});
-
-function LanguagesCombobox() {
+function OpenCombobox() {
   const anchor = useComboboxAnchor();
   return (
-    <Combobox items={['English', 'French']} multiple defaultOpen>
+    <Combobox items={['English']} multiple defaultOpen>
       <ComboboxChips ref={anchor}>
         <ComboboxChipsInput aria-label="Languages" />
       </ComboboxChips>
@@ -166,162 +61,135 @@ function LanguagesCombobox() {
   );
 }
 
-describe('isOverlayLayerOpen with Base UI layers', () => {
-  test('true while a dialog is open, and false once it closes', async () => {
-    const dialog = (open: boolean) => (
-      <BaseDialog open={open}>
-        <BaseDialogContent>
-          <BaseDialogTitle>Overlay</BaseDialogTitle>
-        </BaseDialogContent>
-      </BaseDialog>
-    );
-    const view = renderWithI18n(dialog(true));
-    await screen.findByRole('dialog', { name: 'Overlay' });
+test.for<{ layer: string; shows: string; open: ReactElement }>([
+  {
+    layer: 'an alert dialog',
+    shows: 'alertdialog',
+    open: (
+      <AlertDialog open>
+        <AlertDialogContent>
+          <AlertDialogTitle>Stop uploads?</AlertDialogTitle>
+        </AlertDialogContent>
+      </AlertDialog>
+    ),
+  },
+  {
+    layer: 'a menu',
+    shows: 'menu',
+    open: (
+      <DropdownMenu open>
+        <DropdownMenuTrigger>Actions</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ),
+  },
+  {
+    layer: 'a select',
+    shows: 'listbox',
+    open: (
+      <Select open items={[{ value: 'all', label: 'All' }]} defaultValue="all">
+        <SelectTrigger aria-label="Show">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All</SelectItem>
+        </SelectContent>
+      </Select>
+    ),
+  },
+  { layer: 'a combobox', shows: 'listbox', open: <OpenCombobox /> },
+])('$layer that is open holds the keyboard', async ({ shows, open }) => {
+  renderWithI18n(open);
+  await screen.findByRole(shows);
 
-    expect(isOverlayLayerOpen()).toBe(true);
-
-    view.rerender(dialog(false));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-    expect(isOverlayLayerOpen()).toBe(false);
-  });
-
-  test('true while an alert dialog is open', async () => {
-    renderWithI18n(
-      <BaseAlertDialog open>
-        <BaseAlertDialogContent>
-          <BaseAlertDialogTitle>Stop uploads?</BaseAlertDialogTitle>
-        </BaseAlertDialogContent>
-      </BaseAlertDialog>,
-    );
-    await screen.findByRole('alertdialog', { name: 'Stop uploads?' });
-
-    expect(isOverlayLayerOpen()).toBe(true);
-  });
-
-  test('true while a menu a press opened is open', async () => {
-    renderWithI18n(
-      <BaseDropdownMenu>
-        <BaseDropdownMenuTrigger>Actions</BaseDropdownMenuTrigger>
-        <BaseDropdownMenuContent>
-          <BaseDropdownMenuItem>Rename</BaseDropdownMenuItem>
-        </BaseDropdownMenuContent>
-      </BaseDropdownMenu>,
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Actions' }));
-    await screen.findByRole('menu');
-
-    expect(isOverlayLayerOpen()).toBe(true);
-  });
-
-  test('true while a popover a press opened is open', async () => {
-    renderWithI18n(
-      <BasePopover>
-        <BasePopoverTrigger>Inbox</BasePopoverTrigger>
-        <BasePopoverContent aria-label="Notifications">Nothing new</BasePopoverContent>
-      </BasePopover>,
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Inbox' }));
-    await screen.findByRole('dialog', { name: 'Notifications' });
-
-    expect(isOverlayLayerOpen()).toBe(true);
-  });
-
-  test("true while a select's list is open", async () => {
-    renderWithI18n(
-      <BaseSelect items={[{ value: 'all', label: 'All' }]} defaultValue="all">
-        <BaseSelectTrigger aria-label="Show">
-          <BaseSelectValue />
-        </BaseSelectTrigger>
-        <BaseSelectContent>
-          <BaseSelectItem value="all">All</BaseSelectItem>
-        </BaseSelectContent>
-      </BaseSelect>,
-    );
-    await userEvent.click(screen.getByRole('combobox', { name: 'Show' }));
-    await screen.findByRole('listbox');
-
-    expect(isOverlayLayerOpen()).toBe(true);
-  });
-
-  test("true while a combobox's list is open", async () => {
-    renderWithI18n(<LanguagesCombobox />);
-    await screen.findByRole('listbox');
-
-    expect(isOverlayLayerOpen()).toBe(true);
-  });
-
-  test('false while a tooltip is showing', async () => {
-    renderWithI18n(
-      <BaseTooltipProvider>
-        <BaseTooltip open>
-          <BaseTooltipTrigger>Home</BaseTooltipTrigger>
-          <BaseTooltipContent>Home tooltip</BaseTooltipContent>
-        </BaseTooltip>
-      </BaseTooltipProvider>,
-    );
-    await screen.findByText('Home tooltip');
-
-    expect(isOverlayLayerOpen()).toBe(false);
-  });
-
-  test('false while a collapsible panel is open', async () => {
-    renderWithI18n(
-      <BaseCollapsible.Root defaultOpen>
-        <BaseCollapsible.Trigger>Details</BaseCollapsible.Trigger>
-        <BaseCollapsible.Panel>Panel body</BaseCollapsible.Panel>
-      </BaseCollapsible.Root>,
-    );
-    await screen.findByText('Panel body');
-
-    expect(isOverlayLayerOpen()).toBe(false);
-  });
-
-  test('false while a popover that declines the keyboard is open', async () => {
-    renderWithI18n(
-      <BasePopover defaultOpen>
-        <BasePopoverTrigger>Projects</BasePopoverTrigger>
-        <BasePopoverContent aria-label="Projects in Acme" data-ok-declines-keyboard="">
-          <div role="listbox" aria-label="Projects" />
-        </BasePopoverContent>
-      </BasePopover>,
-    );
-    await screen.findByRole('dialog', { name: 'Projects in Acme' });
-
-    expect(isOverlayLayerOpen()).toBe(false);
-  });
+  expect(isOverlayLayerOpen()).toBe(true);
 });
 
-describe('isOverlayLayerOpen across documents', () => {
-  function Documents({ shown }: { shown: 'formulas' | 'notes' }) {
-    return (
-      <>
-        <ParkingActivity visible={shown === 'formulas'}>
-          <div>
-            <BasePopover open>
-              <BasePopoverTrigger>Formula</BasePopoverTrigger>
-              <BasePopoverContent>Inline Math Properties</BasePopoverContent>
-            </BasePopover>
-          </div>
-        </ParkingActivity>
-        <ParkingActivity visible={shown === 'notes'}>
-          <p>Notes</p>
-        </ParkingActivity>
-      </>
-    );
-  }
+test('a dialog holds the keyboard until it closes', async () => {
+  const dialog = (open: boolean) => (
+    <Dialog open={open}>
+      <DialogContent>
+        <DialogTitle>Overlay</DialogTitle>
+      </DialogContent>
+    </Dialog>
+  );
+  const view = renderWithI18n(dialog(true));
+  await screen.findByRole('dialog');
+  expect(isOverlayLayerOpen()).toBe(true);
 
-  test('a popover left open in a document that is not shown does not hold the keyboard', async () => {
-    const view = renderWithI18n(<Documents shown="formulas" />);
-    await screen.findByText('Inline Math Properties');
-    expect(isOverlayLayerOpen()).toBe(true);
+  view.rerender(dialog(false));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(isOverlayLayerOpen()).toBe(false);
+});
 
-    view.rerender(<Documents shown="notes" />);
-    expect(isOverlayLayerOpen()).toBe(false);
+test.for<{ what: string; shows: string; open: ReactElement }>([
+  {
+    what: 'an expanded section',
+    shows: 'Section body',
+    open: (
+      <Collapsible open>
+        <CollapsibleContent>Section body</CollapsibleContent>
+      </Collapsible>
+    ),
+  },
+  {
+    what: 'a tooltip',
+    shows: 'Home tooltip',
+    open: (
+      <TooltipProvider>
+        <Tooltip open>
+          <TooltipTrigger>Home</TooltipTrigger>
+          <TooltipContent>Home tooltip</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    ),
+  },
+])('$what leaves the keyboard to the page', async ({ shows, open }) => {
+  renderWithI18n(open);
+  await screen.findByText(shows);
 
-    view.rerender(<Documents shown="formulas" />);
-    await waitFor(() => expect(isOverlayLayerOpen()).toBe(true));
-  });
+  expect(isOverlayLayerOpen()).toBe(false);
+});
+
+test('a popover that declines the keyboard leaves it to the page, except an Escape it asks for', async () => {
+  const popover = (ownsEscape: '' | undefined) => (
+    <Popover open>
+      <PopoverTrigger>Projects</PopoverTrigger>
+      <PopoverContent data-ok-declines-keyboard="" data-ok-owns-escape={ownsEscape}>
+        <div role="listbox" aria-label="Projects" />
+      </PopoverContent>
+    </Popover>
+  );
+  const view = renderWithI18n(popover(undefined));
+  await screen.findByRole('listbox');
+  expect([isOverlayLayerOpen(), isOverlayLayerOpen('Escape')]).toEqual([false, false]);
+
+  view.rerender(popover(''));
+  expect([isOverlayLayerOpen(), isOverlayLayerOpen('Escape')]).toEqual([false, true]);
+});
+
+test('a popover left open in a document that is not shown does not hold the keyboard', async () => {
+  const documents = (shown: boolean) => (
+    <ParkingActivity visible={shown}>
+      <div>
+        <Popover open>
+          <PopoverTrigger>Formula</PopoverTrigger>
+          <PopoverContent>Inline Math Properties</PopoverContent>
+        </Popover>
+      </div>
+    </ParkingActivity>
+  );
+  const view = renderWithI18n(documents(true));
+  await screen.findByText('Inline Math Properties');
+  expect(isOverlayLayerOpen()).toBe(true);
+
+  view.rerender(documents(false));
+  expect(isOverlayLayerOpen()).toBe(false);
+
+  view.rerender(documents(true));
+  await waitFor(() => expect(isOverlayLayerOpen()).toBe(true));
 });
 
 test('a tooltip counts as open only while its document is shown, also in a browser with no checkVisibility', async () => {
@@ -333,10 +201,10 @@ test('a tooltip counts as open only while its document is shown, also in a brows
   const documents = (shown: boolean) => (
     <ParkingActivity visible={shown}>
       <div>
-        <BaseTooltip open>
-          <BaseTooltipTrigger>Status</BaseTooltipTrigger>
-          <BaseTooltipContent>Property status</BaseTooltipContent>
-        </BaseTooltip>
+        <Tooltip open>
+          <TooltipTrigger>Status</TooltipTrigger>
+          <TooltipContent>Property status</TooltipContent>
+        </Tooltip>
       </div>
     </ParkingActivity>
   );

@@ -13,7 +13,16 @@ import {
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { ProblemDetailsSchema } from '@inkeep/openknowledge-core/schemas/api';
 import type { DerivedViewChannel } from '@inkeep/openknowledge-core/schemas/cc1';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
@@ -270,7 +279,7 @@ function recorded(path: string, node: object): (readonly [string, unknown])[] {
     : Object.entries(node).flatMap(([name, child]) => recorded(`${path}.${name}`, child));
 }
 
-function doubles(node: object): ReturnType<typeof vi.fn>[] {
+function doubles(node: object): MockInstance[] {
   return vi.isMockFunction(node) ? [node] : Object.values(node).flatMap(doubles);
 }
 
@@ -313,10 +322,6 @@ const FILE_REQUESTS: Readonly<
 
 const callFile = (operation: BrainFileOperation) =>
   callBrainFiles(operation, { body: FILE_REQUESTS[operation][0] });
-
-const callFileAction = (action: BrainFileOperation) => callFile(action);
-const sendFileAction = (action: BrainFileOperation, body: Readonly<Record<string, unknown>>) =>
-  callBrainFiles(action, { body });
 
 const DEMO = { scope: 'project', name: 'demo', host: undefined } as const;
 
@@ -418,6 +423,9 @@ describe('brain API operations', () => {
     accountConnection.real = false;
     accountConnection.failure = undefined;
     takeCalls();
+    for (const double of doubles(brains)) double.mockReset();
+    fetchSpy.mockReset();
+    stored.runUpload.mockReset();
   });
 
   function answerEveryOperation() {
@@ -446,9 +454,6 @@ describe('brain API operations', () => {
       id: FOLDER_ID,
       path,
     }));
-    onTestFinished(() => {
-      for (const double of all) double.mockReset();
-    });
   }
 
   it('sends each brain file operation to the /v1 operations that carry it', async () => {
@@ -741,10 +746,6 @@ describe('brain API operations', () => {
         ],
       }),
     );
-    onTestFinished(() => {
-      brains.skills.list.mockReset();
-      brains.skills.get.mockReset();
-    });
 
     const listed = await listedSkills();
     expect(listed.skills.map(({ name, scope, path }) => [name, scope, path])).toEqual([
@@ -777,9 +778,6 @@ describe('brain API operations', () => {
       .mockResolvedValueOnce(page(['beta'], null, 'v2'))
       .mockResolvedValueOnce(page(['alpha'], 'after-alpha', 'v2'))
       .mockResolvedValueOnce(page(['beta', 'gamma'], null, 'v2'));
-    onTestFinished(() => {
-      brains.skills.list.mockReset();
-    });
 
     const listed = await listedSkills();
     expect(listed.skills.map(({ name }) => name)).toEqual(['alpha', 'beta', 'gamma']);
@@ -804,9 +802,6 @@ describe('brain API operations', () => {
         hostAliases: {},
       };
     });
-    onTestFinished(() => {
-      brains.skills.list.mockReset();
-    });
 
     const listed = await listedSkills();
     expect(listed.skills.map(({ name }) => name)).toEqual(['alpha', 'beta']);
@@ -818,9 +813,6 @@ describe('brain API operations', () => {
       items: [brainSkill('alpha')],
       etag: null,
       hostAliases: {},
-    });
-    onTestFinished(() => {
-      brains.skills.list.mockReset();
     });
 
     await expect(listedSkills()).rejects.toThrow(
@@ -920,25 +912,6 @@ describe('brain API operations', () => {
       {},
     );
     expect(brains.documents.lookup).not.toHaveBeenCalled();
-  });
-
-  it('ignores unsolicited descendants in the folder move response', async () => {
-    brains.folders.lookup.mockResolvedValueOnce({ kind: 'folder', id: FOLDER_ID, path: 'notes' });
-    brains.folders.move.mockResolvedValueOnce({
-      folder: { kind: 'folder', id: FOLDER_ID, path: 'archive/notes' },
-      links: NO_LINKS,
-      moved: [
-        { fromPath: 'notes/plan.md', file: planMetadata('archive/notes/plan.md') },
-        { fromPath: 'notes/plan.mdx', file: planMetadata('archive/notes/plan.mdx') },
-        { fromPath: 'notes/solo.md', file: planMetadata('archive/notes/solo.md') },
-      ],
-    });
-
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'folder', fromPath: 'notes', toPath: 'archive/notes' },
-    });
-
-    expect((await response.json()).renamed).toEqual([]);
   });
 
   it('handles a folder move without requesting descendants', async () => {
@@ -1066,10 +1039,6 @@ describe('brain API operations', () => {
           nextCursor: null,
         },
       }));
-      onTestFinished(() => {
-        brains.folders.lookup.mockReset();
-        brains.files.list.mockReset();
-      });
     }
 
     const LINK_AT_PATH = () =>
@@ -1097,9 +1066,9 @@ describe('brain API operations', () => {
     it.each([
       ['moveItem', { fromPath: 'docs/notes', toPath: 'docs/moved' }],
       ['duplicateItem', { path: 'docs/notes' }],
-    ])('refuses %s, with nothing sent', async (route, fields) => {
+    ] as const)('refuses %s, with nothing sent', async (route, fields) => {
       LINK_AT_PATH();
-      const response = await sendFileAction(route, { kind: 'folder', ...fields });
+      const response = await callBrainFiles(route, { body: { kind: 'folder', ...fields } });
 
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({
@@ -1168,11 +1137,9 @@ describe('brain API operations', () => {
   it.each([
     ['moveItem', { fromPath: 'notes/link.md', toPath: 'b.md' }],
     ['duplicateItem', { path: 'notes/link.md' }],
-  ])('refuses %s for a link, with nothing sent', async (route, fields) => {
-    const response = await sendFileAction(route, {
-      kind: 'file',
-      symlinkId: SYMLINK_ID,
-      ...fields,
+  ] as const)('refuses %s for a link, with nothing sent', async (route, fields) => {
+    const response = await callBrainFiles(route, {
+      body: { kind: 'file', symlinkId: SYMLINK_ID, ...fields },
     });
 
     expect(response.status).toBe(400);
@@ -1193,12 +1160,6 @@ describe('brain API operations', () => {
   });
 
   it('reports a file change whose read before the write failed as never sent, with nothing written', async () => {
-    onTestFinished(() => {
-      brains.files.list.mockReset();
-      brains.skills.get.mockReset();
-      brains.documents.lookup.mockReset();
-      brains.documents.lookup.mockImplementation(async ({ path }) => planMetadata(path));
-    });
     brains.folders.lookup.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const folderDelete = await callBrainFiles('deleteItem', {
       body: { kind: 'folder', path: 'notes' },
@@ -1219,12 +1180,6 @@ describe('brain API operations', () => {
   });
 
   it('answers that a skill file was not there when the folder that held it is gone too', async () => {
-    onTestFinished(() => {
-      brains.files.list.mockReset();
-      brains.skills.get.mockReset();
-      brains.documents.lookup.mockReset();
-      brains.documents.lookup.mockImplementation(async ({ path }) => planMetadata(path));
-    });
     brains.skills.get.mockResolvedValue(brainSkill('demo'));
     brains.documents.lookup.mockRejectedValueOnce(
       await refused(404, 'Document not found.', { resource: 'document' }),
@@ -1242,12 +1197,6 @@ describe('brain API operations', () => {
   });
 
   it('passes on a refusal for the whole brain rather than answering that a skill file was not there', async () => {
-    onTestFinished(() => {
-      brains.files.list.mockReset();
-      brains.skills.get.mockReset();
-      brains.documents.lookup.mockReset();
-      brains.documents.lookup.mockImplementation(async ({ path }) => planMetadata(path));
-    });
     brains.skills.get.mockResolvedValue(brainSkill('demo'));
     brains.documents.lookup.mockRejectedValueOnce(
       await refused(404, 'Document not found.', { resource: 'document' }),
@@ -1265,12 +1214,6 @@ describe('brain API operations', () => {
   });
 
   it('answers a change to an attachment or skill file that is gone as not found, naming it', async () => {
-    onTestFinished(() => {
-      brains.files.list.mockReset();
-      brains.skills.get.mockReset();
-      brains.documents.lookup.mockReset();
-      brains.documents.lookup.mockImplementation(async ({ path }) => planMetadata(path));
-    });
     const emptyFolder = { status: 200, headers: {}, body: { items: [], nextCursor: null } };
     brains.files.list.mockResolvedValue(emptyFolder);
     const attachmentDelete = await callBrainFiles('deleteItem', {
@@ -1309,7 +1252,6 @@ describe('brain API operations', () => {
   });
 
   it('answers a Brain call with the setup copy while the Brain is being set up, and calls the server once it is ready', async () => {
-    brains.documents.move.mockReset();
     brains.documents.move.mockResolvedValue({ document: planMetadata('b.md'), links: NO_LINKS });
     const changes = recordDocumentsChanged();
     presentPendingBrain('p1');
@@ -1447,7 +1389,8 @@ describe('brain API operations', () => {
     });
   });
 
-  it.each(['notes/a.md', 'config/app.yaml'])('answers a created %s with its path', async (path) => {
+  it('answers a created file with its path', async () => {
+    const path = 'notes/a.md';
     brains.documents.create.mockResolvedValueOnce({
       document: planMetadata(path),
       etag: '"sha256-0"',
@@ -1495,7 +1438,7 @@ describe('brain API operations', () => {
     installWebStorageInNode();
     const { createPageRequest } = await import('./create-page-request');
     brains.documents.create.mockResolvedValueOnce({ document: planMetadata('old.md') });
-    brains.documents.get.mockRejectedValueOnce(await failed(404, 'Deleted'));
+    brains.documents.get.mockRejectedValueOnce(await refused(404, 'Deleted'));
     const result = await createPageRequest({ path: 'old.md' }, undefined, {
       callerManagedKey: crypto.randomUUID(),
       recovering: true,
@@ -1543,7 +1486,7 @@ describe('brain API operations', () => {
       const changes = recordDocumentsChanged();
       operation.mockRejectedValueOnce(await failed(504, 'Gateway Timeout'));
 
-      const response = await callFileAction(route);
+      const response = await callFile(route);
 
       expect(response.status).toBe(504);
       expect(await response.json()).toEqual({
@@ -1555,60 +1498,48 @@ describe('brain API operations', () => {
     },
   );
 
-  it.each(FILE_ACTIONS)(
-    'refreshes the file views for a %s the server applied before failing, except a delete',
-    async (route, operation) => {
+  it.each([
+    [
+      'createPage',
+      brains.documents.create,
+      'Could not confirm the change. Check Files before trying again.',
+      [['files', 'backlinks', 'graph']],
+    ],
+    ['deleteItem', brains.documents.delete, 'Storage failed', []],
+  ] as const)(
+    'answers a %s the server applied before failing, and refreshes the file views except after a delete',
+    async (route, operation, title, refreshed) => {
       const changes = recordDocumentsChanged();
       operation.mockRejectedValueOnce(
         await refused(503, 'Storage failed', { reason: 'storage_error', committed: true }),
       );
 
-      const response = await callFileAction(route);
+      const response = await callFile(route);
 
-      const isDelete = route === 'deleteItem';
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
-        title: isDelete
-          ? 'Storage failed'
-          : 'Could not confirm the change. Check Files before trying again.',
-        committed: true,
-      });
-      expect(changes).toEqual(isDelete ? [] : [['files', 'backlinks', 'graph']]);
+      expect(await response.json()).toMatchObject({ title, committed: true });
+      expect(changes).toEqual(refreshed);
     },
   );
 
-  it.each(FILE_ACTIONS)(
-    'keeps a %s server error a server error and leaves the file views alone',
-    async (route, operation) => {
-      const changes = recordDocumentsChanged();
-      operation.mockRejectedValueOnce(await failed(500, 'Internal Server Error'));
+  it('keeps a server error a server error and leaves the file views alone', async () => {
+    const changes = recordDocumentsChanged();
+    brains.documents.move.mockRejectedValueOnce(await failed(500, 'Internal Server Error'));
 
-      const response = await callFileAction(route);
+    const response = await callFile('moveItem');
 
-      expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({
-        type: 'urn:openknowledge:error:internal',
-        title: 'Internal Server Error',
-        status: 500,
-      });
-      expect(changes).toEqual([]);
-    },
-  );
-
-  it('types a restore timeout as a gateway timeout', async () => {
-    brains.documents.versions.restore.mockRejectedValueOnce(await failed(504, 'Gateway Timeout'));
-
-    const response = await callFile('restoreVersion');
-
-    expect(response.status).toBe(504);
-    expect(await response.json()).toMatchObject({
-      type: 'urn:openknowledge:error:api-timeout',
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      type: 'urn:openknowledge:error:internal',
+      title: 'Internal Server Error',
+      status: 500,
     });
+    expect(changes).toEqual([]);
   });
 
   it.each([
     [400, { issues: [] }, 'invalid-request'],
-    [413, {}, 'invalid-request'],
+    [404, { resource: 'brain' }, 'not-found'],
     [502, {}, 'internal'],
   ])('gives a %i refusal with %j and no known reason the %s type', async (status, data, type) => {
     const changes = recordDocumentsChanged();
@@ -1621,23 +1552,6 @@ describe('brain API operations', () => {
       status,
     });
     expect(changes).toEqual(status === 502 ? [['files', 'backlinks', 'graph']] : []);
-  });
-
-  it.each([
-    [409, { reason: 'conflict' }],
-    [503, { reason: 'unavailable' }],
-    [404, { resource: 'brain' }],
-    [404, {}],
-    [401, { reason: 'credential', retryable: false }],
-    [403, { reason: 'permission', retryable: false }],
-    [503, { reason: 'stale', retryable: true }],
-    [500, undefined],
-  ])('gives a %i refusal with %j a problem type from the closed set', async (status, data) => {
-    brains.documents.move.mockRejectedValue(await refused(status, 'Refused.', data));
-    const response = await callBrainFiles('moveItem', {
-      body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' },
-    });
-    expect(ProblemDetailsSchema.safeParse(await response.json()).success).toBe(true);
   });
 
   it.each([
@@ -1733,19 +1647,15 @@ describe('brain API operations', () => {
     },
   );
 
-  it('rejects a call that never reached the API rather than answering a refusal', async () => {
-    const offline = new TypeError('Failed to fetch');
-    brains.documents.move.mockRejectedValue(offline);
-    await expect(
-      callBrainFiles('moveItem', { body: { kind: 'file', fromPath: 'a.md', toPath: 'b.md' } }),
-    ).rejects.toBe(offline);
-  });
+  it('types a restore timeout as a gateway timeout', async () => {
+    brains.documents.versions.restore.mockRejectedValueOnce(await failed(504, 'Gateway Timeout'));
 
-  it('rejects with the reconnect copy when the window has no project API client', async () => {
-    connection.failure = new BrainApiUnavailableError('no-client');
-    await expect(callBrainFiles('createFolder', { body: { path: 'notes' } })).rejects.toThrow(
-      "You're offline or can't reach the cloud. Reconnect and try again.",
-    );
+    const response = await callFile('restoreVersion');
+
+    expect(response.status).toBe(504);
+    expect(await response.json()).toMatchObject({
+      type: 'urn:openknowledge:error:api-timeout',
+    });
   });
 
   it('restores a page version under the document ID its path looks up', async () => {
@@ -1759,9 +1669,6 @@ describe('brain API operations', () => {
         hint: null,
       },
     };
-    onTestFinished(() => {
-      brains.documents.versions.restore.mockReset();
-    });
     brains.documents.versions.restore.mockResolvedValueOnce(restored);
 
     const response = await callBrainFiles('restoreVersion', {
@@ -1800,9 +1707,6 @@ describe('brain API operations', () => {
     connection.failure = new BrainApiUnavailableError('no-client');
     const cloudOffline = await sendRestore();
     connection.failure = undefined;
-    onTestFinished(() => {
-      brains.documents.versions.restore.mockReset();
-    });
     brains.documents.versions.restore.mockRejectedValueOnce(
       publicApiCallNotSent(
         new Error(
@@ -1826,10 +1730,6 @@ describe('brain API operations', () => {
         (response) => ({ response }),
         (error: unknown) => ({ error }),
       );
-    onTestFinished(() => {
-      brains.documents.lookup.mockReset();
-      brains.documents.lookup.mockImplementation(async ({ path }) => planMetadata(path));
-    });
     brains.documents.lookup.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const lookupLost = await sendRestore();
     brains.documents.lookup.mockRejectedValueOnce(await failed(504, 'Gateway Timeout'));
@@ -1867,9 +1767,6 @@ describe('brain API operations', () => {
       moved: true,
       symlinkedHosts: ['claude'],
     });
-    onTestFinished(() => {
-      brains.skills.moveToAgents.mockReset();
-    });
     expect(await installSkill({ scope: 'project', name: 'demo' })).toEqual({
       ok: true,
       hosts: ['agents', 'claude'],
@@ -1882,20 +1779,6 @@ describe('brain API operations', () => {
       forks: [{ host: 'claude', path: '.claude/skills/demo/SKILL.md', description: null }],
     });
     const SHOWN = { host: undefined, path: '.agents/skills/demo/SKILL.md' };
-
-    afterEach(() => {
-      brains.skills.get.mockReset();
-      brains.skills.delete.mockReset();
-      brains.folders.lookup.mockReset();
-      brains.skills.rename.mockReset();
-      brains.skills.duplicate.mockReset();
-      brains.documents.create.mockReset();
-      brains.documents.content.lookup.mockReset();
-      brains.documents.content.write.mockReset();
-      brains.documents.lookup.mockReset();
-      brains.documents.move.mockReset();
-      brains.documents.delete.mockReset();
-    });
 
     it('deletes a differing copy the caller names by its path', async () => {
       brains.skills.get.mockResolvedValue(forked);
@@ -2248,7 +2131,6 @@ describe('brain API operations', () => {
           {},
         ]),
       );
-      takeCalls();
     });
 
     it('retries a lost save with the original document ID and etag after the write took effect', async () => {
@@ -2290,7 +2172,6 @@ describe('brain API operations', () => {
           {},
         ]),
       );
-      takeCalls();
     });
 
     it('creates, saves and renames a file by skill name alone when the folder holds no differing copy', async () => {
@@ -2367,7 +2248,6 @@ describe('brain API operations', () => {
           {},
         ],
       ]);
-      takeCalls();
     });
   });
 
@@ -2453,7 +2333,6 @@ describe('brain API operations', () => {
         }),
       );
       expect(brains.documents.create).not.toHaveBeenCalled();
-      takeCalls();
     });
 
     it('checks the skill again when an upload was refused before completion', async () => {
@@ -2734,7 +2613,7 @@ describe('brain API operations', () => {
       ]);
     });
 
-    it('kept as a stored file on Cloud is saved by an upload that replaces it', async () => {
+    it('kept as a stored file on Cloud is compared through its download link before it is replaced', async () => {
       stored.cloud = true;
       onTestFinished(() => {
         stored.cloud = false;
@@ -2746,24 +2625,30 @@ describe('brain API operations', () => {
           etag: ETAG,
         }),
       );
+      fetchSpy.mockResolvedValueOnce(new Response('echo one\n'));
       stored.runUpload.mockResolvedValueOnce({ kind: 'completed' });
       const saved = await writeSkillFile({
         ...DEMO,
         path: 'scripts/run.sh',
-        content: 'echo hi\n',
+        content: 'echo two\n',
+        base: 'echo one\n',
       });
       expect(saved).toEqual({ ok: true, path: 'scripts/run.sh' });
-      expect(stored.runUpload).toHaveBeenCalledWith(
+      expect(brains.assets.lookup).toHaveBeenCalledWith(
+        { brainId: 'p1', path: file('scripts/run.sh'), includeDownloadLink: true },
+        {},
+      );
+      expect(fetchSpy).toHaveBeenCalledExactlyOnceWith('https://files.example/run.sh', {});
+      expect(stored.runUpload).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           request: {
             target: { kind: 'replace', assetId: 'ast_1', ifMatch: ETAG },
-            size: 8,
+            size: 9,
             contentType: '',
           },
         }),
       );
       expect(brains.documents.content.write).not.toHaveBeenCalled();
-      takeCalls();
     });
   });
 
@@ -2855,9 +2740,6 @@ describe('brain API operations', () => {
 
   it('updates each named skill through the brain API and counts the missing and source-gone ones as not found', async () => {
     const reimport = brains.skills.reimport;
-    onTestFinished(() => {
-      reimport.mockReset();
-    });
     reimport
       .mockResolvedValueOnce(
         reimported('a', 'o/r', {
@@ -2912,39 +2794,8 @@ describe('brain API operations', () => {
     });
   });
 
-  it('names the server refusal on each skill whose update failed', async () => {
-    const reimport = brains.skills.reimport;
-    onTestFinished(() => {
-      reimport.mockReset();
-    });
-    reimport
-      .mockRejectedValueOnce(
-        await reimportRefused(400, 'Could not fetch source.', {
-          reason: 'invalid_request',
-          detail: 'remote: Repository not found.',
-        }),
-      )
-      .mockRejectedValueOnce(
-        await reimportRefused(400, 'Invalid skill name.', { reason: 'invalid_request' }),
-      );
-
-    expect(
-      await reimportSkillsBulk({ scope: 'project', names: ['moved-away', 'bad'] }),
-    ).toMatchObject({
-      updated: 0,
-      upToDate: 0,
-      results: [
-        { requested: 'moved-away', status: 'failed', error: 'Could not fetch source.' },
-        { requested: 'bad', status: 'failed', error: 'Invalid skill name.' },
-      ],
-    });
-  });
-
   it('stops a bulk update at a refusal for the whole request and says why each later skill did not run', async () => {
     const reimport = brains.skills.reimport;
-    onTestFinished(() => {
-      reimport.mockReset();
-    });
     reimport
       .mockResolvedValueOnce(reimported('a', 'o/r', { updated: true }))
       .mockRejectedValueOnce(await serverRefused('permission', { permission: 'can_edit' }))

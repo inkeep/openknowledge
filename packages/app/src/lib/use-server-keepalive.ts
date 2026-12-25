@@ -1,10 +1,10 @@
-import { startKeepalive as defaultStartKeepalive } from '@inkeep/openknowledge-core/keepalive';
+import { startKeepalive } from '@inkeep/openknowledge-core/keepalive';
 import '@/lib/desktop-bridge-types';
 import { useEffect, useRef } from 'react';
 import { localPageServer } from './brain-scope';
 import { nameLocalBrainSocket } from './local-brain-request';
 
-export function keepaliveBaseFromCollabUrl(collabUrl: string | null): string | undefined {
+function keepaliveBaseFromCollabUrl(collabUrl: string | null): string | undefined {
   if (!collabUrl) return undefined;
   const url = URL.parse(collabUrl);
   if (url === null) return collabUrl;
@@ -14,32 +14,16 @@ export function keepaliveBaseFromCollabUrl(collabUrl: string | null): string | u
   return base + url.search;
 }
 
-export interface UseServerKeepaliveOptions {
-  startKeepalive?: typeof defaultStartKeepalive;
-  isElectronHost?: () => boolean;
-}
-
-function defaultIsElectronHost(): boolean {
-  return window.okDesktop !== undefined;
-}
-
-export function useServerKeepalive(
-  collabUrl: string | null,
-  options?: UseServerKeepaliveOptions,
-): void {
+export function useServerKeepalive(collabUrl: string | null): void {
   const collabUrlRef = useRef(collabUrl);
-  const optionsRef = useRef(options);
 
   useEffect(() => {
     collabUrlRef.current = collabUrl;
   }, [collabUrl]);
 
   useEffect(() => {
-    if (collabUrl === null) return;
-    const start = optionsRef.current?.startKeepalive ?? defaultStartKeepalive;
-    const isElectronHost = optionsRef.current?.isElectronHost ?? defaultIsElectronHost;
-    if (isElectronHost()) return;
-    const handle = start({
+    if (collabUrl === null || window.okDesktop !== undefined) return;
+    const handle = startKeepalive({
       resolveWsUrl: async () => keepaliveBaseFromCollabUrl(collabUrlRef.current),
     });
     return () => handle.close();

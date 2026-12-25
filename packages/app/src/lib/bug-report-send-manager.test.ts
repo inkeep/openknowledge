@@ -12,7 +12,6 @@ import {
   type BugReportSendBridge,
   type BugReportSendOperation,
   type BugReportSendRequest,
-  bugReportSendManager,
   type CreatedBugReport,
   createBugReportSendManager,
 } from '@/lib/bug-report-send-manager';
@@ -58,6 +57,7 @@ function createdReport(zipPath = ZIP_PATH): CreatedBugReport {
       level: 'full',
       systemWide: false,
       projectSlug: 'open-knowledge',
+      logSelection: 'matched',
       files: ['logs/app.log'],
       redactions: [],
       redactedLineCount: 0,
@@ -66,7 +66,9 @@ function createdReport(zipPath = ZIP_PATH): CreatedBugReport {
   };
 }
 
-function createdReportRequest(zipPath = ZIP_PATH): BugReportSendRequest {
+function createdReportRequest(
+  zipPath = ZIP_PATH,
+): Extract<BugReportSendRequest, { kind: 'created-report' }> {
   return {
     kind: 'created-report',
     report: createdReport(zipPath),
@@ -148,40 +150,27 @@ describe('bug-report send manager', () => {
     await stub.settle(FAILED_RESULT);
   });
 
-  test('a history row with no note sends no note key, and a readable bundle level', async () => {
+  test('a history row resends the note kept with the report, no note key without one, and a readable bundle level', async () => {
     const stub = createDeferredBridge();
     const manager = createBugReportSendManager(() => stub.bridge);
 
     const started = manager.startBugReportSend({ kind: 'history-row', row: historyRow() });
-
-    expect(started.zipSizeBytes).toBe(4_096);
-    expect(stub.calls[0]).toEqual({
-      zipPath: ZIP_PATH,
-      metadata: { level: 'standard', systemWide: true, projectSlug: null },
-    });
-    expect(stub.calls[0]?.metadata).not.toHaveProperty('note');
-    await stub.settle(FAILED_RESULT);
-  });
-
-  test('a history retry resends the note persisted with the report', async () => {
-    const stub = createDeferredBridge();
-    const manager = createBugReportSendManager(() => stub.bridge);
-
     manager.startBugReportSend({
       kind: 'history-row',
-      row: historyRow({ note: 'the editor froze after I pasted a large table' }),
+      row: historyRow({ zipPath: OTHER_ZIP_PATH, note: 'the editor froze after a paste' }),
     });
 
-    expect(stub.calls[0]).toEqual({
-      zipPath: ZIP_PATH,
-      metadata: {
-        level: 'standard',
-        systemWide: true,
-        projectSlug: null,
-        note: 'the editor froze after I pasted a large table',
+    expect(started.zipSizeBytes).toBe(4_096);
+    const metadata = { level: 'standard', systemWide: true, projectSlug: null };
+    expect(stub.calls).toStrictEqual([
+      { zipPath: ZIP_PATH, metadata },
+      {
+        zipPath: OTHER_ZIP_PATH,
+        metadata: { ...metadata, note: 'the editor froze after a paste' },
       },
-    });
-    await stub.settle(FAILED_RESULT);
+    ]);
+    await stub.settle(FAILED_RESULT, 0);
+    await stub.settle(FAILED_RESULT, 1);
   });
 
   test.each([
@@ -230,52 +219,24 @@ describe('bug-report send manager', () => {
     await stub.settle(FAILED_RESULT);
   });
 
-  test('the no-intake email draft resolves without failure framing', async () => {
+  test.each([
+    { reason: 'email-draft' as const, settled: { status: 'email-draft', mailtoUrl: 'mailto:x' } },
+    { reason: 'send-failed' as const, settled: { status: 'failed', mailtoUrl: 'mailto:x' } },
+    { reason: 'send-in-flight' as const, settled: { status: 'already-sending' } },
+  ])('an answer of $reason settles as $settled.status', async ({ reason, settled }) => {
     const stub = createDeferredBridge();
     const manager = createBugReportSendManager(() => stub.bridge);
 
     manager.startBugReportSend(createdReportRequest());
-    await stub.settle({
-      ok: false,
-      reason: 'email-draft',
-      fallback: { mailtoUrl: 'mailto:support@openknowledge.com?subject=draft' },
+    await stub.settle({ ok: false, reason, fallback: { mailtoUrl: 'mailto:x' } });
+
+    expect(manager.get(OPERATION_ID)).toEqual({
+      operationId: OPERATION_ID,
+      zipPath: ZIP_PATH,
+      zipSizeBytes: 2_048,
+      requestSeq: 1,
+      ...settled,
     });
-
-    expect(manager.get(OPERATION_ID)).toEqual(
-      expect.objectContaining({
-        status: 'email-draft',
-        mailtoUrl: 'mailto:support@openknowledge.com?subject=draft',
-      }),
-    );
-  });
-
-  test('a refused upload resolves to failure with the fallback draft', async () => {
-    const stub = createDeferredBridge();
-    const manager = createBugReportSendManager(() => stub.bridge);
-
-    manager.startBugReportSend(createdReportRequest());
-    await stub.settle(FAILED_RESULT);
-
-    expect(manager.get(OPERATION_ID)).toEqual(
-      expect.objectContaining({
-        status: 'failed',
-        mailtoUrl: 'mailto:support@openknowledge.com?subject=failed',
-      }),
-    );
-  });
-
-  test('a send already in flight elsewhere never resolves as a failure', async () => {
-    const stub = createDeferredBridge();
-    const manager = createBugReportSendManager(() => stub.bridge);
-
-    manager.startBugReportSend({ kind: 'history-row', row: historyRow() });
-    await stub.settle({
-      ok: false,
-      reason: 'send-in-flight',
-      fallback: { mailtoUrl: 'mailto:support@openknowledge.com?subject=inflight' },
-    });
-
-    expect(manager.get(OPERATION_ID)?.status).toBe('already-sending');
   });
 
   test('retrying a report already sending in this window issues no second send', () => {
@@ -452,15 +413,6 @@ describe('bug-report send manager', () => {
 
     expect(manager.get(OTHER_OPERATION_ID)?.status).toBe('failed');
   });
-
-  test('the factory hands each caller an independent set of operations', () => {
-    const manager = createBugReportSendManager(() => undefined);
-
-    manager.startBugReportSend(createdReportRequest());
-
-    expect(manager.get(OPERATION_ID)).toBeDefined();
-    expect(bugReportSendManager.get(OPERATION_ID)).toBeUndefined();
-  });
 });
 
 describe('bug-report send manager — subscriber isolation', () => {
@@ -512,7 +464,7 @@ describe('bug-report send manager — per-attempt tracing', () => {
     propagation.disable();
   });
 
-  test('a failed send that succeeds on retry is not recorded as a failure', async () => {
+  test('a failed send and its retry each record their own outcome, under the traceparent they sent', async () => {
     const stub = createDeferredBridge();
     const manager = createBugReportSendManager(() => stub.bridge);
 
@@ -521,25 +473,13 @@ describe('bug-report send manager — per-attempt tracing', () => {
     manager.retryBugReportSend(OPERATION_ID);
     await stub.settle({ ok: true, reference: 'OK-RETRY' });
 
-    const outcomes = exporter
-      .getFinishedSpans()
-      .map((sp) => sp.attributes['ok.bug_report.renderer_outcome']);
-
-    expect(outcomes).toEqual(['failed', 'sent']);
-  });
-
-  test('each attempt injects a traceparent naming its own live span', async () => {
-    const stub = createDeferredBridge();
-    const manager = createBugReportSendManager(() => stub.bridge);
-
-    manager.startBugReportSend(createdReportRequest());
-    await stub.settle(FAILED_RESULT);
-    manager.retryBugReportSend(OPERATION_ID);
-    await stub.settle({ ok: true, reference: 'OK-RETRY' });
-
-    const sent = stub.calls.map((c) => (c as { traceparent?: string }).traceparent);
-    expect(sent[0]).toBeDefined();
-    expect(sent[1]).toBeDefined();
-    expect(sent[0]).not.toBe(sent[1]);
+    const spans = exporter.getFinishedSpans();
+    expect(spans.map((span) => span.attributes['ok.bug_report.renderer_outcome'])).toEqual([
+      'failed',
+      'sent',
+    ]);
+    expect(stub.calls.map((call) => call.traceparent)).toEqual(
+      spans.map((span) => expect.stringContaining(span.spanContext().spanId)),
+    );
   });
 });

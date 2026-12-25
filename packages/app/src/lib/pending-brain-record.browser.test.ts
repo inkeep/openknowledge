@@ -1,8 +1,4 @@
 import { clearSignedOutAccount } from '@inkeep/openknowledge-core/cloud-constants';
-import {
-  CLOUD_WEB_SHELL_META_CONTENT,
-  LAUNCHER_SHELL_META_NAME,
-} from '@inkeep/openknowledge-core/launcher-shell';
 import { type CloudServer, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import {
   afterEach,
@@ -14,15 +10,14 @@ import {
   test,
   vi,
 } from 'vitest';
+import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { openPage } from '@/test-utils/page-realm.test-helper';
-import { CLOUD_CREATION_SETTLES_WITHIN_MS } from './cloud-creation-window';
 import { installClients } from './data/clients/installed-clients';
 import { createWebClients } from './data/clients/web-clients';
 import { sweepPersistedResources } from './data/persisted-resources';
 import { bindPageAccount, resetPageAccountForTests } from './page-account';
 import {
   discardPendingBrain,
-  failedPendingBrains,
   holdsPendingBrainCopy,
   markPendingBrainFailed,
   markPendingBrainReady,
@@ -105,10 +100,7 @@ beforeEach(() => {
       onSignedIn: () => {},
     }),
   );
-  const meta = document.createElement('meta');
-  meta.name = LAUNCHER_SHELL_META_NAME;
-  meta.content = CLOUD_WEB_SHELL_META_CONTENT;
-  document.head.append(meta);
+  onTestFinished(enterCloudWebPage());
 });
 
 afterEach(() => {
@@ -116,74 +108,73 @@ afterEach(() => {
   for (const frame of frames.splice(0)) frame.remove();
   resetPendingBrainsForTests();
   resetPageAccountForTests();
-  document.head.querySelector(`meta[name="${LAUNCHER_SHELL_META_NAME}"]`)?.remove();
   localStorage.clear();
 });
 
 describe('the stored pending Brain record', () => {
-  test('is kept in this browser for its account only, and read back after the module forgets it', () => {
-    recordAcceptedBrain('account-a', roadmap);
-    notePendingWriting('account-a', roadmap.brainId, 42);
+  test("is kept in this browser under its account's own name, and read back after the module forgets it", () => {
+    recordAcceptedBrain('usr_1a2b', roadmap);
+    notePendingWriting('usr_1a2b', roadmap.brainId, 42);
     resetPendingBrainsForTests();
-    expect(readPendingBrains('account-a')).toEqual([
-      { ...roadmapStored, phase: 'accepted', wroteAt: 42 },
-    ]);
-    expect(readPendingBrains('account-b')).toEqual([]);
-    expect(holdsPendingBrainCopy('account-a', roadmap.brainId)).toBe(true);
-    expect(holdsPendingBrainCopy('account-b', roadmap.brainId)).toBe(false);
-    expect(pendingBrainAt('account-a', at)).toMatchObject({ brainId: roadmap.brainId });
-    expect(pendingBrainAt('account-b', at)).toBeUndefined();
+
+    const stored = [{ ...roadmapStored, phase: 'accepted', wroteAt: 42 }];
+    expect(Object.keys(localStorage)).toEqual([RECORDS_OF_USR_1A2B]);
+    expect(JSON.parse(localStorage.getItem(RECORDS_OF_USR_1A2B) ?? 'null')).toEqual(stored);
+    expect(readPendingBrains('usr_1a2b')).toEqual(stored);
+    expect(holdsPendingBrainCopy('usr_1a2b', roadmap.brainId)).toBe(true);
+    expect(pendingBrainAt('usr_1a2b', at)).toEqual(stored[0]);
+  });
+
+  test("is not read for an account whose id another account's id begins with", () => {
+    recordAcceptedBrain('usr_12', roadmap);
+    notePendingWriting('usr_12', roadmap.brainId, 42);
+    signInAs('usr_1');
+
+    expect(Object.keys(localStorage)).toEqual([RECORDS_OF_USR_12]);
+    expect(readPendingBrains('usr_1')).toEqual([]);
+    expect(holdsPendingBrainCopy('usr_1', roadmap.brainId)).toBe(false);
+    expect(pendingBrainAt('usr_1', at)).toBeUndefined();
+    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
+  });
+
+  test('is not kept or read on a page that is not a shell page, which has no Cloud account', async () => {
+    localStorage.setItem(
+      RECORDS_OF_USR_1A2B,
+      JSON.stringify([{ ...roadmapStored, phase: 'accepted', wroteAt: 42 }]),
+    );
+    const localWebPage = await openPage('/notes.md');
+    const pending = await localWebPage.load<PendingBrainRecordModule>(
+      '/src/lib/pending-brain-record.ts',
+    );
+
+    expect(pending.holdsPendingBrainCopy('usr_1a2b', roadmap.brainId)).toBe(false);
+    expect(pending.readPendingBrains('usr_1a2b')).toEqual([]);
+    pending.recordAcceptedBrain('usr_9z9z', roadmap);
+    expect(Object.keys(localStorage)).toEqual([RECORDS_OF_USR_1A2B]);
   });
 
   test('leaves nothing in storage once its writing is synced or it is discarded', () => {
     recordAcceptedBrain('account-a', roadmap);
     markPendingBrainReady('account-a', roadmap.brainId);
-    expect(holdsPendingBrainCopy('account-a', roadmap.brainId)).toBe(true);
-    expect(pendingBrainAt('account-a', at)).toMatchObject({ phase: 'ready' });
     markPendingBrainSynced('account-a', roadmap.brainId, []);
     expect(localStorage.length).toBe(0);
     expect(holdsPendingBrainCopy('account-a', roadmap.brainId)).toBe(false);
     recordAcceptedBrain('account-a', roadmap);
+    expect(localStorage.length).toBe(1);
     discardPendingBrain('account-a', roadmap.brainId);
     expect(localStorage.length).toBe(0);
-    expect(holdsPendingBrainCopy('account-a', roadmap.brainId)).toBe(false);
   });
 
-  test('a failed setup keeps the writing to offer back, until it is discarded', () => {
+  test('keeps the writing of a Brain that another one replaced on the server, to offer it back', () => {
     recordAcceptedBrain('account-a', roadmap);
     notePendingWriting('account-a', roadmap.brainId, 42);
-    markPendingBrainFailed('account-a', roadmap.brainId, 'setup-failed');
-    resetPendingBrainsForTests();
-    expect(failedPendingBrains('account-a')).toEqual([
-      { ...roadmapStored, phase: 'failed', wroteAt: 42, failure: 'setup-failed' },
-    ]);
-    expect(holdsPendingBrainCopy('account-a', roadmap.brainId)).toBe(true);
-    discardPendingBrain('account-a', roadmap.brainId);
-    expect(failedPendingBrains('account-a')).toEqual([]);
-  });
-
-  test('stops routing and offers the writing back when the server answers another Brain at its path', () => {
-    recordAcceptedBrain('account-a', roadmap);
-    notePendingWriting('account-a', roadmap.brainId, 42);
-    expect(
-      pendingBrainRoute('account-a', at, {
-        kind: 'served',
-        brainId: roadmap.brainId,
-        ready: false,
-      }),
-    ).toEqual({
-      kind: 'pending',
-      record: { ...roadmapStored, phase: 'accepted', wroteAt: 42 },
-    });
     const displaced = { ...roadmapStored, phase: 'failed', wroteAt: 42, failure: 'brain-replaced' };
+
     expect(
       pendingBrainRoute('account-a', at, { kind: 'served', brainId: 'brain-other', ready: true }),
-    ).toEqual({
-      kind: 'server',
-      displaced,
-    });
+    ).toEqual({ kind: 'server', displaced });
     resetPendingBrainsForTests();
-    expect(failedPendingBrains('account-a')).toEqual([displaced]);
+    expect(readPendingBrains('account-a')).toEqual([displaced]);
   });
 
   test('tells subscribers about each change it saves, and nothing after they unsubscribe', () => {
@@ -247,44 +238,6 @@ describe('the stored pending Brain record', () => {
   });
 });
 
-describe('where the pending Brain record is kept', () => {
-  test("is the account's own name in this browser's local storage", () => {
-    recordAcceptedBrain('usr_1a2b', roadmap);
-
-    expect(Object.keys(localStorage)).toEqual([RECORDS_OF_USR_1A2B]);
-    expect(JSON.parse(localStorage.getItem(RECORDS_OF_USR_1A2B) ?? 'null')).toEqual([
-      { ...roadmapStored, phase: 'accepted', wroteAt: null },
-    ]);
-  });
-
-  test("is not read for an account whose id another account's id begins with", () => {
-    recordAcceptedBrain('usr_12', roadmap);
-    notePendingWriting('usr_12', roadmap.brainId, 42);
-    signInAs('usr_1');
-
-    expect(Object.keys(localStorage)).toEqual([RECORDS_OF_USR_12]);
-    expect(readPendingBrains('usr_1')).toEqual([]);
-    expect(holdsPendingBrainCopy('usr_1', roadmap.brainId)).toBe(false);
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
-  });
-
-  test('is not kept or read on a page that is not a shell page, which has no Cloud account', async () => {
-    localStorage.setItem(
-      RECORDS_OF_USR_1A2B,
-      JSON.stringify([{ ...roadmapStored, phase: 'accepted', wroteAt: 42 }]),
-    );
-    const localWebPage = await openPage('/notes.md');
-    const pending = await localWebPage.load<PendingBrainRecordModule>(
-      '/src/lib/pending-brain-record.ts',
-    );
-
-    expect(pending.holdsPendingBrainCopy('usr_1a2b', roadmap.brainId)).toBe(false);
-    expect(pending.readPendingBrains('usr_1a2b')).toEqual([]);
-    pending.recordAcceptedBrain('usr_9z9z', roadmap);
-    expect(Object.keys(localStorage)).toEqual([RECORDS_OF_USR_1A2B]);
-  });
-});
-
 describe('a change another window makes to the pending Brain records', () => {
   test("reaches subscribers when it is the signed-in account's record, following the account as it changes", async () => {
     const written = JSON.stringify([{ ...roadmapStored, phase: 'accepted', wroteAt: null }]);
@@ -322,91 +275,25 @@ describe('a change another window makes to the pending Brain records', () => {
   });
 });
 
-describe('whether the signed-in account holds writing the server has not acknowledged', () => {
-  test('is true from the first writing in a Brain being set up until that writing is synced', () => {
-    signInAs('account-a');
-    recordAcceptedBrain('account-a', roadmap);
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
-    notePendingWriting('account-a', roadmap.brainId);
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(true);
-    markPendingBrainReady('account-a', roadmap.brainId);
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(true);
-    markPendingBrainSynced('account-a', roadmap.brainId, []);
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
-  });
+test('the signed-in account holds unacknowledged writing from its first writing in a Brain being set up until that is synced or the setup fails', () => {
+  const holds = signedInAccountHoldsUnacknowledgedWriting;
+  signInAs('account-a');
+  recordAcceptedBrain('account-a', roadmap);
+  expect(holds()).toBe(false);
+  notePendingWriting('account-a', roadmap.brainId);
+  expect(holds()).toBe(true);
+  signInAs('account-b');
+  expect(holds()).toBe(false);
+  signInAs('account-a');
+  pendingBrainRoute('account-a', at, { kind: 'served', brainId: roadmap.brainId, ready: true });
+  expect(holds()).toBe(true);
+  markPendingBrainSynced('account-a', roadmap.brainId, []);
+  expect(holds()).toBe(false);
 
-  test('stops once the server serves the Brain ready and its writing is then synced, even when its creation status can no longer be read', () => {
-    signInAs('account-a');
-    recordAcceptedBrain('account-a', roadmap);
-    notePendingWriting('account-a', roadmap.brainId);
-    expect(
-      pendingBrainRoute('account-a', at, { kind: 'served', brainId: roadmap.brainId, ready: true }),
-    ).toEqual({
-      kind: 'pending',
-      record: expect.objectContaining({ phase: 'ready' }),
-    });
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(true);
-    markPendingBrainSynced('account-a', roadmap.brainId, []);
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
-  });
-
-  test('stays armed when the server gives no answer long after acceptance', () => {
-    signInAs('account-a');
-    recordAcceptedBrain('account-a', roadmap);
-    notePendingWriting('account-a', roadmap.brainId, 42);
-    expect(
-      pendingBrainRoute(
-        'account-a',
-        at,
-        { kind: 'unknown' },
-        roadmap.createdAt + 100 * CLOUD_CREATION_SETTLES_WITHIN_MS,
-      ),
-    ).toEqual({ kind: 'pending', record: { ...roadmapStored, phase: 'accepted', wroteAt: 42 } });
-    resetPendingBrainsForTests();
-    expect(readPendingBrains('account-a')).toEqual([
-      { ...roadmapStored, phase: 'accepted', wroteAt: 42 },
-    ]);
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(true);
-  });
-
-  test('stops once the server still has no such Brain after the creation window, and offers the writing back', () => {
-    signInAs('account-a');
-    recordAcceptedBrain('account-a', roadmap);
-    notePendingWriting('account-a', roadmap.brainId, 42);
-    expect(
-      pendingBrainRoute(
-        'account-a',
-        at,
-        { kind: 'absent' },
-        roadmap.createdAt + CLOUD_CREATION_SETTLES_WITHIN_MS,
-      ),
-    ).toMatchObject({ kind: 'pending' });
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(true);
-    expect(
-      pendingBrainRoute(
-        'account-a',
-        at,
-        { kind: 'absent' },
-        roadmap.createdAt + CLOUD_CREATION_SETTLES_WITHIN_MS + 1,
-      ),
-    ).toEqual({
-      kind: 'failed',
-      record: { ...roadmapStored, phase: 'failed', wroteAt: 42, failure: 'setup-failed' },
-    });
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
-    expect(failedPendingBrains('account-a')).toHaveLength(1);
-  });
-
-  test("is false for another account's writing and once the setup failed", () => {
-    signInAs('account-b');
-    recordAcceptedBrain('account-a', roadmap);
-    notePendingWriting('account-a', roadmap.brainId);
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
-    signInAs('account-a');
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(true);
-    markPendingBrainFailed('account-a', roadmap.brainId, 'setup-failed');
-    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
-  });
+  recordAcceptedBrain('account-a', roadmap);
+  notePendingWriting('account-a', roadmap.brainId);
+  markPendingBrainFailed('account-a', roadmap.brainId, 'setup-failed');
+  expect(holds()).toBe(false);
 });
 
 describe('a change the browser has no room to store', () => {
@@ -456,7 +343,7 @@ describe('a change the browser has no room to store', () => {
   test('offers the writing back when setup fails while storage stays full, until it is discarded', () => {
     writeWithStorageFull();
     markPendingBrainFailed('usr_1a2b', roadmap.brainId, 'setup-failed');
-    expect(failedPendingBrains('usr_1a2b')).toEqual([
+    expect(readPendingBrains('usr_1a2b')).toEqual([
       { ...roadmapStored, phase: 'failed', wroteAt: WROTE_AT, failure: 'setup-failed' },
     ]);
     discardPendingBrain('usr_1a2b', roadmap.brainId);

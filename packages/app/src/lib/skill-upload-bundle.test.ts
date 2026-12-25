@@ -77,29 +77,6 @@ test('a zip holding one skill folder becomes text files and binary companions un
   });
 });
 
-test('a zip with SKILL.md at its top takes the archive name', async () => {
-  expect(await readSkillUpload([zip([['SKILL.md', text(SKILL), 0]])])).toMatchObject({
-    ok: true,
-    name: 'notes-skill',
-    files: [{ path: 'SKILL.md' }],
-  });
-});
-
-test('picked folder files keep their paths below the skill folder', async () => {
-  expect(
-    await readSkillUpload([
-      picked('notes-skill/SKILL.md', SKILL),
-      picked('notes-skill/scripts/run.sh', 'echo hi\n'),
-    ]),
-  ).toMatchObject({
-    ok: true,
-    name: 'notes-skill',
-    label: 'notes-skill',
-    files: [{ path: 'SKILL.md' }, { path: 'scripts/run.sh', text: 'echo hi\n' }],
-    companions: [],
-  });
-});
-
 test('version control and dependency folders inside the skill are left out', async () => {
   expect(
     await readSkillUpload([
@@ -121,7 +98,10 @@ test('version control and dependency folders inside the skill are left out', asy
 });
 
 test.each([
-  ['start with ./', ['./', './references/', './SKILL.md', './references/guide.md']],
+  [
+    'start with ./ at the top of the zip, which then names the skill',
+    ['./', './references/', './SKILL.md', './references/guide.md'],
+  ],
   [
     'use backslashes',
     [

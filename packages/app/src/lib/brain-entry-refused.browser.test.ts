@@ -43,30 +43,24 @@ test('an expired member request uses the canonical data URL and returns through 
   expect([...destination.searchParams]).toEqual([['next', '/acme/notes/~/meeting-notes']]);
 });
 
-test.each([
-  '/v1/workspaces/acme/brains/notes/bootstrap',
-  '/acme/notes/v1/brains/11111111-2222-4333-8444-555555555555/bootstrap',
-])(
-  'a Viewer action denial preserves brain collaboration, but concealed brain loss on %s requests a recheck',
-  async (path) => {
-    const previousUrl = location.href;
-    history.replaceState(history.state, '', '/acme/notes/');
-    cleanup.push(() => history.replaceState(history.state, '', previousUrl));
-    const refused = vi.fn();
-    let response = Response.json({ code: 'FORBIDDEN', message: 'can_edit' }, { status: 403 });
-    vi.stubGlobal('fetch', async () => response);
-    installClientFetchWrapper({ onBrainAccessRefused: refused });
-    await window.fetch('/v1/brains/local/documents', { method: 'POST' });
-    expect(refused).not.toHaveBeenCalled();
-    response = Response.json(
-      {
-        code: 'NOT_FOUND',
-        message: PUBLIC_API_BRAIN_NOT_FOUND_MESSAGE,
-        data: { type: 'urn:openknowledge:error:not-found' },
-      },
-      { status: 404 },
-    );
-    await publicApiFetch('project')(path, {});
-    expect(refused).toHaveBeenCalledOnce();
-  },
-);
+test('a Viewer action denial preserves brain collaboration, but concealed brain loss on a workspace bootstrap requests a recheck', async () => {
+  const previousUrl = location.href;
+  history.replaceState(history.state, '', '/acme/notes/');
+  cleanup.push(() => history.replaceState(history.state, '', previousUrl));
+  const refused = vi.fn();
+  let response = Response.json({ code: 'FORBIDDEN', message: 'can_edit' }, { status: 403 });
+  vi.stubGlobal('fetch', async () => response);
+  installClientFetchWrapper({ onBrainAccessRefused: refused });
+  await window.fetch('/v1/brains/local/documents', { method: 'POST' });
+  expect(refused).not.toHaveBeenCalled();
+  response = Response.json(
+    {
+      code: 'NOT_FOUND',
+      message: PUBLIC_API_BRAIN_NOT_FOUND_MESSAGE,
+      data: { type: 'urn:openknowledge:error:not-found' },
+    },
+    { status: 404 },
+  );
+  await publicApiFetch('project')('/v1/workspaces/acme/brains/notes/bootstrap', {});
+  expect(refused).toHaveBeenCalledOnce();
+});

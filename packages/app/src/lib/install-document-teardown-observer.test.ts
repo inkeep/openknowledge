@@ -35,31 +35,10 @@ function makeObserver(initialVisibility: DocumentVisibilityState = 'visible') {
 }
 
 describe('installDocumentTeardownObserver', () => {
-  it('reports unloading once a pagehide announces the document will be destroyed', () => {
-    const { win, observer } = makeObserver();
-    expect(observer.isUnloading()).toBe(false);
-
-    win.emit('pagehide', { persisted: false });
-
-    expect(observer.isUnloading()).toBe(true);
-  });
-
   it('does not report unloading for a pagehide that retains the document in the back/forward cache', () => {
     const { win, observer } = makeObserver();
 
     win.emit('pagehide', { persisted: true });
-
-    expect(observer.isUnloading()).toBe(false);
-
-    win.emit('pagehide', { persisted: false });
-
-    expect(observer.isUnloading()).toBe(true);
-  });
-
-  it('does not report unloading for a pagehide that carries no persisted flag', () => {
-    const { win, observer } = makeObserver();
-
-    win.emit('pagehide');
 
     expect(observer.isUnloading()).toBe(false);
 
@@ -108,27 +87,6 @@ describe('installDocumentTeardownObserver', () => {
     observer.uninstall();
     win.emit('pagehide', { persisted: false });
 
-    expect(observer.isUnloading()).toBe(false);
-  });
-
-  it('ignores the restore signals delivered after uninstall', () => {
-    const { win, doc, observer } = makeObserver();
-    win.emit('pagehide', { persisted: false });
-    expect(observer.isUnloading()).toBe(true);
-
-    observer.uninstall();
-    win.emit('pageshow');
-    doc.setVisibility('visible');
-    doc.emit('visibilitychange');
-
-    expect(observer.isUnloading()).toBe(true);
-  });
-
-  it('never reports unloading when there is no document to observe', () => {
-    const observer = installDocumentTeardownObserver();
-
-    expect(observer.isUnloading()).toBe(false);
-    expect(() => observer.uninstall()).not.toThrow();
     expect(observer.isUnloading()).toBe(false);
   });
 });

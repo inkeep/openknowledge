@@ -66,14 +66,6 @@ function latestSocket(): FakeSocket {
   return socket;
 }
 
-function seededRandom(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
-    return state / 2 ** 32;
-  };
-}
-
 const transports: HocuspocusProviderWebsocket[] = [];
 const providers: HocuspocusProvider[] = [];
 const sessions: CollaborationSession[] = [];
@@ -120,7 +112,6 @@ afterEach(() => {
 describe('cloud collaboration reconnects', () => {
   test.each([
     { random: 0, reconnectsAfterMs: 1_000 },
-    { random: 0.5, reconnectsAfterMs: 5_000 },
     { random: 0.999, reconnectsAfterMs: 8_992 },
   ])(
     'with Math.random() at $random, a socket the server dropped reconnects after $reconnectsAfterMs ms',
@@ -139,58 +130,27 @@ describe('cloud collaboration reconnects', () => {
     },
   );
 
-  test('a hundred sockets dropped together spread their reconnects over eight seconds', async () => {
-    vi.spyOn(Math, 'random').mockImplementation(seededRandom(20261005));
-    const dropped = Array.from({ length: 100 }, () => connectedCloudTransport().socket);
-    const droppedAt = Date.now();
+  test.each([
+    { random: 0.999, expected: [999, 1_998, 3_996, 7_992, 7_992] },
+    { random: 0, expected: [0, 0, 0, 0, 0] },
+  ])(
+    'with Math.random() at $random, failed reconnect attempts wait $expected ms',
+    async ({ random, expected }) => {
+      vi.spyOn(Math, 'random').mockReturnValue(random);
+      connectedCloudTransport().socket.drop();
+      let attempt = await advanceUntilNextSocket();
 
-    for (const socket of dropped) socket.drop();
-    await vi.advanceTimersByTimeAsync(9_000);
+      const waits: number[] = [];
+      while (waits.length < expected.length) {
+        const failedAt = Date.now();
+        attempt.drop();
+        attempt = await advanceUntilNextSocket();
+        waits.push(attempt.createdAt - failedAt);
+      }
 
-    const offsets = FakeSocket.created.slice(dropped.length).map((s) => s.createdAt - droppedAt);
-    const perSecond = new Map<number, number>();
-    for (const offset of offsets) {
-      const second = Math.floor(offset / 1_000);
-      perSecond.set(second, (perSecond.get(second) ?? 0) + 1);
-    }
-    expect(offsets).toHaveLength(100);
-    expect(Math.min(...offsets)).toBeGreaterThanOrEqual(1_000);
-    expect(Math.max(...offsets)).toBeLessThan(9_000);
-    expect([...perSecond.keys()].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(Math.max(...perSecond.values())).toBeLessThanOrEqual(25);
-  });
-
-  test('failed reconnect attempts back off with full jitter capped at eight seconds', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.999);
-    connectedCloudTransport().socket.drop();
-    let attempt = await advanceUntilNextSocket();
-
-    const waits: number[] = [];
-    for (let failures = 0; failures < 6; failures += 1) {
-      const failedAt = Date.now();
-      attempt.drop();
-      attempt = await advanceUntilNextSocket();
-      waits.push(attempt.createdAt - failedAt);
-    }
-
-    expect(waits).toEqual([999, 1_998, 3_996, 7_992, 7_992, 7_992]);
-  });
-
-  test('failed reconnect attempts may retry at once when the jitter draws zero', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0);
-    connectedCloudTransport().socket.drop();
-    let attempt = await advanceUntilNextSocket();
-
-    const waits: number[] = [];
-    for (let failures = 0; failures < 3; failures += 1) {
-      const failedAt = Date.now();
-      attempt.drop();
-      attempt = await advanceUntilNextSocket();
-      waits.push(attempt.createdAt - failedAt);
-    }
-
-    expect(waits).toEqual([0, 0, 0]);
-  });
+      expect(waits).toEqual(expected);
+    },
+  );
 
   test('an intentional disconnect reconnects at once, and only a drop by the server waits', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);

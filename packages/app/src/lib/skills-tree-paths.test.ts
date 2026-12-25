@@ -6,24 +6,48 @@ import {
   EMPTY_SCOPE_SENTINEL,
   isSkillDocActive,
   type SkillsTreePathsInput,
-  sanitizePathSegment,
 } from './skills-tree-paths';
 
-const scopeLabel = { project: 'PROJECT', global: 'GLOBAL' } as const;
+const OKS = 'inkeep/open-knowledge-skills';
 
-function skill(over: Partial<SkillsListEntry> & Pick<SkillsListEntry, 'name'>): SkillsListEntry {
-  return { scope: 'project', hosts: [], installed: false, ...over } as SkillsListEntry;
+function skill(name: string, over: Partial<SkillsListEntry> = {}): SkillsListEntry {
+  return {
+    name,
+    scope: 'project',
+    path: `.agents/skills/${name}/SKILL.md`,
+    installed: false,
+    hosts: [],
+    ...over,
+  };
 }
 
-function detectedSkill(name: string, scope: 'project' | 'user' = 'user'): CatalogSkill {
-  return { name, provenance: { scope }, files: { skillMd: `/x/${name}/SKILL.md` } } as CatalogSkill;
+function imported(name: string, source: string, over: Partial<SkillsListEntry> = {}) {
+  const origin = { source, publisher: null, skill: null, autoUpdate: null, importedAt: 'now' };
+  return skill(name, { origin, ...over });
 }
+
+function found(name: string, provenance: CatalogSkill['provenance']): CatalogSkill {
+  return {
+    name,
+    description: '',
+    files: { skillMd: `/x/${name}/SKILL.md`, scripts: [], references: [] },
+    sourceHarness: 'claude',
+    sourceHarnesses: ['claude'],
+    home: `/x/${name}`,
+    provenance,
+    inert: { commands: false, hooks: false, mcp: false },
+  };
+}
+
+const foundGlobal = (name: string) => found(name, { scope: 'user' });
+const inPlugin = (name: string, plugin: string, scope: 'project' | 'user' = 'project') =>
+  found(name, { scope, plugin });
 
 function build(over: Partial<SkillsTreePathsInput> = {}) {
   return buildSkillsTreePaths({
     skills: [],
     detected: null,
-    scopeLabel,
+    scopeLabel: { project: 'PROJECT', global: 'GLOBAL' },
     filesByKey: {},
     detectedFilesById: {},
     userExpanded: new Set(),
@@ -36,545 +60,313 @@ function build(over: Partial<SkillsTreePathsInput> = {}) {
   });
 }
 
-describe('scope rows', () => {
-  it('always emits both scope folders, expanded', () => {
-    const r = build();
-    expect(r.paths).toContain('PROJECT/');
-    expect(r.paths).toContain('GLOBAL/');
-    expect(r.expanded).toEqual(expect.arrayContaining(['PROJECT/', 'GLOBAL/']));
-  });
+it.each([
+  ['nothing at all', {}, ['PROJECT', 'GLOBAL']],
+  ['a brain skill', { skills: [skill('a')] }, ['GLOBAL']],
+  ['a skill found in a tool', { detected: [foundGlobal('found')] }, ['PROJECT']],
+] satisfies [string, Partial<SkillsTreePathsInput>, string[]][])(
+  'both places show, open, with a placeholder in an empty one: %s',
+  (_what, input, empty) => {
+    const tree = build(input);
+    expect(tree.paths).toEqual(expect.arrayContaining(['PROJECT/', 'GLOBAL/']));
+    expect(tree.expanded).toEqual(['PROJECT/', 'GLOBAL/']);
+    expect(tree.paths.filter((path) => path.endsWith(EMPTY_SCOPE_SENTINEL))).toEqual(
+      empty.map((scope) => `${scope}/${EMPTY_SCOPE_SENTINEL}`),
+    );
+  },
+);
 
-  it('gives an EMPTY scope a sentinel child so its folder + Add menu survive', () => {
-    const r = build({ skills: [skill({ name: 'a' })] });
-    expect(r.paths).toContain(`GLOBAL/${EMPTY_SCOPE_SENTINEL}`);
-    expect(r.paths).not.toContain(`PROJECT/${EMPTY_SCOPE_SENTINEL}`);
-  });
-
-  it('drops the sentinel when only a DETECTED skill occupies the scope', () => {
-    const r = build({ detected: [detectedSkill('found')] });
-    expect(r.paths).not.toContain(`GLOBAL/${EMPTY_SCOPE_SENTINEL}`);
-    expect(r.paths).toContain(`PROJECT/${EMPTY_SCOPE_SENTINEL}`);
-  });
-});
-
-describe('segment disambiguation', () => {
-  it('uses the stripped display name when it is unique', () => {
-    const r = build({ skills: [skill({ name: 'open-knowledge-pack-trip-log' })] });
-    expect([...r.skillByPrefix.keys()]).toEqual(['PROJECT/trip-log']);
-  });
-
-  it('falls back to the FULL name for two skills that strip to the same thing', () => {
-    const r = build({
-      skills: [skill({ name: 'trip-log' }), skill({ name: 'open-knowledge-pack-trip-log' })],
-    });
-    expect([...r.skillByPrefix.keys()].sort()).toEqual([
-      'PROJECT/open-knowledge-pack-trip-log',
-      'PROJECT/trip-log',
-    ]);
-  });
-
-  it('falls back to the host dir when even the full names are identical', () => {
-    const r = build({
-      skills: [
-        skill({ name: 'trip-log', hosts: ['claude'] }),
-        skill({ name: 'trip-log', hosts: ['agents'] }),
+describe('the name on a skill row', () => {
+  it.each([
+    ['drops the pack prefix', [skill('open-knowledge-pack-trip-log')], ['PROJECT/trip-log']],
+    [
+      'keeps it when two rows would read the same',
+      [skill('trip-log'), skill('open-knowledge-pack-trip-log')],
+      ['PROJECT/trip-log', 'PROJECT/open-knowledge-pack-trip-log'],
+    ],
+    [
+      'adds the tool when even the full names are the same',
+      [skill('trip-log', { hosts: ['claude'] }), skill('trip-log', { hosts: ['agents'] })],
+      ['PROJECT/trip-log (claude)', 'PROJECT/trip-log (.agents)'],
+    ],
+    [
+      'stays short when the other one is in the other place',
+      [
+        skill('open-knowledge-pack-trip-log'),
+        skill('open-knowledge-pack-trip-log', { scope: 'global' }),
       ],
-      hostQualifierOf: (s) => s.hosts[0],
-    });
-    expect([...r.skillByPrefix.keys()].sort()).toEqual([
-      'PROJECT/trip-log (.agents)',
-      'PROJECT/trip-log (claude)',
-    ]);
-  });
-
-  it('does not disambiguate ACROSS scopes — the label already separates them', () => {
-    const r = build({
-      skills: [skill({ name: 'trip-log' }), skill({ name: 'trip-log', scope: 'global' })],
-    });
-    expect([...r.skillByPrefix.keys()].sort()).toEqual(['GLOBAL/trip-log', 'PROJECT/trip-log']);
+      ['PROJECT/trip-log', 'GLOBAL/trip-log'],
+    ],
+  ])('%s', (_what, skills, rows) => {
+    const tree = build({ skills, hostQualifierOf: (s) => s.hosts[0] });
+    expect([...tree.skillByPrefix.keys()]).toEqual(rows);
   });
 });
 
-describe('detected skills', () => {
-  it('nests a detected skill under the scope its PROVENANCE names', () => {
-    const r = build({ detected: [detectedSkill('found', 'project')] });
-    expect([...r.detectedByPrefix.keys()]).toEqual(['PROJECT/found']);
+describe('skills found in a tool', () => {
+  it.each([
+    [
+      'sit in the place they were found in',
+      { detected: [found('found', { scope: 'project' })] },
+      ['PROJECT/found'],
+    ],
+    [
+      'are left out when a skill of that name is listed already, wherever either sits',
+      {
+        skills: [skill('here'), skill('there', { scope: 'global' })],
+        detected: [foundGlobal('here'), found('there', { scope: 'project' })],
+      },
+      [],
+    ],
+    [
+      "are left out when they are OpenKnowledge's own, under its names of now and before",
+      {
+        detected: [
+          'openknowledge',
+          'openknowledge-write-skill',
+          'open-knowledge',
+          'open-knowledge-discovery',
+        ].map(foundGlobal),
+      },
+      [],
+    ],
+    [
+      'keep the pack prefix when the short name is taken',
+      {
+        skills: [skill('notes', { scope: 'global' })],
+        detected: [foundGlobal('open-knowledge-pack-notes')],
+      },
+      ['GLOBAL/open-knowledge-pack-notes'],
+    ],
+    [
+      'do not take the row of the one that came first',
+      { detected: [foundGlobal('notes'), foundGlobal('notes')] },
+      ['GLOBAL/notes'],
+    ],
+  ] satisfies [string, Partial<SkillsTreePathsInput>, string[]][])('%s', (_what, input, rows) => {
+    const tree = build(input);
+    expect([...tree.detectedByPrefix.keys()]).toEqual(rows);
+    expect(tree.paths).toEqual([...new Set(tree.paths)]);
   });
 
-  it('skips one already managed — it is the same skill, seen through its symlink', () => {
-    const r = build({ skills: [skill({ name: 'dup' })], detected: [detectedSkill('dup')] });
-    expect(r.detectedByPrefix.size).toBe(0);
-  });
-
-  it('skips a managed skill detected at the OTHER scope', () => {
-    const r = build({
-      skills: [skill({ name: 'dup', scope: 'global' })],
-      detected: [detectedSkill('dup', 'project')],
+  it('show their files once loaded, and stay open', () => {
+    const s = foundGlobal('found');
+    const tree = build({
+      detected: [s],
+      detectedFilesById: { [detectedId(s)]: ['references/x.md'] },
     });
-    expect(r.detectedByPrefix.size).toBe(0);
+    expect(tree.paths).toContain('GLOBAL/found/references/x.md');
+    expect(tree.expanded).toContain('GLOBAL/found/');
+  });
+});
+
+describe('the row of what is open', () => {
+  const files = { filesByKey: { 'project:trip-log': [{ path: 'references/x.md' }] } };
+  const listed = { skills: [skill('trip-log')], detected: [foundGlobal('found')], ...files };
+
+  it('is one of the rows of each skill: its SKILL.md and its files', () => {
+    expect(build(listed).paths).toEqual([
+      'PROJECT/',
+      'GLOBAL/',
+      'PROJECT/trip-log/SKILL.md',
+      'PROJECT/trip-log/references/x.md',
+      'GLOBAL/found/SKILL.md',
+    ]);
   });
 
   it.each([
-    'openknowledge',
-    'openknowledge-write-skill',
-    'open-knowledge',
-    'open-knowledge-discovery',
-  ])("skips OK's own product skill %s — managing it with OK is circular", (name) => {
-    const r = build({ detected: [detectedSkill(name)] });
-    expect(r.detectedByPrefix.size).toBe(0);
-  });
+    [
+      'SKILL.md before a file or a found skill',
+      { isSkillMdActive: () => true, isFileActive: () => true, isDetectedActive: () => true },
+      'PROJECT/trip-log/SKILL.md',
+      'PROJECT/trip-log/',
+    ],
+    [
+      'a file of the skill',
+      { isFileActive: (_skill, path) => path === 'references/x.md' },
+      'PROJECT/trip-log/references/x.md',
+      'PROJECT/trip-log/',
+    ],
+    ['a found skill', { isDetectedActive: () => true }, 'GLOBAL/found/SKILL.md', 'GLOBAL/found/'],
+  ] satisfies [string, Partial<SkillsTreePathsInput>, string, string][])(
+    'is %s, with its folder open',
+    (_what, open, activePath, folder) => {
+      const tree = build({ ...listed, ...open });
+      expect(tree.activePath).toBe(activePath);
+      expect(tree.expanded).toContain(folder);
+    },
+  );
 
-  it('adopts OK shipped PACK skills, which are fair game', () => {
-    const r = build({ detected: [detectedSkill('open-knowledge-pack-notes')] });
-    expect(r.detectedByPrefix.size).toBe(1);
-  });
-
-  it('falls back to the full name when the display name is already taken', () => {
-    const r = build({
-      skills: [skill({ name: 'notes', scope: 'global' })],
-      detected: [detectedSkill('open-knowledge-pack-notes')],
-    });
-    expect([...r.detectedByPrefix.keys()]).toEqual(['GLOBAL/open-knowledge-pack-notes']);
-  });
-
-  it('drops a hard collision rather than stealing the row that got there first', () => {
-    const r = build({ detected: [detectedSkill('notes'), detectedSkill('notes')] });
-    expect([...r.detectedByPrefix.keys()]).toEqual(['GLOBAL/notes']);
-  });
-
-  it('marks a detected skill active and expands its ancestors', () => {
-    const r = build({
-      detected: [detectedSkill('found')],
-      isDetectedActive: (s) => s.name === 'found',
-    });
-    expect(r.activePath).toBe('GLOBAL/found/SKILL.md');
-    expect(r.expanded).toContain('GLOBAL/found/');
-    expect(r.expanded).toContain('GLOBAL/');
-  });
-
-  it('lets an active MANAGED skill win over an active detected one', () => {
-    const r = build({
-      skills: [skill({ name: 'trip-log' })],
-      detected: [detectedSkill('found')],
-      isSkillMdActive: () => true,
-      isDetectedActive: () => true,
-    });
-    expect(r.activePath).toBe('PROJECT/trip-log/SKILL.md');
-  });
-
-  it('nests a detected skill’s loaded bundle files and keeps it expanded', () => {
-    const s = detectedSkill('found');
-    const r = build({ detected: [s], detectedFilesById: { [detectedId(s)]: ['references/x.md'] } });
-    expect(r.paths).toContain('GLOBAL/found/references/x.md');
-    expect(r.expanded).toContain('GLOBAL/found/');
-  });
-});
-
-describe('bundle files and active row', () => {
-  it('nests a managed skill’s bundle files under it', () => {
-    const s = skill({ name: 'trip-log' });
-    const r = build({
-      skills: [s],
-      filesByKey: { 'project:trip-log': [{ path: 'scripts/go.sh' }] },
-    });
-    expect(r.paths).toContain('PROJECT/trip-log/scripts/go.sh');
-  });
-
-  it('marks SKILL.md active and expands its ancestors', () => {
-    const r = build({ skills: [skill({ name: 'trip-log' })], isSkillMdActive: () => true });
-    expect(r.activePath).toBe('PROJECT/trip-log/SKILL.md');
-    expect(r.expanded).toContain('PROJECT/trip-log/');
-  });
-
-  it('lets SKILL.md win over a bundle file, never both', () => {
-    const r = build({
-      skills: [skill({ name: 'trip-log' })],
-      filesByKey: { 'project:trip-log': [{ path: 'references/x.md' }] },
-      isSkillMdActive: () => true,
-      isFileActive: () => true,
-    });
-    expect(r.activePath).toBe('PROJECT/trip-log/SKILL.md');
-  });
-
-  it('marks a bundle file active when SKILL.md is not', () => {
-    const r = build({
-      skills: [skill({ name: 'trip-log' })],
-      filesByKey: { 'project:trip-log': [{ path: 'references/x.md' }] },
-      isFileActive: (_s, f) => f === 'references/x.md',
-    });
-    expect(r.activePath).toBe('PROJECT/trip-log/references/x.md');
-  });
-});
-
-describe('user-expanded restore', () => {
-  it('restores folders the user opened by hand', () => {
-    const r = build({
-      skills: [skill({ name: 'trip-log' })],
-      userExpanded: new Set(['PROJECT/trip-log/']),
-    });
-    expect(r.expanded).toContain('PROJECT/trip-log/');
-  });
-
-  it('drops a remembered path that no longer names a real folder', () => {
-    const r = build({ userExpanded: new Set(['PROJECT/gone/']) });
-    expect(r.expanded).not.toContain('PROJECT/gone/');
-  });
-});
-
-describe('isSkillDocActive', () => {
-  const documentPath = '.claude/skills/demo/SKILL';
-
-  it('is active when a real open tab backs it', () => {
-    expect(
-      isSkillDocActive({
-        activeTargetKind: 'doc',
-        activePath: documentPath,
-        openTabs: [documentPath],
-        documentPath,
-      }),
-    ).toBe(true);
-  });
-
-  it('is NOT active when the name matches but no tab is open', () => {
-    expect(
-      isSkillDocActive({
-        activeTargetKind: 'doc',
-        activePath: documentPath,
-        openTabs: [],
-        documentPath,
-      }),
-    ).toBe(false);
-  });
-
-  it('is NOT active while a non-doc target owns the surface', () => {
-    expect(
-      isSkillDocActive({
-        activeTargetKind: 'skill-preview',
-        activePath: documentPath,
-        openTabs: [documentPath],
-        documentPath,
-      }),
-    ).toBe(false);
-  });
-
-  it('is NOT active for a different skill', () => {
-    expect(
-      isSkillDocActive({
-        activeTargetKind: 'doc',
-        activePath: '.claude/skills/other/SKILL',
-        openTabs: ['.claude/skills/other/SKILL'],
-        documentPath,
-      }),
-    ).toBe(false);
-  });
-});
-
-const OKS = 'inkeep/open-knowledge-skills';
-const PLUGIN_DIR = '/home/u/.claude/plugins/cache/mkt/eng/4.0.0/skills/pr';
-
-function imported(name: string, source: string, over: Partial<SkillsListEntry> = {}) {
-  return skill({ name, origin: { source, importedAt: 'now' }, ...over } as never);
-}
-
-function pluginDetected(name: string, plugin: string, scope: 'project' | 'user' = 'project') {
-  return {
-    name,
-    provenance: { scope, plugin },
-    files: { skillMd: `/x/${name}/SKILL.md` },
-  } as CatalogSkill;
-}
-
-describe('same repo TAIL from different owners never merges', () => {
-  it('anthropics/skills and mattpocock/skills form two distinct, owner-labeled groups', () => {
-    const r = build({
-      skills: [
-        imported('frontend-design', 'anthropics/skills'),
-        imported('brand-guidelines', 'anthropics/skills'),
-        imported('tdd', 'mattpocock/skills'),
-        imported('evals', 'mattpocock/skills'),
-      ],
-    });
-    expect(r.paths).toContain('PROJECT/anthropics/frontend-design/SKILL.md');
-    expect(r.paths).toContain('PROJECT/mattpocock/tdd/SKILL.md');
-    expect(r.groupByPrefix.get('PROJECT/anthropics')?.publisher).toBe('anthropics');
-    expect(r.groupByPrefix.get('PROJECT/mattpocock')?.publisher).toBe('mattpocock');
-    expect(r.groupByPrefix.has('PROJECT/skills')).toBe(false);
-  });
-
-  it('a generic tail labels by owner even uncontested — the label never flips later', () => {
-    const r = build({
-      skills: [imported('a', 'anthropics/skills'), imported('b', 'anthropics/skills')],
-    });
-    expect(r.paths).toContain('PROJECT/anthropics/a/SKILL.md');
-    expect(r.groupByPrefix.get('PROJECT/anthropics')?.publisher).toBe('anthropics');
-  });
-});
-
-describe('two-level provenance nesting (repo parent over pack/plugin child)', () => {
-  const packed = (name: string, pack: string) => imported(name, OKS, { pack } as never);
-
-  it('two packs from one repo nest: repo parent, pack children, skills inside', () => {
-    const r = build({
-      skills: [
-        packed('a', 'alpha'),
-        packed('b', 'alpha'),
-        packed('c', 'beta'),
-        packed('d', 'beta'),
-      ],
-    });
-    expect(r.paths).toContain('PROJECT/open-knowledge-skills/alpha/a/SKILL.md');
-    expect(r.paths).toContain('PROJECT/open-knowledge-skills/beta/c/SKILL.md');
-    expect(r.groupByPrefix.get('PROJECT/open-knowledge-skills')?.kind).toBe('source');
-    expect(r.groupByPrefix.get('PROJECT/open-knowledge-skills/alpha')?.kind).toBe('plugin');
-    expect(r.skillByPrefix.get('PROJECT/open-knowledge-skills/alpha/a')?.name).toBe('a');
-  });
-
-  it('a pack plus a loose import from the same repo: pack nests, loose sits under the parent', () => {
-    const r = build({
-      skills: [packed('a', 'alpha'), packed('b', 'alpha'), imported('loose', OKS)],
-    });
-    expect(r.paths).toContain('PROJECT/open-knowledge-skills/alpha/a/SKILL.md');
-    expect(r.paths).toContain('PROJECT/open-knowledge-skills/loose/SKILL.md');
-    expect(r.skillByPrefix.get('PROJECT/open-knowledge-skills/loose')?.name).toBe('loose');
-  });
-
-  it('a one-skill pack beside a loose repo sibling nests the full hierarchy', () => {
-    const r = build({
-      skills: [packed('note-taking', 'plain-notes'), imported('open-knowledge', OKS)],
-    });
-    expect(r.paths).toContain('PROJECT/open-knowledge-skills/plain-notes/note-taking/SKILL.md');
-    expect(r.paths).toContain('PROJECT/open-knowledge-skills/open-knowledge/SKILL.md');
-    expect(r.groupByPrefix.get('PROJECT/open-knowledge-skills')?.kind).toBe('source');
-    expect(r.groupByPrefix.get('PROJECT/open-knowledge-skills/plain-notes')?.kind).toBe('plugin');
-  });
-
-  it('a single pack with no repo siblings collapses the parent away', () => {
-    const r = build({
-      skills: [packed('a', 'alpha'), packed('b', 'alpha')],
-    });
-    expect(r.paths).toContain('PROJECT/alpha/a/SKILL.md');
-    expect(r.groupByPrefix.has('PROJECT/open-knowledge-skills')).toBe(false);
-    expect(r.groupByPrefix.get('PROJECT/alpha')?.kind).toBe('plugin');
-  });
-
-  it('detected plugins from one marketplace nest under it', () => {
-    const mkt = (name: string, plugin: string) =>
-      ({
-        name,
-        provenance: { scope: 'project', plugin, marketplace: 'team' },
-        files: { skillMd: `/x/${name}/SKILL.md` },
-      }) as CatalogSkill;
-    const r = build({
-      detected: [mkt('pr', 'eng'), mkt('review', 'eng'), mkt('ship', 'gtm'), mkt('brief', 'gtm')],
-    });
-    expect(r.paths).toContain('PROJECT/team/eng/pr/SKILL.md');
-    expect(r.paths).toContain('PROJECT/team/gtm/ship/SKILL.md');
-    expect(r.groupByPrefix.get('PROJECT/team')?.kind).toBe('source');
-    expect(r.detectedByPrefix.get('PROJECT/team/eng/pr')?.name).toBe('pr');
-  });
-
-  it('one marketplace never splits when only some populations know its owner', () => {
-    const mkt = (name: string, plugin: string) =>
-      ({
-        name,
-        provenance: {
-          scope: 'project',
-          plugin,
-          marketplace: 'inkeep-team-skills',
-          repositoryUrl: 'https://github.com/inkeep/team-skills',
-        },
-        files: { skillMd: `/x/${name}/SKILL.md` },
-      }) as CatalogSkill;
-    const r = build({
-      skills: [
-        imported(
-          'codie',
-          '/Users/x/.claude/plugins/cache/inkeep-team-skills/applied-ai/1.0/skills/codie',
-        ),
-      ],
-      detected: [mkt('pr', 'eng'), mkt('review', 'eng'), mkt('ship', 'gtm'), mkt('brief', 'gtm')],
-    });
-    const parents = [...r.groupByPrefix.keys()].filter((k) => k.split('/').length === 2);
-    expect(parents).toEqual(['PROJECT/inkeep-team-skills']);
-    expect(r.paths).toContain('PROJECT/inkeep-team-skills/applied-ai/codie/SKILL.md');
-    expect(r.paths).toContain('PROJECT/inkeep-team-skills/eng/pr/SKILL.md');
-  });
-
-  it('a bare-URL import never adopts the owner of a same-tail repo', () => {
-    const r = build({
-      skills: [
-        imported('frontend-design', 'anthropics/skills'),
-        imported('brand-guidelines', 'anthropics/skills'),
-        imported('corp-a', 'https://git.corp.example/skills.git'),
-        imported('corp-b', 'https://git.corp.example/skills.git'),
-      ],
-    });
-    expect(r.paths).toContain('PROJECT/anthropics/frontend-design/SKILL.md');
-    expect(r.paths).toContain('PROJECT/skills/corp-a/SKILL.md');
-    expect(r.groupByPrefix.get('PROJECT/anthropics')?.publisher).toBe('anthropics');
-    expect(r.groupByPrefix.get('PROJECT/skills')?.publisher).toBe(null);
-  });
-});
-
-describe('grouping by source', () => {
-  it('emits no group rows when nothing has provenance', () => {
-    const r = build({ skills: [skill({ name: 'mine' })] });
-    expect(r.groupByPrefix.size).toBe(0);
-    expect(r.paths).toContain('PROJECT/mine/SKILL.md');
-  });
-});
-
-describe('bucket size decides the shape', () => {
-  it('groups a source contributing two or more to a scope', () => {
-    const r = build({
-      skills: [
-        imported('a', OKS),
-        imported('b', OKS),
-        imported('open-knowledge-discovery', OKS, { scope: 'global' }),
-        imported('open-knowledge-write-skill', OKS, { scope: 'global' }),
-      ],
-    });
-    expect([...r.groupByPrefix.keys()]).toEqual([
-      'PROJECT/open-knowledge-skills',
-      'GLOBAL/open-knowledge-skills',
-    ]);
-    expect(r.paths).toContain('PROJECT/open-knowledge-skills/a/SKILL.md');
-    expect(r.paths).toContain('PROJECT/open-knowledge-skills/b/SKILL.md');
-    expect(r.paths).toContain('GLOBAL/open-knowledge-skills/open-knowledge-discovery/SKILL.md');
-  });
-
-  it('flattens a bucket of one onto the skill row — no group row', () => {
-    const r = build({ skills: [imported('lonely', OKS)] });
-    expect(r.groupByPrefix.size).toBe(0);
-    expect(r.paths).toContain('PROJECT/lonely/SKILL.md');
-  });
-
-  it('counts per scope, so one source can group in BRAIN and flatten in GLOBAL', () => {
-    const r = build({
-      skills: [imported('a', OKS), imported('b', OKS), imported('c', OKS, { scope: 'global' })],
-    });
-    expect([...r.groupByPrefix.keys()]).toEqual(['PROJECT/open-knowledge-skills']);
-    expect(r.paths).toContain('GLOBAL/c/SKILL.md');
-  });
-});
-
-describe('plugins', () => {
-  it('groups detected plugin residents by their plugin', () => {
-    const r = build({
-      detected: [pluginDetected('pr', 'eng'), pluginDetected('review', 'eng')],
-    });
-    expect([...r.groupByPrefix.keys()]).toEqual(['PROJECT/eng']);
-    expect(r.paths).toContain('PROJECT/eng/pr/SKILL.md');
-  });
-
-  it('counts a copied-out plugin skill WITH its still-detected siblings', () => {
-    const r = build({
-      skills: [imported('pr', PLUGIN_DIR)],
-      detected: [pluginDetected('review', 'eng')],
-    });
-    expect([...r.groupByPrefix.keys()]).toEqual(['PROJECT/eng']);
-    expect(r.paths).toContain('PROJECT/eng/pr/SKILL.md');
-    expect(r.paths).toContain('PROJECT/eng/review/SKILL.md');
-  });
-
-  it('keeps a resident visible when the user has ALSO copied it out', () => {
-    const r = build({
-      skills: [imported('pr', PLUGIN_DIR)],
-      detected: [pluginDetected('pr', 'eng'), pluginDetected('review', 'eng')],
-    });
-    expect(r.paths).toContain('PROJECT/eng/pr/SKILL.md');
-    expect(r.paths).toContain('PROJECT/eng/review/SKILL.md');
-    expect([...r.detectedByPrefix.keys()]).toContain('PROJECT/eng/pr (eng)');
-  });
-
-  it('a lone plugin resident still groups under its plugin cube', () => {
-    const r = build({
-      skills: [skill({ name: 'pr' })],
-      detected: [pluginDetected('pr', 'eng')],
-    });
-    expect([...r.skillByPrefix.keys()]).toEqual(['PROJECT/pr']);
-    expect([...r.detectedByPrefix.keys()]).toEqual(['PROJECT/eng/pr']);
-    expect(r.groupByPrefix.get('PROJECT/eng')?.kind).toBe('plugin');
-  });
-});
-
-describe('grouped rows stay navigable', () => {
-  it('expands the group folder on the way to the active skill', () => {
-    const r = build({
+  it('opens the group it sits in', () => {
+    const tree = build({
       skills: [imported('a', OKS), imported('b', OKS)],
       isSkillMdActive: (s) => s.name === 'a',
     });
-    expect(r.activePath).toBe('PROJECT/open-knowledge-skills/a/SKILL.md');
-    expect(r.expanded).toEqual(
-      expect.arrayContaining(['PROJECT/', 'PROJECT/open-knowledge-skills/']),
-    );
+    expect(tree.activePath).toBe('PROJECT/open-knowledge-skills/a/SKILL.md');
+    expect(tree.expanded).toContain('PROJECT/open-knowledge-skills/');
+  });
+
+  const documentPath = '.claude/skills/demo/SKILL.md';
+  const other = '.claude/skills/other/SKILL.md';
+  it.each([
+    ['its page is the one shown', { activePath: documentPath }, true],
+    ['another page is shown', { activePath: other }, false],
+    ['something that is not a page is shown', { activeTargetKind: 'skill-preview' }, false],
+    ['its tab is closed', { openTabs: [other] }, false],
+  ])('counts a skill as open when %s', (_when, over, active) => {
+    const shown = {
+      activeTargetKind: 'doc',
+      activePath: documentPath,
+      openTabs: [documentPath, other],
+      documentPath,
+    };
+    expect(isSkillDocActive({ ...shown, ...over })).toBe(active);
   });
 });
 
-describe('group ids and skill names share a level', () => {
-  it('does not form a group whose id collides with a sibling skill segment', () => {
-    const r = build({
-      skills: [imported('a', OKS), imported('b', OKS), skill({ name: 'open-knowledge-skills' })],
-    });
-    expect(r.groupByPrefix.size).toBe(0);
-    expect(r.paths).toContain('PROJECT/a/SKILL.md');
-    expect(r.paths).toContain('PROJECT/b/SKILL.md');
-    expect(r.skillByPrefix.get('PROJECT/open-knowledge-skills')?.name).toBe(
-      'open-knowledge-skills',
-    );
+it('folders the user opened stay open while they still name something', () => {
+  const group = 'PROJECT/open-knowledge-skills/';
+  const tree = build({
+    skills: [skill('mine'), imported('a', OKS), imported('b', OKS)],
+    userExpanded: new Set(['PROJECT/mine/', group, 'PROJECT/gone/']),
   });
+  expect(tree.expanded).toEqual(['PROJECT/', 'GLOBAL/', 'PROJECT/mine/', group]);
+});
 
-  it('groups a plugin named after one of its OWN skills', () => {
-    const r = build({
-      detected: [
-        pluginDetected('ponytail', 'ponytail', 'user'),
-        pluginDetected('ponytail-audit', 'ponytail', 'user'),
-        pluginDetected('ponytail-debt', 'ponytail', 'user'),
+describe('groups by where skills came from', () => {
+  const groupsOf = (tree: ReturnType<typeof build>) => [...tree.groupByPrefix.keys()];
+  const packed = (name: string, pack: string) => imported(name, OKS, { pack });
+
+  it('takes two from one repository in one place, built-ins included', () => {
+    const tree = build({
+      skills: [
+        imported('open-knowledge-discovery', OKS),
+        imported('b', OKS),
+        imported('c', OKS, { scope: 'global' }),
       ],
     });
-    expect([...r.groupByPrefix.keys()]).toEqual(['GLOBAL/ponytail']);
-    expect(r.paths).toContain('GLOBAL/ponytail/ponytail/SKILL.md');
-    expect(r.paths).toContain('GLOBAL/ponytail/ponytail-audit/SKILL.md');
-    expect(r.detectedByPrefix.get('GLOBAL/ponytail')).toBeUndefined();
+    expect(groupsOf(tree)).toEqual(['PROJECT/open-knowledge-skills']);
+    expect([...tree.skillByPrefix.keys()]).toEqual([
+      'PROJECT/open-knowledge-skills/open-knowledge-discovery',
+      'PROJECT/open-knowledge-skills/b',
+      'GLOBAL/c',
+    ]);
   });
 
-  it('still refuses when the colliding skill is OUTSIDE the bucket', () => {
-    const r = build({
-      skills: [skill({ name: 'ponytail', scope: 'global' })],
+  it('names a repository called just skills by its owner, whether or not another owner has one', () => {
+    const two = (source: string, index: number) => [
+      imported(`a${index}`, source),
+      imported(`b${index}`, source),
+    ];
+    const groups = (...sources: string[]) =>
+      [...build({ skills: sources.flatMap(two) }).groupByPrefix].map(([prefix, { publisher }]) => [
+        prefix,
+        publisher,
+      ]);
+
+    expect(groups('anthropics/skills')).toEqual([['PROJECT/anthropics', 'anthropics']]);
+    expect(groups('anthropics/skills', 'mattpocock/skills')).toEqual([
+      ['PROJECT/anthropics', 'anthropics'],
+      ['PROJECT/mattpocock', 'mattpocock'],
+    ]);
+    expect(groups('anthropics/skills', 'https://git.corp.example/skills.git')).toEqual([
+      ['PROJECT/anthropics', 'anthropics'],
+      ['PROJECT/skills', null],
+    ]);
+  });
+
+  it('never counts repositories of two owners as one, whatever they share as a name', () => {
+    const tree = build({ skills: [imported('a', 'acme/tools'), imported('b', 'corp/tools')] });
+    expect(groupsOf(tree)).toEqual([]);
+  });
+
+  it('nests packs under their repository when it brought more than one thing', () => {
+    const packs = build({ skills: [packed('a', 'alpha'), packed('c', 'beta')] });
+    expect([...packs.groupByPrefix].map(([prefix, { kind }]) => [prefix, kind])).toEqual([
+      ['PROJECT/open-knowledge-skills', 'source'],
+      ['PROJECT/open-knowledge-skills/alpha', 'plugin'],
+      ['PROJECT/open-knowledge-skills/beta', 'plugin'],
+    ]);
+    expect(packs.skillByPrefix.get('PROJECT/open-knowledge-skills/alpha/a')?.name).toBe('a');
+
+    const besideLoose = build({ skills: [packed('a', 'alpha'), imported('loose', OKS)] });
+    expect([...besideLoose.skillByPrefix.keys()]).toEqual([
+      'PROJECT/open-knowledge-skills/alpha/a',
+      'PROJECT/open-knowledge-skills/loose',
+    ]);
+
+    const alone = build({ skills: [packed('a', 'alpha'), packed('b', 'alpha')] });
+    expect(groupsOf(alone)).toEqual(['PROJECT/alpha']);
+  });
+
+  it('keeps one marketplace together when only some of its skills know its owner', () => {
+    const team = { scope: 'project', marketplace: 'team' };
+    const tree = build({
+      skills: [imported('codie', '/Users/x/.claude/plugins/cache/team/ai/1.0/skills/codie')],
       detected: [
-        pluginDetected('ponytail-audit', 'ponytail', 'user'),
-        pluginDetected('ponytail-debt', 'ponytail', 'user'),
+        found('pr', {
+          ...team,
+          plugin: 'eng',
+          repositoryUrl: 'https://github.com/inkeep/team-skills',
+        }),
+        found('ship', { ...team, plugin: 'gtm' }),
       ],
     });
-    expect(r.groupByPrefix.size).toBe(0);
-    expect(r.paths).toContain('GLOBAL/ponytail-audit/SKILL.md');
-  });
-});
-
-describe('restoring hand-expanded folders across a remount', () => {
-  it('accepts a GROUP prefix the user opened', () => {
-    const r = build({
-      skills: [imported('a', OKS), imported('b', OKS)],
-      userExpanded: new Set(['PROJECT/open-knowledge-skills/']),
+    expect(groupsOf(tree)).toEqual([
+      'PROJECT/team',
+      'PROJECT/team/ai',
+      'PROJECT/team/eng',
+      'PROJECT/team/gtm',
+    ]);
+    expect(tree.groupByPrefix.get('PROJECT/team')).toMatchObject({
+      kind: 'source',
+      publisher: 'inkeep',
     });
-    expect(r.expanded).toContain('PROJECT/open-knowledge-skills/');
+    expect(tree.skillByPrefix.has('PROJECT/team/ai/codie')).toBe(true);
+    expect(tree.detectedByPrefix.get('PROJECT/team/eng/pr')?.name).toBe('pr');
   });
 
-  it('ignores a stale prefix that no longer names anything', () => {
-    const r = build({
-      skills: [skill({ name: 'mine' })],
-      userExpanded: new Set(['PROJECT/open-knowledge-skills/']),
+  it('shows a plugin skill beside the copy made of it', () => {
+    const tree = build({
+      skills: [imported('pr', '/home/u/.claude/plugins/cache/mkt/eng/4.0.0/skills/pr')],
+      detected: [inPlugin('pr', 'eng'), inPlugin('review', 'eng')],
     });
-    expect(r.expanded).not.toContain('PROJECT/open-knowledge-skills/');
+    expect(groupsOf(tree)).toEqual(['PROJECT/eng']);
+    expect([...tree.skillByPrefix.keys()]).toEqual(['PROJECT/eng/pr']);
+    expect([...tree.detectedByPrefix.keys()]).toEqual([
+      'PROJECT/eng/pr (eng)',
+      'PROJECT/eng/review',
+    ]);
   });
-});
 
-describe('sanitizePathSegment', () => {
-  it('strips both separators and both quote kinds from a hostile label', () => {
-    expect(sanitizePathSegment('a/b\\c\'d"e', 'fb')).toBe('a b cde');
+  it('gives a lone plugin skill the group of its plugin, apart from your own of that name', () => {
+    const tree = build({ skills: [skill('pr')], detected: [inPlugin('pr', 'eng')] });
+    expect([...tree.skillByPrefix.keys()]).toEqual(['PROJECT/pr']);
+    expect([...tree.detectedByPrefix.keys()]).toEqual(['PROJECT/eng/pr']);
+    expect(tree.groupByPrefix.get('PROJECT/eng')?.kind).toBe('plugin');
   });
 
-  it('falls back when nothing printable survives', () => {
-    expect(sanitizePathSegment('"\'', 'fb')).toBe('fb');
+  it('forms no group under the name of a skill beside it, unless the skill is its own', () => {
+    const repo = build({
+      skills: [imported('a', OKS), imported('b', OKS), skill('open-knowledge-skills')],
+    });
+    expect(groupsOf(repo)).toEqual([]);
+    expect([...repo.skillByPrefix.keys()]).toEqual([
+      'PROJECT/a',
+      'PROJECT/b',
+      'PROJECT/open-knowledge-skills',
+    ]);
+
+    const audit = inPlugin('ponytail-audit', 'ponytail', 'user');
+    const taken = build({ skills: [skill('ponytail', { scope: 'global' })], detected: [audit] });
+    expect(groupsOf(taken)).toEqual([]);
+    expect([...taken.detectedByPrefix.keys()]).toEqual(['GLOBAL/ponytail-audit']);
+
+    const own = build({ detected: [inPlugin('ponytail', 'ponytail', 'user'), audit] });
+    expect(groupsOf(own)).toEqual(['GLOBAL/ponytail']);
+    expect([...own.detectedByPrefix.keys()]).toEqual([
+      'GLOBAL/ponytail/ponytail',
+      'GLOBAL/ponytail/ponytail-audit',
+    ]);
   });
 });

@@ -165,7 +165,7 @@ describe('cloud startup answer', () => {
     expect(network).toHaveBeenCalledTimes(1);
   });
 
-  it('answers the brain reads asked after it arrived with the page list the app asks for, ETag included', async () => {
+  it('answers the brain reads asked after it arrived, the page list included, whose new ETag the app compares with the saved one it sent', async () => {
     const { page, network, answer } = startupPage();
     answer();
     await page.fetch(LOOKUP);
@@ -175,27 +175,12 @@ describe('cloud startup answer', () => {
     );
     const listing = await page.fetch(
       `/brains/${BRAIN}/v1/brains/${BRAIN}/files?limit=5000&recursive=true`,
-      asAccount('usr_1'),
+      { headers: { ...asAccount('usr_1').headers, 'if-none-match': '"e1"' } },
     );
     expect(await config.json()).toEqual({ projectId: BRAIN });
     expect(listing.status).toBe(200);
     expect(listing.headers.get('etag')).toBe('"e2"');
     expect(await listing.json()).toEqual({ items: [], nextCursor: null, folderRevision: null });
-    expect(network).not.toHaveBeenCalled();
-  });
-
-  it('answers a page list asked with the ETag of a saved listing from the prefetched page, whose ETag the app compares', async () => {
-    const { page, network, answer } = startupPage();
-    answer();
-    await page.fetch(LOOKUP);
-    const listing = await page.fetch(
-      `/brains/${BRAIN}/v1/brains/${BRAIN}/files?recursive=true&limit=5000`,
-      {
-        headers: { [CLOUD_REQUEST_HEADER.expectedPrincipalId]: 'usr_1', 'if-none-match': '"e1"' },
-      },
-    );
-    expect(listing.status).toBe(200);
-    expect(listing.headers.get('etag')).toBe('"e2"');
     expect(network).not.toHaveBeenCalled();
   });
 
@@ -267,12 +252,17 @@ describe('cloud startup answer', () => {
     );
   });
 
-  it('sends the waiting reads to the network when the startup answer fails', async () => {
+  it('sends the waiting reads to the network when the startup answer fails, and reports how it ended', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     const { page, network, fail } = startupPage();
     const first = page.fetch('/v1/me');
     fail();
     expect(await (await first).json()).toEqual({ network: '/v1/me' });
     expect(network).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      JSON.stringify({ event: 'ok-cloud-startup-degraded', reason: 'unreachable', parts: 0 }),
+    );
   });
 
   it('cancels a startup request still waiting for headers before falling back to the network', async () => {
@@ -302,18 +292,6 @@ describe('cloud startup answer', () => {
       timeout.mockRestore();
       warn.mockRestore();
     }
-  });
-
-  it('reports how a startup answer that did not arrive ended', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { page, fail } = startupPage();
-    const read = page.fetch('/v1/me');
-    fail();
-    await read;
-    expect(warn).toHaveBeenCalledWith(
-      JSON.stringify({ event: 'ok-cloud-startup-degraded', reason: 'unreachable', parts: 0 }),
-    );
-    warn.mockRestore();
   });
 
   it('reports an answer that ended without the brain lookup as incomplete', async () => {
@@ -350,15 +328,15 @@ describe('cloud startup answer', () => {
   });
 
   it.each([
-    { at: 3_999, answered: { status: 503, retryAfter: '1', network: 0 } },
-    { at: 4_000, answered: { status: 200, retryAfter: null, network: 1 } },
+    { at: 4_299, answered: { status: 503, retryAfter: '1', network: 0 } },
+    { at: 4_300, answered: { status: 200, retryAfter: null, network: 1 } },
   ])(
-    'serves a relayed refusal only until its wait ends, however late its line was read ($at ms)',
+    'serves a relayed refusal only until its wait ends, counted from when the startup answer arrived, however late its line was read ($at ms)',
     async ({ at, answered }) => {
       let clock = 1_000;
       const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
       onTestFinished(() => now.mockRestore());
-      const { page, network, answer } = startupPage('/acme/notes/', true, () => 1_000);
+      const { page, network, answer } = startupPage('/acme/notes/', true, () => 1_300);
       const config = `/brains/${BRAIN}/v1/brains/${BRAIN}/bootstrap`;
       clock = 3_500;
       answer([
@@ -380,36 +358,6 @@ describe('cloud startup answer', () => {
         retryAfter: response.headers.get('retry-after'),
         network: network.mock.calls.length,
       }).toEqual(answered);
-    },
-  );
-
-  it.each([
-    { at: 2_299, answered: { status: 429, network: 0 } },
-    { at: 2_300, answered: { status: 200, network: 1 } },
-  ])(
-    "measures a relayed refusal's wait from when the startup answer arrived, not from when it was asked ($at ms)",
-    async ({ at, answered }) => {
-      let clock = 1_000;
-      const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
-      onTestFinished(() => now.mockRestore());
-      const { page, network, answer } = startupPage('/acme/notes/', true, () => 1_300);
-      const config = `/brains/${BRAIN}/v1/brains/${BRAIN}/bootstrap`;
-      clock = 1_400;
-      answer([
-        ...ANSWER.filter((sent) => sent.path !== config),
-        {
-          ...part(config, { code: 'TOO_MANY_REQUESTS' }, 429),
-          headers: [
-            ['content-type', 'application/json'],
-            ['retry-after', '1'],
-          ],
-          usableForMs: 1_000,
-        },
-      ]);
-      await page.fetch(LOOKUP);
-      clock = at;
-      const response = await page.fetch(config, asAccount('usr_1'));
-      expect({ status: response.status, network: network.mock.calls.length }).toEqual(answered);
     },
   );
 

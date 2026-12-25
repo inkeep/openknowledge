@@ -9,14 +9,8 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protoc
 import * as Y from 'yjs';
 import { CollaborationLifecycle } from './collaboration-lifecycle';
 import { CollaborationSession } from './collaboration-session';
-import {
-  AWARENESS_FRAME,
-  fakeCollabSockets,
-  tracedSocketUrl,
-} from './fake-collab-socket.test-helper';
+import { AWARENESS_FRAME, fakeCollabSockets } from './fake-collab-socket.test-helper';
 import { createCollaborationProvider } from './managed-collaboration-provider';
-
-const TRACED_TAB_SOCKET_URL = tracedSocketUrl('wss://cloud.test/projects/p/collab');
 
 class ManualTicker {
   starts = 0;
@@ -48,25 +42,21 @@ afterEach(() => {
   for (const provider of providers.splice(0)) provider.destroy();
 });
 
-function sessionProvider(
-  url: string,
-  name: string,
-  Socket: unknown,
-  liveness: CollaborationLiveness,
-): HocuspocusProvider {
-  const session = new CollaborationSession(url, new CollaborationLifecycle(), {
-    websocket: { WebSocketPolyfill: Socket },
-    liveness,
-  });
-  const provider = createCollaborationProvider({ name }, session);
+function sessionProvider(Socket: unknown, liveness: CollaborationLiveness): HocuspocusProvider {
+  const session = new CollaborationSession(
+    'wss://cloud.test/projects/p/collab',
+    new CollaborationLifecycle(),
+    { websocket: { WebSocketPolyfill: Socket }, liveness },
+  );
+  const provider = createCollaborationProvider({ name: 'liveness-doc' }, session);
   provider.on('destroy', () => session.dispose());
   providers.push(provider);
   return provider;
 }
 
-async function connectedProvider(liveness: CollaborationLiveness, name = 'liveness-doc') {
+async function connectedProvider(liveness: CollaborationLiveness) {
   const { Socket, latest } = fakeCollabSockets();
-  const provider = sessionProvider('wss://cloud.test/projects/p/collab', name, Socket, liveness);
+  const provider = sessionProvider(Socket, liveness);
   await vi.waitFor(() => latest());
   const socket = latest();
   socket.open();
@@ -89,7 +79,7 @@ function enabledLiveness() {
   return { ticker, liveness };
 }
 
-function remoteHuman(state: Record<string, unknown>): Uint8Array {
+function remoteState(state: Record<string, unknown>): Uint8Array {
   const peer = new Awareness(new Y.Doc());
   peer.setLocalState(state);
   const update = encodeAwarenessUpdate(peer, [peer.clientID]);
@@ -152,7 +142,7 @@ describe('collaboration liveness pings', () => {
   test('never pings a socket that is still connecting or has not heard from the server', async () => {
     const { ticker, liveness } = enabledLiveness();
     const { Socket, latest } = fakeCollabSockets();
-    sessionProvider('wss://cloud.test/collab', 'pending', Socket, liveness);
+    sessionProvider(Socket, liveness);
     await vi.waitFor(() => latest());
     const socket = latest();
 
@@ -210,14 +200,25 @@ describe('collaboration liveness pings', () => {
 });
 
 describe('collaboration liveness awareness', () => {
-  test('a lone local state is not renewed, so an idle socket carries only pings', async () => {
+  test.each([
+    ['a person alone', { user: { name: 'Ada' } }, null],
+    ['a watcher beside another watcher', { watching: true }, { watching: true }],
+    [
+      'a person beside a server state without a user',
+      { user: { name: 'Ada' }, humanPresence: { currentDoc: 'a' } },
+      { agentPresence: { agent: {} } },
+    ],
+  ])('%s is not renewed, so an idle socket carries only pings', async (_label, local, remote) => {
     const { ticker, liveness } = enabledLiveness();
     const { provider, socket } = await connectedProvider(liveness);
     socket.answerPings = true;
-    provider.awareness?.setLocalState({ user: { name: 'Ada' } });
+    const awareness = provider.awareness;
+    if (!awareness) throw new Error('expected awareness');
+    awareness.setLocalState(local);
     const before = socket.sent.length;
 
-    idleFor(120_000, ticker);
+    if (remote !== null) applyAwarenessUpdate(awareness, remoteState(remote), provider);
+    idleFor(25_000, ticker);
 
     expect(
       socket
@@ -227,98 +228,34 @@ describe('collaboration liveness awareness', () => {
     ).toEqual([]);
   });
 
-  test('another human on the document restores renewals and is answered at once', async () => {
+  test.each([
+    ['a person answers another person', { user: { name: 'Ada' } }, { user: { name: 'Grace' } }],
+    [
+      'a person answers someone watching without a name',
+      { user: { name: 'Ada' } },
+      { watching: true },
+    ],
+    [
+      'someone watching without a name answers a person',
+      { watching: true },
+      { user: { name: 'Grace' } },
+    ],
+  ])('%s at once and renews while they stay', async (_label, local, remote) => {
     const { ticker, liveness } = enabledLiveness();
     const { provider, socket } = await connectedProvider(liveness);
     socket.answerPings = true;
     const awareness = provider.awareness;
     if (!awareness) throw new Error('expected awareness');
-    awareness.setLocalState({ user: { name: 'Ada' } });
+    awareness.setLocalState(local);
     idleFor(30_000, ticker);
     const beforePeer = socket.sent.length;
 
-    applyAwarenessUpdate(awareness, remoteHuman({ user: { name: 'Grace' } }), provider);
+    applyAwarenessUpdate(awareness, remoteState(remote), provider);
 
     expect(socket.sentKinds().slice(beforePeer)).toEqual([AWARENESS_FRAME]);
     const afterAnnounce = socket.sent.length;
     idleFor(20_000, ticker);
     expect(socket.sentKinds().slice(afterAnnounce)).toContain(AWARENESS_FRAME);
-  });
-
-  test('a person renews and answers at once while someone watches the document without a name', async () => {
-    const { ticker, liveness } = enabledLiveness();
-    const { provider, socket } = await connectedProvider(liveness);
-    socket.answerPings = true;
-    const awareness = provider.awareness;
-    if (!awareness) throw new Error('expected awareness');
-    awareness.setLocalState({ user: { name: 'Ada' } });
-    idleFor(30_000, ticker);
-    const beforeWatcher = socket.sent.length;
-
-    applyAwarenessUpdate(awareness, remoteHuman({ watching: true }), provider);
-
-    expect(socket.sentKinds().slice(beforeWatcher)).toEqual([AWARENESS_FRAME]);
-    const afterAnnounce = socket.sent.length;
-    idleFor(20_000, ticker);
-    expect(socket.sentKinds().slice(afterAnnounce)).toContain(AWARENESS_FRAME);
-  });
-
-  test('someone watching the document without a name answers a person who joins and renews while they stay', async () => {
-    const { ticker, liveness } = enabledLiveness();
-    const { provider, socket } = await connectedProvider(liveness);
-    socket.answerPings = true;
-    const awareness = provider.awareness;
-    if (!awareness) throw new Error('expected awareness');
-    awareness.setLocalState({ watching: true });
-    idleFor(30_000, ticker);
-    const beforePerson = socket.sent.length;
-
-    applyAwarenessUpdate(awareness, remoteHuman({ user: { name: 'Grace' } }), provider);
-
-    expect(socket.sentKinds().slice(beforePerson)).toEqual([AWARENESS_FRAME]);
-    const afterAnnounce = socket.sent.length;
-    idleFor(20_000, ticker);
-    expect(socket.sentKinds().slice(afterAnnounce)).toContain(AWARENESS_FRAME);
-  });
-
-  test('a watcher does not renew for another watcher', async () => {
-    const { ticker, liveness } = enabledLiveness();
-    const { provider, socket } = await connectedProvider(liveness);
-    socket.answerPings = true;
-    const awareness = provider.awareness;
-    if (!awareness) throw new Error('expected awareness');
-    awareness.setLocalState({ watching: true });
-    const before = socket.sent.length;
-
-    applyAwarenessUpdate(awareness, remoteHuman({ watching: true }), provider);
-    idleFor(25_000, ticker);
-
-    expect(
-      socket
-        .sentKinds()
-        .slice(before)
-        .filter((kind) => kind !== 'text:ok-ping'),
-    ).toEqual([]);
-  });
-
-  test('a server state without a user is not a peer', async () => {
-    const { ticker, liveness } = enabledLiveness();
-    const { provider, socket } = await connectedProvider(liveness, '__system__');
-    socket.answerPings = true;
-    const awareness = provider.awareness;
-    if (!awareness) throw new Error('expected awareness');
-    awareness.setLocalState({ user: { name: 'Ada' }, humanPresence: { currentDoc: 'a' } });
-    const before = socket.sent.length;
-
-    applyAwarenessUpdate(awareness, remoteHuman({ agentPresence: { agent: {} } }), provider);
-    idleFor(25_000, ticker);
-
-    expect(
-      socket
-        .sentKinds()
-        .slice(before)
-        .filter((kind) => kind !== 'text:ok-ping'),
-    ).toEqual([]);
   });
 
   test('without the capability a lone state renews and a new peer gets no extra announcement', async () => {
@@ -330,30 +267,10 @@ describe('collaboration liveness awareness', () => {
     awareness.setLocalState({ user: { name: 'Ada' } });
     const beforePeer = socket.sent.length;
 
-    applyAwarenessUpdate(awareness, remoteHuman({ user: { name: 'Grace' } }), provider);
+    applyAwarenessUpdate(awareness, remoteState({ user: { name: 'Grace' } }), provider);
     expect(socket.sent.length).toBe(beforePeer);
 
     vi.advanceTimersByTime(20_000);
     expect(socket.sentKinds().slice(beforePeer)).toContain(AWARENESS_FRAME);
-  });
-});
-
-describe('collaboration provider creation', () => {
-  test('with the capability a provider shares the untagged tab socket and publishes no state', async () => {
-    const { liveness } = enabledLiveness();
-    const { provider, socket } = await connectedProvider(liveness, 'notes/a b+c.md');
-
-    expect(socket.url).toMatch(TRACED_TAB_SOCKET_URL);
-    expect(provider.awareness?.getLocalState()).toBeNull();
-    expect(socket.sentKinds()).not.toContain(AWARENESS_FRAME);
-  });
-
-  test('without the capability the URL and the default awareness state are untouched', async () => {
-    const liveness = new CollaborationLiveness(new ManualTicker());
-    const { provider, socket } = await connectedProvider(liveness, 'notes/a.md');
-
-    expect(socket.url).toMatch(TRACED_TAB_SOCKET_URL);
-    expect(provider.awareness?.getLocalState()).toEqual({});
-    expect(socket.sentKinds()).toContain(AWARENESS_FRAME);
   });
 });

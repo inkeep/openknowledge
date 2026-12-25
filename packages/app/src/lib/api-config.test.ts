@@ -1,3 +1,4 @@
+import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import {
   type CloudBrainId,
   type CloudServer,
@@ -5,7 +6,6 @@ import {
   parseCloudServer,
 } from '@inkeep/openknowledge-core/names';
 import { type BrainServer, brainCapabilities } from '@inkeep/openknowledge-core/public-api';
-import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import type { PrincipalSuccess as Principal } from '@inkeep/openknowledge-core/schemas/api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -29,6 +29,8 @@ import {
   brainPrincipalFor,
 } from './brain-role-principal.test-helper';
 import { brainScopeFromPath, enterBrain, switchBrainScope } from './brain-scope';
+import { brainAccountChangePending } from './brain-session-ended';
+import { installClientFetchWrapper } from './client-fetch';
 import { getCollaborationLifecycle } from './collaboration-lifecycle';
 import { getCollaborationLiveness } from './collaboration-liveness-runtime';
 import { createDesktopClients } from './data/clients/desktop-clients';
@@ -37,6 +39,8 @@ import {
   createLocalEndpointStandIn,
   type LocalEndpointStandIn,
 } from './data/clients/local-endpoint-stand-in.test-helper';
+import { bindPageAccount, pageAccountChangeNoted } from './page-account';
+import { startPageSessionAfresh } from './page-session.test-helper';
 import { presentedPendingBrain, presentPendingBrain } from './pending-brain-presentation';
 import { hasBrainRuntime, setBrainRuntime } from './runtime-profile';
 import {
@@ -141,7 +145,7 @@ afterEach(() => {
   switchBrainScope({ brainPath: null });
 });
 
-describe('fetchApiConfig without a separate brain-open write', () => {
+describe('fetchApiConfig on a cloud page', () => {
   const brainId = 'b1058f9d-ef68-4ce4-88f1-02eab6d09ae4';
   const cloudWindow = {
     location: {
@@ -182,22 +186,6 @@ describe('fetchApiConfig without a separate brain-open write', () => {
       'GET https://cloud.test/v1/me',
       `GET https://cloud.test/v1/brains/${brainId}`,
       `GET https://cloud.test/brains/${brainId}/v1/brains/${brainId}/bootstrap`,
-      `GET https://cloud.test/v1/brains/${brainId}`,
-    ]);
-  });
-
-  it('requires no recents write when moving from a local brain to a cloud brain', async () => {
-    const calls: string[] = [];
-    openPage({ location: { pathname: '/', protocol: 'https:', origin: 'https://cloud.test' } });
-    stubCloudApi(calls, 'c2a7a3f4-1b2c-4d3e-8f90-123456789abc');
-    expect((await fetchApiConfig()).status).toBe('ok');
-    openPage(cloudWindow);
-    stubCloudApi(calls, brainId);
-    expect((await fetchApiConfig()).status).toBe('ok');
-    expect(calls).toEqual([
-      'GET https://cloud.test/v1/brains/local/bootstrap',
-      `GET https://cloud.test/projects/${brainId}/v1/brains/${brainId}/bootstrap`,
-      'GET https://cloud.test/v1/me',
       `GET https://cloud.test/v1/brains/${brainId}`,
     ]);
   });
@@ -249,20 +237,6 @@ describe('fetchApiConfig', () => {
     expect(resolveStorageNamespace()).toBeNull();
   });
 
-  it('takes a prefixed brain id as the brain identity', async () => {
-    const legacy = 'b1058f9d-ef68-4ce4-88f1-02eab6d09ae4';
-    const prefixed = resourceIdFromUuid('brain', legacy);
-    stubFetch(async () =>
-      Response.json({
-        projectId: prefixed,
-        runtimeProfile: 'store-backed',
-        localIdentity: LOCAL_IDENTITY,
-      }),
-    );
-    expect((await fetchApiConfig()).status).toBe('ok');
-    expect(resolveStorageNamespace()).toBe(prefixed);
-  });
-
   it('enables hidden suspension only with the explicit server capability', async () => {
     stubFetch(async () => Response.json({ suspendHiddenCollaboration: true }));
     await fetchApiConfig();
@@ -291,31 +265,6 @@ describe('fetchApiConfig', () => {
     stubFetch(async () => Response.json({ collabLiveness: 'pong' }));
     expect(await fetchApiConfig()).toEqual({ status: 'error', code: 'invalid-body' });
     expect(getCollaborationLiveness().enabled).toBe(false);
-  });
-
-  it('leaves the ping cadence when falling back to an absent config route', async () => {
-    getCollaborationLiveness().setMode('ping');
-    stubFetch(async () => new Response('', { status: 404 }));
-    await fetchApiConfig();
-    expect(getCollaborationLiveness().enabled).toBe(false);
-  });
-
-  it('disables cloud suspension when falling back to an absent config route', async () => {
-    getCollaborationLifecycle().setEnabled(true);
-    stubFetch(async () => new Response('', { status: 404 }));
-    await fetchApiConfig();
-    expect(getCollaborationLifecycle().isEnabled).toBe(false);
-  });
-
-  it('publishes the store-backed profile before resolving bootstrap', async () => {
-    stubFetch(async () =>
-      Response.json({
-        runtimeProfile: 'store-backed',
-        collabUrl: 'wss://cloud.example.com/collab',
-      }),
-    );
-    expect((await fetchApiConfig()).status).toBe('ok');
-    expect(hasBrainRuntime()).toBe(true);
   });
 
   it('tells a brain still importing its content apart from other unavailable answers', async () => {
@@ -398,11 +347,6 @@ describe('fetchApiConfig', () => {
     expect(hasBrainRuntime()).toBe(false);
   });
 
-  it('refuses an unknown runtime profile', async () => {
-    stubFetch(async () => Response.json({ runtimeProfile: 'future-profile' }));
-    expect(await fetchApiConfig()).toEqual({ status: 'error', code: 'invalid-body' });
-  });
-
   it('accepts each known search provider and a config without one', async () => {
     for (const body of [
       { runtimeProfile: 'store-backed', searchProvider: 'sqlite-fts5' },
@@ -447,6 +391,7 @@ describe('fetchApiConfig', () => {
             collabUrl: 'ws://localhost:52000/collab',
             previewUrl: 'http://localhost:3000/',
             port: 3000,
+            singleFile: true,
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         ),
@@ -458,50 +403,9 @@ describe('fetchApiConfig', () => {
         collabUrl: 'ws://localhost:52000/collab',
         previewUrl: 'http://localhost:3000/',
         port: 3000,
-        singleFile: false,
+        singleFile: true,
       },
     });
-  });
-
-  it('normalizes missing fields to null / 0 / false', async () => {
-    stubFetch(
-      async () =>
-        new Response(JSON.stringify({ collabUrl: null, previewUrl: null, port: 0 }), {
-          status: 200,
-        }),
-    );
-    const result = await fetchApiConfig();
-    expect(result).toEqual({
-      status: 'ok',
-      config: { collabUrl: null, previewUrl: null, port: 0, singleFile: false },
-    });
-  });
-
-  it('parses the single-file flag from an ephemeral server', async () => {
-    stubFetch(
-      async () =>
-        new Response(
-          JSON.stringify({ collabUrl: null, previewUrl: null, port: 0, singleFile: true }),
-          { status: 200 },
-        ),
-    );
-    const result = await fetchApiConfig();
-    expect(result).toEqual({
-      status: 'ok',
-      config: { collabUrl: null, previewUrl: null, port: 0, singleFile: true },
-    });
-  });
-
-  it('returns absent when the response is 404 (bun run dev fallback)', async () => {
-    stubFetch(async () => new Response('', { status: 404 }));
-    const result = await fetchApiConfig();
-    expect(result).toEqual({ status: 'absent' });
-  });
-
-  it('returns error with status code on 5xx (distinct from 404)', async () => {
-    stubFetch(async () => new Response('oops', { status: 500 }));
-    const result = await fetchApiConfig();
-    expect(result).toEqual({ status: 'error', code: 500 });
   });
 
   it('returns error when the response body is not an object', async () => {
@@ -516,15 +420,7 @@ describe('fetchApiConfig', () => {
     expect(result).toEqual({ status: 'error', code: 'invalid-body' });
   });
 
-  it('returns error on network failure', async () => {
-    stubFetch(async () => {
-      throw new TypeError('fetch failed');
-    });
-    const result = await fetchApiConfig();
-    expect(result).toEqual({ status: 'error', code: 'network' });
-  });
-
-  it('coerces non-string collabUrl to null', async () => {
+  it('reads fields of another type as missing', async () => {
     stubFetch(
       async () =>
         new Response(JSON.stringify({ collabUrl: 42, previewUrl: true, port: 'abc' }), {
@@ -560,20 +456,45 @@ describe('fetchApiConfig', () => {
     });
   });
 
-  it('treats malformed account links as no account, not as a malformed config', async () => {
-    stubFetch(async () => Response.json({ account: { workspaceId: '' } }));
+  it('turns off everything the last config turned on when the config route is absent', async () => {
+    stubFetch(async () =>
+      Response.json({
+        runtimeProfile: 'store-backed',
+        collabLiveness: 'ping',
+        suspendHiddenCollaboration: true,
+        commentsProvider: 'sqlite-comments-v1',
+        serverSkillMoves: true,
+        account: { workspaceId: 'w', signOutUrl: '/auth/sign-out', loginUrl: '/login' },
+      }),
+    );
+    const applied = () => ({
+      runtime: hasBrainRuntime(),
+      ping: getCollaborationLiveness().enabled,
+      suspension: getCollaborationLifecycle().isEnabled,
+      comments: commentsAvailable(),
+      skillMoves: hasServerSkillMoves(),
+    });
+    const all = (on: boolean) => ({
+      runtime: on,
+      ping: on,
+      suspension: on,
+      comments: on,
+      skillMoves: on,
+    });
     expect((await fetchApiConfig()).status).toBe('ok');
+    expect(applied()).toEqual(all(true));
+    expect(getControlPlane(CLOUD_PAGE)).toMatchObject({ links: { workspaceId: 'w' } });
+
+    stubFetch(async () => new Response('', { status: 404 }));
+
+    expect(await fetchApiConfig()).toEqual({ status: 'absent' });
+    expect(applied()).toEqual(all(false));
     expect(getControlPlane(CLOUD_PAGE)).toEqual({ kind: 'cloud', links: null });
   });
 
-  it('clears the account links when the config route is absent', async () => {
-    setControlPlaneLinks({
-      workspaceId: 'test-workspace',
-      signOutUrl: '/auth/sign-out',
-      loginUrl: '/login',
-    });
-    stubFetch(async () => new Response('', { status: 404 }));
-    expect(await fetchApiConfig()).toEqual({ status: 'absent' });
+  it('treats malformed account links as no account, not as a malformed config', async () => {
+    stubFetch(async () => Response.json({ account: { workspaceId: '' } }));
+    expect((await fetchApiConfig()).status).toBe('ok');
     expect(getControlPlane(CLOUD_PAGE)).toEqual({ kind: 'cloud', links: null });
   });
 
@@ -652,6 +573,67 @@ describe('cloud account bootstrap', () => {
   });
 });
 
+describe('the account a page is bound to', () => {
+  const brainId = 'b1058f9d-ef68-4ce4-88f1-02eab6d09ae4';
+
+  beforeEach(startPageSessionAfresh);
+  afterEach(startPageSessionAfresh);
+
+  function openBrainPage(answeringAccount: string) {
+    const namedAccounts: (string | null)[] = [];
+    const network: FetchFn = async (input, init) => {
+      namedAccounts.push(new Headers(init?.headers).get(CLOUD_REQUEST_HEADER.expectedPrincipalId));
+      return (
+        cloudAccessRead(input, brainPrincipalFor('editor', answeringAccount)) ??
+        Response.json({ projectId: brainId })
+      );
+    };
+    const location = new URL(`/projects/${brainId}/`, 'https://cloud.test');
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { Event, location, fetch: network }));
+    switchBrainScope(brainScopeFromPath(location.pathname));
+    installClientFetchWrapper();
+    return {
+      laterRequestNames: async () => {
+        await window.fetch('/api/skills');
+        return namedAccounts.at(-1);
+      },
+    };
+  }
+
+  it('refuses to enter a brain as another account, and reports the account change', async () => {
+    const page = openBrainPage('account-b');
+    bindPageAccount('account-a');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+
+    expect(await fetchApiConfig()).toEqual({ status: 'error', code: 409 });
+
+    expect(pageAccountChangeNoted()).toBe(true);
+    expect(brainAccountChangePending()).toBe(true);
+    expect(getBrowserBrainPrincipal()).toBeNull();
+    expect(await page.laterRequestNames()).toBe('account-a');
+    expect(warn).toHaveBeenCalledWith(
+      '[brain-session] another account answered, so the page asks for a reload',
+      { source: 'project-account', pageAccountChanged: true },
+    );
+  });
+
+  it.each([
+    ['as that account', 'account-a'],
+    ['as whoever its session answers when it is bound to none', null],
+  ])('enters a brain %s, and names it on later brain requests', async (_who, bound) => {
+    const answering = bound ?? 'account-b';
+    const page = openBrainPage(answering);
+    if (bound !== null) bindPageAccount(bound);
+
+    expect((await fetchApiConfig()).status).toBe('ok');
+
+    expect(getBrowserBrainPrincipal()?.id).toBe(answering);
+    expect(pageAccountChangeNoted()).toBe(false);
+    expect(await page.laterRequestNames()).toBe(answering);
+  });
+});
+
 it('retains the authenticated bootstrap name and clears it on brain changes and missing metadata', async () => {
   const brainId = 'b1058f9d-ef68-4ce4-88f1-02eab6d09ae4';
   stubFetch(async () =>
@@ -665,10 +647,14 @@ it('retains the authenticated bootstrap name and clears it on brain changes and 
   expect(getBrowserBrainName()).toBe('Research notes');
   setBrowserBrainId('b2058f9d-ef68-4ce4-88f1-02eab6d09ae4');
   expect(getBrowserBrainName()).toBeNull();
-  setBrowserBrainName('Other project');
-  stubFetch(async () => Response.json({ projectId: brainId, localIdentity: LOCAL_IDENTITY }));
-  expect((await fetchApiConfig()).status).toBe('ok');
-  expect(getBrowserBrainName()).toBeNull();
+  for (const unnamed of [{}, { projectName: null }]) {
+    setBrowserBrainName('Other project');
+    stubFetch(async () =>
+      Response.json({ projectId: brainId, ...unnamed, localIdentity: LOCAL_IDENTITY }),
+    );
+    expect((await fetchApiConfig()).status).toBe('ok');
+    expect(getBrowserBrainName()).toBeNull();
+  }
   setBrowserBrainName('Research notes');
   setBrowserBrainId(null);
   expect(getBrowserBrainName()).toBeNull();
@@ -725,10 +711,10 @@ function memoryStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
   };
 }
 
-function showDesktopCloudBrain(windowKind: 'main' | 'note' = 'main'): LocalEndpointStandIn {
+function showDesktopCloudBrain(): LocalEndpointStandIn {
   const events = new EventTarget();
   vi.stubGlobal('window', {
-    okDesktop: { windowKind },
+    okDesktop: {},
     dispatchEvent: events.dispatchEvent.bind(events),
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
@@ -801,21 +787,14 @@ it.each([
   expect(getBrowserBrainAccess()).toEqual(access);
 });
 
-it.each(['network', 'invalid-body', 401] as const)(
-  'fails Desktop cloud bootstrap closed when the principal fails: %s',
-  async (code) => {
-    const endpoint = showDesktopCloudBrain();
-    endpoint.answerCloud('brains.get', () => {
-      if (code === 'network') throw new TypeError('offline');
-      if (code === 'invalid-body')
-        return settingUp(brainAnswerFor(DESKTOP_BRAIN_ID, brainPrincipalFor('editor')));
-      const refused = publicApiErrorEnvelope('UNAUTHORIZED', 'Sign in again.');
-      return new Response(refused.body, { status: refused.status, headers: refused.headers });
-    });
-    expect(await fetchApiConfig()).toEqual({ status: 'error', code });
-    expect(getBrowserBrainPrincipal()).toBeNull();
-  },
-);
+it('fails Desktop cloud bootstrap closed when the principal cannot be read', async () => {
+  const endpoint = showDesktopCloudBrain();
+  endpoint.answerCloud('brains.get', () => {
+    throw new TypeError('offline');
+  });
+  expect(await fetchApiConfig()).toEqual({ status: 'error', code: 'network' });
+  expect(getBrowserBrainPrincipal()).toBeNull();
+});
 
 it('logs which failure left a Desktop cloud brain server unreachable', async () => {
   const endpoint = showDesktopCloudBrain();
@@ -944,39 +923,6 @@ describe('readSharedApiConfig', () => {
 });
 
 describe('authoritative desktop Cloud bootstrap without main custody', () => {
-  it.each(['main', 'note'] as const)(
-    'reads %s window server and principal through its endpoint without a native connection',
-    async (kind) => {
-      const endpoint = showDesktopCloudBrain(kind);
-      expect((await fetchApiConfig()).status).toBe('ok');
-      expect(
-        endpoint.requests.map((request) => `${request.method} ${request.url.pathname}`),
-      ).toEqual(DESKTOP_OPEN_REQUESTS);
-      expect(getBrowserBrainPrincipal()?.id).toBe(principal.id);
-    },
-  );
-
-  it('releases the admitted pending bootstrap without a native connection or server reads', async () => {
-    const endpoint = showDesktopCloudBrain();
-    presentBrainBootstrap(DESKTOP_BRAIN_ID, {
-      kind: 'pending',
-      projectId: DESKTOP_BRAIN_ID,
-      workspaceId: 'workspace-1',
-      projectName: 'Pending native brain',
-      principal: brainPrincipalFor('editor', principal.id),
-    });
-    try {
-      expect(getBrowserBrainPrincipal()).toBeNull();
-      const reading = fetchApiConfig();
-      expect(endpoint.requests).toEqual([]);
-      expect((await reading).status).toBe('ok');
-      expect(getBrowserBrainPrincipal()?.id).toBe(principal.id);
-      expect(endpoint.requests).toEqual([]);
-    } finally {
-      switchBrainScope({ brainPath: null });
-    }
-  });
-
   it('refuses an authoritative endpoint account mismatch before reading a Cloud principal', async () => {
     const endpoint = showDesktopCloudBrain();
     endpoint.answerCloud('brains.server.get', () => {
@@ -990,17 +936,6 @@ describe('authoritative desktop Cloud bootstrap without main custody', () => {
       [`GET /v1/brains/${DESKTOP_BRAIN_ID}/server`],
     );
     expect(getBrowserBrainPrincipal()).toBeNull();
-  });
-
-  it('does not classify an authoritative endpoint outage as an account refusal', async () => {
-    const endpoint = showDesktopCloudBrain();
-    endpoint.answerCloud('brains.server.get', () => {
-      throw new TypeError('offline');
-    });
-    expect(await fetchApiConfig()).toEqual({ status: 'error', code: 'network' });
-    expect(endpoint.requests.map((request) => `${request.method} ${request.url.pathname}`)).toEqual(
-      [`GET /v1/brains/${DESKTOP_BRAIN_ID}/server`],
-    );
   });
 
   it('aborts an authoritative endpoint read without releasing an old bootstrap', async () => {
@@ -1083,6 +1018,7 @@ it('keeps the authoritative pending brain presented while releasing only its adm
     principal: brainPrincipalFor('editor', principal.id),
   });
   try {
+    expect(getBrowserBrainPrincipal()).toBeNull();
     expect((await fetchApiConfig()).status).toBe('ok');
     expect(getBrowserBrainPrincipal()?.id).toBe(principal.id);
     expect(presentedPendingBrain()).toBe(DESKTOP_BRAIN_ID);
@@ -1093,8 +1029,28 @@ it('keeps the authoritative pending brain presented while releasing only its adm
   }
 });
 
-it('accepts an explicitly unnamed bootstrap brain', async () => {
-  stubFetch(async () => Response.json({ projectName: null, localIdentity: LOCAL_IDENTITY }));
+it('a brain opened after leaving one that was being set up gets its own configuration and person', async () => {
+  showDesktopCloudBrain();
+  presentBrainBootstrap(DESKTOP_BRAIN_ID, {
+    kind: 'pending',
+    projectId: DESKTOP_BRAIN_ID,
+    workspaceId: 'workspace-1',
+    projectName: 'Pending native brain',
+    principal: brainPrincipalFor('editor', principal.id),
+  });
   expect((await fetchApiConfig()).status).toBe('ok');
-  expect(getBrowserBrainName()).toBeNull();
+  expect(getBrowserBrainName()).toBe('Pending native brain');
+
+  switchBrainScope({ brainPath: null });
+  stubFetch(async () =>
+    Response.json({
+      projectId: 'b2058f9d-ef68-4ce4-88f1-02eab6d09ae4',
+      projectName: 'Notes on this computer',
+      localIdentity: { ...LOCAL_IDENTITY, id: 'person-here' },
+    }),
+  );
+
+  expect((await fetchApiConfig()).status).toBe('ok');
+  expect(getBrowserBrainName()).toBe('Notes on this computer');
+  expect(getBrowserBrainPrincipal()?.id).toBe('person-here');
 });

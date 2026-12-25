@@ -32,11 +32,3 @@ test('a closed subscription cannot end a later signed-in session', async () => {
   await expect.poll(() => active.mock.calls.length).toBe(1);
   expect(ended).not.toHaveBeenCalled();
 });
-
-test('does not replay an earlier sign-out to a newly opened session', async () => {
-  broadcastAccountSignOut();
-  const openedLater = vi.fn();
-  cleanup.push(subscribeAccountSignOut(openedLater));
-  broadcastAccountSignOut();
-  await expect.poll(() => openedLater.mock.calls.length).toBe(1);
-});

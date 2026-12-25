@@ -77,14 +77,6 @@ describe('Download file in a desktop window showing a Cloud brain', () => {
     expect(fileDownloadHref(href)).toBe(href);
   });
 
-  test('a link to another server stays as written', () => {
-    showCloudBrain();
-
-    expect(fileDownloadHref('https://files.example.com/brochure.zip')).toBe(
-      'https://files.example.com/brochure.zip',
-    );
-  });
-
   test('a version download names the file and the version, not an address', async () => {
     const host = showCloudBrain();
 

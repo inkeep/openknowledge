@@ -2,15 +2,6 @@ import { describe, expect, test, vi } from 'vitest';
 import { createRetryingLoader } from './retrying-loader.ts';
 
 describe('createRetryingLoader', () => {
-  test('caches a resolved module across calls', async () => {
-    const load = vi.fn(async () => ({ id: 'mod' }));
-    const loader = createRetryingLoader(load);
-    const first = await loader();
-    const second = await loader();
-    expect(first).toBe(second);
-    expect(load).toHaveBeenCalledTimes(1);
-  });
-
   test('concurrent callers share one in-flight promise', async () => {
     const load = vi.fn(async () => ({ id: 'mod' }));
     const loader = createRetryingLoader(load);
@@ -19,7 +10,7 @@ describe('createRetryingLoader', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  test('a rejection clears the cache so the next call retries', async () => {
+  test('a failed load is tried again on the next call, and a loaded module is kept', async () => {
     const load = vi
       .fn<() => Promise<{ id: string }>>()
       .mockRejectedValueOnce(new Error('chunk load failed'))
@@ -27,7 +18,6 @@ describe('createRetryingLoader', () => {
     const loader = createRetryingLoader(load);
     await expect(loader()).rejects.toThrow('chunk load failed');
     await expect(loader()).resolves.toEqual({ id: 'mod' });
-    expect(load).toHaveBeenCalledTimes(2);
     await loader();
     expect(load).toHaveBeenCalledTimes(2);
   });

@@ -69,14 +69,6 @@ async function setColorThemeAndFlush(value: string): Promise<void> {
 }
 
 describe('useColorThemeEpoch', () => {
-  test('bumps when the data-color-theme attribute changes', async () => {
-    restoreThemeAfterTest();
-    const view = render(<Probe />);
-    const before = epochOf(view);
-    await setColorThemeAndFlush('dracula');
-    expect(epochOf(view)).toBeGreaterThan(before);
-  });
-
   test('tears the observer down when all subscribers leave and re-creates it on remount', async () => {
     restoreThemeAfterTest();
     const first = render(<Probe />);

@@ -1,4 +1,7 @@
-import type { OkNoteWindowMainActionResult } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  OkNoteWindowMainAction,
+  OkNoteWindowMainActionResult,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { revealComments, revealQueue } from '@/comments/reveal-queue';
 import { requestActiveTerminalInput } from '@/components/handoff/terminal-input-events';
@@ -14,9 +17,9 @@ const heldSettingEntry = vi.hoisted(() => vi.fn());
 vi.mock('@/settings/root/setting-reader', () => ({ heldSettingEntry }));
 
 function installNoteBridge(
-  answer: OkNoteWindowMainActionResult = { ok: true },
-): ReturnType<typeof vi.fn> {
-  const dispatchToMain = vi.fn(async () => answer);
+  answer: () => Promise<OkNoteWindowMainActionResult> = async () => ({ ok: true }),
+) {
+  const dispatchToMain = vi.fn((_action: OkNoteWindowMainAction) => answer());
   vi.stubGlobal(
     'window',
     Object.assign(new EventTarget(), {
@@ -32,200 +35,98 @@ afterEach(() => {
   heldSettingEntry.mockReset();
 });
 
-describe('note-window main action routing', () => {
-  test('Ask AI input is handed to the owning brain window', () => {
-    const dispatch = installNoteBridge();
+const REVIEW_THIS_NOTE = {
+  agent: { source: 'registry', id: 'claude' },
+  prompt: 'Review this note',
+  documentPath: 'notes/alpha',
+  titleHint: 'Review',
+  attachments: null,
+} as const satisfies AgentThreadLaunchDetail;
+
+function saveNewChatChoices(value: Record<string, unknown>): void {
+  heldSettingEntry.mockReturnValue({
+    value,
+    source: 'chosen',
+    capabilities: { change: { allowed: true, reasons: [] } },
+  });
+}
+
+function crossToMainWindow(launch: AgentThreadLaunchDetail): AgentThreadLaunchDetail[] {
+  const dispatchToMain = installNoteBridge();
+  requestAgentThreadLaunch(launch);
+  const mainWindow = new EventTarget();
+  const received: AgentThreadLaunchDetail[] = [];
+  subscribeToAgentThreadLaunchRequests((detail) => received.push(detail), mainWindow);
+  for (const [action] of dispatchToMain.mock.calls) {
+    dispatchNoteWindowMainAction(structuredClone(action), mainWindow);
+  }
+  return received;
+}
+
+describe('what a note window asks of the window that shows its brain', () => {
+  test('text for the open chat, a terminal launch and a look at comments cross as they were asked', () => {
+    const dispatchToMain = installNoteBridge();
 
     requestActiveTerminalInput('Review this passage', { newTab: true, submit: true });
+    requestTerminalLaunch('Review this note', 'codex', { stage: false });
+    revealComments('doc', 'notes/alpha');
+    revealQueue('notes/alpha');
 
-    expect(dispatch).toHaveBeenCalledWith({
-      kind: 'active-input',
-      text: 'Review this passage',
-      newTab: true,
-      submit: true,
-    });
+    expect(dispatchToMain.mock.calls.map(([action]) => action)).toEqual([
+      { kind: 'active-input', text: 'Review this passage', newTab: true, submit: true },
+      { kind: 'terminal-launch', prompt: 'Review this note', cli: 'codex', stage: false },
+      { kind: 'reveal-comments', documentPath: 'notes/alpha', scope: 'doc' },
+      { kind: 'reveal-comments', documentPath: 'notes/alpha', scope: 'queue' },
+    ]);
   });
 
-  test('agent and terminal launches are handed to the owning brain window', () => {
-    const dispatch = installNoteBridge();
-
-    requestAgentThreadLaunch({
-      agent: { source: 'registry', id: 'claude' },
-      prompt: 'Review this note',
-      documentPath: 'notes/alpha',
-      titleHint: 'Review',
-      attachments: null,
+  test("a chat launch arrives with its agent, prompt and page, and the note window's choices for that agent", () => {
+    saveNewChatChoices({
+      claude: { configOptions: { model: 'opus', effort: null }, mode: 'plan' },
+      codex: { configOptions: { model: 'gpt' } },
     });
-    requestTerminalLaunch('Review this note', 'codex', { stage: false });
-
-    expect(dispatch.mock.calls.map(([action]) => action)).toEqual([
+    expect(crossToMainWindow(REVIEW_THIS_NOTE)).toEqual([
       {
-        kind: 'agent-thread',
-        agentSource: 'registry',
-        agentId: 'claude',
-        prompt: 'Review this note',
-        documentPath: 'notes/alpha',
-        titleHint: 'Review',
-        newChatSettings: null,
-      },
-      {
-        kind: 'terminal-launch',
-        prompt: 'Review this note',
-        cli: 'codex',
-        stage: false,
+        ...REVIEW_THIS_NOTE,
+        newChatSettings: { configOptions: { model: 'opus' }, mode: 'plan' },
+        entryPoint: 'note-window',
       },
     ]);
   });
 
-  test('a launch that names no agent crosses to the brain window and arrives there naming no agent', () => {
-    const dispatch = installNoteBridge();
-    requestAgentThreadLaunch({
-      agent: null,
-      prompt: 'Summarize this note',
-      documentPath: 'notes/alpha',
-      titleHint: null,
-      attachments: null,
-    });
-    const [forwarded] = dispatch.mock.calls.map(([action]) => action);
-    expect(forwarded).toMatchObject({ kind: 'agent-thread', agentSource: 'registry', agentId: '' });
-
-    const mainWindow = new EventTarget();
-    const received: AgentThreadLaunchDetail[] = [];
-    subscribeToAgentThreadLaunchRequests((detail) => received.push(detail), mainWindow);
-    dispatchNoteWindowMainAction(forwarded, mainWindow);
-
-    expect(received).toMatchObject([{ agent: null, prompt: 'Summarize this note' }]);
+  test('a chat launch says when nothing was chosen for its agent, apart from choices not read yet', () => {
+    saveNewChatChoices({ codex: { configOptions: { model: 'gpt' } } });
+    expect(crossToMainWindow(REVIEW_THIS_NOTE)).toMatchObject([
+      { newChatSettings: { configOptions: {} } },
+    ]);
+    heldSettingEntry.mockReset();
+    expect(crossToMainWindow(REVIEW_THIS_NOTE)).toMatchObject([{ newChatSettings: null }]);
   });
 
-  test("an agent launch carries the note window's held gear choice for that agent", () => {
-    heldSettingEntry.mockReturnValue({
-      value: {
-        claude: { configOptions: { model: 'opus', effort: null }, mode: 'plan' },
-        codex: { configOptions: { model: 'gpt' } },
+  test('a chat launch that names no agent arrives naming none', () => {
+    expect(crossToMainWindow({ ...REVIEW_THIS_NOTE, agent: null })).toMatchObject([
+      { agent: null, prompt: 'Review this note' },
+    ]);
+  });
+
+  test.each([
+    ['takes it', async () => ({ ok: true }), 'forwarded'],
+    ['refuses it', async () => ({ ok: false, reason: 'project-not-open' }), false],
+    [
+      'cannot be reached',
+      async () => {
+        throw new Error('the window is gone');
       },
-      source: 'chosen',
-      capabilities: { change: { allowed: true, reasons: [] } },
-    });
-    const dispatch = installNoteBridge();
-
-    requestAgentThreadLaunch({
-      agent: { source: 'registry', id: 'claude' },
-      prompt: 'Review this note',
-      documentPath: 'notes/alpha',
-      titleHint: 'Review',
-      attachments: null,
-    });
-
-    expect(dispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: 'agent-thread',
-        agentId: 'claude',
-        newChatSettings: { configOptions: { model: 'opus' }, mode: 'plan' },
-      }),
-    );
-  });
-
-  test('an agent launch with nothing chosen for that agent carries empty settings, not none', () => {
-    heldSettingEntry.mockReturnValue({
-      value: { codex: { configOptions: { model: 'gpt' } } },
-      source: 'chosen',
-      capabilities: { change: { allowed: true, reasons: [] } },
-    });
-    const dispatch = installNoteBridge();
-
-    requestAgentThreadLaunch({
-      agent: { source: 'registry', id: 'claude' },
-      prompt: null,
-      documentPath: null,
-      titleHint: null,
-      attachments: null,
-    });
-
-    expect(dispatch).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'agent-thread', newChatSettings: { configOptions: {} } }),
-    );
-  });
-
-  test('the owning brain window launches with the settings the note window sent', () => {
-    const target = new EventTarget();
-    const launches: AgentThreadLaunchDetail[] = [];
-    const unsubscribe = subscribeToAgentThreadLaunchRequests(
-      (detail) => launches.push(detail),
-      target,
-    );
-
-    dispatchNoteWindowMainAction(
-      {
-        kind: 'agent-thread',
-        agentSource: 'registry',
-        agentId: 'claude',
-        prompt: 'Review this note',
-        documentPath: 'notes/alpha',
-        titleHint: 'Review',
-        newChatSettings: { configOptions: { model: 'opus' }, mode: 'plan' },
-      },
-      target,
-    );
-    unsubscribe();
-
-    expect(launches).toHaveLength(1);
-    expect(launches[0]?.newChatSettings).toEqual({
-      configOptions: { model: 'opus' },
-      mode: 'plan',
-    });
-  });
-
-  test('posting a comment opens its document scope in the owning brain window', () => {
-    const dispatch = installNoteBridge();
-
-    revealComments('doc', 'notes/alpha');
-
-    expect(dispatch).toHaveBeenCalledWith({
-      kind: 'reveal-comments',
-      documentPath: 'notes/alpha',
-      scope: 'doc',
-    });
-  });
-
-  test('opening the brain queue stays brain-scoped in the owning brain window', () => {
-    const dispatch = installNoteBridge();
-
-    revealQueue('notes/alpha');
-
-    expect(dispatch).toHaveBeenCalledWith({
-      kind: 'reveal-comments',
-      documentPath: 'notes/alpha',
-      scope: 'queue',
-    });
-  });
-
-  test('a main-side refusal that RESOLVES { ok: false } is logged, not silently dropped', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    installNoteBridge({ ok: false, reason: 'project-not-open' });
-
-    requestActiveTerminalInput('Review this passage', { newTab: true, submit: true });
-
-    await vi.waitFor(() =>
-      expect(warn).toHaveBeenCalledWith(
-        '[note-window] main-window action dispatch declined',
-        expect.objectContaining({ reason: 'project-not-open', kind: 'active-input' }),
-      ),
-    );
-  });
-});
-
-test('forwarding acknowledgment releases the launch without claiming prompt delivery', async () => {
-  const dispatch = installNoteBridge();
-  const settled = vi.fn();
-  requestAgentThreadLaunch({
-    agent: { source: 'registry', id: 'claude' },
-    prompt: 'keep until accepted',
-    documentPath: null,
-    titleHint: null,
-    attachments: null,
-    onSettled: settled,
-  });
-  await vi.waitFor(() => expect(settled).toHaveBeenCalled());
-  expect(settled).toHaveBeenCalledWith('forwarded');
-  expect(dispatch.mock.calls[0]?.[0]).not.toHaveProperty('onSettled');
+      false,
+    ],
+  ] satisfies [string, () => Promise<OkNoteWindowMainActionResult>, 'forwarded' | false][])(
+    'the note window learns that the main window %s',
+    async (_how, answer, outcome) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      installNoteBridge(answer);
+      const onSettled = vi.fn();
+      requestAgentThreadLaunch({ ...REVIEW_THIS_NOTE, onSettled });
+      await vi.waitFor(() => expect(onSettled.mock.calls).toEqual([[outcome]]));
+    },
+  );
 });

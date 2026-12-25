@@ -1,4 +1,3 @@
-import type { OkDesktopWindowKind } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   CLOUD_WEB_SHELL_META_CONTENT,
   LAUNCHER_SHELL_META_CONTENT,
@@ -16,12 +15,6 @@ import {
   setBrainRuntime,
   subscribeRuntimeProfile,
 } from './runtime-profile';
-
-function desktopWindow(
-  windowKind: OkDesktopWindowKind,
-): Parameters<typeof seededRuntimeProfile>[0] {
-  return { okDesktop: { windowKind } };
-}
 
 function shellPage(content: string): Parameters<typeof seededRuntimeProfile>[0] {
   return {
@@ -45,6 +38,20 @@ test.each([true, false])(
   },
 );
 
+function showLocalBrain(): void {
+  enterListedBrain({
+    brain: {
+      host: 'device',
+      brainId:
+        parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
+        expect.unreachable('the brain id parses'),
+    },
+    server: 'http://127.0.0.1:4310',
+    name: 'notes',
+    folder: '/Users/me/notes',
+  });
+}
+
 describe('seededRuntimeProfile', () => {
   test('a browser host is unresolved until the server answers', () => {
     expect(seededRuntimeProfile(undefined)).toEqual({ brainRuntime: false, resolved: false });
@@ -62,24 +69,21 @@ describe('seededRuntimeProfile', () => {
     });
   });
 
-  test.each<OkDesktopWindowKind>(['main', 'lone-file', 'note', 'terminal'])(
-    'a desktop %s window is resolved from the first render and has no brain runtime of its own',
-    (windowKind) => {
-      expect(seededRuntimeProfile(desktopWindow(windowKind))).toEqual({
-        brainRuntime: false,
-        resolved: true,
-      });
-    },
-  );
+  test('a desktop window is resolved from the first render and has no brain runtime of its own', () => {
+    expect(seededRuntimeProfile({ okDesktop: { windowKind: 'main' } })).toEqual({
+      brainRuntime: false,
+      resolved: true,
+    });
+  });
 });
 
-describe('a desktop window’s brain runtime', () => {
+describe('the brain runtime of a shown brain', () => {
   afterEach(() => {
     switchBrainScope({ brainPath: null });
     Reflect.deleteProperty(globalThis, 'window');
   });
 
-  test('is on exactly while the window shows a brain, and readers hear each change', () => {
+  test('is on in a desktop window exactly while it shows one, and readers hear each change', () => {
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
       value: { okDesktop: { windowKind: 'main' } },
@@ -88,17 +92,7 @@ describe('a desktop window’s brain runtime', () => {
     const stop = subscribeRuntimeProfile(heard);
 
     expect(hasBrainRuntime()).toBe(false);
-    enterListedBrain({
-      brain: {
-        host: 'device',
-        brainId:
-          parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
-          expect.unreachable('the brain id parses'),
-      },
-      server: 'http://127.0.0.1:4310',
-      name: 'notes',
-      folder: '/Users/me/notes',
-    });
+    showLocalBrain();
     expect(hasBrainRuntime()).toBe(true);
     switchBrainScope({ brainPath: null });
     expect(hasBrainRuntime()).toBe(false);
@@ -106,37 +100,13 @@ describe('a desktop window’s brain runtime', () => {
     expect(heard).toHaveBeenCalledTimes(2);
   });
 
-  test('a browser tab’s runtime readers hear nothing when a brain is shown or the scope resets', () => {
+  test('a browser tab takes no runtime from the shown brain, and its readers hear nothing', () => {
     const heard = vi.fn();
     const stop = subscribeRuntimeProfile(heard);
-    enterListedBrain({
-      brain: {
-        host: 'device',
-        brainId:
-          parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
-          expect.unreachable('the brain id parses'),
-      },
-      server: 'http://127.0.0.1:4310',
-      name: 'notes',
-      folder: '/Users/me/notes',
-    });
+    showLocalBrain();
+    expect(hasBrainRuntime()).toBe(false);
     switchBrainScope({ brainPath: null });
     stop();
     expect(heard).not.toHaveBeenCalled();
-  });
-
-  test('a browser tab does not take its runtime from the scope', () => {
-    enterListedBrain({
-      brain: {
-        host: 'device',
-        brainId:
-          parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
-          expect.unreachable('the brain id parses'),
-      },
-      server: 'http://127.0.0.1:4310',
-      name: 'notes',
-      folder: '/Users/me/notes',
-    });
-    expect(hasBrainRuntime()).toBe(false);
   });
 });

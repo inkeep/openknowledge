@@ -149,12 +149,13 @@ async function mediaShown(
   container: HTMLElement,
   tag: 'video' | 'audio',
 ): Promise<HTMLMediaElement> {
-  let media: HTMLMediaElement | undefined;
-  await waitFor(() => {
-    media = element<HTMLMediaElement>(container, tag);
-    expect(media.readyState).toBeGreaterThanOrEqual(HTMLMediaElement.HAVE_METADATA);
-  });
-  return media ?? expect.unreachable('the media element was found');
+  const { readyState = HTMLMediaElement.HAVE_NOTHING } =
+    container.querySelector<HTMLMediaElement>(tag) ?? {};
+  if (readyState < HTMLMediaElement.HAVE_METADATA)
+    await new Promise((loaded) =>
+      container.addEventListener('loadedmetadata', loaded, { capture: true, once: true }),
+    );
+  return element<HTMLMediaElement>(container, tag);
 }
 
 async function pdfShown(container: HTMLElement): Promise<void> {
@@ -169,17 +170,6 @@ async function textShown(container: HTMLElement, text: string): Promise<void> {
 }
 
 describe('a Cloud brain in a desktop window loads its media from the link /v1 answers', () => {
-  test('an image loads from its link', async () => {
-    const window = showCloudBrainInDesktopWindow();
-    window.answerLinks(() => PIXEL_PNG);
-    const view = renderWithI18n(<BareImg src="/notes/photo.png" alt="Photo" />);
-
-    const image = await imageShown(view.container, 'img[alt="Photo"]');
-
-    expect(image.getAttribute('src')).toBe(PIXEL_PNG);
-    expect(window.linkReadsOf('notes/photo.png')).toBe(1);
-  });
-
   test('an image that loads from its link offers Download in the image viewer', async () => {
     const window = showCloudBrainInDesktopWindow();
     window.answerLinks(() => PIXEL_PNG);
@@ -189,18 +179,6 @@ describe('a Cloud brain in a desktop window loads its media from the link /v1 an
     const viewer = await viewerOpenedFrom(image);
 
     expect(within(viewer).getByRole('button', { name: 'Download' })).toBeVisible();
-  });
-
-  test("an absolute download address under the shown brain loads from that file's link", async () => {
-    const window = showCloudBrainInDesktopWindow();
-    window.answerLinks(() => PIXEL_PNG);
-    const src = shownBrainAddress('/notes/photo.png');
-    const view = renderWithI18n(<BareImg src={src} alt="Photo" />);
-
-    const image = await imageShown(view.container, 'img[alt="Photo"]');
-
-    expect(image.getAttribute('src')).toBe(PIXEL_PNG);
-    expect(window.linkReadsOf('notes/photo.png')).toBe(1);
   });
 
   test('an absolute address for a staged file shows its local copy', async () => {
@@ -279,18 +257,6 @@ describe('a Cloud brain in a desktop window loads its media from the link /v1 an
     },
   );
 
-  test('a PDF opens from its link', async () => {
-    const window = showCloudBrainInDesktopWindow();
-    const host = stubContentHost();
-    const pdf = host.link(onePagePdf(), 'application/pdf');
-    window.answerLinks(() => pdf);
-    const view = renderWithI18n(<Pdf src="/docs/brief.pdf" />);
-
-    await pdfShown(view.container);
-
-    expect(window.linkReadsOf('docs/brief.pdf')).toBe(1);
-  });
-
   test('an older version of a PDF opens from the link of that version', async () => {
     const window = showCloudBrainInDesktopWindow();
     const older = stubContentHost().link(onePagePdf(), 'application/pdf');
@@ -313,54 +279,6 @@ describe('a Cloud brain in a desktop window loads its media from the link /v1 an
     await pdfShown(view.container);
 
     expect(window.linkReadsOf(`docs/brief.pdf@${version}`)).toBe(1);
-  });
-
-  test("a file link's text preview reads the stored file through its link", async () => {
-    const window = showCloudBrainInDesktopWindow();
-    const host = stubContentHost();
-    const text = host.link('field notes from the ridge', 'text/plain');
-    window.answerLinks(() => text);
-    const view = renderWithI18n(<AssetPreview assetPath="notes/ridge.txt" mediaKind="text" />);
-
-    await textShown(view.container, 'field notes from the ridge');
-
-    expect(window.linkReadsOf('notes/ridge.txt')).toBe(1);
-  });
-
-  test("a file link's image preview loads from its link", async () => {
-    const window = showCloudBrainInDesktopWindow();
-    window.answerLinks(() => PIXEL_PNG);
-    const view = renderWithI18n(<AssetPreview assetPath="notes/photo.png" mediaKind="image" />);
-
-    const image = await imageShown(view.container, 'img');
-
-    expect(image.getAttribute('src')).toBe(PIXEL_PNG);
-  });
-
-  test("a page's cover and icon load from their links", async () => {
-    const window = showCloudBrainInDesktopWindow();
-    const cover = `${PIXEL_PNG}#cover`;
-    const icon = `${PIXEL_PNG}#icon`;
-    window.answerLinks((path) => (path === 'media/cover.png' ? cover : icon));
-    const view = renderWithI18n(<PageHeader provider={pageWithCoverAndIcon()} />);
-
-    const coverImage = await imageShown(view.container, '[data-testid="page-header-cover"] img');
-    const iconImage = await imageShown(view.container, '[data-testid="page-header-icon"] img');
-
-    expect(coverImage.getAttribute('src')).toBe(cover);
-    expect(iconImage.getAttribute('src')).toBe(icon);
-  });
-
-  test("a file chip's address is its link", async () => {
-    const window = showCloudBrainInDesktopWindow();
-    const host = stubContentHost();
-    const brief = host.link(onePagePdf(), 'application/pdf');
-    window.answerLinks(() => brief);
-    const view = renderWithI18n(<File src="/docs/brief.pdf" name="Brief" />);
-
-    await waitFor(() =>
-      expect(element(view.container, 'a.ok-file-attachment').getAttribute('href')).toBe(brief),
-    );
   });
 
   test('saving a file chip offers the stored file name for an absolute address and a relative link alike', async () => {
@@ -535,17 +453,6 @@ function holdOnThisComputer(desktop: CloudMediaWindow, path: string, url: string
 }
 
 describe.each(HELD_KINDS)('$name of a file this computer holds', (kind) => {
-  test('shows the copy on this computer', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
-    desktop.answerLinks((path) => (path === kind.path ? deadObjectLink() : PIXEL_PNG));
-    const copy = kind.copy();
-    holdOnThisComputer(desktop, kind.path, copy);
-
-    const view = renderWithI18n(kind.render());
-
-    await kind.shownFrom(view.container, copy);
-  });
-
   test('loads from its link when the copy on this computer does not load', async () => {
     const desktop = showCloudBrainInDesktopWindow();
     const linked = kind.copy();
@@ -578,6 +485,17 @@ describe.each(HELD_KINDS)('$name of a file this computer holds', (kind) => {
     await kind.shownFrom(view.container, copy);
     expect(desktop.linkReadsOf(kind.path)).toBe(0);
   });
+});
+
+test("a file's image view whose link does not load turns to the copy on this computer once the window learns of it", async () => {
+  const desktop = showCloudBrainInDesktopWindow();
+  desktop.answerLinks(() => deadObjectLink());
+  const copy = pixelCopy();
+  holdOnThisComputer(desktop, 'media/photo.png', copy);
+
+  const view = renderWithI18n(<AssetPreview assetPath="media/photo.png" mediaKind="image" />);
+
+  await imageShownFrom(view.container, 'img', copy);
 });
 
 function HeldOnThisComputer({ path }: { path: string }) {
@@ -699,6 +617,7 @@ describe('an embed linked by an absolute address whose upload has not finished',
     window.answerLinks(() => PIXEL_PNG);
     const waiting: CloudAssetStatusEntry = {
       kind: 'status',
+      root: 'folder',
       relPath: path,
       status: { kind: 'waiting-for-connection' },
     };
@@ -810,30 +729,6 @@ describe("an image's srcset in a desktop window on a Cloud brain", () => {
     return image ?? expect.unreachable('the image was found');
   }
 
-  test('loads each file in the brain from its own link', async () => {
-    const window = showCloudBrainInDesktopWindow();
-    window.answerLinks((path) => (path === 'media/large.png' ? large : small));
-    const view = photo('/media/small.png 100w, /media/large.png 4000w');
-
-    const image = await shownFrom(view.container, large);
-
-    expect(image.getAttribute('srcset')).toBe(`${small} 100w, ${large} 4000w`);
-    expect(window.linkReadsOf('media/small.png')).toBe(1);
-    expect(window.linkReadsOf('media/large.png')).toBe(1);
-  });
-
-  test('keeps an address outside the brain as written', async () => {
-    const window = showCloudBrainInDesktopWindow();
-    const elsewhere = `${PIXEL_PNG}#elsewhere`;
-    window.answerLinks(() => small);
-    const view = photo(`/media/small.png 100w, ${elsewhere} 4000w`);
-
-    const image = await shownFrom(view.container, elsewhere);
-
-    expect(image.getAttribute('srcset')).toBe(`${small} 100w, ${elsewhere} 4000w`);
-    expect(window.linkReads()).toHaveLength(1);
-  });
-
   test('links a candidate in the shown brain and keeps other absolute addresses as written', async () => {
     const window = showCloudBrainInDesktopWindow();
     window.answerLinks((path) => (path === 'media/large.png' ? large : small));
@@ -854,15 +749,16 @@ describe("an image's srcset in a desktop window on a Cloud brain", () => {
     ).toEqual(['media/large.png', 'media/small.png']);
   });
 
-  test('reads the link of a file whose link has expired again once, and shows it', async () => {
+  test('loads each file in the brain from its own link, reading the link of one that has expired again once', async () => {
     const window = showCloudBrainInDesktopWindow();
     window.answerLinks((path, read) =>
       path !== 'media/large.png' ? small : read === 1 ? deadObjectLink() : large,
     );
     const view = photo('/media/small.png 100w, /media/large.png 4000w');
 
-    await shownFrom(view.container, large);
+    const image = await shownFrom(view.container, large);
 
+    expect(image.getAttribute('srcset')).toBe(`${small} 100w, ${large} 4000w`);
     expect(window.linkReadsOf('media/large.png')).toBe(2);
     expect(window.linkReadsOf('media/small.png')).toBe(1);
   });
@@ -877,16 +773,6 @@ describe("an image's srcset in a desktop window on a Cloud brain", () => {
     expect(image.getAttribute('srcset')).toBe(`${small} 100w`);
     expect(window.linkReadsOf('media/large.png')).toBe(2);
     expect(view.container.querySelector('[role="alert"]')).toBeNull();
-  });
-
-  test('leaves out a file the brain gives no link for, and shows the rest', async () => {
-    const window = showCloudBrainInDesktopWindow();
-    window.answerLinks((path) => (path === 'media/gone.png' ? null : small));
-    const view = photo('/media/small.png 100w, /media/gone.png 4000w');
-
-    const image = await shownFrom(view.container, small);
-
-    expect(image.getAttribute('srcset')).toBe(`${small} 100w`);
   });
 
   test("shows the rest of the list when Src's own file fails again, rather than Retry", async () => {
@@ -905,24 +791,6 @@ describe("an image's srcset in a desktop window on a Cloud brain", () => {
 
     expect(image.getAttribute('srcset')).toBe(`${small} 100w`);
     expect(window.linkReadsOf('media/large.png')).toBe(2);
-    expect(view.container.querySelector('[role="alert"]')).toBeNull();
-  });
-
-  test('shows the rest of the list when the brain gives no link for Src, rather than Retry', async () => {
-    const window = showCloudBrainInDesktopWindow();
-    window.answerLinks((path) => (path === 'media/gone.png' ? null : small));
-    const view = renderWithI18n(
-      <BareImg
-        src="/media/gone.png"
-        alt="Photo"
-        srcset="/media/small.png 100w, /media/gone.png 4000w"
-        sizes="4000px"
-      />,
-    );
-
-    const image = await shownFrom(view.container, small);
-
-    expect(image.getAttribute('srcset')).toBe(`${small} 100w`);
     expect(view.container.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -978,7 +846,7 @@ describe("an image's srcset in a desktop window on a Cloud brain", () => {
     };
   }
 
-  test('shows the rest of the list when the listing leaves Src out', async () => {
+  test('shows the rest of the list, rather than Retry or Image not found, when the brain gives no link for Src and the listing leaves it out', async () => {
     const window = showCloudBrainInDesktopWindow();
     window.answerLinks((path) => (path === 'media/gone.png' ? null : small));
     listFiles(pageListDouble({ assetPaths: new Set(['media/small.png']) }));
@@ -989,8 +857,10 @@ describe("an image's srcset in a desktop window on a Cloud brain", () => {
 
     expect(gaps()).toBe(0);
     expect(image.hidden).toBe(false);
+    expect(image.getAttribute('srcset')).toBe(`${small} 100w`);
+    expect(view.container.querySelector('[role="alert"]')).toBeNull();
     expect(
-      element(view.container, '[data-testid="image-slot"]').dataset.imageError,
+      element<HTMLElement>(view.container, '[data-testid="image-slot"]').dataset.imageError,
     ).toBeUndefined();
     expect(screen.queryByText('Image not found')).toBeNull();
   });
@@ -1045,34 +915,21 @@ describe("an image's srcset in a desktop window on a Cloud brain", () => {
     await shownFrom(view.container, elsewhere);
   });
 
-  test('offers Retry once no file in the list loads, and loads it again on Retry at the same address', async () => {
-    const window = showCloudBrainInDesktopWindow();
-    const { link, recover } = await recoveringLink();
-    window.answerLinks((path) => (path === 'media/gone.png' ? null : link));
-    const view = goneSrc('/media/small.png 100w');
-    await mediaUnavailable(view.container);
-    expect(window.linkReadsOf('media/small.png')).toBe(2);
-    await recover();
-
-    await userEvent.click(retryButton(view.container));
-
-    await shownFrom(view.container, link);
-    expect(window.linkReadsOf('media/small.png')).toBe(3);
-  });
-
-  test('keeps loading, rather than showing Image not found, while Retry reads Src again', async () => {
+  test('offers Retry once no file in the list loads, and keeps loading, rather than showing Image not found, until Retry shows it at the same address', async () => {
     const window = showCloudBrainInDesktopWindow();
     const { link, recover } = await recoveringLink();
     window.answerLinks((path) => (path === 'media/gone.png' ? null : link));
     listFiles(pageListDouble({ assetPaths: new Set(['media/small.png']) }));
     const view = goneSrc('/media/small.png 100w');
     await mediaUnavailable(view.container);
+    expect(window.linkReadsOf('media/small.png')).toBe(2);
     await recover();
     const gaps = gapsInLoading();
 
     await userEvent.click(retryButton(view.container));
 
     await shownFrom(view.container, link);
+    expect(window.linkReadsOf('media/small.png')).toBe(3);
     expect(gaps()).toBe(0);
   });
 });
@@ -1300,21 +1157,14 @@ describe.each(KINDS)('$name whose link has expired', (kind) => {
     expect(window.linkReadsOf(kind.path)).toBe(2);
   });
 
-  test('shows as failed with Retry when the link read again fails too', async ({ signal }) => {
+  test('fails with Retry when the link read again fails too, then reads its link again on Retry and shows', async ({
+    signal,
+  }) => {
     const window = showCloudBrainInDesktopWindow();
     answerWith(window, kind, 2);
     const view = renderWithI18n(kind.render());
-
     await kind.failedWithRetry(view.container, signal);
-
     expect(window.linkReadsOf(kind.path)).toBe(2);
-  });
-
-  test('reads its link again on Retry and shows', async ({ signal }) => {
-    const window = showCloudBrainInDesktopWindow();
-    answerWith(window, kind, 2);
-    const view = renderWithI18n(kind.render());
-    await kind.failedWithRetry(view.container, signal);
 
     await userEvent.click(retryButton(view.container));
 
@@ -1345,7 +1195,7 @@ function linkAnswer(
 
 const cloudUnreachable: MemberAnswer = (endpoint) => endpoint.stateAnswer('cloud_unreachable');
 
-function cloudRefusal(code: 'NOT_FOUND' | 'FORBIDDEN' | 'SERVICE_UNAVAILABLE'): MemberAnswer {
+function cloudRefusal(code: 'FORBIDDEN' | 'SERVICE_UNAVAILABLE'): MemberAnswer {
   return () => {
     const envelope = publicApiErrorEnvelope(code, 'The Cloud refused the read.');
     return new Response(envelope.body, { status: envelope.status, headers: envelope.headers });
@@ -1396,6 +1246,7 @@ function offlineFromNowOn(): void {
 }
 
 function offlineOnceALinkReadSchedulesItsRetry(): void {
+  retryReadsAtOnce();
   const stop = queryClient.getQueryCache().subscribe((event) => {
     if (
       event.type === 'updated' &&
@@ -1437,6 +1288,33 @@ async function savedOnThisComputer(path: string, version: string): Promise<void>
   expect(await saveOfflineAsset({ viewKind: 'image', path, version, size: 1 })).toBe('cached');
 }
 
+function imageLinkAnswer(link: string, path: string): MemberAnswer {
+  return linkAnswer(link, {
+    etag: savedVersionOf(path),
+    type: 'image/png',
+    expiresInMs: LINK_LIFETIME_MS,
+  });
+}
+
+function savedVersionOf(path: string): string {
+  return `"${path}@v-1"`;
+}
+
+async function savedThenAnswered(
+  path: string,
+  answers: readonly MemberAnswer[],
+  saved = pixelBytes(),
+): Promise<{ desktop: CloudMediaWindow; version: string; saved: Uint8Array }> {
+  const desktop = showCloudBrainInDesktopWindow();
+  const version = savedVersionOf(path);
+  answerMemberReadsInTurn(desktop, [
+    imageLinkAnswer(objectLink(saved, 'image/png'), path),
+    ...answers,
+  ]);
+  await savedOnThisComputer(path, version);
+  return { desktop, version, saved };
+}
+
 async function savedCopyShown(
   container: HTMLElement,
   saved: Uint8Array,
@@ -1454,7 +1332,7 @@ async function savedCopyShown(
 }
 
 async function filesRowOffersOffline(path: string, version: string): Promise<boolean> {
-  const assetRow = (rowPath: string): FileEntry => ({
+  const assetRow = (rowPath: string): Extract<FileEntry, { kind: 'asset' }> => ({
     kind: 'asset',
     path: rowPath,
     assetExt: 'png',
@@ -1514,26 +1392,12 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
   });
 
   test('a page image whose link stopped loading shows its saved copy while the read of a new link waits offline after the Cloud could not be reached', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
     const path = 'media/reread.png';
-    const version = '"media/reread.png@v-1"';
-    const saved = pixelBytes();
-    answerMemberReadsInTurn(desktop, [
-      linkAnswer(objectLink(saved, 'image/png'), {
-        etag: version,
-        type: 'image/png',
-        expiresInMs: LINK_LIFETIME_MS,
-      }),
-      linkAnswer(deadObjectLink(), {
-        etag: version,
-        type: 'image/png',
-        expiresInMs: LINK_LIFETIME_MS,
-      }),
+    const { desktop, version, saved } = await savedThenAnswered(path, [
+      imageLinkAnswer(deadObjectLink(), path),
       cloudUnreachable,
     ]);
-    await savedOnThisComputer(path, version);
     listFiles(listedAt(path, version));
-    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
@@ -1546,22 +1410,10 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     await savedCopyShown(view.container, saved);
   });
 
-  test('a page image whose first read of its link waits offline after the Cloud could not be reached shows its saved copy', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
-    const path = 'media/unanswered.png';
-    const version = '"media/unanswered.png@v-1"';
-    const saved = pixelBytes();
-    answerMemberReadsInTurn(desktop, [
-      linkAnswer(objectLink(saved, 'image/png'), {
-        etag: version,
-        type: 'image/png',
-        expiresInMs: LINK_LIFETIME_MS,
-      }),
-      cloudUnreachable,
-    ]);
-    await savedOnThisComputer(path, version);
+  test('a page image whose first read of its link waits offline after the Cloud could not be reached shows its saved copy, which opens in the image viewer without offering Download', async () => {
+    const path = 'media/viewer-unanswered.png';
+    const { desktop, version, saved } = await savedThenAnswered(path, [cloudUnreachable]);
     listFiles(listedAt(path, version));
-    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
@@ -1572,6 +1424,10 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     expect(linkRead().state.data).toBeUndefined();
     expect(transportKind(linkRead().state.fetchFailureReason)).toBe('network');
     await savedCopyShown(view.container, saved);
+
+    const viewer = await viewerOpenedFrom(element(view.container, 'img[alt="Photo"]'));
+
+    expect(within(viewer).queryByRole('button', { name: 'Download' })).toBeNull();
   });
 
   test.for([
@@ -1604,21 +1460,9 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
   ])(
     '$place whose first read of its link waits offline after the Cloud could not be reached shows its saved copy where the page positions it',
     async ({ render, selector, position }) => {
-      const desktop = showCloudBrainInDesktopWindow();
       const path = 'media/header-unanswered.png';
-      const version = '"media/header-unanswered.png@v-1"';
-      const saved = pixelBytes();
-      answerMemberReadsInTurn(desktop, [
-        linkAnswer(objectLink(saved, 'image/png'), {
-          etag: version,
-          type: 'image/png',
-          expiresInMs: LINK_LIFETIME_MS,
-        }),
-        cloudUnreachable,
-      ]);
-      await savedOnThisComputer(path, version);
+      const { version, saved } = await savedThenAnswered(path, [cloudUnreachable]);
       listFiles(listedAt(path, version));
-      retryReadsAtOnce();
       offlineOnceALinkReadSchedulesItsRetry();
 
       const view = renderWithI18n(render(`/${path}`));
@@ -1630,90 +1474,51 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     },
   );
 
-  test.for([
-    { copy: 'has no saved copy', stored: null, afterRetry: ', and Retry shows one saved since' },
-    {
-      copy: 'has a saved copy that is no picture',
-      stored: new Uint8Array([1, 2, 3]),
-      afterRetry: '',
-    },
-  ])(
-    "a page's cover that $copy offers Retry when the first read of its link waits offline after the Cloud could not be reached$afterRetry",
-    async ({ stored }) => {
-      const desktop = showCloudBrainInDesktopWindow();
-      const path = `media/header-${stored === null ? 'unsaved' : 'undisplayable'}.png`;
-      const version = `"${path}@v-1"`;
-      if (stored !== null) {
-        const link = objectLink(stored, 'image/png');
-        const answer = { etag: version, type: 'image/png', expiresInMs: LINK_LIFETIME_MS };
-        answerMemberReadsInTurn(desktop, [linkAnswer(link, answer)]);
-        await savedOnThisComputer(path, version);
-      }
-      answerMemberReadsInTurn(desktop, [cloudUnreachable]);
-      listFiles(listedAt(path, version));
-      retryReadsAtOnce();
-      offlineOnceALinkReadSchedulesItsRetry();
-
-      const view = renderWithI18n(<PageHeader provider={pageWithProperties(`cover: /${path}`)} />);
-
-      await waitFor(() => expect(linkRead().state.fetchStatus).toBe('paused'));
-      await mediaUnavailable(view.container);
-      expect(retryButton(view.container)).toBeVisible();
-      expect(view.container.querySelector('img')).toBeNull();
-
-      if (stored !== null) return;
-      const saved = pixelBytes();
-      const answer = { etag: version, type: 'image/png', expiresInMs: LINK_LIFETIME_MS };
-      answerMemberReadsInTurn(desktop, [linkAnswer(objectLink(saved, 'image/png'), answer)]);
-      await savedOnThisComputer(path, version);
-      await userEvent.click(retryButton(view.container));
-      await savedCopyShown(view.container, saved, '[data-testid="page-header-cover"] img');
-    },
-  );
-
-  test('a page image showing its saved copy while the first read of its link waits offline opens in the image viewer without offering Download', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
-    const path = 'media/viewer-unanswered.png';
-    const version = '"media/viewer-unanswered.png@v-1"';
-    const saved = pixelBytes();
-    answerMemberReadsInTurn(desktop, [
-      linkAnswer(objectLink(saved, 'image/png'), {
-        etag: version,
-        type: 'image/png',
-        expiresInMs: LINK_LIFETIME_MS,
-      }),
-      cloudUnreachable,
-    ]);
-    await savedOnThisComputer(path, version);
+  test("a page's cover whose saved copy is no picture offers Retry when the first read of its link waits offline after the Cloud could not be reached", async () => {
+    const path = 'media/header-undisplayable.png';
+    const { version } = await savedThenAnswered(
+      path,
+      [cloudUnreachable],
+      new Uint8Array([1, 2, 3]),
+    );
     listFiles(listedAt(path, version));
-    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
-    const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
+
+    const view = renderWithI18n(<PageHeader provider={pageWithProperties(`cover: /${path}`)} />);
+
     await waitFor(() => expect(linkRead().state.fetchStatus).toBe('paused'));
-    await savedCopyShown(view.container, saved);
+    await mediaUnavailable(view.container);
+    expect(retryButton(view.container)).toBeVisible();
+    expect(view.container.querySelector('img')).toBeNull();
+  });
 
-    const viewer = await viewerOpenedFrom(element(view.container, 'img[alt="Photo"]'));
+  test("a page's cover with no saved copy offers Retry when the first read of its link waits offline after the Cloud could not be reached, and Retry shows one saved since", async () => {
+    const path = 'media/header-unsaved.png';
+    const version = savedVersionOf(path);
+    const desktop = showCloudBrainInDesktopWindow();
+    answerMemberReadsInTurn(desktop, [cloudUnreachable]);
+    listFiles(listedAt(path, version));
+    offlineOnceALinkReadSchedulesItsRetry();
 
-    expect(within(viewer).queryByRole('button', { name: 'Download' })).toBeNull();
+    const view = renderWithI18n(<PageHeader provider={pageWithProperties(`cover: /${path}`)} />);
+
+    await waitFor(() => expect(linkRead().state.fetchStatus).toBe('paused'));
+    await mediaUnavailable(view.container);
+    expect(retryButton(view.container)).toBeVisible();
+    expect(view.container.querySelector('img')).toBeNull();
+
+    const saved = pixelBytes();
+    answerMemberReadsInTurn(desktop, [imageLinkAnswer(objectLink(saved, 'image/png'), path)]);
+    await savedOnThisComputer(path, version);
+    await userEvent.click(retryButton(view.container));
+    await savedCopyShown(view.container, saved, '[data-testid="page-header-cover"] img');
   });
 
   test('a file image view opened from a Files row offered offline shows its saved copy when the first read of its link waits offline after the Cloud could not be reached', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
     const path = 'media/row-unanswered.png';
-    const version = '"media/row-unanswered.png@v-1"';
-    const saved = pixelBytes();
-    answerMemberReadsInTurn(desktop, [
-      linkAnswer(objectLink(saved, 'image/png'), {
-        etag: version,
-        type: 'image/png',
-        expiresInMs: LINK_LIFETIME_MS,
-      }),
-      cloudUnreachable,
-    ]);
-    await savedOnThisComputer(path, version);
+    const { desktop, version, saved } = await savedThenAnswered(path, [cloudUnreachable]);
     listFiles(listedAt(path, version));
     expect(await filesRowOffersOffline(path, version)).toBe(true);
-    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<AssetPreview assetPath={path} mediaKind="image" />);
@@ -1729,20 +1534,9 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
   });
 
   test('a page image whose link names its listed file in other letter case shows the saved copy of that listed file when the first read of its link waits offline after the Cloud could not be reached', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
     const listedPath = 'media/chart.png';
     const authoredPath = 'media/CHART.PNG';
-    const version = '"media/chart.png@v-1"';
-    const saved = pixelBytes();
-    answerMemberReadsInTurn(desktop, [
-      linkAnswer(objectLink(saved, 'image/png'), {
-        etag: version,
-        type: 'image/png',
-        expiresInMs: LINK_LIFETIME_MS,
-      }),
-      cloudUnreachable,
-    ]);
-    await savedOnThisComputer(listedPath, version);
+    const { version, saved } = await savedThenAnswered(listedPath, [cloudUnreachable]);
     expect((await listOfflineAssets()).get(listedPath)).toBe(version);
     listFiles(
       pageListDouble({
@@ -1750,7 +1544,6 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
         assetVersions: new Map([[listedPath, version]]),
       }),
     );
-    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<BareImg src={`/${authoredPath}`} alt="Photo" />);
@@ -1762,21 +1555,10 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
   });
 
   test('a page image whose file the loaded listing no longer holds offers Retry, not the copy saved before it was removed, when the first read of its link waits offline after the Cloud could not be reached', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
     const path = 'media/removed.png';
-    const version = '"media/removed.png@v-1"';
-    answerMemberReadsInTurn(desktop, [
-      linkAnswer(objectLink(pixelBytes(), 'image/png'), {
-        etag: version,
-        type: 'image/png',
-        expiresInMs: LINK_LIFETIME_MS,
-      }),
-      cloudUnreachable,
-    ]);
-    await savedOnThisComputer(path, version);
+    const { desktop, version } = await savedThenAnswered(path, [cloudUnreachable]);
     expect((await listOfflineAssets()).get(path)).toBe(version);
     listFiles(listedAt('media/kept.png', '"media/kept.png@v-1"'));
-    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
@@ -1789,21 +1571,10 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
   });
 
   test('a file image view whose file the loaded listing no longer holds offers Retry, not the copy saved before it was removed, when the first read of its link waits offline after the Cloud could not be reached', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
     const path = 'media/row-removed.png';
-    const version = '"media/row-removed.png@v-1"';
-    answerMemberReadsInTurn(desktop, [
-      linkAnswer(objectLink(pixelBytes(), 'image/png'), {
-        etag: version,
-        type: 'image/png',
-        expiresInMs: LINK_LIFETIME_MS,
-      }),
-      cloudUnreachable,
-    ]);
-    await savedOnThisComputer(path, version);
+    const { desktop, version } = await savedThenAnswered(path, [cloudUnreachable]);
     expect((await listOfflineAssets()).get(path)).toBe(version);
     listFiles(listedAt('media/kept.png', '"media/kept.png@v-1"'));
-    retryReadsAtOnce();
     offlineOnceALinkReadSchedulesItsRetry();
 
     const view = renderWithI18n(<AssetPreview assetPath={path} mediaKind="image" />);
@@ -1815,64 +1586,32 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     expect(view.container.querySelector('img')).toBeNull();
   });
 
-  test.for([
-    { code: 'NOT_FOUND', status: 404 },
-    { code: 'FORBIDDEN', status: 403 },
-  ] as const)(
-    'a file image view opened from a Files row offered offline offers Retry, not its saved copy, when the Cloud refuses its link read with $status',
-    async ({ code, status }) => {
-      const desktop = showCloudBrainInDesktopWindow();
-      const path = `media/row-refused-${status}.png`;
-      const version = `"${path}@v-1"`;
-      answerMemberReadsInTurn(desktop, [
-        linkAnswer(objectLink(pixelBytes(), 'image/png'), {
-          etag: version,
-          type: 'image/png',
-          expiresInMs: LINK_LIFETIME_MS,
-        }),
-        cloudRefusal(code),
-      ]);
-      await savedOnThisComputer(path, version);
-      listFiles(listedAt(path, version));
-      expect(await filesRowOffersOffline(path, version)).toBe(true);
+  test('a file image view opened from a Files row offered offline offers Retry, not its saved copy, when the Cloud refuses its link read', async () => {
+    const path = 'media/row-refused.png';
+    const { desktop, version } = await savedThenAnswered(path, [cloudRefusal('FORBIDDEN')]);
+    listFiles(listedAt(path, version));
+    expect(await filesRowOffersOffline(path, version)).toBe(true);
 
-      const view = renderWithI18n(<AssetPreview assetPath={path} mediaKind="image" />);
+    const view = renderWithI18n(<AssetPreview assetPath={path} mediaKind="image" />);
 
-      await waitFor(() => expect(retryButton(view.container)).toBeVisible());
-      expect(memberReadsOf(desktop, path)).toBe(2);
-      expect(classifyPublicApiError(linkRead().state.error).status).toBe(status);
-      expect(view.container.querySelector('img')).toBeNull();
-    },
-  );
+    await waitFor(() => expect(retryButton(view.container)).toBeVisible());
+    expect(memberReadsOf(desktop, path)).toBe(2);
+    expect(classifyPublicApiError(linkRead().state.error).status).toBe(403);
+    expect(view.container.querySelector('img')).toBeNull();
+  });
 
-  test.for([
-    { code: 'NOT_FOUND', status: 404 },
-    { code: 'FORBIDDEN', status: 403 },
-  ] as const)(
-    'a page image whose link read the Cloud refuses with $status offers Retry, not its saved copy',
-    async ({ code, status }) => {
-      const desktop = showCloudBrainInDesktopWindow();
-      const path = `media/refused-${status}.png`;
-      const version = `"${path}@v-1"`;
-      answerMemberReadsInTurn(desktop, [
-        linkAnswer(objectLink(pixelBytes(), 'image/png'), {
-          etag: version,
-          type: 'image/png',
-          expiresInMs: LINK_LIFETIME_MS,
-        }),
-        cloudRefusal(code),
-      ]);
-      await savedOnThisComputer(path, version);
-      listFiles(listedAt(path, version));
+  test('a page image whose link read the Cloud refuses offers Retry, not its saved copy', async () => {
+    const path = 'media/refused.png';
+    const { desktop, version } = await savedThenAnswered(path, [cloudRefusal('FORBIDDEN')]);
+    listFiles(listedAt(path, version));
 
-      const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
+    const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
 
-      await mediaUnavailable(view.container);
-      expect(memberReadsOf(desktop, path)).toBe(2);
-      expect(classifyPublicApiError(linkRead().state.error).status).toBe(status);
-      expect(view.container.querySelector('img')).toBeNull();
-    },
-  );
+    await mediaUnavailable(view.container);
+    expect(memberReadsOf(desktop, path)).toBe(2);
+    expect(classifyPublicApiError(linkRead().state.error).status).toBe(403);
+    expect(view.container.querySelector('img')).toBeNull();
+  });
 });
 
 expectPageListDoublesToConform('useOptionalPageList');

@@ -210,7 +210,7 @@ describe('two people changing the same board element at the same moment', () => 
       string,
       (elements: readonly BoardElement[]) => readonly BoardElement[],
       (elements: readonly BoardElement[]) => readonly BoardElement[],
-      readonly BoardElement[],
+      BoardElement[],
     ]
   >([
     [
@@ -295,19 +295,25 @@ describe('two people changing the same board element at the same moment', () => 
 });
 
 describe("two people changing a board's canvas settings or images at the same moment", () => {
-  test('keeps the board readable when both change the background, and settles on one colour', () => {
-    const docs = peers(boardText([X, Y_SHAPE]), [1, 2]);
-    writeBoard(docs[0], background('#000000'));
-    writeBoard(docs[1], background('#ff0000'));
-    sync(docs);
+  test.each([
+    ['another person', writeBoard],
+    ['an agent', agentWritesBoard],
+  ])(
+    'keeps the board readable when a person and %s change the background, and settles on one colour',
+    (_label, otherWrites) => {
+      const docs = peers(boardText([X, Y_SHAPE]), [1, 2]);
+      writeBoard(docs[0], background('#000000'));
+      otherWrites(docs[1], background('#ff0000'));
+      sync(docs);
 
-    const shown = readable(textOf(docs[0])).appState;
-    expect(['#000000', '#ff0000']).toContain(shown.viewBackgroundColor);
-    expect(shown.gridSize).toBe(20);
-    settles(docs, 3);
-    expect(textOf(docs[1])).toBe(textOf(docs[0]));
-    expect((JSON.parse(textOf(docs[0])) as Board).appState).toEqual(shown);
-  });
+      const shown = readable(textOf(docs[0])).appState;
+      expect(['#000000', '#ff0000']).toContain(shown.viewBackgroundColor);
+      expect(shown.gridSize).toBe(20);
+      settles(docs, 3);
+      expect(textOf(docs[1])).toBe(textOf(docs[0]));
+      expect((JSON.parse(textOf(docs[0])) as Board).appState).toEqual(shown);
+    },
+  );
 
   test('keeps both images when two people add the first images at the same moment', () => {
     const docs = peers(boardText([X]), [1, 2]);
@@ -319,19 +325,6 @@ describe("two people changing a board's canvas settings or images at the same mo
     expect(readable(textOf(docs[0])).files).toEqual(expected);
     settles(docs, 3);
     expect((JSON.parse(textOf(docs[1])) as Board).files).toEqual(expected);
-  });
-
-  test('keeps the board readable when an agent changes the background a person is changing', () => {
-    const docs = peers(boardText([X, Y_SHAPE]), [1, 2]);
-    writeBoard(docs[0], background('#000000'));
-    agentWritesBoard(docs[1], background('#ff0000'));
-    sync(docs);
-
-    expect(['#000000', '#ff0000']).toContain(
-      readable(textOf(docs[0])).appState.viewBackgroundColor,
-    );
-    settles(docs, 3);
-    expect(textOf(docs[1])).toBe(textOf(docs[0]));
   });
 });
 
@@ -518,32 +511,6 @@ describe('reading board text that a race left behind', () => {
     });
     expect(reading?.repair?.after).toBe(
       '{"elements":[],"appState":{"viewBackgroundColor":"#ff0000","gridSize":20}}',
-    );
-  });
-
-  test('keeps both entries a race added to an empty map inside a canvas setting', () => {
-    const reading = parseExcalidrawSource(
-      '{"elements":[],"appState":{"lockedMultiSelections":{"g1":true"g2":true},"gridSize":20}}',
-    );
-
-    expect(reading?.repair?.after).toBe(
-      '{"elements":[],"appState":{"lockedMultiSelections":{"g1":true,"g2":true},"gridSize":20}}',
-    );
-  });
-
-  test('keeps both images a race left without a comma between them', () => {
-    const first = JSON.stringify(imageFile('first'));
-    const second = JSON.stringify(imageFile('second'));
-    const reading = parseExcalidrawSource(
-      `{"elements":[],"files":{"first":${first}"second":${second}}}`,
-    );
-
-    expect(reading?.value).toEqual({
-      elements: [],
-      files: { first: imageFile('first'), second: imageFile('second') },
-    });
-    expect(reading?.repair?.after).toBe(
-      `{"elements":[],"files":{"first":${first},"second":${second}}}`,
     );
   });
 

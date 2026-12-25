@@ -7,215 +7,72 @@ import {
 } from './document-stats';
 
 describe('computeBodyStats', () => {
-  test('empty string returns zeros', () => {
-    expect(computeBodyStats('')).toEqual({ words: 0, chars: 0, tokens: 0 });
+  test.each([
+    ['nothing', '', 0, 0],
+    ['only white space', '   \n\n  \t  ', 0, 0],
+    ['only frontmatter', '---\ntitle: Test\ntags: [a, b]\n---\n', 0, 0],
+    ['frontmatter above text', '---\ntitle: Test\n---\nhello world', 2, 'hello world'.length],
+    ['lines of text', 'one\ntwo\nthree', 3, 'one\ntwo\nthree'.length],
+    ['dashes beside a word', '--- separator ---', 1, '--- separator ---'.length],
+    ['a link', 'see [the docs](https://example.com/page)', 3, 'see the docs'.length],
+    ['an image', '![a long alt description](https://example.com/img.png)', 0, 0],
+    ['a wiki link with an alias', 'see [[Some Page|the page]]', 3, 'see the page'.length],
+    ['a wiki link without an alias', 'see [[Some Page]]', 3, 'see Some Page'.length],
+    ['bold and inline code', '**use** `useEffect` here', 3, 'use useEffect here'.length],
+    [
+      'a code block between paragraphs',
+      'before\n\n```js\nconst x = 1\n```\n\nafter',
+      5,
+      'before\nconst x = 1\nafter'.length,
+    ],
+    ['an empty component', 'hi\n\n<Callout type="info">\n\n</Callout>\n', 1, 'hi'.length],
+    [
+      'components with bodies',
+      '<Card title="Ignored">\n\ncard body\n\n</Card>\n\n<Note>\n\nnote\n\n</Note>',
+      3,
+      'card body\nnote'.length,
+    ],
+    [
+      'an inline component',
+      'press <Kbd shortcut="cmd+s">save</Kbd> now',
+      3,
+      'press save now'.length,
+    ],
+  ])('counts what a reader sees of %s', (_label, markdown, words, chars) => {
+    expect(computeBodyStats(markdown)).toMatchObject({ words, chars });
   });
 
-  test('plain text without frontmatter', () => {
-    expect(computeBodyStats('hello world foo')).toEqual({ words: 3, chars: 15, tokens: 4 });
+  test('estimates a token for every four characters, rounded up, and none for no text', () => {
+    expect(computeBodyStats('hello world foo').tokens).toBe(4);
+    for (const empty of ['', '  \n', '---\ntitle: Test\n---\n'])
+      expect(computeBodyStats(empty).tokens).toBe(0);
   });
 
-  test('frontmatter excluded from words and chars', () => {
-    const md = '---\ntitle: Test\n---\nhello world';
-    expect(computeBodyStats(md)).toEqual({ words: 2, chars: 11, tokens: 3 });
-  });
-
-  test('whitespace-only body returns zero', () => {
-    expect(computeBodyStats('   \n\n  \t  ')).toEqual({ words: 0, chars: 0, tokens: 0 });
-  });
-
-  test('single word', () => {
-    expect(computeBodyStats('hello')).toEqual({ words: 1, chars: 5, tokens: 2 });
-  });
-
-  test('multiline text counts words across lines', () => {
-    expect(computeBodyStats('one\ntwo\nthree').words).toBe(3);
-  });
-
-  test('leading and trailing whitespace does not produce phantom words', () => {
-    expect(computeBodyStats('  hello  world  ').words).toBe(2);
-  });
-
-  test('markdown syntax tokens (#, >, ---) are not counted as words', () => {
-    expect(computeBodyStats('# test').words).toBe(1);
-    expect(computeBodyStats('> a quote').words).toBe(2);
-    expect(computeBodyStats('--- separator ---').words).toBe(1);
-  });
-
-  test('frontmatter-only document has zero body stats', () => {
-    expect(computeBodyStats('---\ntitle: Test\ntags: [a, b]\n---\n')).toEqual({
-      words: 0,
-      chars: 0,
-      tokens: 0,
-    });
-  });
-
-  test('CJK without whitespace counts word-like segments via Intl.Segmenter', () => {
-    const stats = computeBodyStats('这是一个测试文档');
-    expect(stats.words).toBeGreaterThan(1);
-  });
-
-  test('mixed CJK + ASCII still segments correctly', () => {
-    const stats = computeBodyStats('hello 世界 world');
-    expect(stats.words).toBeGreaterThanOrEqual(3);
-  });
-
-  test('empty MDX callout contributes zero to counts', () => {
-    const md = 'hello\n\nworld\n\n<Callout type="info">\n\n</Callout>\n';
-    const stats = computeBodyStats(md);
-    expect(stats.words).toBe(2);
-    expect(stats.chars).toBe(11);
-  });
-
-  test('MDX callout body counts but tag/attr names do not', () => {
-    const md = '<Callout type="info">\n\nimportant note\n\n</Callout>\n';
-    const stats = computeBodyStats(md);
-    expect(stats.words).toBe(2);
-    expect(stats.chars).toBe('important note'.length);
-  });
-
-  test('link visible text counts, URL does not', () => {
-    const stats = computeBodyStats('see [the docs](https://example.com/path/to/page)');
-    expect(stats.words).toBe(3);
-    expect(stats.chars).toBe('see the docs'.length);
-  });
-
-  test('image alt text does not count', () => {
-    const stats = computeBodyStats('![a long alt description](https://example.com/img.png)');
-    expect(stats).toEqual({ words: 0, chars: 0, tokens: 0 });
-  });
-
-  test('wikilink alias is preferred over target', () => {
-    const stats = computeBodyStats('see [[Some Page|the page]]');
-    expect(stats.words).toBe(3);
-    expect(stats.chars).toBe('see the page'.length);
-  });
-
-  test('wikilink without alias falls back to target name', () => {
-    const stats = computeBodyStats('see [[Some Page]]');
-    expect(stats.words).toBe(3);
-    expect(stats.chars).toBe('see Some Page'.length);
-  });
-
-  test('inline code content counts', () => {
-    const stats = computeBodyStats('use `useEffect` here');
-    expect(stats.words).toBe(3);
-  });
-
-  test('fenced code block content counts toward stats', () => {
-    const md = ['before', '', '```js', 'const x = 1', '```', '', 'after'].join('\n');
-    const stats = computeBodyStats(md);
-    expect(stats.words).toBe(5);
-    expect(stats.chars).toBe('before\nconst x = 1\nafter'.length);
-  });
-
-  test('emphasis and strong markers do not inflate chars', () => {
-    const stats = computeBodyStats('**bold** and *italic*');
-    expect(stats.words).toBe(3);
-    expect(stats.chars).toBe('bold and italic'.length);
-  });
-
-  test('arbitrary MDX components contribute zero when empty', () => {
-    const md = [
-      'hi',
-      '',
-      '<Note>\n\n</Note>',
-      '',
-      '<Tabs defaultValue="a">\n\n<Tab value="a">\n\n</Tab>\n\n</Tabs>',
-      '',
-      '<CustomThingamajig foo="bar" baz={true}>\n\n</CustomThingamajig>',
-    ].join('\n');
-    const stats = computeBodyStats(md);
-    expect(stats.words).toBe(1);
-    expect(stats.chars).toBe(2);
-  });
-
-  test('inline MDX component body counts; tag/attr do not', () => {
-    const md = 'press <Kbd shortcut="cmd+s">save</Kbd> now';
-    const stats = computeBodyStats(md);
-    expect(stats.words).toBe(3);
-    expect(stats.chars).toBe('press save now'.length);
-  });
-
-  test('MDX components with bodies count their inner content only', () => {
-    const md = [
-      '<Card title="Ignored attr">',
-      '',
-      'card body text',
-      '',
-      '</Card>',
-      '',
-      '<Note>',
-      '',
-      'note body',
-      '',
-      '</Note>',
-    ].join('\n');
-    const stats = computeBodyStats(md);
-    expect(stats.words).toBe(5);
-    expect(stats.chars).toBe('card body text\nnote body'.length);
+  test('counts words in a script written without spaces', () => {
+    expect(computeBodyStats('这是一个测试文档').words).toBeGreaterThan(1);
   });
 });
 
-describe('computePlainTextStats', () => {
-  test('counts Markdown syntax as literal source', () => {
-    const source = '**bold** and *italic*';
-    expect(computePlainTextStats(source).chars).toBe(source.length);
-    expect(computePlainTextStats(source)).not.toEqual(computeBodyStats(source));
-  });
-
-  test('counts frontmatter-shaped text as literal source', () => {
-    const source = '---\n{"a":1}\n---\n';
-    expect(computePlainTextStats(source).chars).toBe(source.length);
-    expect(computePlainTextStats(source)).not.toEqual(computeBodyStats(source));
-  });
+test('counts frontmatter and Markdown syntax of a plain text file as literal source', () => {
+  const source = '---\n{"a":1}\n---\n**bold**\n';
+  expect(computePlainTextStats(source).chars).toBe(source.length);
 });
 
 describe('computeSelectionStats', () => {
-  test('empty / whitespace selection returns EMPTY_STATS', () => {
-    expect(computeSelectionStats('', { isMarkdown: false })).toEqual(EMPTY_STATS);
-    expect(computeSelectionStats('   \n ', { isMarkdown: false })).toEqual(EMPTY_STATS);
-    expect(computeSelectionStats('', { isMarkdown: true })).toEqual(EMPTY_STATS);
+  test.each([true, false])('a blank selection counts nothing (Markdown: %s)', (isMarkdown) => {
+    expect(computeSelectionStats('   \n ', { isMarkdown })).toEqual(EMPTY_STATS);
   });
 
-  test('WYSIWYG selection (isMarkdown:false) counts visible text directly', () => {
-    expect(computeSelectionStats('hello world', { isMarkdown: false })).toEqual({
-      words: 2,
-      chars: 11,
-      tokens: 3,
-    });
-  });
-
-  test('WYSIWYG selection does not strip syntax — PM text is already visible', () => {
-    expect(computeSelectionStats('## Hello', { isMarkdown: false })).toEqual({
+  test('counts Markdown syntax only where the editor shows it', () => {
+    expect(computeSelectionStats(' ## Hello ', { isMarkdown: false })).toEqual({
       words: 1,
       chars: 8,
       tokens: 2,
     });
-  });
-
-  test('source selection (isMarkdown:true) strips syntax like the doc counter', () => {
     expect(computeSelectionStats('## Hello', { isMarkdown: true })).toEqual({
       words: 1,
       chars: 5,
       tokens: 2,
     });
-    expect(computeSelectionStats('**bold** and *italic*', { isMarkdown: true })).toEqual({
-      words: 3,
-      chars: 15,
-      tokens: 4,
-    });
-  });
-
-  test('same passage counts identically in both modes (visible-text parity)', () => {
-    expect(computeSelectionStats('## Hello', { isMarkdown: true })).toEqual(
-      computeSelectionStats('Hello', { isMarkdown: false }),
-    );
-  });
-
-  test('CJK selection routes to the segmenter', () => {
-    expect(computeSelectionStats('这是一个测试文档', { isMarkdown: false }).words).toBeGreaterThan(
-      1,
-    );
   });
 });

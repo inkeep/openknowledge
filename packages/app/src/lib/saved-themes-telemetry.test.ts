@@ -1,13 +1,29 @@
-import { describe, expect, test } from 'vitest';
-import { savedThemePairState } from './saved-themes-telemetry';
+import { trace } from '@opentelemetry/api';
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from '@opentelemetry/sdk-trace-base';
+import { expect, onTestFinished, test } from 'vitest';
+import { recordSavedThemeAssignment } from './saved-themes-telemetry';
 
-describe('savedThemePairState', () => {
-  test.each([
-    [{ light: 'saved-day', dark: 'saved-night' }, 'different'],
-    [{ light: 'saved-personal', dark: 'saved-personal' }, 'same'],
-    [{ light: 'saved-day', dark: 'default' }, 'incomplete'],
-    [{ light: 'dracula', dark: 'gruvbox' }, 'incomplete'],
-  ] as const)('classifies %j as %s without exposing either id', (selection, expected) => {
-    expect(savedThemePairState(selection)).toBe(expected);
-  });
+test('assigning a saved theme is traced by whether light and dark both use one, never by which', () => {
+  const exporter = new InMemorySpanExporter();
+  trace.disable();
+  trace.setGlobalTracerProvider(
+    new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }),
+  );
+  onTestFinished(() => trace.disable());
+
+  recordSavedThemeAssignment({ light: 'saved-day', dark: 'saved-night' });
+  recordSavedThemeAssignment({ light: 'saved-day', dark: 'saved-day' });
+  recordSavedThemeAssignment({ light: 'saved-day', dark: 'dracula' });
+  recordSavedThemeAssignment({ light: 'default', dark: 'saved-night' });
+
+  expect(exporter.getFinishedSpans().map(({ name, attributes }) => [name, attributes])).toEqual(
+    ['different', 'same', 'incomplete', 'incomplete'].map((pair) => [
+      'ok.saved_themes.assignment',
+      { 'saved_theme.pair': pair },
+    ]),
+  );
 });

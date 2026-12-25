@@ -1,8 +1,3 @@
-import {
-  cloudReleaseMismatch,
-  type FetchLike,
-  readCloudRelease,
-} from '@inkeep/openknowledge-core/cloud-constants';
 import { useSyncExternalStore } from 'react';
 import { getShownBrain, shownOnThisComputer, useShownBrain } from './brain-scope';
 
@@ -79,26 +74,4 @@ export function useAppUpdateRequiredForShownBrain(): boolean {
 export function resetAppUpdateRequiredForTests(): void {
   required = false;
   notify();
-}
-
-export async function readCloudReleaseFloor(
-  origin: string | undefined,
-  appVersion: string | undefined,
-  signal: AbortSignal,
-  fetchImpl?: FetchLike,
-): Promise<CloudReleaseFloorVerdict> {
-  if (origin === undefined || appVersion === undefined) return { kind: 'supported' };
-  const read = await readCloudRelease(origin, {
-    signal,
-    ...(fetchImpl === undefined ? {} : { fetchImpl }),
-  });
-  if (read.kind === 'aborted') return { kind: 'unknown' };
-  if (read.kind === 'unread') {
-    console.warn(JSON.stringify({ event: 'ok-cloud-release-floor-unread', reason: read.reason }));
-    return { kind: 'unknown' };
-  }
-  const { minAppVersion } = read.release;
-  if (minAppVersion === null || cloudReleaseMismatch(read.release, appVersion) !== 'update-desktop')
-    return { kind: 'supported' };
-  return { kind: 'outdated', reason: { source: 'release-floor', appVersion, minAppVersion } };
 }

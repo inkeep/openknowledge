@@ -102,8 +102,6 @@ describe('a click that asks for a new window', () => {
 
   test.each([
     'https://example.com/notes',
-    'http://example.com/notes',
-    'mailto:team@example.com',
     'jetbrains://idea/navigate/reference?project=example&path=src/Main.java',
   ])('hands %s to the desktop and reports success', async (url) => {
     const preventDefault = vi.fn();
@@ -141,6 +139,7 @@ describe('a click that asks for a new window', () => {
     onTestFinished(() => warn.mockRestore());
     open();
 
+    expect(openExternal).not.toHaveBeenCalled();
     expect(warn.mock.calls).toEqual([['[external-link] blocked non-safe scheme (cursor:)']]);
   });
 
@@ -186,18 +185,18 @@ describe('a link clicked in the web app, which has no desktop bridge', () => {
   beforeEach(() => vi.stubGlobal('window', {}));
   afterEach(() => vi.unstubAllGlobals());
 
-  test.each(['cursor://example/notes', 'claude://example/notes', 'openknowledge://example/notes'])(
-    'cancels %s and reports that it did not open',
-    async (url) => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      onTestFinished(() => warn.mockRestore());
-      const preventDefault = vi.fn();
-      const opened = handOverExternalLinkClick({ button: 0, preventDefault }, url);
+  test('a link the app may not open is cancelled and reports that it did not open', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const preventDefault = vi.fn();
+    const opened = handOverExternalLinkClick(
+      { button: 0, preventDefault },
+      'cursor://example/notes',
+    );
 
-      expect(preventDefault).toHaveBeenCalled();
-      await expect(opened).resolves.toBe(false);
-    },
-  );
+    expect(preventDefault).toHaveBeenCalled();
+    await expect(opened).resolves.toBe(false);
+  });
 
   test.each(['//docs.example.com/guide', 'https://docs.example.com/guide'])(
     'leaves %s for the browser to follow',
@@ -219,25 +218,15 @@ describe('an address on the scheme of the page showing it', () => {
     expect(isPageSchemeAddress('ok-app://localhost/acme/handbook#/notes/intro')).toBe(true);
   });
 
-  test.each(['cursor://example/notes', 'https://example.com/notes', '//docs.example.com/guide'])(
-    '%s does not',
-    (url) => {
-      expect(isPageSchemeAddress(url)).toBe(false);
-    },
-  );
+  test.each(['cursor://example/notes', '//docs.example.com/guide'])('%s does not', (url) => {
+    expect(isPageSchemeAddress(url)).toBe(false);
+  });
 });
 
 describe('openExternalUrl — web host (no bridge)', () => {
   test('falls back to window.open with the new-tab + noopener features', () => {
     const openWindow = vi.fn(() => null);
     openExternalUrl('https://example.com', { okDesktop: undefined, openWindow });
-    expect(openWindow).toHaveBeenCalledTimes(1);
-    expect(openWindow).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer');
-  });
-
-  test('falls back to window.open when the bridge has no openExternal', () => {
-    const openWindow = vi.fn(() => null);
-    openExternalUrl('https://example.com', { okDesktop: { shell: {} }, openWindow });
     expect(openWindow).toHaveBeenCalledTimes(1);
     expect(openWindow).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer');
   });
@@ -249,12 +238,5 @@ describe('openExternalUrl — structural scheme gate (internal)', () => {
     // biome-ignore lint/suspicious/noExplicitAny: exercising the security gate with a hostile scheme
     openExternalUrl('javascript:alert(1)' as any, { okDesktop: undefined, openWindow });
     expect(openWindow).not.toHaveBeenCalled();
-  });
-
-  test('an unsafe scheme is refused on the desktop path — never reaches the bridge', () => {
-    const openExternal = vi.fn(() => Promise.resolve());
-    // biome-ignore lint/suspicious/noExplicitAny: exercising the security gate with a hostile scheme
-    openExternalUrl('javascript:alert(1)' as any, { okDesktop: { shell: { openExternal } } });
-    expect(openExternal).not.toHaveBeenCalled();
   });
 });

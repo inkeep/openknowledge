@@ -1,6 +1,6 @@
 import type { LocalListedBrain } from '@inkeep/openknowledge-core/local-api';
 import { useQuery } from '@tanstack/react-query';
-import { getShownBrain, type ShownBrain, useShownBrain } from './brain-scope';
+import { type ShownBrain, useShownBrain } from './brain-scope';
 import { queryClient } from './data/query-client';
 import { listedLocalBrain, thisComputerBrainsReadOptions } from './data/this-computer-brains';
 
@@ -29,11 +29,6 @@ export function useShownBrainName(): string | null {
 
 export function useShownLocalBrainFolder({ load = false } = {}): string | null {
   return useShownLocalBrainListing(load)?.folder ?? null;
-}
-
-export function shownLocalBrainFolder(): string | null {
-  const shown = getShownBrain();
-  return shown?.kind === 'local' ? (listedLocalBrain(shown.brain.brainId)?.folder ?? null) : null;
 }
 
 export function brainNameOf(brain: ShownBrain | null): string | null {

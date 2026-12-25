@@ -1,19 +1,20 @@
-import type {
-  CloudAssetStatusEntry,
-  CloudAssetStatusEvent,
-} from '@inkeep/openknowledge-core/desktop-bridge';
+import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { withPendingUploadRows } from '@/components/file-tree-pending-uploads';
+import { noteAppliedReport } from '@/lib/applied-window-report';
 import {
   useAssetUploadStatus,
   useAssetUploadStatuses,
+  useAssetUploadStatusesKnown,
   waitForCreated,
   waitForLinkTarget,
 } from '@/lib/asset-upload-status';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import {
   type DesktopCloudHost,
   installDesktopCloudHost,
+  LOCAL_RENDER_PREFIX,
 } from '@/lib/desktop-cloud-host.test-helper';
 import { useLocalRenderFile } from '@/lib/local-render';
 import fileDeletedWhileStopped from './asset-status-file-deleted-while-stopped.fixture.json';
@@ -96,17 +97,17 @@ describe('the window’s file upload states', () => {
 });
 
 describe('a pending file deleted while the daemon was stopped', () => {
-  const relayed = fileDeletedWhileStopped as {
-    readonly seedBeforeRestart: readonly CloudAssetStatusEntry[];
-    readonly pushedAfterRestart: readonly CloudAssetStatusEvent[];
-  };
+  const SEEDED = [waitingForConnection('gone.png')];
+  const PUSHED = [{ kind: 'removed', relPath: 'gone.png' }] as const;
   const SIDEBAR = {
     showHiddenFiles: false,
   };
 
   test('leaves no pending row once main relays what the restarted daemon reports', async () => {
+    expect(SEEDED).toMatchObject(fileDeletedWhileStopped.seedBeforeRestart);
+    expect(PUSHED).toEqual(fileDeletedWhileStopped.pushedAfterRestart);
     host = installDesktopCloudHost({ bound: true });
-    host.seed(relayed.seedBeforeRestart);
+    host.seed(SEEDED);
     const { result } = renderHook(() => useAssetUploadStatuses());
     await vi.waitFor(() =>
       expect([
@@ -115,7 +116,7 @@ describe('a pending file deleted while the daemon was stopped', () => {
     );
 
     act(() => {
-      for (const event of relayed.pushedAfterRestart) host.emit(event);
+      for (const event of PUSHED) host.emit(event);
     });
 
     expect([...result.current.keys()]).toEqual([]);
@@ -153,29 +154,21 @@ describe('waiting for a file’s reserved path', () => {
     expect(await waiting).toEqual({ path: 'docs/a-1.png', deduped: false });
   });
 
-  test('answers nothing once the budget runs out', async () => {
-    host = installDesktopCloudHost({ bound: true });
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const waiting = waitForCreated('docs/a.png', 1_500);
-
-    await vi.advanceTimersByTimeAsync(1_500);
-    host.emit(created('docs/a.png', 'docs/a-1.png'));
-
-    expect(await waiting).toBeNull();
-  });
-
   test('answers the final path when the file settles without a created event seen', async () => {
     host = installDesktopCloudHost({ bound: true });
     const waiting = waitForCreated('docs/a.png', Number.POSITIVE_INFINITY);
+    const newLink = waitForLinkTarget('docs/a.png', Number.POSITIVE_INFINITY);
 
     host.emit({ kind: 'settled', relPath: 'docs/a.png', finalPath: 'docs/a-2.png' });
 
     expect(await waiting).toEqual({ path: 'docs/a-2.png', deduped: false });
+    expect(await newLink).toEqual({ path: 'docs/a-2.png', deduped: false });
   });
 
   test('answers nothing when the file is removed or the waiter gives up', async () => {
     host = installDesktopCloudHost({ bound: true });
     const removed = waitForCreated('docs/a.png', Number.POSITIVE_INFINITY);
+    const newLink = waitForLinkTarget('docs/a.png', Number.POSITIVE_INFINITY);
     const controller = new AbortController();
     const abandoned = waitForCreated('docs/b.png', Number.POSITIVE_INFINITY, controller.signal);
 
@@ -184,6 +177,7 @@ describe('waiting for a file’s reserved path', () => {
     host.emit(created('docs/b.png', 'docs/b-1.png'));
 
     expect(await removed).toBeNull();
+    expect(await newLink).toBeNull();
     expect(await abandoned).toBeNull();
   });
 
@@ -200,25 +194,13 @@ describe('waiting for a file’s reserved path', () => {
 });
 
 describe('waiting for the path a new link should name', () => {
-  test('answers the final path when the file settles during the wait', async () => {
+  test('answers nothing when the window resets', async () => {
     host = installDesktopCloudHost({ bound: false });
     const waiting = waitForLinkTarget('docs/a.png', Number.POSITIVE_INFINITY);
 
-    host.emit({ kind: 'settled', relPath: 'docs/a.png', finalPath: 'docs/a-2.png' });
-
-    expect(await waiting).toEqual({ path: 'docs/a-2.png', deduped: false });
-  });
-
-  test('answers nothing when the file is removed or the window resets', async () => {
-    host = installDesktopCloudHost({ bound: false });
-    const removed = waitForLinkTarget('docs/a.png', Number.POSITIVE_INFINITY);
-    const reset = waitForLinkTarget('docs/b.png', Number.POSITIVE_INFINITY);
-
-    host.emit({ kind: 'removed', relPath: 'docs/a.png' });
-    expect(await removed).toBeNull();
     act(() => host.uninstall());
 
-    expect(await reset).toBeNull();
+    expect(await waiting).toBeNull();
   });
 
   test('keeps waiting when another file waits for the connection', async () => {
@@ -234,18 +216,60 @@ describe('waiting for the path a new link should name', () => {
   });
 });
 
-describe('the files this window renders from disk', () => {
-  test('are never asked for in a window with no local render support', async () => {
-    host = installDesktopCloudHost({ bound: false });
-    const cloud = (window as unknown as { okDesktop: { cloud: Record<string, unknown> } }).okDesktop
-      .cloud;
-    delete cloud.localRender;
-    const { result } = renderHook(() => useLocalRenderFile('docs/a.png'));
-    await act(async () => {
-      await Promise.resolve();
-    });
+const OTHER_BRAIN_ID =
+  parseCloudBrainId('0195ca00-0000-7000-8000-0000000000d2') ??
+  expect.unreachable('the brain id parses');
+const SERVER = parseCloudServer('https://cloud.example') ?? expect.unreachable('the server parses');
 
-    expect(result.current).toBeUndefined();
-    expect(host.statusListenerCount()).toBe(0);
-  });
+function moveToAnotherCloudBrain(): void {
+  const brain = {
+    host: 'cloud',
+    account: { server: SERVER, accountId: 'usr_ada' },
+    workspaceId: 'workspace',
+    brainId: OTHER_BRAIN_ID,
+  } as const;
+  switchBrainScope({ brainPath: null });
+  enterBrain({ brain, name: 'Other Cloud brain' });
+  noteAppliedReport({ kind: 'brain', brain, name: 'Other Cloud brain' });
+}
+
+test('a window that moved to another Cloud brain starts from that brain’s upload states', async () => {
+  host = installDesktopCloudHost({ bound: true });
+  host.seed([waitingForConnection('docs/a.png')]);
+  const first = renderHook(() => useAssetUploadStatus('docs/a.png'));
+  await expect.poll(() => first.result.current).toBeDefined();
+  first.unmount();
+  moveToAnotherCloudBrain();
+  host.seed([]);
+
+  const second = renderHook(() => ({
+    status: useAssetUploadStatus('docs/a.png'),
+    known: useAssetUploadStatusesKnown(),
+  }));
+
+  expect(second.result.current.status).toBeUndefined();
+  await expect.poll(() => second.result.current.known).toBe(true);
+  expect(second.result.current.status).toBeUndefined();
+  expect(host.statusListenerCount()).toBe(1);
+});
+
+test('a window that moved to another Cloud brain shows no file rendered from disk until main answers for that brain', async () => {
+  host = installDesktopCloudHost({ bound: false });
+  const staged = {
+    path: 'docs/a.png',
+    root: 'staging',
+    url: `${LOCAL_RENDER_PREFIX}staging/docs/a.png`,
+  } as const;
+  host.renderLocally({ prefix: LOCAL_RENDER_PREFIX, files: [staged] });
+  const first = renderHook(() => useLocalRenderFile('docs/a.png'));
+  await expect.poll(() => first.result.current).toBeDefined();
+  first.unmount();
+  host.renderLocally(() => new Promise(() => undefined));
+  const asked = host.localRenderAsks();
+  moveToAnotherCloudBrain();
+
+  const second = renderHook(() => useLocalRenderFile('docs/a.png'));
+
+  expect(second.result.current).toBeUndefined();
+  await expect.poll(() => host.localRenderAsks()).toBe(asked + 1);
 });

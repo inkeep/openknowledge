@@ -38,23 +38,7 @@ describe('installCollaborationLifecycle', () => {
     expect(documentObj.listeners.size).toBe(0);
   });
 
-  test('does not resume a hidden tab when connectivity returns', () => {
-    const lifecycle = new CollaborationLifecycle();
-    const resume = vi.spyOn(lifecycle, 'resume');
-    const windowObj = createEvents();
-    const documentObj: ReturnType<typeof createEvents> & { hidden: boolean } = {
-      ...createEvents(),
-      hidden: true,
-    };
-    const cleanup = installCollaborationLifecycle({ lifecycle, windowObj, documentObj });
-
-    windowObj.emit('online');
-
-    expect(resume).not.toHaveBeenCalled();
-    cleanup?.();
-  });
-
-  test('re-evaluates visibility before page restoration and reconnects a visible owner online', () => {
+  test('page restoration and connectivity resume only a visible tab', () => {
     const lifecycle = new CollaborationLifecycle();
     const owner = { suspend: vi.fn(() => {}), resume: vi.fn(() => {}) };
     lifecycle.register(owner);
@@ -64,6 +48,7 @@ describe('installCollaborationLifecycle', () => {
     const cleanup = installCollaborationLifecycle({ lifecycle, windowObj, documentObj });
 
     windowObj.emit('pageshow');
+    windowObj.emit('online');
     expect(owner.resume).not.toHaveBeenCalled();
 
     documentObj.hidden = false;

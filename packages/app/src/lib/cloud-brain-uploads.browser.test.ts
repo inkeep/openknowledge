@@ -1,7 +1,7 @@
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { LOCAL_ENDPOINT_CAPABILITY_HEADER } from '@inkeep/openknowledge-core/local-api';
 import { type CloudServer, parseCloudBrainId } from '@inkeep/openknowledge-core/names';
-import { sha256Hex } from '@inkeep/openknowledge-core/uploads';
+import { DEFAULT_UPLOAD_RETRY_POLICY, sha256Hex } from '@inkeep/openknowledge-core/uploads';
 import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import {
   completedUploadAnswer,
@@ -135,6 +135,9 @@ describe('an upload from a desktop window on a Cloud brain', () => {
       );
       const settled = uploadPhoto();
 
+      const parts = () => sentTo(endpoint).filter((sent) => sent.includes('/parts/')).length;
+      for (let tries = 1; tries <= DEFAULT_UPLOAD_RETRY_POLICY.maxAttempts; tries += 1)
+        await expect.poll(parts).toBeGreaterThanOrEqual(tries);
       await expect
         .poll(() => [...cloudUploadQueue().jobs().values()].map((job) => job.phase.kind))
         .toEqual(['waiting']);
@@ -148,7 +151,7 @@ describe('an upload from a desktop window on a Cloud brain', () => {
   test('takes a 401 the Cloud gives a part as final', async () => {
     const endpoint = showCloudBrainInDesktopWindow();
     answerUploadControls(endpoint);
-    endpoint.answerCloud('brains.uploads.end', () => undefined);
+    endpoint.answerCloud('brains.uploads.end', () => new Response());
     let parts = 0;
     endpoint.answerUpload('part', () => {
       parts += 1;

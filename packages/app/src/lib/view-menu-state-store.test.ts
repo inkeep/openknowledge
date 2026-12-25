@@ -1,6 +1,6 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { parseCloudServer } from '@inkeep/openknowledge-core/names';
-import { brainCapabilities, documentCapabilities } from '@inkeep/openknowledge-core/public-api';
+import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -13,10 +13,12 @@ import {
   setPresentedBrainAccess,
 } from '@/cloud-web/file-access';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from './brain-capabilities';
+import { brainAnswerFor, brainPrincipalFor } from './brain-role-principal.test-helper';
 import { enterBrain, getShownBrain, setBrainDataPath, switchBrainScope } from './brain-scope';
 import type { OkDesktopBridge } from './desktop-bridge-types';
 import {
   __resetViewMenuStateForTests,
+  getViewMenuState,
   setViewMenuState,
   terminalAvailable,
   useTerminalAvailable,
@@ -99,26 +101,7 @@ test('offers the docked Terminal for a Cloud brain with a bound folder', () => {
     {
       kind: 'member',
       principalId: 'member',
-      brain: {
-        id: brainId,
-        workspaceId,
-        name: 'Notes',
-        alias: 'notes',
-        description: '',
-        audience: 'team',
-        status: 'ready',
-        origin: null,
-        url: null,
-        collabUrl: null,
-        createdAt: '2026-09-01T09:00:00.000Z',
-        updatedAt: '2026-10-02T10:30:00.000Z',
-        ...brainCapabilities({
-          kind: 'role',
-          standing: 'member',
-          role: 'editor',
-          workspaceReadOnly: false,
-        }),
-      },
+      brain: brainAnswerFor(brainId, brainPrincipalFor('editor')),
     },
     brainPath,
   );
@@ -127,4 +110,10 @@ test('offers the docked Terminal for a Cloud brain with a bound folder', () => {
   expect(getShownBrain()?.kind).toBe('cloud');
   expect(terminalAvailable(window.okDesktop ?? null)).toBe(true);
   expect(renderedTerminalAvailability(null)).toBe('true');
+});
+
+test('what one part of the window reports about its menu stands beside what the others reported', () => {
+  setViewMenuState({ docPanelVisible: true, terminalVisible: false });
+  setViewMenuState({ terminalVisible: true });
+  expect(getViewMenuState()).toEqual({ docPanelVisible: true, terminalVisible: true });
 });

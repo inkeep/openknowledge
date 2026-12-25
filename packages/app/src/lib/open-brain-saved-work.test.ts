@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from './app-update-required';
 import { DeviceSaveError } from './install-stale-tab-reload-prompt';
 import {
@@ -7,13 +7,20 @@ import {
   waitForOpenBrainSavedWork,
 } from './open-brain-saved-work';
 
-let cleanups: Array<() => void> = [];
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
 
 afterEach(() => {
-  for (const cleanup of cleanups) cleanup();
-  cleanups = [];
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   resetAppUpdateRequiredForTests();
 });
+
+function refuseThisTabAsTooOld(): void {
+  reportAppUpdateRequired({ source: 'client-outdated', appVersion: undefined });
+}
 
 function brainWithEditsTheServerNeverTakes(
   keepOnDevice: () => Promise<void> = () => Promise.resolve(),
@@ -29,58 +36,48 @@ function brainWithEditsTheServerNeverTakes(
     unsavedWorkReport: () => ({ sources: ['pending-sync'], documentPaths: ['notes'] }),
     prepareForNavigation,
   };
-  cleanups.push(setOpenBrainSavedWork(brain));
+  onTestFinished(setOpenBrainSavedWork(brain));
   return { prepareForNavigation };
 }
 
 test('a tab with nothing open has nothing to save', async () => {
-  await expect(waitForOpenBrainSavedWork(50)).resolves.toBe('saved');
+  expect(await waitForOpenBrainSavedWork(5_000)).toBe('saved');
 });
 
 test('edits that have not reached the server hold the reload', async () => {
   const { prepareForNavigation } = brainWithEditsTheServerNeverTakes();
 
-  await expect(waitForOpenBrainSavedWork(50)).resolves.toBe('unsaved');
+  const answer = waitForOpenBrainSavedWork(5_000);
+  await vi.advanceTimersByTimeAsync(5_000);
+
+  expect(await answer).toBe('unsaved');
   expect(prepareForNavigation).not.toHaveBeenCalled();
 });
 
 test('once the server has refused this tab as too old, its edits are kept on this device and the reload goes ahead', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  try {
-    const { prepareForNavigation } = brainWithEditsTheServerNeverTakes();
-    reportAppUpdateRequired({ source: 'client-outdated', appVersion: undefined });
+  const { prepareForNavigation } = brainWithEditsTheServerNeverTakes();
+  refuseThisTabAsTooOld();
 
-    await expect(waitForOpenBrainSavedWork(50)).resolves.toBe('saved');
-    expect(prepareForNavigation).toHaveBeenCalledTimes(1);
-  } finally {
-    warn.mockRestore();
-  }
+  expect(await waitForOpenBrainSavedWork(5_000)).toBe('saved');
+  expect(prepareForNavigation).toHaveBeenCalledOnce();
 });
 
-test('a too-old tab that cannot finish keeping its edits on this device refuses within the deadline', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  try {
-    brainWithEditsTheServerNeverTakes(() => new Promise<void>(() => {}));
-    reportAppUpdateRequired({ source: 'client-outdated', appVersion: undefined });
+test('a too-old tab that cannot finish keeping its edits on this device refuses at the deadline', async () => {
+  brainWithEditsTheServerNeverTakes(() => new Promise<void>(() => {}));
+  refuseThisTabAsTooOld();
 
-    await expect(waitForOpenBrainSavedWork(20)).rejects.toThrow(DeviceSaveError);
-  } finally {
-    warn.mockRestore();
-  }
+  const refusal = expect(waitForOpenBrainSavedWork(5_000)).rejects.toThrow(DeviceSaveError);
+  await vi.advanceTimersByTimeAsync(5_000);
+  await refusal;
 });
 
-test('a too-old tab whose edits cannot be kept on this device refuses and says why', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  try {
-    brainWithEditsTheServerNeverTakes(() =>
-      Promise.reject(new Error('Pending edits do not have local persistence')),
-    );
-    reportAppUpdateRequired({ source: 'client-outdated', appVersion: undefined });
+test('a too-old tab whose edits cannot be kept on this device refuses at once and says why', async () => {
+  brainWithEditsTheServerNeverTakes(() =>
+    Promise.reject(new Error('Pending edits do not have local persistence')),
+  );
+  refuseThisTabAsTooOld();
 
-    const refusal = waitForOpenBrainSavedWork(60_000);
-    await expect(refusal).rejects.toThrow(DeviceSaveError);
-    await expect(refusal).rejects.toThrow('Error: Pending edits do not have local persistence');
-  } finally {
-    warn.mockRestore();
-  }
+  await expect(waitForOpenBrainSavedWork(5_000)).rejects.toThrow(
+    new DeviceSaveError('Error: Pending edits do not have local persistence'),
+  );
 });

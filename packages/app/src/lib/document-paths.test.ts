@@ -56,33 +56,9 @@ function settledWithin(read: Promise<unknown>): Promise<'settled' | 'pending'> {
 
 describe('documentPathOf', () => {
   test('answers each listed document with the one path the listing names for it', async () => {
-    publishListedDocuments([
-      'notes/plan.md',
-      'guides/setup.mdx',
-      'pair/foo.md',
-      'pair/foo.mdx',
-      'beta.md.md',
-      'Makefile',
-    ]);
-    expect(
-      await Promise.all(
-        [
-          'notes/plan.md',
-          'guides/setup.mdx',
-          'pair/foo.md',
-          'pair/foo.mdx',
-          'beta.md.md',
-          'Makefile',
-        ].map((documentPath) => documentPathOf(documentPath)),
-      ),
-    ).toEqual([
-      'notes/plan.md',
-      'guides/setup.mdx',
-      'pair/foo.md',
-      'pair/foo.mdx',
-      'beta.md.md',
-      'Makefile',
-    ]);
+    const listed = ['pair/foo.md', 'pair/foo.mdx', 'beta.md.md', 'Makefile'];
+    publishListedDocuments(listed);
+    expect(await Promise.all(listed.map((path) => documentPathOf(path)))).toEqual(listed);
   });
 
   test('a name the listing does not hold is a missing document', async () => {
@@ -170,17 +146,6 @@ describe('documentPathOf', () => {
     expect(await settledWithin(cancelled)).toBe('pending');
     cancelScheduledPageListRefresh();
     expect(await missingResource(cancelled)).toBe('document');
-  });
-
-  test('a miss in an authoritative listing waits for a scheduled refresh, then answers from the listing it lands', async () => {
-    publishListedDocuments(['notes/plan.md']);
-    schedulePageListRefresh();
-    const created = documentPathOf('notes/new.mdx');
-    expect(await settledWithin(created)).toBe('pending');
-    const refresh = beginPageListRefresh();
-    publishListedDocuments(['notes/plan.md', 'notes/new.mdx']);
-    endPageListRefresh(refresh);
-    expect(await created).toBe('notes/new.mdx');
   });
 
   test('a miss in an authoritative listing settles on the next listing that lands without it, though more refreshes are owed', async () => {

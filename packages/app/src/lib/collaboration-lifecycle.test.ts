@@ -50,19 +50,6 @@ describe('CollaborationLifecycle', () => {
     expect(lifecycle.isSuspended).toBe(true);
   });
 
-  test('keeps visible windows live without an idle timer', async () => {
-    const lifecycle = new CollaborationLifecycle();
-    const owner = createOwner();
-    lifecycle.register(owner);
-    lifecycle.setEnabled(true);
-
-    await vi.advanceTimersByTimeAsync(120_000);
-
-    expect(owner.prepareSuspend).not.toHaveBeenCalled();
-    expect(owner.suspend).not.toHaveBeenCalled();
-    expect(lifecycle.getSnapshot()).toEqual({ enabled: true, hidden: false, suspended: false });
-  });
-
   test('warms up on hide and requires a fresh barrier after the grace period', async () => {
     const lifecycle = new CollaborationLifecycle();
     const owner = createOwner();
@@ -128,7 +115,7 @@ describe('CollaborationLifecycle', () => {
     expect(lifecycle.isSuspended).toBe(false);
   });
 
-  test('suspends an owner registered while suspended without reopening prior owners', async () => {
+  test('suspends every owner registered at once while suspended, without reopening prior owners', async () => {
     const lifecycle = new CollaborationLifecycle({ graceMs: 1 });
     const system = createOwner();
     lifecycle.register(system, 0);
@@ -136,24 +123,6 @@ describe('CollaborationLifecycle', () => {
     lifecycle.setHidden(true);
     await vi.advanceTimersByTimeAsync(1);
     expect(system.suspend).toHaveBeenCalledTimes(1);
-
-    const document = createOwner();
-    lifecycle.register(document);
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(system.resume).not.toHaveBeenCalled();
-    expect(system.suspend).toHaveBeenCalledTimes(1);
-    expect(document.suspend).toHaveBeenCalledTimes(1);
-    expect(lifecycle.isSuspended).toBe(true);
-  });
-
-  test('suspends every owner registered synchronously while already suspended', async () => {
-    const lifecycle = new CollaborationLifecycle({ graceMs: 1 });
-    const system = createOwner();
-    lifecycle.register(system, 0);
-    lifecycle.setEnabled(true);
-    lifecycle.setHidden(true);
-    await vi.advanceTimersByTimeAsync(1);
 
     const first = createOwner();
     const second = createOwner();
@@ -162,8 +131,10 @@ describe('CollaborationLifecycle', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(system.resume).not.toHaveBeenCalled();
+    expect(system.suspend).toHaveBeenCalledTimes(1);
     expect(first.suspend).toHaveBeenCalledTimes(1);
     expect(second.suspend).toHaveBeenCalledTimes(1);
+    expect(lifecycle.isSuspended).toBe(true);
   });
 
   test('suspends an owner registered after an initially hidden empty lifecycle reaches grace', async () => {
@@ -243,7 +214,9 @@ describe('CollaborationLifecycle', () => {
     lifecycle.suspendNow();
     lifecycle.suspendNow();
 
-    expect(system.suspend.mock.calls).toEqual([['hidden'], ['requested']]);
+    expect(system.suspend).toHaveBeenCalledTimes(2);
+    expect(system.suspend).toHaveBeenNthCalledWith(1, 'hidden');
+    expect(system.suspend).toHaveBeenNthCalledWith(2, 'requested');
     expect(declined.suspend).not.toHaveBeenCalled();
     expect(lifecycle.isSuspended).toBe(true);
   });

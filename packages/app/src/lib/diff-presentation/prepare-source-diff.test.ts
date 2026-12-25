@@ -12,6 +12,7 @@ describe('prepared source comparison', () => {
     const result = prepareSourceDiff('same\nold\nend\n', 'same\nnew\nextra\nend\n');
     expect(result?.stat).toEqual({ additions: 2, deletions: 1 });
     expect(structuredClone(result)).toEqual(result);
+    expect(result?.fileDiff.deletionLines.join('')).toBe('same\nold\nend\n');
     expect(result?.fileDiff.additionLines.join('')).toBe('same\nnew\nextra\nend\n');
   });
   test('unchanged content is known zero, including an empty document', () => {

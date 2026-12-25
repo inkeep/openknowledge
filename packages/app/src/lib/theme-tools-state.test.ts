@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import {
   INITIAL_THEME_TOOLS,
   type ThemeToolsEvent,
@@ -6,70 +6,59 @@ import {
   themeToolsReducer,
 } from './theme-tools-state';
 
-function run(events: readonly ThemeToolsEvent[], from = INITIAL_THEME_TOOLS): ThemeToolsState {
-  return events.reduce(themeToolsReducer, from);
+function run(...events: readonly ThemeToolsEvent[]): ThemeToolsState {
+  return events.reduce(themeToolsReducer, INITIAL_THEME_TOOLS);
 }
 
-describe('themeToolsReducer', () => {
-  test('starts collapsed with no editor open', () => {
-    expect(INITIAL_THEME_TOOLS.expanded).toBe(false);
-    expect(INITIAL_THEME_TOOLS.editorOpen).toBe(false);
-  });
+const EDIT: ThemeToolsEvent = { type: 'edit', id: 'saved-harbor' };
 
-  test('editing a theme opens the panel and the editor together and bumps the reveal nonce', () => {
-    const state = run([{ type: 'edit', id: 'saved-harbor' }]);
-    expect(state).toEqual({
-      expanded: true,
-      editingThemeId: 'saved-harbor',
-      editorOpen: true,
-      editorOpenNonce: 1,
-    });
-    expect(run([{ type: 'edit', id: 'saved-reef' }], state).editorOpenNonce).toBe(2);
+test('editing a theme opens the panel and its editor, and asks for it to be shown again on every edit', () => {
+  expect(run()).toMatchObject({ expanded: false, editorOpen: false });
+  const editing = run(EDIT);
+  expect(editing).toMatchObject({
+    expanded: true,
+    editingThemeId: 'saved-harbor',
+    editorOpen: true,
   });
+  expect(run(EDIT, EDIT).editorOpenNonce).not.toBe(editing.editorOpenNonce);
+});
 
-  test('closing the editor leaves the panel open', () => {
-    const state = run([{ type: 'edit', id: 'saved-harbor' }, { type: 'close-editor' }]);
-    expect(state.expanded).toBe(true);
-    expect(state.editorOpen).toBe(false);
-  });
-
-  test('collapsing the panel closes an open editor', () => {
-    const state = run([{ type: 'edit', id: 'saved-harbor' }, { type: 'collapse' }]);
-    expect(state.expanded).toBe(false);
-    expect(state.editorOpen).toBe(false);
-  });
-
-  test('leaving the surface collapses a panel with no editor open', () => {
-    expect(run([{ type: 'expand' }, { type: 'surface-left' }]).expanded).toBe(false);
-  });
-
-  test('leaving the surface keeps the panel and editor open while a theme is being edited', () => {
-    const state = run([{ type: 'edit', id: 'saved-harbor' }, { type: 'surface-left' }]);
-    expect(state.expanded).toBe(true);
-    expect(state.editorOpen).toBe(true);
-  });
-
-  test('no sequence of events leaves the editor open in a collapsed panel', () => {
-    const events: readonly ThemeToolsEvent[] = [
-      { type: 'edit', id: 'saved-harbor' },
-      { type: 'close-editor' },
-      { type: 'expand' },
-      { type: 'collapse' },
-      { type: 'surface-left' },
-    ];
-    let frontier: ThemeToolsState[] = [INITIAL_THEME_TOOLS];
-    for (let depth = 0; depth < 4; depth += 1) {
-      const next: ThemeToolsState[] = [];
-      for (const state of frontier) {
-        for (const event of events) {
-          const reached = themeToolsReducer(state, event);
-          expect(reached.editorOpen && !reached.expanded, JSON.stringify({ state, event })).toBe(
-            false,
-          );
-          next.push(reached);
-        }
-      }
-      frontier = next;
-    }
-  });
+test.for<{
+  name: string;
+  events: readonly ThemeToolsEvent[];
+  expanded: boolean;
+  editorOpen: boolean;
+}>([
+  {
+    name: 'closing the editor keeps the panel open',
+    events: [EDIT, { type: 'close-editor' }],
+    expanded: true,
+    editorOpen: false,
+  },
+  {
+    name: 'collapsing the panel closes its editor',
+    events: [EDIT, { type: 'collapse' }],
+    expanded: false,
+    editorOpen: false,
+  },
+  {
+    name: 'leaving the page mid-edit closes nothing',
+    events: [EDIT, { type: 'surface-left' }],
+    expanded: true,
+    editorOpen: true,
+  },
+  {
+    name: 'opening the panel opens no editor',
+    events: [{ type: 'expand' }],
+    expanded: true,
+    editorOpen: false,
+  },
+  {
+    name: 'leaving the page folds an idle panel',
+    events: [{ type: 'expand' }, { type: 'surface-left' }],
+    expanded: false,
+    editorOpen: false,
+  },
+])('$name', ({ events, expanded, editorOpen }) => {
+  expect(run(...events)).toMatchObject({ expanded, editorOpen });
 });

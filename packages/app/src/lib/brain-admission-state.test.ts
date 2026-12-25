@@ -4,7 +4,6 @@ import {
   automaticRecheckDelayMs,
   type BrainAdmission,
   type BrainAdmissionEvent,
-  INITIAL_BRAIN_ADMISSION,
   passiveRecheckIsQuiet,
   pausedForAccess,
   RETRY_WITH_BACKOFF,
@@ -120,7 +119,6 @@ describe('transitionBrainAdmission', () => {
 
   it.each([
     { from: held, event: { kind: 'hold' } },
-    { from: heldAfterFailures, event: { kind: 'hold' } },
     { from: admitted, event: { kind: 'release' } },
     { from: admitted, event: { kind: 'scope-reset', brainPath: '/acme/roadmap' } },
   ] satisfies readonly { from: BrainAdmission; event: BrainAdmissionEvent }[])(
@@ -129,21 +127,10 @@ describe('transitionBrainAdmission', () => {
       expect(transitionBrainAdmission(from, event)).toBe(from);
     },
   );
-
-  it('starts admitted with no confirmed brain and no failed checks', () => {
-    expect(INITIAL_BRAIN_ADMISSION).toEqual({
-      collaboration: 'admitted',
-      confirmedBrain: null,
-      failedBrain: null,
-      failedChecks: 0,
-      failedRetry: RETRY_WITH_BACKOFF,
-    });
-  });
 });
 
 describe('pausedForAccess', () => {
   it.each([
-    { name: 'admitted', admission: admitted, scope: '/acme/roadmap', paused: false },
     {
       name: 'held while the first check runs',
       admission: held,

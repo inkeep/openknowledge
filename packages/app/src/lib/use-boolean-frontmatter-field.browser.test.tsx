@@ -2,7 +2,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { bindFrontmatterDoc } from '@inkeep/openknowledge-core';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { useBooleanFrontmatterField } from './use-boolean-frontmatter-field';
 
@@ -52,12 +52,19 @@ function Reader({
   useLayoutEffect(() => {
     committed?.push(deck);
   });
-  return <p data-testid={label}>{String(deck)}</p>;
+  return <output aria-label={label}>{String(deck)}</output>;
 }
 
+function answerOf(label: string) {
+  return screen.getByRole('status', { name: label }).textContent;
+}
+
+const deckSource = '---\nslides: true\n---\nbody\n';
+const pageSource = '---\ntitle: Notes\n---\nbody\n';
+
 test('a reader that returns to a deck whose frontmatter does not parse gets the same answer as the reader that stayed on it', () => {
-  const { provider: deck } = providerWith('---\nslides: true\n---\n# Deck\n');
-  const { provider: page } = providerWith('---\ntitle: Notes\n---\nbody\n');
+  const { provider: deck } = providerWith(deckSource);
+  const { provider: page } = providerWith(pageSource);
   const readers = (paneProvider: HocuspocusProvider) => (
     <>
       <Reader provider={deck} label="entry" />
@@ -65,28 +72,28 @@ test('a reader that returns to a deck whose frontmatter does not parse gets the 
     </>
   );
   const { rerender } = render(readers(deck));
-  expect(screen.getByTestId('pane').textContent).toBe('true');
+  expect(answerOf('pane')).toBe('true');
 
   rerender(readers(page));
-  expect(screen.getByTestId('pane').textContent).toBe('false');
+  expect(answerOf('pane')).toBe('false');
 
   const source = deck.document.getText('source');
   act(() => {
     source.insert(source.toString().indexOf('slides: true') + 'slides: true'.length, '\nl');
   });
   expect(frontmatterParses(deck)).toBe(false);
-  expect(screen.getByTestId('entry').textContent).toBe('true');
+  expect(answerOf('entry')).toBe('true');
 
   rerender(readers(deck));
   expect({
-    entry: screen.getByTestId('entry').textContent,
-    pane: screen.getByTestId('pane').textContent,
+    entry: answerOf('entry'),
+    pane: answerOf('pane'),
   }).toEqual({ entry: 'true', pane: 'true' });
 });
 
 test('a reader moved from a deck to a page never commits the deck answer for the page', () => {
-  const { provider: deck } = providerWith('---\nslides: true\n---\n# Deck\n');
-  const { provider: page } = providerWith('---\ntitle: Notes\n---\nbody\n');
+  const { provider: deck } = providerWith(deckSource);
+  const { provider: page } = providerWith(pageSource);
   const committed: boolean[] = [];
   const { rerender } = render(<Reader provider={deck} label="pane" committed={committed} />);
   expect(committed).toEqual([true]);
@@ -98,9 +105,6 @@ test('a reader moved from a deck to a page never commits the deck answer for the
   expect(committed).not.toContain(true);
 });
 
-const deckSource = '---\nslides: true\n---\nbody\n';
-const pageSource = '---\ntitle: Notes\n---\nbody\n';
-
 function patchSlides(provider: HocuspocusProvider, value: boolean | null) {
   const writer = bindFrontmatterDoc(provider);
   try {
@@ -110,73 +114,61 @@ function patchSlides(provider: HocuspocusProvider, value: boolean | null) {
   }
 }
 
-function readFlag() {
-  return screen.getByTestId('flag').textContent;
-}
+test('only the YAML boolean true turns a page into a deck', () => {
+  const sources = {
+    'boolean true': deckSource,
+    'text true': '---\nslides: "true"\n---\nbody\n',
+    'number 1': '---\nslides: 1\n---\nbody\n',
+    'no such key': pageSource,
+    'no frontmatter': 'just body text\n',
+  };
+  render(
+    Object.entries(sources).map(([label, source]) => (
+      <Reader key={label} provider={providerWith(source).provider} label={label} />
+    )),
+  );
 
-describe('useBooleanFrontmatterField — strict boolean identity', () => {
-  test.each([
-    ['the string "true" reports false', '---\nslides: "true"\n---\nbody\n'],
-    ['the number 1 reports false', '---\nslides: 1\n---\nbody\n'],
-    ['a document with no frontmatter reports false', 'just body text\n'],
-  ] as const)('%s', (_title, source) => {
-    const { provider } = providerWith(source);
-    render(<Reader provider={provider} label="flag" />);
-
-    expect(readFlag()).toBe('false');
-  });
+  expect(Object.keys(sources).filter((label) => answerOf(label) === 'true')).toEqual([
+    'boolean true',
+  ]);
 });
 
-describe('useBooleanFrontmatterField — live updates', () => {
-  test('adding slides: true sets the flag and removing it clears it, without remount', () => {
-    const { provider } = providerWith(pageSource);
-    render(<Reader provider={provider} label="flag" />);
-    expect(readFlag()).toBe('false');
+test('an edit to the frontmatter reaches a reader on the page', () => {
+  const { provider } = providerWith(pageSource);
+  render(<Reader provider={provider} label="flag" />);
+  expect(answerOf('flag')).toBe('false');
 
-    act(() => patchSlides(provider, true));
-    expect(readFlag()).toBe('true');
+  act(() => patchSlides(provider, true));
+  expect(answerOf('flag')).toBe('true');
 
-    act(() => patchSlides(provider, null));
-    expect(readFlag()).toBe('false');
-  });
+  act(() => patchSlides(provider, null));
+  expect(answerOf('flag')).toBe('false');
 });
 
-describe('useBooleanFrontmatterField — teardown', () => {
-  test('an inactive field owns no subscription and adopts the current flag when enabled', () => {
-    const { provider, syncedListeners } = providerWith(deckSource);
-    const { rerender } = render(<Reader provider={provider} label="flag" active={false} />);
-    expect(readFlag()).toBe('false');
-    expect(syncedListeners.size).toBe(0);
+test('a reader listens to the document only while it is active and on the page', () => {
+  const { provider, syncedListeners } = providerWith(deckSource);
+  const { rerender, unmount } = render(<Reader provider={provider} label="flag" active={false} />);
+  expect([answerOf('flag'), syncedListeners.size]).toEqual(['false', 0]);
 
-    rerender(<Reader provider={provider} label="flag" />);
-    expect(readFlag()).toBe('true');
-    expect(syncedListeners.size).toBe(1);
+  rerender(<Reader provider={provider} label="flag" />);
+  expect([answerOf('flag'), syncedListeners.size]).toEqual(['true', 1]);
 
-    rerender(<Reader provider={provider} label="flag" active={false} />);
-    expect(readFlag()).toBe('false');
-    expect(syncedListeners.size).toBe(0);
-  });
+  rerender(<Reader provider={provider} label="flag" active={false} />);
+  expect([answerOf('flag'), syncedListeners.size]).toEqual(['false', 0]);
 
-  test('unmount disposes the binding so no observer remains', () => {
-    const { provider, syncedListeners } = providerWith(deckSource);
-    const { unmount } = render(<Reader provider={provider} label="flag" />);
-    expect(readFlag()).toBe('true');
-    expect(syncedListeners.size).toBe(1);
+  rerender(<Reader provider={provider} label="flag" />);
+  unmount();
+  expect(syncedListeners.size).toBe(0);
+});
 
-    unmount();
+test('a reader that comes back sees an edit made while it was away', () => {
+  const { provider } = providerWith(deckSource);
+  const { unmount } = render(<Reader provider={provider} label="flag" />);
+  expect(answerOf('flag')).toBe('true');
 
-    expect(syncedListeners.size).toBe(0);
-  });
+  unmount();
+  act(() => patchSlides(provider, false));
 
-  test('a remounted reader sees a frontmatter edit made while it was unmounted', () => {
-    const { provider } = providerWith(deckSource);
-    const { unmount } = render(<Reader provider={provider} label="flag" />);
-    expect(readFlag()).toBe('true');
-
-    unmount();
-    act(() => patchSlides(provider, false));
-
-    render(<Reader provider={provider} label="flag" />);
-    expect(readFlag()).toBe('false');
-  });
+  render(<Reader provider={provider} label="flag" />);
+  expect(answerOf('flag')).toBe('false');
 });

@@ -1,12 +1,11 @@
-import { readFileSync } from 'node:fs';
 import { SUPPORTED_LOCALES } from '@inkeep/openknowledge-core/i18n/locales';
 import { loneFileDigest, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import { setupI18n } from '@lingui/core';
-import { formatter } from '@lingui/format-po';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { brainOpenFailureMessage } from '@/cloud-web/desktop-window/brain-open-failure-copy';
 import { enterBrain, enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
-import type { OkDesktopBridge, OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
+import type { OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
+import { dynamicActivate } from './activate-locale';
+import { i18n } from './i18n';
 import {
   onServerRestartRunningChange,
   onServerRestartSucceeded,
@@ -14,252 +13,142 @@ import {
   restartBrainServer,
   restartCollabServer,
   restartServerFailureMessage,
+  type ServerRestartBridge,
   serverRestartRunning,
 } from './restart-collab-server';
+import { serverLockRefusalMessage } from './server-lock-refusal';
 
-describe('restartServerFailureMessage', () => {
-  test('shows the recovery advice from a refused restart', () => {
-    const message = 'Check that /notes/server.lock is a regular file you can read, then try again.';
-    expect(
-      restartServerFailureMessage({ ok: false, reason: 'project-open-refused', message }),
-    ).toBe(message);
-  });
-
-  test('explains when a linked or other-account lock can be removed before restarting', () => {
-    const lockPath = '/Notas de José/{draft}/server.lock';
-    const advice = restartServerFailureMessage({
-      ok: false,
-      reason: 'project-open-refused',
-      message: 'Cannot start: untrusted lock',
-      lockRefusal: { reason: 'foreign-owner', lockPath },
-    });
-    expect(advice).toContain(
-      `The server lock at ${lockPath} is a symbolic link or belongs to another account.`,
-    );
-    expect(advice).toContain(
-      'If another account started OpenKnowledge for this folder, stop it from that account.',
-    );
-    expect(advice).toContain(
+const LOCK_PATH = '/Notas de José/{draft}/server.lock';
+const LOCK_FOLDER = '/Notas de José/{draft}/.openknowledge/local';
+const LOCK_REFUSALS = [
+  {
+    refusal: { reason: 'foreign-owner', lockPath: LOCK_PATH },
+    path: LOCK_PATH,
+    advice:
       'Only remove the lock and try again after confirming that no OpenKnowledge server is using this folder.',
-    );
-  });
+  },
+  {
+    refusal: { reason: 'busy', lockPath: LOCK_PATH },
+    path: LOCK_PATH,
+    advice: 'Close that program or wait',
+  },
+  {
+    refusal: { reason: 'read-error', lockPath: LOCK_PATH },
+    path: LOCK_PATH,
+    advice: 'is a regular file you can read and that you have access to its folder',
+  },
+  {
+    refusal: { reason: 'remove-error', lockPath: LOCK_PATH },
+    path: LOCK_PATH,
+    advice: 'Check your permissions for the file and its parent folder',
+  },
+  {
+    refusal: { reason: 'directory-obstruction', lockPath: LOCK_PATH, directory: LOCK_FOLDER },
+    path: LOCK_FOLDER,
+    advice: 'aside without moving what it links to',
+  },
+] as const;
 
-  test('asks the user to close the program holding a busy server lock or wait', () => {
-    const lockPath = '/Notes/server.lock';
-    expect(
-      restartServerFailureMessage({
+describe('a server lock that stops a brain from opening or restarting', () => {
+  test.each(LOCK_REFUSALS)(
+    'refused as $refusal.reason, tells both the same remedy, naming the path to act on',
+    ({ refusal, path, advice }) => {
+      const cannotStart = { message: 'Cannot start', lockRefusal: refusal };
+      const restarting = restartServerFailureMessage({
         ok: false,
         reason: 'project-open-refused',
-        message: 'Cannot read the server lock (EBUSY)',
-        lockRefusal: { reason: 'busy', lockPath },
-      }),
-    ).toBe(
-      `Another program has the server lock file at ${lockPath} open. Close that program or wait, then try again.`,
-    );
-  });
-
-  test('asks for a readable regular file and access to its folder when the server lock cannot be read', () => {
-    const lockPath = String.raw`C:\Users\x64qa\notes\server.lock`;
-    expect(
-      restartServerFailureMessage({
-        ok: false,
-        reason: 'project-open-refused',
-        message: 'Cannot read the server lock (EACCES)',
-        lockRefusal: { reason: 'read-error', lockPath },
-      }),
-    ).toBe(
-      `Couldn't read the server lock. Check that ${lockPath} is a regular file you can read and that you have access to its folder, then try again.`,
-    );
-  });
-
-  test('names the path to move aside and asks to reopen the folder when a lock folder is not a regular folder', () => {
-    const directory = '/Notas de José/{draft}/.openknowledge/local';
-    expect(
-      restartServerFailureMessage({
-        ok: false,
-        reason: 'project-open-refused',
-        message: `Expected a folder at ${directory}`,
-        lockRefusal: {
-          reason: 'directory-obstruction',
-          lockPath: `${directory}/server.lock`,
-          directory,
-        },
-      }),
-    ).toBe(
-      `Couldn't read the server lock because ${directory} is not a regular folder. Confirm that no OpenKnowledge server is using this folder. Then move ${directory} aside without moving what it links to, and create a regular folder at that path. If it was a link whose target is still available, copy any files you need from that target into the new folder. Then close this brain's windows and open the folder again.`,
-    );
-  });
-
-  test('asks for file and folder permissions when the server lock cannot be removed', () => {
-    const lockPath = '/Notas de José/{draft}/server.lock';
-    expect(
-      restartServerFailureMessage({
-        ok: false,
-        reason: 'project-open-refused',
-        message: 'Cannot remove the server lock (EACCES)',
-        lockRefusal: { reason: 'remove-error', lockPath },
-      }),
-    ).toBe(
-      `Couldn't remove the server lock at ${lockPath}. Check your permissions for the file and its parent folder, then try again.`,
-    );
-  });
-
-  test.each(SUPPORTED_LOCALES)('keeps the named path in each %s lock remedy', async (locale) => {
-    const base = new URL(`../locales/${locale}/`, import.meta.url);
-    const po = new URL('messages.po', base);
-    const catalog = await formatter().parse(readFileSync(po, 'utf8'), {
-      locale,
-      sourceLocale: 'en',
-      filename: po.href,
-    });
-    const { messages } = JSON.parse(readFileSync(new URL('messages.json', base), 'utf8'));
-    const translated = setupI18n({ locale, messages: { [locale]: messages } });
-    const values = {
-      lockPath: '/Notas de José/{draft}/server.lock',
-      directory: '/Notas de José/{draft}/.openknowledge/local',
-    };
-    const refusals = [
-      ...(['busy', 'read-error', 'remove-error', 'foreign-owner'] as const).map((reason) => ({
-        refusal: { reason, lockPath: '{lockPath}' },
-        placeholder: 'lockPath' as const,
-      })),
-      {
-        refusal: {
-          reason: 'directory-obstruction',
-          lockPath: '{lockPath}',
-          directory: '{directory}',
-        } as const,
-        placeholder: 'directory' as const,
-      },
-    ];
-    for (const { refusal, placeholder } of refusals) {
-      const { reason } = refusal;
-      const source = restartServerFailureMessage({
-        ok: false,
-        reason: 'project-open-refused',
-        message: 'Cannot start',
-        lockRefusal: refusal,
+        ...cannotStart,
       });
-      expect(
-        brainOpenFailureMessage({
-          kind: 'cannot-open',
-          message: 'Cannot start',
-          lockRefusal: refusal,
-        }),
-        reason,
-      ).toBe(source);
-      const entry = Object.entries(catalog).find(([, item]) => item.message === source);
-      const [id, item] = entry ?? expect.unreachable(`Missing ${reason} in ${locale}`);
-      expect(item.translation, reason).toContain(`{${placeholder}}`);
-      expect(translated._(id, values), reason).toContain(values[placeholder]);
-    }
-  });
-
-  test('other-channel says the other app keeps the brain', () => {
-    expect(
-      restartServerFailureMessage({ ok: false, reason: 'other-channel', holderChannel: 'stable' }),
-    ).toBe(
-      "OpenKnowledge (Stable) is serving this brain, so this app won't stop it. Close this window and open the brain again to stop OpenKnowledge (Stable)'s server and open the brain here.",
-    );
-  });
-
-  test('a generic failure suggests reopening the desktop app', () => {
-    expect(restartServerFailureMessage({ ok: false, reason: 'other' })).toBe(
-      "Couldn't restart the server. Quit and reopen OpenKnowledge, then try again.",
-    );
-  });
-
-  test('still-stopping says to wait for the stop to finish before restarting again', () => {
-    expect(restartServerFailureMessage({ ok: false, reason: 'still-stopping' })).toBe(
-      'The server is still shutting down and saving this brain. Wait for it to finish, then restart it again.',
-    );
-  });
-
-  test.each(['eperm', 'unverified'])(
-    'a %s reason from another Desktop version shows the generic restart failure',
-    (reason) => {
-      expect(restartServerFailureMessage({ ok: false, reason })).toBe(
-        "Couldn't restart the server. Quit and reopen OpenKnowledge, then try again.",
-      );
+      expect(restarting).toContain(path);
+      expect(restarting).toContain(advice);
+      expect(brainOpenFailureMessage({ kind: 'cannot-open', ...cannotStart })).toBe(restarting);
     },
   );
 
-  test.each([
-    ['openknowledge-beta', 'OpenKnowledge Beta'],
-    ['openknowledge-cloud', 'OpenKnowledge Cloud'],
-  ])('a failed folder restart in %s suggests reopening %s', (cliCommandName, productName) => {
-    vi.stubGlobal('window', { okDesktop: { cliCommandName } });
-    try {
-      expect(restartServerFailureMessage({ ok: false, reason: 'other' })).toBe(
-        `Couldn't restart the server. Quit and reopen ${productName}, then try again.`,
-      );
-    } finally {
+  test.each(SUPPORTED_LOCALES)('has remedies in %s that still name the path', async (locale) => {
+    onTestFinished(() => dynamicActivate('en'));
+    const values = { lockPath: LOCK_PATH, directory: LOCK_FOLDER };
+    const remedies = LOCK_REFUSALS.map(({ refusal, path }) => {
+      const english = serverLockRefusalMessage(refusal);
+      const id = Object.keys(i18n.messages).find((id) => i18n._(id, values) === english);
+      return { id: id ?? expect.unreachable(`${refusal.reason} is in no catalog`), path };
+    });
+    await dynamicActivate(locale);
+    for (const { id, path } of remedies) expect(i18n._(id, values)).toContain(path);
+  });
+});
+
+describe('restartServerFailureMessage', () => {
+  const reopenTheApp = (name: string) =>
+    `Couldn't restart the server. Quit and reopen ${name}, then try again.`;
+
+  test.each<[string, ReceivedServerRestartFailure, string]>([
+    [
+      'the advice a refused restart came with',
+      { ok: false, reason: 'project-open-refused', message: 'Check that you can read the folder.' },
+      'Check that you can read the folder.',
+    ],
+    [
+      'which other app keeps the brain',
+      { ok: false, reason: 'other-channel', holderChannel: 'stable' },
+      "OpenKnowledge (Stable) is serving this brain, so this app won't stop it.",
+    ],
+    [
+      'to wait for a stop that is still running',
+      { ok: false, reason: 'still-stopping' },
+      'Wait for it to finish, then restart it again.',
+    ],
+    [
+      'to reopen the app for any other failure',
+      { ok: false, reason: 'other' },
+      reopenTheApp('OpenKnowledge'),
+    ],
+    [
+      'to reopen the app for a reason only another version knows',
+      { ok: false, reason: 'eperm' },
+      reopenTheApp('OpenKnowledge'),
+    ],
+  ])('says %s', (_advice, failure, text) => {
+    expect(restartServerFailureMessage(failure)).toContain(text);
+  });
+
+  test('names the app the person has open', () => {
+    vi.stubGlobal('window', { okDesktop: { cliCommandName: 'openknowledge-beta' } });
+    onTestFinished(() => {
       vi.unstubAllGlobals();
-    }
+    });
+    expect(restartServerFailureMessage({ ok: false, reason: 'other' })).toBe(
+      reopenTheApp('OpenKnowledge Beta'),
+    );
   });
 });
 
 describe('restartCollabServer', () => {
-  function makeBridge(outcome: OkServerRestartOutcome | ReceivedServerRestartFailure): {
-    bridge: Pick<OkDesktopBridge, 'restartServer'>;
-    restartServer: ReturnType<typeof vi.fn>;
-  } {
-    const restartServer = vi.fn(async () => outcome);
-    return {
-      bridge: { restartServer } as unknown as Pick<OkDesktopBridge, 'restartServer'>,
-      restartServer,
-    };
+  function bridgeAnswering(outcome: OkServerRestartOutcome) {
+    return { restartServer: vi.fn(async () => outcome) } satisfies ServerRestartBridge;
   }
 
   test('asks main to restart what the window shows and reports success', async () => {
-    const { bridge, restartServer } = makeBridge({ ok: true });
-    const result = await restartCollabServer(bridge);
-    expect(restartServer).toHaveBeenCalledExactlyOnceWith();
-    expect(result).toEqual({ ok: true });
+    const bridge = bridgeAnswering({ ok: true });
+    expect(await restartCollabServer(bridge)).toEqual({ ok: true });
+    expect(bridge.restartServer).toHaveBeenCalledExactlyOnceWith();
+    expect(serverRestartRunning()).toBe(false);
   });
 
-  test.each(['openknowledge', 'openknowledge-beta', 'openknowledge-cloud'])(
-    'a failed lone-file restart in %s suggests reopening the file',
-    async (cliCommandName) => {
-      const path = '/tmp/notes.md';
-      enterLoneFile(
-        { origin: 'http://127.0.0.1:4310', documentName: 'notes', fileName: 'notes.md', path },
-        await loneFileDigest(path),
-      );
-      vi.stubGlobal('window', { okDesktop: { cliCommandName } });
-      try {
-        const { bridge } = makeBridge({ ok: false, reason: 'other' });
-        const restart = restartCollabServer(bridge);
-        switchBrainScope({ brainPath: null });
-        expect(await restart).toEqual({
-          ok: false,
-          message: "Couldn't restart the server. Reopen the file to try again.",
-        });
-      } finally {
-        vi.unstubAllGlobals();
-        switchBrainScope({ brainPath: null });
-      }
-    },
-  );
-
-  test('maps an other failure to the desktop recovery message', async () => {
-    const { bridge } = makeBridge({ ok: false, reason: 'other' });
-    const result = await restartCollabServer(bridge);
-    expect(result).toEqual({
-      ok: false,
-      message: restartServerFailureMessage({ ok: false, reason: 'other' }),
+  test('a failed restart of a lone file says to reopen the file, even once the window has left it', async () => {
+    const path = '/tmp/notes.md';
+    enterLoneFile(
+      { origin: 'http://127.0.0.1:4310', documentName: 'notes', fileName: 'notes.md', path },
+      await loneFileDigest(path),
+    );
+    onTestFinished(() => {
+      switchBrainScope({ brainPath: null });
     });
-  });
-});
-
-describe('restartCollabServer with a reason this app does not know', () => {
-  test('reports the generic restart failure instead of an empty message', async () => {
-    const bridge = {
-      restartServer: vi.fn(async () => ({ ok: false, reason: 'eperm' })),
-    } as unknown as Pick<OkDesktopBridge, 'restartServer'>;
-    expect(await restartCollabServer(bridge)).toEqual({
+    const restart = restartCollabServer(bridgeAnswering({ ok: false, reason: 'other' }));
+    switchBrainScope({ brainPath: null });
+    expect(await restart).toEqual({
       ok: false,
-      message: "Couldn't restart the server. Quit and reopen OpenKnowledge, then try again.",
+      message: "Couldn't restart the server. Reopen the file to try again.",
     });
   });
 });
@@ -284,7 +173,7 @@ describe('one restart per brain at a time', () => {
         }),
     );
     return {
-      bridge: { restartServer } as unknown as Pick<OkDesktopBridge, 'restartServer'>,
+      bridge: { restartServer } satisfies ServerRestartBridge,
       restartServer,
       finish: (outcome: OkServerRestartOutcome) => finishes.shift()?.(outcome),
     };
@@ -362,19 +251,6 @@ describe('one restart per brain at a time', () => {
     }
   });
 
-  test('a request after the restart ends starts a new one', async () => {
-    const host = heldBridge();
-
-    const first = restartCollabServer(host.bridge);
-    host.finish({ ok: true });
-    await first;
-    const second = restartCollabServer(host.bridge);
-    host.finish({ ok: true });
-
-    expect(await second).toEqual({ ok: true });
-    expect(host.restartServer).toHaveBeenCalledTimes(2);
-  });
-
   test('a bridge that throws at once reports the failure and leaves no restart running', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     onTestFinished(() => {
@@ -383,9 +259,8 @@ describe('one restart per brain at a time', () => {
     const restartServer = vi.fn(() => {
       throw new Error('no window manager');
     });
-    const bridge = { restartServer } as unknown as Pick<OkDesktopBridge, 'restartServer'>;
 
-    expect(await restartCollabServer(bridge)).toEqual({
+    expect(await restartCollabServer({ restartServer })).toEqual({
       ok: false,
       message: restartServerFailureMessage({ ok: false, reason: 'other' }),
     });

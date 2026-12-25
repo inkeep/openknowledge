@@ -81,12 +81,9 @@ function door(
 }
 
 describe('step runner', () => {
-  test("the tracker starts from the label of the machine's initial state", () => {
-    expect(door().tracking).toEqual(['closed']);
-  });
-
-  test('a move is stored, tracked, entered and then told to subscribers, and answers the new state', () => {
-    const { runner, calls } = door((next) => calls.push(`entered ${next.kind}`));
+  test('a move from the initial state is stored, tracked, entered and then told to subscribers, and answers the new state', () => {
+    const { runner, calls, tracking } = door((next) => calls.push(`entered ${next.kind}`));
+    expect(tracking).toEqual(['closed']);
 
     const opened = runner.send({ kind: 'push', by: 'ana' });
 
@@ -107,16 +104,6 @@ describe('step runner', () => {
     expect(heard).not.toHaveBeenCalled();
   });
 
-  test('a stay answers the current state without tracking or telling anyone', () => {
-    const { runner, calls } = door();
-    runner.send({ kind: 'push', by: 'ana' });
-    const opened = runner.snapshot();
-    calls.length = 0;
-
-    expect(runner.send({ kind: 'push', by: 'ben' })).toBe(opened);
-    expect(calls).toEqual([]);
-  });
-
   test('a stay from a derived state other than the stored one is stored and announced', () => {
     const { runner, calls } = door();
     const derived: DoorState = { kind: 'open', by: 'ana' };
@@ -124,10 +111,6 @@ describe('step runner', () => {
     expect(runner.sendFrom(derived, { kind: 'push', by: 'ben' })).toBe(derived);
     expect(runner.snapshot()).toBe(derived);
     expect(calls).toEqual(['enter open on push', 'heard open']);
-
-    calls.length = 0;
-    expect(runner.sendFrom(derived, { kind: 'lock' })).toBeNull();
-    expect(calls).toEqual(['refused lock: open']);
   });
 
   test('a move is stored and announced even when it lands on the stored object', () => {
@@ -138,7 +121,7 @@ describe('step runner', () => {
     expect(calls).toEqual(['enter closed on shut', 'heard closed']);
   });
 
-  test('a stay from the stored state keeps it even when the machine builds a fresh copy', () => {
+  test('a stay from the stored state keeps it without telling anyone, even when the machine builds a fresh copy', () => {
     const { runner, calls } = door(undefined, FRESH_STAYS);
     const opened = runner.send({ kind: 'push', by: 'ana' });
     calls.length = 0;

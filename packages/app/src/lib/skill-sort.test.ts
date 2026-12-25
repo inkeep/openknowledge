@@ -1,139 +1,53 @@
-import type { SkillScope } from '@inkeep/openknowledge-core';
 import type { FileTreeSortEntry } from '@pierre/trees';
-import { describe, expect, test } from 'vitest';
-import { createSkillSortComparator, SKILL_MD_PATH } from '@/lib/skill-sort';
+import { expect, test } from 'vitest';
+import { createSkillSortComparator } from '@/lib/skill-sort';
 
-const labelToScope: ReadonlyMap<string, SkillScope> = new Map([
-  ['Project', 'project'],
-  ['Global', 'global'],
-]);
+const compare = createSkillSortComparator(
+  new Map([
+    ['Project', 'project'],
+    ['Global', 'global'],
+  ]),
+  new Set(['Project/alpha']),
+  new Set(['Project/eng', 'Project/ponytail']),
+  new Set([
+    'Project/skill-2',
+    'Project/skill-10',
+    'Project/eng/browser',
+    'Project/ponytail/audit',
+    'Global/build',
+  ]),
+);
 
 function entry(path: string): FileTreeSortEntry {
   const isDirectory = path.endsWith('/');
   const segments = (isDirectory ? path.slice(0, -1) : path).split('/');
-  return {
-    basename: segments[segments.length - 1] ?? '',
-    depth: segments.length,
-    isDirectory,
-    path,
-    segments,
-  };
+  return { basename: segments.at(-1) ?? '', depth: segments.length, isDirectory, path, segments };
 }
 
-function sortPaths(
-  paths: string[],
-  detected: ReadonlySet<string> = new Set(),
-  skills: ReadonlySet<string> = new Set(),
-  groups: ReadonlySet<string> = new Set(),
-): string[] {
-  const cmp = createSkillSortComparator(labelToScope, detected, groups, skills);
-  return [...paths].sort((a, b) => cmp(entry(a), entry(b)));
-}
-
-describe('createSkillSortComparator', () => {
-  test('scope headers order brain above global (not alphabetically)', () => {
-    expect(sortPaths(['Global/', 'Project/'])).toEqual(['Project/', 'Global/']);
-    expect(sortPaths(['Project/', 'Global/'])).toEqual(['Project/', 'Global/']);
-  });
-
-  test('every brain entry sorts before every global entry across MIXED depths (the live bug)', () => {
-    const paths = [
-      'Global/',
-      'Global/build/',
-      `Global/build/${SKILL_MD_PATH}`,
-      'Project/',
-      'Project/open-knowledge/',
-      `Project/open-knowledge/${SKILL_MD_PATH}`,
-    ];
-    const sorted = sortPaths(paths);
-    const lastBrain = sorted.reduce((acc, p, i) => (p.startsWith('Project/') ? i : acc), -1);
-    const firstGlobal = sorted.findIndex((p) => p.startsWith('Global/'));
-    expect(lastBrain).toBeGreaterThanOrEqual(0);
-    expect(firstGlobal).toBeGreaterThan(lastBrain);
-  });
-
-  test('within a scope, managed skills sort above detected ones', () => {
-    const detected = new Set(['Project/alpha']);
-    expect(
-      sortPaths(['Project/alpha/', 'Project/zeta/'], detected, new Set(['Project/zeta'])),
-    ).toEqual(['Project/zeta/', 'Project/alpha/']);
-  });
-
-  test('authored skills lead their scope, ahead of anything grouped', () => {
-    const groups = new Set(['Global/anthropics-skills']);
-    const skills = new Set([
-      'Global/alpha',
-      'Global/zeta',
-      'Global/anthropics-skills/deep-research',
-    ]);
-    const sorted = sortPaths(
-      [
-        `Global/alpha/${SKILL_MD_PATH}`,
-        `Global/zeta/${SKILL_MD_PATH}`,
-        `Global/anthropics-skills/deep-research/${SKILL_MD_PATH}`,
-      ],
-      new Set(),
-      skills,
-      groups,
-    );
-    expect(sorted[0]).toBe(`Global/alpha/${SKILL_MD_PATH}`);
-    expect(sorted[sorted.length - 1]).toBe(
-      `Global/anthropics-skills/deep-research/${SKILL_MD_PATH}`,
-    );
-  });
-
-  test('within a scope, same-managed-status skills sort alphabetically (numeric)', () => {
-    const skills = new Set(['Project/skill-10', 'Project/skill-2']);
-    expect(sortPaths(['Project/skill-10/', 'Project/skill-2/'], new Set(), skills)).toEqual([
-      'Project/skill-2/',
-      'Project/skill-10/',
-    ]);
-  });
-
-  test('SKILL.md sorts first among a skill’s files', () => {
-    const skills = new Set(['Project/foo']);
-    expect(
-      sortPaths([`Project/foo/${SKILL_MD_PATH}`, 'Project/foo/aaa.md'], new Set(), skills),
-    ).toEqual([`Project/foo/${SKILL_MD_PATH}`, 'Project/foo/aaa.md']);
-  });
-
-  test('a SKILL.md nested deeper than the skill root does not jump its siblings', () => {
-    const paths = ['Project/foo/sub/aaa.md', `Project/foo/sub/${SKILL_MD_PATH}`];
-    expect(sortPaths(paths, new Set(), new Set(['Project/foo']))).toEqual([
-      'Project/foo/sub/aaa.md',
-      `Project/foo/sub/${SKILL_MD_PATH}`,
-    ]);
-  });
-
-  test('groups order alphabetically among themselves', () => {
-    const groups = new Set(['Global/ponytail', 'Global/eng', 'Global/open-knowledge-skills']);
-    const skills = new Set([
-      'Global/ponytail/audit',
-      'Global/eng/browser',
-      'Global/open-knowledge-skills/discovery',
-    ]);
-    expect(
-      sortPaths(
-        [
-          `Global/ponytail/audit/${SKILL_MD_PATH}`,
-          `Global/open-knowledge-skills/discovery/${SKILL_MD_PATH}`,
-          `Global/eng/browser/${SKILL_MD_PATH}`,
-        ],
-        new Set(),
-        skills,
-        groups,
-      ),
-    ).toEqual([
-      `Global/eng/browser/${SKILL_MD_PATH}`,
-      `Global/open-knowledge-skills/discovery/${SKILL_MD_PATH}`,
-      `Global/ponytail/audit/${SKILL_MD_PATH}`,
-    ]);
-  });
-
-  test('among non-SKILL.md siblings, a subdirectory sorts above a file', () => {
-    expect(sortPaths(['Project/foo/aaa.md', 'Project/foo/refs/'])).toEqual([
-      'Project/foo/refs/',
-      'Project/foo/aaa.md',
-    ]);
-  });
+test.each([
+  ['the brain comes before what is deep inside Global', ['Project/', 'Global/build/SKILL.md']],
+  ['what is deep inside the brain comes before Global', ['Project/skill-2/SKILL.md', 'Global/']],
+  [
+    'your own skills come by number, then those found in a tool',
+    ['Project/skill-2/', 'Project/skill-10/', 'Project/alpha/'],
+  ],
+  [
+    'groups come after your own skills, by name',
+    ['Project/skill-2/SKILL.md', 'Project/eng/browser/SKILL.md', 'Project/ponytail/audit/SKILL.md'],
+  ],
+  [
+    'inside a skill SKILL.md leads, then folders, then files',
+    ['Project/skill-2/SKILL.md', 'Project/skill-2/refs/', 'Project/skill-2/aaa.md'],
+  ],
+  [
+    'a SKILL.md deeper in a skill is a file like any other',
+    ['Project/skill-2/sub/aaa.md', 'Project/skill-2/sub/SKILL.md'],
+  ],
+])('%s', (_rule, order) => {
+  for (const [index, first] of order.entries())
+    for (const later of order.slice(index + 1))
+      expect(
+        [compare(entry(first), entry(later)), compare(entry(later), entry(first))].map(Math.sign),
+        `${first} before ${later}`,
+      ).toEqual([-1, 1]);
 });

@@ -1,7 +1,4 @@
-import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { documentIndexOf } from '@/editor/document-index';
-import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   countBacklinks,
@@ -11,6 +8,7 @@ import {
   listTags,
   readLinkGraph,
 } from '@/lib/link-graph-client';
+import { subscribeUnreadablePublicApiAnswers } from '@/lib/public-api-failure';
 
 const BRAIN_ID = 'project-1';
 
@@ -32,30 +30,16 @@ function serve(answer: unknown) {
   );
 }
 
-function listPages(paths: Readonly<Record<string, string>>) {
-  const entries = Object.entries(paths);
-  setPageListCache({
-    pages: new Set(entries.map(([documentPath]) => documentPath)),
-    folderPaths: new Set(),
-    pagesBySlug: new Map(),
-    documentIndex: documentIndexOf(
-      new Set(entries.map(([, path]) => storedDocumentPath(path))),
-      true,
-    ),
-  });
-}
-
 beforeEach(() => {
   requests = [];
   setBrowserBrainId(BRAIN_ID);
   vi.stubGlobal('window', { location: new URL('http://local/') });
-  listPages({ 'a.md': 'a.md', 'notes/a.md': 'notes/a.md' });
 });
 
 afterEach(() => {
   setBrowserBrainId(null);
-  __resetPageListCacheForTests();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const DOC_ID = '00000000-0000-4000-8000-0000000000d1';
@@ -226,31 +210,23 @@ describe('link graph client', () => {
   });
 
   test.each([
-    ['backlinks without items', () => listBacklinks('a'), { backlinks: [] }, 'items'],
-    ['backlink counts without counts', () => countBacklinks(['a']), {}, 'counts'],
-    ['forward links without items', () => listForwardLinks('a'), { assets: [] }, 'items'],
-    ['a graph without nodes', () => readLinkGraph(null), { links: [] }, 'nodes'],
-    ['a graph without links', () => readLinkGraph(null), { nodes: [] }, 'links'],
-    ['tags without items', () => listTags(), { tags: [] }, 'items'],
-    [
-      'tagged documents without items',
-      () => listTaggedDocuments('x'),
-      { nextCursor: null },
-      'items',
-    ],
+    ['backlinks without items', () => listBacklinks('a'), { backlinks: [] }],
+    ['backlink counts without counts', () => countBacklinks(['a']), {}],
+    ['forward links without items', () => listForwardLinks('a'), { assets: [] }],
+    ['a graph without nodes', () => readLinkGraph(null), { links: [] }],
+    ['a graph without links', () => readLinkGraph(null), { nodes: [] }],
+    ['tags without items', () => listTags(), { tags: [] }],
+    ['tagged documents without items', () => listTaggedDocuments('x'), { nextCursor: null }],
   ])(
-    '%s fails the read and names the field it could not read',
-    async (_name, read, answer, field) => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    '%s asks the reader to reload the page and reports the answer',
+    async (_name, read, answer) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const reported = vi.fn();
+      onTestFinished(subscribeUnreadablePublicApiAnswers(reported));
       serve(answer);
-      await expect(read()).rejects.toThrow(
-        "This version of OpenKnowledge cannot read the server's answer. Reload the page to get the latest version.",
-      );
-      expect(warn).toHaveBeenCalledWith(
-        '[links] public API response this build cannot read',
-        expect.objectContaining({ status: null, fields: [field] }),
-      );
-      warn.mockRestore();
+
+      await expect(read()).rejects.toThrow('Reload the page to get the latest version.');
+      expect(reported).toHaveBeenCalledTimes(1);
     },
   );
 });

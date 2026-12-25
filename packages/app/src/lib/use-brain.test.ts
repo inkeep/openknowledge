@@ -1,111 +1,86 @@
 import {
+  CloudBrainIdSchema,
+  CloudServerSchema,
+  DeviceBrainIdSchema,
   loneFileDigest,
-  parseCloudBrainId,
-  parseCloudServer,
-  parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
-import { afterEach, describe, expect, test } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, expect, test, vi } from 'vitest';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import type { Brain } from './brain-paths';
 import { enterBrain, enterLoneFile, switchBrainScope } from './brain-scope';
-import { resolveSyncBrain } from './use-brain';
-
-const LONE_FILE_DIGEST = await loneFileDigest('/Users/tester/notes.md');
+import { useBrain } from './use-brain';
 
 const BRAIN_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 
-function issued<T>(value: T | undefined): T {
-  if (value === undefined) throw new Error('a fixture value was refused');
-  return value;
-}
-
-function desktopPage(platform: 'darwin' | 'win32' | 'linux'): Window {
-  return { okDesktop: { platform } } as unknown as Window;
-}
-
-function enterLocalBrain(folder: string | null): void {
+function showLocalBrain(folder: string | null): void {
   enterListedBrain({
-    brain: { host: 'device', brainId: issued(parseDeviceBrainId(BRAIN_ID)) },
+    brain: { host: 'device', brainId: DeviceBrainIdSchema.parse(BRAIN_ID) },
     server: 'http://127.0.0.1:52011',
     name: 'repo',
     folder,
   });
 }
 
+function showCloudBrain(): void {
+  enterBrain({
+    brain: {
+      host: 'cloud',
+      account: { server: CloudServerSchema.parse('https://ok.example.com'), accountId: 'a-1' },
+      workspaceId: 'w-1',
+      brainId: CloudBrainIdSchema.parse(BRAIN_ID),
+    },
+    name: 'Cloud project',
+  });
+}
+
+const digest = await loneFileDigest('/Users/tester/notes.md');
+
+function showLoneFile(path: string): void {
+  enterLoneFile(
+    { origin: 'http://127.0.0.1:52012', documentName: 'notes', fileName: 'notes.md', path },
+    digest,
+  );
+}
+
+function firstRender(platform: 'darwin' | 'linux' | 'win32'): Brain | null {
+  vi.stubGlobal('window', { okDesktop: { platform } });
+  let brain: Brain | null = null;
+  renderToStaticMarkup(
+    createElement(() => {
+      brain = useBrain();
+      return null;
+    }),
+  );
+  return brain;
+}
+
 afterEach(() => {
   switchBrainScope({ brainPath: null });
+  vi.unstubAllGlobals();
 });
 
-describe('resolveSyncBrain', () => {
-  test('no window (SSR): returns null', () => {
-    enterLocalBrain('/Users/tester/repo');
-    expect(resolveSyncBrain(undefined)).toBeNull();
-  });
+test.each([
+  ['a brain', 'darwin', () => showLocalBrain('/Users/tester/repo'), '/Users/tester/repo', '/'],
+  ['a brain', 'linux', () => showLocalBrain('/home/u/repo'), '/home/u/repo', '/'],
+  ['a brain', 'win32', () => showLocalBrain('C:\\repo'), 'C:\\repo', '\\'],
+  ['a lone file', 'darwin', () => showLoneFile('/Users/tester/notes.md'), '/Users/tester', '/'],
+  ['a lone file', 'win32', () => showLoneFile('C:\\notes.md'), 'C:\\', '\\'],
+] as const)(
+  'a desktop window showing %s on %s knows its folder from the first render',
+  (_shown, platform, show, contentDir, pathSeparator) => {
+    show();
 
-  test('no okDesktop bridge: returns null', () => {
-    enterLocalBrain('/Users/tester/repo');
-    const windowLike = {} as Window;
-    expect(resolveSyncBrain(windowLike)).toBeNull();
-  });
+    expect(firstRender(platform)).toEqual({ contentDir, pathSeparator });
+  },
+);
 
-  test('Electron macOS: forward-slash separator + brainPath pass-through', () => {
-    enterLocalBrain('/Users/tester/repo');
-    expect(resolveSyncBrain(desktopPage('darwin'))).toEqual({
-      contentDir: '/Users/tester/repo',
-      pathSeparator: '/',
-    });
-  });
+test.each([
+  ['a Cloud brain', showCloudBrain],
+  ['a brain whose folder is not listed yet', () => showLocalBrain(null)],
+])('a desktop window showing %s names no folder', (_shown, show) => {
+  show();
 
-  test('Electron Windows: backslash separator', () => {
-    enterLocalBrain('C:\\repo');
-    expect(resolveSyncBrain(desktopPage('win32'))).toEqual({
-      contentDir: 'C:\\repo',
-      pathSeparator: '\\',
-    });
-  });
-
-  test('Electron Linux: forward-slash separator', () => {
-    enterLocalBrain('/home/u/repo');
-    expect(resolveSyncBrain(desktopPage('linux'))).toEqual({
-      contentDir: '/home/u/repo',
-      pathSeparator: '/',
-    });
-  });
-
-  test('cloud brain window: no contentDir', () => {
-    enterBrain({
-      brain: {
-        host: 'cloud',
-        account: { server: issued(parseCloudServer('https://ok.example.com')), accountId: 'a-1' },
-        workspaceId: 'w-1',
-        brainId: issued(parseCloudBrainId(BRAIN_ID)),
-      },
-      name: 'Cloud project',
-    });
-    expect(resolveSyncBrain(desktopPage('darwin'))).toBeNull();
-  });
-
-  test('empty brainPath on a local window: no contentDir', () => {
-    enterLocalBrain(null);
-    expect(resolveSyncBrain(desktopPage('darwin'))).toBeNull();
-  });
-
-  test('a window showing no brain has no contentDir', () => {
-    expect(resolveSyncBrain(desktopPage('darwin'))).toBeNull();
-  });
-
-  test("a lone-file window's contentDir is the folder holding its file, from the first render", () => {
-    enterLoneFile(
-      {
-        origin: 'http://127.0.0.1:52012',
-        documentName: 'notes',
-        fileName: 'notes.md',
-        path: '/Users/tester/notes.md',
-      },
-      LONE_FILE_DIGEST,
-    );
-    expect(resolveSyncBrain(desktopPage('darwin'))).toEqual({
-      contentDir: '/Users/tester',
-      pathSeparator: '/',
-    });
-  });
+  expect(firstRender('darwin')).toBeNull();
 });

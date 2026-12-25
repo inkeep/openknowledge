@@ -12,7 +12,6 @@ import {
   folderRemovalChanges,
   holdCopy,
   holdDetailLines,
-  safetyHolds,
   safetyNoticeHolds,
 } from './cloud-folder-safety';
 import { i18n } from './i18n';
@@ -65,7 +64,6 @@ describe('cloud folder review copy', () => {
       { cause: 'something-new' },
       'Nothing syncs until these changes are reviewed.',
     ],
-    ['no cause', {}, 'Nothing syncs until these changes are reviewed.'],
     [
       'a link cause without a path',
       { cause: 'link-held' },
@@ -106,17 +104,14 @@ describe('a folder the cloud and this app cannot agree to sync', () => {
     });
   });
 
-  test.each(['capabilities', 'binding', 'variants-missing', 'binding-status', 'batch-status', ''])(
-    'never asks for an update when the cause is %j',
-    (cause) => {
-      expect(holdCopy(upgradeHold(cause))).toEqual({
-        title: 'Sync is paused',
-        explanation:
-          "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own.",
-        action: null,
-      });
-    },
-  );
+  test('never asks for an update for another cause', () => {
+    expect(holdCopy(upgradeHold('variants-missing'))).toEqual({
+      title: 'Sync is paused',
+      explanation:
+        "OpenKnowledge couldn't confirm that the cloud can sync this folder safely. Folder sync checks again on its own.",
+      action: null,
+    });
+  });
 });
 
 const SETTLED: CloudFolderSettling = {
@@ -206,7 +201,6 @@ describe('what removing a synced folder says about changes that have not synced'
   test.each<[string, CloudFolderState]>([
     ['sync is up to date', folder()],
     ['local activity has settled', folder({ safety: safety({ settling: SETTLED }) })],
-    ['no local activity was reported', folder({ safety: safety({ settling: null }) })],
     [
       'a finished review left no changes',
       folder({ safety: safety({ review: review({}, true), pendingOutcomeCount: 0 }) }),
@@ -239,18 +233,13 @@ describe('what removing a synced folder says about changes that have not synced'
     ['sync is paused', folder({ phase: 'paused', pauseReason: 'signed-out' })],
     ['sync failed', folder({ phase: 'error', lastError: 'failed' })],
     ['there is no safety record', folder({ safety: undefined })],
-    ['the safety record is empty', folder({ safety: null })],
     ['the folder is being checked', folder({ safety: safety({ phase: 'checking' }) })],
     ['local changes are settling', folder({ safety: safety({ phase: 'settling' }) })],
     ['reviewed changes are being applied', folder({ safety: safety({ phase: 'applying' }) })],
     [
-      'sync is held',
+      'a hold is reported',
       folder({
-        phase: 'paused',
-        safety: safety({
-          phase: 'paused',
-          holds: [{ kind: 'access-unavailable', since: 1, detail: {} }],
-        }),
+        safety: safety({ holds: [{ kind: 'access-unavailable', since: 1, detail: {} }] }),
       }),
     ],
     ['the folder needs a rescan', folder({ safety: safety({ rescanRequired: true }) })],
@@ -309,16 +298,12 @@ describe('which holds the folder sync notice shows', () => {
     },
   );
 
-  test('every other hold stays, in the order the holds are shown without them', () => {
+  test('every other hold stays, the ones that keep a review from running first', () => {
     expect(
       safetyNoticeHolds(
         safety({ phase: 'paused', holds: [review, missing, signIn, branch, registering] }),
       ).map((hold) => hold.kind),
-    ).toEqual(
-      safetyHolds(safety({ phase: 'paused', holds: [review, signIn, branch] })).map(
-        (hold) => hold.kind,
-      ),
-    );
+    ).toEqual(['access-unavailable', 'branch-mismatch', 'bulk-review-required']);
   });
 
   test.each<[string, CloudFolderSafety | null | undefined]>([

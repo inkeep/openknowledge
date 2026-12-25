@@ -1,155 +1,124 @@
 import type { CatalogSkill, SkillsListEntry } from '@inkeep/openknowledge-core';
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { bucketForDetected, bucketForSkill } from './skill-provenance-bucket';
 
-function skill(origin?: Partial<SkillsListEntry['origin']>): SkillsListEntry {
+const PLUGINS = '/Users/x/.claude/plugins';
+const TEAM_REPO = 'https://github.com/inkeep/team-skills';
+
+function skill(fields: Partial<SkillsListEntry>): SkillsListEntry {
   return {
     name: 'example',
     scope: 'project',
     path: '.agents/skills/example/SKILL.md',
     installed: true,
     hosts: [],
-    ...(origin ? { origin } : {}),
-  } as SkillsListEntry;
+    ...fields,
+  };
 }
 
-function detected(plugin?: string): CatalogSkill {
+function from(source: string, fields: Partial<NonNullable<SkillsListEntry['origin']>> = {}) {
+  return skill({
+    origin: {
+      source,
+      publisher: null,
+      skill: null,
+      autoUpdate: null,
+      importedAt: '2026-12-19T00:00:00.000Z',
+      ...fields,
+    },
+  });
+}
+
+function detected(provenance: CatalogSkill['provenance']): CatalogSkill {
   return {
     name: 'example',
     description: '',
     files: { skillMd: '/tmp/example/SKILL.md', scripts: [], references: [] },
     sourceHarness: 'claude',
     sourceHarnesses: ['claude'],
-    home: '/tmp',
-    provenance: plugin ? { plugin } : {},
+    home: '/tmp/example',
+    provenance,
     inert: { commands: false, hooks: false, mcp: false },
-  } as CatalogSkill;
+  };
 }
 
-describe('bucketForSkill', () => {
-  test('a skill with no lock entry is ungrouped', () => {
-    expect(bucketForSkill(skill())).toBeNull();
-  });
-
-  test('an owner/repo source buckets by repo, with the owner as publisher', () => {
-    const b = bucketForSkill(
-      skill({ source: 'inkeep/open-knowledge-skills', importedAt: '2026-08-13T00:00:00.000Z' }),
-    );
-    expect(b).toEqual({
+test.each([
+  ['with no recorded origin stands alone', skill({}), null],
+  [
+    'from a repository groups by it, under its owner',
+    from('inkeep/open-knowledge-skills'),
+    {
       kind: 'source',
       id: 'open-knowledge-skills',
       publisher: 'inkeep',
       url: 'https://www.skills.sh/inkeep/open-knowledge-skills',
-    });
-  });
-
-  test('a plugin-cache source buckets as its plugin, so a copy rejoins the originals', () => {
-    const b = bucketForSkill(
-      skill({
-        source: '/Users/x/.claude/plugins/cache/ponytail/ponytail/4.8.4/skills/ponytail-audit',
-        importedAt: '2026-08-13T00:00:00.000Z',
-      }),
-    );
-    expect(b).toEqual({ kind: 'plugin', id: 'ponytail', publisher: null, url: null });
-  });
-
-  test('a cache copy with a server-resolved marketplaceUrl carries a verified parent owner', () => {
-    const b = bucketForSkill(
-      skill({
-        source: '/Users/x/.claude/plugins/cache/inkeep-team-skills/applied-ai/1.0.0/skills/codie',
-        marketplaceUrl: 'https://github.com/inkeep/team-skills',
-        importedAt: 'now',
-      }),
-    );
-    expect(b?.parent).toEqual({
-      id: 'inkeep-team-skills',
-      publisher: 'inkeep',
-      url: 'https://github.com/inkeep/team-skills',
-      marketplace: true,
-    });
-  });
-
-  test('a detected plugin carries the marketplace repo the registry recorded', () => {
-    const d = detected('ponytail');
-    const withRepo = {
-      ...d,
-      provenance: { ...d.provenance, repositoryUrl: 'https://github.com/DietrichGebert/ponytail' },
-    };
-    expect(bucketForDetected(withRepo)?.url).toBe('https://github.com/DietrichGebert/ponytail');
-  });
-
-  test('a marketplace plugin path buckets the same way', () => {
-    const b = bucketForSkill(
-      skill({ source: '/home/x/.claude/plugins/marketplaces/eng/x', importedAt: 'now' }),
-    );
-    expect(b).toEqual({ kind: 'plugin', id: 'eng', publisher: null, url: null });
-  });
-
-  test('an adopt: source groups by harness and has no publisher', () => {
-    const b = bucketForSkill(skill({ source: 'adopt:cursor', importedAt: 'now' }));
-    expect(b).toEqual({ kind: 'source', id: 'cursor', publisher: null, url: null });
-  });
-
-  test('a self-hosted git URL still buckets, with no publisher to avatar', () => {
-    const b = bucketForSkill(
-      skill({ source: 'https://git.corp.internal/tools.git', importedAt: 'now' }),
-    );
-    expect(b?.kind).toBe('source');
-    expect(b?.id).toBe('tools');
-    expect(b?.publisher).toBeNull();
-  });
-
-  test('a recorded publisher wins over one derived from the source', () => {
-    const b = bucketForSkill(
-      skill({
-        source: 'inkeep/open-knowledge-skills',
-        publisher: 'openknowledge',
-        importedAt: 'now',
-      }),
-    );
-    expect(b?.publisher).toBe('openknowledge');
-  });
-});
-
-describe('bucketForDetected', () => {
-  test('a Claude plugin resident buckets as its plugin', () => {
-    expect(bucketForDetected(detected('eng'))).toEqual({
+    },
+  ],
+  [
+    'whose record names a publisher shows that one, not the owner',
+    from('inkeep/open-knowledge-skills', { publisher: 'openknowledge' }),
+    expect.objectContaining({ publisher: 'openknowledge' }),
+  ],
+  [
+    'from a self-hosted git address groups by it, with nobody to show',
+    from('https://git.corp.internal/tools.git'),
+    { kind: 'source', id: 'tools', publisher: null, url: null },
+  ],
+  [
+    'adopted from a tool groups by that tool',
+    from('adopt:cursor'),
+    { kind: 'source', id: 'cursor', publisher: null, url: null },
+  ],
+  [
+    'copied out of a plugin groups with that plugin',
+    from(`${PLUGINS}/cache/ponytail/ponytail/4.8.4/skills/audit`),
+    { kind: 'plugin', id: 'ponytail', publisher: null, url: null },
+  ],
+  [
+    'copied out of a marketplace folder groups with that marketplace',
+    from(`${PLUGINS}/marketplaces/eng/x`),
+    { kind: 'plugin', id: 'eng', publisher: null, url: null },
+  ],
+  [
+    'copied out of a plugin of a known marketplace sits under the marketplace, with its owner',
+    from(`${PLUGINS}/cache/team/applied-ai/1.0.0/skills/codie`, { marketplaceUrl: TEAM_REPO }),
+    {
       kind: 'plugin',
-      id: 'eng',
+      id: 'applied-ai',
       publisher: null,
-      url: null,
-    });
-  });
-
-  test('off Claude there is no plugin provenance, so nothing groups', () => {
-    expect(bucketForDetected(detected())).toBeNull();
-  });
+      url: TEAM_REPO,
+      parent: { id: 'team', publisher: 'inkeep', url: TEAM_REPO, marketplace: true },
+    },
+  ],
+  [
+    'that is a plugin skill groups with the plugin',
+    skill({ plugin: { name: 'ok', marketplace: 'acme', provider: 'claude', url: null } }),
+    { kind: 'plugin', id: 'ok', publisher: null, url: null },
+  ],
+  [
+    'that is a plugin skill groups with the plugin, whatever its origin',
+    {
+      ...from('someone/repo'),
+      plugin: { name: 'ok', marketplace: 'acme', provider: 'claude', url: null },
+    },
+    { kind: 'plugin', id: 'ok', publisher: null, url: null },
+  ],
+])('a skill %s', (_what, entry, bucket) => {
+  expect(bucketForSkill(entry)).toEqual(bucket);
 });
 
-describe('bucketForSkill — plugin identity', () => {
-  test('a skill that IS a plugin skill groups under the plugin, like its cache residents', () => {
-    const bucket = bucketForSkill({
-      scope: 'project',
-      name: 'linux-vm',
-      path: '.agents/skills/linux-vm/SKILL.md',
-      installed: true,
-      hosts: ['agents'],
-      plugin: { name: 'ok', marketplace: 'acme-demo-marketplace', provider: 'claude' },
-    } as never);
-    expect(bucket).toEqual({ kind: 'plugin', id: 'ok', publisher: null, url: null });
-  });
-
-  test('identity beats origin when both are present', () => {
-    const bucket = bucketForSkill({
-      scope: 'project',
-      name: 'x',
-      path: '.agents/skills/x/SKILL.md',
-      installed: true,
-      hosts: [],
-      plugin: { name: 'ok', marketplace: 'm', provider: 'claude' },
-      origin: { source: 'someone/repo', importedAt: '2026-01-01T00:00:00.000Z' },
-    } as never);
-    expect(bucket?.kind).toBe('plugin');
-    expect(bucket?.id).toBe('ok');
-  });
+test.each([
+  ['with no plugin stands alone', detected({ scope: 'user' }), null],
+  [
+    'from a plugin with no recorded repository groups with it',
+    detected({ scope: 'user', plugin: 'eng' }),
+    { kind: 'plugin', id: 'eng', publisher: null, url: null },
+  ],
+  [
+    'from a plugin groups with it and links its repository',
+    detected({ scope: 'user', plugin: 'eng', repositoryUrl: TEAM_REPO }),
+    { kind: 'plugin', id: 'eng', publisher: null, url: TEAM_REPO },
+  ],
+])('a skill found in a tool %s', (_what, entry, bucket) => {
+  expect(bucketForDetected(entry)).toEqual(bucket);
 });

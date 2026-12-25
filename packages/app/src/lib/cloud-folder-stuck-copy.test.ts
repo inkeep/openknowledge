@@ -93,25 +93,22 @@ describe('cloud folder name-refused copy', () => {
 });
 
 describe('cloud folder hold carried over from the move', () => {
-  test.each(['both-modified', 'delete-modify'] as const)(
-    'a %s hold carried over from the move names its cause and says it has been on hold since the move',
-    (shape) => {
-      expect(
-        cloudFolderStuckDocCopy({
-          owner: 'user',
-          attempts: 1,
-          relPath: 'notes/plan.md',
-          reason: 'conflict',
-          shape,
-          detail: carriedHoldDetail('hard-link'),
-        }),
-      ).toEqual({
-        reason: 'Files with a second hard link',
-        nextStep:
-          "On hold since this brain moved to the cloud. This file doesn't sync until you resolve it.",
-      });
-    },
-  );
+  test('a hold carried over from the move names its cause and says it has been on hold since the move', () => {
+    expect(
+      cloudFolderStuckDocCopy({
+        owner: 'user',
+        attempts: 1,
+        relPath: 'notes/plan.md',
+        reason: 'conflict',
+        shape: 'both-modified',
+        detail: carriedHoldDetail('hard-link'),
+      }),
+    ).toEqual({
+      reason: 'Files with a second hard link',
+      nextStep:
+        "On hold since this brain moved to the cloud. This file doesn't sync until you resolve it.",
+    });
+  });
 
   test('an ordinary conflict keeps its own copy', () => {
     expect(

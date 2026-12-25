@@ -175,7 +175,10 @@ describe('the remembered contact address of a signed-in account', () => {
   test("another window's change to the signed-in account's address reaches an installed store, following the account as it changes", async () => {
     signInAs('usr_1');
     const store = createContactEmailStore();
+    expect(store.getSnapshot().email).toBeNull();
+    localStorage.setItem(ADDRESS_OF_USR_1, JSON.stringify({ email: 'before@example.com' }));
     store.install();
+    expect(store.getSnapshot().email).toBe('before@example.com');
     const heard = vi.fn();
     store.subscribe(heard);
     const delivered: string[] = [];
@@ -196,9 +199,13 @@ describe('the remembered contact address of a signed-in account', () => {
     await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(2));
     expect(store.getSnapshot().email).toBe('c@example.com');
 
+    other.localStorage.setItem(ADDRESS_OF_USR_12, JSON.stringify({ email: null }));
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(3));
+    expect(store.getSnapshot().email).toBeNull();
+
     other.localStorage.removeItem(ADDRESS_OF_USR_1);
-    await vi.waitFor(() => expect(delivered).toHaveLength(4));
+    await vi.waitFor(() => expect(delivered).toHaveLength(5));
     window.removeEventListener('storage', witness);
-    expect(heard).toHaveBeenCalledTimes(2);
+    expect(heard).toHaveBeenCalledTimes(3);
   });
 });

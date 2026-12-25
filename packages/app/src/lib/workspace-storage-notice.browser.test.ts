@@ -88,24 +88,13 @@ describe('a dismissed workspace storage notice', () => {
     expect(shownNotice(reading).result.current).toBeNull();
   });
 
-  test("stays shown to an account whose id another dismissing account's id begins with", () => {
-    act(() => dismissWorkspaceStorageNotice(over('usr_12', 'wsp_9z8y')));
+  test('stays shown to an account, and in a workspace, whose id the dismissed one begins with', () => {
+    act(() => dismissWorkspaceStorageNotice(over('usr_12', 'wsp_12')));
     resetWorkspaceStorageNoticeForTests();
 
-    expect(shownNotice(over('usr_12', 'wsp_9z8y')).result.current).toBeNull();
-    expect(shownNotice(over('usr_1', 'wsp_9z8y')).result.current).toEqual(
-      over('usr_1', 'wsp_9z8y'),
-    );
-  });
-
-  test("stays shown in a workspace whose id another dismissed workspace's id begins with", () => {
-    act(() => dismissWorkspaceStorageNotice(over('usr_1a2b', 'wsp_12')));
-    resetWorkspaceStorageNoticeForTests();
-
-    expect(shownNotice(over('usr_1a2b', 'wsp_12')).result.current).toBeNull();
-    expect(shownNotice(over('usr_1a2b', 'wsp_1')).result.current).toEqual(
-      over('usr_1a2b', 'wsp_1'),
-    );
+    expect(shownNotice(over('usr_12', 'wsp_12')).result.current).toBeNull();
+    for (const other of [over('usr_1', 'wsp_12'), over('usr_12', 'wsp_1')])
+      expect(shownNotice(other).result.current).toEqual(other);
   });
 
   test('is forgotten once the workspace is back within its limits', () => {

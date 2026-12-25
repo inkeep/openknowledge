@@ -8,12 +8,9 @@ describe('telling workspace hash writes from deliberate navigation', () => {
     expect(consumeWorkspaceHashWrite('#/notes/today')).toBe(false);
   });
 
-  test('a different hash arriving after a workspace write is deliberate', () => {
+  test('a different hash arriving after a workspace write is deliberate, and so is coming back', () => {
     noteWorkspaceHashWrite('#/notes/today');
     expect(consumeWorkspaceHashWrite('#/notes/tomorrow')).toBe(false);
-  });
-
-  test('with no workspace write pending every hash is deliberate', () => {
     expect(consumeWorkspaceHashWrite('#/notes/today')).toBe(false);
   });
 });

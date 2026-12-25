@@ -5,7 +5,6 @@ import {
   savedThemeSchemeToSave,
 } from '@inkeep/openknowledge-core/schemas/api';
 import {
-  type Base16Scheme,
   base16ToTokens,
   isBase16Hex,
   knownVariantOf,
@@ -16,7 +15,6 @@ import {
   type ColorThemeSelection,
   type ColorThemeSelectionInput,
   generateColorThemesCss,
-  isDarkTheme,
   resolveColorThemeSelection,
   resolveModePreference,
   resolveThemePlugin,
@@ -26,12 +24,11 @@ import {
 import type { LocalSettingsThemeResource } from '@inkeep/openknowledge-core/user-settings-api';
 import { settingDefault } from '@/settings/root/setting-names';
 
-export type { Base16Scheme, ColorThemeSelection, ColorThemeSelectionInput };
+export type { ColorThemeSelection, ColorThemeSelectionInput };
 export {
   base16ToTokens,
   DEFAULT_CUSTOM_SCHEME,
   generateColorThemesCss,
-  isDarkTheme as isDarkColorTheme,
   relativeLuminance,
   resolveColorThemeSelection,
   resolveModePreference,

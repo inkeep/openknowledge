@@ -29,6 +29,12 @@ function issued<T>(value: T | undefined): T {
   return value;
 }
 
+type BrainSession = typeof import('./brain-session-ended');
+
+function shownServer(): CloudServer {
+  return clients().cloudServer ?? expect.unreachable('the web shell knows its server');
+}
+
 const CACHE = ACCOUNT_BASES_REMOVED_AT_SIGN_OUT.cache;
 const COMMENT_LISTS_REMOVAL = 'comment-thread-lists-removal-v1';
 const BRAIN_ID = issued(parseCloudBrainId(TEST_CLOUD_BRAIN_ID));
@@ -47,7 +53,7 @@ async function openCloudBrainSignedInAs(accountId: string): Promise<CloudServer>
   const { bindPageAccount } = await import('./page-account');
   const { enterBrain } = await import('./brain-scope');
   const { setBrowserBrainId } = await import('./brain-capabilities');
-  const server = clients().cloudServer;
+  const server = shownServer();
   expect(bindPageAccount(accountId)).toBe(true);
   setBrowserBrainId(TEST_CLOUD_BRAIN_ID);
   enterBrain({
@@ -111,18 +117,18 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-test("an expired session removes the signed-out account's cached lists and keeps another account's", async () => {
-  const { reportBrainSessionEnded } = await import('./brain-session-ended');
-  reportBrainSessionEnded(`/brains/${TEST_CLOUD_BRAIN_ID}`);
-  expect(new Set(storedNames())).toEqual(new Set([...kept, commentListsRemoval]));
-  await forgetCachedCommentThreadLists({ server: clients().cloudServer, accountId: 'usr_ada' });
-  expect(new Set(storedNames())).toEqual(new Set(kept));
-});
-
-test('another account signing in removes cached people lists', async () => {
-  const { reportBrainAccountChanged } = await import('./brain-session-ended');
-  reportBrainAccountChanged();
-  expect(new Set(storedNames())).toEqual(new Set([...kept, commentListsRemoval]));
-  await forgetCachedCommentThreadLists({ server: clients().cloudServer, accountId: 'usr_ada' });
-  expect(new Set(storedNames())).toEqual(new Set(kept));
-});
+test.each([
+  [
+    'an expired session',
+    (session: BrainSession) => session.reportBrainSessionEnded(`/brains/${TEST_CLOUD_BRAIN_ID}`),
+  ],
+  ['another account signing in', (session: BrainSession) => session.reportBrainAccountChanged()],
+])(
+  "%s removes the page account's cached lists and keeps another account's",
+  async (_what, report) => {
+    report(await import('./brain-session-ended'));
+    expect(new Set(storedNames())).toEqual(new Set([...kept, commentListsRemoval]));
+    await forgetCachedCommentThreadLists({ server: shownServer(), accountId: 'usr_ada' });
+    expect(new Set(storedNames())).toEqual(new Set(kept));
+  },
+);

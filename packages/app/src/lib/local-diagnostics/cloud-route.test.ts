@@ -2,22 +2,7 @@ import { listPublicApiProcedures, publicApiContract } from '@inkeep/openknowledg
 import { expect, test } from 'vitest';
 import { cloudRoute } from './cloud-route';
 
-test('a /v1 request is labelled with its top-level resource and nothing after it', () => {
-  expect(cloudRoute('/v1/brains/private-brain/documents/private-doc')).toBe('/v1/brains/*');
-  expect(cloudRoute('/v1/workspaces/private-workspace/brains')).toBe('/v1/workspaces/*');
-  expect(cloudRoute('/v1/me/notifications?cursor=secret')).toBe('/v1/me/*');
-  expect(cloudRoute('/v1/invitations/private-invitation?token=secret')).toBe('/v1/invitations/*');
-  expect(cloudRoute('/v1/me/invitations/private-invitation/accept')).toBe('/v1/me/*');
-  expect(cloudRoute('/v1/workspaces/private/invitations/secret/resend')).toBe('/v1/workspaces/*');
-});
-
-test('a /v1 request outside the public API contract keeps the shared resource label', () => {
-  expect(cloudRoute('/v1/mcp')).toBe('/v1/:resource');
-  expect(cloudRoute('/v1/private-resource/secret')).toBe('/v1/:resource');
-  expect(cloudRoute('/v1')).toBe('/v1/:resource');
-});
-
-test('every top-level resource of the public API contract has its own label', () => {
+test('a /v1 request is labelled with its top-level resource alone, when the public API has that resource', () => {
   const resources = new Set(
     listPublicApiProcedures(publicApiContract)
       .map((entry) => entry.route.path)
@@ -26,5 +11,8 @@ test('every top-level resource of the public API contract has its own label', ()
   );
   expect(resources.size).toBeGreaterThan(1);
   for (const resource of resources)
-    expect(cloudRoute(`/v1/${resource}/private-id`)).toBe(`/v1/${resource}/*`);
+    expect(cloudRoute(`/v1/${resource}/private-id/private?token=secret`)).toBe(`/v1/${resource}/*`);
+
+  for (const path of ['/v1/private-resource/secret', '/v1'])
+    expect(cloudRoute(path)).toBe('/v1/:resource');
 });

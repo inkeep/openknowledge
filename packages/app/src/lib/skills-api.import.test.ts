@@ -66,7 +66,10 @@ describe('uploadSkill', () => {
 
     expect(
       await uploadSkill(
-        [picked('notes-skill/SKILL.md', SKILL), picked('notes-skill/guide.md', '# Guide\n')],
+        [
+          picked('notes-skill/SKILL.md', SKILL),
+          picked('notes-skill/references/guide.md', '# Guide\n'),
+        ],
         'project',
       ),
     ).toMatchObject({ ok: true, name: 'notes-skill', alreadyImported: false });
@@ -76,7 +79,7 @@ describe('uploadSkill', () => {
       skill: 'notes-skill',
       files: [
         { path: 'SKILL.md', text: SKILL },
-        { path: 'guide.md', text: '# Guide\n' },
+        { path: 'references/guide.md', text: '# Guide\n' },
       ],
     });
   });

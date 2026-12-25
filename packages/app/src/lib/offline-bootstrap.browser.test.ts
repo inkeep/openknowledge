@@ -62,11 +62,17 @@ describe('the offline start of a shown Cloud brain', () => {
     saveOfflineBootstrap(config, principal);
 
     expect(Object.keys(localStorage)).toEqual([BOOTSTRAP_OF_BRAIN]);
-    expect(readOfflineBootstrap()).toMatchObject({ config, principal: { id: 'usr_1a2b' } });
+    expect(readOfflineBootstrap()).toEqual({ config, principal, savedAt: expect.any(Number) });
   });
 
-  test('saved by an app that named the identity time created_at is read back with that time as createdAt', () => {
+  test('saved by an app that named the identity time created_at and kept your brain role beside it is read back with that time as createdAt, and its capabilities', () => {
     showCloudBrain('usr_1a2b');
+    const { capabilities } = brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'viewer',
+      workspaceReadOnly: true,
+    });
     localStorage.setItem(
       BOOTSTRAP_OF_BRAIN,
       JSON.stringify({
@@ -80,13 +86,8 @@ describe('the offline start of a shown Cloud brain', () => {
           display_email: 'a@example.com',
           source: 'authenticated',
           created_at: '2026-09-20T08:30:00.000Z',
-          role: 'owner',
-          ...brainCapabilities({
-            kind: 'role',
-            standing: 'member',
-            role: 'owner',
-            workspaceReadOnly: false,
-          }),
+          role: 'viewer',
+          capabilities,
         },
         savedAt: 1_790_000_000_000,
       }),
@@ -94,7 +95,7 @@ describe('the offline start of a shown Cloud brain', () => {
 
     expect(readOfflineBootstrap()).toMatchObject({
       config,
-      principal: { id: 'usr_1a2b', createdAt: '2026-09-20T08:30:00.000Z' },
+      principal: { id: 'usr_1a2b', createdAt: '2026-09-20T08:30:00.000Z', capabilities },
       savedAt: 1_790_000_000_000,
     });
   });
@@ -125,33 +126,6 @@ describe('the offline start of a shown Cloud brain', () => {
     expect(readOfflineBootstrap()).toMatchObject({
       config,
       principal: { id: 'usr_1a2b', capabilities },
-    });
-  });
-
-  test.each([
-    ['an app that saved your brain role beside it', { role: 'viewer' }],
-    ['an app that saved no brain role', {}],
-  ])('saved by %s is read back with its capabilities', (_case, role) => {
-    showCloudBrain('usr_1a2b');
-    const saved = brainCapabilities({
-      kind: 'role',
-      standing: 'member',
-      role: 'viewer',
-      workspaceReadOnly: true,
-    });
-    localStorage.setItem(
-      BOOTSTRAP_OF_BRAIN,
-      JSON.stringify({
-        v: 2,
-        config,
-        principal: { ...principal, ...role, ...saved },
-        savedAt: 1_790_000_000_000,
-      }),
-    );
-
-    expect(readOfflineBootstrap()).toMatchObject({
-      config,
-      principal: { id: 'usr_1a2b', capabilities: saved.capabilities },
     });
   });
 

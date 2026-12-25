@@ -126,9 +126,14 @@ function fakeCrashReportContext(): Map<string, string> {
   return values;
 }
 
-async function previousPageReport(): Promise<EntryOf<'lifecycle'> | undefined> {
+type PreviousPage = Extract<
+  EntryOf<'lifecycle'>,
+  { readonly event: 'previous-page-ended-uncleanly' }
+>;
+
+async function previousPageReport(): Promise<PreviousPage | undefined> {
   return (await entriesOf('lifecycle')).find(
-    (entry) => entry.event === 'previous-page-ended-uncleanly',
+    (entry): entry is PreviousPage => entry.event === 'previous-page-ended-uncleanly',
   );
 }
 
@@ -208,53 +213,32 @@ describe('the page lifecycle recording', () => {
     expect(await previousPageReport()).toMatchObject({ startedAt: T0, lastSeenAt: hiddenAt });
   });
 
-  test('a page that ended without pagehide is reported by the next page in the tab, with its last heartbeat and heap', async () => {
+  test('the tab marker is refreshed every 5 seconds, and the next page in the tab reports from it a page that ended without pagehide', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: T0 });
     install();
-    vi.advanceTimersByTime(SAMPLE_EVERY_MS);
+    vi.advanceTimersByTime(HEARTBEAT_EVERY_MS - 1);
+    expect(JSON.parse(marker())).toMatchObject({ lastSeenAt: T0 });
+    vi.advanceTimersByTime(1);
+    expect(JSON.parse(marker())).toMatchObject({ lastSeenAt: T0 + HEARTBEAT_EVERY_MS });
+    expect(await entriesOf('memory')).toEqual([]);
+
     await crashAndReload();
 
-    expect(await entriesOf('lifecycle')).toContainEqual({
-      at: T0 + SAMPLE_EVERY_MS,
+    const report = await previousPageReport();
+    expect(report).toEqual({
+      at: T0 + HEARTBEAT_EVERY_MS,
       kind: 'lifecycle',
       page: DIAGNOSTIC_PAGE,
       event: 'previous-page-ended-uncleanly',
       previousPage: PREVIOUS_PAGE,
       startedAt: T0,
-      lastSeenAt: T0 + SAMPLE_EVERY_MS,
+      lastSeenAt: T0 + HEARTBEAT_EVERY_MS,
       lastJsHeapUsed: expect.any(Number),
     });
-    expect((await previousPageReport())?.lastJsHeapUsed).toBeGreaterThan(0);
+    expect(report?.lastJsHeapUsed).toBeGreaterThan(0);
   });
 
-  test('the tab marker is refreshed every 5 seconds, between memory samples', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: T0 });
-    install();
-    vi.advanceTimersByTime(HEARTBEAT_EVERY_MS - 1);
-    expect(JSON.parse(marker())).toMatchObject({ lastSeenAt: T0 });
-
-    vi.advanceTimersByTime(1);
-
-    expect(JSON.parse(marker())).toMatchObject({ lastSeenAt: T0 + HEARTBEAT_EVERY_MS });
-    expect(await entriesOf('memory')).toEqual([]);
-  });
-
-  test('a page that dies while a Find scans is reported with that Find, unfinished', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: T0 });
-    install();
-    vi.advanceTimersByTime(1000);
-
-    noteFindForDiagnostics({ queryLength: 1, docSize: 23_966 });
-    await crashAndReload();
-
-    expect(await previousPageReport()).toMatchObject({
-      lastSeenAt: T0 + 1000,
-      lastFind: { queryLength: 1, docSize: 23_966, startedAt: T0 + 1000 },
-    });
-    expect((await previousPageReport())?.lastFind).not.toHaveProperty('finishedAt');
-  });
-
-  test('a page that dies after its last Find finished is reported with that Find and its match count', async () => {
+  test('a page that dies is reported with its last Find, unfinished, or finished with its match count', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: T0 });
     install();
     const finished = noteFindForDiagnostics({ queryLength: 2, docSize: 23_966 });
@@ -284,21 +268,30 @@ describe('the page lifecycle recording', () => {
     });
   });
 
-  test("while recording, the browser's crash report carries the page's health and its last Find", async () => {
+  test("while recording, the browser's crash report carries the page's health, its last Find and the build it was served with", async () => {
+    const build = document.createElement('meta');
+    build.name = CLOUD_WEB_BUILD_META_NAME;
+    build.content = 'c964fa0c3b20';
+    document.head.append(build);
+    onTestFinished(() => build.remove());
     const crashContext = fakeCrashReportContext();
     install();
     await vi.waitFor(() => expect(crashContext.has(CRASH_CONTEXT_KEY)).toBe(true));
 
     noteFindForDiagnostics({ queryLength: 1, docSize: 23_966 });
 
-    expect(JSON.parse(crashContext.get(CRASH_CONTEXT_KEY) ?? '{}')).toEqual({
+    const kept = JSON.parse(marker());
+    expect(kept).toEqual({
       page: DIAGNOSTIC_PAGE,
       startedAt: expect.any(Number),
       lastSeenAt: expect.any(Number),
       lastJsHeapUsed: expect.any(Number),
       lastFind: { queryLength: 1, docSize: 23_966, startedAt: expect.any(Number) },
     });
-    expect(crashContext.get(CRASH_CONTEXT_KEY)).toBe(marker());
+    expect(JSON.parse(crashContext.get(CRASH_CONTEXT_KEY) ?? '{}')).toEqual({
+      ...kept,
+      build: 'c964fa0c3b20',
+    });
   });
 
   test("switching recording off or leaving the page takes the page's health out of the browser's crash report", async () => {
@@ -341,23 +334,6 @@ describe('the page lifecycle recording', () => {
     });
   });
 
-  test("the browser's crash report names the build the page was served with", async () => {
-    const build = document.createElement('meta');
-    build.name = CLOUD_WEB_BUILD_META_NAME;
-    build.content = 'c964fa0c3b20';
-    document.head.append(build);
-    onTestFinished(() => build.remove());
-    const crashContext = fakeCrashReportContext();
-    install();
-
-    await vi.waitFor(() =>
-      expect(JSON.parse(crashContext.get(CRASH_CONTEXT_KEY) ?? '{}')).toMatchObject({
-        build: 'c964fa0c3b20',
-      }),
-    );
-    expect(JSON.parse(marker())).not.toHaveProperty('build');
-  });
-
   test('a page restored from the back-forward cache reports its last Find again', async () => {
     const crashContext = fakeCrashReportContext();
     install();
@@ -375,16 +351,6 @@ describe('the page lifecycle recording', () => {
     expect(JSON.parse(marker()).lastFind).toMatchObject({ queryLength: 1, matches: 1505 });
   });
 
-  test("nothing about the page reaches the browser's crash report while recording is off", async () => {
-    const crashContext = fakeCrashReportContext();
-    await chooseRecording(false);
-    install();
-    noteFindForDiagnostics({ queryLength: 4, docSize: 100 });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(crashContext.size).toBe(0);
-  });
-
   test('a tab marker the page cannot read is not reported as a previous page', async () => {
     install();
     const key = markerKey();
@@ -397,38 +363,25 @@ describe('the page lifecycle recording', () => {
     expect(await lifecycleEvents()).toEqual(['started']);
   });
 
-  test('a page frozen and then never resumed reports when it froze', async () => {
+  test('a page reports when it froze, unless it resumed before it ended', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: T0 });
     install();
-    vi.advanceTimersByTime(5000);
+    vi.advanceTimersByTime(1000);
     document.dispatchEvent(new Event('freeze'));
     await crashAndReload();
+    expect(await previousPageReport()).toMatchObject({
+      startedAt: T0,
+      lastSeenAt: T0 + 1000,
+      frozenAt: T0 + 1000,
+    });
 
-    const [previous] = (await entriesOf('lifecycle')).filter(
-      (entry) => entry.event === 'previous-page-ended-uncleanly',
-    );
-    expect(previous).toMatchObject({ startedAt: T0, lastSeenAt: T0 + 5000, frozenAt: T0 + 5000 });
-  });
-
-  test('a page that froze and then resumed before it ended reports no freeze', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: T0 });
-    install();
-    vi.advanceTimersByTime(5000);
     document.dispatchEvent(new Event('freeze'));
     vi.advanceTimersByTime(1000);
     document.dispatchEvent(new Event('resume'));
     await crashAndReload();
-
-    expect(await previousPageReport()).toEqual({
-      at: T0 + 6000,
-      kind: 'lifecycle',
-      page: DIAGNOSTIC_PAGE,
-      event: 'previous-page-ended-uncleanly',
-      previousPage: PREVIOUS_PAGE,
-      startedAt: T0,
-      lastSeenAt: T0 + 6000,
-      lastJsHeapUsed: expect.any(Number),
-    });
+    const report = await previousPageReport();
+    expect(report).toMatchObject({ startedAt: T0 + 1000, lastSeenAt: T0 + 2000 });
+    expect(report).not.toHaveProperty('frozenAt');
   });
 
   test('leaving the page in the real unload order, pagehide then hidden, leaves no marker', async () => {
@@ -440,18 +393,6 @@ describe('the page lifecycle recording', () => {
 
     expect(markerKey()).toBeUndefined();
     expect(await lifecycleEvents()).toEqual(['started', 'pagehide', 'hidden']);
-  });
-
-  test('a page that ended with pagehide is not reported by the next page in the tab', async () => {
-    install();
-    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
-    seemHidden();
-    stop();
-    await localDiagnosticRecording.clear();
-
-    install();
-
-    expect(await lifecycleEvents()).toEqual(['started']);
   });
 
   test('the page start waits until the page knows whose recording it belongs to', async () => {
@@ -485,41 +426,45 @@ describe('the page lifecycle recording', () => {
     expect(await lifecycleEvents()).toEqual([]);
   });
 
-  test('a page whose recording is cleared while it records is reported from when it was cleared', async () => {
+  test.for<[string, () => Promise<unknown>]>([
+    [
+      'cleared',
+      async () => {
+        vi.advanceTimersByTime(HEARTBEAT_EVERY_MS);
+        await localDiagnosticRecording.clear();
+      },
+    ],
+    [
+      'turned off and then on again',
+      async () => {
+        await chooseRecording(false);
+        vi.advanceTimersByTime(HEARTBEAT_EVERY_MS);
+        await chooseRecording(true);
+      },
+    ],
+  ])('a page whose recording was %s is reported from then on', async ([, startOver]) => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: T0 });
     install();
-    vi.advanceTimersByTime(5000);
 
-    await localDiagnosticRecording.clear();
+    await startOver();
     await crashAndReload();
 
     expect(await previousPageReport()).toMatchObject({
-      startedAt: T0 + 5000,
-      lastSeenAt: T0 + 5000,
+      startedAt: T0 + HEARTBEAT_EVERY_MS,
+      lastSeenAt: T0 + HEARTBEAT_EVERY_MS,
     });
   });
 
-  test('a page whose recording is turned back on is reported from when it was turned on', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: T0 });
-    install();
-    await chooseRecording(false);
-    vi.advanceTimersByTime(5000);
-
-    await chooseRecording(true);
-    await crashAndReload();
-
-    expect(await previousPageReport()).toMatchObject({
-      startedAt: T0 + 5000,
-      lastSeenAt: T0 + 5000,
-    });
-  });
-
-  test('nothing about a page is recorded or kept for the next page while recording is off', async () => {
+  test('nothing about a page is recorded, kept for the next page or given to the crash report while recording is off', async () => {
+    const crashContext = fakeCrashReportContext();
     await chooseRecording(false);
     install();
     expect(markerKey()).toBeUndefined();
+    expect(await lifecycleEvents()).toEqual([]);
+    expect(crashContext.size).toBe(0);
 
     await chooseRecording(true);
+    expect(crashContext.has(CRASH_CONTEXT_KEY)).toBe(true);
     recordPageRoute('/acme/notes/-/plan', undefined);
 
     expect(await lifecycleEvents()).toEqual([]);

@@ -1,91 +1,59 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
-import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 import { type ThemePreference, useApplyConfigTheme } from './use-apply-config-theme';
 
-function ConfigThemeHarness({ themeValue }: { themeValue: ThemePreference | undefined }) {
-  useApplyConfigTheme(themeValue);
+const STORAGE_KEY = 'ok-theme-v1';
+
+function ConfigTheme({ value }: { value: ThemePreference | undefined }) {
+  useApplyConfigTheme(value);
   return null;
 }
 
-function themeTree(themeValue: ThemePreference | undefined): ReactElement {
-  return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="ok-theme-v1">
-      <ConfigThemeHarness themeValue={themeValue} />
+async function renderTheme(value: ThemePreference | undefined) {
+  const tree = (next: ThemePreference | undefined) => (
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey={STORAGE_KEY}>
+      <ConfigTheme value={next} />
     </ThemeProvider>
   );
+  const view = await act(async () => render(tree(value)));
+  return { set: (next: ThemePreference) => act(async () => view.rerender(tree(next))) };
 }
 
-function dispatchCrossWindowStorage(newValue: string) {
-  window.localStorage.setItem('ok-theme-v1', newValue);
-  const ev = new Event('storage');
-  Object.assign(ev, { key: 'ok-theme-v1', newValue, oldValue: null });
-  window.dispatchEvent(ev);
-}
+const shownMode = () =>
+  ['light', 'dark'].filter((mode) => document.documentElement.classList.contains(mode));
 
-describe('useApplyConfigTheme — cross-window flicker guard', () => {
-  beforeEach(() => {
-    window.localStorage.clear();
-    document.documentElement.className = '';
-  });
-  afterEach(() => {
-    cleanup();
-    window.localStorage.clear();
-    document.documentElement.className = '';
-  });
+afterEach(() => {
+  cleanup();
+  localStorage.removeItem(STORAGE_KEY);
+  document.documentElement.className = '';
+});
 
-  test('a cross-window storage flip is NOT reverted while this window config is stale', async () => {
-    await act(async () => {
-      render(themeTree('light'));
-      await Promise.resolve();
-    });
-    expect(document.documentElement.classList.contains('light')).toBe(true);
+test('the saved mode applies once it is known, and going back to the system’s follows the computer again', async () => {
+  localStorage.setItem(STORAGE_KEY, 'dark');
+  const theme = await renderTheme(undefined);
+  expect(shownMode()).toEqual(['dark']);
 
-    await act(async () => {
-      dispatchCrossWindowStorage('dark');
-      await Promise.resolve();
-    });
+  await theme.set('light');
+  expect(shownMode()).toEqual(['light']);
 
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(document.documentElement.classList.contains('light')).toBe(false);
-    expect(window.localStorage.getItem('ok-theme-v1')).toBe('dark');
-  });
+  await theme.set('dark');
+  expect(shownMode()).toEqual(['dark']);
 
-  test('a genuine config-theme change still applies (the effect is not dead)', async () => {
-    const { rerender } = render(themeTree('light'));
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(document.documentElement.classList.contains('light')).toBe(true);
+  expect(matchMedia('(prefers-color-scheme: dark)').matches).toBe(false);
+  await theme.set('system');
+  expect(shownMode()).toEqual(['light']);
+});
 
-    await act(async () => {
-      rerender(themeTree('dark'));
-      await Promise.resolve();
-    });
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
+test('a mode another window chose stays while this window still holds the old setting', async () => {
+  await renderTheme('light');
+  expect(shownMode()).toEqual(['light']);
+
+  await act(async () => {
+    localStorage.setItem(STORAGE_KEY, 'dark');
+    window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: 'dark' }));
   });
 
-  test("'system' is applied, pinning the third guard branch", async () => {
-    await act(async () => {
-      render(themeTree('system'));
-      await Promise.resolve();
-    });
-    expect(document.documentElement.classList.contains('light')).toBe(true);
-    expect(document.documentElement.classList.contains('dark')).toBe(false);
-  });
-
-  test('no-ops while themeValue is undefined (cold start), then applies once it lands', async () => {
-    const { rerender } = render(themeTree(undefined));
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(document.documentElement.classList.contains('dark')).toBe(false);
-
-    await act(async () => {
-      rerender(themeTree('dark'));
-      await Promise.resolve();
-    });
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
-  });
+  expect(shownMode()).toEqual(['dark']);
+  expect(localStorage.getItem(STORAGE_KEY)).toBe('dark');
 });

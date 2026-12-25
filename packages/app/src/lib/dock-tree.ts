@@ -144,7 +144,7 @@ function normalizedItems(items: readonly DockItem[]): DockItem[] {
   return items.map((item) => ({ ...item, size: item.size / total }));
 }
 
-export function normalizeDockTree(node: DockNode): DockNode {
+function normalizeDockTree(node: DockNode): DockNode {
   if (isDockLeaf(node)) return node;
   const items: DockItem[] = [];
   for (const item of node.items) {

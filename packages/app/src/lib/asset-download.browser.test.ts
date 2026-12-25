@@ -36,16 +36,15 @@ test('a browser download is saved under its name without control and bidi charac
   expect(document.querySelectorAll('a')).toHaveLength(0);
 });
 
-test.each(['caf\u00e9 menu.txt', 'Screenshot 9.41\u202FAM.png', 'Q&A (draft), v2 @home.zip'])(
-  '%j is saved under exactly its name',
-  (name) => {
-    const clicked = clickedLinks();
+test('a name in other scripts and with punctuation is saved as it is', () => {
+  const clicked = clickedLinks();
 
-    triggerDownload('/docs/file', name);
+  triggerDownload('/docs/file', 'Q&A caf\u00e9 9.41\u202FAM (draft), v2 @home.zip');
 
-    expect(clicked).toEqual([{ href: '/docs/file', download: name }]);
-  },
-);
+  expect(clicked).toEqual([
+    { href: '/docs/file', download: 'Q&A caf\u00e9 9.41\u202FAM (draft), v2 @home.zip' },
+  ]);
+});
 
 function listStoredClasses(classes: Record<string, string>): void {
   setPageListCache({
@@ -58,14 +57,11 @@ function listStoredClasses(classes: Record<string, string>): void {
 }
 
 test.each([
-  ['kinds/data.png', 'data.png', 'text', 'data.txt'],
-  ['kinds/photo.jpeg', 'photo.jpeg', 'jpg', 'photo.jpg'],
-  ['src/a.ts', 'a.ts', 'text', 'a.ts'],
-  ['Makefile', 'Makefile', 'text', 'Makefile'],
-  ['bin/tool.exe', 'tool.exe', 'generic', 'tool.exe'],
+  ['kinds/data.png', 'text', 'data.png', 'data.txt'],
+  ['bin/tool.exe', 'generic', 'tool.exe', 'tool.exe'],
 ])(
   'a stored %s of class %s is saved under the name the server serves it as',
-  (path, name, assetClass, saved) => {
+  (path, assetClass, name, saved) => {
     listStoredClasses({ [path]: assetClass });
     const clicked = clickedLinks();
 

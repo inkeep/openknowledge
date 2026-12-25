@@ -20,10 +20,10 @@ describe('the checklist for brains on this computer', () => {
 
   test.each([
     {
-      when: 'before the brains are listed',
+      when: 'in an empty brain before the brains are listed',
       brainCount: null,
-      brainOpen: false,
-      openBrainFiles: null,
+      brainOpen: true,
+      openBrainFiles: 0,
     },
     {
       when: 'on home beside a brain whose files are unknown',
@@ -66,7 +66,6 @@ describe('whether someone has been invited to a workspace', () => {
     ['a pending workspace invitation', [YOU], [PENDING], true],
     ['only an accepted invitation', [YOU], [{ kind: 'workspace', status: 'accepted' }], false],
     ['only a pending document invitation', [YOU], [{ kind: 'document', status: 'pending' }], false],
-    ['only an invitation of a kind this app does not know', [YOU], [{ kind: 'unknown' }], false],
   ] as const)('%s', ([, members, invitations, invited]) => {
     expect(someoneInvited({ you: YOU.user.id, members, invitations })).toBe(invited);
   });

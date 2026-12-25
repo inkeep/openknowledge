@@ -68,17 +68,7 @@ describe('createCrashInviteStore — install', () => {
 });
 
 describe('createCrashInviteStore — invitation delivery', () => {
-  test('buffers an event that arrives before any component subscribes', () => {
-    const fb = fakeBridge();
-    const store = createCrashInviteStore();
-    store.install({ bridge: fb.bridge });
-
-    fb.emit(crashEvent);
-
-    expect(store.getSnapshot()).toEqual(crashEvent);
-  });
-
-  test('notifies subscribers when an event lands', () => {
+  test('an event is kept for a component that subscribes later and announced to one already there', () => {
     const fb = fakeBridge();
     const store = createCrashInviteStore();
     store.install({ bridge: fb.bridge });
@@ -87,6 +77,7 @@ describe('createCrashInviteStore — invitation delivery', () => {
 
     fb.emit(crashEvent);
 
+    expect(store.getSnapshot()).toEqual(crashEvent);
     expect(listener).toHaveBeenCalledTimes(1);
   });
 

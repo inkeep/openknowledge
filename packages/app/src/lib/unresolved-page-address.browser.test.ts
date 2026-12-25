@@ -19,22 +19,16 @@ afterEach(() => {
   window.history.replaceState(null, '', startUrl);
 });
 
-function notFoundView() {
+test.each([
+  ['opening a page from the sidebar', () => pushHashWithoutNavigation('#/Roadmap', 'permanent')],
+  ['an app address replacement', () => replaceHashWithoutNavigation('#/Roadmap', 'preview')],
+])('%s after a near-miss address leaves Page not found', (_change, changeAddress) => {
   const view = renderHook(() => useUnresolvedPageAddress());
   act(() => markPageAddressNotFound(window.location.hash));
   expect(view.result.current).toBe('not-found');
-  return view;
-}
 
-test('opening a page from the sidebar after a near-miss address leaves Page not found', () => {
-  const view = notFoundView();
-  act(() => pushHashWithoutNavigation('#/Roadmap', 'permanent'));
+  act(changeAddress);
+
   expect(window.location.hash).toBe('#/Roadmap');
-  expect(view.result.current).toBeNull();
-});
-
-test('an app address replacement after a near-miss address leaves Page not found', () => {
-  const view = notFoundView();
-  act(() => replaceHashWithoutNavigation('#/Roadmap', 'preview'));
   expect(view.result.current).toBeNull();
 });

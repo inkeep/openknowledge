@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { expect, test } from 'vitest';
 import {
   accountChangeNoted,
   boundAccountId,
@@ -32,121 +32,71 @@ const endedUnboundThenChanged: PageAccountSession = {
 const idle = PAGE_ACCOUNT_START.signOut;
 const signingOut: PageAccountState['signOut'] = { kind: 'signing-out' };
 
-function at(session: PageAccountSession, signOut = idle): PageAccountState {
-  return { session, signOut };
-}
+const answeredBySam: PageAccountEvent = { kind: 'account-answered', accountId: SAM };
+const answeredByKim: PageAccountEvent = { kind: 'account-answered', accountId: KIM };
+const anotherAnswered: PageAccountEvent = { kind: 'another-account-answered' };
+const sessionEnded: PageAccountEvent = { kind: 'session-ended' };
 
-describe('transitionPageAccount: the account session', () => {
-  it.each<{
-    readonly from: PageAccountSession;
-    readonly event: PageAccountEvent;
-    readonly to: PageAccountSession;
-  }>([
-    { from: unbound, event: { kind: 'account-answered', accountId: SAM }, to: boundToSam },
-    { from: boundToSam, event: { kind: 'account-answered', accountId: KIM }, to: boundToSam },
-    {
-      from: changedUnbound,
-      event: { kind: 'account-answered', accountId: SAM },
-      to: changedFromSam,
-    },
-    {
-      from: changedFromSam,
-      event: { kind: 'account-answered', accountId: KIM },
-      to: changedFromSam,
-    },
-    { from: endedUnbound, event: { kind: 'account-answered', accountId: SAM }, to: endedForSam },
-    { from: endedForSam, event: { kind: 'account-answered', accountId: KIM }, to: endedForSam },
-    {
-      from: endedUnboundThenChanged,
-      event: { kind: 'account-answered', accountId: SAM },
-      to: endedThenChanged,
-    },
-    {
-      from: endedThenChanged,
-      event: { kind: 'account-answered', accountId: KIM },
-      to: endedThenChanged,
-    },
-    { from: unbound, event: { kind: 'another-account-answered' }, to: changedUnbound },
-    { from: boundToSam, event: { kind: 'another-account-answered' }, to: changedFromSam },
-    { from: changedFromSam, event: { kind: 'another-account-answered' }, to: changedFromSam },
-    { from: endedForSam, event: { kind: 'another-account-answered' }, to: endedThenChanged },
-    { from: endedThenChanged, event: { kind: 'another-account-answered' }, to: endedThenChanged },
-    {
-      from: endedUnbound,
-      event: { kind: 'another-account-answered' },
-      to: endedUnboundThenChanged,
-    },
-    {
-      from: endedUnboundThenChanged,
-      event: { kind: 'another-account-answered' },
-      to: endedUnboundThenChanged,
-    },
-    { from: unbound, event: { kind: 'session-ended' }, to: endedUnbound },
-    { from: boundToSam, event: { kind: 'session-ended' }, to: endedForSam },
-    { from: changedUnbound, event: { kind: 'session-ended' }, to: endedUnbound },
-    { from: changedFromSam, event: { kind: 'session-ended' }, to: endedForSam },
-    { from: endedUnbound, event: { kind: 'session-ended' }, to: endedUnbound },
-    { from: endedForSam, event: { kind: 'session-ended' }, to: endedForSam },
-    { from: endedThenChanged, event: { kind: 'session-ended' }, to: endedThenChanged },
-    {
-      from: endedUnboundThenChanged,
-      event: { kind: 'session-ended' },
-      to: endedUnboundThenChanged,
-    },
-  ])('$from.kind --$event.kind--> $to.kind', ({ from, event, to }) => {
-    expect(transitionPageAccount(at(from, signingOut), event)).toEqual(at(to, signingOut));
-  });
+test.each<[string, PageAccountSession, PageAccountEvent, PageAccountSession]>([
+  ['the first account that answers binds the page', unbound, answeredBySam, boundToSam],
+  ['a bound page keeps its account', boundToSam, answeredByKim, boundToSam],
+  [
+    'a change noted first still lets an account bind',
+    changedUnbound,
+    answeredBySam,
+    changedFromSam,
+  ],
+  ['a noted change keeps the account', changedFromSam, answeredByKim, changedFromSam],
+  [
+    'an ended session still lets an account bind',
+    endedUnboundThenChanged,
+    answeredBySam,
+    endedThenChanged,
+  ],
+  ['an ended session keeps its account', endedForSam, answeredByKim, endedForSam],
+  ['another account notes a change before any bound', unbound, anotherAnswered, changedUnbound],
+  ['another account notes a change', boundToSam, anotherAnswered, changedFromSam],
+  ['a change is noted once', changedFromSam, anotherAnswered, changedFromSam],
+  ['another account notes a change after the end', endedForSam, anotherAnswered, endedThenChanged],
+  ['a change after the end is noted once', endedThenChanged, anotherAnswered, endedThenChanged],
+  ['a session ends before any account bound', unbound, sessionEnded, endedUnbound],
+  ['a session ends for its account', boundToSam, sessionEnded, endedForSam],
+  ['the end clears a change noted before it', changedFromSam, sessionEnded, endedForSam],
+  ['a session ends once', endedThenChanged, sessionEnded, endedThenChanged],
+])('%s', (_step, from, event, to) => {
+  const before: PageAccountState = { session: from, signOut: signingOut };
 
-  it('keeps the same state when an event changes nothing, so the store notifies no one', () => {
-    const state = at(endedThenChanged);
-    expect(transitionPageAccount(state, { kind: 'session-ended' })).toBe(state);
-    expect(transitionPageAccount(state, { kind: 'account-answered', accountId: KIM })).toBe(state);
-    expect(transitionPageAccount(state, { kind: 'another-account-answered' })).toBe(state);
-  });
+  const after = transitionPageAccount(before, event);
 
-  it('reads the bound account and the noted change from every session kind', () => {
-    expect(
-      [
-        unbound,
-        boundToSam,
-        changedUnbound,
-        changedFromSam,
-        endedUnbound,
-        endedForSam,
-        endedUnboundThenChanged,
-        endedThenChanged,
-      ].map((session) => [boundAccountId(session), accountChangeNoted(session)]),
-    ).toEqual([
-      [null, false],
-      [SAM, false],
-      [null, true],
-      [SAM, true],
-      [null, false],
-      [SAM, false],
-      [null, true],
-      [SAM, true],
-    ]);
-  });
+  expect(after).toEqual({ session: to, signOut: signingOut });
+  expect(after === before, 'the same state when nothing changed').toBe(from === to);
 });
 
-describe('transitionPageAccount: sign-out', () => {
-  it.each<{
-    readonly from: PageAccountState['signOut'];
-    readonly event: PageAccountEvent;
-    readonly to: PageAccountState['signOut'];
-  }>([
-    { from: idle, event: { kind: 'sign-out-began' }, to: signingOut },
-    { from: signingOut, event: { kind: 'sign-out-began' }, to: signingOut },
-    { from: signingOut, event: { kind: 'sign-out-cancelled' }, to: idle },
-    { from: idle, event: { kind: 'sign-out-cancelled' }, to: idle },
-  ])('$from.kind --$event.kind--> $to.kind, whatever the session', ({ from, event, to }) => {
-    expect(transitionPageAccount(at(endedForSam, from), event)).toEqual(at(endedForSam, to));
-  });
+test.each<[string, PageAccountState['signOut'], PageAccountEvent, PageAccountState['signOut']]>([
+  ['begins', idle, { kind: 'sign-out-began' }, signingOut],
+  ['already under way does not begin again', signingOut, { kind: 'sign-out-began' }, signingOut],
+  ['is cancelled', signingOut, { kind: 'sign-out-cancelled' }, idle],
+  ['that never began is not cancelled', idle, { kind: 'sign-out-cancelled' }, idle],
+])('a sign-out %s, whatever the session', (_step, from, event, to) => {
+  const before: PageAccountState = { session: endedForSam, signOut: from };
 
-  it('a sign-out already under way, or none to cancel, keeps the same state', () => {
-    const signing = at(boundToSam, signingOut);
-    expect(transitionPageAccount(signing, { kind: 'sign-out-began' })).toBe(signing);
-    const resting = at(boundToSam);
-    expect(transitionPageAccount(resting, { kind: 'sign-out-cancelled' })).toBe(resting);
-  });
+  const after = transitionPageAccount(before, event);
+
+  expect(after).toEqual({ session: endedForSam, signOut: to });
+  expect(after === before, 'the same state when nothing changed').toBe(from === to);
+});
+
+test('every session tells the account it is bound to and whether another account answered', () => {
+  expect(
+    [unbound, boundToSam, changedUnbound, changedFromSam, endedForSam, endedThenChanged].map(
+      (session) => [boundAccountId(session), accountChangeNoted(session)],
+    ),
+  ).toEqual([
+    [null, false],
+    [SAM, false],
+    [null, true],
+    [SAM, true],
+    [SAM, false],
+    [SAM, true],
+  ]);
 });

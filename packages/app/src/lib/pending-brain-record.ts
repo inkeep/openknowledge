@@ -5,7 +5,6 @@ import { localItem, type StoredItem } from './browser-storage/web-storage';
 import { createKeyStillRemembered } from './new-page-create';
 import { subscribeAccountSession } from './page-account';
 import {
-  type FailedPendingBrain,
   holdsUnacknowledgedWriting,
   NO_PENDING_BRAINS,
   type PendingBrainEvent,
@@ -315,12 +314,6 @@ export function pendingBrainRoute(
   const { route, event } = routePendingBrain(readPendingBrains(accountId), path, answer, now);
   if (event !== null) apply(accountId, event);
   return route;
-}
-
-export function failedPendingBrains(accountId: string): readonly FailedPendingBrain[] {
-  return readPendingBrains(accountId).filter(
-    (record): record is FailedPendingBrain => record.phase === 'failed',
-  );
 }
 
 export function signedInAccountHoldsUnacknowledgedWriting(): boolean {

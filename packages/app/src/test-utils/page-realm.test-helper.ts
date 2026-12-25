@@ -3,15 +3,9 @@ import { commands } from 'vitest/browser';
 
 type PageWindow = Window & typeof globalThis;
 
-interface PageLoad {
-  readonly type: NavigationType;
-  readonly url: string;
-}
-
 type SourcePath = `/src/${string}.${'ts' | 'tsx'}`;
 
 interface PageRealmHooks {
-  readonly loads: PageLoad[];
   readonly load: (path: SourcePath) => Promise<unknown>;
 }
 
@@ -20,18 +14,14 @@ type BootedWindow = PageWindow & { __okPageRealm?: PageRealmHooks };
 export interface OpenedPage {
   readonly window: PageWindow;
   load<Module>(path: SourcePath): Promise<Module>;
-  loads(): readonly PageLoad[];
 }
 
 const PAGE_DOCUMENT = `<!doctype html><html><head><meta charset="utf-8"></head><body><script type="module">
 globalThis.__vitest_browser_runner__ = { wrapDynamicImport: (load) => load() };
-const loads = [];
 navigation.addEventListener('navigate', (event) => {
-  if (event.destination.sameDocument) return;
-  loads.push({ type: event.navigationType, url: event.destination.url });
-  event.preventDefault();
+  if (!event.destination.sameDocument) event.preventDefault();
 });
-window.__okPageRealm = { loads, load: (path) => import(path) };
+window.__okPageRealm = { load: (path) => import(path) };
 </script></body></html>`;
 
 const openFrames: HTMLIFrameElement[] = [];
@@ -59,7 +49,6 @@ export async function openPage(address: string): Promise<OpenedPage> {
   return {
     window: pageWindow,
     load: <Module>(path: SourcePath) => hooks.load(path) as Promise<Module>,
-    loads: () => hooks.loads.map((load) => ({ ...load })),
   };
 }
 

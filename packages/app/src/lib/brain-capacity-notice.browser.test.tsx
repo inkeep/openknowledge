@@ -44,24 +44,17 @@ afterEach(() => {
   resetBrainStorageStoreForTests();
 });
 
-test('the full-brain notice appears when a re-read hint first says this person can edit', () => {
+test('the full-brain notice follows re-read hints about whether this person can edit', () => {
   openFullCloudBrain(viewer);
   expect(screen.getByRole('status').textContent).toBe('no notice');
 
   act(() => {
     bindBrowserBrainPrincipal(editor);
   });
-
-  expect(screen.getByRole('status').textContent).toBe('notice: full');
-});
-
-test('the full-brain notice goes when a re-read hint says this person can no longer edit', () => {
-  openFullCloudBrain(editor);
   expect(screen.getByRole('status').textContent).toBe('notice: full');
 
   act(() => {
     bindBrowserBrainPrincipal(viewer);
   });
-
   expect(screen.getByRole('status').textContent).toBe('no notice');
 });

@@ -1,197 +1,131 @@
 import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
-import {
-  COLOR_THEMES,
-  type ColorTheme,
-  type ColorThemeSelection,
-  DEFAULT_CUSTOM_SCHEME,
-} from './color-themes';
+import { afterEach, expect, test } from 'vitest';
+import { COLOR_THEMES, type ColorTheme, DEFAULT_CUSTOM_SCHEME } from './color-themes';
 import {
   type ApplyColorThemeInput,
-  applyColorThemeToDom,
   COLOR_THEME_ATTRIBUTE,
   COLOR_THEME_PAIR_STORAGE_KEY,
   SAVED_THEME_STYLE_ID,
   useApplyConfigColorTheme,
 } from './use-apply-config-color-theme';
 
-function both(id: ColorThemeSelection['light']): ColorThemeSelection {
-  return { light: id, dark: id };
-}
-
-function apply(input: Partial<ApplyColorThemeInput> & { selection: ColorThemeSelection }): void {
-  applyColorThemeToDom({ modePreference: 'dark', slotMode: 'dark', ...input });
-}
-
-function readSelectionCache(): {
-  pref?: string;
-  light?: { id: string; dark: boolean; css?: string };
-  dark?: { id: string; dark: boolean; css?: string };
-} {
-  return JSON.parse(localStorage.getItem(COLOR_THEME_PAIR_STORAGE_KEY) ?? '{}');
-}
-
-function Harness({
-  selection,
-  slotMode = 'dark',
-  themes,
-  ready,
-}: {
-  selection: ColorThemeSelection;
-  slotMode?: 'light' | 'dark';
-  themes?: readonly ColorTheme[];
-  ready?: boolean;
-}) {
-  useApplyConfigColorTheme({
-    selection,
-    modePreference: slotMode,
-    slotMode,
-    themes,
-    ready,
-  });
+function Theme(input: ApplyColorThemeInput) {
+  useApplyConfigColorTheme(input);
   return null;
 }
 
-function resetDom(): void {
-  document.documentElement.removeAttribute(COLOR_THEME_ATTRIBUTE);
-  document.getElementById(SAVED_THEME_STYLE_ID)?.remove();
-  localStorage.removeItem(COLOR_THEME_PAIR_STORAGE_KEY);
+const root = document.documentElement;
+const paintedTheme = () => root.getAttribute(COLOR_THEME_ATTRIBUTE);
+const paintedBackground = () => getComputedStyle(root).getPropertyValue('--background').trim();
+const keptForFirstPaint = (): unknown =>
+  JSON.parse(localStorage.getItem(COLOR_THEME_PAIR_STORAGE_KEY) ?? 'null');
+
+function savedTheme(id: string, kind: 'light' | 'dark', background: string): ColorTheme {
+  return {
+    id,
+    label: id,
+    kind,
+    scheme: {
+      ...DEFAULT_CUSTOM_SCHEME,
+      name: id,
+      variant: kind,
+      palette: { ...DEFAULT_CUSTOM_SCHEME.palette, base00: background },
+    },
+  };
 }
 
-describe('useApplyConfigColorTheme', () => {
-  afterEach(() => {
-    cleanup();
-    resetDom();
-  });
-
-  test('applies the palette assigned to the mode on screen', () => {
-    render(<Harness selection={{ light: 'catppuccin-latte', dark: 'dracula' }} slotMode="dark" />);
-    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('dracula');
-  });
-
-  test('an OS-driven mode flip swaps the palette with no config change', () => {
-    const selection: ColorThemeSelection = { light: 'catppuccin-latte', dark: 'dracula' };
-    const { rerender } = render(<Harness selection={selection} slotMode="dark" />);
-    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('dracula');
-    rerender(<Harness selection={selection} slotMode="light" />);
-    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('catppuccin-latte');
-  });
-
-  test('an OS-driven mode flip applies each saved palette assigned to its slot', () => {
-    const themes: readonly ColorTheme[] = [
-      ...COLOR_THEMES,
-      {
-        id: 'saved-day',
-        label: 'Day',
-        kind: 'light',
-        scheme: {
-          ...DEFAULT_CUSTOM_SCHEME,
-          name: 'Day',
-          variant: 'light',
-          palette: { ...DEFAULT_CUSTOM_SCHEME.palette, base00: '#fafafa' },
-        },
-      },
-      {
-        id: 'saved-night',
-        label: 'Night',
-        kind: 'dark',
-        scheme: {
-          ...DEFAULT_CUSTOM_SCHEME,
-          name: 'Night',
-          palette: { ...DEFAULT_CUSTOM_SCHEME.palette, base00: '#08090a' },
-        },
-      },
-    ];
-    const selection: ColorThemeSelection = { light: 'saved-day', dark: 'saved-night' };
-
-    const { rerender } = render(<Harness selection={selection} slotMode="light" themes={themes} />);
-    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('saved-day');
-    expect(getComputedStyle(document.documentElement).getPropertyValue('--background').trim()).toBe(
-      '#fafafa',
-    );
-    expect(readSelectionCache().light?.css).toContain('--background: #fafafa;');
-    expect(readSelectionCache().dark?.css).toContain('--background: #08090a;');
-
-    rerender(<Harness selection={selection} slotMode="dark" themes={themes} />);
-    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('saved-night');
-    expect(getComputedStyle(document.documentElement).getPropertyValue('--background').trim()).toBe(
-      '#08090a',
-    );
-    expect(document.head.textContent).not.toContain('--background: #fafafa;');
-  });
-
-  test('caches BOTH slots, so a reload landing in the other mode still pre-paints', () => {
-    render(<Harness selection={{ light: 'catppuccin-latte', dark: 'dracula' }} slotMode="dark" />);
-    const cached = readSelectionCache();
-    expect(cached.light).toEqual({ id: 'catppuccin-latte', dark: false });
-    expect(cached.dark).toEqual({ id: 'dracula', dark: true });
-  });
-
-  test("caches the mode preference, not next-themes' possibly-forced value", () => {
-    render(<Harness selection={{ light: 'catppuccin-latte', dark: 'dracula' }} slotMode="dark" />);
-    expect(readSelectionCache().pref).toBe('dark');
-  });
-
-  test('clears the attribute + cache when both slots are back to default', () => {
-    const { rerender } = render(<Harness selection={both('catppuccin-frappe')} />);
-    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('catppuccin-frappe');
-    rerender(<Harness selection={both('default')} />);
-    expect(document.documentElement.hasAttribute(COLOR_THEME_ATTRIBUTE)).toBe(false);
-    expect(localStorage.getItem(COLOR_THEME_PAIR_STORAGE_KEY)).toBeNull();
-  });
-
-  test('keeps the cache when only the OTHER slot carries a palette', () => {
-    render(<Harness selection={{ light: 'default', dark: 'dracula' }} slotMode="light" />);
-    expect(document.documentElement.hasAttribute(COLOR_THEME_ATTRIBUTE)).toBe(false);
-    expect(readSelectionCache().dark).toEqual({ id: 'dracula', dark: true });
-  });
-
-  test('a dark palette assigned to light mode still paints dark', () => {
-    render(<Harness selection={{ light: 'dracula', dark: 'dracula' }} slotMode="light" />);
-    expect(readSelectionCache().light).toEqual({ id: 'dracula', dark: true });
-  });
-
-  test('treats an unknown id as default (clears the overlay)', () => {
-    render(<Harness selection={both('not-a-real-theme' as ColorThemeSelection['light'])} />);
-    expect(document.documentElement.hasAttribute(COLOR_THEME_ATTRIBUTE)).toBe(false);
-  });
-
-  test('preserves the prepaint palette until startup config and saved themes are ready', () => {
-    document.documentElement.setAttribute(COLOR_THEME_ATTRIBUTE, 'saved-prepaint');
-    const style = document.createElement('style');
-    style.id = SAVED_THEME_STYLE_ID;
-    style.textContent = 'html[data-color-theme="saved-prepaint"] { --background: #123456; }';
-    document.head.appendChild(style);
-
-    render(
-      <Harness
-        selection={both('saved-prepaint' as ColorThemeSelection['light'])}
-        themes={COLOR_THEMES}
-        ready={false}
-      />,
-    );
-
-    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('saved-prepaint');
-    expect(document.getElementById(SAVED_THEME_STYLE_ID)?.textContent).toContain(
-      '--background: #123456;',
-    );
-  });
+afterEach(() => {
+  cleanup();
+  root.removeAttribute(COLOR_THEME_ATTRIBUTE);
+  document.getElementById(SAVED_THEME_STYLE_ID)?.remove();
+  localStorage.removeItem(COLOR_THEME_PAIR_STORAGE_KEY);
 });
 
-describe('applyColorThemeToDom', () => {
-  afterEach(resetDom);
+test('the palette follows the mode on screen, and both are kept for a first paint in either mode', () => {
+  const input: ApplyColorThemeInput = {
+    selection: { light: 'catppuccin-latte', dark: 'dracula' },
+    modePreference: 'system',
+    slotMode: 'dark',
+  };
+  const kept = {
+    pref: 'system',
+    light: { id: 'catppuccin-latte', dark: false },
+    dark: { id: 'dracula', dark: true },
+  };
+  const view = render(<Theme {...input} />);
+  expect(paintedTheme()).toBe('dracula');
+  expect(keptForFirstPaint()).toEqual(kept);
 
-  test('is idempotent and clears when the slot holds default', () => {
-    apply({ selection: both('gruvbox') });
-    expect(document.documentElement.getAttribute(COLOR_THEME_ATTRIBUTE)).toBe('gruvbox');
-    apply({ selection: both('default') });
-    expect(document.documentElement.hasAttribute(COLOR_THEME_ATTRIBUTE)).toBe(false);
+  view.rerender(<Theme {...input} slotMode="light" />);
+  expect(paintedTheme()).toBe('catppuccin-latte');
+  expect(keptForFirstPaint()).toEqual(kept);
+});
+
+test('a palette a person saved paints its own colors in its mode, and none of them once another palette takes over', () => {
+  const input: ApplyColorThemeInput = {
+    selection: { light: 'saved-day', dark: 'saved-night' },
+    modePreference: 'system',
+    slotMode: 'light',
+    themes: [
+      ...COLOR_THEMES,
+      savedTheme('saved-day', 'light', '#fafafa'),
+      savedTheme('saved-night', 'dark', '#08090a'),
+    ],
+  };
+  const view = render(<Theme {...input} />);
+  expect(paintedTheme()).toBe('saved-day');
+  expect(paintedBackground()).toBe('#fafafa');
+  expect(keptForFirstPaint()).toMatchObject({
+    light: { css: expect.stringContaining('--background: #fafafa;') },
+    dark: { css: expect.stringContaining('--background: #08090a;') },
   });
 
-  test('a default slot caches the mode it resolves to, so pre-paint needs no palette table', () => {
-    apply({ selection: { light: 'default', dark: 'dracula' } });
-    expect(readSelectionCache().light).toEqual({ id: 'default', dark: false });
-    apply({ selection: { light: 'dracula', dark: 'default' } });
-    expect(readSelectionCache().dark).toEqual({ id: 'default', dark: true });
+  view.rerender(<Theme {...input} slotMode="dark" />);
+  expect(paintedTheme()).toBe('saved-night');
+  expect(paintedBackground()).toBe('#08090a');
+
+  view.rerender(<Theme {...input} selection={{ light: 'dracula', dark: 'dracula' }} />);
+  expect(paintedTheme()).toBe('dracula');
+  expect(paintedBackground()).not.toMatch(/^#(fafafa|08090a)$/);
+});
+
+test('the default look paints no palette, keeps the mode it stands for, and is forgotten once both modes use it', () => {
+  const input = { modePreference: 'light', slotMode: 'light' } as const;
+  const view = render(<Theme {...input} selection={{ light: 'default', dark: 'dracula' }} />);
+  expect(paintedTheme()).toBeNull();
+  expect(keptForFirstPaint()).toMatchObject({
+    light: { id: 'default', dark: false },
+    dark: { id: 'dracula', dark: true },
   });
+
+  view.rerender(<Theme {...input} selection={{ light: 'dracula', dark: 'default' }} />);
+  expect(paintedTheme()).toBe('dracula');
+  expect(keptForFirstPaint()).toMatchObject({
+    light: { id: 'dracula', dark: true },
+    dark: { id: 'default', dark: true },
+  });
+
+  view.rerender(<Theme {...input} selection={{ light: 'default', dark: 'default' }} />);
+  expect(paintedTheme()).toBeNull();
+  expect(keptForFirstPaint()).toBeNull();
+});
+
+test('the palette of the first paint stands until the settings and saved themes are read', () => {
+  root.setAttribute(COLOR_THEME_ATTRIBUTE, 'saved-prepaint');
+  const style = document.createElement('style');
+  style.id = SAVED_THEME_STYLE_ID;
+  style.textContent = 'html[data-color-theme="saved-prepaint"] { --background: #123456; }';
+  document.head.append(style);
+
+  render(
+    <Theme
+      selection={{ light: 'default', dark: 'default' }}
+      modePreference="dark"
+      slotMode="dark"
+      ready={false}
+    />,
+  );
+
+  expect(paintedTheme()).toBe('saved-prepaint');
+  expect(paintedBackground()).toBe('#123456');
 });

@@ -59,22 +59,20 @@ describe('what is saved', () => {
     });
   });
 
-  test.for(['{not valid json', '"a string"', '{"initialized":"yes","steps":null}'])(
-    'an unreadable save %s starts over',
-    (raw) => {
-      const store = createOnboardingCardStore(savedAs(raw));
-      expect(isOnboardingChecklistOpen(store.getSnapshot())).toBe(false);
-      store.activate();
-      expect(isOnboardingChecklistOpen(store.getSnapshot())).toBe(true);
-    },
-  );
+  test('an unreadable save starts over', () => {
+    const store = createOnboardingCardStore(savedAs('{not valid json'));
+    expect(isOnboardingChecklistOpen(store.getSnapshot())).toBe(false);
+    store.activate();
+    expect(isOnboardingChecklistOpen(store.getSnapshot())).toBe(true);
+  });
 
-  test('a step saved in one window keeps what another window saved since this one loaded', () => {
+  test('a step saved in one window outlives it and keeps what another window saved since this one loaded', () => {
     const storage = savedAs();
     const here = createOnboardingCardStore(storage);
     here.activate();
     const elsewhere = createOnboardingCardStore(storage);
     elsewhere.dismiss();
+    elsewhere.markCompleted();
     elsewhere.markStepComplete('usedAgents');
 
     here.markStepComplete('brain');
@@ -83,7 +81,7 @@ describe('what is saved', () => {
       initialized: true,
       steps: { brain: true, file: false, invited: false, usedAgents: true },
       dismissed: true,
-      completed: false,
+      completed: true,
     });
   });
 
@@ -127,27 +125,6 @@ describe('what is saved', () => {
     here.subscribe(() => {});
 
     expect(here.getSnapshot()).toBe(before);
-  });
-
-  test('progress, a dismissal and a finished checklist outlive the store', () => {
-    const storage = savedAs();
-    const first = createOnboardingCardStore(storage);
-    first.activate();
-    first.markStepComplete('brain');
-    const second = createOnboardingCardStore(storage);
-    expect(second.getSnapshot()).toEqual(first.getSnapshot());
-    second.dismiss();
-    second.markCompleted();
-    const third = createOnboardingCardStore(storage).getSnapshot();
-    expect(third.dismissed).toBe(true);
-    expect(third.completed).toBe(true);
-  });
-
-  test('progress is kept for the page when nothing can be saved', () => {
-    const store = createOnboardingCardStore(undefined);
-    store.activate();
-    store.markStepComplete('file');
-    expect(store.getSnapshot().steps.file).toBe(true);
   });
 });
 

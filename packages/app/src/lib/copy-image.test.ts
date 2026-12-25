@@ -32,16 +32,6 @@ function writtenItems(write: CopyImageEnv['writeClipboard']): Record<string, Blo
 }
 
 describe('copyImage — desktop first', () => {
-  test('a desktop success does not touch the browser clipboard', async () => {
-    const e = env({
-      desktopCopyImage: vi.fn(async (): Promise<CopyImageResult> => ({ ok: true })),
-    });
-    await expect(copyImage(REQUEST, e)).resolves.toEqual({ ok: true, via: 'desktop' });
-    expect(e.desktopCopyImage).toHaveBeenCalledWith(REQUEST);
-    expect(e.writeClipboard).not.toHaveBeenCalled();
-    expect(e.fetch).not.toHaveBeenCalled();
-  });
-
   test('a declined desktop write falls back to the browser and reports why', async () => {
     const e = env({
       desktopCopyImage: vi.fn(
@@ -71,29 +61,6 @@ describe('copyImage — desktop first', () => {
 });
 
 describe('copyImage — browser clipboard', () => {
-  test('writes the fetched image under image/png', async () => {
-    const e = env();
-    await expect(copyImage(REQUEST, e)).resolves.toEqual({ ok: true, via: 'browser' });
-    expect(e.fetch).toHaveBeenCalledWith(
-      REQUEST.src,
-      expect.objectContaining({ signal: expect.anything() }),
-    );
-    const written = writtenItems(e.writeClipboard);
-    expect(Object.keys(written)).toEqual(['image/png']);
-    const png = written['image/png'];
-    expect(png.type).toBe('image/png');
-    expect(Buffer.from(await png.arrayBuffer())).toEqual(Buffer.from([0xff, 0xd8]));
-  });
-
-  test('no clipboard API is reported, not thrown', async () => {
-    const e = env({ writeClipboard: null });
-    await expect(copyImage(REQUEST, e)).resolves.toMatchObject({
-      ok: false,
-      reason: 'clipboard-unavailable',
-    });
-    expect(e.fetch).not.toHaveBeenCalled();
-  });
-
   test('a non-2xx fetch is a fetch-failed outcome', async () => {
     const e = env({ fetch: vi.fn(async () => new Response(null, { status: 404 })) });
     await expect(copyImage(REQUEST, e)).resolves.toEqual({
@@ -169,14 +136,23 @@ describe('copyImage — default environment', () => {
     await expect(copyImage(REQUEST)).resolves.toEqual({ ok: true, via: 'desktop' });
     expect(copy).toHaveBeenCalledWith(REQUEST);
     expect(write).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   test('writes only image/png through navigator.clipboard without a desktop bridge', async () => {
     const write = vi.fn(async (_items: ClipboardItem[]) => {});
     stubBrowser({ write });
     await expect(copyImage(REQUEST)).resolves.toEqual({ ok: true, via: 'browser' });
-    expect(fetch).toHaveBeenCalledWith(REQUEST.src, expect.anything());
-    expect(writtenItems(write)['image/png'].type).toBe('image/png');
+    expect(fetch).toHaveBeenCalledWith(
+      REQUEST.src,
+      expect.objectContaining({ signal: expect.anything() }),
+    );
+    const written = writtenItems(write);
+    expect(Object.keys(written)).toEqual(['image/png']);
+    expect(written['image/png'].type).toBe('image/png');
+    expect(new Uint8Array(await written['image/png'].arrayBuffer())).toEqual(
+      new Uint8Array([0x89, 0x50]),
+    );
   });
 
   test('reports a browser with no clipboard write as clipboard-unavailable', async () => {

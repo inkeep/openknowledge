@@ -81,60 +81,16 @@ describe('installBugReportSendToasts', () => {
     toast.clearAll();
   });
 
-  test('a started send mints one toast keyed by its operation id', async () => {
-    const { manager, uninstall } = await setup();
+  test('a send shows one toast, which its progress leaves alone and its outcome replaces', async () => {
+    const { manager, settle, uninstall } = await setup();
 
     manager.startBugReportSend(request());
-
-    expect(show).toHaveBeenCalledTimes(1);
-    expect(mintedIds()).toEqual([toastId(OPERATION_ID)]);
-    uninstall();
-  });
-
-  test('progress ticks re-render the body in place rather than minting again', async () => {
-    const { manager, uninstall } = await setup();
-    manager.startBugReportSend(request());
-
     await vi.advanceTimersByTimeAsync(2_000);
-
     expect(manager.get(OPERATION_ID)?.status).toBe('sending');
-    expect(show).toHaveBeenCalledTimes(1);
-    uninstall();
-  });
-
-  test('an outcome replaces the sending notice at the same id', async () => {
-    const { manager, settle, uninstall } = await setup();
-    manager.startBugReportSend(request());
+    expect(mintedIds()).toEqual([toastId(OPERATION_ID)]);
 
     await settle({ ok: true, reference: 'OK-1234' });
-
-    expect(manager.get(OPERATION_ID)?.status).toBe('sent');
     expect(mintedIds()).toEqual([toastId(OPERATION_ID), toastId(OPERATION_ID)]);
-    uninstall();
-  });
-
-  test('a successful send auto-dismisses while a failure holds until dismissed', async () => {
-    const { manager, settle, uninstall } = await setup();
-
-    manager.startBugReportSend(request());
-    expect(show.mock.calls[0]?.[0].lifetime).toEqual({ kind: 'until-closed' });
-    await settle({ ok: true, reference: 'OK-1234' });
-    expect(show.mock.calls[1]?.[0].lifetime).toEqual({ kind: 'timed', ms: 8000 });
-
-    manager.startBugReportSend(request(OTHER_ZIP_PATH));
-    await settle({
-      ok: false,
-      reason: 'send-failed',
-      fallback: { mailtoUrl: 'mailto:support@openknowledge.com?subject=failed' },
-    });
-
-    expect(mintedIds()).toEqual([
-      toastId(OPERATION_ID),
-      toastId(OPERATION_ID),
-      toastId(OTHER_OPERATION_ID),
-      toastId(OTHER_OPERATION_ID),
-    ]);
-    expect(show.mock.calls[3]?.[0].lifetime).toEqual({ kind: 'until-closed' });
     uninstall();
   });
 
@@ -149,75 +105,39 @@ describe('installBugReportSendToasts', () => {
     uninstall();
   });
 
-  test('each outcome shows the typed toast for its severity', async () => {
+  test('each outcome has its tone, and only one that asks something of the reporter holds on screen', async () => {
     const { manager, settle, uninstall } = await setup();
-    const outcomes: OkBugReportSendResult[] = [
-      { ok: true, reference: 'OK-1234' },
-      { ok: false, reason: 'email-draft', fallback: { mailtoUrl: 'mailto:a' } },
-      { ok: false, reason: 'send-failed', fallback: { mailtoUrl: 'mailto:b' } },
-      { ok: false, reason: 'send-in-flight', fallback: { mailtoUrl: 'mailto:c' } },
+    const held = { kind: 'until-closed' };
+    const timed = { kind: 'timed', ms: 8000 };
+    const fallback = { mailtoUrl: 'mailto:a' };
+    const outcomes: [OkBugReportSendResult, { tone: string; lifetime: object }][] = [
+      [
+        { ok: true, reference: 'OK-1234' },
+        { tone: 'success', lifetime: timed },
+      ],
+      [
+        { ok: false, reason: 'email-draft', fallback },
+        { tone: 'info', lifetime: held },
+      ],
+      [
+        { ok: false, reason: 'send-failed', fallback },
+        { tone: 'error', lifetime: held },
+      ],
+      [
+        { ok: false, reason: 'send-in-flight', fallback },
+        { tone: 'info', lifetime: timed },
+      ],
     ];
 
-    for (const outcome of outcomes) {
+    for (const [outcome, shown] of outcomes) {
+      show.mockClear();
       manager.startBugReportSend(request());
       await settle(outcome);
+      expect(show.mock.calls.map(([notice]) => notice)).toMatchObject([
+        { tone: 'info', lifetime: held },
+        shown,
+      ]);
     }
-
-    expect(show.mock.calls.map(([notice]) => notice.tone)).toEqual([
-      'info',
-      'success',
-      'info',
-      'info',
-      'info',
-      'error',
-      'info',
-      'info',
-    ]);
-    uninstall();
-  });
-
-  test('a transport that throws replaces the endless in-flight toast', async () => {
-    const { installBugReportSendToasts } = await import('./install-bug-report-send-toasts');
-    const throwing: BugReportSendBridge = {
-      send() {
-        throw new Error('IPC channel closed');
-      },
-    };
-    const manager = createBugReportSendManager(() => throwing);
-    const uninstall = installBugReportSendToasts({ manager });
-
-    manager.startBugReportSend(request());
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(show.mock.calls[0]?.[0].lifetime).toEqual({ kind: 'until-closed' });
-    expect(mintedIds()).toEqual([toastId(OPERATION_ID), toastId(OPERATION_ID)]);
-    expect(manager.get(OPERATION_ID)?.status).not.toBe('sending');
-    uninstall();
-  });
-
-  test('a cross-window refusal auto-dismisses instead of holding on screen', async () => {
-    const { manager, settle, uninstall } = await setup();
-    manager.startBugReportSend(request());
-    await settle({
-      ok: false,
-      reason: 'send-in-flight',
-      fallback: { mailtoUrl: 'mailto:support@openknowledge.com?subject=inflight' },
-    });
-
-    expect(show.mock.calls[1]?.[0].lifetime).toEqual({ kind: 'timed', ms: 8000 });
-    uninstall();
-  });
-
-  test('an email draft holds on screen the way a failure does', async () => {
-    const { manager, settle, uninstall } = await setup();
-    manager.startBugReportSend(request());
-    await settle({
-      ok: false,
-      reason: 'email-draft',
-      fallback: { mailtoUrl: 'mailto:support@openknowledge.com?subject=draft' },
-    });
-
-    expect(show.mock.calls[1]?.[0].lifetime).toEqual({ kind: 'until-closed' });
     uninstall();
   });
 

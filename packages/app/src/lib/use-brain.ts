@@ -4,7 +4,7 @@ import type { Brain } from './brain-paths';
 import { getShownBrain } from './brain-scope';
 import { readShownLocalBrainFolder } from './local-brain-folder';
 import { usePinnedPlace } from './pinned-place';
-import { shownLocalBrainFolder, useShownLocalBrainFolder } from './shown-brain-listing';
+import { useShownLocalBrainFolder } from './shown-brain-listing';
 
 function currentWindow(): Window | undefined {
   return typeof window === 'undefined' ? undefined : window;
@@ -45,10 +45,6 @@ export function useBrain({
 
   if (pinned !== null) return pinned.brain ?? brainAt(currentWindow(), listedFolder);
   return listed ?? fetched;
-}
-
-export function resolveSyncBrain(windowLike: Window | undefined = currentWindow()): Brain | null {
-  return syncBrain(windowLike, shownLocalBrainFolder());
 }
 
 function syncBrain(windowLike: Window | undefined, folder: string | null): Brain | null {

@@ -173,27 +173,26 @@ describe('a find query is recorded by its size, never its text', () => {
     }
   });
 
-  test('the file viewer find matches text whose lowercase form is longer than the original', async () => {
-    const view = renderWithI18n(<Viewer text="İzmir and Izmir" />);
+  test.for([
+    {
+      name: 'text whose lowercase form is longer than the original',
+      text: 'İzmir and Izmir',
+      query: 'MIR',
+      found: ['mir', 'mir'],
+    },
+    {
+      name: 'a capitalized Greek word ending in sigma, as the editor does',
+      text: 'ΟΔΟΣ and οδος',
+      query: 'ΟΔΟΣ',
+      found: ['ΟΔΟΣ', 'οδος'],
+    },
+  ])('the file viewer find matches $name', async ({ text, query, found }) => {
+    const view = renderWithI18n(<Viewer text={text} />);
     try {
-      await userEvent.fill(await screen.findByRole('textbox', { name: /find in file/i }), 'MIR');
+      await userEvent.fill(await screen.findByRole('textbox', { name: /find in file/i }), query);
       await screen.findByText('1/2');
 
-      expect((await findMarks()).marks[0]?.props?.matches).toBe(2);
-      expect([...(CSS.highlights.get('ok-find') ?? [])].map(String)).toEqual(['mir', 'mir']);
-    } finally {
-      view.unmount();
-    }
-  });
-
-  test('the file viewer find matches a capitalized Greek word ending in sigma as the editor does', async () => {
-    const view = renderWithI18n(<Viewer text="ΟΔΟΣ and οδος" />);
-    try {
-      await userEvent.fill(await screen.findByRole('textbox', { name: /find in file/i }), 'ΟΔΟΣ');
-      await screen.findByText('1/2');
-
-      expect((await findMarks()).marks[0]?.props?.matches).toBe(2);
-      expect([...(CSS.highlights.get('ok-find') ?? [])].map(String)).toEqual(['ΟΔΟΣ', 'οδος']);
+      expect([...(CSS.highlights.get('ok-find') ?? [])].map(String)).toEqual(found);
     } finally {
       view.unmount();
     }

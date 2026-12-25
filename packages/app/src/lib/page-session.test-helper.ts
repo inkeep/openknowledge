@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { assert } from 'vitest';
 import { switchBrainScope } from '@/lib/brain-scope';
 import {
   brainAccountChangePending,
@@ -18,17 +18,20 @@ export function startPageSessionAfresh(): void {
   resetPageAccountForTests();
   endPageAccountChange();
   switchBrainScope({ brainPath: null });
-  expect({
-    pageAccount: pageAccountId(),
-    pageAccountChanged: pageAccountChangeNoted(),
-    accountQuestionOpen: brainAccountChangePending(),
-    collaborationAllowed: brainSessionCollaborationAllowed(),
-    accountSessionEnded: hasAccountSessionEnded(),
-  }).toEqual({
-    pageAccount: null,
-    pageAccountChanged: false,
-    accountQuestionOpen: false,
-    collaborationAllowed: true,
-    accountSessionEnded: false,
-  });
+  assert.deepEqual(
+    {
+      pageAccount: pageAccountId(),
+      pageAccountChanged: pageAccountChangeNoted(),
+      accountQuestionOpen: brainAccountChangePending(),
+      collaborationAllowed: brainSessionCollaborationAllowed(),
+      accountSessionEnded: hasAccountSessionEnded(),
+    },
+    {
+      pageAccount: null,
+      pageAccountChanged: false,
+      accountQuestionOpen: false,
+      collaborationAllowed: true,
+      accountSessionEnded: false,
+    },
+  );
 }

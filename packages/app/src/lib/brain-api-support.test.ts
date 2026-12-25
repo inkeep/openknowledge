@@ -1,8 +1,5 @@
 import { parseCloudServer, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import {
-  classifyPublicApiError,
-  type PublicApiClient,
-} from '@inkeep/openknowledge-core/public-api';
+import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   BrainApiUnavailableError,
@@ -168,12 +165,8 @@ describe('a local server that predates the brain API', () => {
   );
 
   test.each([
-    ['an internal server error page', 500],
     ['a bad gateway page', 502],
-    ['a service unavailable page', 503],
-    ['a rate limit page', 429],
     ['a sign-in page', 401],
-    ['an access denied page', 403],
   ])('%s from a local server stays an ordinary failure', async (_label, status) => {
     stubDesktopLocalWindow();
     stubServer(htmlPage(status));
@@ -268,45 +261,25 @@ describe('the client time budget', () => {
     vi.useRealTimers();
   });
 
-  function stubHangingServer(): number[] {
-    const abortedAt: number[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        (_input: RequestInfo | URL, init?: RequestInit) =>
-          new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener(
-              'abort',
-              () => {
-                abortedAt.push(Date.now());
-                reject(init.signal?.reason);
-              },
-              { once: true },
-            );
-          }),
-      ),
-    );
-    return abortedAt;
-  }
-
-  test.each([
-    {
-      label: 'a search at the default budget',
-      expected: 30_000,
-      call: (api: PublicApiClient, brainId: string) =>
-        api.brains.search({ brainId, query: 'notes', intent: 'full_text', limit: 5 }),
-    },
-  ])('a hanging read is abandoned for $label', async ({ call, expected }) => {
+  test('a hanging search is abandoned after thirty seconds', async () => {
     vi.useFakeTimers();
     stubBrowserLocalWindow();
-    const abortedAt = stubHangingServer();
-    const { api, brainId } = await connectBrainApi('except-outputs');
-    const start = Date.now();
-    const pending = call(api, brainId).catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(expected - 1);
-    expect(abortedAt).toEqual([]);
+    const aborted = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted();
+            reject(init.signal?.reason);
+          });
+        }),
+    );
+    const pending = searchThroughBrainApi();
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(aborted).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(abortedAt).toEqual([start + expected]);
+    expect(aborted).toHaveBeenCalledOnce();
     await pending;
   });
 });

@@ -1,252 +1,149 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, type Mock, test, vi } from 'vitest';
 import { __resetCardinalityWarnings, getCollector, getHistogramSnapshot } from './collector';
 import { MEASURES_KEPT_PER_NAME, mark, validatePerfMarkName } from './mark';
+import type { PerfMarkDetail } from './types';
 
-describe('validatePerfMarkName', () => {
-  test('accepts canonical ok/<subsystem>/<event>', () => {
-    expect(validatePerfMarkName('ok/sync/resolve')).toBe(true);
-    expect(validatePerfMarkName('ok/nav/hash-change')).toBe(true);
-    expect(validatePerfMarkName('ok/activity/mode-flip')).toBe(true);
-    expect(validatePerfMarkName('ok/render/app')).toBe(true);
-    expect(validatePerfMarkName('ok/vitals/inp')).toBe(true);
+let warn: Mock<typeof console.warn>;
+let info: Mock<typeof console.info>;
+
+beforeEach(() => {
+  performance.clearMeasures();
+  getCollector()?.reset();
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  info = vi.spyOn(console, 'info').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  warn.mockRestore();
+  info.mockRestore();
+  performance.clearMeasures();
+  getCollector()?.reset();
+});
+
+function measures(name: string): PerformanceEntryList {
+  return performance.getEntriesByName(name, 'measure');
+}
+
+function devtoolsOf(entry: PerformanceEntry | undefined) {
+  if (!(entry instanceof PerformanceMeasure)) throw new Error('no measure was kept');
+  const { devtools }: PerfMarkDetail = entry.detail;
+  return { ...devtools, properties: Object.fromEntries(devtools.properties ?? []) };
+}
+
+test('a mark name is ok/<subsystem>/<event> in lowercase words and dashes', () => {
+  const names = [
+    'ok/sync/resolve',
+    'ok/nav/hash-change',
+    'sync/resolve',
+    'ok/sync',
+    'ok/Sync/resolve',
+    'ok/sync/snake_case',
+  ];
+  expect(names.filter(validatePerfMarkName)).toEqual(['ok/sync/resolve', 'ok/nav/hash-change']);
+});
+
+test.for<[string, (name: string) => void]>([
+  ['mark', (name) => mark(name)],
+  ['mark.count', (name) => mark.count(name)],
+  ['mark.histogram', (name) => mark.histogram(name, {}, 1)],
+])('%s warns a developer about a name of another shape', ([, emit]) => {
+  emit('ok/test/fine');
+  expect(warn).not.toHaveBeenCalled();
+
+  emit('Bad/Name');
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('"Bad/Name"'));
+});
+
+test('a mark is a DevTools measure on its subsystem’s track, and is kept for the perf tools', () => {
+  const props = { documentPath: 'README', elapsedMs: 42, open: true, info: { n: 3 }, none: null };
+
+  mark('ok/sync/resolve', props);
+
+  const [entry] = measures('ok/sync/resolve');
+  expect(entry?.duration).toBe(0);
+  expect(devtoolsOf(entry)).toEqual({
+    dataType: 'track-entry',
+    track: 'ok/sync',
+    properties: {
+      documentPath: 'README',
+      elapsedMs: '42',
+      open: 'true',
+      info: '{"n":3}',
+      none: 'null',
+    },
   });
+  expect(getCollector()?.marks.toArray()).toEqual([
+    expect.objectContaining({ name: 'ok/sync/resolve', track: 'ok/sync', properties: props }),
+  ]);
+});
 
-  test('rejects missing ok/ prefix', () => {
-    expect(validatePerfMarkName('sync/resolve')).toBe(false);
-  });
+test('mark.count counts each name by itself, and each value of a property', () => {
+  for (const hit of [true, true, false]) mark.count('ok/pool/open', { hit });
+  mark.count('ok/pool/close');
 
-  test('rejects missing event segment', () => {
-    expect(validatePerfMarkName('ok/sync')).toBe(false);
-  });
-
-  test('rejects uppercase or snake_case', () => {
-    expect(validatePerfMarkName('ok/Sync/resolve')).toBe(false);
-    expect(validatePerfMarkName('ok/sync/RESOLVE')).toBe(false);
-    expect(validatePerfMarkName('ok/sync/snake_case')).toBe(false);
+  expect(getCollector()?.counters).toEqual({
+    'ok/pool/open': { total: 3, byProp: { hit: { true: 2, false: 1 } } },
+    'ok/pool/close': { total: 1, byProp: {} },
   });
 });
 
-describe('mark', () => {
-  beforeEach(() => {
-    getCollector()?.reset();
-  });
+test('mark.count warns a developer once about a property with more than 100 values', () => {
+  __resetCardinalityWarnings();
+  for (let value = 0; value < 100; value += 1) mark.count('ok/test/card', { docId: value });
+  expect(warn).not.toHaveBeenCalled();
 
-  afterEach(() => {
-    try {
-      performance.clearMeasures();
-    } catch {}
-  });
+  for (let value = 100; value < 103; value += 1) mark.count('ok/test/card', { docId: value });
 
-  test('creates a performance entry with the given name', () => {
-    mark('ok/test/emit-one');
-    const entries = performance.getEntriesByName('ok/test/emit-one');
-    expect(entries.length).toBeGreaterThanOrEqual(1);
-    expect(entries[0].entryType).toBe('measure');
-  });
-
-  test('performance entry carries devtools track-entry detail', () => {
-    mark('ok/sync/resolve', { documentPath: 'README', elapsedMs: 42 });
-    const entries = performance.getEntriesByName('ok/sync/resolve') as PerformanceMeasure[];
-    const last = entries[entries.length - 1];
-    const detail = last.detail as {
-      devtools: {
-        dataType: string;
-        track: string;
-        properties?: Array<[string, string]>;
-      };
-    };
-    expect(detail.devtools.dataType).toBe('track-entry');
-    expect(detail.devtools.track).toBe('ok/sync');
-    const props = detail.devtools.properties ?? [];
-    const asMap = Object.fromEntries(props);
-    expect(asMap.documentPath).toBe('README');
-    expect(asMap.elapsedMs).toBe('42');
-  });
-
-  test('in dev mode, collector.marks receives the event', () => {
-    mark('ok/test/collector-push', { a: 1 });
-    const c = getCollector();
-    expect(c).toBeDefined();
-    const found = c?.marks.toArray().find((m) => m.name === 'ok/test/collector-push');
-    expect(found).toBeDefined();
-    expect(found?.track).toBe('ok/test');
-    expect(found?.properties).toEqual({ a: 1 });
-  });
-
-  test('properties serialize nested objects as JSON', () => {
-    mark('ok/test/nested-props', { info: { key: 'value', n: 3 } });
-    const last = performance.getEntriesByName('ok/test/nested-props')[0] as PerformanceMeasure;
-    const detail = last.detail as {
-      devtools: { properties?: Array<[string, string]> };
-    };
-    const asMap = Object.fromEntries(detail.devtools.properties ?? []);
-    expect(asMap.info).toBe('{"key":"value","n":3}');
-  });
-
-  test('duration defaults to zero for point events', () => {
-    mark('ok/test/point-event');
-    const entry = performance.getEntriesByName('ok/test/point-event')[0] as PerformanceMeasure;
-    expect(entry.duration).toBe(0);
-  });
+  expect(warn.mock.calls).toEqual([[expect.stringMatching(/ok\/test\/card key docId/)]]);
 });
 
-describe('mark.count', () => {
-  beforeEach(() => {
-    getCollector()?.reset();
-    __resetCardinalityWarnings();
-  });
+test('mark.histogram keeps a histogram per name and leaves a mark as long as the duration', () => {
+  mark.histogram('ok/test/dur', { mode: 'WYSIWYG' }, 25);
+  mark.histogram('ok/test/dur', {}, 75);
+  mark.histogram('ok/test/other', {}, 50);
 
-  test('increments the counter total on each call', () => {
-    mark.count('ok/test/cnt');
-    mark.count('ok/test/cnt');
-    mark.count('ok/test/cnt');
-    const c = getCollector();
-    expect(c?.counters['ok/test/cnt']?.total).toBe(3);
-  });
-
-  test('increments per-prop subcounters by stringified value', () => {
-    mark.count('ok/pool/open', { hit: true });
-    mark.count('ok/pool/open', { hit: true });
-    mark.count('ok/pool/open', { hit: false });
-    const c = getCollector();
-    const counter = c?.counters['ok/pool/open'];
-    expect(counter?.total).toBe(3);
-    expect(counter?.byProp.hit).toEqual({ true: 2, false: 1 });
-  });
-
-  test('counters are independent by name', () => {
-    mark.count('ok/a/x');
-    mark.count('ok/b/y');
-    mark.count('ok/a/x');
-    const c = getCollector();
-    expect(c?.counters['ok/a/x']?.total).toBe(2);
-    expect(c?.counters['ok/b/y']?.total).toBe(1);
-  });
-
-  test('warns once when prop key cardinality exceeds 100 distinct values', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    try {
-      for (let i = 0; i < 100; i += 1) {
-        mark.count('ok/test/card', { docId: `d-${i}` });
-      }
-      const startCalls = warnSpy.mock.calls.length;
-      mark.count('ok/test/card', { docId: 'd-101' });
-      mark.count('ok/test/card', { docId: 'd-102' });
-      mark.count('ok/test/card', { docId: 'd-103' });
-      const warns = warnSpy.mock.calls
-        .slice(startCalls)
-        .filter((args) => String(args[0]).includes('cardinality footgun'));
-      expect(warns.length).toBe(1);
-      expect(String(warns[0]?.[0])).toContain('ok/test/card');
-      expect(String(warns[0]?.[0])).toContain('docId');
-      expect(getCollector()?.counters['ok/test/card']?.total).toBe(103);
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
-
-  test('warns in dev when name fails the regex', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    try {
-      mark.count('Bad/Name/Here');
-      const found = warnSpy.mock.calls.some((args) => String(args[0]).includes('mark.count name'));
-      expect(found).toBe(true);
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
+  expect(getHistogramSnapshot('ok/test/dur')).toMatchObject({ count: 2, min: 25, max: 75 });
+  expect(getHistogramSnapshot('ok/test/other')).toMatchObject({ count: 1, min: 50, max: 50 });
+  const [entry] = measures('ok/test/dur');
+  expect(entry?.duration).toBeCloseTo(25);
+  expect(devtoolsOf(entry).properties).toEqual({ mode: 'WYSIWYG', durationMs: '25' });
 });
 
-describe('mark.histogram', () => {
-  beforeEach(() => {
-    getCollector()?.reset();
-  });
+test('caret-reveal and scroll-restore marks also reach the log that bug reports carry, and no others do', () => {
+  mark('ok/scroll-restore/abandoned', { documentPath: 'notes/tall', target: 4200 });
+  mark('ok/caret-reveal/coords-failed');
+  mark('ok/sync/resolve', { documentPath: 'notes/a' });
+  mark('ok/scroll/restore-ish');
 
-  test('records a sample and emits a paired DevTools mark', () => {
-    mark.histogram('ok/test/dur', { mode: 'WYSIWYG' }, 25);
-    const snap = getHistogramSnapshot('ok/test/dur');
-    expect(snap?.count).toBe(1);
-    expect(snap?.min).toBe(25);
-    expect(snap?.max).toBe(25);
-
-    const entries = performance.getEntriesByName('ok/test/dur');
-    expect(entries.length).toBeGreaterThanOrEqual(1);
-    const last = entries[entries.length - 1] as PerformanceMeasure;
-    const detail = last.detail as { devtools: { properties?: Array<[string, string]> } };
-    const asMap = Object.fromEntries(detail.devtools.properties ?? []);
-    expect(asMap.durationMs).toBe('25');
-    expect(asMap.mode).toBe('WYSIWYG');
-  });
-
-  test('histograms are independent by name', () => {
-    for (let i = 0; i < 5; i += 1) mark.histogram('ok/test/a', {}, 10);
-    for (let i = 0; i < 3; i += 1) mark.histogram('ok/test/b', {}, 50);
-    expect(getHistogramSnapshot('ok/test/a')?.count).toBe(5);
-    expect(getHistogramSnapshot('ok/test/b')?.count).toBe(3);
-    expect(getHistogramSnapshot('ok/test/a')?.p50).toBe(10);
-    expect(getHistogramSnapshot('ok/test/b')?.p50).toBe(50);
-  });
-
-  test('warns in dev when name fails the regex', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    try {
-      mark.histogram('Bad/Name', {}, 1);
-      const found = warnSpy.mock.calls.some((args) =>
-        String(args[0]).includes('mark.histogram name'),
-      );
-      expect(found).toBe(true);
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
+  expect(info.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
+    { event: 'ok/scroll-restore/abandoned', documentPath: 'notes/tall', target: 4200 },
+    { event: 'ok/caret-reveal/coords-failed' },
+  ]);
+  expect(getCollector()?.marks.length).toBe(4);
 });
 
-describe('mark measure buffer', () => {
-  const SESSION_MARKS = 25_000;
-  const SESSION_RETENTION_BUDGET = SESSION_MARKS / 5;
-
-  afterEach(() => {
-    performance.clearMeasures();
-    getCollector()?.reset();
-  });
-
-  function seqOf(entry: PerformanceEntry | undefined): string | undefined {
-    const detail = (entry as PerformanceMeasure | undefined)?.detail as
-      | { devtools: { properties?: Array<[string, string]> } }
-      | undefined;
-    return Object.fromEntries(detail?.devtools.properties ?? []).seq;
+test('a long session under one name keeps a bounded number of measures, the newest among them, and every other name', () => {
+  mark('ok/test/emitted-once');
+  const lengths: number[] = [];
+  const last = 2 * MEASURES_KEPT_PER_NAME;
+  for (let seq = 0; seq <= last; seq += 1) {
+    mark('ok/test/busy', { seq });
+    if (seq % 1_000 === 0 || seq % MEASURES_KEPT_PER_NAME === MEASURES_KEPT_PER_NAME - 1)
+      lengths.push(measures('ok/test/busy').length);
   }
 
-  test('a long session of marks under one name keeps a bounded buffer with the newest mark readable', () => {
-    const name = 'ok/test/long-session';
-    let peak = 0;
-    for (let seq = 0; seq < SESSION_MARKS; seq += 1) {
-      mark(name, { seq });
-      peak = Math.max(peak, performance.getEntriesByName(name, 'measure').length);
-    }
+  expect(Math.max(...lengths)).toBeLessThanOrEqual(5_000);
+  expect(devtoolsOf(measures('ok/test/busy').at(-1)).properties).toEqual({ seq: String(last) });
+  expect(measures('ok/test/emitted-once')).toHaveLength(1);
+});
 
-    expect(peak).toBeLessThanOrEqual(SESSION_RETENTION_BUDGET);
-    expect(peak).toBeLessThanOrEqual(MEASURES_KEPT_PER_NAME);
-    const entries = performance.getEntriesByName(name, 'measure');
-    expect(seqOf(entries.at(-1))).toBe(String(SESSION_MARKS - 1));
-  });
+test('a perf tool that clears a name and then loads a heavy page reads every measure of it', () => {
+  const recordedOnAHeavyPage = 1_224;
+  for (let seq = 0; seq < 4_000; seq += 1) mark('ok/cold/nodeview-factory-list-item');
+  performance.clearMeasures('ok/cold/nodeview-factory-list-item');
 
-  test('a mark under another name stays readable while one name runs a long session', () => {
-    mark('ok/test/emitted-once');
-    for (let seq = 0; seq < SESSION_MARKS; seq += 1) mark('ok/test/busy-name', { seq });
+  for (let seq = 0; seq < recordedOnAHeavyPage; seq += 1)
+    mark('ok/cold/nodeview-factory-list-item');
 
-    expect(performance.getEntriesByName('ok/test/emitted-once', 'measure')).toHaveLength(1);
-  });
-
-  test('a reader that clears a name and then counts its own marks sees every one of them', () => {
-    const name = 'ok/test/cleared-by-reader';
-    const half = MEASURES_KEPT_PER_NAME / 2;
-    for (let seq = 0; seq < SESSION_MARKS + half; seq += 1) mark(name, { seq });
-
-    performance.clearMeasures(name);
-    const counted = MEASURES_KEPT_PER_NAME - 1;
-    for (let seq = 0; seq < counted; seq += 1) mark(name, { seq });
-
-    expect(performance.getEntriesByName(name, 'measure')).toHaveLength(counted);
-  });
+  expect(measures('ok/cold/nodeview-factory-list-item')).toHaveLength(recordedOnAHeavyPage);
 });

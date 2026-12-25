@@ -1,89 +1,63 @@
-import type { KeepaliveOptions } from '@inkeep/openknowledge-core/keepalive';
-import { render } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
-import { type UseServerKeepaliveOptions, useServerKeepalive } from './use-server-keepalive';
+import { renderHook } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { useServerKeepalive } from './use-server-keepalive';
 
-function recordKeepalives(isElectronHost = false) {
-  const sessions: { options: KeepaliveOptions; close: () => void }[] = [];
-  const options: UseServerKeepaliveOptions = {
-    startKeepalive: (options) => {
-      const close = vi.fn();
-      sessions.push({ options, close });
-      return { close, isConnected: () => false };
+const FIRST = 'ws://localhost:1111/collab';
+const SECOND = 'ws://localhost:2222/collab';
+
+function recordSockets() {
+  const sockets: { url: string; closed: boolean }[] = [];
+  vi.stubGlobal(
+    'WebSocket',
+    class extends EventTarget {
+      private readonly socket: { url: string; closed: boolean };
+      constructor(url: string) {
+        super();
+        this.socket = { url, closed: false };
+        sockets.push(this.socket);
+      }
+      close() {
+        this.socket.closed = true;
+      }
     },
-    isElectronHost: () => isElectronHost,
-  };
-  return { sessions, options };
+  );
+  return sockets;
 }
 
-function HookProbe({
-  collabUrl,
-  options,
-}: {
-  collabUrl: string | null;
-  options: UseServerKeepaliveOptions;
-}) {
-  useServerKeepalive(collabUrl, options);
-  return null;
+function renderKeepalive(collabUrl: string | null) {
+  return renderHook(({ collabUrl }) => useServerKeepalive(collabUrl), {
+    initialProps: { collabUrl },
+  });
 }
 
-describe('useServerKeepalive', () => {
-  test('starts a single presence-invisible keepalive on mount (non-desktop)', async () => {
-    const { sessions, options } = recordKeepalives();
-    render(<HookProbe collabUrl="ws://localhost:5173/collab" options={options} />);
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
-    expect(sessions).toHaveLength(1);
-    const optionsOnStart = sessions[0].options;
-    expect(optionsOnStart.connectionId).toBeUndefined();
-    expect(optionsOnStart.displayName).toBeUndefined();
-    expect(optionsOnStart.clientName).toBeUndefined();
-    expect(optionsOnStart.colorSeed).toBeUndefined();
-    expect(optionsOnStart.pid).toBeUndefined();
-    expect(await optionsOnStart.resolveWsUrl(new AbortController().signal)).toBe(
-      'ws://localhost:5173',
-    );
-  });
+test('a tab holds one connection to the server it collaborates with, from when that is known until the tab leaves it', async () => {
+  const sockets = recordSockets();
+  const { rerender, unmount } = renderKeepalive(null);
 
-  test('waits for a resolved collabUrl before starting the keepalive', () => {
-    const { sessions, options } = recordKeepalives();
-    const { rerender } = render(<HookProbe collabUrl={null} options={options} />);
-    expect(sessions).toHaveLength(0);
+  rerender({ collabUrl: FIRST });
+  await expect.poll(() => sockets).toEqual([{ url: `${FIRST}/keepalive`, closed: false }]);
 
-    rerender(<HookProbe collabUrl="ws://localhost:5173/collab" options={options} />);
-    expect(sessions).toHaveLength(1);
-  });
+  rerender({ collabUrl: SECOND });
+  await expect
+    .poll(() => sockets)
+    .toEqual([
+      { url: `${FIRST}/keepalive`, closed: true },
+      { url: `${SECOND}/keepalive`, closed: false },
+    ]);
 
-  test('skips the keepalive entirely inside an Electron host', () => {
-    const { sessions, options } = recordKeepalives(true);
-    render(<HookProbe collabUrl="ws://localhost:5173/collab" options={options} />);
-    expect(sessions).toHaveLength(0);
-  });
+  unmount();
+  expect(sockets.map(({ closed }) => closed)).toEqual([true, true]);
+});
 
-  test('closes the old keepalive and starts one for the changed collabUrl', async () => {
-    const { sessions, options } = recordKeepalives();
-    const { rerender } = render(
-      <HookProbe collabUrl="ws://localhost:1111/collab" options={options} />,
-    );
-    const { signal } = new AbortController();
-
-    expect(sessions).toHaveLength(1);
-    expect(await sessions[0].options.resolveWsUrl(signal)).toBe('ws://localhost:1111');
-
-    rerender(<HookProbe collabUrl="ws://localhost:2222/collab" options={options} />);
-    expect(sessions).toHaveLength(2);
-    expect(sessions[0].close).toHaveBeenCalledTimes(1);
-    expect(sessions[1].close).not.toHaveBeenCalled();
-    expect(await sessions[1].options.resolveWsUrl(signal)).toBe('ws://localhost:2222');
-  });
-
-  test('closes the keepalive on unmount', () => {
-    const { sessions, options } = recordKeepalives();
-    const { unmount } = render(
-      <HookProbe collabUrl="ws://localhost:5173/collab" options={options} />,
-    );
-    expect(sessions).toHaveLength(1);
-    expect(sessions[0].close).not.toHaveBeenCalled();
-    unmount();
-    expect(sessions[0].close).toHaveBeenCalledTimes(1);
-  });
+test('the desktop app, which keeps its own servers alive, opens no such connection', async () => {
+  const sockets = recordSockets();
+  vi.stubGlobal('okDesktop', {});
+  renderKeepalive(FIRST);
+  vi.stubGlobal('okDesktop', undefined);
+  renderKeepalive(SECOND);
+  await expect.poll(() => sockets).toEqual([{ url: `${SECOND}/keepalive`, closed: false }]);
 });

@@ -18,7 +18,7 @@ export type CloudConnectionEvent =
   | { readonly kind: 'offline-grace-elapsed' }
   | { readonly kind: 'browser-offline' };
 
-export type CloudConnectionEventKind = CloudConnectionEvent['kind'];
+type CloudConnectionEventKind = CloudConnectionEvent['kind'];
 
 export type CloudConnectionStep<To extends CloudConnection = CloudConnection> =
   | { readonly kind: 'move'; readonly to: To }
@@ -31,7 +31,7 @@ type CloudConnectionTarget<Event extends CloudConnectionEventKind> = Event exten
 const stay = { kind: 'stay' } as const;
 const move = <To extends CloudConnection>(to: To) => ({ kind: 'move', to }) as const;
 
-export const CLOUD_CONNECTION_TRANSITIONS: {
+const CLOUD_CONNECTION_TRANSITIONS: {
   readonly [Event in CloudConnectionEventKind]: Readonly<
     Record<CloudConnection, CloudConnectionStep<CloudConnectionTarget<Event>>>
   >;

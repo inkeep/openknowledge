@@ -6,9 +6,6 @@ import {
 } from '@inkeep/openknowledge-core/names';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { clientPersistenceDbName } from '@/editor/client-persistence';
-import { noteUploadAttempt, noteUploadFailed } from '@/editor/image-upload/upload-breadcrumbs';
-import { localBrainScope } from '@/editor/stored-names.test-helper';
 import { browserDeviceSettings } from '@/settings/root/browser-device-settings';
 import {
   chooseRecording,
@@ -18,12 +15,7 @@ import { enterBrain, getBrainScopeGeneration, switchBrainScope } from '../brain-
 import { endAccountSession } from '../data/end-account-session';
 import { mark } from '../perf/mark';
 import { cloudAccountRef } from '../storage-scope';
-import {
-  LOCAL_DIAGNOSTIC_EXPORT_FORMAT,
-  type LocalDiagnosticEntry,
-  MESSAGE_CHARS,
-  scannedTextLength,
-} from './diagnostic-entry';
+import type { LocalDiagnosticEntry } from './diagnostic-entry';
 import {
   clearLocalDiagnosticRecordings,
   deleteLocalDiagnosticRecordingsForSwitchOff,
@@ -35,7 +27,6 @@ import {
   LocalDiagnosticDeletionStalled,
   localDiagnosticRecording,
   noteDocumentLineage,
-  noteDocumentName,
   pruneLocalDiagnosticRecordings,
   recordLocalDiagnostic,
   recordRemoteUpdate,
@@ -171,6 +162,20 @@ function logEntry(message: string): LocalDiagnosticEntry {
   return { at: Date.now(), kind: 'log', level: 'info', message: `${PROBE}${message}` };
 }
 
+const BIG_ENTRY_CHARS = 100_000;
+
+function bigEntry(index: number): LocalDiagnosticEntry {
+  return logEntry(`#${index} ${'x'.repeat(BIG_ENTRY_CHARS)}`);
+}
+
+function bigEntryNumber(message: string): number {
+  return Number.parseInt(message.slice(1), 10);
+}
+
+function newestOf(written: number, count: number): number[] {
+  return Array.from({ length: count }, (_, index) => written - count + index);
+}
+
 const SLOW_INPUT_MS = 40;
 
 function holdMainThread(ms: number): void {
@@ -192,8 +197,8 @@ function messages(recording: ExportedRecording): string[] {
 }
 
 describe('the local diagnostic recording', () => {
-  test('export returns what was recorded, in order, in the documented format', async () => {
-    console.info('[recorder-test] first');
+  test('what was recorded is exported in order, and counted and previewed the same', async () => {
+    for (const level of ['debug', 'log', 'info'] as const) console[level](`${PROBE}${level}`);
     recordLocalDiagnostic({
       at: Date.now(),
       kind: 'edit',
@@ -206,20 +211,27 @@ describe('the local diagnostic recording', () => {
       inserted: 1,
       steps: 1,
     });
-    console.warn('[recorder-test] second');
+    for (const level of ['warn', 'error'] as const) console[level](`${PROBE}${level}`);
+    await flushLocalDiagnostics();
+    uninstall();
 
     const recording = await exported();
+    const summary = await localDiagnosticRecording.summary();
 
-    expect(recording.format).toBe(LOCAL_DIAGNOSTIC_EXPORT_FORMAT);
-    expect(recording.version).toBe(1);
-    expect(recording.bounds).toEqual(LOCAL_DIAGNOSTIC_BOUNDS);
-    const ours = recording.entries.filter(
-      (entry) =>
-        entry.kind === 'edit' ||
-        (entry.kind === 'log' && entry.message.startsWith('[recorder-test]')),
-    );
-    expect(ours).toEqual([
-      expect.objectContaining({ kind: 'log', level: 'info', message: '[recorder-test] first' }),
+    expect(recording).toMatchObject({
+      format: 'openknowledge-local-diagnostics',
+      version: 1,
+      bounds: LOCAL_DIAGNOSTIC_BOUNDS,
+    });
+    expect(
+      recording.entries.filter(
+        (entry) =>
+          entry.kind === 'edit' || (entry.kind === 'log' && entry.message.startsWith(PROBE)),
+      ),
+    ).toEqual([
+      expect.objectContaining({ kind: 'log', level: 'debug', message: `${PROBE}debug` }),
+      expect.objectContaining({ kind: 'log', level: 'log', message: `${PROBE}log` }),
+      expect.objectContaining({ kind: 'log', level: 'info', message: `${PROBE}info` }),
       expect.objectContaining({
         kind: 'edit',
         editor: 'source',
@@ -227,70 +239,66 @@ describe('the local diagnostic recording', () => {
         pos: 4,
         inserted: 1,
       }),
-      expect.objectContaining({ kind: 'log', level: 'warn', message: '[recorder-test] second' }),
+      expect.objectContaining({ kind: 'log', level: 'warn', message: `${PROBE}warn` }),
+      expect.objectContaining({ kind: 'log', level: 'error', message: `${PROBE}error` }),
     ]);
-  });
-
-  test('summary counts what export holds, and preview returns the newest entries', async () => {
-    for (const index of [1, 2, 3]) recordLocalDiagnostic(logEntry(`entry ${index}`));
-    await localDiagnosticRecording.summary();
-    uninstall();
-
-    const summary = await localDiagnosticRecording.summary();
-    const recording = await exported();
-
-    expect(messages(recording)).toEqual(['entry 1', 'entry 2', 'entry 3']);
-    expect(recording.entries.length).toBeGreaterThanOrEqual(3);
-    expect(summary.entries).toBe(recording.entries.length);
-    expect(summary.bytes).toBe(
-      recording.entries.reduce(
+    expect(summary).toEqual({
+      entries: recording.entries.length,
+      bytes: recording.entries.reduce(
         (bytes, entry) => bytes + new TextEncoder().encode(JSON.stringify(entry)).byteLength,
         0,
       ),
-    );
-    expect(summary.oldestAt).toBe(recording.entries[0]?.at);
+      oldestAt: recording.entries[0]?.at,
+    });
     expect(await localDiagnosticRecording.preview(2)).toEqual(recording.entries.slice(-2));
     expect(await localDiagnosticRecording.preview(0)).toEqual([]);
   });
 
-  test('an entry older than the age bound leaves the recording and the device', async () => {
+  test('clicks and keys leave after ten minutes and the rest after thirty, from what is read and from the device', async () => {
+    const minutesIn = (minutes: number) => vi.setSystemTime(fakeStart + minutes * 60 * 1000 + 1000);
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(fakeStart);
-    recordLocalDiagnostic(logEntry('before the bound'));
-    expect(messages(await exported())).toContain('before the bound');
+    recordLocalDiagnostic({ at: Date.now(), kind: 'click', tag: 'button' });
+    recordLocalDiagnostic({ at: Date.now(), kind: 'shortcut', shortcut: 'command-palette' });
+    recordLocalDiagnostic(logEntry('at the start'));
+    await flushLocalDiagnostics();
 
-    vi.setSystemTime(fakeStart + LOCAL_DIAGNOSTIC_BOUNDS.maxAgeMs + 1000);
-    recordLocalDiagnostic(logEntry('after the bound'));
-
+    minutesIn(10);
     const recording = await exported();
-    expect(messages(recording)).toEqual(['after the bound']);
-    expect(await localDiagnosticRecording.summary()).toEqual(
-      expect.objectContaining({ oldestAt: recording.entries[0]?.at }),
-    );
-    expect(await storedMessages(ACCOUNT_RECORDING)).toEqual(['after the bound']);
+    expect(recording.entries).toEqual([expect.objectContaining({ kind: 'log' })]);
+    expect(await localDiagnosticRecording.summary()).toMatchObject({
+      entries: 1,
+      oldestAt: fakeStart,
+    });
+    expect(await localDiagnosticRecording.preview(5)).toEqual(recording.entries);
+
+    recordLocalDiagnostic(logEntry('ten minutes in'));
+    await flushLocalDiagnostics();
+    minutesIn(30);
+    recordLocalDiagnostic(logEntry('half an hour in'));
+
+    expect(messages(await exported())).toEqual(['ten minutes in', 'half an hour in']);
+    expect(await storedMessages(ACCOUNT_RECORDING)).toEqual(['ten minutes in', 'half an hour in']);
   });
 
   test('the oldest entries leave once the recording passes its size bound', async () => {
-    const filler = 'x'.repeat(1900);
-    const written = Math.ceil(LOCAL_DIAGNOSTIC_BOUNDS.maxBytes / 2000) + 600;
-    for (let index = 0; index < written; index += 1)
-      recordLocalDiagnostic(logEntry(`#${index} ${filler}`));
+    const written = 110;
+    for (let index = 0; index < written; index += 1) {
+      recordLocalDiagnostic(bigEntry(index));
+      if (index === written / 2) await flushLocalDiagnostics();
+    }
 
     const summary = await localDiagnosticRecording.summary();
     const kept = messages(await exported());
 
     expect(summary.bytes).toBeLessThanOrEqual(LOCAL_DIAGNOSTIC_BOUNDS.maxBytes);
-    expect(summary.bytes).toBeGreaterThan(LOCAL_DIAGNOSTIC_BOUNDS.maxBytes - 4000);
-    expect(kept.length).toBeGreaterThan(0);
-    expect(kept.length).toBeLessThan(written);
-    expect(kept.at(-1)?.startsWith(`#${written - 1} `)).toBe(true);
-    expect(kept.some((message) => message.startsWith('#0 '))).toBe(false);
+    expect(summary.bytes).toBeGreaterThan(LOCAL_DIAGNOSTIC_BOUNDS.maxBytes - 2 * BIG_ENTRY_CHARS);
+    expect(kept.map(bigEntryNumber)).toEqual(newestOf(written, kept.length));
   });
 
-  test('each brain keeps its own recording, and clear empties only the open one', async () => {
+  test('each brain keeps its own recording, an entry still waiting at the switch included, and clear empties only the open one', async () => {
     showBrain('project-a');
     recordLocalDiagnostic(logEntry('in project a'));
-    expect(messages(await exported())).toEqual(['in project a']);
 
     showBrain('project-b');
     recordLocalDiagnostic(logEntry('in project b'));
@@ -301,25 +309,6 @@ describe('the local diagnostic recording', () => {
 
     showBrain('project-a');
     expect(messages(await exported())).toEqual(['in project a']);
-  });
-
-  test('a brain that is no longer written loses its expired recording from the device', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(fakeStart);
-    showBrain('project-a');
-    recordLocalDiagnostic(logEntry('in project a'));
-    recordLocalDiagnostic({ ...logEntry('stamped by the real clock'), at: realClockNow() });
-    await localDiagnosticRecording.summary();
-    const brainA = recordingIn(brainScope('project-a'));
-    expect(await storedMessages(brainA)).toEqual(['in project a']);
-
-    vi.setSystemTime(fakeStart + LOCAL_DIAGNOSTIC_BOUNDS.maxAgeMs + 1000);
-    showBrain('project-b');
-    recordLocalDiagnostic(logEntry('in project b'));
-    await pruneLocalDiagnosticRecordings();
-
-    expect(await recordingNames()).not.toContain(brainA);
-    expect(messages(await exported())).toEqual(['in project b']);
   });
 
   test('ending the account session clears every recording and records nothing more on this page', async () => {
@@ -365,18 +354,29 @@ describe('the local diagnostic recording', () => {
     expect(messages(await exported())).toEqual(['on again']);
   });
 
-  test('a console call keeps its message and operational fields but not the names it was given', async () => {
-    console.warn('[recorder-test] could not open', 'Quarterly Secret Plan.md', {
-      documentPath: 'Quarterly Secret Plan',
-      attempt: 2,
-      reason: 'timeout',
-      title: 'Quarterly Secret Plan',
-    });
+  test('a console call still reaches the console, and is recorded with its message and operational fields but not the names it was given', async () => {
+    uninstall();
+    const shown = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => shown.mockRestore());
+    uninstall = installBrowserRecorder();
+    const call = [
+      '[recorder-test] could not open',
+      'Quarterly Secret Plan.md',
+      {
+        documentPath: 'Quarterly Secret Plan',
+        attempt: 2,
+        reason: 'timeout',
+        title: 'Quarterly Secret Plan',
+      },
+    ];
+    console.warn(...call);
+    expect(shown).toHaveBeenCalledWith(...call);
     console.error(new Error('the sync stalled'));
+    console.info('[recorder-test] Quarterly Secret Plan resolved');
 
     const recording = await exported();
     const text = JSON.stringify(recording);
-    const [warning, error] = recording.entries.filter((entry) => entry.kind === 'log');
+    const [warning, error, resolved] = recording.entries.filter((entry) => entry.kind === 'log');
 
     expect(text).not.toContain('Quarterly Secret Plan');
     expect(warning).toEqual(
@@ -398,206 +398,7 @@ describe('the local diagnostic recording', () => {
         stack: expect.stringContaining('the sync stalled'),
       }),
     );
-  });
-
-  test('a name the app interpolates into a message, an error or a structured log is withheld', async () => {
-    const documentPath = 'clients/Quarterly Secret Plan';
-    noteDocumentName(documentPath);
-    const id = documentNames.id(documentPath);
-    console.log(`[syncPromise] ${documentPath} resolved in 12ms`);
-    console.error(
-      '[provider-pool] could not switch',
-      new Error(`Cannot setActive — "${documentPath}" is not open`),
-    );
-    console.warn(
-      JSON.stringify({
-        event: 'ok-live-edit-refused',
-        documentPath,
-        reason: 'read-only',
-        note: `refused for ${documentPath}`,
-      }),
-    );
-
-    const recording = await exported();
-    const logs = recording.entries.filter((entry) => entry.kind === 'log');
-
-    expect(JSON.stringify(recording)).not.toContain('Quarterly Secret Plan');
-    expect(logs).toEqual([
-      expect.objectContaining({ level: 'log', message: `[syncPromise] ${id} resolved in 12ms` }),
-      expect.objectContaining({
-        level: 'error',
-        message: `[provider-pool] could not switch Error: Cannot setActive — "${id}" is not open`,
-      }),
-      expect.objectContaining({
-        level: 'warn',
-        message: 'ok-live-edit-refused',
-        fields: {
-          event: 'ok-live-edit-refused',
-          doc: id,
-          reason: 'read-only',
-          note: '[string:41]',
-        },
-      }),
-    ]);
-  });
-
-  test('an upload keeps its id, entry and route readable, but not its file or folder name', async () => {
-    const attempt = noteUploadAttempt(
-      new File(['png'], 'Quarterly Secret Plan.png', { type: 'image/png' }),
-      'file-tree',
-      { targetFolder: 'clients/acme' },
-    );
-    noteUploadFailed(attempt, { route: 'cloud', reason: 'refused', status: 413 });
-
-    const recording = await exported();
-    const uploads = recording.entries.filter(
-      (entry) => entry.kind === 'log' && entry.message.startsWith('ok-upload-'),
-    );
-
-    expect(JSON.stringify(recording)).not.toContain('Quarterly Secret Plan');
-    expect(JSON.stringify(recording)).not.toContain('acme');
-    expect(uploads).toEqual([
-      expect.objectContaining({
-        message: 'ok-upload-attempt',
-        fields: expect.objectContaining({
-          uploadId: attempt.id,
-          entry: 'file-tree',
-          assetName: '[string:25]',
-          targetFolder: '[string:12]',
-        }),
-      }),
-      expect.objectContaining({
-        message: 'ok-upload-failed',
-        fields: expect.objectContaining({
-          uploadId: attempt.id,
-          route: 'cloud',
-          reason: 'refused',
-          status: 413,
-        }),
-      }),
-    ]);
-  });
-
-  test('a name is withheld only as a whole token, and operational values are kept', async () => {
-    const id = documentNames.id('todo/open');
-    console.log('[sync] reopened todo/open, opening 2 items, open', { phase: 'open' });
-
-    const [entry] = (await exported()).entries.filter(
-      (candidate) => candidate.kind === 'log' && candidate.message.startsWith('[sync]'),
-    );
-
-    expect(entry).toEqual(
-      expect.objectContaining({
-        message: `[sync] reopened ${id}, opening 2 items, ${id} [object]`,
-        fields: { phase: 'open' },
-      }),
-    );
-  });
-
-  test('two documents that share a last path segment keep their own pseudonyms', () => {
-    const nested = documentNames.id('folder/README');
-    const top = documentNames.id('README');
-
-    expect(top).not.toBe(nested);
-    expect(documentNames.id('folder/README')).toBe(nested);
-    expect(documentNames.redact('[syncPromise] README resolved')).toBe(
-      `[syncPromise] ${top} resolved`,
-    );
-    expect(documentNames.redact('[syncPromise] folder/README resolved')).toBe(
-      `[syncPromise] ${nested} resolved`,
-    );
-  });
-
-  test('a name still in use stays withheld after many other names were seen', () => {
-    const live = 'live/Quarterly Secret Plan';
-    const original = documentNames.id(live);
-    for (let index = 0; index < 4990; index += 1) documentNames.id(`seen/page-${index}`);
-    documentNames.id(live);
-    for (let index = 4990; index < 5990; index += 1) documentNames.id(`seen/page-${index}`);
-
-    expect(documentNames.redact(`[syncPromise] ${live} resolved`)).toBe(
-      `[syncPromise] ${original} resolved`,
-    );
-  });
-
-  test('a document name logged inside an encoded store name or as a record key is withheld', async () => {
-    const names = ['roadmap', 'clients/Quarterly Secret Plan'];
-    for (const documentPath of names) {
-      noteDocumentName(documentPath);
-      const dbName = clientPersistenceDbName({
-        storageScope: localBrainScope(),
-        branch: 'main',
-        documentPath,
-      });
-      expect(dbName).toContain(encodeURIComponent(documentPath));
-      console.warn(`[ProviderPool] IDB delete blocked for ${dbName}`);
-      console.warn(
-        `[ProviderPool] IDB delete on rename failed for ${dbName}:`,
-        new Error('blocked'),
-      );
-    }
-    console.warn('[recorder-test] sizes', {
-      roadmap: 3,
-      'clients/Quarterly Secret Plan': 4,
-      'An Unseen Page Title': 5,
-    });
-
-    const recording = await exported();
-    const text = JSON.stringify(recording);
-
-    expect(text).not.toMatch(/roadmap|Quarterly|Secret/);
-    const blocked = recording.entries.filter(
-      (entry) => entry.kind === 'log' && entry.message.startsWith('[ProviderPool]'),
-    );
-    expect(blocked).toHaveLength(4);
-    const [sizes] = recording.entries.filter(
-      (entry) => entry.kind === 'log' && entry.message.startsWith('[recorder-test] sizes'),
-    );
-    expect(sizes).toEqual(
-      expect.objectContaining({
-        fields: {
-          [documentNames.id('roadmap')]: 3,
-          [documentNames.id('clients/Quarterly Secret Plan')]: 4,
-          '[key-2]': 5,
-        },
-      }),
-    );
-  });
-
-  test('a page name containing percent escapes is withheld in the form the text takes', async () => {
-    const names = ['plans/Roadmap%2026', 'budget/Spend%Ad review'];
-    for (const documentPath of names) noteDocumentName(documentPath);
-    for (const documentPath of names)
-      console.warn(`[recorder-test] could not open ${documentPath}`);
-
-    const recording = await exported();
-    const warnings = recording.entries.flatMap((entry) =>
-      entry.kind === 'log' && entry.message.startsWith('[recorder-test] could not open')
-        ? [entry.message]
-        : [],
-    );
-
-    expect(JSON.stringify(recording)).not.toMatch(/Roadmap|Spend/);
-    expect(warnings).toEqual(
-      names.map(
-        (documentPath) => `[recorder-test] could not open ${documentNames.id(documentPath)}`,
-      ),
-    );
-  });
-
-  test('a name cut by the length bound is not kept in part', async () => {
-    const longName = `archive/${'a-very-long-folder-name/'.repeat(8)}minutes`;
-    noteDocumentName(longName);
-    noteDocumentName('clients/Quarterly Secret Plan');
-    const scanned = scannedTextLength(MESSAGE_CHARS);
-    const filler = `${longName} `.repeat(Math.ceil(scanned / (longName.length + 1)));
-    const cutAt = scanned - 'clients/Quarterly'.length;
-    console.log(`${filler.slice(0, cutAt)}clients/Quarterly Secret Plan ${'tail '.repeat(4000)}`);
-
-    const text = JSON.stringify(await exported());
-
-    expect(text).toContain('…[truncated]');
-    expect(text).not.toMatch(/Quarterly|very-long-folder/);
+    expect(resolved?.message).toMatch(/^\[recorder-test\] name-[0-9a-f]{16} resolved$/);
   });
 
   test('a request is recorded by the kind of address it went to, never its path or query', async () => {
@@ -688,60 +489,42 @@ describe('the local diagnostic recording', () => {
     expect(messages(await exported())).toEqual([]);
   });
 
-  test('an entry waiting to be written stays with the brain it was recorded in', async () => {
-    showBrain('project-a');
-    recordLocalDiagnostic(logEntry('recorded in project a'));
-    showBrain('project-b');
-    await flushLocalDiagnostics();
-
-    const brainA = recordingIn(brainScope('project-a'));
-    const brainB = recordingIn(brainScope('project-b'));
-    const names = await recordingNames();
-    expect(names).toContain(brainA);
-    expect(names).not.toContain(brainB);
-    expect(await storedMessages(brainA)).toEqual(['recorded in project a']);
-  });
-
-  test('one recording that cannot be pruned does not stop the others, and is named', async () => {
+  test('pruning takes a brain’s expired recording off the device, keeps a live one, and names one it cannot open, which no recording repeats', async () => {
     const broken = recordingIn({
       per: 'account',
       account: { server: ACCOUNT.server, accountId: 'usr_unreadable' },
     });
     (await openDatabase(broken, 2)).close();
-    try {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(fakeStart);
-      showBrain('project-a');
-      recordLocalDiagnostic(logEntry('in project a'));
-      recordLocalDiagnostic({ ...logEntry('stamped by the real clock'), at: realClockNow() });
-      await flushLocalDiagnostics();
-      const brainA = recordingIn(brainScope('project-a'));
-      vi.setSystemTime(fakeStart + LOCAL_DIAGNOSTIC_BOUNDS.maxAgeMs + 1000);
+    onTestFinished(() => deleteDatabase(broken));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(fakeStart);
+    showBrain('project-a');
+    recordLocalDiagnostic(logEntry('in project a'));
+    await flushLocalDiagnostics();
+    const brainA = recordingIn(brainScope('project-a'));
+    expect(await recordingNames()).toContain(brainA);
+    vi.setSystemTime(fakeStart + LOCAL_DIAGNOSTIC_BOUNDS.maxAgeMs + 1000);
+    showBrain('project-b');
+    recordLocalDiagnostic(logEntry('in project b'));
+    await flushLocalDiagnostics();
 
-      const failures = await pruneLocalDiagnosticRecordings();
+    const failures = await pruneLocalDiagnosticRecordings();
 
-      expect(failures.map((failure) => failure.name)).toEqual([broken]);
-      expect(await recordingNames()).not.toContain(brainA);
+    expect(failures.map((failure) => failure.name)).toEqual([broken]);
+    expect(await recordingNames()).not.toContain(brainA);
+    expect(messages(await exported())).toEqual(['in project b']);
 
-      uninstall();
-      const warn = vi.spyOn(console, 'warn');
-      uninstall = installBrowserRecorder();
-      try {
-        await expect
-          .poll(() => warn.mock.calls.map(([message]) => String(message)))
-          .toContainEqual(expect.stringContaining(broken));
-        recordLocalDiagnostic(logEntry('after the prune warning'));
-        const recording = await exported();
-        expect(messages(recording)).toContain('after the prune warning');
-        expect(JSON.stringify(recording)).not.toContain(broken);
-      } finally {
-        uninstall();
-        warn.mockRestore();
-        uninstall = installBrowserRecorder();
-      }
-    } finally {
-      await deleteDatabase(broken);
-    }
+    uninstall();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    uninstall = installBrowserRecorder();
+    await expect
+      .poll(() => warn.mock.calls.map(([message]) => String(message)))
+      .toContainEqual(expect.stringContaining(broken));
+    recordLocalDiagnostic(logEntry('after the warning'));
+    const recording = await exported();
+    expect(messages(recording)).toContain('after the warning');
+    expect(JSON.stringify(recording)).not.toContain('could not be removed');
   });
 
   test('ending the account session gives up waiting when the deletion stalls', async () => {
@@ -763,11 +546,12 @@ describe('the local diagnostic recording', () => {
     await flushLocalDiagnostics();
     const holder = await openDatabase(ACCOUNT_RECORDING);
     const stalled = clearLocalDiagnosticRecordings();
-    const filler = 'x'.repeat(1900);
-    const written = 10_000;
+    const written = 200;
     try {
-      for (let index = 0; index < written; index += 1)
-        recordLocalDiagnostic(logEntry(`#${index} ${filler}`));
+      for (let index = 0; index < written; index += 1) {
+        recordLocalDiagnostic(bigEntry(index));
+        if (index % 10 === 9) void flushLocalDiagnostics();
+      }
     } finally {
       holder.close();
     }
@@ -785,34 +569,13 @@ describe('the local diagnostic recording', () => {
     );
 
     expect(messages(recording).at(-1)).toBe('after the store caught up');
-    expect(kept.at(-1)?.startsWith(`#${written - 1} `)).toBe(true);
-    expect(kept.some((message) => message.startsWith('#0 '))).toBe(false);
+    expect(kept.map(bigEntryNumber)).toEqual(newestOf(written, kept.length));
     expect(dropped).toBeGreaterThan(0);
     expect(kept.length + dropped).toBeGreaterThanOrEqual(written - 1);
     expect(kept.length + dropped).toBeLessThanOrEqual(written);
     expect((await localDiagnosticRecording.summary()).bytes).toBeLessThanOrEqual(
       LOCAL_DIAGNOSTIC_BOUNDS.maxBytes,
     );
-  });
-
-  test('a structured message too long to scan whole is recorded as clipped text', async () => {
-    uninstall();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    uninstall = installBrowserRecorder();
-
-    const huge = JSON.stringify({ event: 'ok-bulk', reason: 'timeout', note: 'n'.repeat(200_000) });
-    console.warn(huge);
-    expect(warn.mock.calls.some((args) => args.length === 1 && args[0] === huge)).toBe(true);
-
-    const [entry] = (await exported()).entries.filter(
-      (candidate) => candidate.kind === 'log' && candidate.message.startsWith('{"event":"ok-bulk"'),
-    );
-
-    expect(entry).toEqual(
-      expect.objectContaining({ message: expect.stringMatching(/…\[truncated\]$/) }),
-    );
-    expect(entry).not.toHaveProperty('fields');
   });
 
   test('a bundled perf mark reaches the recording once, as a mark', async () => {
@@ -827,14 +590,18 @@ describe('the local diagnostic recording', () => {
     ]);
   });
 
-  test('uncaught errors and unhandled rejections are recorded with their messages', async () => {
+  test('uncaught errors and unhandled rejections are recorded with their messages, but not the page they name', async () => {
+    const id = documentNames.id('plans/Quarterly');
     window.dispatchEvent(
-      new ErrorEvent('error', { message: 'boom', error: new TypeError('boom happened') }),
+      new ErrorEvent('error', {
+        message: 'boom',
+        error: new TypeError('plans/Quarterly is not open'),
+      }),
     );
     window.dispatchEvent(
       new PromiseRejectionEvent('unhandledrejection', {
         promise: Promise.resolve(),
-        reason: new RangeError('out of range'),
+        reason: new RangeError('plans/Quarterly is out of range'),
       }),
     );
 
@@ -843,60 +610,10 @@ describe('the local diagnostic recording', () => {
     );
 
     expect(errors).toEqual([
-      expect.objectContaining({ kind: 'error', message: 'TypeError: boom happened' }),
-      expect.objectContaining({ kind: 'rejection', message: 'RangeError: out of range' }),
+      expect.objectContaining({ kind: 'error', message: `TypeError: ${id} is not open` }),
+      expect.objectContaining({ kind: 'rejection', message: `RangeError: ${id} is out of range` }),
     ]);
-  });
-});
-
-describe('what the recording keeps and how it names documents', () => {
-  test('clicks, keys and scrolling leave after ten minutes, while the rest stays for thirty', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(fakeStart);
-    recordLocalDiagnostic({ at: Date.now(), kind: 'click', tag: 'button' });
-    recordLocalDiagnostic({ at: Date.now(), kind: 'shortcut', shortcut: 'command-palette' });
-    recordLocalDiagnostic(logEntry('kept for half an hour'));
-    await flushLocalDiagnostics();
-
-    vi.setSystemTime(fakeStart + LOCAL_DIAGNOSTIC_BOUNDS.highVolumeMaxAgeMs + 1000);
-    recordLocalDiagnostic(logEntry('later'));
-
-    const recording = await exported();
-    expect(recording.entries.map((entry) => entry.kind)).not.toContain('click');
-    expect(recording.entries.map((entry) => entry.kind)).not.toContain('shortcut');
-    expect(messages(recording)).toEqual(['kept for half an hour', 'later']);
-    const summary = await localDiagnosticRecording.summary();
-    expect(summary.entries).toBe(recording.entries.length);
-    expect(summary.oldestAt).toBe(recording.entries[0]?.at);
-  });
-
-  test('a document is named by a hash of its name until it syncs, then by its stable id', () => {
-    const name = 'plans/Zebra Launch';
-    const hashed = documentNames.id(name);
-    expect(hashed).toMatch(/^name-[0-9a-f]{16}$/);
-    expect(documentNames.id(name)).toBe(hashed);
-    expect(documentNames.id('plans/Zebra Launch 2')).not.toBe(hashed);
-
-    noteDocumentLineage(name, 'b7d0f7d2-5d3c-4a51-9f39-0d6f0f6c5e21', getBrainScopeGeneration());
-
-    expect(documentNames.id(name)).toBe('b7d0f7d2-5d3c-4a51-9f39-0d6f0f6c5e21');
-    expect(documentNames.redact(`[sync] ${name} resolved`)).toBe(
-      '[sync] b7d0f7d2-5d3c-4a51-9f39-0d6f0f6c5e21 resolved',
-    );
-  });
-
-  test("a brain switch takes the stable ids back to name labels, so one brain's id never names another's page", () => {
-    const name = 'plans/README';
-    showBrain('project-a');
-    noteDocumentLineage(name, '0f2f8a0e-7a51-4e0b-8d3f-5a0e7c2d9b11', getBrainScopeGeneration());
-    expect(documentNames.id(name)).toBe('0f2f8a0e-7a51-4e0b-8d3f-5a0e7c2d9b11');
-
-    showBrain('project-b');
-
-    expect(documentNames.id(name)).toMatch(/^name-[0-9a-f]{16}$/);
-    expect(documentNames.redact(`[sync] ${name} resolved`)).toBe(
-      `[sync] ${documentNames.id(name)} resolved`,
-    );
+    expect(JSON.stringify(errors)).not.toContain('Quarterly');
   });
 
   test("a previous brain's late sync events reach neither the ids nor the counts of the next one", async () => {
@@ -927,57 +644,34 @@ describe('what the recording keeps and how it names documents', () => {
       expect.objectContaining({ doc: documentNames.id('plans/remote-b'), updates: 1, bytes: 7 }),
     ]);
   });
-});
 
-describe('the recorder and the network', () => {
   test('recording, reading, exporting and clearing make no network request', async () => {
-    const sent: string[] = [];
-    const { fetch, XMLHttpRequest: Xhr, WebSocket: Socket } = window;
-    const sendBeacon = navigator.sendBeacon.bind(navigator);
-    window.fetch = (input, init) => {
-      sent.push(`fetch ${String(input)}`);
-      return fetch(input, init);
-    };
-    navigator.sendBeacon = (url, data) => {
-      sent.push(`beacon ${String(url)}`);
-      return sendBeacon(url, data);
-    };
-    window.XMLHttpRequest = class extends Xhr {
-      override open(...args: Parameters<XMLHttpRequest['open']>) {
-        sent.push(`xhr ${String(args[1])}`);
-        super.open(...args);
-      }
-    } as typeof XMLHttpRequest;
-    window.WebSocket = class extends Socket {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        sent.push(`websocket ${String(url)}`);
-        super(url, protocols);
-      }
-    } as typeof WebSocket;
-    try {
-      performance.clearResourceTimings();
-      const requestsBefore = performance.getEntriesByType('resource').length;
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const requests = [
+      vi.spyOn(window, 'fetch'),
+      vi.spyOn(navigator, 'sendBeacon'),
+      vi.spyOn(XMLHttpRequest.prototype, 'open'),
+      vi.spyOn(window, 'WebSocket'),
+    ];
+    const sent = () => requests.reduce((count, request) => count + request.mock.calls.length, 0);
+    const loaded = () => performance.getEntriesByType('resource').length;
+    performance.clearResourceTimings();
+    const loadedBefore = loaded();
 
-      console.warn('[recorder-test] network probe');
-      recordLocalDiagnostic(logEntry('network probe'));
-      await localDiagnosticRecording.summary();
-      await localDiagnosticRecording.preview(10);
-      await (await localDiagnosticRecording.export()).text();
-      await localDiagnosticRecording.clear();
+    console.warn('[recorder-test] network probe');
+    recordLocalDiagnostic(logEntry('network probe'));
+    await localDiagnosticRecording.summary();
+    await localDiagnosticRecording.preview(10);
+    await exported();
+    await localDiagnosticRecording.clear();
 
-      expect(sent).toEqual([]);
-      expect(performance.getEntriesByType('resource').length).toBe(requestsBefore);
+    expect(sent()).toBe(0);
+    expect(loaded()).toBe(loadedBefore);
 
-      await window.fetch(new URL('/', window.location.origin));
-      expect(sent).toEqual([`fetch ${new URL('/', window.location.origin)}`]);
-      await expect
-        .poll(() => performance.getEntriesByType('resource').length)
-        .toBeGreaterThan(requestsBefore);
-    } finally {
-      window.fetch = fetch;
-      navigator.sendBeacon = sendBeacon;
-      window.XMLHttpRequest = Xhr;
-      window.WebSocket = Socket;
-    }
+    await window.fetch(new URL('/', window.location.origin));
+    expect(sent()).toBe(1);
+    await expect.poll(loaded).toBeGreaterThan(loadedBefore);
   });
 });

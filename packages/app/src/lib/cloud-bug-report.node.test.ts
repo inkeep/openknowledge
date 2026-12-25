@@ -82,14 +82,20 @@ afterEach(() => {
 });
 
 describe('sending a Cloud bug report', () => {
-  test('a rejected request is logged with its status', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  test.each([
+    { code: 'bad_request', status: 400 },
+    { code: 'report_failed', status: 502 },
+  ])(
+    'a report refused as $code is a failure that can be retried, logged with its status',
+    async ({ code, status }) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const result = await send(async () => Response.json({ code: 'bad_request' }, { status: 400 }));
+      const result = await send(async () => Response.json({ code }, { status }));
 
-    expect(result).toEqual({ status: 'failed' });
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('400'));
-  });
+      expect(result).toEqual({ status: 'failed' });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(String(status)));
+    },
+  );
 
   test('a report the intake refuses as too large says so', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -144,14 +150,6 @@ describe('sending a Cloud bug report', () => {
       expect(await send(async () => answer())).toEqual({ status: 'failed' });
     },
   );
-
-  test('an answer that the intake refused the report is a failure that can be retried', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    expect(
-      await send(async () => Response.json({ code: 'report_failed' }, { status: 502 })),
-    ).toEqual({ status: 'failed' });
-  });
 
   test('a request that never reaches the intake fails and says so', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -216,7 +214,7 @@ describe('the Cloud report download', () => {
   });
 });
 
-describe('the input log of a screen recording in a Cloud report', () => {
+describe('the input log and the performance timing of a screen recording in a Cloud report', () => {
   const INPUT: RecordingInputLog = {
     format: 'ok-recording-input/1',
     startedAt: 1_795_251_600_000,
@@ -227,48 +225,9 @@ describe('the input log of a screen recording in a Cloud report', () => {
       { at: 2_100, kind: 'command', command: 'paste' },
     ],
   };
-  const RECORDED: ScreenRecording = {
-    blob: new Blob([new Uint8Array(64)], { type: 'video/webm' }),
-    contentType: 'video/webm',
-    startedAt: INPUT.startedAt,
-    durationMs: 5_000,
-    endReason: 'stopped',
-    input: INPUT,
-    performance: null,
-  };
-  const RECORDING_CONSENT = bugReportConsent(['screenRecording'], { screenRecording: true });
-
-  test('goes beside the recording, and in the download', async () => {
-    const prepared = await prepareCloudBugReport(
-      { ...DRAFT, consent: RECORDING_CONSENT, recording: RECORDED },
-      BRIDGE,
-      5_000,
-    );
-
-    expect(prepared.body.get('recording')).toBeInstanceOf(File);
-    const part = prepared.body.get('recordingInput');
-    expect(typeof part).toBe('string');
-    expect(JSON.parse(String(part))).toEqual(INPUT);
-    const downloaded = JSON.parse(await prepared.downloadFile().text());
-    expect(downloaded.recording).toMatchObject({ startedAt: INPUT.startedAt, durationMs: 5_000 });
-    expect(downloaded.recordingInput).toEqual(INPUT);
-  });
-
-  test.each([
-    ['the recording is not sent', NO_CONSENT, RECORDED],
-    ['the recording kept no input log', RECORDING_CONSENT, { ...RECORDED, input: null }],
-  ])('stays out when %s', async (_label, consent, recording) => {
-    const prepared = await prepareCloudBugReport({ ...DRAFT, consent, recording }, BRIDGE, 5_000);
-
-    expect(prepared.body.has('recordingInput')).toBe(false);
-    expect(JSON.parse(await prepared.downloadFile().text()).recordingInput).toBeNull();
-  });
-});
-
-describe('the performance timing of a screen recording in a Cloud report', () => {
   const TIMING: RecordingPerformance = {
     format: 'ok-recording-performance/1',
-    startedAt: 1_795_251_600_000,
+    startedAt: INPUT.startedAt,
     animationFrames: { runs: [{ at: 16, intervals: [16.7, 50.1] }], omitted: 0 },
     longAnimationFrames: { measured: true, entries: [], omitted: 0 },
     profiler: 'blocked',
@@ -277,33 +236,47 @@ describe('the performance timing of a screen recording in a Cloud report', () =>
   const RECORDED: ScreenRecording = {
     blob: new Blob([new Uint8Array(64)], { type: 'video/webm' }),
     contentType: 'video/webm',
-    startedAt: TIMING.startedAt,
+    startedAt: INPUT.startedAt,
     durationMs: 5_000,
     endReason: 'stopped',
-    input: null,
+    input: INPUT,
     performance: TIMING,
   };
   const RECORDING_CONSENT = bugReportConsent(['screenRecording'], { screenRecording: true });
 
-  test('goes beside the recording, and in the download', async () => {
+  test('go beside the recording, and in the download', async () => {
     const prepared = await prepareCloudBugReport(
       { ...DRAFT, consent: RECORDING_CONSENT, recording: RECORDED },
       BRIDGE,
       5_000,
     );
 
+    expect(prepared.body.get('recording')).toBeInstanceOf(File);
+    expect(JSON.parse(String(prepared.body.get('recordingInput')))).toEqual(INPUT);
     expect(JSON.parse(String(prepared.body.get('recordingPerformance')))).toEqual(TIMING);
-    expect(JSON.parse(await prepared.downloadFile().text()).recordingPerformance).toEqual(TIMING);
+    expect(JSON.parse(await prepared.downloadFile().text())).toMatchObject({
+      recording: { startedAt: INPUT.startedAt, durationMs: 5_000 },
+      recordingInput: INPUT,
+      recordingPerformance: TIMING,
+    });
   });
 
   test.each([
     ['the recording is not sent', NO_CONSENT, RECORDED],
-    ['the recording timed nothing', RECORDING_CONSENT, { ...RECORDED, performance: null }],
-  ])('stays out when %s', async (_label, consent, recording) => {
+    [
+      'the recording kept neither',
+      RECORDING_CONSENT,
+      { ...RECORDED, input: null, performance: null },
+    ],
+  ])('stay out when %s', async (_label, consent, recording) => {
     const prepared = await prepareCloudBugReport({ ...DRAFT, consent, recording }, BRIDGE, 5_000);
 
+    expect(prepared.body.has('recordingInput')).toBe(false);
     expect(prepared.body.has('recordingPerformance')).toBe(false);
-    expect(JSON.parse(await prepared.downloadFile().text()).recordingPerformance).toBeNull();
+    expect(JSON.parse(await prepared.downloadFile().text())).toMatchObject({
+      recordingInput: null,
+      recordingPerformance: null,
+    });
   });
 
   test('the longest recording the app allows still fits the request beside timing at its cap', async () => {
@@ -375,6 +348,13 @@ describe('detailed diagnostics in a Cloud report', () => {
     expect(await fitDetailedDiagnostics(exported(logEntries(5)), 10)).toEqual({
       status: 'no-room',
     });
+    const prepared = await prepareCloudBugReport(
+      { ...DRAFT, consent: DETAILED, detailedDiagnostics: { export: async () => exported([]) } },
+      BRIDGE,
+      5_000,
+    );
+    expect(prepared.body.has('detailedDiagnostics')).toBe(false);
+    expect(prepared.detailedDiagnostics).toBe('empty');
   });
 
   test('an export in another format is refused rather than read as empty', async () => {
@@ -484,16 +464,5 @@ describe('detailed diagnostics in a Cloud report', () => {
       leftOut: 'unreadable',
     });
     expect(warn.mock.calls[0]?.[0]).toContain('could not be read');
-  });
-
-  test('a ticked recording with nothing in it is left out and the report says why', async () => {
-    const prepared = await prepareCloudBugReport(
-      { ...DRAFT, consent: DETAILED, detailedDiagnostics: { export: async () => exported([]) } },
-      BRIDGE,
-      5_000,
-    );
-
-    expect(prepared.body.has('detailedDiagnostics')).toBe(false);
-    expect(prepared.detailedDiagnostics).toBe('empty');
   });
 });

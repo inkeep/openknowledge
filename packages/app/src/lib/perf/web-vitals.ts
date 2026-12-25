@@ -49,7 +49,3 @@ export async function initWebVitals(): Promise<void> {
     }
   }
 }
-
-export function __resetWebVitalsForTests(): void {
-  initialized = false;
-}

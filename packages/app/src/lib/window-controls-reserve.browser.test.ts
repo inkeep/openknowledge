@@ -3,7 +3,7 @@ import { installWindowControlsReserve } from './window-controls-reserve';
 
 class FakeOverlay extends EventTarget {
   visible = true;
-  area = new DOMRect(0, 0, 760, 44);
+  area = new DOMRect(0, 0, 647, 44);
   getTitlebarAreaRect() {
     return this.area;
   }
@@ -30,24 +30,15 @@ function headerWindow(overlay: FakeOverlay | undefined, width: number) {
   return { host, resize, reserve: () => getComputedStyle(trailing).marginRight };
 }
 
-test('the trailing controls keep clear of window controls whose geometry arrives after layout', () => {
+test('the trailing controls keep clear of the window controls from the start, and as they or the window change', () => {
   const overlay = new FakeOverlay();
   const view = headerWindow(overlay, 760);
   onTestFinished(installWindowControlsReserve(view.host));
-  expect(view.reserve()).toBe('0px');
+  expect(view.reserve()).toBe('113px');
 
-  overlay.area = new DOMRect(0, 0, 647, 44);
+  overlay.area = new DOMRect(0, 0, 620, 44);
   overlay.dispatchEvent(new Event('geometrychange'));
-
-  expect(view.reserve()).toBe('113px');
-});
-
-test('the reserve follows a resize and drops to zero when the overlay hides', () => {
-  const overlay = new FakeOverlay();
-  overlay.area = new DOMRect(0, 0, 647, 44);
-  const view = headerWindow(overlay, 760);
-  onTestFinished(installWindowControlsReserve(view.host));
-  expect(view.reserve()).toBe('113px');
+  expect(view.reserve()).toBe('140px');
 
   overlay.area = new DOMRect(0, 0, 1294, 44);
   view.resize(1520);

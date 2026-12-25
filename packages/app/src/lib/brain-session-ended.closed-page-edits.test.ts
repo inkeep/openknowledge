@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { Doc } from 'yjs';
 import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
+import type { FullStateFlush } from '@/editor/client-persistence';
 import { ProviderPool } from '@/editor/provider-pool.test-helper';
 import { RecoveryPreservationError } from '@/editor/recovered-edits';
 import { captureRestartEdits } from '@/editor/recovered-edits-preservation';
@@ -20,22 +21,22 @@ import {
 
 vi.mock('@/lib/toast', { spy: true });
 
-function saveFailures() {
+function shownNotices() {
   return vi
     .mocked(toast.show)
-    .mock.calls.map(([notice]) => notice)
-    .filter(
-      (notice) =>
-        notice.tone === 'error' &&
-        !(notice.actions?.main.kind === 'retry' && notice.actions.main.busy),
-    );
+    .mock.calls.flatMap(([notice]) => ('group' in notice ? [] : [notice]));
+}
+
+function saveFailures() {
+  return shownNotices().filter(
+    (notice) =>
+      notice.tone === 'error' &&
+      !(notice.actions?.main.kind === 'retry' && notice.actions.main.busy),
+  );
 }
 
 function saveSuccesses() {
-  return vi
-    .mocked(toast.show)
-    .mock.calls.map(([notice]) => notice)
-    .filter((notice) => notice.tone === 'success');
+  return shownNotices().filter((notice) => notice.tone === 'success');
 }
 
 const outboxLookup = vi.hoisted(() => ({ timesOut: false }));
@@ -302,10 +303,10 @@ function openEditorOn(pool: ProviderPool): void {
 }
 
 function holdClosingKeep(persistence: NonNullable<ActiveEntry['persistence']>) {
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const { promise, resolve, reject } = Promise.withResolvers<FullStateFlush>();
   promise.catch(() => {});
   const flush = vi.spyOn(persistence, 'flushFullState').mockReturnValueOnce(promise);
-  return { flush, kept: () => resolve(), refused: (error: unknown) => reject(error) };
+  return { flush, kept: () => resolve('stored-only'), refused: (error: unknown) => reject(error) };
 }
 
 const never = () => new Promise<never>(() => {});

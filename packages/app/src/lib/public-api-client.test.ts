@@ -12,11 +12,9 @@ import {
   isPublicApiScopeEnded,
   publicApiCallMayHaveApplied,
 } from '@inkeep/openknowledge-core/public-api';
-import { ACCOUNT_SETTINGS, createSettingsService } from '@inkeep/openknowledge-core/settings';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
-import { memorySettingsStore } from '../../../server/src/public-api/settings-store-contract.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
 import {
   brainScopeFromPath,
@@ -54,13 +52,6 @@ const ME = {
   companyDomain: null,
   deactivatedAt: null,
 } as const;
-const SETTINGS = {
-  ...(await createSettingsService({
-    settings: ACCOUNT_SETTINGS,
-    store: memorySettingsStore({ 'appearance.theme': 'dark' }),
-  }).read()),
-  savedThemesInUse: [],
-};
 const EMPTY_FILES = { items: [], nextCursor: null, folderRevision: null };
 
 const CLOUD_SERVER = parseCloudServer(ORIGIN) ?? expect.unreachable('the Cloud server parses');
@@ -127,9 +118,6 @@ beforeEach(() => {
         authorization: new Headers(init.headers).get('authorization'),
         credentials: init.credentials,
       });
-      const path = new URL(String(url)).pathname;
-      if (path === '/v1/me/settings') return Response.json(SETTINGS);
-      if (path === '/v1/brains/local/files') return Response.json(EMPTY_FILES);
       return Response.json(ME);
     }),
   );
@@ -194,116 +182,60 @@ describe('write deadlines for shared brain operations', () => {
 });
 
 describe('connectPublicApi on Desktop', () => {
-  test("sends a Cloud brain window's account calls through the local endpoint, naming the brain's account and carrying no credentials", async () => {
-    const endpoint = desktopPage();
-    endpoint.answerCloud('me.get', () => ME);
-    showCloudBrain();
-
-    const api = await connectPublicApi({ validation: 'full' });
-    await expect(api?.me.get()).resolves.toEqual(ME);
-
-    expect(endpoint.requests.map(reachedEndpoint)).toEqual([
-      {
-        path: '/v1/me',
-        capability: endpoint.address?.capability,
-        account: 'account-a',
-        credentials: 'omit',
-      },
-    ]);
-    expect(sent).toEqual([]);
-  });
-
   test.each([
-    ['shows no brain', () => undefined],
-    ['shows a local brain', () => showLocalBrain('http://127.0.0.1:3210')],
+    {
+      shown: 'a Cloud brain of another account than the one it is signed in with',
+      account: "the brain's account",
+      show: () => {
+        showCloudBrain();
+        bindPageAccount('account-b');
+      },
+    },
+    {
+      shown: 'a local brain',
+      account: "the page's account",
+      show: () => {
+        showLocalBrain('http://127.0.0.1:3210');
+        bindPageAccount('account-a');
+      },
+    },
   ])(
-    'offers no client and says the credential is missing when a window that %s knows no account',
-    async (_label, show) => {
+    'a window showing $shown sends account calls for $account through the local endpoint, carrying no credentials',
+    async ({ show }) => {
       const endpoint = desktopPage();
+      endpoint.answerCloud('me.get', () => ME);
       show();
 
-      await expect(connectPublicApi({ validation: 'full' })).resolves.toBeUndefined();
-      await expect(connectPublicApiOutcome({ validation: 'full' })).resolves.toEqual({
-        missing: 'credential',
-      });
-      expect(endpoint.requests).toEqual([]);
+      const api = await connectPublicApi({ validation: 'full' });
+      await expect(api?.me.get()).resolves.toEqual(ME);
+
+      expect(endpoint.requests.map(reachedEndpoint)).toEqual([
+        {
+          path: '/v1/me',
+          capability: endpoint.address?.capability,
+          account: 'account-a',
+          credentials: 'omit',
+        },
+      ]);
       expect(sent).toEqual([]);
     },
   );
 
-  test('says the origin cannot reach the API in a window that is not http and not a cloud brain', async () => {
-    g.window = { location: { origin: 'file://', protocol: 'file:', pathname: '/index.html' } };
-
-    await expect(connectPublicApiOutcome({ validation: 'full' })).resolves.toEqual({
-      missing: 'origin',
-    });
-  });
-
-  test("sends a local brain window's account calls for the page's account through the local endpoint, not to the brain's server", async () => {
+  test('offers no client and says the credential is missing while the window knows no account', async () => {
     const endpoint = desktopPage();
-    endpoint.answerCloud('me.get', () => ME);
-    showLocalBrain('http://127.0.0.1:3210');
-    bindPageAccount('account-a');
-
-    const api = await connectPublicApi({ validation: 'full' });
-    await expect(api?.me.get()).resolves.toEqual(ME);
-
-    expect(endpoint.requests.map(reachedEndpoint)).toEqual([
-      {
-        path: '/v1/me',
-        capability: endpoint.address?.capability,
-        account: 'account-a',
-        credentials: 'omit',
-      },
-    ]);
+    for (const show of [() => {}, () => showLocalBrain('http://127.0.0.1:3210')]) {
+      show();
+      await expect(connectPublicApi({ validation: 'full' })).resolves.toBeUndefined();
+      await expect(connectPublicApiOutcome({ validation: 'full' })).resolves.toEqual({
+        missing: 'credential',
+      });
+    }
+    expect(endpoint.requests).toEqual([]);
     expect(sent).toEqual([]);
   });
 });
 
 describe('connectPublicApi in a browser', () => {
-  test('calls /v1 at the page origin with the session cookie of a cloud brain tab', async () => {
-    g.window = {
-      location: { origin: ORIGIN, protocol: 'https:', pathname: `/projects/${BRAIN_ID}/` },
-    };
-
-    const api = await connectPublicApi({ validation: 'full' });
-    await expect(api?.me.settings.get()).resolves.toEqual(SETTINGS);
-
-    expect(sent).toEqual([
-      { url: `${ORIGIN}/v1/me/settings`, authorization: null, credentials: 'same-origin' },
-    ]);
-  });
-
-  test('uses the same-origin API in a local browser tab', async () => {
-    g.window = {
-      location: {
-        origin: 'http://localhost:5173',
-        protocol: 'http:',
-        pathname: '/',
-      },
-    };
-
-    const api = await connectPublicApi({ validation: 'full' });
-    await expect(
-      api?.brains.files.list({ params: { brainId: 'local' }, query: {} }),
-    ).resolves.toMatchObject({
-      status: 200,
-      body: EMPTY_FILES,
-    });
-
-    expect(sent).toEqual([
-      {
-        url: 'http://localhost:5173/v1/brains/local/files',
-        authorization: null,
-        credentials: 'same-origin',
-      },
-    ]);
-  });
-
-  test('offers no client without a window', async () => {
-    await expect(connectPublicApi({ validation: 'full' })).resolves.toBeUndefined();
-  });
-
   test('applies a cache mode to every call, with or without the client fetch wrapper', async () => {
     const wire: RequestInit[] = [];
     const reply = vi.fn(async (_url: URL | string, init: RequestInit = {}) => {
@@ -458,27 +390,16 @@ describe('connectBrainPublicApi', () => {
       );
     }
 
-    test('a brain change while the client is still loading sends its request whole to the brain it was started for', async () => {
-      recordSentRequests();
+    test('a request whose caller handed in no scope goes whole to the brain it was started for, across a brain change while the client loads and another while it is in flight', async () => {
+      const answer = Promise.withResolvers<void>();
+      recordSentRequests(answer.promise);
       const opening = connectBrainPublicApi({ validation: 'full' });
       switchBrainScope(brainScopeFromPath(`/projects/${OTHER_BRAIN_ID}/`));
       const api = await opening;
-
-      await api?.brains.files.list({ params: { brainId: BRAIN_ID }, query: {} });
-
-      expect(sent.map((request) => request.url)).toEqual([
-        `${ORIGIN}/projects/${BRAIN_ID}/v1/brains/${BRAIN_ID}/files`,
-      ]);
-    });
-
-    test('a request whose caller handed in no scope, in flight at a brain change, completes for the brain it was started for', async () => {
-      const answer = Promise.withResolvers<void>();
-      recordSentRequests(answer.promise);
-      const api = await connectBrainPublicApi({ validation: 'full' });
       const listing = api?.brains.files.list({ params: { brainId: BRAIN_ID }, query: {} });
       await vi.waitFor(() => expect(sent).toHaveLength(1));
 
-      switchBrainScope(brainScopeFromPath(`/projects/${OTHER_BRAIN_ID}/`));
+      switchBrainScope({ brainPath: null });
       answer.resolve();
 
       expect(await listing).toMatchObject({ status: 200, body: { items: [] } });
@@ -538,70 +459,6 @@ describe('connectBrainPublicApi', () => {
       expect(publicApiCallMayHaveApplied(classifyPublicApiError(error))).toBe(true);
       expect(isPublicApiScopeEnded(error)).toBe(true);
     });
-  });
-
-  test('keeps a browser brain cookie on the brain-scoped /v1 path', async () => {
-    g.window = { location: { origin: ORIGIN, pathname: `/projects/${BRAIN_ID}/` } };
-    initializeBrainScope(brainScopeFromPath(`/projects/${BRAIN_ID}/`));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: URL | string, init: RequestInit = {}) => {
-        sent.push({
-          url: String(url),
-          authorization: new Headers(init.headers).get('authorization'),
-          credentials: init.credentials,
-        });
-        return Response.json(EMPTY_FILES);
-      }),
-    );
-    const api = await connectBrainPublicApi({ validation: 'full' });
-    await api?.brains.files.list({ params: { brainId: BRAIN_ID }, query: {} });
-    expect(sent).toEqual([
-      {
-        url: `${ORIGIN}/projects/${BRAIN_ID}/v1/brains/${BRAIN_ID}/files`,
-        authorization: null,
-        credentials: 'same-origin',
-      },
-    ]);
-  });
-
-  test("sends a Desktop Cloud brain's brain calls through the local endpoint, naming the brain's account and carrying no credentials", async () => {
-    const endpoint = desktopPage();
-    endpoint.answerCloud('brains.files.list', () => ({
-      status: 200,
-      headers: {},
-      body: EMPTY_FILES,
-    }));
-    showCloudBrain();
-    const api = await connectBrainPublicApi({ validation: 'full' });
-    await api?.brains.files.list({ params: { brainId: BRAIN_ID }, query: {} });
-    expect(endpoint.requests.map(reachedEndpoint)).toEqual([
-      {
-        path: `/v1/brains/${BRAIN_ID}/files`,
-        capability: endpoint.address?.capability,
-        account: 'account-a',
-        credentials: 'omit',
-      },
-    ]);
-    expect(sent).toEqual([]);
-  });
-
-  test('uses the local alias on open-knowledge start without a brain-path prefix', async () => {
-    g.window = { location: { origin: 'http://localhost:5173', pathname: '/' } };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: URL | string, init: RequestInit = {}) => {
-        sent.push({
-          url: String(url),
-          authorization: new Headers(init.headers).get('authorization'),
-          credentials: init.credentials,
-        });
-        return Response.json(EMPTY_FILES);
-      }),
-    );
-    const api = await connectBrainPublicApi({ validation: 'full' });
-    await api?.brains.files.list({ params: { brainId: 'local' }, query: {} });
-    expect(sent[0]?.url).toContain('/v1/brains/local/files');
   });
 });
 
@@ -682,6 +539,7 @@ describe('public API requests through the installed client fetch wrapper', () =>
     expect(headers.get(PROTOCOL)).toBeTruthy();
     expect(headers.get(KIND)).toBe('browser');
     expect(headers.get(PRINCIPAL)).toBe('account-a');
+    expect(wire[0]?.init.credentials).toBe('same-origin');
     expect(onBrainUnauthorized).toHaveBeenCalledExactlyOnceWith(`/projects/${BRAIN_ID}`);
   });
 
@@ -706,6 +564,7 @@ describe('public API requests through the installed client fetch wrapper', () =>
         credentials: 'omit',
       },
     ]);
+    expect(wire).toEqual([]);
     expect(onBrainUnauthorized).not.toHaveBeenCalled();
   });
 

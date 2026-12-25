@@ -93,18 +93,20 @@ describe('the input log kept while a screen recording runs', () => {
     ]);
   });
 
-  test('Enter and Backspace are recorded by name, and a held key once with its count', async () => {
+  test('a named key is recorded by its name or combination, and a held key once with its count', async () => {
     const log = recording();
-    field();
+    const input = field();
 
     await userEvent.keyboard('ab{Enter}');
     later(900);
     await userEvent.keyboard('{Backspace}{Backspace}{Backspace}');
+    press(input, { key: 'ArrowLeft', altKey: true });
 
     expect(log.stop().entries).toEqual([
       { at: 0, kind: 'typed', count: 2, until: 0 },
       { at: 0, kind: 'key', key: 'Enter' },
       { at: 900, kind: 'key', key: 'Backspace', count: 3 },
+      { at: 900, kind: 'key', key: 'Alt+ArrowLeft' },
     ]);
   });
 
@@ -201,26 +203,6 @@ describe('the input log kept while a screen recording runs', () => {
     press(target, init);
 
     expect(log.stop().entries).toEqual([{ at: 0, kind: 'typed', count: 2, until: 0 }]);
-  });
-
-  test('Alt with a named key is still recorded by its combination', () => {
-    const log = recording();
-    const target = field();
-
-    press(target, { key: 'ArrowLeft', altKey: true });
-
-    expect(log.stop().entries).toEqual([{ at: 0, kind: 'key', key: 'Alt+ArrowLeft' }]);
-  });
-
-  test('a shortcut whose letter macOS reports as a dead key is still recorded by its id', () => {
-    const log = recording();
-    const target = field();
-
-    press(target, { key: 'Dead', code: 'KeyN', metaKey: true, altKey: true });
-
-    expect(log.stop().entries).toEqual([
-      { at: 0, kind: 'key', key: 'Meta+Alt+Dead', shortcut: 'new-item' },
-    ]);
   });
 
   test('two shortcuts whose letters macOS reports as the same dead key are recorded apart, each by its id', () => {

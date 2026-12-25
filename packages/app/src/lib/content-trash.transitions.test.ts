@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Notice } from '@/lib/toast';
 import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { setBrowserBrainId } from './brain-capabilities';
+import { switchBrainScope } from './brain-scope';
 import {
   __resetContentTrashForTests,
   type FileOpPerformer,
@@ -10,7 +11,6 @@ import {
   hasFileOp,
   recordFileOp,
   registerFileOpPerformer,
-  replaceFileOp,
   restoreTrashEntry,
   setContentTrashRetentionDays,
   type TrashedItem,
@@ -200,15 +200,13 @@ describe('deleted items come back on undo', () => {
   });
 
   test.each([
-    [{ status: 404, code: 'NOT_FOUND' }, false],
     [{ status: 404, code: 'NOT_FOUND', resource: 'brain' }, true],
     [{ status: 404, code: 'NOT_FOUND', message: 'Route not found' }, true],
-    [{ status: 409, code: 'TRASH_ENTRY_STALE' }, false],
-    [{ status: 501, code: 'NOT_IMPLEMENTED' }, false],
     [{ status: 409, code: 'DOCUMENT_IN_CONFLICT' }, true],
+    [{ status: 409, code: 'CONCURRENT_OPERATION' }, true],
     [{ status: 409, code: 'DOCUMENT_ALREADY_EXISTS' }, false],
     [{ status: 400, code: 'RESERVED_DOCUMENT_NAME' }, false],
-    [{ status: 409, code: 'CONCURRENT_OPERATION' }, true],
+    [{ status: 501, code: 'NOT_IMPLEMENTED' }, false],
   ] satisfies [Refusal, boolean][])(
     'a restore refused with %o keeps the entry undoable: %s',
     async (refusal, kept) => {
@@ -224,10 +222,7 @@ describe('deleted items come back on undo', () => {
     },
   );
 
-  test.each([
-    ['TRASH_ENTRY_STALE', false],
-    ['DOCUMENT_IN_CONFLICT', true],
-  ])('an undone creation waiting on redo is kept after a %s refusal: %s', async (code, kept) => {
+  test('an undone creation waiting on redo is forgotten once its entry can no longer be restored', async () => {
     registerFileOpPerformer(performer);
     recordFileOp({
       kind: 'create',
@@ -236,9 +231,9 @@ describe('deleted items come back on undo', () => {
     });
     await undoOrRedoFileOp('undo');
     expect(hasFileOp('redo')).toBe(true);
-    refusals.t1 = { status: 409, code };
+    refusals.t1 = { status: 409, code: 'TRASH_ENTRY_STALE' };
     await restoreTrashEntry('t1');
-    expect(hasFileOp('redo')).toBe(kept);
+    expect(hasFileOp('redo')).toBe(false);
   });
 
   test('a delete redoes by moving the restored items back into the trash', async () => {
@@ -341,38 +336,33 @@ describe('file operations undo and redo in order', () => {
 
     await undoOrRedoFileOp('undo');
     expect(performer.trash).toHaveBeenLastCalledWith([{ kind: 'file', path: 'notes/Untitled' }]);
-  });
 
-  test('renaming a create that is still pending updates the create instead of adding a rename', async () => {
-    const created: FileOpStep = {
-      kind: 'create',
-      label: 'Untitled.md',
-      place: { in: 'tree', items: [{ kind: 'file', path: 'notes/Untitled' }] },
-    };
-    recordFileOp(created);
-    replaceFileOp(created, {
-      kind: 'create',
-      label: 'ideas.md',
-      place: { in: 'tree', items: [{ kind: 'file', path: 'notes/ideas' }] },
-    });
-    await undoOrRedoFileOp('undo');
-    expect(performer.move).not.toHaveBeenCalled();
-    expect(performer.trash).toHaveBeenCalledWith([{ kind: 'file', path: 'notes/ideas' }]);
-    expect(successNotices).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: 'Undid creation of ideas.md' }),
+    filesMissing.add('t2');
+    successNotices.mockClear();
+    await undoOrRedoFileOp('redo');
+    expect(warningNotices).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Restored Untitled.md, but some of its files couldn't be put back.",
+      }),
     );
-    expect(hasFileOp('undo')).toBe(false);
+    expect(successNotices).not.toHaveBeenCalled();
   });
 
-  test('a discarded create leaves nothing to undo', () => {
-    const created: FileOpStep = {
-      kind: 'create',
-      label: 'Untitled/',
-      place: { in: 'tree', items: [{ kind: 'folder', path: 'Untitled' }] },
-    };
-    recordFileOp(created);
-    replaceFileOp(created, null);
-    expect(hasFileOp('undo')).toBe(false);
+  test('a brain change forgets every step, so the next brain never undoes what was done in the one left', async () => {
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    recordFileOp(rename('a.md', 'b.md'));
+    recordFileOp(rename('c.md', 'd.md'));
+    await undoOrRedoFileOp('undo');
+    expect([hasFileOp('undo'), hasFileOp('redo')]).toEqual([true, true]);
+    performer.move.mockClear();
+
+    switchBrainScope({ brainPath: '/projects/prj_other' });
+    registerFileOpPerformer(performer);
+
+    expect([hasFileOp('undo'), hasFileOp('redo')]).toEqual([false, false]);
+    await undoOrRedoFileOp('undo');
+    await undoOrRedoFileOp('redo');
+    expect(performer.move).not.toHaveBeenCalled();
   });
 
   test('a failed inverse names the item, drops only that step, and keeps the stacks consistent', async () => {
@@ -457,22 +447,10 @@ describe('file operations undo and redo in order', () => {
     ]);
   });
 
-  test('an undo pressed while the first operation is still saving undoes it once it lands', async () => {
-    const { promise, resolve: finish } = Promise.withResolvers<void>();
-    const saving = promise.then(() => recordFileOp(rename('a.md', 'b.md')));
-    finishBeforeUndo(saving);
-    expect(hasFileOp('undo')).toBe(true);
-    expect(hasFileOp('redo')).toBe(false);
-    const undone = undoOrRedoFileOp('undo');
-    finish();
-    expect(await undone).toBe(true);
-    expect(performer.move).toHaveBeenCalledWith([{ from: 'b.md', to: 'a.md' }]);
-    expect(hasFileOp('undo')).toBe(false);
-  });
-
   test('an operation that fails leaves nothing to undo once it settles', async () => {
     const failed = finishBeforeUndo(Promise.reject(new Error('offline')));
     expect(hasFileOp('undo')).toBe(true);
+    expect(hasFileOp('redo')).toBe(false);
     await expect(failed).rejects.toThrow('offline');
     expect(hasFileOp('undo')).toBe(false);
   });

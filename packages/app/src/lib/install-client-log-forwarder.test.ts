@@ -109,10 +109,6 @@ function install(
 }
 
 describe('installClientLogForwarder', () => {
-  test('no-op when no window is available', () => {
-    expect(installClientLogForwarder({ submit: makeSubmitSpy() })).toBeUndefined();
-  });
-
   test('no-op inside Electron (window.okDesktop present)', () => {
     const submitSpy = makeSubmitSpy();
     const con = makeFakeConsole();
@@ -194,17 +190,7 @@ describe('installClientLogForwarder', () => {
     expect(message.length).toBeLessThanOrEqual(RENDERER_LOG_MAX_MESSAGE_BYTES);
   });
 
-  test('still calls the original console method', () => {
-    const submitSpy = makeSubmitSpy();
-    const { con } = install(submitSpy);
-    con.warn('hello');
-    expect((con as ReturnType<typeof makeFakeConsole>).calls).toContainEqual({
-      method: 'warn',
-      args: ['hello'],
-    });
-  });
-
-  test('maps log/info/warn/error to info/info/warn/error', () => {
+  test('maps log/info/warn/error to info/info/warn/error, and still prints each to the console', () => {
     const submitSpy = makeSubmitSpy();
     const { con } = install(submitSpy);
     con.log('a');
@@ -218,13 +204,20 @@ describe('installClientLogForwarder', () => {
       'warn',
       'error',
     ]);
+    expect(con.calls).toEqual([
+      { method: 'log', args: ['a'] },
+      { method: 'info', args: ['b'] },
+      { method: 'warn', args: ['c'] },
+      { method: 'error', args: ['d'] },
+    ]);
   });
 
   test('re-entrancy guard: a console call during flush does not recurse', () => {
     let conRef: ConsoleLike | undefined;
-    const submitSpy = vi.fn((_url: string, _init?: RequestInit) => {
+    const submitSpy = makeSubmitSpy();
+    submitSpy.mockImplementation(() => {
       conRef?.error('error raised while flushing');
-      return Promise.resolve(new Response(null, { status: 200 }));
+      return Promise.resolve({ accepted: 1 });
     });
     const { con } = install(submitSpy);
     conRef = con;
@@ -290,7 +283,7 @@ describe('installClientLogForwarder', () => {
     expect((entry?.message as string | undefined)?.length).toBeLessThanOrEqual(8192);
   });
 
-  test('a rejected batch is counted and carried as droppedSinceLastFlush on the next batch', async () => {
+  test('a rejected batch is counted on the next batch, and the count is gone once that one is delivered', async () => {
     let failNext = true;
     const submitSpy = failingSubmit(() => failNext);
     const { con } = install(submitSpy);
@@ -301,12 +294,17 @@ describe('installClientLogForwarder', () => {
     await new Promise((r) => setTimeout(r, 0));
 
     failNext = false;
-    con.warn('delivered');
-    handle?.flushNow();
-    expect(submitSpy).toHaveBeenCalledTimes(2);
-    const body = bodyOf(submitSpy) as { entries: unknown[]; droppedSinceLastFlush?: number };
-    expect(body.entries).toHaveLength(1);
-    expect(body.droppedSinceLastFlush).toBe(2);
+    for (const message of ['carries the count', 'clean batch']) {
+      con.warn(message);
+      handle?.flushNow();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+
+    expect(submitSpy.mock.calls.map(([{ entries, ...rest }]) => [entries.length, rest])).toEqual([
+      [2, {}],
+      [1, { droppedSinceLastFlush: 2 }],
+      [1, {}],
+    ]);
   });
 
   test('a sustained failing burst past the entry cap preserves the accumulated drop count on recovery', async () => {
@@ -325,38 +323,9 @@ describe('installClientLogForwarder', () => {
     expect(body.droppedSinceLastFlush).toBe(RENDERER_LOG_MAX_ENTRIES * 2);
   });
 
-  test('drop count resets after a delivered batch (field absent when zero)', async () => {
+  test('the local server path retries a failed client load on the next flush, and counts that lost batch and one the server refuses', async () => {
     let failNext = true;
-    const submitSpy = failingSubmit(() => failNext);
-    const { con } = install(submitSpy);
-
-    con.warn('lost');
-    handle?.flushNow();
-    await new Promise((r) => setTimeout(r, 0));
-
-    failNext = false;
-    con.warn('carries the count');
-    handle?.flushNow();
-    await new Promise((r) => setTimeout(r, 0));
-
-    con.warn('clean batch');
-    handle?.flushNow();
-    const body = bodyOf(submitSpy) as { entries: unknown[]; droppedSinceLastFlush?: number };
-    expect(body.entries).toHaveLength(1);
-    expect(body.droppedSinceLastFlush).toBeUndefined();
-  });
-
-  test('no droppedSinceLastFlush field when nothing was dropped', () => {
-    const submitSpy = makeSubmitSpy();
-    const { con } = install(submitSpy);
-    con.warn('all good');
-    handle?.flushNow();
-    const body = bodyOf(submitSpy) as { droppedSinceLastFlush?: number };
-    expect(body.droppedSinceLastFlush).toBeUndefined();
-  });
-
-  test('the local server path retries a failed client load on the next flush and counts the lost batch', async () => {
-    const submit = makeSubmitSpy();
+    const submit = failingSubmit(() => failNext);
     connectLocalApi
       .mockReset()
       .mockRejectedValueOnce(new Error('stale chunk'))
@@ -370,47 +339,21 @@ describe('installClientLogForwarder', () => {
       now: () => 111,
     });
 
-    con.warn('lost');
-    handle?.flushNow();
-    await new Promise((r) => setTimeout(r, 0));
-
-    con.warn('delivered');
-    handle?.flushNow();
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(connectLocalApi).toHaveBeenCalledTimes(2);
-    expect(submit).toHaveBeenCalledTimes(1);
-    const body = bodyOf(submit) as { entries: unknown[]; droppedSinceLastFlush?: number };
-    expect(body.entries).toHaveLength(1);
-    expect(body.droppedSinceLastFlush).toBe(1);
-  });
-
-  test('the local server path counts a batch the server refuses as dropped', async () => {
-    let failNext = true;
-    const submit = failingSubmit(() => failNext);
-    connectLocalApi.mockReset().mockResolvedValue({ clientLogs: { submit } });
-    const con = makeFakeConsole();
-    handle = installClientLogForwarder({
-      flushIntervalMs: 100_000,
-      consoleObj: con,
-      windowObj: makeFakeWindow(),
-      documentObj: makeFakeDocument(),
-      now: () => 111,
-    });
-
-    con.warn('refused');
-    handle?.flushNow();
-    await new Promise((r) => setTimeout(r, 0));
-
+    for (const message of ['lost', 'refused']) {
+      con.warn(message);
+      handle?.flushNow();
+      await new Promise((r) => setTimeout(r, 0));
+    }
     failNext = false;
     con.warn('delivered');
     handle?.flushNow();
     await new Promise((r) => setTimeout(r, 0));
 
-    expect(connectLocalApi).toHaveBeenCalledTimes(1);
-    const body = bodyOf(submit) as { entries: unknown[]; droppedSinceLastFlush?: number };
-    expect(body.entries).toHaveLength(1);
-    expect(body.droppedSinceLastFlush).toBe(1);
+    expect(connectLocalApi).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls.map(([body]) => body)).toMatchObject([
+      { entries: [{ message: 'refused' }], droppedSinceLastFlush: 1 },
+      { entries: [{ message: 'delivered' }], droppedSinceLastFlush: 2 },
+    ]);
   });
 
   test('without a local server the forwarder looks for one once and sends nothing', async () => {

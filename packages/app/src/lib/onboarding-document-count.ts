@@ -4,7 +4,7 @@ import type { PageListCacheSnapshot } from '@/editor/page-list-cache';
 
 type CountedEntry = Pick<DocumentListEntry, 'kind'> & { documentPath?: string; path?: string };
 
-export function countVisibleEntries(documents: readonly CountedEntry[]): number {
+function countVisibleEntries(documents: readonly CountedEntry[]): number {
   return filterVisibleEntries(documents).filter(
     (entry) => entry.kind === 'document' || entry.kind === 'folder',
   ).length;

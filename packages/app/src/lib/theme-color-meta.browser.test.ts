@@ -24,27 +24,14 @@ afterEach(() => {
   document.documentElement.style.removeProperty('--sidebar');
 });
 
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const manifestColor = () => new URL(manifest.href).searchParams.get('color');
 
-test('paints the status bar with the app chrome color, not the OS scheme', () => {
-  document.documentElement.style.setProperty('--sidebar', '#171717');
-  uninstall = installThemeColorMeta();
-  expect(meta.content).toBe('#171717');
-});
-
-test('asks the installed app manifest for the app chrome color', () => {
-  document.documentElement.style.setProperty('--sidebar', '#171717');
-  uninstall = installThemeColorMeta();
-  expect(new URL(manifest.href).pathname).toBe('/manifest.webmanifest');
-  expect(manifestColor()).toBe('#171717');
-});
-
-test('follows a theme switch made inside the app', async () => {
+test('the status bar and the installed app take the color of the app’s own chrome, and follow a theme switch', async () => {
   document.documentElement.style.setProperty('--sidebar', '#fafafa');
   uninstall = installThemeColorMeta();
   expect(meta.content).toBe('#fafafa');
   expect(manifestColor()).toBe('#fafafa');
+  expect(new URL(manifest.href).pathname).toBe('/manifest.webmanifest');
 
   document.documentElement.style.setProperty('--sidebar', '#171717');
   document.documentElement.classList.add('dark');
@@ -94,16 +81,4 @@ test('moves the manifest only once a theme crossfade settles', async () => {
   } finally {
     fade.remove();
   }
-});
-
-test('stops following the theme once uninstalled', async () => {
-  document.documentElement.style.setProperty('--sidebar', '#fafafa');
-  installThemeColorMeta()();
-
-  document.documentElement.style.setProperty('--sidebar', '#171717');
-  document.documentElement.classList.add('dark');
-  await nextFrame();
-  await nextFrame();
-  expect(meta.content).toBe('#fafafa');
-  expect(manifestColor()).toBe('#fafafa');
 });

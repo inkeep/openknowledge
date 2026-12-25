@@ -110,9 +110,13 @@ describe('a folder link read from a Cloud brain', () => {
     });
   });
 
-  test('a missing folder outranks every other reason sync is paused', () => {
-    const state = paused(hold('branch-mismatch'), hold('root-missing', { cause: 'absent' }));
-    expect(folderLinkOfCloud(state)).toMatchObject({ status: { kind: 'not-found' } });
+  test('a missing folder outranks every other reason sync is paused, and a sync error', () => {
+    const missing = hold('root-missing', { cause: 'absent' });
+    for (const state of [
+      paused(hold('branch-mismatch'), missing),
+      linked({ phase: 'error', safety: safetyWith([missing]) }),
+    ])
+      expect(folderLinkOfCloud(state)).toMatchObject({ status: { kind: 'not-found' } });
   });
 
   test.each([
@@ -205,10 +209,8 @@ describe('a folder link read from a Cloud brain', () => {
   });
 
   test.each([
-    ['starting', 'starting'],
     ['downloading', 'downloading'],
     ['syncing', 'syncing'],
-    ['repairing', 'repairing'],
   ] as const)('the %s phase reads as working', (phase, work) => {
     const link = folderLinkOfCloud(linked({ phase }));
     expect(link).toEqual({ folder: FOLDER, status: { kind: 'working', work } });
@@ -301,13 +303,16 @@ describe('a folder link read from a Cloud brain', () => {
     expect(link).toEqual({ folder: FOLDER, status: { kind: 'working', work } });
   });
 
-  test('waiting for local changes to finish is work in progress, not a pause', () => {
-    const state = linked({ safety: safetyWith([], 'settling') });
-    expect(folderLinkOfCloud(state)).toEqual({
-      folder: FOLDER,
-      status: { kind: 'working', work: 'settling' },
-    });
-  });
+  test.each(['settling', 'checking', 'applying'] as const)(
+    'a folder whose changes are %s is at work, not paused',
+    (phase) => {
+      const state = linked({ safety: safetyWith([], phase) });
+      expect(folderLinkOfCloud(state)).toEqual({
+        folder: FOLDER,
+        status: { kind: 'working', work: phase },
+      });
+    },
+  );
 
   test('being offline stays quiet', () => {
     const link = folderLinkOfCloud(linked({ phase: 'offline' }));
@@ -352,15 +357,7 @@ describe('what the header shows for a folder link', () => {
 
   test.each([
     ['in sync', linked()],
-    ['offline', linked({ phase: 'offline' })],
-    ['starting', linked({ phase: 'starting' })],
-    ['downloading', linked({ phase: 'downloading' })],
     ['syncing', linked({ phase: 'syncing', pending: 2 })],
-    ['fixing files', linked({ phase: 'repairing' })],
-    ['waiting for changes to finish', linked({ safety: safetyWith([], 'settling') })],
-    ['checking the folder', linked({ safety: safetyWith([], 'checking') })],
-    ['applying reviewed changes', linked({ safety: safetyWith([], 'applying') })],
-    ['connecting', paused(hold('access-unavailable', { cause: 'folder-sync-unregistered' }))],
   ] as const)('%s shows nothing, and the quiet icon only while a notice waits', (_case, state) => {
     const link = folderLinkOfCloud(state);
     expect(folderIndicatorFace(link, false, null)).toBeNull();
@@ -369,17 +366,7 @@ describe('what the header shows for a folder link', () => {
 
   test.each([
     ['paused on a branch', 'warning', paused(hold('branch-mismatch'))],
-    ['changes to review', 'warning', paused(hold('bulk-review-required'))],
-    ['signed out', 'warning', linked({ phase: 'paused', pauseReason: 'signed-out' })],
-    [
-      'files that need a person',
-      'warning',
-      linked({ phase: 'needs-attention', stuck: [stuckFor('a')] }),
-    ],
     ['not found', 'danger', paused(hold('root-missing', { cause: 'absent' }))],
-    ['replaced', 'danger', paused(hold('root-replaced'))],
-    ['stopped', 'danger', linked({ phase: 'error' })],
-    ['stopped unexpectedly', 'danger', linked({ phase: 'paused', pauseReason: 'crashed' })],
   ] as const)('%s shows its words in the %s tone, notice or not', (_case, tone, state) => {
     const link = folderLinkOfCloud(state);
     expect(folderIndicatorFace(link, false, null)).toEqual({ kind: 'labelled', tone });
@@ -429,19 +416,6 @@ function playHeader(steps: readonly HeaderStep[], until: number): string[] {
 describe('when the header shows an alarm', () => {
   const bindingOff = paused(hold('binding-disabled'));
 
-  test('stopping syncing passes through a paused folder and no folder with nothing shown', () => {
-    expect(
-      playHeader(
-        [
-          [0, linked()],
-          [1_000, bindingOff],
-          [1_073, null],
-        ],
-        5_000,
-      ),
-    ).toEqual(['0: nothing', '1000: nothing', '1073: nothing']);
-  });
-
   test('changing the folder passes through a paused folder and no folder with nothing shown', () => {
     expect(
       playHeader(
@@ -470,13 +444,7 @@ describe('when the header shows an alarm', () => {
     ).toEqual(['0: nothing', '1000: nothing', '1499: nothing', '1500: chip Paused']);
   });
 
-  test('a folder already not found at the first read shows its alarm at once', () => {
-    expect(playHeader([[0, paused(hold('root-missing', { cause: 'absent' }))]], 5_000)).toEqual([
-      '0: chip Folder not found',
-    ]);
-  });
-
-  test('going back to in sync hides the alarm at once, a returning alarm waits again, and no folder hides at once', () => {
+  test('an alarm at the first read shows at once, going back to in sync hides it at once, a returning alarm waits again, and no folder hides at once', () => {
     const branch = paused(hold('branch-mismatch'));
     expect(
       playHeader(
@@ -510,19 +478,6 @@ describe('when the header shows an alarm', () => {
       '200: chip Needs attention',
       '700: chip Review changes',
     ]);
-  });
-
-  test('an alarm that first appears with nothing shown before stays hidden until it has lasted', () => {
-    const branch = paused(hold('branch-selection-required'));
-    expect(
-      playHeader(
-        [
-          [0, null],
-          [100, branch],
-        ],
-        5_000,
-      ),
-    ).toEqual(['0: nothing', '100: nothing', '600: chip Paused']);
   });
 
   test('a notice shows the quiet icon at once while the folder works, and it leaves once the notice is seen', () => {

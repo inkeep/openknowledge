@@ -51,16 +51,6 @@ describe('the plans a new workspace is offered', () => {
     expect(offers.team.trialEndsAt).toBeNull();
   });
 
-  test('a sign-up trial whose end has passed is not offered', () => {
-    const offers = planOffers(
-      [CREATOR_PLAN, MAX_PLAN, TEAMS_PRO_PLAN],
-      [MAX_LAUNCH_TRIAL, TEAMS_PRO_LAUNCH_TRIAL],
-      Date.parse(LAUNCH_TRIAL_END),
-    );
-    expect(offers.personal).toEqual({ paid: MAX_PLAN, free: CREATOR_PLAN, trialEndsAt: null });
-    expect(offers.team.trialEndsAt).toBeNull();
-  });
-
   test('an offer not given at sign-up starts no trial', () => {
     const offers = planOffers(
       [CREATOR_PLAN, MAX_PLAN, TEAMS_PRO_PLAN],
@@ -76,28 +66,23 @@ describe('the plans a new workspace is offered', () => {
     expect(offers.personal.free).toEqual(CREATOR_PLAN);
   });
 
-  test('with billing set up but neither paid plan priced yet, billing stays on and the sign-up trial is offered', () => {
+  test('while no paid plan is priced yet, listed trial offers keep billing on, and the sign-up trial runs to its end', () => {
     const max = withoutBilling(MAX_PLAN);
     const teamsPro = withoutBilling(TEAMS_PRO_PLAN);
-    expect(
-      planOffers([CREATOR_PLAN, max, teamsPro], [MAX_LAUNCH_TRIAL, TEAMS_PRO_LAUNCH_TRIAL], NOW),
-    ).toEqual({
+    const offeredAt = (now: number) =>
+      planOffers([CREATOR_PLAN, max, teamsPro], [MAX_LAUNCH_TRIAL, TEAMS_PRO_LAUNCH_TRIAL], now);
+    expect(offeredAt(NOW)).toEqual({
       billingConfigured: true,
       personal: { paid: max, free: CREATOR_PLAN, trialEndsAt: LAUNCH_TRIAL_END },
       team: { paid: teamsPro, free: null, trialEndsAt: LAUNCH_TRIAL_END },
       plans: [CREATOR_PLAN, max, teamsPro],
     });
-  });
-
-  test('listed trial offers keep billing on after both launch trials end and while no plan is priced', () => {
-    const offers = planOffers(
-      [CREATOR_PLAN, withoutBilling(MAX_PLAN), withoutBilling(TEAMS_PRO_PLAN)],
-      [MAX_LAUNCH_TRIAL, TEAMS_PRO_LAUNCH_TRIAL],
-      Date.parse(LAUNCH_TRIAL_END),
-    );
-    expect(offers.billingConfigured).toBe(true);
-    expect(offers.personal.trialEndsAt).toBeNull();
-    expect(offers.team.trialEndsAt).toBeNull();
+    expect(offeredAt(Date.parse(LAUNCH_TRIAL_END))).toEqual({
+      billingConfigured: true,
+      personal: { paid: max, free: CREATOR_PLAN, trialEndsAt: null },
+      team: { paid: teamsPro, free: null, trialEndsAt: null },
+      plans: [CREATOR_PLAN, max, teamsPro],
+    });
   });
 
   test('a catalog missing the paid plan of a kind is refused rather than read as unpriced', () => {
@@ -118,16 +103,13 @@ describe('the plans of an existing workspace', () => {
     NOW,
   );
 
-  test('take the workspace’s own free plan, even one its kind no longer offers, over the one its kind offers', () => {
+  test('take the workspace’s own free plan, even one its kind no longer offers, or none when it has none', () => {
     expect(workspaceOffer(offers, 'personal', MAX_PLAN)).toEqual({
       paid: MAX_PLAN,
       free: MAX_PLAN,
       trialEndsAt: LAUNCH_TRIAL_END,
     });
     expect(workspaceOffer(offers, 'team', TEAMS_FREE).free).toEqual(TEAMS_FREE);
-  });
-
-  test('have no free plan when the workspace has none, though its kind offers one', () => {
     expect(workspaceOffer(offers, 'personal', null).free).toBeNull();
   });
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   __resetStartupMarksForTest,
   firstContent,
@@ -7,108 +7,66 @@ import {
   type StartupMarks,
 } from './startup-marks';
 
-const globalRef = globalThis as unknown as { window?: { okDesktop?: unknown } };
-const HAD_WINDOW = 'window' in globalRef;
-const ORIGINAL_WINDOW = globalRef.window;
-
-function win(): { okDesktop?: unknown } {
-  globalRef.window ??= {};
-  return globalRef.window;
-}
-
-function installBridge(): StartupMarks[] {
-  const calls: StartupMarks[] = [];
-  win().okDesktop = {
-    startup: {
-      reportMarks: (marks: StartupMarks) => {
-        calls.push(marks);
-      },
-    },
-  };
-  return calls;
-}
-
-function clearBridge(): void {
-  delete win().okDesktop;
-}
+const LOADED_AT = Date.UTC(2026, 11, 3, 15, 0, 0);
 
 beforeEach(() => {
   __resetStartupMarksForTest();
+  vi.useFakeTimers({ toFake: ['Date'], now: LOADED_AT });
 });
 
 afterEach(() => {
   __resetStartupMarksForTest();
-  if (HAD_WINDOW) globalRef.window = ORIGINAL_WINDOW;
-  else delete globalRef.window;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-describe('startup-marks', () => {
-  test('reports only once both checkpoints land, with first-content = the later of the two', () => {
-    const calls = installBridge();
-    pageListReady();
-    expect(calls.length).toBe(0);
-    firstContent();
-    expect(calls.length).toBe(1);
-    const { pageListReadyMs, firstContentMs } = calls[0];
-    expect(firstContentMs).toBeGreaterThanOrEqual(pageListReadyMs);
-  });
-
-  test('first-content is the later of the two regardless of arrival order', () => {
-    const calls = installBridge();
-    firstContent();
-    expect(calls.length).toBe(0);
-    pageListReady();
-    expect(calls.length).toBe(1);
-    const { pageListReadyMs, firstContentMs } = calls[0];
-    expect(firstContentMs).toBe(pageListReadyMs);
-  });
-
-  test('reports exactly once even if checkpoints fire repeatedly', () => {
-    const calls = installBridge();
-    pageListReady();
-    pageListReady();
-    firstContent();
-    firstContent();
-    pageListReady();
-    expect(calls.length).toBe(1);
-  });
-
-  test('is a no-op (no throw) when the desktop bridge is absent', () => {
-    clearBridge();
-    expect(() => {
-      pageListReady();
-      firstContent();
-    }).not.toThrow();
-  });
-
-  test('is a no-op when the bridge lacks the startup surface (older host)', () => {
-    win().okDesktop = {};
-    expect(() => {
-      pageListReady();
-      firstContent();
-    }).not.toThrow();
-  });
-
-  test('onFirstContent receives the same marks the desktop bridge gets once both land', () => {
-    const calls = installBridge();
-    let received: StartupMarks | undefined;
-    onFirstContent((marks) => {
-      received = marks;
+test.for([
+  {
+    name: 'the page list first',
+    first: pageListReady,
+    second: firstContent,
+    marks: { pageListReadyMs: LOADED_AT, firstContentMs: LOADED_AT + 40 },
+  },
+  {
+    name: 'the page first',
+    first: firstContent,
+    second: pageListReady,
+    marks: { pageListReadyMs: LOADED_AT + 40, firstContentMs: LOADED_AT + 40 },
+  },
+])(
+  '$name: the desktop app hears once, when both are there, and first content is the later of the two',
+  ({ first, second, marks }) => {
+    const reported: StartupMarks[] = [];
+    vi.stubGlobal('window', {
+      okDesktop: { startup: { reportMarks: (heard: StartupMarks) => reported.push(heard) } },
     });
-    pageListReady();
-    expect(received).toBeUndefined();
-    firstContent();
-    expect(received).toEqual(calls[0]);
-  });
 
-  test('onFirstContent fires immediately with both marks if first-content already reached', () => {
-    const calls = installBridge();
-    pageListReady();
-    firstContent();
-    let received: StartupMarks | undefined;
-    onFirstContent((marks) => {
-      received = marks;
-    });
-    expect(received).toEqual(calls[0]);
-  });
+    first();
+    vi.setSystemTime(LOADED_AT + 40);
+    first();
+    expect(reported).toEqual([]);
+
+    second();
+    vi.setSystemTime(LOADED_AT + 90);
+    second();
+    first();
+    expect(reported).toEqual([marks]);
+  },
+);
+
+test('a listener hears the marks whether it subscribes before or after first content, with no desktop bridge', () => {
+  const before = vi.fn();
+  const after = vi.fn();
+
+  onFirstContent(before);
+  pageListReady();
+  expect(before).not.toHaveBeenCalled();
+  firstContent();
+  vi.setSystemTime(LOADED_AT + 90);
+  firstContent();
+  onFirstContent(after);
+
+  const marks = { pageListReadyMs: LOADED_AT, firstContentMs: LOADED_AT };
+  expect(before.mock.calls).toEqual([[marks]]);
+  expect(after.mock.calls).toEqual([[marks]]);
 });

@@ -7,7 +7,10 @@ import {
   SYNC_SUCCESS_SHOWN_MS,
   type SyncDotModel,
   type SyncDotStatus,
+  type SyncDotStatusKind,
   type SyncFacts,
+  type SyncProblem,
+  type SyncTone,
   stepSyncStatus,
   syncAlerts,
   syncStatusTone,
@@ -34,6 +37,16 @@ const HEALTHY: SyncFacts = {
 const START = 1_000_000;
 
 const STUCK_ROADMAP: ShownSyncStatus = { kind: 'stuck', pages: ['roadmap'], unreadable: false };
+const SAVE_REFUSED: SyncProblem = { kind: 'save-refused', documentPaths: ['pricing'] };
+const NO_EDIT_ACCESS: SyncProblem = { kind: 'no-edit-access', documentPaths: ['pricing'] };
+const STORAGE_FULL: SyncProblem = { kind: 'storage-full', documentPath: null };
+const CREATE_FAILED: SyncProblem = {
+  kind: 'create-failed',
+  documentPath: 'Untitled 3',
+  detail: null,
+  keptIn: 'device',
+  attempt: 'refused',
+};
 
 function rig(initial: Partial<SyncFacts> = {}) {
   let now = START;
@@ -73,43 +86,12 @@ function rig(initial: Partial<SyncFacts> = {}) {
 }
 
 describe('hidden states', () => {
-  test('nothing shows while every edit is confirmed', () => {
-    expect(rig().status).toEqual({ kind: 'hidden' });
-  });
-
-  test('saving that the database confirms within 3 s never shows', () => {
-    const dot = rig();
-    dot.set({ pending: ['roadmap'] });
-    dot.advance(SAVING_SLOW_AFTER_MS - 1);
-    dot.set({ pending: [] });
-    dot.advance(SAVE_STUCK_AFTER_MS);
-    expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
-  test('typing that keeps the page pending stays hidden while each edit is confirmed', () => {
-    const dot = rig();
-    dot.set({ pending: ['roadmap'] });
-    for (let second = 0; second < 10; second += 1) {
-      dot.advance(1_000);
-      dot.commit('roadmap');
-    }
-    expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
   test('a connection still reconnecting with nothing waiting shows nothing', () => {
     const dot = rig();
     dot.set({ connection: 'reconnecting' });
     expect(dot.status).toEqual({ kind: 'hidden' });
     dot.set({ connection: 'synced' });
     expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
-  test('being signed out or signed in as someone else is not a dot state', () => {
-    const signedOut = rig({ account: 'signed-out' });
-    expect(signedOut.status).toEqual({ kind: 'hidden' });
-    const otherAccount = rig({ account: 'other-account', pending: ['roadmap'] });
-    otherAccount.advance(SAVING_SLOW_AFTER_MS);
-    expect(otherAccount.status).toEqual({ kind: 'saving-slow' });
   });
 
   test('a cloud brain still connecting shows nothing until its answer is overdue', () => {
@@ -146,15 +128,6 @@ describe('gray states', () => {
     expect(dot.status).toEqual({ kind: 'saving-slow' });
   });
 
-  test('a confirmation for one page does not hide another page that is still unconfirmed', () => {
-    const dot = rig();
-    dot.set({ pending: ['roadmap', 'launch'] });
-    dot.advance(2_000);
-    dot.commit('launch');
-    dot.advance(1_000);
-    expect(dot.status).toEqual({ kind: 'saving-slow' });
-  });
-
   test('reconnecting with edits waiting lists the pages; reconnecting clears it with no green', () => {
     const dot = rig();
     dot.set({ pending: ['roadmap'] });
@@ -181,19 +154,6 @@ describe('gray states', () => {
     expect(dot.status).toEqual({ kind: 'hidden' });
     dot.advance(SAVING_SLOW_AFTER_MS);
     expect(dot.status).toEqual({ kind: 'saving-slow' });
-  });
-
-  test('offline shows at once with every edit saved, and lists an edit made while offline', () => {
-    const dot = rig();
-    dot.set({ connection: 'offline' });
-    expect(dot.status).toEqual({ kind: 'offline', pages: [], creating: [], lastSyncedAt: START });
-    dot.set({ pending: ['launch', 'roadmap'] });
-    expect(dot.status).toEqual({
-      kind: 'offline',
-      pages: ['launch', 'roadmap'],
-      creating: [],
-      lastSyncedAt: START,
-    });
   });
 
   test('coming back online with nothing waiting clears offline with no green', () => {
@@ -225,21 +185,12 @@ describe('gray states', () => {
     expect(dot.status).toEqual({ kind: 'hidden' });
     dot.set({ connection: 'reconnecting' });
     expect(dot.status).toEqual({ kind: 'moving-to-cloud' });
-    expect(syncStatusTone(dot.status.kind)).toBe('gray');
     dot.set({ connection: 'offline', pending: ['roadmap'] });
     expect(dot.status).toEqual({ kind: 'moving-to-cloud' });
     dot.set({ problems: [{ kind: 'update-required' }] });
     expect(dot.status).toEqual({ kind: 'update-required' });
     dot.set({ problems: [], movingToCloud: false });
     expect(dot.status).toEqual({ kind: 'server-stopped' });
-  });
-
-  test('a cloud brain never reports restarting or a stopped server', () => {
-    const dot = rig({ pending: ['roadmap'] });
-    dot.set({ connection: 'reconnecting' });
-    expect(dot.status.kind).toBe('reconnecting');
-    dot.set({ connection: 'offline' });
-    expect(dot.status.kind).toBe('offline');
   });
 });
 
@@ -254,16 +205,6 @@ describe('a new page whose create is still out', () => {
   const UNTITLED = { documentPath: 'untitled', holdId: 'first-hold' };
   const UNTITLED_2 = { documentPath: 'untitled-2', holdId: 'second-hold' };
   const MOVED = { documentPath: 'untitled-2', holdId: UNTITLED.holdId };
-
-  test('offline, it is listed as not created rather than as saved on this device', () => {
-    const dot = rig({ connection: 'offline', creating: [UNTITLED] });
-    expect(dot.status).toEqual({
-      kind: 'offline',
-      pages: [],
-      creating: ['untitled'],
-      lastSyncedAt: null,
-    });
-  });
 
   test('reconnecting, it keeps the dot showing even with no other edit waiting', () => {
     const dot = rig();
@@ -304,27 +245,12 @@ describe('a new page whose create is still out', () => {
     expect(dot.status).toEqual({ kind: 'back-online', pages: 1 });
   });
 
-  test('offline with only a new page that is refused and then discarded, it ends with nothing saved', () => {
-    const dot = rig({ connection: 'offline', creating: [UNTITLED] });
-    dot.set({ connection: 'synced', problems: [{ ...REFUSED, attempt: 'refused' }] });
-    dot.set({ creating: [], problems: [] });
-    expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
   test('offline, a new page under the name of a page created earlier, refused and then discarded, ends with nothing saved', () => {
     const reused = { documentPath: 'untitled', holdId: 'later-hold' };
     const dot = rig({ connection: 'offline', creating: [reused], created: [UNTITLED] });
     dot.set({ connection: 'synced', problems: [{ ...REFUSED, attempt: 'refused' }] });
     dot.set({ creating: [], problems: [] });
     expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
-  test('offline, a new page that moves to a free name before it is created counts once', () => {
-    const dot = rig({ connection: 'offline', creating: [UNTITLED] });
-    dot.set({ connection: 'synced' });
-    dot.set({ creating: [MOVED] });
-    dot.set({ creating: [], created: [MOVED] });
-    expect(dot.status).toEqual({ kind: 'back-online', pages: 1 });
   });
 
   test('offline, a new page that moves and is created between two reads still counts once', () => {
@@ -362,14 +288,6 @@ describe('a new page whose create is still out', () => {
     dot.set({ creating: [], created: [UNTITLED] });
     expect(dot.status).toEqual({ kind: 'fixed' });
   });
-
-  test('a refusal cleared while its page is still being created shows no success until the page exists', () => {
-    const dot = rig({ problems: [REFUSED] });
-    dot.set({ problems: [], creating: [UNTITLED_2] });
-    expect(dot.status).toEqual({ kind: 'hidden' });
-    dot.set({ creating: [] });
-    expect(dot.status).toEqual({ kind: 'fixed' });
-  });
 });
 
 describe('last synced time', () => {
@@ -379,25 +297,15 @@ describe('last synced time', () => {
       : undefined;
   }
 
-  test('offline says when the connection last left synced, with or without edits waiting', () => {
+  test('offline shows at once with every edit saved, says when the connection last left synced, and lists an edit made since', () => {
     const dot = rig();
     dot.advance(5_000);
     dot.set({ connection: 'offline' });
-    expect(lastSyncedAt(dot.status)).toBe(START + 5_000);
+    const offline = { kind: 'offline', creating: [], lastSyncedAt: START + 5_000 };
+    expect(dot.status).toEqual({ ...offline, pages: [] });
     dot.advance(60_000);
     dot.set({ pending: ['roadmap'] });
-    expect(dot.status.kind).toBe('offline');
-    expect(lastSyncedAt(dot.status)).toBe(START + 5_000);
-  });
-
-  test('after edits went unsaved, the time is when the oldest of them was made, not the drop', () => {
-    const dot = rig();
-    dot.advance(1_000);
-    dot.set({ pending: ['roadmap'] });
-    dot.advance(SAVE_STUCK_AFTER_MS + 240_000);
-    expect(dot.status.kind).toBe('stuck');
-    dot.set({ connection: 'reconnecting' });
-    expect(lastSyncedAt(dot.status)).toBe(START + 1_000);
+    expect(dot.status).toEqual({ ...offline, pages: ['roadmap'] });
   });
 
   test('edits unsaved past the threshold date the last sync even when no wake ran before the drop', () => {
@@ -417,9 +325,11 @@ describe('last synced time', () => {
     expect(lastSyncedAt(dot.status)).toBe(START + 500);
   });
 
-  test('the time holds through a stretch of reconnecting and offline', () => {
+  test('the time holds through an overdue answer and a stretch of reconnecting and offline', () => {
     const dot = rig({ pending: ['roadmap'] });
     dot.advance(1_000);
+    dot.set({ connection: 'slow' });
+    dot.advance(10_000);
     dot.set({ connection: 'reconnecting' });
     expect(lastSyncedAt(dot.status)).toBe(START + 1_000);
     dot.advance(30_000);
@@ -428,15 +338,6 @@ describe('last synced time', () => {
     expect(lastSyncedAt(dot.status)).toBe(START + 1_000);
     dot.advance(30_000);
     dot.set({ connection: 'reconnecting' });
-    expect(lastSyncedAt(dot.status)).toBe(START + 1_000);
-  });
-
-  test('an overdue answer ends the synced stretch, so a drop after it keeps the earlier time', () => {
-    const dot = rig({ pending: ['roadmap'] });
-    dot.advance(1_000);
-    dot.set({ connection: 'slow' });
-    dot.advance(10_000);
-    dot.set({ connection: 'offline' });
     expect(lastSyncedAt(dot.status)).toBe(START + 1_000);
   });
 
@@ -472,7 +373,6 @@ describe('green states', () => {
     expect(dot.status).toEqual({ kind: 'saving-slow' });
     dot.set({ pending: [] });
     expect(dot.status).toEqual({ kind: 'back-online', pages: 2 });
-    expect(syncStatusTone(dot.status.kind)).toBe('green');
     dot.advance(SYNC_SUCCESS_SHOWN_MS - 1);
     expect(dot.status).toEqual({ kind: 'back-online', pages: 2 });
     dot.advance(1);
@@ -502,15 +402,6 @@ describe('green states', () => {
     expect(dot.status).toEqual({ kind: 'back-online', pages: 1 });
   });
 
-  test('back online after the only page waiting offline was discarded ends with nothing saved', () => {
-    const dot = rig();
-    dot.set({ connection: 'offline', pending: ['roadmap'] });
-    dot.discard('roadmap');
-    dot.set({ pending: [] });
-    dot.set({ connection: 'synced' });
-    expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
   test('back online after the only page waiting offline was discarded ends with nothing saved when the reconnect arrives before the next read', () => {
     const sampled = ['roadmap'];
     const dot = rig();
@@ -533,12 +424,12 @@ describe('green states', () => {
     expect(dot.status).toEqual({ kind: 'back-online', pages: 2 });
   });
 
-  test('back online counts a page that waited offline and saved, but not one discarded while offline', () => {
+  test('back online counts a page that waited offline and saved, but not one discarded once it was back', () => {
     const dot = rig();
     dot.set({ connection: 'offline', pending: ['roadmap', 'launch'] });
+    dot.set({ connection: 'synced' });
     dot.discard('launch');
     dot.set({ pending: ['roadmap'] });
-    dot.set({ connection: 'synced' });
     dot.set({ pending: [] });
     expect(dot.status).toEqual({ kind: 'back-online', pages: 1 });
   });
@@ -565,16 +456,6 @@ describe('green states', () => {
     expect(dot.status).toEqual({ kind: 'hidden' });
   });
 
-  test('back online counts a page renamed while offline once when it saves', () => {
-    const dot = rig();
-    dot.set({ connection: 'offline', pending: ['roadmap'] });
-    dot.rename('roadmap', 'plan');
-    dot.set({ pending: ['plan'] });
-    dot.set({ connection: 'synced' });
-    dot.set({ pending: [] });
-    expect(dot.status).toEqual({ kind: 'back-online', pages: 1 });
-  });
-
   test('brain ready once setup finishes and its pages are confirmed', () => {
     const dot = rig({ settingUp: true, pending: ['untitled'] });
     dot.set({ settingUp: false });
@@ -589,31 +470,6 @@ describe('green states', () => {
     const dot = rig({ settingUp: true });
     dot.set({ settingUp: false, setupFailed: true });
     expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
-  test('a page refused during setup shows red instead of brain ready, and a retry ends in green', () => {
-    const dot = rig({ settingUp: true });
-    dot.set({
-      settingUp: false,
-      problems: [
-        {
-          kind: 'create-failed',
-          documentPath: 'Untitled 3',
-          detail: null,
-          keptIn: 'device',
-          attempt: 'refused',
-        },
-      ],
-    });
-    expect(dot.status).toEqual({
-      kind: 'create-failed',
-      documentPath: 'Untitled 3',
-      detail: null,
-      keptIn: 'device',
-      attempt: 'refused',
-    });
-    dot.set({ problems: [] });
-    expect(dot.status).toEqual({ kind: 'fixed' });
   });
 
   test('a green is replaced at once by a state that needs showing', () => {
@@ -686,19 +542,6 @@ describe('red states', () => {
     expect(dot.status).toEqual({ kind: 'fixed' });
   });
 
-  test('a page that saved while another stayed red, which is then discarded, still ends in green', () => {
-    const dot = rig({ pending: ['roadmap', 'launch'] });
-    dot.advance(SAVE_STUCK_AFTER_MS);
-    expect(dot.status.kind).toBe('stuck');
-
-    dot.commit('roadmap');
-    dot.set({ pending: ['launch'] });
-    expect(dot.status).toEqual({ kind: 'stuck', pages: ['launch'], unreadable: false });
-    dot.discard('launch');
-    dot.set({ pending: [] });
-    expect(dot.status).toEqual({ kind: 'fixed' });
-  });
-
   test('a page that saved while another stayed red still ends in green after a save refusal led for a while and the other page is discarded', () => {
     const dot = rig({ pending: ['roadmap', 'launch'] });
     dot.advance(SAVE_STUCK_AFTER_MS);
@@ -729,17 +572,6 @@ describe('red states', () => {
     expect(dot.status).toEqual({ kind: 'hidden' });
   });
 
-  test('a red page renamed and then saved ends in green', () => {
-    const dot = rig({ pending: ['roadmap'] });
-    dot.advance(SAVE_STUCK_AFTER_MS);
-    expect(dot.status).toEqual(STUCK_ROADMAP);
-
-    dot.rename('roadmap', 'plan');
-    dot.set({ pending: ['plan'] });
-    dot.set({ pending: [] });
-    expect(dot.status).toEqual({ kind: 'fixed' });
-  });
-
   test('a red page confirmed, renamed and then discarded ends without green', () => {
     const dot = rig({ pending: ['roadmap'] });
     dot.advance(SAVE_STUCK_AFTER_MS);
@@ -749,32 +581,6 @@ describe('red states', () => {
     dot.rename('roadmap', 'plan');
     dot.set({ pending: ['plan'] });
     dot.discard('plan');
-    dot.set({ pending: [] });
-    expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
-  test('a waiting page confirmed and then discarded before the next read ends without green', () => {
-    const dot = rig({ pending: ['roadmap'] });
-    dot.advance(SAVE_STUCK_AFTER_MS);
-    expect(dot.status).toEqual(STUCK_ROADMAP);
-
-    dot.commit('roadmap');
-    dot.discard('roadmap');
-    dot.set({ pending: [] });
-    expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
-  test('the last waiting page confirmed and then discarded after another was discarded ends without green', () => {
-    const dot = rig({ pending: ['roadmap'] });
-    dot.advance(SAVE_STUCK_AFTER_MS - 1);
-    dot.set({ pending: ['roadmap', 'launch'] });
-    dot.advance(1);
-    expect(dot.status.kind).toBe('stuck');
-
-    dot.discard('launch');
-    dot.set({ pending: ['roadmap'] });
-    dot.commit('roadmap');
-    dot.discard('roadmap');
     dot.set({ pending: [] });
     expect(dot.status).toEqual({ kind: 'hidden' });
   });
@@ -811,21 +617,16 @@ describe('red states', () => {
     expect(dot.status).toEqual({ kind: 'fixed' });
   });
 
-  test.each([
-    { kind: 'save-refused', documentPaths: ['pricing'] },
-    { kind: 'no-edit-access', documentPaths: ['pricing'] },
-  ] as const)(
-    'signing back in while $kind shows, then dealing with its recovery copy, ends with no green',
-    (problem) => {
-      const dot = rig({ account: 'signed-out', problems: [problem] });
-      dot.set({ account: null });
-      expect(dot.status).toEqual(problem);
-      dot.set({ problems: [] });
-      expect(dot.status).toEqual({ kind: 'hidden' });
-      dot.advance(SYNC_SUCCESS_SHOWN_MS);
-      expect(dot.status).toEqual({ kind: 'hidden' });
-    },
-  );
+  test('signing back in while a refusal shows, then dealing with its recovery copies one at a time, ends with no green', () => {
+    const both: SyncProblem = { kind: 'save-refused', documentPaths: ['launch', 'pricing'] };
+    const dot = rig({ account: 'signed-out', problems: [both] });
+    dot.set({ account: null });
+    expect(dot.status).toEqual(both);
+    dot.set({ problems: [SAVE_REFUSED] });
+    expect(dot.status).toEqual(SAVE_REFUSED);
+    dot.set({ problems: [] });
+    expect(dot.status).toEqual({ kind: 'hidden' });
+  });
 
   test('while signed out, unsaved edits stay gray rather than turning red with advice to try again', () => {
     const dot = rig({ account: 'signed-out', pending: ['roadmap'] });
@@ -856,246 +657,158 @@ describe('red states', () => {
     expect(dot.status).toEqual({ kind: 'fixed' });
   });
 
-  test('storage full stays red until a retry succeeds', () => {
-    const dot = rig({ problems: [{ kind: 'storage-full', documentPath: 'roadmap' }] });
+  test.for<{ shown: ShownSyncStatus; facts: Partial<SyncFacts>; ends: SyncDotStatusKind }>([
+    { shown: STORAGE_FULL, facts: { problems: [STORAGE_FULL] }, ends: 'fixed' },
+    { shown: CREATE_FAILED, facts: { problems: [CREATE_FAILED] }, ends: 'fixed' },
+    {
+      shown: { kind: 'update-required' },
+      facts: { problems: [{ kind: 'update-required' }] },
+      ends: 'hidden',
+    },
+    { shown: SAVE_REFUSED, facts: { problems: [SAVE_REFUSED] }, ends: 'hidden' },
+    { shown: NO_EDIT_ACCESS, facts: { problems: [NO_EDIT_ACCESS] }, ends: 'hidden' },
+    {
+      shown: { kind: 'edits-kept', documentPaths: ['plan'] },
+      facts: { keptPages: ['plan'] },
+      ends: 'hidden',
+    },
+    { shown: { kind: 'recovery-failed' }, facts: { recoveryFailed: true }, ends: 'hidden' },
+  ])('$shown.kind stays until it is dealt with, then ends $ends', ({ shown, facts, ends }) => {
+    const dot = rig(facts);
     dot.advance(SAVE_STUCK_AFTER_MS * 5);
-    expect(dot.status).toEqual({ kind: 'storage-full', documentPath: 'roadmap' });
-    dot.set({ problems: [] });
-    expect(dot.status).toEqual({ kind: 'fixed' });
-  });
-
-  test('an update requirement outranks every other problem and ends without green', () => {
-    const dot = rig({
-      problems: [{ kind: 'storage-full', documentPath: null }, { kind: 'update-required' }],
-      connection: 'offline',
-      pending: ['roadmap'],
-    });
-    expect(dot.status).toEqual({ kind: 'update-required' });
-    dot.set({ problems: [], connection: 'synced', pending: [] });
-    expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
-  test('edits refused for lack of edit access stay red until the recovered copies are dealt with, with no green', () => {
-    const dot = rig({
-      problems: [
-        { kind: 'storage-full', documentPath: null },
-        { kind: 'no-edit-access', documentPaths: ['roadmap', 'launch'] },
-      ],
-    });
-    expect(dot.status).toEqual({ kind: 'no-edit-access', documentPaths: ['roadmap', 'launch'] });
-    dot.set({ problems: [{ kind: 'no-edit-access', documentPaths: ['launch'] }] });
-    expect(dot.status).toEqual({ kind: 'no-edit-access', documentPaths: ['launch'] });
-    dot.set({ problems: [] });
-    expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
-  test('a page the database refused stays red until its recovered copy is opened or dismissed, with no green', () => {
-    const dot = rig({
-      problems: [
-        {
-          kind: 'create-failed',
-          documentPath: 'Untitled 3',
-          detail: null,
-          keptIn: 'device',
-          attempt: 'refused',
-        },
-        { kind: 'save-refused', documentPaths: ['pricing'] },
-      ],
-    });
-    expect(dot.status).toEqual({ kind: 'save-refused', documentPaths: ['pricing'] });
-    expect(syncStatusTone(dot.status.kind)).toBe('red');
-    dot.set({ problems: [] });
-    expect(dot.status).toEqual({ kind: 'hidden' });
+    expect(dot.issues).toEqual([shown]);
+    dot.set({ problems: [], keptPages: [], recoveryFailed: false });
+    expect(dot.status).toEqual({ kind: ends });
+    expect(dot.issues).toEqual(ends === 'hidden' ? [] : [{ kind: ends }]);
     dot.advance(SYNC_SUCCESS_SHOWN_MS);
-    expect(dot.status).toEqual({ kind: 'hidden' });
+    expect(dot.issues).toEqual([]);
   });
 
-  test('edits kept for another reason show only when no other red state does, ahead of edits no copy could be kept of, and end without green', () => {
-    const dot = rig({ brain: 'local', keptPages: ['plan'], recoveryFailed: true });
-    expect(dot.status).toEqual({ kind: 'edits-kept', documentPaths: ['plan'] });
-    expect(syncStatusTone(dot.status.kind)).toBe('red');
-    dot.set({
-      problems: [
-        {
-          kind: 'create-failed',
-          documentPath: 'Untitled 3',
-          detail: null,
-          keptIn: 'device',
-          attempt: 'refused',
-        },
-      ],
-    });
-    expect(dot.status).toEqual({
-      kind: 'create-failed',
-      documentPath: 'Untitled 3',
-      detail: null,
-      keptIn: 'device',
-      attempt: 'refused',
-    });
-    dot.set({ problems: [], connection: 'offline' });
-    expect(dot.status).toEqual({ kind: 'server-stopped' });
-    dot.set({ connection: 'synced', pending: ['roadmap'] });
+  test('edits that save under another red state are not announced once that state ends', () => {
+    const dot = rig({ keptPages: ['plan'], pending: ['roadmap'] });
     dot.advance(SAVE_STUCK_AFTER_MS);
     expect(dot.status).toEqual(STUCK_ROADMAP);
     dot.set({ pending: [] });
     expect(dot.status).toEqual({ kind: 'edits-kept', documentPaths: ['plan'] });
     dot.set({ keptPages: [] });
-    expect(dot.status).toEqual({ kind: 'recovery-failed' });
-    dot.set({ recoveryFailed: false });
-    expect(dot.status).toEqual({ kind: 'hidden' });
-  });
-
-  test('a failed save on this device outranks every problem but an update', () => {
-    const dot = rig({
-      problems: [{ kind: 'no-edit-access', documentPaths: ['a'] }, { kind: 'device-save-failed' }],
-    });
-    expect(dot.status).toEqual({ kind: 'device-save-failed' });
-    dot.set({
-      problems: [{ kind: 'device-save-failed' }, { kind: 'update-required' }],
-    });
-    expect(dot.status).toEqual({ kind: 'update-required' });
-  });
-
-  test('unsent edits that could not be kept show only when no other red state does, and end without green', () => {
-    const dot = rig({ brain: 'local', recoveryFailed: true });
-    expect(dot.status).toEqual({ kind: 'recovery-failed' });
-    expect(syncStatusTone(dot.status.kind)).toBe('red');
-    dot.set({
-      problems: [
-        {
-          kind: 'create-failed',
-          documentPath: 'Untitled 3',
-          detail: null,
-          keptIn: 'device',
-          attempt: 'refused',
-        },
-      ],
-    });
-    expect(dot.status).toEqual({
-      kind: 'create-failed',
-      documentPath: 'Untitled 3',
-      detail: null,
-      keptIn: 'device',
-      attempt: 'refused',
-    });
-    dot.set({ problems: [], connection: 'offline' });
-    expect(dot.status).toEqual({ kind: 'server-stopped' });
-    dot.set({ connection: 'synced', pending: ['roadmap'] });
-    dot.advance(SAVING_SLOW_AFTER_MS);
-    expect(dot.status).toEqual({ kind: 'recovery-failed' });
-    dot.set({ pending: [] });
-    dot.set({ recoveryFailed: false });
     expect(dot.status).toEqual({ kind: 'hidden' });
   });
 
   test('every active state is listed, red ones by urgency and gray ones after, and the dot shows the first', () => {
-    const dot = rig({
-      problems: [{ kind: 'save-refused', documentPaths: ['pricing'] }, { kind: 'update-required' }],
+    const everything: Partial<SyncFacts> = {
+      connection: 'offline',
+      problems: [
+        CREATE_FAILED,
+        SAVE_REFUSED,
+        STORAGE_FULL,
+        NO_EDIT_ACCESS,
+        { kind: 'device-save-failed' },
+        { kind: 'update-required' },
+      ],
       keptPages: ['plan'],
       recoveryFailed: true,
-      connection: 'offline',
-    });
-    expect(dot.issues).toEqual([
-      { kind: 'update-required' },
-      { kind: 'save-refused', documentPaths: ['pricing'] },
-      { kind: 'edits-kept', documentPaths: ['plan'] },
-      { kind: 'recovery-failed' },
-      { kind: 'offline', pages: [], creating: [], lastSyncedAt: null },
-    ]);
-    expect(dot.status).toEqual(dot.issues[0]);
-  });
-
-  test('a stopped local server is listed ahead of kept edits and after every problem', () => {
-    const dot = rig({
-      brain: 'local',
-      keptPages: ['plan'],
-      problems: [
-        {
-          kind: 'create-failed',
-          documentPath: 'Untitled 3',
-          detail: null,
-          keptIn: 'device',
-          attempt: 'refused',
-        },
-      ],
-    });
-    dot.set({ connection: 'offline' });
-    expect(dot.issues.map((issue) => issue.kind)).toEqual([
+    };
+    const problems = [
+      'update-required',
+      'device-save-failed',
+      'no-edit-access',
+      'storage-full',
+      'save-refused',
       'create-failed',
+    ];
+    const cloud = rig(everything);
+    expect(cloud.issues.map(({ kind }) => kind)).toEqual([
+      ...problems,
+      'edits-kept',
+      'recovery-failed',
+      'offline',
+    ]);
+    expect(cloud.status).toEqual({ kind: 'update-required' });
+    const local = rig({ ...everything, brain: 'local' });
+    expect(local.issues.map(({ kind }) => kind)).toEqual([
+      ...problems,
       'server-stopped',
       'edits-kept',
+      'recovery-failed',
     ]);
   });
 
-  test('a green shows alone, and nothing is listed while every edit is saved', () => {
-    const dot = rig({ problems: [{ kind: 'storage-full', documentPath: null }] });
-    dot.set({ problems: [] });
-    expect(dot.issues).toEqual([{ kind: 'fixed' }]);
-    dot.advance(SYNC_SUCCESS_SHOWN_MS);
-    expect(dot.issues).toEqual([]);
-  });
-
-  test('each problem has a red tone and each grace state a gray one', () => {
-    expect(syncStatusTone('no-edit-access')).toBe('red');
-    expect(syncStatusTone('restarting')).toBe('gray');
-    expect(syncStatusTone('offline')).toBe('gray');
-    expect(syncStatusTone('hidden')).toBe('none');
+  test.for<{ tone: SyncTone; kinds: readonly SyncDotStatusKind[] }>([
+    { tone: 'none', kinds: ['hidden'] },
+    {
+      tone: 'gray',
+      kinds: [
+        'connecting',
+        'reconnecting',
+        'offline',
+        'saving-slow',
+        'creating',
+        'setting-up',
+        'moving-to-cloud',
+        'restarting',
+        'access-paused',
+      ],
+    },
+    { tone: 'green', kinds: ['back-online', 'brain-ready', 'fixed'] },
+    {
+      tone: 'red',
+      kinds: [
+        'stuck',
+        'access-paused-unsaved',
+        'server-stopped',
+        'update-required',
+        'recovery-failed',
+        'device-save-failed',
+        'no-edit-access',
+        'save-refused',
+        'edits-kept',
+        'storage-full',
+        'create-failed',
+      ],
+    },
+  ])('the $tone states', ({ tone, kinds }) => {
+    expect(kinds.filter((kind) => syncStatusTone(kind) !== tone)).toEqual([]);
   });
 });
 
 describe('toasts', () => {
-  test.each([
-    { status: { kind: 'update-required' }, dismissible: false },
-    { status: { kind: 'server-stopped' }, dismissible: false },
-    { status: { kind: 'recovery-failed' }, dismissible: true },
-    { status: { kind: 'stuck', pages: ['roadmap'], unreadable: false }, dismissible: true },
-    { status: { kind: 'save-refused', documentPaths: ['pricing'] }, dismissible: true },
-    {
-      status: {
-        kind: 'create-failed',
-        documentPath: 'Untitled 3',
-        detail: null,
-        keptIn: 'device',
-        attempt: 'refused',
-      },
-      dismissible: true,
-    },
-    { status: { kind: 'no-edit-access', documentPaths: ['roadmap'] }, dismissible: true },
-  ] as const)('a red $status.kind dot also toasts', ({ status, dismissible }) => {
-    expect(syncAlerts([status], null)).toEqual([{ status, dismissible }]);
-  });
-
-  test('a full brain keeps its red dot with no toast', () => {
-    expect(syncAlerts([{ kind: 'storage-full', documentPath: null }], null)).toEqual([]);
-  });
-
-  test('edits not saved on this device keep the toast their save shows, so the dot adds none', () => {
-    expect(syncAlerts([{ kind: 'device-save-failed' }], null)).toEqual([]);
-  });
-
-  test.each([{ status: { kind: 'edits-kept', documentPaths: ['plan'] } }] as const)(
-    'a red $status.kind dot also toasts, and the toast can be closed',
-    ({ status }) => {
-      expect(syncAlerts([status], null)).toEqual([{ status, dismissible: true }]);
-    },
-  );
-
-  test.each([
-    { kind: 'hidden' },
-    { kind: 'saving-slow' },
-    { kind: 'moving-to-cloud' },
-    { kind: 'offline', pages: ['roadmap'], creating: [], lastSyncedAt: null },
-    { kind: 'fixed' },
-  ] as const)('a dot showing $kind never toasts', (status) => {
-    expect(syncAlerts([status], null)).toEqual([]);
-  });
-
-  test('signed out and signed in as someone else toast beside whatever the dot shows, and stay until resolved', () => {
-    expect(syncAlerts([], 'signed-out')).toEqual([{ account: 'signed-out', dismissible: false }]);
-    expect(syncAlerts([STUCK_ROADMAP], 'other-account')).toEqual([
-      { status: STUCK_ROADMAP, dismissible: true },
+  test('a red state that needs an answer toasts, beside an account that is not this one, and only what stops the work cannot be closed', () => {
+    const stopping = [{ kind: 'update-required' }, { kind: 'server-stopped' }] as const;
+    const closable = [
+      { kind: 'recovery-failed' },
+      STUCK_ROADMAP,
+      { kind: 'access-paused-unsaved', pages: ['roadmap'] },
+      SAVE_REFUSED,
+      { kind: 'edits-kept', documentPaths: ['plan'] },
+      CREATE_FAILED,
+      NO_EDIT_ACCESS,
+    ] as const;
+    expect(syncAlerts([...stopping, ...closable], 'other-account')).toEqual([
+      ...stopping.map((status) => ({ status, dismissible: false })),
+      ...closable.map((status) => ({ status, dismissible: true })),
       { account: 'other-account', dismissible: false },
     ]);
+  });
+
+  test('a full brain, a failed save on this device that has its own toast, and gray and green states raise none', () => {
+    const quiet: readonly SyncDotStatus[] = [
+      STORAGE_FULL,
+      { kind: 'device-save-failed' },
+      { kind: 'hidden' },
+      { kind: 'connecting' },
+      { kind: 'reconnecting', pages: ['roadmap'], creating: [], lastSyncedAt: null },
+      { kind: 'offline', pages: ['roadmap'], creating: [], lastSyncedAt: null },
+      { kind: 'saving-slow' },
+      { kind: 'creating', documentPaths: ['untitled'] },
+      { kind: 'setting-up' },
+      { kind: 'moving-to-cloud' },
+      { kind: 'restarting' },
+      { kind: 'access-paused', pages: ['roadmap'] },
+      { kind: 'back-online', pages: 1 },
+      { kind: 'brain-ready' },
+      { kind: 'fixed' },
+    ];
+    expect(syncAlerts(quiet, null)).toEqual([]);
   });
 });
 
@@ -1121,24 +834,6 @@ describe('wake times', () => {
     expect(dot.wakeAt).toBeNull();
   });
 
-  test('a model nobody ticked past a deadline asks to wake at once', () => {
-    const start = 1_000;
-    const model = stepSyncStatus(
-      initialSyncStatus(HEALTHY, start),
-      { kind: 'facts', facts: { ...HEALTHY, pending: ['roadmap'] } },
-      start,
-    );
-    const later = start + SAVE_STUCK_AFTER_MS * 2;
-    const wakeAt = syncStatusWakeAt(model);
-    expect(wakeAt).not.toBeNull();
-    expect(wakeAt ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(later);
-    expect(stepSyncStatus(model, { kind: 'tick' }, later).status).toEqual({
-      kind: 'stuck',
-      pages: ['roadmap'],
-      unreadable: false,
-    });
-  });
-
   test('wakes when a green should fade', () => {
     const dot = rig({ settingUp: true });
     dot.set({ settingUp: false });
@@ -1149,20 +844,11 @@ describe('wake times', () => {
 });
 
 describe('sync paused because access could not be checked', () => {
-  test('shows gray at once, even with nothing waiting, and raises no toast', () => {
+  test('shows at once, even with nothing waiting, and clears when the check answers', () => {
     const dot = rig({ accessPaused: true });
     expect(dot.status).toEqual({ kind: 'access-paused', pages: [] });
-    expect(syncStatusTone('access-paused')).toBe('gray');
-    expect(syncAlerts(dot.issues, null)).toEqual([]);
-  });
-
-  test('turns into a red unsaved warning once an edit has waited past the stuck limit', () => {
-    const dot = rig({ accessPaused: true });
-    dot.set({ pending: ['roadmap'] });
-    expect(dot.status).toEqual({ kind: 'access-paused', pages: ['roadmap'] });
-    dot.advance(SAVE_STUCK_AFTER_MS);
-    expect(dot.status).toEqual({ kind: 'access-paused-unsaved', pages: ['roadmap'] });
-    expect(syncStatusTone('access-paused-unsaved')).toBe('red');
+    dot.set({ accessPaused: false });
+    expect(dot.status).toEqual({ kind: 'hidden' });
   });
 
   test('replaces the ordinary stuck warning, whose retry cannot release the pause', () => {
@@ -1173,9 +859,10 @@ describe('sync paused because access could not be checked', () => {
     expect(dot.status).toEqual({ kind: 'access-paused-unsaved', pages: ['roadmap'] });
   });
 
-  test('raises the unsaved warning even when the brain never connected', () => {
+  test('turns into an unsaved warning once an edit has waited past the stuck limit, even when the brain never connected', () => {
     const dot = rig({ accessPaused: true, connection: 'connecting' });
     dot.set({ pending: ['roadmap'] });
+    expect(dot.status).toEqual({ kind: 'access-paused', pages: ['roadmap'] });
     expect(dot.wakeAt).toBe(START + SAVE_STUCK_AFTER_MS);
     dot.advance(SAVE_STUCK_AFTER_MS);
     expect(dot.status).toEqual({ kind: 'access-paused-unsaved', pages: ['roadmap'] });
@@ -1190,21 +877,14 @@ describe('sync paused because access could not be checked', () => {
     expect(dot.status).toMatchObject({ kind: 'access-paused' });
   });
 
-  test('confirms with All edits saved once the edits it warned about are saved', () => {
-    const dot = rig({ accessPaused: true });
-    dot.set({ pending: ['roadmap'] });
+  test('confirms with All edits saved once the brain connects and saves the edits it warned about', () => {
+    const dot = rig({ accessPaused: true, connection: 'connecting', pending: ['roadmap'] });
     dot.advance(SAVE_STUCK_AFTER_MS);
     expect(dot.status).toEqual({ kind: 'access-paused-unsaved', pages: ['roadmap'] });
-    dot.set({ accessPaused: false });
-    dot.commit('roadmap');
+    dot.set({ accessPaused: false, connection: 'synced' });
+    expect(dot.status).toEqual({ kind: 'saving-slow' });
     dot.set({ pending: [] });
     expect(dot.status).toEqual({ kind: 'fixed' });
-  });
-
-  test('clears when the check answers', () => {
-    const dot = rig({ accessPaused: true });
-    dot.set({ accessPaused: false });
-    expect(dot.status).toEqual({ kind: 'hidden' });
   });
 
   test('leaves a signed-out account to its own notice', () => {

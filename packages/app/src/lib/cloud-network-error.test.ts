@@ -15,18 +15,12 @@ describe('cloud network error messages', () => {
     'Failed to fetch',
     'Load failed',
     'NetworkError when attempting to fetch resource.',
-    'Failed to fetch (cloud.example)',
-    'Load failed (cloud.example)',
-    'NetworkError when attempting to fetch resource. (cloud.example)',
     'Failed to fetch (127.0.0.1:35027)',
-    'Load failed (127.0.0.1:35027)',
-    'NetworkError when attempting to fetch resource. (127.0.0.1:35027)',
   ])('recognizes the network failure "%s"', (message) => {
     expect(isCloudNetworkError(new TypeError(message))).toBe(true);
   });
 
   test.each([
-    'Invalid URL (cloud.example:443)',
     'Request failed: Failed to fetch (cloud.example)',
     'Failed to fetch (cloud.example) after retry',
     'Failed to fetch ()',

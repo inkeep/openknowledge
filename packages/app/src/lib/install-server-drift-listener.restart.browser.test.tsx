@@ -22,11 +22,8 @@ const RESTART_LABEL = "Restart with this app's version";
 
 const searchEvidence = { procedure: 'brains.search', source: 'gateway', status: 200 } as const;
 
-function makeBridge(opts?: { restartOutcome?: OkServerRestartOutcome; restartReject?: boolean }) {
-  const restartServer = vi.fn(async (): Promise<OkServerRestartOutcome> => {
-    if (opts?.restartReject) throw new Error('channel closed');
-    return opts?.restartOutcome ?? { ok: true };
-  });
+function makeBridge(restart: () => Promise<OkServerRestartOutcome> = async () => ({ ok: true })) {
+  const restartServer = vi.fn(restart);
   const bridge = {
     onServerRestarted: () => () => {},
     restartServer,
@@ -61,9 +58,10 @@ afterEach(async () => {
 });
 
 describe('the restart prompt', () => {
-  test('pressing restart dismisses the prompt and a failed restart shows the failure toast', async () => {
+  test('pressing restart dismisses the prompt, and a restart that then fails shows the failure in place of its progress', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const h = makeBridge({ restartOutcome: { ok: false, reason: 'other' } });
+    const outcome = Promise.withResolvers<OkServerRestartOutcome>();
+    const h = makeBridge(() => outcome.promise);
     const stop = drift.installServerDriftListener({ bridge: h.bridge });
     support.reportServerWithoutBrainApi(searchEvidence);
 
@@ -71,9 +69,12 @@ describe('the restart prompt', () => {
     await act(async () => offer.restart());
 
     await offer.gone();
+    expect(await screen.findByRole('dialog', { name: 'Restarting the server…' })).toBeVisible();
+    await act(async () => outcome.resolve({ ok: false, reason: 'other' }));
     expect(h.restartServer).toHaveBeenCalledExactlyOnceWith();
     const title = drift.restartFailureMessage({ ok: false, reason: 'other' });
     expect(await screen.findByRole('dialog', { name: title })).toBeVisible();
+    expect(screen.queryByText('Restarting the server…')).toBeNull();
     expect(errors()).toEqual([
       expect.objectContaining({ title, lifetime: { kind: 'until-closed' } }),
     ]);
@@ -81,7 +82,7 @@ describe('the restart prompt', () => {
     warn.mockRestore();
   });
 
-  test('a server without the brain API shows the same restart prompt once', async () => {
+  test('a server without the brain API shows the restart prompt once, and a restart that succeeds clears its progress toast', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const h = makeBridge();
     const stop = drift.installServerDriftListener({ bridge: h.bridge });
@@ -103,6 +104,9 @@ describe('the restart prompt', () => {
     await act(async () => offer.restart());
     await offer.gone();
     expect(h.restartServer).toHaveBeenCalledExactlyOnceWith();
+    expect(progress()?.id).toEqual(expect.any(String));
+    expect(cleared).toHaveBeenCalledWith(progress()?.id);
+    expect(errors()).toEqual([]);
 
     stop?.();
     support.resetBrainApiReportsForTests();
@@ -114,7 +118,7 @@ describe('the restart prompt', () => {
 
   test('a restart that recreates the window (invoke rejects) shows no failure toast and clears its progress toast', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const h = makeBridge({ restartReject: true });
+    const h = makeBridge(() => Promise.reject(new Error('channel closed')));
     const stop = drift.installServerDriftListener({ bridge: h.bridge });
     support.reportServerWithoutBrainApi(searchEvidence);
 
@@ -125,21 +129,6 @@ describe('the restart prompt', () => {
     expect(progressId).toEqual(expect.any(String));
     expect(errors()).toEqual([]);
     expect(cleared).toHaveBeenCalledWith(progressId);
-    stop?.();
-    warn.mockRestore();
-  });
-
-  test('a restart that resolves ok:true clears its progress toast', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const h = makeBridge({ restartOutcome: { ok: true } });
-    const stop = drift.installServerDriftListener({ bridge: h.bridge });
-    support.reportServerWithoutBrainApi(searchEvidence);
-
-    const offer = await showOffer();
-    await act(async () => offer.restart());
-
-    expect(cleared).toHaveBeenCalledWith(progress()?.id);
-    expect(errors()).toEqual([]);
     stop?.();
     warn.mockRestore();
   });

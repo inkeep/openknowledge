@@ -1,37 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isContentDirSafe, relativeToBrain } from './brain-paths';
-
-describe('isContentDirSafe', () => {
-  test.each([
-    ['', true],
-    ['.', true],
-    ['docs', true],
-    ['docs/api', true],
-    ['a/b/c/d', true],
-    ['./docs', true],
-  ])('safe: %s → %s', (input, expected) => {
-    expect(isContentDirSafe(input)).toBe(expected);
-  });
-
-  test.each([
-    ['..', false],
-    ['../escape', false],
-    ['docs/../..', false],
-    ['../sibling', false],
-    ['/abs/path', false],
-    ['C:/win', false],
-  ])('rejected: %s → %s', (input, expected) => {
-    expect(isContentDirSafe(input)).toBe(expected);
-  });
-
-  test('depth-0 with dotdot rejected', () => {
-    expect(isContentDirSafe('docs/../docs/../..')).toBe(false);
-  });
-
-  test('balanced traversal stays safe', () => {
-    expect(isContentDirSafe('docs/../api')).toBe(true);
-  });
-});
+import { joinBrainPath, relativeToBrain } from './brain-paths';
 
 describe('relativeToBrain', () => {
   test('picked === brainDir resolves to "."', () => {
@@ -59,5 +27,33 @@ describe('relativeToBrain', () => {
 
   test('windows backslash paths normalize for cross-platform comparison', () => {
     expect(relativeToBrain('C:\\users\\me\\proj', 'C:\\users\\me\\proj\\docs')).toBe('docs');
+  });
+});
+
+describe('joinBrainPath', () => {
+  test('POSIX: joins with forward slash', () => {
+    expect(joinBrainPath('/Users/tester/repo', 'specs/foo/SPEC.md', '/')).toBe(
+      '/Users/tester/repo/specs/foo/SPEC.md',
+    );
+  });
+
+  test('POSIX: trims trailing slash on contentDir', () => {
+    expect(joinBrainPath('/Users/tester/repo/', 'specs/foo.md', '/')).toBe(
+      '/Users/tester/repo/specs/foo.md',
+    );
+  });
+
+  test('Windows: rewrites POSIX-form relative path to backslashes', () => {
+    expect(joinBrainPath('C:\\repo', 'specs/foo/SPEC.md', '\\')).toBe(
+      'C:\\repo\\specs\\foo\\SPEC.md',
+    );
+  });
+
+  test('Windows: trims trailing backslash on contentDir', () => {
+    expect(joinBrainPath('C:\\repo\\', 'specs/foo.md', '\\')).toBe('C:\\repo\\specs\\foo.md');
+  });
+
+  test('POSIX: preserves literal backslash inside a relative path segment', () => {
+    expect(joinBrainPath('/home/a', 'weird\\name.md', '/')).toBe('/home/a/weird\\name.md');
   });
 });

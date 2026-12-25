@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 import { isThemeColorProperty, THEME_COLOR_PROPERTIES } from './theme-color-properties';
 
-export const TRANSITION_ATTRIBUTE = 'data-theme-color-transitions';
-export const TRANSITION_STYLE_ID = 'ok-theme-color-transitions';
-export const TRANSITION_FADING_ATTRIBUTE = 'data-theme-color-fading';
+const TRANSITION_ATTRIBUTE = 'data-theme-color-transitions';
+const TRANSITION_STYLE_ID = 'ok-theme-color-transitions';
+const TRANSITION_FADING_ATTRIBUTE = 'data-theme-color-fading';
 const TRANSITION_DURATION_MS = 200;
 
 const transitionDeclarations = THEME_COLOR_PROPERTIES.map(
@@ -172,17 +172,17 @@ function installFadeGuards(document: Document): void {
   );
 }
 
-export function armThemeColorTransitions(document: Document = window.document): boolean {
+function armThemeColorTransitions(): void {
+  const { document } = window;
   if (armedDocuments.has(document) || document.documentElement.hasAttribute(TRANSITION_ATTRIBUTE)) {
     armedDocuments.add(document);
-    return true;
+    return;
   }
-  if (!registerProperties(document)) return false;
+  if (!registerProperties(document)) return;
   installTransitionStyle(document);
   installFadeGuards(document);
   document.documentElement.setAttribute(TRANSITION_ATTRIBUTE, '');
   armedDocuments.add(document);
-  return true;
 }
 
 export function useThemeColorTransitions(ready: boolean): void {

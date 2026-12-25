@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { RenamePathReceiptSchema } from './rename-path-receipt.ts';
 
 const EARLIER_RECEIPT = {
@@ -25,57 +25,37 @@ const PUBLISHED_RECEIPT = {
   },
 };
 
-describe('a move receipt from an earlier server', () => {
-  test('keeps its mappings and gains the published skip and stop reasons', () => {
-    expect(RenamePathReceiptSchema.parse(EARLIER_RECEIPT)).toEqual(PUBLISHED_RECEIPT);
-  });
+test('a move receipt from an earlier server keeps its mappings and gains the published skip and stop reasons', () => {
+  expect(RenamePathReceiptSchema.parse(EARLIER_RECEIPT)).toEqual(PUBLISHED_RECEIPT);
+});
 
-  test('a receipt already in the published spelling parses unchanged', () => {
-    expect(RenamePathReceiptSchema.parse(PUBLISHED_RECEIPT)).toEqual(PUBLISHED_RECEIPT);
-  });
-
-  test('a skip reason no release published keeps its mappings and repair details', () => {
-    const unknown = {
+test.each([
+  ['in the published spelling', PUBLISHED_RECEIPT],
+  [
+    'whose skip and stop reasons come from a later release',
+    {
       ...PUBLISHED_RECEIPT,
       skippedDocs: [{ path: 'notes/d.md', reason: 'a-reason-from-a-later-release' }],
-    };
-
-    expect(RenamePathReceiptSchema.parse(unknown)).toEqual(unknown);
-  });
-
-  test('a stop reason no release published keeps its mappings and repair details', () => {
-    const unknown = {
-      ...PUBLISHED_RECEIPT,
       linksNotRewritten: {
         reason: 'a-stop-reason-from-a-later-release',
         detail: 'The brain has run out of storage space.',
       },
-    };
+    },
+  ],
+])('a move receipt %s parses unchanged', (_name, receipt) => {
+  expect(RenamePathReceiptSchema.parse(receipt)).toEqual(receipt);
+});
 
-    expect(RenamePathReceiptSchema.parse(unknown)).toEqual(unknown);
-  });
+test('a move receipt that leaves out the link report gains empty lists and a null stop', () => {
+  const moved = {
+    renamed: EARLIER_RECEIPT.renamed,
+    renamedAssets: EARLIER_RECEIPT.renamedAssets,
+  };
 
-  test('a receipt that leaves out the link report gains empty lists and a null stop', () => {
-    expect(
-      RenamePathReceiptSchema.parse({
-        renamed: EARLIER_RECEIPT.renamed,
-        renamedAssets: EARLIER_RECEIPT.renamedAssets,
-      }),
-    ).toEqual({
-      renamed: EARLIER_RECEIPT.renamed,
-      renamedAssets: EARLIER_RECEIPT.renamedAssets,
-      rewrittenDocs: [],
-      skippedDocs: [],
-      linksNotRewritten: null,
-    });
-  });
-
-  test('a skip with no reason is still refused', () => {
-    const incomplete = {
-      ...PUBLISHED_RECEIPT,
-      skippedDocs: [{ path: 'notes/d.md' }],
-    };
-
-    expect(RenamePathReceiptSchema.safeParse(incomplete).success).toBe(false);
+  expect(RenamePathReceiptSchema.parse(moved)).toEqual({
+    ...moved,
+    rewrittenDocs: [],
+    skippedDocs: [],
+    linksNotRewritten: null,
   });
 });

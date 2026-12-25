@@ -98,13 +98,6 @@ export function staleTabReloadBodyMessage({
   return msg`OpenKnowledge on this computer changed to a different build, but this tab is still running the old one.`;
 }
 
-export function staleTabReloadBody(versions: {
-  loaded: ServerVersion;
-  current: ServerVersion;
-}): string {
-  return i18n._(staleTabReloadBodyMessage(versions));
-}
-
 function unsavedDocsDetail(documentPaths: readonly string[]) {
   const shown = documentPaths
     .slice(

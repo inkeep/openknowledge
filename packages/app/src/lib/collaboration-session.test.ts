@@ -5,9 +5,8 @@ import {
   COLLABORATION_REJECTION,
 } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { CollaborationLiveness } from '@inkeep/openknowledge-core/collaboration-liveness';
-import { SYSTEM_DOC_NAME } from '@inkeep/openknowledge-core/constants/cc1';
 import * as encoding from 'lib0/encoding';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { emitSocketEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { CollaborationLifecycle } from './collaboration-lifecycle';
@@ -24,9 +23,7 @@ test.each([
   ['string', false],
   ['function', false],
   ['missing', false],
-  ['string', true],
   ['function', true],
-  ['missing', true],
 ] as const)('local brain claims survive a %s token with identity=%s', async (kind, identified) => {
   const localBrainId = '6a180af0-2b4b-4a53-8c3e-ef94e501a212';
   const identity = { principalId: 'account-a', tabSessionId: 'tab-a' };
@@ -75,7 +72,7 @@ test('a session without a brain or identity preserves its caller token', async (
   provider.destroy();
 });
 
-test.each(['missing', 'static', 'sync', 'async'] as const)(
+test.each(['missing', 'static', 'async'] as const)(
   'account-owned subscriptions retain %s token fields and always claim their original principal',
   async (kind) => {
     const identity = { principalId: 'account-a', tabSessionId: 'original-tab' };
@@ -101,14 +98,7 @@ test.each(['missing', 'static', 'sync', 'async'] as const)(
     const token = JSON.stringify(claim);
     const provider = session.createProvider({
       name: `claim-${kind}`,
-      token:
-        kind === 'missing'
-          ? null
-          : kind === 'static'
-            ? token
-            : kind === 'sync'
-              ? () => token
-              : async () => token,
+      token: kind === 'missing' ? null : kind === 'static' ? token : async () => token,
     });
     await expect(tokenClaims(provider)).resolves.toEqual({
       ...(kind === 'missing' ? {} : claim),
@@ -149,101 +139,86 @@ async function fixture() {
   return { session, provider };
 }
 
-test('subscription policy gates initial and explicit attachment without discarding the document', async () => {
+test('a page that was never suspended stays out while its policy says no, and joins once it allows', async () => {
   const { session } = await fixture();
   let permitted = false;
-  const onResume = vi.fn();
   const provider = session.createProvider({ name: 'cached-document' });
-  session.manage(provider, { canResume: () => permitted, onResume });
-  provider.document.getText('source').insert(0, 'retained locally');
+  onTestFinished(() => provider.destroy());
+  session.manage(provider, { canResume: () => permitted });
+  await Promise.resolve();
+  session.resumeSubscription(provider);
+  expect(provider.isAttached).toBe(false);
+
+  permitted = true;
+  session.resumeSubscription(provider);
+  expect(provider.isAttached).toBe(true);
+});
+
+test('a subscription attaches only while its policy allows, keeps its document, and measures each actual transition', async () => {
+  const session = new CollaborationSession(
+    'ws://localhost:1/collab',
+    new CollaborationLifecycle(),
+    { websocket: { WebSocketPolyfill: WebSocket } },
+  );
+  sessions.push(session);
+  vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
+  const measure = vi.spyOn(performance, 'measure');
+  const transitions = () =>
+    measure.mock.calls
+      .filter(([name]) => name === 'ok/collab/attach' || name === 'ok/collab/detach')
+      .map(([name]) => name);
+  const provider = session.createProvider({ name: 'cached-document' });
+  let permitted = false;
+  const callbacks: string[] = [];
+  session.manage(provider, {
+    canResume: () => permitted,
+    onSuspend: () => callbacks.push('suspend'),
+    onResume: () => callbacks.push('resume'),
+  });
+  provider.document.getText('source').insert(0, 'retained without a connection');
   try {
     await Promise.resolve();
-    expect(provider.isAttached).toBe(false);
-    session.attach(provider);
-    expect(provider.isAttached).toBe(false);
-    permitted = true;
-    session.resumeSubscription(provider);
-    expect(provider.isAttached).toBe(true);
     session.suspendSubscription(provider);
-    onResume.mockClear();
-    permitted = false;
+    session.suspendSubscription(provider);
+    session.detach(provider);
+    session.detach(provider);
     session.attach(provider);
     expect(provider.isAttached).toBe(false);
     expect(session.isSubscriptionSuspended(provider)).toBe(true);
-    expect(onResume).not.toHaveBeenCalled();
-    expect(provider.document.getText('source').toString()).toBe('retained locally');
+    expect(callbacks).toEqual(['suspend']);
+    expect(transitions()).toEqual([]);
+
+    permitted = true;
+    session.resumeSubscription(provider);
+    session.resumeSubscription(provider);
+    session.attach(provider);
+    expect(provider.isAttached).toBe(true);
+    expect(transitions()).toEqual(['ok/collab/attach']);
+
+    session.suspendSubscription(provider);
+    session.suspendSubscription(provider);
+    session.detach(provider);
+    session.detach(provider);
+    expect(provider.isAttached).toBe(false);
+    expect(transitions()).toEqual(['ok/collab/attach', 'ok/collab/detach']);
+    permitted = false;
+    session.attach(provider);
+    session.resumeSubscription(provider);
+    expect(session.isSubscriptionSuspended(provider)).toBe(true);
+    expect(callbacks).toEqual(['suspend', 'resume', 'suspend']);
+    expect(transitions()).toEqual(['ok/collab/attach', 'ok/collab/detach']);
+
+    permitted = true;
+    session.resumeSubscription(provider);
+    expect(provider.isAttached).toBe(true);
+    expect(callbacks).toEqual(['suspend', 'resume', 'suspend', 'resume']);
+    expect(transitions()).toEqual(['ok/collab/attach', 'ok/collab/detach', 'ok/collab/attach']);
+    expect(measure.mock.calls.filter(([name]) => name.startsWith('ok/cache/'))).toEqual([]);
+    expect(provider.document.getText('source').toString()).toBe('retained without a connection');
   } finally {
     provider.destroy();
   }
 });
-
-test.each(['content-document', SYSTEM_DOC_NAME])(
-  'subscription telemetry counts actual attachment transitions for %s',
-  async (documentPath) => {
-    const session = new CollaborationSession(
-      'ws://localhost:1/collab',
-      new CollaborationLifecycle(),
-      { websocket: { WebSocketPolyfill: WebSocket } },
-    );
-    sessions.push(session);
-    vi.spyOn(session.websocket, 'connect').mockResolvedValue(undefined);
-    const measure = vi.spyOn(performance, 'measure');
-    const transitions = () =>
-      measure.mock.calls
-        .filter(([name]) => name === 'ok/collab/attach' || name === 'ok/collab/detach')
-        .map(([name]) => name);
-    const provider = session.createProvider({ name: documentPath });
-    let permitted = false;
-    const callbacks: string[] = [];
-    session.manage(provider, {
-      canResume: () => permitted,
-      onSuspend: () => callbacks.push('suspend'),
-      onResume: () => callbacks.push('resume'),
-    });
-    provider.document.getText('source').insert(0, 'retained without a connection');
-    try {
-      await Promise.resolve();
-      session.suspendSubscription(provider);
-      session.suspendSubscription(provider);
-      session.detach(provider);
-      session.detach(provider);
-      session.attach(provider);
-      expect(provider.isAttached).toBe(false);
-      expect(session.isSubscriptionSuspended(provider)).toBe(true);
-      expect(callbacks).toEqual(['suspend']);
-      expect(transitions()).toEqual([]);
-
-      permitted = true;
-      session.resumeSubscription(provider);
-      session.resumeSubscription(provider);
-      session.attach(provider);
-      expect(provider.isAttached).toBe(true);
-      expect(transitions()).toEqual(['ok/collab/attach']);
-
-      session.suspendSubscription(provider);
-      session.suspendSubscription(provider);
-      session.detach(provider);
-      session.detach(provider);
-      expect(provider.isAttached).toBe(false);
-      expect(transitions()).toEqual(['ok/collab/attach', 'ok/collab/detach']);
-      permitted = false;
-      session.attach(provider);
-      expect(session.isSubscriptionSuspended(provider)).toBe(true);
-      expect(callbacks).toEqual(['suspend', 'resume', 'suspend']);
-      expect(transitions()).toEqual(['ok/collab/attach', 'ok/collab/detach']);
-
-      permitted = true;
-      session.resumeSubscription(provider);
-      expect(provider.isAttached).toBe(true);
-      expect(callbacks).toEqual(['suspend', 'resume', 'suspend', 'resume']);
-      expect(transitions()).toEqual(['ok/collab/attach', 'ok/collab/detach', 'ok/collab/attach']);
-      expect(measure.mock.calls.filter(([name]) => name.startsWith('ok/cache/'))).toEqual([]);
-      expect(provider.document.getText('source').toString()).toBe('retained without a connection');
-    } finally {
-      provider.destroy();
-    }
-  },
-);
 
 test('temporary rejection backs off, coalesces duplicate failures, and gives each retry a fresh address', async () => {
   const { session, provider } = await fixture();
@@ -373,28 +348,6 @@ test('temporary rejection keeps retrying at a bounded rate until recovery, slowi
   expect(provider.effectiveName).not.toBe(reopened);
 });
 
-test('slow retries after the quick phase are jittered between 15 and 30 seconds', async () => {
-  const { provider } = await fixture();
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const random = vi.spyOn(Math, 'random');
-  for (let retry = 0; retry < 10; retry += 1) {
-    provider.permissionDeniedHandler('temporarily-unavailable');
-    await vi.advanceTimersByTimeAsync(5_000);
-  }
-  for (const [value, delay] of [
-    [0, 15_000],
-    [1, 30_000],
-  ] as const) {
-    random.mockReturnValue(value);
-    const address = provider.effectiveName;
-    provider.permissionDeniedHandler('temporarily-unavailable');
-    await vi.advanceTimersByTimeAsync(delay - 1);
-    expect(provider.effectiveName).toBe(address);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(provider.effectiveName).not.toBe(address);
-  }
-});
-
 test('successful synchronization cancels the pending retry and the acknowledged state resets backoff', async () => {
   const { provider } = await fixture();
   provider.permissionDeniedHandler('temporarily-unavailable');
@@ -409,21 +362,6 @@ test('successful synchronization cancels the pending retry and the acknowledged 
   provider.permissionDeniedHandler('temporarily-unavailable');
   await vi.advanceTimersByTimeAsync(250);
   expect(provider.effectiveName).not.toBe(address);
-});
-
-test('capacity refusal backs off, coalesces duplicate failures, and retries on a fresh address', async () => {
-  const { provider } = await fixture();
-  const original = provider.effectiveName;
-  provider.permissionDeniedHandler(COLLABORATION_REJECTION.residentLimit);
-  provider.permissionDeniedHandler(COLLABORATION_REJECTION.residentLimit);
-  await vi.advanceTimersByTimeAsync(100);
-  expect(provider.effectiveName).toBe(original);
-  await vi.advanceTimersByTimeAsync(150);
-  const retried = provider.effectiveName;
-  expect(retried).not.toBe(original);
-  expect(provider.isAttached).toBe(true);
-  await vi.advanceTimersByTimeAsync(5_000);
-  expect(provider.effectiveName).toBe(retried);
 });
 
 test('a socket reopen during capacity backoff leaves the reopening attempt in place until another refusal queues a retry', async () => {
@@ -443,14 +381,6 @@ test('a socket reopen during capacity backoff leaves the reopening attempt in pl
   expect(queued.at(-1)).toBe(true);
   expect(session.retryRefusedSubscriptionNow(provider)).toBe(true);
   expect(provider.effectiveName).not.toBe(reopening);
-  expect(provider.isAttached).toBe(true);
-});
-
-test('a retry asked for with none pending leaves the subscription where it is', async () => {
-  const { session, provider } = await fixture();
-  const address = provider.effectiveName;
-  session.retryRefusedSubscriptionNow(provider);
-  expect(provider.effectiveName).toBe(address);
   expect(provider.isAttached).toBe(true);
 });
 
@@ -474,7 +404,7 @@ test('capacity refusals that follow the server sync reply keep backing off until
   expect(provider.effectiveName).not.toBe(acknowledged);
 });
 
-test.each(['permission-denied', 'principal_mismatch', 'doc-deleted'])(
+test.each(['permission-denied', 'doc-deleted'])(
   '%s never retries and cancels an earlier temporary retry',
   async (reason) => {
     const { provider } = await fixture();

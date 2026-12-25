@@ -1,6 +1,6 @@
-import { SUPPORTED_LOCALES, type SupportedLocale } from '@inkeep/openknowledge-core/i18n/locales';
+import type { SupportedLocale } from '@inkeep/openknowledge-core/i18n/locales';
 
-export const EXCALIDRAW_FALLBACK_LANG_CODE = 'en';
+const EXCALIDRAW_FALLBACK_LANG_CODE = 'en';
 
 const EXCALIDRAW_LANG_CODE_BY_LOCALE = {
   en: 'en',
@@ -18,10 +18,6 @@ const EXCALIDRAW_LANG_CODE_BY_LOCALE = {
   pl: 'pl-PL',
   ru: 'ru-RU',
 } as const satisfies Record<SupportedLocale, string | null>;
-
-export const BOARD_FALLBACK_LOCALES = SUPPORTED_LOCALES.filter(
-  (locale) => EXCALIDRAW_LANG_CODE_BY_LOCALE[locale] === null,
-);
 
 function isMappedLocale(locale: string): locale is SupportedLocale {
   return Object.hasOwn(EXCALIDRAW_LANG_CODE_BY_LOCALE, locale);

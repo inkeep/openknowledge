@@ -35,13 +35,21 @@ const lab: PendingBrainIdentity = {
 };
 
 const roadmapStored = { ...roadmap, operationId: roadmap.brainId };
+const { brainId } = roadmap;
 
 function run(...events: PendingBrainEvent[]): readonly PendingBrainRecord[] {
   return events.reduce(transitionPendingBrains, NO_PENDING_BRAINS);
 }
 
+const untouched = run({ kind: 'accepted', brain: roadmap });
+const wrote = transitionPendingBrains(untouched, { kind: 'wrote', brainId, at: 5 });
+const ready = transitionPendingBrains(wrote, { kind: 'ready', brainId });
+const failed = transitionPendingBrains(wrote, { kind: 'failed', brainId, failure: 'setup-failed' });
+
 const at = { workspaceAlias: 'acme', alias: 'roadmap' };
 const soon = roadmap.createdAt + 1_000;
+const theCreationWindowEnds = roadmap.createdAt + CLOUD_CREATION_SETTLES_WITHIN_MS;
+const afterTheCreationWindow = theCreationWindowEnds + 1;
 
 describe('records shared with a tab of the previous build', () => {
   const previousIdentity = {
@@ -130,515 +138,271 @@ describe('records shared with a tab of the previous build', () => {
     expect(rewritten).toMatchObject({ operationId: 'op-roadmap', wroteAt: soon });
   });
 });
-const afterTheCreationWindow = roadmap.createdAt + CLOUD_CREATION_SETTLES_WITHIN_MS + 1;
 
 describe('the pending Brain record', () => {
-  test('a repeated acceptance of a recorded Brain changes nothing', () => {
-    const failed = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-      { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-    );
-    expect(transitionPendingBrains(failed, { kind: 'accepted', brain: roadmap })).toBe(failed);
-    const wrote = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-    );
-    expect(transitionPendingBrains(wrote, { kind: 'accepted', brain: roadmap })).toBe(wrote);
-  });
-
   test('starts accepted with no writing, and keeps the time of the first writing only', () => {
-    expect(run({ kind: 'accepted', brain: roadmap })).toEqual([
-      { ...roadmapStored, phase: 'accepted', wroteAt: null },
+    expect(untouched).toEqual([{ ...roadmapStored, phase: 'accepted', wroteAt: null }]);
+    expect(transitionPendingBrains(wrote, { kind: 'wrote', brainId, at: 9 })).toEqual([
+      { ...roadmapStored, phase: 'accepted', wroteAt: 5 },
     ]);
-    expect(
-      run(
-        { kind: 'accepted', brain: roadmap },
-        { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-        { kind: 'wrote', brainId: roadmap.brainId, at: 9 },
-      ),
-    ).toEqual([{ ...roadmapStored, phase: 'accepted', wroteAt: 5 }]);
   });
 
-  test('moves to ready, and is gone once its writing is synced', () => {
-    const ready = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-      { kind: 'ready', brainId: roadmap.brainId },
-    );
+  test('a repeated acceptance of a recorded Brain changes nothing', () => {
+    for (const records of [wrote, failed])
+      expect(transitionPendingBrains(records, { kind: 'accepted', brain: roadmap })).toBe(records);
+  });
+
+  test('is gone once its writing is synced, which counts only after it is ready', () => {
+    const synced = { kind: 'synced', brainId, settledPages: [] } as const;
+
+    expect(transitionPendingBrains(wrote, synced)).toBe(wrote);
     expect(ready).toEqual([{ ...roadmapStored, phase: 'ready', wroteAt: 5 }]);
-    expect(
-      transitionPendingBrains(ready, {
-        kind: 'synced',
-        brainId: roadmap.brainId,
-        settledPages: [],
-      }),
-    ).toEqual([]);
-  });
-
-  test('is not synced before it is ready', () => {
-    const accepted = run({ kind: 'accepted', brain: roadmap });
-    expect(
-      transitionPendingBrains(accepted, {
-        kind: 'synced',
-        brainId: roadmap.brainId,
-        settledPages: [],
-      }),
-    ).toBe(accepted);
+    expect(transitionPendingBrains(ready, synced)).toEqual([]);
   });
 
   test('keeps the names of the pages made during setup, following their renames and deletions', () => {
     const made = run(
       { kind: 'accepted', brain: roadmap },
-      { kind: 'page-made', brainId: roadmap.brainId, documentPath: 'untitled' },
-      { kind: 'page-made', brainId: roadmap.brainId, documentPath: 'plan' },
-      { kind: 'page-made', brainId: roadmap.brainId, documentPath: 'untitled' },
+      { kind: 'page-made', brainId, documentPath: 'untitled' },
+      { kind: 'page-made', brainId, documentPath: 'plan' },
+      { kind: 'page-made', brainId, documentPath: 'untitled' },
       {
         kind: 'page-changed',
-        brainId: roadmap.brainId,
+        brainId,
         fromDocumentPath: 'untitled',
         toDocumentPath: 'Ideas',
       },
-      {
-        kind: 'page-changed',
-        brainId: roadmap.brainId,
-        fromDocumentPath: 'plan',
-        toDocumentPath: null,
-      },
-      {
-        kind: 'page-changed',
-        brainId: roadmap.brainId,
-        fromDocumentPath: 'elsewhere',
-        toDocumentPath: 'x',
-      },
-      { kind: 'ready', brainId: roadmap.brainId },
-      { kind: 'page-made', brainId: roadmap.brainId, documentPath: 'late' },
+      { kind: 'page-changed', brainId, fromDocumentPath: 'plan', toDocumentPath: null },
+      { kind: 'page-changed', brainId, fromDocumentPath: 'elsewhere', toDocumentPath: 'x' },
+      { kind: 'ready', brainId },
+      { kind: 'page-made', brainId, documentPath: 'late' },
     );
 
     expect(made).toEqual([
       { ...roadmapStored, phase: 'ready', wroteAt: null, pages: ['Ideas', 'late'] },
     ]);
-    expect(pagesMadeDuringPendingSetup(made, roadmap.brainId)).toEqual(['Ideas', 'late']);
+    expect(pagesMadeDuringPendingSetup(made, brainId)).toEqual(['Ideas', 'late']);
     expect(pagesMadeDuringPendingSetup(made, lab.brainId)).toEqual([]);
   });
 
   test('once ready, stays until every page made during setup is settled, whether or not the server created it', () => {
-    const ready = run(
+    const owing = run(
       { kind: 'accepted', brain: roadmap },
-      { kind: 'page-made', brainId: roadmap.brainId, documentPath: 'untitled' },
-      { kind: 'ready', brainId: roadmap.brainId },
+      { kind: 'page-made', brainId, documentPath: 'untitled' },
+      { kind: 'ready', brainId },
     );
 
-    expect(
-      transitionPendingBrains(ready, {
-        kind: 'synced',
-        brainId: roadmap.brainId,
-        settledPages: [],
-      }),
-    ).toBe(ready);
-    const madeElsewhere = transitionPendingBrains(ready, {
+    expect(transitionPendingBrains(owing, { kind: 'synced', brainId, settledPages: [] })).toBe(
+      owing,
+    );
+    const madeElsewhere = transitionPendingBrains(owing, {
       kind: 'page-made',
-      brainId: roadmap.brainId,
+      brainId,
       documentPath: 'second',
     });
     const owed = transitionPendingBrains(madeElsewhere, {
       kind: 'synced',
-      brainId: roadmap.brainId,
+      brainId,
       settledPages: ['untitled'],
     });
     expect(owed).toEqual([{ ...roadmapStored, phase: 'ready', wroteAt: null, pages: ['second'] }]);
     expect(
-      transitionPendingBrains(owed, {
-        kind: 'synced',
-        brainId: roadmap.brainId,
-        settledPages: ['second'],
-      }),
+      transitionPendingBrains(owed, { kind: 'synced', brainId, settledPages: ['second'] }),
     ).toEqual([]);
   });
 
-  test('a failed setup forgets the pages made during it, and a failed record takes no new ones', () => {
-    const failed = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-      { kind: 'page-made', brainId: roadmap.brainId, documentPath: 'untitled' },
-      { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-    );
-
-    expect(failed).toEqual([
-      { ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'setup-failed' },
-    ]);
-    expect(
-      transitionPendingBrains(failed, {
-        kind: 'page-made',
-        brainId: roadmap.brainId,
-        documentPath: 'later',
-      }),
-    ).toBe(failed);
-    expect(pagesMadeDuringPendingSetup(failed, roadmap.brainId)).toEqual([]);
-  });
-
-  test('a record stored before it kept descriptions reads back with an empty one', () => {
+  test('a record stored before it kept descriptions and page names reads back with an empty description and no pages', () => {
     const { description: _description, ...older } = roadmapStored;
     const stored = { ...older, phase: 'accepted', wroteAt: null };
+    const read = pendingBrainRecordSchema.parse(stored);
 
-    expect(pendingBrainRecordSchema.parse(stored)).toEqual({ ...stored, description: '' });
+    expect(read).toEqual({ ...stored, description: '' });
+    expect(pagesMadeDuringPendingSetup([read], brainId)).toEqual([]);
   });
 
-  test('a record stored before it kept page names still reads, with none', () => {
-    const stored = { ...roadmapStored, phase: 'accepted', wroteAt: null };
+  test('a failed setup keeps a record that holds writing, without the pages made during setup, and drops one that holds none', () => {
+    const setupFailed = { kind: 'failed', brainId, failure: 'setup-failed' } as const;
+    const withPages = transitionPendingBrains(wrote, {
+      kind: 'page-made',
+      brainId,
+      documentPath: 'untitled',
+    });
 
-    expect(pendingBrainRecordSchema.parse(stored)).toEqual(stored);
-    expect(
-      pagesMadeDuringPendingSetup([pendingBrainRecordSchema.parse(stored)], roadmap.brainId),
-    ).toEqual([]);
+    expect(transitionPendingBrains(withPages, setupFailed)).toEqual([
+      { ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'setup-failed' },
+    ]);
+    expect(transitionPendingBrains(untouched, setupFailed)).toEqual([]);
   });
 
-  test('a failed setup keeps a record that holds writing, and drops one that holds none', () => {
-    expect(
-      run(
-        { kind: 'accepted', brain: roadmap },
-        { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-        { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-      ),
-    ).toEqual([{ ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'setup-failed' }]);
-    expect(
-      run(
-        { kind: 'accepted', brain: roadmap },
-        { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-      ),
-    ).toEqual([]);
-  });
-
-  test('a failed record stays failed: neither ready, synced nor further writing moves it', () => {
-    const failed = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-      { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-    );
+  test('a failed record stays as it is until it is discarded', () => {
     for (const event of [
-      { kind: 'ready', brainId: roadmap.brainId },
-      { kind: 'synced', brainId: roadmap.brainId, settledPages: [] },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 9 },
-      { kind: 'failed', brainId: roadmap.brainId, failure: 'brain-replaced' },
+      { kind: 'ready', brainId },
+      { kind: 'synced', brainId, settledPages: [] },
+      { kind: 'wrote', brainId, at: 9 },
+      { kind: 'page-made', brainId, documentPath: 'later' },
+      { kind: 'failed', brainId, failure: 'brain-replaced' },
     ] as const)
       expect(transitionPendingBrains(failed, event)).toBe(failed);
-    expect(
-      transitionPendingBrains(failed, { kind: 'discarded', brainId: roadmap.brainId }),
-    ).toEqual([]);
+    expect(transitionPendingBrains(failed, { kind: 'discarded', brainId })).toEqual([]);
   });
 
-  test('a failed record remembers the Brain made again to take its writing, and nothing else does', () => {
+  describe('that failed, once its writing is carried to a Brain made again', () => {
     const carriedTo = { brainId: lab.brainId, workspaceAlias: 'acme', alias: 'lab', name: 'Lab' };
-    const failed = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-      { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-    );
-    const remembered = transitionPendingBrains(failed, {
-      kind: 'carry-failed',
-      brainId: roadmap.brainId,
-      carriedTo,
-    });
-    expect(remembered).toEqual([
-      { ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'setup-failed', carriedTo },
-    ]);
-    expect(pendingBrainRecordSchema.parse(JSON.parse(JSON.stringify(remembered[0])))).toEqual(
-      remembered[0],
-    );
-    const settingUp = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-    );
-    expect(
-      transitionPendingBrains(settingUp, {
-        kind: 'carry-failed',
-        brainId: roadmap.brainId,
-        carriedTo,
-      }),
-    ).toBe(settingUp);
-  });
-
-  test('a failed record remembers which source copies reached the Brain made again, and forgets them when another Brain takes over', () => {
-    const carriedTo = { brainId: lab.brainId, workspaceAlias: 'acme', alias: 'lab', name: 'Lab' };
+    const carryFailed = { kind: 'carry-failed', brainId, carriedTo } as const;
+    const remembered = transitionPendingBrains(failed, carryFailed);
     const alpha = pendingWritingCopyKey({ branch: 'main', documentPath: 'alpha' });
     const beta = pendingWritingCopyKey({ branch: 'main', documentPath: 'beta' });
-    const delivered = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-      { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-      { kind: 'carry-failed', brainId: roadmap.brainId, carriedTo },
-      {
-        kind: 'copy-delivered',
-        brainId: roadmap.brainId,
-        toBrainId: lab.brainId,
-        copyKey: alpha,
-        renamedTo: 'alpha-1',
-      },
-      {
-        kind: 'copy-delivered',
-        brainId: roadmap.brainId,
-        toBrainId: lab.brainId,
-        copyKey: alpha,
-        renamedTo: 'alpha-2',
-      },
-      {
-        kind: 'copy-delivered',
-        brainId: roadmap.brainId,
-        toBrainId: lab.brainId,
-        copyKey: beta,
-        renamedTo: undefined,
-      },
-    );
-    expect(delivered).toEqual([
-      expect.objectContaining({
-        carriedTo: {
-          ...carriedTo,
-          deliveredCopies: [alpha, beta],
-          renamedCopies: { [alpha]: 'alpha-1' },
-        },
-      }),
-    ]);
-    expect(pendingBrainRecordSchema.parse(JSON.parse(JSON.stringify(delivered[0])))).toEqual(
-      delivered[0],
-    );
-    const other = { ...carriedTo, brainId: 'brain-other', alias: 'other' };
-    expect(
-      transitionPendingBrains(delivered, {
-        kind: 'carry-failed',
-        brainId: roadmap.brainId,
-        carriedTo: other,
-      }),
-    ).toEqual([expect.objectContaining({ carriedTo: other })]);
-  });
+    const arrived = (copyKey: string, renamedTo?: string, toBrainId = lab.brainId) =>
+      ({ kind: 'copy-delivered', brainId, toBrainId, copyKey, renamedTo }) as const;
 
-  test('drops a delivery note for a Brain that is no longer the one the writing waits for', () => {
-    const carriedTo = { brainId: lab.brainId, workspaceAlias: 'acme', alias: 'lab', name: 'Lab' };
-    const linked = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-      { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-      { kind: 'carry-failed', brainId: roadmap.brainId, carriedTo },
-    );
-    expect(
-      transitionPendingBrains(linked, {
-        kind: 'copy-delivered',
-        brainId: roadmap.brainId,
-        toBrainId: 'brain-other',
-        copyKey: pendingWritingCopyKey({ branch: 'main', documentPath: 'alpha' }),
-        renamedTo: 'alpha-1',
-      }),
-    ).toBe(linked);
+    test('remembers that Brain, which a record still being set up does not', () => {
+      expect(remembered).toEqual([
+        { ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'setup-failed', carriedTo },
+      ]);
+      expect(transitionPendingBrains(wrote, carryFailed)).toBe(wrote);
+    });
+
+    test('remembers which copies arrived there and under which name, and forgets them when another Brain takes over', () => {
+      const delivered = [
+        arrived(alpha, 'alpha-1'),
+        arrived(alpha, 'alpha-2'),
+        arrived(beta),
+      ].reduce(transitionPendingBrains, remembered);
+
+      expect(delivered).toEqual([
+        {
+          ...remembered[0],
+          carriedTo: {
+            ...carriedTo,
+            deliveredCopies: [alpha, beta],
+            renamedCopies: { [alpha]: 'alpha-1' },
+          },
+        },
+      ]);
+      expect(pendingBrainRecordSchema.parse(JSON.parse(JSON.stringify(delivered[0])))).toEqual(
+        delivered[0],
+      );
+      const other = { ...carriedTo, brainId: 'brain-other', alias: 'other' };
+      expect(transitionPendingBrains(delivered, { ...carryFailed, carriedTo: other })).toEqual([
+        { ...remembered[0], carriedTo: other },
+      ]);
+    });
+
+    test('drops a delivery note for a Brain that is no longer the one the writing waits for', () => {
+      expect(transitionPendingBrains(remembered, arrived(alpha, 'alpha-1', 'brain-other'))).toBe(
+        remembered,
+      );
+    });
   });
 
   test('events for one Brain leave the others alone, and an unknown Brain changes nothing', () => {
-    const both = run({ kind: 'accepted', brain: roadmap }, { kind: 'accepted', brain: lab });
+    const both = transitionPendingBrains(untouched, { kind: 'accepted', brain: lab });
     expect(transitionPendingBrains(both, { kind: 'ready', brainId: 'brain-unknown' })).toBe(both);
-    expect(transitionPendingBrains(both, { kind: 'discarded', brainId: lab.brainId })).toEqual([
-      { ...roadmapStored, phase: 'accepted', wroteAt: null },
-    ]);
+    expect(transitionPendingBrains(both, { kind: 'discarded', brainId: lab.brainId })).toEqual(
+      untouched,
+    );
   });
 
-  test('holds the local copy while the Brain has a pending record', () => {
-    const ready = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-      { kind: 'ready', brainId: roadmap.brainId },
-    );
-    expect(pendingBrainHoldsCopy(ready, roadmap.brainId)).toBe(true);
-    const failed = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-      { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-    );
-    expect(pendingBrainHoldsCopy(run({ kind: 'accepted', brain: roadmap }), roadmap.brainId)).toBe(
-      true,
-    );
-    expect(pendingBrainHoldsCopy(failed, roadmap.brainId)).toBe(true);
-    expect(pendingBrainHoldsCopy(failed, lab.brainId)).toBe(false);
-    expect(pendingBrainHoldsCopy(NO_PENDING_BRAINS, roadmap.brainId)).toBe(false);
+  test('holds the local copy while the Brain has a pending record, in any phase', () => {
+    for (const records of [untouched, ready, failed]) {
+      expect(pendingBrainHoldsCopy(records, brainId)).toBe(true);
+      expect(pendingBrainHoldsCopy(records, lab.brainId)).toBe(false);
+    }
   });
 
   test('counts writing as unacknowledged while setting up or ready, but not once failed or before any writing', () => {
-    const wrote = run(
-      { kind: 'accepted', brain: roadmap },
-      { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-    );
-    expect(holdsUnacknowledgedWriting(run({ kind: 'accepted', brain: roadmap }))).toBe(false);
-    expect(holdsUnacknowledgedWriting(wrote)).toBe(true);
-    expect(
-      holdsUnacknowledgedWriting(
-        transitionPendingBrains(wrote, { kind: 'ready', brainId: roadmap.brainId }),
-      ),
-    ).toBe(true);
-    expect(
-      holdsUnacknowledgedWriting(
-        transitionPendingBrains(wrote, {
-          kind: 'failed',
-          brainId: roadmap.brainId,
-          failure: 'setup-failed',
-        }),
-      ),
-    ).toBe(false);
+    expect([untouched, wrote, ready, failed].map(holdsUnacknowledgedWriting)).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
   });
 });
 
 describe('routing a path that has a pending Brain record', () => {
-  const settingUp = run(
-    { kind: 'accepted', brain: roadmap },
-    { kind: 'wrote', brainId: roadmap.brainId, at: 5 },
-  );
+  const failedRecord = { ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'setup-failed' };
+  const someoneElses = { kind: 'served', brainId: 'brain-someone-else', ready: true } as const;
 
-  test('routes as the server says when no record is at the path', () => {
-    expect(
-      routePendingBrain(
-        settingUp,
-        { workspaceAlias: 'acme', alias: 'lab' },
-        { kind: 'absent' },
-        soon,
-      ),
-    ).toEqual({
-      route: { kind: 'server', displaced: null },
-      event: null,
-    });
-  });
-
-  test('routes to the pending Brain while the server answers nothing yet or the same Brain still setting up', () => {
-    const record = { ...roadmapStored, phase: 'accepted', wroteAt: 5 };
-    const answers: PendingBrainServerAnswer[] = [
-      { kind: 'absent' },
-      { kind: 'unknown' },
-      { kind: 'served', brainId: roadmap.brainId, ready: false },
-    ];
-    for (const answer of answers)
-      expect(routePendingBrain(settingUp, at, answer, soon)).toEqual({
-        route: { kind: 'pending', record },
+  test('routes as the server says when no record is at the path, though another workspace has one of that name', () => {
+    for (const path of [
+      { workspaceAlias: 'acme', alias: 'lab' },
+      { workspaceAlias: 'other', alias: at.alias },
+    ])
+      expect(routePendingBrain(wrote, path, { kind: 'absent' }, soon)).toEqual({
+        route: { kind: 'server', displaced: null },
         event: null,
       });
   });
 
+  test.each<{ answer: PendingBrainServerAnswer; when: string; now: number }>([
+    { answer: { kind: 'served', brainId, ready: false }, when: 'soon after', now: soon },
+    { answer: { kind: 'absent' }, when: 'until the window ends', now: theCreationWindowEnds },
+    { answer: { kind: 'unknown' }, when: 'however long', now: afterTheCreationWindow * 1_000 },
+  ])(
+    'keeps routing to the Brain being set up, and saves nothing, when the server answers $answer.kind $when',
+    ({ answer, now }) => {
+      for (const records of [wrote, ready])
+        expect(routePendingBrain(records, at, answer, now)).toEqual({
+          route: { kind: 'pending', record: records[0] },
+          event: null,
+        });
+    },
+  );
+
   test('moves the record to ready when the server serves the same Brain ready', () => {
-    expect(
-      routePendingBrain(
-        settingUp,
-        at,
-        { kind: 'served', brainId: roadmap.brainId, ready: true },
-        soon,
-      ),
-    ).toEqual({
-      route: { kind: 'pending', record: { ...roadmapStored, phase: 'ready', wroteAt: 5 } },
-      event: { kind: 'ready', brainId: roadmap.brainId },
+    const served = { kind: 'served', brainId, ready: true } as const;
+
+    expect(routePendingBrain(wrote, at, served, soon)).toEqual({
+      route: { kind: 'pending', record: ready[0] },
+      event: { kind: 'ready', brainId },
     });
-    const ready = transitionPendingBrains(settingUp, { kind: 'ready', brainId: roadmap.brainId });
-    expect(
-      routePendingBrain(ready, at, { kind: 'served', brainId: roadmap.brainId, ready: true }, soon)
-        .event,
-    ).toBeNull();
+    expect(routePendingBrain(ready, at, served, soon).event).toBeNull();
   });
 
-  test('saves nothing when the server gave no answer, however long after acceptance', () => {
-    expect(
-      routePendingBrain(settingUp, at, { kind: 'unknown' }, afterTheCreationWindow * 1_000),
-    ).toEqual({
-      route: { kind: 'pending', record: { ...roadmapStored, phase: 'accepted', wroteAt: 5 } },
-      event: null,
-    });
-  });
+  test('fails a Brain the server does not have once the creation window has passed, and offers back the writing it holds', () => {
+    const event = { kind: 'failed', brainId, failure: 'setup-failed' };
 
-  test('fails a Brain the server still does not have once the creation window has passed, and offers the writing back', () => {
-    expect(routePendingBrain(settingUp, at, { kind: 'absent' }, afterTheCreationWindow)).toEqual({
-      route: {
-        kind: 'failed',
-        record: { ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'setup-failed' },
-      },
-      event: { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-    });
-    expect(
-      routePendingBrain(
-        run({ kind: 'accepted', brain: roadmap }),
-        at,
-        { kind: 'absent' },
-        afterTheCreationWindow,
-      ),
-    ).toEqual({
+    for (const records of [wrote, ready])
+      expect(routePendingBrain(records, at, { kind: 'absent' }, afterTheCreationWindow)).toEqual({
+        route: { kind: 'failed', record: failedRecord },
+        event,
+      });
+    expect(routePendingBrain(untouched, at, { kind: 'absent' }, afterTheCreationWindow)).toEqual({
       route: { kind: 'server', displaced: null },
-      event: { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
+      event,
     });
   });
 
-  test('fails a ready Brain the server no longer has once the creation window has passed, and offers the writing back', () => {
-    const ready = transitionPendingBrains(settingUp, { kind: 'ready', brainId: roadmap.brainId });
-    expect(routePendingBrain(ready, at, { kind: 'absent' }, soon).route).toEqual({
-      kind: 'pending',
-      record: { ...roadmapStored, phase: 'ready', wroteAt: 5 },
-    });
-    expect(routePendingBrain(ready, at, { kind: 'absent' }, afterTheCreationWindow)).toEqual({
-      route: {
-        kind: 'failed',
-        record: { ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'setup-failed' },
-      },
-      event: { kind: 'failed', brainId: roadmap.brainId, failure: 'setup-failed' },
-    });
-  });
+  test('gives way to another Brain the server has at the path, and offers back the writing it holds', () => {
+    const event = { kind: 'failed', brainId, failure: 'brain-replaced' };
 
-  test('refuses to route when the server answers another Brain at the path, and offers the writing back', () => {
-    expect(
-      routePendingBrain(
-        settingUp,
-        at,
-        { kind: 'served', brainId: 'brain-someone-else', ready: true },
-        soon,
-      ),
-    ).toEqual({
-      route: {
-        kind: 'server',
-        displaced: { ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'brain-replaced' },
-      },
-      event: { kind: 'failed', brainId: roadmap.brainId, failure: 'brain-replaced' },
+    expect(routePendingBrain(wrote, at, someoneElses, soon)).toEqual({
+      route: { kind: 'server', displaced: { ...failedRecord, failure: 'brain-replaced' } },
+      event,
     });
-  });
-
-  test('another Brain at the path of a record with no writing displaces nothing', () => {
-    expect(
-      routePendingBrain(
-        run({ kind: 'accepted', brain: roadmap }),
-        at,
-        { kind: 'served', brainId: 'brain-someone-else', ready: true },
-        soon,
-      ),
-    ).toEqual({
+    expect(routePendingBrain(untouched, at, someoneElses, soon)).toEqual({
       route: { kind: 'server', displaced: null },
-      event: { kind: 'failed', brainId: roadmap.brainId, failure: 'brain-replaced' },
+      event,
     });
   });
 
   test('a failed record offers its writing back at its path, and steps aside for a live Brain there', () => {
-    const failed = transitionPendingBrains(settingUp, {
-      kind: 'failed',
-      brainId: roadmap.brainId,
-      failure: 'setup-failed',
-    });
-    const record = { ...roadmapStored, phase: 'failed', wroteAt: 5, failure: 'setup-failed' };
     expect(routePendingBrain(failed, at, { kind: 'absent' }, afterTheCreationWindow)).toEqual({
-      route: { kind: 'failed', record },
+      route: { kind: 'failed', record: failedRecord },
       event: null,
     });
-    expect(
-      routePendingBrain(failed, at, { kind: 'served', brainId: 'brain-new', ready: true }, soon),
-    ).toEqual({
-      route: { kind: 'server', displaced: record },
+    expect(routePendingBrain(failed, at, someoneElses, soon)).toEqual({
+      route: { kind: 'server', displaced: failedRecord },
       event: null,
     });
   });
 
   test('prefers the Brain still being set up over a failed one at the same path', () => {
-    const retried = transitionPendingBrains(
-      transitionPendingBrains(settingUp, {
-        kind: 'failed',
-        brainId: roadmap.brainId,
-        failure: 'setup-failed',
-      }),
-      { kind: 'accepted', brain: { ...roadmap, brainId: 'brain-retry' } },
-    );
+    const retried = transitionPendingBrains(failed, {
+      kind: 'accepted',
+      brain: { ...roadmap, brainId: 'brain-retry' },
+    });
     expect(routePendingBrain(retried, at, { kind: 'absent' }, soon).route).toMatchObject({
       kind: 'pending',
       record: { brainId: 'brain-retry' },
@@ -646,17 +410,15 @@ describe('routing a path that has a pending Brain record', () => {
   });
 });
 
-describe('a stored record', () => {
-  test('must say who has access, so creating it again never widens a brain to the whole team', () => {
-    const { audience: _, ...withoutAudience } = {
-      ...roadmap,
-      phase: 'failed',
-      wroteAt: 2_000,
-      failure: 'setup-failed',
-    } as const;
-    expect(pendingBrainRecordSchema.safeParse(withoutAudience).success).toBe(false);
-    expect(
-      pendingBrainRecordSchema.safeParse({ ...withoutAudience, audience: 'restricted' }).success,
-    ).toBe(true);
-  });
+test('a stored record must say who has access, so creating it again never widens a brain to the whole team', () => {
+  const { audience: _, ...withoutAudience } = {
+    ...roadmap,
+    phase: 'failed',
+    wroteAt: 2_000,
+    failure: 'setup-failed',
+  } as const;
+  expect(pendingBrainRecordSchema.safeParse(withoutAudience).success).toBe(false);
+  expect(
+    pendingBrainRecordSchema.safeParse({ ...withoutAudience, audience: 'restricted' }).success,
+  ).toBe(true);
 });

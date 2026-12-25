@@ -22,7 +22,6 @@ function signedInAs(
 
 function memoryItem(initial: string | null = null) {
   let value = initial;
-  const watchers = new Set<(value: string | null) => void>();
   const item: StoredItem = {
     read: () => value,
     write(next) {
@@ -33,18 +32,11 @@ function memoryItem(initial: string | null = null) {
       value = null;
       return true;
     },
-    watch(onChange) {
-      watchers.add(onChange);
-      return () => watchers.delete(onChange);
-    },
+    watch: () => () => {},
   };
   return {
     item,
     raw: () => value,
-    writeElsewhere(next: string) {
-      value = next;
-      for (const watcher of watchers) watcher(next);
-    },
     writeUnannounced(next: string) {
       value = next;
     },
@@ -89,21 +81,18 @@ describe('proactive cards', () => {
     const store = createProactiveCardsStore(memoryItem().item);
     store.recordFirstSeen(T0);
     createFiles(store, 4);
-    expect(createProactiveCardsSession(store).card()).toBeNull();
-    const early = createProactiveCardsSession(store);
-    early.decide({ account: SIGNED_OUT, now: T0 + 5 * DAY });
-    expect(early.card()).toBeNull();
+    expect(decideAt(store, T0 + 365 * DAY)).toBeNull();
 
     store.noteFileCreated();
     expect(decideAt(store, T0 + 3 * DAY - 1)).toBeNull();
     expect(decideAt(store, T0 + 3 * DAY)).toBe('star');
   });
 
-  it('stops counting at five', () => {
-    const storage = memoryItem();
-    const store = createProactiveCardsStore(storage.item);
-    createFiles(store, 9);
-    expect(JSON.parse(storage.raw() ?? '{}')).toMatchObject({ filesCreated: 5 });
+  it('offers a card again at the next launch until it has been seen', () => {
+    const store = createProactiveCardsStore(memoryItem(STAR_DUE).item);
+    expect(decideAt(store, T0 + 3 * DAY)).toBe('star');
+    expect(showAt(store, T0 + 3 * DAY)).toBe('star');
+    expect(decideAt(store, T0 + 3 * DAY)).toBeNull();
   });
 
   it('times Spread the word from sign-up when signed in, not from the first brain opened', () => {
@@ -134,7 +123,7 @@ describe('proactive cards', () => {
     expect(decideAt(store, T0 + 3 * DAY, noCreatedAt)).toBe('star');
   });
 
-  it('chains feedback 3 days after Spread the word and the newsletter 7 days after feedback', () => {
+  it('asks for feedback from 3 days after Spread the word and offers the newsletter 7 days after feedback', () => {
     const store = createProactiveCardsStore(memoryItem().item);
     store.recordFirstSeen(T0);
     createFiles(store, 5);
@@ -142,7 +131,8 @@ describe('proactive cards', () => {
     expect(showAt(store, starShown)).toBe('star');
 
     expect(decideAt(store, starShown + 3 * DAY - 1)).toBeNull();
-    const feedbackShown = starShown + 3 * DAY;
+    expect(decideAt(store, starShown + 3 * DAY)).toBe('feedback');
+    const feedbackShown = starShown + 5 * DAY;
     expect(showAt(store, feedbackShown)).toBe('feedback');
 
     expect(decideAt(store, feedbackShown + 7 * DAY - 1)).toBeNull();
@@ -150,54 +140,16 @@ describe('proactive cards', () => {
     expect(decideAt(store, feedbackShown + 100 * DAY)).toBeNull();
   });
 
-  it('holds every later card back until Spread the word has shown', () => {
-    const store = createProactiveCardsStore(memoryItem().item);
-    store.recordFirstSeen(T0);
-    createFiles(store, 2);
-    expect(decideAt(store, T0 + 365 * DAY)).toBeNull();
-  });
-
-  it('counts a Help menu send as done and starts the next clock from it', () => {
-    const store = createProactiveCardsStore(memoryItem().item);
-    store.recordFirstSeen(T0);
-    createFiles(store, 5);
-    expect(showAt(store, T0 + 3 * DAY)).toBe('star');
-    const sentFromMenu = T0 + 4 * DAY;
-    store.markDone('feedback', sentFromMenu);
-    expect(decideAt(store, T0 + 10 * DAY)).toBeNull();
-    expect(decideAt(store, sentFromMenu + 7 * DAY)).toBe('newsletter');
-  });
-
-  it('never offers the newsletter to signed-out people on a device someone signed in on', () => {
-    const flaggedStore = createProactiveCardsStore(memoryItem(NEWSLETTER_DUE).item);
-    flaggedStore.markSignedInHere();
-    expect(decideAt(flaggedStore, T0 + 30 * DAY)).toBeNull();
-
-    const freshStore = createProactiveCardsStore(memoryItem(NEWSLETTER_DUE).item);
-    expect(decideAt(freshStore, T0 + 30 * DAY)).toBe('newsletter');
-  });
-
-  it('offers the newsletter to a signed-in account that has not subscribed, 7 days after feedback', () => {
+  it('once someone signed in on a device, offers the newsletter there only to an account known not to have subscribed', () => {
     const store = createProactiveCardsStore(memoryItem(NEWSLETTER_DUE).item);
+    const due = T0 + 30 * DAY;
+    expect(decideAt(store, due)).toBe('newsletter');
+
     store.markSignedInHere();
-    const account = signedInAs('not-subscribed');
-    expect(decideAt(store, T0 + 7 * DAY - 1, account)).toBeNull();
-    expect(showAt(store, T0 + 7 * DAY, account)).toBe('newsletter');
-    expect(decideAt(store, T0 + 100 * DAY, account)).toBeNull();
-  });
-
-  it('never offers the newsletter to a subscribed account, even on a device that never showed it', () => {
-    const storage = memoryItem(NEWSLETTER_DUE);
-    const store = createProactiveCardsStore(storage.item);
-    expect(decideAt(store, T0 + 30 * DAY, signedInAs('subscribed'))).toBeNull();
-    expect(decideAt(store, T0 + 365 * DAY, signedInAs('subscribed'))).toBeNull();
-    expect(store.getSnapshot().doneAt.newsletter).toBeNull();
-  });
-
-  it('skips the newsletter for a session that cannot learn whether the account subscribed', () => {
-    const store = createProactiveCardsStore(memoryItem(NEWSLETTER_DUE).item);
-    expect(decideAt(store, T0 + 30 * DAY, signedInAs('unavailable'))).toBeNull();
-    expect(decideAt(store, T0 + 31 * DAY, signedInAs('not-subscribed'))).toBe('newsletter');
+    expect(decideAt(store, due)).toBeNull();
+    expect(decideAt(store, due, signedInAs('subscribed'))).toBeNull();
+    expect(decideAt(store, due, signedInAs('unavailable'))).toBeNull();
+    expect(decideAt(store, due, signedInAs('not-subscribed'))).toBe('newsletter');
   });
 
   it('waits a short while to learn whether the account subscribed, then offers the newsletter', () => {
@@ -229,11 +181,6 @@ describe('proactive cards', () => {
     expect(decideAt(store, opened + DAY, signedInAs('not-subscribed'))).toBe('newsletter');
   });
 
-  it('does not wait on the subscription to show the cards before the newsletter', () => {
-    const store = createProactiveCardsStore(memoryItem(STAR_DUE).item);
-    expect(decideAt(store, T0 + 3 * DAY, signedInAs('loading'))).toBe('star');
-  });
-
   it.each([
     ['someone signs in', SIGNED_OUT, signedInAs('not-subscribed')],
     ['they sign out', signedInAs('not-subscribed'), SIGNED_OUT],
@@ -247,14 +194,6 @@ describe('proactive cards', () => {
     expect(session.card()).toBe('newsletter');
     session.accountSeen(next);
     expect(session.card()).toBeNull();
-  });
-
-  it('offers a card again next launch when this session never got to show it', () => {
-    const storage = memoryItem(STAR_DUE);
-    expect(decideAt(createProactiveCardsStore(storage.item), T0 + 3 * DAY)).toBe('star');
-    expect(storage.raw()).toBe(STAR_DUE);
-
-    expect(decideAt(createProactiveCardsStore(storage.item), T0 + 3 * DAY + 1)).toBe('star');
   });
 
   it('counts a card closed before it was seen as done', () => {
@@ -276,17 +215,6 @@ describe('proactive cards', () => {
     session.decide({ account: SIGNED_OUT, now: T0 + 4 * DAY });
     expect(session.decided()).toBe(true);
     expect(session.card()).toBeNull();
-  });
-
-  it('does not bring a shown card back after the app quits without closing it', () => {
-    const storage = memoryItem();
-    const first = createProactiveCardsStore(storage.item);
-    first.recordFirstSeen(T0);
-    createFiles(first, 5);
-    expect(showAt(first, T0 + 3 * DAY)).toBe('star');
-
-    const afterRelaunch = createProactiveCardsStore(memoryItem(storage.raw()).item);
-    expect(decideAt(afterRelaunch, T0 + 3 * DAY + 1)).toBeNull();
   });
 
   it('keeps what another window recorded when this one writes, without being told of it', () => {

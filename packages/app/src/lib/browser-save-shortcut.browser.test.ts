@@ -38,19 +38,13 @@ describe('browser save shortcut guard', () => {
     expect(press(window, { key: 's', code: 'KeyS', metaKey: true, ctrlKey: true })).toBe(false);
   });
 
-  test('cancels Ctrl+S on Windows and Linux, and not Meta+S', () => {
-    install('windowsLinux');
-
-    expect(press(window, { key: 's', code: 'KeyS', ctrlKey: true })).toBe(true);
-    expect(press(window, { key: 's', code: 'KeyS', metaKey: true })).toBe(false);
-  });
-
   test('recognises S by its key on non-Latin layouts and by the typed letter elsewhere', () => {
     install('windowsLinux');
 
+    expect(press(window, { key: 's', code: 'KeyS', ctrlKey: true })).toBe(true);
     expect(press(window, { key: 'ы', code: 'KeyS', ctrlKey: true })).toBe(true);
-    expect(press(window, { key: 'س', code: 'KeyS', ctrlKey: true })).toBe(true);
     expect(press(window, { key: 's', code: 'Semicolon', ctrlKey: true })).toBe(true);
+    expect(press(window, { key: 's', code: 'KeyS', metaKey: true })).toBe(false);
     expect(press(window, { key: 'o', code: 'KeyS', ctrlKey: true })).toBe(false);
   });
 

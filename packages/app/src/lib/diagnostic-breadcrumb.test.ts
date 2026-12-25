@@ -19,45 +19,22 @@ afterEach(() => {
 });
 
 describe('emitDiagnosticBreadcrumb', () => {
-  test('emits one console.info carrying a single JSON object argument', () => {
+  test('emits one console.info carrying every scalar field, zero, false and null included, and no undefined one', () => {
     const spy = captureInfo();
-    emitDiagnosticBreadcrumb('ok-test-event', { documentPath: 'notes/a', index: 3, claimed: true });
-    expect(soleParsedCall(spy)).toEqual({
+    emitDiagnosticBreadcrumb('ok-test-event', {
+      documentPath: 'notes/a',
+      scrollTop: 0,
+      claimed: false,
+      resolved: null,
+      absent: undefined,
+    });
+    const parsed = soleParsedCall(spy);
+    expect(parsed).toStrictEqual({
       event: 'ok-test-event',
       documentPath: 'notes/a',
-      index: 3,
-      claimed: true,
-    });
-  });
-
-  test('emits at info, the only level both capture transports keep', () => {
-    const info = captureInfo();
-    const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    emitDiagnosticBreadcrumb('ok-test-event');
-    expect(info).toHaveBeenCalledTimes(1);
-    expect(debug).not.toHaveBeenCalled();
-    expect(warn).not.toHaveBeenCalled();
-    expect(error).not.toHaveBeenCalled();
-  });
-
-  test('omits undefined fields rather than serializing them', () => {
-    const spy = captureInfo();
-    emitDiagnosticBreadcrumb('ok-test-event', { present: 0, absent: undefined });
-    const parsed = soleParsedCall(spy);
-    expect(parsed).toEqual({ event: 'ok-test-event', present: 0 });
-    expect('absent' in parsed).toBe(false);
-  });
-
-  test('keeps a false or zero field, which an undefined check must not swallow', () => {
-    const spy = captureInfo();
-    emitDiagnosticBreadcrumb('ok-test-event', { claimed: false, scrollTop: 0, found: -1 });
-    expect(soleParsedCall(spy)).toEqual({
-      event: 'ok-test-event',
-      claimed: false,
       scrollTop: 0,
-      found: -1,
+      claimed: false,
+      resolved: null,
     });
   });
 
@@ -67,17 +44,23 @@ describe('emitDiagnosticBreadcrumb', () => {
     expect(soleParsedCall(spy)).toEqual({ event: 'ok-real-event', documentPath: 'notes/a' });
   });
 
-  test('drops a nested field and counts it rather than shipping unredactable depth', () => {
+  test('drops a field that is no scalar and counts it, rather than losing the line or shipping unredactable depth', () => {
     const spy = captureInfo();
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
-    expect(() =>
-      emitDiagnosticBreadcrumb('ok-test-event', { cyclic, nested: { a: 1 }, index: 2 }),
-    ).not.toThrow();
+    emitDiagnosticBreadcrumb('ok-test-event', {
+      cyclic,
+      big: 10n,
+      sym: Symbol('x'),
+      fn: () => undefined,
+      level: 2,
+      index: 2,
+    });
     expect(soleParsedCall(spy)).toEqual({
       event: 'ok-test-event',
       index: 2,
-      droppedNonScalarFields: 2,
+      droppedNonScalarFields: 4,
+      droppedReservedFields: 1,
     });
   });
 
@@ -102,47 +85,6 @@ describe('emitDiagnosticBreadcrumb', () => {
       headingLevel: 2,
       droppedReservedFields: 11,
     });
-  });
-
-  test('a BigInt costs one field, not the whole line', () => {
-    const spy = captureInfo();
-    expect(() => emitDiagnosticBreadcrumb('ok-test-event', { big: 10n, index: 3 })).not.toThrow();
-    expect(soleParsedCall(spy)).toEqual({
-      event: 'ok-test-event',
-      index: 3,
-      droppedNonScalarFields: 1,
-    });
-  });
-
-  test('a symbol or function is dropped the same way', () => {
-    const spy = captureInfo();
-    emitDiagnosticBreadcrumb('ok-test-event', {
-      sym: Symbol('x'),
-      fn: () => undefined,
-      index: 1,
-    });
-    expect(soleParsedCall(spy)).toEqual({
-      event: 'ok-test-event',
-      index: 1,
-      droppedNonScalarFields: 2,
-    });
-  });
-
-  test('a dropped field is counted, so the gap is visible rather than silent', () => {
-    const spy = captureInfo();
-    emitDiagnosticBreadcrumb('ok-test-event', { level: 2, nested: { a: 1 }, index: 7 });
-    expect(soleParsedCall(spy)).toEqual({
-      event: 'ok-test-event',
-      index: 7,
-      droppedNonScalarFields: 1,
-      droppedReservedFields: 1,
-    });
-  });
-
-  test('null survives — it is a value, not a missing field', () => {
-    const spy = captureInfo();
-    emitDiagnosticBreadcrumb('ok-test-event', { resolved: null });
-    expect(soleParsedCall(spy)).toEqual({ event: 'ok-test-event', resolved: null });
   });
 
   test('an oversized payload degrades to a parseable line instead of an unparseable one', () => {

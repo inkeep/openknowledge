@@ -35,7 +35,7 @@ import {
 } from './public-api-client';
 import { pageBrain } from './storage-scope';
 import { initialCollabUrlState } from './use-collab-url';
-import { keepaliveBaseFromCollabUrl, useServerKeepalive } from './use-server-keepalive';
+import { useServerKeepalive } from './use-server-keepalive';
 
 const a = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const b = '3f2504e0-4f89-41d3-9a0c-0305e82c3302';
@@ -65,12 +65,14 @@ const SERVED_BRAIN: BrainServer = {
 
 function observeNetwork() {
   const sent: { path: string; origin: string; name: string | null }[] = [];
+  const requests: Request[] = [];
   const send = async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = new Request(
       input instanceof Request ? input : new URL(String(input), location.href),
       init,
     );
     const url = new URL(req.url);
+    requests.push(req);
     sent.push({
       path: url.pathname,
       origin: url.origin,
@@ -96,7 +98,7 @@ function observeNetwork() {
   };
   vi.stubGlobal('fetch', send);
   installClientFetchWrapper();
-  return { send, sent };
+  return { send, sent, requests };
 }
 
 function show(brainId: string, server: string) {
@@ -208,13 +210,16 @@ test('a local tab names its brain on subsequent configuration, typed calls, uplo
       close() {}
     },
   );
-  renderHook(() => useServerKeepalive(collab));
+  const keepalive = renderHook(({ collabUrl }) => useServerKeepalive(collabUrl), {
+    initialProps: { collabUrl: collab },
+  });
   await vi.waitFor(() =>
     expect(sockets).toEqual([`${collab}/keepalive?openknowledge-brain-id=${a}`]),
   );
   render(createElement(AgentThreadClientBinder));
   await vi.waitFor(() => expect(sockets).toContain(`${collab}/thread?openknowledge-brain-id=${a}`));
-  expect(keepaliveBaseFromCollabUrl('wss://other.example/collab')).toBe('wss://other.example');
+  keepalive.rerender({ collabUrl: 'wss://other.example/collab' });
+  await vi.waitFor(() => expect(sockets).toContain('wss://other.example/collab/keepalive'));
   await fetch('https://other.example/v1/brains/local/bootstrap');
   expect(sent.at(-1)?.name).toBeNull();
 });
@@ -274,11 +279,37 @@ test('a shell names its bound local brain, also after another library rewraps fe
   checkAssets(cloudServer, null, b);
   await fetch('/v1/brains/local/bootstrap');
   expect(sent.at(-1)?.name).toBeNull();
+  await expect(connectLocalApi({ validation: 'except-outputs' })).resolves.toBeUndefined();
+});
+
+test('every local call from the desktop app says which client sent it, which its Origin-less fetches are admitted by, and one sent as the page closes outlives it', async () => {
+  vi.stubGlobal('okDesktop', { config: {} });
+  const { requests } = observeNetwork();
+  show(a, first);
+  for (const keepalive of [false, true]) {
+    const api = await connectLocalApi({ validation: 'except-outputs', keepalive });
+    await api?.clientLogs.submit({ entries: [] });
+  }
+  expect(
+    requests.map((request) => ({
+      client: request.headers.get('openknowledge-connection-type'),
+      keepalive: request.keepalive,
+    })),
+  ).toEqual([
+    { client: 'browser', keepalive: false },
+    { client: 'browser', keepalive: true },
+  ]);
 });
 
 test('a Cloud tab sends account and brain requests to its own origin without a local brain id', async ({
   onTestFinished,
 }) => {
+  const page = location.href;
+  onTestFinished(() => history.replaceState(null, '', page));
+  history.replaceState(null, '', `/brains/${b}/notes`);
+  await expect(connectLocalApi({ validation: 'except-outputs' })).resolves.toBeUndefined();
+  history.replaceState(null, '', page);
+
   const meta = document.createElement('meta');
   meta.name = 'ok-shell';
   meta.content = 'cloud-web';
@@ -301,6 +332,7 @@ test('a Cloud tab sends account and brain requests to its own origin without a l
       onSignedIn() {},
     }),
   );
+  await expect(connectLocalApi({ validation: 'except-outputs' })).resolves.toBeUndefined();
   enterBrain({ brain: subject, name: 'Cloud' });
   setBrowserBrainId(subject.brainId);
   const brain = await connectBrainApi('except-outputs');

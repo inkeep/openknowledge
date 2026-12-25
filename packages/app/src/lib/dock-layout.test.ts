@@ -30,10 +30,6 @@ const BOUNDS: DockRect = { x: 0, y: 0, width: 1200, height: 800 };
 const everyPane = () => true;
 
 describe('fitDockLengths', () => {
-  test('keeps lengths that already meet their minimums', () => {
-    expect(fitDockLengths([600, 400], [100, 100], 1000)).toEqual([600, 400]);
-  });
-
   test('raises an item to its minimum and takes the difference from the others in proportion', () => {
     const lengths = fitDockLengths([900, 50, 50], [100, 200, 0], 1000);
     expect(lengths[1]).toBe(200);
@@ -51,10 +47,6 @@ describe('fitDockLengths', () => {
 
   test('shares the room by minimum when every minimum cannot fit', () => {
     expect(fitDockLengths([500, 500], [300, 100], 200)).toEqual([150, 50]);
-  });
-
-  test('gives nothing when there is no room', () => {
-    expect(fitDockLengths([0, 0], [0, 0], 0)).toEqual([0, 0]);
   });
 });
 

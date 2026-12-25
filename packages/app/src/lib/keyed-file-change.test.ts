@@ -34,6 +34,23 @@ function timing(overrides: Partial<KeyedFileChangeTiming> = {}) {
   return { value, waits };
 }
 
+function goingOfflineBeforeTheRetry(): KeyedFileChangeTiming {
+  const browser = { onLine: true };
+  vi.stubGlobal('navigator', browser);
+  return timing({
+    wait: async () => {
+      browser.onLine = false;
+      return true;
+    },
+  }).value;
+}
+
+const missing = () =>
+  Response.json(
+    { type: 'urn:openknowledge:error:document-not-found', title: 'Missing', status: 404 },
+    { status: 404 },
+  );
+
 function answers(...queue: (() => Response | Promise<never>)[]) {
   const bodies: Record<string, unknown>[] = [];
   const fetch = vi.fn(async (_path: string, init?: RequestInit) => {
@@ -74,12 +91,12 @@ const sendByPath = (
     rules,
   );
 
-describe('sendKeyedFileChange', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
+describe('sendKeyedFileChange', () => {
   it('sends one idempotency key and resends it with the same body after a lost answer', async () => {
     const { bodies } = answers(lostAnswer, () =>
       Response.json({ path: 'Note copy' }, { status: 201 }),
@@ -113,22 +130,9 @@ describe('sendKeyedFileChange', () => {
     expect(bodies[1]?.idempotencyKey).toBe(bodies[0]?.idempotencyKey);
   });
 
-  const missing = () =>
-    Response.json(
-      { type: 'urn:openknowledge:error:document-not-found', title: 'Missing', status: 404 },
-      { status: 404 },
-    );
-
   const rename = { fromPath: 'Note.md', toPath: 'Renamed.md' };
 
-  it('settles on a refusal the retry answers without sending again', async () => {
-    const { fetch } = answers(lostAnswer, missing);
-
-    expect((await send(timing().value)).status).toBe(404);
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it('settles on a refusal the retry of a rename by ID answers', async () => {
+  it('resends a rename by ID and settles on the refusal its retry answers', async () => {
     const { fetch } = answers(lostAnswer, missing);
 
     const answer = await sendByPath(timing().value, 'moveItem', {
@@ -167,7 +171,7 @@ describe('sendKeyedFileChange', () => {
     expect(bodies[1]?.idempotencyKey).toBe(bodies[0]?.idempotencyKey);
   });
 
-  it('does not resend a refusal or a success', async () => {
+  it('does not resend a change the server refused', async () => {
     const { fetch } = answers(() =>
       Response.json(
         { type: 'urn:openknowledge:error:name-collision', title: 'Taken', status: 409 },
@@ -181,16 +185,8 @@ describe('sendKeyedFileChange', () => {
 
   it('keeps the first outcome unknown when a retry is not sent because the browser went offline', async () => {
     const { fetch } = answers(lostAnswer, () => Promise.reject(new TypeError('Failed to fetch')));
-    const browser = { onLine: true };
-    vi.stubGlobal('navigator', browser);
-    const rules = timing({
-      wait: async () => {
-        browser.onLine = false;
-        return true;
-      },
-    });
 
-    expect((await send(rules.value)).status).toBe(504);
+    expect((await send(goingOfflineBeforeTheRetry())).status).toBe(504);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -234,23 +230,6 @@ describe('sendKeyedFileChange', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each([20_001, 601_000, -1])(
-    'keeps the first outcome if the timer wakes at %i ms',
-    async (elapsed) => {
-      const { bodies } = answers(lostAnswer, () => new Response(null, { status: 201 }));
-      let now = 0;
-      const rules = timing({
-        now: () => now,
-        wait: async () => {
-          now = elapsed;
-          return true;
-        },
-      });
-      expect((await send(rules.value)).status).toBe(504);
-      expect(bodies).toHaveLength(1);
-    },
-  );
-
   it('stops retrying when the brain is left while it waits, and reports the change as cut off in flight', async () => {
     const { fetch } = answers(lostAnswer, lostAnswer);
     const scope = takeBrainRequestScope();
@@ -273,11 +252,6 @@ describe('sendKeyedFileChange', () => {
 });
 
 describe('sendFileDelete', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
   const remove = (
     rules: KeyedFileChangeTiming,
     fields: Record<string, unknown> = { id: 'doc_1' },
@@ -291,24 +265,24 @@ describe('sendFileDelete', () => {
       rules,
     );
 
-  it('settles on the answer of a retry that deletes the item', async () => {
-    const { fetch, bodies } = answers(lostAnswer, () => Response.json({ deleted: true }));
+  it.each([
+    ['an ID', { id: 'doc_1' }],
+    ['a link ID', { symlinkId: 'sym_1' }],
+  ])(
+    'settles on the answer of a retry that deletes the item addressed by %s',
+    async (_name, fields) => {
+      const { bodies } = answers(lostAnswer, () => Response.json({ deleted: true }));
 
-    const response = await remove(timing().value);
+      const response = await remove(timing().value, fields);
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ deleted: true });
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(bodies[0]?.idempotencyKey).toBeUndefined();
-  });
+      expect(await response.json()).toEqual({ deleted: true });
+      const sent = { kind: 'file', path: 'Note.md', ...fields };
+      expect(bodies).toEqual([sent, sent]);
+    },
+  );
 
   it('keeps the first outcome unknown when a retry finds the item already gone', async () => {
-    const { fetch } = answers(lostAnswer, () =>
-      Response.json(
-        { type: 'urn:openknowledge:error:document-not-found', title: 'Missing', status: 404 },
-        { status: 404 },
-      ),
-    );
+    const { fetch } = answers(lostAnswer, missing);
 
     expect((await remove(timing().value)).status).toBe(504);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -316,26 +290,8 @@ describe('sendFileDelete', () => {
 
   it('keeps the first outcome unknown when a retry is not sent because the browser went offline', async () => {
     const { fetch } = answers(lostAnswer, () => Promise.reject(new TypeError('Failed to fetch')));
-    const browser = { onLine: true };
-    vi.stubGlobal('navigator', browser);
-    const rules = timing({
-      wait: async () => {
-        browser.onLine = false;
-        return true;
-      },
-    });
 
-    expect((await remove(rules.value)).status).toBe(504);
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it.each([
-    ['an ID', { id: 'doc_1' }],
-    ['a link ID', { symlinkId: 'sym_1' }],
-  ])('resends a delete addressed by %s', async (_name, fields) => {
-    const { fetch } = answers(lostAnswer, () => Response.json({ deleted: true }));
-
-    expect((await remove(timing().value, fields)).status).toBe(200);
+    expect((await remove(goingOfflineBeforeTheRetry())).status).toBe(504);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 

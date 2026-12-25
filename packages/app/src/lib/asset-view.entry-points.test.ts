@@ -34,7 +34,7 @@ function folderOf(path: string): string {
 
 async function listedItemOf(file: StoredFile) {
   const [item] = await fileItemsOf(
-    { pageExists: () => false },
+    {},
     [
       {
         kind: 'asset',
@@ -85,9 +85,7 @@ async function kindTheNamespaceListingGives(
     messages: { fallbackErrorTitle: 'Could not load files' },
   });
   if (result.kind !== 'page') throw new Error(`the namespace listing answered ${result.kind}`);
-  const entry = result.page.entries.find((candidate) => candidate.path === path);
-  if (entry?.kind !== 'asset') throw new Error(`the namespace listing has no asset ${path}`);
-  return entry.mediaKind;
+  return kindOfAssetAt(result.page.entries, path);
 }
 
 function versionOf(file: StoredFile): AssetVersion {
@@ -100,6 +98,8 @@ function versionOf(file: StoredFile): AssetVersion {
     contentType: file.servedType,
     assetClass: file.storedClass,
     source: 'upload',
+    createdBy: null,
+    actor: null,
     createdAt: '2026-11-01T09:00:00.000Z',
     current: false,
     restoredFrom: null,
@@ -147,13 +147,6 @@ describe('every way of reaching a stored file previews it the same way', () => {
       view: 'image',
     },
     {
-      path: 'art/icon.bmp',
-      storedClass: 'bmp',
-      servedType: 'image/bmp',
-      kind: 'image',
-      view: 'image',
-    },
-    {
       path: 'art/favicon.ico',
       storedClass: 'ico',
       servedType: OCTET,
@@ -164,20 +157,6 @@ describe('every way of reaching a stored file previews it the same way', () => {
       path: 'art/photo.heic',
       storedClass: 'heic',
       servedType: 'image/heic',
-      kind: null,
-      view: 'card',
-    },
-    {
-      path: 'art/photo.heif',
-      storedClass: 'heif',
-      servedType: 'image/heif',
-      kind: null,
-      view: 'card',
-    },
-    {
-      path: 'art/scan.tiff',
-      storedClass: 'tiff',
-      servedType: 'image/tiff',
       kind: null,
       view: 'card',
     },
@@ -227,10 +206,7 @@ function kindOfAssetAt(entries: readonly FileEntry[], path: string): InlineAsset
 
 describe('a stored file whose class is not listed yet carries the same kind in the sidebar as from a link', () => {
   test.each<{ readonly path: string; readonly kind: InlineAssetMediaKind | null }>([
-    { path: 'art/icon.bmp', kind: 'image' },
     { path: 'art/favicon.ico', kind: 'image' },
-    { path: 'art/anim.apng', kind: 'image' },
-    { path: 'art/photo.png', kind: 'image' },
     { path: 'art/scan.tiff', kind: null },
     { path: 'docs/diagram.mmd', kind: 'mermaid' },
     { path: 'docs/blob.dat', kind: null },

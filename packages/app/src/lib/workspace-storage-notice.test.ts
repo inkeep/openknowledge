@@ -1,102 +1,61 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { workspaceStorageReading } from './workspace-storage-notice';
 
-const WORKSPACE_ID = '7d3c2a10-5b1e-4f2a-9c8d-0e1f2a3b4c5d';
+const IDENTITY = {
+  accountId: 'account-ada',
+  workspaceId: '7d3c2a10-5b1e-4f2a-9c8d-0e1f2a3b4c5d',
+};
 const PAGES_LIMIT = 2_000_000_000;
 const FILES_LIMIT = 10_000_000_000;
+const LIMITS = { documentStorage: PAGES_LIMIT, assetStorage: FILES_LIMIT };
 
-function amount(status: string, usedBytes: number, limitBytes: number | null) {
+function pages(status: string, usedBytes: number) {
+  return { status, usedBytes, limitBytes: PAGES_LIMIT };
+}
+
+function files(status: string, usedBytes: number, limitBytes: number | null = FILES_LIMIT) {
   return { status, usedBytes, limitBytes };
 }
 
-describe('the workspace storage reading', () => {
-  test('names only the limits the API reports over', () => {
-    const reading = workspaceStorageReading('account-ada', {
-      workspaceId: WORKSPACE_ID,
-      documentStorage: amount('near', PAGES_LIMIT, PAGES_LIMIT),
-      assetStorage: amount('over', 11_400_000_000, FILES_LIMIT),
-    });
-
-    expect(reading).toEqual({
-      accountId: 'account-ada',
-      workspaceId: WORKSPACE_ID,
-      status: 'over',
-      over: [{ limit: 'assetStorage', usedBytes: 11_400_000_000, limitBytes: FILES_LIMIT }],
-      limits: { documentStorage: PAGES_LIMIT, assetStorage: FILES_LIMIT },
-    });
+function reading(
+  documentStorage: ReturnType<typeof pages>,
+  assetStorage: ReturnType<typeof files>,
+) {
+  return workspaceStorageReading(IDENTITY.accountId, {
+    workspaceId: IDENTITY.workspaceId,
+    documentStorage,
+    assetStorage,
   });
+}
 
-  test('reads a workspace the API reports within its limits as within', () => {
-    const reading = workspaceStorageReading('account-ada', {
-      workspaceId: WORKSPACE_ID,
-      documentStorage: amount('within', 1_200_000_000, PAGES_LIMIT),
-      assetStorage: amount('within', 9_500_000_000, FILES_LIMIT),
-    });
-
-    expect(reading).toEqual({
-      accountId: 'account-ada',
-      workspaceId: WORKSPACE_ID,
-      status: 'within',
-    });
-  });
-
-  test('reads a status this client does not know as within', () => {
-    const reading = workspaceStorageReading('account-ada', {
-      workspaceId: WORKSPACE_ID,
-      documentStorage: amount('within', 1_200_000_000, PAGES_LIMIT),
-      assetStorage: amount('nearly-over', 9_900_000_000, FILES_LIMIT),
-    });
-
-    expect(reading.status).toBe('within');
+test('a workspace over one limit and near the other is over, naming only the limit it is over', () => {
+  expect(reading(pages('near', PAGES_LIMIT), files('over', 11_400_000_000))).toEqual({
+    ...IDENTITY,
+    status: 'over',
+    over: [{ limit: 'assetStorage', usedBytes: 11_400_000_000, limitBytes: FILES_LIMIT }],
+    limits: LIMITS,
   });
 });
 
-describe('the workspace storage reading close to a limit', () => {
-  test.each([
-    {
-      case: 'files',
-      documents: amount('within', 1_200_000_000, PAGES_LIMIT),
-      assets: amount('near', 9_200_000_000, FILES_LIMIT),
-      near: [{ limit: 'assetStorage', usedBytes: 9_200_000_000, limitBytes: FILES_LIMIT }],
-    },
-    {
-      case: 'pages',
-      documents: amount('near', PAGES_LIMIT, PAGES_LIMIT),
-      assets: amount('within', 4_000_000_000, FILES_LIMIT),
-      near: [{ limit: 'documentStorage', usedBytes: PAGES_LIMIT, limitBytes: PAGES_LIMIT }],
-    },
-    {
-      case: 'both limits',
-      documents: amount('near', 1_900_000_000, PAGES_LIMIT),
-      assets: amount('near', 9_500_000_000, FILES_LIMIT),
-      near: [
-        { limit: 'documentStorage', usedBytes: 1_900_000_000, limitBytes: PAGES_LIMIT },
-        { limit: 'assetStorage', usedBytes: 9_500_000_000, limitBytes: FILES_LIMIT },
-      ],
-    },
-  ])('names $case when the API reports them near', ({ documents, assets, near }) => {
-    const reading = workspaceStorageReading('account-ada', {
-      workspaceId: WORKSPACE_ID,
-      documentStorage: documents,
-      assetStorage: assets,
-    });
-
-    expect(reading).toEqual({
-      accountId: 'account-ada',
-      workspaceId: WORKSPACE_ID,
-      status: 'near',
-      near,
-      limits: { documentStorage: PAGES_LIMIT, assetStorage: FILES_LIMIT },
-    });
+test('a workspace near both limits is near, naming both', () => {
+  expect(reading(pages('near', 1_900_000_000), files('near', 9_500_000_000))).toEqual({
+    ...IDENTITY,
+    status: 'near',
+    near: [
+      { limit: 'documentStorage', usedBytes: 1_900_000_000, limitBytes: PAGES_LIMIT },
+      { limit: 'assetStorage', usedBytes: 9_500_000_000, limitBytes: FILES_LIMIT },
+    ],
+    limits: LIMITS,
   });
+});
 
-  test('reads a limit with no cap as never close', () => {
-    const reading = workspaceStorageReading('account-ada', {
-      workspaceId: WORKSPACE_ID,
-      documentStorage: amount('within', 1_200_000_000, PAGES_LIMIT),
-      assetStorage: amount('near', 99_000_000_000, null),
-    });
-
-    expect(reading.status).toBe('within');
+test.each([
+  ['the API reports within its limits', files('within', 9_500_000_000)],
+  ['the API reports in a status this app does not know', files('nearly-over', 9_900_000_000)],
+  ['has no cap on what the API reports near', files('near', 99_000_000_000, null)],
+])('a workspace that %s shows no notice', (_case, assetStorage) => {
+  expect(reading(pages('within', 1_200_000_000), assetStorage)).toEqual({
+    ...IDENTITY,
+    status: 'within',
   });
 });

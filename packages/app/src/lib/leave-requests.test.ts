@@ -42,16 +42,6 @@ test('a request answered before the brain changes is not answered again', () => 
   expect(asked.stay).not.toHaveBeenCalled();
 });
 
-test('resetting for tests withdraws pending requests without answering them', () => {
-  const asked = ask('Leave this page?');
-
-  resetLeaveRequestsForTests();
-
-  expect(currentLeaveRequests()).toEqual([]);
-  expect(asked.stay).not.toHaveBeenCalled();
-  expect(asked.leave).not.toHaveBeenCalled();
-});
-
 test('a brain change also answers a question that a Stay raised while it was being answered', () => {
   const later = { stay: vi.fn(), leave: vi.fn() };
   const first = vi.fn(() => {

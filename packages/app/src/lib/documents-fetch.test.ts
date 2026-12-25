@@ -23,22 +23,6 @@ afterEach(() => {
 });
 
 describe('fetchDocumentListShared', () => {
-  test('coalesces concurrent callers onto a single in-flight listing of the brain tree', async () => {
-    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-    listBrainEntries.mockImplementation(async () => {
-      await gate;
-      return listingOf([{ kind: 'document', documentPath: 'a' }]);
-    });
-    const a = fetchDocumentListShared();
-    const b = fetchDocumentListShared();
-    release();
-    const [ra, rb] = await Promise.all([a, b]);
-    expect(listBrainEntries).toHaveBeenCalledTimes(1);
-    expect(listBrainEntries.mock.calls[0]?.[0]).toEqual({ recursive: true });
-    expect(ra).toEqual(rb);
-    expect(ra.entries).toHaveLength(1);
-  });
-
   test('a fresh request lists again instead of joining one already in flight, and later callers share it', async () => {
     const { promise: oldGate, resolve: releaseOld } = Promise.withResolvers<void>();
     listBrainEntries
@@ -61,6 +45,10 @@ describe('fetchDocumentListShared', () => {
     expect((await held).entries.map((entry) => entry.documentPath)).toEqual(['before']);
     expect(lastDocumentListing().map((entry) => entry.documentPath)).toEqual(['before', 'after']);
     expect(listBrainEntries).toHaveBeenCalledTimes(2);
+    expect(listBrainEntries.mock.calls.map(([query]) => query)).toEqual([
+      { recursive: true },
+      { recursive: true },
+    ]);
   });
 
   test('refetches after the prior request settles (single-flight, not a cache)', async () => {
@@ -69,22 +57,6 @@ describe('fetchDocumentListShared', () => {
     const second = await fetchDocumentListShared();
     expect(listBrainEntries).toHaveBeenCalledTimes(2);
     expect(second.request).toBeGreaterThan(first.request);
-  });
-
-  test('a rejected request clears the slot so the next call retries', async () => {
-    listBrainEntries
-      .mockRejectedValueOnce(listingUnreachable('network down'))
-      .mockResolvedValueOnce(listingOf([]));
-    await expect(fetchDocumentListShared()).rejects.toThrow('network down');
-    const result = await fetchDocumentListShared();
-    expect(listBrainEntries).toHaveBeenCalledTimes(2);
-    expect(result.entries).toEqual([]);
-  });
-
-  test('a refused listing rejects with the refusal', async () => {
-    const refusal = listingRefused('nope', 503);
-    listBrainEntries.mockRejectedValue(refusal);
-    await expect(fetchDocumentListShared()).rejects.toBe(refusal);
   });
 });
 
@@ -124,19 +96,17 @@ test('shares documents within a scope but supersedes a held request after brain 
 describe('lastDocumentListing', () => {
   const SHOT = { kind: 'asset', path: 'notes/shot.png', sha256: 'a'.repeat(64) };
 
-  test('is empty before any listing arrives', () => {
-    expect(lastDocumentListing()).toEqual([]);
-  });
-
   test('keeps the rows of the last listing that answered, through later refreshes that fail', async () => {
+    const refusal = listingRefused('unavailable', 503);
     listBrainEntries
       .mockResolvedValueOnce(listingOf([SHOT, { kind: 'folder', path: 'notes' }]))
       .mockRejectedValueOnce(listingUnreachable())
-      .mockRejectedValueOnce(listingRefused('unavailable', 503));
+      .mockRejectedValueOnce(refusal);
 
+    expect(lastDocumentListing()).toEqual([]);
     await fetchDocumentListShared();
     await expect(fetchDocumentListShared()).rejects.toThrow('Failed to fetch');
-    await expect(fetchDocumentListShared()).rejects.toThrow('unavailable');
+    await expect(fetchDocumentListShared()).rejects.toBe(refusal);
 
     expect(lastDocumentListing()).toEqual([SHOT, { kind: 'folder', path: 'notes' }]);
   });

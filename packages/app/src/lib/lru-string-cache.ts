@@ -27,12 +27,4 @@ export class LruStringCache {
       this.map.delete(oldestKey);
     }
   }
-
-  clear(): void {
-    this.map.clear();
-  }
-
-  get size(): number {
-    return this.map.size;
-  }
 }

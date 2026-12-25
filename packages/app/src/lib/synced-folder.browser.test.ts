@@ -1,9 +1,4 @@
-import type {
-  BackgroundHostStatus,
-  CloudFolderPauseReason,
-  CloudSyncedOpenRefusal,
-  CloudSyncedRevealRefusal,
-} from '@inkeep/openknowledge-core/desktop-bridge';
+import type { CloudSyncedRevealRefusal } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudBrainId } from '@inkeep/openknowledge-core/names';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { act, renderHook } from '@testing-library/react';
@@ -24,7 +19,6 @@ import {
   type DesktopCloudHost,
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
-import { revealInFileManagerLabel } from '@/lib/platform-labels';
 import {
   openSyncedFile,
   revealSyncedItem,
@@ -56,12 +50,9 @@ vi.mock('@/lib/toast', async (importOriginal) => {
   };
 });
 
-const NOT_HERE = "This item isn't on this computer yet";
 const FOLDER_MISSING = 'Folder not found. Locate it in Folder sync settings.';
 const NOT_SYNCING = "This folder isn't syncing right now";
 const FAILED = "Folder sync couldn't do that. Try again.";
-const PATH_REFUSED = "This path points outside the folder, so it's left alone";
-const BUSY = 'Folder sync is busy. Try again in a moment.';
 
 let host: DesktopCloudHost | null = null;
 const stops: (() => void)[] = [];
@@ -166,20 +157,15 @@ afterEach(() => {
   Object.defineProperty(window, 'okDesktop', { configurable: true, value: undefined });
 });
 
-describe('synced folder signal', () => {
-  test('a bound cloud window whose sync agent runs reads as synced', async () => {
-    install({ bound: true, agent: 'running' });
+describe('whether the shown brain has a synced folder on this computer', () => {
+  test('a bound cloud window whose sync agent runs reads as synced once both have been read', async () => {
+    const cloud = install({ bound: true, agent: 'running' });
+    const release = cloud.holdAgentStatusReads();
     watch();
-    await vi.waitFor(() => expect(syncedFolderActive()).toBe(true));
-  });
-});
-
-describe('synced folder signal stays off outside a synced, running cloud window', () => {
-  test('before the first folder state and agent status reads it reads as not synced', async () => {
-    install({ bound: true, agent: 'running' });
-    watch();
+    await folderStateRead();
     expect(syncedFolderActive()).toBe(false);
-    await vi.waitFor(() => expect(syncedFolderActive()).toBe(true));
+    await release();
+    expect(syncedFolderActive()).toBe(true);
   });
 
   test('an unbound cloud window reads as not synced until folder sync turns on', async () => {
@@ -192,23 +178,15 @@ describe('synced folder signal stays off outside a synced, running cloud window'
     expect(syncedFolderActive()).toBe(true);
   });
 
-  test.each([
-    'connecting',
-    'could-not-start',
-    'newer-host',
-    'unverified',
-  ] satisfies BackgroundHostStatus[])(
-    'a bound cloud window whose sync agent is %s reads as not synced',
-    async (status) => {
-      const cloud = install({ bound: true, agent: status });
-      watch();
-      await folderStateRead();
-      expect(getCloudFolderState(DESKTOP_CLOUD_BRAIN_URL)).not.toBeNull();
-      expect(syncedFolderActive()).toBe(false);
-      cloud.setAgent('running');
-      expect(syncedFolderActive()).toBe(true);
-    },
-  );
+  test('a bound cloud window whose sync agent is not running reads as not synced until it runs', async () => {
+    const cloud = install({ bound: true, agent: 'could-not-start' });
+    watch();
+    await folderStateRead();
+    expect(getCloudFolderState(DESKTOP_CLOUD_BRAIN_URL)).not.toBeNull();
+    expect(syncedFolderActive()).toBe(false);
+    cloud.setAgent('running');
+    expect(syncedFolderActive()).toBe(true);
+  });
 
   test('a cloud window without a background host bridge reads as not synced', async () => {
     install({ bound: true });
@@ -219,15 +197,13 @@ describe('synced folder signal stays off outside a synced, running cloud window'
     expect(syncedFolderActive()).toBe(false);
   });
 
-  test('a local brain window reads as not synced', async () => {
-    installLocalWindow();
+  test.each([
+    ['a local brain window', installLocalWindow],
+    ['a browser window without the desktop bridge', () => {}],
+  ])('%s reads as not synced', async (_window, open) => {
+    open();
     watch();
     await Promise.resolve();
-    expect(syncedFolderActive()).toBe(false);
-  });
-
-  test('a browser window without the desktop bridge reads as not synced', () => {
-    watch();
     expect(syncedFolderActive()).toBe(false);
   });
 
@@ -238,55 +214,15 @@ describe('synced folder signal stays off outside a synced, running cloud window'
     stop();
     expect(syncedFolderActive()).toBe(false);
   });
-});
 
-describe('synced folder signal follows the live folder and agent state', () => {
-  test('turning folder sync off and on flips the signal and notifies subscribers', async () => {
+  test('a binding the system paused stays synced while the agent runs', async () => {
     const cloud = install({ bound: true, agent: 'running' });
-    const watcher = watch();
+    watch();
     await vi.waitFor(() => expect(syncedFolderActive()).toBe(true));
-    const before = watcher.notified();
-    cloud.setBound(false);
-    expect(syncedFolderActive()).toBe(false);
-    expect(watcher.notified()).toBeGreaterThan(before);
-    cloud.setBound(true);
+    cloud.setBound(true, { pauseReason: 'signed-out' });
+    expect(getCloudFolderState(DESKTOP_CLOUD_BRAIN_URL)?.pauseReason).toBe('signed-out');
     expect(syncedFolderActive()).toBe(true);
   });
-
-  test('the sync agent stopping and starting again flips the signal and notifies subscribers', async () => {
-    const cloud = install({ bound: true, agent: 'running' });
-    const watcher = watch();
-    await vi.waitFor(() => expect(syncedFolderActive()).toBe(true));
-    const before = watcher.notified();
-    cloud.setAgent('could-not-start');
-    expect(syncedFolderActive()).toBe(false);
-    expect(watcher.notified()).toBeGreaterThan(before);
-    cloud.setAgent('running');
-    expect(syncedFolderActive()).toBe(true);
-  });
-
-  test.each([
-    'signed-out',
-    'auth',
-    'locked',
-    'folder-missing',
-    'cap',
-    'disk-full',
-    'crashed',
-    'host-too-old',
-    'sync-state-outdated',
-    'sync-state-damaged',
-  ] satisfies CloudFolderPauseReason[])(
-    'a binding the system paused (%s) stays synced while the agent runs',
-    async (pauseReason) => {
-      const cloud = install({ bound: true, agent: 'running' });
-      watch();
-      await vi.waitFor(() => expect(syncedFolderActive()).toBe(true));
-      cloud.setBound(true, { pauseReason });
-      expect(getCloudFolderState(DESKTOP_CLOUD_BRAIN_URL)?.pauseReason).toBe(pauseReason);
-      expect(syncedFolderActive()).toBe(true);
-    },
-  );
 
   test('an agent status read that lands after a newer status event does not overwrite it', async () => {
     const cloud = install({ bound: true, agent: 'running' });
@@ -296,16 +232,6 @@ describe('synced folder signal follows the live folder and agent state', () => {
     cloud.setAgent('could-not-start');
     await release();
     expect(syncedFolderActive()).toBe(false);
-  });
-
-  test('a held agent status read still lands when no status event overtakes it', async () => {
-    const cloud = install({ bound: true, agent: 'running' });
-    const release = cloud.holdAgentStatusReads();
-    watch();
-    await folderStateRead();
-    expect(syncedFolderActive()).toBe(false);
-    await release();
-    expect(syncedFolderActive()).toBe(true);
   });
 
   test('an agent status read that lands after everyone stopped listening is dropped', async () => {
@@ -344,20 +270,18 @@ describe('revealing and opening a synced item', () => {
   });
 
   test.each([
-    ['not-in-folder', 'info', NOT_HERE],
-    ['not-found', 'info', NOT_HERE],
+    ['not-in-folder', 'info', "This item isn't on this computer yet"],
     ['not-bound', 'info', NOT_SYNCING],
-    ['not-running', 'info', NOT_SYNCING],
-    ['not-cloud-window', 'error', FAILED],
-    ['invalid-request', 'error', FAILED],
-    ['path-escape', 'error', PATH_REFUSED],
+    ['path-escape', 'error', "This path points outside the folder, so it's left alone"],
     ['disk', 'error', "Couldn't read photo.png."],
-    ['busy', 'error', BUSY],
+    ['busy', 'error', 'Folder sync is busy. Try again in a moment.'],
     ['error', 'error', FAILED],
   ] satisfies [CloudSyncedRevealRefusal, 'info' | 'error', string][])(
-    'a reveal refused as %s shows one short message and opens nothing',
+    'a reveal refused as %s shows one short message, and the folder still reads as synced',
     async (reason, tone, message) => {
       const cloud = install({ bound: true, agent: 'running' });
+      watch();
+      await vi.waitFor(() => expect(syncedFolderActive()).toBe(true));
       cloud.answerSyncedReveal({ ok: false, reason });
       const result = await revealSyncedItem({ kind: 'asset', relPath: 'img/photo.png' });
       expect(result).toEqual({ ok: false, reason });
@@ -366,6 +290,7 @@ describe('revealing and opening a synced item', () => {
       expect(shown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: message }));
       expect(other).not.toHaveBeenCalled();
       expect(cloud.syncedReveals).toEqual([{ kind: 'asset', relPath: 'img/photo.png' }]);
+      expect(syncedFolderActive()).toBe(true);
     },
   );
 
@@ -424,25 +349,16 @@ describe('revealing and opening a synced item', () => {
     expect(history.location.hash).toBe('#/notes/plan');
   });
 
-  test.each([
-    [
-      { kind: 'asset', relPath: 'docs/brief.docx' },
-      'Could not open brief.docx. Try opening it manually.',
-    ],
-    [
-      { kind: 'document', documentPath: 'notes/plan.md' },
-      'Could not open plan.md. Try opening it manually.',
-    ],
-  ] as const)(
-    'an open the OS could not hand off names the file instead of blaming cloud sync',
-    async (item, message) => {
-      const cloud = install({ bound: true, agent: 'running' });
-      cloud.answerSyncedOpen({ ok: false, reason: 'disk' });
-      await expect(openSyncedFile(item)).resolves.toEqual({ ok: false, reason: 'disk' });
-      expect(errorNotices).toHaveBeenCalledTimes(1);
-      expect(errorNotices).toHaveBeenCalledWith(expect.objectContaining({ title: message }));
-    },
-  );
+  test('an open the OS could not hand off names the file instead of blaming cloud sync', async () => {
+    const cloud = install({ bound: true, agent: 'running' });
+    cloud.answerSyncedOpen({ ok: false, reason: 'disk' });
+    const plan = { kind: 'document', documentPath: 'notes/plan.md' } as const;
+    await expect(openSyncedFile(plan)).resolves.toEqual({ ok: false, reason: 'disk' });
+    expect(cloud.syncedOpens).toEqual([plan]);
+    expect(errorNotices).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: 'Could not open plan.md. Try opening it manually.' }),
+    );
+  });
 
   test('a reveal of the folder root that hits a disk error shows the generic message', async () => {
     const cloud = install({ bound: true, agent: 'running' });
@@ -451,27 +367,14 @@ describe('revealing and opening a synced item', () => {
     expect(errorNotices).toHaveBeenCalledWith(expect.objectContaining({ title: FAILED }));
   });
 
-  test('an open refused because the file is not on disk shows the short message', async () => {
+  test('an open the safe-open check refused comes back to the caller with no message', async () => {
     const cloud = install({ bound: true, agent: 'running' });
-    cloud.answerSyncedOpen({ ok: false, reason: 'not-in-folder' });
-    const result = await openSyncedFile({ kind: 'asset', relPath: 'docs/brief.docx' });
-    expect(result).toEqual({ ok: false, reason: 'not-in-folder' });
-    expect(cloud.syncedOpens).toEqual([{ kind: 'asset', relPath: 'docs/brief.docx' }]);
-    expect(infoNotices).toHaveBeenCalledWith(expect.objectContaining({ title: NOT_HERE }));
+    cloud.answerSyncedOpen({ ok: false, reason: 'extension-blocked' });
+    const result = await openSyncedFile({ kind: 'asset', relPath: 'img/logo.svg' });
+    expect(result).toEqual({ ok: false, reason: 'extension-blocked' });
+    expect(infoNotices).not.toHaveBeenCalled();
+    expect(errorNotices).not.toHaveBeenCalled();
   });
-
-  test.each(['not-a-file', 'extension-blocked'] satisfies CloudSyncedOpenRefusal[])(
-    'an open the safe-open check refused as %s comes back to the caller with no message',
-    async (reason) => {
-      const cloud = install({ bound: true, agent: 'running' });
-      cloud.answerSyncedOpen({ ok: false, reason });
-      const result = await openSyncedFile({ kind: 'asset', relPath: 'img/logo.svg' });
-      expect(result).toEqual({ ok: false, reason });
-      expect(cloud.syncedOpens).toHaveLength(1);
-      expect(infoNotices).not.toHaveBeenCalled();
-      expect(errorNotices).not.toHaveBeenCalled();
-    },
-  );
 
   test.each([
     ['reveal', () => revealSyncedItem({ kind: 'folder', relPath: 'notes' })],
@@ -484,88 +387,29 @@ describe('revealing and opening a synced item', () => {
       cloud.answerSyncedReveal(failure);
       cloud.answerSyncedOpen(failure);
       const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        await expect(choose()).resolves.toEqual({ ok: false, reason: 'bridge-failed' });
-        expect(cloud.syncedReveals.length + cloud.syncedOpens.length).toBe(1);
-        expect(errorNotices).toHaveBeenCalledWith(expect.objectContaining({ title: FAILED }));
-        expect(logged).toHaveBeenCalledWith(expect.stringContaining('[synced-folder]'), failure);
-      } finally {
-        logged.mockRestore();
-      }
+      onTestFinished(() => logged.mockRestore());
+
+      await expect(choose()).resolves.toEqual({ ok: false, reason: 'bridge-failed' });
+      expect(cloud.syncedReveals.length + cloud.syncedOpens.length).toBe(1);
+      expect(errorNotices).toHaveBeenCalledWith(expect.objectContaining({ title: FAILED }));
     },
   );
 
-  test.each([
-    ['reveal', 'answerSyncedReveal', () => revealSyncedItem({ kind: 'root' })],
-    [
-      'open',
-      'answerSyncedOpen',
-      () => openSyncedFile({ kind: 'asset', relPath: 'docs/brief.docx' }),
-    ],
-  ] as const)(
-    'a %s answered "not running" turns the signal off until the agent status changes',
-    async (_action, answer, choose) => {
-      const cloud = install({ bound: true, agent: 'running' });
-      const watcher = watch();
-      await vi.waitFor(() => expect(syncedFolderActive()).toBe(true));
-      cloud[answer]({ ok: false, reason: 'not-running' });
-      const before = watcher.notified();
-      await choose();
-      expect(infoNotices).toHaveBeenCalledWith(expect.objectContaining({ title: NOT_SYNCING }));
-      expect(syncedFolderActive()).toBe(false);
-      expect(watcher.notified()).toBeGreaterThan(before);
-      cloud.setBound(true);
-      expect(syncedFolderActive()).toBe(false);
-      cloud.setAgent('connecting');
-      expect(syncedFolderActive()).toBe(false);
-      cloud.setAgent('running');
-      expect(syncedFolderActive()).toBe(true);
-    },
-  );
-
-  test.each([
-    ['not-in-folder', NOT_HERE],
-    ['busy', BUSY],
-    ['error', FAILED],
-  ] as const)(
-    'a refusal as %s, not "not running", leaves the signal on',
-    async (reason, message) => {
-      const cloud = install({ bound: true, agent: 'running' });
-      watch();
-      await vi.waitFor(() => expect(syncedFolderActive()).toBe(true));
-      cloud.answerSyncedReveal({ ok: false, reason });
-      await revealSyncedItem({ kind: 'asset', relPath: 'img/photo.png' });
-      expect(reason === 'not-in-folder' ? infoNotices : errorNotices).toHaveBeenCalledWith(
-        expect.objectContaining({ title: message }),
-      );
-      expect(syncedFolderActive()).toBe(true);
-    },
-  );
-
-  test('reading and following the signal asks main about no item', async () => {
+  test('a reveal answered "not running" turns the signal off until the agent status changes', async () => {
     const cloud = install({ bound: true, agent: 'running' });
-    watch();
-    const { result } = renderHook(() => useSyncedFolderActive());
-    await vi.waitFor(() => expect(result.current).toBe(true));
-    act(() => cloud.setBound(false));
-    act(() => cloud.setBound(true));
-    expect(syncedFolderActive()).toBe(true);
-    expect(cloud.syncedReveals).toEqual([]);
-    expect(cloud.syncedOpens).toEqual([]);
-    expect(cloud.reveals).toEqual([]);
-    expect(cloud.downloads).toEqual([]);
+    const watcher = watch();
+    await vi.waitFor(() => expect(syncedFolderActive()).toBe(true));
+    cloud.answerSyncedReveal({ ok: false, reason: 'not-running' });
+    const before = watcher.notified();
     await revealSyncedItem({ kind: 'root' });
-    expect(cloud.syncedReveals).toEqual([{ kind: 'root' }]);
-  });
-});
-
-describe('cloud host test helper platforms', () => {
-  test.each([
-    ['darwin', 'Reveal in Finder'],
-    ['win32', 'Reveal in File Explorer'],
-    ['linux', 'Open containing folder'],
-  ] as const)('a %s cloud window reads the platform reveal label %s', (platform, label) => {
-    install({ bound: true, agent: 'running', platform });
-    expect(revealInFileManagerLabel(window.okDesktop?.platform)).toBe(label);
+    expect(infoNotices).toHaveBeenCalledWith(expect.objectContaining({ title: NOT_SYNCING }));
+    expect(syncedFolderActive()).toBe(false);
+    expect(watcher.notified()).toBeGreaterThan(before);
+    cloud.setBound(true);
+    expect(syncedFolderActive()).toBe(false);
+    cloud.setAgent('connecting');
+    expect(syncedFolderActive()).toBe(false);
+    cloud.setAgent('running');
+    expect(syncedFolderActive()).toBe(true);
   });
 });

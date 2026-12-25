@@ -11,123 +11,39 @@ const WORKSPACE: Brain = {
   pathSeparator: '/',
 };
 
-describe('resolveActiveTargetAbsPath', () => {
-  test('doc scope joins contentDir + the document path', () => {
-    expect(
-      resolveActiveTargetAbsPath(
-        { kind: 'doc', target: 'specs/foo.md', documentPath: 'specs/foo.md' },
-        WORKSPACE,
-      ),
-    ).toBe('/Users/test/project/specs/foo.md');
-  });
+const DOC = { kind: 'doc', target: 'specs/foo.mdx', documentPath: 'specs/foo.mdx' } as const;
+const FOLDER_INDEX = {
+  kind: 'folder-index',
+  target: 'specs',
+  folderPath: 'specs',
+  documentPath: 'specs/index.md',
+  noteKind: 'canonical-index',
+} as const;
+const FOLDER = { kind: 'folder', target: 'reports', folderPath: 'reports' } as const;
+const ASSET = {
+  kind: 'asset',
+  target: 'media/foo.png',
+  assetPath: 'media/foo.png',
+  mediaKind: null,
+} as const;
+const MISSING = { kind: 'missing', target: 'gone' } as const;
 
-  test('folder-index scope routes through the doc path (folder note is a doc)', () => {
-    expect(
-      resolveActiveTargetAbsPath(
-        {
-          kind: 'folder-index',
-          target: 'specs',
-          folderPath: 'specs',
-          documentPath: 'specs/index.md',
-          noteKind: 'canonical-index',
-        },
-        WORKSPACE,
-      ),
-    ).toBe('/Users/test/project/specs/index.md');
-  });
-
-  test('extension-qualified doc scope uses active target documentPath', () => {
-    expect(
-      resolveActiveTargetAbsPath(
-        { kind: 'doc', target: 'specs/foo.mdx', documentPath: 'specs/foo.mdx' },
-        WORKSPACE,
-      ),
-    ).toBe('/Users/test/project/specs/foo.mdx');
-  });
-
-  test('folder scope joins contentDir + folderPath (no trailing slash)', () => {
-    expect(
-      resolveActiveTargetAbsPath(
-        { kind: 'folder', target: 'reports', folderPath: 'reports' },
-        WORKSPACE,
-      ),
-    ).toBe('/Users/test/project/reports');
-  });
-
-  test('null scope (brain) returns contentDir verbatim', () => {
-    expect(resolveActiveTargetAbsPath(null, WORKSPACE)).toBe('/Users/test/project');
-  });
-
-  test('asset scope joins contentDir + assetPath', () => {
-    expect(
-      resolveActiveTargetAbsPath(
-        { kind: 'asset', target: 'media/foo.png', assetPath: 'media/foo.png', mediaKind: null },
-        WORKSPACE,
-      ),
-    ).toBe('/Users/test/project/media/foo.png');
-  });
-
-  test('missing scope falls back to contentDir', () => {
-    expect(resolveActiveTargetAbsPath({ kind: 'missing', target: 'gone' }, WORKSPACE)).toBe(
-      '/Users/test/project',
-    );
-  });
+test.each([
+  ['a document', DOC, 'specs/foo.mdx'],
+  ["a folder's own page", FOLDER_INDEX, 'specs/index.md'],
+  ['a folder', FOLDER, 'reports'],
+  ['an asset', ASSET, 'media/foo.png'],
+])('Copy path gives %s its path in the brain and on this computer', (_name, target, path) => {
+  expect(resolveActiveTargetRelativePath(target)).toBe(path);
+  expect(resolveActiveTargetAbsPath(target, WORKSPACE)).toBe(`/Users/test/project/${path}`);
 });
 
-describe('resolveActiveTargetRelativePath', () => {
-  test('doc scope returns the document path', () => {
-    expect(
-      resolveActiveTargetRelativePath({
-        kind: 'doc',
-        target: 'specs/foo.md',
-        documentPath: 'specs/foo.md',
-      }),
-    ).toBe('specs/foo.md');
-  });
-
-  test('folder-index scope returns the doc-relative path', () => {
-    expect(
-      resolveActiveTargetRelativePath({
-        kind: 'folder-index',
-        target: 'specs',
-        folderPath: 'specs',
-        documentPath: 'specs/index.md',
-        noteKind: 'canonical-index',
-      }),
-    ).toBe('specs/index.md');
-  });
-
-  test('extension-qualified doc scope returns active target relative path', () => {
-    expect(
-      resolveActiveTargetRelativePath({
-        kind: 'doc',
-        target: 'specs/foo.mdx',
-        documentPath: 'specs/foo.mdx',
-      }),
-    ).toBe('specs/foo.mdx');
-  });
-
-  test('folder scope returns the folder path with no trailing slash', () => {
-    expect(
-      resolveActiveTargetRelativePath({ kind: 'folder', target: 'reports', folderPath: 'reports' }),
-    ).toBe('reports');
-  });
-
-  test('asset scope returns the asset-relative path', () => {
-    expect(
-      resolveActiveTargetRelativePath({
-        kind: 'asset',
-        target: 'x.png',
-        assetPath: 'x.png',
-        mediaKind: null,
-      }),
-    ).toBe('x.png');
-  });
-
-  test('null / missing scopes return empty string (contentDir convention)', () => {
-    expect(resolveActiveTargetRelativePath(null)).toBe('');
-    expect(resolveActiveTargetRelativePath({ kind: 'missing', target: 'gone' })).toBe('');
-  });
+test.each([
+  ['nothing', null],
+  ['a missing page', MISSING],
+])('with %s open, Copy path gives the brain folder', (_name, target) => {
+  expect(resolveActiveTargetRelativePath(target)).toBe('');
+  expect(resolveActiveTargetAbsPath(target, WORKSPACE)).toBe('/Users/test/project');
 });
 
 describe('buildSendToAiInputForActiveTarget', () => {
@@ -140,68 +56,27 @@ describe('buildSendToAiInputForActiveTarget', () => {
   });
 
   test('folder scope returns folder-scoped handoff input with contentDir brainDir + relative path', () => {
-    const input = buildSendToAiInputForActiveTarget(
-      { kind: 'folder', target: 'reports', folderPath: 'reports' },
-      WORKSPACE,
-    );
+    const input = buildSendToAiInputForActiveTarget(FOLDER, WORKSPACE);
     expect(input).not.toBeNull();
     expect(input?.docContext).toBeNull();
     expect(input?.folderRelativePath).toBe('reports');
     expect(input?.projectDir).toBe('/Users/test/project');
   });
 
-  test('doc + folder-index scopes return file-scoped handoff input', () => {
-    const docInput = buildSendToAiInputForActiveTarget(
-      { kind: 'doc', target: 'specs/foo.md', documentPath: 'specs/foo.md' },
-      WORKSPACE,
-    );
-    expect(docInput?.docContext?.relativePath).toBe('specs/foo.md');
-    expect(docInput?.docPath).toBe('/Users/test/project/specs/foo.md');
-
-    const folderIndexInput = buildSendToAiInputForActiveTarget(
-      {
-        kind: 'folder-index',
-        target: 'specs',
-        folderPath: 'specs',
-        documentPath: 'specs/index.md',
-        noteKind: 'canonical-index',
-      },
-      WORKSPACE,
-    );
-    expect(folderIndexInput?.docContext?.relativePath).toBe('specs/index.md');
+  test.each([
+    ['a document', DOC, 'specs/foo.mdx'],
+    ["a folder's own page", FOLDER_INDEX, 'specs/index.md'],
+  ])('Open with AI hands off %s as a file', (_name, target, path) => {
+    const input = buildSendToAiInputForActiveTarget(target, WORKSPACE);
+    expect(input?.docContext?.relativePath).toBe(path);
+    expect(input?.docPath).toBe(`/Users/test/project/${path}`);
   });
 
-  test('extension-qualified doc scope keeps the selected file extension', () => {
-    const docInput = buildSendToAiInputForActiveTarget(
-      { kind: 'doc', target: 'specs/foo.mdx', documentPath: 'specs/foo.mdx' },
-      WORKSPACE,
-    );
-    expect(docInput?.docContext?.relativePath).toBe('specs/foo.mdx');
-    expect(docInput?.docPath).toBe('/Users/test/project/specs/foo.mdx');
-  });
-
-  test('asset / missing scopes return null (no meaningful dispatch)', () => {
-    expect(
-      buildSendToAiInputForActiveTarget(
-        { kind: 'asset', target: 'x.png', assetPath: 'x.png', mediaKind: null },
-        WORKSPACE,
-      ),
-    ).toBeNull();
-    expect(
-      buildSendToAiInputForActiveTarget({ kind: 'missing', target: 'gone' }, WORKSPACE),
-    ).toBeNull();
-  });
-
-  test('returns null when workspace is unresolved on doc / folder scopes', () => {
-    expect(
-      buildSendToAiInputForActiveTarget(
-        { kind: 'doc', target: 'foo.md', documentPath: 'foo.md' },
-        null,
-      ),
-    ).toBeNull();
-    expect(
-      buildSendToAiInputForActiveTarget({ kind: 'folder', target: 'foo', folderPath: 'foo' }, null),
-    ).toBeNull();
+  test('there is nothing to hand off for an asset or a missing page, or before the brain folder is known', () => {
+    expect(buildSendToAiInputForActiveTarget(ASSET, WORKSPACE)).toBeNull();
+    expect(buildSendToAiInputForActiveTarget(MISSING, WORKSPACE)).toBeNull();
+    expect(buildSendToAiInputForActiveTarget(DOC, null)).toBeNull();
+    expect(buildSendToAiInputForActiveTarget(FOLDER, null)).toBeNull();
   });
 });
 

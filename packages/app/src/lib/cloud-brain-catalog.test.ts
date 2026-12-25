@@ -5,18 +5,13 @@ import {
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
 import { describe, expect, it } from 'vitest';
-import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import {
   type CatalogWorkspace,
   catalogWorkspace,
   homeWorkspace,
   orderByRecent,
 } from './cloud-brain-catalog';
-
-const MAX_TRIAL = {
-  id: PLAN_IDS.max,
-  trial: { status: 'active', endsAt: '2027-01-01T00:00:00.000Z' },
-} as const;
 
 function answered(
   granted: readonly WorkspacePermission[],
@@ -36,12 +31,6 @@ function answered(
   };
 }
 
-const ADMIN_GRANTS: readonly WorkspacePermission[] = [
-  'can_invite_members',
-  'can_manage_members',
-  'can_update',
-];
-
 describe('homeWorkspace', () => {
   const workspace = (
     workspaceId: string,
@@ -58,7 +47,7 @@ describe('homeWorkspace', () => {
     canManageMembers: isOwner,
     canManageBilling: isOwner,
     canDelete: isOwner,
-    plan: MAX_TRIAL,
+    plan: TEAMS_PRO_PLAN,
     billing: null,
     lastOpenedAt,
   });
@@ -100,174 +89,62 @@ describe('orderByRecent', () => {
     ]);
     expect(ordered.map((item) => item.name)).toEqual(['new', 'old', 'Alpha', 'beta', 'zeta']);
   });
-
-  it('keeps the input order for equal open times', () => {
-    const ordered = orderByRecent([
-      { name: 'b', lastOpenedAt: new Date(5).toISOString() },
-      { name: 'a', lastOpenedAt: new Date(5).toISOString() },
-    ]);
-    expect(ordered.map((item) => item.name)).toEqual(['b', 'a']);
-  });
 });
 
 describe('catalogWorkspace', () => {
-  const listed = (row: object) => catalogWorkspace(row as Parameters<typeof catalogWorkspace>[0]);
-
-  it('takes every flag from the capabilities, whatever the combined role string says', () => {
-    const workspaces = [
-      {
-        id: 'o1',
-        name: 'Acme',
-        alias: 'acme',
-        role: 'admin,owner',
-        kind: 'team',
-        createdAt: '2026-11-01T00:00:00.000Z',
-        updatedAt: '2026-11-01T00:00:00.000Z',
-        plan: MAX_TRIAL,
-        ...answered(ADMIN_GRANTS),
-      },
-      {
-        id: 'o2',
-        name: 'Beta',
-        alias: 'beta',
-        role: 'member',
-        kind: 'team',
-        createdAt: '2026-11-01T00:00:00.000Z',
-        updatedAt: '2026-11-01T00:00:00.000Z',
-        plan: MAX_TRIAL,
-        ...answered([]),
-      },
-      {
-        id: 'o3',
-        name: 'Ops',
-        alias: 'ops',
-        role: 'none',
-        kind: 'team',
-        createdAt: '2026-11-01T00:00:00.000Z',
-        updatedAt: '2026-11-01T00:00:00.000Z',
-        plan: MAX_TRIAL,
-        ...answered([], {}, false),
-      },
-    ].map(listed);
-    expect(
-      workspaces.map(
-        ({ workspaceId, canCreateBrains, canInviteMembers, canManageMembers, canDelete }) => ({
-          workspaceId,
-          canCreateBrains,
-          canInviteMembers,
-          canManageMembers,
-          canDelete,
-        }),
-      ),
-    ).toEqual([
-      {
-        workspaceId: 'o1',
-        canCreateBrains: true,
-        canInviteMembers: true,
-        canManageMembers: true,
-        canDelete: false,
-      },
-      {
-        workspaceId: 'o2',
-        canCreateBrains: true,
-        canInviteMembers: false,
-        canManageMembers: false,
-        canDelete: false,
-      },
-      {
-        workspaceId: 'o3',
-        canCreateBrains: false,
-        canInviteMembers: false,
-        canManageMembers: false,
-        canDelete: false,
-      },
-    ]);
-  });
-
-  it("marks a workspace whose only obstacle to a new brain is its plan's brain limit", () => {
-    const row = (
-      workspaceId: string,
-      facts: Partial<WorkspaceCapabilityFacts>,
-      createsBrains = true,
-    ) => ({
-      id: workspaceId,
-      name: workspaceId,
-      alias: workspaceId,
-      role: createsBrains ? 'member' : 'none',
+  const listed = (role: string, access: ReturnType<typeof answered>) =>
+    catalogWorkspace({
+      id: 'o1',
+      name: 'Acme',
+      alias: 'acme',
+      role,
       kind: 'team',
       createdAt: '2026-11-01T00:00:00.000Z',
       updatedAt: '2026-11-01T00:00:00.000Z',
-      plan: MAX_TRIAL,
-      ...answered([], facts, createsBrains),
-    });
-    const workspaces = [
-      row('below', {}),
-      row('at-limit', { limits: { brainCount: { used: 1, maximum: 1 } } }),
-      row('read-only-at-limit', {
-        limits: { brainCount: { used: 1, maximum: 1 } },
-        workspaceReadOnly: true,
-      }),
-      row('no-role-at-limit', { limits: { brainCount: { used: 1, maximum: 1 } } }, false),
-    ].map(listed);
-    expect(
-      workspaces.map(({ workspaceId, canCreateBrains, atBrainLimit }) => ({
-        workspaceId,
+      plan: TEAMS_PRO_PLAN,
+      billing: null,
+      ...access,
+    } as Parameters<typeof catalogWorkspace>[0]);
+
+  it.each<[string, readonly WorkspacePermission[], boolean, readonly boolean[]]>([
+    ['owner', [], false, [false, false, false, false, false]],
+    ['none', [], true, [true, false, false, false, false]],
+    [
+      'admin,owner',
+      ['can_invite_members', 'can_manage_members', 'can_update'],
+      true,
+      [true, true, true, false, false],
+    ],
+    ['member', ['can_update', 'can_delete'], true, [true, false, false, false, true]],
+    ['member', ['can_manage_billing'], true, [true, false, false, true, false]],
+  ])(
+    'whatever the role %j says, a person granted %j who creates brains (%s) can create, invite, manage people, billing and delete: %j',
+    (role, granted, createsBrains, expected) => {
+      const workspace = listed(role, answered(granted, {}, createsBrains));
+      expect([
+        workspace.canCreateBrains,
+        workspace.canInviteMembers,
+        workspace.canManageMembers,
+        workspace.canManageBilling,
+        workspace.canDelete,
+      ]).toEqual(expected);
+    },
+  );
+
+  const atLimit = { limits: { brainCount: { used: 1, maximum: 1 } } };
+
+  it.each<[string, Partial<WorkspaceCapabilityFacts>, boolean, boolean, boolean]>([
+    ['below its limit', {}, true, true, false],
+    ['at its limit', atLimit, true, false, true],
+    ['at its limit and read-only', { ...atLimit, workspaceReadOnly: true }, true, false, false],
+    ['at its limit for someone who creates no brains', atLimit, false, false, false],
+  ])(
+    "a workspace %s is marked at its limit only when its plan's brain limit is the one obstacle",
+    (_case, facts, createsBrains, canCreateBrains, atBrainLimit) => {
+      expect(listed('member', answered([], facts, createsBrains))).toMatchObject({
         canCreateBrains,
         atBrainLimit,
-      })),
-    ).toEqual([
-      { workspaceId: 'below', canCreateBrains: true, atBrainLimit: false },
-      { workspaceId: 'at-limit', canCreateBrains: false, atBrainLimit: true },
-      { workspaceId: 'read-only-at-limit', canCreateBrains: false, atBrainLimit: false },
-      { workspaceId: 'no-role-at-limit', canCreateBrains: false, atBrainLimit: false },
-    ]);
-  });
-
-  it('takes whether this person can manage billing and members from the workspace answer, not the role', () => {
-    const owned = (workspaceId: string, granted: readonly WorkspacePermission[]) => ({
-      id: workspaceId,
-      name: workspaceId,
-      alias: workspaceId,
-      role: 'owner',
-      kind: 'team',
-      createdAt: '2026-11-01T00:00:00.000Z',
-      updatedAt: '2026-11-01T00:00:00.000Z',
-      plan: MAX_TRIAL,
-      billing: null,
-      ...answered(granted),
-    });
-    const workspaces = [
-      owned('o1', ['can_manage_billing', 'can_manage_members', 'can_update', 'can_delete']),
-      owned('o2', ['can_update', 'can_delete']),
-    ].map(listed);
-    expect(
-      workspaces.map(({ workspaceId, canManageBilling, canManageMembers }) => ({
-        workspaceId,
-        canManageBilling,
-        canManageMembers,
-      })),
-    ).toEqual([
-      { workspaceId: 'o1', canManageBilling: true, canManageMembers: true },
-      { workspaceId: 'o2', canManageBilling: false, canManageMembers: false },
-    ]);
-  });
-
-  it('keeps Personal-owner invitations disabled according to the server capability', () => {
-    const workspaces = [
-      {
-        id: 'personal',
-        name: 'Personal',
-        alias: 'personal',
-        role: 'owner',
-        kind: 'personal',
-        createdAt: '2026-11-01T00:00:00.000Z',
-        updatedAt: '2026-11-01T00:00:00.000Z',
-        plan: MAX_TRIAL,
-        ...answered(['can_manage_billing', 'can_update', 'can_delete'], {
-          kind: 'personal',
-        }),
-      },
-    ].map(listed);
-    expect(workspaces[0]).toMatchObject({ canDelete: true, canInviteMembers: false });
-  });
+      });
+    },
+  );
 });

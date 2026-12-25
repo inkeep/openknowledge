@@ -28,7 +28,7 @@ const INITIAL_DELAY_MS = 2_000;
 const MAX_DELAY_MS = 15_000;
 const LIVE_MAX_DELAY_MS = 60_000;
 const LIVE_RETRY_JITTER_FLOOR = 0.5;
-export const TERMINAL_AFTER_MS = 30_000;
+const TERMINAL_AFTER_MS = 30_000;
 export const RELEASE_FLOOR_REREAD_MS = 60_000;
 
 export type CollabUrlError =
@@ -107,7 +107,7 @@ interface CollabPollDeps {
   };
 }
 
-export const CLOUD_COLLAB_POLL_LIMITS = {
+const CLOUD_COLLAB_POLL_LIMITS = {
   terminalAfterMs: Number.POSITIVE_INFINITY,
   answeredFailureLimitMs: CLOUD_CREATION_SETTLES_WITHIN_MS,
 } satisfies Pick<CollabPollDeps, 'terminalAfterMs' | 'answeredFailureLimitMs'>;

@@ -27,6 +27,17 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-bug-report-capturing');
 });
 
+const CAPTURE_DEADLINE_MS = 1200;
+
+function controlFramesAndTimers() {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
 test('a Cloud page capture that lands after its report closed never reaches the next report', async () => {
   const captures: PromiseWithResolvers<Blob | null>[] = [];
   Reflect.set(window, CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY, {
@@ -39,24 +50,16 @@ test('a Cloud page capture that lands after its report closed never reaches the 
   });
   const shown: (BugReportCapture | null)[] = [];
   const controller = createBugReportController((capture) => shown.push(capture));
-  const until = { timeout: 15_000 };
+  const opened = { screenshot: null, pointerMarked: false };
+  controlFramesAndTimers();
 
   controller.start({ launcherBorne: true });
-  await vi.waitFor(
-    () => expect(shown).toEqual([{ screenshot: null, pointerMarked: false }]),
-    until,
-  );
+  await vi.advanceTimersByTimeAsync(CAPTURE_DEADLINE_MS);
+  expect(shown).toEqual([opened]);
   controller.close();
   controller.start({ launcherBorne: true });
-  await vi.waitFor(
-    () =>
-      expect(shown).toEqual([
-        { screenshot: null, pointerMarked: false },
-        null,
-        { screenshot: null, pointerMarked: false },
-      ]),
-    until,
-  );
+  await vi.advanceTimersByTimeAsync(CAPTURE_DEADLINE_MS);
+  expect(shown).toEqual([opened, null, opened]);
   expect(captures, 'each report started its own page capture').toHaveLength(2);
 
   const [first, second] = captures as [
@@ -66,9 +69,11 @@ test('a Cloud page capture that lands after its report closed never reaches the 
   first.resolve(await pageOfWidth(5));
   second.resolve(await pageOfWidth(7));
 
-  await vi.waitFor(() => expect(shown.at(-1)?.screenshot?.width).toBe(7), until);
+  await vi.waitFor(() => expect(shown.at(-1)?.screenshot?.width).toBe(7));
   expect(shown.map((capture) => capture?.screenshot?.width ?? null)).toEqual([null, null, null, 7]);
   controller.close();
+  await vi.advanceTimersByTimeAsync(CAPTURE_DEADLINE_MS);
+  expect(document.documentElement.hasAttribute('data-bug-report-capturing')).toBe(false);
 });
 
 const SCREENSHOT: OkBugReportScreenshot = {
@@ -120,7 +125,7 @@ describe('captureBugReport', () => {
     for (const marker of document.querySelectorAll('.ok-pointer-marker')) marker.remove();
   });
 
-  test('hides launcher-marked elements and nothing else while the bridge shoots, then restores them', async ({
+  test('a launcher-borne origin hides launcher-marked elements and nothing else while the bridge shoots, and draws no pointer marker', async ({
     onTestFinished,
   }) => {
     const launcher = document.createElement('div');
@@ -133,40 +138,25 @@ describe('captureBugReport', () => {
       overlay.remove();
     });
 
-    let visibilityAtCapture: { launcher: string; overlay: string } | null = null;
+    stopPointerTracking = installPointerPositionTracker();
+    movePointerTo(500, 300);
+
+    let atCapture: { launcher: string; overlay: string; markers: number } | null = null;
     installCapture(() => {
-      visibilityAtCapture = {
+      atCapture = {
         launcher: getComputedStyle(launcher).visibility,
         overlay: getComputedStyle(overlay).visibility,
+        markers: document.querySelectorAll('.ok-pointer-marker').length,
       };
       return Promise.resolve(SCREENSHOT);
     });
 
     const result = await captureBugReport(LAUNCHER_BORNE);
 
-    expect(visibilityAtCapture).toEqual({ launcher: 'hidden', overlay: 'visible' });
+    expect(atCapture).toEqual({ launcher: 'hidden', overlay: 'visible', markers: 0 });
     expect(result).toEqual({ screenshot: SCREENSHOT, pointerMarked: false });
     await vi.waitFor(() => expect(getComputedStyle(launcher).visibility).toBe('visible'));
     expect(document.documentElement.hasAttribute('data-bug-report-capturing')).toBe(false);
-  });
-
-  test('a launcher-free origin keeps launcher-marked menus in the shot', async ({
-    onTestFinished,
-  }) => {
-    const launcher = document.createElement('div');
-    launcher.setAttribute('data-bug-report-launcher', '');
-    document.body.append(launcher);
-    onTestFinished(() => launcher.remove());
-
-    let visibilityAtCapture: string | null = null;
-    installCapture(() => {
-      visibilityAtCapture = getComputedStyle(launcher).visibility;
-      return Promise.resolve(SCREENSHOT);
-    });
-
-    await captureBugReport(LAUNCHER_FREE);
-
-    expect(visibilityAtCapture).toBe('visible');
   });
 
   test('overlapping Cloud launcher captures keep launchers hidden until the last one settles', async () => {
@@ -194,38 +184,32 @@ describe('captureBugReport', () => {
     await vi.waitFor(() => expect(capturing()).toBe(false));
   });
 
-  test('a launcher-free origin puts the pointer marker in the frame and takes it out afterwards', async () => {
+  test('a launcher-free origin keeps launcher-marked menus in the frame beside the pointer marker, which it takes out afterwards', async ({
+    onTestFinished,
+  }) => {
+    const launcher = document.createElement('div');
+    launcher.setAttribute('data-bug-report-launcher', '');
+    document.body.append(launcher);
+    onTestFinished(() => launcher.remove());
     stopPointerTracking = installPointerPositionTracker();
     movePointerTo(420, 260);
 
-    let markerAtCapture: { left: string; top: string } | null = null;
+    let atCapture: { launcher: string; left?: string; top?: string } | null = null;
     installCapture(() => {
       const marker = document.querySelector<HTMLElement>('.ok-pointer-marker');
-      markerAtCapture = marker && { left: marker.style.left, top: marker.style.top };
+      atCapture = {
+        launcher: getComputedStyle(launcher).visibility,
+        left: marker?.style.left,
+        top: marker?.style.top,
+      };
       return Promise.resolve(SCREENSHOT);
     });
 
     const result = await captureBugReport(LAUNCHER_FREE);
 
-    expect(markerAtCapture).toEqual({ left: '420px', top: '260px' });
+    expect(atCapture).toEqual({ launcher: 'visible', left: '420px', top: '260px' });
     expect(document.querySelector('.ok-pointer-marker')).toBeNull();
     expect(result).toEqual({ screenshot: SCREENSHOT, pointerMarked: true });
-  });
-
-  test('a launcher-borne origin draws no marker even with the pointer known', async () => {
-    stopPointerTracking = installPointerPositionTracker();
-    movePointerTo(500, 300);
-
-    let markersAtCapture = -1;
-    installCapture(() => {
-      markersAtCapture = document.querySelectorAll('.ok-pointer-marker').length;
-      return Promise.resolve(SCREENSHOT);
-    });
-
-    const result = await captureBugReport(LAUNCHER_BORNE);
-
-    expect(markersAtCapture).toBe(0);
-    expect(result.pointerMarked).toBe(false);
   });
 
   test('with the pointer never seen, a launcher-free capture draws no marker and says so', async () => {
@@ -287,29 +271,22 @@ describe('captureBugReport', () => {
     stopPointerTracking = installPointerPositionTracker();
     movePointerTo(140, 200);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const queued: FrameRequestCallback[] = [];
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) =>
-      queued.push(cb),
-    );
+    controlFramesAndTimers();
     const pending = Promise.withResolvers<OkBugReportScreenshot>();
     const log = installCapture(() => pending.promise);
 
     const capturing = captureBugReport(LAUNCHER_FREE);
-    for (const cb of queued.splice(0)) cb(performance.now());
-    for (const cb of queued.splice(0)) cb(performance.now());
-    expect(log.calls).toBe(1);
-    await releaseHeldFrames(queued);
-    const result = await capturing;
+    await vi.advanceTimersByTimeAsync(CAPTURE_DEADLINE_MS);
 
-    expect(result).toEqual({ screenshot: null, pointerMarked: false });
+    expect(await capturing).toEqual({ screenshot: null, pointerMarked: false });
+    expect(log.calls).toBe(1);
     expect(document.querySelector('.ok-pointer-marker')).toBeNull();
     expect(document.documentElement.hasAttribute('data-bug-report-capturing')).toBe(false);
     expect(warn).toHaveBeenCalledWith(
       '[bug-report] screenshot capture did not settle within 1200ms; revealing without one',
     );
-    expect(log.calls).toBe(1);
     pending.resolve(SCREENSHOT);
-    await pending.promise;
+    await vi.advanceTimersByTimeAsync(0);
     expect(document.querySelector('.ok-pointer-marker')).toBeNull();
   });
 
@@ -338,13 +315,19 @@ describe('captureBugReport', () => {
       queued.push(cb),
     );
     const log = installCapture(() => Promise.resolve(SCREENSHOT));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
 
-    const result = await captureBugReport(LAUNCHER_BORNE);
+    const capturing = captureBugReport(LAUNCHER_BORNE);
+    await vi.advanceTimersByTimeAsync(CAPTURE_DEADLINE_MS);
+    const result = await capturing;
     expect(result.screenshot).toBeNull();
     expect(log.calls).toBe(0);
 
     for (const cb of queued.splice(0)) cb(performance.now());
-    await Promise.resolve();
+    for (const cb of queued.splice(0)) cb(performance.now());
     expect(log.calls).toBe(0);
     await releaseHeldFrames(queued);
   });
@@ -375,19 +358,23 @@ describe('createBugReportController', () => {
     expect(shown).toHaveBeenCalledWith({ screenshot: SCREENSHOT, pointerMarked: false });
   });
 
-  test('a start while capturing or open is ignored, so the first origin wins', async () => {
-    const log = installCapture(() => Promise.resolve(SCREENSHOT));
+  test('in the browser a start while capturing or open is ignored', async () => {
+    const capture = vi.fn(async () => null);
+    Reflect.set(window, CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY, {
+      snapshot: () => ({ route: '/project', events: [], console: [] }),
+      capture,
+    });
     const { controller, captures } = controllerWithLog();
 
-    controller.start(LAUNCHER_BORNE);
-    controller.start(LAUNCHER_FREE);
+    expect(controller.start(LAUNCHER_BORNE)).toBe(true);
+    expect(controller.start(LAUNCHER_FREE)).toBe(false);
     await vi.waitFor(() => expect(captures).toHaveLength(1));
-    controller.start(LAUNCHER_FREE);
+    expect(controller.start(LAUNCHER_FREE)).toBe(false);
     for (let frame = 0; frame < 2; frame++)
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-    expect(log.calls).toBe(1);
-    expect(captures).toEqual([{ screenshot: SCREENSHOT, pointerMarked: false }]);
+    expect(capture).toHaveBeenCalledOnce();
+    expect(captures).toHaveLength(1);
   });
 
   test('desktop exclusion starts before capture and covers a reentrant dismissal and the open preview', async () => {
@@ -410,19 +397,14 @@ describe('createBugReportController', () => {
   });
 
   test('closing after the desktop reveal deadline leaves the next report without a screenshot until the old shot lands', async () => {
-    vi.useFakeTimers({
-      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
-    });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
+    controlFramesAndTimers();
     const pending = Promise.withResolvers<OkBugReportScreenshot>();
     onTestFinished(() => pending.resolve(SCREENSHOT));
     const log = installCapture(() => pending.promise);
     const first = controllerWithLog();
     const second = controllerWithLog();
     first.controller.start(LAUNCHER_FREE);
-    await vi.advanceTimersByTimeAsync(1200);
+    await vi.advanceTimersByTimeAsync(CAPTURE_DEADLINE_MS);
     expect(log.calls).toBe(1);
     expect(first.captures).toEqual([{ screenshot: null, pointerMarked: false }]);
     first.controller.close();

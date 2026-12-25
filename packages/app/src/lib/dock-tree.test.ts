@@ -12,7 +12,6 @@ import {
   isVisibleDockLeaf,
   moveDockPane,
   moveDockPaneToEdge,
-  normalizeDockTree,
   parseDockTree,
   resizeDockGroup,
   swapDockPanes,
@@ -36,136 +35,40 @@ function only(...panes: PaneId[]) {
   return (pane: PaneId) => panes.includes(pane);
 }
 
-const everyPane = only('editor', 'agents', 'terminal');
-
 describe('parseDockTree', () => {
-  test('reads back the default tree', () => {
-    const parsed = parseDockTree(JSON.parse(JSON.stringify(DEFAULT_DOCK_TREE)));
-    expect(parsed).not.toBeNull();
-    if (parsed === null) return;
-    expect(shape(parsed)).toEqual({ row: [{ column: ['editor', 'terminal'] }, 'agents'] });
-    expect(sizes(parsed).reduce((sum, size) => sum + size, 0)).toBeCloseTo(1);
+  const [editor, agents, terminal] = (['editor', 'agents', 'terminal'] as const).map((pane) => ({
+    pane,
+  }));
+  const row = (...nodes: unknown[]) => ({
+    direction: 'row',
+    items: nodes.map((node) => ({ size: 1, node })),
+  });
+  const sizedRow = (size: unknown) => ({
+    direction: 'row',
+    items: [
+      { size, node: editor },
+      { size: 1, node: agents },
+      { size: 1, node: terminal },
+    ],
   });
 
-  test.each([
+  test.each<[string, unknown]>([
     ['a value that is not a tree', 'editor'],
     ['null', null],
-    [
-      'an unknown pane',
-      {
-        direction: 'row',
-        items: [
-          { size: 1, node: { pane: 'graph' } },
-          { size: 1, node: { pane: 'editor' } },
-        ],
-      },
-    ],
-    [
-      'a pane listed twice',
-      {
-        direction: 'row',
-        items: [
-          { size: 1, node: { pane: 'editor' } },
-          { size: 1, node: { pane: 'editor' } },
-          { size: 1, node: { pane: 'agents' } },
-        ],
-      },
-    ],
-    [
-      'a missing pane',
-      {
-        direction: 'row',
-        items: [
-          { size: 1, node: { pane: 'editor' } },
-          { size: 1, node: { pane: 'agents' } },
-        ],
-      },
-    ],
-    [
-      'an unknown direction',
-      {
-        direction: 'diagonal',
-        items: [
-          { size: 1, node: { pane: 'editor' } },
-          { size: 1, node: { pane: 'agents' } },
-          { size: 1, node: { pane: 'terminal' } },
-        ],
-      },
-    ],
-    [
-      'a group with one item',
-      {
-        direction: 'row',
-        items: [
-          {
-            size: 1,
-            node: {
-              direction: 'column',
-              items: [{ size: 1, node: { pane: 'editor' } }],
-            },
-          },
-          { size: 1, node: { pane: 'agents' } },
-          { size: 1, node: { pane: 'terminal' } },
-        ],
-      },
-    ],
-    [
-      'a size of zero',
-      {
-        direction: 'row',
-        items: [
-          { size: 0, node: { pane: 'editor' } },
-          { size: 1, node: { pane: 'agents' } },
-          { size: 1, node: { pane: 'terminal' } },
-        ],
-      },
-    ],
-    [
-      'a size that is not a number',
-      {
-        direction: 'row',
-        items: [
-          { size: '1', node: { pane: 'editor' } },
-          { size: 1, node: { pane: 'agents' } },
-          { size: 1, node: { pane: 'terminal' } },
-        ],
-      },
-    ],
+    ['an unknown pane', row(editor, agents, { pane: 'graph' })],
+    ['a pane listed twice', row(editor, editor, agents)],
+    ['a missing pane', row(editor, agents)],
+    ['an unknown direction', { ...row(editor, agents, terminal), direction: 'diagonal' }],
+    ['a group with one item', row({ ...row(editor), direction: 'column' }, agents, terminal)],
+    ['a size of zero', sizedRow(0)],
+    ['a size that is not a number', sizedRow('1')],
     [
       'sizes too large to add up',
       {
         direction: 'row',
         items: [
-          { size: 1e308, node: { pane: 'editor' } },
-          {
-            size: 1e308,
-            node: {
-              direction: 'column',
-              items: [
-                { size: 1, node: { pane: 'agents' } },
-                { size: 1, node: { pane: 'terminal' } },
-              ],
-            },
-          },
-        ],
-      },
-    ],
-    [
-      'a nested size too small to keep',
-      {
-        direction: 'row',
-        items: [
-          {
-            size: 5e-324,
-            node: {
-              direction: 'row',
-              items: [
-                { size: 5e-324, node: { pane: 'editor' } },
-                { size: 5e-324, node: { pane: 'agents' } },
-              ],
-            },
-          },
-          { size: 1, node: { pane: 'terminal' } },
+          { size: 1e308, node: editor },
+          { size: 1e308, node: { ...row(agents, terminal), direction: 'column' } },
         ],
       },
     ],
@@ -197,40 +100,15 @@ describe('parseDockTree', () => {
   });
 });
 
-describe('normalizeDockTree', () => {
-  test('unwraps a group left with one item', () => {
-    const tree: DockGroup = {
-      direction: 'row',
-      items: [
-        { size: 1, node: { direction: 'column', items: [{ size: 1, node: { pane: 'editor' } }] } },
-        { size: 1, node: { pane: 'agents' } },
-      ],
-    };
-    expect(shape(normalizeDockTree(tree))).toEqual({ row: ['editor', 'agents'] });
-  });
-});
-
 describe('visibleDockTree', () => {
-  test('keeps every pane and the full-tree slot of each item', () => {
-    const visible = visibleDockTree(DEFAULT_DOCK_TREE, everyPane) as VisibleDockGroup;
-    expect(visible.path).toEqual([]);
-    expect(visible.items.map((item) => item.slot)).toEqual([0, 1]);
-    const column = visible.items[0]?.node as VisibleDockGroup;
-    expect(column.path).toEqual([0]);
-    expect(column.items.map((item) => item.slot)).toEqual([0, 1]);
-  });
-
-  test('a hidden terminal leaves the editor in its column slot, sharing the row with chat', () => {
-    const visible = visibleDockTree(
-      DEFAULT_DOCK_TREE,
-      only('editor', 'agents'),
-    ) as VisibleDockGroup;
-    expect(visible.direction).toBe('row');
+  test('a hidden pane leaves the others their slots in the full tree and shares its room', () => {
+    const terminalBetween = moveDockPane(DEFAULT_DOCK_TREE, 'terminal', 'editor', 'end');
+    const visible = visibleDockTree(terminalBetween, only('editor', 'agents')) as VisibleDockGroup;
     expect(
       visible.items.map((item) => [item.slot, isVisibleDockLeaf(item.node) && item.node.pane]),
     ).toEqual([
       [0, 'editor'],
-      [1, 'agents'],
+      [2, 'agents'],
     ]);
     expect(visible.items.reduce((sum, item) => sum + item.share, 0)).toBeCloseTo(1);
   });
@@ -267,22 +145,19 @@ describe('resizeDockGroup', () => {
     expect(visible.items.map((item) => Number(item.share.toFixed(4)))).toEqual([0.25, 0.75]);
   });
 
-  test('leaves the tree alone for a path that is not a group', () => {
-    expect(resizeDockGroup(DEFAULT_DOCK_TREE, [1], new Map([[0, 1]]))).toBe(DEFAULT_DOCK_TREE);
-    expect(resizeDockGroup(DEFAULT_DOCK_TREE, [7], new Map([[0, 1]]))).toBe(DEFAULT_DOCK_TREE);
-  });
-
-  test('leaves the tree alone for a share that is not positive', () => {
-    expect(
-      resizeDockGroup(
-        DEFAULT_DOCK_TREE,
-        [],
-        new Map([
-          [0, 0],
-          [1, 1],
-        ]),
-      ),
-    ).toBe(DEFAULT_DOCK_TREE);
+  test.each<[string, number[], Map<number, number>]>([
+    ['a path to a pane', [1], new Map([[0, 1]])],
+    ['a path to nothing', [7], new Map([[0, 1]])],
+    [
+      'a share of zero',
+      [],
+      new Map([
+        [0, 0],
+        [1, 1],
+      ]),
+    ],
+  ])('leaves the tree alone for %s', (_label, path, shares) => {
+    expect(resizeDockGroup(DEFAULT_DOCK_TREE, path, shares)).toBe(DEFAULT_DOCK_TREE);
   });
 });
 
@@ -336,11 +211,6 @@ describe('moveDockPaneToEdge', () => {
     const moved = moveDockPaneToEdge(DEFAULT_DOCK_TREE, 'terminal', 'bottom', 0.25);
     expect(shape(moved)).toEqual({ column: [{ row: ['editor', 'agents'] }, 'terminal'] });
     expect(sizes(moved)).toEqual([0.75, 0.25]);
-  });
-
-  test('puts the editor along the top edge, over a row the other two now share', () => {
-    const moved = moveDockPaneToEdge(DEFAULT_DOCK_TREE, 'editor', 'top', 0.6);
-    expect(shape(moved)).toEqual({ column: ['editor', { row: ['terminal', 'agents'] }] });
   });
 
   test('a pane already along that whole edge stays put at its size, and one only at the end of a nested row still moves', () => {

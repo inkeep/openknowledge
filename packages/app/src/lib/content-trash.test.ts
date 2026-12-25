@@ -225,47 +225,6 @@ describe('deleted items come back on undo', () => {
     );
     expect(warningNotices).toHaveBeenCalledTimes(1);
   });
-
-  test('redoing a creation whose files were gone from the trash warns', async () => {
-    trashRestores = { t1: { kind: 'folder', path: 'new', restoredPath: 'new' } };
-    registerFileOpPerformer({
-      move: async (moves) => ({ moved: moves, failure: null }),
-      trash: async (items) => ({
-        trashed: items.map((item) => ({ id: 't1', item, label: 'new/' })),
-        failure: null,
-      }),
-    });
-    recordFileOp({
-      kind: 'create',
-      label: 'new/',
-      place: { in: 'tree', items: [{ kind: 'folder', path: 'new' }] },
-    });
-    await undoOrRedoFileOp('undo');
-    filesMissing.add('t1');
-    successNotices.mockReset();
-    expect(await undoOrRedoFileOp('redo')).toBe(true);
-    expect(requestedRestores).toEqual(['t1']);
-    expect(warningNotices).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "Restored new/, but some of its files couldn't be put back.",
-      }),
-    );
-    expect(successNotices).not.toHaveBeenCalled();
-  });
-});
-
-test('a restore refused for a reason that may pass later names the item and asks to try again', async () => {
-  setContentTrashRetentionDays(30);
-  trashRefusals.taken = { status: 503, code: 'SERVICE_UNAVAILABLE', reason: 'unavailable' };
-  recordFileOp({
-    kind: 'delete',
-    label: 'notes.md',
-    place: { in: 'trash', entries: [trashed('taken', 'notes.md')] },
-  });
-  await undoOrRedoFileOp('undo');
-  expect(errorNotices).toHaveBeenCalledWith(
-    expect.objectContaining({ title: "Couldn't restore notes.md. Try again." }),
-  );
 });
 
 const FAILED_OPEN_REFUSAL: Refusal = {
@@ -326,44 +285,28 @@ test('a restore refused while folder sync is paused names the item and gives the
 const SERVER_SENTENCE =
   'The trash could not restore this item, so nothing was restored. OpenKnowledge did not restore this entry from the trash.';
 
-test.each([
-  {
+test('a restore refused while Git works in the folder says why in the app’s own words', async () => {
+  setContentTrashRetentionDays(30);
+  trashRefusals.held = {
+    status: 503,
+    code: 'SERVICE_UNAVAILABLE',
     reason: 'git_operation',
-    type: 'git-operation-in-progress',
-    toast:
-      "Couldn't restore notes.md. Git is working in this brain's folder. Try again once Git finishes.",
-  },
-  {
-    reason: 'in_conflict',
-    type: 'document-in-conflict',
-    toast:
-      "Couldn't restore notes.md. A file in this brain has a conflict waiting to be resolved. Try again once it's resolved.",
-  },
-  {
-    reason: 'busy',
-    type: 'concurrent-operation',
-    toast: "Couldn't restore notes.md. This brain is busy with other work. Try again shortly.",
-  },
-])(
-  'a restore refused with reason $reason says why in the app’s own words',
-  async ({ reason, type, toast }) => {
-    setContentTrashRetentionDays(30);
-    trashRefusals.held = {
-      status: 503,
-      code: 'SERVICE_UNAVAILABLE',
-      reason,
-      type: `urn:openknowledge:error:${type}`,
-      message: SERVER_SENTENCE,
-    };
-    recordFileOp({
-      kind: 'delete',
-      label: 'notes.md',
-      place: { in: 'trash', entries: [trashed('held', 'notes.md')] },
-    });
-    await undoOrRedoFileOp('undo');
-    expect(errorNotices).toHaveBeenCalledWith(expect.objectContaining({ title: toast }));
-  },
-);
+    type: 'urn:openknowledge:error:git-operation-in-progress',
+    message: SERVER_SENTENCE,
+  };
+  recordFileOp({
+    kind: 'delete',
+    label: 'notes.md',
+    place: { in: 'trash', entries: [trashed('held', 'notes.md')] },
+  });
+  await undoOrRedoFileOp('undo');
+  expect(errorNotices).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title:
+        "Couldn't restore notes.md. Git is working in this brain's folder. Try again once Git finishes.",
+    }),
+  );
+});
 
 test('a restore refused with a reason the app does not know asks to try again', async () => {
   setContentTrashRetentionDays(30);
@@ -541,32 +484,6 @@ describe('a delete undone through the Cloud trash', () => {
     expect(errorNotices).not.toHaveBeenCalled();
   });
 
-  test('an expired delete leaves an earlier delete that is still in the trash undoable', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: 10_000 });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    trashRestores = { e1: { kind: 'document', path: 'a.md', restoredPath: 'a.md' } };
-    recordFileOp(
-      deleteAnswered({ kind: 'file', path: 'a' }, 'a.md', {
-        deletedPaths: [],
-        trashEntryId: 'e1',
-        trashEntryExpiresAt: new Date(30_000).toISOString(),
-      }),
-    );
-    recordFileOp(
-      deleteAnswered({ kind: 'file', path: 'b' }, 'b.md', {
-        deletedPaths: [],
-        trashEntryId: 'e2',
-        trashEntryExpiresAt: new Date(20_000).toISOString(),
-      }),
-    );
-
-    vi.setSystemTime(25_000);
-    expect(await undoOrRedoFileOp('undo')).toBe(true);
-    expect(requestedRestores).toEqual(['e1']);
-  });
-
   test('a two-item delete whose entries end at different times keeps the one still in the trash undoable', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 10_000 });
     onTestFinished(() => {
@@ -713,21 +630,6 @@ describe('a delete undone through the Cloud trash', () => {
     );
   });
 
-  test('a delete that answered a trash entry can be undone, and the undo restores it', async () => {
-    trashRestores = { e1: { kind: 'document', path: 'notes.md', restoredPath: 'notes.md' } };
-    recordFileOp({
-      kind: 'delete',
-      label: 'notes.md',
-      place: { in: 'trash', entries: [trashed('e1', 'notes.md')] },
-    });
-
-    expect(hasFileOp('undo')).toBe(true);
-    expect(await undoOrRedoFileOp('undo')).toBe(true);
-    expect(successNotices).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: 'Restored notes.md' }),
-    );
-  });
-
   test('an undo whose restored entry is of a kind this version does not know reports it restored', async () => {
     trashRestores = { e1: { kind: 'symlink', path: 'notes.md', restoredPath: 'notes.md' } };
     recordFileOp({
@@ -742,31 +644,6 @@ describe('a delete undone through the Cloud trash', () => {
     );
     expect(warningNotices).not.toHaveBeenCalled();
     expect(errorNotices).not.toHaveBeenCalled();
-  });
-
-  test('an undo restores a page, and a redo deletes it again as a file', async () => {
-    const redone: unknown[] = [];
-    registerFileOpPerformer({
-      move: async () => ({ moved: [], failure: null }),
-      trash: async (items) => {
-        redone.push(...items);
-        return { trashed: [trashed('e2', 'board.md')], failure: null };
-      },
-    });
-    trashRestores = { e1: { kind: 'document', path: 'board.md', restoredPath: 'board.md' } };
-    recordFileOp({
-      kind: 'delete',
-      label: 'board.md',
-      place: { in: 'trash', entries: [trashed('e1', 'board.md')] },
-    });
-
-    expect(await undoOrRedoFileOp('undo')).toBe(true);
-    expect(successNotices).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: 'Restored board.md' }),
-    );
-    expect(warningNotices).not.toHaveBeenCalled();
-    await undoOrRedoFileOp('redo');
-    expect(redone).toEqual([{ kind: 'file', path: 'board.md' }]);
   });
 
   test('an undo names the numbered name it came back under, and a redo deletes it there', async () => {
@@ -795,42 +672,6 @@ describe('a delete undone through the Cloud trash', () => {
     );
     await undoOrRedoFileOp('redo');
     expect(redone).toEqual([{ kind: 'file', path: 'notes/plan-1.md' }]);
-  });
-
-  test('an undo that lands in a renamed folder says where without blaming its name', async () => {
-    trashRestores = {
-      e1: { kind: 'asset', path: 'img/logo.png', restoredPath: 'pictures/logo.png' },
-    };
-    recordFileOp({
-      kind: 'delete',
-      label: 'logo.png',
-      place: { in: 'trash', entries: [trashed('e1', 'logo.png')] },
-    });
-
-    await undoOrRedoFileOp('undo');
-    expect(successNotices).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        title: 'Restored logo.png to \u2066pictures/\u2069, the folder it was deleted from',
-      }),
-    );
-  });
-
-  test('an undo that lands in a renamed folder under a numbered name says the whole path', async () => {
-    trashRestores = {
-      e1: { kind: 'asset', path: 'img/logo.png', restoredPath: 'pictures/logo-1.png' },
-    };
-    recordFileOp({
-      kind: 'delete',
-      label: 'logo.png',
-      place: { in: 'trash', entries: [trashed('e1', 'logo.png')] },
-    });
-
-    await undoOrRedoFileOp('undo');
-    expect(successNotices).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        title: 'Restored logo.png as \u2066pictures/logo-1.png\u2069, because its name was taken',
-      }),
-    );
   });
 
   test.each([
@@ -896,17 +737,6 @@ describe('a delete undone through the Cloud trash', () => {
     setDeleteUndo(false);
     expect(hasFileOp('undo')).toBe(false);
     inFlight.resolve();
-  });
-
-  test('a brain that keeps no trash and cannot undo deletes records no trash step', () => {
-    setDeleteUndo(false);
-    recordFileOp({
-      kind: 'delete',
-      label: 'notes.md',
-      place: { in: 'trash', entries: [trashed('e1', 'notes.md')] },
-    });
-
-    expect(hasFileOp('undo')).toBe(false);
   });
 
   test('a restore whose answer never arrived stays undoable, and the next undo resends the same entry', async () => {

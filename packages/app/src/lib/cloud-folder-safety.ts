@@ -77,7 +77,7 @@ export function headLabel(head: CloudFolderGitHead): string {
   }
 }
 
-export function safetyHolds(safety: CloudFolderSafety | null | undefined): CloudFolderSafetyHold[] {
+function safetyHolds(safety: CloudFolderSafety | null | undefined): CloudFolderSafetyHold[] {
   if (safety === null || safety === undefined) return [];
   return orderCloudFolderHolds(safety.holds);
 }

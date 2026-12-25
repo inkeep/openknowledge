@@ -1,11 +1,17 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import { fetchApiConfig, readSharedApiConfig } from '@/lib/api-config';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
-import { readLocalSingleFileHost, useLocalSingleFileHost } from '@/lib/local-single-file-host';
+import {
+  type LocalSingleFileHost,
+  readLocalSingleFileHost,
+  setServedSingleFile,
+  useLocalSingleFileHost,
+} from '@/lib/local-single-file-host';
 import { SingleFileModeProvider, useSingleFileMode } from '@/lib/single-file-mode';
 import { stubApiRoutes } from '../../tests/foundation/api-routes.test-helper';
 
@@ -51,31 +57,34 @@ function stubDesktopWindow(windowKind: 'lone-file' | 'main' | 'note'): void {
   });
 }
 
-function HostProbe() {
-  const host = useLocalSingleFileHost();
-  const singleFile = useSingleFileMode();
-  return (
-    <output
-      data-testid="host"
-      data-host={host ?? 'none'}
-      data-single-file={singleFile ? 'yes' : 'no'}
-    />
-  );
+interface ShownMode {
+  readonly singleFile: boolean;
+  readonly host: LocalSingleFileHost | null;
 }
 
-function renderProbe(fileAccess: FileAccess | null = null): void {
+function renderMode(fileAccess: FileAccess | null = null): {
+  readonly first: () => ShownMode | undefined;
+  readonly shown: () => ShownMode | undefined;
+} {
+  const modes: ShownMode[] = [];
+  function Mode() {
+    const mode = { singleFile: useSingleFileMode(), host: useLocalSingleFileHost() };
+    useLayoutEffect(() => {
+      modes.push(mode);
+    });
+    return null;
+  }
   render(
     <FileAccessContext value={fileAccess}>
       <SingleFileModeProvider>
-        <HostProbe />
+        <Mode />
       </SingleFileModeProvider>
     </FileAccessContext>,
   );
+  return { first: () => modes[0], shown: () => modes.at(-1) };
 }
 
-function shownHost(): string | null {
-  return screen.getByTestId('host').getAttribute('data-host');
-}
+const WHOLE_BRAIN: ShownMode = { singleFile: false, host: null };
 
 afterEach(() => {
   cleanup();
@@ -84,91 +93,80 @@ afterEach(() => {
   switchBrainScope(getBrainScope());
 });
 
-describe('local single-file host in a desktop window', () => {
-  test('a lone-file window is the desktop host from the first render, for React and editor readers, without asking the server', () => {
+describe('in a desktop window', () => {
+  test('a lone-file window shows its one file from the first render, for React and editor readers, without asking the server', () => {
     const config = serveConfig(() => configBody(true));
     stubDesktopWindow('lone-file');
 
     expect(readLocalSingleFileHost()).toBe('desktop');
-    renderProbe();
+    const mode = renderMode();
 
-    expect(screen.getByTestId('host').getAttribute('data-single-file')).toBe('yes');
-    expect(shownHost()).toBe('desktop');
+    expect(mode.first()).toEqual({ singleFile: true, host: 'desktop' });
+    expect(mode.shown()).toEqual({ singleFile: true, host: 'desktop' });
     expect(readLocalSingleFileHost()).toBe('desktop');
     expect(config.asked()).toBe(0);
   });
 
-  test.each(['main', 'note'] as const)('a %s brain window is no single-file host', (windowKind) => {
-    serveConfig(() => configBody(true));
+  test.each(['main', 'note'] as const)('a %s window shows its whole brain', (windowKind) => {
     stubDesktopWindow(windowKind);
+    setServedSingleFile(true);
 
-    renderProbe();
-
-    expect(screen.getByTestId('host').getAttribute('data-single-file')).toBe('no');
-    expect(shownHost()).toBe('none');
+    expect(renderMode().shown()).toEqual(WHOLE_BRAIN);
     expect(readLocalSingleFileHost()).toBeNull();
   });
 });
 
-describe('local single-file host in a browser session', () => {
-  test('the browser host appears for React and editor readers once /v1/brains/local/bootstrap answers singleFile, not before', async () => {
+describe('in a browser session', () => {
+  test('one file is shown, for React and editor readers, once the server says it serves one, not before', async () => {
     const config = holdConfig();
 
-    renderProbe();
+    const mode = renderMode();
     await waitFor(() => expect(config.asked()).toBe(1));
-    expect(shownHost()).toBe('none');
+    expect(mode.shown()).toEqual(WHOLE_BRAIN);
     expect(readLocalSingleFileHost()).toBeNull();
 
     config.answer(true);
 
-    await waitFor(() => expect(shownHost()).toBe('browser'));
+    await waitFor(() => expect(mode.shown()).toEqual({ singleFile: true, host: 'browser' }));
     expect(readLocalSingleFileHost()).toBe('browser');
   });
 
-  test('the browser host appears when a retried /v1/brains/local/bootstrap read answers singleFile after the opening read failed', async () => {
+  test('a failed read shows the whole brain, until a later read says the server serves one file', async () => {
     let answers = 0;
     serveConfig(() => {
       answers += 1;
       return answers === 1 ? new Response('down', { status: 500 }) : configBody(true);
     });
 
-    renderProbe();
-    await waitFor(() => expect(answers).toBe(1));
-    await act(async () => {});
-    expect(shownHost()).toBe('none');
-    expect(screen.getByTestId('host').getAttribute('data-single-file')).toBe('no');
-    await expect(fetchApiConfig()).resolves.toMatchObject({
-      status: 'ok',
-      config: { singleFile: true },
-    });
+    const mode = renderMode();
+    expect(await act(() => readSharedApiConfig())).not.toMatchObject({ status: 'ok' });
+    expect(answers).toBe(1);
+    expect(mode.shown()).toEqual(WHOLE_BRAIN);
 
-    await waitFor(() => expect(shownHost()).toBe('browser'));
+    await act(() => fetchApiConfig());
+
+    expect(mode.shown()).toEqual({ singleFile: true, host: 'browser' });
     expect(readLocalSingleFileHost()).toBe('browser');
-    expect(screen.getByTestId('host').getAttribute('data-single-file')).toBe('yes');
   });
 
-  test('a browser brain session stays no single-file host after /v1/brains/local/bootstrap answers', async () => {
+  test('a server that serves a brain leaves the whole brain shown', async () => {
     serveConfig(() => configBody(false));
 
-    renderProbe();
-    const answered = await readSharedApiConfig();
+    const mode = renderMode();
 
-    expect(answered).toMatchObject({ status: 'ok', config: { singleFile: false } });
-    expect(screen.getByTestId('host').getAttribute('data-single-file')).toBe('no');
-    expect(shownHost()).toBe('none');
+    expect(await act(() => readSharedApiConfig())).toMatchObject({
+      status: 'ok',
+      config: { singleFile: false },
+    });
+    expect(mode.shown()).toEqual(WHOLE_BRAIN);
     expect(readLocalSingleFileHost()).toBeNull();
   });
 });
 
-describe('local single-file host in a Cloud file share', () => {
-  test('a Cloud file share is single-file mode but no local single-file host', async () => {
-    const config = serveConfig(() => configBody(true));
+test('a file shared from the Cloud is shown alone, with no local host, and without asking a local server', () => {
+  const config = serveConfig(() => configBody(true));
 
-    renderProbe(SHARED_FILE);
-
-    expect(screen.getByTestId('host').getAttribute('data-single-file')).toBe('yes');
-    expect(shownHost()).toBe('none');
-    expect(readLocalSingleFileHost()).toBeNull();
-    expect(config.asked()).toBe(0);
-  });
+  expect(renderMode(SHARED_FILE).shown()).toEqual({ singleFile: true, host: null });
+  expect(readLocalSingleFileHost()).toBeNull();
+  expect(config.asked()).toBe(0);
 });

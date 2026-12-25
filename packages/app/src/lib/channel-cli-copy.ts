@@ -1,7 +1,6 @@
 import {
   type DesktopProduct,
   desktopProductForCliCommand,
-  userHomeDisplayPath,
 } from '@inkeep/openknowledge-core/constants/product';
 
 export function rendererDesktopProduct(): DesktopProduct {
@@ -16,8 +15,4 @@ export function okCliCommandName(): string {
 
 export function okProductName(): string {
   return rendererDesktopProduct().productName;
-}
-
-export function okUserHomeLabel(...segments: string[]): string {
-  return userHomeDisplayPath(rendererDesktopProduct(), ...segments);
 }

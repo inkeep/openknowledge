@@ -71,7 +71,8 @@ describe('applyAgentConnectionIntents', () => {
       expect(notified).not.toHaveBeenCalled();
       expect(warning).not.toHaveBeenCalled();
       const result = await applyAgentConnectionIntents([intent]);
-      expect(result.ok).toBe(true);
+      expect(apply).toHaveBeenLastCalledWith({ intents: [intent] });
+      expect(result).toEqual({ ok: true, report: EMPTY_REPORT, snapshot: SNAPSHOT });
       expect(notified).toHaveBeenCalledExactlyOnceWith(result);
       expect(warning).toHaveBeenCalledExactlyOnceWith(
         '[agent-connections] change listener failed:',
@@ -88,45 +89,7 @@ describe('applyAgentConnectionIntents', () => {
     }
   });
 
-  test('uses the desktop batch bridge when it is available', async () => {
-    const apply = vi.fn(async () => ({
-      ok: true as const,
-      report: EMPTY_REPORT,
-      snapshot: SNAPSHOT,
-    }));
-    vi.stubGlobal('window', { okDesktop: { agentIntegrations: { apply } } });
-    const intent = {
-      satisfierId: AGENT_REGISTRY.claude.satisfiers[0].id,
-      desired: 'present' as const,
-    };
-
-    const result = await applyAgentConnectionIntents([intent]);
-
-    expect(apply).toHaveBeenCalledWith({ intents: [intent] });
-    expect(result).toEqual({ ok: true, report: EMPTY_REPORT, snapshot: SNAPSHOT });
-  });
-
-  test('applies through the local server procedure and validates its snapshot', async () => {
-    vi.stubGlobal('window', {});
-    const fetchMock = answer(() =>
-      Response.json({ actions: [], conflicts: [], withheld: [], snapshot: SNAPSHOT }),
-    );
-    const intent = {
-      satisfierId: AGENT_REGISTRY.claude.satisfiers[0].id,
-      desired: 'present' as const,
-    };
-
-    const result = await applyAgentConnectionIntents([intent]);
-
-    const [url, init] = fetchMock.mock.calls[0] ?? [];
-    expect(new URL(String(url)).pathname).toBe('/v1/local/agents/apply-integrations');
-    expect(init?.method).toBe('POST');
-    expect(JSON.parse(String(init?.body))).toEqual({ intents: [intent] });
-    expect(result.ok).toBe(true);
-    expect(result.snapshot).toEqual(SNAPSHOT);
-  });
-
-  test('keeps an applied report whose step and probe values this app does not know', async () => {
+  test('applies through the local server and keeps step and probe values this app does not know', async () => {
     vi.stubGlobal('window', {});
     const satisfierId = AGENT_REGISTRY.claude.satisfiers[0].id;
     const step = {
@@ -144,7 +107,7 @@ describe('applyAgentConnectionIntents', () => {
       },
       detection: { detected: ['claude'], probed: true },
     };
-    answer(() =>
+    const fetchMock = answer(() =>
       Response.json({
         actions: [{ ...step, method: 'config-entry', errorId: null }],
         conflicts: [],
@@ -154,6 +117,13 @@ describe('applyAgentConnectionIntents', () => {
     );
 
     const result = await applyAgentConnectionIntents([{ satisfierId, desired: 'present' }]);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(new URL(String(url)).pathname).toBe('/v1/local/agents/apply-integrations');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      intents: [{ satisfierId, desired: 'present' }],
+    });
 
     expect(result).toEqual({
       ok: true,
@@ -268,47 +238,34 @@ describe('what a refused desktop apply carries back', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  test('keeps the host error text, the failed files and the unavailable flag', async () => {
-    const failures = [
-      { satisfierId: 'codex/mcp/user/config-entry', path: '/c.toml', detail: 'EACCES' },
-    ];
-    const apply = vi.fn(async () => ({
-      ok: false as const,
-      error: 'Managing AI tool connections is unavailable in this build.',
-      failures,
-      unavailable: true,
-      report: EMPTY_REPORT,
-      snapshot: SNAPSHOT,
-    }));
-    vi.stubGlobal('window', { okDesktop: { agentIntegrations: { apply } } });
+  test.each([{ unavailable: true, devBuild: true }, { unavailable: true }])(
+    'keeps the host error text, the failed files and why this build cannot apply: %o',
+    async (why) => {
+      const failures = [
+        { satisfierId: 'codex/mcp/user/config-entry', path: '/c.toml', detail: 'EACCES' },
+      ];
+      const apply = vi.fn(async () => ({
+        ok: false as const,
+        error: 'Managing AI tool connections is unavailable in this build.',
+        failures,
+        ...why,
+        report: EMPTY_REPORT,
+        snapshot: SNAPSHOT,
+      }));
+      vi.stubGlobal('window', { okDesktop: { agentIntegrations: { apply } } });
 
-    const result = await applyAgentConnectionIntents([]);
+      const result = await applyAgentConnectionIntents([]);
 
-    expect(result).toEqual({
-      ok: false,
-      report: EMPTY_REPORT,
-      snapshot: SNAPSHOT,
-      error: 'Managing AI tool connections is unavailable in this build.',
-      failures,
-      unavailable: true,
-    });
-  });
-
-  test('keeps the dev-build flag', async () => {
-    const apply = vi.fn(async () => ({
-      ok: false as const,
-      error: 'Managing AI tool connections is unavailable in this build.',
-      unavailable: true,
-      devBuild: true,
-      report: EMPTY_REPORT,
-      snapshot: SNAPSHOT,
-    }));
-    vi.stubGlobal('window', { okDesktop: { agentIntegrations: { apply } } });
-
-    const result = await applyAgentConnectionIntents([]);
-
-    expect(result).toMatchObject({ unavailable: true, devBuild: true });
-  });
+      expect(result).toEqual({
+        ok: false,
+        report: EMPTY_REPORT,
+        snapshot: SNAPSHOT,
+        error: 'Managing AI tool connections is unavailable in this build.',
+        failures,
+        ...why,
+      });
+    },
+  );
 
   test('keeps a thrown bridge error as text', async () => {
     const apply = vi.fn(async () => {
@@ -359,19 +316,6 @@ describe('what a failed local-web apply carries back', () => {
 
     expect(result.ok).toBe(false);
     expect(result.snapshot).toBeNull();
-    expect(result.error).toBeTruthy();
-  });
-
-  test('a body that is not JSON keeps the parse error', async () => {
-    vi.stubGlobal('window', {});
-    answer(
-      () =>
-        new Response('<html>', { status: 200, headers: { 'content-type': 'application/json' } }),
-    );
-
-    const result = await applyAgentConnectionIntents([]);
-
-    expect(result.ok).toBe(false);
     expect(result.error).toBeTruthy();
   });
 

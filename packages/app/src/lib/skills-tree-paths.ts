@@ -40,16 +40,6 @@ export interface SkillsTreePathsInput {
   scopes?: readonly SkillScope[];
 }
 
-export function sanitizePathSegment(label: string, fallback: string): string {
-  const cleaned = label
-    .replaceAll('/', ' ')
-    .replaceAll('\\', ' ')
-    .replaceAll("'", '')
-    .replaceAll('"', '')
-    .trim();
-  return cleaned.length > 0 ? cleaned : fallback;
-}
-
 export interface SkillsTreePaths {
   paths: string[];
   expanded: string[];

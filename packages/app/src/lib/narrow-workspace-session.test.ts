@@ -1,75 +1,44 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { windowAt } from '@/test-utils/window-address.test-helper';
-
-beforeEach(() => {
-  vi.resetModules();
-});
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { isExplicitInitialDocumentNavigation } from './narrow-workspace-session';
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.resetModules();
 });
 
-async function startNavigation(href: string, type: PerformanceNavigationTiming['type']) {
-  const shown = windowAt(href);
-  const { location } = shown;
-  const navigation: Pick<PerformanceNavigationTiming, 'name' | 'type' | 'entryType'> = {
-    name: location.href,
-    type,
-    entryType: 'navigation',
-  };
-  vi.stubGlobal('window', {
-    ...shown,
-    performance: {
-      getEntriesByType: (entryType: string) => (entryType === 'navigation' ? [navigation] : []),
+describe('whether the page was opened at a document on purpose', () => {
+  test.each([
+    {
+      start: 'a document address',
+      navigation: { type: 'navigate', name: 'http://localhost/#/chosen-document' },
+      shown: 'http://localhost/#/chosen-document',
+      deliberate: true,
     },
-  });
-  const { isExplicitInitialDocumentNavigation } = await import('./narrow-workspace-session');
-  const { navigateToHash } = await import('./doc-hash');
-  return { location, navigation, isExplicitInitialDocumentNavigation, navigateToHash };
-}
+    {
+      start: 'no document, then the last tab restored',
+      navigation: { type: 'navigate', name: 'http://localhost/' },
+      shown: 'http://localhost/#/start',
+      deliberate: false,
+    },
+    {
+      start: 'a reload of a document address',
+      navigation: { type: 'reload', name: 'http://localhost/#/start' },
+      shown: 'http://localhost/#/start',
+      deliberate: false,
+    },
+    {
+      start: 'a navigation the browser does not name',
+      navigation: { type: 'navigate', name: '' },
+      shown: 'about:blank',
+      deliberate: false,
+    },
+  ])('$start: $deliberate', ({ navigation, shown, deliberate }) => {
+    vi.stubGlobal('window', {
+      location: new URL(shown),
+      performance: {
+        getEntriesByType: (entryType: string) => (entryType === 'navigation' ? [navigation] : []),
+      },
+    });
 
-describe('initial document navigation intent', () => {
-  test('restoring the last tab address does not become a deliberate startup open', async () => {
-    const { location, isExplicitInitialDocumentNavigation, navigateToHash } = await startNavigation(
-      'http://localhost/',
-      'navigate',
-    );
-    expect(location.hash).toBe('');
-
-    navigateToHash('#/start');
-
-    expect(location.hash).toBe('#/start');
-    expect(isExplicitInitialDocumentNavigation()).toBe(false);
-  });
-
-  test('an empty initial navigation name does not become a deliberate open', async () => {
-    const { navigation, isExplicitInitialDocumentNavigation } = await startNavigation(
-      'about:blank',
-      'navigate',
-    );
-    navigation.name = '';
-
-    expect(isExplicitInitialDocumentNavigation()).toBe(false);
-  });
-
-  test('an initial document address remains a deliberate open', async () => {
-    const { location, isExplicitInitialDocumentNavigation } = await startNavigation(
-      'http://localhost/#/chosen-document',
-      'navigate',
-    );
-
-    expect(location.hash).toBe('#/chosen-document');
-    expect(isExplicitInitialDocumentNavigation()).toBe(true);
-  });
-
-  test('reloading a document address does not become a deliberate open', async () => {
-    const { location, isExplicitInitialDocumentNavigation } = await startNavigation(
-      'http://localhost/#/start',
-      'reload',
-    );
-
-    expect(location.hash).toBe('#/start');
-    expect(isExplicitInitialDocumentNavigation()).toBe(false);
+    expect(isExplicitInitialDocumentNavigation()).toBe(deliberate);
   });
 });

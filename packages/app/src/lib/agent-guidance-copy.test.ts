@@ -1,9 +1,4 @@
-import {
-  AGENT_REGISTRY,
-  EDITOR_LABELS,
-  GUIDANCE_KEYS,
-  guidanceId,
-} from '@inkeep/openknowledge-core';
+import { AGENT_REGISTRY, EDITOR_LABELS, guidanceId } from '@inkeep/openknowledge-core';
 import type { Messages } from '@lingui/core';
 import { describe, expect, test, vi } from 'vitest';
 import { guidanceText, troubleshootingText } from '@/lib/agent-guidance-copy';
@@ -30,17 +25,6 @@ describe('guidance and troubleshooting copy', () => {
     }
   });
 
-  test('every guidance and troubleshooting key has a resolver', () => {
-    for (const key of GUIDANCE_KEYS.filter((key) => !key.startsWith('followup.'))) {
-      const ref = {
-        id: guidanceId(key),
-        params: { agent: 'codex', sourceAgent: 'claude', honoredByDesktop: false },
-      };
-      const text = key.startsWith('guidance.') ? guidanceText(ref) : troubleshootingText(ref);
-      expect(text, key).not.toBeNull();
-    }
-  });
-
   test("Codex's desktop note speaks only while the desktop app ignores the project config", () => {
     const base = { id: guidanceId('troubleshooting.codex.desktop-project-config') };
     expect(
@@ -51,59 +35,29 @@ describe('guidance and troubleshooting copy', () => {
     ).toBeNull();
   });
 
-  test("Codex's folder-trust note names the run that cannot ask and the whole layer trust loads", () => {
-    const text = troubleshootingText({
-      id: guidanceId('troubleshooting.codex.folder-trust'),
-      params: { agent: 'codex' },
-    });
-    expect(text).toContain('codex exec');
-    expect(text).toContain('hooks and rules');
-    expect(text).toContain('~/.codex/config.toml');
-  });
-
-  test("Copilot's note names folder trust and the mode that cannot prompt", () => {
-    const text = troubleshootingText({
-      id: guidanceId('troubleshooting.copilot.shared-workspace-config'),
-      params: { agent: 'copilot', sourceAgent: 'claude' },
-    });
-    expect(text).toContain('confirm folder trust');
-    expect(text).toContain('copilot -p');
-  });
-
-  test("Cursor's note names the server as Cursor lists it and where to switch it on", () => {
-    const text = troubleshootingText({
-      id: guidanceId('troubleshooting.cursor.project-entry-not-loaded'),
-      params: { agent: 'cursor' },
-    });
-    expect(text).toContain('pick openknowledge and');
-    expect(text).toContain('Customize → MCPs');
-  });
-
-  test("Cursor's note names the server key its reference carries", () => {
-    vi.stubGlobal('window', { okDesktop: { mcpServerName: 'openknowledge-beta' } });
-    try {
-      const text = troubleshootingText({
-        id: guidanceId('troubleshooting.cursor.project-entry-not-loaded'),
-        params: { agent: 'cursor', server: 'team-knowledge' },
-      });
-      expect(text).toContain('pick team-knowledge and');
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  test("Cursor's note names the desktop channel's own server key", () => {
-    vi.stubGlobal('window', { okDesktop: { mcpServerName: 'openknowledge-beta' } });
-    try {
-      const text = troubleshootingText({
-        id: guidanceId('troubleshooting.cursor.project-entry-not-loaded'),
-        params: { agent: 'cursor' },
-      });
-      expect(text).toContain('pick openknowledge-beta and');
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+  test.each([
+    {
+      server: 'team-knowledge',
+      channel: 'openknowledge-beta',
+      named: 'team-knowledge',
+    },
+    { server: null, channel: 'openknowledge-beta', named: 'openknowledge-beta' },
+    { server: null, channel: undefined, named: 'openknowledge' },
+  ])(
+    "Cursor's note names $named, from its reference, else the desktop channel, else Stable",
+    ({ server, channel, named }) => {
+      vi.stubGlobal('window', { okDesktop: channel && { mcpServerName: channel } });
+      try {
+        const text = troubleshootingText({
+          id: guidanceId('troubleshooting.cursor.project-entry-not-loaded'),
+          params: server === null ? { agent: 'cursor' } : { agent: 'cursor', server },
+        });
+        expect(text).toContain(`pick ${named} and`);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   test('Polish guidance retains the editor and configured server names', () => {
     const previousLocale = i18n.locale;

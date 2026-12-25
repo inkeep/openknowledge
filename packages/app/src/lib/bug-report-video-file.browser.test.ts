@@ -78,20 +78,6 @@ function encoderEmitsOnly(encoded: Blob) {
 }
 
 describe('prepareVideoFile', () => {
-  test('re-encodes even a video that would already fit, so only its picture is sent', async () => {
-    const source = await loadVideoFixture(smallVideoUrl);
-    const { width, height, durationMs } = await readVideoMetadata(source);
-
-    const outcome = await prepareVideoFile(source, options());
-
-    if (outcome.status !== 'finished') throw new Error(`not prepared: ${JSON.stringify(outcome)}`);
-    expect(outcome.recording.blob).not.toBe(source);
-    expect(outcome.recording.contentType).toBe('video/webm');
-    expect(outcome.recording.endReason).toBe('stopped');
-    expect(outcome.recording.durationMs).toBe(durationMs);
-    expect(await readVideoMetadata(outcome.recording.blob)).toMatchObject({ width, height });
-  });
-
   test('re-encodes a phone-shaped video too large to send into one that fits and plays', async ({
     onTestFinished,
     signal,
@@ -236,12 +222,12 @@ describe('prepareVideoFile', () => {
     );
   });
 
-  test('pauses while the page is hidden and finishes the whole video once it is back', async ({
+  test('re-encodes even a video that would already fit, pausing while the page is hidden and finishing once it is back', async ({
     onTestFinished,
     signal,
   }) => {
     const source = await loadVideoFixture(smallVideoUrl);
-    const { durationMs } = await readVideoMetadata(source);
+    const { width, height, durationMs } = await readVideoMetadata(source);
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     onTestFinished(() => {
       visibility.mockRestore();
@@ -274,6 +260,9 @@ describe('prepareVideoFile', () => {
     expect(elapsedWhileHidden).toBe(hiddenAt);
     expect(outcome.recording.endReason).toBe('stopped');
     expect(outcome.recording.durationMs).toBe(durationMs);
+    expect(outcome.recording.blob).not.toBe(source);
+    expect(outcome.recording.contentType).toBe('video/webm');
+    expect(await readVideoMetadata(outcome.recording.blob)).toMatchObject({ width, height });
   });
 
   test('refuses a file the browser cannot play', async () => {

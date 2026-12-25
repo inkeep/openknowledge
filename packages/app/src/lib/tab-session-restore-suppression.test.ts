@@ -6,84 +6,50 @@ import {
   shouldSuppressTabSessionRestore,
 } from './tab-session-restore-suppression';
 
-describe('tab-session restore suppression', () => {
-  afterEach(() => {
-    resetTabSessionRestoreSuppression();
-    consumeHashNavigationSuppression();
-  });
+function crash(...messages: string[]): void {
+  for (const message of messages) recordAppShellCrashTrip(new Error(message));
+}
 
-  test('a single crash trip does not suppress restore', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    expect(shouldSuppressTabSessionRestore()).toBe(false);
-  });
+afterEach(() => {
+  resetTabSessionRestoreSuppression();
+  consumeHashNavigationSuppression();
+});
 
-  test('a different second error does not suppress restore', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('an unrelated crash'));
-    expect(shouldSuppressTabSessionRestore()).toBe(false);
-  });
+describe('starting without the last session after the app crashes again the same way', () => {
+  test.each([
+    { crashes: ['boom'], startsEmpty: false },
+    { crashes: ['boom', 'another'], startsEmpty: false },
+    { crashes: ['boom', 'boom'], startsEmpty: true },
+    { crashes: ['boom', 'boom', 'another'], startsEmpty: false },
+    { crashes: ['boom', 'boom', 'another', 'another'], startsEmpty: true },
+  ])(
+    'after $crashes neither the tabs nor the address come back: $startsEmpty',
+    ({ crashes, startsEmpty }) => {
+      crash(...crashes);
 
-  test('a different crash disarms an already-armed suppression', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('boom'));
-    expect(shouldSuppressTabSessionRestore()).toBe(true);
+      expect(shouldSuppressTabSessionRestore()).toBe(startsEmpty);
+      expect(consumeHashNavigationSuppression()).toBe(startsEmpty);
+    },
+  );
 
-    recordAppShellCrashTrip(new Error('an unrelated crash'));
-    expect(shouldSuppressTabSessionRestore()).toBe(false);
+  test('skipping the address once leaves the tabs still to be skipped', () => {
+    crash('boom', 'boom');
 
-    recordAppShellCrashTrip(new Error('an unrelated crash'));
-    expect(shouldSuppressTabSessionRestore()).toBe(true);
-  });
-
-  test('reset lifts an armed suppression', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('boom'));
-    resetTabSessionRestoreSuppression();
-    expect(shouldSuppressTabSessionRestore()).toBe(false);
-  });
-
-  test('after a reset the same error must trip twice again to suppress', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('boom'));
-    resetTabSessionRestoreSuppression();
-
-    recordAppShellCrashTrip(new Error('boom'));
-    expect(shouldSuppressTabSessionRestore()).toBe(false);
-    recordAppShellCrashTrip(new Error('boom'));
-    expect(shouldSuppressTabSessionRestore()).toBe(true);
-  });
-
-  test('a single trip does not arm hash-navigation suppression', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-
-    expect(consumeHashNavigationSuppression()).toBe(false);
-  });
-
-  test('hash-navigation suppression is a one-shot consume', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('boom'));
     expect(consumeHashNavigationSuppression()).toBe(true);
     expect(consumeHashNavigationSuppression()).toBe(false);
-  });
-
-  test('consuming hash-navigation suppression leaves restore suppression armed', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('boom'));
-    consumeHashNavigationSuppression();
     expect(shouldSuppressTabSessionRestore()).toBe(true);
   });
 
-  test('the restore reset leaves an armed hash-navigation suppression consumable', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('boom'));
+  test('once the tabs were skipped, the address is still to be skipped and a new crash counts from one', () => {
+    crash('boom', 'boom');
     resetTabSessionRestoreSuppression();
-    expect(consumeHashNavigationSuppression()).toBe(true);
-  });
 
-  test('a different crash disarms hash-navigation suppression with the restore latch', () => {
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('boom'));
-    recordAppShellCrashTrip(new Error('an unrelated crash'));
-    expect(consumeHashNavigationSuppression()).toBe(false);
+    expect(shouldSuppressTabSessionRestore()).toBe(false);
+    expect(consumeHashNavigationSuppression()).toBe(true);
+
+    crash('boom');
+    expect(shouldSuppressTabSessionRestore()).toBe(false);
+    crash('boom');
+    expect(shouldSuppressTabSessionRestore()).toBe(true);
   });
 });

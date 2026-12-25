@@ -1,304 +1,148 @@
-import { describe, expect, test } from 'vitest';
-import { createSelfSchedulingPoll, type PollOutcome } from './self-scheduling-poll.ts';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  createSelfSchedulingPoll,
+  type PollOutcome,
+  type SelfSchedulingPollOptions,
+} from './self-scheduling-poll';
 
-function makeTimerHarness() {
-  const timers: Array<{ fn: () => void; ms: number; id: number }> = [];
-  let nextId = 1;
-  return {
-    timers,
-    setTimer: (fn: () => void, ms: number) => {
-      const id = nextId++;
-      timers.push({ fn, ms, id });
-      return id;
+const BASE_MS = 1_000;
+const LONGEST_MS = 8_000;
+
+function polling(options: Pick<Partial<SelfSchedulingPollOptions>, 'isPaused' | 'nextDelay'> = {}) {
+  const reads: (PromiseWithResolvers<PollOutcome> & { readonly signal: AbortSignal })[] = [];
+  const loop = createSelfSchedulingPoll({
+    poll: (signal) => {
+      const read = { ...Promise.withResolvers<PollOutcome>(), signal };
+      reads.push(read);
+      return read.promise;
     },
-    clearTimer: (h: unknown) => {
-      const i = timers.findIndex((t) => t.id === h);
-      if (i >= 0) timers.splice(i, 1);
-    },
-    runPending: () => {
-      const t = timers.shift();
-      t?.fn();
-    },
+    baseMs: BASE_MS,
+    maxBackoffMs: LONGEST_MS,
+    isPaused: () => false,
+    ...options,
+  });
+  onTestFinished(loop.stop);
+  const settle = async (outcome: PollOutcome | Error) => {
+    const read = reads.at(-1);
+    if (outcome instanceof Error) read?.reject(outcome);
+    else read?.resolve(outcome);
+    await vi.advanceTimersByTimeAsync(0);
   };
+  return { loop, reads, settle };
 }
 
-function makePollController() {
-  let calls = 0;
-  let resolveLatest: (o: PollOutcome) => void = () => {};
-  let rejectLatest: (e: unknown) => void = () => {};
-  return {
-    poll: (_signal: AbortSignal) => {
-      calls += 1;
-      const { promise, resolve, reject } = Promise.withResolvers<PollOutcome>();
-      resolveLatest = resolve;
-      rejectLatest = reject;
-      return promise;
-    },
-    get calls() {
-      return calls;
-    },
-    resolve: (o: PollOutcome) => resolveLatest(o),
-    reject: (e: unknown) => rejectLatest(e),
-  };
+async function readsNextAfter(reads: readonly unknown[], ms: number): Promise<void> {
+  const before = reads.length;
+  await vi.advanceTimersByTimeAsync(ms - 1);
+  expect(reads, `before ${ms} ms`).toHaveLength(before);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(reads, `after ${ms} ms`).toHaveLength(before + 1);
 }
 
-const flush = async () => {
-  await Promise.resolve();
-  await Promise.resolve();
-};
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
 
-describe('createSelfSchedulingPoll (PRD-6972 FR1)', () => {
-  test('delayed start parks while hidden and reads immediately on resume', async () => {
-    const timer = makeTimerHarness();
-    const ctrl = makePollController();
-    let paused = true;
-    const loop = createSelfSchedulingPoll({
-      poll: ctrl.poll,
-      baseMs: 1000,
-      maxBackoffMs: 60_000,
-      isPaused: () => paused,
-      setTimer: timer.setTimer,
-      clearTimer: timer.clearTimer,
-    });
+afterEach(() => {
+  vi.useRealTimers();
+});
 
-    loop.start(1000);
-    expect(ctrl.calls).toBe(0);
-    expect(timer.timers).toHaveLength(0);
-    paused = false;
-    loop.resume();
-    expect(ctrl.calls).toBe(1);
-    ctrl.resolve('ok');
-    await flush();
-    expect(timer.timers[0]?.ms).toBe(1000);
-    loop.stop();
-  });
+test('reads at once, counts to the next read only from an answer, and starts one loop however often it is started', async () => {
+  const { loop, reads, settle } = polling();
 
-  test('delayed start waits for the initial interval when visible', async () => {
-    const timer = makeTimerHarness();
-    const ctrl = makePollController();
-    const loop = createSelfSchedulingPoll({
-      poll: ctrl.poll,
-      baseMs: 1000,
-      maxBackoffMs: 60_000,
-      isPaused: () => false,
-      setTimer: timer.setTimer,
-      clearTimer: timer.clearTimer,
-    });
+  loop.start();
+  loop.start();
+  await vi.advanceTimersByTimeAsync(10 * BASE_MS);
+  expect(reads).toHaveLength(1);
 
-    loop.start(1000);
-    expect(ctrl.calls).toBe(0);
-    expect(timer.timers[0]?.ms).toBe(1000);
-    timer.runPending();
-    expect(ctrl.calls).toBe(1);
-    loop.stop();
-  });
+  await settle('ok');
+  await readsNextAfter(reads, BASE_MS);
+});
 
-  test('never stacks: next poll is armed only after the previous settles', async () => {
-    const timer = makeTimerHarness();
-    const ctrl = makePollController();
-    const loop = createSelfSchedulingPoll({
-      poll: ctrl.poll,
-      baseMs: 1000,
-      maxBackoffMs: 60_000,
-      isPaused: () => false,
-      setTimer: timer.setTimer,
-      clearTimer: timer.clearTimer,
-    });
+test('waits twice as long after each failed read, up to the longest wait, and the usual time again after an answer', async () => {
+  const { loop, reads, settle } = polling();
+  loop.start();
 
+  for (const [outcome, wait] of [
+    ['error', 2_000],
+    [new Error('network'), 4_000],
+    ['error', 8_000],
+    [new Error('network'), 8_000],
+    ['error', 8_000],
+    ['ok', 1_000],
+    ['error', 2_000],
+  ] as const) {
+    await settle(outcome);
+    await readsNextAfter(reads, wait);
+  }
+});
+
+test('a hidden page reads nothing, and reads at once when it is shown again', async () => {
+  let hidden = false;
+  const { loop, reads, settle } = polling({ isPaused: () => hidden });
+  loop.start();
+  await settle('ok');
+
+  hidden = true;
+  await vi.advanceTimersByTimeAsync(10 * BASE_MS);
+  loop.resume();
+  expect(reads).toHaveLength(1);
+  hidden = false;
+  loop.resume();
+  expect(reads).toHaveLength(2);
+
+  hidden = true;
+  await settle('ok');
+  await vi.advanceTimersByTimeAsync(BASE_MS - 1);
+  expect(reads).toHaveLength(2);
+  hidden = false;
+  loop.resume();
+  expect(reads).toHaveLength(3);
+});
+
+test.each([
+  ['slowed', 5_000],
+  ['stopped', false],
+] as const)(
+  'a person returning to a page whose reads idleness %s reads once at once, and not again before the usual time',
+  async (_reads, idleDelay) => {
+    let idle = true;
+    const { loop, reads, settle } = polling({ nextDelay: (ms) => (idle ? idleDelay : ms) });
     loop.start();
-    await flush();
-    expect(ctrl.calls).toBe(1);
-    expect(timer.timers).toHaveLength(0);
+    await settle('ok');
+    await vi.advanceTimersByTimeAsync(BASE_MS);
+    expect(reads).toHaveLength(1);
 
-    await flush();
-    expect(ctrl.calls).toBe(1);
-
-    ctrl.resolve('ok');
-    await flush();
-    expect(timer.timers).toHaveLength(1);
-    expect(timer.timers[0]?.ms).toBe(1000);
-    expect(ctrl.calls).toBe(1);
-
-    timer.runPending();
-    await flush();
-    expect(ctrl.calls).toBe(2);
-    loop.stop();
-  });
-
-  test('hidden tab issues zero requests; resume() restarts on re-show', async () => {
-    const timer = makeTimerHarness();
-    const ctrl = makePollController();
-    let paused = false;
-    const loop = createSelfSchedulingPoll({
-      poll: ctrl.poll,
-      baseMs: 1000,
-      maxBackoffMs: 60_000,
-      isPaused: () => paused,
-      setTimer: timer.setTimer,
-      clearTimer: timer.clearTimer,
-    });
-
-    loop.start();
-    await flush();
-    ctrl.resolve('ok');
-    await flush();
-    expect(timer.timers).toHaveLength(1);
-
-    paused = true;
-    timer.runPending();
-    await flush();
-    expect(ctrl.calls).toBe(1);
-    expect(timer.timers).toHaveLength(0);
-
-    loop.resume();
-    await flush();
-    expect(ctrl.calls).toBe(1);
-
-    paused = false;
-    loop.resume();
-    await flush();
-    expect(ctrl.calls).toBe(2);
-    loop.stop();
-  });
-
-  test('resuming a slowed poll replaces its pending timer without overlapping reads', async () => {
-    const timer = makeTimerHarness();
-    const ctrl = makePollController();
-    let slow = true;
-    const loop = createSelfSchedulingPoll({
-      poll: ctrl.poll,
-      baseMs: 1000,
-      maxBackoffMs: 4000,
-      isPaused: () => false,
-      nextDelay: (ms) => (slow ? 5000 : ms),
-      setTimer: timer.setTimer,
-      clearTimer: timer.clearTimer,
-    });
-
-    loop.start();
-    ctrl.resolve('error');
-    await flush();
-    expect(timer.timers[0]?.ms).toBe(5000);
-    slow = false;
+    idle = false;
     loop.resume();
     loop.resume();
-    expect(ctrl.calls).toBe(2);
-    expect(timer.timers).toHaveLength(0);
-    ctrl.resolve('ok');
-    await flush();
-    expect(timer.timers.map((timer) => timer.ms)).toEqual([1000]);
-    loop.stop();
-  });
+    expect(reads).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(reads).toHaveLength(2);
 
-  test('errors back off exponentially up to the cap; success resets to base', async () => {
-    const timer = makeTimerHarness();
-    const ctrl = makePollController();
-    const loop = createSelfSchedulingPoll({
-      poll: ctrl.poll,
-      baseMs: 1000,
-      maxBackoffMs: 4000,
-      isPaused: () => false,
-      setTimer: timer.setTimer,
-      clearTimer: timer.clearTimer,
-    });
+    await settle('ok');
+    loop.resume();
+    expect(reads).toHaveLength(2);
+    await readsNextAfter(reads, BASE_MS);
+  },
+);
 
-    loop.start();
-    await flush();
-    ctrl.resolve('error');
-    await flush();
-    expect(timer.timers[0]?.ms).toBe(2000);
+test('a stopped loop gives up its read and never reads again, whether it was waiting or its read still settles', async () => {
+  const loops = [];
+  for (const settledLate of ['ok', new Error('aborted'), 'waiting'] as const) {
+    const started = polling();
+    started.loop.start();
+    if (settledLate === 'waiting') await started.settle('ok');
+    started.loop.stop();
+    expect(started.reads[0]?.signal.aborted).toBe(true);
+    if (settledLate !== 'waiting') await started.settle(settledLate);
+    loops.push(started);
+  }
 
-    timer.runPending();
-    await flush();
-    ctrl.resolve('error');
-    await flush();
-    expect(timer.timers[0]?.ms).toBe(4000);
-
-    timer.runPending();
-    await flush();
-    ctrl.resolve('error');
-    await flush();
-    expect(timer.timers[0]?.ms).toBe(4000);
-
-    timer.runPending();
-    await flush();
-    ctrl.resolve('ok');
-    await flush();
-    expect(timer.timers[0]?.ms).toBe(1000);
-    loop.stop();
-  });
-
-  test('a rejected poll backs off; a rejection after stop() does not reschedule', async () => {
-    const timer = makeTimerHarness();
-    const ctrl = makePollController();
-    const loop = createSelfSchedulingPoll({
-      poll: ctrl.poll,
-      baseMs: 1000,
-      maxBackoffMs: 60_000,
-      isPaused: () => false,
-      setTimer: timer.setTimer,
-      clearTimer: timer.clearTimer,
-    });
-
-    loop.start();
-    await flush();
-    ctrl.reject(new Error('network'));
-    await flush();
-    expect(timer.timers[0]?.ms).toBe(2000);
-
-    timer.runPending();
-    await flush();
-    loop.stop();
-    ctrl.reject(new Error('aborted-after-stop'));
-    await flush();
-    expect(timer.timers).toHaveLength(0);
-  });
-
-  test('stop() clears the pending timer and start()/resume() are no-ops afterward', async () => {
-    const timer = makeTimerHarness();
-    const ctrl = makePollController();
-    const loop = createSelfSchedulingPoll({
-      poll: ctrl.poll,
-      baseMs: 1000,
-      maxBackoffMs: 60_000,
-      isPaused: () => false,
-      setTimer: timer.setTimer,
-      clearTimer: timer.clearTimer,
-    });
-
-    loop.start();
-    await flush();
-    ctrl.resolve('ok');
-    await flush();
-    expect(timer.timers).toHaveLength(1);
-
-    loop.stop();
-    expect(timer.timers).toHaveLength(0);
-
+  for (const { loop } of loops) {
     loop.start();
     loop.resume();
-    await flush();
-    expect(ctrl.calls).toBe(1);
-  });
-
-  test('a second start() while running is a no-op (does not spawn a second loop)', async () => {
-    const timer = makeTimerHarness();
-    const ctrl = makePollController();
-    const loop = createSelfSchedulingPoll({
-      poll: ctrl.poll,
-      baseMs: 1000,
-      maxBackoffMs: 60_000,
-      isPaused: () => false,
-      setTimer: timer.setTimer,
-      clearTimer: timer.clearTimer,
-    });
-
-    loop.start();
-    await flush();
-    expect(ctrl.calls).toBe(1);
-
-    loop.start();
-    await flush();
-    expect(ctrl.calls).toBe(1);
-  });
+  }
+  await vi.advanceTimersByTimeAsync(10 * LONGEST_MS);
+  expect(loops.map(({ reads }) => reads.length)).toEqual([1, 1, 1]);
 });

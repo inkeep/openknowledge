@@ -5,7 +5,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
@@ -13,18 +13,21 @@ import { queryClient } from '@/lib/data/query-client';
 import { settingsKeys } from '@/lib/data/settings-keys';
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { routeQueryFocusToReturns } from '@/lib/return-refresh';
-import { rereadDelay, useWorkspaceAccess } from '@/lib/workspace-access-notice';
+import { useWorkspaceAccess } from '@/lib/workspace-access-notice';
 import type { WorkspaceAccess } from '@/settings/sections/billing-view';
 
 type ListInput = { readonly cursor?: string };
+type ListAnswer = { readonly items: unknown[]; readonly nextCursor: string | null };
 
-const pages = vi.hoisted(() => ({
-  list: (_input: ListInput): Promise<unknown> => Promise.reject(new Error('unset')),
+const server = vi.hoisted(() => ({
+  list: vi.fn<(input: ListInput) => Promise<ListAnswer>>(),
 }));
 
 vi.mock('@/lib/public-api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/public-api-client')>()),
-  connectPublicApi: async () => ({ workspaces: { list: (input: ListInput) => pages.list(input) } }),
+  connectPublicApi: async () => ({
+    workspaces: { list: (input: ListInput) => server.list(input) },
+  }),
 }));
 
 const FULL: WorkspaceAccess = { state: 'full', readOnlyAt: null };
@@ -51,13 +54,35 @@ const entry = (workspaceId: string, access: WorkspaceAccess) => ({
   ).capabilities,
 });
 
-function serve(
-  listed: (cursor: string | undefined) => {
-    items: ReturnType<typeof entry>[];
-    nextCursor: string | null;
-  },
-) {
-  pages.list = async ({ cursor }) => listed(cursor);
+const listing = (access: WorkspaceAccess): ListAnswer => ({
+  items: [entry('acme', access)],
+  nextCursor: null,
+});
+
+function pageHoldsList(accountId: string, access: WorkspaceAccess, updatedAt = Date.now()): void {
+  queryClient.setQueryData(settingsKeys(accountId).workspaces(), listing(access), { updatedAt });
+}
+
+function returnToTab(): void {
+  act(() => void window.dispatchEvent(new Event('focus')));
+}
+
+function fakeClock(): void {
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  });
+}
+
+async function openAcme() {
+  const { result } = renderHook(() => useWorkspaceAccess('acme'));
+  if (vi.isFakeTimers()) await act(() => vi.advanceTimersByTimeAsync(0));
+  else await waitFor(() => expect(result.current).not.toBeNull());
+  expect(result.current).not.toBeNull();
+  return () => result.current?.access;
+}
+
+function agoOrAhead(ms: number): string {
+  return new Date(Date.now() + ms).toISOString();
 }
 
 routeQueryFocusToReturns(focusManager);
@@ -86,281 +111,113 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   switchBrainScope({ brainPath: null });
+  server.list.mockReset();
   vi.useRealTimers();
 });
 
-async function renderAccessWithFakeTimers() {
-  vi.useFakeTimers({
-    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
-  });
-  const { result } = renderHook(() => useWorkspaceAccess('acme'));
-  await act(() => vi.advanceTimersByTimeAsync(0));
-  return result;
-}
+test('shows the workspace from the list the page read moments ago, and reads it again on every return, so the read-only notice comes and goes with the plan', async () => {
+  pageHoldsList('account-ada', READ_ONLY);
 
-describe('useWorkspaceAccess', () => {
-  it('takes a read-only workspace from the list the page read moments ago, and reads it again on return', async () => {
-    let reads = 0;
-    pages.list = async () => {
-      reads += 1;
-      return { items: [entry('acme', FULL)], nextCursor: null };
-    };
-    queryClient.setQueryData(settingsKeys('account-ada').workspaces(), {
-      items: [entry('acme', READ_ONLY)],
-      nextCursor: null,
-    });
+  const access = await openAcme();
+  expect(access()).toEqual(READ_ONLY);
+  expect(server.list).not.toHaveBeenCalled();
 
-    const { result } = renderHook(() => useWorkspaceAccess('acme'));
-    await waitFor(() => expect(result.current?.access).toEqual(READ_ONLY));
-    expect(reads).toBe(0);
+  server.list.mockResolvedValue(listing(FULL));
+  returnToTab();
+  await waitFor(() => expect(access()).toEqual(FULL));
+  expect(server.list).toHaveBeenCalledOnce();
 
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
-    await waitFor(() => expect(result.current?.access).toEqual(FULL));
-    expect(reads).toBe(1);
-  });
+  server.list.mockResolvedValue(listing(READ_ONLY));
+  returnToTab();
+  await waitFor(() => expect(access()).toEqual(READ_ONLY));
+});
 
-  it('reads the list itself when the list the page holds has been marked stale', async () => {
-    let reads = 0;
-    pages.list = async () => {
-      reads += 1;
-      return { items: [entry('acme', FULL)], nextCursor: null };
-    };
-    const listKey = settingsKeys('account-ada').workspaces();
-    queryClient.setQueryData(listKey, { items: [entry('acme', READ_ONLY)], nextCursor: null });
-    await queryClient.invalidateQueries({ queryKey: listKey });
-
-    const { result } = renderHook(() => useWorkspaceAccess('acme'));
-    await waitFor(() => expect(result.current?.access).toEqual(FULL));
-    expect(reads).toBe(1);
-  });
-
-  it('reads the list itself when the page holds no list of its account', async () => {
-    let reads = 0;
-    pages.list = async () => {
-      reads += 1;
-      return { items: [entry('acme', READ_ONLY)], nextCursor: null };
-    };
-    queryClient.setQueryData(settingsKeys('account-grace').workspaces(), {
-      items: [entry('acme', FULL)],
-      nextCursor: null,
-    });
-
-    const { result } = renderHook(() => useWorkspaceAccess('acme'));
-    await waitFor(() => expect(result.current?.access).toEqual(READ_ONLY));
-    expect(reads).toBe(1);
-  });
-
-  it('finds the workspace on a later page of the workspace list', async () => {
-    serve((cursor) =>
-      cursor === undefined
-        ? { items: [entry('other', FULL)], nextCursor: 'page-2' }
-        : { items: [entry('acme', READ_ONLY)], nextCursor: null },
-    );
-
-    const { result } = renderHook(() => useWorkspaceAccess('acme'));
-
-    await waitFor(() => expect(result.current?.access).toEqual(READ_ONLY));
-  });
-
-  it('reads the workspace again on every return to the tab, so the read-only notice comes and goes with the plan', async () => {
-    let access = FULL;
-    serve(() => ({ items: [entry('acme', access)], nextCursor: null }));
-    const { result } = renderHook(() => useWorkspaceAccess('acme'));
-    await waitFor(() => expect(result.current?.access).toEqual(FULL));
-
-    for (const next of [READ_ONLY, FULL]) {
-      access = next;
-      act(() => {
-        window.dispatchEvent(new Event('focus'));
+test.each([
+  [
+    'has been marked stale',
+    async () => {
+      pageHoldsList('account-ada', FULL);
+      await queryClient.invalidateQueries({
+        queryKey: settingsKeys('account-ada').workspaces(),
       });
-      await waitFor(() => expect(result.current?.access).toEqual(next));
-    }
-  });
-
-  it('reads the workspace again once its read-only date passes', async () => {
-    const readTimes: number[] = [];
-    let readOnlyAt: string | undefined;
-    pages.list = async () => {
-      readTimes.push(Date.now());
-      readOnlyAt ??= new Date(Date.now() + 100).toISOString();
-      const access: WorkspaceAccess =
-        readTimes.length === 1 ? { state: 'full', readOnlyAt } : { ...READ_ONLY, readOnlyAt };
-      return { items: [entry('acme', access)], nextCursor: null };
-    };
-    const result = await renderAccessWithFakeTimers();
-    expect(result.current?.access.state).toBe('full');
-
-    await act(() => vi.advanceTimersByTimeAsync(1_200));
-
-    expect(result.current?.access.state).toBe('read_only');
-    expect(readTimes).toHaveLength(2);
-    expect(readTimes[1]).toBeGreaterThanOrEqual(Date.parse(readOnlyAt ?? ''));
-  });
-
-  it.each([
-    {
-      case: 'a trial that was left',
-      trial: { status: 'ended_early' },
-      billing: null,
     },
-    {
-      case: 'a trial a subscription covers',
-      trial: { status: 'active' },
-      billing: { status: 'trialing', cancelAt: null },
-    },
-    { case: 'no trial', trial: null, billing: null },
-  ] as const)('does not read the workspace again at the trial end for $case', async (listed) => {
-    let reads = 0;
-    let endsAt: string | undefined;
-    pages.list = async () => {
-      reads += 1;
-      endsAt ??= new Date(Date.now() + 100).toISOString();
-      return {
-        items: [
-          {
-            ...entry('acme', FULL),
-            trial:
-              listed.trial === null ? null : { ...listed.trial, planId: PLAN_IDS.teamsPro, endsAt },
-            billing: listed.billing,
-          },
-        ],
-        nextCursor: null,
-      };
-    };
-    const result = await renderAccessWithFakeTimers();
-    expect(result.current?.access).toEqual(FULL);
+  ],
+  ['is another account’s', () => pageHoldsList('account-grace', FULL)],
+  [
+    'was read before the read-only date that has passed since',
+    () =>
+      pageHoldsList(
+        'account-ada',
+        { state: 'full', readOnlyAt: agoOrAhead(-10_000) },
+        Date.now() - 30_000,
+      ),
+  ],
+])('reads the workspace itself when the list the page holds %s', async (_case, holdList) => {
+  server.list.mockResolvedValue(listing(READ_ONLY));
+  await holdList();
 
-    await act(() => vi.advanceTimersByTimeAsync(2_000));
+  const access = await openAcme();
 
-    expect(reads).toBe(1);
+  await waitFor(() => expect(access()).toEqual(READ_ONLY));
+  expect(server.list).toHaveBeenCalledOnce();
+});
+
+test('finds the workspace on a later page of the workspace list', async () => {
+  server.list.mockImplementation(async ({ cursor }) =>
+    cursor === undefined
+      ? { items: [entry('other', FULL)], nextCursor: 'page-2' }
+      : listing(READ_ONLY),
+  );
+
+  const access = await openAcme();
+
+  expect(access()).toEqual(READ_ONLY);
+});
+
+test('reads the workspace again once its read-only date passes', async () => {
+  fakeClock();
+  const readOnlyAt = agoOrAhead(100);
+  const readAt: number[] = [];
+  server.list.mockImplementation(async () => {
+    readAt.push(Date.now());
+    return listing({ state: readAt.length === 1 ? 'full' : 'read_only', readOnlyAt });
   });
+  const access = await openAcme();
+  expect(access()?.state).toBe('full');
 
-  it('reads the workspace itself when its read-only date has passed since the page read the list it holds', async () => {
-    let reads = 0;
-    const passed = new Date(Date.now() - 10_000).toISOString();
-    pages.list = async () => {
-      reads += 1;
-      return { items: [entry('acme', { ...READ_ONLY, readOnlyAt: passed })], nextCursor: null };
-    };
-    queryClient.setQueryData(
-      settingsKeys('account-ada').workspaces(),
-      { items: [entry('acme', { state: 'full', readOnlyAt: passed })], nextCursor: null },
-      { updatedAt: Date.now() - 30_000 },
-    );
+  await act(() => vi.advanceTimersByTimeAsync(1_200));
 
-    const { result } = renderHook(() => useWorkspaceAccess('acme'));
+  expect(access()?.state).toBe('read_only');
+  expect(readAt).toHaveLength(2);
+  expect(readAt[1]).toBeGreaterThanOrEqual(Date.parse(readOnlyAt));
+});
 
-    await waitFor(() => expect(result.current?.access.state).toBe('read_only'));
-    expect(reads).toBe(1);
-  });
+test.each([
+  ['has passed on this device while the server still gives full access', -60_000],
+  ['is further away than a timer can wait', 30 * 86_400_000],
+])('does not keep reading the workspace when its read-only date %s', async (_case, fromNow) => {
+  fakeClock();
+  server.list.mockResolvedValue(listing({ state: 'full', readOnlyAt: agoOrAhead(fromNow) }));
+  await openAcme();
 
-  it('keeps the last reading when a later read fails, and logs why', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    let calls = 0;
-    const second = Promise.withResolvers<never>();
-    pages.list = () => {
-      calls += 1;
-      if (calls === 1)
-        return Promise.resolve({ items: [entry('acme', READ_ONLY)], nextCursor: null });
-      return second.promise;
-    };
-    const { result } = renderHook(() => useWorkspaceAccess('acme'));
-    await waitFor(() => expect(result.current?.access).toEqual(READ_ONLY));
+  await act(() => vi.advanceTimersByTimeAsync(2_500));
 
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
-    await waitFor(() => expect(calls).toBe(2));
-    await act(async () => {
-      second.reject(new Error('offline'));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+  expect(server.list).toHaveBeenCalledOnce();
+});
 
-    expect(result.current?.access).toEqual(READ_ONLY);
+test('keeps the last reading when a later read fails, and logs why', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  server.list.mockResolvedValueOnce(listing(READ_ONLY)).mockRejectedValueOnce(new Error('offline'));
+  const access = await openAcme();
+
+  returnToTab();
+
+  await waitFor(() =>
     expect(warn).toHaveBeenCalledWith(
       '[workspace-access] read failed',
       expect.objectContaining({ message: 'offline' }),
-    );
-  });
-
-  it('does not keep re-reading when this device says the read-only date has passed but the server still gives full access', async () => {
-    let calls = 0;
-    const readOnlyAt = new Date(Date.now() - 60_000).toISOString();
-    pages.list = async () => {
-      calls += 1;
-      return {
-        items: [entry('acme', { state: 'full', readOnlyAt })],
-        nextCursor: null,
-      };
-    };
-    const result = await renderAccessWithFakeTimers();
-    expect(result.current?.access.readOnlyAt).toBe(readOnlyAt);
-
-    await act(() => vi.advanceTimersByTimeAsync(2_500));
-
-    expect(calls).toBe(1);
-  });
-});
-
-describe('rereadDelay', () => {
-  const readOnlyAt = Date.parse('2027-01-01T12:00:00.000Z');
-  const shown: WorkspaceAccess = { state: 'full', readOnlyAt: '2027-01-01T12:00:00.000Z' };
-  const readBefore = readOnlyAt - 60_000;
-  const settled = (dataUpdatedAt: number, errorUpdatedAt = 0) => ({
-    fetchStatus: 'idle' as const,
-    dataUpdatedAt,
-    errorUpdatedAt,
-  });
-
-  it('keeps the re-read due after the read-only time until a later read lands', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(readOnlyAt + 500);
-
-    const delay = rereadDelay(shown, settled(readBefore));
-
-    expect(delay).toBeGreaterThan(0);
-    expect(delay).toBeLessThanOrEqual(500);
-  });
-
-  it('is not due while a list read is in flight or paused, and is due again once it settles', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(readOnlyAt + 5000);
-
-    expect(rereadDelay(shown, { ...settled(readBefore), fetchStatus: 'fetching' })).toBeUndefined();
-    expect(rereadDelay(shown, { ...settled(readBefore), fetchStatus: 'paused' })).toBeUndefined();
-    expect(rereadDelay(shown, settled(readBefore))).toBeGreaterThan(0);
-  });
-
-  it('keeps the timed re-read after a read that landed too soon after the read-only time to reflect it', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(readOnlyAt + 300);
-
-    const delay = rereadDelay(shown, settled(readOnlyAt + 203));
-
-    expect(delay).toBeGreaterThan(0);
-    expect(delay).toBeLessThanOrEqual(700);
-  });
-
-  it('stops once a read lands at or after the timed re-read, whether it succeeded or failed', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(readOnlyAt + 1500);
-
-    expect(rereadDelay(shown, settled(readOnlyAt + 1000))).toBeUndefined();
-    expect(rereadDelay(shown, settled(readBefore, readOnlyAt + 1000))).toBeUndefined();
-  });
-
-  it('is not due when the read-only time is further away than a browser timer can wait', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(readOnlyAt - 30 * 86_400_000);
-
-    expect(rereadDelay(shown, settled(readOnlyAt - 30 * 86_400_000))).toBeUndefined();
-  });
-
-  it('is not due for an answer with no read-only time or one already read-only', () => {
-    expect(rereadDelay(FULL, settled(0))).toBeUndefined();
-    expect(rereadDelay(READ_ONLY, settled(0))).toBeUndefined();
-  });
+    ),
+  );
+  expect(access()).toEqual(READ_ONLY);
 });

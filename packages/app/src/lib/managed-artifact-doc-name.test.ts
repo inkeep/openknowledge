@@ -1,158 +1,85 @@
-import type { SkillsListEntry } from '@inkeep/openknowledge-core';
+import type { SkillScope, SkillsListEntry } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
-import {
-  reconcileTabWithKnownTargets,
-  skillPreviewTabId,
-  staleLocalSkillPreviewTwins,
-} from '@/editor/editor-tabs';
-import {
-  brainSkillFilePath,
-  skillEntryFileLivePath,
-  skillEntryLivePath,
-} from '@/lib/managed-artifact-doc-name';
+import { skillPreviewTabId, staleLocalSkillPreviewTwins } from '@/editor/editor-tabs';
+import type { SkillPreviewFlavor } from '@/lib/doc-hash';
+import { skillEntryFileLivePath, skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
 
-const aliased: SkillsListEntry = {
+const skill: SkillsListEntry = {
   scope: 'project',
-  name: 'bug-triage',
-  path: '.agents/skills/bug-triage/SKILL.md',
-  canonicalPath: 'plugins/ok/skills/bug-triage/SKILL.md',
+  name: 'triage',
+  path: '.agents/skills/triage/SKILL.md',
   installed: true,
   hosts: [],
 };
-const plain: SkillsListEntry = {
-  scope: 'project',
-  name: '1on1',
-  path: '.agents/skills/1on1/SKILL.md',
-  installed: true,
-  hosts: [],
-};
+const linked = { ...skill, canonicalPath: 'plugins/ok/skills/triage/SKILL.md' };
 
-describe('skillEntryLivePath', () => {
-  test('addresses an aliased skill by its canonical doc, not the symlink path', () => {
-    expect(skillEntryLivePath(aliased)).toBe('plugins/ok/skills/bug-triage/SKILL.md');
-  });
-
-  test('leaves an ordinary in-place skill at its own path', () => {
-    expect(skillEntryLivePath(plain)).toBe('.agents/skills/1on1/SKILL.md');
-  });
-
-  test('a global entry is unaffected (managed-artifact doc, not a content path)', () => {
-    expect(skillEntryLivePath({ ...aliased, scope: 'global' })).toBe('__skill__/global/bug-triage');
-  });
+test.each([
+  [
+    'a brain skill',
+    skill,
+    '.agents/skills/triage/SKILL.md',
+    '.agents/skills/triage/references/notes.md',
+  ],
+  [
+    'a brain skill reached through a link',
+    linked,
+    'plugins/ok/skills/triage/SKILL.md',
+    'plugins/ok/skills/triage/references/notes.md',
+  ],
+  [
+    'a skill at the top of the brain',
+    { ...skill, path: 'SKILL.md' },
+    'SKILL.md',
+    'references/notes.md',
+  ],
+  [
+    'a Global skill',
+    { ...linked, scope: 'global' as const },
+    '__skill__/global/triage',
+    '__skill__/global/triage/references/notes.md',
+  ],
+])('%s and a file in it open at the page that holds them', (_name, entry, page, file) => {
+  expect(skillEntryLivePath(entry)).toBe(page);
+  expect(skillEntryFileLivePath(entry, 'references/notes.md')).toBe(file);
 });
 
-describe('skillEntryFileLivePath', () => {
-  test('resolves a bundle file under the canonical dir', () => {
-    expect(skillEntryFileLivePath(aliased, 'references/notes.md')).toBe(
-      'plugins/ok/skills/bug-triage/references/notes.md',
-    );
-  });
+describe('opening the preview of a skill again', () => {
+  const tab = (
+    source: string,
+    {
+      flavor = 'detected',
+      level = 'global',
+      subtitle = 'claude',
+    }: { flavor?: SkillPreviewFlavor; level?: SkillScope; subtitle?: string } = {},
+  ) => skillPreviewTabId({ flavor, source, name: 'ai-sdk', subtitle, level });
 
-  test('leaves an ordinary skill bundle file under its own dir', () => {
-    expect(skillEntryFileLivePath(plain, 'references/notes.md')).toBe(
-      '.agents/skills/1on1/references/notes.md',
-    );
-  });
+  test('replaces the tab of the same skill at its earlier place, and no other', () => {
+    const earlier = tab('/cache/eng/1.2.711/skills/ai-sdk');
+    const opened = tab('/cache/eng/1.2.725/skills/ai-sdk');
 
-  test('puts a bundle file of a skill at the brain root at the root', () => {
-    expect(skillEntryFileLivePath({ ...plain, path: 'SKILL.md' }, 'references/notes.md')).toBe(
-      'references/notes.md',
-    );
-  });
-});
-
-describe('brainSkillFilePath', () => {
-  test.each([
-    ['tools/handy/SKILL.md', 'tools/handy/references/notes.md'],
-    ['tools/handy/SKILL.mdx', 'tools/handy/references/notes.md'],
-    ['SKILL.md', 'references/notes.md'],
-  ])('the skill document %s puts references/notes.md at %s', (skillDoc, expected) => {
-    expect(brainSkillFilePath(skillDoc, 'references/notes.md')).toBe(expected);
-  });
-});
-
-describe('an aliased skill tab survives a page-list sync', () => {
-  const pages = new Set(['plugins/ok/skills/bug-triage/SKILL.md']);
-  const targets = { pages, folderPaths: new Set<string>(), assetPaths: new Set<string>() };
-
-  test('the tab the sidebar opens is the page the index holds', () => {
-    const tabId = skillEntryLivePath(aliased);
-    expect(pages.has(tabId)).toBe(true);
-    expect(reconcileTabWithKnownTargets(tabId, targets)).toBe(tabId);
-  });
-});
-
-describe('staleLocalSkillPreviewTwins', () => {
-  const previewId = (source: string, level: 'project' | 'global', flavor = 'detected' as const) =>
-    skillPreviewTabId({ flavor, source, name: 'ai-sdk', subtitle: 'claude', level });
-
-  test('the same skill under a moved source is a twin; a fresh open closes it', () => {
-    const oldId = previewId('/cache/eng-3p/1.2.711/skills/ai-sdk', 'global');
-    const newId = previewId('/cache/eng-3p/1.2.725/skills/ai-sdk', 'global');
     expect(
       staleLocalSkillPreviewTwins(
-        [oldId, newId],
+        [
+          earlier,
+          opened,
+          tab('/cache/eng/1.2.711/skills/ai-sdk', { level: 'project' }),
+          tab('/p/.agents/skills/ai-sdk', { subtitle: '.agents' }),
+          tab('vercel/skills', { flavor: 'explore' }),
+        ],
         { flavor: 'detected', name: 'ai-sdk', subtitle: 'claude', level: 'global' },
-        newId,
+        opened,
       ),
-    ).toEqual([oldId]);
+    ).toEqual([earlier]);
   });
 
-  test('a different level is a different preview, not a twin', () => {
-    const globalId = previewId('/cache/x/skills/ai-sdk', 'global');
-    const brainId = previewId('/cache/x/skills/ai-sdk', 'project');
-    expect(
-      staleLocalSkillPreviewTwins(
-        [globalId, brainId],
-        { flavor: 'detected', name: 'ai-sdk', subtitle: 'claude', level: 'global' },
-        globalId,
-      ),
-    ).toEqual([]);
-  });
+  test('replaces nothing in Explore, where one name from two repositories is two skills', () => {
+    const opened = tab('acme/skills', { flavor: 'explore' });
 
-  test('explore previews never match — one name from two repos is two previews', () => {
-    const a = previewId('vercel/skills', 'project', 'explore');
-    const b = previewId('acme/skills', 'project', 'explore');
     expect(
       staleLocalSkillPreviewTwins(
-        [a, b],
-        { flavor: 'explore', name: 'ai-sdk', subtitle: 'claude', level: 'project' },
-        b,
-      ),
-    ).toEqual([]);
-  });
-
-  test('a same-name copy under a different host subtitle is NOT a twin', () => {
-    const agentsId = skillPreviewTabId({
-      flavor: 'detected',
-      source: '/p/.agents/skills/ai-sdk',
-      name: 'ai-sdk',
-      subtitle: '.agents',
-      level: 'global',
-    });
-    const claudeId = skillPreviewTabId({
-      flavor: 'detected',
-      source: '/p/.claude/skills/ai-sdk',
-      name: 'ai-sdk',
-      subtitle: 'claude',
-      level: 'global',
-    });
-    expect(
-      staleLocalSkillPreviewTwins(
-        [agentsId, claudeId],
-        { flavor: 'detected', name: 'ai-sdk', subtitle: 'claude', level: 'global' },
-        claudeId,
-      ),
-    ).toEqual([]);
-  });
-
-  test('the freshly opened id is never its own twin', () => {
-    const id = previewId('/cache/x/skills/ai-sdk', 'global');
-    expect(
-      staleLocalSkillPreviewTwins(
-        [id],
-        { flavor: 'detected', name: 'ai-sdk', subtitle: 'claude', level: 'global' },
-        id,
+        [tab('vercel/skills', { flavor: 'explore' }), opened],
+        { flavor: 'explore', name: 'ai-sdk', subtitle: 'claude', level: 'global' },
+        opened,
       ),
     ).toEqual([]);
   });

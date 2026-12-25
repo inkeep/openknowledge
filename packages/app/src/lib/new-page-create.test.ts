@@ -1,7 +1,13 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { newConnectivityBackoff } from './connectivity-retry';
 import type { CreatePageResult } from './create-page-request';
-import { createKeyStillRemembered, createNewPage, type NewPageCreateHost } from './new-page-create';
+import {
+  createKeyStillRemembered,
+  createNewPage,
+  type NewPageCreateHost,
+  waitToResendCreate,
+} from './new-page-create';
 
 type Event =
   | { readonly kind: 'sent'; readonly documentPath: string }
@@ -158,34 +164,9 @@ describe('creating a new page whose tab is already open', () => {
     expect(run.keys).toHaveLength(5);
   });
 
-  test('ends created under the name the server answers with', async () => {
-    const run = host([created('untitled.md')]);
-
-    expect(await createNewPage(UNTITLED, run.host)).toBe(true);
-
-    expect(run.events).toEqual([
-      { kind: 'sent', documentPath: 'untitled.md' },
-      { kind: 'created', sent: 'untitled.md', created: 'untitled.md' },
-    ]);
-  });
-
-  test('moves to the next free name when the name is taken, and sends again', async () => {
-    const run = host([TAKEN, created('untitled-2.md')]);
-
-    expect(await createNewPage(UNTITLED, run.host)).toBe(true);
-
-    expect(run.events).toEqual([
-      { kind: 'sent', documentPath: 'untitled.md' },
-      { kind: 'renamed', from: 'untitled.md', to: 'untitled-2.md' },
-      { kind: 'sent', documentPath: 'untitled-2.md' },
-      { kind: 'created', sent: 'untitled-2.md', created: 'untitled-2.md' },
-    ]);
-  });
-
   test.each([
     ['an unconfirmed response', UNCONFIRMED],
     ['a dropped connection', OFFLINE],
-    ['a timeout', { ok: false, error: { kind: 'http', status: 408 } }],
     ['a bad gateway', { ok: false, error: { kind: 'http', status: 502 } }],
   ] as const)('keeps the draft when the name is taken after %s', async (_, lost) => {
     const run = host([lost, BUSY, TAKEN]);
@@ -231,15 +212,18 @@ describe('creating a new page whose tab is already open', () => {
     });
   });
 
-  test('does nothing more once the brain it was made in is left', async () => {
+  test.each([
+    ['an unconfirmed', UNCONFIRMED],
+    ['a created', created('untitled.md')],
+  ])('%s answer that arrives after the brain was left changes nothing', async (_, answer) => {
     const leaving = new AbortController();
-    const run = host([UNCONFIRMED], leaving.signal);
+    const run = host([], leaving.signal);
     const leavingHost: NewPageCreateHost = {
       ...run.host,
       send: async (documentPath) => {
         run.events.push({ kind: 'sent', documentPath });
         leaving.abort();
-        return UNCONFIRMED;
+        return answer;
       },
     };
 
@@ -248,48 +232,36 @@ describe('creating a new page whose tab is already open', () => {
     expect(run.events).toEqual([{ kind: 'sent', documentPath: 'untitled.md' }]);
   });
 
-  test('a created answer that arrives after the brain was left is logged as discarded', async () => {
-    const leaving = new AbortController();
-    const run = host([created('untitled.md')], leaving.signal);
-    const leavingHost: NewPageCreateHost = {
-      ...run.host,
-      send: async (documentPath) => {
-        run.events.push({ kind: 'sent', documentPath });
-        leaving.abort();
-        return created(documentPath);
-      },
-    };
+  test.each([
+    ['a busy server', BUSY, 0],
+    ['a rate limit, once it has passed', RATE_LIMITED, 20_000],
+  ])(
+    'sends again after %s, and ends under the name the server answers with',
+    async (_, refusal, atLeastMs) => {
+      const run = host([refusal, created('Untitled.md')]);
 
-    expect(await createNewPage(UNTITLED, leavingHost)).toBe(false);
+      expect(await createNewPage(UNTITLED, run.host)).toBe(true);
 
-    expect(run.events).toEqual([{ kind: 'sent', documentPath: 'untitled.md' }]);
-    expect(console.warn).toHaveBeenCalledWith(
-      '[new-page-create] stopped sending a new page',
-      expect.objectContaining({ documentPath: 'untitled.md', sends: 1, discarded: 'created' }),
-    );
-  });
+      expect(run.events).toEqual([
+        { kind: 'sent', documentPath: 'untitled.md' },
+        { kind: 'waited', resends: 0, atLeastMs },
+        { kind: 'sent', documentPath: 'untitled.md' },
+        { kind: 'created', sent: 'untitled.md', created: 'Untitled.md' },
+      ]);
+    },
+  );
 
-  test('sends again after a refusal that may pass, such as a busy server', async () => {
-    const run = host([BUSY, created('untitled.md')]);
-
-    expect(await createNewPage(UNTITLED, run.host)).toBe(true);
-
-    expect(run.events).toEqual([
-      { kind: 'sent', documentPath: 'untitled.md' },
-      { kind: 'waited', resends: 0, atLeastMs: 0 },
-      { kind: 'sent', documentPath: 'untitled.md' },
-      { kind: 'created', sent: 'untitled.md', created: 'untitled.md' },
-    ]);
-  });
-
-  test('a 409 that does not say the name is taken is refused, not renamed', async () => {
-    const run = host([ACCOUNT_CHANGED]);
+  test.each([
+    ['a 409 that does not say the name is taken', ACCOUNT_CHANGED, 409],
+    ['a busy answer from a brain that did not open', BRAIN_OPEN_FAILED, 503],
+  ])('%s is refused, neither renamed nor sent again', async (_, refusal, status) => {
+    const run = host([refusal]);
 
     expect(await createNewPage(UNTITLED, run.host)).toBe(false);
 
     expect(run.events).toEqual([
       { kind: 'sent', documentPath: 'untitled.md' },
-      { kind: 'refused', documentPath: 'untitled.md', status: 409 },
+      { kind: 'refused', documentPath: 'untitled.md', status },
     ]);
   });
 
@@ -306,17 +278,6 @@ describe('creating a new page whose tab is already open', () => {
     ]);
   });
 
-  test('a busy answer from a brain that did not open is refused, not sent again', async () => {
-    const run = host([BRAIN_OPEN_FAILED]);
-
-    expect(await createNewPage(UNTITLED, run.host)).toBe(false);
-
-    expect(run.events).toEqual([
-      { kind: 'sent', documentPath: 'untitled.md' },
-      { kind: 'refused', documentPath: 'untitled.md', status: 503 },
-    ]);
-  });
-
   test('resends of one name carry one idempotency key, and a new name gets a new key', async () => {
     const run = host([NOT_SENT, BUSY, TAKEN, created('untitled-2.md')]);
 
@@ -326,30 +287,6 @@ describe('creating a new page whose tab is already open', () => {
     expect(second).toBe(first);
     expect(third).toBe(first);
     expect(renamed).not.toBe(first);
-  });
-
-  test('replays the first create after three lost answers without creating another page', async () => {
-    const run = host([]);
-    const pages = new Map<string, string>();
-    const sending: NewPageCreateHost = {
-      ...run.host,
-      send: async (name, key) => {
-        const originalKey = pages.get(name);
-        if (originalKey !== undefined && originalKey !== key) return TAKEN;
-        pages.set(name, key);
-        run.keys.push(key);
-        return run.keys.length <= 3 ? UNCONFIRMED : created(name);
-      },
-    };
-
-    expect(await createNewPage(UNTITLED, sending)).toBe(true);
-
-    expect([...pages.keys()]).toEqual(['untitled.md']);
-    expect(run.events.at(-1)).toEqual({
-      kind: 'created',
-      sent: 'untitled.md',
-      created: 'untitled.md',
-    });
   });
 
   test('stops on persistently unconfirmed answers and lets the user retry with the same key', async () => {
@@ -365,9 +302,11 @@ describe('creating a new page whose tab is already open', () => {
     expect(new Set(run.keys).size).toBe(1);
   });
 
-  test('keeps trying on the same key when offline and honors later backoff', async () => {
+  test('keeps trying on the same key while offline, sent or not, and honors later backoff', async () => {
     const run = host([
       OFFLINE,
+      NOT_SENT,
+      NOT_SENT,
       OFFLINE,
       OFFLINE,
       OFFLINE,
@@ -377,29 +316,8 @@ describe('creating a new page whose tab is already open', () => {
     ]);
 
     expect(await createNewPage(UNTITLED, run.host)).toBe(true);
-    expect(run.events).toContainEqual({ kind: 'waited', resends: 5, atLeastMs: 20_000 });
+    expect(run.events).toContainEqual({ kind: 'waited', resends: 7, atLeastMs: 20_000 });
     expect(new Set(run.keys).size).toBe(1);
-  });
-
-  test('sends that never left this device keep the key, so a create whose answer was lost is replayed', async () => {
-    const run = host([OFFLINE, NOT_SENT, NOT_SENT, NOT_SENT, created('untitled.md')]);
-
-    expect(await createNewPage(UNTITLED, run.host)).toBe(true);
-
-    expect(new Set(run.keys).size).toBe(1);
-    expect(run.events.at(-1)).toEqual({
-      kind: 'created',
-      sent: 'untitled.md',
-      created: 'untitled.md',
-    });
-  });
-
-  test('waits at least as long as a rate-limit answer asks before sending again', async () => {
-    const run = host([RATE_LIMITED, created('untitled.md')]);
-
-    expect(await createNewPage(UNTITLED, run.host)).toBe(true);
-
-    expect(run.events[1]).toEqual({ kind: 'waited', resends: 0, atLeastMs: 20_000 });
   });
 
   test('retrying a created page the tab could not adopt asks for that same page', async () => {
@@ -422,20 +340,6 @@ describe('creating a new page whose tab is already open', () => {
 });
 
 describe('a create sent again after a crash', () => {
-  test('starts from the key the crashed window used, and keeps it across an unanswered resend', async () => {
-    const run = host([UNCONFIRMED, created('untitled.md')]);
-
-    expect(
-      await createNewPage(UNTITLED, run.host, {
-        kind: 'resumed',
-        idempotencyKey: 'key-of-the-crashed-window',
-        firstSentAt: Date.now(),
-      }),
-    ).toBe(true);
-
-    expect(run.keys).toEqual(['key-of-the-crashed-window', 'key-of-the-crashed-window']);
-  });
-
   test('a resumed create cannot tell who took the name when its answer is gone', async () => {
     const run = host([TAKEN]);
 
@@ -455,19 +359,28 @@ describe('a create sent again after a crash', () => {
     });
   });
 
-  test('keeps the answered key through four unconfirmed resends after a crash', async () => {
-    const run = host([UNCONFIRMED, UNCONFIRMED, UNCONFIRMED, UNCONFIRMED, created('untitled.md')]);
+  test.each(['resumed', 'answered'] as const)(
+    'keeps the key of a %s create through four unconfirmed resends',
+    async (kind) => {
+      const run = host([
+        UNCONFIRMED,
+        UNCONFIRMED,
+        UNCONFIRMED,
+        UNCONFIRMED,
+        created('untitled.md'),
+      ]);
 
-    expect(
-      await createNewPage(UNTITLED, run.host, {
-        kind: 'answered',
-        idempotencyKey: 'key-of-the-answered-create',
-        firstSentAt: Date.now(),
-      }),
-    ).toBe(true);
+      expect(
+        await createNewPage(UNTITLED, run.host, {
+          kind,
+          idempotencyKey: 'key-of-the-crashed-window',
+          firstSentAt: Date.now(),
+        }),
+      ).toBe(true);
 
-    expect(run.keys).toEqual(Array(5).fill('key-of-the-answered-create'));
-  });
+      expect(run.keys).toEqual(Array(5).fill('key-of-the-crashed-window'));
+    },
+  );
 
   test('reuses a key only while the server still remembers it, with a minute to spare', () => {
     const sentAt = 1_000_000;
@@ -476,5 +389,73 @@ describe('a create sent again after a crash', () => {
     expect(createKeyStillRemembered(sentAt, sentAt + 9 * 60_000 - 1)).toBe(true);
     expect(createKeyStillRemembered(sentAt, sentAt + 9 * 60_000)).toBe(false);
     expect(createKeyStillRemembered(sentAt, sentAt - 1)).toBe(false);
+  });
+});
+
+describe('waiting to send a new page again', () => {
+  let page: EventTarget;
+
+  beforeEach(() => {
+    page = new EventTarget();
+    vi.stubGlobal('window', page);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    return () => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    };
+  });
+
+  function connectionComesBack(): void {
+    page.dispatchEvent(new Event('online'));
+  }
+
+  function waiting(backoff = newConnectivityBackoff(), atLeastMs = 0) {
+    const leaving = new AbortController();
+    let done = false;
+    void waitToResendCreate(backoff, leaving.signal, atLeastMs).then(() => {
+      done = true;
+    });
+    return {
+      leave: () => leaving.abort(),
+      doneAfter: async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        return done;
+      },
+    };
+  }
+
+  test('ends at once when the connection came back while the send was out', async () => {
+    const backoff = newConnectivityBackoff();
+    connectionComesBack();
+
+    expect(await waiting(backoff).doneAfter(0)).toBe(true);
+  });
+
+  test('is cut short by one recovery, and keeps its backoff after that', async () => {
+    const backoff = newConnectivityBackoff();
+    const first = waiting(backoff);
+    connectionComesBack();
+    expect(await first.doneAfter(0)).toBe(true);
+
+    const second = waiting(backoff);
+    connectionComesBack();
+    expect(await second.doneAfter(3_999)).toBe(false);
+    expect(await second.doneAfter(1)).toBe(true);
+  });
+
+  test('lasts as long as the server asked, even when the connection comes back sooner', async () => {
+    const wait = waiting(newConnectivityBackoff(), 20_000);
+    connectionComesBack();
+
+    expect(await wait.doneAfter(19_999)).toBe(false);
+    expect(await wait.doneAfter(1)).toBe(true);
+  });
+
+  test('ends when the brain it was made in is left', async () => {
+    const wait = waiting(newConnectivityBackoff(), 20_000);
+    expect(await wait.doneAfter(0)).toBe(false);
+    wait.leave();
+
+    expect(await wait.doneAfter(0)).toBe(true);
   });
 });

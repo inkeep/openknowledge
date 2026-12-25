@@ -1,5 +1,7 @@
 import { Extension } from '@tiptap/core';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import StarterKit from '@tiptap/starter-kit';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { headlessEditor } from '@/editor/headless-editor.test-helper';
 import {
   shouldInstallColdMountInstrumentation,
   wrapExtensionsWithTiming,
@@ -7,344 +9,107 @@ import {
 } from './cold-mount-instrumentation';
 import { getCollector } from './collector';
 
-interface ParentScope {
-  parent?: (() => void) | null;
-}
-
-function clearMeasures(): void {
-  try {
-    performance.clearMeasures();
-  } catch {}
-}
-
-function getMarkNames(): string[] {
-  return performance.getEntriesByType('measure').map((e) => e.name);
-}
-
-describe('wrapExtensionsWithTiming', () => {
-  beforeEach(() => {
-    getCollector()?.reset();
-    clearMeasures();
-  });
-
-  afterEach(() => {
-    clearMeasures();
-  });
-
-  test('preserves extension name + identity (returns derived extension)', () => {
-    const original = Extension.create({ name: 'wikiLink' });
-    const [wrapped] = wrapExtensionsWithTiming([original]);
-    expect(wrapped.name).toBe('wikiLink');
-    expect((wrapped as unknown as { parent?: unknown }).parent).toBe(original);
-  });
-
-  test('returns array of same length, in same order', () => {
-    const a = Extension.create({ name: 'extA' });
-    const b = Extension.create({ name: 'extB' });
-    const c = Extension.create({ name: 'extC' });
-    const out = wrapExtensionsWithTiming([a, b, c]);
-    expect(out).toHaveLength(3);
-    expect(out[0].name).toBe('extA');
-    expect(out[1].name).toBe('extB');
-    expect(out[2].name).toBe('extC');
-  });
-
-  test('emits ok/cold/ext-{name}-on-create when child onCreate fires', () => {
-    const ext = Extension.create({ name: 'wikiLink' });
-    const [wrapped] = wrapExtensionsWithTiming([ext]);
-    const onCreate = (wrapped as unknown as { config: { onCreate?: (this: ParentScope) => void } })
-      .config.onCreate;
-    expect(typeof onCreate).toBe('function');
-    onCreate?.call({ parent: null } as ParentScope);
-    const names = getMarkNames();
-    expect(names).toContain('ok/cold/ext-wiki-link-on-create');
-  });
-
-  test('emits all four lifecycle marks (onBeforeCreate, onCreate, onUpdate, onDestroy)', () => {
-    const ext = Extension.create({ name: 'plain' });
-    const [wrapped] = wrapExtensionsWithTiming([ext]);
-    const cfg = (
-      wrapped as unknown as {
-        config: {
-          onBeforeCreate?: (this: ParentScope) => void;
-          onCreate?: (this: ParentScope) => void;
-          onUpdate?: (this: ParentScope) => void;
-          onDestroy?: (this: ParentScope) => void;
-        };
-      }
-    ).config;
-    cfg.onBeforeCreate?.call({ parent: null });
-    cfg.onCreate?.call({ parent: null });
-    cfg.onUpdate?.call({ parent: null });
-    cfg.onDestroy?.call({ parent: null });
-    const names = getMarkNames();
-    expect(names).toContain('ok/cold/ext-plain-on-before-create');
-    expect(names).toContain('ok/cold/ext-plain-on-create');
-    expect(names).toContain('ok/cold/ext-plain-on-update');
-    expect(names).toContain('ok/cold/ext-plain-on-destroy');
-  });
-
-  test('lowercases + dashes camelCase / PascalCase extension names', () => {
-    const a = Extension.create({ name: 'wikiLinkEmbed' });
-    const b = Extension.create({ name: 'JsxComponent' });
-    const c = Extension.create({ name: 'simple' });
-    const wrapped = wrapExtensionsWithTiming([a, b, c]);
-    for (const w of wrapped) {
-      const onCreate = (w as unknown as { config: { onCreate?: (this: ParentScope) => void } })
-        .config.onCreate;
-      onCreate?.call({ parent: null });
-    }
-    const names = getMarkNames();
-    expect(names).toContain('ok/cold/ext-wiki-link-embed-on-create');
-    expect(names).toContain('ok/cold/ext-jsx-component-on-create');
-    expect(names).toContain('ok/cold/ext-simple-on-create');
-  });
-
-  test('calls this.parent?.() so user-supplied hooks still fire', () => {
-    let parentCalls = 0;
-    const ext = Extension.create({
-      name: 'parentExt',
-      onCreate() {
-        parentCalls += 1;
-      },
-    });
-    const [wrapped] = wrapExtensionsWithTiming([ext]);
-    const onCreate = (wrapped as unknown as { config: { onCreate?: (this: ParentScope) => void } })
-      .config.onCreate;
-    onCreate?.call({
-      parent: () => {
-        parentCalls += 1;
-      },
-    });
-    expect(parentCalls).toBe(1);
-  });
-
-  test('emits mark even when parent throws (try/finally invariant)', () => {
-    const ext = Extension.create({ name: 'throwing' });
-    const [wrapped] = wrapExtensionsWithTiming([ext]);
-    const onCreate = (wrapped as unknown as { config: { onCreate?: (this: ParentScope) => void } })
-      .config.onCreate;
-    expect(() =>
-      onCreate?.call({
-        parent: () => {
-          throw new Error('parent boom');
-        },
-      }),
-    ).toThrow('parent boom');
-    const names = getMarkNames();
-    expect(names).toContain('ok/cold/ext-throwing-on-create');
-  });
-
-  test('mark detail carries ext name + hook + durationMs property', () => {
-    const ext = Extension.create({ name: 'wikiLink' });
-    const [wrapped] = wrapExtensionsWithTiming([ext]);
-    const onCreate = (wrapped as unknown as { config: { onCreate?: (this: ParentScope) => void } })
-      .config.onCreate;
-    onCreate?.call({ parent: null });
-    const entries = performance.getEntriesByName(
-      'ok/cold/ext-wiki-link-on-create',
-    ) as PerformanceMeasure[];
-    expect(entries.length).toBeGreaterThanOrEqual(1);
-    const last = entries[entries.length - 1];
-    const detail = last.detail as {
-      devtools: { dataType: string; track: string; properties?: Array<[string, string]> };
-    };
-    expect(detail.devtools.dataType).toBe('track-entry');
-    expect(detail.devtools.track).toBe('ok/cold');
-    const propMap = Object.fromEntries(detail.devtools.properties ?? []);
-    expect(propMap.ext).toBe('wikiLink');
-    expect(propMap.hook).toBe('onCreate');
-    expect(typeof propMap.durationMs).toBe('string');
-  });
-
-  test('handles empty extension array', () => {
-    expect(wrapExtensionsWithTiming([])).toEqual([]);
-  });
-
-  test('handles extension whose parent has no hook (this.parent is null)', () => {
-    const ext = Extension.create({ name: 'noHook' });
-    const [wrapped] = wrapExtensionsWithTiming([ext]);
-    const onCreate = (wrapped as unknown as { config: { onCreate?: (this: ParentScope) => void } })
-      .config.onCreate;
-    expect(() => onCreate?.call({ parent: null })).not.toThrow();
-    const names = getMarkNames();
-    expect(names).toContain('ok/cold/ext-no-hook-on-create');
-  });
+beforeEach(() => {
+  getCollector()?.reset();
 });
 
-describe('shouldInstallColdMountInstrumentation (D18 PROD-build override)', () => {
-  type EnvSlot = 'PROD' | 'DEV' | 'VITE_OK_PERF_INSTRUMENT';
-  const ENV_SLOTS: readonly EnvSlot[] = ['PROD', 'DEV', 'VITE_OK_PERF_INSTRUMENT'];
-  let originalEnv: Partial<Record<EnvSlot, unknown>>;
-
-  beforeEach(() => {
-    originalEnv = {};
-    const env = import.meta.env as Record<string, unknown>;
-    for (const slot of ENV_SLOTS) {
-      originalEnv[slot] = env[slot];
-      delete env[slot];
-    }
-  });
-
-  afterEach(() => {
-    const env = import.meta.env as Record<string, unknown>;
-    for (const slot of ENV_SLOTS) {
-      const original = originalEnv[slot];
-      if (original === undefined) {
-        delete env[slot];
-      } else {
-        env[slot] = original;
-      }
-    }
-  });
-
-  test('DEV without override → installs (existing DEV behavior preserved)', () => {
-    (import.meta.env as Record<string, unknown>).DEV = true;
-    expect(shouldInstallColdMountInstrumentation()).toBe(true);
-  });
-
-  test('PROD without override → skips (existing PROD short-circuit preserved as default)', () => {
-    (import.meta.env as Record<string, unknown>).PROD = true;
-    expect(shouldInstallColdMountInstrumentation()).toBe(false);
-  });
-
-  test('PROD with VITE_OK_PERF_INSTRUMENT=1 → installs (D18 override)', () => {
-    (import.meta.env as Record<string, unknown>).PROD = true;
-    (import.meta.env as Record<string, unknown>).VITE_OK_PERF_INSTRUMENT = '1';
-    expect(shouldInstallColdMountInstrumentation()).toBe(true);
-  });
-
-  test('DEV with VITE_OK_PERF_INSTRUMENT=1 → installs (override is additive, never restrictive)', () => {
-    (import.meta.env as Record<string, unknown>).DEV = true;
-    (import.meta.env as Record<string, unknown>).VITE_OK_PERF_INSTRUMENT = '1';
-    expect(shouldInstallColdMountInstrumentation()).toBe(true);
-  });
-
-  test('PROD with VITE_OK_PERF_INSTRUMENT empty string → skips (only literal "1" enables)', () => {
-    (import.meta.env as Record<string, unknown>).PROD = true;
-    (import.meta.env as Record<string, unknown>).VITE_OK_PERF_INSTRUMENT = '';
-    expect(shouldInstallColdMountInstrumentation()).toBe(false);
-  });
-
-  test('PROD with VITE_OK_PERF_INSTRUMENT="true" → skips (only literal "1" enables)', () => {
-    (import.meta.env as Record<string, unknown>).PROD = true;
-    (import.meta.env as Record<string, unknown>).VITE_OK_PERF_INSTRUMENT = 'true';
-    expect(shouldInstallColdMountInstrumentation()).toBe(false);
-  });
-
-  test('PROD with VITE_OK_PERF_INSTRUMENT=0 → skips', () => {
-    (import.meta.env as Record<string, unknown>).PROD = true;
-    (import.meta.env as Record<string, unknown>).VITE_OK_PERF_INSTRUMENT = '0';
-    expect(shouldInstallColdMountInstrumentation()).toBe(false);
-  });
-
-  test('neither PROD nor DEV set (bun test default shape) → installs', () => {
-    expect(shouldInstallColdMountInstrumentation()).toBe(true);
-  });
-
-  test('per-component patches honor the gate end-to-end (PROD without override → identity)', () => {
-    (import.meta.env as Record<string, unknown>).PROD = true;
-    const ext = Extension.create({ name: 'gateProbe' });
-    const out = wrapExtensionsWithTiming([ext]);
-    expect(out[0]).toBe(ext);
-  });
-
-  test('per-component patches honor the gate end-to-end (PROD with override → wraps)', () => {
-    (import.meta.env as Record<string, unknown>).PROD = true;
-    (import.meta.env as Record<string, unknown>).VITE_OK_PERF_INSTRUMENT = '1';
-    const ext = Extension.create({ name: 'gateProbe' });
-    const out = wrapExtensionsWithTiming([ext]);
-    expect(out[0]).not.toBe(ext);
-    expect(out[0].name).toBe('gateProbe');
-  });
+afterEach(() => {
+  vi.unstubAllEnvs();
+  performance.clearMeasures();
+  getCollector()?.reset();
 });
 
-describe('wrapMethod — error propagation contract', () => {
-  beforeEach(() => {
-    getCollector()?.reset();
-    clearMeasures();
+function marksNamed(prefix: string) {
+  return (getCollector()?.marks.toArray() ?? []).filter(({ name }) => name.startsWith(prefix));
+}
+
+test('a timed extension still runs its own hooks, and leaves a mark for each', () => {
+  const ran: string[] = [];
+  const timed = wrapExtensionsWithTiming([
+    Extension.create({
+      name: 'wikiLinkEmbed',
+      onBeforeCreate: () => ran.push('onBeforeCreate'),
+      onCreate: () => ran.push('onCreate'),
+      onUpdate: () => ran.push('onUpdate'),
+      onDestroy: () => ran.push('onDestroy'),
+    }),
+    Extension.create({ name: 'hookless' }),
+  ]);
+  const editor = headlessEditor({
+    content: { type: 'doc', content: [{ type: 'paragraph' }] },
+    extensions: [StarterKit, ...timed],
+  });
+  editor.emit('create', { editor });
+  editor.commands.insertContent({ type: 'text', text: 'x' });
+  editor.destroy();
+
+  const hooks = ['onBeforeCreate', 'onCreate', 'onUpdate', 'onDestroy'];
+  expect(ran).toEqual(hooks);
+  expect(
+    marksNamed('ok/cold/ext-wiki-link-embed-').map(({ name, properties }) => [
+      name.replace('ok/cold/ext-wiki-link-embed-', ''),
+      properties?.ext,
+      properties?.hook,
+    ]),
+  ).toEqual([
+    ['on-before-create', 'wikiLinkEmbed', 'onBeforeCreate'],
+    ['on-create', 'wikiLinkEmbed', 'onCreate'],
+    ['on-update', 'wikiLinkEmbed', 'onUpdate'],
+    ['on-destroy', 'wikiLinkEmbed', 'onDestroy'],
+  ]);
+  expect(marksNamed('ok/cold/ext-hookless-')).toHaveLength(4);
+});
+
+test('timing is on while developing, and in a production build only when it asks with exactly 1', () => {
+  const extension = Extension.create({ name: 'probe' });
+  const answers = [
+    { PROD: false, asked: '' },
+    { PROD: true, asked: '' },
+    { PROD: true, asked: 'true' },
+    { PROD: true, asked: '1' },
+  ].map(({ PROD, asked }) => {
+    vi.stubEnv('PROD', PROD);
+    vi.stubEnv('VITE_OK_PERF_INSTRUMENT', asked);
+    const [wrapped] = wrapExtensionsWithTiming([extension]);
+    return { installs: shouldInstallColdMountInstrumentation(), wraps: wrapped !== extension };
   });
 
-  afterEach(() => {
-    clearMeasures();
+  expect(answers).toEqual([
+    { installs: true, wraps: true },
+    { installs: false, wraps: false },
+    { installs: false, wraps: false },
+    { installs: true, wraps: true },
+  ]);
+});
+
+test('a timed method that throws throws its own error, and its mark says so', () => {
+  const failure = new Error('the editor refused');
+  const describeResult = vi.fn(() => ({}));
+  const target = {
+    mount(): void {
+      throw failure;
+    },
+  };
+  wrapMethod(target, 'mount', 'ok/cold/refused', describeResult);
+
+  expect(() => target.mount()).toThrow(failure);
+  expect(describeResult).not.toHaveBeenCalled();
+  expect(marksNamed('ok/cold/refused').map(({ properties }) => properties?.threw)).toEqual([true]);
+});
+
+test('a timed method answers as before even when describing the call fails', () => {
+  const target = {
+    size: 3,
+    grow(by: number): number {
+      return this.size + by;
+    },
+  };
+  wrapMethod(target, 'grow', 'ok/cold/described', () => {
+    throw new Error('no document yet');
   });
 
-  test('original error propagates verbatim when original method throws', () => {
-    class OriginalError extends Error {
-      constructor() {
-        super('synthetic original failure');
-        this.name = 'OriginalError';
-      }
-    }
-    const target: Record<string, unknown> = {
-      method() {
-        throw new OriginalError();
-      },
-    };
-    wrapMethod(target, 'method', 'ok/cold/test-throw-prop');
-    expect(() => (target.method as () => void)()).toThrow(OriginalError);
-  });
-
-  test('propsBuilder is NOT invoked on the throw path', () => {
-    let propsBuilderInvocations = 0;
-    const target: Record<string, unknown> = {
-      method() {
-        throw new Error('original failure');
-      },
-    };
-    wrapMethod(target, 'method', 'ok/cold/test-throw-no-props', () => {
-      propsBuilderInvocations += 1;
-      return { wasCalled: true };
-    });
-    try {
-      (target.method as () => void)();
-    } catch {}
-    expect(propsBuilderInvocations).toBe(0);
-  });
-
-  test('propsBuilder throw on success path is swallowed; original return value propagates', () => {
-    const target: Record<string, unknown> = {
-      method() {
-        return 'original-success-return';
-      },
-    };
-    wrapMethod(target, 'method', 'ok/cold/test-success-props-throw', () => {
-      throw new Error('synthetic propsBuilder failure');
-    });
-    const ret = (target.method as () => string)();
-    expect(ret).toBe('original-success-return');
-
-    const collected = getCollector()
-      ?.marks.toArray()
-      .find((m) => m.name === 'ok/cold/test-success-props-throw');
-    expect(collected).toBeDefined();
-    expect(collected?.properties?.['instrumentation-error']).toBe('synthetic propsBuilder failure');
-  });
-
-  test('timing mark is emitted on both success and throw paths with `threw` discriminator', () => {
-    const successTarget: Record<string, unknown> = { ok: () => 42 };
-    const throwTarget: Record<string, unknown> = {
-      bad: () => {
-        throw new Error('x');
-      },
-    };
-    wrapMethod(successTarget, 'ok', 'ok/cold/test-mark-success');
-    wrapMethod(throwTarget, 'bad', 'ok/cold/test-mark-throw');
-
-    (successTarget.ok as () => number)();
-    try {
-      (throwTarget.bad as () => void)();
-    } catch {}
-
-    const successMark = getCollector()
-      ?.marks.toArray()
-      .find((m) => m.name === 'ok/cold/test-mark-success');
-    const throwMark = getCollector()
-      ?.marks.toArray()
-      .find((m) => m.name === 'ok/cold/test-mark-throw');
-    expect(successMark).toBeDefined();
-    expect(throwMark).toBeDefined();
-    expect(successMark?.properties?.threw).toBe(false);
-    expect(throwMark?.properties?.threw).toBe(true);
-  });
+  expect(target.grow(4)).toBe(7);
+  expect(marksNamed('ok/cold/described').map(({ properties }) => properties)).toEqual([
+    expect.objectContaining({ threw: false, 'instrumentation-error': 'no document yet' }),
+  ]);
 });

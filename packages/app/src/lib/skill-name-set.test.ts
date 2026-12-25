@@ -39,29 +39,24 @@ describe('skillRefNavHashForHit', () => {
     expect(skillRefNavHashForHit('release-notes', managedHit, 'plain')).toBe(preview);
   });
 
-  test('a brain skill opens at the address of the view the link was followed from', () => {
+  test('a brain skill opens at the address of the view the link was followed from, listed yet or not', () => {
+    const plain = '#/.claude/skills/triage/SKILL.md';
+    expect(skillRefNavHashForHit('triage', brainHit, 'plain')).toBe(plain);
+
     publishListedDocuments(['.claude/skills/triage/SKILL.md']);
     onTestFinished(() => __resetPageListCacheForTests());
+    expect(skillRefNavHashForHit('triage', brainHit, 'plain')).toBe(plain);
     expect(skillRefNavHashForHit('triage', brainHit, 'studio')).toBe(
       '#/__skills__/.claude/skills/triage/SKILL.md',
     );
-    expect(skillRefNavHashForHit('triage', brainHit, 'plain')).toBe(
-      '#/.claude/skills/triage/SKILL.md',
-    );
   });
 
-  test('a brain skill the listing does not name yet opens at its own plain-view address', () => {
-    expect(skillRefNavHashForHit('triage', brainHit, 'plain')).toBe(
-      '#/.claude/skills/triage/SKILL.md',
-    );
-  });
-
-  test('a Global skill keeps its one address from the Studio view', () => {
-    expect(skillRefNavHashForHit('triage', globalHit, 'studio')).toBe(
-      skillRefNavHashForHit('triage', globalHit, 'plain'),
-    );
-    expect(skillRefNavHashForHit('triage', globalHit, 'studio')).not.toContain('__skills__');
-  });
+  test.each(['studio', 'plain'] as const)(
+    'a Global skill keeps its one address from the %s view',
+    (view) => {
+      expect(skillRefNavHashForHit('triage', globalHit, view)).toBe('#/__skill__/global/triage');
+    },
+  );
 });
 
 function skillPage(name: string) {

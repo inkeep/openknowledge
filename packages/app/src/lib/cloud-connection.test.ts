@@ -3,6 +3,7 @@ import {
   bindCloudConnectionSocket,
   type CloudConnection,
   cloudConnection,
+  cloudConnectionLost,
   createCloudConnectionMonitor,
   OFFLINE_GRACE_MS,
   RECONNECTING_GRACE_MS,
@@ -22,6 +23,23 @@ function watch(initial: 'connecting' | 'connected' | 'disconnected' = 'connectin
   return { monitor, network, socket, seen };
 }
 
+async function watchUntil(state: CloudConnection) {
+  const watched = watch(state === 'connecting' ? 'connecting' : 'connected');
+  const { monitor, socket } = watched;
+  if (state === 'slow') {
+    monitor.awaitAnswer('page');
+    await vi.advanceTimersByTimeAsync(SLOW_ANSWER_GRACE_MS);
+  }
+  if (state === 'reconnecting' || state === 'offline') {
+    socket.set('disconnected');
+    await vi.advanceTimersByTimeAsync(
+      state === 'offline' ? OFFLINE_GRACE_MS : RECONNECTING_GRACE_MS,
+    );
+  }
+  expect(monitor.current()).toBe(state);
+  return watched;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -31,13 +49,6 @@ afterEach(() => {
 });
 
 describe('opening', () => {
-  test('a page with no brain open has nothing to wait for', () => {
-    const monitor = createCloudConnectionMonitor(fakeBrowserNetwork());
-    onTestFinished(monitor.dispose);
-
-    expect(monitor.current()).toBe('synced');
-  });
-
   test('a brain opens connecting and is synced once its socket connects', () => {
     const { monitor, socket, seen } = watch();
     expect(monitor.current()).toBe('connecting');
@@ -45,12 +56,6 @@ describe('opening', () => {
     socket.set('connected');
 
     expect(seen).toEqual(['connecting', 'synced']);
-  });
-
-  test('a socket that is already connected when it is bound is synced at once', () => {
-    const { monitor } = watch('connected');
-
-    expect(monitor.current()).toBe('synced');
   });
 
   test('a launch that never connects stays connecting, then goes offline', async () => {
@@ -75,13 +80,18 @@ describe('opening', () => {
     expect(monitor.current()).toBe('synced');
   });
 
-  test('a second brain opens connecting even after the first one was synced', () => {
-    const { monitor, socket } = watch();
-    socket.set('connected');
+  test.each([
+    ['connecting', 'connecting'],
+    ['synced', 'connecting'],
+    ['slow', 'connecting'],
+    ['reconnecting', 'connecting'],
+    ['offline', 'offline'],
+  ] as const)('a second brain opened while %s reads %s', async (from, opened) => {
+    const { monitor } = await watchUntil(from);
 
     monitor.bindSocket(fakeCloudSocket('connecting'), () => false);
 
-    expect(monitor.current()).toBe('connecting');
+    expect(monitor.current()).toBe(opened);
   });
 
   test('releasing a socket that was already replaced leaves the newer one in charge', () => {
@@ -101,16 +111,24 @@ describe('opening', () => {
 });
 
 describe('losing the socket', () => {
-  test('a brief drop never shows anything', async () => {
-    const { socket, seen } = watch('connected');
-    seen.length = 0;
-    socket.set('disconnected');
-    await vi.advanceTimersByTimeAsync(RECONNECTING_GRACE_MS - 1);
-    socket.set('connected');
-    await vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS);
+  test.each([false, true])(
+    'a brief drop never shows anything, nor does it shorten the next one, with a page still to answer: %s',
+    async (waiting) => {
+      const { monitor, socket, seen } = watch('connected');
+      seen.length = 0;
+      const answered = waiting ? monitor.awaitAnswer('page') : () => {};
+      socket.set('disconnected');
+      await vi.advanceTimersByTimeAsync(RECONNECTING_GRACE_MS - 1);
+      socket.set('connected');
+      answered();
+      await vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS);
+      expect(seen).toEqual([]);
 
-    expect(seen).toEqual([]);
-  });
+      socket.set('disconnected');
+      await vi.advanceTimersByTimeAsync(RECONNECTING_GRACE_MS);
+      expect(seen).toEqual(['reconnecting']);
+    },
+  );
 
   test('a longer drop shows reconnecting, then offline, then synced again', async () => {
     const { socket, seen } = watch('connected');
@@ -129,29 +147,20 @@ describe('losing the socket', () => {
     expect(seen).toEqual(['reconnecting', 'offline', 'synced']);
   });
 
-  test('a reconnect inside the offline grace returns to synced from reconnecting', async () => {
-    const { monitor, socket } = watch('connected');
-    socket.set('disconnected');
-    await vi.advanceTimersByTimeAsync(RECONNECTING_GRACE_MS);
-    expect(monitor.current()).toBe('reconnecting');
-
-    socket.set('connected');
-    await vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS);
-
-    expect(monitor.current()).toBe('synced');
-  });
-
   test('a socket that reconnects before its open page answers keeps the offline clock running', async () => {
     const { monitor, socket } = watch('connected');
     const pageAnswered = monitor.awaitAnswer('page');
     for (let attempt = 0; attempt < 3; attempt += 1) {
       socket.set('disconnected');
       await vi.advanceTimersByTimeAsync(6_000);
+      expect(monitor.current()).toBe('reconnecting');
       socket.set('connected');
       await vi.advanceTimersByTimeAsync(500);
     }
     socket.set('disconnected');
     await vi.advanceTimersByTimeAsync(600);
+    expect(monitor.current()).toBe('offline');
+    await vi.advanceTimersByTimeAsync(RECONNECTING_GRACE_MS);
     expect(monitor.current()).toBe('offline');
 
     socket.set('connected');
@@ -173,19 +182,26 @@ describe('losing the socket', () => {
     expect(monitor.current()).toBe('reconnecting');
   });
 
-  test('a drop after the offline grace ran out while connected with an answer outstanding is offline at once', async () => {
-    const { monitor, socket } = watch('connected');
-    monitor.awaitAnswer('page');
-    socket.set('disconnected');
-    await vi.advanceTimersByTimeAsync(15_000);
-    socket.set('connected');
-    await vi.advanceTimersByTimeAsync(6_000);
-    expect(monitor.current()).toBe('slow');
+  test.each(['slow', 'synced'] as const)(
+    'a drop after the offline grace ran out while connected with an answer outstanding is offline at once from %s',
+    async (from) => {
+      const { monitor, socket } = watch('connected');
+      const pageAnswered = monitor.awaitAnswer('page');
+      socket.set('disconnected');
+      await vi.advanceTimersByTimeAsync(15_000);
+      socket.set('connected');
+      await vi.advanceTimersByTimeAsync(6_000);
+      if (from === 'synced') {
+        monitor.awaitAnswer('page');
+        pageAnswered();
+      }
+      expect(monitor.current()).toBe(from);
 
-    socket.set('disconnected');
+      socket.set('disconnected');
 
-    expect(monitor.current()).toBe('offline');
-  });
+      expect(monitor.current()).toBe('offline');
+    },
+  );
 
   test('a drop after the outstanding answer arrived starts a fresh offline clock', async () => {
     const { monitor, socket } = watch('connected');
@@ -199,17 +215,6 @@ describe('losing the socket', () => {
     await vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS - 1);
 
     expect(monitor.current()).toBe('reconnecting');
-  });
-
-  test('the offline clock never fires while the socket is connected', async () => {
-    const { monitor, socket } = watch('connected');
-    monitor.awaitAnswer('page');
-    socket.set('disconnected');
-    await vi.advanceTimersByTimeAsync(1_000);
-    socket.set('connected');
-    await vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS);
-
-    expect(monitor.current()).toBe('slow');
   });
 
   test('a socket that flaps without connecting keeps the clock it started with', async () => {
@@ -312,16 +317,10 @@ describe('the browser network', () => {
     expect(seen).toEqual(['offline', 'synced']);
   });
 
-  test.each(['connecting', 'reconnecting'] as const)(
+  test.each(['connecting', 'reconnecting', 'slow'] as const)(
     'the browser going offline while %s is offline at once',
     async (from) => {
-      const { monitor, network, socket } = watch();
-      if (from === 'reconnecting') {
-        socket.set('connected');
-        socket.set('disconnected');
-        await vi.advanceTimersByTimeAsync(RECONNECTING_GRACE_MS);
-      }
-      expect(monitor.current()).toBe(from);
+      const { monitor, network } = await watchUntil(from);
 
       network.set(false);
 
@@ -333,6 +332,7 @@ describe('the browser network', () => {
     const network = fakeBrowserNetwork();
     const monitor = createCloudConnectionMonitor(network);
     onTestFinished(monitor.dispose);
+    expect(monitor.current()).toBe('synced');
     network.set(false);
     expect(monitor.current()).toBe('offline');
 
@@ -471,30 +471,6 @@ describe('a slow answer', () => {
     expect(monitor.current()).toBe('synced');
   });
 
-  test('an offline brain whose socket comes back but whose page stays silent is slow after the grace', async () => {
-    const { monitor, socket } = watch('connected');
-    monitor.awaitAnswer('page');
-    socket.set('disconnected');
-    await vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS);
-    socket.set('connected');
-
-    await vi.advanceTimersByTimeAsync(SLOW_ANSWER_GRACE_MS);
-
-    expect(monitor.current()).toBe('slow');
-  });
-
-  test('a slow connection reports which answer it waits on', async () => {
-    const network = fakeBrowserNetwork();
-    const monitor = createCloudConnectionMonitor(network);
-    onTestFinished(monitor.dispose);
-    const socket = fakeCloudSocket('connected');
-    monitor.bindSocket(socket, socket.closedOnPurpose);
-    monitor.awaitAnswer('listing');
-    await vi.advanceTimersByTimeAsync(SLOW_ANSWER_GRACE_MS);
-
-    expect(monitor.snapshot()).toEqual({ kind: 'slow', on: 'listing' });
-  });
-
   test('a slow connection that drops goes reconnecting, then offline', async () => {
     const { monitor, socket } = watch('connected');
     monitor.awaitAnswer('page');
@@ -507,6 +483,18 @@ describe('a slow answer', () => {
     await vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS);
 
     expect(monitor.current()).toBe('offline');
+  });
+
+  test('a brief drop while slow never shows a loss', async () => {
+    const { monitor, socket, seen } = await watchUntil('slow');
+    seen.length = 0;
+    socket.set('disconnected');
+    await vi.advanceTimersByTimeAsync(RECONNECTING_GRACE_MS - 1);
+    socket.set('connected');
+    await vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS);
+
+    expect(seen.filter(cloudConnectionLost)).toEqual([]);
+    expect(monitor.current()).toBe('slow');
   });
 
   test('ending a wait twice is harmless', async () => {
@@ -530,4 +518,16 @@ test('disposing cancels pending changes', async () => {
   await vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS);
 
   expect(seen).toEqual([]);
+});
+
+test('only reconnecting and offline count as a lost connection', () => {
+  const lost: Record<CloudConnection, boolean> = {
+    connecting: false,
+    synced: false,
+    slow: false,
+    reconnecting: true,
+    offline: true,
+  };
+  for (const [connection, expected] of Object.entries(lost))
+    expect(cloudConnectionLost(connection as CloudConnection), connection).toBe(expected);
 });

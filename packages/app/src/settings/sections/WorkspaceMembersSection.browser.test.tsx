@@ -43,6 +43,7 @@ import {
   preferMotion,
   reduceMotionInThisFile,
 } from '../../../tests/foundation/preferred-motion.test-helper';
+import { expectDialogSays } from '../kit/dialog-answer.test-helper';
 import {
   WorkspaceMemberDirectorySection,
   WorkspaceMembersSection,
@@ -219,17 +220,20 @@ describe('WorkspaceMembersSection: company access', () => {
     await h.user.keyboard('{Escape}');
     expect(screen.getByRole('alertdialog', { name: 'Approve acme.test?' })).toBe(dialog);
     waiting.release();
-    await expectFailure(dialog, "Couldn't approve acme.test. Try again.");
+    await expectDialogSays(dialog, "Couldn't approve acme.test. Try again.");
     h.fake.failNext('workspaces.companyDomains.approve', {
       status: 409,
       code: 'COMPANY_DOMAIN_REFUSED',
       data: { domainRefusal: 'school_domain' },
     });
     await approve();
-    await expectFailure(dialog, "Not approved: school domains can't be used for company access.");
+    await expectDialogSays(
+      dialog,
+      "Not approved: school domains can't be used for company access.",
+    );
     h.fake.failNext('workspaces.companyDomains.approve', { answer: 'none', applied: false });
     await approve();
-    await expectFailure(dialog, "It isn't clear whether acme.test was approved. Try again.");
+    await expectDialogSays(dialog, "It isn't clear whether acme.test was approved. Try again.");
     expect(screen.queryByRole('button', { name: 'Remove acme.test' })).toBeNull();
 
     await approve();
@@ -438,10 +442,10 @@ describe('WorkspaceMembersSection: company access', () => {
     const remove = () => h.user.click(within(dialog).getByRole('button', { name: 'Remove' }));
     h.fake.failNext('workspaces.companyDomains.remove', { status: 503 });
     await remove();
-    await expectFailure(dialog, "Couldn't remove acme.test. Try again.");
+    await expectDialogSays(dialog, "Couldn't remove acme.test. Try again.");
     h.fake.failNext('workspaces.companyDomains.remove', { answer: 'none', applied: false });
     await remove();
-    await expectFailure(dialog, "It isn't clear whether acme.test was removed. Try again.");
+    await expectDialogSays(dialog, "It isn't clear whether acme.test was removed. Try again.");
     expect(screen.getByText('kai@acme.test')).toBeTruthy();
 
     await remove();
@@ -1518,7 +1522,7 @@ describe('WorkspaceMembersSection: inviting someone', () => {
       data: { reason: 'recipient_is_member', retryable: false },
     });
     await send();
-    await expectFailure(
+    await expectDialogSays(
       dialog,
       'Not sent: jordan@acme.test is already a member of this workspace.',
     );
@@ -1567,10 +1571,6 @@ async function addInvitee(
 ): Promise<void> {
   await h.user.fill(inviteField(dialog), email);
   await h.user.keyboard('{Enter}');
-}
-
-function expectFailure(dialog: HTMLElement, message: string): Promise<void> {
-  return vi.waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(message));
 }
 
 function requestsFor(fake: SettingsApiFake, operation: string) {
@@ -1894,12 +1894,12 @@ describe('WorkspaceMembersSection: confirmations', () => {
       await h.user.keyboard('{Escape}');
       expect(screen.getByRole('alertdialog', { name: row.title })).toBe(dialog);
       waiting.release();
-      await expectFailure(dialog, row.tryAgain);
+      await expectDialogSays(dialog, row.tryAgain);
 
       for (const [failure, says] of row.refusals) {
         h.fake.failNext(row.operation, failure);
         await confirm();
-        await expectFailure(dialog, says);
+        await expectDialogSays(dialog, says);
         expect(screen.getByRole('alertdialog', { name: row.title })).toBe(dialog);
       }
       expect(row.gone()).toBe(false);

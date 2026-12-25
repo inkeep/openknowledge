@@ -68,6 +68,14 @@ describe('rewriteEmbedUrl — Vimeo', () => {
     const channelUrl = 'https://vimeo.com/channels/staffpicks';
     expect(rewriteEmbedUrl(channelUrl)).toBe(channelUrl);
   });
+
+  test.each([
+    'https://vimeo.com/event/76979871/embed',
+    'https://vimeo.com/event/76979871/embed/0f1e2d3c4b',
+    'https://vimeo.com/event/76979871/chat/',
+  ])('%s, whose number is no video ID → unchanged', (eventUrl) => {
+    expect(rewriteEmbedUrl(eventUrl)).toBe(eventUrl);
+  });
 });
 
 describe('rewriteEmbedUrl — Loom', () => {

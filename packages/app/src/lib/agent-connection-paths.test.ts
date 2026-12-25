@@ -8,54 +8,17 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { connectionPathDisplay } from './agent-connection-paths.ts';
 
 describe('connectionPathDisplay', () => {
-  test('names the project config file per editor', () => {
-    expect(connectionPathDisplay(editorPathId('editor-project-config', 'claude'))).toBe(
-      '.mcp.json',
-    );
-    expect(connectionPathDisplay(editorPathId('editor-project-config', 'codex'))).toBe(
-      '.codex/config.toml',
-    );
-    expect(connectionPathDisplay(editorPathId('editor-project-config', 'opencode'))).toBe(
-      'opencode.json',
-    );
-  });
-
-  test('names the installed folder for a project skill, not just its root', () => {
-    expect(connectionPathDisplay(editorPathId('editor-project-skill-root', 'codex'))).toBe(
-      '.agents/skills/openknowledge/',
-    );
-  });
-
-  test('names the openknowledge skill folder in user scope, at its own or shared root', () => {
-    expect(connectionPathDisplay(editorPathId('editor-user-skill-root', 'copilot'))).toBe(
-      '~/.copilot/skills/openknowledge/',
-    );
-    expect(connectionPathDisplay(editorPathId('editor-user-skill-root', 'cursor'))).toBe(
-      '~/.cursor/skills/openknowledge/',
-    );
-    expect(connectionPathDisplay(editorPathId('editor-user-skill-root', 'codex'))).toBe(
-      '~/.agents/skills/openknowledge/',
-    );
-  });
-
-  test('names the openknowledge folder in the shared skill store', () => {
-    expect(connectionPathDisplay(CENTRAL_SKILL_STORE_PATH_ID)).toBe(
-      '~/.agents/skills/openknowledge/',
-    );
-  });
-
-  test('declines the user-config family rather than guessing', () => {
-    expect(connectionPathDisplay(editorPathId('editor-user-config', 'codex'))).toBeNull();
-  });
-
-  test('declines CLI commands because they have no file path', () => {
-    expect(connectionPathDisplay(agentCliCommandPathId('codex'))).toBeNull();
-  });
-
-  test('returns null for absent and unparseable ids', () => {
-    expect(connectionPathDisplay(undefined)).toBeNull();
-    expect(connectionPathDisplay('not-a-path-id')).toBeNull();
-    expect(connectionPathDisplay('editor-project-config:nope')).toBeNull();
+  test.each([
+    [editorPathId('editor-project-config', 'codex'), '.codex/config.toml'],
+    [editorPathId('editor-project-skill-root', 'codex'), '.agents/skills/openknowledge/'],
+    [editorPathId('editor-user-skill-root', 'codex'), '~/.agents/skills/openknowledge/'],
+    [CENTRAL_SKILL_STORE_PATH_ID, '~/.agents/skills/openknowledge/'],
+    [editorPathId('editor-user-config', 'codex'), null],
+    [agentCliCommandPathId('codex'), null],
+    ['not-a-path-id', null],
+    [undefined, null],
+  ])('%s is shown as %s', (pathId, shown) => {
+    expect(connectionPathDisplay(pathId)).toBe(shown);
   });
 
   test('a shared file is named by its owner, not by the agent reading it', () => {
@@ -67,11 +30,11 @@ describe('connectionPathDisplay', () => {
     expect(connectionPathDisplay(cell?.pathId)).toBe('.mcp.json');
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   describe('the Pi brain bridge file', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
     test.each([
       ['openknowledge', '.pi/extensions/openknowledge.ts'],
       ['openknowledge-beta', '.pi/extensions/openknowledge-beta.ts'],

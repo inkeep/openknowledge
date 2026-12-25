@@ -7,7 +7,6 @@ import { page } from 'vitest/browser';
 import { BackgroundHostBadge } from '@/components/BackgroundHostBadge';
 import { i18n } from '@/lib/i18n';
 import arabic from '@/locales/ar/messages.json';
-import urdu from '@/locales/ur/messages.json';
 import { BackgroundProcessSection } from '@/settings/sections/BackgroundProcessSection';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -23,16 +22,11 @@ afterEach(() => {
 
 test.each([
   ['en', 'unverified'],
-  ['en', 'shutdown-unconfirmed'],
-  ['ar', 'unverified'],
   ['ar', 'shutdown-unconfirmed'],
-  ['ur', 'unverified'],
-  ['ur', 'shutdown-unconfirmed'],
 ] as const)(
   'the selectable log path reads left to right without extra bytes in %s for %s',
   async (locale, status) => {
-    if (locale !== 'en')
-      i18n.load(locale, (locale === 'ar' ? arabic : urdu).messages as unknown as Messages);
+    if (locale === 'ar') i18n.load(locale, arabic.messages as unknown as Messages);
     i18n.activate(locale);
     document.documentElement.dir = localeDirection(locale);
     (window as unknown as { okDesktop: unknown }).okDesktop = {

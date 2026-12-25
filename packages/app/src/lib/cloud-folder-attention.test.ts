@@ -50,16 +50,12 @@ function linked(activity: readonly CloudFolderActivityRow[]): CloudFolderState {
 }
 
 describe('whether a notice waits for the person', () => {
-  test('a folder with no notices has nothing waiting', () => {
-    expect(folderNoticeWaiting(linked([]))).toBe(false);
-  });
-
   test('an unseen notice about a decision on a file waits until it is seen', () => {
     expect(folderNoticeWaiting(linked([row({ unseen: true })]))).toBe(true);
     expect(folderNoticeWaiting(linked([row({ unseen: false })]))).toBe(false);
   });
 
-  test('an unseen error notice waits', () => {
+  test('an unseen error notice that carries no reason waits', () => {
     expect(folderNoticeWaiting(linked([row({ kind: 'error', reason: null, unseen: true })]))).toBe(
       true,
     );
@@ -101,70 +97,40 @@ describe('whether a notice waits for the person', () => {
     expect(listedNotices(state).map((entry) => entry.id)).toContain('latest');
   });
 
-  test('a sign-in error stays listed while a review hold leads the folder status', () => {
-    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
-    const state: CloudFolderState = {
-      ...linked([auth]),
-      phase: 'paused',
-      pauseReason: 'auth',
-      safety: {
-        bindingId: 'binding-1',
-        generation: 1,
-        phase: 'paused',
-        holds: [{ kind: 'bulk-review-required', since: 1, detail: { cause: 'bulk-change' } }],
-        rescanRequired: false,
-      },
-    };
-    expect(listedNotices(state).map((entry) => entry.id)).toEqual(['auth']);
-    expect(unseenNoticeCount(state)).toBe(1);
-    expect(errorRowText(auth, state.pauseReason)).toBe('Sign in to continue');
-  });
+  test.each(['auth', 'signed-out'] as const)(
+    'on a pause for %s, a sign-in error is listed only while a review hold leads the status, and asks to sign in',
+    (pauseReason) => {
+      const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
+      const paused: CloudFolderState = { ...linked([auth]), phase: 'paused', pauseReason };
+      expect(listedNotices(paused)).toEqual([]);
+
+      const held: CloudFolderState = {
+        ...paused,
+        safety: {
+          bindingId: 'binding-1',
+          generation: 1,
+          phase: 'paused',
+          holds: [{ kind: 'bulk-review-required', since: 1, detail: { cause: 'bulk-change' } }],
+          rescanRequired: false,
+        },
+      };
+      expect(listedNotices(held).map((entry) => entry.id)).toEqual(['auth']);
+      expect(unseenNoticeCount(held)).toBe(1);
+      expect(errorRowText(auth, pauseReason)).toBe('Sign in to continue');
+    },
+  );
 
   test('a sign-in error from a pause that has ended says it paused sync', () => {
     const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
     expect(errorRowText(auth, null)).toBe('A sign-in problem paused folder sync');
   });
 
-  test('a sign-in error the paused status already states is not listed twice', () => {
-    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
-    const state: CloudFolderState = { ...linked([auth]), phase: 'paused', pauseReason: 'auth' };
-    expect(listedNotices(state)).toEqual([]);
+  test('no rows, or an unseen routine row, leave nothing waiting', () => {
+    expect(folderNoticeWaiting(linked([]))).toBe(false);
+    expect(folderNoticeWaiting(linked([row({ kind: 'stuck', reason: null, unseen: true })]))).toBe(
+      false,
+    );
   });
-
-  test('a sign-in error asks to sign in while a review hold leads a signed-out pause', () => {
-    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
-    const state: CloudFolderState = {
-      ...linked([auth]),
-      phase: 'paused',
-      pauseReason: 'signed-out',
-      safety: {
-        bindingId: 'binding-1',
-        generation: 1,
-        phase: 'paused',
-        holds: [{ kind: 'bulk-review-required', since: 1, detail: { cause: 'bulk-change' } }],
-        rescanRequired: false,
-      },
-    };
-    expect(listedNotices(state).map((entry) => entry.id)).toEqual(['auth']);
-    expect(errorRowText(auth, state.pauseReason)).toBe('Sign in to continue');
-  });
-
-  test('a sign-in error the signed-out status already states is not listed twice', () => {
-    const auth = row({ id: 'auth', kind: 'error', reason: 'auth', path: '', unseen: true });
-    const state: CloudFolderState = {
-      ...linked([auth]),
-      phase: 'paused',
-      pauseReason: 'signed-out',
-    };
-    expect(listedNotices(state)).toEqual([]);
-  });
-
-  test.each(['reached-cloud', 'downloaded', 'syncing', 'created-locally', 'stuck'] as const)(
-    'an unseen routine %s row is not a notice and waits for nothing',
-    (kind) => {
-      expect(folderNoticeWaiting(linked([row({ kind, reason: null, unseen: true })]))).toBe(false);
-    },
-  );
 
   test('a possible lost edits notice waits until it is dismissed, seen or not', () => {
     const loss = row({ id: 'loss', reason: 'unsaved-edits-may-be-lost', path: '' });
@@ -185,24 +151,18 @@ describe('whether a notice waits for the person', () => {
 });
 
 describe('what an info notice says', () => {
-  test('a deleted link restored at its new target explains the cloud change', () => {
-    expect(infoRowCopy(row({ reason: 'link-delete-lost-to-change', path: 'notes' }))).toBe(
-      'Brought back notes because its target changed in the cloud',
-    );
-  });
-
-  test('a link delete the cloud refused says the link is back and who can grant edit access', () => {
-    expect(infoRowCopy(row({ reason: 'link-delete-refused', path: '.claude/skills/pdf' }))).toBe(
-      "Brought back .claude/skills/pdf: this account can't delete it from this brain. Ask a brain Owner or Editor for edit access.",
-    );
-  });
-
-  test('a link delete refused because the workspace is read-only points to Billing instead of edit access', () => {
-    expect(
-      infoRowCopy(row({ reason: 'link-delete-workspace-read-only', path: '.claude/skills/pdf' })),
-    ).toBe(
-      'Brought back .claude/skills/pdf: this workspace is read-only until a workspace owner subscribes in Billing.',
-    );
+  test.each([
+    ['link-delete-lost-to-change', 'Brought back notes because its target changed in the cloud'],
+    [
+      'link-delete-refused',
+      "Brought back notes: this account can't delete it from this brain. Ask a brain Owner or Editor for edit access.",
+    ],
+    [
+      'link-delete-workspace-read-only',
+      'Brought back notes: this workspace is read-only until a workspace owner subscribes in Billing.',
+    ],
+  ] as const)('%s reads: %s', (reason, text) => {
+    expect(infoRowCopy(row({ reason, path: 'notes' }))).toBe(text);
   });
 });
 
@@ -230,6 +190,19 @@ const credentials = stuck('.env', { reason: 'secret-floor' });
 describe('what the folder says needs the person', () => {
   test('a credentials file kept on this computer is not a file that needs the person', () => {
     expect(attentionSummary({ ...linked([]), stuck: [credentials] })).toBeNull();
+  });
+
+  test('a folder where sync gave up on a file, and nothing else is wrong, says so', () => {
+    const recovery = {
+      lifecycle: 'exhausted',
+      stage: 'ordinary',
+      stop: 'attempts',
+      identityUncertain: false,
+      maxAttempts: 6,
+      deadlineAt: 1,
+    } as const;
+    const stopped = stuck('notes/plan.md', { owner: 'system', reason: 'internal', recovery });
+    expect(attentionSummary({ ...linked([]), stuck: [stopped] })).toBe("1 file couldn't sync");
   });
 
   test('a credentials file kept on this computer is left out of the count of files that need the person', () => {

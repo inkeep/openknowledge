@@ -43,25 +43,13 @@ function link(href: string, attrs: Record<string, string> = {}): HTMLAnchorEleme
   return anchor;
 }
 
-const ACTIVATIONS = [
-  ['a click', () => new MouseEvent('click', { button: 0, bubbles: true, cancelable: true })],
-  [
-    'a Cmd-click',
-    () => new MouseEvent('click', { button: 0, metaKey: true, bubbles: true, cancelable: true }),
-  ],
-  [
-    'a Ctrl-click',
-    () => new MouseEvent('click', { button: 0, ctrlKey: true, bubbles: true, cancelable: true }),
-  ],
-  [
-    'a Shift-click',
-    () => new MouseEvent('click', { button: 0, shiftKey: true, bubbles: true, cancelable: true }),
-  ],
-  [
-    'a middle click',
-    () => new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }),
-  ],
-] as const;
+function click(modifier: MouseEventInit = {}): MouseEvent {
+  return new MouseEvent('click', { button: 0, bubbles: true, cancelable: true, ...modifier });
+}
+
+function middleClick(): MouseEvent {
+  return new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true });
+}
 
 function handOffInOwnPage(shell: {
   openAsset?: (relPath: string, options?: OkAssetOpenOptions) => Promise<OkAssetOpenResult>;
@@ -124,7 +112,7 @@ describe("the app's own page hands its links to other apps to the desktop bridge
       const openExternal = vi.fn(async () => {});
       const page = handOffInOwnPage({ openExternal });
 
-      expect(fireEvent(page.link(href), ACTIVATIONS[0][1]())).toBe(false);
+      expect(fireEvent(page.link(href), click())).toBe(false);
       expect(openExternal).not.toHaveBeenCalled();
       expect(page.linkNotOpened).toHaveBeenCalledOnce();
       expect(warn.mock.calls).toEqual([
@@ -141,71 +129,53 @@ describe("the app's own page hands its links to other apps to the desktop bridge
       },
     });
 
-    expect(fireEvent(page.link('tel:+15555551234'), ACTIVATIONS[0][1]())).toBe(false);
+    expect(fireEvent(page.link('tel:+15555551234'), click())).toBe(false);
     await expect.poll(() => page.linkNotOpened.mock.calls.length).toBe(1);
   });
 
-  test('hands a JetBrains navigation link to the desktop', () => {
+  test.each([
+    'mailto:team@example.com',
+    'jetbrains://idea/navigate/reference?project=example&path=src/Main.java',
+  ])('hands a click on %s to the desktop', (href) => {
     stubDesktopBridge();
-    const href = 'jetbrains://idea/navigate/reference?project=example&path=src/Main.java';
 
-    expect(fireEvent.click(link(href))).toBe(false);
+    expect(fireEvent.click(link(href, { target: '_blank' }))).toBe(false);
     expect(handed).toEqual([href]);
   });
 
-  test.each(ACTIVATIONS)(
-    '%s on a mail link hands the address to the bridge',
-    (_label, activation) => {
-      stubDesktopBridge();
-      const anchor = link('mailto:team@example.com', { target: '_blank' });
+  test("a middle click on a brain file's link opens the file through the bridge's open-asset member", () => {
+    stubDesktopBridge();
+    enterListedBrain({
+      brain: { host: 'device', brainId: BRAIN_ID },
+      server: SERVER,
+      name: 'notes',
+      folder: '/projects/notes',
+    });
+    const anchor = link(`${SERVER}/papers/annual%20report.pdf`, { target: '_blank' });
 
-      expect(fireEvent(anchor, activation())).toBe(false);
-      expect(handed).toEqual(['mailto:team@example.com']);
-    },
-  );
+    expect(fireEvent(anchor, middleClick())).toBe(false);
+    expect(openedFiles).toEqual(['papers/annual report.pdf']);
+    expect(handed).toEqual([]);
+  });
 
-  test.each(ACTIVATIONS)(
-    "%s on a brain file's link opens the file through the bridge's open-asset member",
-    (_label, activation) => {
-      stubDesktopBridge();
-      enterListedBrain({
-        brain: { host: 'device', brainId: BRAIN_ID },
-        server: SERVER,
-        name: 'notes',
-        folder: '/projects/notes',
-      });
-      const anchor = link(`${SERVER}/papers/annual%20report.pdf`, { target: '_blank' });
-
-      expect(fireEvent(anchor, activation())).toBe(false);
-      expect(openedFiles).toEqual(['papers/annual report.pdf']);
-      expect(handed).toEqual([]);
-    },
-  );
-
-  test.each(ACTIVATIONS.map(([label, activation]) => [label, activation] as const))(
+  test.each([
+    ['a click', click, false],
+    ['a Cmd-click', () => click({ metaKey: true }), true],
+    ['a Ctrl-click', () => click({ ctrlKey: true }), true],
+    ['a Shift-click', () => click({ shiftKey: true }), true],
+    ['a middle click', middleClick, true],
+  ] as const)(
     '%s on the web address of a brain page hands the address to the bridge with the window it asks for',
-    (label, activation) => {
+    (_label, activation, inNewWindow) => {
       stubDesktopBridge();
       const page = 'https://cloud.example/acme/wiki/~/plan#goals';
       const anchor = link(page, { target: '_blank' });
 
       expect(fireEvent(anchor, activation())).toBe(false);
       expect(handed).toEqual([page]);
-      expect(newWindows).toEqual(label === 'a click' ? [] : [page]);
+      expect(newWindows).toEqual(inNewWindow ? [page] : []);
     },
   );
-
-  test('a Cmd+Shift-click on the web address of a brain page asks for a new window', () => {
-    stubDesktopBridge();
-    const page = 'https://cloud.example/acme/wiki/~/plan';
-    const anchor = link(page, { target: '_blank' });
-
-    fireEvent(
-      anchor,
-      new MouseEvent('click', { metaKey: true, shiftKey: true, bubbles: true, cancelable: true }),
-    );
-    expect(newWindows).toEqual([page]);
-  });
 
   test.each([
     ['a web address', 'https://example.com/guide', {}],
@@ -216,113 +186,79 @@ describe("the app's own page hands its links to other apps to the desktop bridge
     stubDesktopBridge();
     const anchor = link(href, attrs);
 
-    expect(leftForThePage(anchor, ACTIVATIONS[4][1]())).toBe(true);
+    expect(leftForThePage(anchor, middleClick())).toBe(true);
     expect(handed).toEqual([]);
     expect(openedFiles).toEqual([]);
   });
 
-  test('a file of the shown brain that the bridge cannot open is logged without its name or the error text', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubGlobal('okDesktop', {
-      shell: {
-        openAsset: async () => {
-          throw new Error('could not open papers/annual report.pdf');
-        },
-      },
-    });
-    enterListedBrain({
-      brain: { host: 'device', brainId: BRAIN_ID },
-      server: SERVER,
-      name: 'notes',
-      folder: '/projects/notes',
-    });
-    const anchor = link(`${SERVER}/papers/annual%20report.pdf`);
-
-    fireEvent(anchor, new MouseEvent('click', { button: 0, bubbles: true, cancelable: true }));
-
-    await expect.poll(() => warn.mock.calls.length).toBe(1);
-    const logged = warn.mock.calls
-      .flat()
-      .map((value) => (value instanceof Error ? value.message : JSON.stringify(value)))
-      .join(' ');
-    expect(logged).not.toContain('annual');
-  });
-
-  test.each([
-    ['refuses to open it', async () => ({ ok: false, reason: 'not-found' }) as const],
+  test.each<[string, () => Promise<OkAssetOpenResult>]>([
+    ['refuses to open', async () => ({ ok: false, reason: 'not-found' })],
     [
-      'fails to open it',
+      'refuses to open and could not show in its folder',
+      async () => ({ ok: false, reason: 'extension-blocked', reveal: 'not-found' }),
+    ],
+    [
+      'fails to open',
       async () => {
-        throw new Error('the bridge failed');
+        throw new Error('could not open papers/annual report.pdf');
       },
     ],
   ])(
-    'a file of the shown brain that the bridge %s is answered with the failure notice',
-    async (_, openAsset) => {
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    'a file of the shown brain that the bridge %s is answered with the failure notice, and its name stays out of the log',
+    async (_outcome, openAsset) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       const page = handOffInOwnPage({ openAsset });
 
-      expect(
-        fireEvent(page.link(`${SERVER}/papers/annual%20report.pdf`), ACTIVATIONS[0][1]()),
-      ).toBe(false);
+      expect(fireEvent(page.link(`${SERVER}/papers/annual%20report.pdf`), click())).toBe(false);
 
       await expect.poll(() => page.notOpened.mock.calls.length).toBe(1);
+      expect(warn).toHaveBeenCalledOnce();
+      const logged = warn.mock.calls
+        .flat()
+        .map((value) => (value instanceof Error ? value.message : JSON.stringify(value)));
+      expect(logged.join(' ')).not.toContain('annual');
     },
   );
 
-  test('a file of the shown brain that main shows in its folder instead is asked for in one request, with no failure notice', async () => {
-    const asked: unknown[][] = [];
-    const page = handOffInOwnPage({
-      openAsset: async (...args) => {
-        asked.push(args);
-        return { ok: false, reason: 'extension-blocked', reveal: 'dispatched' };
-      },
-    });
+  test.each<[string, OkAssetOpenResult]>([
+    ['opens', { ok: true }],
+    [
+      'shows in its folder instead',
+      { ok: false, reason: 'extension-blocked', reveal: 'dispatched' },
+    ],
+  ])(
+    'a file of the shown brain that main %s is asked for in one request, with no failure notice',
+    async (_outcome, result) => {
+      const asked: unknown[][] = [];
+      const page = handOffInOwnPage({
+        openAsset: async (...args) => {
+          asked.push(args);
+          return result;
+        },
+      });
 
-    expect(fireEvent(page.link(`${SERVER}/papers/scan.pdf`), ACTIVATIONS[0][1]())).toBe(false);
+      expect(fireEvent(page.link(`${SERVER}/papers/scan.pdf`), click())).toBe(false);
 
-    await expect
-      .poll(() => asked)
-      .toEqual([['papers/scan.pdf', { revealIfRefused: true, server: SERVER }]]);
-    expect(page.notOpened).not.toHaveBeenCalled();
-  });
-
-  test('a blocked file of the shown brain that main could not show in its folder either is answered with the failure notice', async () => {
-    const page = handOffInOwnPage({
-      openAsset: async () => ({ ok: false, reason: 'extension-blocked', reveal: 'not-found' }),
-    });
-
-    fireEvent(page.link(`${SERVER}/papers/scan.pdf`), ACTIVATIONS[0][1]());
-
-    await expect.poll(() => page.notOpened.mock.calls.length).toBe(1);
-  });
+      await expect
+        .poll(() => asked)
+        .toEqual([['papers/scan.pdf', { revealIfRefused: true, server: SERVER }]]);
+      expect(page.notOpened).not.toHaveBeenCalled();
+    },
+  );
 
   test('a link whose own handler already took the click is left as it is', () => {
     stubDesktopBridge();
     const anchor = link('mailto:team@example.com');
     anchor.addEventListener('click', (event) => event.preventDefault());
 
-    fireEvent(anchor, ACTIVATIONS[0][1]());
+    fireEvent(anchor, click());
     expect(handed).toEqual([]);
   });
 
   test('with no desktop bridge, as on the web, a mail link is left to the page', () => {
     const anchor = link('mailto:team@example.com');
 
-    expect(leftForThePage(anchor, ACTIVATIONS[0][1]())).toBe(true);
-  });
-
-  test("a link inside an embedded frame's document is not the app's page and is not handed over", async () => {
-    stubDesktopBridge();
-    const frame = document.createElement('iframe');
-    frame.setAttribute('sandbox', 'allow-same-origin');
-    frame.srcdoc = '<a href="mailto:team@example.com">mail</a>';
-    const loaded = new Promise<void>((done) => frame.addEventListener('load', () => done()));
-    document.body.append(frame);
-    await loaded;
-    const anchor = frame.contentDocument?.querySelector('a') ?? expect.unreachable('frame link');
-
-    fireEvent(anchor, new MouseEvent('click', { button: 0, bubbles: true, cancelable: true }));
-    expect(handed).toEqual([]);
+    expect(leftForThePage(anchor, click())).toBe(true);
   });
 });

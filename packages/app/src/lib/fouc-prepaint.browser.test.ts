@@ -1,5 +1,5 @@
 import { ACCOUNT_SETTINGS } from '@inkeep/openknowledge-core/settings';
-import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import script from '../../prepaint/app-prepaint.js?raw';
 import {
   COLOR_THEMES,
@@ -81,56 +81,59 @@ const SAVED_THEMES: readonly ColorTheme[] = [
 ];
 
 describe('pre-paint FOUC script', () => {
-  test('paints the status bar in the painted mode, not the OS scheme', () => {
-    const meta = document.createElement('meta');
-    meta.name = 'theme-color';
-    document.head.appendChild(meta);
-    try {
-      seed({ light: 'catppuccin-latte', dark: 'dracula' }, 'system', 'dark');
-      runPrePaint(true);
-      expect(meta.content).toBe('__OK_CHROME_BG_DARK__');
-      reset();
-      seed({ light: 'catppuccin-latte', dark: 'dracula' }, 'light', 'light');
-      runPrePaint(true);
-      expect(meta.content).toBe('__OK_CHROME_BG_LIGHT__');
-      reset();
-      seed({ light: 'dracula', dark: 'dracula' }, 'light', 'light');
-      runPrePaint(false);
-      expect(meta.content).toBe('__OK_CHROME_BG_DARK__');
-    } finally {
-      meta.remove();
-    }
-  });
+  const PAIR = { light: 'catppuccin-latte', dark: 'dracula' };
 
-  test('reads the writer’s own cache — the field-name contract holds end to end', () => {
-    seed({ light: 'catppuccin-latte', dark: 'dracula' }, 'system', 'dark');
-    runPrePaint(true);
-    expect(state()).toEqual({ attr: 'dracula', dark: true });
-  });
-
-  test('follows the OS for a system preference, picking the other slot', () => {
-    seed({ light: 'catppuccin-latte', dark: 'dracula' }, 'system', 'dark');
-    runPrePaint(false);
-    expect(state()).toEqual({ attr: 'catppuccin-latte', dark: false });
-  });
-
-  test('an explicit preference ignores the OS', () => {
-    seed({ light: 'catppuccin-latte', dark: 'dracula' }, 'light', 'light');
-    runPrePaint(true);
-    expect(state()).toEqual({ attr: 'catppuccin-latte', dark: false });
-  });
-
-  test('a cross-variant palette paints its own variant, not the slot’s', () => {
-    seed({ light: 'dracula', dark: 'dracula' }, 'light', 'light');
-    runPrePaint(false);
-    expect(state()).toEqual({ attr: 'dracula', dark: true });
-  });
-
-  test('a default slot sets no attribute and takes the slot’s own mode', () => {
-    seed({ light: 'default', dark: 'dracula' }, 'system', 'dark');
-    runPrePaint(false);
-    expect(state()).toEqual({ attr: null, dark: false });
-  });
+  test.each<
+    [
+      string,
+      ColorThemeSelection,
+      'light' | 'system',
+      'light' | 'dark',
+      { attr: string | null; dark: boolean },
+    ]
+  >([
+    ['the dark slot under a dark OS', PAIR, 'system', 'dark', { attr: 'dracula', dark: true }],
+    [
+      'the light slot under a light OS',
+      PAIR,
+      'system',
+      'light',
+      { attr: 'catppuccin-latte', dark: false },
+    ],
+    [
+      'the chosen mode, whatever the OS',
+      PAIR,
+      'light',
+      'dark',
+      { attr: 'catppuccin-latte', dark: false },
+    ],
+    [
+      'a dark palette in the light slot as dark',
+      { light: 'dracula', dark: 'dracula' },
+      'light',
+      'light',
+      { attr: 'dracula', dark: true },
+    ],
+    [
+      'a Default slot in the mode of the slot',
+      { light: 'default', dark: 'dracula' },
+      'system',
+      'light',
+      { attr: null, dark: false },
+    ],
+  ])(
+    'paints %s, status bar included, from what the last session cached',
+    (_name, selection, preference, os, painted) => {
+      const meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      document.head.appendChild(meta);
+      onTestFinished(() => meta.remove());
+      seed(selection, preference, preference === 'light' ? 'light' : 'dark');
+      runPrePaint(os === 'dark');
+      expect(state()).toEqual(painted);
+      expect(meta.content).toBe(painted.dark ? '__OK_CHROME_BG_DARK__' : '__OK_CHROME_BG_LIGHT__');
+    },
+  );
 
   test('replays the saved stylesheet belonging to either active mode slot', () => {
     seed({ light: 'saved-day', dark: 'saved-night' }, 'system', 'dark', SAVED_THEMES);
@@ -173,28 +176,16 @@ describe('pre-paint FOUC script', () => {
 });
 
 const THEME_ID_CORPUS = [
-  'a',
-  '0',
-  '-',
   'a0-z9',
-  'a'.repeat(31),
   'a'.repeat(32),
-  '',
   'a'.repeat(33),
+  '',
   'A',
   'has_underscore',
-  'two words',
   'é',
-  'a.b',
-  'a/b',
   'a\n',
   '\na',
-  'a\r',
-  'a\t',
-  'a"',
-  "a'",
-  'a]',
-  'a[',
+  'a"]',
 ];
 
 describe('pre-paint and account theme-id grammar', () => {

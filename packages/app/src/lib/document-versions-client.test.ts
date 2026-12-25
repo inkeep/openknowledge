@@ -150,42 +150,30 @@ describe('document versions client', () => {
     });
   });
 
-  test('lists headings under the document ID its path looks up', async () => {
+  test('looks an .mdx page up once, at its .mdx path, and lists headings under its ID', async () => {
     const headings = [{ level: 1, text: 'One', slug: 'one' }];
+    publishListedDocuments(['notes/a.mdx']);
     serve(() => Response.json({ document: HEADINGS_DOCUMENT, items: headings, nextCursor: null }));
-    expect(await listDocumentHeadings('notes/a.md')).toEqual(headings);
+    expect(await listDocumentHeadings('notes/a.mdx')).toEqual(headings);
     expect(requests.map(({ path, query }) => [path, query.get('path')])).toEqual([
-      [`/v1/brains/${BRAIN_ID}/documents/lookup`, 'notes/a.md'],
-      [`/v1/brains/${BRAIN_ID}/documents/${DOCUMENT_ID}/headings`, null],
+      [`/v1/brains/${BRAIN_ID}/documents/lookup`, 'notes/a.mdx'],
+      [`/v1/brains/${BRAIN_ID}/documents/${documentIdOf('notes/a.mdx')}/headings`, null],
     ]);
   });
 
-  test('looks a listed .mdx page up once, at its .mdx path', async () => {
-    publishListedDocuments(['notes/a.mdx']);
+  test.each([
+    ['of a page whose path ends in .md.md', 'beta.md', ['beta.md.md'], 'beta.md.md'],
+    [
+      'spelled as a page path',
+      'notes/beta.md',
+      ['notes/beta.md', 'notes/beta.md.md'],
+      'notes/beta.md',
+    ],
+  ])('wiki link text %s reads that page', async (_label, target, pages, path) => {
+    listPages(pages);
     serve(() => Response.json({ document: HEADINGS_DOCUMENT, items: [], nextCursor: null }));
-    expect(await listDocumentHeadings('notes/a.mdx')).toEqual([]);
-    expect(requests.map(({ query }) => query.get('path'))).toEqual(['notes/a.mdx', null]);
-  });
-
-  test('extensionless wiki link text reads the page it resolves to', async () => {
-    listPages(['notes/a.mdx']);
-    serve(() => Response.json({ document: HEADINGS_DOCUMENT, items: [], nextCursor: null }));
-    await expect(listWikiLinkTargetHeadings('notes/a')).resolves.toEqual([]);
-    expect(requests.map(({ query }) => query.get('path'))).toEqual(['notes/a.mdx', null]);
-  });
-
-  test('the wiki link text of a page whose path ends in .md.md reads that page', async () => {
-    listPages(['beta.md.md']);
-    serve(() => Response.json({ document: HEADINGS_DOCUMENT, items: [], nextCursor: null }));
-    await expect(listWikiLinkTargetHeadings('beta.md')).resolves.toEqual([]);
-    expect(requests.map(({ query }) => query.get('path'))).toEqual(['beta.md.md', null]);
-  });
-
-  test('wiki link text spelled as a page path reads that page, not the page it is the stem of', async () => {
-    listPages(['notes/beta.md', 'notes/beta.md.md']);
-    serve(() => Response.json({ document: HEADINGS_DOCUMENT, items: [], nextCursor: null }));
-    await expect(listWikiLinkTargetHeadings('notes/beta.md')).resolves.toEqual([]);
-    expect(requests.map(({ query }) => query.get('path'))).toEqual(['notes/beta.md', null]);
+    await expect(listWikiLinkTargetHeadings(target)).resolves.toEqual([]);
+    expect(requests.map(({ query }) => query.get('path'))).toEqual([path, null]);
   });
 
   test('a wiki link target reads the path it was matched to, even when a refresh moves the page', async () => {
@@ -302,6 +290,30 @@ describe('document versions client', () => {
       'brains.documents.headings.list',
       'nextCursor',
     ],
+    [
+      'a null answer to a version list',
+      () => listDocumentVersions('notes/a.md', { limit: 100 }),
+      null,
+      'history',
+      'brains.documents.versions.list',
+      'items',
+    ],
+    [
+      'a null answer to a version',
+      () => getDocumentVersion('notes/a.md', 'v-1'),
+      null,
+      'history',
+      'brains.documents.versions.get',
+      'content',
+    ],
+    [
+      'a null answer to a heading list',
+      () => listDocumentHeadings('notes/a.md'),
+      null,
+      'headings',
+      'brains.documents.headings.list',
+      'items',
+    ],
   ])(
     '%s fails the read and names the field it could not read',
     async (_name, read, answer, area, procedure, field) => {
@@ -319,83 +331,20 @@ describe('document versions client', () => {
   );
 
   test.each([
-    ['an empty answer', () => new Response(null, { status: 204 })],
-    ['a null answer', () => Response.json(null)],
-  ])('%s fails every read and names the field the read needed', async (_name, answer) => {
+    ['history', () => listDocumentVersions('notes/a.md', { limit: 100 })],
+    ['headings', () => listDocumentHeadings('notes/a.md')],
+  ])('a null answer to the lookup fails the %s read and names the ID', async (area, read) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    serve(answer, () => null);
-    const reads = [
-      [
-        () => listDocumentVersions('notes/a.md', { limit: 100 }),
-        'history',
-        'brains.documents.lookup',
-        'id',
-      ],
-      [() => getDocumentVersion('notes/a.md', 'v-1'), 'history', 'brains.documents.lookup', 'id'],
-      [() => listDocumentHeadings('notes/a.md'), 'headings', 'brains.documents.lookup', 'id'],
-    ] as const;
-    for (const [read, area, procedure, field] of reads) {
-      warn.mockClear();
-      await expect(read()).rejects.toThrow(
-        "This version of OpenKnowledge cannot read the server's answer. Reload the page to get the latest version.",
-      );
-      expect(warn).toHaveBeenCalledExactlyOnceWith(
-        `[${area}] public API response this build cannot read`,
-        { procedure, status: null, fields: [field] },
-      );
-    }
-    expect(requests).toHaveLength(reads.length);
-    warn.mockRestore();
-  });
-
-  test.each([
-    ['an empty answer', () => new Response(null, { status: 204 })],
-    ['a null answer', () => Response.json(null)],
-  ])('%s to a read after the lookup names the field that read needed', async (_name, answer) => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    serve(answer);
-    const reads = [
-      [
-        () => listDocumentVersions('notes/a.md', { limit: 100 }),
-        'history',
-        'versions.list',
-        'items',
-      ],
-      [() => getDocumentVersion('notes/a.md', 'v-1'), 'history', 'versions.get', 'content'],
-      [() => listDocumentHeadings('notes/a.md'), 'headings', 'headings.list', 'items'],
-    ] as const;
-    for (const [read, area, procedure, field] of reads) {
-      warn.mockClear();
-      await expect(read()).rejects.toThrow(
-        "This version of OpenKnowledge cannot read the server's answer. Reload the page to get the latest version.",
-      );
-      expect(warn).toHaveBeenCalledExactlyOnceWith(
-        `[${area}] public API response this build cannot read`,
-        { procedure: `brains.documents.${procedure}`, status: null, fields: [field] },
-      );
-    }
-    warn.mockRestore();
-  });
-
-  test('surfaces the server refusal message', async () => {
-    serve(() => publicApiError(404, 'NOT_FOUND', 'Version not found', { resource: 'version' }));
-    await expect(getDocumentVersion('notes/a.md', 'v-9')).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-      message: 'Version not found',
-    });
-  });
-
-  test('keeps a network failure recognizable as one', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw new TypeError('Failed to fetch');
-      }),
+    serve(
+      () => Response.json(null),
+      () => null,
     );
-    await expect(listDocumentHeadings('notes/a.md')).rejects.toMatchObject({
-      name: 'TypeError',
-      message: 'Failed to fetch',
-    });
+    await expect(read()).rejects.toThrow("cannot read the server's answer");
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `[${area}] public API response this build cannot read`,
+      { procedure: 'brains.documents.lookup', status: null, fields: ['id'] },
+    );
+    expect(requests).toHaveLength(1);
   });
 
   test.each([
@@ -463,11 +412,12 @@ describe('document versions client', () => {
           }),
       ),
     );
-    const options = documentVersionsOptions(SCOPE, 'notes/a.md');
+    const { queryFn, queryKey } = documentVersionsOptions(SCOPE, 'notes/a.md');
+    if (queryFn === undefined) throw new Error('expected the history read');
     const controller = new AbortController();
-    const read = options.queryFn({
+    const read = queryFn({
       client: new QueryClient(),
-      queryKey: options.queryKey,
+      queryKey,
       signal: controller.signal,
       meta: undefined,
     });

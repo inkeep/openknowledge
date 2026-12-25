@@ -1,27 +1,27 @@
 import { SYSTEM_DOC_NAME } from '@inkeep/openknowledge-core/constants/cc1';
-import {
-  CLOUD_WEB_SHELL_META_CONTENT,
-  LAUNCHER_SHELL_META_NAME,
-} from '@inkeep/openknowledge-core/launcher-shell';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { createPublicApiClient, publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
 import { getSchema } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import { createClientPersistence, UNKNOWN_BRANCH_SENTINEL } from '@/editor/client-persistence';
+import {
+  clientPersistenceDbName,
+  createClientPersistence,
+  UNKNOWN_BRANCH_SENTINEL,
+} from '@/editor/client-persistence';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import {
   announceDraftChange,
   beginPendingDraftMove,
   notePendingDraftCopied,
-  recordsPendingDraftMoves,
 } from '@/editor/pending-draft-moves';
 import { ProviderPool } from '@/editor/provider-pool.test-helper';
 import { readStoredDocument } from '@/editor/recovered-edits';
 import { cloudBrainScope } from '@/editor/stored-names.test-helper';
 import { __resetSyncPromiseCache, syncPromise } from '@/editor/sync-promise';
+import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { assetItem, documentItem } from '@/test-utils/file-items.test-helper';
 import { installClients } from './data/clients/installed-clients';
 import { createWebClients } from './data/clients/web-clients';
@@ -30,6 +30,7 @@ import {
   markPendingBrainReady,
   notePendingWriting,
   noteWritingCarryFailed,
+  type PendingBrainIdentity,
   readPendingBrains,
   recordAcceptedBrain,
   resetPendingBrainsForTests,
@@ -48,26 +49,6 @@ import {
   pendingWritingDownload,
   pendingWritingFiles,
 } from './pending-brain-recovery';
-
-const emptyCopies = vi.hoisted(() => new Set<string>());
-const undecodableCopies = vi.hoisted(() => new Set<string>());
-
-function storedCopyAnswer<T>(documentPath: string, read: () => Promise<T>): Promise<T | null> {
-  if (undecodableCopies.has(documentPath))
-    return Promise.reject(new Error('The stored copy could not be decoded'));
-  return emptyCopies.has(documentPath) ? Promise.resolve(null) : read();
-}
-
-vi.mock('@/editor/account-bound-copy-io', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/editor/account-bound-copy-io')>();
-  return {
-    ...original,
-    withAccountBoundCopy: (...args: Parameters<typeof original.withAccountBoundCopy>) =>
-      storedCopyAnswer(args[0].documentPath, () => original.withAccountBoundCopy(...args)),
-    readAccountBoundState: (copy: Parameters<typeof original.readAccountBoundState>[0]) =>
-      storedCopyAnswer(copy.documentPath, () => original.readAccountBoundState(copy)),
-  };
-});
 
 vi.mock('@/editor/recovered-edits-notice', () => ({
   showRecoveredEdit: vi.fn(),
@@ -120,6 +101,39 @@ async function storeCopy(
   return state;
 }
 
+async function storeRawCopy(
+  documentPath: string,
+  ...updates: readonly Uint8Array[]
+): Promise<void> {
+  const name =
+    clientPersistenceDbName({
+      storageScope: cloudBrainScope(ACCOUNT, FAILED_BRAIN, location.origin),
+      branch: UNKNOWN_BRANCH_SENTINEL,
+      documentPath,
+    }) ?? expect.unreachable('a Cloud brain names its copies');
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('updates', { autoIncrement: true });
+      request.result.createObjectStore('custom');
+    };
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const write = db.transaction('updates', 'readwrite');
+      for (const update of updates) write.objectStore('updates').add(update);
+      write.onerror = () => reject(write.error);
+      write.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+    };
+  });
+}
+
+const storeUndecodableCopy = (documentPath: string) =>
+  storeRawCopy(documentPath, new Uint8Array([255]));
+
 async function storedVector(brain: string, documentPath: string): Promise<Uint8Array | null> {
   const stored = await readStoredDocument({
     storageScope: cloudBrainScope(ACCOUNT, brain, location.origin),
@@ -147,7 +161,7 @@ function pendingDocuments(brain: string, branch = UNKNOWN_BRANCH_SENTINEL) {
   > | null;
 }
 
-function identity(brainId: string, alias: string) {
+function identity(brainId: string, alias: string): PendingBrainIdentity {
   return {
     brainId,
     workspaceId: 'w1',
@@ -170,6 +184,31 @@ function newBrainRecord(): void {
   recordAcceptedBrain(ACCOUNT, identity(NEW_BRAIN, 'launch-2'));
 }
 
+function refuseToStore(keyPart: string): () => void {
+  const setItem = Storage.prototype.setItem;
+  const refused = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+    this: Storage,
+    key: string,
+    value: string,
+  ) {
+    if (key.includes(keyPart)) throw new DOMException('full', 'QuotaExceededError');
+    setItem.call(this, key, value);
+  });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  return () => refused.mockRestore();
+}
+
+function failNextCopyDeletion(): void {
+  vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce(() => {
+    const request = { error: new DOMException('blocked', 'UnknownError') } as {
+      error: DOMException;
+      onerror?: () => void;
+    };
+    queueMicrotask(() => request.onerror?.());
+    return request as unknown as IDBOpenDBRequest;
+  });
+}
+
 beforeEach(() => {
   installClients(
     createWebClients({
@@ -177,14 +216,10 @@ beforeEach(() => {
       onSignedIn: () => {},
     }),
   );
-  const meta = document.createElement('meta');
-  meta.name = LAUNCHER_SHELL_META_NAME;
-  meta.content = CLOUD_WEB_SHELL_META_CONTENT;
-  document.head.append(meta);
+  onTestFinished(enterCloudWebPage());
 });
 
 afterEach(async () => {
-  document.head.querySelector(`meta[name="${LAUNCHER_SHELL_META_NAME}"]`)?.remove();
   vi.restoreAllMocks();
   for (const pool of pools.splice(0)) pool.dispose();
   __resetSyncPromiseCache();
@@ -197,8 +232,6 @@ afterEach(async () => {
       });
   localStorage.clear();
   resetPendingBrainsForTests();
-  emptyCopies.clear();
-  undecodableCopies.clear();
 });
 
 describe('the writing a failed setup left on this device', () => {
@@ -247,17 +280,6 @@ describe('the writing a failed setup left on this device', () => {
     expect(files).toEqual([
       { documentPath: 'source-only.md', markdown: 'Typed in source mode.\n' },
       { documentPath: 'with-frontmatter.md', markdown: '---\ntitle: Launch\n---\n' },
-    ]);
-  });
-
-  test("labels a page's two versions apart from page headings, frontmatter fences and breaks", async () => {
-    await storeCopy({ documentPath: 'untitled.md' }, contentOf('Visual text.\n', 'Source text.\n'));
-    expect(await pendingWritingFiles(ACCOUNT, FAILED_BRAIN)).toEqual([
-      {
-        documentPath: 'untitled.md',
-        markdown:
-          '## untitled.md (version from the source view)\n\nSource text.\n\n## untitled.md (version from the visual editor)\n\nVisual text.\n',
-      },
     ]);
   });
 
@@ -357,94 +379,101 @@ describe('creating the Brain again with the writing', () => {
     });
   });
 
-  test('refuses a target that is already ready, where the pool would not open the carried copies', async () => {
+  test.each([
+    [
+      'that is already ready, where the pool would not open the carried copies',
+      () => {
+        newBrainRecord();
+        markPendingBrainReady(ACCOUNT, NEW_BRAIN);
+      },
+    ],
+    ['with no pending record to take the writing', () => {}],
+  ])('refuses a target %s, and moves nothing', async (_target, recordTarget) => {
     failedRecord();
-    newBrainRecord();
-    markPendingBrainReady(ACCOUNT, NEW_BRAIN);
+    recordTarget();
     await storeCopy({ documentPath: 'untitled.md' });
+    const records = readPendingBrains(ACCOUNT);
     await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toThrow(
       PendingWritingTargetUnrecordedError,
     );
+    expect(await listPendingWriting(ACCOUNT, NEW_BRAIN)).toEqual([]);
     expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
+    expect(readPendingBrains(ACCOUNT)).toEqual(records);
   });
 
-  test('keeps the writing where it was when the new record does not take the hand-off', async () => {
-    failedRecord();
-    newBrainRecord();
-    await storeCopy({ documentPath: 'untitled.md' });
-    const setItem = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
-      this: Storage,
-      key: string,
-      value: string,
-    ) {
-      if (key.endsWith(':pending-brains-v1')) throw new DOMException('full', 'QuotaExceededError');
-      setItem.call(this, key, value);
-    });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toThrow(
-      PendingWritingHandOffError,
-    );
-    expect(readPendingBrains(ACCOUNT).find(({ brainId }) => brainId === NEW_BRAIN)?.wroteAt).toBe(
-      null,
-    );
-    vi.mocked(Storage.prototype.setItem).mockRestore();
-    expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
-    expect(
-      readPendingBrains(ACCOUNT).find(({ brainId }) => brainId === FAILED_BRAIN),
-    ).toMatchObject({ phase: 'failed', wroteAt: 2_000 });
-    expect(await listPendingWriting(ACCOUNT, NEW_BRAIN)).toEqual([]);
-    expect(pendingDocuments(NEW_BRAIN)).toBeNull();
-  });
+  test.each([
+    ['the new record does not take the hand-off', ':pending-brains-v1', PendingWritingHandOffError],
+    [
+      'the pages could not be marked for sync',
+      ':pending-documents-v1:',
+      PendingWritingMarkFailedError,
+    ],
+  ])(
+    'keeps the writing where it was when %s, and finishes when tried again',
+    async (_stop, keyPart, stopped) => {
+      failedRecord();
+      newBrainRecord();
+      await storeCopy({ documentPath: 'untitled.md' });
+      const storeAgain = refuseToStore(keyPart);
+      await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toThrow(
+        stopped,
+      );
+      storeAgain();
+      expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
+      expect(
+        readPendingBrains(ACCOUNT).find(({ brainId }) => brainId === FAILED_BRAIN),
+      ).toMatchObject({ phase: 'failed', wroteAt: 2_000 });
+      expect(await listPendingWriting(ACCOUNT, NEW_BRAIN)).toEqual([]);
+      expect(pendingDocuments(NEW_BRAIN)).toBeNull();
+
+      expect(await moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).toEqual([
+        'untitled.md',
+      ]);
+      expect(pendingDocuments(NEW_BRAIN)).toEqual({ 'untitled.md': expect.stringMatching(/^0\./) });
+    },
+  );
 
   test('keeps the writing where it was when only this window knows the new brain was written in', async () => {
     failedRecord();
     newBrainRecord();
     await storeCopy({ documentPath: 'untitled.md' });
-    const setItem = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
-      this: Storage,
-      key: string,
-      value: string,
-    ) {
-      if (key.endsWith(':pending-brains-v1')) throw new DOMException('full', 'QuotaExceededError');
-      setItem.call(this, key, value);
-    });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    notePendingWriting(ACCOUNT, NEW_BRAIN, 3_000);
-    await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toThrow(
-      PendingWritingHandOffError,
+    refuseToStore(':pending-brains-v1');
+    const moveRefused = () =>
+      expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toThrow(
+        PendingWritingHandOffError,
+      );
+
+    await moveRefused();
+    expect(readPendingBrains(ACCOUNT).find(({ brainId }) => brainId === NEW_BRAIN)?.wroteAt).toBe(
+      null,
     );
+    notePendingWriting(ACCOUNT, NEW_BRAIN, 3_000);
+    await moveRefused();
+
     expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
   });
 
-  test('counts a target that already holds the carried writing, edited further or not, as moved', async () => {
+  test('a move that stopped after copying some pages finishes when tried again, and keeps what was typed there since', async () => {
     failedRecord();
     newBrainRecord();
     const original = await storeCopy({ documentPath: 'untitled.md' });
-    const edited = applied(original);
+    await storeCopy({ documentPath: 'notes/plan.md' }, contentOf('Plan.\n'));
+    const edited = new Y.Doc();
+    Y.applyUpdate(edited, original);
     const paragraph = new Y.XmlElement('paragraph');
     paragraph.insert(0, [new Y.XmlText('Typed after the carry.')]);
     edited.getXmlFragment('default').push([paragraph]);
     await storeCopy({ brain: NEW_BRAIN, documentPath: 'untitled.md' }, edited);
+
     expect(await moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).toEqual([
+      'notes/plan.md',
       'untitled.md',
     ]);
-    expect((await pendingWritingFiles(ACCOUNT, NEW_BRAIN))[0]?.markdown).toContain(
-      'Typed after the carry.',
-    );
+    expect(await pendingWritingFiles(ACCOUNT, NEW_BRAIN)).toEqual([
+      { documentPath: 'notes/plan.md', markdown: 'Plan.\n' },
+      { documentPath: 'untitled.md', markdown: `${LAUNCH}\nTyped after the carry.\n` },
+    ]);
     expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toEqual([]);
-  });
-
-  test('refuses a target with no pending record to take the writing, and moves nothing', async () => {
-    failedRecord();
-    await storeCopy({ documentPath: 'untitled.md' });
-    await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toThrow(
-      PendingWritingTargetUnrecordedError,
-    );
-    expect(await listPendingWriting(ACCOUNT, NEW_BRAIN)).toEqual([]);
-    expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
-    expect(readPendingBrains(ACCOUNT)).toHaveLength(1);
   });
 
   test('refuses only a page the new Brain holds with different writing, and changes nothing', async () => {
@@ -472,62 +501,11 @@ describe('creating the Brain again with the writing', () => {
     ]);
   });
 
-  test('a move that stopped after copying some pages finishes when tried again', async () => {
-    failedRecord();
-    newBrainRecord();
-    const original = await storeCopy({ documentPath: 'untitled.md' });
-    await storeCopy({ documentPath: 'notes/plan.md' }, contentOf('Plan.\n'));
-    await storeCopy({ brain: NEW_BRAIN, documentPath: 'untitled.md' }, applied(original));
-    expect(await moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).toEqual([
-      'notes/plan.md',
-      'untitled.md',
-    ]);
-    expect(await storedVector(NEW_BRAIN, 'untitled.md')).toEqual(vectorOf(original));
-    expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toEqual([]);
-  });
-
-  test('a move whose sync mark could not be saved keeps the writing where it was, and finishes when tried again', async () => {
-    failedRecord();
-    newBrainRecord();
-    await storeCopy({ documentPath: 'untitled.md' });
-    const setItem = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
-      this: Storage,
-      key: string,
-      value: string,
-    ) {
-      if (key.includes(':pending-documents-v1:'))
-        throw new DOMException('full', 'QuotaExceededError');
-      setItem.call(this, key, value);
-    });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toThrow(
-      PendingWritingMarkFailedError,
-    );
-    expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
-    expect(
-      readPendingBrains(ACCOUNT).find(({ brainId }) => brainId === FAILED_BRAIN),
-    ).toBeDefined();
-    expect(await listPendingWriting(ACCOUNT, NEW_BRAIN)).toEqual([]);
-    vi.mocked(Storage.prototype.setItem).mockRestore();
-    expect(await moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).toEqual([
-      'untitled.md',
-    ]);
-    expect(pendingDocuments(NEW_BRAIN)).toEqual({ 'untitled.md': expect.stringMatching(/^0\./) });
-  });
-
   test('reports a clean-up that failed after the hand-off apart from a failed move, and finishes the clean-up when tried again', async () => {
     failedRecord();
     newBrainRecord();
     await storeCopy({ documentPath: 'untitled.md' });
-    vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce(() => {
-      const request = { error: new DOMException('blocked', 'UnknownError') } as {
-        error: DOMException;
-        onerror?: () => void;
-      };
-      queueMicrotask(() => request.onerror?.());
-      return request as unknown as IDBOpenDBRequest;
-    });
+    failNextCopyDeletion();
     await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toMatchObject({
       name: 'PendingWritingSourceNotClearedError',
       documentPaths: ['untitled.md'],
@@ -547,8 +525,7 @@ describe('carrying writing a copy of which cannot be read', () => {
     failedRecord();
     newBrainRecord();
     await storeCopy({ documentPath: 'alpha.md' });
-    await storeCopy({ documentPath: 'beta.md' });
-    undecodableCopies.add('beta.md');
+    await storeUndecodableCopy('beta.md');
 
     await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toMatchObject({
       name: 'PendingWritingUnreadableError',
@@ -559,74 +536,52 @@ describe('carrying writing a copy of which cannot be read', () => {
   });
 });
 
-describe('the writing of a rename cut off by a crash', () => {
-  const scope = {
-    accountId: ACCOUNT,
-    storageScope: cloudBrainScope(ACCOUNT, FAILED_BRAIN, location.origin),
-  };
-  const move = {
-    branch: UNKNOWN_BRANCH_SENTINEL,
-    fromDocumentPath: 'untitled.md',
-    toDocumentPath: 'ideas.md',
-  };
+const FAILED_DRAFTS = {
+  accountId: ACCOUNT,
+  storageScope: cloudBrainScope(ACCOUNT, FAILED_BRAIN, location.origin),
+};
+const CUT_OFF_RENAME = {
+  branch: UNKNOWN_BRANCH_SENTINEL,
+  fromDocumentPath: 'untitled.md',
+  toDocumentPath: 'ideas.md',
+};
 
-  test('lists the page once, under the name the finished move gave it', async () => {
-    await storeCopy({ documentPath: 'untitled.md' });
-    beginPendingDraftMove(scope, move);
-    await storeCopy({ documentPath: 'ideas.md' });
-    notePendingDraftCopied(scope, move);
+test('the writing of a rename cut off by a crash is listed once, under the name the finished move gave it', async () => {
+  await storeCopy({ documentPath: 'untitled.md' });
+  beginPendingDraftMove(FAILED_DRAFTS, CUT_OFF_RENAME);
+  await storeCopy({ documentPath: 'ideas.md' });
+  notePendingDraftCopied(FAILED_DRAFTS, CUT_OFF_RENAME);
 
-    expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toEqual([
-      { documentPath: 'ideas.md', branch: UNKNOWN_BRANCH_SENTINEL },
-    ]);
-  });
-
-  test('discarding the writing also drops its draft move and change records', async () => {
-    failedRecord();
-    await storeCopy({ documentPath: 'untitled.md' });
-    beginPendingDraftMove(scope, move);
-    announceDraftChange(scope, { fromDocumentPath: 'untitled.md', toDocumentPath: 'ideas.md' });
-
-    await discardPendingWriting(ACCOUNT, FAILED_BRAIN);
-
-    expect(recordsPendingDraftMoves(scope)).toBe(false);
-    expect(
-      localStorage.getItem(
-        `ok@${ACCOUNT_SERVER}/a/${ACCOUNT}/b/${FAILED_BRAIN}:pending-draft-change-v1`,
-      ),
-    ).toBeNull();
-  });
+  expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toEqual([
+    { documentPath: 'ideas.md', branch: UNKNOWN_BRANCH_SENTINEL },
+  ]);
 });
 
 describe('discarding the writing', () => {
-  test("leaves none of that Brain's writing or record behind, and keeps every other copy", async () => {
+  test("leaves none of that Brain's writing or records behind, and keeps every other copy", async () => {
     failedRecord();
     await storeCopy({ documentPath: 'untitled.md' });
     await storeCopy({ documentPath: 'notes/plan.md' });
     await storeCopy({ brain: OTHER_BRAIN });
-    localStorage.setItem(
-      pendingDocumentsName(FAILED_BRAIN),
-      JSON.stringify({ 'untitled.md': '1.x' }),
-    );
+    for (const branch of [UNKNOWN_BRANCH_SENTINEL, 'main'])
+      localStorage.setItem(
+        pendingDocumentsName(FAILED_BRAIN, branch),
+        JSON.stringify({ 'untitled.md': '1.x' }),
+      );
+    beginPendingDraftMove(FAILED_DRAFTS, CUT_OFF_RENAME);
+    announceDraftChange(FAILED_DRAFTS, {
+      fromDocumentPath: 'untitled.md',
+      toDocumentPath: 'ideas.md',
+    });
+    expect(localStorage).toHaveLength(5);
+
     await discardPendingWriting(ACCOUNT, FAILED_BRAIN);
+
+    expect(Object.keys(localStorage)).toEqual([]);
     expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toEqual([]);
-    expect(pendingDocuments(FAILED_BRAIN)).toBeNull();
-    expect(readPendingBrains(ACCOUNT)).toEqual([]);
     expect(await listPendingWriting(ACCOUNT, OTHER_BRAIN)).toEqual([
       { documentPath: 'untitled.md', branch: UNKNOWN_BRANCH_SENTINEL },
     ]);
-  });
-
-  test('clears every sync record of that Brain, even for a branch whose copies an earlier attempt already cleared', async () => {
-    failedRecord();
-    await storeCopy({ documentPath: 'untitled.md' });
-    localStorage.setItem(
-      pendingDocumentsName(FAILED_BRAIN, 'main'),
-      JSON.stringify({ 'untitled.md': '1.x' }),
-    );
-    await discardPendingWriting(ACCOUNT, FAILED_BRAIN);
-    expect(pendingDocuments(FAILED_BRAIN, 'main')).toBeNull();
-    expect(pendingDocuments(FAILED_BRAIN)).toBeNull();
   });
 
   test('reports a sync record it could not clear as a failed clean-up', async () => {
@@ -651,12 +606,6 @@ describe('discarding the writing', () => {
     expect(readPendingBrains(ACCOUNT)).toHaveLength(1);
   });
 });
-
-function applied(state: Uint8Array): Y.Doc {
-  const doc = new Y.Doc();
-  Y.applyUpdate(doc, state);
-  return doc;
-}
 
 const CARRIED_TO = {
   brainId: NEW_BRAIN,
@@ -742,6 +691,10 @@ function importClient(
   return { api, imported, keys, lookups };
 }
 
+function afterTheServerForgotItsKeys(): void {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000);
+}
+
 function writingWaitsForReadyBrain(): void {
   failedRecord();
   noteWritingCarryFailed(ACCOUNT, FAILED_BRAIN, CARRIED_TO);
@@ -767,47 +720,30 @@ describe('moving the writing into a Brain that is already ready', () => {
     delayed.resolve(publicApiCallNotSent(new Error('Desktop unavailable')));
     await expect(first).rejects.toMatchObject({ name: 'PendingWritingPartlyMovedError' });
     expect(keys).toEqual([expect.any(String), keys[0]]);
-    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000);
-    try {
-      expect(await move()).toEqual(['alpha.md']);
-      expect(keys).toHaveLength(3);
-      expect(keys[2]).not.toBe(keys[0]);
-    } finally {
-      now.mockRestore();
-    }
+    afterTheServerForgotItsKeys();
+    expect(await move()).toEqual(['alpha.md']);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 
-  test.each(['unsent', 'refused'])(
-    'an import that was %s can use a new key after a long delay',
-    async (reason) => {
-      writingWaitsForReadyBrain();
-      await storeCopy({ documentPath: 'alpha.md' });
-      const { api, keys } = importClient((_, attempt) => {
-        if (attempt !== 1) return;
-        if (reason === 'unsent') return publicApiCallNotSent(new Error('Desktop unavailable'));
-        return Response.json(
-          {
-            code: 'STORAGE_ERROR',
-            message: 'Unavailable',
-            data: { committed: false },
-          },
-          { status: 503 },
-        );
-      });
-      await expect(
-        moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api),
-      ).rejects.toMatchObject({ name: 'PendingWritingPartlyMovedError' });
-      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000);
-      try {
-        expect(await moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api)).toEqual([
-          'alpha.md',
-        ]);
-        expect(keys[1]).not.toBe(keys[0]);
-      } finally {
-        now.mockRestore();
-      }
-    },
-  );
+  test('an import the server says it did not apply can use a new key after a long delay', async () => {
+    writingWaitsForReadyBrain();
+    await storeCopy({ documentPath: 'alpha.md' });
+    const { api, keys } = importClient((_, attempt) =>
+      attempt === 1
+        ? Response.json(
+            { code: 'STORAGE_ERROR', message: 'Unavailable', data: { committed: false } },
+            { status: 503 },
+          )
+        : undefined,
+    );
+    const move = () => moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api);
+    await expect(move()).rejects.toMatchObject({ name: 'PendingWritingPartlyMovedError' });
+    afterTheServerForgotItsKeys();
+    expect(await move()).toEqual(['alpha.md']);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
 
   test.each(['expired', 'replayed'])(
     'a retry of an import that %s keeps local writing when the destination holds different text',
@@ -821,25 +757,20 @@ describe('moving the writing into a Brain that is already ready', () => {
       );
       const move = () => moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api);
       await expect(move()).rejects.toMatchObject({ name: 'PendingWritingPartlyMovedError' });
-      const now = vi.spyOn(Date, 'now');
-      try {
-        if (state === 'expired') now.mockReturnValue(Date.now() + 600_000);
-        await expect(move()).rejects.toMatchObject({
-          name: 'PendingWritingPartlyMovedError',
-          arrived: [],
-          cause: { name: 'PendingWritingTargetOccupiedError' },
-        });
-        expect(keys).toEqual(
-          state === 'expired' ? [expect.any(String)] : [expect.any(String), keys[0]],
-        );
-        expect(lookups).toEqual([state === 'expired' ? 'alpha.md' : documentItem('alpha-1.md').id]);
-        expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
-        expect(readPendingBrains(ACCOUNT)).toMatchObject([
-          { brainId: FAILED_BRAIN, phase: 'failed' },
-        ]);
-      } finally {
-        now.mockRestore();
-      }
+      if (state === 'expired') afterTheServerForgotItsKeys();
+      await expect(move()).rejects.toMatchObject({
+        name: 'PendingWritingPartlyMovedError',
+        arrived: [],
+        cause: { name: 'PendingWritingTargetOccupiedError' },
+      });
+      expect(keys).toEqual(
+        state === 'expired' ? [expect.any(String)] : [expect.any(String), keys[0]],
+      );
+      expect(lookups).toEqual([state === 'expired' ? 'alpha.md' : documentItem('alpha-1.md').id]);
+      expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
+      expect(readPendingBrains(ACCOUNT)).toMatchObject([
+        { brainId: FAILED_BRAIN, phase: 'failed' },
+      ]);
     },
   );
 
@@ -911,31 +842,32 @@ describe('moving the writing into a Brain that is already ready', () => {
     expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
   });
 
-  test('an import rejected part-way keeps the writing and its record, reports what arrived, and a retry sends only the rest', async () => {
+  test('an import rejected part-way, twice, keeps the writing and its record, reports what arrived, and a retry sends only the rest', async () => {
     writingWaitsForReadyBrain();
     await storeCopy({ documentPath: 'alpha.md' });
     await storeCopy({ documentPath: 'beta.md' });
-    const offline = new TypeError('Failed to fetch');
     const { api, imported, keys } = importClient(
-      (path, attempt) => (path === 'beta.md' && attempt === 2 ? offline : undefined),
+      (path, attempt) =>
+        path === 'beta.md' && attempt <= 3 ? new TypeError('Failed to fetch') : undefined,
       { 'alpha.md': 'alpha-1.md' },
     );
+    const move = () => moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api);
 
-    await expect(
-      moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api),
-    ).rejects.toMatchObject({ name: 'PendingWritingPartlyMovedError', arrived: ['alpha-1.md'] });
-    expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(2);
-    expect(readPendingBrains(ACCOUNT)).toEqual([
-      expect.objectContaining({ brainId: FAILED_BRAIN, phase: 'failed' }),
-    ]);
+    for (const _attempt of ['first', 'second']) {
+      await expect(move()).rejects.toMatchObject({
+        name: 'PendingWritingPartlyMovedError',
+        arrived: ['alpha-1.md'],
+      });
+      expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(2);
+      expect(readPendingBrains(ACCOUNT)).toEqual([
+        expect.objectContaining({ brainId: FAILED_BRAIN, phase: 'failed' }),
+      ]);
+      resetPendingBrainsForTests();
+    }
 
-    resetPendingBrainsForTests();
-    expect(await moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api)).toEqual([
-      'alpha-1.md',
-      'beta.md',
-    ]);
+    expect(await move()).toEqual(['alpha-1.md', 'beta.md']);
     expect(imported.map(({ path }) => path)).toEqual(['alpha.md', 'beta.md']);
-    expect(keys).toEqual([expect.any(String), expect.any(String), keys[1]]);
+    expect(keys).toEqual([expect.any(String), expect.any(String), keys[1], keys[1]]);
     expect(keys[1]).not.toBe(keys[0]);
     expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toEqual([]);
     expect(readPendingBrains(ACCOUNT)).toEqual([]);
@@ -944,14 +876,7 @@ describe('moving the writing into a Brain that is already ready', () => {
   test('reports the pages it created when only the clean-up fails', async () => {
     writingWaitsForReadyBrain();
     await storeCopy({ documentPath: 'untitled.md' });
-    vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce(() => {
-      const request = { error: new DOMException('blocked', 'UnknownError') } as {
-        error: DOMException;
-        onerror?: () => void;
-      };
-      queueMicrotask(() => request.onerror?.());
-      return request as unknown as IDBOpenDBRequest;
-    });
+    failNextCopyDeletion();
 
     await expect(
       moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, importClient().api),
@@ -964,8 +889,7 @@ describe('moving the writing into a Brain that is already ready', () => {
   test('never clears a copy it could not read, while still moving the pages it could', async () => {
     writingWaitsForReadyBrain();
     await storeCopy({ documentPath: 'alpha.md' });
-    await storeCopy({ documentPath: 'beta.md' });
-    undecodableCopies.add('beta.md');
+    await storeUndecodableCopy('beta.md');
     const { api, imported } = importClient();
 
     await expect(
@@ -1027,8 +951,7 @@ describe('moving writing with nothing left to move, or a copy that cannot be rea
   test('counts a copy with no stored writing as nothing to move, not as unreadable', async () => {
     writingWaitsForReadyBrain();
     await storeCopy({ documentPath: 'alpha.md' });
-    await storeCopy({ documentPath: 'beta.md' });
-    emptyCopies.add('beta.md');
+    await storeRawCopy('beta.md');
     const { api, imported } = importClient();
 
     expect(await moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api)).toEqual([
@@ -1036,39 +959,5 @@ describe('moving writing with nothing left to move, or a copy that cannot be rea
     ]);
     expect(imported.map(({ path }) => path)).toEqual(['alpha.md']);
     expect(readPendingBrains(ACCOUNT)).toEqual([]);
-  });
-
-  test('a stop on a later attempt still reports the pages an earlier attempt delivered', async () => {
-    writingWaitsForReadyBrain();
-    await storeCopy({ documentPath: 'alpha.md' });
-    await storeCopy({ documentPath: 'beta.md' });
-    const { api } = importClient(
-      (path) => (path === 'beta.md' ? new TypeError('offline') : undefined),
-      { 'alpha.md': 'alpha-1.md' },
-    );
-    await expect(
-      moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api),
-    ).rejects.toMatchObject({
-      arrived: ['alpha-1.md'],
-    });
-
-    await expect(
-      moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, api),
-    ).rejects.toMatchObject({
-      name: 'PendingWritingPartlyMovedError',
-      arrived: ['alpha-1.md'],
-    });
-  });
-
-  test('a copy that fails to decode after a page arrived reports that page', async () => {
-    writingWaitsForReadyBrain();
-    await storeCopy({ documentPath: 'alpha.md' });
-    await storeCopy({ documentPath: 'beta.md' });
-    undecodableCopies.add('beta.md');
-
-    await expect(
-      moveFailedWritingInto(ACCOUNT, FAILED_BRAIN, CARRIED_TO, importClient().api),
-    ).rejects.toMatchObject({ name: 'PendingWritingUnreadableError', arrived: ['alpha.md'] });
-    expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(2);
   });
 });

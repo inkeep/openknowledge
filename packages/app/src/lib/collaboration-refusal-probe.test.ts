@@ -142,22 +142,6 @@ describe('collaboration refusal handling', () => {
     warn.mockRestore();
   });
 
-  it("keeps a final 401 visible to the browser session owner from the brain server's answer", async () => {
-    brainTab();
-    const send = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      apiRefusal(401, 'UNAUTHORIZED'),
-    );
-    vi.stubGlobal('fetch', send);
-    expect(await probeBrainSession()).toEqual({
-      outcome: 'refused',
-      status: 401,
-      requestId: 'req-1',
-    });
-    expect(String(send.mock.calls[0]?.[0])).toBe(
-      `${ORIGIN}/projects/${BRAIN_ID}/v1/brains/${BRAIN_ID}/server`,
-    );
-  });
-
   it('rejects a probe that gets no answer', async () => {
     brainTab();
     const send = vi.fn(async () => {
@@ -195,7 +179,9 @@ describe('collaboration refusal handling', () => {
     });
     await vi.advanceTimersByTimeAsync(180_000);
     for (let i = 0; i < 30; i++) socket.emit('close');
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls.map(([input]) => String(input))).toEqual([
+      `${ORIGIN}/projects/${BRAIN_ID}/v1/brains/${BRAIN_ID}/server`,
+    ]);
     expect(socket.listenerCount('close')).toBe(0);
   });
 

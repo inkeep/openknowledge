@@ -1,7 +1,7 @@
-import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
-import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
+import { CloudBrainIdSchema, CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import { afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { brainSkill, refuse, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
+import { assetItem, documentItem } from '@/test-utils/file-items.test-helper';
 import { enterBrain, switchBrainScope } from './brain-scope';
 import { createDesktopClients } from './data/clients/desktop-clients';
 import { installClients } from './data/clients/installed-clients';
@@ -50,22 +50,8 @@ vi.mock('@/lib/local-api-client', async (importOriginal) => ({
   connectLocalApi: local.connectLocalApi,
 }));
 
-const documentAt = (path: string) => ({
-  kind: 'document' as const,
-  id: generateResourceId('document'),
-  brainId: generateResourceId('brain'),
-  path,
-  title: null,
-  documentType: 'markdown' as const,
-  size: 3,
-  version: 'e1.1',
-  executable: false,
-  createdAt: '2026-12-06T00:00:00.000Z',
-  updatedAt: '2026-12-06T00:00:00.000Z',
-});
-
-const BRAIN_ID = parseCloudBrainId('b1058f9d-ef68-4ce4-88f1-02eab6d09ae4');
-const CLOUD_SERVER = parseCloudServer('https://cloud.test');
+const BRAIN_ID = CloudBrainIdSchema.parse('b1058f9d-ef68-4ce4-88f1-02eab6d09ae4');
+const CLOUD_SERVER = CloudServerSchema.parse('https://cloud.test');
 
 const DEMO = { scope: 'project', name: 'demo', host: undefined } as const;
 
@@ -208,9 +194,9 @@ describe('a file the brain keeps as bytes rather than as a document', () => {
 
 function serveSkillFile() {
   const brain = serveBrain([brainSkill('demo')]);
-  brain.answer('brains.documents.lookup', () => documentAt('.agents/skills/demo/a.md'));
+  brain.answer('brains.documents.lookup', () => documentItem('.agents/skills/demo/a.md'));
   brain.answer('brains.documents.content.lookup', () => ({
-    document: documentAt('.agents/skills/demo/a.md'),
+    document: documentItem('.agents/skills/demo/a.md'),
     content: 'one',
     etag: '"one"',
   }));
@@ -218,14 +204,16 @@ function serveSkillFile() {
 }
 
 test.each([
-  ['TIMEOUT', true],
-  ['CONFLICT', false],
-  ['BAD_GATEWAY', true],
-  ['GATEWAY_TIMEOUT', true],
+  ['TIMEOUT', 408, true],
+  ['CONFLICT', 409, false],
+  ['BAD_GATEWAY', 502, true],
+  ['GATEWAY_TIMEOUT', 504, true],
 ] as const)(
   'skill file deletion reports an uncertain outcome only for a lost answer (%s)',
-  async (code, unconfirmed) => {
-    serveSkillFile().answer('brains.documents.delete', () => refuse(code, 'No answer.'));
+  async (code, status, unconfirmed) => {
+    serveSkillFile().answer('brains.documents.delete', () =>
+      Response.json({ code, message: 'No answer.' }, { status }),
+    );
     expect(await deleteSkillFile({ ...DEMO, path: 'a.md' })).toEqual({
       ok: false,
       error: 'No answer.',
@@ -652,18 +640,7 @@ describe('saving a stored skill file', () => {
   function serveLogo() {
     const brain = serveBrain([brainSkill('demo')]);
     brain.answer('brains.documents.content.lookup', () => refuse('NOT_FOUND', 'Not a document.'));
-    brain.answer('brains.assets.lookup', () => ({
-      kind: 'asset',
-      id: generateResourceId('asset'),
-      brainId: generateResourceId('brain'),
-      path: LOGO,
-      name: 'logo.svg',
-      size: 6,
-      etag: '"sha256-a"',
-      createdAt: '2026-12-06T00:00:00.000Z',
-      updatedAt: '2026-12-06T00:00:00.000Z',
-    }));
-    return brain;
+    brain.answer('brains.assets.lookup', () => assetItem(LOGO, { etag: '"sha256-a"' }));
   }
 
   const saveLogo = (base?: string, fileAttempt = { idempotencyKey: crypto.randomUUID() }) =>
@@ -710,7 +687,13 @@ describe('saving a stored skill file', () => {
   });
 
   test('failed when a gateway answers for the bytes it compares first', async () => {
-    serveLogo().answer(`GET /${LOGO}`, () => new Response(null, { status: 502 }));
+    serveLogo();
+    const brainServer = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith(`/${LOGO}`)
+        ? Promise.resolve(new Response(null, { status: 502 }))
+        : brainServer(input, init),
+    );
 
     expect(await saveLogo('<svg></svg>')).toEqual({ ok: false, error: 'HTTP 502', unsent: true });
   });
@@ -721,7 +704,7 @@ test('a file opened from a copy that has since become the same as the listed one
     brainSkill('demo', { hosts: ['agents', 'claude'], symlinkedHosts: ['claude'] }),
   ]);
   brain.answer('brains.documents.content.lookup', (request) => ({
-    document: documentAt('.agents/skills/demo/scripts/run.sh'),
+    document: documentItem('.agents/skills/demo/scripts/run.sh'),
     content: new URL(request.url).searchParams.get('path') ?? '',
     etag: 'e',
   }));

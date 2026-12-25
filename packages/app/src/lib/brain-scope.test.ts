@@ -1,6 +1,6 @@
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { localBrainHref, localBrainPath } from '@/cloud-web/this-computer-paths';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import {
@@ -41,25 +41,6 @@ describe('project scope switch', () => {
     const nextBrainSignal = getBrainScopeSignal();
     expect(nextBrainSignal).not.toBe(leftBrainSignal);
     expect(nextBrainSignal.aborted).toBe(false);
-  });
-
-  it('runs the brain sign-in reset without touching the toaster when no save failure is shown', async () => {
-    await import('./brain-admission');
-    initializeBrainScope({ brainPath: '/ws/a' });
-
-    expect(() => switchBrainScope({ brainPath: '/ws/b' })).not.toThrow();
-    expect(getBrainScope().brainPath).toBe('/ws/b');
-  });
-
-  it('completes an in-place reset without a shell document', async () => {
-    expect(typeof document).toBe('undefined');
-    await import('@/cloud-web/brain-switch');
-    onTestFinished(() => switchBrainScope({ brainPath: null }));
-    switchBrainScope({ brainPath: null });
-    const scope = { brainPath: '/ws/a' };
-    switchBrainScope(scope);
-
-    expect(() => switchBrainScope(scope)).not.toThrow();
   });
 });
 

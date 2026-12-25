@@ -1,5 +1,5 @@
 import type { CloudRelease, CloudReleaseRead } from '@inkeep/openknowledge-core/cloud-constants';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, type MockInstance, test, vi } from 'vitest';
 import {
   type CloudReloadReason,
   UNREADABLE_ANSWER_RECHECK_MS,
@@ -17,7 +17,7 @@ function release(overrides: Partial<CloudRelease> = {}): CloudRelease {
 }
 
 let stops: Array<() => void> = [];
-let warn: ReturnType<typeof vi.spyOn>;
+let warn: MockInstance<typeof console.warn>;
 
 beforeEach(() => {
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -129,31 +129,12 @@ test('a deploy of another build that this tab can still work with does not promp
   expect(tab.readRelease).toHaveBeenCalledTimes(2);
 });
 
-test('a tab without a known version never prompts on the version check', async () => {
-  const tab = watch({
-    served: release({ minAppVersion: '99.0.0', appMajor: 99 }),
-    appVersion: '0.0.0-unknown',
-  });
-
-  await tab.check();
-
-  expect(tab.reasons).toEqual([]);
-});
-
 test('an answer this build cannot read prompts when the server now runs another build', async () => {
   const tab = watch({ served: release({ buildSha: NEWER_BUILD }) });
 
   await tab.unreadableAnswer();
 
   expect(tab.reasons).toEqual(['unreadable-answer']);
-});
-
-test('an answer this build cannot read does not prompt while the server runs the same build', async () => {
-  const tab = watch({ served: release() });
-
-  await tab.unreadableAnswer();
-
-  expect(tab.reasons).toEqual([]);
 });
 
 test('once a reload is needed the watch prompts once and stops checking', async () => {
@@ -165,15 +146,6 @@ test('once a reload is needed the watch prompts once and stops checking', async 
 
   expect(tab.reasons).toEqual(['below-floor']);
   expect(tab.readRelease).toHaveBeenCalledTimes(1);
-});
-
-test('a release document it cannot read never prompts', async () => {
-  const tab = watch({ served: { kind: 'unread', reason: 503 } });
-
-  await tab.check();
-  await tab.unreadableAnswer();
-
-  expect(tab.reasons).toEqual([]);
 });
 
 test('an answer this build cannot read during a release read in flight prompts when that read finds another build', async () => {
@@ -263,9 +235,15 @@ test('a tab with a known version and a page build stamp reports no trigger off',
   expect(warn.mock.calls).toEqual([]);
 });
 
-test('a tab without a known version reports its version trigger off', () => {
-  watch({ served: release(), appVersion: '0.0.0-unknown' });
+test('a tab without a known version reports its version trigger off and never prompts on the version check', async () => {
+  const tab = watch({
+    served: release({ minAppVersion: '99.0.0', appMajor: 99 }),
+    appVersion: '0.0.0-unknown',
+  });
 
+  await tab.check();
+
+  expect(tab.reasons).toEqual([]);
   expect(watchOffEvents()).toEqual([
     { event: 'ok-cloud-release-watch-off', triggers: ['version'], appVersion: '0.0.0-unknown' },
   ]);

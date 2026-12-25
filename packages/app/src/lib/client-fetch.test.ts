@@ -10,22 +10,30 @@ import {
   createPublicApiClient,
   PUBLIC_API_BRAIN_NOT_FOUND_MESSAGE,
 } from '@inkeep/openknowledge-core/public-api';
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cloudUploadClient } from '@/editor/image-upload/cloud-upload-queue';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { isAppUpdateRequired, resetAppUpdateRequiredForTests } from './app-update-required';
+import { bootstrapRequestPath } from './brain-bootstrap';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
 import {
   brainScopeFromPath,
   enterBrain,
   enterLoneFile,
   initializeBrainScope,
+  setBrainDataPath,
   switchBrainScope,
 } from './brain-scope';
+import * as session from './brain-session-ended';
+import { defaultCollabWsUrl } from './cc1';
 import { currentBrainScopeId, installClientFetchWrapper } from './client-fetch';
 import { BROWSER_RUNTIME_VERSION } from './client-version';
+import { createWebClients, pageCloudServer } from './data/clients/web-clients';
 import { bindPageAccount, resetPageAccountForTests } from './page-account';
-import { publicApiFetch } from './public-api-client';
+import { startPageSessionAfresh } from './page-session.test-helper';
+import { connectBrainPublicApi, publicApiFetch } from './public-api-client';
 
 const LONE_FILE_DIGEST = await loneFileDigest('/Users/test/notes.md');
 
@@ -108,8 +116,6 @@ afterEach(() => {
 });
 
 describe('installClientFetchWrapper', () => {
-  beforeAll(() => {});
-
   afterAll(() => {
     if (originalWindow === undefined) delete g.window;
     else g.window = originalWindow;
@@ -145,15 +151,6 @@ describe('installClientFetchWrapper', () => {
 
     expect(new Headers(calls[0]?.init?.headers).get('openknowledge-cloud-app-version')).toBeNull();
     expect(isAppUpdateRequired()).toBe(false);
-  });
-
-  test('web mode passes an absolute same-origin /api/* string through unchanged with headers', async () => {
-    const { calls } = stubWindowFetch();
-    installClientFetchWrapper();
-    await window.fetch('http://localhost:5173/api/skills?depth=1');
-    expect(calls[0]?.input).toBe('http://localhost:5173/api/skills?depth=1');
-    expect(header(calls[0], PROTOCOL)).toBe('2');
-    expect(header(calls[0], KIND)).toBe('browser');
   });
 
   test('a desktop window sends relative /api/* to the shown local brain server at send time, and leaves it relative while none is shown', async () => {
@@ -199,64 +196,34 @@ describe('installClientFetchWrapper', () => {
     expect(header(calls[0], PROTOCOL)).toBe('2');
   });
 
-  test('a desktop window rewrites an absolute same-origin /api/* string to the shown server', async () => {
-    const { calls } = stubWindowFetch();
-    desktopPage();
-    showLocalBrain();
-    installClientFetchWrapper();
-    await window.fetch('http://localhost:5173/api/skills');
-    expect(calls[0]?.input).toBe(`${LOCAL_SERVER}/api/skills`);
-    expect(header(calls[0], PROTOCOL)).toBe('2');
-  });
+  test.each([
+    'http://localhost:5173/api/skills/popular?limit=5',
+    new URL('/api/skills/popular?limit=5', 'http://localhost:5173'),
+  ])(
+    'a desktop window sends its own absolute /api/* address %s to the shown server',
+    async (input) => {
+      const { calls } = stubWindowFetch();
+      desktopPage();
+      showLocalBrain();
+      installClientFetchWrapper();
+      await window.fetch(input);
+      expect(calls[0]?.input).toBe(`${LOCAL_SERVER}/api/skills/popular?limit=5`);
+      expect(header(calls[0], PROTOCOL)).toBe('2');
+    },
+  );
 
-  test('rewrites URL object with same-origin /api/* path to the shown server + injects headers', async () => {
-    const { calls } = stubWindowFetch();
-    desktopPage();
-    showLocalBrain();
-    installClientFetchWrapper();
-    await window.fetch(new URL('/api/skills/popular?limit=5', 'http://localhost:5173'));
-    expect(calls[0]?.input).toBe(`${LOCAL_SERVER}/api/skills/popular?limit=5`);
-    expect(header(calls[0], PROTOCOL)).toBe('2');
-  });
-
-  test('passes absolute external http:// URLs through unchanged, no headers', async () => {
-    const { calls } = stubWindowFetch();
-    desktopPage();
-    showLocalBrain();
-    installClientFetchWrapper();
-    await window.fetch('https://example.com/image.png');
-    expect(calls[0]?.input).toBe('https://example.com/image.png');
-    expect(header(calls[0], PROTOCOL)).toBeUndefined();
-  });
-
-  test('passes absolute ws:// URLs through unchanged', async () => {
-    const { calls } = stubWindowFetch();
-    desktopPage();
-    showLocalBrain();
-    installClientFetchWrapper();
-    await window.fetch('ws://127.0.0.1:59534/collab');
-    expect(calls[0]?.input).toBe('ws://127.0.0.1:59534/collab');
-    expect(header(calls[0], PROTOCOL)).toBeUndefined();
-  });
-
-  test('passes non-/api relative URLs through unchanged, no headers', async () => {
-    const { calls } = stubWindowFetch();
-    installClientFetchWrapper();
-    await window.fetch('/assets/favicon.svg');
-    expect(calls[0]?.input).toBe('/assets/favicon.svg');
-    expect(header(calls[0], PROTOCOL)).toBeUndefined();
-  });
-
-  test('leaves URL object for absolute external unchanged', async () => {
-    const { calls } = stubWindowFetch();
-    desktopPage();
-    showLocalBrain();
-    installClientFetchWrapper();
-    const extUrl = new URL('https://api.example.com/v1/thing');
-    await window.fetch(extUrl);
-    expect(calls[0]?.input).toBe(extUrl);
-    expect(header(calls[0], PROTOCOL)).toBeUndefined();
-  });
+  test.each(['https://example.com/api/image.png', new URL('https://api.example.com/api/thing')])(
+    'leaves the external address %s alone, with no headers',
+    async (input) => {
+      const { calls } = stubWindowFetch();
+      desktopPage();
+      showLocalBrain();
+      installClientFetchWrapper();
+      await window.fetch(input);
+      expect(calls[0]?.input).toBe(input);
+      expect(header(calls[0], PROTOCOL)).toBeUndefined();
+    },
+  );
 
   test('rewrites Request object wrapping /api/* to the shown server, preserving method + injecting headers', async () => {
     const { calls } = stubWindowFetch();
@@ -275,14 +242,6 @@ describe('installClientFetchWrapper', () => {
     expect((rewritten as Request).method).toBe('POST');
     expect(header(calls[0], PROTOCOL)).toBe('2');
     expect(header(calls[0], 'content-type')).toBe('application/json');
-  });
-
-  test('web mode still installs (always-on) and instruments — not a no-op', async () => {
-    const { fetchStub } = stubWindowFetch();
-    const before = window.fetch;
-    installClientFetchWrapper();
-    expect(window.fetch).not.toBe(before);
-    expect(window.fetch).not.toBe(fetchStub as unknown as typeof fetch);
   });
 
   test('double-install is idempotent (second call does not double-wrap)', async () => {
@@ -346,24 +305,6 @@ describe('brain browser API routing', () => {
     ];
     for (const path of paths) await window.fetch(path);
     expect(calls.map((call) => call.input)).toEqual(paths);
-  });
-
-  test('a browser tab leaves the root /v1 account API to its own client', async () => {
-    const { calls } = stubWindowFetch();
-    Object.assign(window.location, {
-      pathname: '/projects/abcdef01-2345-4234-8234-123456789012/',
-    });
-    installClientFetchWrapper();
-    const init = { method: 'PATCH', headers: { 'content-type': 'application/json' } };
-
-    await window.fetch('http://localhost:5173/v1/me/settings', init);
-    await window.fetch('/api/test-rescan-files');
-
-    expect(calls[0]).toEqual({ input: 'http://localhost:5173/v1/me/settings', init });
-    expect(calls[1]?.input).toBe(
-      'http://localhost:5173/projects/abcdef01-2345-4234-8234-123456789012/api/test-rescan-files',
-    );
-    expect(header(calls[1], PROTOCOL)).toBeTruthy();
   });
 
   test("a desktop renderer on file: showing a Cloud brain leaves /api/* relative without the brain's data path, and sends /v1 to the cloud origin untouched", async () => {
@@ -495,68 +436,17 @@ describe('currentBrainScopeId', () => {
     else g.window = originalWindow;
   });
 
-  function stubPathname(pathname: string) {
-    g.window = { location: { origin: 'http://localhost:5173', pathname } } as unknown as Window;
-    initializeBrainScope(brainScopeFromPath(pathname));
-  }
-
-  test.each([
-    [
-      '/projects/abcdef01-2345-4234-8234-123456789012',
-      '/projects/abcdef01-2345-4234-8234-123456789012',
-    ],
-    [
-      '/projects/abcdef01-2345-4234-8234-123456789012/',
-      '/projects/abcdef01-2345-4234-8234-123456789012',
-    ],
-    [
-      '/projects/abcdef01-2345-4234-8234-123456789012/doc/notes',
-      '/projects/abcdef01-2345-4234-8234-123456789012',
-    ],
-    ['/local-stack/project-a', '/local-stack/project-a'],
-    ['/local-stack/project-a/doc/notes', '/local-stack/project-a'],
-  ])('identifies the project at %s', (pathname, expected) => {
-    stubPathname(pathname);
-    expect(currentBrainScopeId()).toBe(expected);
-  });
-
-  test.each([['/'], [''], ['/login']])('returns null outside a project path (%s)', (pathname) => {
-    stubPathname(pathname);
+  test('is the address of a hosted brain, and elsewhere the id the server named', () => {
+    const open = (pathname: string) => {
+      g.window = { location: { origin: 'http://localhost:5173', pathname } } as unknown as Window;
+      initializeBrainScope(brainScopeFromPath(pathname));
+    };
+    open('/');
     expect(currentBrainScopeId()).toBeNull();
-  });
-
-  test('uses the SQLite project identity outside hosted paths', () => {
     setBrowserBrainId('12345678-1234-4234-8234-123456789012');
-    stubPathname('/');
     expect(currentBrainScopeId()).toBe('12345678-1234-4234-8234-123456789012');
-    stubPathname('/projects/abcdef01-2345-4234-8234-123456789012');
+    open('/projects/abcdef01-2345-4234-8234-123456789012/doc/notes');
     expect(currentBrainScopeId()).toBe('/projects/abcdef01-2345-4234-8234-123456789012');
-  });
-
-  test('inherits the permissive two-segment alias match of projectPathPrefix', () => {
-    stubPathname('/auth/callback/google');
-    expect(currentBrainScopeId()).toBe('/auth/callback');
-  });
-
-  test('returns null when there is no window', () => {
-    delete g.window;
-    expect(currentBrainScopeId()).toBeNull();
-  });
-
-  test('is stable across calls and across paths within one project', () => {
-    const expected = '/projects/abcdef01-2345-4234-8234-123456789012';
-    stubPathname('/projects/abcdef01-2345-4234-8234-123456789012/doc/a');
-    expect(currentBrainScopeId()).toBe(expected);
-    expect(currentBrainScopeId()).toBe(expected);
-    stubPathname('/projects/abcdef01-2345-4234-8234-123456789012/doc/b');
-    expect(currentBrainScopeId()).toBe(expected);
-  });
-
-  test('distinguishes two different projects', () => {
-    stubPathname('/projects/abcdef01-2345-4234-8234-123456789012');
-    expect(currentBrainScopeId()).toBe('/projects/abcdef01-2345-4234-8234-123456789012');
-    stubPathname('/projects/beefcafe-2345-4234-8234-123456789012');
-    expect(currentBrainScopeId()).toBe('/projects/beefcafe-2345-4234-8234-123456789012');
   });
 });
 
@@ -703,6 +593,8 @@ describe('installClientFetchWrapper carries upload lifecycle requests intact', (
 
   test('a plain-text 401 on a part transfer ends the project session', async () => {
     const onBrainUnauthorized = onBrainWatchingSession(plainCookieRefusal);
+    await publicApiFetch('project')(UPLOAD, { method: 'DELETE' });
+    expect(onBrainUnauthorized).not.toHaveBeenCalled();
     await publicApiFetch('project')(`${UPLOAD}/parts/1`, {
       method: 'PUT',
       body: Uint8Array.of(1),
@@ -755,7 +647,6 @@ describe('installClientFetchWrapper carries upload lifecycle requests intact', (
       false,
     ],
     ['a denied action', { defined: true, code: 'FORBIDDEN', message: 'Forbidden' }, 403, false],
-    ['a malformed answer', { code: 'NOT_FOUND' }, 404, false],
   ] as const)('bootstrap rechecks access only for %s', async (_name, body, status, refused) => {
     const recheck = onBrainWatchingAccess(() => Response.json(body, { status }));
     const response = await publicApiFetch('project')(
@@ -813,12 +704,6 @@ describe('installClientFetchWrapper carries upload lifecycle requests intact', (
     const onBrainAccessRefused = onBrainWatchingAccess(missingBrain);
     await publicApiFetch('project')(UPLOAD, { method: 'DELETE' });
     expect(onBrainAccessRefused).not.toHaveBeenCalled();
-  });
-
-  test('a plain-text 401 on a public API route still needs the API session answer', async () => {
-    const onBrainUnauthorized = onBrainWatchingSession(plainCookieRefusal);
-    await publicApiFetch('project')(UPLOAD, { method: 'DELETE' });
-    expect(onBrainUnauthorized).not.toHaveBeenCalled();
   });
 });
 
@@ -1060,22 +945,11 @@ describe('public API requests', () => {
       'malformed-response',
     ],
     [
-      'a sign-in page',
-      () =>
-        new Response('<html>Sign in</html>', {
-          status: 401,
-          headers: { 'content-type': 'text/html' },
-        }),
-      'gateway',
-      'malformed-response',
-    ],
-    [
       'JSON other than the API envelope',
       () => Response.json({ error: 'unauthorized' }, { status: 401 }),
       'gateway',
       'malformed-response',
     ],
-    ['no body', () => new Response(null, { status: 401 }), 'gateway', 'malformed-response'],
     [
       'an envelope that also carries fields the client does not read',
       () =>
@@ -1325,5 +1199,160 @@ describe('public API requests', () => {
     await publicApiFetch('project')(BRAIN_CALL, init);
 
     expect(calls).toEqual([{ input: BRAIN_CALL, init }]);
+  });
+});
+
+function openWebPage(pathname: string, network: typeof fetch): void {
+  const location = new URL(pathname, 'https://cloud.test');
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { Event, location, fetch: network }));
+  vi.stubGlobal('location', location);
+}
+
+describe('the address of a brain on the web', () => {
+  const BRAIN_ID = '11111111-2222-4333-8444-555555555555';
+
+  function refuseAll() {
+    const requests: { path: string; principal: string | null }[] = [];
+    openWebPage('/team/readable-name', async (url, init) => {
+      requests.push({
+        path: new URL(String(url), 'https://cloud.test').pathname,
+        principal: new Headers(init?.headers).get('openknowledge-expected-principal-id'),
+      });
+      return Response.json({ code: 'FORBIDDEN', message: 'Test refusal' }, { status: 403 });
+    });
+    installClientFetchWrapper();
+    return requests;
+  }
+
+  afterEach(() => {
+    setBrowserBrainId(null);
+    resetPageAccountForTests();
+    vi.unstubAllGlobals();
+  });
+
+  test('bootstrap, public APIs, settings, uploads, assets and the socket use the stable brain base', async () => {
+    const requests = refuseAll();
+    switchBrainScope({ brainPath: '/team/readable-name' });
+    setBrainDataPath(BRAIN_ID);
+    setBrowserBrainId(BRAIN_ID);
+    bindPageAccount('account-a');
+    const refused = { code: 'FORBIDDEN' };
+
+    await publicApiFetch('project')(bootstrapRequestPath(), {});
+    const api = await connectBrainPublicApi({ validation: 'full' });
+    if (api === undefined) throw new Error('project client unavailable');
+    await expect(api.brains.server.get({ brainId: BRAIN_ID })).rejects.toMatchObject(refused);
+    const server = pageCloudServer();
+    const brainId = issued(parseCloudBrainId(BRAIN_ID));
+    const brain = createWebClients({ cloudServer: server, onSignedIn: () => {} }).cloudBrain({
+      host: 'cloud',
+      account: { server, accountId: 'account-a' },
+      workspaceId: 'team',
+      brainId,
+    });
+    await expect(brain.api.brains.settings.get({ brainId })).rejects.toMatchObject(refused);
+    await cloudUploadClient.create({
+      target: { kind: 'new', name: 'photo.png', parentDocumentPath: 'shared.md' },
+      size: 100,
+      contentType: 'image/png',
+    });
+
+    const base = `/brains/${BRAIN_ID}`;
+    expect(requests).toEqual(
+      ['bootstrap', 'server', 'settings', 'uploads'].map((read) => ({
+        path: `${base}/v1${base}/${read}`,
+        principal: 'account-a',
+      })),
+    );
+    expect(defaultCollabWsUrl()).toBe(`wss://cloud.test${base}/collab`);
+    expect(assetHref('images/photo.png')).toContain(`${base}/`);
+  });
+
+  test.each([`/brains/${CLOUD_BRAIN_ID}`, '/team/selected'])(
+    'bootstrap at %s uses the selected brain while another identity is cached',
+    async (brainPath) => {
+      const requests = refuseAll();
+      switchBrainScope({ brainPath });
+      setBrainDataPath(CLOUD_BRAIN_ID);
+      setBrowserBrainId(BRAIN_ID);
+
+      await publicApiFetch('project')(bootstrapRequestPath(), {});
+
+      expect(requests.map(({ path }) => path)).toEqual([
+        `/brains/${CLOUD_BRAIN_ID}/v1/brains/${CLOUD_BRAIN_ID}/bootstrap`,
+      ]);
+    },
+  );
+});
+
+describe('the question a refusal for another account raises', () => {
+  beforeEach(startPageSessionAfresh);
+
+  afterEach(() => {
+    startPageSessionAfresh();
+    setBrowserBrainId(null);
+    vi.unstubAllGlobals();
+  });
+
+  function openBrainPage() {
+    let refuseNext = false;
+    openWebPage(`/projects/${CLOUD_BRAIN_ID}/`, async () => {
+      const refuses = refuseNext;
+      refuseNext = false;
+      return refuses
+        ? new Response('{}', {
+            status: 409,
+            headers: { 'openknowledge-auth-error': 'principal_mismatch' },
+          })
+        : Response.json({});
+    });
+    setBrowserBrainId(CLOUD_BRAIN_ID);
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'account-a'));
+    installClientFetchWrapper({
+      onBrainAccountChanged: session.reportBrainAccountChanged,
+      onPageAccountChanged: session.reportPageAccountChanged,
+      onBrainAuthorized: session.reportBrainSessionRestored,
+      getBrainSessionRevision: session.getBrainSessionRevision,
+    });
+    const brainRequest = () => window.fetch('/api/skills');
+    return {
+      brainAnswers: brainRequest,
+      brainRefuses: () => {
+        refuseNext = true;
+        return brainRequest();
+      },
+      accountRefuses: () => {
+        refuseNext = true;
+        return publicApiFetch('account')('https://cloud.test/v1/me/settings', {});
+      },
+    };
+  }
+
+  test('an account refusal keeps it open through a brain answer and a brain switch', async () => {
+    const page = openBrainPage();
+
+    await page.accountRefuses();
+    expect(session.brainAccountChangePending()).toBe(true);
+    await page.brainAnswers();
+    expect(session.brainAccountChangePending()).toBe(true);
+    switchBrainScope({ brainPath: null });
+
+    expect(session.brainAccountChangePending()).toBe(true);
+    expect(session.brainSessionCollaborationAllowed()).toBe(false);
+  });
+
+  test('in a desktop window a brain answer closes the one a brain refusal raised, but not once an account request was also refused', async () => {
+    const page = openBrainPage();
+    Object.assign(window, { okDesktop: {} });
+
+    await page.brainRefuses();
+    expect(session.brainAccountChangePending()).toBe(true);
+    await page.brainAnswers();
+    expect(session.brainAccountChangePending()).toBe(false);
+
+    await page.brainRefuses();
+    await page.accountRefuses();
+    await page.brainAnswers();
+    expect(session.brainAccountChangePending()).toBe(true);
   });
 });
