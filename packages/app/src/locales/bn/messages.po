@@ -404,6 +404,12 @@ msgstr "{agentName}-এর জন্য আপনার সাইন ইন প�
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName}-এর জন্য আপনার সাইন ইন প্রয়োজন।"
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "এই কম্পিউটারে {agentName} {0} মোডে শুরু করতে পারেনি, তাই এই আলাপ {1}-এ শুরু হয়েছে।"
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "এই কম্পিউটারে {agentName} {0} মোডে শুরু করতে পারেনি, তাই এই আলাপ তার ডিফল্ট মোড ব্যবহার করে।"
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "এই কম্পিউটারে {agentName} বড় প্রসঙ্গ উইন্ডো নিয়ে শুরু করতে পারেনি, তাই এই আলাপ সাধারণ উইন্ডো ব্যবহার করে।"
 
@@ -412,12 +418,6 @@ msgstr "এই কম্পিউটারে {agentName} {0}-এর জন্�
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "এই কম্পিউটারে {agentName} {0}-এর জন্য {saved} দেয় না, তাই এই আলাপ তার ডিফল্ট ব্যবহার করে।"
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "এই কম্পিউটারে {agentName} {0} মোড দেয় না, তাই এই আলাপ {1}-এ শুরু হয়েছে।"
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "এই কম্পিউটারে {agentName} {0} মোড দেয় না, তাই এই আলাপ তার ডিফল্ট মোড ব্যবহার করে।"
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "এই কম্পিউটারে {agentName}-এর {0} সেটিং নেই, তাই এই আলাপ তার ডিফল্ট ব্যবহার করে।"
@@ -3312,9 +3312,6 @@ msgstr "ব্রেইনের রুট"
 
 msgid "Brain settings"
 msgstr "ব্রেইন সেটিংস"
-
-msgid "Brain trust"
-msgstr "ব্রেইনে আস্থা"
 
 msgid "Brain-level disconnected pages"
 msgstr "ব্রেইন-স্তরের বিচ্ছিন্ন পাতা"

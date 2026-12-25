@@ -488,6 +488,76 @@ test('a failed re-read with agents already listed keeps the rows and raises no a
   await expect.element(claude).toBeChecked();
 });
 
+test.each([
+  {
+    fault: 'one part of it is malformed',
+    answer: {
+      settings: {
+        'agents.inMenus': {
+          value: {},
+          source: 'unusable',
+          capabilities: { change: { allowed: false, reasons: ['settings_unreadable'] } },
+          problem: { file: '/test/settings.yml', line: 4, column: 3, message: 'agents' },
+        },
+      },
+    },
+    says: "The saved value can't be used, so the default is in effect. To change this setting, fix line 4, column 3 of /test/settings.yml.",
+  },
+  {
+    fault: 'it is not valid YAML',
+    answer: {
+      settings: {
+        'agents.inMenus': {
+          value: {},
+          source: 'unreadable',
+          capabilities: { change: { allowed: false, reasons: ['settings_unreadable'] } },
+        },
+      },
+      unreadable: { file: '/test/settings.yml', line: 7, column: 2, message: 'invalid YAML' },
+    },
+    says: 'The defaults are in effect. Fix line 7, column 2 of /test/settings.yml, or delete the file.',
+  },
+])(
+  'a settings file that blocks the switches because $fault is named once above them',
+  async ({ answer, says }) => {
+    const device = createDeviceSettingsFixture();
+    device.endpoint.answerLocal('device.settings.get', () => Response.json(answer));
+    renderMenusBesideTheirReaders(device);
+    const section = page.getByRole('region', { name: 'Chat in OpenKnowledge' });
+    await expect.element(section).toMatchTextContent(says);
+    await expect.element(section.getByText('On', { exact: true }).first()).toBeVisible();
+    expect(section.getByRole('switch').elements()).toEqual([]);
+    expect(section.element().textContent?.split('/test/settings.yml')).toHaveLength(2);
+  },
+);
+
+test('settings that could not be read say so in place of the switches, and Try again reads them again', async () => {
+  const device = createDeviceSettingsFixture();
+  let answer = () => Response.json({ message: 'unavailable' }, { status: 400 });
+  device.endpoint.answerLocal('device.settings.get', () => answer());
+  renderMenusBesideTheirReaders(device);
+  const section = page.getByRole('region', { name: 'Chat in OpenKnowledge' });
+
+  await expect.element(section.getByText("This section couldn't be loaded.")).toBeVisible();
+  expect(section.getByRole('textbox', { name: 'Search agents' }).query()).toBeNull();
+  expect(section.getByText('On', { exact: true }).query()).toBeNull();
+
+  answer = () =>
+    Response.json({
+      settings: {
+        'agents.inMenus': {
+          value: {},
+          source: 'default',
+          capabilities: { change: { allowed: true, reasons: [] } },
+        },
+      },
+    });
+  await section.getByRole('button', { name: 'Try again' }).click();
+
+  await expect.element(section.getByRole('switch', { name: 'Claude' })).toBeVisible();
+  expect(section.getByText("This section couldn't be loaded.").query()).toBeNull();
+});
+
 function holdDeviceSettingsWrites(device: ReturnType<typeof createDeviceSettingsFixture>) {
   const stored = createSettingsService({
     settings: DEVICE_SETTINGS,

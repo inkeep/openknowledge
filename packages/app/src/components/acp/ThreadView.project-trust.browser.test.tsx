@@ -3,8 +3,12 @@ import { I18nProvider } from '@lingui/react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { i18n } from '@/lib/i18n';
+import { isolatePath } from '@/lib/path-utils';
+import { toast } from '@/lib/toast';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
 import { ThreadView } from './ThreadView';
 
@@ -23,6 +27,7 @@ class Socket {
 }
 
 afterEach(() => {
+  toast.clearAll();
   getAgentThreadClient().setUrl(null);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -30,6 +35,7 @@ afterEach(() => {
 
 const THREAD_ID = 'trust-thread';
 const BRAIN_ID = 'brain-1';
+const SETTINGS_FILE = '/test/settings.yml';
 
 const request: ThreadEvent = {
   kind: 'project_trust_consent_request',
@@ -77,6 +83,7 @@ function mountThread(events: ThreadEvent[]) {
             <div className="h-[40rem] w-[40rem]">
               <ThreadView info={info} />
             </div>
+            <BaseToaster />
           </device.Wrapper>
         </I18nProvider>,
       ),
@@ -93,6 +100,34 @@ test('the first chat asks, then saves the answer for this brain on this computer
   await userEvent.click(await screen.findByTestId('agent-thread-project-trust-decline'));
   expect(respond).toHaveBeenCalledWith(THREAD_ID, 'trust-1', { kind: 'declined' });
   await waitFor(async () => expect(await savedAnswers(device)).toEqual({ [BRAIN_ID]: 'declined' }));
+});
+
+test('an answer that cannot be saved still answers the chat, and says why it was not saved', async () => {
+  const { device, respond, show } = mountThread([request]);
+  device.endpoint.answerLocal('device.settings.get', () =>
+    Response.json({
+      settings: {
+        'agents.trustedBrains': {
+          value: {},
+          source: 'unusable',
+          capabilities: { change: { allowed: false, reasons: ['settings_unreadable'] } },
+          problem: { file: SETTINGS_FILE, line: 4, column: 3, message: 'agents' },
+        },
+      },
+    }),
+  );
+  show();
+  await userEvent.click(await screen.findByTestId('agent-thread-project-trust-allow'));
+  expect(respond).toHaveBeenCalledWith(THREAD_ID, 'trust-1', { kind: 'granted' });
+  await waitFor(() =>
+    expect(shownNotices()).toEqual([
+      {
+        type: 'error',
+        title: 'Not saved',
+        description: `Agent config files: To change this setting, fix line 4, column 3 of ${isolatePath(SETTINGS_FILE)}.`,
+      },
+    ]),
+  );
 });
 
 test('an answer keeps the one another window saved for its brain after this one last read them', async () => {

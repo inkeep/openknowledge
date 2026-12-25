@@ -2,10 +2,12 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { AgentPresenceEntry } from '@inkeep/openknowledge-core/types/awareness';
 import { act, cleanup, screen } from '@testing-library/react';
+import { useRef, useState } from 'react';
 import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { HeaderOverflowActions } from '@/components/HeaderOverflowActions';
 import { Textarea } from '@/components/ui/textarea';
 import { currentRoute, replaceRoute } from '@/lib/app-route';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -25,7 +27,7 @@ import {
   releaseAgentFollow,
   requestAgentFollow,
 } from './follow-target-store';
-import { PresenceBar } from './PresenceBar';
+import { MAX_PRESENCE_SLOTS, PresenceBar } from './PresenceBar';
 import type { AgentParticipant, HumanParticipant } from './participant-model';
 import { FOLLOW_CONNECTION_GRACE_MS } from './use-collaborator-follow';
 
@@ -437,6 +439,59 @@ test('switching to another brain ends the follow and forgets the agents you stop
     document.querySelector('[data-presence-badge="agent"]')?.getAttribute('aria-pressed'),
   ).toBe('false');
 });
+
+function FoldedPresence({ current }: { current: AgentParticipant[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <AgentFollowHost />
+      <HeaderOverflowActions
+        triggerRef={useRef(null)}
+        open={open}
+        onOpenChange={setOpen}
+        unmountedWhileFocusedRef={useRef(false)}
+      >
+        <PresenceBar current={current} crossDoc={[]} />
+      </HeaderOverflowActions>
+      <FollowFrame />
+    </>
+  );
+}
+
+const EARLIER_AGENTS = Array.from(
+  { length: MAX_PRESENCE_SLOTS },
+  (_, index): AgentParticipant => ({
+    kind: 'agent',
+    agentId: `agent-earlier-${index}`,
+    presence: { ...presence('notes'), displayName: `Agent ${index}` },
+  }),
+);
+
+test.each([
+  {
+    button: 'More actions',
+    view: () => <FoldedPresence current={[agentWritingIn('notes')]} />,
+  },
+  {
+    button: '2 more participants',
+    view: () => presenceView([...EARLIER_AGENTS, agentWritingIn('notes')]),
+  },
+])(
+  'opening $button keeps following the agent, and its avatar there stops it',
+  async ({ button, view }) => {
+    awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
+    renderWithI18n(view());
+    follow();
+
+    await userEvent.click(screen.getByRole('button', { name: button }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Follow Claude', pressed: true }),
+    );
+
+    await expect.poll(() => pill()).toBeNull();
+    await screen.findByRole('button', { name: 'Follow Claude', pressed: false });
+  },
+);
 
 test('an agent you stopped following is not followed again by its next edit, until you follow or message it', async () => {
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });

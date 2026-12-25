@@ -404,6 +404,12 @@ msgstr "{agentName} needed you to sign in. Resume this chat to try again."
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} needs you to sign in."
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 
@@ -412,12 +418,6 @@ msgstr "{agentName} on this computer doesn't offer {saved} for {0}, so this chat
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
@@ -3312,9 +3312,6 @@ msgstr "Brain root"
 
 msgid "Brain settings"
 msgstr "Brain settings"
-
-msgid "Brain trust"
-msgstr "Brain trust"
 
 msgid "Brain-level disconnected pages"
 msgstr "Brain-level disconnected pages"

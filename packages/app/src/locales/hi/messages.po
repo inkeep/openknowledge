@@ -404,6 +404,12 @@ msgstr "{agentName} को आपके साइन इन करने की 
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} को आपके साइन इन करने की ज़रूरत है।"
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "इस कंप्यूटर पर {agentName} {0} मोड में शुरू नहीं हो सका, इसलिए यह चैट {1} में शुरू हुई।"
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "इस कंप्यूटर पर {agentName} {0} मोड में शुरू नहीं हो सका, इसलिए यह चैट उसके डिफ़ॉल्ट मोड का उपयोग करती है।"
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "इस कंप्यूटर पर {agentName} बड़ी संदर्भ विंडो के साथ शुरू नहीं हो सका, इसलिए यह चैट सामान्य विंडो का उपयोग करती है।"
 
@@ -412,12 +418,6 @@ msgstr "इस कंप्यूटर पर {agentName} {0} के लिए 
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "इस कंप्यूटर पर {agentName} {0} के लिए {saved} नहीं देता, इसलिए यह चैट उसके डिफ़ॉल्ट का उपयोग करती है।"
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "इस कंप्यूटर पर {agentName} {0} मोड नहीं देता, इसलिए यह चैट {1} में शुरू हुई।"
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "इस कंप्यूटर पर {agentName} {0} मोड नहीं देता, इसलिए यह चैट उसके डिफ़ॉल्ट मोड का उपयोग करती है।"
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "इस कंप्यूटर पर {agentName} में {0} सेटिंग नहीं है, इसलिए यह चैट उसके डिफ़ॉल्ट का उपयोग करती है।"
@@ -3312,9 +3312,6 @@ msgstr "ब्रेन रूट"
 
 msgid "Brain settings"
 msgstr "ब्रेन सेटिंग्स"
-
-msgid "Brain trust"
-msgstr "ब्रेन पर भरोसा"
 
 msgid "Brain-level disconnected pages"
 msgstr "ब्रेन-स्तर के असंबद्ध पेज"

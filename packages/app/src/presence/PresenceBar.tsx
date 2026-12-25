@@ -252,6 +252,7 @@ function OverflowChip({
           <BareButton
             data-slot="presence-overflow"
             data-presence-key="overflow"
+            data-presence-overflow-trigger=""
             className={cn(AVATAR_BUTTON_CLASS, 'bg-muted font-medium text-foreground text-xs')}
             aria-label={overflowLabel}
           />

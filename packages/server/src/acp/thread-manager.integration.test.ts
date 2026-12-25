@@ -1067,11 +1067,24 @@ process.stdin.on('data', (chunk) => {
     const msg = JSON.parse(line);
     const reply = (result) =>
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\\n');
+    const refuse = (message) =>
+      process.stdout.write(
+        JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message } }) + '\\n',
+      );
     if (msg.method === 'initialize') {
       reply({ protocolVersion: 1, agentCapabilities: {} });
     } else if (msg.method === 'session/new') {
       reply({ sessionId: 's1', configOptions: configOptions(), ...(sessionModes ? { modes: modes() } : {}) });
     } else if (msg.method === 'session/set_config_option') {
+      if (msg.params.value === 'kept-out') {
+        reply({ configOptions: configOptions() });
+        continue;
+      }
+      const option = configOptions().find(({ id }) => id === msg.params.configId);
+      if (!option?.options.some(({ value }) => value === msg.params.value)) {
+        refuse('unknown value');
+        continue;
+      }
       const apply = () => {
         if (msg.params.configId === 'model') model = msg.params.value;
         if (msg.params.configId === 'mode') mode = msg.params.value;
@@ -1088,6 +1101,10 @@ process.stdin.on('data', (chunk) => {
         }, 20);
       }
     } else if (msg.method === 'session/set_mode') {
+      if (!modes().availableModes.some(({ id }) => id === msg.params.modeId)) {
+        refuse('unknown mode');
+        continue;
+      }
       mode = msg.params.modeId;
       reply({});
     } else if (msg.method === 'session/prompt') {
@@ -1240,7 +1257,7 @@ process.stdin.on('data', (chunk) => {
       await manager.closeThread(run.threadId);
     }, 30_000);
 
-    test('saved values the agent no longer offers are reported with what the chat uses instead', async () => {
+    test('saved values the agent no longer offers are reported with what the chat uses instead until a pick takes effect', async () => {
       const localDir = tmp();
       const logPath = writeSettingsAgent(localDir, 'session-modes');
       const manager = makeManager(tmp(), localDir);
@@ -1263,11 +1280,33 @@ process.stdin.on('data', (chunk) => {
         { kind: 'mode', saved: 'yoloOld', nowUsing: 'Default' },
       ]);
 
-      manager.setConfigOption(run.threadId, 'model', 'opus');
-      manager.setMode(run.threadId, 'autoEdit');
+      const skipped = manager.getInfo(run.threadId)?.newChatSettingsStale;
+      expect(await manager.setConfigOption(run.threadId, 'model', 'haiku')).toBe(false);
+      expect(await manager.setConfigOption(run.threadId, 'model', 'kept-out')).toBe(false);
+      expect(await manager.setMode(run.threadId, 'yoloOld')).toBe(false);
+      expect(manager.getInfo(run.threadId)?.newChatSettingsStale).toEqual(skipped);
+
+      expect(await manager.setConfigOption(run.threadId, 'model', 'opus')).toBe(true);
+      expect(await manager.setMode(run.threadId, 'autoEdit')).toBe(true);
       expect(manager.getInfo(run.threadId)?.newChatSettingsStale).toEqual([
         { kind: 'config-option', optionId: 'effort', saved: 'high' },
       ]);
+      await manager.closeThread(run.threadId);
+    }, 30_000);
+
+    test('a skipped mode is reported until a pick of the mode option takes effect', async () => {
+      const localDir = tmp();
+      const logPath = writeSettingsAgent(localDir, 'config-options');
+      const manager = makeManager(tmp(), localDir);
+
+      const run = await firstPrompt(manager, logPath, { configOptions: {}, mode: 'yoloOld' });
+      const skipped = [{ kind: 'mode', saved: 'yoloOld', nowUsing: 'Default' }];
+      expect(manager.getInfo(run.threadId)?.newChatSettingsStale).toEqual(skipped);
+
+      expect(await manager.setConfigOption(run.threadId, 'model', 'opus')).toBe(true);
+      expect(manager.getInfo(run.threadId)?.newChatSettingsStale).toEqual(skipped);
+      expect(await manager.setConfigOption(run.threadId, 'mode', 'plan')).toBe(true);
+      expect(manager.getInfo(run.threadId)?.newChatSettingsStale).toBeUndefined();
       await manager.closeThread(run.threadId);
     }, 30_000);
 

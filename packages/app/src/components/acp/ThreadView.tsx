@@ -293,6 +293,7 @@ import {
   stopFollowingAgent,
   useFollowedAgent,
 } from '@/presence/follow-target-store';
+import { showSettingNotSaved } from '@/settings/kit/setting-not-saved-toast';
 import { useSetting } from '@/settings/root/use-setting';
 import { AgentChoiceSub, ThreadAgentChoiceContext } from './AgentChoiceSub';
 import { AgentMarkdown } from './AgentMarkdown';
@@ -5585,10 +5586,8 @@ function ProjectTrustPrompt({
 }): ReactNode {
   const { t } = useLingui();
   const client = useAgentThreadClient();
-  const trust = useSetting('agents.trustedBrains', {
-    setting: t`Brain trust`,
-    completionNotice: 'feature',
-  });
+  const setting = t`Agent config files`;
+  const trust = useSetting('agents.trustedBrains', { setting, completionNotice: 'feature' });
   const saved = trust.placeAnswered ? trust.value[item.brainId] : undefined;
   const respond = (answer: BrainTrustAnswer) =>
     client.respondProjectTrustConsent(threadId, item.requestId, {
@@ -5628,7 +5627,9 @@ function ProjectTrustPrompt({
   if (saved !== undefined || (!trust.placeAnswered && !trust.readFailed)) return null;
 
   const answer = (choice: BrainTrustAnswer) => {
-    trust.set((answers) => ({ ...answers, [item.brainId]: choice }));
+    trust.set((answers) => ({ ...answers, [item.brainId]: choice }), {
+      onFailed: (error) => showSettingNotSaved(setting, trust, error, { kind: 'until-closed' }),
+    });
     respond(choice);
   };
   const groups = groupAgentConfig(item.found, item.agentId);

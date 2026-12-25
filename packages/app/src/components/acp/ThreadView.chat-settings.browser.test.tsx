@@ -413,7 +413,7 @@ test('a model picked in a chat starts the next chat with that agent, even after 
   expect((await screen.findByTestId('agent-thread-new-chat-stale')).textContent).toBe(
     [
       "Codex on this computer doesn't offer gpt-5.5 for Model, so this chat started on 5.6 Sol.",
-      "Codex on this computer doesn't offer the full-access mode, so this chat started in Auto.",
+      "Codex on this computer couldn't start in the full-access mode, so this chat started in Auto.",
       "Codex on this computer couldn't start with a larger context window, so this chat uses its normal one.",
     ].join(''),
   );

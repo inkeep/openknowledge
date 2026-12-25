@@ -14,7 +14,6 @@ import type {
   SessionConfigOption,
   ThreadInfo,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { useLingui } from '@lingui/react/macro';
 import { useEffect, useId, useRef } from 'react';
 import { forgetChatValues, noteSavedChoices } from '@/lib/acp/agent-chat-values';
@@ -22,7 +21,8 @@ import { withoutAgentDefaults } from '@/lib/acp/config-value-hints';
 import { cachedModelCandidates, largerContextWindow } from '@/lib/acp/model-candidates';
 import type { SettingsWriteError } from '@/lib/data/settings-write';
 import { toast } from '@/lib/toast';
-import { settingFileReason, settingFileRepairMessage } from '@/settings/kit/unusable-setting-note';
+import { showSettingNotSaved } from '@/settings/kit/setting-not-saved-toast';
+import { settingFileReason } from '@/settings/kit/unusable-setting-note';
 import { useSetting } from '@/settings/root/use-setting';
 
 export type NewChatSettingsHandle = ReturnType<typeof useNewChatSettings>;
@@ -50,21 +50,8 @@ export function useNewChatSettings(info: Pick<ThreadInfo, 'agent' | 'archived'>)
     });
   }, [agentId, answeredValue]);
 
-  const notSaved = (error: SettingsWriteError): void => {
-    if (error.failure.kind === 'superseded') return;
-    const refusal = classifyPublicApiError(error.cause);
-    const refusedAt = refusal.cause === 'SETTINGS_UNREADABLE' ? refusal.data.location : undefined;
-    const reason =
-      refusedAt === undefined
-        ? settingFileReason(latest.current)
-        : settingFileRepairMessage(refusedAt);
-    const problem = reason && t(reason);
-    toast.show({
-      title: error.failure.kind === 'unanswered' ? t`There was a problem` : t`Not saved`,
-      description: problem === undefined ? setting : t`${setting}: ${problem}`,
-      tone: 'error',
-    });
-  };
+  const notSaved = (error: SettingsWriteError): void =>
+    showSettingNotSaved(setting, latest.current, error);
   const save = (
     change: (document: NewChatSettingsDocument) => NewChatSettingsDocument,
     onSaved?: () => void,

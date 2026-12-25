@@ -404,6 +404,12 @@ msgstr "{agentName} tadi memerlukan Anda untuk masuk. Lanjutkan obrolan ini untu
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} memerlukan Anda untuk masuk."
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "{agentName} di komputer ini tidak bisa dimulai dalam mode {0}, jadi obrolan ini dimulai dalam {1}."
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "{agentName} di komputer ini tidak bisa dimulai dalam mode {0}, jadi obrolan ini memakai mode default-nya."
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "{agentName} di komputer ini tidak bisa dimulai dengan jendela konteks yang lebih besar, jadi obrolan ini memakai yang normal."
 
@@ -412,12 +418,6 @@ msgstr "{agentName} di komputer ini tidak menawarkan {saved} untuk {0}, jadi obr
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "{agentName} di komputer ini tidak menawarkan {saved} untuk {0}, jadi obrolan ini memakai default-nya."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "{agentName} di komputer ini tidak menawarkan mode {0}, jadi obrolan ini dimulai dalam {1}."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "{agentName} di komputer ini tidak menawarkan mode {0}, jadi obrolan ini memakai mode default-nya."
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} di komputer ini tidak memiliki pengaturan {0}, jadi obrolan ini memakai default-nya."
@@ -3312,9 +3312,6 @@ msgstr "Akar otak"
 
 msgid "Brain settings"
 msgstr "Pengaturan otak"
-
-msgid "Brain trust"
-msgstr "Kepercayaan otak"
 
 msgid "Brain-level disconnected pages"
 msgstr "Halaman terputus di tingkat otak"

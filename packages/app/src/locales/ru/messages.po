@@ -406,6 +406,12 @@ msgstr "Агент {agentName} запрашивал вход в аккаунт. 
 msgid "{agentName} needs you to sign in."
 msgstr "Агент {agentName} запрашивает вход в аккаунт."
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "{agentName} на этом компьютере не смог запуститься в режиме {0}, поэтому этот чат начался в режиме {1}."
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "{agentName} на этом компьютере не смог запуститься в режиме {0}, поэтому этот чат использует режим по умолчанию."
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "{agentName} на этом компьютере не смог запуститься с увеличенным окном контекста, поэтому этот чат использует обычное."
 
@@ -414,12 +420,6 @@ msgstr "{agentName} на этом компьютере не предлагает
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "{agentName} на этом компьютере не предлагает {saved} для {0}, поэтому этот чат использует значение по умолчанию."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "{agentName} на этом компьютере не предлагает режим {0}, поэтому этот чат начался в режиме {1}."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "{agentName} на этом компьютере не предлагает режим {0}, поэтому этот чат использует режим по умолчанию."
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "У {agentName} на этом компьютере нет настройки {0}, поэтому этот чат использует значение по умолчанию."
@@ -3314,9 +3314,6 @@ msgstr "Корень мозга"
 
 msgid "Brain settings"
 msgstr "Настройки мозга"
-
-msgid "Brain trust"
-msgstr "Доверие к мозгу"
 
 msgid "Brain-level disconnected pages"
 msgstr "Несвязанные страницы всего мозга"

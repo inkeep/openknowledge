@@ -45,8 +45,8 @@ export function staleSentence(agentName: string, item: StaleNewChatSetting): str
     }
     case 'mode':
       return item.nowUsing === undefined
-        ? t`${agentName} on this computer doesn't offer the ${item.saved} mode, so this chat uses its default mode.`
-        : t`${agentName} on this computer doesn't offer the ${item.saved} mode, so this chat started in ${item.nowUsing}.`;
+        ? t`${agentName} on this computer couldn't start in the ${item.saved} mode, so this chat uses its default mode.`
+        : t`${agentName} on this computer couldn't start in the ${item.saved} mode, so this chat started in ${item.nowUsing}.`;
     case 'context-window':
       return t`${agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one.`;
     default:

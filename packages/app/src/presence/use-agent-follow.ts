@@ -21,7 +21,7 @@ import { FOLLOW_CONNECTION_GRACE_MS } from './use-collaborator-follow';
 const UNSEEN_AGENT_COLOR = '#6b7280';
 
 const KEEPS_AGENT_FOLLOW =
-  '[data-presence-badge], [data-follow-pill], [data-agent-thread-root], [data-agent-thread-action]';
+  '[data-presence-badge], [data-presence-overflow-trigger], [data-follow-pill], [data-agent-thread-root], [data-agent-thread-action]';
 
 interface UseAgentFollowArgs {
   readonly enabled: boolean;

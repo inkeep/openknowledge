@@ -505,7 +505,11 @@ export class AgentThreadClient {
   private deletedThreadIds: ReadonlySet<string> = new Set();
   private readonly pendingDeletes = new Map<
     string,
-    { readonly draftPlace: ThreadDraftPlace | null; readonly state: ThreadState | undefined }
+    {
+      readonly draftPlace: ThreadDraftPlace | null;
+      readonly state: ThreadState | undefined;
+      readonly callerReports: boolean;
+    }
   >();
   private readonly pendingDraftTabs = new Map<string, PendingDraftTab>();
   private readonly abandonedReplacements = new Set<string>();
@@ -1529,11 +1533,12 @@ export class AgentThreadClient {
     this.bump();
   }
 
-  deleteThread(threadId: string): boolean {
+  deleteThread(threadId: string, callerReports = false): boolean {
     if (this.replacement !== null || !this.send({ op: 'delete', threadId })) return false;
     this.pendingDeletes.set(threadId, {
       draftPlace: this.draftPlaceOf(threadId),
       state: this.threads.get(threadId),
+      callerReports,
     });
     this.deletedThreadIds = new Set([...this.deletedThreadIds, threadId]);
     dropFirstMessage(threadId);
@@ -1554,6 +1559,12 @@ export class AgentThreadClient {
     if (refused.state !== undefined && !this.threads.has(threadId))
       this.threads.set(threadId, refused.state);
     this.bump();
+    if (!refused.callerReports && this.toastsAbout(threadId))
+      toast.show({
+        title: t`Couldn't delete the chat. Try again.`,
+        tone: 'error',
+        scope: 'brain',
+      });
   }
 
   private async waitForRoster(): Promise<void> {
@@ -1615,7 +1626,7 @@ export class AgentThreadClient {
   async deleteThreadAndConfirm(threadId: string): Promise<void> {
     await this.waitForRoster();
     const before = this.rosterCount;
-    if (!this.deleteThread(threadId)) throw new ThreadChannelUnavailableError();
+    if (!this.deleteThread(threadId, true)) throw new ThreadChannelUnavailableError();
     const refused = () => !this.deletedThreadIds.has(threadId);
     await this.waitUntil(
       () => refused() || (this.rosterCount > before && !this.threads.has(threadId)),

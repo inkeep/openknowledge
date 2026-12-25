@@ -404,6 +404,12 @@ msgstr "{agentName} necesitaba que iniciaras sesión. Reanuda este chat para vol
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} necesita que inicies sesión."
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "{agentName} en este equipo no pudo empezar en el modo {0}, así que este chat empezó en {1}."
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "{agentName} en este equipo no pudo empezar en el modo {0}, así que este chat usa su modo predeterminado."
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "{agentName} en este equipo no pudo empezar con una ventana de contexto mayor, así que este chat usa la normal."
 
@@ -412,12 +418,6 @@ msgstr "{agentName} en este equipo no ofrece {saved} para {0}, así que este cha
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "{agentName} en este equipo no ofrece {saved} para {0}, así que este chat usa su valor predeterminado."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "{agentName} en este equipo no ofrece el modo {0}, así que este chat empezó en {1}."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "{agentName} en este equipo no ofrece el modo {0}, así que este chat usa su modo predeterminado."
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} en este equipo no tiene el ajuste {0}, así que este chat usa su valor predeterminado."
@@ -3312,9 +3312,6 @@ msgstr "Raíz del cerebro"
 
 msgid "Brain settings"
 msgstr "Configuración del cerebro"
-
-msgid "Brain trust"
-msgstr "Confianza del cerebro"
 
 msgid "Brain-level disconnected pages"
 msgstr "Páginas desconectadas de todo el cerebro"

@@ -2735,6 +2735,46 @@ describe('a client the window holds while another place is shown', () => {
     expect(seen.filter((tabs) => tabs.length === 0)).toEqual([]);
   });
 
+  test('brings back a chat its brain refuses to delete, and says so once', async () => {
+    const shown = vi.spyOn(toast, 'show').mockImplementation(() => toastId('refused-delete-test'));
+    onTestFinished(() => shown.mockRestore());
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const closed: ThreadInfo = { ...second, archived: true, status: 'exited' };
+    const { a, socketA, showB } = placeAShownThenB([readyThread, closed]);
+    const refuse = () =>
+      socketA.receive({
+        op: 'error',
+        code: 'not-ready',
+        message: 'a resume is in progress',
+        threadId: closed.threadId,
+      });
+
+    expect(a.deleteThread(closed.threadId)).toBe(true);
+    expect(a.getThread(closed.threadId)).toBeNull();
+    refuse();
+    expect(a.getThread(closed.threadId)?.info).toEqual(closed);
+    const said = [
+      [{ title: "Couldn't delete the chat. Try again.", tone: 'error', scope: 'brain' }],
+    ];
+    expect(shown.mock.calls).toEqual(said);
+
+    const reportedByCaller = expect(a.deleteThreadAndConfirm(closed.threadId)).rejects.toThrow(
+      'refused',
+    );
+    await flush();
+    refuse();
+    await reportedByCaller;
+    expect(a.getThread(closed.threadId)?.info).toEqual(closed);
+    expect(shown.mock.calls).toEqual(said);
+
+    a.deleteThread(closed.threadId);
+    showB();
+    refuse();
+    expect(a.getThread(closed.threadId)?.info).toEqual(closed);
+    expect(shown.mock.calls).toEqual(said);
+  });
+
   test('toasts a refusal of the chat the window displays while another place is shown, and of no other chat', async () => {
     const shown = vi.spyOn(toast, 'show').mockImplementation(() => toastId('held-client-test'));
     onTestFinished(() => shown.mockRestore());

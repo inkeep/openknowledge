@@ -404,6 +404,12 @@ msgstr "{agentName}에 로그인이 필요했습니다. 다시 시도하려면 �
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName}에 로그인이 필요합니다."
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "이 컴퓨터의 {agentName}이(가) {0} 모드로 시작하지 못해 이 채팅은 {1} 모드로 시작했습니다."
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "이 컴퓨터의 {agentName}이(가) {0} 모드로 시작하지 못해 이 채팅은 기본 모드를 사용합니다."
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "이 컴퓨터의 {agentName}이(가) 더 큰 컨텍스트 창으로 시작하지 못해 이 채팅은 일반 창을 사용합니다."
 
@@ -412,12 +418,6 @@ msgstr "이 컴퓨터의 {agentName}은(는) {0}에 대해 {saved}을(를) 제�
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "이 컴퓨터의 {agentName}은(는) {0}에 대해 {saved}을(를) 제공하지 않아 이 채팅은 기본값을 사용합니다."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "이 컴퓨터의 {agentName}은(는) {0} 모드를 제공하지 않아 이 채팅은 {1} 모드로 시작했습니다."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "이 컴퓨터의 {agentName}은(는) {0} 모드를 제공하지 않아 이 채팅은 기본 모드를 사용합니다."
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "이 컴퓨터의 {agentName}에는 {0} 설정이 없어 이 채팅은 기본값을 사용합니다."
@@ -3312,9 +3312,6 @@ msgstr "브레인 루트"
 
 msgid "Brain settings"
 msgstr "브레인 설정"
-
-msgid "Brain trust"
-msgstr "브레인 신뢰"
 
 msgid "Brain-level disconnected pages"
 msgstr "브레인 수준 연결 끊긴 페이지"

@@ -404,6 +404,12 @@ msgstr "{agentName} کو آپ کے سائن اِن کرنے کی ضرورت تھ
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} کو آپ کے سائن اِن کرنے کی ضرورت ہے۔"
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "اس کمپیوٹر پر {agentName} {0} موڈ میں شروع نہیں ہو سکا، اس لیے یہ گفتگو {1} میں شروع ہوئی۔"
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "اس کمپیوٹر پر {agentName} {0} موڈ میں شروع نہیں ہو سکا، اس لیے یہ گفتگو اس کا ڈیفالٹ موڈ استعمال کرتی ہے۔"
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "اس کمپیوٹر پر {agentName} بڑی سیاق و سباق ونڈو کے ساتھ شروع نہیں ہو سکا، اس لیے یہ گفتگو عام ونڈو استعمال کرتی ہے۔"
 
@@ -412,12 +418,6 @@ msgstr "اس کمپیوٹر پر {agentName} {0} کے لیے {saved} پیش نہ
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "اس کمپیوٹر پر {agentName} {0} کے لیے {saved} پیش نہیں کرتا، اس لیے یہ گفتگو اس کا ڈیفالٹ استعمال کرتی ہے۔"
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "اس کمپیوٹر پر {agentName} {0} موڈ پیش نہیں کرتا، اس لیے یہ گفتگو {1} میں شروع ہوئی۔"
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "اس کمپیوٹر پر {agentName} {0} موڈ پیش نہیں کرتا، اس لیے یہ گفتگو اس کا ڈیفالٹ موڈ استعمال کرتی ہے۔"
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "اس کمپیوٹر پر {agentName} میں {0} ترتیب نہیں ہے، اس لیے یہ گفتگو اس کا ڈیفالٹ استعمال کرتی ہے۔"
@@ -3312,9 +3312,6 @@ msgstr "دماغ کی جڑ"
 
 msgid "Brain settings"
 msgstr "دماغ کی ترتیبات"
-
-msgid "Brain trust"
-msgstr "دماغ پر بھروسا"
 
 msgid "Brain-level disconnected pages"
 msgstr "دماغ کی سطح کے منقطع صفحات"

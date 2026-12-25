@@ -404,6 +404,12 @@ msgstr "كان {agentName} بحاجة إلى تسجيل دخولك. استأنف
 msgid "{agentName} needs you to sign in."
 msgstr "يحتاج {agentName} إلى تسجيل دخولك."
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "تعذّر على {agentName} على هذا الحاسوب البدء في الوضع {0}، لذا بدأت هذه المحادثة في {1}."
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "تعذّر على {agentName} على هذا الحاسوب البدء في الوضع {0}، لذا تستخدم هذه المحادثة الوضع الافتراضي."
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "تعذّر على {agentName} على هذا الحاسوب البدء بنافذة سياق أكبر، لذا تستخدم هذه المحادثة النافذة العادية."
 
@@ -412,12 +418,6 @@ msgstr "لا يوفّر {agentName} على هذا الحاسوب {saved} لـ {0
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "لا يوفّر {agentName} على هذا الحاسوب {saved} لـ {0}، لذا تستخدم هذه المحادثة الإعداد الافتراضي."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "لا يوفّر {agentName} على هذا الحاسوب الوضع {0}، لذا بدأت هذه المحادثة في {1}."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "لا يوفّر {agentName} على هذا الحاسوب الوضع {0}، لذا تستخدم هذه المحادثة الوضع الافتراضي."
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "لا يملك {agentName} على هذا الحاسوب الإعداد {0}، لذا تستخدم هذه المحادثة الإعداد الافتراضي."
@@ -3312,9 +3312,6 @@ msgstr "جذر الدماغ"
 
 msgid "Brain settings"
 msgstr "إعدادات الدماغ"
-
-msgid "Brain trust"
-msgstr "الثقة في الدماغ"
 
 msgid "Brain-level disconnected pages"
 msgstr "صفحات منفصلة على مستوى الدماغ"

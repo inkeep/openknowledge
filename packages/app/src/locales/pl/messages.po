@@ -404,6 +404,12 @@ msgstr "{agentName} wymagał twojego zalogowania. Wznów ten czat, aby spróbowa
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} wymaga zalogowania."
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "{agentName} na tym komputerze nie mógł zacząć w trybie {0}, więc ten czat zaczął się w trybie {1}."
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "{agentName} na tym komputerze nie mógł zacząć w trybie {0}, więc ten czat używa trybu domyślnego."
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "{agentName} na tym komputerze nie mógł zacząć z większym oknem kontekstu, więc ten czat używa zwykłego."
 
@@ -412,12 +418,6 @@ msgstr "{agentName} na tym komputerze nie oferuje {saved} dla {0}, więc ten cza
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "{agentName} na tym komputerze nie oferuje {saved} dla {0}, więc ten czat używa ustawienia domyślnego."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "{agentName} na tym komputerze nie oferuje trybu {0}, więc ten czat zaczął się w trybie {1}."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "{agentName} na tym komputerze nie oferuje trybu {0}, więc ten czat używa trybu domyślnego."
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} na tym komputerze nie ma ustawienia {0}, więc ten czat używa ustawienia domyślnego."
@@ -3312,9 +3312,6 @@ msgstr "Katalog główny mózgu"
 
 msgid "Brain settings"
 msgstr "Ustawienia mózgu"
-
-msgid "Brain trust"
-msgstr "Zaufanie do mózgu"
 
 msgid "Brain-level disconnected pages"
 msgstr "Strony mózgu bez powiązań"

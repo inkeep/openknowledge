@@ -404,6 +404,12 @@ msgstr "{agentName} 之前需要你登入。恢復此對話以重試。"
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} 需要你登入。"
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "此電腦上的 {agentName} 無法以 {0} 模式啟動，因此此對話以 {1} 模式開始。"
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "此電腦上的 {agentName} 無法以 {0} 模式啟動，因此此對話使用其預設模式。"
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "此電腦上的 {agentName} 無法以更大的上下文視窗啟動，因此此對話使用一般視窗。"
 
@@ -412,12 +418,6 @@ msgstr "此電腦上的 {agentName} 不為 {0} 提供 {saved}，因此此對話�
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "此電腦上的 {agentName} 不為 {0} 提供 {saved}，因此此對話使用其預設值。"
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "此電腦上的 {agentName} 不提供 {0} 模式，因此此對話以 {1} 模式開始。"
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "此電腦上的 {agentName} 不提供 {0} 模式，因此此對話使用其預設模式。"
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "此電腦上的 {agentName} 沒有 {0} 設定，因此此對話使用其預設值。"
@@ -3312,9 +3312,6 @@ msgstr "大腦根目錄"
 
 msgid "Brain settings"
 msgstr "大腦設定"
-
-msgid "Brain trust"
-msgstr "大腦信任"
 
 msgid "Brain-level disconnected pages"
 msgstr "大腦層級的孤立頁面"

@@ -57,6 +57,7 @@ export function HeaderOverflowActions({
             size="icon-sm"
             aria-label={overflowActionsLabel}
             data-testid="header-overflow-actions-trigger"
+            data-presence-overflow-trigger=""
             className="relative shrink-0 text-muted-foreground"
           />
         }

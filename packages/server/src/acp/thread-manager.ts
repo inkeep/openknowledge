@@ -5343,12 +5343,12 @@ export class AcpThreadManager {
         modes: info.modes == null ? info.modes : { ...info.modes, currentModeId: modeId },
       })).then(() => true);
     }
-    clearStale(t.info, (item) => item.kind === 'mode');
     const agent = t.agent;
     if (agent === null || agent.sessionId === null) throw noLiveSession();
     return agent
       .setMode(modeId)
       .then(() => {
+        clearStale(t.info, (item) => item.kind === 'mode');
         if (t.info.modes) {
           t.info.modes = { ...t.info.modes, currentModeId: modeId };
           this.emitInfo(t);
@@ -5380,15 +5380,22 @@ export class AcpThreadManager {
     }
     const agent = t.agent;
     if (agent === null || agent.sessionId === null) throw noLiveSession();
-    clearStale(t.info, (item) => item.kind === 'config-option' && item.optionId === configId);
     return agent
       .setConfigOption(configId, value)
       .then((response: SetSessionConfigOptionResponse) => {
         t.info.configOptions = response.configOptions;
-        this.emitInfo(t);
-        return response.configOptions.some(
+        const applied = response.configOptions.find(
           (option) => option.id === configId && option.currentValue === value,
         );
+        if (applied !== undefined) {
+          clearStale(t.info, (item) =>
+            item.kind === 'mode'
+              ? applied.category === 'mode'
+              : item.kind === 'config-option' && item.optionId === configId,
+          );
+        }
+        this.emitInfo(t);
+        return applied !== undefined;
       })
       .catch((err) => {
         this.opts.log.warn({ err, threadId, configId }, '[acp-threads] set_config_option failed');

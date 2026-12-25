@@ -6,8 +6,12 @@ import {
 } from '@inkeep/openknowledge-core/acp/new-chat-settings';
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 
-function modeOffered(info: Pick<ThreadInfo, 'modes' | 'configOptions'>, modeId: string): boolean {
-  return sessionModeName(info.modes, info.configOptions, modeId) !== undefined;
+function modeInEffect(info: Pick<ThreadInfo, 'modes' | 'configOptions'>, modeId: string): boolean {
+  if (sessionModeName(info.modes, null, modeId) !== undefined)
+    return info.modes?.currentModeId === modeId;
+  return (info.configOptions ?? []).some(
+    (option) => option.category === 'mode' && option.currentValue === modeId,
+  );
 }
 
 function currentModeName(info: Pick<ThreadInfo, 'modes' | 'configOptions'>): string | undefined {
@@ -39,7 +43,7 @@ export function staleNewChatSettings(
       ...(nowUsing === undefined ? {} : { nowUsing }),
     });
   }
-  if (saved.mode !== undefined && !modeOffered(info, saved.mode)) {
+  if (saved.mode !== undefined && !modeInEffect(info, saved.mode)) {
     const nowUsing = currentModeName(info);
     stale.push({
       kind: 'mode',

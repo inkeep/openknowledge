@@ -404,6 +404,12 @@ msgstr "{agentName} avait besoin que vous vous connectiez. Reprenez ce chat pour
 msgid "{agentName} needs you to sign in."
 msgstr "{agentName} a besoin que vous vous connectiez."
 
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat started in {1}."
+msgstr "{agentName} sur cet ordinateur n'a pas pu démarrer en mode {0}, donc cette discussion a démarré en {1}."
+
+msgid "{agentName} on this computer couldn't start in the {0} mode, so this chat uses its default mode."
+msgstr "{agentName} sur cet ordinateur n'a pas pu démarrer en mode {0}, donc cette discussion utilise son mode par défaut."
+
 msgid "{agentName} on this computer couldn't start with a larger context window, so this chat uses its normal one."
 msgstr "{agentName} sur cet ordinateur n'a pas pu démarrer avec une fenêtre de contexte plus grande, donc cette discussion utilise la fenêtre normale."
 
@@ -412,12 +418,6 @@ msgstr "{agentName} sur cet ordinateur ne propose pas {saved} pour {0}, donc cet
 
 msgid "{agentName} on this computer doesn't offer {saved} for {0}, so this chat uses its default."
 msgstr "{agentName} sur cet ordinateur ne propose pas {saved} pour {0}, donc cette discussion utilise sa valeur par défaut."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat started in {1}."
-msgstr "{agentName} sur cet ordinateur ne propose pas le mode {0}, donc cette discussion a démarré en {1}."
-
-msgid "{agentName} on this computer doesn't offer the {0} mode, so this chat uses its default mode."
-msgstr "{agentName} sur cet ordinateur ne propose pas le mode {0}, donc cette discussion utilise son mode par défaut."
 
 msgid "{agentName} on this computer has no {0} setting, so this chat uses its default for it."
 msgstr "{agentName} sur cet ordinateur n'a pas de réglage {0}, donc cette discussion utilise sa valeur par défaut."
@@ -3312,9 +3312,6 @@ msgstr "Racine du cerveau"
 
 msgid "Brain settings"
 msgstr "Paramètres du cerveau"
-
-msgid "Brain trust"
-msgstr "Confiance du cerveau"
 
 msgid "Brain-level disconnected pages"
 msgstr "Pages isolées au niveau du cerveau"

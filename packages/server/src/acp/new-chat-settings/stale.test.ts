@@ -68,24 +68,73 @@ describe('staleNewChatSettings', () => {
     ]);
   });
 
-  it('reports a saved mode the agent does not offer, from a mode config option', () => {
-    expect(staleNewChatSettings({ configOptions: {}, mode: 'agent-full' }, info, false)).toEqual([
-      { kind: 'mode', saved: 'agent-full', nowUsing: 'Workspace write' },
+  it.each([
+    ['does not offer', 'agent-full'],
+    ['offers but did not start in', 'read-only'],
+  ])('reports a saved mode the agent %s, from a mode config option', (_case, mode) => {
+    const configOptions = (info.configOptions ?? []).map((option) =>
+      option.category === 'mode' && option.type === 'select'
+        ? {
+            ...option,
+            options: [
+              { value: 'read-only', name: 'Read only' },
+              { value: 'workspace-write', name: 'Workspace write' },
+            ],
+          }
+        : option,
+    );
+    const offered = { modes: null, configOptions };
+    expect(staleNewChatSettings({ configOptions: {}, mode }, offered, false)).toEqual([
+      { kind: 'mode', saved: mode, nowUsing: 'Workspace write' },
     ]);
+    expect(
+      staleNewChatSettings({ configOptions: {}, mode: 'workspace-write' }, offered, false),
+    ).toEqual([]);
   });
 
-  it('reports a saved mode the agent does not offer, from session modes', () => {
+  it.each([
+    ['does not offer', 'yolo'],
+    ['offers but did not start in', 'autoEdit'],
+  ])('reports a saved mode the agent %s, from session modes', (_case, mode) => {
     const modes = {
       currentModeId: 'default',
-      availableModes: [{ id: 'default', name: 'Default' }],
+      availableModes: [
+        { id: 'default', name: 'Default' },
+        { id: 'autoEdit', name: 'Auto edit' },
+      ],
     };
-    expect(
-      staleNewChatSettings(
-        { configOptions: {}, mode: 'autoEdit' },
-        { modes, configOptions: [] },
-        false,
-      ),
-    ).toEqual([{ kind: 'mode', saved: 'autoEdit', nowUsing: 'Default' }]);
+    const offered = { modes, configOptions: [] };
+    expect(staleNewChatSettings({ configOptions: {}, mode }, offered, false)).toEqual([
+      { kind: 'mode', saved: mode, nowUsing: 'Default' },
+    ]);
+    expect(staleNewChatSettings({ configOptions: {}, mode: 'default' }, offered, false)).toEqual(
+      [],
+    );
+  });
+
+  it('goes by the session modes when the agent sends a mode option as well', () => {
+    const modes = {
+      currentModeId: 'autoEdit',
+      availableModes: [
+        { id: 'default', name: 'Default' },
+        { id: 'autoEdit', name: 'Auto edit' },
+      ],
+    };
+    const configOptions: typeof info.configOptions = [
+      {
+        id: 'mode',
+        name: 'Mode',
+        category: 'mode',
+        type: 'select',
+        currentValue: 'default',
+        options: modes.availableModes.map(({ id, name }) => ({ value: id, name })),
+      },
+    ];
+    const both = { modes, configOptions };
+    expect(staleNewChatSettings({ configOptions: {}, mode: 'autoEdit' }, both, false)).toEqual([]);
+    expect(staleNewChatSettings({ configOptions: {}, mode: 'default' }, both, false)).toEqual([
+      { kind: 'mode', saved: 'default', nowUsing: 'Auto edit' },
+    ]);
   });
 
   it('reports a larger window that could not be applied, and not one that was', () => {

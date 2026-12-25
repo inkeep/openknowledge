@@ -39,10 +39,13 @@ import {
   useSettingsListFinderMatch,
   useSettingsListFinderQuery,
 } from '@/settings/kit/settings-list-finder';
+import { SettingsRowNote } from '@/settings/kit/settings-row-note';
 import { useSavedCheck } from '@/settings/kit/settings-row-write';
 import { SettingsSectionForm, useSettingsSection } from '@/settings/kit/settings-section';
 import { SettingsSwitchRowBody } from '@/settings/kit/settings-switch-row';
-import { useSetting } from '@/settings/root/use-setting';
+import { UnreadableSettingsNotice } from '@/settings/kit/unreadable-settings-notice';
+import { BlockedSettingNote } from '@/settings/kit/unusable-setting-note';
+import { useSetting, useSettingsRead } from '@/settings/root/use-setting';
 
 const deviceAgentCatalog = queryOptions({
   queryKey: [DEVICE_ROOT, 'agent-catalog'],
@@ -88,6 +91,8 @@ export interface AgentMenusSectionProps {
 export function AgentMenusSection({ installed, location, open }: AgentMenusSectionProps) {
   const { t } = useLingui();
   const menus = useSetting('agents.inMenus');
+  const settings = useSettingsRead(['agents.inMenus']);
+  const { problem, source } = menus.answeredEntry ?? {};
   const overrides: EnabledOverrides = menus.value;
   const saved = menus.answeredEntry?.value;
   const registered = useRegisteredAgents();
@@ -185,16 +190,26 @@ export function AgentMenusSection({ installed, location, open }: AgentMenusSecti
       open={open}
       values={{ menus: Object.fromEntries(rows.map((row) => [fieldOf(row.key), row.shown])) }}
     >
-      <SettingsListFinder>
-        <SettingsListFinderSearch label={t`Search agents`} />
-        <MenuGroups
-          inApp={inApp}
-          terminal={terminal}
-          external={external}
-          inAppNote={inAppNote}
-          catalogPending={catalog.data === undefined}
-        />
-      </SettingsListFinder>
+      <UnreadableSettingsNotice unreadable={settings.unreadable} />
+      {problem === undefined ? null : (
+        <SettingsRowNote>
+          <BlockedSettingNote place={problem} unusable={source === 'unusable'} />
+        </SettingsRowNote>
+      )}
+      {settings.failed ? (
+        <ShellLoadError message={t`This section couldn't be loaded.`} onRetry={settings.retry} />
+      ) : (
+        <SettingsListFinder>
+          <SettingsListFinderSearch label={t`Search agents`} />
+          <MenuGroups
+            inApp={inApp}
+            terminal={terminal}
+            external={external}
+            inAppNote={inAppNote}
+            catalogPending={catalog.data === undefined}
+          />
+        </SettingsListFinder>
+      )}
     </SettingsSectionForm>
   );
 }
