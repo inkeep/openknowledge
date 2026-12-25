@@ -630,7 +630,7 @@ describe('a remote exec shell', () => {
     );
   });
 
-  test('an overloaded read replica answers busy in brain terms, naming no internals', async () => {
+  test('a read replica that could not answer is busy in brain terms, naming no internals', async () => {
     const store = memoryStore({ 'notes.md': '# Notes\n' });
     const { shell } = wired(store, async (request) => ({
       protocol: REMOTE_SHELL_PROTOCOL,
@@ -645,7 +645,7 @@ describe('a remote exec shell', () => {
     expect(result).toMatchObject({ kind: 'busy', error: { code: 'brain-busy' } });
     const message = result.kind === 'busy' ? result.error.message : '';
     expect(message).toBe(
-      'Not run: this brain has more reads in flight than it can serve. Nothing was applied. Retry after 10 seconds.',
+      'Not run: this brain could not read its files just now. Nothing was applied. Retry after 10 seconds.',
     );
   });
 

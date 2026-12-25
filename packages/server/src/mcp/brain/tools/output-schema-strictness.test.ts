@@ -87,6 +87,7 @@ describe('brain exec success and error payloads validate against the client sche
     options: {
       readonly commitStagedWrites?: () => Promise<unknown>;
       readonly findCommittedCommand?: () => Promise<unknown>;
+      readonly runExecCommit?: ExecCallDeps['commit']['runExecCommit'];
       readonly advise?: () => Promise<unknown>;
       readonly queue?: ExecQueue;
       readonly connectionId?: string;
@@ -98,7 +99,7 @@ describe('brain exec success and error payloads validate against the client sche
     const exec: ExecCallDeps = {
       store,
       commit: {
-        runExecCommit: inertExecCommit(),
+        runExecCommit: options.runExecCommit ?? inertExecCommit(),
         fileOps: {
           settleExecCommit: async () => {},
           createDocument: unusedFileOp,
@@ -295,6 +296,86 @@ describe('brain exec success and error payloads validate against the client sche
     });
     expectClientValid(captured, result);
   });
+
+  const cutOffBy = (message: string) => async () => {
+    throw new Error(message);
+  };
+
+  test.each([
+    [
+      'a write whose brain restarts for a deploy before the save',
+      'echo x >> a.md',
+      { findCommittedCommand: cutOffBy('Durable Object reset because its code was updated.') },
+    ],
+    [
+      'a write whose brain runs out of memory before the save',
+      'echo x >> a.md',
+      {
+        findCommittedCommand: cutOffBy(
+          "Durable Object's isolate exceeded its memory limit and was reset.",
+        ),
+      },
+    ],
+    [
+      'a write whose brain restarts after the command ran and before the save',
+      'echo x >> a.md',
+      { runExecCommit: cutOffBy('Durable Object reset because its code was updated.') },
+    ],
+    [
+      'a read whose brain restarts at any point',
+      'cat a.md',
+      { commitStagedWrites: cutOffBy('Durable Object reset because its code was updated.') },
+    ],
+  ])('%s asks for a retry', async (_case, command, options) => {
+    const captured = brainExec({ connectionId: 'conn-strict', ...options });
+    const result = await captured.handler({ command });
+
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      wrote: [],
+      error: {
+        code: 'brain-busy',
+        retryable: true,
+        message: expect.stringContaining('Nothing was applied. Retry after 10 seconds.'),
+      },
+    });
+    expectClientValid(captured, result);
+  });
+
+  test.each([
+    [
+      'during it by a restart',
+      { commitStagedWrites: cutOffBy('Durable Object reset because its code was updated.') },
+    ],
+    [
+      'during it by an internal error',
+      { commitStagedWrites: cutOffBy('internal error; reference = 0123456789abcdef') },
+    ],
+    [
+      'right after it by a restart',
+      {
+        runExecCommit: async (...commit: Parameters<ReturnType<typeof inertExecCommit>>) => {
+          await inertExecCommit()(...commit);
+          throw new Error('Durable Object reset because its code was updated.');
+        },
+      },
+    ],
+  ])(
+    'a save cut off %s says the changes may have landed and asks for no retry',
+    async (_case, options) => {
+      const captured = brainExec(options);
+      const result = await captured.handler({ command: 'echo x >> a.md' });
+
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({ wrote: [] });
+      expect(result.structuredContent?.error).toStrictEqual({
+        code: 'write-outcome-unknown',
+        message:
+          'The save was cut off before it was confirmed, so the changes may have landed. Read the files again before you repeat the command.',
+      });
+      expectClientValid(captured, result);
+    },
+  );
 
   const snapshotAt = (
     state: BrainCapacitySnapshot['state'],

@@ -55,6 +55,7 @@ import type {
   CommentsApiProviders,
   CommentsAuthorityContext,
 } from '../../../comments/providers.ts';
+import { UnconfirmedSaveError } from '../../../operation-error-kind.ts';
 import { getLogger } from '../../../runtime-logger.ts';
 import {
   linksNotRewrittenClause,
@@ -454,7 +455,7 @@ function reportNotices(
   if (report.readPathCount > listed) {
     notices.push({
       code: 'exec_enrichment_omitted',
-      detail: `This command read ${report.readPathCount} files; enrichedPaths lists the first ${listed}.`,
+      detail: `This command read ${report.readPathCount} files; enrichedPaths lists ${listed} of them, in the order they were read, which can differ from the order of the output. Match them by path, and read the others again for their versions.`,
     });
   }
   if (report.unvalidatedPaths.length > 0) {
@@ -760,10 +761,15 @@ async function execute(
     );
     const reason = error instanceof Error ? error.message : String(error);
     return {
-      result: failed(cwd, {
-        code: 'exec-failed',
-        message: `The command could not be applied: ${reason} ${applied}`,
-      }),
+      result: failed(
+        cwd,
+        error instanceof UnconfirmedSaveError
+          ? { code: 'write-outcome-unknown', message: reason }
+          : {
+              code: 'exec-failed',
+              message: `The command could not be applied: ${reason} ${applied}`,
+            },
+      ),
       images: [],
     };
   }

@@ -155,7 +155,7 @@ const log = getLogger('bash:crdt-fs');
 const EXEC_READ_BUDGET: ReadBudget = { files: LINK_CANDIDATE_PAGE_CAP, bytes: 64 * 1024 * 1024 };
 const READ_BUDGET_LIMIT = `${EXEC_READ_BUDGET.files.toLocaleString('en-US')} files or ${EXEC_READ_BUDGET.bytes / (1024 * 1024)} MiB read in one call`;
 const SEARCH_BUDGET_LIMIT =
-  '20 seconds of searching file contents with grep, egrep, fgrep or rg, counted across the whole call. Text a search reads before the server can time it counts toward the 20 seconds at 20 seconds per 32 MiB, so a search through a lot of text can be refused sooner';
+  '20 seconds of grep, egrep, fgrep or rg, including the folders they walk, counted across the whole call. Text a search reads before the server can time it counts toward the 20 seconds at 20 seconds per 32 MiB, so a search through a lot of text can be refused sooner';
 const MOVE_DEADLINE_LIMIT = '60 seconds of running time, including updating links to moved files';
 export const ASSET_LINK_SEARCH_LIMIT = 10;
 const READS_PER_YIELD = 25;

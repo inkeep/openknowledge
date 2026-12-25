@@ -102,6 +102,7 @@ const CLOUDFLARE_MESSAGE_KINDS: ReadonlyArray<readonly [RegExp, CloudflareErrorK
   ],
   [/^Cannot resolve Durable Object due to transient issue\b/, 'durable-object-transient'],
   [/^Network connection lost\b/, 'network-connection-lost'],
+  [/^ReadableStream received over RPC disconnected prematurely\b/, 'network-connection-lost'],
   [/^internal error; reference = /, 'cloudflare-internal'],
   [/^Cannot perform I\/O on behalf of a different request\b/, 'cross-request-io'],
   [/^This promise was created by a request that has since ended\b/, 'ended-request-promise'],
@@ -116,6 +117,22 @@ const CLOUDFLARE_MESSAGE_KINDS: ReadonlyArray<readonly [RegExp, CloudflareErrorK
 
 export function cloudflareMessageKind(message: string): CloudflareErrorKind | undefined {
   return CLOUDFLARE_MESSAGE_KINDS.find(([pattern]) => pattern.test(message))?.[1];
+}
+
+const PASSING_CLOUDFLARE_KINDS: ReadonlySet<CloudflareErrorKind | undefined> = new Set([
+  'durable-object-code-updated',
+  'durable-object-storage-reset',
+  'durable-object-reset',
+  'durable-object-overloaded',
+  'durable-object-account-overloaded',
+  'durable-object-transient',
+  'network-connection-lost',
+]);
+
+export function isPassingCloudflareError(error: unknown): boolean {
+  return (
+    error instanceof Error && PASSING_CLOUDFLARE_KINDS.has(cloudflareMessageKind(error.message))
+  );
 }
 
 export const OPERATION_ERROR_KINDS = [
@@ -141,6 +158,16 @@ export class InvalidResponseError extends Error {
   }
 }
 
+export class UnconfirmedSaveError extends Error {
+  constructor(options: ErrorOptions) {
+    super(
+      'The save was cut off before it was confirmed, so the changes may have landed. Read the files again before you repeat the command.',
+      options,
+    );
+    this.name = 'UnconfirmedSaveError';
+  }
+}
+
 export function sqliteResultCode(message: string): string | undefined {
   const match = /: (SQLITE_[A-Z_]+)(?: \(extended: (SQLITE_[A-Z_]+)\))?$/.exec(message);
   return match ? (match[2] ?? match[1]) : undefined;
@@ -158,6 +185,7 @@ function sqliteResultKind(code: string): OperationErrorKind | undefined {
 
 export function classifyOperationError(error: unknown): OperationErrorKind {
   try {
+    if (error instanceof UnconfirmedSaveError) return classifyOperationError(error.cause);
     if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
       const kind = sqliteResultKind(error.code);
       if (kind !== undefined) return kind;

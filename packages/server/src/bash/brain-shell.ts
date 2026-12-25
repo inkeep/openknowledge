@@ -40,7 +40,7 @@ import {
   redirectsOutputTo,
 } from './named-operands.ts';
 import { overflowingWriter } from './overflowing-writer.ts';
-import { execSettled, type Refusal, RefusalLog } from './refusals.ts';
+import { execSettled, type Refusal, RefusalLog, refusalOf } from './refusals.ts';
 import { rgNeedles } from './rg-needles.ts';
 import { SearchClock } from './search-clock.ts';
 import type { SearchLiterals } from './search-literals.ts';
@@ -459,6 +459,7 @@ function meterWork(
   bash: Bash,
   project: CrdtFileSystem,
   stop: AbortController,
+  stopped: () => boolean,
   refusals: RefusalLog,
 ): void {
   let spent = 0;
@@ -470,7 +471,7 @@ function meterWork(
       get: () => {
         spent += 1;
         if (spent > EXEC_WORK_BUDGET) stop.abort();
-        if (!halted && (stop.signal.aborted || extra?.aborted)) {
+        if (!halted && (stopped() || extra?.aborted)) {
           halted = true;
           controller.abort();
         }
@@ -762,10 +763,16 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     ...(input.searchLiterals === undefined ? {} : { searchLiterals: input.searchLiterals }),
   });
   const halt = () => stop.abort();
-  const timer = setTimeout(halt, input.deadlineMs ?? EXEC_DEADLINE_MS);
+  const deadlineMs = input.deadlineMs ?? EXEC_DEADLINE_MS;
+  const deadlineAt = performance.now() + deadlineMs;
+  const timer = setTimeout(halt, deadlineMs);
+  const stopped = () => {
+    if (performance.now() >= deadlineAt) halt();
+    return stop.signal.aborted;
+  };
   if (input.signal?.aborted) halt();
   input.signal?.addEventListener('abort', halt, { once: true });
-  meterWork(bash, project, stop, refusals);
+  meterWork(bash, project, stop, stopped, refusals);
   try {
     const cwd = await brainDirectory(bash, input.cwd);
     if (cwd === undefined) {
@@ -794,7 +801,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
           explainAssetReads(decoded, input.command, shellCwd, assetReads, filesRead),
         );
     if (overOutputLimit(shown)) refusals.refuse('output-too-large', 'exec', '');
-    if (stop.signal.aborted) refusals.refuse('exec-budget-exceeded', 'exec', '');
+    if (stopped()) refusals.refuse('exec-budget-exceeded', 'exec', '');
     if (input.refuseUnreadOverwrites && refusals.entries().length === 0)
       project.refuseUnreadOverwrites();
     if (refusals.entries().length === 0) project.refuseSecretFiles();
@@ -803,7 +810,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
       await project.stageAssetLinkRewrites(stop.signal).catch((error: unknown) => {
         if (refusals.entries().length === 0) throw error;
       });
-      if (stop.signal.aborted) refusals.refuse('exec-budget-exceeded', 'exec', '');
+      if (stopped()) refusals.refuse('exec-budget-exceeded', 'exec', '');
     }
     if (input.refuseUnreadableFrontmatter && refusals.entries().length === 0)
       project.refuseUnreadableFrontmatter();
@@ -819,26 +826,27 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
           ? project.namesWhere(holdsStrayTagCharacter)
           : [],
     };
-    const [refusal] = refusals.entries();
     const missed = project.missed();
     const missedMore = project.missedPastLimit();
     const listed = project.listed();
-    if (refusal) {
-      return {
-        ...output,
-        exitCode: output.exitCode || 1,
-        refusal,
-        changes: undefined,
-        missed,
-        missedMore,
-        listed,
-      };
-    }
+    const refusedWith = (refusal: Refusal) => ({
+      ...output,
+      exitCode: output.exitCode || 1,
+      refusal,
+      changes: undefined,
+      missed,
+      missedMore,
+      listed,
+    });
+    const [refusal] = refusals.entries();
+    if (refusal) return refusedWith(refusal);
+    const changes = project.stagedChanges();
+    if (stopped()) return refusedWith(refusalOf('exec-budget-exceeded', 'exec', ''));
     connection?.views.remember(connection.id, output.reads, since);
     return {
       ...output,
       refusal: undefined,
-      changes: project.stagedChanges(),
+      changes,
       missed,
       missedMore,
       listed,

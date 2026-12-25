@@ -155,6 +155,7 @@ const categories = {
     'unavailable',
     'timeout',
     'save-wait',
+    'cut-off',
   ],
   asset_op: ['rename', 'delete', 'restore', 'copy', 'import', 'replace'],
   symlink_op: ['create', 'remove', 'rename', 'repoint'],

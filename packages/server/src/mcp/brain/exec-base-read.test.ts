@@ -342,3 +342,39 @@ test('after session rotation a rewrite needs the earlier base and merges a later
   expect(next.structuredContent).toMatchObject({ exitCode: 0 });
   expect(store.headText('plan.md')).toBe('ONE\nTWO\nthree\n');
 });
+
+test('a read of more than 50 files says its versions follow the order of the reads, not of the output', async () => {
+  const names = Array.from({ length: 51 }, (_, index) => `n${index + 10}.md`);
+  const files = memoryStore(Object.fromEntries(names.map((name) => [name, 'one\n'])));
+  const { promise: othersRead, resolve: lastOther } = Promise.withResolvers<void>();
+  let others = 0;
+  const store = {
+    ...files,
+    corpus: {
+      ...files.corpus,
+      readMirroredHead: async (name: string) => {
+        if (name === names[0]) await othersRead;
+        else if (++others === names.length - 1) lastOther();
+        return files.corpus.readMirroredHead(name);
+      },
+    },
+  };
+
+  const result = await registeredExec(store).handler({ command: 'wc -l *.md' });
+
+  const read = result.structuredContent as {
+    readonly stdout: string;
+    readonly enrichedPaths: readonly { readonly path: string }[];
+    readonly warnings: readonly unknown[];
+  };
+  expect(read.stdout.split('\n')[0]).toContain(names[0]);
+  expect(read.enrichedPaths).toHaveLength(50);
+  expect(read.enrichedPaths.map(({ path }) => path)).not.toContain(`/brain/${names[0]}`);
+  expect(read.warnings).toEqual([
+    {
+      code: 'exec_enrichment_omitted',
+      detail:
+        'This command read 51 files; enrichedPaths lists 50 of them, in the order they were read, which can differ from the order of the output. Match them by path, and read the others again for their versions.',
+    },
+  ]);
+});

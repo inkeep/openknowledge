@@ -7,6 +7,7 @@ export type {
 export { EXEC_DEADLINE_MS } from '../brain-shell.ts';
 export type { RemoteShell } from '../exec-call.ts';
 export {
+  isReplicaDropped,
   isReplicaOverloaded,
   type LineMatcherMode,
   REMOTE_SHELL_PROTOCOL,

@@ -291,6 +291,19 @@ describe('exec with a remote shell', () => {
           },
           { command: 'cat notes.md', attribution },
         );
+      await runExecCall(
+        {
+          ...deps,
+          shell: runBrainCommand,
+          commit: {
+            ...deps.commit,
+            runExecCommit: async () => {
+              throw new Error('Durable Object reset because its code was updated.');
+            },
+          },
+        },
+        { command: 'echo changed > notes.md', attribution },
+      );
     });
     expect(
       records
@@ -301,6 +314,37 @@ describe('exec with a remote shell', () => {
       ['busy', 'read-service'],
       ['busy', 'reader-retiring'],
       ['busy', 'unavailable'],
+      ['busy', 'cut-off'],
+    ]);
+  });
+
+  test('a save Cloudflare cuts off is traced with one error kind on the call and its commit', async () => {
+    const { tracing, records } = recordingOperations();
+    const deps = testExecDeps();
+    await withOperationTracing(tracing, () =>
+      expect(
+        runExecCall(
+          {
+            ...deps,
+            commit: {
+              ...deps.commit,
+              persistence: {
+                ...deps.commit.persistence,
+                commitStagedWrites: async () => {
+                  throw new Error('Durable Object reset because its code was updated.');
+                },
+              },
+            },
+          },
+          { command: 'echo changed > notes.md', attribution },
+        ),
+      ).rejects.toThrow('the changes may have landed'),
+    );
+    const kindOf = (name: string) =>
+      records.find((record) => record.name === name)?.attributes['ok.error_kind'];
+    expect([kindOf('exec.commit'), kindOf('exec.call')]).toEqual([
+      'durable-object-code-updated',
+      'durable-object-code-updated',
     ]);
   });
 });

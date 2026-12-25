@@ -234,6 +234,7 @@ describe('runtime operation tracing', () => {
       'durable-object-account-overloaded',
     ],
     ['Network connection lost.', 'network-connection-lost'],
+    ['ReadableStream received over RPC disconnected prematurely.', 'network-connection-lost'],
     ['internal error; reference = 2ccmc4i0d9g5o6ad5b0hs5rq', 'cloudflare-internal'],
     [
       'Durable Object storage is no longer accessible to this private-object.',

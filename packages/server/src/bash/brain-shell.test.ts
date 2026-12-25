@@ -3,10 +3,11 @@ import { posix } from 'node:path';
 import { assetClassOfBytes } from '@inkeep/openknowledge-core/asset-type';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { getCommandNames, getNetworkCommandNames, InMemoryFs } from 'just-bash/browser';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   BRAIN_COMMANDS,
   createBrainBash,
+  EXEC_DEADLINE_MS,
   RefusingBaseFileSystem,
   runBrainCommand,
 } from './brain-shell.ts';
@@ -553,6 +554,22 @@ describe('reading assets never refuses the command', () => {
       for (const line of shown)
         expect(result.stderr).toContain(`${line}: binary file, not readable as text\n`);
       expect(result.stderr).not.toMatch(/No such file or directory|Unable to read file/);
+    },
+  );
+
+  test.each(['constructor', '__proto__'])(
+    'a command named %s beside a binary read answers command not found',
+    async (name) => {
+      const result = await run(`cat img/x.png; ${name} -x a.md`);
+
+      expect(result).toMatchObject({
+        refusal: undefined,
+        exitCode: 127,
+        filesRead: [{ path: 'img/x.png' }],
+      });
+      expect(result.stderr).toBe(
+        `cat: img/x.png: binary file, not readable as text (see filesRead)\nbash: ${name}: command not found\n`,
+      );
     },
   );
 
@@ -1297,7 +1314,14 @@ describe('per-call limits', () => {
   }
 
   test.each([
-    ['refused', 50, { code: 'exec-budget-exceeded' }],
+    [
+      'refused',
+      50,
+      {
+        code: 'exec-budget-exceeded',
+        detail: expect.stringMatching(/^20 seconds of grep.*including the folders they walk/),
+      },
+    ],
     ['answered', 1, undefined],
   ] as const)(
     'an rg --files walk past or under the search time budget is %s, though it reads no file',
@@ -1847,6 +1871,74 @@ describe('per-call limits', () => {
       expect(Date.now() - started).toBeLessThan(5_000);
     },
   );
+
+  function heldProcessor() {
+    const realNow = performance.now.bind(performance);
+    let heldMs = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => realNow() + heldMs);
+    onTestFinished(() => clock.mockRestore());
+    return () => {
+      heldMs += EXEC_DEADLINE_MS;
+    };
+  }
+
+  test('a command that holds the processor past the deadline, so no timer runs, is stopped before the next one', async () => {
+    const hold = heldProcessor();
+    const files = memoryStore({ 'a.md': 'one\n', 'b.md': 'two\n' });
+    const read: string[] = [];
+    const store = {
+      ...files,
+      corpus: {
+        ...files.corpus,
+        readMirroredHead: (name: string) => {
+          read.push(name);
+          hold();
+          return files.corpus.readMirroredHead(name);
+        },
+      },
+    };
+    const result = await runBrainCommand({ store, command: 'echo x > c.md; cat a.md; cat b.md' });
+
+    expect(read).toEqual(['a.md']);
+    expect(result.refusal).toMatchObject({ code: 'exec-budget-exceeded' });
+    expect(result.changes).toBeUndefined();
+  });
+
+  test('a move whose link rewriting holds the processor past the deadline is refused', async () => {
+    const hold = heldProcessor();
+    const files = memoryStore({ 'a.md': '![Logo](img/logo.png)\n' }, [], {
+      assets: { 'img/logo.png': { byteLength: 3 } },
+    });
+    const store = {
+      ...files,
+      rewriteAssetLinks: (...rewrite: Parameters<typeof files.rewriteAssetLinks>) => {
+        hold();
+        return files.rewriteAssetLinks(...rewrite);
+      },
+    };
+    const result = await runBrainCommand({ store, command: 'mv img/logo.png img/new.png' });
+
+    expect(result.refusal).toMatchObject({ code: 'exec-budget-exceeded' });
+    expect(result.changes).toBeUndefined();
+  });
+
+  test('a command whose staged changes are read past the deadline is refused', async () => {
+    const hold = heldProcessor();
+    const { stagedChanges } = CrdtFileSystem.prototype;
+    const reading = vi
+      .spyOn(CrdtFileSystem.prototype, 'stagedChanges')
+      .mockImplementation(function (this: CrdtFileSystem) {
+        hold();
+        return stagedChanges.call(this);
+      });
+    onTestFinished(() => reading.mockRestore());
+
+    const result = await runBrainCommand({ store: memoryStore({}), command: 'echo x > a.md' });
+
+    expect(reading).toHaveBeenCalledOnce();
+    expect(result.refusal).toMatchObject({ code: 'exec-budget-exceeded' });
+    expect(result.changes).toBeUndefined();
+  });
 
   test('a cancel that lands while the last linking page is rewritten refuses the move with nothing staged', async () => {
     const cancel = new AbortController();

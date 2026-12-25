@@ -273,7 +273,7 @@ export function createRemoteShell(
       if (reply.reason === 'read-service')
         log.warn(
           { event: 'exec-runner.read-service-busy', invocationId: request.invocationId },
-          'exec runner refused: the read replica is overloaded',
+          'exec runner refused: the read replica is overloaded or its connection dropped',
         );
       throw new RemoteShellBusyError(reply.reason);
     }

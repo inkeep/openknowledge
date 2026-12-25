@@ -14,6 +14,7 @@ import {
   rewriteAssetLinksForMoves,
 } from '../managed-rename-rewrite.ts';
 import type { WriteAdmission } from '../mutation-gate.ts';
+import { isPassingCloudflareError } from '../operation-error-kind.ts';
 import { type OperationAttributes, startOperation, traceOperation } from '../operation-tracing.ts';
 import type { SettleReceivedEdits } from '../received-edits.ts';
 import { getLogger } from '../runtime-logger.ts';
@@ -703,7 +704,7 @@ class SaveNotAdmitted extends Error {
 const RUNNER_RETRY = `Retry after ${Math.ceil(RUNNER_SLOT_WAIT_MS / 1000)} seconds.`;
 const RUNNER_BUSY = {
   runners: `Not run: this brain is already running as many execs as it can. Nothing was applied. ${RUNNER_RETRY}`,
-  'read-service': `Not run: this brain has more reads in flight than it can serve. Nothing was applied. ${RUNNER_RETRY}`,
+  'read-service': `Not run: this brain could not read its files just now. Nothing was applied. ${RUNNER_RETRY}`,
   'reader-retiring': `Not run: this brain is clearing its previous read replica. Nothing was applied. ${RUNNER_RETRY}`,
   unavailable: `Not saved: this exec stopped before it returned a result. Nothing was applied. ${RUNNER_RETRY} If it fails again, narrow the command to fewer files or a smaller search.`,
 } as const satisfies Record<RemoteShellBusyReason | 'runners', string>;
@@ -805,6 +806,20 @@ async function runExecCallOnce(
     if (error instanceof StagedPublicationUnsettledError) {
       span.set({ outcome: 'busy' });
       return busy(error.message);
+    }
+    if (isPassingCloudflareError(error)) {
+      log.warn(
+        {
+          err: error,
+          connectionId: request.connectionId,
+          session: request.session,
+          actor: request.attribution.actor,
+          principal: request.attribution.onBehalfOf,
+        },
+        'exec was cut off before its save began; answering busy',
+      );
+      span.set({ outcome: 'busy', busy_reason: 'cut-off' });
+      return busy(RUNNER_BUSY.unavailable);
     }
     if (!(error instanceof ReadsAwaitOpen)) throw error;
     return error;

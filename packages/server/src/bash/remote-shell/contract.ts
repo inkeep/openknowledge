@@ -1,6 +1,7 @@
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { StoredUploadListingState } from '@inkeep/openknowledge-core/uploads';
 import type { ExecSearchLiteral } from '../../exec-search-literal.ts';
+import { type CloudflareErrorKind, cloudflareMessageKind } from '../../operation-error-kind.ts';
 import type { DocumentCorpusReadService } from '../../storage/document-corpus-read-service.ts';
 import type {
   CappedStoredHeads,
@@ -21,6 +22,16 @@ export type { LineMatcherMode } from '../../line-matcher-modes.ts';
 
 export function isReplicaOverloaded(error: unknown): boolean {
   return (error as { overloaded?: unknown } | null)?.overloaded === true;
+}
+
+const DROPPED_REPLICA_KINDS: ReadonlySet<CloudflareErrorKind | undefined> = new Set([
+  'durable-object-code-updated',
+  'durable-object-transient',
+  'network-connection-lost',
+]);
+
+export function isReplicaDropped(error: unknown): boolean {
+  return error instanceof Error && DROPPED_REPLICA_KINDS.has(cloudflareMessageKind(error.message));
 }
 
 type Registry = BrainCommandInput['store']['registry'];
@@ -149,7 +160,7 @@ export interface RemoteShellMain {
 
 const BUSY_MESSAGES = {
   runners: 'Every exec runner for this brain is busy.',
-  'read-service': "This brain's read replica is overloaded.",
+  'read-service': "This brain's read replica is overloaded or its connection dropped.",
   'reader-retiring': 'This brain is clearing its previous read replica.',
   unavailable: 'The exec runner failed before the save.',
 } satisfies Record<RemoteShellBusyReason | 'runners', string>;

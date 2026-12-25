@@ -34,6 +34,7 @@ import {
   DocumentAdmissionRefusedError,
   namespaceAdmissionKey,
 } from '../document-admission.ts';
+import { cloudflareMessageKind, UnconfirmedSaveError } from '../operation-error-kind.ts';
 import { holdsPendingFragmentContent } from '../pending-fragment-content.ts';
 import { getLogger } from '../runtime-logger.ts';
 import type { ContentPathAdmission } from '../server-content-policy.ts';
@@ -960,6 +961,7 @@ async function commitStoredChanges(
     admission === undefined ? [] : stagedAdmissionKeys(admission, changes, renames, expectedHeads);
   const firstPath =
     catalog.deletedDocs[0]?.path ?? catalog.renamedDocs[0]?.from ?? documents[0]?.path ?? '';
+  let saveBegan = false;
   const commitAdmitted = (owner: AdmissionOwner | undefined) =>
     deps.runExecCommit(async (plan): Promise<StagedCommitOutcome> => {
       if (owner && !admissionKeys().every((key) => owner.covers(key)))
@@ -1041,6 +1043,7 @@ async function commitStoredChanges(
           );
       }
       if (mutating) request.onAuthorizedWrite?.();
+      saveBegan = mutating;
       let outcome: Awaited<ReturnType<typeof persistence.commitStagedWrites>>;
       try {
         outcome = await persistence.commitStagedWrites({
@@ -1177,7 +1180,11 @@ async function commitStoredChanges(
   return withLinkRenameWindow(
     relink && notRewritten === undefined ? persistence.linkRenameWindows : undefined,
     commitAndRelink,
-  );
+  ).catch((error: unknown) => {
+    throw saveBegan && error instanceof Error && cloudflareMessageKind(error.message) !== undefined
+      ? new UnconfirmedSaveError({ cause: error })
+      : error;
+  });
 }
 
 async function afterCommit(work: () => Promise<void>): Promise<void> {

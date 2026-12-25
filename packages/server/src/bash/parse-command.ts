@@ -115,67 +115,73 @@ const FIND_PATTERN_FLAGS: ReadonlySet<string> = new Set([
   '-ilname',
 ]);
 
-const PATH_VALUE_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
-  find: new Set(['-newer', '-anewer', '-cnewer']),
-  grep: new Set(['-f', '--file']),
-  sort: new Set(['-o', '-T', '--output', '--temporary-directory']),
-};
+const PATH_VALUE_FLAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['find', new Set(['-newer', '-anewer', '-cnewer'])],
+  ['grep', new Set(['-f', '--file'])],
+  ['sort', new Set(['-o', '-T', '--output', '--temporary-directory'])],
+]);
 
 export function grepValueFlags(): ReadonlySet<string> {
-  return VALUE_FLAGS.grep ?? new Set();
+  return VALUE_FLAGS.get('grep') ?? new Set();
 }
 
-const VALUE_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
-  grep: new Set([
-    '-m',
-    '-A',
-    '-B',
-    '-C',
-    '-e',
-    '-f',
-    '-d',
-    '-D',
-    '--regexp',
-    '--file',
-    '--max-count',
-    '--after-context',
-    '--before-context',
-    '--context',
-    '--include',
-    '--exclude',
-    '--exclude-dir',
-  ]),
-  uniq: new Set(['-f', '-s', '-w', '--skip-fields', '--skip-chars', '--check-chars']),
-  sort: new Set(['-k', '-t', '-o', '-S', '-T', '--key', '--field-separator', '--output']),
-  cut: new Set(['-d', '-f', '-b', '-c', '--delimiter', '--fields', '--bytes', '--characters']),
-  head: new Set(['-n', '-c', '--lines', '--bytes']),
-  tail: new Set(['-n', '-c', '--lines', '--bytes']),
-  wc: new Set([]),
-  find: new Set([
-    ...FIND_PATTERN_FLAGS,
-    '-newer',
-    '-anewer',
-    '-cnewer',
-    '-type',
-    '-maxdepth',
-    '-mindepth',
-    '-size',
-    '-mtime',
-    '-mmin',
-    '-atime',
-    '-amin',
-    '-ctime',
-    '-cmin',
-    '-perm',
-    '-links',
-    '-inum',
-    '-user',
-    '-group',
-  ]),
-};
+const VALUE_FLAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [
+    'grep',
+    new Set([
+      '-m',
+      '-A',
+      '-B',
+      '-C',
+      '-e',
+      '-f',
+      '-d',
+      '-D',
+      '--regexp',
+      '--file',
+      '--max-count',
+      '--after-context',
+      '--before-context',
+      '--context',
+      '--include',
+      '--exclude',
+      '--exclude-dir',
+    ]),
+  ],
+  ['uniq', new Set(['-f', '-s', '-w', '--skip-fields', '--skip-chars', '--check-chars'])],
+  ['sort', new Set(['-k', '-t', '-o', '-S', '-T', '--key', '--field-separator', '--output'])],
+  ['cut', new Set(['-d', '-f', '-b', '-c', '--delimiter', '--fields', '--bytes', '--characters'])],
+  ['head', new Set(['-n', '-c', '--lines', '--bytes'])],
+  ['tail', new Set(['-n', '-c', '--lines', '--bytes'])],
+  ['wc', new Set()],
+  [
+    'find',
+    new Set([
+      ...FIND_PATTERN_FLAGS,
+      '-newer',
+      '-anewer',
+      '-cnewer',
+      '-type',
+      '-maxdepth',
+      '-mindepth',
+      '-size',
+      '-mtime',
+      '-mmin',
+      '-atime',
+      '-amin',
+      '-ctime',
+      '-cmin',
+      '-perm',
+      '-links',
+      '-inum',
+      '-user',
+      '-group',
+    ]),
+  ],
+]);
 
 const LONGEST_VALUE_FLAG = Math.max(
-  ...Object.values(VALUE_FLAGS).flatMap((flags) => [...flags].map((flag) => flag.length)),
+  ...[...VALUE_FLAGS.values()].flatMap((flags) => [...flags].map((flag) => flag.length)),
 );
 
 type ArgRole = 'command' | 'flag' | 'flag-value' | 'attached-value' | 'pattern' | 'path';
@@ -189,7 +195,7 @@ export interface ClassifiedArg {
 
 function attachedValueOf(command: string, arg: string): { flag: string; value: string } | null {
   if (!arg.startsWith('-')) return null;
-  const takesValue = VALUE_FLAGS[command] ?? new Set<string>();
+  const takesValue = VALUE_FLAGS.get(command) ?? new Set<string>();
   const eq = arg.indexOf('=');
   if (eq > 0) return { flag: arg.slice(0, eq), value: arg.slice(eq + 1) };
   if (arg.startsWith('--')) return null;
@@ -201,8 +207,8 @@ function attachedValueOf(command: string, arg: string): { flag: string; value: s
 }
 
 export function attachedValueMayNamePath(command: string, flag: string): boolean {
-  if (PATH_VALUE_FLAGS[command]?.has(flag) === true) return true;
-  return VALUE_FLAGS[command]?.has(flag) !== true;
+  if (PATH_VALUE_FLAGS.get(command)?.has(flag) === true) return true;
+  return VALUE_FLAGS.get(command)?.has(flag) !== true;
 }
 
 function suppliesPattern(command: string, flag: string): boolean {
@@ -211,7 +217,7 @@ function suppliesPattern(command: string, flag: string): boolean {
 }
 
 export function classifyArgs(stage: Stage): ClassifiedArg[] {
-  const takesValue = VALUE_FLAGS[stage.command] ?? new Set<string>();
+  const takesValue = VALUE_FLAGS.get(stage.command) ?? new Set<string>();
   const patternFlags =
     stage.command === 'find'
       ? FIND_PATTERN_FLAGS
@@ -235,7 +241,7 @@ export function classifyArgs(stage: Stage): ClassifiedArg[] {
       if (i + 1 < stage.args.length) {
         const isPattern = patternFlags.has(value);
         if (suppliesPattern(stage.command, value)) sawExplicitPattern = true;
-        const namesPath = PATH_VALUE_FLAGS[stage.command]?.has(value) === true;
+        const namesPath = PATH_VALUE_FLAGS.get(stage.command)?.has(value) === true;
         out.push({
           index: i + 1,
           value: stage.args[i + 1],
