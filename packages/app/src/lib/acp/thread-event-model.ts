@@ -453,13 +453,25 @@ export class ThreadRenderModelBuilder {
       this.items[index] = { ...item, unsent: true };
   }
 
-  private closeEarlierProcessElicitations(): void {
+  private closeEarlierProcessRequests(): void {
     for (let index = 0; index < this.items.length; index += 1) {
       const item = this.items[index];
       if (item.kind === 'elicitation' && item.resolved === null) {
         this.items[index] = { ...item, resolved: { action: 'cancel', content: null, auto: true } };
+      } else if (item.kind === 'permission' && item.resolved === null) {
+        this.resolvePermission(index, item, { optionId: null, auto: true });
       }
     }
+  }
+
+  private resolvePermission(
+    index: number,
+    permission: RenderedPermission,
+    resolved: NonNullable<RenderedPermission['resolved']>,
+  ): void {
+    const settled: RenderedPermission = { ...permission, resolved };
+    this.items[index] = settled;
+    if (settled.toolCallId !== null) this.permissionsByToolCall[settled.toolCallId] = settled;
   }
 
   private closePendingBinaryConsents(): void {
@@ -595,7 +607,7 @@ export class ThreadRenderModelBuilder {
         break;
       case 'status': {
         this.closePendingBinaryConsents();
-        if (event.status === 'spawning') this.closeEarlierProcessElicitations();
+        if (event.status === 'spawning') this.closeEarlierProcessRequests();
         if (event.status === 'exited') {
           this.stopUnfinishedToolCalls();
         }
@@ -696,14 +708,7 @@ export class ThreadRenderModelBuilder {
         if (index === undefined) break;
         const target = this.items[index];
         if (target.kind !== 'permission') break;
-        const resolved: RenderedPermission = {
-          ...target,
-          resolved: { optionId: event.optionId, auto: event.auto },
-        };
-        this.items[index] = resolved;
-        if (resolved.toolCallId !== null) {
-          this.permissionsByToolCall[resolved.toolCallId] = resolved;
-        }
+        this.resolvePermission(index, target, { optionId: event.optionId, auto: event.auto });
         break;
       }
       case 'elicitation_request':

@@ -2130,7 +2130,7 @@ export function ThreadView({
   const replayPending = state === null || state.lastSeq < state.replayThroughSeq;
   const canAnswerRequests = !archived && status !== 'exited' && status !== 'error';
   const openRequests =
-    model === null || replayPending || !canAnswerRequests
+    model === null || replayPending || !transcriptCaughtUp || !canAnswerRequests
       ? []
       : model.items.flatMap((item) =>
           item.kind === 'permission' && item.resolved === null

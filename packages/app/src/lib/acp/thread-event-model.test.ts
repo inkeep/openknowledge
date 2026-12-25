@@ -657,6 +657,49 @@ describe('buildThreadRenderModel', () => {
     expect(perm.resolved).toEqual({ optionId: 'allow', auto: false });
   });
 
+  test('a request from an earlier agent process is over when a new one starts', () => {
+    const asked = (requestId: string, ts: number) =>
+      ev({
+        kind: 'permission_request',
+        requestId,
+        toolCall: { toolCallId: `call-${requestId}`, title: 'Write file', kind: 'edit' } as never,
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+        ts,
+      });
+    const model = buildThreadRenderModel(
+      [
+        ev({ kind: 'turn_started', ts: 1 }),
+        asked('answered', 2),
+        ev({
+          kind: 'permission_resolved',
+          requestId: 'answered',
+          optionId: 'allow',
+          auto: false,
+          ts: 3,
+        }),
+        asked('left-open', 4),
+        ev({ kind: 'turn_ended', stopReason: 'cancelled', ts: 5 }),
+        ev({ kind: 'status', status: 'spawning', ts: 6 }),
+        ev({ kind: 'turn_started', ts: 7 }),
+        asked('new', 8),
+      ],
+      null,
+    );
+    const outcomes = model.items.flatMap((item) =>
+      item.kind === 'permission' ? [[item.requestId, resolvePermissionOutcome(item)?.kind]] : [],
+    );
+
+    expect(outcomes).toEqual([
+      ['answered', 'approved'],
+      ['left-open', 'dismissed'],
+      ['new', undefined],
+    ]);
+    expect(model.permissionsByToolCall['call-left-open']?.resolved).toEqual({
+      optionId: null,
+      auto: true,
+    });
+  });
+
   test('links a permission to the call it gates, whichever event lands first', () => {
     const request = ev({
       kind: 'permission_request',

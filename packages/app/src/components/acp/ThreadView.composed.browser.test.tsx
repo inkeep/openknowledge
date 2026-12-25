@@ -7,7 +7,7 @@ import type {
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { getAgentThreadClient, useAgentThread } from '@/lib/acp/thread-client';
 import fixture from '../../../../../test-support/fixtures/codex-legacy-warning-envelopes.json';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ThreadView } from './ThreadView';
@@ -413,6 +413,11 @@ describe('composed transcript: a screen reader hears that the agent answered', (
   const warning = () => su(fixture.candidates[0].update);
   const announcer = () => screen.getByTestId('agent-thread-warning-announcer');
 
+  function OpenChat() {
+    const chat = useAgentThread(threadId);
+    return chat === null ? null : <ThreadView info={chat.info} />;
+  }
+
   function recordAnnouncements(): string[] {
     const heard: string[] = [];
     const observer = new MutationObserver(() => {
@@ -512,6 +517,27 @@ describe('composed transcript: a screen reader hears that the agent answered', (
 
     await waitFor(() => expect(heard).not.toEqual([]));
     expect(heard).toEqual([expect.stringContaining('Codex reported:')]);
+  });
+
+  test('not that a request still waits which was left behind when the agent ended, once the chat goes on', async () => {
+    const before = openThread({ archived: true, status: 'exited', lastSeq: 1 });
+    render(<OpenChat />);
+    const heard = recordAnnouncements();
+    pushEvents([started, asked('menu', 'Remove the old menu')], 0);
+
+    pushEvent(ended('cancelled'), 2);
+    act(() => {
+      socket.deliver({
+        op: 'info',
+        info: { ...before, archived: false, status: 'spawning', lastSeq: 3 },
+      });
+    });
+    pushEvent({ kind: 'status', status: 'spawning', ts: 10 }, 3);
+    pushEvent(warning(), 4);
+
+    await waitFor(() => expect(heard).not.toEqual([]));
+    expect(heard).toEqual([expect.stringContaining('Codex reported:')]);
+    expect(screen.getByTestId('agent-thread-permission-outcome')).toHaveTextContent('Not answered');
   });
 
   test('not for a turn that was stopped, nor for one read back from history', async () => {
