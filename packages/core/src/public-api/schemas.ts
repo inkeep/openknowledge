@@ -516,21 +516,16 @@ export const ActorSchema = z
 
 export type Actor = z.infer<typeof ActorSchema>;
 
-export const WriterCreditSchema = z
-  .object({
-    createdBy: VisibleUserSchema.nullable().meta({
-      description:
-        'Person credited with the change, or `null` for an automatic change or a missing author.',
-    }),
-    actor: ActorSchema.nullable().meta({
-      description:
-        'Returns `null` for a direct edit by a person, or when the change recorded no writer.',
-    }),
-  })
-  .meta({
-    id: 'WriterCredit',
-    description: 'The person and any software responsible for a change.',
-  });
+export const WriterCreditSchema = z.object({
+  createdBy: VisibleUserSchema.nullable().meta({
+    description:
+      'Person credited with the change, or `null` for an automatic change or a missing author.',
+  }),
+  actor: ActorSchema.nullable().meta({
+    description:
+      'Returns `null` for a direct edit by a person, or when the change recorded no writer.',
+  }),
+});
 
 export type WriterCredit = z.infer<typeof WriterCreditSchema>;
 

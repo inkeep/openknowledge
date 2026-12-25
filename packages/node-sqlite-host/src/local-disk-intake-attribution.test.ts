@@ -1,13 +1,18 @@
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import {
   bootFolderHostRig,
+  call,
   changeFolderOnDisk,
+  documentHistory,
   documentIdOf,
   type FolderHostRig,
+  livePageNames,
   settledHistoryById,
+  writeAt,
 } from './folder-host-rig.test-helper.ts';
+import type { LocalFolderHost } from './local-folder.ts';
 
 const TEST_TIMEOUT_MS = 120_000;
 
@@ -69,7 +74,7 @@ test(
     const history = await settledHistoryById(rig.host, pageId);
     expect(history.status).toBe(200);
     expect(history.versions).toHaveLength(1);
-    expect(history.versions[0]?.contributors.map(({ userId }) => userId)).toEqual([person]);
+    expect(history.versions[0]?.contributors).toEqual([{ userId: person, actor: null }]);
   },
   TEST_TIMEOUT_MS,
 );
@@ -101,6 +106,58 @@ test(
         actor_session_name: null,
       })),
     );
+  },
+  TEST_TIMEOUT_MS,
+);
+
+async function shownHistory(host: LocalFolderHost, path: string) {
+  const listed = await documentHistory(host, path);
+  const id = await documentIdOf(host, path);
+  for (const { version } of listed.versions) {
+    const url = `documents/${encodeURIComponent(id)}/versions`;
+    const { items } = (await call(host, 'GET', url)).body;
+    const { content: _content, ...single } = (await call(host, 'GET', `${url}/${version}`)).body;
+    expect(single).toEqual(items.find((item: { version: string }) => item.version === version));
+  }
+  return listed.versions.flatMap(({ contributors }) => contributors);
+}
+
+test(
+  'the history of a local page says which changes came from the folder after the import, in the list, in each version and after a restart',
+  async () => {
+    const rig = await bootFolderHostRig({ 'page.md': '# Page\n\nFirst.\n', 'other.md': '# O\n' });
+    rigs.push(rig);
+    await rig.host.opening;
+    const { host } = rig;
+    const person = { userId: host.localPrincipal.id, actor: null };
+    const outside = { ...person, source: 'synced_folder' };
+
+    await changeFolderOnDisk(() =>
+      writeFileSync(join(rig.folder, 'page.md'), '# Page\n\nChanged on disk.\n'),
+    );
+    await expect
+      .poll(() => shownHistory(host, 'page.md'), { timeout: 60_000 })
+      .toEqual([outside, person]);
+
+    await changeFolderOnDisk(() =>
+      renameSync(join(rig.folder, 'page.md'), join(rig.folder, 'renamed.md')),
+    );
+    await expect
+      .poll(() => livePageNames(host), { timeout: 60_000 })
+      .toEqual(['other.md', 'renamed.md']);
+    const written = await writeAt(host, 'renamed.md', { content: 'Typed.\n', mode: 'append' });
+    expect(written.status, JSON.stringify(written.body)).toBe(200);
+    const renamed = [person, outside, outside, person];
+    expect(await shownHistory(host, 'renamed.md')).toEqual(renamed);
+
+    await host.close();
+    writeFileSync(join(rig.folder, 'other.md'), '# O\n\nWhile the app was closed.\n');
+    const restarted = await rig.start();
+    await restarted.opening;
+    await expect
+      .poll(() => shownHistory(restarted, 'other.md'), { timeout: 60_000 })
+      .toEqual([outside, person]);
+    expect(await shownHistory(restarted, 'renamed.md')).toEqual(renamed);
   },
   TEST_TIMEOUT_MS,
 );

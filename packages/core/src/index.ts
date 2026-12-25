@@ -2403,6 +2403,7 @@ export type {
   ShadowContributor,
   TimelineEntry,
   TimelineRename,
+  VersionContributor,
 } from './types/timeline.ts';
 export type {
   OkUninstallBridge,

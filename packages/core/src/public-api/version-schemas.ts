@@ -3,6 +3,7 @@ import { parentBrainId } from '../schemas/api/file-item-fields.ts';
 import { URL_PATH_SAFE_VERSION_RE } from '../schemas/api/version-id.ts';
 import { StableDocumentIdSchema } from './file-entry.ts';
 import { ListTotalCountSchema } from './list-count.ts';
+import { responseEnum } from './response-enum.ts';
 import { WriterCreditSchema } from './schemas.ts';
 import { timestampSchema } from './timestamps.ts';
 
@@ -21,9 +22,20 @@ const VersionRenameSchema = z
     description: 'Previous and new document names. Renames appear separately from editing periods.',
   });
 
-const VersionContributorsSchema = z.array(WriterCreditSchema).min(1).meta({
+export const VersionContributorSchema = WriterCreditSchema.extend({
+  source: responseEnum(['synced_folder']).optional().meta({
+    description:
+      '`synced_folder` when a local brain took the change from its folder, such as from Git or another editor. Omitted for the first import, edits on disk credited to an agent, and Cloud brains. Ignore unknown values.',
+    'x-openknowledge-omitted-when': 'not_applicable',
+  }),
+}).meta({
+  id: 'WriterCredit',
+  description: 'The person and any software responsible for a change, and where it came from.',
+});
+
+const VersionContributorsSchema = z.array(VersionContributorSchema).min(1).meta({
   description:
-    'Contributors, newest first, grouped by person and chat, or person and software when the chat is unknown, so a person can appear more than once. Changes that recorded no writer share one contributor whose `createdBy` and `actor` are both `null`.',
+    'Contributors, newest first, grouped by `source`, person and chat, or person and software when the chat is unknown, so a person can appear more than once. Changes that recorded no writer share a contributor whose `createdBy` and `actor` are `null`.',
 });
 
 export const DocumentVersionEntrySchema = z

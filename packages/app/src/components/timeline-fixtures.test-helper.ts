@@ -9,8 +9,6 @@ export function contributor(id: string, name: string = id): WriterCredit {
   return { createdBy: { id: id, name, image: null, email: '' }, actor: null };
 }
 
-export const OUTSIDE_CHANGE: WriterCredit = { createdBy: null, actor: { name: 'File System' } };
-
 export function editEntry(version: string, author: string): TimelineEntry {
   return {
     version,

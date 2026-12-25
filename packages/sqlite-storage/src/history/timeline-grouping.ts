@@ -5,6 +5,7 @@ import {
 } from '@inkeep/openknowledge-core/utils/identity';
 import { isOwnEntrySession } from '@inkeep/openknowledge-server/storage-runtime';
 import { isResidualEchoSession } from '../writer-sessions.ts';
+import type { ChangeSource } from './lineage-policy.ts';
 
 export interface WriterColumns {
   readonly principalId: string | null;
@@ -20,11 +21,12 @@ export interface LogEntryMeta {
   readonly seq: number;
   readonly session: string;
   readonly written: RecordedWrite | null;
+  readonly source?: ChangeSource;
   readonly actorTimestamp: number;
   readonly summary: string | null;
 }
 
-type ScanFloorRow = Pick<LogEntryMeta, 'seq' | 'session' | 'actorTimestamp' | 'written'>;
+type ScanFloorRow = Pick<LogEntryMeta, 'seq' | 'session' | 'actorTimestamp' | 'written' | 'source'>;
 
 export type ScanFloor =
   | { readonly kind: 'log-start' }
@@ -34,6 +36,7 @@ export type ScanFloor =
 export interface PeriodContributor {
   readonly key: string;
   readonly written: RecordedWrite | null;
+  readonly source?: ChangeSource;
   readonly summaries: readonly string[];
 }
 
@@ -101,22 +104,23 @@ export function echoJoinsBelow(
   );
 }
 
-type WriterRow = Pick<LogEntryMeta, 'written'>;
+type WriterRow = Pick<LogEntryMeta, 'written' | 'source'>;
 
 const UNKNOWN_CONTRIBUTOR_KEY = 'unknown';
 
-function contributorKey({ written }: WriterRow): string {
-  return written === null ? UNKNOWN_CONTRIBUTOR_KEY : writeGroupKey(written);
+function contributorKey({ written, source }: WriterRow): string {
+  const writer = written === null ? UNKNOWN_CONTRIBUTOR_KEY : writeGroupKey(written);
+  return source === undefined ? writer : `${source}:${writer}`;
 }
 
 class ContributorBuilder {
   readonly key: string;
-  private readonly written: RecordedWrite | null;
+  private readonly newest: WriterRow;
   private readonly summariesNewestFirst: string[] = [];
 
   constructor(newest: WriterRow) {
     this.key = contributorKey(newest);
-    this.written = newest.written;
+    this.newest = newest;
   }
 
   credit(summary: string | null): void {
@@ -126,7 +130,8 @@ class ContributorBuilder {
   finish(): PeriodContributor {
     return {
       key: this.key,
-      written: this.written,
+      written: this.newest.written,
+      source: this.newest.source,
       summaries: [...this.summariesNewestFirst].reverse(),
     };
   }

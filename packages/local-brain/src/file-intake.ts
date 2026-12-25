@@ -9,7 +9,11 @@ import {
   seedEmptyFragment,
   stageFileContentInto,
 } from '@inkeep/openknowledge-server';
-import type { DocId, WriterActor } from '@inkeep/openknowledge-server/storage-runtime';
+import {
+  type DocId,
+  folderChangeSession,
+  type WriterActor,
+} from '@inkeep/openknowledge-server/storage-runtime';
 import { stageTextOnlyContentInto } from '@inkeep/openknowledge-server/text-only-write';
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
@@ -243,7 +247,7 @@ export function reconcileLocalFile(
                 : stageTextOnlyContentInto(canonical, result.newContent),
             ...(proposal.attributeChange?.(proposal.relPath) ?? {
               principal: 'file-system',
-              session: `filesync:${proposal.bindingId}`,
+              session: folderChangeSession(proposal.bindingId),
               ...(proposal.writer === undefined ? {} : { writer: proposal.writer }),
             }),
             brainId: binding.brain_id,

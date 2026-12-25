@@ -18,7 +18,7 @@ vi.mock('next-themes', () => ({
 }));
 
 import type { TimelineEntry } from '@inkeep/openknowledge-core/types/timeline';
-import { contributor, editEntry, OUTSIDE_CHANGE } from '@/components/timeline-fixtures.test-helper';
+import { contributor, editEntry } from '@/components/timeline-fixtures.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { queryClient } from '@/lib/data/query-client';
@@ -106,11 +106,11 @@ describe('TimelineContent — recorded edits', () => {
     expect(within(edited).queryByText(/^Renamed /)).toBeNull();
   });
 
-  test('a change made on disk reads as an outside change beside the person who shared it, in its row and in its diff', async () => {
+  test('a change made on disk reads as an outside change beside the person, in its row and in its diff', async () => {
     mockHistory([
       {
         ...editEntry('a'.repeat(40), 'unused'),
-        contributors: [OUTSIDE_CHANGE, contributor('alice', 'Alice')],
+        contributors: [{ ...contributor('alice', 'Alice'), source: 'synced_folder' }],
       },
     ]);
 

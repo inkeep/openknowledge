@@ -24,7 +24,7 @@ function entry(
 }
 
 describe('versionPage', () => {
-  test('passes the period, each contributor person and software, and the version summaries through to the wire, and the schema accepts them', () => {
+  test('passes the period, each contributor’s person, software and source, and the version summaries through to the wire, and the schema accepts them', () => {
     const listing = {
       entries: [
         entry(
@@ -32,6 +32,7 @@ describe('versionPage', () => {
             { createdBy: BOB, actor: null },
             { createdBy: ALICE, actor: { name: 'Claude Code' } },
             { createdBy: ALICE, actor: null },
+            { createdBy: ALICE, actor: null, source: 'synced_folder' },
             { createdBy: null, actor: { name: 'OpenKnowledge' } },
           ],
           { summaries: ['Fix typo'] },
@@ -54,6 +55,7 @@ describe('versionPage', () => {
         { createdBy: BOB, actor: null },
         { createdBy: ALICE, actor: { name: 'Claude Code' } },
         { createdBy: ALICE, actor: null },
+        { createdBy: ALICE, actor: null, source: 'synced_folder' },
         { createdBy: null, actor: { name: 'OpenKnowledge' } },
       ],
       summaries: ['Fix typo'],

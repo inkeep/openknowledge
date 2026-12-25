@@ -116,6 +116,35 @@ test('a row is read out as its time, its contributors and what they said, withou
   expect(within(row).getAllByRole('listitem')).toHaveLength(1);
 });
 
+test('a change from the folder is an outside change beside the person, once each, for the eye and for a screen reader, and an unknown source is the person’s own', async () => {
+  const fromFolder = { ...credit(ALICE), source: 'synced_folder' } as const;
+  const fromFolderByNobody = { ...credit(null), source: 'synced_folder' } as const;
+  const [alone, afterImport, afterTyping, withAgent, unrecorded, partlyRecorded, unknown] =
+    await rowsOf(
+      entry('a', [fromFolder]),
+      entry('b', [fromFolder, credit(ALICE)]),
+      entry('c', [credit(ALICE), fromFolder, credit(ALICE, 'Claude')]),
+      entry('d', [fromFolder, credit(ALICE, 'Claude')]),
+      entry('e', [fromFolderByNobody]),
+      entry('f', [fromFolderByNobody, fromFolder]),
+      entry('g', [{ ...credit(ALICE), source: 'later_source' as 'synced_folder' }]),
+    );
+
+  const outside = { name: 'Outside change', icon: 'lucide-hard-drive' };
+  const alice = { name: 'Alice Adams', icon: 'lucide-user' };
+  const claude = { name: 'Claude', icon: 'Claude icon' };
+  expect(contributorsOf(alone)).toEqual([outside, alice]);
+  expect(contributorsOf(afterImport)).toEqual([outside, alice]);
+  expect(contributorsOf(afterTyping)).toEqual([alice, outside, claude]);
+  expect(contributorsOf(withAgent)).toEqual([outside, alice, claude]);
+  expect(contributorsOf(unrecorded)).toEqual([outside]);
+  expect(contributorsOf(partlyRecorded)).toEqual([outside, alice]);
+  expect(contributorsOf(unknown)).toEqual([alice]);
+  expect(within(alone).getByTestId('timeline-entry-open')).toHaveAccessibleName(
+    `${alone.querySelector('time')?.textContent} Outside change Alice Adams`,
+  );
+});
+
 test('on a Cloud brain, an agent is named with the member it acted for', async () => {
   const cloudPage = markPageAsCloudWeb();
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');

@@ -1,5 +1,6 @@
 import type { BrainTransaction } from '../db/contract.ts';
 import { EMPTY_LOG_HEAD } from '../doclog/log-state.ts';
+import type { ChangeSource, HistoryLineagePolicy } from './lineage-policy.ts';
 import { type RecordedWrite, recordedWriteOf } from './timeline-grouping.ts';
 
 export interface DocumentRenameRow {
@@ -8,6 +9,7 @@ export interface DocumentRenameRow {
   readonly from: string;
   readonly to: string;
   readonly written: RecordedWrite | null;
+  readonly source?: ChangeSource;
   readonly summary: string | null;
   readonly timestamp: number;
   readonly atSeq: number;
@@ -18,6 +20,7 @@ interface StoredRename {
   readonly event_id: string;
   readonly from_name: string;
   readonly to_name: string;
+  readonly session: string;
   readonly principal_id: string | null;
   readonly actor_client_id: string | null;
   readonly actor_connection_type: string | null;
@@ -29,7 +32,7 @@ interface StoredRename {
 }
 
 const RENAMES = `SELECT CAST(rowid AS TEXT) AS insertion_row, event_id, from_name, to_name, summary, actor_timestamp,
-       doc_log_seq, principal_id, actor_client_id, actor_connection_type, actor_session_id,
+       doc_log_seq, session, principal_id, actor_client_id, actor_connection_type, actor_session_id,
        actor_session_name
   FROM catalog_events
  WHERE doc_id = $1 AND op = 'rename'
@@ -56,6 +59,7 @@ function renameRow(
   docId: string,
   epoch: string,
   row: StoredRename,
+  { sourceOf }: HistoryLineagePolicy,
 ): DocumentRenameRow {
   const timestamp = Number(row.actor_timestamp);
   return {
@@ -70,6 +74,7 @@ function renameRow(
       actorSessionId: row.actor_session_id,
       actorSessionName: row.actor_session_name,
     }),
+    source: sourceOf(row.session),
     summary: row.summary,
     timestamp,
     atSeq:
@@ -81,10 +86,11 @@ export function listDocumentRenames(
   tx: BrainTransaction,
   docId: string,
   epoch: string,
+  lineage: HistoryLineagePolicy,
 ): DocumentRenameRow[] {
   return tx
     .query<StoredRename>(`${RENAMES} ORDER BY actor_timestamp DESC, rowid DESC`, [docId])
-    .rows.map((row) => renameRow(tx, docId, epoch, row))
+    .rows.map((row) => renameRow(tx, docId, epoch, row, lineage))
     .sort((a, b) => b.atSeq - a.atSeq);
 }
 
@@ -93,7 +99,8 @@ export function readDocumentRename(
   eventId: string,
   docId: string,
   epoch: string,
+  lineage: HistoryLineagePolicy,
 ): DocumentRenameRow | undefined {
   const [row] = tx.query<StoredRename>(`${RENAMES} AND event_id = $2`, [docId, eventId]).rows;
-  return row === undefined ? undefined : renameRow(tx, docId, epoch, row);
+  return row === undefined ? undefined : renameRow(tx, docId, epoch, row, lineage);
 }

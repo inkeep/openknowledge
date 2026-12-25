@@ -13,6 +13,7 @@ import {
   type DocLifetime,
   type ExecCatalogPlan,
   type ExecCatalogRequest,
+  folderChangeSession,
   parseDocId,
   type WriterActor,
 } from '@inkeep/openknowledge-server/storage-runtime';
@@ -122,7 +123,7 @@ function request(binding: LocalNamespaceBinding, ...relPaths: string[]): ExecCat
       credit === undefined
         ? {
             actor: 'file-system',
-            session: `filesync:${binding.bindingId}`,
+            session: folderChangeSession(binding.bindingId),
             summary: undefined,
             ...(binding.writer === undefined ? {} : { writer: binding.writer }),
           }
