@@ -1,0 +1,148 @@
+diff --git a/lib/index.js b/lib/index.js
+index c5ca771..9f1b958 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -131,13 +131,117 @@ function transformGfmAutolinkLiterals(tree) {
+   findAndReplace(
+     tree,
+     [
+-      [/(https?:\/\/|www(?=\.))([-.\w]+)([^ \t\r\n]*)/gi, findUrl],
+-      [/(?<=^|\s|\p{P}|\p{S})([-.\w+]+)@([-\w]+(?:\.[-\w]+)+)/gu, findEmail]
++      [createFinder(nextUrl), findUrl],
++      [createFinder(nextEmail), findEmail]
+     ],
+     {ignore: ['link', 'linkReference']}
+   )
+ }
+ 
++/**
++ * Wrap a search function in the parts of `RegExp` that `findAndReplace` uses.
++ *
++ * @param {(value: string, from: number) => RegExpExecArray | null} next
++ *   Find the first match in `value` at or after `from`.
++ * @returns {RegExp}
++ *   Global matcher.
++ */
++function createFinder(next) {
++  const finder = {
++    global: true,
++    lastIndex: 0,
++    /** @param {string} value */
++    exec(value) {
++      const match = next(value, finder.lastIndex)
++      finder.lastIndex = match ? match.index + match[0].length : 0
++      return match
++    }
++  }
++
++  // @ts-expect-error: `findAndReplace` uses no other fields.
++  return finder
++}
++
++/**
++ * Find a URL, like
++ * `/(https?:\/\/|www(?=\.))([-.\w]+)([^ \t\r\n]*)/gi`, without reading the rest
++ * of a run again for each place in it that cannot start a URL.
++ *
++ * @param {string} value
++ * @param {number} from
++ * @returns {RegExpExecArray | null}
++ */
++function nextUrl(value, from) {
++  const start = /(?<![\da-z])(https?:\/\/|www(?=\.))([-.\w]+)/gi
++  start.lastIndex = from
++  let match = start.exec(value)
++
++  while (match) {
++    const end = start.lastIndex
++
++    if (!previous(match)) {
++      start.lastIndex = match.index + 1
++    } else if (
++      isCorrectDomain(/^w/i.test(match[1]) ? match[1] + match[2] : match[2])
++    ) {
++      const path = /[^ \t\r\n]*/y
++      path.lastIndex = end
++      // @ts-expect-error: always matches, perhaps nothing.
++      match[3] = path.exec(value)[0]
++      match[0] += match[3]
++      return match
++    } else {
++      // A `www.` before the one that ends in the last dot has the same last two
++      // segments, so it fails too.
++      start.lastIndex =
++        match.index + Math.max(1, match[0].lastIndexOf('.') - 3)
++    }
++
++    match = start.exec(value)
++  }
++
++  return null
++}
++
++/**
++ * Find an email address, like
++ * `/(?<=^|\s|\p{P}|\p{S})([-.\w+]+)@([-\w]+(?:\.[-\w]+)+)/gu`, without reading
++ * the rest of a run again for each place in it that can start an address.
++ *
++ * @param {string} value
++ * @param {number} from
++ * @returns {RegExpExecArray | null}
++ */
++function nextEmail(value, from) {
++  const run = /([-.\w+]+)(?:@([-\w]+(?:\.[-\w]+)+))?/g
++  run.lastIndex = from
++  let match = run.exec(value)
++
++  while (match) {
++    const atext = match[1]
++
++    if (match[2]) {
++      const skip = previous(match, true)
++        ? 0
++        : atext.search(/[-._+]/) + 1 || atext.length
++
++      if (skip < atext.length && !/[-\d_]$/.test(match[2])) {
++        match.index += skip
++        match[0] = match[0].slice(skip)
++        match[1] = atext.slice(skip)
++        return match
++      }
++
++      // The domain can be the start of another address.
++      run.lastIndex = match.index + atext.length + 1
++    }
++
++    match = run.exec(value)
++  }
++
++  return null
++}
++
+ /**
+  * @type {ReplaceFunction}
+  * @param {string} _
+@@ -239,15 +343,19 @@ function isCorrectDomain(domain) {
+  * @returns {[string, string | undefined]}
+  */
+ function splitUrl(url) {
+-  const trailExec = /[!"&'),.:;<>?\]}]+$/.exec(url)
++  let end = url.length
++
++  while (end > 0 && /[!"&'),.:;<>?\]}]/.test(url.charAt(end - 1))) {
++    end--
++  }
+ 
+-  if (!trailExec) {
++  if (end === url.length) {
+     return [url, undefined]
+   }
+ 
+-  url = url.slice(0, trailExec.index)
++  let trail = url.slice(end)
++  url = url.slice(0, end)
+ 
+-  let trail = trailExec[0]
+   let closingParenIndex = trail.indexOf(')')
+   const openingParens = ccount(url, '(')
+   let closingParens = ccount(url, ')')

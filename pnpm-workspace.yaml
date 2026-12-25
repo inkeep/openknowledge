@@ -301,6 +301,7 @@ patchedDependencies:
   'chokidar@5.0.0': patches/chokidar@5.0.0.patch
   electron-updater@6.8.4: patches/electron-updater@6.8.4.patch
   'force-graph@1.51.4': patches/force-graph@1.51.4.patch
+  mdast-util-gfm-autolink-literal@2.0.1: patches/mdast-util-gfm-autolink-literal@2.0.1.patch
   micromark-core-commonmark@2.0.3: patches/micromark-core-commonmark@2.0.3.patch
   micromark-extension-gfm-autolink-literal@2.1.0: patches/micromark-extension-gfm-autolink-literal@2.1.0.patch
   micromark-extension-gfm-footnote@2.1.0: patches/micromark-extension-gfm-footnote@2.1.0.patch

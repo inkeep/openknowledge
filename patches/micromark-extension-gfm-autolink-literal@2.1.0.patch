@@ -1,5 +1,25 @@
+diff --git a/dev/index.d.ts b/dev/index.d.ts
+index 36f53b5..f98ac64 100644
+--- a/dev/index.d.ts
++++ b/dev/index.d.ts
+@@ -6,10 +6,14 @@ export {gfmAutolinkLiteralHtml} from './lib/html.js'
+  */
+ declare module 'micromark-util-types' {
+   /**
+-   * Augment token with a field to improve performance.
++   * Augment token with fields to improve performance.
+    */
+   interface Token {
+     _gfmAutolinkLiteralWalkedInto?: boolean
++    _gfmAutolinkLiteralSkipTo?: {
++      index: number
++      token: Token
++    }
+   }
+ 
+   /**
 diff --git a/dev/lib/syntax.js b/dev/lib/syntax.js
-index 904e27200ae4980183beda525d33feef70c2e7f7..702efbcdcc51c9381dcbc65e837a3d56dc47b4db 100644
+index 904e272..b9ba1b7 100644
 --- a/dev/lib/syntax.js
 +++ b/dev/lib/syntax.js
 @@ -1,5 +1,5 @@
@@ -9,7 +29,7 @@ index 904e27200ae4980183beda525d33feef70c2e7f7..702efbcdcc51c9381dcbc65e837a3d56
   */
  
  import {
-@@ -15,7 +15,6 @@ import {codes} from 'micromark-util-symbol'
+@@ -15,11 +15,12 @@ import {codes} from 'micromark-util-symbol'
  const wwwPrefix = {tokenize: tokenizeWwwPrefix, partial: true}
  const domain = {tokenize: tokenizeDomain, partial: true}
  const path = {tokenize: tokenizePath, partial: true}
@@ -17,15 +37,39 @@ index 904e27200ae4980183beda525d33feef70c2e7f7..702efbcdcc51c9381dcbc65e837a3d56
  const emailDomainDotTrail = {
    tokenize: tokenizeEmailDomainDotTrail,
    partial: true
-@@ -502,6 +501,7 @@ function tokenizeWwwPrefix(effects, ok, nok) {
+ }
++/** @type {WeakMap<TokenizeContext, {start: number, badUntil: number}>} */
++const failedDomains = new WeakMap()
+ 
+ const wwwAutolink = {
+   name: 'wwwAutolink',
+@@ -502,10 +503,21 @@ function tokenizeWwwPrefix(effects, ok, nok) {
   * @type {Tokenizer}
   */
  function tokenizeDomain(effects, ok, nok) {
-+  const trailCheck = trailCheckFactory(this)
+-  /** @type {boolean | undefined} */
+-  let underscoreInLastSegment
+-  /** @type {boolean | undefined} */
+-  let underscoreInLastLastSegment
++  const self = this
++  const startOffset = self.now().offset
++  const failed = failedDomains.get(self)
++
++  if (
++    failed !== undefined &&
++    startOffset >= failed.start &&
++    startOffset <= failed.badUntil
++  ) {
++    return nok
++  }
++
++  const trailCheck = trailCheckFactory(self)
++  let underscoreInLastSegment = -1
++  let underscoreInLastLastSegment = -1
    /** @type {boolean | undefined} */
-   let underscoreInLastSegment
-   /** @type {boolean | undefined} */
-@@ -526,7 +526,7 @@ function tokenizeDomain(effects, ok, nok) {
+   let seen
+ 
+@@ -526,7 +538,7 @@ function tokenizeDomain(effects, ok, nok) {
      // marker, optionally followed by more trailing markers, and then
      // followed by an end.
      if (code === codes.dot || code === codes.underscore) {
@@ -34,7 +78,41 @@ index 904e27200ae4980183beda525d33feef70c2e7f7..702efbcdcc51c9381dcbc65e837a3d56
      }
  
      // GH documents that only alphanumerics (other than `-`, `.`, and `_`) can
-@@ -607,6 +607,7 @@ function tokenizeDomain(effects, ok, nok) {
+@@ -562,13 +574,13 @@ function tokenizeDomain(effects, ok, nok) {
+   function domainAtPunctuation(code) {
+     // There is an underscore in the last segment of the domain
+     if (code === codes.underscore) {
+-      underscoreInLastSegment = true
++      underscoreInLastSegment = self.now().offset
+     }
+     // Otherwise, it’s a `.`: save the last segment underscore in the
+     // penultimate segment slot.
+     else {
+       underscoreInLastLastSegment = underscoreInLastSegment
+-      underscoreInLastSegment = undefined
++      underscoreInLastSegment = -1
+     }
+ 
+     effects.consume(code)
+@@ -587,7 +599,16 @@ function tokenizeDomain(effects, ok, nok) {
+   function domainAfter(code) {
+     // Note: that’s GH says a dot is needed, but it’s not true:
+     // <https://github.com/github/cmark-gfm/issues/279>
+-    if (underscoreInLastLastSegment || underscoreInLastSegment || !seen) {
++    const badUntil = Math.max(
++      underscoreInLastLastSegment,
++      underscoreInLastSegment
++    )
++
++    if (badUntil >= 0 || !seen) {
++      if (badUntil >= 0) {
++        failedDomains.set(self, {start: startOffset, badUntil})
++      }
++
+       return nok(code)
+     }
+ 
+@@ -607,6 +628,7 @@ function tokenizeDomain(effects, ok, nok) {
   * @type {Tokenizer}
   */
  function tokenizePath(effects, ok) {
@@ -42,7 +120,7 @@ index 904e27200ae4980183beda525d33feef70c2e7f7..702efbcdcc51c9381dcbc65e837a3d56
    let sizeOpen = 0
    let sizeClose = 0
  
-@@ -656,7 +657,7 @@ function tokenizePath(effects, ok) {
+@@ -656,7 +678,7 @@ function tokenizePath(effects, ok) {
        code === codes.underscore ||
        code === codes.tilde
      ) {
@@ -51,7 +129,7 @@ index 904e27200ae4980183beda525d33feef70c2e7f7..702efbcdcc51c9381dcbc65e837a3d56
      }
  
      if (
-@@ -692,6 +693,58 @@ function tokenizePath(effects, ok) {
+@@ -692,6 +714,58 @@ function tokenizePath(effects, ok) {
    }
  }
  
@@ -110,8 +188,65 @@ index 904e27200ae4980183beda525d33feef70c2e7f7..702efbcdcc51c9381dcbc65e837a3d56
  /**
   * Trail.
   *
+@@ -971,12 +1045,32 @@ function previousUnbalanced(events) {
+       result = false
+       break
+     }
++
++    // Resume at a previously found unbalanced label if that event still holds
++    // the same token. `_balanced` is not enough: a label that becomes a link
++    // keeps `_balanced === false` while its events are spliced out.
++    const skip = token._gfmAutolinkLiteralSkipTo
++    if (
++      skip !== undefined &&
++      skip.index < index &&
++      events[skip.index] !== undefined &&
++      events[skip.index][1] === skip.token
++    ) {
++      index = skip.index + 1
++    }
+   }
+ 
+-  if (events.length > 0 && !result) {
+-    // Mark the last token as “walked into” w/o finding
+-    // anything.
+-    events[events.length - 1][1]._gfmAutolinkLiteralWalkedInto = true
++  if (events.length > 0) {
++    if (!result) {
++      // Mark the last token as “walked into” w/o finding
++      // anything.
++      events[events.length - 1][1]._gfmAutolinkLiteralWalkedInto = true
++    } else if (index >= 0) {
++      events[events.length - 1][1]._gfmAutolinkLiteralSkipTo = {
++        index,
++        token: events[index][1]
++      }
++    }
+   }
+ 
+   return result
+diff --git a/index.d.ts b/index.d.ts
+index 36f53b5..f98ac64 100644
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -6,10 +6,14 @@ export {gfmAutolinkLiteralHtml} from './lib/html.js'
+  */
+ declare module 'micromark-util-types' {
+   /**
+-   * Augment token with a field to improve performance.
++   * Augment token with fields to improve performance.
+    */
+   interface Token {
+     _gfmAutolinkLiteralWalkedInto?: boolean
++    _gfmAutolinkLiteralSkipTo?: {
++      index: number
++      token: Token
++    }
+   }
+ 
+   /**
 diff --git a/lib/syntax.js b/lib/syntax.js
-index dffbaf15146b34d3b3f634286629ccb148866f4c..9be5f01d623540ba8512451303d7d0e0d07360ae 100644
+index dffbaf1..6d6b72e 100644
 --- a/lib/syntax.js
 +++ b/lib/syntax.js
 @@ -1,5 +1,5 @@
@@ -121,7 +256,7 @@ index dffbaf15146b34d3b3f634286629ccb148866f4c..9be5f01d623540ba8512451303d7d0e0
   */
  
  import { asciiAlpha, asciiAlphanumeric, asciiControl, markdownLineEndingOrSpace, unicodePunctuation, unicodeWhitespace } from 'micromark-util-character';
-@@ -15,10 +15,6 @@ const path = {
+@@ -15,14 +15,12 @@ const path = {
    tokenize: tokenizePath,
    partial: true
  };
@@ -132,15 +267,33 @@ index dffbaf15146b34d3b3f634286629ccb148866f4c..9be5f01d623540ba8512451303d7d0e0
  const emailDomainDotTrail = {
    tokenize: tokenizeEmailDomainDotTrail,
    partial: true
-@@ -454,6 +450,7 @@ function tokenizeWwwPrefix(effects, ok, nok) {
+ };
++/** @type {WeakMap<TokenizeContext, {start: number, badUntil: number}>} */
++const failedDomains = new WeakMap();
+ const wwwAutolink = {
+   name: 'wwwAutolink',
+   tokenize: tokenizeWwwAutolink,
+@@ -454,10 +452,15 @@ function tokenizeWwwPrefix(effects, ok, nok) {
   * @type {Tokenizer}
   */
  function tokenizeDomain(effects, ok, nok) {
-+  const trailCheck = trailCheckFactory(this);
+-  /** @type {boolean | undefined} */
+-  let underscoreInLastSegment;
+-  /** @type {boolean | undefined} */
+-  let underscoreInLastLastSegment;
++  const self = this;
++  const startOffset = self.now().offset;
++  const failed = failedDomains.get(self);
++  if (failed !== undefined && startOffset >= failed.start && startOffset <= failed.badUntil) {
++    return nok;
++  }
++  const trailCheck = trailCheckFactory(self);
++  let underscoreInLastSegment = -1;
++  let underscoreInLastLastSegment = -1;
    /** @type {boolean | undefined} */
-   let underscoreInLastSegment;
-   /** @type {boolean | undefined} */
-@@ -477,7 +474,7 @@ function tokenizeDomain(effects, ok, nok) {
+   let seen;
+   return domainInside;
+@@ -477,7 +480,7 @@ function tokenizeDomain(effects, ok, nok) {
      // marker, optionally followed by more trailing markers, and then
      // followed by an end.
      if (code === 46 || code === 95) {
@@ -149,7 +302,39 @@ index dffbaf15146b34d3b3f634286629ccb148866f4c..9be5f01d623540ba8512451303d7d0e0
      }
  
      // GH documents that only alphanumerics (other than `-`, `.`, and `_`) can
-@@ -550,6 +547,7 @@ function tokenizeDomain(effects, ok, nok) {
+@@ -507,13 +510,13 @@ function tokenizeDomain(effects, ok, nok) {
+   function domainAtPunctuation(code) {
+     // There is an underscore in the last segment of the domain
+     if (code === 95) {
+-      underscoreInLastSegment = true;
++      underscoreInLastSegment = self.now().offset;
+     }
+     // Otherwise, it’s a `.`: save the last segment underscore in the
+     // penultimate segment slot.
+     else {
+       underscoreInLastLastSegment = underscoreInLastSegment;
+-      underscoreInLastSegment = undefined;
++      underscoreInLastSegment = -1;
+     }
+     effects.consume(code);
+     return domainInside;
+@@ -531,7 +534,14 @@ function tokenizeDomain(effects, ok, nok) {
+   function domainAfter(code) {
+     // Note: that’s GH says a dot is needed, but it’s not true:
+     // <https://github.com/github/cmark-gfm/issues/279>
+-    if (underscoreInLastLastSegment || underscoreInLastSegment || !seen) {
++    const badUntil = Math.max(underscoreInLastLastSegment, underscoreInLastSegment);
++    if (badUntil >= 0 || !seen) {
++      if (badUntil >= 0) {
++        failedDomains.set(self, {
++          start: startOffset,
++          badUntil
++        });
++      }
+       return nok(code);
+     }
+     return ok(code);
+@@ -550,6 +560,7 @@ function tokenizeDomain(effects, ok, nok) {
   * @type {Tokenizer}
   */
  function tokenizePath(effects, ok) {
@@ -157,7 +342,7 @@ index dffbaf15146b34d3b3f634286629ccb148866f4c..9be5f01d623540ba8512451303d7d0e0
    let sizeOpen = 0;
    let sizeClose = 0;
    return pathInside;
-@@ -582,7 +580,7 @@ function tokenizePath(effects, ok) {
+@@ -582,7 +593,7 @@ function tokenizePath(effects, ok) {
      // followed by more trailing markers, and then followed
      // by an end.
      if (code === 33 || code === 34 || code === 38 || code === 39 || code === 41 || code === 42 || code === 44 || code === 46 || code === 58 || code === 59 || code === 60 || code === 63 || code === 93 || code === 95 || code === 126) {
@@ -166,7 +351,7 @@ index dffbaf15146b34d3b3f634286629ccb148866f4c..9be5f01d623540ba8512451303d7d0e0
      }
      if (code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code)) {
        return ok(code);
-@@ -611,6 +609,58 @@ function tokenizePath(effects, ok) {
+@@ -611,6 +622,58 @@ function tokenizePath(effects, ok) {
    }
  }
  
@@ -225,3 +410,35 @@ index dffbaf15146b34d3b3f634286629ccb148866f4c..9be5f01d623540ba8512451303d7d0e0
  /**
   * Trail.
   *
+@@ -844,11 +907,26 @@ function previousUnbalanced(events) {
+       result = false;
+       break;
+     }
++
++    // Resume at a previously found unbalanced label if that event still holds
++    // the same token. `_balanced` is not enough: a label that becomes a link
++    // keeps `_balanced === false` while its events are spliced out.
++    const skip = token._gfmAutolinkLiteralSkipTo;
++    if (skip !== undefined && skip.index < index && events[skip.index] !== undefined && events[skip.index][1] === skip.token) {
++      index = skip.index + 1;
++    }
+   }
+-  if (events.length > 0 && !result) {
+-    // Mark the last token as “walked into” w/o finding
+-    // anything.
+-    events[events.length - 1][1]._gfmAutolinkLiteralWalkedInto = true;
++  if (events.length > 0) {
++    if (!result) {
++      // Mark the last token as “walked into” w/o finding
++      // anything.
++      events[events.length - 1][1]._gfmAutolinkLiteralWalkedInto = true;
++    } else if (index >= 0) {
++      events[events.length - 1][1]._gfmAutolinkLiteralSkipTo = {
++        index,
++        token: events[index][1]
++      };
++    }
+   }
+   return result;
+ }
+\ No newline at end of file
