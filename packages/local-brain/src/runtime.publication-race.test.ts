@@ -1,4 +1,4 @@
-import { existsSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, renameSync, rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -6,6 +6,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { publicationArtifactPrefix } from '../../daemon/src/publication-artifact.test-helper.ts';
+import { forgetNativeSubscriptions } from '../../server/src/parcel-watcher-double.test-helper.ts';
 import type { PublicationPath } from './publication-path.test-helper.ts';
 import { type LocalBrainRuntime, openLocalBrainRuntime } from './runtime.ts';
 
@@ -24,9 +25,23 @@ const userDeletion = vi.hoisted(() => ({
           | 'clearing';
         readonly movesTo?: string;
       }
+    | {
+        readonly file: string;
+        readonly when: 'reading';
+        readonly movesTo: string;
+        landed: boolean;
+        readsToGo: number;
+      }
     | undefined,
   path: 'platform' as PublicationPath,
 }));
+
+vi.mock('@parcel/watcher', async () => {
+  const { parcelWatcherModule } = await import(
+    '../../server/src/parcel-watcher-double.test-helper.ts'
+  );
+  return parcelWatcherModule;
+});
 
 function takeAway(path: string): void {
   const movesTo = userDeletion.armed?.movesTo;
@@ -34,6 +49,38 @@ function takeAway(path: string): void {
   if (movesTo === undefined) rmSync(path);
   else renameSync(path, join(dirname(path), movesTo));
 }
+
+function landedAt(path: string): void {
+  const armed = userDeletion.armed;
+  if (armed?.when === 'reading' && basename(path) === armed.file) armed.landed = true;
+}
+
+function moveSeenByTheOpenRead(path: string, movesTo: string): void {
+  const changedAt = (file: string) => lstatSync(file, { bigint: true }).ctimeNs;
+  const landed = changedAt(path);
+  const moved = join(dirname(path), movesTo);
+  takeAway(path);
+  const deadline = Date.now() + 5_000;
+  while (changedAt(moved) === landed) {
+    if (Date.now() > deadline) throw new Error(`${moved} kept the change time it landed with`);
+    chmodSync(moved, 0o644);
+  }
+}
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  const open: typeof fs.open = async (...args) => {
+    const handle = await fs.open(...args);
+    const path = String(args[0]);
+    const armed = userDeletion.armed;
+    if (armed?.when === 'reading' && armed.landed && basename(path) === armed.file) {
+      armed.readsToGo -= 1;
+      if (armed.readsToGo === 0) moveSeenByTheOpenRead(path, armed.movesTo);
+    }
+    return handle;
+  };
+  return { ...fs, default: { ...fs, open }, open };
+});
 
 vi.mock('@inkeep/openknowledge-daemon', async (importOriginal) => {
   const { forcingPublicationPath } = await import('./publication-path.test-helper.ts');
@@ -64,6 +111,7 @@ vi.mock('@inkeep/openknowledge-server', async (importOriginal) => {
         takeAway(from);
       }
       await server.tracedRename(...args);
+      landedAt(to);
       if (userDeletion.armed?.when === 'landed' && basename(to) === userDeletion.armed.file) {
         takeAway(to);
       }
@@ -97,6 +145,7 @@ vi.mock('@inkeep/openknowledge-server', async (importOriginal) => {
         takeAway(to);
       }
       const swapped = await server.tracedExchange(...args);
+      landedAt(to);
       if (userDeletion.armed?.when === 'swapped' && basename(to) === userDeletion.armed.file) {
         takeAway(to);
       }
@@ -113,6 +162,7 @@ let runtime: LocalBrainRuntime | undefined;
 const errors: unknown[] = [];
 
 beforeEach(async () => {
+  forgetNativeSubscriptions();
   folder = await mkdtemp(join(tmpdir(), 'ok-local-publication-race-'));
   stateRoot = await mkdtemp(join(tmpdir(), 'ok-local-publication-race-state-'));
   errors.length = 0;
@@ -221,26 +271,26 @@ async function staysDeleted(when: 'landed' | 'swapped', path: PublicationPath): 
   expect(errors).toEqual([]);
 }
 
-async function keepsItsPage(
-  when: 'landed' | 'clearing' | 'swapped',
-  path: PublicationPath,
-): Promise<void> {
-  if (!runtime) throw new Error('runtime did not open');
+async function openPageWithALinkToIt(active: LocalBrainRuntime): Promise<string | undefined> {
   await writeFile(join(folder, 'index.md'), 'Read [the page](./note.md).\n');
-  await runtime.files.reconcile();
-  const id = runtime.storage.docRegistry.idForPath(storedDocumentPath('note.md'));
+  await active.files.reconcile();
+  const id = active.storage.docRegistry.idForPath(storedDocumentPath('note.md'));
   expect(id).toBeDefined();
-  userDeletion.path = path;
-  userDeletion.armed = { file: 'note.md', when, movesTo: 'moved.md' };
-  await writeThroughApp(runtime, 'written by the app');
-  await runtime.files.reconcile();
+  return id;
+}
+
+async function followsTheMove(
+  active: LocalBrainRuntime,
+  id: string | undefined,
+  content: string,
+): Promise<void> {
   expect(userDeletion.armed).toBeUndefined();
   expect(existsSync(join(folder, 'note.md'))).toBe(false);
 
-  await runtime.files.reconcile();
+  await active.files.reconcile();
   expect({
-    pageAtTheOldName: runtime.storage.docRegistry.idForPath(storedDocumentPath('note.md')),
-    pageAtTheNewName: runtime.storage.docRegistry.idForPath(storedDocumentPath('moved.md')),
+    pageAtTheOldName: active.storage.docRegistry.idForPath(storedDocumentPath('note.md')),
+    pageAtTheNewName: active.storage.docRegistry.idForPath(storedDocumentPath('moved.md')),
     oldFileBack: existsSync(join(folder, 'note.md')),
     movedFile: await readFile(join(folder, 'moved.md'), 'utf8'),
     linkInAnotherPage: await readFile(join(folder, 'index.md'), 'utf8'),
@@ -248,11 +298,50 @@ async function keepsItsPage(
     pageAtTheOldName: undefined,
     pageAtTheNewName: id,
     oldFileBack: false,
-    movedFile: 'written by the app',
+    movedFile: content,
     linkInAnotherPage: 'Read [the page](./moved.md).\n',
   });
-  expect(await conflictReasons(runtime)).toEqual([]);
+  expect(await conflictReasons(active)).toEqual([]);
   expect(errors).toEqual([]);
+}
+
+async function keepsItsPage(
+  when: 'landed' | 'clearing' | 'swapped',
+  path: PublicationPath,
+): Promise<void> {
+  if (!runtime) throw new Error('runtime did not open');
+  const id = await openPageWithALinkToIt(runtime);
+  userDeletion.path = path;
+  userDeletion.armed = { file: 'note.md', when, movesTo: 'moved.md' };
+  await writeThroughApp(runtime, 'written by the app');
+  await runtime.files.reconcile();
+  await followsTheMove(runtime, id, 'written by the app');
+}
+
+async function keepsItsPageWhicheverReadTheMoveInterrupts(path: PublicationPath): Promise<void> {
+  if (!runtime) throw new Error('runtime did not open');
+  const id = await openPageWithALinkToIt(runtime);
+  userDeletion.path = path;
+  let interrupted = 0;
+  for (;;) {
+    const content = `written by the app before move ${interrupted + 1}`;
+    userDeletion.armed = {
+      file: 'note.md',
+      when: 'reading',
+      movesTo: 'moved.md',
+      landed: false,
+      readsToGo: interrupted + 1,
+    };
+    await writeThroughApp(runtime, content);
+    await runtime.files.reconcile();
+    if (userDeletion.armed !== undefined) break;
+    interrupted += 1;
+    await followsTheMove(runtime, id, content);
+    renameSync(join(folder, 'moved.md'), join(folder, 'note.md'));
+    await runtime.files.reconcile();
+  }
+  expect(userDeletion.armed).toMatchObject({ landed: true });
+  expect(interrupted).toBeGreaterThan(0);
 }
 
 test.each([
@@ -272,6 +361,9 @@ test('a file moved right after an app write lands keeps its page and the links t
 test('a file moved while the app clears up after its write keeps its page and the links to it', () =>
   keepsItsPage('clearing', 'two-step'));
 
+test('a file moved during any read the app makes of it after a write keeps its page and the links to it', () =>
+  keepsItsPageWhicheverReadTheMoveInterrupts('two-step'));
+
 describe('the same deletions when the app write replaces the file through a hard link', () => {
   test('a file deleted just before the link comes back with the write it never showed and records no conflict', () =>
     comesBackWithTheWrite('linking', 'link'));
@@ -284,6 +376,9 @@ describe('the same deletions when the app write replaces the file through a hard
 
   test('a file moved right after the rename lands keeps its page and the links to it', () =>
     keepsItsPage('landed', 'link'));
+
+  test('a file moved during any read the app makes of it after the rename keeps its page and the links to it', () =>
+    keepsItsPageWhicheverReadTheMoveInterrupts('link'));
 });
 
 describe.runIf(swapping)('the same deletions when the app write is swapped into place', () => {
@@ -295,4 +390,7 @@ describe.runIf(swapping)('the same deletions when the app write is swapped into 
 
   test('a file moved right after the swap keeps its page and the links to it', () =>
     keepsItsPage('swapped', 'exchange'));
+
+  test('a file moved during any read the app makes of it after the swap keeps its page and the links to it', () =>
+    keepsItsPageWhicheverReadTheMoveInterrupts('exchange'));
 });

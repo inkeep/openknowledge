@@ -10,7 +10,11 @@ export async function changeAfterBirth(path: string): Promise<void> {
   throw new Error(`${path} showed no birth time earlier than its last change within 5s`);
 }
 
-export async function writeBornAfter(path: string, content: string, birth: string): Promise<void> {
+export async function writeBornAfter(
+  path: string,
+  content: string | Uint8Array,
+  birth: string,
+): Promise<void> {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
     await writeFile(path, content);

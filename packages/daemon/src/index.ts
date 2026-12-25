@@ -277,6 +277,7 @@ export {
   type PublishedFile,
   publicationArtifactPath,
   readPublicationFile,
+  untilReadSettles,
 } from './publication.ts';
 export {
   createNativeExchange,

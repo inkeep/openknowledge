@@ -32,6 +32,7 @@ import {
   readPublicationFile,
   SymlinkCycleError,
   Trash,
+  untilReadSettles,
   WriteEscapeError,
 } from '@inkeep/openknowledge-daemon';
 import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-config';
@@ -3209,7 +3210,9 @@ export class LocalProjector {
       },
       commitBase: async (_key, seq, bytes, file) => {
         if (this.#gitFence?.unchanged() === false) throw new PublicationFenced();
-        const observed = await readPublicationFile(this.#target(ticket.relPath));
+        const observed = await untilReadSettles(() =>
+          readPublicationFile(this.#target(ticket.relPath)),
+        );
         if (observed === null ? moving : !holdsSameBytes(observed, { ...file, bytes })) {
           await this.#conflict(
             ticket,

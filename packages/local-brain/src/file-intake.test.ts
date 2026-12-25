@@ -160,7 +160,10 @@ async function syncAfterPruning(
   await withFileSync(body);
 }
 
-async function giveInodeOfUnrelatedFile(docId: string, content = '# Unrelated\n'): Promise<string> {
+async function giveInodeOfUnrelatedFile(
+  docId: string,
+  content: string | Uint8Array = '# Unrelated\n',
+): Promise<string> {
   const unrelated = join(state, 'unrelated.md');
   const stored = await recordedFileBirth(docId);
   expect(stored).toEqual(expect.any(String));
@@ -300,6 +303,8 @@ test('a file edited after its log rows are pruned merges from the stored head an
 test('an offline rename after the log rows are pruned merges its edit from the stored head', async () => {
   const note = { doc: proposal.docId, epoch: proposal.expectedHead.epoch };
   await syncAfterPruning(async (sync, storage) => {
+    await changeAfterBirth(join(folder, 'note.md'));
+    await sync.reconcile();
     const edited = base.replace('Second paragraph.', 'Renamed and edited.');
     await rename(join(folder, 'note.md'), join(folder, 'renamed.md'));
     await writeFile(join(folder, 'renamed.md'), edited);
@@ -368,7 +373,6 @@ async function takeInNewPageThatLeavesAsItSettles(
   sync: LocalFileSync,
   leave: (path: string) => Promise<void>,
 ): Promise<void> {
-  await changeAfterBirth(folder);
   await sync.reconcile();
   const inventory = await import('./inventory.ts');
   const { landedFileIdentity } = inventory;
@@ -380,6 +384,7 @@ async function takeInNewPageThatLeavesAsItSettles(
     });
   try {
     await writeFile(join(folder, 'fresh.md'), 'Written outside.\n');
+    await changeAfterBirth(join(folder, 'fresh.md'));
     await sync.reconcile();
     expect(existsSync(join(folder, 'fresh.md'))).toBe(false);
   } finally {
@@ -425,12 +430,75 @@ test.each([
   },
 );
 
+function pageAt(storage: BrainStorageBundle, name: string): string | undefined {
+  return storage.docRegistry.lookupForLoad(storedDocumentPath(name))?.id;
+}
+
+async function takeInPage(
+  sync: LocalFileSync,
+  storage: BrainStorageBundle,
+  name: string,
+): Promise<string> {
+  await writeFile(join(folder, name), 'Milk\n');
+  await changeAfterBirth(join(folder, name));
+  await sync.reconcile();
+  const page = pageAt(storage, name);
+  if (page === undefined) throw new Error(`${name} was not taken in`);
+  return page;
+}
+
+test.each([
+  ['an empty text file', 'known', 'todo.txt', ''],
+  ['an empty text file', 'not on record', 'todo.txt', ''],
+  ['a page that is not valid UTF-8', 'known', 'broken.md', Buffer.from([0xff, 0x61])],
+])(
+  'when %s gets the inode of a deleted page whose birth time is %s, that page leaves the brain and other pages still save',
+  async (_, birth, name, content) => {
+    await withFileSync(async (sync, storage) => {
+      const deleted = await takeInPage(sync, storage, 'old.md');
+      const unrelated = await giveInodeOfUnrelatedFile(deleted, content);
+      if (birth === 'not on record')
+        await db.query('UPDATE doc_mapping SET file_birth = NULL WHERE doc_id = ?', [deleted]);
+      await rm(join(folder, 'old.md'));
+      await rename(unrelated, join(folder, name));
+      const edited = `${base}Edited in the app.\n`;
+      await canonicalEdit(edited);
+      await sync.reconcile();
+
+      expect(await readFile(join(folder, 'note.md'), 'utf8')).toBe(edited);
+      expect(pageAt(storage, 'old.md')).toBeUndefined();
+      expect(pageAt(storage, name)).toBeUndefined();
+      expect(await readFile(join(folder, name))).toEqual(Buffer.from(content));
+    });
+  },
+);
+
+test.each(['moved.md', 'moved.txt'])(
+  'a page renamed to %s keeps its page while its file is empty and when it holds text again',
+  async (to) => {
+    await withFileSync(async (sync, storage) => {
+      const from = to.replace('moved', 'list');
+      const page = await takeInPage(sync, storage, from);
+      await rename(join(folder, from), join(folder, to));
+      await writeFile(join(folder, to), '');
+      await sync.reconcile();
+      expect(pageAt(storage, to)).toBe(page);
+
+      await writeFile(join(folder, to), 'Milk\nEggs\n');
+      await sync.reconcile();
+      expect(pageAt(storage, to)).toBe(page);
+      expect(pageAt(storage, from)).toBeUndefined();
+      expect(await readFile(join(folder, to), 'utf8')).toBe('Milk\nEggs\n');
+    });
+  },
+);
+
 test('a page whose file was already saved with its new text settles with that file and its birth time', async () => {
-  await changeAfterBirth(folder);
   const edited = `${base}Edited in the app.\n`;
   await canonicalEdit(edited);
   await writeFile(join(folder, 'note.md.swap'), edited);
   await rename(join(folder, 'note.md.swap'), join(folder, 'note.md'));
+  await changeAfterBirth(join(folder, 'note.md'));
   expect((await projector.drain()).settled).toBe(1);
 
   const saved = await stat(join(folder, 'note.md'), { bigint: true });
@@ -747,6 +815,8 @@ test('an offline rename with edited bytes preserves its original document identi
     publishResident: async () => undefined,
   });
   try {
+    await changeAfterBirth(join(folder, 'note.md'));
+    await sync.reconcile();
     expect(await recordedFileBirth(proposal.docId)).toEqual(expect.any(String));
     await rename(join(folder, 'note.md'), join(folder, 'renamed.md'));
     await writeFile(join(folder, 'renamed.md'), 'renamed and edited');

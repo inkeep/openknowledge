@@ -41,13 +41,13 @@ import {
   type FileObservation,
   isMissingFile,
   type PublicationAccounting,
-  PublicationFileError,
   type PublicationHoldReason,
   type PublicationRecord,
   type PublicationSourceRemoval,
   type PublishedFile,
   publicationArtifactPath,
   readPublicationFile,
+  untilReadSettles,
 } from './publication.ts';
 
 export type {
@@ -59,7 +59,6 @@ export type {
 import { HOST_NAME_RULES, type HostNameRules } from './windows-names.ts';
 
 const encoder = new TextEncoder();
-const SETTLED_READ_ATTEMPTS = 3;
 const NEW_FILE_MODE = 0o644;
 const OWNER_ONLY_MODE = 0o600;
 const CREATE_WRITTEN_THROUGH =
@@ -1528,19 +1527,8 @@ export class Materializer {
       await crossWith(permit, () => this.#unlinkIfPresent(path, record));
   }
 
-  async #readSettled(record: PublicationRecord, path: string): Promise<PublishedFile | null> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await this.#read(record, path);
-      } catch (error) {
-        if (
-          !(error instanceof PublicationFileError) ||
-          error.kind !== 'changed-during-read' ||
-          attempt >= SETTLED_READ_ATTEMPTS
-        )
-          throw error;
-      }
-    }
+  #readSettled(record: PublicationRecord, path: string): Promise<PublishedFile | null> {
+    return untilReadSettles(() => this.#read(record, path));
   }
 
   async #unlinkIfPresent(path: string, record: PublicationRecord): Promise<void> {

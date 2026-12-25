@@ -3151,6 +3151,7 @@ test('a deletion that lands just before its publication settles removes the page
   });
   const other = join(f.folder, 'other.md');
   await writeBornAfter(other, ntfs ? latest : earlier, String(removed?.birthtimeNs));
+  if (!ntfs) await changeAfterBirth(other);
   const successor = lstatSync(other, { bigint: true });
   await f.db.query('UPDATE doc_mapping SET file_identity = ? WHERE doc_id = ?', [
     `${successor.dev}:${successor.ino}`,

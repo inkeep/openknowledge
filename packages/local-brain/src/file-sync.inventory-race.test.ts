@@ -1,11 +1,12 @@
-import { renameSync, rmSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { forgetNativeSubscriptions } from '../../server/src/parcel-watcher-double.test-helper.ts';
+import { changeAfterBirth } from './file-birth.test-helper.ts';
 import { LocalFileSync } from './file-sync.ts';
 import { identifyRoot } from './inventory.ts';
 import { LocalProjector } from './projector.ts';
@@ -77,7 +78,14 @@ async function syncWithFolderChecks(files: readonly string[], onFolderCheck: OnF
     },
   });
   cleanups.push(() => sync.close());
-  return { files: sync, invalidations, registry: runtime.storage.docRegistry, root, content };
+  return {
+    files: sync,
+    invalidations,
+    registry: runtime.storage.docRegistry,
+    root,
+    content,
+    db: runtime.project.db,
+  };
 }
 
 const sorted = (entries: Array<[string, unknown]>) =>
@@ -109,6 +117,29 @@ test('a file removed during the walk is still deleted once a later walk confirms
 
   expect(f.invalidations).toEqual([['F copy/entry.md', { status: 'deleted-upstream' }]]);
   expect(f.registry.idForPath(storedDocumentPath('F copy/entry.md'))).toBeUndefined();
+});
+
+test('a page written back after the walk listed its folder is kept when an empty text file has its old inode', async () => {
+  const f = await syncWithFolderChecks(['note.md', 'later/x.md'], (folder, check, content) => {
+    if (folder === 'later' && check === 1) writeFileSync(join(content, 'note.md'), '# note.md\n');
+  });
+  const page = f.registry.idForPath(storedDocumentPath('note.md'));
+  expect(page).toBeDefined();
+  rmSync(join(f.content, 'note.md'));
+  const other = join(f.content, 'todo.txt');
+  await writeFile(other, '');
+  await changeAfterBirth(other);
+  const { dev, ino, birthtimeNs } = await stat(other, { bigint: true });
+  await f.db.query('UPDATE doc_mapping SET file_identity = ?, file_birth = ? WHERE doc_id = ?', [
+    `${dev}:${ino}`,
+    String(birthtimeNs - 1n),
+    page,
+  ]);
+
+  await f.files.reconcile();
+
+  expect(f.invalidations).toEqual([]);
+  expect(f.registry.idForPath(storedDocumentPath('note.md'))).toBe(page);
 });
 
 test('a file moved during the confirming walk is renamed while the confirmed removal is deleted', async () => {

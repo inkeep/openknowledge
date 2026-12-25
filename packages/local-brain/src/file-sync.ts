@@ -547,6 +547,16 @@ function linkedHoldLifted(root: string, hold: LinkedHold): boolean {
   );
 }
 
+function mayHoldFileOf(
+  mapping: { readonly file_identity: string | null; readonly file_birth: string | null },
+  file: ImportedFile,
+): boolean {
+  return (
+    mapping.file_identity === `${file.device}:${file.inode}` &&
+    birthsAgree(mapping.file_birth, file.birthNs)
+  );
+}
+
 async function holdsSyncedBytes(
   db: BrainDb,
   workspaceId: string,
@@ -2959,9 +2969,13 @@ export class LocalFileSync {
     };
     const awaitingConfirmation = (): Set<string> => {
       const walkedPaths = new Set(files.map((file) => file.relPath));
-      let identities: Set<string> | undefined;
-      const walkedIdentities = (): Set<string> =>
-        (identities ??= new Set(files.map((file) => `${file.device}:${file.inode}`)));
+      let byIdentity: Map<string, ImportedFile> | undefined;
+      const walkedElsewhere = (mapping: (typeof mappings)[number]): boolean => {
+        if (mapping.file_identity === null) return false;
+        byIdentity ??= new Map(files.map((file) => [`${file.device}:${file.inode}`, file]));
+        const file = byIdentity.get(mapping.file_identity);
+        return file !== undefined && mayHoldFileOf(mapping, file);
+      };
       return new Set(
         mappings
           .filter(
@@ -2972,7 +2986,7 @@ export class LocalFileSync {
               nameHoldOf(mapping) === undefined &&
               !walkedPaths.has(mapping.rel_path) &&
               !unreadableDocuments.has(mapping.rel_path) &&
-              (mapping.file_identity === null || !walkedIdentities().has(mapping.file_identity)) &&
+              !walkedElsewhere(mapping) &&
               !excludedPath(mapping.rel_path),
           )
           .map((mapping) => mapping.doc_id),
@@ -3093,10 +3107,7 @@ export class LocalFileSync {
       undecodable.add(entry.relPath);
       undecodableDocs.add(docId);
       for (const mapping of mappings) {
-        if (
-          mapping.rel_path === file.relPath ||
-          mapping.file_identity === `${file.device}:${file.inode}`
-        )
+        if (mapping.rel_path === file.relPath || mayHoldFileOf(mapping, file))
           held.add(mapping.doc_id);
       }
     }
@@ -3142,8 +3153,7 @@ export class LocalFileSync {
             !seen.has(entry.rel_path) &&
             !pathCovers(entry.rel_path, file.relPath) &&
             !renamed.has(entry.doc_id) &&
-            entry.file_identity === `${file.device}:${file.inode}` &&
-            birthsAgree(entry.file_birth, file.birthNs),
+            mayHoldFileOf(entry, file),
         );
         const candidates: typeof sameFile = [];
         for (const entry of sameFile)
@@ -3198,6 +3208,7 @@ export class LocalFileSync {
             continue;
           }
         }
+        if (!inImportScope(file, false)) continue;
         const owner = storage.docRegistry.idForPath(documentPathOfFile(file.relPath));
         if (owner !== undefined) {
           const ownerMapping = mappingsByDoc.get(owner);

@@ -137,6 +137,23 @@ function sameStat(left: BigIntStats, right: BigIntStats): boolean {
   );
 }
 
+const SETTLED_READ_ATTEMPTS = 3;
+
+export async function untilReadSettles<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      if (
+        !(error instanceof PublicationFileError) ||
+        error.kind !== 'changed-during-read' ||
+        attempt >= SETTLED_READ_ATTEMPTS
+      )
+        throw error;
+    }
+  }
+}
+
 export async function readPublicationFile(
   path: string,
   assertAdmitted?: () => void,
