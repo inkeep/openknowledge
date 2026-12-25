@@ -1,9 +1,11 @@
 import { EventEmitter } from 'node:events';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { OutgoingHttpHeaders } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { MANUAL_CHECK_WATCHDOG_MS } from '@inkeep/openknowledge-core';
+import { join } from 'node:path';
+import { buildManagedServerEntry } from '@inkeep/openknowledge';
+import { MANUAL_CHECK_WATCHDOG_MS, TOOL_FOLDER_VARIABLES } from '@inkeep/openknowledge-core';
 import { thisComputersSettingsFile } from '@inkeep/openknowledge-core/server';
 import { DEVICE_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import { settingsFileStore } from '@inkeep/openknowledge-server';
@@ -44,6 +46,7 @@ import {
   versionAtLeast,
 } from '../../src/main/auto-updater.ts';
 import { installCloudCloseGuard } from '../../src/main/cloud/close-guard.ts';
+import { aiToolStartsOpenKnowledge } from '../../src/main/cloud/federated-entry.ts';
 import {
   SIGNED_OUT,
   startAnsweringEndpoint,
@@ -293,6 +296,7 @@ function makeRig(
     nowAt?: Date;
     stagedInSession?: string;
     agentHost?: FakeAgentHost;
+    hasMcpEntry?: () => boolean;
     whenRendererReady?: Parameters<typeof startAutoUpdater>[0]['whenRendererReady'];
   },
 ): {
@@ -328,6 +332,7 @@ function makeRig(
     nowAt,
     stagedInSession,
     agentHost,
+    hasMcpEntry,
     whenRendererReady,
     ...stateOverrides
   } = overrides ?? {};
@@ -374,6 +379,7 @@ function makeRig(
       rig.state = next;
     },
     getPrimaryWindow: () => (windowless ? null : primaryWindow),
+    hasMcpEntry,
     whenRendererReady,
     getAllWindows: extraWindowCount > 0 ? () => fanOutTargets : undefined,
     getAppVersion: () => appVersion,
@@ -1961,6 +1967,68 @@ describe('first-launch version notice (Toast B — AC7, D9)', () => {
     expect(rig.state.lastSeenVersion).toBe('0.3.1');
     expect(rig.dispatches).toContain('whats-new-toast-b' as DispatchKind);
   });
+
+  test.each([
+    ['win32', 'connected', true],
+    ['win32', 'connected by the full path', true],
+    ['win32', 'absent', false],
+    ['win32', 'unreadable', false],
+    ['darwin', 'connected', false],
+    ['linux', 'connected', false],
+  ] as const)(
+    '%s, tool configuration %s, show reconnect steps %s',
+    (platform, config, reconnect) => {
+      const home = mkdtempSync(join(tmpdir(), 'update-tools-'));
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+        rmSync(home, { recursive: true, force: true });
+      });
+      for (const name of TOOL_FOLDER_VARIABLES) {
+        vi.stubEnv(name, undefined);
+        vi.stubEnv(`OK_SHELL_${name}`, undefined);
+      }
+      vi.stubEnv('APPDATA', home);
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+      if (config === 'unreadable') {
+        mkdirSync(join(home, '.hermes'));
+        writeFileSync(join(home, '.hermes', 'config.yaml'), 'mcp_servers: *missing');
+      }
+      if (config.startsWith('connected')) {
+        const openknowledge =
+          config === 'connected'
+            ? buildManagedServerEntry({ mode: 'published', platformName: 'win32' })
+            : {
+                command: 'C:\\Programs\\OpenKnowledge\\resources\\cli\\bin\\openknowledge.cmd',
+                args: ['mcp'],
+              };
+        writeFileSync(
+          join(home, '.claude.json'),
+          JSON.stringify({ mcpServers: { openknowledge } }),
+        );
+      }
+      const { rig, handle } = makeRig({
+        platform,
+        lastSeenVersion: '1.4.1',
+        appVersion: '1.4.2',
+        hasMcpEntry: () => aiToolStartsOpenKnowledge(home),
+      });
+      const payload = {
+        version: '1.4.2',
+        releaseUrl: releaseUrlFor('1.4.2'),
+        ...(reconnect ? { reconnectAiTools: true } : {}),
+      };
+      expect(rig.captured.filter((c) => c.channel === 'ok:update:whats-new')).toEqual([
+        { channel: 'ok:update:whats-new', payload },
+      ]);
+      expect(handle.getActiveWhatsNew()).toEqual(payload);
+      if (reconnect) {
+        rig.now = new Date(rig.now.getTime() + 60_001);
+        expect(handle.getActiveWhatsNew()).toEqual(payload);
+        rig.ipc.invoke('ok:update:dispatch', { kind: 'whats-new-dismiss', version: '1.4.2' });
+        expect(handle.getActiveWhatsNew()).toBeNull();
+      }
+    },
+  );
 
   test('lastSeenVersion === current → no dispatch, no state change', () => {
     const { rig } = makeRig({ lastSeenVersion: '0.3.1', appVersion: '0.3.1' });

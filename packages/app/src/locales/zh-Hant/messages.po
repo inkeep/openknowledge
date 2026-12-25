@@ -2678,6 +2678,9 @@ msgstr "讀取 {folders} 的代理也會失去它。"
 msgid "AI tools read these files when they start, and can use them to run commands on your computer."
 msgstr "AI 工具啟動時會讀取這些檔案，並可能用它們在你的電腦上執行指令。"
 
+msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
+msgstr "更新時開啟的 AI 工具可能已中斷連線。請在 Claude Code 輸入 {command}，選取 OpenKnowledge，再選擇 Reconnect。其他 AI 工具請重新啟動。"
+
 msgid "Align center"
 msgstr "置中對齊"
 

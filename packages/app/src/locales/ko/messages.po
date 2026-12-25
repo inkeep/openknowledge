@@ -2678,6 +2678,9 @@ msgstr "{folders}을(를) 읽는 에이전트도 이 스킬을 잃게 됩니다.
 msgid "AI tools read these files when they start, and can use them to run commands on your computer."
 msgstr "AI 도구는 시작할 때 이 파일들을 읽으며, 이 파일들로 컴퓨터에서 명령을 실행할 수 있습니다."
 
+msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
+msgstr "업데이트 중에 열려 있던 AI 도구의 연결이 끊어졌을 수 있습니다. Claude Code에서 {command}를 입력하고 OpenKnowledge를 선택한 다음 Reconnect를 선택하세요. 다른 AI 도구는 다시 시작하세요."
+
 msgid "Align center"
 msgstr "가운데 정렬"
 

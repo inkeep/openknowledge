@@ -13,6 +13,7 @@ import type {
   OkUpdateRelaunchResult,
   OkUpdateWaitingChat,
   OkUpdateWaitingForAgentsInfo,
+  OkWhatsNewInfo,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { AppUpdateReport } from '@inkeep/openknowledge-core/server';
 import type { DeviceSettingValue } from '@inkeep/openknowledge-core/settings';
@@ -195,6 +196,7 @@ interface StartAutoUpdaterOpts {
   proxyFeed?: ProxyFeedConfig;
   manualDownloadUrl?: string;
   productName?: string;
+  hasMcpEntry?: () => boolean;
   whenRendererReady?: (fn: () => void) => void;
   agentHold?: AgentHold;
   prepareForInstall?: () => Promise<OkUpdateRelaunchBlockedReason | undefined>;
@@ -264,7 +266,7 @@ export interface StartAutoUpdaterHandle {
   destroy(): void;
   checkForUpdatesNow(): Promise<unknown>;
   updateFromCli(install: boolean): Promise<AppUpdateReport>;
-  getActiveWhatsNew(): { version: string; releaseUrl: string } | null;
+  getActiveWhatsNew(): OkWhatsNewInfo | null;
   getPendingUpdate(): { version: string } | null;
   getWaitingForAgents(): OkUpdateWaitingForAgentsInfo | null;
   installsOnQuit(): boolean;
@@ -1303,7 +1305,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     onDispatch?.(kind);
   };
 
-  let activeWhatsNew: { version: string; releaseUrl: string; firedAt: number } | null = null;
+  let activeWhatsNew: { info: OkWhatsNewInfo; firedAt: number } | null = null;
 
   const clearDismissalOnManualCheck = (): void => {
     const state = readState();
@@ -2141,7 +2143,7 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
   };
 
   const dismissWhatsNew = (version: string): void => {
-    if (activeWhatsNew?.version === version) {
+    if (activeWhatsNew?.info.version === version) {
       activeWhatsNew = null;
     }
     broadcastToAllWindows('ok:update:whats-new-dismissed', { version });
@@ -2492,15 +2494,23 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
     );
     if (advanced && shouldShowVersionNotice && updatesEnabled) {
       const fireToastB = (): void => {
-        const releaseUrl = releaseUrlFor(currentVersion);
-        activeWhatsNew = { version: currentVersion, releaseUrl, firedAt: now().getTime() };
-        broadcastToAllWindows('ok:update:whats-new', {
+        let info: OkWhatsNewInfo = {
           version: currentVersion,
-          releaseUrl,
-        });
+          releaseUrl: releaseUrlFor(currentVersion),
+        };
+        try {
+          if (platform === 'win32' && opts.hasMcpEntry?.()) {
+            info = { ...info, reconnectAiTools: true };
+          }
+        } catch (err) {
+          logger.warn('Could not check AI tool connections after the update', { err });
+        }
+        activeWhatsNew = { info, firedAt: now().getTime() };
+        broadcastToAllWindows('ok:update:whats-new', info);
         logger.info('whats-new dispatched Toast B (all windows)', {
           from: state.lastSeenVersion,
           to: currentVersion,
+          reconnectAiTools: info.reconnectAiTools ?? false,
         });
         onDispatch?.('whats-new-toast-b');
       };
@@ -2631,12 +2641,15 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
       return runMenuDrivenCheck('menu', 'dialog');
     },
     updateFromCli,
-    getActiveWhatsNew(): { version: string; releaseUrl: string } | null {
+    getActiveWhatsNew(): OkWhatsNewInfo | null {
       if (!activeWhatsNew) return null;
-      if (now().getTime() - activeWhatsNew.firedAt >= WHATS_NEW_LIVE_WINDOW_MS) {
+      if (
+        !activeWhatsNew.info.reconnectAiTools &&
+        now().getTime() - activeWhatsNew.firedAt >= WHATS_NEW_LIVE_WINDOW_MS
+      ) {
         return null;
       }
-      return { version: activeWhatsNew.version, releaseUrl: activeWhatsNew.releaseUrl };
+      return activeWhatsNew.info;
     },
     getPendingUpdate(): { version: string } | null {
       return pendingToastA();

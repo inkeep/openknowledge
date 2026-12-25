@@ -402,7 +402,7 @@ import type { CloudConvertCoordinator } from './cloud/convert/coordinator.ts';
 import { createDesktopConvertCoordinator } from './cloud/convert/desktop-convert.ts';
 import { forkConvertHost } from './cloud/convert/fork-convert-host.ts';
 import { createMoveWindows, type MoveWindows } from './cloud/convert/move-windows.ts';
-import { federatedEntryInstalled } from './cloud/federated-entry.ts';
+import { aiToolStartsOpenKnowledge, federatedEntryInstalled } from './cloud/federated-entry.ts';
 import { folderAnswered } from './cloud/folder-answered.ts';
 import { createCloudFolderDialogs, dialogParentFor } from './cloud/folder-dialogs.ts';
 import type { FrontDoorAuth } from './cloud/front-door-auth.ts';
@@ -6987,6 +6987,7 @@ function bootPrimaryInstance(): void {
           proxyFeed: proxyFeedConfig(),
           manualDownloadUrl: DESKTOP_MANUAL_DOWNLOAD_URL,
           productName: DESKTOP_VARIANT.productName,
+          hasMcpEntry: () => aiToolStartsOpenKnowledge(osHomedir()),
           whenRendererReady: (fn) => {
             const tryFire = (win: BrowserWindow): void => {
               if (win.webContents.isLoading() || win.webContents.getURL() === '') {

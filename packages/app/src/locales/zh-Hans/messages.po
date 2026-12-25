@@ -2678,6 +2678,9 @@ msgstr "读取 {folders} 的智能体也会失去它。"
 msgid "AI tools read these files when they start, and can use them to run commands on your computer."
 msgstr "AI 工具启动时会读取这些文件，并可用它们在你的电脑上运行命令。"
 
+msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
+msgstr "更新期间打开的 AI 工具可能已断开连接。在 Claude Code 中输入 {command}，选择 OpenKnowledge，然后选择 Reconnect。请重启其他 AI 工具。"
+
 msgid "Align center"
 msgstr "居中对齐"
 

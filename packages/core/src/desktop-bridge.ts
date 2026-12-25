@@ -3028,6 +3028,7 @@ export interface OkUpdateRelaunchFailedInfo {
 export interface OkWhatsNewInfo {
   readonly version: string;
   readonly releaseUrl: string;
+  readonly reconnectAiTools?: boolean;
 }
 
 export interface OkUpdateStuckHintInfo {
