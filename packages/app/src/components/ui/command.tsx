@@ -3,6 +3,7 @@ import {
   type ComponentProps,
   createContext,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
   use,
   useId,
@@ -44,6 +45,24 @@ function useCommand(): CommandContextValue {
 }
 
 const canRun = (row: HTMLElement) => row.ariaDisabled !== 'true';
+const isClosing = (part: Element) => part.closest('[role="dialog"][data-closed]') !== null;
+
+function deliverLostClick(press: PointerEvent<HTMLElement>) {
+  if (press.pointerType !== 'mouse' || press.button !== 0 || press.ctrlKey) return;
+  const { currentTarget: row, clientX, clientY } = press;
+  let clicked = false;
+  const onClick = () => {
+    clicked = true;
+  };
+  const onRelease = (release: globalThis.PointerEvent) => {
+    if (release.clientX !== clientX || release.clientY !== clientY) return;
+    setTimeout(() => {
+      if (!clicked && !isClosing(row)) row.click();
+    });
+  };
+  row.addEventListener('click', onClick, { once: true });
+  window.addEventListener('pointerup', onRelease, { capture: true, once: true });
+}
 
 interface CommandProps {
   label: string;
@@ -84,8 +103,7 @@ function Command({ label, query, onQueryChange, resetHighlightKey, children }: C
   });
 
   function onKeyDown(event: KeyboardEvent) {
-    const isClosing = event.currentTarget.closest('[role="dialog"][data-closed]') !== null;
-    if (isClosing || isImeCompositionKey(event)) return;
+    if (isClosing(event.currentTarget) || isImeCompositionKey(event)) return;
     const rows = readRows();
     const at = rows.findIndex((row) => row.ariaSelected === 'true');
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
@@ -329,6 +347,7 @@ function CommandItem({
       data-value={value}
       data-highlighted={highlighted ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
+      onPointerDown={disabled ? undefined : deliverLostClick}
       onPointerMove={disabled ? undefined : (event) => highlightRow(event.currentTarget)}
       onClick={disabled ? undefined : () => onSelect()}
       className={cn(COMMAND_ITEM_CLASSES, className)}
