@@ -9548,6 +9548,9 @@ msgstr "Tindakan lainnya untuk {fileName} yang dibagikan dengan {personName}"
 msgid "More actions for {name}"
 msgstr "Tindakan lainnya untuk {name}"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "Lebih banyak komentar yang cocok daripada yang ditampilkan daftar ini. Ketik kata yang lebih spesifik."
+
 msgid "More information about {label}"
 msgstr "Informasi selengkapnya tentang {label}"
 
@@ -11306,6 +11309,12 @@ msgstr "Terminal dibuka untuk masuk ke {agentName}"
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "Otak OpenKnowledge yang sudah ada dibuka di {ancestorPath}"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "Dibuka di {displayName}, tetapi permintaan Anda tidak muat seluruhnya. Salin pesan ini untuk mendapatkan teks lengkapnya."
+
+msgid "Opened in {displayName}."
+msgstr "Dibuka di {displayName}."
 
 msgid "Opened the brain that folder is in."
 msgstr "Otak tempat folder itu berada telah dibuka."
@@ -16183,6 +16192,9 @@ msgstr "Tidak ada tempat untuk tamu baru. Hubungi pemilik ruang kerja."
 
 msgid "There's no writing left on this device to download."
 msgstr "Tidak ada tulisan tersisa di perangkat ini untuk diunduh."
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "Ini adalah {SKILL_SEARCH_LIMIT} hasil yang paling cocok. Untuk yang lain, gunakan kata yang lebih spesifik."
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "Halaman-halaman ini tidak menghentikan pemindahan, dan pemindahan membiarkan file-filenya apa adanya. Setelah pemindahan selesai, dialog ini mencantumkan file yang masih perlu perhatian."

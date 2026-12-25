@@ -74,7 +74,8 @@ const searchRegistrySkillsForAccount = procedure(
       limit: pageLimitSchema({
         maximum: 50,
         defaultLimit: 10,
-        description: 'Maximum number of results.',
+        description:
+          'Maximum number of results. If you get this many, more skills may match: raise `limit` or use a more specific `query`.',
       }),
     }),
   )

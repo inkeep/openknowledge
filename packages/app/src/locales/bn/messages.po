@@ -9548,6 +9548,9 @@ msgstr "{personName}-এর সঙ্গে শেয়ার করা {fileNa
 msgid "More actions for {name}"
 msgstr "{name}-এর জন্য আরও কাজ"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "এই তালিকায় যা দেখানো হচ্ছে তার চেয়ে বেশি মন্তব্য মিলেছে। আরও নির্দিষ্ট শব্দ লিখুন।"
+
 msgid "More information about {label}"
 msgstr "“{label}” সম্পর্কে আরও তথ্য"
 
@@ -11306,6 +11309,12 @@ msgstr "{agentName}-এ সাইন ইন করতে একটি টার�
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "{ancestorPath}-এ থাকা OpenKnowledge ব্রেইনটি খোলা হয়েছে"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "{displayName}-এ খোলা হয়েছে, কিন্তু আপনার অনুরোধটি পুরোপুরি আঁটেনি। পুরো লেখাটি পেতে এই বার্তাটি কপি করুন।"
+
+msgid "Opened in {displayName}."
+msgstr "{displayName}-এ খোলা হয়েছে।"
 
 msgid "Opened the brain that folder is in."
 msgstr "যে ব্রেইনে ওই ফোল্ডারটি আছে সেটি খোলা হয়েছে।"
@@ -16183,6 +16192,9 @@ msgstr "আর অতিথি যোগ করা যাবে না। ওয
 
 msgid "There's no writing left on this device to download."
 msgstr "ডাউনলোড করার জন্য এই ডিভাইসে কোনো লেখা বাকি নেই।"
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "এগুলো সবচেয়ে ভালো মেলে এমন {SKILL_SEARCH_LIMIT}টি ফলাফল। অন্যগুলোর জন্য আরও নির্দিষ্ট শব্দ ব্যবহার করুন।"
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "এগুলো ব্রেইন সরানো আটকায় না, আর সরানোর সময় এগুলোর ফাইল যেমন আছে তেমনই থাকে। সরানো শেষ হলে এই ডায়ালগে সেই ফাইলগুলোর তালিকা দেখানো হয়, যেগুলোতে এখনও মনোযোগ প্রয়োজন।"

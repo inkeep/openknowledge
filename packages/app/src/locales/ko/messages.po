@@ -9548,6 +9548,9 @@ msgstr "{personName}님과 공유한 {fileName}에 대한 추가 작업"
 msgid "More actions for {name}"
 msgstr "{name}에 대한 추가 작업"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "이 목록에 표시된 것보다 더 많은 댓글이 일치합니다. 더 구체적인 단어를 입력하세요."
+
 msgid "More information about {label}"
 msgstr "{label}에 대한 자세한 정보"
 
@@ -11306,6 +11309,12 @@ msgstr "{agentName}에 로그인하도록 터미널을 열었습니다"
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "{ancestorPath}에 있는 기존 OpenKnowledge 브레인을 열었습니다"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "{displayName}에서 열었지만 요청 전체를 담지 못했습니다. 전체 텍스트를 얻으려면 이 메시지를 복사하세요."
+
+msgid "Opened in {displayName}."
+msgstr "{displayName}에서 열었습니다."
 
 msgid "Opened the brain that folder is in."
 msgstr "그 폴더가 들어 있는 브레인을 열었습니다."
@@ -16183,6 +16192,9 @@ msgstr "게스트를 더 추가할 수 없습니다. 워크스페이스 소유�
 
 msgid "There's no writing left on this device to download."
 msgstr "이 기기에 다운로드할 내용이 남아 있지 않아요."
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "가장 잘 일치하는 {SKILL_SEARCH_LIMIT}개입니다. 다른 스킬을 찾으려면 더 구체적인 단어를 사용하세요."
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "이 항목들은 이동을 막지 않으며, 이동해도 해당 파일은 그대로 유지됩니다. 이동이 끝나면 이 대화 상자에 아직 확인이 필요한 파일이 표시됩니다."

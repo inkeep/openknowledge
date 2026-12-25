@@ -23,6 +23,7 @@ import {
   OK_TERMINAL_SURFACE_PREAMBLE,
   OK_THREAD_SURFACE_PREAMBLE,
   type PromptTransport,
+  promptCarriesRequest,
   TERMINAL_CLIS,
   type TerminalCli,
   withBrainName,
@@ -259,6 +260,7 @@ export interface ToastAction {
 
 export interface ToastSurface {
   success(message: string): void;
+  warning(message: string, copyDetail: string): void;
   error(message: string, options?: { action?: ToastAction }): void;
 }
 
@@ -274,7 +276,11 @@ export interface HandoffDispatchDeps {
 export const MAX_DISPATCH_ATTEMPTS = 3;
 
 export function successToastMessage(displayName: string): string {
-  return `Opened in ${displayName}.`;
+  return t`Opened in ${displayName}.`;
+}
+
+function shortenedToastMessage(displayName: string): string {
+  return t`Opened in ${displayName}, but your request didn't fit in full. Copy this message to get the whole text.`;
 }
 
 export function errorToastMessage(displayName: string, attempt = 1): string {
@@ -367,6 +373,7 @@ export function selectScopedPrompt(
               input.createDescription,
               input.createScenario ?? 'new-project',
               input.createMentions ?? [],
+              target,
               transport,
             )
           : composeEmptySpacePrompt(undefined, transport);
@@ -404,8 +411,12 @@ function documentPathFromInput(input: HandoffDispatchInput): string | null {
   return typeof rel !== 'string' || rel === '' ? null : rel;
 }
 
+function typedRequest(input: HandoffDispatchInput): string {
+  return input.compose?.instruction ?? input.createDescription ?? '';
+}
+
 export function threadTitleHintFromInput(input: HandoffDispatchInput): string | null {
-  const typed = input.compose?.instruction ?? input.createDescription ?? '';
+  const typed = typedRequest(input);
   return typed.trim() === '' ? null : typed;
 }
 
@@ -444,7 +455,7 @@ export async function runHandoffDispatch(
   retryDispatch?: (nextAttempt: number) => Promise<HandoffOutcome>,
   failureShownBy: 'toast' | 'caller' = 'toast',
 ): Promise<HandoffOutcome> {
-  const scoped = selectScopedPrompt(input, target, 'url');
+  const scoped = selectScopedPrompt(input, target, { linkFolder: input.projectDir });
   const payload: HandoffPayload = {
     target,
     projectDir: input.projectDir,
@@ -463,7 +474,12 @@ export async function runHandoffDispatch(
 
   const displayName = deps.getDisplayName(target);
   if (outcome.ok) {
-    deps.toast.success(successToastMessage(displayName));
+    const request = typedRequest(input);
+    if (promptCarriesRequest(payload.prompt, request)) {
+      deps.toast.success(successToastMessage(displayName));
+    } else {
+      deps.toast.warning(shortenedToastMessage(displayName), request);
+    }
   } else if (failureShownBy === 'toast') {
     const label = retryActionLabel(attempt);
     const message = errorToastMessage(displayName, attempt);
@@ -510,6 +526,14 @@ export function defaultHandoffDispatchDeps(): HandoffDispatchDeps {
     toast: {
       success: (message: string) => {
         toast.show({ title: message, tone: 'success' });
+      },
+      warning: (message: string, copyDetail: string) => {
+        toast.show({
+          title: message,
+          copyDetail,
+          tone: 'warning',
+          lifetime: { kind: 'until-closed' },
+        });
       },
       error: (message: string, options?: { action?: ToastAction }) => {
         const action = options?.action;

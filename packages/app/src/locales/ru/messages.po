@@ -9550,6 +9550,9 @@ msgstr "Другие действия для «{fileName}» ({personName})"
 msgid "More actions for {name}"
 msgstr "Другие действия: {name}"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "Подходящих комментариев больше, чем показывает этот список. Введите более точные слова."
+
 msgid "More information about {label}"
 msgstr "Подробнее о пункте «{label}»"
 
@@ -11308,6 +11311,12 @@ msgstr "Открыт терминал для входа в аккаунт аге
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "Открыт существующий мозг OpenKnowledge по пути {ancestorPath}"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "Открыто в {displayName}, но запрос не поместился целиком. Скопируйте это сообщение, чтобы получить весь текст."
+
+msgid "Opened in {displayName}."
+msgstr "Открыто в {displayName}."
 
 msgid "Opened the brain that folder is in."
 msgstr "Открыт мозг, в котором находится эта папка."
@@ -16185,6 +16194,9 @@ msgstr "Для гостей больше нет мест. Свяжитесь с 
 
 msgid "There's no writing left on this device to download."
 msgstr "На этом устройстве не осталось текста для скачивания."
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "Это лучшие совпадения ({SKILL_SEARCH_LIMIT}). Чтобы найти другие, введите более точные слова."
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "Эти страницы не мешают переносу, а перенос оставляет их файлы как есть. Когда перенос завершится, в этом окне появится список файлов, которые всё ещё требуют внимания."

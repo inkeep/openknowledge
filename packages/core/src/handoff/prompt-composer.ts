@@ -5,6 +5,7 @@
 import { RESERVED_PROJECT_SKILL_NAME } from '../constants/editors.ts';
 import { OPENKNOWLEDGE_DIR } from '../constants/openknowledge-dir.ts';
 import { OPENKNOWLEDGE_WRITE_SKILL_NAME } from '../constants/skills.ts';
+import { cursorWorkspaceName } from './cursor-url.ts';
 import { fishSingleQuote, shellSingleQuote, toTerminalPromptText } from './terminal-launch.ts';
 import type { HandoffTarget } from './types.ts';
 
@@ -153,6 +154,7 @@ export function composeCreatePrompt(
   description: string,
   scenario: CreateScenario,
   mentions: readonly string[],
+  target: HandoffTarget,
   transport: PromptTransport = 'url',
 ): string {
   const blockquote = (text: string): string =>
@@ -218,9 +220,9 @@ export function composeCreatePrompt(
   const fittedBrief = fitInstruction(
     build,
     description.trim(),
-    'cursor',
+    target,
     transport,
-    DIRECTIVE_INLINE_PROMPT_ENCODED_BUDGET,
+    directivePromptBudget(target),
   );
   return build(fittedBrief);
 }
@@ -229,13 +231,15 @@ const MAX_HANDOFF_URL_LENGTH = 4096;
 
 const URL_OVERHEAD_RESERVE = 1024;
 
+const URL_FRAME_RESERVE = 100;
+
 const INLINE_PROMPT_ENCODED_BUDGET = MAX_HANDOFF_URL_LENGTH - URL_OVERHEAD_RESERVE;
 
-const POINTER_ENCODED_RESERVE = encodedPromptLength(`${OK_BRAIN_SKILL_POINTER} `, 'cursor');
-const DIRECTIVE_INLINE_PROMPT_ENCODED_BUDGET =
-  INLINE_PROMPT_ENCODED_BUDGET - POINTER_ENCODED_RESERVE;
+function directivePromptBudget(target: HandoffTarget): number {
+  return INLINE_PROMPT_ENCODED_BUDGET - encodedPromptLength(`${OK_BRAIN_SKILL_POINTER} `, target);
+}
 
-export type PromptTransport = 'url' | 'terminal';
+export type PromptTransport = 'url' | 'terminal' | { readonly linkFolder: string };
 
 const MAX_TERMINAL_PROMPT_ARG_BYTES = 100 * 1024;
 
@@ -261,8 +265,17 @@ function promptTransportLength(
   return encodedPromptLength(prompt, target);
 }
 
-function transportBudget(transport: PromptTransport, urlBudget: number): number {
-  return transport === 'terminal' ? TERMINAL_INLINE_PROMPT_BUDGET : urlBudget;
+function transportBudget(
+  transport: PromptTransport,
+  target: HandoffTarget,
+  urlBudget: number,
+): number {
+  if (transport === 'terminal') return TERMINAL_INLINE_PROMPT_BUDGET;
+  if (transport === 'url') return urlBudget;
+  const { linkFolder } = transport;
+  const folder = target === 'cursor' ? cursorWorkspaceName(linkFolder) : linkFolder;
+  const overhead = URL_FRAME_RESERVE + encodeURIComponent(folder).length;
+  return urlBudget - Math.max(0, overhead - URL_OVERHEAD_RESERVE);
 }
 
 const LOCUS_ANCHOR_MAX_CHARS = 160;
@@ -336,7 +349,7 @@ function fitInstruction(
   transport: PromptTransport = 'url',
   urlBudget: number = INLINE_PROMPT_ENCODED_BUDGET,
 ): string {
-  const budget = transportBudget(transport, urlBudget);
+  const budget = transportBudget(transport, target, urlBudget);
   const fits = (instr: string): boolean =>
     promptTransportLength(compose(instr), target, transport) <= budget;
   if (fits(instruction)) return instruction;
@@ -363,7 +376,7 @@ function fitInstructionForDirective(
     instruction,
     'cursor',
     transport,
-    DIRECTIVE_INLINE_PROMPT_ENCODED_BUDGET,
+    directivePromptBudget('cursor'),
   );
 }
 
@@ -430,7 +443,7 @@ export function composeSelectionPrompt(input: SelectionPromptInput): string {
   const inline = composeInline(safePath, input.instruction, input.selectionMarkdown);
   if (
     promptTransportLength(inline, input.target, transport) <=
-    transportBudget(transport, INLINE_PROMPT_ENCODED_BUDGET)
+    transportBudget(transport, input.target, INLINE_PROMPT_ENCODED_BUDGET)
   ) {
     return inline;
   }
@@ -513,6 +526,15 @@ function blockquote(text: string): string {
     .split('\n')
     .map((line) => `> ${line}`)
     .join('\n');
+}
+
+export function promptCarriesRequest(prompt: string, request: string): boolean {
+  const whole = request.trim();
+  return (
+    whole === '' ||
+    prompt.includes(withSkillPointer(whole)) ||
+    `\n${prompt}\n`.includes(`\n${blockquote(whole)}\n`)
+  );
 }
 
 function inlineSelectionSegment(selectionMarkdown: string): string {
@@ -607,7 +629,7 @@ function selectionSegmentFor(
   const inlineSegment = inlineSelectionSegment(selection.markdown);
   const inlineWithoutInstruction = composeAssembledBlocks(lead, '', inlineSegment, mentionBlock);
   return promptTransportLength(inlineWithoutInstruction, target, transport) <=
-    transportBudget(transport, INLINE_PROMPT_ENCODED_BUDGET)
+    transportBudget(transport, target, INLINE_PROMPT_ENCODED_BUDGET)
     ? inlineSegment
     : locusSelectionSegment(selection.markdown, safeDocPath, route);
 }

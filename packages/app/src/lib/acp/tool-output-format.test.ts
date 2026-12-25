@@ -37,10 +37,9 @@ describe('prettyJson', () => {
     expect(prettyJson(text)).toBeNull();
   });
 
-  test('a long layout is cut with an ellipsis', () => {
-    const pretty = prettyJson(JSON.stringify({ items: Array.from({ length: 7_000 }, () => 0) }));
-    expect(pretty).toHaveLength(20_001);
-    expect(pretty?.endsWith('…')).toBe(true);
+  test('a long layout keeps its end', () => {
+    const sent = { items: Array.from({ length: 7_000 }, () => 0), last: 'kept' };
+    expect(JSON.parse(prettyJson(JSON.stringify(sent)) ?? '')).toEqual(sent);
   });
 });
 

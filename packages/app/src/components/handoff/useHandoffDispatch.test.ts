@@ -1,5 +1,8 @@
 import {
   assembleHandoffPrompt,
+  buildClaudeUrl,
+  buildCodexUrl,
+  buildCursorUrl,
   composeCreatePrompt,
   composeEmptySpacePrompt,
   composeFilePrompt,
@@ -72,6 +75,7 @@ const COMPOSE_PASSAGE: HandoffDispatchInput = {
 function recordingDeps(outcomes: readonly HandoffOutcome[] = [{ ok: true }], electron = true) {
   const payloads: HandoffPayload[] = [];
   const succeeded: string[] = [];
+  const warned: { message: string; copyDetail: string }[] = [];
   const failed: { message: string; action?: ToastAction }[] = [];
   const deps = {
     dispatchHandoff: async (payload: HandoffPayload) => {
@@ -81,6 +85,7 @@ function recordingDeps(outcomes: readonly HandoffOutcome[] = [{ ok: true }], ele
     recordHandoff: vi.fn(async () => {}),
     toast: {
       success: (message: string) => succeeded.push(message),
+      warning: (message: string, copyDetail: string) => warned.push({ message, copyDetail }),
       error: (message: string, options?: { action?: ToastAction }) =>
         failed.push({ message, action: options?.action }),
     },
@@ -88,7 +93,7 @@ function recordingDeps(outcomes: readonly HandoffOutcome[] = [{ ok: true }], ele
     isElectronHost: () => electron,
     getDisplayName: getDisplayNameDefault,
   } satisfies HandoffDispatchDeps;
-  return { deps, payloads, succeeded, failed };
+  return { deps, payloads, succeeded, warned, failed };
 }
 
 const STATS = { host: 'electron', ts: '2026-04-22T03:00:00.000Z' };
@@ -104,10 +109,12 @@ describe('what an external app is told', () => {
       'a new-tab prompt',
       CREATE,
       withSkillPointer(
-        composeCreatePrompt('a worldbuilding wiki', 'existing-repo', [
-          'notes/lore.md',
-          'maps/world.md',
-        ]),
+        composeCreatePrompt(
+          'a worldbuilding wiki',
+          'existing-repo',
+          ['notes/lore.md', 'maps/world.md'],
+          'cursor',
+        ),
       ),
     ],
     [
@@ -177,6 +184,69 @@ describe('what an external app is told', () => {
     expect(encodeURIComponent(prompt).length).toBeLessThanOrEqual(4096 - 1024);
   });
 
+  const HINDI = 'मेरी टीम के लिए एक विकी बनाइए। ';
+  const HINDI_FOLDER = `/Users/tester/${'दस्तावेज़ों/'.repeat(10)}wiki`;
+  const LINKS = [
+    ['claude-code', buildClaudeUrl],
+    ['codex', buildCodexUrl],
+    ['cursor', buildCursorUrl],
+  ] as const;
+
+  test('a Hindi request from a new tab that fits a Claude or Codex link reaches it whole', async () => {
+    const { deps, payloads, warned } = recordingDeps([{ ok: true }, { ok: true }]);
+    const request = HINDI.repeat(10).trimEnd();
+    const input = { ...CREATE, createDescription: request, createMentions: [] };
+
+    await runHandoffDispatch('claude-code', input, deps);
+    await runHandoffDispatch('codex', input, deps);
+
+    for (const { prompt } of payloads) expect(prompt).toContain(`> ${request}`);
+    expect(warned).toEqual([]);
+  });
+
+  test.each(LINKS)(
+    'a long Hindi request from a folder with a long Hindi path is shortened until the %s link opens',
+    async (target, linkTo) => {
+      const { deps, payloads } = recordingDeps([{ ok: true }, { ok: true }, { ok: true }]);
+      const request = HINDI.repeat(40);
+      const compose = { scope: 'project', instruction: request, mentions: [] } as const;
+      const passage = {
+        kind: 'inline',
+        markdown: 'यह अनुच्छेद कल बदलना है। '.repeat(11),
+      } as const;
+
+      for (const input of [
+        { ...CREATE, createDescription: request },
+        { ...BRAIN_SCOPE, compose },
+        {
+          ...BRAIN_SCOPE,
+          compose: { ...compose, scope: 'doc', docRelativePath: 'a.md', selection: passage },
+        },
+      ] satisfies HandoffDispatchInput[]) {
+        await runHandoffDispatch(target, { ...input, projectDir: HINDI_FOLDER }, deps);
+      }
+
+      for (const payload of payloads) {
+        expect(linkTo(payload).length).toBeLessThanOrEqual(4096);
+      }
+      expect(payloads.map(({ prompt }) => prompt)).toEqual([
+        expect.stringContaining(HINDI),
+        expect.stringContaining(HINDI),
+        expect.stringContaining(HINDI),
+      ]);
+    },
+  );
+
+  test('a Cursor request keeps the same room however long the path above its folder is', async () => {
+    const { deps, payloads } = recordingDeps([{ ok: true }, { ok: true }]);
+    const input = { ...CREATE, createDescription: HINDI.repeat(40) };
+
+    await runHandoffDispatch('cursor', { ...input, projectDir: '/Users/tester/wiki' }, deps);
+    await runHandoffDispatch('cursor', { ...input, projectDir: HINDI_FOLDER }, deps);
+
+    expect(payloads[1]?.prompt).toBe(payloads[0]?.prompt);
+  });
+
   test('a Cloud brain is named ahead of the same prompt', async () => {
     const { deps, payloads } = recordingDeps();
 
@@ -197,6 +267,64 @@ describe('what a person sees and what is recorded after an app was asked to open
     expect(succeeded).toEqual(['Opened in ChatGPT.']);
     expect(failed).toEqual([]);
     expect(deps.recordHandoff.mock.calls).toEqual([[{ ...STATS, target: 'codex', outcome: 'ok' }]]);
+  });
+
+  test.each<[string, (request: string) => HandoffDispatchInput]>([
+    ['a new-tab prompt', (request) => ({ ...CREATE, createDescription: request })],
+    [
+      'an Ask AI prompt',
+      (request) => ({
+        ...BRAIN_SCOPE,
+        compose: { scope: 'project', instruction: request, mentions: [] },
+      }),
+    ],
+  ])(
+    '%s that lost its end on the way says so and keeps the whole text to copy; one that fits does not',
+    async (_, input) => {
+      const { deps, succeeded, warned } = recordingDeps([{ ok: true }, { ok: true }]);
+      const long = 'Keep the rollback steps.\n\nCite owners. '.repeat(200).trimEnd();
+
+      await runHandoffDispatch(
+        'claude-code',
+        input('Keep the rollback steps.\n\nCite owners.'),
+        deps,
+      );
+      expect(succeeded).toEqual(['Opened in Claude.']);
+      expect(warned).toEqual([]);
+
+      await runHandoffDispatch('claude-code', input(long), deps);
+      expect(succeeded).toHaveLength(1);
+      expect(warned).toEqual([
+        {
+          message:
+            "Opened in Claude, but your request didn't fit in full. Copy this message to get the whole text.",
+          copyDetail: long,
+        },
+      ]);
+    },
+  );
+
+  test('a request that a long path and passage pushed out is not taken for sent because the passage uses its words', async () => {
+    const { deps, payloads, warned } = recordingDeps();
+    const request = '用户调研';
+
+    await runHandoffDispatch(
+      'cursor',
+      {
+        ...BRAIN_SCOPE,
+        compose: {
+          scope: 'doc',
+          docRelativePath: '产品/二〇二六年移动应用程序产品发布计划.md',
+          instruction: request,
+          mentions: [],
+          selection: { kind: 'inline', markdown: `${request}的结果。`.repeat(40) },
+        },
+      },
+      deps,
+    );
+
+    expect(payloads[0]?.prompt).not.toContain(`> ${request}`);
+    expect(warned).toMatchObject([{ copyDetail: request }]);
   });
 
   test('the record says whether a passage was sent, and that the page was in a browser', async () => {

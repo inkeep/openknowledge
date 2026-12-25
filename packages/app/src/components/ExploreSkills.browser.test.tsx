@@ -31,6 +31,7 @@ const searchSkills = vi.fn<typeof import('@/lib/skills-api').searchSkills>(async
   degraded: false,
 }));
 vi.doMock('@/lib/skills-api', () => ({
+  SKILL_SEARCH_LIMIT: 50,
   searchSkills,
 }));
 let popularFailed = false;
@@ -219,6 +220,40 @@ describe('ExploreSkills — Open Knowledge toggle', () => {
     const order = screen.getAllByRole('listitem').map((li) => li.textContent ?? '');
     expect(order[0]).toContain('widely-used');
     expect(order[1]).toContain('rarely-used');
+  });
+
+  test('a search that filled its list says, also to a screen reader, that it shows only the best matches; one that did not says nothing', async () => {
+    onTestFinished(() => {
+      searchSkills.mockReset();
+    });
+    searchSkills.mockImplementation(async (query) => ({
+      ok: true,
+      items: Array.from({ length: query === 'design' ? 50 : 49 }, (_, index) => ({
+        id: `o/r/skill-${index}`,
+        name: `skill-${index}`,
+        source: 'o/r',
+        description: '',
+        installs: index,
+        publisher: null,
+      })),
+      backend: 'skills.sh',
+      degraded: false,
+    }));
+    renderExplore();
+    const search = screen.getByLabelText('Search skills');
+    await userEvent.fill(search, 'design tokens');
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(49));
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('');
+
+    await userEvent.fill(search, 'design');
+    await waitFor(() =>
+      expect(status.textContent).toBe(
+        'These are the 50 best matches. For others, use more specific words.',
+      ),
+    );
+    expect(status).toBeVisible();
+    expect(screen.getAllByRole('listitem')).toHaveLength(50);
   });
 
   test('a topic chip turns it back off, and pressed again takes its own word out of the search', async () => {

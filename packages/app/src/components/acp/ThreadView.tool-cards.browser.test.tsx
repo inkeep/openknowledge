@@ -238,6 +238,48 @@ test('a card you opened offers Show all once its output outgrows it', async () =
   expect(height()).toEqual({ whole: true });
 });
 
+const pageOf = (length: number) => `${'One more sentence. '.repeat(length / 19)}The last sentence.`;
+
+test('a JSON answer that is longer once it is laid out is shown to its end', async () => {
+  const text = JSON.stringify({
+    rows: Array.from({ length: 1_500 }, () => ({ n: 0 })),
+    last: 'kept',
+  });
+  expect(text.length).toBeLessThan(16_000);
+  expect(JSON.stringify(JSON.parse(text), null, 2).length).toBeGreaterThan(20_000);
+  showChat([toolCall({ title: 'List rows', text })]);
+  await row('List rows').click();
+
+  await expect
+    .element(page.getByTestId('agent-thread-tool-json'))
+    .toMatchTextContent('"last": "kept"');
+});
+
+test('an input of 10,000 characters is shown to its end', async () => {
+  showChat([toolCall({ title: 'Write page', rawInput: { content: pageOf(10_000) } })]);
+  await row('Write page').click();
+  await page.getByRole('button', { name: 'Input' }).click();
+
+  await expect
+    .element(page.getByTestId('agent-thread-tool-raw-input'))
+    .toMatchTextContent('The last sentence.');
+});
+
+test('an input of 30,000 characters is shown to its end without colors, and can be copied whole', async () => {
+  const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  onTestFinished(() => written.mockRestore());
+  const rawInput = { content: pageOf(30_000) };
+  showChat([toolCall({ title: 'Write page', rawInput })]);
+  await row('Write page').click();
+  await page.getByRole('button', { name: 'Input' }).click();
+
+  const input = page.getByTestId('agent-thread-tool-raw-input');
+  await expect.element(input).toMatchTextContent('The last sentence.');
+  expect(input.element().querySelector('[data-streamdown]')).toBeNull();
+  await input.getByRole('button', { name: 'Copy code' }).click();
+  expect(written).toHaveBeenCalledExactlyOnceWith(JSON.stringify(rawInput, null, 2));
+});
+
 test('a call that finishes while you watch shows a check that fades on its own time; one read back from before shows none', async () => {
   const deliver = showChat([
     toolCall({ title: 'Upload before.jpg' }),

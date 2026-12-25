@@ -30986,7 +30986,7 @@
             "name": "limit",
             "schema": {
               "default": 10,
-              "description": "Maximum number of results.",
+              "description": "Maximum number of results. If you get this many, more skills may match: raise `limit` or use a more specific `query`.",
               "type": "integer",
               "minimum": 1,
               "maximum": 50
@@ -31023,7 +31023,7 @@
                       "items": {
                         "$ref": "#/components/schemas/RegistrySkill"
                       },
-                      "description": "All matching skills, best match first. The registry returns a single page."
+                      "description": "The best matching skills, best match first, on a single page. If it holds as many as `limit`, more skills may match."
                     },
                     "degraded": {
                       "type": "boolean",
@@ -57060,7 +57060,7 @@
       "post": {
         "operationId": "brains_skills_reimport",
         "summary": "Update an imported skill from its source",
-        "description": "Updates the listed copy when its source changes, overwriting edits and moving files removed upstream to the trash. Stops with `409` `DOCUMENT_ALREADY_EXISTS` (`data.path`), writing nothing, before deleting a local file or, when installed files were recorded, overwriting one. A `folderId` copy only adds or overwrites upstream files, stopping on path clashes. Returns `413` `PAYLOAD_TOO_LARGE` when the listed copy (or another copy's upstream files) exceeds 512 files or 16 MiB. Empty folders never stop updates. Preview with `brains_skills_upstream_get`.\n\n### Required permissions\n\nRequires `can_edit` on the brain and `participant` on its workspace (capabilities `createDocuments` or `upload`). The workspace must allow writes. Adding `SKILL.md` or another text file requires `createDocuments`. Adding other files requires `upload`. These requirements don’t apply when editing existing files. OpenKnowledge credits the change to you. Local requests need no credentials.\n\nIf the workspace is over its storage limit for documents or assets, adding more of that type returns `507` (`STORAGE_LIMIT_REACHED`).",
+        "description": "Updates the listed copy when its source changes, overwriting edits and trashing files removed upstream. Stops with `409` `DOCUMENT_ALREADY_EXISTS` (`data.path`), writing nothing, before deleting a local file or, when installed files were recorded, overwriting one. A `folderId` copy only adds or overwrites upstream files, stopping on path clashes. Returns `413` `PAYLOAD_TOO_LARGE` when the listed copy (or another copy's upstream files) exceeds 512 files or 16 MiB, or upstream text a lower limit. Empty folders never stop updates. Preview with `brains_skills_upstream_get`.\n\n### Required permissions\n\nRequires `can_edit` on the brain and `participant` on its workspace (capabilities `createDocuments` or `upload`). The workspace must allow writes. Adding `SKILL.md` or another text file requires `createDocuments`. Adding other files requires `upload`. These requirements don’t apply when editing existing files. OpenKnowledge credits the change to you. Local requests need no credentials.\n\nIf the workspace is over its storage limit for documents or assets, adding more of that type returns `507` (`STORAGE_LIMIT_REACHED`).",
         "tags": ["skills"],
         "parameters": [
           {

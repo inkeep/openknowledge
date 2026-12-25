@@ -9548,6 +9548,9 @@ msgstr "مزيد من الإجراءات لـ {fileName} المشارك مع {pe
 msgid "More actions for {name}"
 msgstr "مزيد من الإجراءات لـ {name}"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "يطابق البحث تعليقات أكثر مما تعرضه هذه القائمة. اكتب كلمات أكثر تحديدًا."
+
 msgid "More information about {label}"
 msgstr "مزيد من المعلومات عن «{label}»"
 
@@ -11306,6 +11309,12 @@ msgstr "تم فتح طرفية لتسجيل الدخول إلى {agentName}"
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "تم فتح دماغ OpenKnowledge الموجود في {ancestorPath}"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "تم الفتح في {displayName}، لكن طلبك لم يصل كاملًا لأنه أطول من المساحة المتاحة. انسخ هذه الرسالة للحصول على النص كاملًا."
+
+msgid "Opened in {displayName}."
+msgstr "تم الفتح في {displayName}."
 
 msgid "Opened the brain that folder is in."
 msgstr "تم فتح الدماغ الذي يحتوي على ذلك المجلد."
@@ -16183,6 +16192,9 @@ msgstr "لا يمكن إضافة المزيد من الضيوف. تواصل مع
 
 msgid "There's no writing left on this device to download."
 msgstr "لم تتبقَّ كتابة على هذا الجهاز لتنزيلها."
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "هذه أفضل {SKILL_SEARCH_LIMIT} نتيجة مطابقة. للعثور على غيرها، استخدم كلمات أكثر تحديدًا."
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "لا تمنع هذه الصفحات النقل، ويترك النقل ملفاتها كما هي. عند انتهاء النقل، يعرض مربع الحوار هذا الملفات التي لا تزال بحاجة إلى انتباه."

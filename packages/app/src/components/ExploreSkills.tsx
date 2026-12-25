@@ -20,7 +20,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { useOpenKnowledgeSkills } from '@/hooks/use-openknowledge-skills';
 import { usePopularSkills } from '@/hooks/use-popular-skills';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
-import { searchSkills } from '@/lib/skills-api';
+import { SKILL_SEARCH_LIMIT, searchSkills } from '@/lib/skills-api';
 import { useCloudOfflineRetry } from '@/lib/use-cloud-offline-retry';
 
 const TOPICS: ReadonlyArray<{ label: ReturnType<typeof msg>; query: string }> = [
@@ -248,11 +248,23 @@ export function ExploreSkills({
             <Trans>No skills found.</Trans>
           </p>
         ) : (
-          grid({
-            results: shown,
-            pending: state === 'searching',
-            loadingLabel: t`Searching`,
-          })
+          <>
+            {grid({
+              results: shown,
+              pending: state === 'searching',
+              loadingLabel: t`Searching`,
+            })}
+            <p role="status" className="mt-3 text-sm text-muted-foreground empty:mt-0">
+              {state === 'idle' && results.length >= SKILL_SEARCH_LIMIT ? (
+                <span>
+                  <Trans>
+                    These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific
+                    words.
+                  </Trans>
+                </span>
+              ) : null}
+            </p>
+          </>
         )}
       </div>
       <p className="-mb-3.5 shrink-0 text-center text-[11px] text-muted-foreground/80">

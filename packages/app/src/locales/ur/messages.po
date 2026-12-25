@@ -9548,6 +9548,9 @@ msgstr "{personName} کے ساتھ شیئر کی گئی {fileName} کے لیے �
 msgid "More actions for {name}"
 msgstr "{name} کے لیے مزید کارروائیاں"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "اس فہرست میں دکھائے گئے تبصروں سے زیادہ تبصرے مماثل ہیں۔ زیادہ مخصوص الفاظ لکھیں۔"
+
 msgid "More information about {label}"
 msgstr "{label} کے بارے میں مزید معلومات"
 
@@ -11306,6 +11309,12 @@ msgstr "{agentName} میں سائن اِن کرنے کے لیے ٹرمینل ک�
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "{ancestorPath} پر موجود OpenKnowledge دماغ کھول دیا گیا"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "{displayName} میں کھولا گیا، لیکن آپ کی درخواست پوری نہیں سما سکی۔ پورا متن حاصل کرنے کے لیے یہ پیغام نقل کریں۔"
+
+msgid "Opened in {displayName}."
+msgstr "{displayName} میں کھولا گیا۔"
 
 msgid "Opened the brain that folder is in."
 msgstr "وہ دماغ کھل گیا جس میں وہ فولڈر ہے۔"
@@ -16183,6 +16192,9 @@ msgstr "مزید مہمانوں کی جگہ نہیں۔ ورک اسپیس کے م
 
 msgid "There's no writing left on this device to download."
 msgstr "اس ڈیوائس پر ڈاؤن لوڈ کرنے کے لیے کوئی تحریر باقی نہیں۔"
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "یہ {SKILL_SEARCH_LIMIT} بہترین نتائج ہیں۔ دوسروں کے لیے زیادہ مخصوص الفاظ استعمال کریں۔"
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "یہ صفحات منتقلی کو نہیں روکتے، اور منتقلی ان کی فائلوں کو جیسا ہے ویسا ہی چھوڑ دیتی ہے۔ منتقلی مکمل ہونے پر یہ ڈائیلاگ ان فائلوں کی فہرست دکھاتا ہے جن پر ابھی بھی توجہ درکار ہے۔"

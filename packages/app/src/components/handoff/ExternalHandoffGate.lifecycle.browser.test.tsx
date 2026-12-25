@@ -13,9 +13,10 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { commands, page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { type ApplyAgentConnectionsResult, applyFailure } from '@/lib/agent-connections';
 import { schemeStatesToTargetStates } from '@/lib/handoff/install-detect';
@@ -170,17 +171,21 @@ function SharedHookHarness({
   target = 'claude-code',
   installState = { installed: true, lastChecked: 1 },
   checkInstalled,
+  dispatchInput = input,
   onOutcome,
 }: {
   target?: HandoffTarget;
   installState?: InstallState;
+  dispatchInput?: HandoffDispatchInput;
   checkInstalled?: HandoffDispatchOptions['checkInstalled'];
   onOutcome?: (outcome: HandoffOutcome) => void;
 }) {
   const { dispatch } = useHandoffDispatch();
   return (
     <Button
-      onClick={() => void dispatch(target, input, { installState, checkInstalled }).then(onOutcome)}
+      onClick={() =>
+        void dispatch(target, dispatchInput, { installState, checkInstalled }).then(onOutcome)
+      }
     >
       Open from shared hook
     </Button>
@@ -501,7 +506,39 @@ describe('ExternalHandoffGate', () => {
     expect(openExternal).not.toHaveBeenCalled();
   });
 
-  test('in Chinese an app that cannot be reached says so in Chinese, each time it is tried', async () => {
+  test('the message about a request that did not fit stays, and copies the whole request', async () => {
+    await commands.parkPointerOutsideViewport();
+    window.focus();
+    expect(document.hasFocus()).toBe(true);
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    render(
+      <I18nProvider i18n={i18n}>
+        <BaseToaster />
+      </I18nProvider>,
+    );
+    const instruction = `${'Keep the rollback steps. '.repeat(200)}Cite owners.`;
+    renderGate(
+      async () => result(terminalAgentSnapshot(['claude'])),
+      <SharedHookHarness
+        dispatchInput={{ ...input, compose: { scope: 'project', instruction, mentions: [] } }}
+      />,
+    );
+    const message =
+      "Opened in Claude, but your request didn't fit in full. Copy this message to get the whole text.";
+    const notice = page.getByRole('dialog', { name: message });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open from shared hook' }));
+    await expect.element(notice).toBeVisible();
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(shownNotices()).toMatchObject([{ title: message }]);
+
+    await notice.getByRole('button', { name: 'Copy message' }).click();
+    await expect.element(notice.getByRole('status')).toHaveTextContent('Copied');
+    expect(written).toHaveBeenCalledExactlyOnceWith(`${message}\n${instruction}`);
+  });
+
+  test('in Chinese an app says in Chinese that it cannot be reached, each time it is tried, and that it opened', async () => {
     onTestFinished(() => dynamicActivate('en'));
     await dynamicActivate('zh-Hans');
     render(
@@ -523,6 +560,9 @@ describe('ExternalHandoffGate', () => {
     await expect.element(notice('仍然无法连接 Claude。要再试一次吗？')).toBeVisible();
     await retry('再试一次').click();
     await expect.element(notice('无法连接 Claude。请稍后再试。')).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open from shared hook' }));
+    await expect.element(notice('已在 Claude 中打开。')).toBeVisible();
   });
 
   test('a transport Retry opens setup when the prerequisite was revoked', async () => {

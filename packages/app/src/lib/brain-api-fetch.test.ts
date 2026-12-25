@@ -501,7 +501,7 @@ describe('brain API operations', () => {
     [
       'search',
       () => searchSkills('demo'),
-      '/v1/skill-registry/search?query=demo&limit=30',
+      '/v1/skill-registry/search?query=demo&limit=50',
       FOUND,
       {
         items: [
@@ -535,7 +535,7 @@ describe('brain API operations', () => {
     [
       'search',
       () => searchSkills('docs'),
-      '/v1/skill-registry/search?query=docs&limit=30',
+      '/v1/skill-registry/search?query=docs&limit=50',
       {
         items: [{ name: 'guide', source: 'docs.example.com', description: null, installs: null }],
         degraded: false,
@@ -630,7 +630,7 @@ describe('brain API operations', () => {
     fetchSpy.mockResolvedValueOnce(Response.json(FOUND));
     expect(await searchSkills('demo')).toMatchObject({ ok: true });
     expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
-      `${endpoint.address?.origin}/v1/skill-registry/search?query=demo&limit=30`,
+      `${endpoint.address?.origin}/v1/skill-registry/search?query=demo&limit=50`,
       expect.objectContaining({ credentials: 'omit', headers: expect.any(Headers) }),
     );
     const [, init] = fetchSpy.mock.calls[0];
@@ -647,7 +647,7 @@ describe('brain API operations', () => {
     fetchSpy.mockResolvedValueOnce(Response.json(FOUND));
     expect(await searchSkills('demo')).toMatchObject({ ok: true });
     expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
-      'http://localhost:5173/v1/skill-registry/search?query=demo&limit=30',
+      'http://localhost:5173/v1/skill-registry/search?query=demo&limit=50',
       expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
     );
   });

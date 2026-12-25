@@ -6,7 +6,6 @@ const LIST_LINE = /^\s{0,3}(?:[-*+]|\d+[.)])\s+\S/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 const MARKDOWN_DOC = /\.mdx?$/i;
-const JSON_LIMIT = 20_000;
 const JSON_PARSE_LIMIT = 200_000;
 const JSON_STRING_OR_NUMBER = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d[\d.eE+-]*/g;
 const NUMBER_SENT_AS_TEXT = /"\\u0000(-?\d[^"]*)"/g;
@@ -55,11 +54,10 @@ export function prettyJson(text: string): string | null {
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
-  const pretty = JSON.stringify(JSON.parse(withNumbersAsText(trimmed)), null, 2).replace(
+  return JSON.stringify(JSON.parse(withNumbersAsText(trimmed)), null, 2).replace(
     NUMBER_SENT_AS_TEXT,
     '$1',
   );
-  return pretty.length > JSON_LIMIT ? `${pretty.slice(0, JSON_LIMIT)}…` : pretty;
 }
 
 export function jsonMarkdown(json: string): string {

@@ -201,11 +201,13 @@ async function readRegistry<T extends object>(
   }
 }
 
+export const SKILL_SEARCH_LIMIT = 50;
+
 export async function searchSkills(query: string): Promise<WriteResult<SkillsSearchSuccess>> {
   const q = query.trim();
   if (q.length < 2) return { ok: true, items: [], backend: 'skills.sh', degraded: false };
   return readRegistry(async (registry) => {
-    const { items, degraded } = await registry.search({ query: q, limit: 30 });
+    const { items, degraded } = await registry.search({ query: q, limit: SKILL_SEARCH_LIMIT });
     return {
       items: items.map((row) => ({
         ...row,

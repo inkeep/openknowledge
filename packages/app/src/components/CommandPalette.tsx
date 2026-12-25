@@ -1721,6 +1721,7 @@ function CommandPaletteBody({
           <CommandPaletteCommentResults
             query={commentQuery}
             unavailable={readsUnavailable}
+            capNoticeSlot={capNoticeSlot}
             onOpenThread={(thread) => {
               onOpenChange(false);
               openFromPalette(hashFromThreadId(thread.id));

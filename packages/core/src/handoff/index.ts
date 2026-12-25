@@ -28,6 +28,7 @@ export {
   OK_TERMINAL_SURFACE_PREAMBLE,
   OK_THREAD_SURFACE_PREAMBLE,
   type PromptTransport,
+  promptCarriesRequest,
   TERMINAL_INLINE_PROMPT_BUDGET,
   type TerminalScratchNote,
   withBrainName,

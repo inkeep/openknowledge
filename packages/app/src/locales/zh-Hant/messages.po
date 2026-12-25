@@ -9548,6 +9548,9 @@ msgstr "與 {personName} 共用的 {fileName} 的更多操作"
 msgid "More actions for {name}"
 msgstr "{name} 的更多動作"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "符合的註解多於此清單顯示的數量。請輸入更具體的字詞。"
+
 msgid "More information about {label}"
 msgstr "進一步了解「{label}」"
 
@@ -11306,6 +11309,12 @@ msgstr "已開啟終端機以便登入 {agentName}"
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "已開啟位於 {ancestorPath} 的現有 OpenKnowledge 大腦"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "已在 {displayName} 中開啟，但你的請求未能完整放入。複製此訊息即可取得全文。"
+
+msgid "Opened in {displayName}."
+msgstr "已在 {displayName} 中開啟。"
 
 msgid "Opened the brain that folder is in."
 msgstr "已開啟該資料夾所在的大腦。"
@@ -16183,6 +16192,9 @@ msgstr "無法再新增訪客。請聯絡工作區擁有者。"
 
 msgid "There's no writing left on this device to download."
 msgstr "這部裝置上已沒有可下載的內容。"
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "這些是最符合的 {SKILL_SEARCH_LIMIT} 個結果。若要尋找其他技能，請使用更具體的字詞。"
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "這些不會阻止移動，移動也不會變更它們的檔案。移動完成後，此對話方塊會列出仍需處理的檔案。"

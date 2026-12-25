@@ -20,6 +20,6 @@ If a new file in the source would replace one you added, that skill isn’t upda
 
 If you edit an imported brain skill, its status changes to **Modified**. When you select **Update**, choose **Keep mine** to preserve your edits or **Take upstream** to replace them. If **Take upstream** names a local file, nothing changed: move that file and press **Update** again. **Revert** is available when the brain has a saved copy of the last import.
 
-A skill with a recorded import hash that grows past [512 files or 16 MiB](./cloud-brains.mdx#companion-files) also shows as **Modified**, and **Update** fails without changing it. Delete files until it fits, or use **Revert** when shown, then press **Update** again.
+A skill with a recorded import hash that grows past [512 files or 16 MiB](./cloud-brains.mdx#companion-files) also shows as **Modified**, and **Update** fails without changing it. Delete files until it fits, or use **Revert** when shown, then press **Update** again. **Update** also fails when the source outgrows the [lower limits for text](./cloud-brains.mdx#companion-files).
 
 If several people make the same edit, fold it into the repository so nobody has to make it again.

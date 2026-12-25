@@ -9548,6 +9548,9 @@ msgstr "{personName} के साथ साझा की गई {fileName} क�
 msgid "More actions for {name}"
 msgstr "{name} के लिए और कार्रवाइयाँ"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "इस सूची में दिखाई गई टिप्पणियों से अधिक टिप्पणियाँ मेल खाती हैं। अधिक सटीक शब्द लिखें।"
+
 msgid "More information about {label}"
 msgstr "{label} के बारे में ज़्यादा जानकारी"
 
@@ -11306,6 +11309,12 @@ msgstr "{agentName} में साइन इन करने के लिए 
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "{ancestorPath} पर मौजूदा OpenKnowledge ब्रेन खोला गया"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "{displayName} में खोला गया, लेकिन आपका अनुरोध पूरा नहीं समा पाया। पूरा टेक्स्ट पाने के लिए यह संदेश कॉपी करें।"
+
+msgid "Opened in {displayName}."
+msgstr "{displayName} में खोला गया।"
 
 msgid "Opened the brain that folder is in."
 msgstr "वह ब्रेन खुल गया जिसमें वह फ़ोल्डर है।"
@@ -16183,6 +16192,9 @@ msgstr "और अतिथियों के लिए जगह नहीं 
 
 msgid "There's no writing left on this device to download."
 msgstr "डाउनलोड करने के लिए इस डिवाइस पर कोई लिखा हुआ नहीं बचा है।"
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "ये सबसे अच्छे {SKILL_SEARCH_LIMIT} मेल हैं। बाकी के लिए अधिक सटीक शब्द इस्तेमाल करें।"
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "ये पेज ब्रेन को जाने से नहीं रोकते, और ब्रेन के जाने पर इनकी फ़ाइलें जैसी हैं वैसी ही रहती हैं। ब्रेन के चले जाने पर यह डायलॉग उन फ़ाइलों की सूची दिखाता है जिन पर अब भी ध्यान देना ज़रूरी है।"

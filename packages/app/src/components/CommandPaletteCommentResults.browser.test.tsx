@@ -103,7 +103,12 @@ function threadBy(actor: CommentThread['actor']): CommentThread {
 function renderResults(query = '') {
   renderWithI18n(
     <Command label="Search" query="" onQueryChange={() => {}} resetHighlightKey="">
-      <CommandPaletteCommentResults query={query} unavailable={false} onOpenThread={() => {}} />
+      <CommandPaletteCommentResults
+        query={query}
+        unavailable={false}
+        capNoticeSlot={null}
+        onOpenThread={() => {}}
+      />
     </Command>,
   );
 }
@@ -241,6 +246,44 @@ test('Cmd+K searches the comments of the whole brain by a badge that comes and g
   await userEvent.keyboard('{Enter}');
   await expect.element(palette).not.toBeInTheDocument();
   expect(currentRoute()).toBe('#/?thread=thread-1');
+});
+
+test('a comment search that matches more comments than it lists says so, and stops saying so once it lists them all', async () => {
+  setCommentsAvailable(true);
+  vi.stubGlobal('fetch', async () => Response.json({ items: [], skills: [], truncated: false }));
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    setCommentsAvailable(false);
+  });
+  viewer.threads = Array.from({ length: 51 }, (_, index) => ({
+    ...threadOf([
+      messageOf(
+        `message-${index}`,
+        LOCAL_USER,
+        null,
+        index === 0 ? 'The launch plan.' : `The travel plan, stop ${index}.`,
+      ),
+    ]),
+    id: `thread-${index}`,
+  }));
+  renderWithI18n(<Palette />);
+  const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  const rows = palette.getByTestId(/^command-palette-comment-/);
+  const notice = palette.getByText('More comments match than this list shows.', { exact: false });
+
+  await palette.getByRole('button', { name: 'In comments', exact: true }).click();
+  await expect.element(palette.getByRole('combobox')).toHaveFocus();
+  await expect.element(rows).toHaveLength(50);
+  await expect.element(notice).not.toBeInTheDocument();
+  await userEvent.keyboard('plan');
+  await expect.element(palette.getByText('Comments matching "plan"')).toBeVisible();
+  await expect.element(rows).toHaveLength(50);
+  await expect.element(notice).toBeVisible();
+
+  await userEvent.keyboard(', stop');
+  await expect.element(palette.getByText('Comments matching "plan, stop"')).toBeVisible();
+  await expect.element(rows).toHaveLength(50);
+  await expect.element(notice).not.toBeInTheDocument();
 });
 
 describe('what the search marks', () => {

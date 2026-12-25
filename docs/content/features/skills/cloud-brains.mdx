@@ -71,11 +71,13 @@ Hosted MCP offers skills through tools. Clients such as Claude Desktop use the s
 
 A skill folder can include scripts, images and nested folders. Keep the entire skill within **512 files and 16 MiB**. Binary files count toward these limits. A skill over those limits can't be imported or duplicated, and its listed copy can't be updated from its source. OpenKnowledge stores scripts without running them.
 
+Imports, and updates from a skill's source, have lower limits for text. Keep each Markdown file to **512 KiB** or less. Keep Markdown and other editable text files well under **1,000,000 characters** in total, because their paths and the text OpenKnowledge adds for each file also count.
+
 | File | How OpenKnowledge handles it |
 | --- | --- |
 | Eligible code, configuration or text up to 512 KiB | Editable document with version history |
 | Script marked executable in a synced folder | Stored file that keeps its executable bit |
-| Larger text files and other assets | Stored files. Skills Studio can edit UTF-8 files up to 2 MiB if you have edit access. |
+| Larger text files except Markdown, and other assets | Stored files. Skills Studio can edit UTF-8 files up to 2 MiB if you have edit access. |
 
 Any folder containing an exact `SKILL.md` can hold companion files. Agents discover skills only in [supported locations](./reference.mdx#existing-skills). Folder sync still skips secrets, `.git` and `node_modules`. In custom locations, it can also skip build output such as `dist`.
 

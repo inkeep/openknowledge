@@ -9548,6 +9548,9 @@ msgstr "More actions for {fileName} shared with {personName}"
 msgid "More actions for {name}"
 msgstr "More actions for {name}"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "More comments match than this list shows. Type more specific words."
+
 msgid "More information about {label}"
 msgstr "More information about {label}"
 
@@ -11306,6 +11309,12 @@ msgstr "Opened a terminal to sign in to {agentName}"
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "Opened existing OpenKnowledge brain at {ancestorPath}"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+
+msgid "Opened in {displayName}."
+msgstr "Opened in {displayName}."
 
 msgid "Opened the brain that folder is in."
 msgstr "Opened the brain that folder is in."
@@ -16183,6 +16192,9 @@ msgstr "There's no room for more guests. Contact the workspace owner."
 
 msgid "There's no writing left on this device to download."
 msgstr "There's no writing left on this device to download."
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."

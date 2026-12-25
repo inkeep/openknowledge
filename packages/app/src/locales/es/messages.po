@@ -9548,6 +9548,9 @@ msgstr "Más acciones para {fileName} compartido con {personName}"
 msgid "More actions for {name}"
 msgstr "Más acciones para {name}"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "Coinciden más comentarios de los que muestra esta lista. Escribe palabras más específicas."
+
 msgid "More information about {label}"
 msgstr "Más información sobre «{label}»"
 
@@ -11306,6 +11309,12 @@ msgstr "Se abrió una terminal para iniciar sesión en {agentName}"
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "Se abrió el cerebro de OpenKnowledge existente en {ancestorPath}"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "Se abrió en {displayName}, pero tu solicitud no cupo entera. Copia este mensaje para obtener el texto completo."
+
+msgid "Opened in {displayName}."
+msgstr "Se abrió en {displayName}."
 
 msgid "Opened the brain that folder is in."
 msgstr "Se abrió el cerebro que contiene esa carpeta."
@@ -16183,6 +16192,9 @@ msgstr "No se admiten más invitados. Contacta con el propietario del espacio de
 
 msgid "There's no writing left on this device to download."
 msgstr "No queda nada escrito en este dispositivo para descargar."
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "Estas son las {SKILL_SEARCH_LIMIT} mejores coincidencias. Para encontrar otras, usa palabras más específicas."
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "Estas páginas no impiden el traslado, y el traslado deja sus archivos tal como están. Cuando termine el traslado, este cuadro de diálogo muestra los archivos que todavía requieren atención."

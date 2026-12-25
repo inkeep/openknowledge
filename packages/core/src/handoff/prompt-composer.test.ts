@@ -200,7 +200,7 @@ test('shortening an oversized emoji-heavy instruction never splits a surrogate p
 });
 
 test('composeCreatePrompt new-project blockquotes the brief + appends the scaffold directive', () => {
-  expect(composeCreatePrompt('a wiki for my D&D campaign', 'new-project', [])).toBe(
+  expect(composeCreatePrompt('a wiki for my D&D campaign', 'new-project', [], 'cursor')).toBe(
     "I'm setting up a new OpenKnowledge brain. Here's what I want to create:\n" +
       '\n' +
       '> a wiki for my D&D campaign\n' +
@@ -210,9 +210,9 @@ test('composeCreatePrompt new-project blockquotes the brief + appends the scaffo
 });
 
 test('composeCreatePrompt home sends what the user typed, with no brain framing', () => {
-  expect(composeCreatePrompt('  Help me migrate from my earlier OpenKnowledge  ', 'home', [])).toBe(
-    'Help me migrate from my earlier OpenKnowledge',
-  );
+  expect(
+    composeCreatePrompt('  Help me migrate from my earlier OpenKnowledge  ', 'home', [], 'cursor'),
+  ).toBe('Help me migrate from my earlier OpenKnowledge');
 });
 
 test('composeCreatePrompt existing-repo does NOT say "new project" or scaffold from scratch', () => {
@@ -220,6 +220,7 @@ test('composeCreatePrompt existing-repo does NOT say "new project" or scaffold f
     'Read through this codebase and draft a technical spec.',
     'existing-repo',
     [],
+    'cursor',
   );
   expect(out).toBe(
     "Here's what I'd like to do in this OpenKnowledge brain:\n" +
@@ -231,24 +232,24 @@ test('composeCreatePrompt existing-repo does NOT say "new project" or scaffold f
 });
 
 test('composeCreatePrompt blockquotes every line of a multi-line brief', () => {
-  expect(composeCreatePrompt('research notes\nwith weekly reviews', 'new-project', [])).toContain(
-    '> research notes\n> with weekly reviews',
-  );
+  expect(
+    composeCreatePrompt('research notes\nwith weekly reviews', 'new-project', [], 'cursor'),
+  ).toContain('> research notes\n> with weekly reviews');
 });
 
 test('composeCreatePrompt degrades an empty brief to a scenario-appropriate bare directive', () => {
   const newBrainExpected =
     "Let's set up a new OpenKnowledge brain." +
     ' Scaffold the folders and AI-readable rules to match, using OpenKnowledge.';
-  expect(composeCreatePrompt('', 'new-project', [])).toBe(newBrainExpected);
-  expect(composeCreatePrompt('   \n  ', 'new-project', [])).toBe(newBrainExpected);
-  expect(composeCreatePrompt('', 'existing-repo', [])).toBe(
+  expect(composeCreatePrompt('', 'new-project', [], 'cursor')).toBe(newBrainExpected);
+  expect(composeCreatePrompt('   \n  ', 'new-project', [], 'cursor')).toBe(newBrainExpected);
+  expect(composeCreatePrompt('', 'existing-repo', [], 'cursor')).toBe(
     "Let's work on this brain using OpenKnowledge.",
   );
 });
 
 test('composeCreatePrompt skill frames the brief as a new skill authored via write-skill', () => {
-  const out = composeCreatePrompt('a PR reviewer', 'skill', []);
+  const out = composeCreatePrompt('a PR reviewer', 'skill', [], 'cursor');
   expect(out).toContain("I want to create a new OpenKnowledge skill. Here's what it should do:");
   expect(out).toContain('> a PR reviewer');
   expect(out).toContain('Use your openknowledge-write-skill skill to author it');
@@ -258,18 +259,20 @@ test('composeCreatePrompt skill empty brief degrades to a bare write-skill direc
   const expected =
     "Let's create a new OpenKnowledge skill." +
     ' Use your openknowledge-write-skill skill to author it with the OpenKnowledge tools.';
-  expect(composeCreatePrompt('', 'skill', [])).toBe(expected);
-  expect(composeCreatePrompt('   \n  ', 'skill', [])).toBe(expected);
+  expect(composeCreatePrompt('', 'skill', [], 'cursor')).toBe(expected);
+  expect(composeCreatePrompt('   \n  ', 'skill', [], 'cursor')).toBe(expected);
 });
 
 test('composeCreatePrompt does NOT sanitize the brief — user input is trusted, not a path', () => {
-  expect(composeCreatePrompt('use `code` fences', 'new-project', [])).toContain(
+  expect(composeCreatePrompt('use `code` fences', 'new-project', [], 'cursor')).toContain(
     '> use `code` fences',
   );
 });
 
 test('composeCreatePrompt new-project inserts the @-mention block between the brief and the scaffold', () => {
-  expect(composeCreatePrompt('a wiki', 'new-project', ['notes/structure.md', 'glossary.md'])).toBe(
+  expect(
+    composeCreatePrompt('a wiki', 'new-project', ['notes/structure.md', 'glossary.md'], 'cursor'),
+  ).toBe(
     "I'm setting up a new OpenKnowledge brain. Here's what I want to create:\n" +
       '\n' +
       '> a wiki\n' +
@@ -284,7 +287,7 @@ test('composeCreatePrompt new-project inserts the @-mention block between the br
 });
 
 test('composeCreatePrompt existing-repo appends the @-mention block after the brief', () => {
-  expect(composeCreatePrompt('draft a spec', 'existing-repo', ['src/index.ts'])).toBe(
+  expect(composeCreatePrompt('draft a spec', 'existing-repo', ['src/index.ts'], 'cursor')).toBe(
     "Here's what I'd like to do in this OpenKnowledge brain:\n" +
       '\n' +
       '> draft a spec\n' +
@@ -296,16 +299,30 @@ test('composeCreatePrompt existing-repo appends the @-mention block after the br
 });
 
 test('composeCreatePrompt carries @-mentions even when the brief is empty', () => {
-  const out = composeCreatePrompt('', 'new-project', ['notes/a.md']);
+  const out = composeCreatePrompt('', 'new-project', ['notes/a.md'], 'cursor');
   expect(out).toContain('Also reference:\n\n@notes/a.md');
   expect(out).toContain("Let's set up a new OpenKnowledge brain.");
 });
 
 test('composeCreatePrompt preserves every @-mention (R8) while trimming an oversized brief', () => {
   const mentions = ['notes/a.md', 'notes/b.md', 'notes/c.md'];
-  const out = composeCreatePrompt('x'.repeat(20000), 'new-project', mentions);
+  const out = composeCreatePrompt('x'.repeat(20000), 'new-project', mentions, 'cursor');
   for (const m of mentions) expect(out).toContain(`@${m}`);
   expect(out).toContain('…');
+});
+
+test('a new-tab request is measured as its own app encodes it: Hindi that fits a Claude or Codex link arrives whole, and only Cursor, which encodes twice, gets less', () => {
+  const request = 'मेरी टीम के लिए एक विकी बनाइए। '.repeat(10).trimEnd();
+  expect(request.length).toBeGreaterThan(300);
+  const sent = (target: HandoffTarget) =>
+    withSkillPointer(composeCreatePrompt(request, 'existing-repo', [], target));
+
+  for (const target of ['claude-code', 'codex', 'cursor'] as const) {
+    expect(urlForTarget(target, sent(target)).length).toBeLessThanOrEqual(4096);
+  }
+  expect(sent('claude-code')).toContain(request);
+  expect(sent('codex')).toContain(request);
+  expect(sent('cursor')).not.toContain(request);
 });
 
 test('composeThreadCreatePrompt sends the typed text, then lists each @-mention to reference', () => {
@@ -1183,7 +1200,7 @@ test('composeAskPrompt on the terminal transport carries a 40,000-char instructi
 
 test('composeCreatePrompt on the terminal transport carries a 32,768-char brief in full', () => {
   const brief = terminalProse(32_768);
-  const out = composeCreatePrompt(brief, 'new-project', [], 'terminal');
+  const out = composeCreatePrompt(brief, 'new-project', [], 'cursor', 'terminal');
   expect(out).toContain(brief);
   expect(out).not.toContain(' …');
 });

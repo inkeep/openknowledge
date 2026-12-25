@@ -4436,7 +4436,7 @@ function ToolOutputBlock({ text, mode }: { text: string; mode: ToolOutputMode })
   if (json !== null) {
     return (
       <div data-testid="agent-thread-tool-json">
-        <AgentMarkdown text={jsonMarkdown(json)} className={TOOL_MARKDOWN_CLASS} untrusted />
+        <JsonText json={json} />
       </div>
     );
   }
@@ -4450,11 +4450,30 @@ function ToolOutputBlock({ text, mode }: { text: string; mode: ToolOutputMode })
   return <PlainOutput text={body} />;
 }
 
-function PlainOutput({ text }: { text: string }): ReactNode {
+const COLORED_JSON_LIMIT = 20_000;
+
+function JsonText({ json }: { json: string }): ReactNode {
+  const { t } = useLingui();
+  return json.length > COLORED_JSON_LIMIT ? (
+    <div dir="ltr" className="relative">
+      <PlainOutput text={json} className="pe-9" />
+      <div className="absolute end-0 top-0">
+        <CopyButton text={json} label={t`Copy code`} />
+      </div>
+    </div>
+  ) : (
+    <AgentMarkdown text={jsonMarkdown(json)} className={TOOL_MARKDOWN_CLASS} untrusted />
+  );
+}
+
+function PlainOutput({ text, className }: { text: string; className?: string }): ReactNode {
   return (
     <pre
       dir="ltr"
-      className="overflow-x-auto whitespace-pre-wrap break-words rounded bg-muted/50 px-2 py-1 font-mono text-[11px]"
+      className={cn(
+        'overflow-x-auto whitespace-pre-wrap break-words rounded bg-muted/50 px-2 py-1 font-mono text-[11px]',
+        className,
+      )}
     >
       {text}
     </pre>
@@ -4535,8 +4554,7 @@ function formatRawInput(rawInput: unknown): string | null {
   } catch {
     return null;
   }
-  if (text === undefined) return null;
-  return text.length > 8_000 ? `${text.slice(0, 8_000)}…` : text;
+  return text ?? null;
 }
 
 function stripWrappingFence(text: string): string {
@@ -5180,9 +5198,7 @@ function RawInputBlock({ text, chosen }: { text: string; chosen: ChosenOpen }): 
         )}
         <span>{t`Input`}</span>
       </Button>
-      {open ? (
-        <AgentMarkdown text={jsonMarkdown(text)} className={TOOL_MARKDOWN_CLASS} untrusted />
-      ) : null}
+      {open ? <JsonText json={text} /> : null}
     </div>
   );
 }

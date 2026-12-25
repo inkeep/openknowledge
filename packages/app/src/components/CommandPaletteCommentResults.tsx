@@ -2,6 +2,7 @@ import { type CommentThread, commentPath } from '@inkeep/openknowledge-core/comm
 import { Trans, useLingui } from '@lingui/react/macro';
 import { MessageSquare } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { commentAuthorLabel, writtenByViewer } from '@/comments/comment-author-label';
 import { type CommentSearchHit, searchCommentThreads } from '@/comments/comment-find';
 import { useCommentThreads } from '@/comments/v1-store';
@@ -22,16 +23,19 @@ function snippetOf({ text, matchStart }: CommentSearchHit): string {
 export function CommandPaletteCommentResults({
   query,
   unavailable,
+  capNoticeSlot,
   onOpenThread,
 }: {
   query: string;
   unavailable: boolean;
+  capNoticeSlot: HTMLElement | null;
   onOpenThread: (thread: CommentThread) => void;
 }) {
   const { t } = useLingui();
   const snapshot = useCommentThreads(null);
   const principalId = useOptionalDocumentContext()?.principal?.id ?? null;
-  const hits = searchCommentThreads(snapshot.threads, query, MAX_COMMENT_ROWS);
+  const found = searchCommentThreads(snapshot.threads, query, MAX_COMMENT_ROWS + 1);
+  const hits = found.slice(0, MAX_COMMENT_ROWS);
   const loaded = snapshot.status === 'ready';
 
   let status: ReactNode = null;
@@ -51,6 +55,12 @@ export function CommandPaletteCommentResults({
 
   return (
     <CommandGroup heading={query ? t`Comments matching "${query}"` : t`Recent comments`}>
+      {capNoticeSlot !== null && query !== '' && found.length > hits.length
+        ? createPortal(
+            <Trans>More comments match than this list shows. Type more specific words.</Trans>,
+            capNoticeSlot,
+          )
+        : null}
       {status === null ? null : <CommandNote>{status}</CommandNote>}
       {hits.map((hit) => {
         const { thread, message } = hit;

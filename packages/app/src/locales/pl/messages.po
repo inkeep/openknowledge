@@ -9548,6 +9548,9 @@ msgstr "Więcej działań dla {fileName} udostępnionego osobie {personName}"
 msgid "More actions for {name}"
 msgstr "Więcej działań dla {name}"
 
+msgid "More comments match than this list shows. Type more specific words."
+msgstr "Pasuje więcej komentarzy, niż pokazuje ta lista. Wpisz bardziej szczegółowe słowa."
+
 msgid "More information about {label}"
 msgstr "Więcej informacji o opcji „{label}”"
 
@@ -11306,6 +11309,12 @@ msgstr "Otwarto terminal, aby zalogować się do {agentName}"
 
 msgid "Opened existing OpenKnowledge brain at {ancestorPath}"
 msgstr "Otwarto istniejący mózg OpenKnowledge w {ancestorPath}"
+
+msgid "Opened in {displayName}, but your request didn't fit in full. Copy this message to get the whole text."
+msgstr "Otwarto w {displayName}, ale Twoja prośba nie zmieściła się w całości. Skopiuj tę wiadomość, aby mieć cały tekst."
+
+msgid "Opened in {displayName}."
+msgstr "Otwarto w {displayName}."
 
 msgid "Opened the brain that folder is in."
 msgstr "Otwarto mózg, w którym jest ten folder."
@@ -16183,6 +16192,9 @@ msgstr "Brak miejsc dla kolejnych gości. Skontaktuj się z właścicielem obsza
 
 msgid "There's no writing left on this device to download."
 msgstr "Na tym urządzeniu nie ma już tekstów do pobrania."
+
+msgid "These are the {SKILL_SEARCH_LIMIT} best matches. For others, use more specific words."
+msgstr "Oto najlepsze dopasowania ({SKILL_SEARCH_LIMIT}). Aby znaleźć inne, użyj bardziej szczegółowych słów."
 
 msgid "These don't stop the move, and the move leaves their files as they are. When the move finishes, this dialog lists the files that still need attention."
 msgstr "Te strony nie blokują przeniesienia, a przeniesienie pozostawia ich pliki bez zmian. Po zakończeniu przeniesienia to okno wyświetli pliki, które nadal wymagają uwagi."

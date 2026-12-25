@@ -173,7 +173,8 @@ export type RegistrySkill = z.infer<typeof RegistrySkillSchema>;
 export const RegistrySearchSchema = z
   .object({
     items: z.array(RegistrySkillSchema).meta({
-      description: 'All matching skills, best match first. The registry returns a single page.',
+      description:
+        'The best matching skills, best match first, on a single page. If it holds as many as `limit`, more skills may match.',
     }),
     degraded: z.boolean().meta({
       description:
