@@ -7283,6 +7283,9 @@ msgstr "Selesaikan penyiapan"
 msgid "Finish signing in using your browser."
 msgstr "Selesaikan proses masuk di browser Anda."
 
+msgid "Finish the bug report you have open first."
+msgstr "Selesaikan dulu laporan bug yang sedang Anda buka."
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "Selesaikan operasi Git di folder ini sebelum menghapus otak."
 
@@ -11826,6 +11829,9 @@ msgstr "galat penguraian"
 
 msgid "Parse failed"
 msgstr "Penguraian gagal"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "Sebagian OpenKnowledge berhenti tak terduga."
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "Bagian dari plugin {0} — hanya-baca; buka untuk menyunting salinannya"

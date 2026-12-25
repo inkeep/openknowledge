@@ -7283,6 +7283,9 @@ msgstr "सेटअप पूरा करें"
 msgid "Finish signing in using your browser."
 msgstr "अपने ब्राउज़र में साइन इन पूरा करें।"
 
+msgid "Finish the bug report you have open first."
+msgstr "पहले अपनी खुली हुई बग रिपोर्ट पूरी करें।"
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "ब्रेन हटाने से पहले इस फ़ोल्डर में जारी Git कार्रवाई पूरी करें।"
 
@@ -11826,6 +11829,9 @@ msgstr "पार्स त्रुटि"
 
 msgid "Parse failed"
 msgstr "पार्स विफल"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "OpenKnowledge का एक हिस्सा अप्रत्याशित रूप से रुक गया।"
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "{0} प्लगइन का हिस्सा — केवल पढ़ने के लिए; प्रति संपादित करने के लिए इसे खोलें"

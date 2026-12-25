@@ -7283,6 +7283,9 @@ msgstr "完成設定"
 msgid "Finish signing in using your browser."
 msgstr "請在瀏覽器中完成登入。"
 
+msgid "Finish the bug report you have open first."
+msgstr "請先完成你已開啟的錯誤回報。"
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "請先完成此資料夾中的 Git 操作，再刪除大腦。"
 
@@ -11826,6 +11829,9 @@ msgstr "解析錯誤"
 
 msgid "Parse failed"
 msgstr "解析失敗"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "OpenKnowledge 的一部分非預期地停止了。"
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "屬於 {0} 外掛——唯讀；開啟它可以編輯一份副本"

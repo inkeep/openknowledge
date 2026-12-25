@@ -11,7 +11,7 @@ export interface ReportBugDialogGateProps
     'open' | 'onOpenChange' | 'screenshot' | 'pointerMarked' | 'crashDumpAvailable'
   > {
   capture: BugReportCapture | null;
-  onClose: () => void;
+  onClose: (leftUnsent: boolean) => void;
 }
 
 export function ReportBugDialog({ capture, onClose, ...props }: ReportBugDialogGateProps) {
@@ -57,8 +57,8 @@ export function ReportBugDialog({ capture, onClose, ...props }: ReportBugDialogG
       <ReportBugDialogBody
         {...props}
         open={open}
-        onOpenChange={(next) => {
-          if (!next) onClose();
+        onOpenChange={(next, leftUnsent) => {
+          if (!next) onClose(leftUnsent);
         }}
         screenshot={shown?.screenshot ?? null}
         pointerMarked={shown?.pointerMarked ?? false}

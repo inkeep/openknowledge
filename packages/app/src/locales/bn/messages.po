@@ -7283,6 +7283,9 @@ msgstr "সেটআপ শেষ করুন"
 msgid "Finish signing in using your browser."
 msgstr "আপনার ব্রাউজারে সাইন ইন শেষ করুন।"
 
+msgid "Finish the bug report you have open first."
+msgstr "আগে আপনার খোলা বাগ রিপোর্টটি শেষ করুন।"
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "ব্রেইনটি মুছে ফেলার আগে এই ফোল্ডারে চলমান Git অপারেশনটি শেষ করুন।"
 
@@ -11826,6 +11829,9 @@ msgstr "পার্স ত্রুটি"
 
 msgid "Parse failed"
 msgstr "পার্স ব্যর্থ"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "OpenKnowledge-এর একটি অংশ অপ্রত্যাশিতভাবে থেমে গেছে।"
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "{0} প্লাগইনের অংশ — শুধু পড়ার জন্য; একটি অনুলিপি সম্পাদনা করতে এটি খুলুন"

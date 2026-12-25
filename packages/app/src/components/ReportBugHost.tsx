@@ -1,4 +1,4 @@
-import { Trans } from '@lingui/react/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { type ReactNode, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useShownBrain } from '@/lib/brain-scope';
@@ -6,6 +6,7 @@ import { useBugReport } from '@/lib/bug-report-capture';
 import { recallComponentStack } from '@/lib/component-stack-registry';
 import type { OkMenuActionOrigin } from '@/lib/desktop-bridge-types';
 import { type ReportBugPrefill, takeReportBugPrefill } from '@/lib/report-bug-prefill';
+import { toast, toastId } from '@/lib/toast';
 import { canTakeFocus, EDITOR_SURFACES } from './editor-destination-focus';
 import {
   type RecoveryReport,
@@ -19,12 +20,17 @@ import { TextLinkButton } from './ui/text-link';
 
 type Subscribe = (open: (origin: OkMenuActionOrigin) => void) => () => void;
 
+interface Draft {
+  readonly id: string;
+  readonly crashContext?: ReportBugCrashContext;
+}
+
+const MENU_DRAFT: Draft = { id: 'menu' };
+
 interface Launch {
-  readonly scope: string;
-  readonly draft: string;
+  readonly draft: Draft;
   readonly openerId?: string;
   readonly destination: () => HTMLElement | null;
-  readonly crashContext?: ReportBugCrashContext;
   readonly prefill?: ReportBugPrefill;
   readonly phase: 'opening' | 'presented' | 'idle' | 'unavailable';
   readonly detached: boolean;
@@ -67,12 +73,19 @@ export function ReportBugHost({
   subscribe: Subscribe;
   children?: ReactNode;
 }) {
+  const { t } = useLingui();
   const report = useBugReport();
   const shown = useShownBrain();
   const [launch, setLaunch] = useState<Launch | null>(null);
+  const [unsent, setUnsent] = useState<readonly Draft[]>([]);
+  const [scope, setScope] = useState(report.scope);
   const [failed, setFailed] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
-  if (launch && launch.scope !== report.scope) setLaunch(null);
+  if (scope !== report.scope) {
+    setScope(report.scope);
+    setLaunch(null);
+    setUnsent([]);
+  }
 
   function unavailable() {
     report.close();
@@ -82,7 +95,6 @@ export function ReportBugHost({
         previous && {
           ...previous,
           phase: 'unavailable',
-          crashContext: undefined,
           prefill: undefined,
         },
     );
@@ -106,16 +118,28 @@ export function ReportBugHost({
               }
             : previous,
         );
+      else if (prefill !== undefined && launch?.phase !== 'opening')
+        toast.show({
+          id: toastId('bug-report-already-open'),
+          title: t`Finish the bug report you have open first.`,
+          tone: 'info',
+        });
       return;
     }
     const from = opener ?? document.activeElement;
     const kept = noticeRef.current?.contains(from) ? launch?.destination : undefined;
+    let draft = unsent[0] ?? MENU_DRAFT;
+    if (recovery) {
+      const { id } = recovery.opener;
+      draft = unsent.find((waiting) => waiting.id === id) ?? {
+        id,
+        crashContext: crashDetails(recovery.request),
+      };
+    } else if (prefill !== undefined) draft = { id: crypto.randomUUID() };
     setLaunch({
-      scope: report.scope,
-      draft: opener?.id ?? (prefill === undefined ? 'menu' : crypto.randomUUID()),
+      draft,
       openerId: opener?.id,
       destination: kept ?? reportDestination(from),
-      crashContext: recovery && crashDetails(recovery.request),
       prefill,
       phase: failed ? 'unavailable' : 'opening',
       detached: false,
@@ -155,6 +179,7 @@ export function ReportBugHost({
       );
     },
   };
+  const shownDraft = launch?.draft ?? MENU_DRAFT;
   const pending = phase === 'capturing' || phase === 'awaiting-presentation';
   const notice =
     launch !== null &&
@@ -164,32 +189,40 @@ export function ReportBugHost({
     <RecoveryReportContext value={recovery}>
       {children}
       <ErrorBoundary fallback={null} onError={unavailable}>
-        <ReportBugDialog
-          key={JSON.stringify([report.scope, launch?.draft])}
-          capture={report.capture}
-          onClose={() => {
-            report.close();
-            setLaunch(
-              (previous) =>
-                previous && {
-                  ...previous,
-                  phase: 'idle',
-                  crashContext: undefined,
-                  prefill: undefined,
-                },
-            );
-          }}
-          onPresented={() => {
-            launch?.prefill?.onShown?.();
-            setLaunch((previous) =>
-              previous?.phase === 'opening' ? { ...previous, phase: 'presented' } : previous,
-            );
-          }}
-          finalFocus={launch?.openerId ? () => focusAfterReport(launch.destination) : undefined}
-          systemWide={shown === null}
-          crashContext={launch?.crashContext}
-          prefill={launch?.prefill?.text}
-        />
+        {[...new Set([MENU_DRAFT, ...unsent, shownDraft])].map((draft) => (
+          <ReportBugDialog
+            key={JSON.stringify([report.scope, draft.id])}
+            capture={draft === shownDraft ? report.capture : null}
+            onClose={(leftUnsent) => {
+              report.close();
+              setUnsent((previous) =>
+                leftUnsent
+                  ? [...new Set([...previous, draft])]
+                  : previous.filter((kept) => kept !== draft),
+              );
+              setLaunch(
+                (previous) => previous && { ...previous, phase: 'idle', prefill: undefined },
+              );
+            }}
+            onPresented={() => {
+              const handOver = launch?.prefill?.onShown;
+              handOver?.();
+              setLaunch((previous) =>
+                previous?.phase === 'opening'
+                  ? {
+                      ...previous,
+                      phase: 'presented',
+                      prefill: handOver ? undefined : previous.prefill,
+                    }
+                  : previous,
+              );
+            }}
+            finalFocus={launch?.openerId ? () => focusAfterReport(launch.destination) : undefined}
+            systemWide={shown === null}
+            crashContext={draft.crashContext}
+            prefill={launch?.prefill?.text}
+          />
+        ))}
       </ErrorBoundary>
       <div
         ref={noticeRef}

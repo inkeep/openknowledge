@@ -10,7 +10,6 @@ import {
   INERT_SEND_SPAN,
 } from '@/lib/bug-report-send-otel';
 import { zipBasename } from '@/lib/bug-report-support';
-import { type ContactEmailStore, contactEmailStore } from '@/lib/contact-email-store';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 
 export type BugReportSendBridge = Pick<OkDesktopBridge['bugReport'], 'send'>;
@@ -55,7 +54,7 @@ export type BugReportSendRequest =
       readonly includeRecording?: boolean;
       readonly email?: string;
     }
-  | { readonly kind: 'history-row'; readonly row: OkBugReportListRow; readonly email?: string };
+  | { readonly kind: 'history-row'; readonly row: OkBugReportListRow };
 
 export interface BugReportSendManager {
   startBugReportSend(request: BugReportSendRequest): BugReportSendOperation;
@@ -74,13 +73,10 @@ interface SendInput {
   readonly includeRecording?: boolean;
 }
 
-function toSendInput(
-  request: BugReportSendRequest,
-  store: ContactEmailStore = contactEmailStore,
-): SendInput {
+function toSendInput(request: BugReportSendRequest, sentBefore?: SendInput): SendInput {
   if (request.kind === 'history-row') {
     const { row } = request;
-    const remembered = request.email ?? store.getSnapshot().email;
+    const email = sentBefore?.metadata.email;
     return {
       zipPath: row.zipPath,
       zipSizeBytes: row.zipBytes,
@@ -89,7 +85,7 @@ function toSendInput(
         systemWide: row.systemWide,
         projectSlug: row.projectSlug,
         ...(row.note !== undefined ? { note: row.note } : {}),
-        ...(remembered !== null ? { email: remembered } : {}),
+        ...(email !== undefined ? { email } : {}),
       },
     };
   }
@@ -123,7 +119,6 @@ interface OperationRecord {
 
 export function createBugReportSendManager(
   getBridge: () => BugReportSendBridge | undefined,
-  emailStore: ContactEmailStore = contactEmailStore,
 ): BugReportSendManager {
   const records = new Map<string, OperationRecord>();
   const listeners = new Set<() => void>();
@@ -272,9 +267,11 @@ export function createBugReportSendManager(
 
   return {
     startBugReportSend(request): BugReportSendOperation {
-      const input = toSendInput(request, emailStore);
-      const operationId = zipBasename(input.zipPath);
+      const operationId = zipBasename(
+        request.kind === 'history-row' ? request.row.zipPath : request.report.zipPath,
+      );
       const existing = records.get(operationId);
+      const input = toSendInput(request, existing?.input);
 
       if (existing !== undefined) {
         existing.input = input;

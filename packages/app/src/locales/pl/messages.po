@@ -7283,6 +7283,9 @@ msgstr "Zakończ konfigurację"
 msgid "Finish signing in using your browser."
 msgstr "Dokończ logowanie w przeglądarce."
 
+msgid "Finish the bug report you have open first."
+msgstr "Najpierw dokończ otwarte zgłoszenie błędu."
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "Przed usunięciem mózgu dokończ operację Git w tym folderze."
 
@@ -11826,6 +11829,9 @@ msgstr "błąd parsowania"
 
 msgid "Parse failed"
 msgstr "Analiza nie powiodła się"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "Część OpenKnowledge nieoczekiwanie przestała działać."
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "Część wtyczki {0} — tylko do odczytu; otwórz ją, aby edytować kopię"

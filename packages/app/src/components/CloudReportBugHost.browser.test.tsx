@@ -228,11 +228,54 @@ describe('the Cloud web app answers bug reports itself', () => {
     expect(reports.getSnapshot()).toEqual([]);
   });
 
-  test('a busy prefill is retired once without replacing the open draft or seeding the next launch', async () => {
+  test('a report closed without sending waits while a failed one is opened again, then both come back', async () => {
+    renderCloudApp();
+    const open = () => {
+      window.dispatchEvent(new Event(CLOUD_REPORT_OPEN_EVENT));
+    };
+    const dialog = page.getByRole('dialog', { name: 'Report a bug' });
+    const note = dialog.getByRole('textbox', { name: /what happened/i });
+    const image = dialog.getByRole('button', { name: 'Remove sidebar.png' });
+    const cancel = async () => {
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect.element(dialog).not.toBeInTheDocument();
+    };
+    act(open);
+    await note.fill('The unsent report');
+    const picker = dialog.element().querySelector<HTMLInputElement>('input[type="file"]');
+    if (picker === null) throw new Error('the form has no image picker');
+    await driver.upload(picker, new File(['image'], 'sidebar.png', { type: 'image/png' }));
+    await expect.element(image).toBeVisible();
+    await cancel();
+
+    await showFailedReport('The failed report').reopen.click();
+    await expect.element(note).toHaveValue('The failed report');
+    expect(image.query()).toBeNull();
+    await cancel();
+
+    act(open);
+    await expect.element(note).toHaveValue('The unsent report');
+    await expect.element(image).toBeVisible();
+    await note.fill('');
+    await cancel();
+
+    act(open);
+    await expect.element(image).toBeVisible();
+    await expect.element(note).toHaveValue('');
+    await image.click();
+    await cancel();
+
+    act(open);
+    await expect.element(note).toHaveValue('The failed report');
+  });
+
+  test('a report asked for over an open one says to finish that first, without replacing it or seeding the next launch', async () => {
     onTestFinished(() => {
       takeReportBugPrefill();
+      toast.clearAll();
     });
     renderCloudApp();
+    renderWithI18n(<BaseToaster />);
     const open = () => {
       window.dispatchEvent(new Event(CLOUD_REPORT_OPEN_EVENT));
     };
@@ -242,6 +285,9 @@ describe('the Cloud web app answers bug reports itself', () => {
     setReportBugPrefill('Unrelated report');
     act(open);
     expect(takeReportBugPrefill()).toBeNull();
+    await expect
+      .element(page.getByText('Finish the bug report you have open first.'))
+      .toBeVisible();
     expect.soft(note.element()).toHaveValue('Still writing');
     await driver.keyboard('{Escape}');
     await expect.element(note).not.toBeInTheDocument();
@@ -254,7 +300,7 @@ describe('the Cloud web app answers bug reports itself', () => {
     { change: 'leaving the brain', apply: () => switchBrainScope({ brainPath: null }) },
     { change: 'an ended session', apply: endPageAccountSession },
     { change: 'a sign-out that has begun', apply: beginPageAccountSignOut },
-  ])('$change retires the report and its private draft', async ({ apply }) => {
+  ])('$change retires the open report and the one closed before it', async ({ apply }) => {
     bindPageAccount('first');
     onTestFinished(resetPageAccountForTests);
     switchBrainScope({ brainPath: '/acme/handbook/' });
@@ -265,6 +311,11 @@ describe('the Cloud web app answers bug reports itself', () => {
     };
     act(open);
     const note = page.getByRole('textbox', { name: /what happened/i });
+    await note.fill('Closed by a previous account');
+    await driver.keyboard('{Escape}');
+    await expect.element(note).not.toBeInTheDocument();
+    setReportBugPrefill('Another report');
+    act(open);
     await note.fill('A previous account');
     act(() => {
       apply();

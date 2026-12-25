@@ -7283,6 +7283,9 @@ msgstr "سیٹ اپ مکمل کریں"
 msgid "Finish signing in using your browser."
 msgstr "اپنے براؤزر میں سائن اِن مکمل کریں۔"
 
+msgid "Finish the bug report you have open first."
+msgstr "پہلے اپنی کھلی ہوئی بگ رپورٹ مکمل کریں۔"
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "دماغ حذف کرنے سے پہلے اس فولڈر میں Git کی کارروائی مکمل کریں۔"
 
@@ -11826,6 +11829,9 @@ msgstr "پارس کی خرابی"
 
 msgid "Parse failed"
 msgstr "پارس ناکام"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "OpenKnowledge کا ایک حصہ غیر متوقع طور پر رک گیا۔"
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "{0} پلگ اِن کا حصہ — صرف پڑھنے کے لیے؛ نقل میں ترمیم کے لیے اسے کھولیں"

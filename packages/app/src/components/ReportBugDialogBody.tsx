@@ -50,6 +50,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useKnownSignedInEmail } from '@/cloud-web/shell-data';
 import { BugReportPreviousReports } from '@/components/BugReportHistory';
 import { EntityName } from '@/components/entity-name';
@@ -303,7 +304,7 @@ export interface ReportBugAgentChat {
 
 export interface ReportBugDialogProps {
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onOpenChange: (open: boolean, leftUnsent: boolean) => void;
   onPresented?: () => void;
   finalFocus?: ComponentProps<typeof DialogContent>['finalFocus'];
   systemWide?: boolean;
@@ -338,6 +339,7 @@ function ReportBugDialog({
   const desktopPlatform = typeof window !== 'undefined' ? window.okDesktop?.platform : undefined;
   const [phase, setPhase] = useState<Phase>(COMPOSE_IDLE);
   useFailureToast(phase.step === 'compose' && desktop ? phase.createError : null);
+  const createErrorRef = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState('');
   const crashDumpAvailable =
     crashInvite !== undefined ? crashInvite.minidumpAvailable === true : probedCrashDumpAvailable;
@@ -404,6 +406,8 @@ function ReportBugDialog({
       : detailedDiagnostics;
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const emailFieldRef = useRef<HTMLDivElement>(null);
   const opSeqRef = useRef(0);
   const creationRef = useRef<{ canceled: boolean } | null>(null);
   const [canceledDeletions, setCanceledDeletions] = useState(0);
@@ -500,21 +504,23 @@ function ReportBugDialog({
         ? crashInviteLines(crashInvite)
         : undefined;
 
-  function handleOpenChange(nextOpen: boolean) {
+  const holdsReport = attachments.length > 0 || (note.trim() !== '' && note !== prefill);
+
+  function handleOpenChange(nextOpen: boolean, leftUnsent = holdsReport) {
     if (!nextOpen) {
       opSeqRef.current += 1;
       if (creationRef.current !== null) creationRef.current.canceled = true;
       setPhase(COMPOSE_IDLE);
       screenRecording.discard();
     }
-    onOpenChange(nextOpen);
+    onOpenChange(nextOpen, leftUnsent);
   }
 
   function spendDraft() {
     setNote('');
     setChoices(initialBugReportSelection());
     setAttachments([]);
-    handleOpenChange(false);
+    handleOpenChange(false, false);
   }
 
   function contactEmail(): string | null {
@@ -524,7 +530,9 @@ function ReportBugDialog({
 
   function emailIsValid(): boolean {
     if (consent.contactEmail && !isValidContactEmail(email.trim())) {
-      setEmailError(t`Please enter a valid email.`);
+      flushSync(() => setEmailError(t`Please enter a valid email.`));
+      emailRef.current?.focus();
+      emailFieldRef.current?.scrollIntoView({ block: 'nearest' });
       return false;
     }
     setEmailError(null);
@@ -575,7 +583,8 @@ function ReportBugDialog({
     const draft = cloudDraft(shared);
     const problem = cloudDraftProblem(draft);
     if (problem !== null) {
-      setPhase({ step: 'compose', creating: false, createError: problem });
+      flushSync(() => setPhase({ step: 'compose', creating: false, createError: problem }));
+      createErrorRef.current?.scrollIntoView({ block: 'nearest' });
       return;
     }
     if (shared !== null) commitContactEmail(true, shared);
@@ -732,8 +741,9 @@ function ReportBugDialog({
         />
       )}
       {id === 'contactEmail' && consent.contactEmail && (
-        <Field invalid={emailError !== null} className="pt-1">
+        <Field ref={emailFieldRef} invalid={emailError !== null} className="pt-1">
           <Input
+            ref={emailRef}
             aria-label={t`Email for followups`}
             inputMode="email"
             autoComplete="email"
@@ -754,7 +764,7 @@ function ReportBugDialog({
   ));
 
   return (
-    <Dialog open={open && !recordingHidden} onOpenChange={handleOpenChange}>
+    <Dialog open={open && !recordingHidden} onOpenChange={(next) => handleOpenChange(next)}>
       <DialogContent
         ref={(popup) => {
           if (popup && open && !recordingHidden && !presented.current) {
@@ -788,7 +798,11 @@ function ReportBugDialog({
                   />
                   <div>
                     <p className="font-medium">
-                      <Trans>OpenKnowledge quit unexpectedly last time.</Trans>
+                      {crashInvite.kind === 'boot' && crashInvite.context.dirtyShutdown ? (
+                        <Trans>OpenKnowledge quit unexpectedly last time.</Trans>
+                      ) : (
+                        <Trans>Part of OpenKnowledge stopped unexpectedly.</Trans>
+                      )}
                     </p>
                     <DialogDescription className="mt-0.5 text-1sm">
                       {skipReview ? (
@@ -808,6 +822,7 @@ function ReportBugDialog({
               {phase.createError !== null && (
                 <DialogFailureMessage copyable={desktop}>
                   <div
+                    ref={createErrorRef}
                     role="alert"
                     className="flex items-start gap-2.5 rounded-md border border-destructive/35 px-3 py-2.5 text-sm"
                   >

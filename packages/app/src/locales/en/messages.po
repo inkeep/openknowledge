@@ -7283,6 +7283,9 @@ msgstr "Finish setup"
 msgid "Finish signing in using your browser."
 msgstr "Finish signing in using your browser."
 
+msgid "Finish the bug report you have open first."
+msgstr "Finish the bug report you have open first."
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "Finish the Git operation in this folder before deleting the brain."
 
@@ -11826,6 +11829,9 @@ msgstr "parse error"
 
 msgid "Parse failed"
 msgstr "Parse failed"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "Part of OpenKnowledge stopped unexpectedly."
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "Part of the {0} plugin — read-only; open it to edit a copy"

@@ -24,6 +24,7 @@ import { act, cleanup, fireEvent, renderHook, screen, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { BUG_REPORT_NO_CAPTURE, type BugReportCapture } from '@/lib/bug-report-capture';
@@ -317,6 +318,42 @@ describe('ReportBugDialog screen recording', () => {
     });
     expect(pill.textContent).toContain('Recording 0:12 / 1:00');
   });
+
+  test.for([
+    { notice: 'a notice', title: 'Finish the bug report you have open first.' },
+    { notice: 'a notice that fills the window', title: 'Not uploaded. '.repeat(200) },
+  ])(
+    'keeps Stop and Cancel within reach beside $notice in the narrowest desktop window',
+    async ({ title }, { onTestFinished }) => {
+      installBridge();
+      const { innerWidth, innerHeight } = window;
+      onTestFinished(async () => {
+        toast.clearAll();
+        await page.viewport(innerWidth, innerHeight);
+      });
+      await page.viewport(720, 480);
+      renderWithI18n(<BaseToaster />);
+      await renderDialog();
+      await beginRecording(fakeSession().session);
+      act(() => {
+        toast.show({ title, lifetime: { kind: 'until-closed' } });
+      });
+      await expect.element(page.getByText(title.trim())).toBeInViewport();
+
+      for (const name of ['Stop recording', 'Cancel recording']) {
+        const control = page.getByRole('button', { name }).element();
+        await expect
+          .poll(() => {
+            const { left, right, top, bottom } = control.getBoundingClientRect();
+            const middle = (top + bottom) / 2;
+            return [left + 4, right - 4].every((x) =>
+              control.contains(document.elementFromPoint(x, middle)),
+            );
+          })
+          .toBe(true);
+      }
+    },
+  );
 
   test('brings the dialog back with the draft and a preview after stop, and sends the recording', async () => {
     const log = installBridge();
@@ -725,7 +762,7 @@ describe('recording limits follow where the report is sent', () => {
     );
   });
 
-  test('on a Cloud web page a report too large for the intake is stopped before Send', async ({
+  test('on a phone a report too large for the intake is stopped before Send, with the reason in view each time', async ({
     onTestFinished,
   }) => {
     recorder.supported = true;
@@ -735,6 +772,9 @@ describe('recording limits follow where the report is sent', () => {
       writable: true,
       value: undefined,
     });
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(390, 480);
     const request = vi.spyOn(window, 'fetch');
     renderWithI18n(<BaseToaster />);
     onTestFinished(() => toast.clearAll());
@@ -766,9 +806,18 @@ describe('recording limits follow where the report is sent', () => {
       toast.show({ title: 'Earlier notice', lifetime: { kind: 'until-closed' } });
     });
     expect(shownNotices().map(({ title }) => title)).toEqual(['Earlier notice']);
-    await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
-    const alert = await within(dialog).findByRole('alert');
-    expect(alert).toBeVisible();
+    const send = page.getByRole('button', { name: 'Send report' });
+    const form = dialog.querySelector('[data-slot="dialog-body"]');
+    if (form === null) throw new Error('the form has no scrolling part');
+    const reason = page.getByRole('alert');
+    form.scrollTop = form.scrollHeight;
+    await send.click();
+    await expect.element(reason).toBeInViewport({ ratio: 1 });
+    form.scrollTop = form.scrollHeight;
+    await expect.element(reason).not.toBeInViewport();
+    await send.click();
+    await expect.element(reason).toBeInViewport({ ratio: 1 });
+    const alert = reason.element();
     expect(alert.textContent).toContain(
       'The screen recording and images together are too large to send. Remove one and try again.',
     );

@@ -937,6 +937,33 @@ describe('ReportBugDialog', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
+  test.each<OkBugReportCrashDetectedEvent>([
+    {
+      eventId: 'render:1',
+      kind: 'render-process-gone',
+      context: { reason: 'crashed' },
+      minidumpAvailable: false,
+    },
+    {
+      eventId: 'child:1',
+      kind: 'child-process-gone',
+      context: { reason: 'crashed', processType: 'GPU' },
+      minidumpAvailable: false,
+    },
+    {
+      eventId: 'boot:1',
+      kind: 'boot',
+      context: { dirtyShutdown: false, newMinidumps: 1 },
+      minidumpAvailable: true,
+    },
+  ])('a $kind invite without a dirty shutdown does not say the app quit', async (crashInvite) => {
+    installBridge();
+    await renderDialog({ crashInvite });
+    const invite = page.getByTestId('report-bug-crash-invite');
+    await expect.element(invite).toMatchTextContent('Part of OpenKnowledge stopped unexpectedly.');
+    await expect.element(invite).not.toMatchTextContent('quit unexpectedly');
+  });
+
   test('crash-invite create folds the crash details in and leaves the dump out until ticked', async () => {
     const log = installBridge();
     await renderDialog({ crashInvite: BOOT_INVITE });

@@ -136,7 +136,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-test('Try again from a signed-in window sends the account email', async () => {
+test('Try again on a report from an earlier session sends no address, even signed in', async () => {
   const { sendCalls: sends } = installBridge({ reports: [FAILED_ROW] });
   installShellClients();
   act(() =>
@@ -151,16 +151,6 @@ test('Try again from a signed-in window sends the account email', async () => {
       deactivatedAt: null,
     }),
   );
-  renderWithI18n(<BugReportHistoryList />);
-
-  await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-
-  expect(sends).toHaveLength(1);
-  expect(sends[0]?.metadata).toMatchObject({ email: 'reader@example.test' });
-});
-
-test('Try again while signed out sends no account email', async () => {
-  const { sendCalls: sends } = installBridge({ reports: [FAILED_ROW] });
   renderWithI18n(<BugReportHistoryList />);
 
   await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));

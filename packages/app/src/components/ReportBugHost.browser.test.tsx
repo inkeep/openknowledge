@@ -7,12 +7,15 @@ import { act, cleanup } from '@testing-library/react';
 import { Activity, type ReactNode, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent as driver, page } from 'vitest/browser';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { createBugReportController } from '@/lib/bug-report-capture';
+import { rememberComponentStack } from '@/lib/component-stack-registry';
 import { crashInviteStore } from '@/lib/crash-invite-store';
 import {
   __resetLocalMenuActionBusForTests,
   emitLocalMenuAction,
 } from '@/lib/local-menu-action-bus';
+import { setReportBugPrefill } from '@/lib/report-bug-prefill';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { ReportWindow } from '@/test-utils/report-window.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -50,6 +53,22 @@ vi.mock(import('./ReportBugDialog'), async (importOriginal) => {
   };
 });
 
+const CREATED: OkBugReportCreateResult = {
+  ok: true,
+  zipPath: '/reports/2026-12-25-bugreport.zip',
+  zipSizeBytes: 4096,
+  summary: {
+    level: 'standard',
+    systemWide: false,
+    logSelection: 'matched',
+    projectSlug: null,
+    files: ['sysinfo.json'],
+    redactions: [],
+    redactedLineCount: 0,
+    generatedAt: '2026-12-25T00:00:00.000Z',
+  },
+};
+
 const SCREENSHOT: OkBugReportScreenshot = {
   dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
   width: 1200,
@@ -61,13 +80,17 @@ const dialog = page.getByRole('dialog', { name: 'Report a bug' });
 const address = page.getByRole('link', { name: 'support@openknowledge.com' });
 const failure = page.getByText(/Couldn't open the report form/);
 
-function enterDesktop(create: () => Promise<OkBugReportCreateResult> = expect.unreachable) {
+function enterDesktop(
+  create: (request: { note?: string }) => Promise<OkBugReportCreateResult> = () =>
+    expect.unreachable(),
+) {
   vi.stubGlobal('okDesktop', {
     platform: 'linux',
     config: {},
     bugReport: {
       captureScreenshot: async () => ({ ...SCREENSHOT }),
       create,
+      send: async () => ({ ok: true, reference: 'OK-1234' }),
       onCrashDetected(invite: (event: OkBugReportCrashDetectedEvent) => void) {
         invite({
           eventId: 'boot:1751871600000',
@@ -192,6 +215,150 @@ describe('support contact while the form is unavailable', () => {
     view.rerender(tab('visible'));
     await expect.element(report).toBeVisible();
     expect(address.elements()).toHaveLength(1);
+  });
+});
+
+describe('a report closed without sending', () => {
+  const openMenu = () => act(() => emitLocalMenuAction('report-bug'));
+  const note = page.getByRole('textbox', { name: /what happened/i });
+  const close = async () => {
+    await driver.keyboard('{Escape}');
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+  };
+  const reportSyncProblem = async () => {
+    setReportBugPrefill('Cloud sync incident 7');
+    openMenu();
+    await expect.element(note).toHaveValue('Cloud sync incident 7');
+  };
+
+  test.each([
+    { other: "a sync problem's own report", openOther: reportSyncProblem },
+    { other: 'a report from an error page', openOther: () => report.click() },
+  ])('comes back from the menu after $other was opened', async ({ openOther }) => {
+    enterDesktop();
+    renderPage();
+    openMenu();
+    await note.fill('Autosave stopped');
+    await close();
+    await openOther();
+    await expect.element(note).not.toHaveValue('Autosave stopped');
+    await close();
+    openMenu();
+    await expect.element(note).toHaveValue('Autosave stopped');
+  });
+
+  test("comes back when it began as a sync problem's report, but only with something added", async () => {
+    enterDesktop();
+    renderPage();
+    await reportSyncProblem();
+    await close();
+    openMenu();
+    await expect.element(note).toHaveValue('');
+    await close();
+    await reportSyncProblem();
+    await note.fill('Cloud sync incident 7, since this morning');
+    await close();
+    openMenu();
+    await expect.element(note).toHaveValue('Cloud sync incident 7, since this morning');
+  });
+
+  test('keeps the error details it started with, and no others, until it is sent', async () => {
+    const create = vi.fn(async (_: { note?: string }) => CREATED);
+    enterDesktop(create);
+    const crash = (message: string, component: string) => {
+      const error = new Error(message);
+      rememberComponentStack(error, `at ${component}`);
+      return error;
+    };
+    renderPage(
+      <>
+        <ReportBugAction
+          request={{ kind: 'app-crash', error: crash('Sidebar failed', 'Sidebar') }}
+        />
+        <ReportBugAction
+          request={{ kind: 'document-crash', error: crash('Page failed', 'Page'), path: 'a.md' }}
+        />
+      </>,
+    );
+    const [fromPage, fromSidebarCrash, fromDocumentCrash] = [
+      report.nth(0),
+      report.nth(1),
+      report.nth(2),
+    ];
+    const review = page.getByRole('dialog', { name: 'Review your report' });
+    const createdNote = async () => {
+      create.mockClear();
+      await dialog.getByRole('button', { name: 'Create report' }).click();
+      await expect.element(review).toBeVisible();
+      expect(create).toHaveBeenCalledOnce();
+      return create.mock.lastCall?.[0].note;
+    };
+    const send = async () => {
+      await review.getByRole('button', { name: 'Send report' }).click();
+      await expect.element(review).not.toBeInTheDocument();
+    };
+    const sidebarReport =
+      'The sidebar went blank\n\nCrash source: app shell\nError: Sidebar failed\nComponent stack:\nat Sidebar';
+
+    await fromSidebarCrash.click();
+    await note.fill('The sidebar went blank');
+    await close();
+    await fromDocumentCrash.click();
+    await note.fill('The page went blank');
+    await close();
+    await fromPage.click();
+    await note.fill('Nothing crashed');
+    await close();
+
+    openMenu();
+    await expect.element(note).toHaveValue('The sidebar went blank');
+    expect(await createdNote()).toBe(sidebarReport);
+    await close();
+    await fromSidebarCrash.click();
+    await expect.element(note).toHaveValue('The sidebar went blank');
+    expect(await createdNote()).toBe(sidebarReport);
+    await send();
+
+    openMenu();
+    await expect.element(note).toHaveValue('The page went blank');
+    expect(await createdNote()).toBe(
+      'The page went blank\n\nCrash source: document view\nComponent stack:\nat Page',
+    );
+    await send();
+
+    openMenu();
+    await expect.element(note).toHaveValue('Nothing crashed');
+    expect(await createdNote()).toBe('Nothing crashed');
+  });
+
+  test('is gone after a change of brain, even when the notice of an opening report was closed', async () => {
+    switchBrainScope({ brainPath: '/acme/handbook/' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    enterDesktop();
+    const tab = (mode: 'visible' | 'hidden') => (
+      <ReportWindow>
+        <Activity mode={mode}>
+          <ReportBugAction request={{ kind: 'page' }} />
+        </Activity>
+      </ReportWindow>
+    );
+    const view = renderWithI18n(tab('visible'));
+    await report.click();
+    await note.fill('About the first brain');
+    await close();
+    form.become('loading');
+    await report.click();
+    view.rerender(tab('hidden'));
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect.element(address).not.toBeInTheDocument();
+    act(() => switchBrainScope({ brainPath: null }));
+    form.become('working');
+
+    await reportSyncProblem();
+    await note.fill('About the second brain');
+    await close();
+    openMenu();
+    await expect.element(note).toHaveValue('About the second brain');
   });
 });
 

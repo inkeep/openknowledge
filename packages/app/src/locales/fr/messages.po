@@ -7283,6 +7283,9 @@ msgstr "Terminer la configuration"
 msgid "Finish signing in using your browser."
 msgstr "Terminez la connexion dans votre navigateur."
 
+msgid "Finish the bug report you have open first."
+msgstr "Terminez d'abord le rapport de bug que vous avez ouvert."
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "Terminez l’opération Git dans ce dossier avant de supprimer le cerveau."
 
@@ -11826,6 +11829,9 @@ msgstr "erreur d'analyse"
 
 msgid "Parse failed"
 msgstr "Échec de l'analyse"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "Une partie d'OpenKnowledge s'est arrêtée de façon inattendue."
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "Fait partie du plugin {0} — lecture seule ; ouvrez-le pour en modifier une copie"

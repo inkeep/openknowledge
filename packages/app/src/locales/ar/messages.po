@@ -7283,6 +7283,9 @@ msgstr "إنهاء الإعداد"
 msgid "Finish signing in using your browser."
 msgstr "أكمِل تسجيل الدخول في متصفحك."
 
+msgid "Finish the bug report you have open first."
+msgstr "أكمِل أولًا تقرير العلة المفتوح لديك."
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "أنه عملية Git في هذا المجلد قبل حذف الدماغ."
 
@@ -11826,6 +11829,9 @@ msgstr "خطأ في التحليل"
 
 msgid "Parse failed"
 msgstr "فشل التحليل"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "توقّف جزء من OpenKnowledge على نحو غير متوقع."
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "جزء من إضافة {0} — للقراءة فقط؛ افتحه لتحرير نسخة"

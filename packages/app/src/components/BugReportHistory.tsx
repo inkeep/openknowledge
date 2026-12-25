@@ -2,7 +2,6 @@ import type { OkBugReportListRow } from '@inkeep/openknowledge-core/logger-types
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ChevronDownIcon, FolderOpenIcon, MailIcon, RotateCwIcon, Trash2Icon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useKnownSignedInEmail } from '@/cloud-web/shell-data';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -35,7 +34,6 @@ function useReportHistory(reloadKey = 0) {
   const [reports, setReports] = useState<OkBugReportListRow[]>([]);
   const [pending, setPending] = useState<Record<string, PendingAction>>({});
   const loadToken = useRef(0);
-  const accountEmail = useKnownSignedInEmail({ load: true });
 
   async function load() {
     loadToken.current += 1;
@@ -90,11 +88,7 @@ function useReportHistory(reloadKey = 0) {
 
   function retry(row: OkBugReportListRow) {
     if (!row.retryable) return;
-    bugReportSendManager.startBugReportSend({
-      kind: 'history-row',
-      row,
-      ...(accountEmail !== null ? { email: accountEmail } : {}),
-    });
+    bugReportSendManager.startBugReportSend({ kind: 'history-row', row });
     setPending((prev) => ({ ...prev, [row.id]: 'retrying' }));
   }
 

@@ -7285,6 +7285,9 @@ msgstr "Завершить настройку"
 msgid "Finish signing in using your browser."
 msgstr "Завершите вход в браузере."
 
+msgid "Finish the bug report you have open first."
+msgstr "Сначала закончите открытый отчёт об ошибке."
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "Завершите операцию Git в этой папке, прежде чем удалять мозг."
 
@@ -11828,6 +11831,9 @@ msgstr "ошибка разбора"
 
 msgid "Parse failed"
 msgstr "Ошибка разбора"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "Часть OpenKnowledge неожиданно перестала работать."
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "Входит в плагин {0}: только для чтения, откройте, чтобы редактировать копию"

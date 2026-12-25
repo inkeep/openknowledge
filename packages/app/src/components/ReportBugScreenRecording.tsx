@@ -725,7 +725,7 @@ export function ScreenRecordingPill({
         event.preventDefault();
         onCancel();
       }}
-      className="fixed inset-x-0 bottom-4 z-50 mx-auto flex w-fit items-center gap-2 rounded-full border bg-popover py-1 ps-3 pe-1 text-xs text-popover-foreground shadow-md"
+      className="fixed inset-x-0 bottom-4 z-70 mx-auto max-xl:bottom-[min(1rem+var(--ok-toast-height,0px),100dvh-3.5rem)] flex w-fit items-center gap-2 rounded-full border bg-popover py-1 ps-3 pe-1 text-xs text-popover-foreground shadow-md"
     >
       <span
         aria-hidden="true"

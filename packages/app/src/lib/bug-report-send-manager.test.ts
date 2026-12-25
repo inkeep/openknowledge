@@ -16,7 +16,7 @@ import {
   type CreatedBugReport,
   createBugReportSendManager,
 } from '@/lib/bug-report-send-manager';
-import type { ContactEmailStore } from './contact-email-store';
+import { contactEmailStore } from './contact-email-store';
 
 const ZIP_PATH = '/Users/x/Library/ok/reports/ok-report-2026-08-18-120000.zip';
 const OPERATION_ID = 'ok-report-2026-08-18-120000.zip';
@@ -184,31 +184,50 @@ describe('bug-report send manager', () => {
     await stub.settle(FAILED_RESULT);
   });
 
-  test('a history retry sends the email it is given in place of the remembered one', async () => {
+  test.each([
+    { sentWith: 'the address its report was sent with', address: { email: 'typed@example.com' } },
+    { sentWith: 'no address when its report left it out', address: {} },
+  ])("every history retry sends $sentWith, not a later report's", async ({ address }) => {
+    contactEmailStore.remember('remembered@example.com');
     const stub = createDeferredBridge();
-    const remembered: ContactEmailStore = {
-      getSnapshot: () => ({ email: 'typed@example.com' }),
-      subscribe: () => () => {},
-      remember: () => {},
-      forget: () => {},
-      syncFromStorage: () => {},
-      install: () => {},
-    };
-    const manager = createBugReportSendManager(() => stub.bridge, remembered);
+    const manager = createBugReportSendManager(() => stub.bridge);
 
+    manager.startBugReportSend({ ...createdReportRequest(), ...address });
+    await stub.settle(FAILED_RESULT);
+    manager.startBugReportSend({
+      ...createdReportRequest(OTHER_ZIP_PATH),
+      email: 'other@example.com',
+    });
+    await stub.settle(FAILED_RESULT);
     manager.startBugReportSend({ kind: 'history-row', row: historyRow() });
+    await stub.settle(FAILED_RESULT);
+    manager.startBugReportSend({ kind: 'history-row', row: historyRow() });
+    await stub.settle(FAILED_RESULT);
     manager.startBugReportSend({
       kind: 'history-row',
       row: historyRow({ zipPath: OTHER_ZIP_PATH }),
-      email: 'account@example.com',
     });
+    await stub.settle(FAILED_RESULT);
 
     expect(stub.calls.map((call) => call.metadata.email)).toEqual([
-      'typed@example.com',
-      'account@example.com',
+      address.email,
+      'other@example.com',
+      address.email,
+      address.email,
+      'other@example.com',
     ]);
-    await stub.settle(FAILED_RESULT, 0);
-    await stub.settle(FAILED_RESULT, 1);
+  });
+
+  test('a retry of a report this window did not send carries no address', async () => {
+    contactEmailStore.remember('remembered@example.com');
+    const stub = createDeferredBridge();
+    const manager = createBugReportSendManager(() => stub.bridge);
+
+    manager.startBugReportSend({ kind: 'history-row', row: historyRow() });
+
+    expect(stub.calls).toHaveLength(1);
+    expect(stub.calls[0]?.metadata).not.toHaveProperty('email');
+    await stub.settle(FAILED_RESULT);
   });
 
   test('the no-intake email draft resolves without failure framing', async () => {

@@ -7283,6 +7283,9 @@ msgstr "설정 완료"
 msgid "Finish signing in using your browser."
 msgstr "브라우저에서 로그인을 마치세요."
 
+msgid "Finish the bug report you have open first."
+msgstr "먼저 열려 있는 버그 보고서를 마무리하세요."
+
 msgid "Finish the Git operation in this folder before deleting the brain."
 msgstr "이 폴더에서 진행 중인 Git 작업을 마친 후 브레인을 삭제하세요."
 
@@ -11826,6 +11829,9 @@ msgstr "구문 분석 오류"
 
 msgid "Parse failed"
 msgstr "구문 분석 실패"
+
+msgid "Part of OpenKnowledge stopped unexpectedly."
+msgstr "OpenKnowledge의 일부가 예기치 않게 중지되었습니다."
 
 msgid "Part of the {0} plugin — read-only; open it to edit a copy"
 msgstr "{0} 플러그인의 일부. 읽기 전용이며, 복사본을 편집하려면 엽니다"
