@@ -164,30 +164,51 @@ function braceEnd(source: string, from: number): number | undefined {
   return undefined;
 }
 
-type TagToken =
-  | { readonly kind: 'quoted'; readonly name: string; readonly text: string; readonly end: number }
-  | { readonly kind: 'other'; readonly end: number };
+type TagToken = { readonly start: number; readonly end: number } & (
+  | { readonly kind: 'quoted'; readonly name: string; readonly text: string }
+  | { readonly kind: 'other'; readonly name?: string; readonly text: string | null }
+);
 
 function tagToken(source: string, from: number): TagToken | undefined {
-  const at = skipWhitespace(source, from);
-  if (source[at] === '{') {
-    const end = braceEnd(source, at);
-    return end === undefined ? undefined : { kind: 'other', end };
+  const start = skipWhitespace(source, from);
+  if (source[start] === '{') {
+    const end = braceEnd(source, start);
+    return end === undefined ? undefined : { kind: 'other', text: null, start, end };
   }
-  const name = ATTRIBUTE_NAME.exec(source.slice(at))?.[0];
+  const name = ATTRIBUTE_NAME.exec(source.slice(start))?.[0];
   if (name === undefined) return undefined;
-  let after = skipWhitespace(source, at + name.length);
-  if (source[after] !== '=') return { kind: 'other', end: at + name.length };
-  after = skipWhitespace(source, after + 1);
-  const opener = source[after];
+  const nameEnd = start + name.length;
+  const sign = skipWhitespace(source, nameEnd);
+  if (source[sign] !== '=') return { kind: 'other', name, text: null, start, end: nameEnd };
+  const valueStart = skipWhitespace(source, sign + 1);
+  const opener = source[valueStart];
   if (opener === '"' || opener === "'") {
-    const close = source.indexOf(opener, after + 1);
+    const close = source.indexOf(opener, valueStart + 1);
     if (close === -1) return undefined;
-    return { kind: 'quoted', name, text: source.slice(after + 1, close), end: close + 1 };
+    const text = source.slice(valueStart + 1, close);
+    return { kind: 'quoted', name, text, start, end: close + 1 };
   }
   if (opener === '{') {
-    const end = braceEnd(source, after);
-    return end === undefined ? undefined : { kind: 'other', end };
+    const end = braceEnd(source, valueStart);
+    if (end === undefined) return undefined;
+    return { kind: 'other', name, text: source.slice(valueStart + 1, end - 1), start, end };
+  }
+  return undefined;
+}
+
+interface AuthoredAttribute {
+  readonly written: string;
+  readonly text: string | null;
+}
+
+export function authoredAttribute(sourceRaw: string, name: string): AuthoredAttribute | undefined {
+  let from = TAG_HEAD.exec(sourceRaw)?.[0].length;
+  while (from !== undefined) {
+    const token = tagToken(sourceRaw, from);
+    if (token?.name === name) {
+      return { written: sourceRaw.slice(token.start, token.end), text: token.text };
+    }
+    from = token?.end;
   }
   return undefined;
 }

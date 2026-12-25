@@ -285,6 +285,9 @@ declare module 'mdast-util-mdx-jsx' {
   interface MdxJsxTextElementData {
     sourceRaw?: string;
   }
+  interface MdxJsxAttributeData {
+    sourceRaw?: string;
+  }
 }
 
 declare module 'mdast-util-mdx-expression' {

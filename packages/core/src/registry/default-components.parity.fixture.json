@@ -102,7 +102,7 @@
         }
       ],
       "clean": "<video src=\"clip.mp4\" controls autoplay muted />\n",
-      "dirty": "<video src=\"clip.mp4\" autoplay muted />\n"
+      "dirty": "<video src=\"clip.mp4\" controls autoplay muted />\n"
     },
     {
       "source": "<audio src=\"song.mp3\" />",
@@ -130,7 +130,7 @@
         }
       ],
       "clean": "<Pdf src=\"doc.pdf\" title=\"\" anchor=\"page=2\" />\n",
-      "dirty": "<Pdf src=\"doc.pdf\" anchor=\"page=2\" />\n"
+      "dirty": "<Pdf src=\"doc.pdf\" title=\"\" anchor=\"page=2\" />\n"
     },
     {
       "source": "<Excalidraw src=\"./boards/flow.excalidraw\" />",
@@ -172,7 +172,7 @@
         }
       ],
       "clean": "<Embed src=\"https://example.com\" width=\"100%\" height=\"\" align=\"center\" />\n",
-      "dirty": "<Embed src=\"https://example.com\" width=\"100%\" />\n"
+      "dirty": "<Embed src=\"https://example.com\" width=\"100%\" height=\"\" align=\"center\" />\n"
     },
     {
       "source": "<Accordion title=\"More\" defaultOpen>\nHidden.\n</Accordion>",

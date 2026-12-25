@@ -121,7 +121,12 @@ export const toMarkdownHandlers = {
       typeof parent.checked === 'boolean' &&
       parent.children[0] === node;
     const checkbox = opensTask ? '[ ] ' : '';
-    const text = defaultHandlers.paragraph(node, parent, state, info);
+    const [first] = node.children;
+    const spaceFollowsBox = opensTask && first?.type === 'text' && /^[ \t]/.test(first.value);
+    const writeAfter = (before: string) =>
+      defaultHandlers.paragraph(node, parent, state, { ...info, before });
+    let text = writeAfter(spaceFollowsBox ? checkbox : info.before);
+    if (spaceFollowsBox && /^[ \t]+(?:[\r\n]|$)/.test(text)) text = writeAfter(info.before);
     return escapeUnclosedFence(checkbox + text).slice(checkbox.length);
   },
 
@@ -879,6 +884,10 @@ function serializeMdxJsxAttrs(attrs: Array<MdxJsxAttribute | MdxJsxExpressionAtt
       continue;
     }
     const name = attr.name;
+    if (attr.data?.sourceRaw !== undefined) {
+      parts.push(attr.data.sourceRaw);
+      continue;
+    }
     if (attr.value === null || attr.value === undefined) {
       parts.push(name);
       continue;
@@ -903,6 +912,9 @@ function quotedAttrExpressionValue(value: string): string {
 function normalizeAttrForUpstream(
   attr: MdxJsxAttribute | MdxJsxExpressionAttribute,
 ): MdxJsxAttribute | MdxJsxExpressionAttribute {
+  if (attr.type === 'mdxJsxAttribute' && attr.data?.sourceRaw !== undefined) {
+    return { type: 'mdxJsxAttribute', name: attr.data.sourceRaw };
+  }
   if (
     attr.type === 'mdxJsxAttribute' &&
     typeof attr.value === 'string' &&

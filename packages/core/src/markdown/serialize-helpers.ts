@@ -7,6 +7,8 @@ import type {
 } from 'mdast-util-mdx';
 import { jsxAttributeValue } from '../registry/jsx-attribute-value.ts';
 import type { PropDef, SerializeContext } from '../registry/types.ts';
+import { restoreParserSource } from './parser-reservations.ts';
+import { authoredAttribute } from './protected-fields.ts';
 
 function reconstructAttrs(
   pmNode: PmNode,
@@ -37,6 +39,18 @@ function reconstructAttrs(
 
   for (const [key, value] of Object.entries(structuredProps)) {
     const existingIdx = preserved.findIndex((a) => a.type === 'mdxJsxAttribute' && a.name === key);
+    const existing = preserved[existingIdx];
+    const propDef = props?.find((p) => p.name === key);
+    const unchanged = existing?.type === 'mdxJsxAttribute' && readsAs(existing, value, propDef);
+    const spelling = unchanged ? authoredSpelling(existing, pmNode.attrs.sourceRaw) : undefined;
+
+    if (spelling !== undefined) {
+      preserved[existingIdx] = {
+        ...propToMdxJsxAttribute(key, value),
+        data: { sourceRaw: spelling },
+      };
+      continue;
+    }
 
     if (omitDefaults.has(key) && Object.is(omitDefaults.get(key), value)) {
       if (existingIdx >= 0) preserved.splice(existingIdx, 1);
@@ -48,18 +62,7 @@ function reconstructAttrs(
       continue;
     }
 
-    if (existingIdx >= 0) {
-      const existing = preserved[existingIdx];
-      if (
-        existing.type === 'mdxJsxAttribute' &&
-        existing.value != null &&
-        typeof existing.value === 'object' &&
-        existing.value.type === 'mdxJsxAttributeValueExpression' &&
-        expressionMatchesValue(existing.value.value, value)
-      ) {
-        continue;
-      }
-    }
+    if (unchanged) continue;
 
     const newAttr = propToMdxJsxAttribute(key, value);
     if (existingIdx >= 0) {
@@ -72,13 +75,20 @@ function reconstructAttrs(
   return preserved;
 }
 
-function expressionMatchesValue(exprText: string, value: unknown): boolean {
+function readsAs(attribute: MdxJsxAttribute, value: unknown, propDef?: PropDef): boolean {
   try {
-    return JSON.stringify(jsxAttributeValue({ value: exprText })) === JSON.stringify(value);
+    return JSON.stringify(jsxAttributeValue(attribute.value, propDef)) === JSON.stringify(value);
   } catch (error) {
     if (error instanceof TypeError) return false;
     throw error;
   }
+}
+
+function authoredSpelling({ name, value }: MdxJsxAttribute, sourceRaw: string): string | undefined {
+  const read = typeof value === 'string' ? value : value?.value;
+  const authored = authoredAttribute(sourceRaw, name);
+  const text = read === undefined ? null : restoreParserSource(read);
+  return authored?.text === text ? authored.written : undefined;
 }
 
 export function propToMdxJsxAttribute(name: string, value: unknown): MdxJsxAttribute {

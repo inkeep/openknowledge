@@ -287,6 +287,50 @@ test('a callout is copied with its icon as a character, which stays out of a pag
 const CODE_IN_NOTE = '%%\n\n```sh\nhidden note\nls\n```\n\n%%';
 const NOTE_BYTES = /hidden note|%%|<!--|&lt;!--|&#x3C;!--/;
 
+describe('a link definition', () => {
+  const page = '[x]: https://e.com/a?b=1 "The title"\n\n[1]: ../notes.md\n\n[the *x*]: <>\n';
+
+  test.each(['copy', 'cut'] as const)('keeps its name, address and title in a %s', async (kind) => {
+    const editor = await mountClipboardEditor(page);
+    editor.commands.selectAll();
+
+    const pasted = await pasteInto('replace me', take(editor, kind), (target) =>
+      target.commands.selectAll(),
+    );
+
+    expect(pasted).toBe(page);
+  });
+
+  test.each([
+    [
+      'an address no link may have',
+      'data-label="x" data-href="javascript:alert(1)" href="/x"',
+      '[x]: javascript:alert(1)',
+    ],
+    [
+      'the same address in angle brackets',
+      'data-label="x" data-href="&lt;javascript:alert(1)&gt;"',
+      '[x]: javascript:alert(1)',
+    ],
+    ['no name', 'label="x" href="javascript:alert(1)"', '[x]: https://e.com'],
+  ])('from elsewhere with %s stays the text it shows', async (_what, attributes, text) => {
+    const clipboard = new DataTransfer();
+    clipboard.setData(
+      'text/html',
+      `<p data-pm-slice="0 0 []">Before</p><div data-link-ref-def="" ${attributes}>${text}</div>`,
+    );
+    const editor = await mountClipboardEditor('replace me');
+    editor.view.focus();
+    editor.commands.selectAll();
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+
+    expect(editor.state.doc.children.map((node) => [node.type.name, node.textContent])).toEqual([
+      ['paragraph', 'Before'],
+      ['paragraph', text],
+    ]);
+  });
+});
+
 describe('a private note in copied text', () => {
   const FORMS = [
     ['a %%…%% note', 'Prose before %%hidden note%% and after.', 'Prose before  and after.'],

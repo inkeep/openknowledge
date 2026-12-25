@@ -46,11 +46,37 @@ function normalizeCellValueNodes(node: { children?: Nodes[] }): void {
   }
 }
 
+function isInline(node: Nodes): node is PhrasingContent {
+  return (
+    CELL_PHRASING_TYPES.has(node.type) && (!('children' in node) || node.children.every(isInline))
+  );
+}
+
+function inlineRunsAsParagraphs(children: readonly Nodes[]): Nodes[] {
+  const blocks: Nodes[] = [];
+  let run: PhrasingContent[] = [];
+  const endRun = (): void => {
+    if (run.at(-1)?.type === 'break') run.pop();
+    if (run.length > 0) blocks.push({ type: 'paragraph', children: run });
+    run = [];
+  };
+  for (const child of children) {
+    if (isInline(child)) {
+      run.push(child);
+    } else {
+      endRun();
+      blocks.push(child);
+    }
+  }
+  endRun();
+  return blocks;
+}
+
 export function flattenTableCellsInTree(tree: Root): void {
   visit(tree, 'tableCell', (cell: TableCell) => {
     const hasBlockChild = cell.children.some((child) => !CELL_PHRASING_TYPES.has(child.type));
     if (hasBlockChild) {
-      cell.children = flattenCellBlocks(cell.children);
+      cell.children = flattenCellBlocks(inlineRunsAsParagraphs(cell.children));
     }
     substituteBreaksWithBrHtml(cell);
     normalizeCellValueNodes(cell);

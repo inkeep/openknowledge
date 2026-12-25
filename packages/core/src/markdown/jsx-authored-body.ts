@@ -31,6 +31,10 @@ function canonicalJson(value: unknown): string {
   return stableStringify(stripMdastPositions(value));
 }
 
+function attributeMeaning({ attributes }: MdxJsxFlowElement): string {
+  return canonicalJson(attributes.map(({ data: _spelling, ...attribute }) => attribute));
+}
+
 export function plainJsxFlowElement(
   node: MdastNodes,
   name: string | null,
@@ -101,7 +105,7 @@ export function createAuthoredJsxSourceReader(
     const emitted = plainJsxFlowElement(serialize(only), name);
     if (!emitted) return null;
     return {
-      attributes: canonicalJson(emitted.attributes),
+      attributes: attributeMeaning(emitted),
       children: canonicalJson(emitted.children),
     };
   };
@@ -123,7 +127,7 @@ export function createAuthoredJsxSourceReader(
           describeAuthoredElement(parsers[parser], sourceRaw, componentName, serialize),
         );
         if (authored?.children !== emittedChildren) continue;
-        return canonicalJson(emitted.attributes) === authored.attributes
+        return attributeMeaning(emitted) === authored.attributes
           ? { kind: 'verbatim' }
           : { kind: 'body', body };
       }
