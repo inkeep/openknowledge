@@ -1,5 +1,6 @@
+import { setRuntimeLoggerFactory } from '@inkeep/openknowledge-server/runtime-logger';
 import type { DestinationStream } from 'pino';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createDaemonLogger, getDaemonLogger } from './logger.ts';
 
 function capture(): { chunks: string[]; stream: DestinationStream } {
@@ -40,6 +41,30 @@ describe('daemon logger', () => {
     log.error({ actor: 'x', reason: 'y' }, 'boom');
 
     expect(sink.chunks).toHaveLength(0);
+  });
+
+  test.each([
+    ['getDaemonLogger', getDaemonLogger],
+    ['createDaemonLogger', createDaemonLogger],
+  ])('%s without a destination of its own writes where the server logger writes', (_, create) => {
+    const warn = vi.fn();
+    const previous = setRuntimeLoggerFactory((name) => ({
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: (data, message) => warn(name, data, message),
+      error: vi.fn(),
+    }));
+    onTestFinished(() => {
+      setRuntimeLoggerFactory(previous);
+    });
+
+    create('folder-feed-test').warn({ code: 1006 }, 'Folder feed disconnected');
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'folder-feed-test',
+      { code: 1006 },
+      'Folder feed disconnected',
+    );
   });
 
   test('getDaemonLogger returns a cached instance per name', () => {

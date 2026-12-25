@@ -96,6 +96,10 @@ describe('resolveStartConsoleLevel', () => {
     expect(resolveStartConsoleLevel({ LOG_LEVEL: 'debug' })).toBeNull();
   });
 
+  test('keeps the terminal quiet when LOG_LEVEL holds a word it does not know', () => {
+    expect(resolveStartConsoleLevel({ LOG_LEVEL: 'warning' })).toBe('warn');
+  });
+
   test('returns null when OK_CONSOLE_LEVEL is already set', () => {
     expect(resolveStartConsoleLevel({ OK_CONSOLE_LEVEL: 'info' })).toBeNull();
   });

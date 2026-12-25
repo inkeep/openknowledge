@@ -1,13 +1,17 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import http, { createServer, type RequestListener, type Server, STATUS_CODES } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
+  HEALTH_PROBE_PATH,
   type ProcessLockMetadata,
   resolveLockDir,
   stopProcessCommand,
 } from '@inkeep/openknowledge-server';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { outsideTempDir } from '../../../../../test-support/temp-dir.test-helper.ts';
+import type { GlobalProxySetter } from '../../environment-proxy.ts';
 import {
   HOLDER_PID,
   HOLDER_PORT,
@@ -17,6 +21,18 @@ import {
 } from '../lock-holder-identity.test-helper.ts';
 import type { LockState } from '../lock-state.ts';
 import { makeServerLockCheck } from './server-lock.ts';
+
+const { setGlobalProxyFromEnv } = http as typeof http & GlobalProxySetter;
+let restoreShellProxy: () => void;
+
+beforeAll(() => {
+  restoreShellProxy = setGlobalProxyFromEnv({
+    HTTP_PROXY: 'http://proxy.example.invalid',
+    NO_PROXY: '*',
+  });
+});
+
+afterAll(() => restoreShellProxy());
 
 let tmpDirs: string[] = [];
 
@@ -48,6 +64,26 @@ function makeLockMeta(overrides: Partial<ProcessLockMetadata> = {}): ProcessLock
     worktreeRoot: '/tmp/whatever',
     ...overrides,
   };
+}
+
+async function listen(server: Server): Promise<{ port: number; url: string }> {
+  onTestFinished(async () => {
+    server.closeAllConnections();
+    await new Promise((closed) => server.close(closed));
+  });
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+  const { port } = server.address() as AddressInfo;
+  return { port, url: `http://127.0.0.1:${port}` };
+}
+
+async function listeningLock(handler: RequestListener): Promise<ProcessLockMetadata> {
+  return makeLockMeta(await listen(createServer(handler)));
+}
+
+function checkLive(lock: ProcessLockMetadata) {
+  return makeServerLockCheck({
+    inspect: () => ({ status: 'alive', lockPath: '/x/server.lock', lock }),
+  }).run({ cwd: makeBrainWithLockDir() });
 }
 
 describe('server-lock check', () => {
@@ -112,21 +148,85 @@ describe('server-lock check', () => {
     );
   });
 
-  test('fails when a live server holds the lock', async () => {
-    const cwd = makeBrainWithLockDir();
-    const def = makeServerLockCheck({
-      inspect: (): LockState => ({
-        status: 'alive',
-        lockPath: '/x/server.lock',
-        lock: makeLockMeta(),
-      }),
+  test('passes when the health probe is answered, though every other request waits as during Import again', async () => {
+    const lock = await listeningLock((request, response) => {
+      if (request.url === HEALTH_PROBE_PATH) response.end('ok');
     });
-    const result = await def.run({ cwd });
-    expect(result.status).toBe('fail');
-    expect(result.summary).toContain('pid 1234');
-    expect(result.summary).toContain('on this host');
-    expect(result.remediation).toContain('confirm that it is an OpenKnowledge server');
-    expect(result.detail).toContain('port: 5173');
+    const result = await checkLive(lock);
+    expect(result).toEqual({
+      name: 'server-lock',
+      status: 'pass',
+      summary: `server running (pid 1234, port ${lock.port})`,
+      detail: `lockPath: /x/server.lock; port: ${lock.port}; started: ${lock.startedAt}`,
+    });
+  });
+
+  test.each([
+    { phase: 'starting', lock: { port: 0 } },
+    { phase: 'shutting down', lock: { draining: true } },
+  ])('warns while the server is $phase', async ({ phase, lock }) => {
+    const result = await checkLive(makeLockMeta(lock));
+    expect(result.status).toBe('warn');
+    expect(result.summary).toBe(`server (pid 1234) is still ${phase}`);
+    expect(result.remediation).toMatch(/^Wait a moment and check again\./);
+  });
+
+  const notAllowed = {
+    status: 'warn',
+    summary: "server (pid 1234) couldn't be asked from here",
+    remediation:
+      "Something between this command and the server refused the call, such as an agent's sandbox. Run this check outside it.",
+  };
+
+  test('warns without stop advice when the call is answered with a refusal', async () => {
+    const lock = await listeningLock((_, response) => response.writeHead(403).end());
+    expect(await checkLive(lock)).toMatchObject({
+      ...notAllowed,
+      detail: expect.stringMatching(/; reason: HTTP 403$/),
+    });
+  });
+
+  test.each([
+    { proxy: "a sandbox's proxy forbids the call", code: 403 },
+    { proxy: 'a proxy wants a sign-in first', code: 407 },
+  ])('warns without stop advice when $proxy', async ({ code }) => {
+    const proxy = createServer().on('connect', (_, socket) =>
+      socket.end(`HTTP/1.1 ${code} ${STATUS_CODES[code]}\r\n\r\n`),
+    );
+    const { url } = await listen(proxy);
+    onTestFinished(setGlobalProxyFromEnv({ HTTP_PROXY: url, NO_PROXY: '' }));
+    const lock = await listeningLock((_, response) => response.end('ok'));
+    expect(await checkLive(lock)).toMatchObject({
+      ...notAllowed,
+      detail: expect.stringContaining(`; reason: AbortError: Proxy response (${code})`),
+    });
+  });
+
+  test.each(['EPERM', 'EACCES'])(
+    'warns without stop advice when the system answers the call with %s',
+    async (code) => {
+      vi.stubGlobal('fetch', () =>
+        Promise.reject(
+          new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }),
+        ),
+      );
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      expect(await checkLive(makeLockMeta())).toMatchObject({
+        ...notAllowed,
+        detail: expect.stringContaining(`; reason: ${code}`),
+      });
+    },
+  );
+
+  test('fails and names the reason when the connection ends without an answer', async () => {
+    const lock = await listeningLock((request) => request.socket.destroy());
+    expect(await checkLive(lock)).toMatchObject({
+      status: 'fail',
+      summary: `server (pid 1234) does not answer on port ${lock.port}`,
+      detail: expect.stringMatching(/; reason: [A-Z_]+$/),
+    });
   });
 
   test('warns on foreign-host', async () => {
@@ -236,8 +336,8 @@ describe('server-lock remediation names the running channel CLI', () => {
     ['stable', 'openknowledge'],
     ['beta', 'openknowledge-beta'],
   ])(
-    '%s: a live lock gets confirm-first kill advice and a stale lock needs nothing',
-    async (channel) => {
+    '%s: a server that does not answer gets the stop command before a kill, and a stale lock needs nothing',
+    async (channel, command) => {
       vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
       const remediationFor = async (state: LockState) =>
         (
@@ -245,11 +345,18 @@ describe('server-lock remediation names the running channel CLI', () => {
             cwd: makeBrainWithLockDir(),
           })
         ).remediation;
-      expect(
-        await remediationFor({ status: 'alive', lockPath: '/x/server.lock', lock: makeLockMeta() }),
-      ).toBe(
-        `Stop the other OpenKnowledge process. Before ending process ${makeLockMeta().pid} yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(makeLockMeta().pid)}\`.`,
+      const limit = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+      onTestFinished(() => timeout.mockRestore());
+      const lock = await listeningLock(() =>
+        limit.abort(new DOMException('No answer in time', 'TimeoutError')),
       );
+      expect(await checkLive(lock)).toMatchObject({
+        status: 'fail',
+        summary: `server (pid 1234) does not answer on port ${lock.port}`,
+        remediation: `Run \`${command} stop <brain>\` with the brain's name from \`${command} ps\`. If that finds nothing to stop, the server was started another way. Before ending process 1234 yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(1234)}\`.`,
+        detail: expect.stringContaining('; reason: TimeoutError: No answer in time'),
+      });
       expect(
         await remediationFor({
           status: 'dead-pid',
@@ -271,7 +378,7 @@ describe('server-lock remediation names the running channel CLI', () => {
 });
 
 describe('server-lock check over a live holder whose identity cannot be confirmed', () => {
-  async function checkFor(identity: HolderIdentity) {
+  async function checkFor(identity: Exclude<HolderIdentity, 'confirmed'>) {
     const cwd = makeBrainWithLockDir();
     const lockPath = join(resolveLockDir(cwd), 'server.lock');
     const result = await makeServerLockCheck({
@@ -279,17 +386,6 @@ describe('server-lock check over a live holder whose identity cannot be confirme
     }).run({ cwd });
     return { lockPath, result };
   }
-
-  test('a confirmed holder gets confirm-first kill advice', async () => {
-    const { lockPath, result } = await checkFor('confirmed');
-    expect(result).toEqual({
-      name: 'server-lock',
-      status: 'fail',
-      summary: `server lock held by pid ${HOLDER_PID} on this host`,
-      remediation: `Stop the other OpenKnowledge process. Before ending process ${HOLDER_PID} yourself, confirm that it is an OpenKnowledge server. Then run: \`${stopProcessCommand(HOLDER_PID)}\`.`,
-      detail: `lockPath: ${lockPath}; port: ${HOLDER_PORT}; started: 2026-04-16T00:00:00Z`,
-    });
-  });
 
   test.each([
     ['unreadable', 'process-start-unreadable'],

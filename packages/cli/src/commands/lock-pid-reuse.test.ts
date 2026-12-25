@@ -171,13 +171,19 @@ describe('a server lock held by the live process that wrote it', () => {
     expect(outcome.stopped).toEqual([expect.objectContaining({ pid: holder.pid })]);
   });
 
-  test('open-knowledge diagnose reports the lock held by the writer', async () => {
-    const { root, holder } = await seedServerLock(lockWrittenByRunningProcess);
+  test('open-knowledge diagnose reports the writer as a server that is still starting', async () => {
+    const { root, holder } = await seedServerLock(lockWrittenByRunningProcess, {
+      port: 0,
+      url: undefined,
+    });
 
     const result = await makeServerLockCheck().run({ cwd: root });
 
-    expect(result).toMatchObject({ name: 'server-lock', status: 'fail' });
-    expect(result.summary).toContain(`pid ${holder.pid}`);
+    expect(result).toMatchObject({
+      name: 'server-lock',
+      status: 'warn',
+      summary: `server (pid ${holder.pid}) is still starting`,
+    });
   });
 
   test('open-knowledge stop sends SIGTERM to the writer when handed a reading of its lock', async () => {

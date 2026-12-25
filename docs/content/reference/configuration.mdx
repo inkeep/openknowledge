@@ -214,7 +214,7 @@ OpenKnowledge refuses private, loopback and link-local addresses. It also reject
 
 Website imports can't verify the destination through a proxy. If your network policy allows direct connections, add the host to `NO_PROXY`. If a chat sandbox forces a proxy, import through **Skills** in the app.
 
-On macOS, the packaged CLI enables Node's environment proxy mode unless `NODE_USE_ENV_PROXY` is already set. Elsewhere, and for Cloud pages and folder sync in the app, set `NODE_USE_ENV_PROXY=1`. HTTPS requests use `HTTPS_PROXY`, then `HTTP_PROXY`, subject to `NO_PROXY`. Lowercase names work too.
+The packaged CLI enables Node's environment proxy mode for connections it makes itself, such as uploads, unless `NODE_USE_ENV_PROXY` is already set. For the npm package, for commands the [background process](/docs/reference/what-openknowledge-writes#background-process) carries out, such as `exec`, and for Cloud pages and folder sync in the app, set `NODE_USE_ENV_PROXY=1`. A process that is already running keeps the setting it started with. HTTPS requests use `HTTPS_PROXY`, then `HTTP_PROXY`, subject to `NO_PROXY`. Lowercase names work too.
 
 The Agent Catalog, agent archives and managed runtime downloads also use these variables unless `NODE_USE_ENV_PROXY` has a value other than `1`.
 

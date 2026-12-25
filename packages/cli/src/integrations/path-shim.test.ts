@@ -25,10 +25,7 @@ describe('stripManagedPathBlock', () => {
     const { text, changed, emptyAfter } = stripManagedPathBlock(before);
     expect(changed).toBe(true);
     expect(emptyAfter).toBe(false);
-    expect(text).toContain('export EDITOR=vim');
-    expect(text).toContain("alias ll='ls -la'");
-    expect(text).not.toContain(PATH_SHIM_BEGIN);
-    expect(text).not.toContain(PATH_SHIM_END);
+    expect(text).toBe("export EDITOR=vim\nalias ll='ls -la'\n");
   });
 
   test('reports emptyAfter for an OK-owned file whose only content is the block', () => {

@@ -18,6 +18,23 @@ import { logsCurrentPath, logsPreviousPath } from './telemetry-file-sink';
 describe('Logger', () => {
   beforeEach(() => {
     loggerFactory.reset();
+    vi.stubEnv('OTEL_SDK_DISABLED', undefined);
+    vi.stubEnv('OK_CONSOLE_LEVEL', undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['warning', 'info'],
+    ['verbose', 'info'],
+    ['', 'info'],
+    ['WARN', 'warn'],
+  ])('LOG_LEVEL=%j logs at %s', (word, level) => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('LOG_LEVEL', word);
+    expect(new PinoLogger('test').getPinoInstance().level).toBe(level);
   });
 
   describe('LoggerFactory', () => {

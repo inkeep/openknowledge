@@ -109,6 +109,23 @@ test('a brain invocation with its own environment leaves host logging alone', as
   expect(hostLogger.getPinoInstance().isLevelEnabled('trace')).toBe(false);
 });
 
+test.each([
+  ['fatal', 'fatal'],
+  ['WARN', 'warn'],
+  ['', 'info'],
+])('the explicit level %j logs at %s, as in the main program', async (word, level) => {
+  vi.stubEnv('LOG_LEVEL', 'debug');
+  vi.stubEnv('OK_CONSOLE_LEVEL', 'debug');
+  const home = makeTempDir('ok-level-word-');
+  const code = await runBrainCli([`--log-level=${word}`, 'exec', '--schema'], {
+    cwd: home,
+    home,
+    io: { out: () => {}, err: () => {} },
+  });
+  expect(code).toBe(0);
+  expect([process.env.LOG_LEVEL, process.env.OK_CONSOLE_LEVEL]).toEqual([level, level]);
+});
+
 test('an unsupported explicit level is a usage error that leaves logging alone', async () => {
   vi.stubEnv('LOG_LEVEL', 'debug');
   vi.stubEnv('OK_CONSOLE_LEVEL', 'error');

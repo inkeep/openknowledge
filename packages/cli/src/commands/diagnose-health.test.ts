@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { runHealthChecks } from './diagnose-health.ts';
+import { defaultChecks, runHealthChecks } from './diagnose-health.ts';
 import {
   type CheckDefinition,
   type CheckResult,
@@ -37,14 +37,14 @@ describe('runHealthChecks', () => {
         stdout: stdout.write,
         checks: [
           fixedCheck('git', { status: 'pass', summary: 'git 2.42.0' }),
-          fixedCheck('bun', { status: 'pass', summary: 'bun 1.3.13' }),
+          fixedCheck('server-lock', { status: 'pass', summary: 'no server' }),
         ],
       },
     );
     expect(exit).toBe(0);
     const out = stdout.lines.join('\n');
     expect(out).toContain('git: git 2.42.0');
-    expect(out).toContain('bun: bun 1.3.13');
+    expect(out).toContain('server-lock: no server');
     expect(out).toContain('All checks passed');
   });
 
@@ -56,7 +56,7 @@ describe('runHealthChecks', () => {
         stdout: stdout.write,
         checks: [
           fixedCheck('git', { status: 'pass', summary: 'git 2.42.0' }),
-          fixedCheck('bun', { status: 'fail', summary: 'bun missing' }),
+          fixedCheck('server-lock', { status: 'fail', summary: 'server hung' }),
           fixedCheck('config-yaml', { status: 'warn', summary: 'brain not initialized' }),
         ],
       },
@@ -78,9 +78,34 @@ describe('runHealthChecks', () => {
     expect(exit).toBe(0);
   });
 
+  describe('the bun check, which scripts still read', () => {
+    const record = { name: 'bun', status: 'pass', summary: 'OpenKnowledge no longer needs Bun' };
+    const isBun = (check: CheckDefinition) => check.name === 'bun';
+
+    test.each([
+      { given: '--json', opts: { json: true }, printed: [JSON.stringify(record)] },
+      {
+        given: '--check bun --json',
+        opts: { json: true, check: 'bun' },
+        printed: [JSON.stringify(record)],
+      },
+      {
+        given: '--check bun',
+        opts: { check: 'bun' },
+        printed: [expect.stringContaining(`bun: ${record.summary}`), '', 'All checks passed'],
+      },
+      { given: 'no option', opts: {}, printed: ['', 'All checks passed'] },
+    ])('with $given prints $printed', async ({ opts, printed }) => {
+      const stdout = makeCapture();
+      const checks = defaultChecks().filter(isBun);
+      expect(await runHealthChecks({ cwd, ...opts }, { stdout: stdout.write, checks })).toBe(0);
+      expect(stdout.lines).toEqual(printed);
+    });
+  });
+
   test('--check <name> runs only the named check', async () => {
     const stdout = makeCapture();
-    let bunRan = false;
+    let otherRan = false;
     const exit = await runHealthChecks(
       { cwd, check: 'git' },
       {
@@ -88,17 +113,17 @@ describe('runHealthChecks', () => {
         checks: [
           fixedCheck('git', { status: 'pass', summary: 'git 2.42.0' }),
           {
-            name: 'bun',
+            name: 'server-lock',
             run: async () => {
-              bunRan = true;
-              return { name: 'bun', status: 'pass', summary: 'bun 1.3.13' };
+              otherRan = true;
+              return { name: 'server-lock', status: 'pass', summary: 'no server' };
             },
           },
         ],
       },
     );
     expect(exit).toBe(0);
-    expect(bunRan).toBe(false);
+    expect(otherRan).toBe(false);
     expect(stdout.lines.join('\n')).toContain('git 2.42.0');
   });
 
@@ -139,10 +164,10 @@ describe('runHealthChecks', () => {
         stdout: stdout.write,
         checks: [
           fixedCheck('git', { status: 'pass', summary: 'git 2.42.0' }),
-          fixedCheck('bun', {
+          fixedCheck('server-lock', {
             status: 'fail',
-            summary: 'bun missing',
-            remediation: 'install Bun',
+            summary: 'server hung',
+            remediation: 'stop it',
             detail: 'extra',
           }),
         ],
@@ -154,10 +179,10 @@ describe('runHealthChecks', () => {
     const second = JSON.parse(stdout.lines[1] ?? '{}');
     expect(first).toEqual({ name: 'git', status: 'pass', summary: 'git 2.42.0' });
     expect(second).toEqual({
-      name: 'bun',
+      name: 'server-lock',
       status: 'fail',
-      summary: 'bun missing',
-      remediation: 'install Bun',
+      summary: 'server hung',
+      remediation: 'stop it',
       detail: 'extra',
     });
   });

@@ -259,7 +259,7 @@ describe('an install the person agreed to before the rename', () => {
 
     expect(result.status).toBe('removed');
     expect(readFileSync(join(h, '.zshrc'), 'utf8')).toBe('export FOO=1\n');
-    expect(readFileSync(join(h, '.bash_profile'), 'utf8')).toBe('export BAR=1\n\n');
+    expect(readFileSync(join(h, '.bash_profile'), 'utf8')).toBe('export BAR=1\n');
     expect(existsSync(join(confD, 'open-knowledge.fish'))).toBe(false);
     expect(existsSync(join(confD, 'openknowledge.fish'))).toBe(false);
   });

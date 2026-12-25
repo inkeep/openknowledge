@@ -1,8 +1,10 @@
 import { lookup } from 'node:dns';
+import type { ProxyEnv } from 'node:http';
+import https from 'node:https';
 import type { LookupFunction } from 'node:net';
 import { Agent } from 'undici';
 import { LOOPBACK_VIA_SANDBOX_PROXY_ENV } from '../../cloud-token-client.ts';
-import { noProxyCovers } from '../../https-proxy.ts';
+import { proxyFor } from '../../https-proxy.ts';
 import { classifyHost, isPublicUnicastIp } from '../../util/ip-classifier.ts';
 import { SkillFetchError, WebsiteSkillPolicyError } from './errors.ts';
 
@@ -43,24 +45,15 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
 
 const publicDispatcher = new Agent({ connect: { lookup: publicLookup }, maxOrigins: 64 });
 
-function usesEnvironmentProxy(target: URL): boolean {
-  if (
-    process.env.NODE_USE_ENV_PROXY !== '1' &&
-    !process.execArgv.includes('--use-env-proxy') &&
-    !/(?:^|[\s"'])--use-env-proxy(?=$|[\s"'])/.test(process.env.NODE_OPTIONS ?? '')
-  )
-    return false;
-  const httpProxy = process.env.http_proxy ?? process.env.HTTP_PROXY;
-  const httpsProxy = process.env.https_proxy ?? process.env.HTTPS_PROXY;
-  const proxy = target.protocol === 'https:' ? httpsProxy || httpProxy : httpProxy;
-  if (!proxy) return false;
-  return !noProxyCovers(process.env.no_proxy ?? process.env.NO_PROXY ?? '', target);
+// UPSTREAM(node@24.5.0): earlier releases follow NODE_USE_ENV_PROXY without setting the agent's proxyEnv.
+function proxyEnvironment(): ProxyEnv | undefined {
+  const { proxyEnv } = https.globalAgent.options;
+  return proxyEnv ?? (process.env.NODE_USE_ENV_PROXY === '1' ? process.env : undefined);
 }
 
 function agentSandboxRoutesAllTraffic(): boolean {
-  return (
-    !!process.env[LOOPBACK_VIA_SANDBOX_PROXY_ENV] && !(process.env.no_proxy ?? process.env.NO_PROXY)
-  );
+  const { no_proxy, NO_PROXY } = proxyEnvironment() ?? {};
+  return !!process.env[LOOPBACK_VIA_SANDBOX_PROXY_ENV] && !(no_proxy || NO_PROXY);
 }
 
 export const fetchWebsiteSkill: typeof fetch = async (input, init) => {
@@ -71,7 +64,7 @@ export const fetchWebsiteSkill: typeof fetch = async (input, init) => {
       `Website skills require public addresses: ${target.hostname}`,
     );
   }
-  if (usesEnvironmentProxy(target)) {
+  if (proxyFor(target, proxyEnvironment()) !== undefined) {
     throw new WebsiteSkillPolicyError(
       agentSandboxRoutesAllTraffic()
         ? `Website skill imports need direct public-address access, and this agent sandbox sends every connection through its own proxy. Allow this command to run outside the agent's sandbox and retry, or import ${target.hostname} from Skills in the OpenKnowledge app.`

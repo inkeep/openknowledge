@@ -197,6 +197,68 @@ function cliParserCommand(args: readonly string[]) {
 }
 
 describe('CLI argv parsing', () => {
+  const HEALTH_CHECK = ['diagnose', 'health', '--check', 'config-yaml'];
+  const IGNORED =
+    'warning: Unsupported --log-level value: verbose. Use one of: silent, error, warn, info, debug, trace. This run ignores it.\n';
+
+  test.each([
+    {
+      given: 'an unknown word typed before a command is ignored, with the words that exist',
+      args: ['--log-level', 'verbose', ...HEALTH_CHECK],
+      level: undefined,
+      exitCode: 0,
+      stderr: expect.stringContaining(IGNORED),
+    },
+    {
+      given: 'an unknown word inherited in LOG_LEVEL falls back to the default quietly',
+      args: HEALTH_CHECK,
+      level: 'verbose',
+      exitCode: 0,
+      stderr: expect.not.stringContaining('verbose'),
+    },
+  ])('log level: $given', async ({ args, level, exitCode, stderr }) => {
+    const result = await traceCliSpawn('log level', args.join(' '), {
+      cmd: [process.execPath, CLI_ENTRY, ...args],
+      cwd: CLI_PACKAGE_ROOT,
+      env: { ...process.env, ...ISOLATED_HOME_ENV, NO_COLOR: '1', LOG_LEVEL: level },
+    });
+    expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toEqual({
+      exitCode,
+      stderr,
+    });
+  });
+
+  test.each([
+    { word: 'fatal', level: 'fatal' },
+    { word: 'DEBUG', level: 'debug' },
+    { word: '', level: 'info' },
+  ])('log level: "$word" typed before a command logs at $level', async ({ word, level }) => {
+    const levelAtExit =
+      'data:text/javascript,process.on("exit",()=>console.log("LOG_LEVEL="+process.env.LOG_LEVEL))';
+    const result = await traceCliSpawn('log level', word, {
+      cmd: [
+        process.execPath,
+        '--import',
+        levelAtExit,
+        CLI_ENTRY,
+        '--log-level',
+        word,
+        ...HEALTH_CHECK,
+      ],
+      cwd: CLI_PACKAGE_ROOT,
+      env: { ...process.env, ...ISOLATED_HOME_ENV, NO_COLOR: '1', LOG_LEVEL: undefined },
+    });
+    expect({
+      exitCode: result.exitCode,
+      level: result.stdout.toString().trimEnd().split('\n').at(-1),
+      stderr: result.stderr.toString(),
+    }).toEqual({
+      exitCode: 0,
+      level: `LOG_LEVEL=${level}`,
+      stderr: expect.not.stringContaining('Unsupported'),
+    });
+  });
+
   test('uses node argv slicing when launched by Electron as Node', async () => {
     const result = await traceCliSpawn('Electron argv parsing', 'diagnose', {
       cmd: [

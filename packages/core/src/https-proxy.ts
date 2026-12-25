@@ -5,7 +5,7 @@ export interface TunnelledRequestOptions extends https.RequestOptions {
   readonly abandoned?: AbortSignal;
 }
 
-export function noProxyCovers(noProxy: string, target: URL): boolean {
+function noProxyCovers(noProxy: string, target: URL): boolean {
   if (noProxy === '*') return true;
   const hostname = target.hostname.toLowerCase();
   const port = Number(target.port) || (/^(?:http|ws):$/.test(target.protocol) ? 80 : 443);
@@ -18,8 +18,10 @@ export function noProxyCovers(noProxy: string, target: URL): boolean {
   });
 }
 
-function proxyFor(target: URL): string | undefined {
-  const { proxyEnv } = https.globalAgent.options;
+export function proxyFor(
+  target: URL,
+  proxyEnv = https.globalAgent.options.proxyEnv,
+): string | undefined {
   if (proxyEnv === undefined || !/^(?:https|wss):$/.test(target.protocol)) return undefined;
   const { https_proxy, HTTPS_PROXY, http_proxy, HTTP_PROXY, no_proxy, NO_PROXY } = proxyEnv;
   const proxy = https_proxy || HTTPS_PROXY || http_proxy || HTTP_PROXY;

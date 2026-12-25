@@ -6,12 +6,12 @@ import {
   outputFormat,
 } from '../output-format.ts';
 import {
+  bunCheck,
   CHECK_NAMES,
   type CheckDefinition,
   type CheckName,
   type CheckResult,
   isCheckName,
-  makeBunCheck,
   makeConfigYamlCheck,
   makeGitCheck,
   makeMacosCodesigCheck,
@@ -37,7 +37,7 @@ export interface RunHealthChecksDeps {
 export function defaultChecks(): CheckDefinition[] {
   return [
     makeGitCheck(),
-    makeBunCheck(),
+    bunCheck,
     makeConfigYamlCheck(),
     makeServerLockCheck(),
     makeMacosCodesigCheck(),
@@ -131,6 +131,7 @@ export async function runHealthChecks(
     } else {
       const shownRemediations = new Map<string, CheckName>();
       for (const result of results) {
+        if (result.name === bunCheck.name && opts.check === undefined) continue;
         for (const line of formatHuman(result, verbose, shownRemediations)) {
           stdout(line);
         }

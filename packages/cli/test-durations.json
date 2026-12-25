@@ -173,7 +173,6 @@
     "src/commands/desktop-dispatch.test.ts": 0,
     "src/commands/diagnose-bundle-options.test.ts": 0,
     "src/commands/diagnose-bundle.test.ts": 0.2,
-    "src/commands/diagnose-health-checks/bun.test.ts": 0,
     "src/commands/diagnose-health-checks/config-yaml.test.ts": 0,
     "src/commands/diagnose-health-checks/git.test.ts": 0,
     "src/commands/diagnose-health-checks/macos-codesig.test.ts": 0,

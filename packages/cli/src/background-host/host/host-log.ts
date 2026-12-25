@@ -13,7 +13,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import pino, { type Logger } from 'pino';
+import pino, { type Logger, type LoggerOptions } from 'pino';
 
 const HOST_LOG_MAX_BYTES = 10 * 1024 * 1024;
 const HOST_LOG_CHECK_MS = 60_000;
@@ -26,15 +26,16 @@ function removeStaleRotationStaging(path: string): void {
   }
 }
 
+export const HOST_LOG_LINE = {
+  base: { pid: process.pid },
+  timestamp: pino.stdTimeFunctions.isoTime,
+} satisfies LoggerOptions;
+
 function openLogAppender(path: string) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const fd = openSync(path, 'a', 0o600);
   const logger = pino(
-    {
-      name: 'background-host',
-      base: { pid: process.pid },
-      timestamp: pino.stdTimeFunctions.isoTime,
-    },
+    { name: 'background-host', ...HOST_LOG_LINE },
     {
       write: (line: string) => {
         try {

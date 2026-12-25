@@ -65,6 +65,7 @@ import {
   type ServerExitReason,
   singleFileSessionKeepReason,
 } from '@inkeep/openknowledge-server';
+import { knownLogLevel } from '@inkeep/openknowledge-server/runtime-logger';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { localFolderSyncRefusal } from '../brain/local-folder-sync.ts';
 import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
@@ -755,7 +756,8 @@ export function resolveStartConsoleLevel(env: {
   OK_CONSOLE_LEVEL?: string | undefined;
   LOG_LEVEL?: string | undefined;
 }): string | null {
-  if (env.OK_CONSOLE_LEVEL !== undefined || env.LOG_LEVEL !== undefined) return null;
+  if (knownLogLevel(env.OK_CONSOLE_LEVEL) !== undefined) return null;
+  if (knownLogLevel(env.LOG_LEVEL) !== undefined) return null;
   return 'warn';
 }
 

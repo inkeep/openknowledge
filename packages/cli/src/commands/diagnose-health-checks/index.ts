@@ -1,4 +1,4 @@
-export { makeBunCheck } from './bun.ts';
+export { bunCheck } from './bun.ts';
 export { makeConfigYamlCheck } from './config-yaml.ts';
 export { makeGitCheck } from './git.ts';
 export { makeMacosCodesigCheck } from './macos-codesig.ts';

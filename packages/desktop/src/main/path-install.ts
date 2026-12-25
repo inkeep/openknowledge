@@ -17,14 +17,17 @@ import {
 import { posix } from 'node:path';
 import type { PathDiscovery, PathInstallConsent, PathInstallMarker } from '@inkeep/openknowledge';
 import {
+  addPathShimBlock,
   DESKTOP_PRODUCTS,
   type DesktopProductName,
   isDevChannel,
   pathShimBinDir,
   pathShimBlockLabel,
+  pathShimBlockRe,
   pathShimFishConfFileName,
   pathShimHomeDirName,
   pathShimMarkerPath,
+  removePathShimBlocks,
   retiredPathShimBlockLabels,
   retiredPathShimFishConfFileNames,
 } from '@inkeep/openknowledge-core';
@@ -54,10 +57,6 @@ const blockBegin = (label: string) => `# >>> ${label} >>>`;
 const blockEnd = (label: string) => `# <<< ${label} <<<`;
 const BEGIN = blockBegin(CLI_BLOCK_NAME);
 const END = blockEnd(CLI_BLOCK_NAME);
-const EVERY_BLOCK_RE = new RegExp(
-  `^# >>> (${BLOCK_LABELS.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}) >>>\\n[\\s\\S]*?^# <<< \\1 <<<\\n?`,
-  'gm',
-);
 
 function holdsBlockUnder(labels: readonly string[], text: string): boolean {
   return labels.some((label) => text.includes(blockBegin(label)) && text.includes(blockEnd(label)));
@@ -321,7 +320,7 @@ function expectedRcBlock(path: string, home: string): { content: string; layoutR
 function upgradeStaleBlocks(text: string, path: string, home: string): string {
   const { content, layoutReference } = expectedRcBlock(path, home);
   let kept = false;
-  return text.replace(EVERY_BLOCK_RE, (found) => {
+  return text.replace(pathShimBlockRe(CHANNEL), (found) => {
     if (kept) return '';
     kept = true;
     return found.startsWith(`${BEGIN}\n`) && found.includes(layoutReference) ? found : content;
@@ -385,9 +384,7 @@ function upsertBlock(
       return { status: 'written' };
     }
     fs.mkdirSync(dirname(path), { recursive: true });
-    const sep =
-      prior === '' ? '' : prior.endsWith('\n\n') ? '' : prior.endsWith('\n') ? '\n' : '\n\n';
-    fs.writeFileSync(path, `${prior}${sep}${expectedRcBlock(path, home).content}\n`);
+    fs.writeFileSync(path, addPathShimBlock(prior, expectedRcBlock(path, home).content));
     return { status: 'written' };
   } catch (err) {
     logger.event({
@@ -725,7 +722,7 @@ function retireFishConf(path: string, fs: PathInstallFsOps, logger: PathInstallL
   try {
     const text = readUnlessMissing(path, fs);
     if (text === null) return true;
-    const rest = text.replace(EVERY_BLOCK_RE, '');
+    const rest = removePathShimBlocks(text, CHANNEL);
     if (rest.trim() === '') fs.unlinkSync(path);
     else fs.writeFileSync(path, rest);
     logger.event({ event: 'path-install-retired-fish-conf-removed', path });
@@ -1113,7 +1110,7 @@ export function removePathShimFromRcFiles(opts: {
       continue;
     }
     if (prior === null) continue;
-    const next = prior.replace(EVERY_BLOCK_RE, '');
+    const next = removePathShimBlocks(prior, CHANNEL);
     if (next !== prior) edits.push({ path, next });
   }
   if (unreadable.length > 0) {

@@ -1,7 +1,19 @@
+import { knownLogLevel } from '@inkeep/openknowledge-server/runtime-logger';
+
 interface MainRootOption {
   readonly flags: string;
   readonly description: string;
   readonly defaultValue?: string;
+}
+
+const DEFAULT_LOG_LEVEL = 'info';
+
+export function chosenLogLevel(word: string): string | undefined {
+  return knownLogLevel(word || DEFAULT_LOG_LEVEL);
+}
+
+export function unsupportedLogLevelMessage(level: string): string {
+  return `Unsupported --log-level value: ${level}. Use one of: silent, error, warn, info, debug, trace.`;
 }
 
 export const MAIN_ROOT_OPTIONS: readonly MainRootOption[] = [
@@ -9,7 +21,7 @@ export const MAIN_ROOT_OPTIONS: readonly MainRootOption[] = [
   {
     flags: '--log-level <level>',
     description: 'Log level: silent, error, warn, info (default), debug, trace',
-    defaultValue: 'info',
+    defaultValue: DEFAULT_LOG_LEVEL,
   },
   { flags: '--no-color', description: 'Disable color output' },
   { flags: '--color', description: 'Force color output' },

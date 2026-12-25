@@ -1,3 +1,5 @@
+import type { ProxyEnv } from 'node:http';
+import https from 'node:https';
 import type { LookupFunction } from 'node:net';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -21,23 +23,20 @@ import { WebsiteSkillPolicyError } from './errors.ts';
 import { fetchWebsiteSkill } from './website-fetch.ts';
 import { discoverWellKnownSkills, readWellKnownIndex } from './well-known.ts';
 
+const originalAgent = https.globalAgent;
+
+function inProxyMode(proxyEnv: ProxyEnv): void {
+  https.globalAgent = new https.Agent({ proxyEnv });
+}
+
 beforeEach(() => {
-  for (const name of [
-    'NODE_USE_ENV_PROXY',
-    'NODE_OPTIONS',
-    'HTTP_PROXY',
-    'HTTPS_PROXY',
-    'http_proxy',
-    'https_proxy',
-    'NO_PROXY',
-    'no_proxy',
-    'OK_LOOPBACK_VIA_SANDBOX_PROXY',
-  ]) {
-    vi.stubEnv(name, undefined);
-  }
+  https.globalAgent = new https.Agent();
+  vi.stubEnv('OK_LOOPBACK_VIA_SANDBOX_PROXY', undefined);
+  vi.stubEnv('NODE_USE_ENV_PROXY', undefined);
 });
 
 afterEach(() => {
+  https.globalAgent = originalAgent;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
@@ -56,10 +55,7 @@ function publicLookup(): LookupFunction {
 
 describe('website skill destination admission', () => {
   test('an empty HTTPS proxy retains native HTTP proxy fallback', async () => {
-    vi.stubEnv('NODE_USE_ENV_PROXY', '1');
-    vi.stubEnv('https_proxy', '');
-    vi.stubEnv('http_proxy', 'http://proxy.invalid:8080');
-    vi.stubEnv('no_proxy', '');
+    inProxyMode({ https_proxy: '', http_proxy: 'http://proxy.invalid:8080', no_proxy: '' });
     const fetchImpl = vi.fn();
     vi.stubGlobal('fetch', fetchImpl);
     await expect(fetchWebsiteSkill('https://skills.example.com/file')).rejects.toThrow(
@@ -69,9 +65,10 @@ describe('website skill destination admission', () => {
   });
 
   test('refuses to silently bypass an enabled environment proxy and names only NO_PROXY', async () => {
-    vi.stubEnv('NODE_USE_ENV_PROXY', '1');
-    vi.stubEnv('https_proxy', 'http://synthetic-user:synthetic-pass@proxy.invalid:8080');
-    vi.stubEnv('no_proxy', '');
+    inProxyMode({
+      https_proxy: 'http://synthetic-user:synthetic-pass@proxy.invalid:8080',
+      no_proxy: '',
+    });
     const fetchImpl = vi.fn();
     vi.stubGlobal('fetch', fetchImpl);
     const refusal = await fetchWebsiteSkill('https://skills.example.com/file').catch(
@@ -85,12 +82,21 @@ describe('website skill destination admission', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  test('in an agent sandbox whose wrapper cleared NO_PROXY, the refusal points outside the sandbox instead of at NO_PROXY', async () => {
+  test('a Node release that follows the environment proxy without telling its agent is asked through the environment', async () => {
     vi.stubEnv('NODE_USE_ENV_PROXY', '1');
+    vi.stubEnv('https_proxy', 'http://proxy.invalid:8080');
+    vi.stubEnv('no_proxy', 'other.example');
+    const fetchImpl = vi.fn();
+    vi.stubGlobal('fetch', fetchImpl);
+    await expect(fetchWebsiteSkill('https://skills.example.com/file')).rejects.toThrow(
+      'they cannot use the environment proxy',
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('in an agent sandbox whose wrapper cleared NO_PROXY, the refusal points outside the sandbox instead of at NO_PROXY', async () => {
     vi.stubEnv('OK_LOOPBACK_VIA_SANDBOX_PROXY', 'codex');
-    vi.stubEnv('http_proxy', 'http://127.0.0.1:3128');
-    vi.stubEnv('NO_PROXY', '');
-    vi.stubEnv('no_proxy', '');
+    inProxyMode({ http_proxy: 'http://127.0.0.1:3128', NO_PROXY: '', no_proxy: '' });
     const fetchImpl = vi.fn();
     vi.stubGlobal('fetch', fetchImpl);
     const refusal = await fetchWebsiteSkill('https://skills.example.com/file').catch(
@@ -105,9 +111,7 @@ describe('website skill destination admission', () => {
   test.each(['*', 'skills.example.com', '.example.com', '*.example.com', 'skills.example.com:443'])(
     'explicit no-proxy routing still connects through public-address admission: %s',
     async (noProxy) => {
-      vi.stubEnv('NODE_USE_ENV_PROXY', '1');
-      vi.stubEnv('https_proxy', 'http://proxy.invalid:8080');
-      vi.stubEnv('no_proxy', noProxy);
+      inProxyMode({ https_proxy: 'http://proxy.invalid:8080', no_proxy: noProxy });
       const fetchImpl = vi.fn().mockResolvedValue(new Response('body'));
       vi.stubGlobal('fetch', fetchImpl);
       await fetchWebsiteSkill('https://skills.example.com/file');
@@ -117,9 +121,7 @@ describe('website skill destination admission', () => {
   );
 
   test('a no-proxy port mismatch does not permit silently bypassing the proxy', async () => {
-    vi.stubEnv('NODE_USE_ENV_PROXY', '1');
-    vi.stubEnv('https_proxy', 'http://proxy.invalid:8080');
-    vi.stubEnv('no_proxy', 'skills.example.com:8443');
+    inProxyMode({ https_proxy: 'http://proxy.invalid:8080', no_proxy: 'skills.example.com:8443' });
     vi.stubGlobal('fetch', vi.fn());
     await expect(fetchWebsiteSkill('https://skills.example.com/file')).rejects.toThrow(/proxy/);
   });
@@ -143,9 +145,7 @@ describe('website skill destination admission', () => {
   );
 
   test('a private literal is refused even when every proxy setting points away from the guard', async () => {
-    vi.stubEnv('NODE_USE_ENV_PROXY', '1');
-    vi.stubEnv('https_proxy', 'http://proxy.invalid:8080');
-    vi.stubEnv('no_proxy', '*');
+    inProxyMode({ https_proxy: 'http://proxy.invalid:8080', no_proxy: '*' });
     const fetchImpl = vi.fn();
     vi.stubGlobal('fetch', fetchImpl);
     await expect(fetchWebsiteSkill('https://10.0.0.1/file')).rejects.toBeInstanceOf(

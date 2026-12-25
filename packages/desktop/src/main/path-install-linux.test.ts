@@ -175,4 +175,18 @@ describe('Stable Linux PATH markers', () => {
     expect(JSON.parse(fs.readFileSync(path, 'utf8')).consent.status).toBe('declined');
     expect(fs.existsSync(join(home, 'Library'))).toBe(false);
   });
+
+  test('adding and removing the command leaves the shell files as they were, however often', async () => {
+    const home = makeTempDir('ok-linux-rounds-');
+    const files = { '.bashrc': 'export A=1\n', '.profile': 'export B=1' };
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(join(home, name), text);
+    const options = { ...linuxOptions(home), consentDecision: GRANTED };
+    for (let round = 0; round < 3; round++) {
+      expect((await ensureCliOnPath(options)).status).toBe('installed');
+      expect(fs.readFileSync(join(home, '.bashrc'), 'utf8')).toContain('# >>> openknowledge cli');
+      expect(removePathShimFromRcFiles(options).status).toBe('removed');
+      for (const [name, text] of Object.entries(files))
+        expect(fs.readFileSync(join(home, name), 'utf8')).toBe(text);
+    }
+  });
 });

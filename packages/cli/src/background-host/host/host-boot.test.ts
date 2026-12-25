@@ -1,11 +1,18 @@
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { LOCAL_ME_SETTINGS_THEMES_PATH } from '@inkeep/openknowledge-core/local-api';
 import {
+  connectControlSocket,
   ensurePrivateRunDir,
+  LOCAL_ENDPOINT_REQUEST,
+  LocalEndpointReplySchema,
   QUIT_REQUEST,
   readClientInfo,
   writeLaunchRequest,
 } from '@inkeep/openknowledge-core/server';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { openPageSession } from '../endpoint/page-stand-in.test-helper.ts';
 import {
   createHostHome,
   freePort,
@@ -128,6 +135,59 @@ test.skipIf(process.platform === 'win32')(
     expect(readFileSync(hostHome.paths.logPath, 'utf8')).toContain(
       `the launch request at ${hostHome.paths.launchRequestPath} could not be read`,
     );
+  },
+  60_000,
+);
+
+test.skipIf(process.platform === 'win32')(
+  "server code's warnings reach the process's error output as JSON lines, whatever level its starter gave its own terminal",
+  async () => {
+    const themes = join(hostHome.paths.stateRoot, 'themes');
+    writeFileSync(themes, 'a file where the themes folder belongs');
+    const host = start(['--host-kind', 'app', '--trigger', 'app'], {
+      OK_DESKTOP_E2E_SMOKE: '1',
+      OK_CLOUD_TEST_CREDENTIAL_SEED: '[]',
+      OK_CONSOLE_LEVEL: 'silent',
+      LOG_LEVEL: '',
+    });
+    let errorOutput = '';
+    host.child.stderr?.on('data', (chunk) => {
+      errorOutput += String(chunk);
+    });
+    const outputEnded = once(host.child, 'close');
+    const { control } = await host.confirmed();
+    const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      client: 'app',
+      version: 'test',
+    });
+    const page = await openPageSession(
+      LocalEndpointReplySchema.parse(await app.request(LOCAL_ENDPOINT_REQUEST, {})),
+    );
+    onTestFinished(() => {
+      page.drop();
+      app.close();
+      control.close();
+    });
+
+    await page.request({ path: LOCAL_ME_SETTINGS_THEMES_PATH });
+    await control.request('stop');
+    await outputEnded;
+
+    const lines = errorOutput
+      .split('\n')
+      .filter((line) => line.includes('"saved-themes"'))
+      .map((line) => JSON.parse(line));
+    expect(lines).toEqual([
+      {
+        level: 40,
+        time: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
+        pid: host.child.pid,
+        name: 'saved-themes',
+        root: themes,
+        reason: expect.any(String),
+        msg: `failed to read saved-theme store at ${themes} — treating as empty`,
+      },
+    ]);
   },
   60_000,
 );

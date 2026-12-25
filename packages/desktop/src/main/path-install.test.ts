@@ -232,11 +232,11 @@ describe('ensureCliOnPath', () => {
 
     expect(readFileSync(join(h, '.zshrc'), 'utf8')).toBe('export FOO=1\n');
   });
-  test('does not seed symlinks into other PATH dirs and pads the zshrc block with blank lines', async () => {
+  test('does not seed symlinks into other PATH dirs and sets the zshrc block apart with blank lines', async () => {
     const h = home();
     const bin = join(h, 'bin');
     mkdirSync(bin);
-    writeFileSync(join(h, '.zshrc'), 'export FOO=1');
+    writeFileSync(join(h, '.zshrc'), 'export FOO=1\n');
     const result = await ensureCliOnPath(
       baseOpts(h, {
         consentDecision: GRANTED,

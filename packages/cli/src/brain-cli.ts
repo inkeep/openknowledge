@@ -49,7 +49,9 @@ import {
   reportCloudVersion,
 } from './commands/version.ts';
 import { registerWindowsProcessStartReader } from './commands/windows-process-start-reader.ts';
+import { followEnvironmentProxy } from './environment-proxy.ts';
 import { formatLaunchExamples } from './launch-examples.ts';
+import { chosenLogLevel, unsupportedLogLevelMessage } from './main-root-options.ts';
 import { outputFormat } from './output-format.ts';
 
 function mainCliCommands(appName: string): string {
@@ -63,8 +65,6 @@ function mainCliCommands(appName: string): string {
   uninstall      Remove ${appName} from your machine
 Add --help to any of these for its options and what it changes or keeps.`;
 }
-
-const LOG_LEVELS: readonly string[] = ['silent', 'error', 'warn', 'info', 'debug', 'trace'];
 
 const CLOUD_FOLDER_OPERATIONS: readonly unknown[] = [
   'create_from_folder',
@@ -593,11 +593,9 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
       }
     }
     if (root.getOptionValueSource('logLevel') !== 'cli') return;
-    const level = String(root.opts().logLevel);
-    if (!LOG_LEVELS.includes(level))
-      throw new UsageError(
-        `Unsupported --log-level value: ${level}. Use one of: ${LOG_LEVELS.join(', ')}.`,
-      );
+    const word = String(root.opts().logLevel);
+    const level = chosenLogLevel(word);
+    if (level === undefined) throw new UsageError(unsupportedLogLevelMessage(word));
     if (options.env !== undefined) return;
     process.env.LOG_LEVEL = level;
     process.env.OK_CONSOLE_LEVEL = level;
@@ -609,6 +607,7 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
 
 export function startBrainCli(argv: string[], admission: OssAdmission): Promise<number> {
   trustSystemCertificates();
+  followEnvironmentProxy(import.meta.url);
   registerWindowsProcessStartReader();
   const reachesApp = brainCliProductName() === 'oss' || process.env.OK_NO_BACKGROUND_HOST !== '1';
   return runBrainCli(argv, {

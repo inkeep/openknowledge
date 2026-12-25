@@ -8,25 +8,17 @@ import {
   pathShimBlockLabel,
   pathShimFishConfFileName,
   pathShimMarkerPath,
+  removePathShimBlocks,
   resolveDesktopProductName,
-  retiredPathShimBlockLabels,
   retiredPathShimFishConfFileNames,
 } from '@inkeep/openknowledge-core/brain-discovery';
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function blockRe(labels: readonly string[], flags: string): RegExp {
-  return new RegExp(
-    `^# >>> (${labels.map(escapeRegExp).join('|')}) >>>\\n[\\s\\S]*?^# <<< \\1 <<<\\n?`,
-    flags,
-  );
-}
-
 export const PATH_SHIM_BEGIN = `# >>> ${pathShimBlockLabel('stable')} >>>`;
 export const PATH_SHIM_END = `# <<< ${pathShimBlockLabel('stable')} <<<`;
-export const PATH_SHIM_BLOCK_RE = blockRe([pathShimBlockLabel('stable')], 'm');
+export const PATH_SHIM_BLOCK_RE = new RegExp(
+  `^${PATH_SHIM_BEGIN}\\n[\\s\\S]*?^${PATH_SHIM_END}\\n?`,
+  'm',
+);
 
 export interface PathDiscovery {
   capturedAt: string;
@@ -72,11 +64,6 @@ export function pathInstallMarkerPath(
 export function pathShimFishConfNames(): readonly string[] {
   const name = resolveDesktopProductName();
   return [pathShimFishConfFileName(name), ...retiredPathShimFishConfFileNames(name)];
-}
-
-function channelPathShimBlockRe(): RegExp {
-  const name = resolveDesktopProductName();
-  return blockRe([pathShimBlockLabel(name), ...retiredPathShimBlockLabels(name)], 'gm');
 }
 
 export interface PathShimFsOps {
@@ -129,7 +116,7 @@ export function stripManagedPathBlock(text: string): {
   changed: boolean;
   emptyAfter: boolean;
 } {
-  const next = text.replace(channelPathShimBlockRe(), '');
+  const next = removePathShimBlocks(text, resolveDesktopProductName());
   return { text: next, changed: next !== text, emptyAfter: next.trim() === '' };
 }
 

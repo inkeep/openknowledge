@@ -2,7 +2,11 @@ import { context, trace } from '@opentelemetry/api';
 import type { LoggerOptions, Logger as PinoLoggerInstance, TransportSingleOptions } from 'pino';
 import pino from 'pino';
 import pinoPretty from 'pino-pretty';
-import { defaultConsoleDestination, setRuntimeLoggerFactory } from './runtime-logger.ts';
+import {
+  defaultConsoleDestination,
+  knownLogLevel,
+  setRuntimeLoggerFactory,
+} from './runtime-logger.ts';
 import { logAppenderOptions, PinoFileSink, type PinoFileSinkOpts } from './telemetry-file-sink.ts';
 import { createOtelLogStream } from './telemetry-logs.ts';
 
@@ -24,8 +28,6 @@ function shouldColorize(destination: 1 | 2): boolean {
   const stream = destination === 2 ? process.stderr : process.stdout;
   return stream.isTTY ?? false;
 }
-
-const VALID_LOG_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
 
 function logLevelRank(level: string): number {
   if (level === 'silent') return Number.POSITIVE_INFINITY;
@@ -62,7 +64,9 @@ export class PinoLogger {
     this.name = name;
     this.options = {
       name: this.name,
-      level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'test' ? 'silent' : 'info'),
+      level:
+        knownLogLevel(process.env.LOG_LEVEL) ??
+        (process.env.NODE_ENV === 'test' ? 'silent' : 'info'),
       serializers: {
         err: pino.stdSerializers.err,
         error: pino.stdSerializers.err,
@@ -113,15 +117,10 @@ export class PinoLogger {
     instanceLevel: string;
   } {
     const baseLevel = (this.options.level as string | undefined) ?? 'info';
-    const envFile = process.env.OK_FILE_LEVEL?.toLowerCase();
     const fileLevel =
-      envFile && VALID_LOG_LEVELS.has(envFile)
-        ? envFile
-        : baseLevel === 'silent'
-          ? 'silent'
-          : mostVerboseLevel(baseLevel, 'debug');
-    const envConsole = process.env.OK_CONSOLE_LEVEL?.toLowerCase();
-    const consoleLevel = envConsole && VALID_LOG_LEVELS.has(envConsole) ? envConsole : baseLevel;
+      knownLogLevel(process.env.OK_FILE_LEVEL) ??
+      (baseLevel === 'silent' ? 'silent' : mostVerboseLevel(baseLevel, 'debug'));
+    const consoleLevel = knownLogLevel(process.env.OK_CONSOLE_LEVEL) ?? baseLevel;
     return { fileLevel, consoleLevel, instanceLevel: mostVerboseLevel(fileLevel, consoleLevel) };
   }
 

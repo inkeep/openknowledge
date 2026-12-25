@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import {
+  addPathShimBlock,
   pathShimBinDir,
   pathShimBlockLabel,
   pathShimFishConfFileName,
   pathShimHomeDirName,
   pathShimMarkerPath,
+  removePathShimBlocks,
   retiredPathShimBlockLabels,
   retiredPathShimFishConfFileNames,
 } from './path-shim-layout.ts';
@@ -67,6 +69,42 @@ describe('Stable Linux marker layout', () => {
       '/home/a/.openknowledge-dev/path-install.json',
     );
   });
+});
+
+const BLOCK = '# >>> openknowledge cli >>>\n. env.sh\n# <<< openknowledge cli <<<\n';
+
+test.each([
+  ['an empty file', ''],
+  ['a file that ends in one line break', 'export A=1\n'],
+  ['a file without a last line break', 'export A=1'],
+  ['a file that ends in blank lines', 'export A=1\n\n\n'],
+])('adding and removing the block leaves %s as it was, however often', (_, text) => {
+  let current = text;
+  for (let round = 0; round < 3; round++) {
+    const added = addPathShimBlock(current, BLOCK);
+    expect(added).toContain(BLOCK);
+    current = removePathShimBlocks(added, 'stable');
+    expect(current).toBe(text);
+  }
+});
+
+test.each([
+  ['lines added after the block', `a\n\n${BLOCK}\nb\n`, 'a\nb\n'],
+  [
+    'lines added after a block that followed a last line without a break',
+    `a\n${BLOCK}\nb\n`,
+    'a\nb\n',
+  ],
+  ['lines moved up to the block', `a\n${BLOCK}b\n`, 'a\nb\n'],
+  ['a block without the blank line after it', `a\n\n${BLOCK}`, 'a\n'],
+  [
+    'a block under the retired label beside the current one',
+    `a\n${BLOCK.replaceAll('openknowledge cli', 'open-knowledge cli')}${BLOCK}`,
+    'a\n',
+  ],
+  ['no block', 'a\n\n\nb', 'a\n\n\nb'],
+])('removing keeps every line of its owner: %s', (_, text, left) => {
+  expect(removePathShimBlocks(text, 'stable')).toBe(left);
 });
 
 test('OSS owns a new shim and has no previously installed block or fish file', () => {

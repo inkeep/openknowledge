@@ -20,7 +20,7 @@ export {
   pathShimBlockLabel,
   pathShimFishConfFileName,
   pathShimMarkerPath,
-  retiredPathShimBlockLabels,
+  removePathShimBlocks,
   retiredPathShimFishConfFileNames,
 } from './constants/path-shim-layout.ts';
 export { CLOUD_DESKTOP, resolveDesktopProductName } from './constants/product.ts';

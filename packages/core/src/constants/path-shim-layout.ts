@@ -1,3 +1,4 @@
+import { escapeRegExp } from '../util/escape-regexp.ts';
 import { CLI_NAME } from './cli-name.ts';
 import { DESKTOP_PRODUCTS, type DesktopProductName, ISOLATED_PROFILE } from './product.ts';
 import { posixOpenKnowledgeManagedBinDir } from './user-home.ts';
@@ -62,4 +63,33 @@ export function pathShimFishConfFileName(channel: DesktopProductName): string {
 export function retiredPathShimFishConfFileNames(channel: DesktopProductName): readonly string[] {
   if (channel === 'oss') return [];
   return RETIRED_PATH_SHIM_PREFIXES.map((prefix) => fishConfFileName(prefix, channel));
+}
+
+export function pathShimBlockRe(channel: DesktopProductName): RegExp {
+  const labels = [pathShimBlockLabel(channel), ...retiredPathShimBlockLabels(channel)];
+  return new RegExp(
+    `^# >>> (${labels.map(escapeRegExp).join('|')}) >>>\\n[\\s\\S]*?^# <<< \\1 <<<\\n?`,
+    'gm',
+  );
+}
+
+export function addPathShimBlock(text: string, block: string): string {
+  return `${text}${text === '' ? '' : '\n'}${block}\n`;
+}
+
+function joinAroundPathShimBlock(before: string, after: string): string {
+  const padded = after.startsWith('\n');
+  const rest = padded ? after.slice(1) : after;
+  const separated = before.endsWith('\n\n') || (padded && rest === '');
+  return `${separated ? before.replace(/\n$/, '') : before}${rest}`;
+}
+
+export function removePathShimBlocks(text: string, channel: DesktopProductName): string {
+  const block = pathShimBlockRe(channel).exec(text);
+  if (block === null) return text;
+  const joined = joinAroundPathShimBlock(
+    text.slice(0, block.index),
+    text.slice(block.index + block[0].length),
+  );
+  return removePathShimBlocks(joined, channel);
 }

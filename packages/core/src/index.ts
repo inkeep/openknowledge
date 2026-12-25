@@ -649,11 +649,14 @@ export {
   WORKTREES_DIRNAME,
 } from './constants/openknowledge-dir.ts';
 export {
+  addPathShimBlock,
   pathShimBinDir,
   pathShimBlockLabel,
+  pathShimBlockRe,
   pathShimFishConfFileName,
   pathShimHomeDirName,
   pathShimMarkerPath,
+  removePathShimBlocks,
   retiredPathShimBlockLabels,
   retiredPathShimFishConfFileNames,
 } from './constants/path-shim-layout.ts';

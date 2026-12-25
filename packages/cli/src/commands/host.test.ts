@@ -1588,6 +1588,7 @@ test('stop BRAIN and stop all signal nothing to a brain server a live background
 }, 60_000);
 
 test('a named stop says a brain server it did not start is still running, and leaves it running', async () => {
+  readProcessStartsAsTheCommandLineToolDoes();
   vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
   const brain = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
   const { lockDir, projectRoot } = brain;
@@ -1605,6 +1606,7 @@ test('a named stop says a brain server it did not start is still running, and le
 });
 
 test('a named stop offers no command to end a server that is shutting down or a process it cannot confirm', async () => {
+  readProcessStartsAsTheCommandLineToolDoes();
   vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
   const brain = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
   const { lockDir, projectRoot } = brain;

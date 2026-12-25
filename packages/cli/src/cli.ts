@@ -17,7 +17,10 @@ import {
   selectedCloudServer,
 } from '@inkeep/openknowledge-core/brain-discovery';
 import { loggerFactory, trustSystemCertificates } from '@inkeep/openknowledge-server';
+import { knownLogLevel } from '@inkeep/openknowledge-server/runtime-logger';
 import { Command } from 'commander';
+import { HOST_LOG_LINE } from './background-host/host/host-log.ts';
+import { followsEnvironmentProxy } from './background-process-command.ts';
 import { DEVICE_ADVICE } from './brain/running-product.ts';
 import { resolveBrainAnchor } from './brain-anchor.ts';
 import { getCliLogger, initCliLogger, logCliPhase } from './cli-logger.ts';
@@ -48,12 +51,28 @@ import {
   readBrainSettingsProblems,
 } from './config/brain-settings-problems.ts';
 import { PACKAGE_VERSION } from './constants.ts';
+import { followEnvironmentProxy } from './environment-proxy.ts';
 import { formatLaunchExamples } from './launch-examples.ts';
-import { applyColorFlags, MAIN_ROOT_OPTIONS } from './main-root-options.ts';
+import {
+  applyColorFlags,
+  chosenLogLevel,
+  MAIN_ROOT_OPTIONS,
+  unsupportedLogLevelMessage,
+} from './main-root-options.ts';
 import { buildVersionNotice } from './version-notice.ts';
 import { earlyHandshakeAnswers, WorkingDirectoryError } from './working-directory.ts';
 
 exportReleaseVersion(process.env, fileURLToPath(import.meta.url));
+
+function applyLogLevel(word: string): void {
+  const level = chosenLogLevel(word);
+  if (level === undefined) {
+    console.error(`warning: ${unsupportedLogLevelMessage(word)} This run ignores it.`);
+    return;
+  }
+  process.env.LOG_LEVEL = level;
+  process.env.OK_CONSOLE_LEVEL = level;
+}
 
 const product = currentDesktopProduct();
 const program = new Command();
@@ -80,11 +99,8 @@ program.hook('preAction', async (thisCommand, actionCommand) => {
     }
   }
 
-  if (program.getOptionValueSource('logLevel') === 'cli') {
-    const level = String(program.opts().logLevel);
-    process.env.LOG_LEVEL = level;
-    process.env.OK_CONSOLE_LEVEL = level;
-  }
+  if (program.getOptionValueSource('logLevel') === 'cli')
+    applyLogLevel(String(program.opts().logLevel));
 
   const actionName = actionCommand.name();
   if (
@@ -98,6 +114,16 @@ program.hook('preAction', async (thisCommand, actionCommand) => {
   }
   if (actionName === 'mcp' || actionName === 'mcp-proxy') {
     loggerFactory.configure({ pinoConfig: { consoleDestination: 2 } });
+  } else if (actionName === 'host' || actionName === 'folder-sync') {
+    delete process.env.OK_CONSOLE_LEVEL;
+    const level = knownLogLevel(process.env.LOG_LEVEL) ?? (actionName === 'host' ? 'warn' : 'info');
+    loggerFactory.configure({
+      pinoConfig: {
+        options: { ...HOST_LOG_LINE, level },
+        consoleDestination: 2,
+        consoleFormat: 'json',
+      },
+    });
   }
 
   const subcommandName = thisCommand.args?.[0];
@@ -186,6 +212,8 @@ program.addCommand(hostCommand(), { hidden: true });
 program.addHelpText('after', formatLaunchExamples(program.name()));
 
 const argv = process.argv.slice(2);
+if (followsEnvironmentProxy(argv)) followEnvironmentProxy(import.meta.url);
+
 if (isRootHelpRequest(argv)) {
   if (program.parseOptions(argv).unknown.length === 0) program.help();
 } else {

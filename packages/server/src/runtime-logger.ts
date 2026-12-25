@@ -9,6 +9,21 @@ export interface RuntimeLogger {
 
 export type RuntimeLoggerFactory = (name: string) => RuntimeLogger;
 
+const LOG_LEVELS: ReadonlySet<string> = new Set([
+  'fatal',
+  'error',
+  'warn',
+  'info',
+  'debug',
+  'trace',
+  'silent',
+]);
+
+export function knownLogLevel(word: string | undefined): string | undefined {
+  const level = word?.toLowerCase();
+  return level !== undefined && LOG_LEVELS.has(level) ? level : undefined;
+}
+
 function debugEnabled(): boolean {
   const level = globalThis.process?.env?.LOG_LEVEL;
   return level === 'debug' || level === 'trace';
