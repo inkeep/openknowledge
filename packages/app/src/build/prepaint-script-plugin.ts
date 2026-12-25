@@ -3,7 +3,7 @@ import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { HtmlTagDescriptor, Plugin } from 'vite';
 import type { RENDERER_HTML_ENTRIES } from '../../vite.entries';
-import { fillChromeTokens, GLOBALS_CSS_PATH } from './chrome-tokens-vite-plugin';
+import { fillChromeTokens, GLOBALS_CSS_PATH } from './chrome-tokens-vite-plugin.ts';
 
 type RendererHtmlFile = (typeof RENDERER_HTML_ENTRIES)[keyof typeof RENDERER_HTML_ENTRIES];
 type CloudStartupRecoveryModule = { renderCloudStartupRecovery: () => string };
@@ -36,9 +36,9 @@ function prepaintSource(file: string): string {
   return fillChromeTokens(readFileSync(resolve(PREPAINT_DIR, file), 'utf8'), GLOBALS_CSS_PATH);
 }
 
-function renderWelcomeStartup(): string {
+export function renderLauncherStartup(): string {
   const logo = readFileSync(LOGO_PATH, 'utf8').trim();
-  return `<template data-ok-welcome-startup=""><style>${prepaintSource('welcome-startup.css')}</style><main id="ok-cloud-startup-panel"><div>${logo}<p>OpenKnowledge</p></div>${SPINNER}<p role="status" class="text-base font-medium"></p></main></template>`;
+  return `<template data-ok-launcher-startup=""><style>${prepaintSource('launcher-startup.css')}</style><main id="ok-cloud-startup-panel"><div>${logo}<p>OpenKnowledge</p></div>${SPINNER}<p role="status" class="text-base font-medium"></p></main></template>`;
 }
 
 function prepaintFileFor(root: string, htmlFile: string): string | undefined {
@@ -121,7 +121,7 @@ export function prepaintScriptPlugin(): Plugin[] {
         return {
           html: html.replace(
             RECOVERY_TEMPLATE,
-            () => renderCloudStartupRecovery() + renderWelcomeStartup(),
+            () => renderCloudStartupRecovery() + renderLauncherStartup(),
           ),
           tags: [{ ...prepaint, attrs: { src, 'data-entry': entry } }],
         };

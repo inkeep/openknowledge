@@ -1,4 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { readBrowserLanguages } from '@inkeep/openknowledge-core/i18n/browser-locale-provider';
+import {
+  AUTO_DETECTABLE_LOCALES,
+  SUPPORTED_LOCALES,
+} from '@inkeep/openknowledge-core/i18n/locales';
+import { resolveLocale } from '@inkeep/openknowledge-core/i18n/resolve-locale';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import script from '../../prepaint/app-prepaint.js?raw';
 import {
   type ApplyLanguageInput,
@@ -11,6 +17,8 @@ function runPrePaint(): void {
 }
 
 function reset(): void {
+  vi.restoreAllMocks();
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue([]);
   document.documentElement.removeAttribute('lang');
   document.documentElement.removeAttribute('dir');
   localStorage.clear();
@@ -26,6 +34,8 @@ const painted = () => ({
   lang: document.documentElement.getAttribute('lang'),
   dir: document.documentElement.getAttribute('dir'),
 });
+
+const startupLocale = () => Reflect.get(window, '__OK_STARTUP_LOCALE__');
 
 describe('language pre-paint script', () => {
   beforeEach(reset);
@@ -59,9 +69,38 @@ describe('language pre-paint script', () => {
     expect(painted()).toEqual({ lang: 'ur', dir: 'rtl' });
   });
 
-  test('no cache at all leaves the document’s own default alone', () => {
+  test.for([
+    [['es-MX', 'en'], 'es'],
+    [['zh-TW'], 'zh-Hant'],
+    [['de-DE', 'pt-PT'], 'pt-BR'],
+    [['en-GB', 'fr'], 'en'],
+    [['ar', 'ur-PK'], 'en'],
+    [['not a tag', 'ko-KR'], 'ko'],
+  ] as const)(
+    'a first visit with the browser set to %j leaves the page in English and names %s, the language the app resolves to',
+    ([languages, locale]) => {
+      vi.spyOn(navigator, 'languages', 'get').mockReturnValue(languages);
+      runPrePaint();
+      expect(painted()).toEqual({ lang: null, dir: null });
+      expect(startupLocale()).toBe(locale);
+      expect(
+        resolveLocale({
+          override: undefined,
+          storedPreference: undefined,
+          preferenceList: readBrowserLanguages(),
+          supportedLocales: SUPPORTED_LOCALES,
+          autoDetectableLocales: AUTO_DETECTABLE_LOCALES,
+        }).locale,
+      ).toBe(locale);
+    },
+  );
+
+  test('a stored choice wins over the browser’s languages', () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr-FR']);
+    seed({ preference: 'es', locale: 'es' });
     runPrePaint();
-    expect(painted()).toEqual({ lang: null, dir: null });
+    expect(painted()).toEqual({ lang: 'es', dir: 'ltr' });
+    expect(startupLocale()).toBe('es');
   });
 
   test('survives corrupt cache JSON without throwing or painting', () => {

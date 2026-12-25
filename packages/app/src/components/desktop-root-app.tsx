@@ -2,6 +2,7 @@ import { type ReactElement, Suspense } from 'react';
 import { DesktopWindowDialogs } from '@/cloud-web/desktop-window/DesktopWindowDialogs';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { BrainAccountRecoveryDialog } from '@/components/cloud/BrainAccountRecoveryDialog';
+import { InvitationLoading } from '@/components/invitation/invitation-screen';
 import { LazyEditorApp } from '@/components/lazy-editor-app';
 import { SetupLoading } from '@/components/setup/SetupShell';
 import { WelcomeApp } from '@/components/welcome/WelcomeApp';
@@ -49,13 +50,13 @@ function launcherApp(page: LauncherPage): ReactElement {
       );
     case 'file-invitation':
       return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<InvitationLoading testId="file-invitation-loading" />}>
           <FileInvitationApp link={page.link} />
         </Suspense>
       );
     case 'invitation':
       return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<InvitationLoading />}>
           <InvitationApp invitationId={page.invitationId} token={page.token} />
         </Suspense>
       );

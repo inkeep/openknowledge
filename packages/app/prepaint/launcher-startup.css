@@ -15,14 +15,28 @@
   background: var(--background, __OK_CANVAS_BG_DARK__);
   color: var(--foreground, #fafafa);
 }
-#ok-cloud-startup-panel > * {
-  animation: ok-welcome-appear 200ms ease-out 500ms backwards;
+#ok-cloud-startup-panel:not([class]) > * {
+  animation: ok-launcher-appear 200ms ease-out 500ms backwards;
 }
 #ok-cloud-startup-panel > div {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1rem;
+}
+[data-startup-layout="setup"] > #ok-cloud-startup-panel {
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1.5rem;
+  min-height: 100vh;
+  padding: 3rem max(1.5rem, 50% - 14rem);
+  text-align: start;
+}
+[data-startup-layout="setup"] > #ok-cloud-startup-panel > div {
+  align-items: flex-start;
+}
+#ok-cloud-startup-panel > p:empty {
+  position: absolute;
 }
 #ok-cloud-startup-panel [role="img"] {
   width: 3rem;
@@ -40,24 +54,24 @@
   width: 1.25rem;
   height: 1.25rem;
   animation:
-    ok-welcome-appear 200ms ease-out 500ms backwards,
-    ok-welcome-spin 1s linear infinite;
+    ok-launcher-appear 200ms ease-out 500ms backwards,
+    ok-launcher-spin 1s linear infinite;
 }
 #ok-cloud-startup-panel[class] [data-spinner] {
   display: none;
 }
-@keyframes ok-welcome-appear {
+@keyframes ok-launcher-appear {
   from {
     opacity: 0;
   }
 }
-@keyframes ok-welcome-spin {
+@keyframes ok-launcher-spin {
   to {
     transform: rotate(360deg);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   #ok-cloud-startup-panel [data-spinner] {
-    animation: ok-welcome-appear 0s 500ms backwards;
+    animation: ok-launcher-appear 0s 500ms backwards;
   }
 }

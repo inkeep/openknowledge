@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { build, createServer } from 'vite';
 import { describe, expect, test } from 'vitest';
 import { CHROME_BG_DARK, CHROME_BG_LIGHT } from '../../../core/src/constants/chrome.ts';
+import { AUTO_DETECTABLE_LOCALES } from '../../../core/src/i18n/locales.ts';
 import { RENDERER_HTML_ENTRIES } from '../../vite.entries.ts';
 import { inlineScriptTags, PREPAINT_DIR, prepaintScriptPlugin } from './prepaint-script-plugin.ts';
 
@@ -115,6 +116,7 @@ describe('prepaintScriptPlugin in a build', () => {
       const emitted = readFileSync(join(root, 'dist', src.slice(base.length)), 'utf8');
       expect(emitted).toContain(`'${CHROME_BG_DARK}'`);
       expect(emitted).toContain(`'${CHROME_BG_LIGHT}'`);
+      expect(emitted).toContain(`'${AUTO_DETECTABLE_LOCALES.join(' ')}'`);
       expect(emitted).not.toMatch(/__OK_(CHROME|SIDEBAR|CANVAS)_BG_/);
       expect(emitted).toContain("localStorage.getItem('ok-theme-v1')");
     },

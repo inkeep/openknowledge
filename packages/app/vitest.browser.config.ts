@@ -33,6 +33,7 @@ import {
 } from './tests/foundation/browser-system-clipboard.ts';
 import { buildAppStylesheet } from './tests/foundation/build-app-stylesheet.ts';
 import { chatAttachmentStore } from './tests/foundation/chat-attachment-store.test-helper.ts';
+import { launcherStartup } from './tests/foundation/launcher-startup.ts';
 import { nativeMenuTemplate } from './tests/foundation/native-menu-template.test-helper.ts';
 import { sentryPageLoad } from './tests/foundation/sentry-page-load-command.ts';
 import { RENDERER_DEDUPE } from './vite.dedupe.ts';
@@ -211,6 +212,7 @@ const browserOptions = {
         servedPathsRequested,
         stopServingPathBytes,
         buildAppStylesheet,
+        launcherStartup,
         agentThreadHosts,
         chatAttachmentStore,
         readSystemClipboard,

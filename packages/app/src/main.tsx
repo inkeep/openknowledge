@@ -32,6 +32,7 @@ import { installCloudBugReportSendToasts } from '@/components/CloudBugReportSend
 import { installPasteWithoutFormattingMenuRoute } from '@/editor/clipboard/plain-paste-request';
 import { CancelledImportNotices } from '@/editor/image-upload/cancelled-import-notices';
 import { installCloudUploadUnloadHandlers } from '@/editor/image-upload/cloud-upload-queue';
+import { afterBodyStylesheets } from '@/lib/after-body-stylesheets';
 import { holdBrainAdmission } from '@/lib/brain-admission';
 import {
   brainSessionSigningOut,
@@ -266,8 +267,4 @@ const app = (
     </I18nProvider>
   </StrictMode>
 );
-const startApp = () => createRoot(root, sentryRootOptions).render(app);
-const bodyStylesheets = document.querySelectorAll<HTMLLinkElement>('body link[rel="stylesheet"]');
-if (document.readyState === 'complete' || Array.from(bodyStylesheets).every(({ sheet }) => sheet))
-  startApp();
-else window.addEventListener('load', startApp, { once: true });
+afterBodyStylesheets(window, () => createRoot(root, sentryRootOptions).render(app));

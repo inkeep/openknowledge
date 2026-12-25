@@ -63,21 +63,36 @@
   }
 })();
 (() => {
+  window.__OK_STARTUP_LOCALE__ = 'en';
   try {
-    const raw = localStorage.getItem('ok-language-v1');
-    if (!raw) return;
-    const o = JSON.parse(raw);
-    if (typeof o?.locale !== 'string' || !/^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{2,8})*$/.test(o.locale))
+    const o = JSON.parse(localStorage.getItem('ok-language-v1'));
+    if (typeof o?.locale === 'string' && /^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{2,8})*$/.test(o.locale)) {
+      document.documentElement.lang = o.locale;
+      document.documentElement.dir = o.dir === 'rtl' ? 'rtl' : 'ltr';
+      window.__OK_STARTUP_LOCALE__ = o.locale;
       return;
-    document.documentElement.lang = o.locale;
-    document.documentElement.dir = o.dir === 'rtl' ? 'rtl' : 'ltr';
+    }
   } catch {}
+  const languageScript = (tag) => {
+    try {
+      const { language, script } = new Intl.Locale(tag).maximize();
+      return `${language}-${script}`;
+    } catch {
+      return null;
+    }
+  };
+  const locales = 'en zh-Hans zh-Hant hi es fr bn pt-BR id ko pl ru'.split(' ');
+  for (const tag of navigator.languages) {
+    const wanted = languageScript(tag);
+    const locale = locales.find((candidate) => languageScript(candidate) === wanted);
+    if (locale) {
+      window.__OK_STARTUP_LOCALE__ = locale;
+      return;
+    }
+  }
 })();
 (() => {
-  const shell = document.querySelector('meta[name="ok-shell"]')?.content;
-  const recovers =
-    shell === 'cloud-web' || (shell === 'launcher' && window.location.pathname === '/welcome');
-  if (window.okDesktop || !recovers) return;
+  if (window.okDesktop || !document.querySelector('meta[name="ok-shell"]')) return;
 
   const entry = document.currentScript?.dataset.entry;
   if (!entry) return;
@@ -112,12 +127,12 @@
       const panel = document.getElementById('ok-cloud-startup-panel');
       if (template instanceof HTMLTemplateElement && panel) {
         const copy = JSON.parse(template.dataset.messages);
-        const { lang, dir } = document.documentElement;
+        const lang = window.__OK_STARTUP_LOCALE__;
         const locale = Object.hasOwn(copy, lang) ? lang : 'en';
         const reload = template.content.firstElementChild.cloneNode(true);
         panel.className = template.dataset.panelClass;
         panel.lang = locale;
-        panel.dir = locale === lang ? dir : 'ltr';
+        panel.dir = (locale === lang && document.documentElement.dir) || 'ltr';
         reload.textContent = copy[locale].reload;
         reload.addEventListener('click', () => window.location.reload());
         panel.append(reload);

@@ -1,0 +1,125 @@
+import {
+  CLOUD_WEB_SHELL_META_CONTENT,
+  LAUNCHER_SHELL_META_CONTENT,
+  launcherShellHtml,
+} from '@inkeep/openknowledge-core/launcher-shell';
+import { cleanup, screen } from '@testing-library/react';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, page as testPage } from 'vitest/browser';
+import { DocumentHostRoot } from '@/components/desktop-root-app';
+import { InvitationLoading } from '@/components/invitation/invitation-screen';
+import { SetupLoading } from '@/components/setup/SetupShell';
+import { LANGUAGE_CACHE_STORAGE_KEY } from '@/lib/use-apply-config-language';
+import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
+import { onceInFrame } from '@/test-utils/page-in-frame.test-helper';
+import script from '../../prepaint/app-prepaint.js?raw';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+
+const ENTRY = '/launcher-startup-entry.js';
+const RECOVERY = `<template id="ok-cloud-startup-recovery" data-panel-class="flex" data-messages='{"en":{"status":"Not started","reload":"Reload"},"fr":{"status":"Pas démarré","reload":"Recharger"},"ar":{"status":"لم يبدأ","reload":"إعادة التحميل"}}'><button type="button"></button></template>`;
+
+withAppStylesheet();
+afterEach(cleanup);
+
+function placesIn(page: Document, ...selectors: string[]) {
+  for (const animation of page.getAnimations()) animation.cancel();
+  return selectors.map((selector) => {
+    const element = page.querySelector(selector);
+    if (element === null) throw new Error(`Nothing on the page matches ${selector}`);
+    const { x, y, height } = element.getBoundingClientRect();
+    return { x, y, height };
+  });
+}
+
+test.for([
+  ['setup', 390, 844, <SetupLoading key="setup" />],
+  ['setup', 1280, 800, <SetupLoading key="setup" />],
+  ['invitation', 390, 844, <InvitationLoading key="invitation" />],
+  ['invitation', 1280, 800, <InvitationLoading key="invitation" />],
+] as const)(
+  'the %s page, %i wide and %i high, takes over from the first piece without a jump',
+  async ([, width, height, loading]) => {
+    const before = await onceInFrame(
+      launcherShellHtml(`<body><div id="root"></div>${await commands.launcherStartup()}`, 'setup'),
+      'main > p',
+      (_, page) => {
+        page.frameElement?.setAttribute(
+          'style',
+          `position: fixed; border: 0; width: ${width}px; height: ${height}px`,
+        );
+        return placesIn(page.document, 'main svg[role="img"]', 'main p', '[data-spinner]');
+      },
+    );
+
+    await testPage.viewport(width, height);
+    renderWithI18n(loading);
+    expect(placesIn(document, 'main svg[role="img"]', 'main h1', 'main [role="status"]')).toEqual(
+      before,
+    );
+  },
+);
+
+test.for([
+  ['/invitations/inv_1', ''],
+  ['/file-invitations/finv_1', `?token=${'t'.repeat(43)}`],
+])(
+  '%s says that the invitation is opening while the rest of its page is on the way',
+  ([pathname, search]) => {
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    vi.stubGlobal('fetch', async () => publicApiError(404, 'NOT_FOUND', 'Not found'));
+
+    renderWithI18n(<DocumentHostRoot launcherShell pathname={pathname} search={search} />);
+
+    expect(screen.getByRole('heading', { name: 'Opening your invitation' })).toBeTruthy();
+  },
+);
+
+test.for([
+  {
+    shell: LAUNCHER_SHELL_META_CONTENT,
+    visit: 'a first visit in a French browser',
+    stored: null,
+    shown: { page: 'en', lang: 'fr', dir: 'ltr', status: 'Pas démarré', reload: 'Recharger' },
+  },
+  {
+    shell: CLOUD_WEB_SHELL_META_CONTENT,
+    visit: 'a return with Arabic stored',
+    stored: { locale: 'ar', dir: 'rtl' },
+    shown: { page: 'ar', lang: 'ar', dir: 'rtl', status: 'لم يبدأ', reload: 'إعادة التحميل' },
+  },
+])(
+  'when the app cannot be loaded, a $shell page on $visit shows Reload in that language as soon as it is there',
+  async ({ shell, stored, shown }) => {
+    onTestFinished(() => commands.stopServingPathBytes());
+    await commands.servePathBytes({
+      pathname: ENTRY,
+      contentType: 'text/javascript',
+      status: 503,
+      body: '',
+    });
+    onTestFinished(() => localStorage.removeItem(LANGUAGE_CACHE_STORAGE_KEY));
+    localStorage.setItem(LANGUAGE_CACHE_STORAGE_KEY, JSON.stringify(stored));
+
+    const firstPiece = (await commands.launcherStartup()).replace(/<\/?template[^>]*>/g, '');
+    const failure = await onceInFrame(
+      `<html lang="en"><meta name="ok-shell" content="${shell}"><script>Object.defineProperty(navigator, 'languages', { value: ['fr-CA'] })</script><script data-entry="${ENTRY}">${script}</script><body><div id="root">${firstPiece}</div>${RECOVERY}<script type="module" src="${ENTRY}"></script>`,
+      '#root button',
+      (reload, page) => {
+        const panel = page.document.querySelector('main');
+        return {
+          page: page.document.documentElement.lang,
+          lang: panel?.lang,
+          dir: panel?.dir,
+          status: panel?.querySelector('[role="status"]')?.textContent,
+          reload: reload.textContent,
+          opacity: page.getComputedStyle(reload).opacity,
+        };
+      },
+    );
+
+    expect(failure).toEqual({ ...shown, opacity: '1' });
+  },
+);
