@@ -1,5 +1,4 @@
 import { DocumentCodeBlockFidelity as BaseDocumentCodeBlockFidelity } from '@inkeep/openknowledge-core/extensions/code-block-fidelity';
-import { textblockTypeInputRule } from '@tiptap/core';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { CodeBlockView } from './CodeBlockView';
 import { createCodeBlockGrammars } from './code-block-grammars';
@@ -35,13 +34,6 @@ export const DocumentCodeBlockFidelity = BaseDocumentCodeBlockFidelity.extend({
   },
 
   addInputRules() {
-    return [
-      ...(this.parent?.() ?? []),
-      textblockTypeInputRule({
-        find: /^```$/,
-        type: this.type,
-        getAttributes: () => ({ language: 'js' }),
-      }),
-    ];
+    return [];
   },
 });

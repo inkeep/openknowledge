@@ -134,6 +134,8 @@ export const commentMarkdownExtensions = sharedExtensions
 
 const markdown = getSharedMarkdownManager();
 
+const OPENING_BACKTICK_OF_A_FENCE = /^`(?=``)/;
+
 export function commentMentionKey(mention: CommentMention): string {
   return 'userId' in mention
     ? `person:${mention.userId}`
@@ -396,8 +398,8 @@ export function commentDraftFromEditor(editor: Editor): CommentRichDraft {
   const controlPrefix = `okcommentcontrol${suffix}`;
   const sourceReplacements = new Map<string, string>();
   let fileSequence = 0;
-  function protectLiteralControls(text: string): string {
-    return text.replace(/[\r\n\t]/g, (character) => {
+  function protectLiteralControls(text: string, controls = /[\r\n\t]/g): string {
+    return text.replace(controls, (character) => {
       const token = `${controlPrefix}x${character.charCodeAt(0)}x`;
       sourceReplacements.set(token, character);
       return token;
@@ -474,7 +476,8 @@ export function commentDraftFromEditor(editor: Editor): CommentRichDraft {
     }
     if (literalText || marks.some((item) => item.type === 'escapeMark'))
       return [{ ...node, marks }];
-    return literalTokenContent({ ...node, marks });
+    const text = protectLiteralControls(node.text, OPENING_BACKTICK_OF_A_FENCE);
+    return literalTokenContent({ ...node, text, marks });
   }
 
   function withoutTrailingHardBreak(node: JSONContent): JSONContent {

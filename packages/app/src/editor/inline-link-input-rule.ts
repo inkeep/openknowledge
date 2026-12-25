@@ -90,7 +90,10 @@ function collapseToLink(view: EditorView, { start, fullMatch, label, href }: Typ
   const sourceUrlForm = href.startsWith('<') ? 'angle-bracketed' : null;
   const linked = state.schema.text(label, [markType.create({ href, sourceUrlForm })]);
   try {
-    dispatchAsOwnUndoStep(view, state.tr.replaceRangeWith(start, end, linked));
+    dispatchAsOwnUndoStep(
+      view,
+      state.tr.replaceRangeWith(start, end, linked).removeStoredMark(markType),
+    );
   } catch (err) {
     console.warn('[inline-link-rule] collapse dispatch failed', { start, label, href }, err);
   }

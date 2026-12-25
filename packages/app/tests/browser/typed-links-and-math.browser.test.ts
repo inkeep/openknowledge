@@ -79,6 +79,16 @@ describe('typing into a page', () => {
     ['a file name and a space', 'AGENTS.md ', ['AGENTS.md ']],
     ['a Markdown link', '[docs](https://example.com)', [link('docs', 'https://example.com')]],
     ['a Markdown link to a page', '[guide](/docs/start)', [link('guide', '/docs/start')]],
+    [
+      'a Markdown link and the rest of the sentence',
+      '[docs](https://example.com). Next',
+      [link('docs', 'https://example.com'), '. Next'],
+    ],
+    [
+      'two Markdown links in a row',
+      '[a](https://a.example)[b](https://b.example)',
+      [link('a', 'https://a.example'), link('b', 'https://b.example')],
+    ],
     ['a Markdown link to nowhere', '[x]()', ['[x]()']],
     ['a Markdown link to a script', '[x](javascript:alert)', ['[x](javascript:alert)']],
     ['a formula in double dollars', '$$x+y$$', [formula('x+y', '$$')]],

@@ -5,6 +5,7 @@ import {
 import { type AnyExtension, Extension, type Node as TiptapNode } from '@tiptap/core';
 import FileHandler from '@tiptap/extension-file-handler';
 import { KeyboardNav } from '../block-ux/keyboard-nav';
+import { CodeFenceInputRule } from '../code-fence-input-rule';
 import { TiptapFindReplace } from '../find-replace/tiptap-find-replace-extension';
 import { GfmAutolink } from '../gfm-autolink-plugin';
 import { admitAssetUpload } from '../image-upload/index.ts';
@@ -150,6 +151,7 @@ export const sharedExtensions = [
   GfmAutolink,
   InlineLinkInputRule,
   MathInputRule,
+  CodeFenceInputRule,
   KeyboardNav,
   BridgeIdPlugin,
   SelectionStatePlugin,

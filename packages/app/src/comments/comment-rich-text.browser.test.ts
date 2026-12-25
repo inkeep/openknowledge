@@ -118,6 +118,30 @@ function parseStored(draft: ReturnType<typeof commentDraftFromEditor>) {
   return commentDraftFromEditor(reopened).mentions;
 }
 
+test('a code block that was never closed is still posted as code', () => {
+  const editor = create('');
+  editor.commands.setContent({
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: '```ts' },
+          { type: 'hardBreak' },
+          { type: 'text', text: 'x = 1' },
+        ],
+      },
+    ],
+  });
+
+  const { body, mentions } = commentDraftFromEditor(editor);
+
+  expect(body).toBe('```ts\\\nx = 1');
+  expect(contentFromCommentDraft({ body, mentions }).content).toMatchObject([
+    { type: 'codeBlock', content: [{ type: 'text', text: 'x = 1' }] },
+  ]);
+});
+
 test('preserves file aliases, extension and anchor when formatting surrounds a file mention', () => {
   const body = '**Plan**';
   const editor = create(body, [

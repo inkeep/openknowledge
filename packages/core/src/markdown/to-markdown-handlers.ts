@@ -1,6 +1,6 @@
 import type { Definition, Image, Link, Nodes, Parents } from 'mdast';
 import type { MdxJsxAttribute, MdxJsxExpressionAttribute, MdxJsxFlowElement } from 'mdast-util-mdx';
-import type { Handle, Info, State } from 'mdast-util-to-markdown';
+import { defaultHandlers, type Handle, type Info, type State } from 'mdast-util-to-markdown';
 import { classifyCharacter } from 'micromark-util-classify-character';
 import {
   formatAngleDestination,
@@ -69,6 +69,29 @@ const upstreamMdxJsxFlowHandler: Handle = (() => {
 const LAZY_UNSAFE_LINE_RE =
   /^[ \t]*(?:$|#{1,6}(?:[ \t]|[ \t]*$)|>|(?:[-+*]|\d{1,9}[.)])[ \t]|`{3,}|~{3,}|=+[ \t]*$|-+[ \t]*$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/;
 
+const BACKTICK_FENCE_LINE_RE = /^ {0,3}(`{3,})([^`]*)$/;
+
+function escapeUnclosedFence(paragraph: string): string {
+  const lines = paragraph.split('\n');
+  let opener: { line: number; length: number } | null = null;
+  for (const [line, text] of lines.entries()) {
+    const fence = BACKTICK_FENCE_LINE_RE.exec(text);
+    if (!fence) continue;
+    const [, run, info] = fence;
+    if (opener === null) opener = { line, length: run.length };
+    else if (run.length >= opener.length && /^[ \t]*$/.test(info)) opener = null;
+  }
+  if (opener === null) return paragraph;
+  const { line: firstUnclosed } = opener;
+  return lines
+    .map((text, line) =>
+      line >= firstUnclosed && BACKTICK_FENCE_LINE_RE.test(text)
+        ? text.replaceAll('`', '\\`')
+        : text,
+    )
+    .join('\n');
+}
+
 type JsxFlowChild = MdxJsxFlowElement['children'][number];
 
 function keepVerbatimChildUnindented(child: JsxFlowChild): JsxFlowChild {
@@ -86,6 +109,16 @@ function keepVerbatimChildUnindented(child: JsxFlowChild): JsxFlowChild {
 export const toMarkdownHandlers = {
   root: memoizedRootHandler,
   userMention: (node: UserMentionMdast) => `<@${node.userId}>`,
+  paragraph(node, parent, state, info) {
+    const opensTask =
+      parent?.type === 'listItem' &&
+      typeof parent.checked === 'boolean' &&
+      parent.children[0] === node;
+    const checkbox = opensTask ? '[ ] ' : '';
+    const text = defaultHandlers.paragraph(node, parent, state, info);
+    return escapeUnclosedFence(checkbox + text).slice(checkbox.length);
+  },
+
   text(node, _parent, state, info) {
     if (typeof node.data?.sourceRaw === 'string') {
       const { sourceRaw } = node.data;
@@ -408,7 +441,9 @@ export const toMarkdownHandlers = {
     const depth = node.depth;
     if (style === 'setext' && (depth === 1 || depth === 2)) {
       const setextExit = state.enter('okSetextHeading');
-      const content = state.containerPhrasing(node, { ...info, before: '\n', after: '\n' });
+      const content = escapeUnclosedFence(
+        state.containerPhrasing(node, { ...info, before: '\n', after: '\n' }),
+      );
       setextExit();
       const captured = node.data?.sourceUnderlineLength;
       const underlineLength =
@@ -509,7 +544,7 @@ export const toMarkdownHandlers = {
         const nestedMd = state.containerFlow({ ...child, children: [itemChildren[0]] }, info);
         const trailing = itemChildren.slice(1);
         const trailingMd = trailing.length
-          ? state.containerFlow({ ...child, children: trailing }, info)
+          ? state.containerFlow({ ...child, checked: null, children: trailing }, info)
           : '';
         const lead = isTask ? pad : `${marker}${firstGap}`;
         const nestedIndented = state.indentLines(nestedMd, (l, idx, blank) =>
