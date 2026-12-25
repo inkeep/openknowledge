@@ -17,6 +17,7 @@ import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { resetPageActivity } from '@/lib/input-modality';
 import { resetLeaveRequestsForTests } from '@/lib/leave-requests';
+import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { notificationKeys } from '@/notifications/notification-queries';
 import { notification, threadIdFor } from '@/notifications/notifications-api.test-helper';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
@@ -717,6 +718,7 @@ test('switching to another workspace dismisses the toast', async () => {
 });
 
 test("the page's account changing dismisses the toast", async () => {
+  onTestFinished(startPageSessionAfresh);
   const shell = await openShellAt('/acme');
   await shell.poll(mention('kim'));
   await waitFor(() => onlyToast());

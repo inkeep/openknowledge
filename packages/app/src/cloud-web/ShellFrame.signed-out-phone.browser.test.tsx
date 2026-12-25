@@ -29,6 +29,9 @@ test('on a phone-width screen signing out opens the sidebar drawer on its notice
   await userEvent.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Workspace' })).toBeNull());
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  await expect
+    .element(page.getByRole('main').getByRole('button', { name: 'Sign in again' }))
+    .toBeVisible();
 
   await userEvent.click(trigger);
   const reopened = await screen.findByRole('dialog', { name: 'Workspace' });

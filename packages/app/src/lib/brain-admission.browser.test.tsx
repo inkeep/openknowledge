@@ -18,6 +18,7 @@ import { reportBrainAccountChanged } from './brain-session-ended';
 import { bindCollaborationIdentity } from './collaboration-identity';
 import { CollaborationLifecycle } from './collaboration-lifecycle';
 import { CollaborationSession } from './collaboration-session';
+import { endPageAccountChange } from './page-account';
 
 const cleanup: (() => void)[] = [];
 beforeEach(() => {
@@ -27,6 +28,7 @@ afterEach(() => {
   for (const stop of cleanup.splice(0).reverse()) stop();
   noteBrainAccessChecked('/team/project', 'awaiting');
   releaseBrainAdmission();
+  endPageAccountChange();
   switchBrainScope({ brainPath: null });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

@@ -91,8 +91,9 @@ test('an account refusal keeps the account question open through a brain answer 
   expect(page.collaborationAllowed()).toBe(false);
 });
 
-test('a brain answer closes the account question a brain refusal raised, but not once an account request was also refused', async () => {
+test('in a desktop window a brain answer closes the account question a brain refusal raised, but not once an account request was also refused', async () => {
   const page = await openBrainPage();
+  vi.stubGlobal('okDesktop', {});
 
   await page.projectRequestRefused();
   expect(page.accountChanged()).toBe(true);

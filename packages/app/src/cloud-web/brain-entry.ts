@@ -587,7 +587,8 @@ export async function checkBrainEntry(entry: BrainEntry): Promise<BrainEntryChec
     access.kind === 'unavailable' ? access.retry : undefined,
   );
   if (access.kind === 'none' || access.kind === 'file') forgetRouteBrain(brainPath);
-  if (access.kind === 'signed-out') {
+  const signedOutHere = hasAccountSessionEnded() && pageAccountId() !== null;
+  if (access.kind === 'signed-out' && !signedOutHere) {
     if (getBrainScope().brainPath === brainPath && getBrowserBrainId() !== null)
       reportBrainSessionEnded(brainPath);
     else

@@ -1,10 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
+
+beforeEach(async () => {
+  await page.viewport(1280, 800);
+});
 
 afterEach(cleanupCloudWeb);
 

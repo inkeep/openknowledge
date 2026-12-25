@@ -1,6 +1,6 @@
 import { act, waitFor } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { assetNavigationTarget, docNavigationTarget } from '@/components/navigation-targets';
 import type { useDocumentContext } from '@/editor/DocumentContext';
 import { docTabId } from '@/editor/editor-tabs';
@@ -9,6 +9,7 @@ import { bindBrowserBrainPrincipal } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
+import { endPageAccountSession, resetPageAccountForTests } from '@/lib/page-account';
 import { clearUnresolvedPageAddress, markPageAddressNotFound } from '@/lib/unresolved-page-address';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { brainDocumentSocket } from './desktop-window/brain-document-socket.test-helper';
@@ -121,6 +122,18 @@ test('the browser title shows the name of a previewed skill', async () => {
     }),
   );
   expect(document.title).toBe('research · Roadmap · Acme · OpenKnowledge');
+});
+
+test('a signed-out browser tab on workspace settings is titled with the product name alone', async () => {
+  onTestFinished(resetPageAccountForTests);
+  renderCloudWebAt('/acme/~/settings/general', { workspaces: [ACME], brains: [ROADMAP] });
+  await waitFor(() => expect(document.title).toBe('Settings · Acme · OpenKnowledge'));
+
+  act(() => {
+    endPageAccountSession();
+  });
+
+  await waitFor(() => expect(document.title).toBe('OpenKnowledge'));
 });
 
 test('the desktop window keeps the brain title when a page is focused', async () => {

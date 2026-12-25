@@ -12,6 +12,7 @@ import {
   reportBrainSessionRestored,
 } from '@/lib/brain-session-ended';
 import type { Clients } from '@/lib/data/clients/clients';
+import { endPageAccountChange } from '@/lib/page-account';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { BrainAccountRecoveryDialog } from './BrainAccountRecoveryDialog';
@@ -57,7 +58,10 @@ test('blocks navigation on a failed save, supports retry, and blocks editing unt
   expect(navigate).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Reload' }).hasAttribute('disabled')).toBe(false);
   vi.useRealTimers();
-  act(() => reportBrainSessionRestored());
+  act(() => {
+    endPageAccountChange();
+    reportBrainSessionRestored();
+  });
   expect(resume).toHaveBeenCalledOnce();
   expect(screen.queryByRole('dialog')).toBeNull();
 

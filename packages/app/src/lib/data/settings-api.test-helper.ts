@@ -3984,6 +3984,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           : refusal(operation, 'NOT_FOUND', 'Document not found', { resource: 'document' });
       case 'brains.bootstrap.get': {
         const state = destinationBrain(params.brainId, destination);
+        const account = fake.account ?? SETTINGS_API_ACCOUNT;
         return state === undefined
           ? refusal(operation, 'NOT_FOUND', 'Project not found', { resource: 'brain' })
           : ok({
@@ -4001,9 +4002,9 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
               serverSkillMoves: false,
               account: null,
               localIdentity: {
-                id: SETTINGS_API_ACCOUNT.id,
-                displayName: SETTINGS_API_ACCOUNT.name,
-                displayEmail: SETTINGS_API_ACCOUNT.email,
+                id: account.id,
+                displayName: account.name,
+                displayEmail: account.email,
                 source: 'authenticated',
               },
             });

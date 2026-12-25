@@ -29,6 +29,7 @@ import { PendingWritingLeaveGuard } from '@/cloud-web/PendingWritingLeaveGuard';
 import { useSignedInAccount } from '@/cloud-web/shell-data';
 import { shellBrainPath } from '@/cloud-web/shell-paths';
 import { useBrainAccessRefresh } from '@/cloud-web/use-brain-access-refresh';
+import { WorkspaceSignedOutPage } from '@/cloud-web/WorkspaceSignedOutPage';
 import { useWatchedCreations } from '@/components/launcher/creation-watch';
 import { failedCreationAt, type WatchedCreation } from '@/components/launcher/creation-watch-state';
 import { LazyEditorApp } from '@/components/lazy-editor-app';
@@ -36,6 +37,7 @@ import { ManagePeopleLinkContext } from '@/components/share/manage-people-link';
 import { routeOfBrainAddress } from '@/lib/app-route';
 import { recheckBrainAccess } from '@/lib/brain-admission';
 import { brainSettingsSearch } from '@/lib/brain-settings-address';
+import { useAccountSessionEnded } from '@/lib/page-account';
 import type { FailedPendingBrain } from '@/lib/pending-brain-record';
 
 export const Route = createFileRoute('/$workspace/$brain')({
@@ -90,6 +92,7 @@ function BrainRoute() {
   const failedCreation =
     shownWriting === undefined ? watchedFailure : failedCreationOfWriting(shownWriting);
   const createAgain = useRef<HTMLButtonElement>(null);
+  const accountEnded = useAccountSessionEnded();
   useBrainAccessRefresh();
   if (access === null) return <BrainSkeleton />;
   const setupFailed = (creation: WatchedCreation) => (
@@ -118,7 +121,9 @@ function BrainRoute() {
                 </FileBrainProviders>
               );
             case 'signing-in':
-              return null;
+              return accountEnded ? (
+                <WorkspaceSignedOutPage arrivalPath={brainPath}>{null}</WorkspaceSignedOutPage>
+              ) : null;
             case 'setting-up':
               return failedCreation === undefined ? (
                 <BrainSettingUp access={view.access} />

@@ -24,6 +24,7 @@ import { bindCloudConnectionSocket } from '@/lib/cloud-connection';
 import { type FakeCloudSocket, fakeCloudSocket } from '@/lib/cloud-connection.test-helper';
 import { reportCloudConvertStatus } from '@/lib/cloud-convert-running';
 import type { HeldNewPage } from '@/lib/held-new-pages';
+import { endPageAccountChange } from '@/lib/page-account';
 import { notePageCreateRefused, notePageCreateSettled } from '@/lib/page-create-refusals';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { showStaleChunkToast } from '@/lib/stale-chunk-toast';
@@ -131,6 +132,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
+  endPageAccountChange();
   switchBrainScope({ brainPath: null });
   okToast.clearAll();
   releaseCloudSocket();

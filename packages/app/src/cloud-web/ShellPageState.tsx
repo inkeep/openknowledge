@@ -10,10 +10,12 @@ import {
   EmptyTitle,
 } from '@/components/ui/base-empty';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useNarrowViewport } from '@/hooks/use-narrow-viewport';
 import { cn } from '@/lib/utils';
 import { ArrivalHeading } from './ArrivalHeading';
 import type { Arrival } from './brain-switch';
 import { ShellPage, ShellPageColumn } from './ShellPage';
+import { ShellSignedOutAlert } from './ShellSignedOutNotice';
 
 const UNOPENED_ARRIVAL: Arrival = { kind: 'unopened' };
 
@@ -30,9 +32,13 @@ export function ShellPageLoading({ className }: { className?: string }) {
 }
 
 export function ShellSignedOutPage({ children }: { children: ReactNode }) {
+  const narrow = useNarrowViewport();
   return (
     <ShellPage className="overflow-y-auto">
-      <ShellPageColumn className="gap-8">{children}</ShellPageColumn>
+      <ShellPageColumn className="gap-8">
+        {narrow ? <ShellSignedOutAlert /> : null}
+        {children}
+      </ShellPageColumn>
     </ShellPage>
   );
 }

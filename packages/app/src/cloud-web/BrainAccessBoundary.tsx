@@ -29,7 +29,7 @@ import { useRecordFirstOpen } from '@/lib/data/opened-brains';
 import { queryClient, refreshReads } from '@/lib/data/query-client';
 import { settingsKeys } from '@/lib/data/settings-keys';
 import { offlineRouteEntry } from '@/lib/offline-routes';
-import { pageAccountId } from '@/lib/page-account';
+import { pageAccountId, usePageAccountGone } from '@/lib/page-account';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { BrainSkeleton } from './BrainSkeleton';
 import { type BrainAccessClassification, brainAccessPermissions } from './brain-access';
@@ -118,12 +118,21 @@ function shownPrincipalAt(brainPath: string): string | null {
   return shown === null ? null : (accessSubject(shown)?.principalId ?? null);
 }
 
-export function BrainAccessBoundary(props: BoundaryProps) {
+const SIGNED_OUT = { kind: 'signed-out' } as const satisfies BrainAccessClassification;
+
+export function BrainAccessBoundary({ access: answered, brainPath, children }: BoundaryProps) {
+  const access = usePageAccountGone() ? SIGNED_OUT : answered;
   const principalId =
-    accessSubject(props.access)?.principalId ??
-    pageAccountId() ??
-    shownPrincipalAt(props.brainPath);
-  return <BrainEntryBoundary key={JSON.stringify([props.brainPath, principalId])} {...props} />;
+    accessSubject(access)?.principalId ?? pageAccountId() ?? shownPrincipalAt(brainPath);
+  return (
+    <BrainEntryBoundary
+      key={JSON.stringify([brainPath, principalId])}
+      access={access}
+      brainPath={brainPath}
+    >
+      {children}
+    </BrainEntryBoundary>
+  );
 }
 
 function GuestReadOnlyBanner() {

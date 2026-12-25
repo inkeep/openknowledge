@@ -11,7 +11,7 @@ import {
 import { toast, toastId } from '@/lib/toast';
 import { SIGN_OUT_REQUEST_TIMEOUT_MS } from './account-sign-out';
 import { brainAddressOfRoute, currentRoute } from './app-route';
-import { isDesktopPage } from './brain-capabilities';
+import { getBrowserBrainPrincipal, isDesktopPage } from './brain-capabilities';
 import {
   getBrainScopeSignal,
   getShownBrain,
@@ -34,10 +34,12 @@ import {
 import {
   beginPageAccountSignOut,
   cancelPageAccountSignOut,
+  endPageAccountChange,
   endPageAccountSession,
   hasAccountSessionEnded,
   notePageAccountChanged,
   pageAccountChangeNoted,
+  pageAccountId,
   pageAccountSigningOut,
   useAccountSessionEnded,
 } from './page-account';
@@ -61,6 +63,8 @@ let state = {
 let sessionRevision = 0;
 // precedent #project-scope-as-one-unit app-wide: counts mounted presenters, which unmount with their project.
 let presenters = 0;
+// precedent #project-scope-as-one-unit app-wide: the page takes back one refusal in its life, whichever project it came from.
+let refusalTakenBack = false;
 const listeners = new Set<() => void>();
 const restoreListeners = new Set<() => void>();
 type UnsentBrainWork = 'kept' | 'refused';
@@ -574,7 +578,21 @@ function raiseAccountChange(source: AccountChangeSource | undefined, pageAccount
 }
 
 export function reportBrainAccountChanged(source?: AccountChangeSource): void {
-  raiseAccountChange(source, false);
+  if (state.accountChanged) return;
+  const onThisComputer = shownOnThisComputer(getShownBrain());
+  if (onThisComputer || isDesktopPage()) {
+    raiseAccountChange(source, false);
+    if (!onThisComputer) void accountSessionRecheck?.();
+    return;
+  }
+  const reader = getBrowserBrainPrincipal()?.id ?? pageAccountId();
+  reportPageAccountChanged(source);
+  void accountSessionRecheck?.().then((answer) => {
+    if (refusalTakenBack || answer !== 'alive' || pageAccountId() !== reader) return;
+    refusalTakenBack = true;
+    endPageAccountChange();
+    reportBrainSessionRestored();
+  });
 }
 
 export function reportPageAccountChanged(source?: AccountChangeSource): void {

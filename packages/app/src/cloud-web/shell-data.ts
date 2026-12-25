@@ -25,6 +25,7 @@ import {
   type AccountSessionAnswer,
   brainSessionSigningOut,
   hasAccountSessionEnded,
+  leaveDocumentAfterBrainSave,
   noteAccountSessionEnded,
   reportPageAccountChanged,
   subscribeAccountSession,
@@ -61,13 +62,14 @@ import {
   workspaceUsageReadOptions,
 } from '@/lib/data/settings-reads';
 import type { CloudBrainScope, SettingsWriteHost } from '@/lib/data/settings-write';
-import { bindPageAccount, pageAccountId } from '@/lib/page-account';
+import { bindPageAccount, pageAccountGone, pageAccountId } from '@/lib/page-account';
 import { pollWhileActive } from '@/lib/page-polling';
 import {
   answersAccountDeactivated,
   interceptPublicApiCalls,
   subscribeAccountDeactivatedAnswers,
 } from '@/lib/public-api-client';
+import { subscribeToReturn } from '@/lib/return-refresh';
 import { httpDateMs } from '@/lib/time';
 import {
   type NotificationsSource,
@@ -75,6 +77,7 @@ import {
   unreadCountOptions,
   unreadCountsOptions,
 } from '@/notifications/notification-queries';
+import { presentedBrainAccessAt } from './file-access';
 import type { ShellArrivalsRead } from './new-notifications';
 import { shellBrains } from './shell-lists';
 import { isLocalBrainPath } from './this-computer-paths';
@@ -146,6 +149,15 @@ export function watchShellAccountSignOut(): () => void {
     if (signal !== 'account') return;
     if (leavingAccount || brainSessionSigningOut() || cloudBrainOpen()) return;
     void readAgain(queryClient, { queryKey: SIGNED_IN_SESSION_KEY, refetchType: 'all' });
+  });
+}
+
+export function watchSamePersonReturn(): () => void {
+  return subscribeToReturn(() => {
+    if (!pageAccountGone()) return;
+    void recheckShellAccountSession().then((answer) => {
+      if (answer === 'alive') leaveDocumentAfterBrainSave(() => window.location.reload(), 'reload');
+    });
   });
 }
 
@@ -268,7 +280,9 @@ subscribeAccountDeactivatedAnswers(rereadDeactivatedAccount);
 
 function cloudBrainOpen(): boolean {
   const { brainPath } = getBrainScope();
-  return brainPath !== null && !isLocalBrainPath(brainPath);
+  if (brainPath === null || isLocalBrainPath(brainPath)) return false;
+  const shown = presentedBrainAccessAt(brainPath);
+  return shown === null || (shown.kind !== 'none' && shown.kind !== 'unavailable');
 }
 
 function endsAccountSessionOn(

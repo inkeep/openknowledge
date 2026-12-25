@@ -28,6 +28,7 @@ import { installClientFetchWrapper } from '@/lib/client-fetch';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
+import { endPageAccountChange } from '@/lib/page-account';
 import { beginServerExchange, noteServerAnswered } from '@/lib/server-reachability';
 import { brainStorageScope, pageBrainKey } from '@/lib/storage-scope';
 import { bindSystemChannel } from '@/lib/system-channel-liveness';
@@ -65,6 +66,11 @@ import {
 import { stepOutboxRecord } from './machines/outbox-record-machine';
 import { attachPendingCommentAnchor, releasePendingCommentAnchor } from './v1-lifecycle';
 import { currentCommentsScope, getCommentsSnapshot, retainCommentThreads } from './v1-store';
+
+function settleAccountQuestion(): void {
+  endPageAccountChange();
+  reportBrainSessionRestored();
+}
 
 const page = vi.hoisted(() => {
   const due = new Map<unknown, number>();
@@ -328,7 +334,7 @@ afterEach(async () => {
   await quiet();
   switchBrainScope({ brainPath: null });
   setBrowserBrainId(null);
-  reportBrainSessionRestored();
+  settleAccountQuestion();
   resetAppUpdateRequiredForTests();
   Reflect.deleteProperty(window, 'okDesktop');
   vi.useRealTimers();
@@ -823,7 +829,7 @@ describe('a comment and who is signed in', () => {
       'signing back in',
       async () => {
         reportBrainAccountChanged();
-        reportBrainSessionRestored();
+        settleAccountQuestion();
         await settle();
       },
     ],
@@ -857,7 +863,7 @@ describe('a comment and who is signed in', () => {
     expect(server.writes()).toEqual([]);
 
     reportBrainAccountChanged();
-    reportBrainSessionRestored();
+    settleAccountQuestion();
     await settle();
 
     expect(server.writes()).toEqual(['reply']);
@@ -877,7 +883,7 @@ describe('a comment and who is signed in', () => {
     const restoredAt = Date.now();
 
     reportBrainAccountChanged();
-    reportBrainSessionRestored();
+    settleAccountQuestion();
     await settle();
     expect(server.writes()).toEqual(['reply']);
     answer();
@@ -894,7 +900,7 @@ describe('a comment and who is signed in', () => {
     await openWindow();
     await nothingMoreIsSent();
     expect(await outbox()).toMatchObject([{ status: 'queued', attempts: 0 }]);
-    reportBrainSessionRestored();
+    settleAccountQuestion();
     await settle();
 
     expect(server.writes()).toEqual(['reply']);
@@ -911,12 +917,12 @@ describe('a comment and who is signed in', () => {
     expect(await recordOf(second)).toMatchObject({ status: 'queued', attempts: 0 });
 
     server.next('reply', after(reportBrainAccountChanged, applied));
-    reportBrainSessionRestored();
+    settleAccountQuestion();
     await settle();
     expect(server.bodies()).toEqual(['The root', 'first']);
     expect(await recordOf(second)).toMatchObject({ status: 'queued', attempts: 0 });
 
-    reportBrainSessionRestored();
+    settleAccountQuestion();
     await settle();
     expect(server.bodies()).toEqual(['The root', 'first', 'second']);
     expect(await outbox()).toEqual([]);
@@ -929,7 +935,7 @@ describe('a comment and who is signed in', () => {
       after(
         () => {
           reportBrainAccountChanged();
-          reportBrainSessionRestored();
+          settleAccountQuestion();
         },
         refuse(403, 'FORBIDDEN'),
       ),
@@ -951,10 +957,10 @@ describe('a comment and who is signed in', () => {
     await openWindow();
     expect(await outbox()).toMatchObject([{ status: 'blocked', unconfirmed: 'read-back' }]);
 
-    reportBrainSessionRestored();
+    settleAccountQuestion();
     await settle();
     expect(await outbox()).toMatchObject([{ status: 'blocked', unconfirmed: 'read-back' }]);
-    reportBrainSessionRestored();
+    settleAccountQuestion();
     await settle();
 
     expect(server.exchanges()).toEqual(['edit', 'read', 'read']);
@@ -994,7 +1000,7 @@ describe('a comment and who is signed in', () => {
     expect(await recordOf(operationId)).toMatchObject({ status: 'blocked', lastStatus: 409 });
     await nothingMoreIsSent();
     signedIn.cookie = 'account-a';
-    reportBrainSessionRestored();
+    settleAccountQuestion();
     await settle();
 
     expect(server.writes()).toEqual(['reply', 'reply']);

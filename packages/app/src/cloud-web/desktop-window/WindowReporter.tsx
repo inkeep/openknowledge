@@ -1,8 +1,10 @@
+import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { windowReportTaken } from '@/lib/acp/agent-host';
 import { noteAppliedReport } from '@/lib/applied-window-report';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
+import { usePageAccountGone } from '@/lib/page-account';
 import { publishHiddenFilesMenuState } from '@/lib/view-menu-state-store';
 import { usePresentedBrainAccessAt, usePresentedFileStateAt } from '../file-access';
 import { shellQueries, signedInSessionQueryOptions, skippedAccountQuery } from '../shell-data';
@@ -46,6 +48,11 @@ export function WindowReporter() {
     place.kind === 'project' ? place.brainPath : null,
   );
   const fileState = usePresentedFileStateAt(place.kind === 'project' ? place.brainPath : null);
+  const signedOutOfBrain = usePageAccountGone() && place.kind === 'project';
+  const [lastBrain, setLastBrain] = useState<{
+    readonly path: string;
+    readonly brain: Extract<WindowView, { kind: 'signed-out-cloud-brain' }>['brain'];
+  } | null>(null);
   const report = windowReportOf({
     place,
     account:
@@ -82,8 +89,26 @@ export function WindowReporter() {
     presentsBrain: presentsBrainContent(presentedAccess, fileState === 'shown'),
     waitsForFile: presentedAccess?.kind === 'file' && fileState === 'opening',
   });
+  const shownView = report?.view.kind === 'brain' ? report.view : null;
+  if (shownView?.path !== undefined && shownView.brain.host === 'cloud') {
+    const { account, brainId } = shownView.brain;
+    if (lastBrain?.path !== shownView.path || lastBrain.brain.brainId !== brainId)
+      setLastBrain({
+        path: shownView.path,
+        brain: { host: 'cloud', server: account.server, brainId },
+      });
+  }
+  const told = signedOutOfBrain
+    ? {
+        view:
+          lastBrain !== null && lastBrain.path === place.brainPath
+            ? ({ kind: 'signed-out-cloud-brain', brain: lastBrain.brain } as const)
+            : ({ kind: 'other', place: null } as const),
+        toasts: null,
+      }
+    : report;
   const sent =
-    report === null ? null : { ...report, page: PAGE, ...(settled === 0 ? {} : { settled }) };
+    told === null ? null : { ...told, page: PAGE, ...(settled === 0 ? {} : { settled }) };
   const reportKey = sent === null ? null : JSON.stringify(sent);
   const sendReport = useEffectEvent(() => {
     if (sent === null) return;

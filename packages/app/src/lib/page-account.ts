@@ -96,6 +96,14 @@ export function useAccountSessionEnded(): boolean {
   );
 }
 
+export function pageAccountGone(): boolean {
+  return hasAccountSessionEnded() || pageAccountChangeNoted();
+}
+
+export function usePageAccountGone(): boolean {
+  return useSyncExternalStore(subscribeAccountSession, pageAccountGone, pageAccountGone);
+}
+
 export function pageAccountSigningOut(): boolean {
   return current.signOut.kind === 'signing-out';
 }

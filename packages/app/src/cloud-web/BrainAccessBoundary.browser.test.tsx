@@ -38,7 +38,11 @@ import {
 import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
-import { installSettingsApi, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
+import {
+  installSettingsApi,
+  SETTINGS_API_ACCOUNT,
+  type SettingsApiFake,
+} from '@/lib/data/settings-api.test-helper';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -144,6 +148,7 @@ beforeEach(() => {
     }),
   );
   settingsApi = installSettingsApi({
+    account: { ...SETTINGS_API_ACCOUNT, id: 'reader' },
     workspaces: [{ workspaceId: member.brain.workspaceId, name: 'Team', alias: 'team' }],
     brains: [
       {

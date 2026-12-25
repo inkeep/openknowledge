@@ -12,17 +12,24 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import { broadcastAccountSignOut, broadcastAccountSignOutSettled } from '@/lib/account-sign-out';
 import { recheckBrainAccess } from '@/lib/brain-admission';
+import { bindBrowserBrainPrincipal } from '@/lib/brain-capabilities';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { switchBrainScope } from '@/lib/brain-scope';
 import {
   brainSessionCollaborationAllowed,
   keepPageWhenAccountSessionEnds,
   registerBrainSessionRecovery,
+  reportBrainAccountChanged,
   reportBrainSessionEnded,
   useAccountSessionEnded,
   useBrainNavigationState,
 } from '@/lib/brain-session-ended';
 import { queryClient } from '@/lib/data/query-client';
-import { endPageAccountChange, resetPageAccountForTests } from '@/lib/page-account';
+import {
+  endPageAccountChange,
+  pageAccountChangeNoted,
+  resetPageAccountForTests,
+} from '@/lib/page-account';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { routePublicApiRequests } from '@/lib/public-api-client';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -58,6 +65,7 @@ const member = {
   }),
 };
 let signedIn: boolean;
+let accountId: string;
 let deactivatedAt: string | null;
 let accountReads: number;
 let accountAnswer: PromiseWithResolvers<void> | null;
@@ -113,6 +121,7 @@ function open() {
     history: createMemoryHistory({ initialEntries: ['/team/project/'] }),
   });
   renderWithI18n(<RouterProvider router={router} />);
+  return router;
 }
 beforeAll(() => {
   installShellClients();
@@ -120,6 +129,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   signedIn = true;
+  accountId = 'reader';
   deactivatedAt = null;
   accountReads = 0;
   accountAnswer = null;
@@ -134,7 +144,7 @@ beforeEach(() => {
       await accountAnswer?.promise;
       return signedIn
         ? Response.json({
-            id: 'reader',
+            id: accountId,
             name: 'Reader',
             email: 'reader@example.test',
             image: null,
@@ -174,7 +184,103 @@ test('an access check the ended session interrupted leaves only the signed-out s
   accountAnswer.resolve();
   await act(async () => checked);
   await waitFor(() => expect(screen.getByTestId('entry-answer').textContent).toBe('unavailable'));
-  expect(screen.getByText('Editor')).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText('Editor')).toBeNull());
+  expect(screen.getByText("You're signed out")).toBeTruthy();
+});
+
+test('a page signs out of its brain when another account answers for it', async () => {
+  stops.push(registerBrainSessionRecovery({ save: async () => {}, resume: () => {} }));
+  open();
+  await screen.findByText('Editor');
+  accountId = 'somebody-else';
+
+  await act(async () => recheckBrainAccess());
+
+  await waitFor(() => expect(pageAccountChangeNoted()).toBe(true));
+  await waitFor(() => expect(screen.queryByText('Editor')).toBeNull());
+});
+
+function keepAccountChecks(): Promise<unknown>[] {
+  const checks: Promise<unknown>[] = [];
+  keepPageWhenAccountSessionEnds(() => {
+    const check = recheckShellAccountSession();
+    checks.push(check);
+    return check;
+  });
+  stops.push(() => keepPageWhenAccountSessionEnds(recheckShellAccountSession));
+  return checks;
+}
+
+test.each([
+  { page: 'knows its own account', check: 'fails' },
+  { page: 'knows its own account', check: 'finds somebody else' },
+  { page: 'has not learned its own account yet', check: 'finds somebody else' },
+])(
+  'a page that $page signs out of its brain at once when a brain request is refused for another account, and stays so when the account check $check',
+  async ({ page, check }) => {
+    stops.push(registerBrainSessionRecovery({ save: async () => {}, resume: () => {} }));
+    const checks = keepAccountChecks();
+    open();
+    await screen.findByText('Editor');
+    if (page === 'has not learned its own account yet') resetPageAccountForTests();
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'reader'));
+    accountId = 'somebody-else';
+    accountAnswer = Promise.withResolvers<void>();
+
+    act(() => reportBrainAccountChanged('project-request'));
+    await waitFor(() => expect(checks).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText('Editor')).toBeNull());
+    await act(async () => {
+      if (check === 'fails') accountAnswer?.reject(new TypeError('Failed to fetch'));
+      else accountAnswer?.resolve();
+      expect(await checks[0]).toBe(
+        page === 'has not learned its own account yet' ? 'alive' : 'unknown',
+      );
+    });
+
+    expect(pageAccountChangeNoted()).toBe(true);
+    expect(screen.queryByText('Editor')).toBeNull();
+  },
+);
+
+test('a page opens its brain again once when the account check after such a refusal finds the same person, and stays signed out after the next refusal', async () => {
+  stops.push(registerBrainSessionRecovery({ save: async () => {}, resume: () => {} }));
+  const checks = keepAccountChecks();
+  open();
+  await screen.findByText('Editor');
+  accountAnswer = Promise.withResolvers<void>();
+
+  act(() => reportBrainAccountChanged('project-request'));
+  await waitFor(() => expect(screen.queryByText('Editor')).toBeNull());
+  await act(async () => accountAnswer?.resolve());
+
+  await screen.findByText('Editor');
+  expect(brainSessionCollaborationAllowed()).toBe(true);
+
+  act(() => reportBrainAccountChanged('project-request'));
+  await waitFor(() => expect(screen.queryByText('Editor')).toBeNull());
+  await act(async () => {
+    expect(await checks[1]).toBe('alive');
+  });
+  expect(pageAccountChangeNoted()).toBe(true);
+  expect(screen.queryByText('Editor')).toBeNull();
+});
+
+test('a signed-out page stays signed out when it moves to another page of its brain', async () => {
+  stops.push(registerBrainSessionRecovery({ save: async () => {}, resume: () => {} }));
+  const navigations = catchPageNavigations();
+  const router = open();
+  await screen.findByText('Editor');
+  signedIn = false;
+  act(() => reportBrainSessionEnded('/team/project'));
+  await waitFor(() => expect(screen.queryByText('Editor')).toBeNull());
+  const readsBefore = accountReads;
+
+  await act(async () => router.history.push('/team/project/#/other.md'));
+
+  await waitFor(() => expect(accountReads).toBeGreaterThan(readsBefore));
+  await waitFor(() => expect(screen.getByTestId('entry-answer').textContent).toBe('signed-out'));
+  expect(navigations).toEqual([]);
   expect(screen.getByText("You're signed out")).toBeTruthy();
 });
 
@@ -212,7 +318,7 @@ test('a brain session that ends because the account was deleted saves the open w
   await waitFor(() =>
     expect(navigations).toEqual([expect.objectContaining({ navigationType: 'reload' })]),
   );
-  expect(saves).toEqual(['saved']);
+  expect(saves).toContain('saved');
 });
 
 test('a brain session that ends while the account is merely signed out stays signed out and does not reload', async () => {

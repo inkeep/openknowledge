@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { showFailureToast } from '@/components/failure-toast';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -9,6 +9,10 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 
 const ACME = { workspaceId: 'ws_acme', name: 'Acme', alias: 'acme' };
+
+beforeEach(async () => {
+  await page.viewport(1280, 800);
+});
 
 afterEach(cleanupCloudWeb);
 

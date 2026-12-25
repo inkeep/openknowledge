@@ -12,6 +12,7 @@ import { createCloudWebRouter } from './router';
 import {
   followCloudConnectionInQueries,
   recheckShellAccountSession,
+  watchSamePersonReturn,
   watchShellAccountSignOut,
 } from './shell-data';
 import { settingsViewOf } from './shell-place-state';
@@ -28,6 +29,7 @@ router.subscribe('onResolved', noteCloudRouteResolved);
 
 export function CloudWebRoot() {
   useEffect(watchShellAccountSignOut, []);
+  useEffect(watchSamePersonReturn, []);
   useEffect(watchAccountTelemetry, []);
   const settingsPage = useRouterState({
     router,
