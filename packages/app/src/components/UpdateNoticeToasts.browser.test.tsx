@@ -146,6 +146,7 @@ test('update progress stays without a close button; a ready update, a paused upd
   const updated = 'Updated to version 9.9.9';
   const card = toastFor(updated);
   expect(card?.dataset.type).toBe('success');
+  expect(card?.textContent).not.toContain('/mcp');
   await elapse(2_500);
   onTestFinished(() => dynamicActivate('en'));
   await act(() => dynamicActivate('es'));
@@ -157,6 +158,31 @@ test('update progress stays without a close button; a ready update, a paused upd
   expect(toastFor(translated)).toBeUndefined();
   expect(bridge.requests.dismissWhatsNew).toContain('9.9.9');
   expect(getNoticesSnapshot()).toEqual([]);
+});
+
+test('reconnection steps stay through the timeout and opening release notes until closed', async () => {
+  await commands.parkPointerOutsideViewport();
+  window.focus();
+  expect(document.hasFocus()).toBe(true);
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  const bridge = startApp({ openExternal: async () => {} });
+  const releaseUrl = 'https://example.test/1.4.2';
+  act(() => bridge.updateEvents.whatsNew({ version: '1.4.2', releaseUrl, reconnectAiTools: true }));
+  const updated = notice('Updated to version 1.4.2');
+  await expect.element(updated).toBeVisible();
+  const steps = updated.getByText(
+    /Claude Code.*\/mcp.*OpenKnowledge.*Reconnect.*Restart other AI tools/,
+  );
+  await expect.element(steps).toBeVisible();
+  await expect.element(updated.getByText('/mcp', { exact: true })).toHaveAttribute('dir', 'ltr');
+  await elapse(LONGER_THAN_A_TOAST_MS);
+  await updated.getByRole('link', { name: "What's new" }).click();
+  await expect.poll(() => bridge.requests.openExternal).toEqual([releaseUrl]);
+  expect(bridge.requests.dismissWhatsNew).toEqual([]);
+  await expect.element(steps).toBeVisible();
+  await updated.getByRole('button', { name: 'Close toast' }).click();
+  await expect.element(updated).not.toBeInTheDocument();
+  expect(bridge.requests.dismissWhatsNew).toEqual(['1.4.2']);
 });
 
 test('an update toast that arrives while a person types leaves the caret where it was', async () => {

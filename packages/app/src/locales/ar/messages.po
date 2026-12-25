@@ -2678,6 +2678,9 @@ msgstr "ستفقدها أيضًا الوكلاء التي تقرأ {folders}."
 msgid "AI tools read these files when they start, and can use them to run commands on your computer."
 msgstr "تقرأ أدوات الذكاء الاصطناعي هذه الملفات عند بدء تشغيلها، ويمكنها استخدامها لتنفيذ أوامر على جهاز الكمبيوتر لديك."
 
+msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
+msgstr "ربما انقطع اتصال أدوات الذكاء الاصطناعي التي كانت مفتوحة أثناء التحديث. في Claude Code، اكتب {command} وحدّد OpenKnowledge ثم اختر Reconnect. أعد تشغيل أدوات الذكاء الاصطناعي الأخرى."
+
 msgid "Align center"
 msgstr "محاذاة إلى الوسط"
 

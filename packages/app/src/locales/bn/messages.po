@@ -2678,6 +2678,9 @@ msgstr "যেসব এজেন্ট {folders} পড়ে সেগুল�
 msgid "AI tools read these files when they start, and can use them to run commands on your computer."
 msgstr "AI টুল চালু হওয়ার সময় এই ফাইলগুলো পড়ে এবং এগুলো দিয়ে আপনার কম্পিউটারে কমান্ড চালাতে পারে।"
 
+msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
+msgstr "আপডেটের সময় খোলা থাকা AI টুলগুলোর সংযোগ বিচ্ছিন্ন হয়ে থাকতে পারে। Claude Code-এ {command} লিখুন, OpenKnowledge নির্বাচন করুন এবং Reconnect বেছে নিন। অন্য AI টুলগুলো আবার চালু করুন।"
+
 msgid "Align center"
 msgstr "মাঝে সারিবদ্ধ করুন"
 

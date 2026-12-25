@@ -2680,6 +2680,9 @@ msgstr "Агенты, читающие {folders}, тоже его потеряю
 msgid "AI tools read these files when they start, and can use them to run commands on your computer."
 msgstr "Инструменты ИИ читают эти файлы при запуске и могут использовать их для выполнения команд на вашем компьютере."
 
+msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
+msgstr "Инструменты ИИ, открытые во время обновления, могли потерять соединение. В Claude Code введите {command}, выберите OpenKnowledge, а затем Reconnect. Перезапустите остальные инструменты ИИ."
+
 msgid "Align center"
 msgstr "Выровнять по центру"
 

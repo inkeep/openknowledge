@@ -12,6 +12,7 @@ import type {
   OkOnboardingToastPayload,
   OkUpdateDownloadedInfo,
   OkUpdateDownloadProgressInfo,
+  OkWhatsNewInfo,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { BrainDeletedEvent } from '@inkeep/openknowledge-core/local-brain-deletion';
 import type {
@@ -41,7 +42,7 @@ export interface EventChannels {
   'ok:update:fetching-latest': { payload: { version: string } };
   'ok:update:download-progress': { payload: OkUpdateDownloadProgressInfo };
   'ok:update:relaunch-failed': { payload: OkUpdateRelaunchFailedInfo };
-  'ok:update:whats-new': { payload: { version: string; releaseUrl: string } };
+  'ok:update:whats-new': { payload: OkWhatsNewInfo };
   'ok:update:whats-new-dismissed': { payload: { version: string } };
   'ok:update:stuck-hint': { payload: { downloadUrl: string } };
   'ok:update:manual-check': { payload: OkUpdateManualCheckInfo };

@@ -2678,6 +2678,9 @@ msgstr "Agenty czytające {folders} też ją stracą."
 msgid "AI tools read these files when they start, and can use them to run commands on your computer."
 msgstr "Narzędzia AI odczytują te pliki przy uruchamianiu i mogą ich używać do wykonywania poleceń na Twoim komputerze."
 
+msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
+msgstr "Narzędzia AI otwarte podczas aktualizacji mogły utracić połączenie. W Claude Code wpisz {command}, wybierz OpenKnowledge, a następnie Reconnect. Uruchom ponownie pozostałe narzędzia AI."
+
 msgid "Align center"
 msgstr "Wyśrodkuj"
 

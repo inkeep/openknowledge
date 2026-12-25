@@ -10,6 +10,7 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
+import { createElement } from 'react';
 import { appDownloadUrl } from '@/lib/app-download-url';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { pageShowsUpdate } from '@/lib/page-update-offer';
@@ -699,12 +700,24 @@ export function attachUpdateSubscribers(
   unsubscribers.push(bridge.onUpdateWaitingForAgents(showWaitingNotice));
 
   unsubscribers.push(
-    bridge.onWhatsNew(({ version, releaseUrl }) => {
+    bridge.onWhatsNew(({ version, releaseUrl, reconnectAiTools }) => {
       const noticeId = `whats-new-${version}`;
       addNotice({
         id: noticeId,
         body: toastBBody(version),
-        action: { kind: 'external', label: msg`What's new`, href: releaseUrl },
+        description: reconnectAiTools
+          ? {
+              ...msg`AI tools that were open during the update may have disconnected. In Claude Code, type ${{ command: '/mcp' }}, select OpenKnowledge and choose Reconnect. Restart other AI tools.`,
+              values: { command: createElement('bdi', { dir: 'ltr', translate: 'no' }, '/mcp') },
+            }
+          : undefined,
+        persistent: reconnectAiTools,
+        action: {
+          kind: 'external',
+          label: msg`What's new`,
+          href: releaseUrl,
+          keepOpen: reconnectAiTools,
+        },
         mood: 'done',
         variant: 'success',
         priority: PRIORITY_WHATS_NEW,

@@ -1,9 +1,9 @@
-import type { OkUpdateWaitingForAgentsInfo } from '../shared/bridge-contract.ts';
+import type { OkUpdateWaitingForAgentsInfo, OkWhatsNewInfo } from '../shared/bridge-contract.ts';
 import { type SendableWebContents, sendToRenderer } from '../shared/ipc-send.ts';
 
 export interface UpdateNoticeSource {
   getPendingUpdate(): { version: string } | null;
-  getActiveWhatsNew(): { version: string; releaseUrl: string } | null;
+  getActiveWhatsNew(): OkWhatsNewInfo | null;
   getWaitingForAgents(): OkUpdateWaitingForAgentsInfo | null;
 }
 

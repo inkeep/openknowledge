@@ -2678,6 +2678,9 @@ msgstr "Agen yang membaca {folders} juga kehilangannya."
 msgid "AI tools read these files when they start, and can use them to run commands on your computer."
 msgstr "Alat AI membaca file ini saat dimulai, dan dapat menggunakannya untuk menjalankan perintah di komputer Anda."
 
+msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
+msgstr "Alat AI yang terbuka selama pembaruan mungkin terputus. Di Claude Code, ketik {command}, pilih OpenKnowledge, lalu pilih Reconnect. Mulai ulang alat AI lainnya."
+
 msgid "Align center"
 msgstr "Rata tengah"
 
