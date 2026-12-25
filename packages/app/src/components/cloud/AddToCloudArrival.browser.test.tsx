@@ -48,6 +48,10 @@ function arriveAt(brainId: typeof MOVED_BRAIN): void {
   });
 }
 
+async function expectDialogClosed(name?: string): Promise<void> {
+  await expect.element(page.getByRole('dialog', { name })).not.toBeInTheDocument();
+}
+
 function showLocalBrain(): void {
   if (LOCAL_BRAIN === undefined) throw new Error('a fixture value was refused');
   act(() => {
@@ -123,9 +127,7 @@ test('a window that reaches the cloud brain its move created after the move fini
   const dialog = await screen.findByRole('dialog');
   expect(dialog.textContent).toContain('This brain is now in the cloud');
   await userEvent.click(within(dialog).getByTestId('add-to-cloud-close'));
-  await waitFor(() => {
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
+  await expectDialogClosed();
 
   cleanup();
   bridge.cloud.convertStatus.mockClear();
@@ -204,14 +206,12 @@ test('Home shows a paused upload even when the disk check finished before launch
   expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull();
   await userEvent.click(show);
   const dialog = await screen.findByRole('dialog', { name: 'Moving this brain to the cloud' });
-  await waitFor(() => expect(screen.queryByTestId('move-recovery')).toBeNull());
+  await expect.element(page.getByTestId('move-recovery')).not.toBeInTheDocument();
   expect(within(dialog).getByTestId('add-to-cloud-problem').textContent).toContain('restart');
   expect(within(dialog).queryByTestId('add-to-cloud-retry')).toBeNull();
   expect(dialog.textContent).toContain('24 hours');
   await userEvent.keyboard('{Escape}');
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
-  );
+  await expectDialogClosed('Moving this brain to the cloud');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Show details' })).toHaveFocus());
   expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
 });
@@ -229,6 +229,7 @@ test('a pause reaches Home after hiding the running upload and can itself be hid
     </>,
   );
   await userEvent.click(await screen.findByTestId('add-to-cloud-hide'));
+  await expectDialogClosed();
   await waitFor(expectNoMoveShown);
   status.current = { ...status.current, stage: 'needs-attention', problem: 'upload-paused' };
   await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
@@ -238,9 +239,7 @@ test('a pause reaches Home after hiding the running upload and can itself be hid
   const paused = await screen.findByRole('dialog', { name: 'Moving this brain to the cloud' });
   expect(paused.textContent).toContain('Upload paused');
   await userEvent.click(within(paused).getByRole('button', { name: 'Hide' }));
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
-  );
+  await expectDialogClosed('Moving this brain to the cloud');
   await screen.findByRole('button', { name: 'Show details' });
   await closeBannerToasts();
   renderWithI18n(
@@ -276,6 +275,7 @@ test('only Cancel upload discards the pause, and the notice stays off other brai
   });
   await userEvent.click(await screen.findByRole('button', { name: 'Cancel upload' }));
   expect(bridge.cloud.convertDismiss).toHaveBeenCalledWith(status.current.attemptId);
+  await expectDialogClosed();
   await waitFor(expectNoMoveShown);
 });
 
@@ -300,7 +300,7 @@ test('a notice cancelled elsewhere returns keyboard focus to Home without openin
   expect(show).toHaveFocus();
   bridge.cloud.convertStatus.mockResolvedValue(null);
   await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
-  await waitFor(() => expect(screen.queryByTestId('move-recovery')).toBeNull());
+  await expect.element(page.getByTestId('move-recovery')).not.toBeInTheDocument();
   expect(screen.getByRole('main')).toHaveFocus();
   expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
 });
@@ -325,9 +325,7 @@ test('after cancelling an upload, Home offers the other paused upload', async ()
   for (const id of [status.current.attemptId, older]) {
     await userEvent.click(await screen.findByRole('button', { name: 'Show details' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel upload' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
-    );
+    await expectDialogClosed('Moving this brain to the cloud');
     expect(bridge.cloud.convertDismiss).toHaveBeenLastCalledWith(id);
   }
 });
@@ -349,9 +347,7 @@ test('a paused upload cancelled in another window disappears from Home', async (
   await screen.findByRole('dialog', { name: 'Moving this brain to the cloud' });
   bridge.cloud.convertStatus.mockResolvedValue(null);
   await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
-  );
+  await expectDialogClosed('Moving this brain to the cloud');
   expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
 });
 
@@ -387,9 +383,7 @@ test('when cancellation leaves a folder offline, Try again retries recovery with
   const dialog = screen.getByRole('dialog', { name: 'Moving this brain to the cloud' });
   expect(dialog.textContent).not.toContain('Upload paused');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'Moving this brain to the cloud' })).toBeNull(),
-  );
+  await expectDialogClosed('Moving this brain to the cloud');
   expect(bridge.cloud.convertDismiss).toHaveBeenCalledTimes(2);
   expect(bridge.cloud.convertPreview).not.toHaveBeenCalled();
 });
@@ -442,7 +436,5 @@ test('hiding a move the window opened over a note puts the caret back in the not
   });
   await userEvent.click(within(dialog).getByTestId('add-to-cloud-hide'));
 
-  await waitFor(() => {
-    expect(document.activeElement).toBe(note);
-  });
+  await expect.element(page.getByRole('textbox', { name: 'Note' })).toHaveFocus();
 });
