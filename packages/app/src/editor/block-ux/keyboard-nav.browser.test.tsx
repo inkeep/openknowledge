@@ -1,12 +1,14 @@
 import { NodeSelection, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { PageListProvider } from '@/components/PageListContext';
 import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
+import { textPosition } from '../editor-rig.test-helper';
 import { sharedExtensions } from '../extensions/shared';
 
 const PIXEL =
@@ -194,28 +196,185 @@ test('ArrowUp from a selected inline tag after text in a later paragraph moves o
   expect(getEditor().state.selection.empty).toBe(true);
 });
 
-test('ArrowDown from a selected thematic break still node-selects the next paragraph and shows the formatting toolbar', async () => {
-  const getEditor = renderDocument({
-    type: 'doc',
-    content: [
-      { type: 'thematicBreak' },
-      { type: 'paragraph', content: [{ type: 'text', text: 'Plain words after rule' }] },
-    ],
-  });
+const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+const component = (componentName: string, props: object, ...content: object[]) => ({
+  type: 'jsxComponent',
+  attrs: { componentName, kind: 'element', props },
+  content,
+});
+const callout = (...content: object[]) => component('Callout', { type: 'note' }, ...content);
+const closedAccordion = component('Accordion', { title: 'Closed' }, paragraph('hidden'));
+const table = (...cells: string[]) => ({
+  type: 'table',
+  content: [
+    {
+      type: 'tableRow',
+      content: cells.map((cell) => ({ type: 'tableCell', content: [paragraph(cell)] })),
+    },
+  ],
+});
+const divider = { type: 'thematicBreak' };
+
+const BLOCKS_WITH_TEXT: Array<[string, object]> = [
+  ['paragraph', paragraph('beta')],
+  ['list', { type: 'list', content: [{ type: 'listItem', content: [paragraph('beta')] }] }],
+  ['quote', { type: 'blockquote', content: [paragraph('beta')] }],
+  ['code block', { type: 'codeBlock', content: [{ type: 'text', text: 'beta' }] }],
+];
+
+async function openDocument(...content: object[]): Promise<Editor> {
   await page.viewport(1000, 800);
-  await page.getByText('Plain words after rule').click();
-  await userEvent.keyboard('{ArrowUp}');
-  await expect
-    .poll(() => describeSelection(getEditor().state.selection).nodeType)
-    .toBe('thematicBreak');
-  const dispatched = trackDispatchedSelections(getEditor());
+  const getEditor = renderDocument({ type: 'doc', content });
+  const editor = await vi.waitFor(getEditor);
+  editor.view.dom.focus();
+  return editor;
+}
 
-  await userEvent.keyboard('{ArrowDown}');
+function placeCaretAfter(editor: Editor, text: string) {
+  editor.commands.setTextSelection(textPosition(editor, text) + text.length);
+}
 
-  await expect
-    .poll(() => describeSelection(getEditor().state.selection))
-    .toMatchObject({ kind: 'node', nodeType: 'paragraph' });
-  await expect.poll(toolbarIsVisible).toBe(true);
-  expect(uncaughtErrors).toEqual([]);
-  expect(textNodeSelections(dispatched)).toEqual([]);
+function textAndBlocks(editor: Editor): { text: string; blocks: string[] } {
+  const blocks: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (!node.isText) blocks.push(node.type.name);
+  });
+  return { text: editor.state.doc.textContent, blocks };
+}
+
+test.each([...BLOCKS_WITH_TEXT, ['table', table('beta')], ['callout', callout(paragraph('beta'))]])(
+  'a letter after Escape in a %s goes in at the caret',
+  async (_, block) => {
+    const editor = await openDocument(paragraph('alpha'), block);
+    placeCaretAfter(editor, 'beta');
+    const { blocks } = textAndBlocks(editor);
+
+    await userEvent.keyboard('{Escape}!');
+
+    expect(textAndBlocks(editor)).toEqual({ text: 'alphabeta!', blocks });
+  },
+);
+
+test('Escape after Select all puts the caret after the last text, and a second one leaves the editor', async () => {
+  const editor = await openDocument(paragraph('alpha'), paragraph('beta'), divider);
+  const { blocks } = textAndBlocks(editor);
+
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Escape}!');
+  expect(textAndBlocks(editor)).toEqual({ text: 'alphabeta!', blocks });
+
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Escape}{Escape}');
+  await expect.poll(() => document.activeElement).not.toBe(editor.view.dom);
+});
+
+test.each([
+  ['a closed accordion', closedAccordion],
+  ['a formula block with text inside', component('Math', { formula: 'x' }, paragraph('hidden'))],
+])(
+  'Escape after Select all on a page that ends in %s puts the caret after the text above it',
+  async (_, block) => {
+    const editor = await openDocument(paragraph('alpha'), paragraph('beta'), block);
+    await expect.element(page.getByText('hidden')).toBeInTheDocument();
+    const { blocks } = textAndBlocks(editor);
+
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Escape}');
+    expect(describeSelection(editor.state.selection)).toMatchObject({
+      kind: 'TextSelection',
+      from: textPosition(editor, 'beta') + 'beta'.length,
+    });
+
+    await userEvent.keyboard('!');
+    expect(textAndBlocks(editor)).toEqual({ text: 'alphabeta!hidden', blocks });
+  },
+);
+
+test('Escape after Select all on a page that ends in tabs puts the caret into the tab on the screen', async () => {
+  const tab = (label: string, text: string) => component('Tab', { label }, paragraph(text));
+  const editor = await openDocument(
+    component('Tabs', {}, tab('One', 'alpha'), tab('Two', 'beta'), tab('Three', 'gamma')),
+  );
+  await userEvent.click(page.getByRole('tab', { name: 'One' }));
+  await expect.element(page.getByText('alpha')).toBeVisible();
+  await expect.element(page.getByText('gamma')).not.toBeVisible();
+  editor.view.focus();
+
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Escape}');
+  expect(editor.state.selection.from).toBe(textPosition(editor, 'alpha') + 'alpha'.length);
+
+  await userEvent.keyboard('!');
+  expect(editor.state.doc.textContent).toBe('alpha!betagamma');
+});
+
+test.each([
+  ['no text', divider],
+  ['no text on the screen', closedAccordion],
+])('Escape after Select all leaves the editor when the page has %s', async (_, block) => {
+  const editor = await openDocument(block);
+
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Escape}');
+
+  await expect.poll(() => document.activeElement).not.toBe(editor.view.dom);
+});
+
+test.each([
+  ['alpha', 'beta', 'alphabeta!'],
+  ['beta', 'alpha', 'alpha!beta'],
+])(
+  'Escape with the cells from %s to %s selected puts the caret in the last one',
+  async (from, to, text) => {
+    const editor = await openDocument(table('alpha', 'beta'));
+    const { doc, tr } = editor.state;
+    const cellOf = (cell: string) => textPosition(editor, cell) - 2;
+    editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cellOf(from), cellOf(to))));
+
+    await userEvent.keyboard('{Escape}!');
+
+    expect(editor.state.doc.textContent).toBe(text);
+  },
+);
+
+test.each([
+  ...BLOCKS_WITH_TEXT,
+  [
+    'picture',
+    { type: 'paragraph', content: [{ type: 'image', attrs: { src: PIXEL, alt: 'pixel' } }] },
+  ],
+])(
+  'an arrow from a selected divider goes into a %s, above and below, and a letter replaces nothing',
+  async (_, block) => {
+    const editor = await openDocument(block, divider, paragraph('middle'), divider, block);
+    const { blocks } = textAndBlocks(editor);
+    const text = editor.state.doc.child(0).textContent;
+
+    for (const arrow of ['{ArrowDown}', '{ArrowUp}']) {
+      placeCaretAfter(editor, 'middle');
+      await userEvent.keyboard(`${arrow}${arrow}!`);
+    }
+
+    expect(textAndBlocks(editor).blocks).toEqual(blocks);
+    expect(editor.state.doc.children.map((node) => node.textContent)).toEqual([
+      `${text}!`,
+      '',
+      'middle',
+      '',
+      `!${text}`,
+    ]);
+    expect(uncaughtErrors).toEqual([]);
+  },
+);
+
+test('an arrow from a selected paragraph still selects an empty callout next to it', async () => {
+  const editor = await openDocument(callout(), paragraph('middle'), callout(), paragraph('end'));
+  const middle = textPosition(editor, 'middle') - 1;
+
+  for (const [arrow, from] of [
+    ['{ArrowUp}', 0],
+    ['{ArrowDown}', middle + 'middle'.length + 2],
+  ] as const) {
+    editor.commands.setNodeSelection(middle);
+    await userEvent.keyboard(arrow);
+    expect(describeSelection(editor.state.selection)).toMatchObject({
+      from,
+      nodeType: 'jsxComponent',
+    });
+  }
 });

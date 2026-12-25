@@ -1,15 +1,21 @@
 import { incrementJsxArrowNodeSelectFailed } from '@inkeep/openknowledge-core/metrics/parse-health';
 import type { Editor } from '@tiptap/core';
 import { Extension } from '@tiptap/core';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
-import { isSelfClosingComponent } from '../extensions/self-closing-component-selection.ts';
+import type { EditorView } from '@tiptap/pm/view';
+import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edit.ts';
+import {
+  isSelfClosingComponent,
+  positionOutsideSelfClosingComponent,
+} from '../extensions/self-closing-component-selection.ts';
+import { isShownSelection } from '../selection/place-caret.ts';
 
 type ArrowDirection = 'up' | 'down' | 'left' | 'right';
 
-function isSelectableNodeAt(doc: PMNode, pos: number): boolean {
+function isBlockWithoutContentAt(doc: PMNode, pos: number): boolean {
   const node = doc.nodeAt(pos);
-  return node !== null && NodeSelection.isSelectable(node);
+  return node?.isBlock === true && !node.isTextblock && node.childCount === 0;
 }
 
 function tryL0NodeSelect(editor: Editor, dir: ArrowDirection): boolean {
@@ -169,9 +175,30 @@ function tryLeaveSelfClosingComponentUp(editor: Editor): boolean {
   return true;
 }
 
-export const KeyboardNav = Extension.create({
+function lastShownCaret(view: EditorView, $end: ResolvedPos): Selection | null {
+  const caret = Selection.findFrom($end, -1, true);
+  if (!caret) return null;
+  const isInText = positionOutsideSelfClosingComponent($end.doc, caret.from) === caret.from;
+  if (isInText && isShownSelection(view, caret)) return caret;
+  return lastShownCaret(view, $end.doc.resolve(caret.$from.before()));
+}
+
+export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>({
   name: 'keyboardNav',
   priority: 50,
+
+  addStorage() {
+    return { escapedInText: false };
+  },
+
+  onTransaction({ transaction }) {
+    if (!isLocalUserActivityOrigin(transaction)) return;
+    if (transaction.selectionSet || transaction.docChanged) this.storage.escapedInText = false;
+  },
+
+  onBlur() {
+    this.storage.escapedInText = false;
+  },
 
   addKeyboardShortcuts() {
     return {
@@ -190,11 +217,12 @@ export const KeyboardNav = Extension.create({
           return true;
         }
 
-        if (state.selection instanceof TextSelection) {
-          return editor.commands.selectParentNode();
-        }
-
-        return false;
+        const { selection } = state;
+        const caret = selection.empty ? selection : lastShownCaret(editor.view, selection.$head);
+        if (this.storage.escapedInText || !caret) return editor.commands.blur();
+        if (caret !== selection) editor.view.dispatch(state.tr.setSelection(caret));
+        this.storage.escapedInText = true;
+        return true;
       },
 
       ArrowUp: ({ editor }) => {
@@ -206,20 +234,11 @@ export const KeyboardNav = Extension.create({
         const { state } = editor;
         if (!(state.selection instanceof NodeSelection)) return false;
 
-        const pos = state.selection.from;
-        const $pos = state.doc.resolve(pos);
-
-        if ($pos.index($pos.depth) === 0) return false;
-        const prevPos = $pos.before($pos.depth);
-        if (prevPos <= 0) return false;
-
-        const $prevPos = state.doc.resolve(prevPos - 1);
-        const prevNode = $prevPos.nodeBefore;
+        const prevNode = state.selection.$from.nodeBefore;
         if (!prevNode) return false;
 
-        const prevNodePos = prevPos - 1 - prevNode.nodeSize + 1;
-        if (prevNodePos < 0) return false;
-        if (!isSelectableNodeAt(state.doc, prevNodePos)) return false;
+        const prevNodePos = state.selection.from - prevNode.nodeSize;
+        if (!isBlockWithoutContentAt(state.doc, prevNodePos)) return false;
 
         try {
           const sel = NodeSelection.create(state.doc, prevNodePos);
@@ -252,7 +271,7 @@ export const KeyboardNav = Extension.create({
         const nextPos = pos + nodeSize;
 
         if (nextPos >= state.doc.content.size) return false;
-        if (!isSelectableNodeAt(state.doc, nextPos)) return false;
+        if (!isBlockWithoutContentAt(state.doc, nextPos)) return false;
 
         try {
           const sel = NodeSelection.create(state.doc, nextPos);

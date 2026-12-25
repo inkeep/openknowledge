@@ -1,9 +1,11 @@
 import { COMMAND_IDENTITIES } from '@inkeep/openknowledge-core';
 import { Editor } from '@tiptap/core';
-import { NodeSelection } from '@tiptap/pm/state';
+import Collaboration from '@tiptap/extension-collaboration';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
 import { pressEditorKey } from '../editor-rig.test-helper';
+import { insertParagraphAt } from '../y-fragment-seed.test-helper';
 import { sharedExtensions } from './shared';
 
 function acceleratorToTiptapShortcut(accelerator: string): string | null {
@@ -22,11 +24,11 @@ function acceleratorToTiptapShortcut(accelerator: string): string | null {
   return [...modifiers, key.toLowerCase()].join('-');
 }
 
-function mountEditor(content: string) {
+function mountEditor(content: string, extensions = sharedExtensions) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   onTestFinished(() => container.remove());
-  const editor = new Editor({ element: container, content, extensions: sharedExtensions });
+  const editor = new Editor({ element: container, content, extensions });
   onTestFinished(() => editor.destroy());
   return editor;
 }
@@ -54,18 +56,134 @@ describe('sharedExtensions module graph', () => {
     await expect.poll(() => document.activeElement).not.toBe(editor.view.dom);
   });
 
-  test('Escape on a TextSelection inside a paragraph escalates to NodeSelection (does NOT blur on first press)', async () => {
+  test('Escape in text leaves the caret there, and a second one in a row leaves the editor', async () => {
     const editor = mountEditor('<p>alpha</p>');
 
     editor.view.dom.focus();
-    editor.commands.setTextSelection({ from: 1, to: 6 });
-    expect(document.activeElement).toBe(editor.view.dom);
+    editor.commands.setTextSelection(4);
 
     await userEvent.keyboard('{Escape}');
     await flushRaf();
-
     expect(document.activeElement).toBe(editor.view.dom);
-    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    await userEvent.keyboard('x');
+    expect(editor.getText()).toBe('alpxha');
+
+    await userEvent.keyboard('{Escape}{ArrowRight}{ArrowLeft}{Escape}');
+    await flushRaf();
+    expect(document.activeElement).toBe(editor.view.dom);
+
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => document.activeElement).not.toBe(editor.view.dom);
+    expect(editor.getText()).toBe('alpxha');
+  });
+
+  test('an Escape before the editor lost focus does not count towards leaving it', async () => {
+    const editor = mountEditor('<p>alpha</p>');
+
+    editor.view.dom.focus();
+    editor.commands.setTextSelection(4);
+    await userEvent.keyboard('{Escape}');
+    editor.view.dom.blur();
+    editor.view.dom.focus();
+
+    await userEvent.keyboard('{Escape}');
+    await flushRaf();
+    expect(document.activeElement).toBe(editor.view.dom);
+  });
+
+  test('your own undo between two Escapes starts the count over', async () => {
+    const collaboration = Collaboration.configure({ document: new Y.Doc() });
+    const editor = mountEditor('', [...sharedExtensions, collaboration]);
+
+    editor.view.dom.focus();
+    await userEvent.keyboard('a{Escape}');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(editor.getText()).toBe('');
+
+    await userEvent.keyboard('{Escape}');
+    await flushRaf();
+    expect(document.activeElement).toBe(editor.view.dom);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => document.activeElement).not.toBe(editor.view.dom);
+  });
+
+  test.each(['alpha', 'beta'])(
+    'two Escapes in "alpha" leave the editor while somebody else types in "%s"',
+    async (typedIn) => {
+      const doc = new Y.Doc();
+      const fragment = doc.getXmlFragment('default');
+      insertParagraphAt(fragment, 0, 'alpha');
+      insertParagraphAt(fragment, 1, 'beta');
+      const editor = mountEditor('', [
+        ...sharedExtensions,
+        Collaboration.configure({ document: doc }),
+      ]);
+      await expect.poll(() => editor.state.doc.textContent).toBe('alphabeta');
+      const peer = new Y.Doc();
+      Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
+      const peerTypes = () => {
+        const paragraphs = peer.getXmlFragment('default').toArray();
+        const written = paragraphs.find((node) => node.toString().includes(typedIn));
+        if (!(written instanceof Y.XmlElement)) throw new Error(`Missing paragraph: ${typedIn}`);
+        const text = written.get(0);
+        if (!(text instanceof Y.XmlText)) throw new Error(`Missing text: ${typedIn}`);
+        text.insert(0, '!');
+        Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer), peer);
+      };
+
+      editor.view.dom.focus();
+      editor.commands.setTextSelection(4);
+      peerTypes();
+      await userEvent.keyboard('{Escape}');
+      peerTypes();
+      peerTypes();
+      expect(editor.state.doc.textContent).toContain(`!!!${typedIn}`);
+      expect(document.activeElement).toBe(editor.view.dom);
+      await userEvent.keyboard('{Escape}');
+      await expect.poll(() => document.activeElement).not.toBe(editor.view.dom);
+    },
+  );
+
+  test('Escape drops a text selection and leaves the caret where the selecting ended, and a second one in a row leaves the editor', async () => {
+    const editor = mountEditor('<p>alpha beta</p>');
+
+    editor.view.dom.focus();
+    editor.commands.setTextSelection({ from: 1, to: 6 });
+
+    await userEvent.keyboard('{Escape}');
+    await userEvent.keyboard('x');
+    expect(editor.getText()).toBe('alphax beta');
+
+    editor.commands.setTextSelection({ from: 6, to: 1 });
+    await userEvent.keyboard('{Escape}y');
+    expect(editor.getText()).toBe('yalphax beta');
+
+    editor.commands.setTextSelection({ from: 1, to: 6 });
+    await userEvent.keyboard('{Escape}{Escape}');
+    await expect.poll(() => document.activeElement).not.toBe(editor.view.dom);
+    expect(editor.getText()).toBe('yalphax beta');
+  });
+
+  test('text composed with an input method after Escape goes in at the caret', async () => {
+    const editor = mountEditor('<p>alpha beta</p>');
+
+    editor.view.dom.focus();
+    editor.commands.setTextSelection(6);
+    await userEvent.keyboard('{Escape}');
+
+    await cdp().send('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown',
+      key: 'Process',
+      windowsVirtualKeyCode: 229,
+    });
+    await cdp().send('Input.imeSetComposition', {
+      text: 'に',
+      selectionStart: 1,
+      selectionEnd: 1,
+    });
+    await expect.poll(() => editor.getText()).toBe('alphaに beta');
+    await cdp().send('Input.insertText', { text: '日本' });
+    await expect.poll(() => editor.getText()).toBe('alpha日本 beta');
   });
 
   test('Tab inside a code block inserts 2 spaces (Prettier/Biome convention; the TabFocusTrap fall-through must NOT swallow it)', async () => {

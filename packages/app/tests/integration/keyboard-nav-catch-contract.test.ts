@@ -56,15 +56,15 @@ const CASES: CatchCase[] = [
     key: 'ArrowUp',
     direction: 'up',
     handled: false,
-    docNode: doc(jsx(jsx(p('a'))), jsx(p('b'), p('c'))),
-    select: (d) => NodeSelection.create(d, 11),
+    docNode: doc(jsx(), p('x')),
+    select: (d) => NodeSelection.create(d, 2),
   },
   {
     tier: 'L2',
     key: 'ArrowDown',
     direction: 'down',
     handled: false,
-    docNode: doc(p('x'), p('y')),
+    docNode: doc(p('x'), jsx()),
     select: (d) => NodeSelection.create(d, 0),
   },
   {

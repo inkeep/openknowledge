@@ -175,7 +175,7 @@ test('S1d: ArrowUp from inside compound Callout exits to TextSelection above', a
   expect(outsideCallout).toBe(true);
 });
 
-test('S1e: Esc inside compound Callout enters NodeSelection mode via L1', async ({ page, api }) => {
+test('S1e: Esc inside compound Callout leaves the cursor in its text', async ({ page, api }) => {
   await setupDoc(page, api, '<Callout type="note">\n\nbody content\n\n</Callout>\n');
   await page.waitForSelector('.jsx-component-wrapper[data-component-type="callout"]');
 
@@ -184,7 +184,7 @@ test('S1e: Esc inside compound Callout enters NodeSelection mode via L1', async 
     .filter({ hasText: 'body content' })
     .first()
     .click();
-  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
   await waitForPmSelectionInNode(page, 'jsxComponent');
 
   const preSelectionType = await page.evaluate(
@@ -193,12 +193,13 @@ test('S1e: Esc inside compound Callout enters NodeSelection mode via L1', async 
   expect(preSelectionType).toBe('TextSelection');
 
   await page.keyboard.press('Escape');
+  await page.keyboard.type('!');
 
-  await expect
-    .poll(() => page.evaluate(() => window.__activeEditor?.state.selection.constructor.name), {
-      timeout: 5_000,
-    })
-    .toBe('NodeSelection');
+  await expect(
+    page
+      .locator('.jsx-component-wrapper[data-component-type="callout"]')
+      .getByText('body content!'),
+  ).toBeVisible();
 });
 
 test('S1f: ArrowRight auto-NodeSelects self-closing Callout to the right of the cursor', async ({

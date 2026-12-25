@@ -43,9 +43,38 @@ test('a fast second Escape leaves the editor without opening the formatting tool
   await editor.getByText('Second paragraph.').click();
   await expect(editor).toBeFocused();
   await expect.poll(() => caretParagraphText(page)).toBe('Second paragraph.');
+  await page.keyboard.press('End');
   await page.keyboard.press('Escape');
-  await expect(toolbar).toBeVisible();
   await expect(editor).toBeFocused();
+  await page.keyboard.type('!');
+  await expect(editor.getByText('Second paragraph.!')).toBeVisible();
+  await expect(toolbar).toBeHidden();
+});
+
+test('a second Escape leaves the editor after somebody else edits the page in between', async ({
+  page,
+  api,
+}) => {
+  const documentPath = `test-double-escape-peer-edit-${randomUUID()}`;
+  await api.seedDocs([
+    { name: documentPath, markdown: 'First paragraph text.\n\nSecond paragraph.' },
+  ]);
+  await page.goto(`/#/${documentPath}.md`);
+  await waitForActiveProviderSynced(page);
+
+  const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
+  await editor.getByText('First paragraph text.').click();
+  await expect(editor).toBeFocused();
+  await expect.poll(() => caretParagraphText(page)).toBe('First paragraph text.');
+
+  await page.keyboard.press('Escape');
+  await api.patchDoc(documentPath, 'First', 'Very first');
+  await expect(editor).toContainText('Very first paragraph text.');
+  await expect(editor).toBeFocused();
+  await expect.poll(() => caretParagraphText(page)).toBe('Very first paragraph text.');
+  await page.keyboard.press('Escape');
+
+  await expect(editor).not.toBeFocused();
 });
 
 test('a document change while the toolbar block-type menu is open keeps the toolbar and the menu', async ({
