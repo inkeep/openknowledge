@@ -961,6 +961,10 @@ async function openLocalFolderBrain(
   }
   runtime = composed.runtime;
   const composedRuntime = composed.runtime;
+  composedRuntime.hocuspocus.configuration.extensions.push({
+    afterLoadDocument: async ({ documentName, document }) =>
+      local.watchPageEdits(documentName, document),
+  });
   localFileChanges.bind((relPaths) => composedRuntime.localFilesChanged(relPaths));
   let sentFolderSync = JSON.stringify(local.gitFence.folderSync());
   const stopCounting = [

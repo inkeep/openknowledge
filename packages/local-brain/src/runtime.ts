@@ -10,6 +10,7 @@ import {
   type FolderBranchCheck,
   getLogger,
   loadPrincipal,
+  OBSERVER_SYNC_ORIGIN,
   type Principal,
   pairedStagedWritePublisher,
   type ResidentRemoval,
@@ -140,6 +141,7 @@ export interface LocalBrainRuntime {
   switchBranch(expected?: BranchSwitchExpectation): Promise<LocalBranchSwitch>;
   readonly folderBranch: FolderBranchCheck;
   refreshBrainSettingsWhileSyncing(): void;
+  watchPageEdits(documentName: string, document: Y.Doc): void;
   readonly firstImportCheck?: LocalRuntimeFirstImportCheck;
   close(): Promise<void>;
 }
@@ -159,6 +161,12 @@ const log = getLogger('local-brain-runtime');
 
 function localSyncTrashDir(stateDirectory: string): string {
   return join(stateDirectory, 'sync-trash');
+}
+
+function holdsUpdate(replicaUpdate: Uint8Array, update: Uint8Array): boolean {
+  const replica = new Y.Doc();
+  Y.applyUpdate(replica, replicaUpdate);
+  return Y.snapshotContainsUpdate(Y.snapshot(replica), update);
 }
 
 export async function openLocalBrainRuntime(
@@ -280,6 +288,7 @@ export async function openLocalBrainRuntime(
         Promise.reject(new Error('The byte journal took a removal before it opened')),
       rewriteReferences,
     });
+    const unsavedEdits = new Map<string | undefined, Uint8Array>();
     const markdownBaseline = (
       rule: typeof sourceRendersAsBaseline,
     ): BaselinePredicate | undefined =>
@@ -287,6 +296,7 @@ export async function openLocalBrainRuntime(
         ? undefined
         : (relPath, baseline, source) =>
             lexicalDocClass(relPath) === 'markdown' &&
+            !unsavedEdits.has(activeStorage.docRegistry.idForPath(documentPathOfFile(relPath))) &&
             rule(baseline, source, {
               documentName: documentPathOfFile(relPath),
               parseOptions: embedResolverFor(assetInventory, relPath),
@@ -383,6 +393,8 @@ export async function openLocalBrainRuntime(
           if (status.state !== 'settled' || status.revision?.operationId !== ticket.operationId)
             return;
           const path = activeStorage.docRegistry.pathForId(parseDocId(ticket.docId));
+          const edit = unsavedEdits.get(ticket.docId);
+          if (edit && holdsUpdate(replicaUpdate, edit)) unsavedEdits.delete(ticket.docId);
           if (path !== undefined)
             options.onDiskAck?.(path, Y.encodeStateVectorFromUpdate(replicaUpdate));
         },
@@ -494,6 +506,18 @@ export async function openLocalBrainRuntime(
       },
       folderBranch,
       refreshBrainSettingsWhileSyncing,
+      watchPageEdits(documentName, document) {
+        if (options.singleDocRelPath === undefined) return;
+        const path = documentPathOfFile(documentName);
+        const source = document.getText('source');
+        document.on('update', (update, origin, _document, transaction) => {
+          if (
+            origin === OBSERVER_SYNC_ORIGIN &&
+            new Set<unknown>(transaction.changed.keys()).has(source)
+          )
+            unsavedEdits.set(activeStorage.docRegistry.idForPath(path), update);
+        });
+      },
       ...(check === undefined
         ? {}
         : {

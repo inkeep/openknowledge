@@ -736,7 +736,13 @@ export async function createTestClient(
     providerOpts as ConstructorParameters<typeof HocuspocusProvider>[0],
   );
 
-  await waitForSync(provider);
+  try {
+    await waitForSync(provider);
+  } catch (error) {
+    provider.destroy();
+    doc.destroy();
+    throw error;
+  }
 
   const observerCleanup = setupObservers({
     doc,

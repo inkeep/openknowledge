@@ -355,6 +355,29 @@ function editedOnlyByPeers(transactions: readonly Y.Transaction[]): boolean {
   );
 }
 
+function interiorGapSplices(source: string, before: string, after: string) {
+  const body = parsedBodyOf(source);
+  const [parts, was, now] = [body, before, after].map((text) => text.split(/(^.*\S.*$)/m));
+  if (parts.length !== was.length || was.length !== now.length) return;
+  const splices: YTextMapDrivenSplice[] = [];
+  let spliceEnd = source.length - body.length + parts[0].length;
+  for (let i = 1; i < now.length - 1; i++) {
+    const gap = parts[i];
+    spliceEnd += gap.length;
+    if (now[i] === was[i]) continue;
+    if (i % 2 === 1) return;
+    if (was[i] !== gap.replaceAll('\r\n', '\n')) continue;
+    const endings = gap.match(/\r?\n/g) ?? ['\n'];
+    let line = 0;
+    const next = now[i].replaceAll('\n', () => endings[line++] ?? endings[0]);
+    let kept = 0;
+    while (gap[kept] === next[kept]) kept++;
+    const spliceStart = spliceEnd - gap.length + kept;
+    splices.push({ spliceStart, spliceEnd, newSlice: next.slice(kept) });
+  }
+  return splices;
+}
+
 function leadingParagraphs(fragment: Y.XmlFragment): Y.XmlElement[] {
   const paragraphs: Y.XmlElement[] = [];
   let child = fragment.firstChild;
@@ -1105,6 +1128,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       }
 
       const deriveDeferPending = consecutiveDeriveTimingDefers > 0;
+      const previousFragmentMd = lastConvergedFragmentMd;
       if (freshnessSafe && !beforePublication) {
         lastConvergedFragmentMd = canonical.md;
         fragmentMutatedSinceConverge = false;
@@ -1126,7 +1150,31 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
       const normCurrent = normalizeBridge(currentText);
       const normMd = normalizeBridge(md);
-      if (normCurrent === normMd && !addsBlankLines(currentText, md) && !edgesDiffer()) {
+      const inSync = normCurrent === normMd && !edgesDiffer();
+      const gapSplices =
+        inSync && !beforePublication
+          ? interiorGapSplices(
+              currentText,
+              lastSyncedCanonicalMd
+                ? parsedBodyOf(lastSyncedCanonicalMd)
+                : canonicalizeBody(splitDocumentHeadBom(parsedBodyOf(previousFragmentMd)).source),
+              parsedBodyOf(md),
+            )
+          : undefined;
+      if (gapSplices?.length) {
+        doc.transact(() => {
+          for (const splice of gapSplices.toReversed())
+            applyMapDrivenSplice(ytext, currentText, splice);
+          opts.__testApplyLossInjector?.(ytext);
+        }, OBSERVER_SYNC_ORIGIN);
+        const applied = ytext.toString();
+        detectObserverAApplyLoss(md, normMd, applied, normalizeBridge(applied));
+        telemetry.effect(() => incrementServerObserverFire('a'));
+        telemetry.attributes({ 'observer.a.path': 'respaced' });
+        recordSettledBaselines(canonical.md);
+        return true;
+      }
+      if (gapSplices || (inSync && !addsBlankLines(currentText, md))) {
         telemetry.attributes({
           'observer.a.path': 'gated-in-sync',
           'observer.a.gate_reason': currentText === md ? 'bytes-identical' : 'tolerance-equivalent',
@@ -1541,6 +1589,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       try {
         const frontmatter = readCurrentFm();
         refreshYTextWitness();
+        refreshCanonicalWitnessOnly('');
         lastConvergedFragmentMd = lastSyncedYTextBytes;
         fragmentMutatedSinceConverge = false;
         consecutiveDeriveTimingDefers = 0;
