@@ -1304,11 +1304,8 @@ msgstr "{name} अब स्वामी नहीं रहेंगे। क�
 msgid "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 msgstr "{name} सदस्यों और कार्यक्षेत्र सेटिंग्स का प्रबंधन बंद कर देंगे। उनके भेजे गए वे आमंत्रण जिन्हें कोई सदस्य नहीं भेज सकता था, रद्द हो जाएँगे।"
 
-msgid "{name} won't be able to open this file unless the brain gives them access."
-msgstr "{name} यह फ़ाइल नहीं खोल पाएँगे, जब तक ब्रेन उन्हें पहुँच न दे।"
-
-msgid "{name} won't be able to open this file."
-msgstr "{name} यह फ़ाइल नहीं खोल पाएँगे।"
+msgid "{name} won't be able to open this file unless the brain or the workspace gives them access."
+msgstr "{name} यह फ़ाइल नहीं खोल पाएँगे, जब तक ब्रेन या कार्यक्षेत्र उन्हें पहुँच न दे।"
 
 msgid "{name} won't be able to open this page."
 msgstr "{name} यह पेज नहीं खोल पाएँगे।"
@@ -2660,9 +2657,6 @@ msgstr "MCP से जुड़े एजेंटों को यह कौश
 msgid "Agents connected over MCP don't get this skill."
 msgstr "MCP से जुड़े एजेंट को यह स्किल नहीं मिलती।"
 
-msgid "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "इस डिवाइस पर किसी ब्रेन से जुड़े एजेंट को भी MCP के ज़रिए वैश्विक स्किलें मिलती हैं। Claude Code <0>~/.agents/skills</0> नहीं पढ़ता, इसलिए Claude Code में इस्तेमाल करने के लिए किसी वैश्विक स्किल को <1>~/.claude/skills</1> में लिंक करें।"
-
 msgid "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 msgstr "इस ब्रेन से जुड़े एजेंट, जैसे Claude, ChatGPT, Codex और Cursor, इसकी स्किल MCP या <0>{cliCommand}</0> कमांड से इस्तेमाल करते हैं।"
 
@@ -2891,6 +2885,9 @@ msgstr "उत्तर दिया गया"
 
 msgid "Any brains {name} owns alone will move to you."
 msgstr "जिन ब्रेन के एकमात्र स्वामी {name} हैं, वे आपके पास आ जाएँगे।"
+
+msgid "Any files open to everyone in {0} will no longer be open to that workspace."
+msgstr "{0} में सभी के लिए खुली फ़ाइलें अब उस कार्यक्षेत्र के लिए खुली नहीं रहेंगी।"
 
 msgid "any other brain it gives"
 msgstr "आमंत्रण में शामिल कोई भी अन्य ब्रेन"
@@ -7709,8 +7706,8 @@ msgstr "वैश्विक MCP सर्वर"
 msgid "Global outside text fields"
 msgstr "पाठ फ़ील्ड के बाहर वैश्विक"
 
-msgid "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "वैश्विक स्किलें इसी कंप्यूटर पर रहती हैं: क्लाउड ब्रेन से जुड़े एजेंट को ये MCP के ज़रिए नहीं मिलतीं। Claude Code <0>~/.agents/skills</0> नहीं पढ़ता, इसलिए Claude Code में इस्तेमाल करने के लिए किसी वैश्विक स्किल को <1>~/.claude/skills</1> में लिंक करें।"
+msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgstr "वैश्विक स्किलें इसी कंप्यूटर पर रहती हैं: किसी ब्रेन से जुड़े एजेंट को ये MCP के ज़रिए नहीं मिलतीं। Claude Code <0>~/.agents/skills</0> नहीं पढ़ता, इसलिए Claude Code में इस्तेमाल करने के लिए किसी वैश्विक स्किल को <1>~/.claude/skills</1> में लिंक करें।"
 
 msgid "Go back"
 msgstr "वापस जाएँ"
@@ -8451,11 +8448,14 @@ msgstr "यह साफ़ नहीं है कि {domain} हटाया 
 msgid "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 msgstr "यह स्पष्ट नहीं है कि {fileName} अब भी {name} के साथ साझा है या नहीं। जाँचने के लिए पेज फिर से लोड करें।"
 
+msgid "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+msgstr "यह स्पष्ट नहीं है कि {name} हटाया गया या नहीं। इसे “फ़ाइलें” और ट्रैश में खोजें।"
+
 msgid "It isn't clear whether {name} was deleted. Reload the page to check."
 msgstr "यह स्पष्ट नहीं है कि {name} हटाया गया या नहीं। जाँचने के लिए पेज फिर से लोड करें।"
 
-msgid "It isn't clear whether {name} was moved to the trash. Reload the page to check."
-msgstr "यह स्पष्ट नहीं है कि {name} ट्रैश में ले जाया गया या नहीं। जाँचने के लिए पेज फिर से लोड करें।"
+msgid "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
+msgstr "यह स्पष्ट नहीं है कि {name} ट्रैश में ले जाया गया या नहीं। ब्रेन सेटिंग्स में ट्रैश देखें।"
 
 msgid "It isn't clear whether {name} was removed. Reload the page to check."
 msgstr "यह स्पष्ट नहीं है कि {name} को हटाया गया या नहीं। जाँचने के लिए पेज फिर से लोड करें।"
@@ -8575,6 +8575,9 @@ msgstr "इसका पता OpenKnowledge के इस संस्करण
 
 msgid "Its folder was deleted in the cloud"
 msgstr "इसका फ़ोल्डर क्लाउड में हटा दिया गया"
+
+msgid "Its folder will be named <0>{sanitized}</0>."
+msgstr "इसके फ़ोल्डर का नाम <0>{sanitized}</0> होगा।"
 
 msgid "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
 msgstr "इसके पृष्ठ, फ़ाइलें और प्रकाशित साइट भी इसके साथ स्थानांतरित होते हैं। नए कार्यक्षेत्र को शामिल करने के लिए ब्रेन का URL बदल जाता है। इसके पुराने URL के लिंक काम करना बंद कर देते हैं।"
@@ -9162,8 +9165,8 @@ msgstr "स्थानीय और क्लाउड ब्रेन"
 msgid "Local brains only"
 msgstr "सिर्फ़ स्थानीय ब्रेन"
 
-msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
-msgstr "स्थानीय ब्रेन सर्वर लॉग, समय के ट्रेस और संपादन खोने से बचाने वाला एक लॉग रिकॉर्ड करते हैं। इस आखिरी लॉग में पेज का कोई टेक्स्ट नहीं होता। ऐप आपके खोले हर ब्रेन के लिए एक रिकॉर्डिंग भी रखता है, जिसे बग रिपोर्ट तभी शामिल करती है जब आप विस्तृत निदान चुनते हैं। इसे बंद करने पर नई रिकॉर्डिंग बंद हो जाती है और वह रिकॉर्डिंग मिट जाती है। आपके भेजे जाने वाले रिपोर्ट में पहले की फ़ाइलें फिर भी शामिल हो सकती हैं।"
+msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
+msgstr "स्थानीय ब्रेन सर्वर लॉग, समय के ट्रेस और संपादन खोने से बचाने वाला एक लॉग रिकॉर्ड करते हैं। इस आखिरी लॉग में पेज का कोई टेक्स्ट नहीं होता। ऐप आपके खोले हर ब्रेन के लिए एक रिकॉर्डिंग भी रखता है, जिसे बग रिपोर्ट तभी शामिल करती है जब आप विस्तृत निदान चुनते हैं। इसे बंद करने पर नई रिकॉर्डिंग बंद हो जाती है और वह रिकॉर्डिंग मिट जाती है। आपके भेजे जाने वाले रिपोर्ट में पहले की फ़ाइलें फिर भी शामिल हो सकती हैं। टर्मिनल से शुरू किए गए ब्रेन के लॉग पर बदलाव उसे फिर से शुरू करने के बाद ही लागू होता है, और अलग से खोली गई फ़ाइल के लिए उसे बंद करके फिर से खोलने के बाद ही।"
 
 msgid "Local changes are still being made. This review updates once they stop."
 msgstr "लोकल बदलाव अभी भी हो रहे हैं। उनके रुकने के बाद यह समीक्षा अपडेट हो जाती है।"
@@ -13212,8 +13215,8 @@ msgstr "सिंक करने की फिर से कोशिश हो
 msgid "Retrying…"
 msgstr "पुनः प्रयास किया जा रहा है…"
 
-msgid "Reuse one tab when clicking through the sidebars"
-msgstr "साइडबार से क्लिक करते समय एक ही टैब का पुन: उपयोग करें"
+msgid "Reuse one tab when clicking through the sidebars or following an agent"
+msgstr "साइडबार से क्लिक करते समय या किसी एजेंट का अनुसरण करते समय एक ही टैब का पुन: उपयोग करें"
 
 msgid "Reveal in File Explorer"
 msgstr "File Explorer में दिखाएँ"
@@ -15568,6 +15571,9 @@ msgstr "डिफ़ॉल्ट लागू हैं। {file} की पं�
 msgid "The defaults are in effect. Fix or delete {file}."
 msgstr "डिफ़ॉल्ट लागू हैं। {file} को ठीक करें या हटाएँ।"
 
+msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+msgstr "डिफ़ॉल्ट लागू हैं। अगर {file} या उसका फ़ोल्डर लिंक है, तो लिंक की जगह असली फ़ाइल या फ़ोल्डर रखें। नहीं तो फ़ाइल को ठीक करें या हटाएँ।"
+
 msgid "the description is over 1024 characters"
 msgstr "विवरण 1024 वर्णों से लंबा है"
 
@@ -16111,6 +16117,9 @@ msgstr "ये इस डिवाइस पर रखे गए हैं। �
 msgid "They aren't added to this brain. Pick a role to keep someone."
 msgstr "वे इस ब्रेन में जोड़े नहीं गए हैं। किसी को बनाए रखने के लिए एक भूमिका चुनें।"
 
+msgid "They can still open this brain as a member of {workspaceName}."
+msgstr "{workspaceName} के सदस्य के रूप में वे अब भी यह ब्रेन खोल सकते हैं।"
+
 msgid "They join {0} when they accept, and get their role here."
 msgstr "आमंत्रण स्वीकार करने पर वे {0} से जुड़ते हैं, और उन्हें यहाँ उनकी भूमिका मिलती है।"
 
@@ -16416,6 +16425,9 @@ msgstr "यह ब्रेन <0/> की फ़ाइलें ले ले�
 
 msgid "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
 msgstr "यह ब्रेन फ़ोल्डर की फ़ाइलें वैसी ही ले लेगा जैसी वे अभी हैं। सिंक रुकने के बाद आपने यहाँ जो बदलाव किए हैं, वे मिला दिए जाते हैं; जहाँ टकराव हो, दोनों संस्करण रखे जाते हैं। जो फ़ाइलें सिर्फ़ फ़ोल्डर में हैं, वे जोड़ दी जाती हैं। जो पेज फ़ोल्डर में नहीं हैं, वे इस ब्रेन से हटा दिए जाते हैं, जब तक कि आपने सिंक रुके रहने के दौरान उन्हें संपादित न किया हो।"
+
+msgid "This brain's agent config is allowed. That includes: {list}."
+msgstr "इस ब्रेन के एजेंट कॉन्फ़िगरेशन की अनुमति है। इसमें ये शामिल हैं: {list}।"
 
 msgid "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
 msgstr "इस ब्रेन के संलग्नक एक क्लाउड ब्रेन की क्षमता से ज़्यादा हैं। कुछ संलग्नक हटाएँ, फिर दोबारा कोशिश करें।"
@@ -18718,9 +18730,6 @@ msgstr "यहाँ बनाया जाएगा: <0>{targetPreview}</0>"
 msgid "Will be hidden from this list."
 msgstr "यह इस सूची में नहीं दिखेगा।"
 
-msgid "Will be saved as <0>{sanitized}</0>."
-msgstr "<0>{sanitized}</0> के रूप में सहेजा जाएगा।"
-
 msgid "Window"
 msgstr "विंडो"
 
@@ -18875,8 +18884,8 @@ msgstr "लगता है आप ऑफ़लाइन हैं। अपन�
 msgid "You are already a member of {workspace}."
 msgstr "आप पहले से {workspace} के सदस्य हैं।"
 
-msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
-msgstr "आपने अभी तक उत्पाद अपडेट की सदस्यता नहीं ली है। सहायता › उत्पाद अपडेट से सदस्यता लें।"
+msgid "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
+msgstr "आपने अभी तक उत्पाद अपडेट की सदस्यता नहीं ली है। सदस्यता लेने के लिए अपने कार्यक्षेत्र में संसाधन › सदस्यता लें खोलें।"
 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "आप इसे टर्मिनल से <0>{cliCommand} bug-report</0> के ज़रिए भी बना सकते हैं।"
@@ -18931,6 +18940,9 @@ msgstr "आप इसे अब भी देख सकते हैं, ले�
 
 msgid "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
 msgstr "आप इसे अभी भी देख सकते हैं, लेकिन इसे लागू नहीं किया जा सकता। नीचे दिए कारणों का समाधान करें, फिर दोबारा जाँचें।"
+
+msgid "You can still open this brain as a member of {workspaceName}."
+msgstr "{workspaceName} के सदस्य के रूप में आप अब भी यह ब्रेन खोल सकते हैं।"
 
 msgid "You can switch to annual billing when your trial ends."
 msgstr "ट्रायल खत्म होने पर आप वार्षिक बिलिंग पर स्विच कर सकते हैं।"
@@ -19366,9 +19378,6 @@ msgstr "आपका विवरण भेजने के लिए बहु�
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "इस संदेश का आपका पिछला संपादन अभी सहेजा जा रहा है। उसके पूरा होने के बाद आप सहेज सकते हैं।"
-
-msgid "Your earlier Run them now also covers: {list}."
-msgstr "आपका पिछला \"इन्हें चलाएँ\" जवाब अब इन्हें भी कवर करता है: {list}।"
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "आपका संपादन सहेज लिया गया है, लेकिन यह दृश्य रीफ़्रेश नहीं हो सका। आपका लिखा हुआ पाठ यहाँ सुरक्षित है।"

@@ -392,11 +392,10 @@ function StopSharingDialog({
           message:
             "{name} may still be able to open this file through access this version of OpenKnowledge doesn't recognize.",
         })
-      : person.kind === 'guest'
-        ? msg({ message: "{name} won't be able to open this file." })
-        : msg({
-            message: "{name} won't be able to open this file unless the brain gives them access.",
-          }),
+      : msg({
+          message:
+            "{name} won't be able to open this file unless the brain or the workspace gives them access.",
+        }),
     { name: renderEntityName(name) },
   );
   const grantIsCurrent =

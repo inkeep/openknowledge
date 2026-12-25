@@ -1304,11 +1304,8 @@ msgstr "{name} will no longer be an Owner. Only an Owner can make them an Owner 
 msgid "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 msgstr "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 
-msgid "{name} won't be able to open this file unless the brain gives them access."
-msgstr "{name} won't be able to open this file unless the brain gives them access."
-
-msgid "{name} won't be able to open this file."
-msgstr "{name} won't be able to open this file."
+msgid "{name} won't be able to open this file unless the brain or the workspace gives them access."
+msgstr "{name} won't be able to open this file unless the brain or the workspace gives them access."
 
 msgid "{name} won't be able to open this page."
 msgstr "{name} won't be able to open this page."
@@ -2660,9 +2657,6 @@ msgstr "Agents connected over MCP don't get this skill: {reasonText}"
 msgid "Agents connected over MCP don't get this skill."
 msgstr "Agents connected over MCP don't get this skill."
 
-msgid "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-
 msgid "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 msgstr "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 
@@ -2891,6 +2885,9 @@ msgstr "Answered"
 
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Any brains {name} owns alone will move to you."
+
+msgid "Any files open to everyone in {0} will no longer be open to that workspace."
+msgstr "Any files open to everyone in {0} will no longer be open to that workspace."
 
 msgid "any other brain it gives"
 msgstr "any other brain it gives"
@@ -7709,8 +7706,8 @@ msgstr "Global MCP server"
 msgid "Global outside text fields"
 msgstr "Global outside text fields"
 
-msgid "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgstr "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
 
 msgid "Go back"
 msgstr "Go back"
@@ -8451,11 +8448,14 @@ msgstr "It isn't clear whether {domain} was removed. Try again."
 msgid "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 msgstr "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 
+msgid "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+msgstr "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+
 msgid "It isn't clear whether {name} was deleted. Reload the page to check."
 msgstr "It isn't clear whether {name} was deleted. Reload the page to check."
 
-msgid "It isn't clear whether {name} was moved to the trash. Reload the page to check."
-msgstr "It isn't clear whether {name} was moved to the trash. Reload the page to check."
+msgid "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
+msgstr "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
 
 msgid "It isn't clear whether {name} was removed. Reload the page to check."
 msgstr "It isn't clear whether {name} was removed. Reload the page to check."
@@ -8575,6 +8575,9 @@ msgstr "Its address doesn't match a brain this version of OpenKnowledge can open
 
 msgid "Its folder was deleted in the cloud"
 msgstr "Its folder was deleted in the cloud"
+
+msgid "Its folder will be named <0>{sanitized}</0>."
+msgstr "Its folder will be named <0>{sanitized}</0>."
 
 msgid "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
 msgstr "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
@@ -9162,8 +9165,8 @@ msgstr "Local and Cloud brains"
 msgid "Local brains only"
 msgstr "Local brains only"
 
-msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
-msgstr "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
+msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
+msgstr "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
 
 msgid "Local changes are still being made. This review updates once they stop."
 msgstr "Local changes are still being made. This review updates once they stop."
@@ -13212,8 +13215,8 @@ msgstr "Retrying sync"
 msgid "Retrying…"
 msgstr "Retrying…"
 
-msgid "Reuse one tab when clicking through the sidebars"
-msgstr "Reuse one tab when clicking through the sidebars"
+msgid "Reuse one tab when clicking through the sidebars or following an agent"
+msgstr "Reuse one tab when clicking through the sidebars or following an agent"
 
 msgid "Reveal in File Explorer"
 msgstr "Reveal in File Explorer"
@@ -15568,6 +15571,9 @@ msgstr "The defaults are in effect. Fix line {line}, column {column} of {file}, 
 msgid "The defaults are in effect. Fix or delete {file}."
 msgstr "The defaults are in effect. Fix or delete {file}."
 
+msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+msgstr "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+
 msgid "the description is over 1024 characters"
 msgstr "the description is over 1024 characters"
 
@@ -16111,6 +16117,9 @@ msgstr "They are kept on this device. Trying again usually fixes this."
 msgid "They aren't added to this brain. Pick a role to keep someone."
 msgstr "They aren't added to this brain. Pick a role to keep someone."
 
+msgid "They can still open this brain as a member of {workspaceName}."
+msgstr "They can still open this brain as a member of {workspaceName}."
+
 msgid "They join {0} when they accept, and get their role here."
 msgstr "They join {0} when they accept, and get their role here."
 
@@ -16416,6 +16425,9 @@ msgstr "This brain will take the files on <0/>. Edits you made here since sync p
 
 msgid "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
 msgstr "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
+
+msgid "This brain's agent config is allowed. That includes: {list}."
+msgstr "This brain's agent config is allowed. That includes: {list}."
 
 msgid "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
 msgstr "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
@@ -18718,9 +18730,6 @@ msgstr "Will be created at: <0>{targetPreview}</0>"
 msgid "Will be hidden from this list."
 msgstr "Will be hidden from this list."
 
-msgid "Will be saved as <0>{sanitized}</0>."
-msgstr "Will be saved as <0>{sanitized}</0>."
-
 msgid "Window"
 msgstr "Window"
 
@@ -18875,8 +18884,8 @@ msgstr "You appear to be offline. Check your connection and try again."
 msgid "You are already a member of {workspace}."
 msgstr "You are already a member of {workspace}."
 
-msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
-msgstr "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
+msgid "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
+msgstr "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
@@ -18931,6 +18940,9 @@ msgstr "You can still look through it, but it can't be applied until it updates 
 
 msgid "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
 msgstr "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
+
+msgid "You can still open this brain as a member of {workspaceName}."
+msgstr "You can still open this brain as a member of {workspaceName}."
 
 msgid "You can switch to annual billing when your trial ends."
 msgstr "You can switch to annual billing when your trial ends."
@@ -19366,9 +19378,6 @@ msgstr "Your description is too long to send. Shorten it and try again."
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Your earlier edit of this message is still saving. You can save once it finishes."
-
-msgid "Your earlier Run them now also covers: {list}."
-msgstr "Your earlier Run them now also covers: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "Your edit was saved, but this view could not be refreshed. Your text is kept here."

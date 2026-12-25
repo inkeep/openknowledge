@@ -4657,7 +4657,7 @@
               }
             },
             "required": ["value", "source", "capabilities"],
-            "description": "Whether single clicks in the Files and Skills sidebars reuse a preview tab."
+            "description": "Whether single clicks in the Files and Skills sidebars, and following an agent, reuse a preview tab."
           },
           "agents.newChats": {
             "x-openknowledge-omitted-when": "not_supported",
@@ -14786,7 +14786,7 @@
                       },
                       "editor.previewTabs": {
                         "type": "boolean",
-                        "description": "Whether single clicks in the Files and Skills sidebars reuse a preview tab."
+                        "description": "Whether single clicks in the Files and Skills sidebars, and following an agent, reuse a preview tab."
                       },
                       "agents.newChats": {
                         "type": "object",

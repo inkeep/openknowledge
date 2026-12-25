@@ -856,13 +856,14 @@ function usePathDeleteFailure(path: string, permanent: boolean) {
         return permanent
           ? failure(
               msg({
-                message: "It isn't clear whether {name} was deleted. Reload the page to check.",
+                message:
+                  "It isn't clear whether {name} was deleted. Look for it in Files and the Trash.",
               }),
             )
           : failure(
               msg({
                 message:
-                  "It isn't clear whether {name} was moved to the trash. Reload the page to check.",
+                  "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings.",
               }),
             );
       case 'declined':

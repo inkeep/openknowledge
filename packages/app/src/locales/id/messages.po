@@ -1304,11 +1304,8 @@ msgstr "{name} tidak lagi menjadi Pemilik. Hanya Pemilik yang dapat menjadikanny
 msgid "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 msgstr "{name} berhenti mengelola anggota dan pengaturan ruang kerja. Undangan yang dikirimnya dan tidak dapat dikirim oleh anggota dibatalkan."
 
-msgid "{name} won't be able to open this file unless the brain gives them access."
-msgstr "{name} tidak akan dapat membuka berkas ini kecuali otak memberinya akses."
-
-msgid "{name} won't be able to open this file."
-msgstr "{name} tidak akan dapat membuka berkas ini."
+msgid "{name} won't be able to open this file unless the brain or the workspace gives them access."
+msgstr "{name} tidak akan dapat membuka berkas ini kecuali otak atau ruang kerja memberinya akses."
 
 msgid "{name} won't be able to open this page."
 msgstr "{name} tidak akan dapat membuka halaman ini."
@@ -2660,9 +2657,6 @@ msgstr "Agen yang terhubung melalui MCP tidak menerima keterampilan ini: {reason
 msgid "Agents connected over MCP don't get this skill."
 msgstr "Agen yang terhubung lewat MCP tidak mendapatkan keterampilan ini."
 
-msgid "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "Agen yang terhubung ke otak di perangkat ini juga mendapatkan keterampilan Global lewat MCP. Claude Code tidak membaca <0>~/.agents/skills</0>, jadi tautkan keterampilan Global ke <1>~/.claude/skills</1> agar Claude Code dapat menggunakannya."
-
 msgid "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 msgstr "Agen yang terhubung ke otak ini, seperti Claude, ChatGPT, Codex, dan Cursor, menjangkau keterampilannya melalui MCP atau perintah <0>{cliCommand}</0>."
 
@@ -2891,6 +2885,9 @@ msgstr "Dijawab"
 
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Otak yang Pemilik satu-satunya adalah {name} akan berpindah kepada Anda."
+
+msgid "Any files open to everyone in {0} will no longer be open to that workspace."
+msgstr "Berkas yang terbuka untuk semua orang di {0} tidak akan lagi terbuka untuk ruang kerja itu."
 
 msgid "any other brain it gives"
 msgstr "otak lain apa pun yang termasuk dalam undangan"
@@ -7709,8 +7706,8 @@ msgstr "Server MCP global"
 msgid "Global outside text fields"
 msgstr "Global di luar bidang teks"
 
-msgid "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "Keterampilan Global tetap di komputer ini: agen yang terhubung ke otak cloud tidak mendapatkannya lewat MCP. Claude Code tidak membaca <0>~/.agents/skills</0>, jadi tautkan keterampilan Global ke <1>~/.claude/skills</1> agar Claude Code dapat menggunakannya."
+msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgstr "Keterampilan Global tetap di komputer ini: agen yang terhubung ke otak tidak mendapatkannya lewat MCP. Claude Code tidak membaca <0>~/.agents/skills</0>, jadi tautkan keterampilan Global ke <1>~/.claude/skills</1> agar Claude Code dapat menggunakannya."
 
 msgid "Go back"
 msgstr "Kembali"
@@ -8451,11 +8448,14 @@ msgstr "Belum jelas apakah {domain} sudah dihapus. Coba lagi."
 msgid "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 msgstr "Tidak jelas apakah {fileName} masih dibagikan dengan {name}. Muat ulang halaman untuk memeriksa."
 
+msgid "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+msgstr "Tidak jelas apakah {name} sudah dihapus. Cari di Berkas dan Tempat Sampah."
+
 msgid "It isn't clear whether {name} was deleted. Reload the page to check."
 msgstr "Tidak jelas apakah {name} sudah dihapus. Muat ulang halaman untuk memeriksa."
 
-msgid "It isn't clear whether {name} was moved to the trash. Reload the page to check."
-msgstr "Tidak jelas apakah {name} sudah dipindahkan ke Tempat Sampah. Muat ulang halaman untuk memeriksa."
+msgid "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
+msgstr "Tidak jelas apakah {name} sudah dipindahkan ke Tempat Sampah. Periksa Tempat Sampah di pengaturan otak."
 
 msgid "It isn't clear whether {name} was removed. Reload the page to check."
 msgstr "Tidak jelas apakah {name} sudah dihapus. Muat ulang halaman untuk memeriksa."
@@ -8575,6 +8575,9 @@ msgstr "Alamatnya tidak cocok dengan otak mana pun yang dapat dibuka oleh versi 
 
 msgid "Its folder was deleted in the cloud"
 msgstr "Foldernya dihapus di cloud"
+
+msgid "Its folder will be named <0>{sanitized}</0>."
+msgstr "Foldernya akan bernama <0>{sanitized}</0>."
 
 msgid "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
 msgstr "Halaman, file, dan situs yang dipublikasikan ikut dipindahkan. URL otak berubah untuk menyertakan ruang kerja baru. Tautan ke URL lamanya tidak lagi berfungsi."
@@ -9162,8 +9165,8 @@ msgstr "Otak lokal dan Cloud"
 msgid "Local brains only"
 msgstr "Hanya otak lokal"
 
-msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
-msgstr "Otak lokal mencatat log server, jejak waktu, dan log perlindungan terhadap perubahan yang hilang. Log perlindungan ini tidak berisi teks halaman. Aplikasi juga menyimpan rekaman untuk setiap otak yang Anda buka, yang hanya disertakan dalam laporan bug jika Anda mencentang Diagnostik terperinci. Menonaktifkan opsi ini menghentikan perekaman baru dan menghapus rekaman tersebut, tetapi laporan yang Anda pilih untuk dikirim tetap dapat menyertakan file terdahulu."
+msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
+msgstr "Otak lokal mencatat log server, jejak waktu, dan log perlindungan terhadap perubahan yang hilang. Log perlindungan ini tidak berisi teks halaman. Aplikasi juga menyimpan rekaman untuk setiap otak yang Anda buka, yang hanya disertakan dalam laporan bug jika Anda mencentang Diagnostik terperinci. Menonaktifkan opsi ini menghentikan perekaman baru dan menghapus rekaman tersebut, tetapi laporan yang Anda pilih untuk dikirim tetap dapat menyertakan file terdahulu. Untuk otak yang dimulai dari terminal, perubahan baru berlaku pada log setelah Anda memulainya ulang, dan untuk berkas yang dibuka secara terpisah, setelah Anda menutup dan membukanya lagi."
 
 msgid "Local changes are still being made. This review updates once they stop."
 msgstr "Perubahan lokal masih terus dibuat. Tinjauan ini diperbarui setelah perubahan berhenti."
@@ -13212,8 +13215,8 @@ msgstr "Mencoba sinkronisasi kembali"
 msgid "Retrying…"
 msgstr "Mencoba lagi…"
 
-msgid "Reuse one tab when clicking through the sidebars"
-msgstr "Pakai ulang satu tab saat Anda mengeklik lewat bilah sisi"
+msgid "Reuse one tab when clicking through the sidebars or following an agent"
+msgstr "Pakai ulang satu tab saat Anda mengeklik lewat bilah sisi atau mengikuti agen"
 
 msgid "Reveal in File Explorer"
 msgstr "Tampilkan di Penjelajah Berkas"
@@ -15568,6 +15571,9 @@ msgstr "Nilai bawaan yang berlaku. Perbaiki baris {line}, kolom {column} di {fil
 msgid "The defaults are in effect. Fix or delete {file}."
 msgstr "Nilai bawaan yang berlaku. Perbaiki atau hapus {file}."
 
+msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+msgstr "Nilai bawaan yang berlaku. Jika {file} atau foldernya berupa tautan, ganti tautan itu dengan berkas atau folder asli. Jika bukan, perbaiki atau hapus berkasnya."
+
 msgid "the description is over 1024 characters"
 msgstr "deskripsi lebih dari 1024 karakter"
 
@@ -16111,6 +16117,9 @@ msgstr "Perubahan disimpan di perangkat ini. Mencoba lagi biasanya menyelesaikan
 msgid "They aren't added to this brain. Pick a role to keep someone."
 msgstr "Mereka tidak ditambahkan ke otak ini. Pilih peran untuk mempertahankan seseorang."
 
+msgid "They can still open this brain as a member of {workspaceName}."
+msgstr "Mereka masih dapat membuka otak ini sebagai anggota {workspaceName}."
+
 msgid "They join {0} when they accept, and get their role here."
 msgstr "Mereka bergabung ke {0} saat menerima, dan mendapatkan perannya di sini."
 
@@ -16416,6 +16425,9 @@ msgstr "Otak ini akan mengambil file di <0/>. Suntingan yang Anda buat di sini s
 
 msgid "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
 msgstr "Otak ini akan mengambil file folder sebagaimana adanya sekarang. Suntingan yang Anda buat di sini sejak sinkronisasi dijeda akan digabungkan; jika bertentangan, kedua versi disimpan. File yang hanya ada di folder akan ditambahkan. Halaman yang tidak ada di folder dihapus dari otak ini, kecuali Anda menyuntingnya selama sinkronisasi dijeda."
+
+msgid "This brain's agent config is allowed. That includes: {list}."
+msgstr "Konfigurasi agen otak ini diizinkan. Itu mencakup: {list}."
 
 msgid "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
 msgstr "Lampiran otak ini lebih banyak daripada yang dapat ditampung satu otak cloud. Hapus sebagian lampiran, lalu coba lagi."
@@ -18718,9 +18730,6 @@ msgstr "Akan dibuat di: <0>{targetPreview}</0>"
 msgid "Will be hidden from this list."
 msgstr "Akan disembunyikan dari daftar ini."
 
-msgid "Will be saved as <0>{sanitized}</0>."
-msgstr "Akan disimpan sebagai <0>{sanitized}</0>."
-
 msgid "Window"
 msgstr "Jendela"
 
@@ -18875,8 +18884,8 @@ msgstr "Sepertinya Anda sedang offline. Periksa koneksi Anda lalu coba lagi."
 msgid "You are already a member of {workspace}."
 msgstr "Anda sudah menjadi anggota {workspace}."
 
-msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
-msgstr "Anda belum berlangganan Kabar terbaru produk. Berlangganan dari Bantuan › Kabar terbaru produk."
+msgid "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
+msgstr "Anda belum berlangganan Kabar terbaru produk. Untuk berlangganan, buka Sumber daya › Berlangganan di ruang kerja Anda."
 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Anda juga bisa membuatnya dari terminal dengan <0>{cliCommand} bug-report</0>."
@@ -18931,6 +18940,9 @@ msgstr "Anda masih bisa melihatnya, tetapi tinjauan ini tidak bisa diterapkan sa
 
 msgid "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
 msgstr "Anda masih dapat melihatnya, tetapi tinjauan tidak dapat diterapkan. Selesaikan masalah di bawah, lalu periksa lagi."
+
+msgid "You can still open this brain as a member of {workspaceName}."
+msgstr "Anda masih dapat membuka otak ini sebagai anggota {workspaceName}."
 
 msgid "You can switch to annual billing when your trial ends."
 msgstr "Anda dapat beralih ke penagihan tahunan saat masa uji coba berakhir."
@@ -19366,9 +19378,6 @@ msgstr "Deskripsi Anda terlalu panjang untuk dikirim. Persingkat, lalu coba lagi
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Suntingan Anda sebelumnya untuk pesan ini masih dalam proses penyimpanan. Anda dapat menyimpan setelah selesai."
-
-msgid "Your earlier Run them now also covers: {list}."
-msgstr "Jawaban Anda sebelumnya \"Jalankan\" kini juga mencakup: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "Suntingan Anda telah disimpan, tetapi tampilan ini tidak dapat diperbarui. Teks Anda tetap disimpan di sini."

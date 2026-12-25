@@ -945,6 +945,31 @@ describe('Brain People and access', () => {
     await vi.waitFor(() => expect(peopleRows().some((row) => row.includes('Bea'))).toBe(false));
   });
 
+  test('in a read-only workspace Remove role and Leave brain promise only that the brain still opens', async () => {
+    const h = mountPeople(
+      docs({
+        role: 'editor',
+        people: [
+          { ...ALEX, role: 'owner' },
+          { ...BEA, role: 'viewer' },
+        ],
+      }),
+      undefined,
+      READ_ONLY_ACCESS,
+    );
+    const menu = await openActionsMenu(h, 'Bea');
+    await h.user.click(within(menu).getByRole('menuitem', { name: 'Remove role' }));
+    const removal = await screen.findByRole('alertdialog', { name: "Remove Bea's role?" });
+    expect(removal).toHaveAccessibleDescription(
+      'They can still open this brain as a member of Acme.',
+    );
+    await h.user.click(within(removal).getByRole('button', { name: 'Cancel' }));
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(await openLeave(h)).toHaveAccessibleDescription(
+      'You can still open this brain as a member of Acme.',
+    );
+  });
+
   test('Remove role stays disabled until retry resolves the conflicting audience', async () => {
     const h = mountPeople(docs({ people: [{ ...BEA, role: 'editor' }] }));
     const menu = await openActionsMenu(h, 'Bea');

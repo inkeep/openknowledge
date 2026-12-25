@@ -34,9 +34,27 @@ function FileNotice({ unreadable }: { readonly unreadable: UnreadablePlace }) {
           )}
         </p>
         <p>
-          <UnreadableFileRepair {...unreadable} />
+          {unreadable.per === 'brain' && unreadable.line === null ? (
+            <UnopenedBrainFileRepair path={unreadable.file} />
+          ) : (
+            <UnreadableFileRepair {...unreadable} />
+          )}
         </p>
       </div>
     </div>
+  );
+}
+
+function UnopenedBrainFileRepair({ path }: { readonly path: string }) {
+  const file = (
+    <bdi dir="ltr" translate="no" className="font-medium">
+      {path}
+    </bdi>
+  );
+  return (
+    <Trans>
+      The defaults are in effect. If {file} or its folder is a link, replace the link with a real
+      file or folder. Otherwise, fix or delete the file.
+    </Trans>
   );
 }

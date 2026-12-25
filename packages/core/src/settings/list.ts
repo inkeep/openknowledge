@@ -181,10 +181,11 @@ const previewTabs = defineSetting({
   per: ['account'],
   schema: z.boolean().meta({
     description:
-      'Whether single clicks in the Files and Skills sidebars reuse one preview tab instead of opening a tab each; without an override it defaults to true.',
+      'Whether single clicks in the Files and Skills sidebars, and following an agent, reuse one preview tab instead of opening a tab each; without an override it defaults to true.',
   }),
   default: true,
-  description: 'Whether single clicks in the Files and Skills sidebars reuse a preview tab.',
+  description:
+    'Whether single clicks in the Files and Skills sidebars, and following an agent, reuse a preview tab.',
 });
 
 const checkWhileTyping = defineSetting({

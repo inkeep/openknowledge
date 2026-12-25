@@ -5740,7 +5740,7 @@ function ProjectConfigChangeLine({
       data-testid="agent-thread-project-config-changed"
     >
       {item.earlier
-        ? t`Your earlier Run them now also covers: ${list}.`
+        ? t`This brain's agent config is allowed. That includes: ${list}.`
         : t`${item.brainName}'s agent config changed since your last chat here: ${list}. Review it in Brain settings › Folder sync › Agent config files.`}
     </div>
   );

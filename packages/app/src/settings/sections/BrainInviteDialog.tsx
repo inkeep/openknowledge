@@ -3,6 +3,7 @@ import {
   type OpenEnum,
   type PublicApiOutputs,
   readWorkspaceCapabilities,
+  whyNot,
 } from '@inkeep/openknowledge-core/public-api';
 import type { BrainRole } from '@inkeep/openknowledge-core/public-api/brain-permissions';
 import { msg, plural } from '@lingui/core/macro';
@@ -68,6 +69,7 @@ import { splitEmailList } from '@/lib/email-list';
 import { announceInvitationsSent, type DeliveredInvitation } from '@/lib/invitation-email-toast';
 import { namedMessage, type ProseMessage } from '@/lib/named-message';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
+import { REASON_COPY } from '@/lib/reason-copy';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import { emailDomain, isInvitableEmail } from '@/lib/validate-email';
@@ -257,6 +259,11 @@ export function BrainInviteForm({
 
   const standingOf = (email: string): EmailStanding => {
     if (workspace === undefined || ownEmail === undefined) return { kind: 'unknown' };
+    const refusals = whyNot(readWorkspaceCapabilities(workspace.capabilities), 'inviteMembers');
+    if (refusals.includes('membership_pending'))
+      return { kind: 'blocked', reason: t(REASON_COPY.membership_pending()) };
+    if (refusals.includes('company_domain_required'))
+      return { kind: 'blocked', reason: t(REASON_COPY.company_domain_required()) };
     if (!mayInvite)
       return {
         kind: 'blocked',

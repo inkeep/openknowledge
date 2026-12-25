@@ -54,7 +54,7 @@ export const SETTINGS_SEARCH_ENTRIES = {
   'appearance.wordWrap': { label: msg`Word wrap` },
   'appearance.previewTabs': {
     label: msg`Preview tabs`,
-    description: msg`Reuse one tab when clicking through the sidebars`,
+    description: msg`Reuse one tab when clicking through the sidebars or following an agent`,
   },
   'appearance.followAgent': {
     label: msg`Follow the agent's edits`,
@@ -157,7 +157,7 @@ export const SETTINGS_SEARCH_ENTRIES = {
   'localDiagnostics.section': { label: msg`Diagnostics` },
   'localDiagnostics.record': {
     label: msg`Record diagnostics on this computer`,
-    description: msg`Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files.`,
+    description: msg`Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it.`,
   },
 
   'spelling.section': { label: msg`Spelling` },

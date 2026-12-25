@@ -508,7 +508,9 @@ describe('Account Preferences in the default themes', () => {
           expect.stringContaining('>Language<'),
           expect.stringContaining('>Editor<'),
           expect.stringContaining('>Word wrap<'),
-          expect.stringContaining('>Reuse one tab when clicking through the sidebars<'),
+          expect.stringContaining(
+            '>Reuse one tab when clicking through the sidebars or following an agent<',
+          ),
         ]),
       );
       expect(report.failing, evidence).toEqual([]);

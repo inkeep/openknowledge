@@ -42,7 +42,7 @@ function showFollowUpFailures({ workspaceId, companyAccess, newsletter }: SetupF
   const failures = [
     companyAccess?.state === 'failed' ? companyAccessFailure(companyAccess.domain) : null,
     newsletter?.state === 'failed'
-      ? t`You aren't subscribed to product updates yet. Subscribe from Help › Product updates.`
+      ? t`You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace.`
       : null,
   ].filter((failure) => failure !== null);
   if (failures.length === 0) return;

@@ -414,6 +414,9 @@ describe('Shared files on brain People and access', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Stop sharing Plans/Pricing notes.md with Ravi Menon?',
     });
+    expect(dialog).toHaveAccessibleDescription(
+      "Ravi Menon won't be able to open this file unless the brain or the workspace gives them access.",
+    );
     await h.user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }));
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());

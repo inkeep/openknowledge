@@ -186,7 +186,7 @@ test('an allowed brain whose config changed shows one line naming the files', as
   expect(screen.queryByTestId('agent-thread-project-trust-allow')).toBeNull();
 });
 
-test('an answer saved before every agent was asked about shows one line listing what it now covers', async () => {
+test('a brain allowed before its first chat shows one line listing files that includes', async () => {
   mountThread([
     {
       kind: 'project_config_changed',
@@ -203,6 +203,6 @@ test('an answer saved before every agent was asked about shows one line listing 
     },
   ]).show();
   expect((await screen.findByTestId('agent-thread-project-config-changed')).textContent).toBe(
-    'Your earlier Run them now also covers: .mcp.json, opencode.json, .codex/config.toml, .claude/skills/a\\u202eb/SKILL.md.',
+    "This brain's agent config is allowed. That includes: .mcp.json, opencode.json, .codex/config.toml, .claude/skills/a\\u202eb/SKILL.md.",
   );
 });

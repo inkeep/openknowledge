@@ -60,7 +60,6 @@ const OWNER_OF_ACME: SettingsApiWorkspaceSeed = {
 const MEMBER_OF_ACME: SettingsApiWorkspaceSeed = {
   ...OWNER_OF_ACME,
   role: 'member',
-  canInviteMembers: false,
 };
 
 function docs(overrides: Partial<SettingsApiBrainSeed> = {}): SettingsApiBrainSeed {
@@ -191,7 +190,7 @@ describe('Invite people to a brain', () => {
 
   test('the people in the workspace are still offered while an unrelated membership change applies', async () => {
     const h = mountPeople(docs(), { ...OWNER_OF_ACME, membersChangeUnsettled: true });
-    await openInvite(h);
+    const dialog = await openInvite(h);
     const people = await screen.findByRole('group', { name: 'People in Acme' });
     expect(
       within(people)
@@ -202,6 +201,12 @@ describe('Invite people to a brain', () => {
       expect.stringContaining('Cy'),
       expect.stringContaining('Ana Silva'),
     ]);
+    await typeEmail(h, dialog, 'dana@northwind.test');
+    const blocked = await screen.findByRole('option', { name: /dana@northwind\.test/ });
+    expect(blocked).toHaveAttribute('aria-disabled', 'true');
+    expect(blocked.textContent).toContain(
+      'A permission change is still being applied. Try again in a moment.',
+    );
   });
 
   test('a person on the brain with a role this version does not know is offered as already in it', async () => {
@@ -326,7 +331,7 @@ describe('Invite people to a brain', () => {
     expect(within(dialog).getByRole('button', { name: 'How seats are billed' })).toBeVisible();
   });
 
-  test('a plain Member sees an outsider’s email greyed with who can invite, and cannot add it', async () => {
+  test('a Member whose email is at no approved domain sees an outsider’s email greyed with why, and cannot add it', async () => {
     const h = mountPeople(docs({ role: 'editor' }), MEMBER_OF_ACME);
     const dialog = await openInvite(h);
     const people = await screen.findByRole('group', { name: 'People in Acme' });
@@ -337,7 +342,9 @@ describe('Invite people to a brain', () => {
     await typeEmail(h, dialog, 'dana@northwind.test');
     const blocked = await screen.findByRole('option', { name: /dana@northwind\.test/ });
     expect(blocked).toHaveAttribute('aria-disabled', 'true');
-    expect(blocked.textContent).toContain('Only Owners and Admins of Acme can invite new people.');
+    expect(blocked.textContent).toContain(
+      "You can invite people only while your email is at one of this workspace's approved company domains. Ask an Owner or Admin to invite them.",
+    );
     await h.user.keyboard('{Enter}');
     expect(rows(dialog)).toEqual([]);
     await h.user.click(blocked, { force: true });

@@ -1089,7 +1089,7 @@ describe('A settings file that cannot be read', () => {
     [
       'as a whole',
       { message: 'unreadable file', file: SETTINGS_FILE, line: null, column: null },
-      `The defaults are in effect. Fix or delete ${SETTINGS_FILE}.`,
+      `The defaults are in effect. If ${SETTINGS_FILE} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file.`,
     ],
   ] as const)(
     'that cannot be read %s shows both rows as text with the defaults and no control, and one line naming the file and the place',

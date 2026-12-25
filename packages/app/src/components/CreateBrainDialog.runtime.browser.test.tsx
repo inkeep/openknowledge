@@ -326,7 +326,7 @@ describe('CreateBrainDialog runtime wiring', () => {
     expect(screen.getByTestId('create-name-error-erased').getAttribute('role')).toBe('alert');
   });
 
-  test('a diverging name shows the non-blocking "Will be saved as" hint and keeps Create enabled', async () => {
+  test('a name the folder cannot hold names the folder without blocking Create', async () => {
     await renderDialog();
     await waitForLocationHydrate();
 
@@ -336,7 +336,7 @@ describe('CreateBrainDialog runtime wiring', () => {
       () => {
         const hint = screen.queryByTestId('create-name-hint-diverged');
         expect(hint).not.toBeNull();
-        expect(hint?.textContent).toContain('Plant-Care');
+        expect(hint?.textContent).toBe('Its folder will be named Plant-Care.');
       },
       { timeout: 2000 },
     );

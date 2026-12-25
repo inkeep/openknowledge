@@ -1304,11 +1304,8 @@ msgstr "{name} 將不再是擁有者。只有擁有者才能再次將其設為�
 msgid "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 msgstr "{name} 將無法再管理成員和工作區設定。其傳送的、成員無法傳送的邀請將被取消。"
 
-msgid "{name} won't be able to open this file unless the brain gives them access."
-msgstr "{name} 將無法開啟此檔案，除非大腦提供其存取權限。"
-
-msgid "{name} won't be able to open this file."
-msgstr "{name} 將無法開啟此檔案。"
+msgid "{name} won't be able to open this file unless the brain or the workspace gives them access."
+msgstr "{name} 將無法開啟此檔案，除非大腦或工作區提供其存取權限。"
 
 msgid "{name} won't be able to open this page."
 msgstr "{name} 將無法再開啟此頁面。"
@@ -2660,9 +2657,6 @@ msgstr "透過 MCP 連線的代理程式不會取得此技能：{reasonText}"
 msgid "Agents connected over MCP don't get this skill."
 msgstr "透過 MCP 連線的智慧代理無法取得此技能。"
 
-msgid "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "連線到此裝置上大腦的智慧代理也會透過 MCP 取得全域技能。Claude Code 不會讀取 <0>~/.agents/skills</0>，因此請將全域技能連結到 <1>~/.claude/skills</1>，讓 Claude Code 能使用它。"
-
 msgid "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 msgstr "連接到此大腦的智慧代理（例如 Claude、ChatGPT、Codex 和 Cursor）透過 MCP 或 <0>{cliCommand}</0> 指令使用它的技能。"
 
@@ -2891,6 +2885,9 @@ msgstr "已回答"
 
 msgid "Any brains {name} owns alone will move to you."
 msgstr "{name} 是唯一擁有者的大腦將轉移給你。"
+
+msgid "Any files open to everyone in {0} will no longer be open to that workspace."
+msgstr "向 {0} 中所有人開放的檔案將不再對該工作區開放。"
 
 msgid "any other brain it gives"
 msgstr "邀請中包含的任何其他大腦"
@@ -7709,8 +7706,8 @@ msgstr "全域 MCP 伺服器"
 msgid "Global outside text fields"
 msgstr "文字欄位之外的全域範圍"
 
-msgid "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "全域技能會留在這台電腦上：連線到雲端大腦的智慧代理無法透過 MCP 取得它們。Claude Code 不會讀取 <0>~/.agents/skills</0>，因此請將全域技能連結到 <1>~/.claude/skills</1>，讓 Claude Code 能使用它。"
+msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgstr "全域技能會留在這台電腦上：連線到大腦的智慧代理無法透過 MCP 取得它們。Claude Code 不會讀取 <0>~/.agents/skills</0>，因此請將全域技能連結到 <1>~/.claude/skills</1>，讓 Claude Code 能使用它。"
 
 msgid "Go back"
 msgstr "返回"
@@ -8451,11 +8448,14 @@ msgstr "無法確定 {domain} 是否已移除。請再試一次。"
 msgid "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 msgstr "無法確定 {fileName} 是否仍與 {name} 共用。請重新載入頁面確認。"
 
+msgid "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+msgstr "無法確定 {name} 是否已刪除。請在「檔案」和垃圾桶中尋找。"
+
 msgid "It isn't clear whether {name} was deleted. Reload the page to check."
 msgstr "無法確定 {name} 是否已刪除。請重新載入頁面確認。"
 
-msgid "It isn't clear whether {name} was moved to the trash. Reload the page to check."
-msgstr "無法確定 {name} 是否已移至垃圾桶。請重新載入頁面確認。"
+msgid "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
+msgstr "無法確定 {name} 是否已移至垃圾桶。請在大腦設定的垃圾桶中確認。"
 
 msgid "It isn't clear whether {name} was removed. Reload the page to check."
 msgstr "無法確定是否已移除 {name}。請重新載入頁面確認。"
@@ -8575,6 +8575,9 @@ msgstr "它的位址與這個版本的 OpenKnowledge 能開啟的任何大腦都
 
 msgid "Its folder was deleted in the cloud"
 msgstr "它所在的資料夾已在雲端被刪除"
+
+msgid "Its folder will be named <0>{sanitized}</0>."
+msgstr "其資料夾將命名為 <0>{sanitized}</0>。"
 
 msgid "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
 msgstr "其頁面、檔案和已發佈的網站會一併移動。大腦的 URL 會隨之變更，以包含新的工作區。指向舊 URL 的連結將失效。"
@@ -9162,8 +9165,8 @@ msgstr "本機和雲端大腦"
 msgid "Local brains only"
 msgstr "僅限本機大腦"
 
-msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
-msgstr "本機大腦會記錄伺服器日誌、耗時追蹤，以及防止編輯內容遺失的日誌。防止遺失的日誌不含頁面文字。此應用程式也會為你開啟的每個大腦保留一份記錄，只有在你勾選「詳細診斷資訊」時，錯誤回報才會包含它。關閉此選項後，將停止產生新記錄並刪除這份記錄，但你選擇傳送的報告仍可能包含先前的檔案。"
+msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
+msgstr "本機大腦會記錄伺服器日誌、耗時追蹤，以及防止編輯內容遺失的日誌。防止遺失的日誌不含頁面文字。此應用程式也會為你開啟的每個大腦保留一份記錄，只有在你勾選「詳細診斷資訊」時，錯誤回報才會包含它。關閉此選項後，將停止產生新記錄並刪除這份記錄，但你選擇傳送的報告仍可能包含先前的檔案。對於從終端機啟動的大腦，變更要在你重新啟動它之後才會套用到日誌；對於單獨開啟的檔案，則要在你將其關閉並重新開啟之後。"
 
 msgid "Local changes are still being made. This review updates once they stop."
 msgstr "本機仍在發生變更。變更停止後，這次審閱會自動更新。"
@@ -13212,8 +13215,8 @@ msgstr "正在重試同步"
 msgid "Retrying…"
 msgstr "正在重試…"
 
-msgid "Reuse one tab when clicking through the sidebars"
-msgstr "在側邊欄中一路點下去時重複使用同一個分頁"
+msgid "Reuse one tab when clicking through the sidebars or following an agent"
+msgstr "在側邊欄中一路點下去或跟隨智慧代理時重複使用同一個分頁"
 
 msgid "Reveal in File Explorer"
 msgstr "在檔案總管中顯示"
@@ -15568,6 +15571,9 @@ msgstr "目前使用預設值。請修正 {file} 第 {line} 行第 {column} 欄�
 msgid "The defaults are in effect. Fix or delete {file}."
 msgstr "目前使用預設值。請修正或刪除 {file}。"
 
+msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+msgstr "目前使用預設值。如果 {file} 或其所在資料夾是連結，請將連結換成真正的檔案或資料夾。否則，請修正或刪除該檔案。"
+
 msgid "the description is over 1024 characters"
 msgstr "描述超過 1024 個字元"
 
@@ -16111,6 +16117,9 @@ msgstr "它們保留在此裝置上。重試通常就能解決。"
 msgid "They aren't added to this brain. Pick a role to keep someone."
 msgstr "他們未被加入此大腦。選擇一個角色以保留某人。"
 
+msgid "They can still open this brain as a member of {workspaceName}."
+msgstr "對方是 {workspaceName} 的成員，仍可以開啟此大腦。"
+
 msgid "They join {0} when they accept, and get their role here."
 msgstr "他們接受邀請後會加入 {0}，並在這裡取得角色。"
 
@@ -16416,6 +16425,9 @@ msgstr "此大腦將採用 <0/> 上的檔案。同步暫停後你在這裡所做
 
 msgid "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
 msgstr "此大腦將依資料夾目前的狀態採用其中的檔案。同步暫停後你在這裡所做的編輯會被合併；發生衝突時，兩個版本都會保留。只存在於資料夾中的檔案會被新增。不在資料夾中的頁面會從此大腦中移除，除非你在同步暫停期間編輯過它們。"
+
+msgid "This brain's agent config is allowed. That includes: {list}."
+msgstr "此大腦的智慧代理設定已允許。其中包括：{list}。"
 
 msgid "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
 msgstr "這個大腦的附件超出一個雲端大腦能容納的量。請移除部分附件後再試。"
@@ -18718,9 +18730,6 @@ msgstr "會建立在：<0>{targetPreview}</0>"
 msgid "Will be hidden from this list."
 msgstr "此項目將在清單中隱藏。"
 
-msgid "Will be saved as <0>{sanitized}</0>."
-msgstr "會儲存成 <0>{sanitized}</0>。"
-
 msgid "Window"
 msgstr "視窗"
 
@@ -18875,8 +18884,8 @@ msgstr "你似乎處於離線狀態。請檢查網路連線後再試一次。"
 msgid "You are already a member of {workspace}."
 msgstr "你已經是 {workspace} 的成員。"
 
-msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
-msgstr "你尚未訂閱產品動態。請在「說明 › 產品動態」中訂閱。"
+msgid "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
+msgstr "你尚未訂閱產品動態。若要訂閱，請在你的工作區中開啟「資源 › 訂閱」。"
 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "你也可以在終端機中用 <0>{cliCommand} bug-report</0> 建立一份。"
@@ -18931,6 +18940,9 @@ msgstr "你仍然可以瀏覽它，但在根據目前的變更完成更新之前
 
 msgid "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
 msgstr "你仍可查看，但無法套用。請解決下方列出的問題，然後重新檢查。"
+
+msgid "You can still open this brain as a member of {workspaceName}."
+msgstr "你是 {workspaceName} 的成員，仍可以開啟此大腦。"
 
 msgid "You can switch to annual billing when your trial ends."
 msgstr "試用期結束後，您就可以改為按年計費。"
@@ -19366,9 +19378,6 @@ msgstr "你的描述太長，無法傳送。請縮短後再試一次。"
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "你對這則訊息的上一次編輯仍在儲存中。完成後即可儲存。"
-
-msgid "Your earlier Run them now also covers: {list}."
-msgstr "你先前選擇的「執行」現在也適用於：{list}。"
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "你的編輯已儲存，但無法重新整理此畫面。你的文字仍保留在這裡。"

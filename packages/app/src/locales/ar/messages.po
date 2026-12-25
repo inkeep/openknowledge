@@ -1304,11 +1304,8 @@ msgstr "لن يكون {name} مالكًا بعد الآن. لا يمكن إلا 
 msgid "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 msgstr "سيتوقف {name} عن إدارة الأعضاء وإعدادات مساحة العمل. ستُلغى الدعوات التي أرسلها ولا يمكن لعضو إرسالها."
 
-msgid "{name} won't be able to open this file unless the brain gives them access."
-msgstr "لن يتمكن {name} من فتح هذا الملف ما لم يمنحه الدماغ حق الوصول."
-
-msgid "{name} won't be able to open this file."
-msgstr "لن يتمكن {name} من فتح هذا الملف."
+msgid "{name} won't be able to open this file unless the brain or the workspace gives them access."
+msgstr "لن يتمكن {name} من فتح هذا الملف ما لم يمنحه الدماغ أو مساحة العمل حق الوصول."
 
 msgid "{name} won't be able to open this page."
 msgstr "لن يتمكن {name} من فتح هذه الصفحة."
@@ -2660,9 +2657,6 @@ msgstr "لا يحصل الوكلاء المتصلون عبر MCP على هذه �
 msgid "Agents connected over MCP don't get this skill."
 msgstr "لا يحصل الوكلاء المتصلون عبر MCP على هذه المهارة."
 
-msgid "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "يحصل الوكلاء المتصلون بدماغ على هذا الجهاز على المهارات العامة عبر MCP أيضًا. لا يقرأ Claude Code المجلد <0>~/.agents/skills</0>، لذا اربط مهارة عامة داخل <1>~/.claude/skills</1> ليتمكن Claude Code من استخدامها."
-
 msgid "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 msgstr "تصل الوكلاء المتصلة بهذا الدماغ، مثل Claude وChatGPT وCodex وCursor، إلى مهاراته عبر MCP أو الأمر <0>{cliCommand}</0>."
 
@@ -2891,6 +2885,9 @@ msgstr "تمت الإجابة"
 
 msgid "Any brains {name} owns alone will move to you."
 msgstr "الأدمغة التي يكون {name} مالكها الوحيد ستنتقل إليك."
+
+msgid "Any files open to everyone in {0} will no longer be open to that workspace."
+msgstr "لن تبقى الملفات المفتوحة للجميع في {0} مفتوحة لمساحة العمل تلك."
 
 msgid "any other brain it gives"
 msgstr "أي دماغ آخر تتضمنه الدعوة"
@@ -7709,8 +7706,8 @@ msgstr "خادم MCP عام"
 msgid "Global outside text fields"
 msgstr "عام خارج الحقول النصية"
 
-msgid "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "تبقى المهارات العامة على هذا الكمبيوتر: لا يحصل عليها الوكلاء المتصلون بدماغ سحابي عبر MCP. لا يقرأ Claude Code المجلد <0>~/.agents/skills</0>، لذا اربط مهارة عامة داخل <1>~/.claude/skills</1> ليتمكن Claude Code من استخدامها."
+msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgstr "تبقى المهارات العامة على هذا الكمبيوتر: لا يحصل عليها الوكلاء المتصلون بدماغ عبر MCP. لا يقرأ Claude Code المجلد <0>~/.agents/skills</0>، لذا اربط مهارة عامة داخل <1>~/.claude/skills</1> ليتمكن Claude Code من استخدامها."
 
 msgid "Go back"
 msgstr "رجوع"
@@ -8451,11 +8448,14 @@ msgstr "ليس من الواضح ما إذا تمت إزالة {domain}. أعد 
 msgid "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 msgstr "ليس واضحًا ما إذا كان {fileName} لا يزال مشاركًا مع {name}. أعد تحميل الصفحة للتحقق."
 
+msgid "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+msgstr "ليس واضحًا ما إذا تم حذف {name}. ابحث عنه في الملفات والمهملات."
+
 msgid "It isn't clear whether {name} was deleted. Reload the page to check."
 msgstr "ليس واضحًا ما إذا تم حذف {name}. أعد تحميل الصفحة للتحقق."
 
-msgid "It isn't clear whether {name} was moved to the trash. Reload the page to check."
-msgstr "ليس من الواضح ما إذا كان {name} قد نُقل إلى المهملات. أعد تحميل الصفحة للتحقق."
+msgid "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
+msgstr "ليس من الواضح ما إذا كان {name} قد نُقل إلى المهملات. تحقق من المهملات في إعدادات الدماغ."
 
 msgid "It isn't clear whether {name} was removed. Reload the page to check."
 msgstr "ليس واضحًا ما إذا تمت إزالة {name}. أعد تحميل الصفحة للتحقق."
@@ -8575,6 +8575,9 @@ msgstr "لا يطابق عنوانه أي دماغ يستطيع هذا الإص�
 
 msgid "Its folder was deleted in the cloud"
 msgstr "حُذف مجلده في السحابة"
+
+msgid "Its folder will be named <0>{sanitized}</0>."
+msgstr "سيكون اسم مجلده <0>{sanitized}</0>."
 
 msgid "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
 msgstr "تنتقل معه صفحاته وملفاته وموقعه المنشور. يتغير عنوان URL للدماغ ليشمل مساحة العمل الجديدة. تتوقف الروابط إلى عنوان URL القديم عن العمل."
@@ -9162,8 +9165,8 @@ msgstr "الأدمغة المحلية والسحابية"
 msgid "Local brains only"
 msgstr "الأدمغة المحلية فقط"
 
-msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
-msgstr "تسجّل الأدمغة المحلية سجلات الخادم وتتبّعات التوقيت وسجلًا للحماية من فقدان التعديلات لا يحتوي على أي نص من صفحاتك. ويحتفظ التطبيق أيضًا بتسجيل لكل دماغ تفتحه، لا يتضمنه تقرير الخطأ إلا إذا حددت «تشخيصات مفصّلة». يؤدي إيقاف هذا الخيار إلى إيقاف التسجيلات الجديدة وحذف ذلك التسجيل، ولكن يمكن أن يتضمن أي تقرير تختار إرساله ملفات سُجّلت من قبل."
+msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
+msgstr "تسجّل الأدمغة المحلية سجلات الخادم وتتبّعات التوقيت وسجلًا للحماية من فقدان التعديلات لا يحتوي على أي نص من صفحاتك. ويحتفظ التطبيق أيضًا بتسجيل لكل دماغ تفتحه، لا يتضمنه تقرير الخطأ إلا إذا حددت «تشخيصات مفصّلة». يؤدي إيقاف هذا الخيار إلى إيقاف التسجيلات الجديدة وحذف ذلك التسجيل، ولكن يمكن أن يتضمن أي تقرير تختار إرساله ملفات سُجّلت من قبل. أما الدماغ المُشغَّل من الطرفية، فلا يسري التغيير على سجلاته إلا بعد إعادة تشغيله، وأما الملف المفتوح بمفرده، فبعد إغلاقه وفتحه من جديد."
 
 msgid "Local changes are still being made. This review updates once they stop."
 msgstr "لا تزال التغييرات المحلية جارية. تُحدَّث هذه المراجعة بعد أن تتوقف."
@@ -13212,8 +13215,8 @@ msgstr "جارٍ إعادة محاولة المزامنة"
 msgid "Retrying…"
 msgstr "جارٍ إعادة المحاولة…"
 
-msgid "Reuse one tab when clicking through the sidebars"
-msgstr "أعد استخدام تبويب واحد عند التنقل بالنقر في الأشرطة الجانبية"
+msgid "Reuse one tab when clicking through the sidebars or following an agent"
+msgstr "أعد استخدام تبويب واحد عند التنقل بالنقر في الأشرطة الجانبية أو عند متابعة وكيل"
 
 msgid "Reveal in File Explorer"
 msgstr "الكشف في مستعرض الملفات"
@@ -15568,6 +15571,9 @@ msgstr "تُطبَّق القيم الافتراضية. أصلح السطر {lin
 msgid "The defaults are in effect. Fix or delete {file}."
 msgstr "تُطبَّق القيم الافتراضية. أصلح {file} أو احذفه."
 
+msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+msgstr "تُطبَّق القيم الافتراضية. إذا كان {file} أو مجلده رابطًا، فاستبدل الرابط بملف أو مجلد حقيقي. وإلا فأصلح الملف أو احذفه."
+
 msgid "the description is over 1024 characters"
 msgstr "يتجاوز الوصف 1024 حرفًا"
 
@@ -16111,6 +16117,9 @@ msgstr "يُحتفظ بها على هذا الجهاز. عادةً ما تحل �
 msgid "They aren't added to this brain. Pick a role to keep someone."
 msgstr "إنهم غير مضافين إلى هذا الدماغ. اختر دورًا للإبقاء على شخص ما."
 
+msgid "They can still open this brain as a member of {workspaceName}."
+msgstr "لا يزال بإمكانه فتح هذا الدماغ بصفته عضوًا في {workspaceName}."
+
 msgid "They join {0} when they accept, and get their role here."
 msgstr "ينضمون إلى {0} عند قبول الدعوة، ويحصلون على دورهم هنا."
 
@@ -16416,6 +16425,9 @@ msgstr "سيأخذ هذا الدماغ الملفات الموجودة على <0
 
 msgid "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
 msgstr "سيأخذ هذا الدماغ ملفات المجلد كما هي الآن. تُدمج التعديلات التي أجريتها هنا منذ إيقاف المزامنة مؤقتًا؛ وعند التعارض تُحفظ النسختان. تُضاف الملفات الموجودة في المجلد فقط. وتُزال من هذا الدماغ الصفحات غير الموجودة في المجلد، ما لم تكن قد عدّلتها أثناء إيقاف المزامنة."
+
+msgid "This brain's agent config is allowed. That includes: {list}."
+msgstr "إعداد الوكيل في هذا الدماغ مسموح به. ويشمل ذلك: {list}."
 
 msgid "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
 msgstr "مرفقات هذا الدماغ أكثر مما يتسع له دماغ سحابي واحد. أزل بعض المرفقات، ثم حاول مجددًا."
@@ -18718,9 +18730,6 @@ msgstr "سيُنشأ في: <0>{targetPreview}</0>"
 msgid "Will be hidden from this list."
 msgstr "سيُخفى من هذه القائمة."
 
-msgid "Will be saved as <0>{sanitized}</0>."
-msgstr "سيُحفظ باسم <0>{sanitized}</0>."
-
 msgid "Window"
 msgstr "نافذة"
 
@@ -18875,8 +18884,8 @@ msgstr "يبدو أنك غير متصل بالإنترنت. تحقّق من ات
 msgid "You are already a member of {workspace}."
 msgstr "أنت عضو بالفعل في {workspace}."
 
-msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
-msgstr "لم تشترك بعد في تحديثات المنتج. اشترك من مساعدة › تحديثات المنتج."
+msgid "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
+msgstr "لم تشترك بعد في تحديثات المنتج. للاشتراك، افتح الموارد › اشتراك في مساحة عملك."
 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "يمكنك أيضًا إنشاء واحد من طرفية بالأمر <0>{cliCommand} bug-report</0>."
@@ -18931,6 +18940,9 @@ msgstr "لا يزال بإمكانك تصفّحها، لكن لا يمكن تط�
 
 msgid "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
 msgstr "لا يزال بإمكانك الاطلاع عليها، لكن لا يمكن تطبيقها. عالج الأسباب أدناه، ثم تحقّق مرة أخرى."
+
+msgid "You can still open this brain as a member of {workspaceName}."
+msgstr "لا يزال بإمكانك فتح هذا الدماغ بصفتك عضوًا في {workspaceName}."
 
 msgid "You can switch to annual billing when your trial ends."
 msgstr "يمكنك التبديل إلى الفوترة السنوية عند انتهاء الفترة التجريبية."
@@ -19366,9 +19378,6 @@ msgstr "وصفك طويل جدًا بحيث لا يمكن إرساله. اختص
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "لا يزال حفظ تعديلك السابق على هذه الرسالة جاريًا. يمكنك الحفظ بعد اكتماله."
-
-msgid "Your earlier Run them now also covers: {list}."
-msgstr "إجابتك السابقة «تشغيلها» تشمل الآن أيضًا: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "تم حفظ تعديلك، لكن تعذّر تحديث هذا العرض. نصك محفوظ هنا."

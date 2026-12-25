@@ -1503,7 +1503,11 @@ function RemoveDialog({
         losesAccess
           ? t`They lose access to it, except pages shared separately.`
           : renderLocalizedMessage(
-              msg({ message: 'They keep Editor access as a member of {workspaceName}.' }),
+              people.teamCanEdit
+                ? msg({ message: 'They keep Editor access as a member of {workspaceName}.' })
+                : msg({
+                    message: 'They can still open this brain as a member of {workspaceName}.',
+                  }),
               { workspaceName: renderEntityName(workspaceName) },
             )
       }
@@ -1571,7 +1575,11 @@ function LeaveDialog({
         restricted
           ? t`You'll lose access to it, except pages shared separately.`
           : renderLocalizedMessage(
-              msg({ message: 'You keep Editor access as a member of {workspaceName}.' }),
+              people.teamCanEdit
+                ? msg({ message: 'You keep Editor access as a member of {workspaceName}.' })
+                : msg({
+                    message: 'You can still open this brain as a member of {workspaceName}.',
+                  }),
               { workspaceName: renderEntityName(workspaceName) },
             )
       }

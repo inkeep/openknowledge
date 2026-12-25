@@ -1018,7 +1018,7 @@ describe('largest items', () => {
         {
           type: 'error',
           title:
-            "It isn't clear whether research/metrics.md was moved to the trash. Reload the page to check.",
+            "It isn't clear whether research/metrics.md was moved to the trash. Check the Trash in brain settings.",
           description: null,
         },
       ]),
@@ -1131,7 +1131,7 @@ describe('largest items', () => {
         {
           type: 'error',
           title:
-            "It isn't clear whether research/metrics.md was moved to the trash. Reload the page to check.",
+            "It isn't clear whether research/metrics.md was moved to the trash. Check the Trash in brain settings.",
           description: null,
         },
       ]),
@@ -1246,7 +1246,7 @@ describe('largest items', () => {
     const failure = await within(dialog).findByRole('alert');
     expect(failure).toBeVisible();
     expect(failure.textContent).toBe(
-      "It isn't clear whether research/roadmap.md was deleted. Reload the page to check.",
+      "It isn't clear whether research/roadmap.md was deleted. Look for it in Files and the Trash.",
     );
   });
 
@@ -1329,7 +1329,7 @@ describe('largest items', () => {
   }
 
   const UNCLEAR =
-    "It isn't clear whether research/roadmap.md was deleted. Reload the page to check.";
+    "It isn't clear whether research/roadmap.md was deleted. Look for it in Files and the Trash.";
 
   test('a lost permanent delete is left unconfirmed when the item went to the trash instead', async () => {
     const failure = await permanentDeleteLostWhile(({ takeOutOfList, trash }) => ({

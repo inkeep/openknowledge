@@ -1304,11 +1304,8 @@ msgstr "{name} اب مالک نہیں رہیں گے۔ صرف کوئی مالک �
 msgid "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 msgstr "{name} اراکین اور ورک اسپیس کی ترتیبات کا انتظام بند کر دیں گے۔ ان کے بھیجے گئے وہ دعوت نامے جو کوئی رکن نہیں بھیج سکتا تھا، منسوخ ہو جائیں گے۔"
 
-msgid "{name} won't be able to open this file unless the brain gives them access."
-msgstr "{name} یہ فائل نہیں کھول سکیں گے، جب تک دماغ انہیں رسائی نہ دے۔"
-
-msgid "{name} won't be able to open this file."
-msgstr "{name} یہ فائل نہیں کھول سکیں گے۔"
+msgid "{name} won't be able to open this file unless the brain or the workspace gives them access."
+msgstr "{name} یہ فائل نہیں کھول سکیں گے، جب تک دماغ یا ورک اسپیس انہیں رسائی نہ دے۔"
 
 msgid "{name} won't be able to open this page."
 msgstr "{name} یہ صفحہ نہیں کھول سکیں گے۔"
@@ -2660,9 +2657,6 @@ msgstr "MCP کے ذریعے منسلک ایجنٹس کو یہ مہارت نہی�
 msgid "Agents connected over MCP don't get this skill."
 msgstr "MCP کے ذریعے جڑے ایجنٹس کو یہ اسکل نہیں ملتی۔"
 
-msgid "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "اس آلے پر کسی دماغ سے جڑے ایجنٹس کو بھی MCP کے ذریعے عالمی مہارتیں ملتی ہیں۔ Claude Code <0>~/.agents/skills</0> نہیں پڑھتا، اس لیے Claude Code میں استعمال کے لیے کسی عالمی مہارت کو <1>~/.claude/skills</1> میں لنک کریں۔"
-
 msgid "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 msgstr "اس دماغ سے منسلک ایجنٹ، جیسے Claude، ChatGPT، Codex اور Cursor، اس کی مہارتوں تک MCP یا <0>{cliCommand}</0> کمانڈ کے ذریعے پہنچتے ہیں۔"
 
@@ -2891,6 +2885,9 @@ msgstr "جواب دیا گیا"
 
 msgid "Any brains {name} owns alone will move to you."
 msgstr "وہ دماغ جن کے واحد مالک {name} ہیں، آپ کو منتقل ہو جائیں گے۔"
+
+msgid "Any files open to everyone in {0} will no longer be open to that workspace."
+msgstr "{0} میں سب کے لیے کھلی فائلیں اب اس ورک اسپیس کے لیے کھلی نہیں رہیں گی۔"
 
 msgid "any other brain it gives"
 msgstr "دعوت میں شامل کوئی بھی دوسرا دماغ"
@@ -7709,8 +7706,8 @@ msgstr "گلوبل MCP سرور"
 msgid "Global outside text fields"
 msgstr "متن کے فیلڈز سے باہر عالمی"
 
-msgid "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "عالمی مہارتیں اسی کمپیوٹر پر رہتی ہیں: کلاؤڈ دماغ سے جڑے ایجنٹس کو یہ MCP کے ذریعے نہیں ملتیں۔ Claude Code <0>~/.agents/skills</0> نہیں پڑھتا، اس لیے Claude Code میں استعمال کے لیے کسی عالمی مہارت کو <1>~/.claude/skills</1> میں لنک کریں۔"
+msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgstr "عالمی مہارتیں اسی کمپیوٹر پر رہتی ہیں: کسی دماغ سے جڑے ایجنٹس کو یہ MCP کے ذریعے نہیں ملتیں۔ Claude Code <0>~/.agents/skills</0> نہیں پڑھتا، اس لیے Claude Code میں استعمال کے لیے کسی عالمی مہارت کو <1>~/.claude/skills</1> میں لنک کریں۔"
 
 msgid "Go back"
 msgstr "واپس جائیں"
@@ -8451,11 +8448,14 @@ msgstr "واضح نہیں کہ {domain} ہٹایا گیا یا نہیں۔ دوب
 msgid "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 msgstr "واضح نہیں کہ {fileName} اب بھی {name} کے ساتھ شیئر ہے یا نہیں۔ جانچنے کے لیے صفحہ دوبارہ لوڈ کریں۔"
 
+msgid "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+msgstr "واضح نہیں کہ {name} حذف ہوا یا نہیں۔ اسے “فائلیں” اور ردی میں تلاش کریں۔"
+
 msgid "It isn't clear whether {name} was deleted. Reload the page to check."
 msgstr "واضح نہیں کہ {name} حذف ہوا یا نہیں۔ جانچنے کے لیے صفحہ دوبارہ لوڈ کریں۔"
 
-msgid "It isn't clear whether {name} was moved to the trash. Reload the page to check."
-msgstr "واضح نہیں کہ {name} ردی میں منتقل ہوا یا نہیں۔ جانچنے کے لیے صفحہ دوبارہ لوڈ کریں۔"
+msgid "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
+msgstr "واضح نہیں کہ {name} ردی میں منتقل ہوا یا نہیں۔ دماغ کی ترتیبات میں ردی دیکھیں۔"
 
 msgid "It isn't clear whether {name} was removed. Reload the page to check."
 msgstr "واضح نہیں کہ {name} کو ہٹایا گیا یا نہیں۔ جانچنے کے لیے صفحہ دوبارہ لوڈ کریں۔"
@@ -8575,6 +8575,9 @@ msgstr "اس کا پتا کسی ایسے دماغ سے میل نہیں کھات�
 
 msgid "Its folder was deleted in the cloud"
 msgstr "اس کا فولڈر کلاؤڈ میں حذف کر دیا گیا"
+
+msgid "Its folder will be named <0>{sanitized}</0>."
+msgstr "اس کے فولڈر کا نام <0>{sanitized}</0> ہو گا۔"
 
 msgid "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
 msgstr "اس کے صفحات، فائلیں اور شائع شدہ سائٹ بھی اس کے ساتھ منتقل ہوتے ہیں۔ نئے ورک اسپیس کو شامل کرنے کے لیے دماغ کا URL بدل جاتا ہے۔ اس کے پرانے URL کے لنکس کام کرنا بند کر دیتے ہیں۔"
@@ -9162,8 +9165,8 @@ msgstr "مقامی اور کلاؤڈ دماغ"
 msgid "Local brains only"
 msgstr "صرف مقامی دماغ"
 
-msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
-msgstr "مقامی دماغ سرور کے لاگ، وقت کے ٹریس اور ترامیم کو ضائع ہونے سے بچانے کا ایک لاگ ریکارڈ کرتے ہیں۔ اس آخری لاگ میں صفحات کا کوئی متن نہیں ہوتا۔ ایپ آپ کے کھولے گئے ہر دماغ کے لیے ایک ریکارڈنگ بھی رکھتی ہے، جسے بگ رپورٹ صرف اس وقت شامل کرتی ہے جب آپ تفصیلی تشخیص پر نشان لگائیں۔ یہ اختیار بند کرنے سے نئی ریکارڈنگ رک جاتی ہے اور وہ ریکارڈنگ حذف ہو جاتی ہے، لیکن جو رپورٹ آپ بھیجنے کا انتخاب کریں اس میں پہلے کی فائلیں اب بھی شامل ہو سکتی ہیں۔"
+msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
+msgstr "مقامی دماغ سرور کے لاگ، وقت کے ٹریس اور ترامیم کو ضائع ہونے سے بچانے کا ایک لاگ ریکارڈ کرتے ہیں۔ اس آخری لاگ میں صفحات کا کوئی متن نہیں ہوتا۔ ایپ آپ کے کھولے گئے ہر دماغ کے لیے ایک ریکارڈنگ بھی رکھتی ہے، جسے بگ رپورٹ صرف اس وقت شامل کرتی ہے جب آپ تفصیلی تشخیص پر نشان لگائیں۔ یہ اختیار بند کرنے سے نئی ریکارڈنگ رک جاتی ہے اور وہ ریکارڈنگ حذف ہو جاتی ہے، لیکن جو رپورٹ آپ بھیجنے کا انتخاب کریں اس میں پہلے کی فائلیں اب بھی شامل ہو سکتی ہیں۔ ٹرمینل سے شروع کیے گئے دماغ کے لاگ پر تبدیلی صرف اسے دوبارہ شروع کرنے کے بعد لاگو ہوتی ہے، اور الگ سے کھولی گئی فائل کے لیے صرف اسے بند کر کے دوبارہ کھولنے کے بعد۔"
 
 msgid "Local changes are still being made. This review updates once they stop."
 msgstr "مقامی تبدیلیاں ابھی جاری ہیں۔ ان کے رکنے کے بعد یہ جائزہ اپ ڈیٹ ہو جاتا ہے۔"
@@ -13212,8 +13215,8 @@ msgstr "مطابقت پذیری کی دوبارہ کوشش جاری ہے"
 msgid "Retrying…"
 msgstr "دوبارہ کوشش جاری ہے…"
 
-msgid "Reuse one tab when clicking through the sidebars"
-msgstr "سائیڈ بارز میں کلک کرتے وقت ایک ہی ٹیب دوبارہ استعمال کریں"
+msgid "Reuse one tab when clicking through the sidebars or following an agent"
+msgstr "سائیڈ بارز میں کلک کرتے یا کسی ایجنٹ کی پیروی کرتے وقت ایک ہی ٹیب دوبارہ استعمال کریں"
 
 msgid "Reveal in File Explorer"
 msgstr "فائل ایکسپلورر میں دکھائیں"
@@ -15568,6 +15571,9 @@ msgstr "ڈیفالٹ لاگو ہیں۔ {file} کی لائن {line}، کالم {c
 msgid "The defaults are in effect. Fix or delete {file}."
 msgstr "ڈیفالٹ لاگو ہیں۔ {file} کو درست کریں یا حذف کریں۔"
 
+msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+msgstr "ڈیفالٹ لاگو ہیں۔ اگر {file} یا اس کا فولڈر لنک ہے، تو لنک کی جگہ اصل فائل یا فولڈر رکھیں۔ ورنہ فائل کو درست کریں یا حذف کریں۔"
+
 msgid "the description is over 1024 characters"
 msgstr "تفصیل 1024 حروف سے زیادہ ہے"
 
@@ -16111,6 +16117,9 @@ msgstr "یہ اس ڈیوائس پر رکھی گئی ہیں۔ دوبارہ کوش
 msgid "They aren't added to this brain. Pick a role to keep someone."
 msgstr "انہیں اس دماغ میں شامل نہیں کیا گیا۔ کسی کو رکھنے کے لیے ایک کردار منتخب کریں۔"
 
+msgid "They can still open this brain as a member of {workspaceName}."
+msgstr "{workspaceName} کے رکن کے طور پر وہ اب بھی یہ دماغ کھول سکتے ہیں۔"
+
 msgid "They join {0} when they accept, and get their role here."
 msgstr "دعوت قبول کرنے پر وہ {0} میں شامل ہوتے ہیں، اور انہیں یہاں ان کا کردار ملتا ہے۔"
 
@@ -16416,6 +16425,9 @@ msgstr "یہ دماغ <0/> کی فائلیں لے لے گا۔ مطابقت پذ�
 
 msgid "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
 msgstr "یہ دماغ فولڈر کی فائلیں ویسی ہی لے لے گا جیسی وہ ابھی ہیں۔ مطابقت پذیری رکنے کے بعد سے آپ نے یہاں جو ترامیم کیں وہ ضم کر دی جاتی ہیں؛ جہاں ٹکراؤ ہو وہاں دونوں ورژن رکھے جاتے ہیں۔ جو فائلیں صرف فولڈر میں ہیں وہ شامل کر دی جاتی ہیں۔ جو صفحات فولڈر میں نہیں ہیں وہ اس دماغ سے ہٹا دیے جاتے ہیں، جب تک کہ آپ نے مطابقت پذیری رکی ہونے کے دوران ان میں ترمیم نہ کی ہو۔"
+
+msgid "This brain's agent config is allowed. That includes: {list}."
+msgstr "اس دماغ کی ایجنٹ کنفیگریشن کی اجازت ہے۔ اس میں یہ شامل ہیں: {list}۔"
 
 msgid "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
 msgstr "اس دماغ کی منسلکات ایک کلاؤڈ دماغ کی گنجائش سے زیادہ ہیں۔ کچھ منسلکات ہٹائیں، پھر دوبارہ کوشش کریں۔"
@@ -18718,9 +18730,6 @@ msgstr "یہاں بنے گا: <0>{targetPreview}</0>"
 msgid "Will be hidden from this list."
 msgstr "یہ اس فہرست میں نظر نہیں آئے گا۔"
 
-msgid "Will be saved as <0>{sanitized}</0>."
-msgstr "<0>{sanitized}</0> کے نام سے محفوظ ہو گا۔"
-
 msgid "Window"
 msgstr "ونڈو"
 
@@ -18875,8 +18884,8 @@ msgstr "لگتا ہے آپ آف لائن ہیں۔ اپنا کنکشن چیک ک�
 msgid "You are already a member of {workspace}."
 msgstr "آپ پہلے سے {workspace} کے رکن ہیں۔"
 
-msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
-msgstr "آپ نے ابھی تک مصنوعات کی اپ ڈیٹس کو سبسکرائب نہیں کیا۔ مدد › مصنوعات کی اپ ڈیٹس سے سبسکرائب کریں۔"
+msgid "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
+msgstr "آپ نے ابھی تک مصنوعات کی اپ ڈیٹس کو سبسکرائب نہیں کیا۔ سبسکرائب کرنے کے لیے اپنے ورک اسپیس میں وسائل › رکن بنیں کھولیں۔"
 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "آپ ٹرمینل سے <0>{cliCommand} bug-report</0> کے ذریعے بھی ایک بنا سکتے ہیں۔"
@@ -18931,6 +18940,9 @@ msgstr "آپ اب بھی اسے دیکھ سکتے ہیں، لیکن موجودہ
 
 msgid "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
 msgstr "آپ اب بھی اسے دیکھ سکتے ہیں، لیکن اسے لاگو نہیں کیا جا سکتا۔ ذیل کی وجوہات حل کریں، پھر دوبارہ جانچیں۔"
+
+msgid "You can still open this brain as a member of {workspaceName}."
+msgstr "{workspaceName} کے رکن کے طور پر آپ اب بھی یہ دماغ کھول سکتے ہیں۔"
 
 msgid "You can switch to annual billing when your trial ends."
 msgstr "ٹرائل ختم ہونے پر آپ سالانہ بلنگ پر منتقل ہو سکتے ہیں۔"
@@ -19366,9 +19378,6 @@ msgstr "آپ کی تفصیل بھیجنے کے لیے بہت لمبی ہے۔ ا�
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "اس پیغام میں آپ کی پچھلی ترمیم ابھی محفوظ کی جا رہی ہے۔ اس کے مکمل ہونے کے بعد آپ محفوظ کر سکتے ہیں۔"
-
-msgid "Your earlier Run them now also covers: {list}."
-msgstr "آپ کا پچھلا جواب \"انہیں چلائیں\" اب ان پر بھی لاگو ہوتا ہے: {list}۔"
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "آپ کی ترمیم محفوظ ہو گئی ہے، لیکن یہ منظر تازہ نہیں ہو سکا۔ آپ کا متن یہاں محفوظ ہے۔"

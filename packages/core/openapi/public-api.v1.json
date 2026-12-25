@@ -2599,7 +2599,7 @@
                   }
                 },
                 "required": ["value", "source", "capabilities"],
-                "description": "Whether single clicks in the Files and Skills sidebars reuse a preview tab."
+                "description": "Whether single clicks in the Files and Skills sidebars, and following an agent, reuse a preview tab."
               },
               "agents.newChats": {
                 "x-openknowledge-omitted-when": "not_supported",
@@ -34358,7 +34358,7 @@
                       },
                       "editor.previewTabs": {
                         "type": "boolean",
-                        "description": "Whether single clicks in the Files and Skills sidebars reuse a preview tab."
+                        "description": "Whether single clicks in the Files and Skills sidebars, and following an agent, reuse a preview tab."
                       },
                       "agents.newChats": {
                         "type": "object",
@@ -48772,7 +48772,7 @@
       "delete": {
         "operationId": "brains_documents_access_remove",
         "summary": "Remove a direct document role",
-        "description": "Removes a person’s direct role and pending invitation; other shares remain. Returns their prior access: unless `accessFrom` is `document`, they keep that `role`. Guests leave the workspace when their last direct role ends.\n\nSend `direct.etag` from `brains_documents_access_list` as `ifMatch`. List deleted files with `includeDeleted=true`. To leave, use your `id` from `me_get` and the `etag` from `me_sharedDocuments_list`. A stale `ifMatch` returns `412` with the current `etag` in `data`. A successful response confirms the change. Permissions may take a moment to update.\n\n### Required permissions\n\nRemoving someone else requires `can_share` on the document (brain Owners and members with Editor access). Removing yourself requires only `can_view` and returns `404` if you have no direct role. A `409` `BRAIN_ACCESS_BLOCKED` means an earlier access update failed. Nothing changed. Resolve that error before retrying.",
+        "description": "Removes a person’s direct role and pending invitation; other shares and `generalAccess` remain. Returns their prior access: unless `accessFrom` is `document`, they keep that `role`. Guests leave the workspace with their last direct role.\n\nSend `direct.etag` from `brains_documents_access_list` as `ifMatch`. List deleted files with `includeDeleted=true`. To leave, use your `id` from `me_get` and `etag` from `me_sharedDocuments_list`. A stale `ifMatch` returns `412` with the current `etag` in `data`. A successful response confirms the change. Permissions may take a moment to update.\n\n### Required permissions\n\nRemoving someone else requires `can_share` on the document (brain Owners and members with Editor access). Removing yourself requires only `can_view` and returns `404` if you have no direct role. A `409` `BRAIN_ACCESS_BLOCKED` means an earlier access update failed. Nothing changed. Resolve that error before retrying.",
         "tags": ["share"],
         "parameters": [
           {

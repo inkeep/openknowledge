@@ -1304,11 +1304,8 @@ msgstr "{name}님은 더 이상 소유자가 아닙니다. 소유자만 {name}�
 msgid "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 msgstr "{name}님은 멤버와 워크스페이스 설정을 더 이상 관리할 수 없습니다. {name}님이 보낸 초대 중 멤버가 보낼 수 없는 초대는 취소됩니다."
 
-msgid "{name} won't be able to open this file unless the brain gives them access."
-msgstr "브레인이 액세스 권한을 주지 않는 한 {name}님은 이 파일을 열 수 없게 됩니다."
-
-msgid "{name} won't be able to open this file."
-msgstr "{name}님은 이 파일을 열 수 없게 됩니다."
+msgid "{name} won't be able to open this file unless the brain or the workspace gives them access."
+msgstr "브레인이나 워크스페이스가 액세스 권한을 주지 않는 한 {name}님은 이 파일을 열 수 없게 됩니다."
 
 msgid "{name} won't be able to open this page."
 msgstr "{name}님은 더 이상 이 페이지를 열 수 없습니다."
@@ -2660,9 +2657,6 @@ msgstr "MCP를 통해 연결된 에이전트는 이 스킬을 받지 않습니�
 msgid "Agents connected over MCP don't get this skill."
 msgstr "MCP로 연결된 에이전트는 이 스킬을 받지 못합니다."
 
-msgid "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "이 기기의 브레인에 연결된 에이전트도 MCP로 전역 스킬을 받습니다. Claude Code는 <0>~/.agents/skills</0>를 읽지 않으므로, Claude Code에서 사용하려면 전역 스킬을 <1>~/.claude/skills</1>에 링크하세요."
-
 msgid "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 msgstr "이 브레인에 연결된 에이전트(Claude, ChatGPT, Codex, Cursor 등)는 MCP 또는 <0>{cliCommand}</0> 명령으로 스킬에 접근합니다."
 
@@ -2891,6 +2885,9 @@ msgstr "응답함"
 
 msgid "Any brains {name} owns alone will move to you."
 msgstr "{name}이(가) 유일한 소유자인 브레인은 회원님에게 이전됩니다."
+
+msgid "Any files open to everyone in {0} will no longer be open to that workspace."
+msgstr "{0}의 모든 사람에게 열려 있는 파일은 더 이상 해당 워크스페이스에 열려 있지 않게 됩니다."
 
 msgid "any other brain it gives"
 msgstr "초대에 포함된 다른 브레인"
@@ -7709,8 +7706,8 @@ msgstr "전역 MCP 서버"
 msgid "Global outside text fields"
 msgstr "텍스트 필드 외 전역"
 
-msgid "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "전역 스킬은 이 컴퓨터에만 있습니다. 클라우드 브레인에 연결된 에이전트는 MCP로 전역 스킬을 받지 못합니다. Claude Code는 <0>~/.agents/skills</0>를 읽지 않으므로, Claude Code에서 사용하려면 전역 스킬을 <1>~/.claude/skills</1>에 링크하세요."
+msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgstr "전역 스킬은 이 컴퓨터에만 있습니다. 브레인에 연결된 에이전트는 MCP로 전역 스킬을 받지 못합니다. Claude Code는 <0>~/.agents/skills</0>를 읽지 않으므로, Claude Code에서 사용하려면 전역 스킬을 <1>~/.claude/skills</1>에 링크하세요."
 
 msgid "Go back"
 msgstr "뒤로 가기"
@@ -8451,11 +8448,14 @@ msgstr "{domain}이(가) 제거되었는지 확실하지 않습니다. 다시 �
 msgid "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 msgstr "{fileName}이(가) 아직 {name}님과 공유되어 있는지 확실하지 않습니다. 페이지를 새로고침하여 확인하세요."
 
+msgid "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+msgstr "{name}이(가) 삭제되었는지 확실하지 않습니다. 파일과 휴지통에서 찾아보세요."
+
 msgid "It isn't clear whether {name} was deleted. Reload the page to check."
 msgstr "{name}이(가) 삭제되었는지 확실하지 않습니다. 페이지를 새로고침하여 확인하세요."
 
-msgid "It isn't clear whether {name} was moved to the trash. Reload the page to check."
-msgstr "{name}이(가) 휴지통으로 이동되었는지 확실하지 않습니다. 페이지를 새로 고쳐 확인하세요."
+msgid "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
+msgstr "{name}이(가) 휴지통으로 이동되었는지 확실하지 않습니다. 브레인 설정의 휴지통에서 확인하세요."
 
 msgid "It isn't clear whether {name} was removed. Reload the page to check."
 msgstr "{name}이(가) 제거되었는지 확실하지 않습니다. 페이지를 새로고침하여 확인하세요."
@@ -8575,6 +8575,9 @@ msgstr "이 주소는 이 버전의 OpenKnowledge에서 열 수 있는 브레인
 
 msgid "Its folder was deleted in the cloud"
 msgstr "이 파일의 폴더가 클라우드에서 삭제되었습니다"
+
+msgid "Its folder will be named <0>{sanitized}</0>."
+msgstr "폴더 이름은 <0>{sanitized}</0>(으)로 지정됩니다."
 
 msgid "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
 msgstr "페이지, 파일 및 게시된 사이트도 함께 이동합니다. 브레인 URL이 새 워크스페이스를 포함하도록 변경됩니다. 이전 URL로 연결되는 링크는 더 이상 작동하지 않습니다."
@@ -9162,8 +9165,8 @@ msgstr "로컬 및 클라우드 브레인"
 msgid "Local brains only"
 msgstr "로컬 브레인만 사용"
 
-msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
-msgstr "로컬 브레인은 서버 로그, 소요 시간 추적 기록, 편집 내용 손실 방지 로그를 기록합니다. 손실 방지 로그에는 페이지 텍스트가 포함되지 않습니다. 앱은 여는 각 브레인의 기록도 보관하며, 버그 보고서에는 상세 진단을 선택한 경우에만 포함됩니다. 이 설정을 끄면 새 기록이 중단되고 해당 기록이 삭제되지만, 직접 보내기로 한 보고서에는 이전 파일이 포함될 수 있습니다."
+msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
+msgstr "로컬 브레인은 서버 로그, 소요 시간 추적 기록, 편집 내용 손실 방지 로그를 기록합니다. 손실 방지 로그에는 페이지 텍스트가 포함되지 않습니다. 앱은 여는 각 브레인의 기록도 보관하며, 버그 보고서에는 상세 진단을 선택한 경우에만 포함됩니다. 이 설정을 끄면 새 기록이 중단되고 해당 기록이 삭제되지만, 직접 보내기로 한 보고서에는 이전 파일이 포함될 수 있습니다. 터미널에서 시작한 브레인은 다시 시작한 뒤에야, 단독으로 연 파일은 닫았다가 다시 연 뒤에야 변경 사항이 로그에 적용됩니다."
 
 msgid "Local changes are still being made. This review updates once they stop."
 msgstr "로컬 변경이 아직 진행 중입니다. 변경이 멈추면 이 검토가 업데이트됩니다."
@@ -13212,8 +13215,8 @@ msgstr "동기화 재시도 중"
 msgid "Retrying…"
 msgstr "다시 시도 중…"
 
-msgid "Reuse one tab when clicking through the sidebars"
-msgstr "사이드바를 클릭할 때 탭 하나를 재사용합니다"
+msgid "Reuse one tab when clicking through the sidebars or following an agent"
+msgstr "사이드바를 클릭하거나 에이전트를 따라갈 때 탭 하나를 재사용합니다"
 
 msgid "Reveal in File Explorer"
 msgstr "파일 탐색기에서 보기"
@@ -15568,6 +15571,9 @@ msgstr "기본값이 적용됩니다. {file}의 {line}행 {column}열을 고치�
 msgid "The defaults are in effect. Fix or delete {file}."
 msgstr "기본값이 적용됩니다. {file}을(를) 고치거나 삭제하세요."
 
+msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+msgstr "기본값이 적용됩니다. {file} 또는 해당 폴더가 링크이면 링크를 실제 파일이나 폴더로 바꾸세요. 링크가 아니면 파일을 고치거나 삭제하세요."
+
 msgid "the description is over 1024 characters"
 msgstr "설명이 1024자를 넘습니다"
 
@@ -16111,6 +16117,9 @@ msgstr "이 기기에 보관되어 있습니다. 다시 시도하면 대개 해�
 msgid "They aren't added to this brain. Pick a role to keep someone."
 msgstr "이 브레인에 추가되지 않은 사람들입니다. 유지할 사람의 역할을 선택하세요."
 
+msgid "They can still open this brain as a member of {workspaceName}."
+msgstr "{workspaceName}의 멤버로서 이 브레인을 계속 열 수 있습니다."
+
 msgid "They join {0} when they accept, and get their role here."
 msgstr "초대를 수락하면 {0}에 참여하고 여기에서 역할을 받습니다."
 
@@ -16416,6 +16425,9 @@ msgstr "이 브레인은 <0/>의 파일을 가져옵니다. 동기화가 일시 
 
 msgid "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
 msgstr "이 브레인은 폴더의 파일을 지금 상태 그대로 가져옵니다. 동기화가 일시 중지된 뒤 여기서 한 편집은 병합되며, 충돌하는 부분은 두 버전을 모두 유지합니다. 폴더에만 있는 파일은 추가됩니다. 폴더에 없는 페이지는 동기화가 일시 중지된 동안 편집한 경우가 아니면 이 브레인에서 제거됩니다."
+
+msgid "This brain's agent config is allowed. That includes: {list}."
+msgstr "이 브레인의 에이전트 설정이 허용되어 있습니다. 포함되는 파일: {list}."
 
 msgid "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
 msgstr "이 브레인의 첨부 파일이 클라우드 브레인 하나에 담을 수 있는 양보다 많습니다. 일부 첨부 파일을 제거한 다음 다시 시도하세요."
@@ -18718,9 +18730,6 @@ msgstr "다음 위치에 생성됩니다: <0>{targetPreview}</0>"
 msgid "Will be hidden from this list."
 msgstr "이 목록에서 숨겨집니다."
 
-msgid "Will be saved as <0>{sanitized}</0>."
-msgstr "<0>{sanitized}</0>으로 저장됩니다."
-
 msgid "Window"
 msgstr "창"
 
@@ -18875,8 +18884,8 @@ msgstr "오프라인 상태인 것 같습니다. 연결 상태를 확인하고 �
 msgid "You are already a member of {workspace}."
 msgstr "이미 {workspace}의 멤버입니다."
 
-msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
-msgstr "아직 제품 업데이트를 구독하지 않았습니다. 도움말 › 제품 업데이트에서 구독하세요."
+msgid "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
+msgstr "아직 제품 업데이트를 구독하지 않았습니다. 구독하려면 워크스페이스에서 리소스 › 구독을 여세요."
 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "<0>{cliCommand} bug-report</0>를 사용해 터미널에서 만들 수도 있습니다."
@@ -18931,6 +18940,9 @@ msgstr "계속 살펴볼 수는 있지만 현재 변경 사항으로 업데이�
 
 msgid "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
 msgstr "계속 살펴볼 수 있지만 적용할 수는 없습니다. 아래 문제를 해결한 후 다시 확인하세요."
+
+msgid "You can still open this brain as a member of {workspaceName}."
+msgstr "{workspaceName}의 멤버로서 이 브레인을 계속 열 수 있습니다."
 
 msgid "You can switch to annual billing when your trial ends."
 msgstr "체험 기간이 끝나면 연간 결제로 전환할 수 있습니다."
@@ -19366,9 +19378,6 @@ msgstr "설명이 너무 길어 보낼 수 없습니다. 줄인 후 다시 시�
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "이 메시지의 이전 편집 내용을 아직 저장하는 중입니다. 저장이 끝나면 저장할 수 있습니다."
-
-msgid "Your earlier Run them now also covers: {list}."
-msgstr "이전에 선택한 \"실행\"이 이제 다음 파일에도 적용됩니다: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "편집 내용이 저장되었지만 이 보기를 새로고침할 수 없습니다. 작성한 텍스트는 여기에 보관됩니다."

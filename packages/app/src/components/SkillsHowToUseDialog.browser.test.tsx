@@ -150,7 +150,7 @@ describe('How to use in the Skills Studio dock', () => {
     ).toBeVisible();
     expect(within(page).getByRole('button', { name: 'Open Agent connections' })).toBeVisible();
     expect(await skillFolderNotes(page)).toMatchTextContent(
-      /Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP\. Claude Code doesn't read ~\/\.agents\/skills, so link a Global skill into ~\/\.claude\/skills for Claude Code to use it\./,
+      /Global skills stay on this computer: agents connected to a brain don't get them over MCP\. Claude Code doesn't read ~\/\.agents\/skills, so link a Global skill into ~\/\.claude\/skills for Claude Code to use it\./,
     );
   });
 
@@ -183,9 +183,8 @@ describe('How to use in the Skills Studio dock', () => {
     expect(within(page).queryByRole('button', { name: 'Copy command' })).toBeNull();
     const notes = await skillFolderNotes(page);
     expect(notes).toMatchTextContent(
-      /Agents connected to a brain on this device get Global skills over MCP too\./,
+      /Global skills stay on this computer: agents connected to a brain don't get them over MCP\./,
     );
-    expect(notes).not.toMatchTextContent(/don't get them over MCP/);
     await userEvent.keyboard('{Escape}');
     await vi.waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'About skill folders' })).toBeNull(),

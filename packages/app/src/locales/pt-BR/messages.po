@@ -1304,11 +1304,8 @@ msgstr "{name} deixará de ser Proprietário. Só um Proprietário pode tornar e
 msgid "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 msgstr "{name} deixará de gerenciar os membros e as configurações do espaço de trabalho. Os convites que essa pessoa enviou e que um membro não poderia enviar são cancelados."
 
-msgid "{name} won't be able to open this file unless the brain gives them access."
-msgstr "{name} não poderá abrir este arquivo, a menos que o cérebro dê acesso a essa pessoa."
-
-msgid "{name} won't be able to open this file."
-msgstr "{name} não poderá abrir este arquivo."
+msgid "{name} won't be able to open this file unless the brain or the workspace gives them access."
+msgstr "{name} não poderá abrir este arquivo, a menos que o cérebro ou o espaço de trabalho dê acesso a essa pessoa."
 
 msgid "{name} won't be able to open this page."
 msgstr "{name} não poderá mais abrir esta página."
@@ -2660,9 +2657,6 @@ msgstr "Os agentes conectados por MCP não recebem esta habilidade: {reasonText}
 msgid "Agents connected over MCP don't get this skill."
 msgstr "Agentes conectados via MCP não recebem esta habilidade."
 
-msgid "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "Agentes conectados a um cérebro neste dispositivo também recebem as habilidades globais via MCP. O Claude Code não lê <0>~/.agents/skills</0>, então vincule uma habilidade global em <1>~/.claude/skills</1> para o Claude Code usá-la."
-
 msgid "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 msgstr "Os agentes conectados a este cérebro, como Claude, ChatGPT, Codex e Cursor, acessam as habilidades dele por MCP ou pelo comando <0>{cliCommand}</0>."
 
@@ -2891,6 +2885,9 @@ msgstr "Respondido"
 
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Os cérebros dos quais {name} é o único proprietário passarão para você."
+
+msgid "Any files open to everyone in {0} will no longer be open to that workspace."
+msgstr "Os arquivos abertos a todos em {0} deixarão de estar abertos a esse espaço de trabalho."
 
 msgid "any other brain it gives"
 msgstr "qualquer outro cérebro incluído no convite"
@@ -7709,8 +7706,8 @@ msgstr "Servidor MCP global"
 msgid "Global outside text fields"
 msgstr "Global fora dos campos de texto"
 
-msgid "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "As habilidades globais ficam neste computador: agentes conectados a um cérebro na nuvem não as recebem via MCP. O Claude Code não lê <0>~/.agents/skills</0>, então vincule uma habilidade global em <1>~/.claude/skills</1> para o Claude Code usá-la."
+msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgstr "As habilidades globais ficam neste computador: agentes conectados a um cérebro não as recebem via MCP. O Claude Code não lê <0>~/.agents/skills</0>, então vincule uma habilidade global em <1>~/.claude/skills</1> para o Claude Code usá-la."
 
 msgid "Go back"
 msgstr "Voltar"
@@ -8451,11 +8448,14 @@ msgstr "Não está claro se {domain} foi removido. Tente de novo."
 msgid "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 msgstr "Não está claro se {fileName} ainda está compartilhado com {name}. Recarregue a página para verificar."
 
+msgid "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+msgstr "Não está claro se {name} foi excluído. Procure-o em Arquivos e no Lixo."
+
 msgid "It isn't clear whether {name} was deleted. Reload the page to check."
 msgstr "Não está claro se {name} foi excluído. Recarregue a página para verificar."
 
-msgid "It isn't clear whether {name} was moved to the trash. Reload the page to check."
-msgstr "Não está claro se {name} foi movido para o Lixo. Recarregue a página para verificar."
+msgid "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
+msgstr "Não está claro se {name} foi movido para o Lixo. Verifique no Lixo, nas configurações do cérebro."
 
 msgid "It isn't clear whether {name} was removed. Reload the page to check."
 msgstr "Não está claro se {name} foi removido. Recarregue a página para verificar."
@@ -8575,6 +8575,9 @@ msgstr "O endereço dele não corresponde a nenhum cérebro que esta versão do 
 
 msgid "Its folder was deleted in the cloud"
 msgstr "Sua pasta foi excluída na nuvem"
+
+msgid "Its folder will be named <0>{sanitized}</0>."
+msgstr "A pasta dele se chamará <0>{sanitized}</0>."
 
 msgid "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
 msgstr "Suas páginas, arquivos e site publicado são movidos com ele. A URL do cérebro muda para incluir o novo espaço de trabalho. Os links para a URL antiga deixam de funcionar."
@@ -9162,8 +9165,8 @@ msgstr "Cérebros locais e na nuvem"
 msgid "Local brains only"
 msgstr "Somente cérebros locais"
 
-msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
-msgstr "Os cérebros locais registram os logs do servidor, os rastros de tempo e um log de proteção contra a perda de edições que não contém texto das páginas. O aplicativo também guarda uma gravação de cada cérebro que você abre, que um relatório de bug inclui só quando você marca Diagnóstico detalhado. Desativar esta opção interrompe as novas gravações e apaga essa gravação, mas um relatório que você decidir enviar ainda poderá incluir arquivos anteriores."
+msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
+msgstr "Os cérebros locais registram os logs do servidor, os rastros de tempo e um log de proteção contra a perda de edições que não contém texto das páginas. O aplicativo também guarda uma gravação de cada cérebro que você abre, que um relatório de bug inclui só quando você marca Diagnóstico detalhado. Desativar esta opção interrompe as novas gravações e apaga essa gravação, mas um relatório que você decidir enviar ainda poderá incluir arquivos anteriores. Para um cérebro iniciado em um terminal, a mudança só vale para os logs depois que você o reinicia, e para um arquivo aberto sozinho, só depois que você o fecha e abre de novo."
 
 msgid "Local changes are still being made. This review updates once they stop."
 msgstr "Ainda há alterações locais sendo feitas. Esta revisão é atualizada quando elas pararem."
@@ -13212,8 +13215,8 @@ msgstr "Tentando sincronizar novamente"
 msgid "Retrying…"
 msgstr "Tentando novamente…"
 
-msgid "Reuse one tab when clicking through the sidebars"
-msgstr "Reaproveita uma aba quando você vai clicando pelas barras laterais"
+msgid "Reuse one tab when clicking through the sidebars or following an agent"
+msgstr "Reaproveita uma aba quando você vai clicando pelas barras laterais ou acompanha um agente"
 
 msgid "Reveal in File Explorer"
 msgstr "Mostrar no Explorador de Arquivos"
@@ -15568,6 +15571,9 @@ msgstr "Os padrões estão em vigor. Corrija a linha {line}, coluna {column} de 
 msgid "The defaults are in effect. Fix or delete {file}."
 msgstr "Os padrões estão em vigor. Corrija ou exclua {file}."
 
+msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+msgstr "Os padrões estão em vigor. Se {file} ou a pasta dele for um link, substitua o link por um arquivo ou uma pasta de verdade. Caso contrário, corrija ou exclua o arquivo."
+
 msgid "the description is over 1024 characters"
 msgstr "a descrição passa de 1024 caracteres"
 
@@ -16111,6 +16117,9 @@ msgstr "Elas ficam neste dispositivo. Tentar de novo costuma resolver."
 msgid "They aren't added to this brain. Pick a role to keep someone."
 msgstr "Essas pessoas não foram adicionadas a este cérebro. Escolha uma função para manter alguém."
 
+msgid "They can still open this brain as a member of {workspaceName}."
+msgstr "A pessoa ainda pode abrir este cérebro como membro de {workspaceName}."
+
 msgid "They join {0} when they accept, and get their role here."
 msgstr "Elas entram em {0} quando aceitam e recebem a função aqui."
 
@@ -16416,6 +16425,9 @@ msgstr "Este cérebro vai assumir os arquivos de <0/>. As edições feitas aqui 
 
 msgid "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
 msgstr "Este cérebro vai assumir os arquivos da pasta como estão agora. As edições feitas aqui desde que a sincronização foi pausada são mescladas; onde houver conflito, as duas versões são mantidas. Arquivos que só existem na pasta são adicionados. Páginas que não estão na pasta são removidas deste cérebro, a menos que você as tenha editado enquanto a sincronização estava pausada."
+
+msgid "This brain's agent config is allowed. That includes: {list}."
+msgstr "A configuração de agentes deste cérebro está permitida. Isso inclui: {list}."
 
 msgid "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
 msgstr "Os anexos deste cérebro são mais do que um cérebro na nuvem comporta. Remova alguns anexos e tente novamente."
@@ -18718,9 +18730,6 @@ msgstr "Será criado em: <0>{targetPreview}</0>"
 msgid "Will be hidden from this list."
 msgstr "Este item ficará oculto nesta lista."
 
-msgid "Will be saved as <0>{sanitized}</0>."
-msgstr "Será salvo como <0>{sanitized}</0>."
-
 msgid "Window"
 msgstr "Janela"
 
@@ -18875,8 +18884,8 @@ msgstr "Parece que você está offline. Verifique sua conexão e tente de novo."
 msgid "You are already a member of {workspace}."
 msgstr "Você já é membro de {workspace}."
 
-msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
-msgstr "Você ainda não assina as novidades do produto. Assine em Ajuda › Novidades do produto."
+msgid "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
+msgstr "Você ainda não assina as novidades do produto. Para assinar, abra Recursos › Assinar no seu espaço de trabalho."
 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Você também pode criar um por um terminal com <0>{cliCommand} bug-report</0>."
@@ -18931,6 +18940,9 @@ msgstr "Você ainda pode consultá-la, mas ela só pode ser aplicada depois de s
 
 msgid "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
 msgstr "Você ainda pode consultar a revisão, mas ela não pode ser aplicada. Resolva os problemas abaixo e verifique de novo."
+
+msgid "You can still open this brain as a member of {workspaceName}."
+msgstr "Você ainda pode abrir este cérebro como membro de {workspaceName}."
 
 msgid "You can switch to annual billing when your trial ends."
 msgstr "Você pode mudar para o faturamento anual quando o período de teste terminar."
@@ -19366,9 +19378,6 @@ msgstr "Sua descrição é longa demais para ser enviada. Encurte-a e tente nova
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Sua edição anterior desta mensagem ainda está sendo salva. Você poderá salvar quando ela terminar."
-
-msgid "Your earlier Run them now also covers: {list}."
-msgstr "Sua resposta anterior \"Executá-los\" agora também abrange: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "Sua edição foi salva, mas não foi possível atualizar esta visualização. Seu texto está preservado aqui."

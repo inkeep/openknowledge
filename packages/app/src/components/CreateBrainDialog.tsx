@@ -420,7 +420,8 @@ export function CreateBrainDialog({
               ) : sanitizeDiverged ? (
                 <FieldDescription role="status" data-testid="create-name-hint-diverged">
                   <Trans>
-                    Will be saved as <code className="font-mono break-all">{sanitized}</code>.
+                    Its folder will be named{' '}
+                    <code className="font-mono break-all">{sanitized}</code>.
                   </Trans>
                 </FieldDescription>
               ) : null}

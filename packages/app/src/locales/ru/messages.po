@@ -1306,11 +1306,8 @@ msgstr "Пользователь {name} больше не будет владе�
 msgid "{name} will stop managing members and workspace settings. Invitations they sent that a member couldn't send are canceled."
 msgstr "Пользователь {name} больше не сможет управлять участниками и настройками рабочего пространства. Приглашения от этого пользователя, которые не мог бы отправить обычный участник, будут отменены."
 
-msgid "{name} won't be able to open this file unless the brain gives them access."
-msgstr "{name} сможет открыть этот файл, только если доступ к нему даёт мозг."
-
-msgid "{name} won't be able to open this file."
-msgstr "{name} больше не сможет открыть этот файл."
+msgid "{name} won't be able to open this file unless the brain or the workspace gives them access."
+msgstr "{name} сможет открыть этот файл, только если доступ к нему даёт мозг или рабочее пространство."
 
 msgid "{name} won't be able to open this page."
 msgstr "Пользователь {name} больше не сможет открыть эту страницу."
@@ -2662,9 +2659,6 @@ msgstr "Агенты, подключённые по MCP, не получают �
 msgid "Agents connected over MCP don't get this skill."
 msgstr "Агенты, подключённые по MCP, не получают этот навык."
 
-msgid "Agents connected to a brain on this device get Global skills over MCP too. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "Агенты, подключённые к мозгу на этом устройстве, тоже получают глобальные навыки по MCP. Claude Code не читает <0>~/.agents/skills</0>, поэтому создайте ссылку на глобальный навык в <1>~/.claude/skills</1>, чтобы Claude Code мог его использовать."
-
 msgid "Agents connected to this brain, such as Claude, ChatGPT, Codex and Cursor, reach its skills over MCP or the <0>{cliCommand}</0> command."
 msgstr "Агенты, подключённые к этому мозгу, такие как Claude, ChatGPT, Codex и Cursor, получают его навыки через MCP или команду <0>{cliCommand}</0>."
 
@@ -2893,6 +2887,9 @@ msgstr "Ответ отправлен"
 
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Мозги, единственным владельцем которых является {name}, перейдут к вам."
+
+msgid "Any files open to everyone in {0} will no longer be open to that workspace."
+msgstr "Файлы, открытые для всех в рабочем пространстве {0}, больше не будут открыты для него."
 
 msgid "any other brain it gives"
 msgstr "любому другому мозгу из приглашения"
@@ -7711,8 +7708,8 @@ msgstr "Глобальный сервер MCP"
 msgid "Global outside text fields"
 msgstr "Везде, кроме текстовых полей"
 
-msgid "Global skills stay on this computer: agents connected to a Cloud brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
-msgstr "Глобальные навыки остаются на этом компьютере: агенты, подключённые к облачному мозгу, не получают их по MCP. Claude Code не читает <0>~/.agents/skills</0>, поэтому создайте ссылку на глобальный навык в <1>~/.claude/skills</1>, чтобы Claude Code мог его использовать."
+msgid "Global skills stay on this computer: agents connected to a brain don't get them over MCP. Claude Code doesn't read <0>~/.agents/skills</0>, so link a Global skill into <1>~/.claude/skills</1> for Claude Code to use it."
+msgstr "Глобальные навыки остаются на этом компьютере: агенты, подключённые к мозгу, не получают их по MCP. Claude Code не читает <0>~/.agents/skills</0>, поэтому создайте ссылку на глобальный навык в <1>~/.claude/skills</1>, чтобы Claude Code мог его использовать."
 
 msgid "Go back"
 msgstr "Назад"
@@ -8453,11 +8450,14 @@ msgstr "Неясно, удалён ли домен {domain}. Повторите 
 msgid "It isn't clear whether {fileName} is still shared with {name}. Reload the page to check."
 msgstr "Неясно, открыт ли ещё доступ к {fileName} для {name}. Обновите страницу, чтобы проверить."
 
+msgid "It isn't clear whether {name} was deleted. Look for it in Files and the Trash."
+msgstr "Неясно, удалён ли элемент {name}. Поищите его в разделе «Файлы» и в корзине."
+
 msgid "It isn't clear whether {name} was deleted. Reload the page to check."
 msgstr "Неясно, удалён ли элемент {name}. Обновите страницу, чтобы проверить."
 
-msgid "It isn't clear whether {name} was moved to the trash. Reload the page to check."
-msgstr "Неясно, перемещён ли элемент «{name}» в корзину. Обновите страницу, чтобы проверить."
+msgid "It isn't clear whether {name} was moved to the trash. Check the Trash in brain settings."
+msgstr "Неясно, перемещён ли элемент «{name}» в корзину. Проверьте корзину в настройках мозга."
 
 msgid "It isn't clear whether {name} was removed. Reload the page to check."
 msgstr "Неясно, удалён ли пользователь {name}. Обновите страницу, чтобы проверить."
@@ -8577,6 +8577,9 @@ msgstr "Его адрес не соответствует ни одному мо
 
 msgid "Its folder was deleted in the cloud"
 msgstr "Папка файла удалена в облаке"
+
+msgid "Its folder will be named <0>{sanitized}</0>."
+msgstr "Его папка будет называться <0>{sanitized}</0>."
 
 msgid "Its pages, files and published site move with it. The brain's URL changes to include the new workspace. Links to its old URL stop working."
 msgstr "Вместе с ним переместятся страницы, файлы и опубликованный сайт. URL мозга изменится и будет включать новое рабочее пространство. Ссылки на старый URL перестанут работать."
@@ -9164,8 +9167,8 @@ msgstr "Локальные и облачные мозги"
 msgid "Local brains only"
 msgstr "Только локальные мозги"
 
-msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files."
-msgstr "Локальные мозги записывают журналы сервера, трассировки времени и журнал защиты от потери правок, в котором нет текста страниц. Приложение также хранит запись для каждого открытого мозга, которую отчёт об ошибке включает, только если отметить «Подробная диагностика». Если отключить этот параметр, новые записи прекратятся, а эта запись будет удалена, но отчёт, который вы решите отправить, всё равно может включать более ранние файлы."
+msgid "Local brains record server logs, timing traces and a lost-edit guard log that contains no page text. The app also keeps a recording for each brain you open, which a bug report includes only when you tick Detailed diagnostics. Turning this off stops new recordings and deletes that recording, but a report you choose to send can still include earlier files. For a brain started from a terminal, a change applies to the logs only after you restart it, and for a file opened on its own, only after you close and reopen it."
+msgstr "Локальные мозги записывают журналы сервера, трассировки времени и журнал защиты от потери правок, в котором нет текста страниц. Приложение также хранит запись для каждого открытого мозга, которую отчёт об ошибке включает, только если отметить «Подробная диагностика». Если отключить этот параметр, новые записи прекратятся, а эта запись будет удалена, но отчёт, который вы решите отправить, всё равно может включать более ранние файлы. Для мозга, запущенного из терминала, изменение действует на журналы только после его перезапуска, а для отдельно открытого файла только после того, как вы закроете его и откроете снова."
 
 msgid "Local changes are still being made. This review updates once they stop."
 msgstr "Локальные изменения ещё вносятся. Проверка обновится, когда они завершатся."
@@ -13214,8 +13217,8 @@ msgstr "Повторная попытка синхронизации"
 msgid "Retrying…"
 msgstr "Повторная попытка…"
 
-msgid "Reuse one tab when clicking through the sidebars"
-msgstr "Использовать одну вкладку при переходах из боковых панелей"
+msgid "Reuse one tab when clicking through the sidebars or following an agent"
+msgstr "Использовать одну вкладку при переходах из боковых панелей и при слежении за агентом"
 
 msgid "Reveal in File Explorer"
 msgstr "Показать в проводнике"
@@ -15570,6 +15573,9 @@ msgstr "Применяются значения по умолчанию. Исп�
 msgid "The defaults are in effect. Fix or delete {file}."
 msgstr "Применяются значения по умолчанию. Исправьте или удалите файл {file}."
 
+msgid "The defaults are in effect. If {file} or its folder is a link, replace the link with a real file or folder. Otherwise, fix or delete the file."
+msgstr "Применяются значения по умолчанию. Если {file} или его папка — это ссылка, замените ссылку настоящим файлом или папкой. В противном случае исправьте или удалите файл."
+
 msgid "the description is over 1024 characters"
 msgstr "описание длиннее 1024 символов"
 
@@ -16113,6 +16119,9 @@ msgstr "Они хранятся на этом устройстве. Обычно
 msgid "They aren't added to this brain. Pick a role to keep someone."
 msgstr "Они не добавлены в этот мозг. Выберите роль для тех, кому нужно сохранить доступ."
 
+msgid "They can still open this brain as a member of {workspaceName}."
+msgstr "Этот человек по-прежнему сможет открывать этот мозг как участник рабочего пространства {workspaceName}."
+
 msgid "They join {0} when they accept, and get their role here."
 msgstr "Они присоединятся к рабочему пространству {0}, когда примут приглашение, и получат здесь свою роль."
 
@@ -16418,6 +16427,9 @@ msgstr "Этот мозг возьмёт файлы из <0/>. Правки, с�
 
 msgid "This brain will take the folder's files as they are now. Edits you made here since sync paused are merged in; where they conflict, both versions are kept. Files only in the folder are added. Pages that aren't in the folder are removed from this brain, unless you edited them while sync was paused."
 msgstr "Этот мозг возьмёт файлы из папки в их текущем виде. Правки, сделанные здесь после приостановки синхронизации, объединяются; при конфликте сохраняются обе версии. Файлы, которые есть только в папке, добавляются. Страницы, которых нет в папке, удаляются из этого мозга, если только вы не редактировали их, пока синхронизация была приостановлена."
+
+msgid "This brain's agent config is allowed. That includes: {list}."
+msgstr "Конфигурация агентов этого мозга разрешена. В том числе: {list}."
 
 msgid "This brain's attachments are more than one cloud brain can hold. Remove some attachments, then try again."
 msgstr "Вложений в этом мозге больше, чем может вместить один облачный мозг. Удалите часть вложений и повторите попытку."
@@ -18720,9 +18732,6 @@ msgstr "Будет создано в: <0>{targetPreview}</0>"
 msgid "Will be hidden from this list."
 msgstr "Этот элемент будет скрыт в списке."
 
-msgid "Will be saved as <0>{sanitized}</0>."
-msgstr "Будет сохранено как <0>{sanitized}</0>."
-
 msgid "Window"
 msgstr "Окно"
 
@@ -18877,8 +18886,8 @@ msgstr "Похоже, нет подключения к интернету. Пр�
 msgid "You are already a member of {workspace}."
 msgstr "Вы уже вступили в {workspace}."
 
-msgid "You aren't subscribed to product updates yet. Subscribe from Help › Product updates."
-msgstr "Вы ещё не подписаны на новости продукта. Подпишитесь в разделе «Справка › Новости продукта»."
+msgid "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace."
+msgstr "Вы ещё не подписаны на новости продукта. Чтобы подписаться, откройте в своём рабочем пространстве «Ресурсы › Подписаться»."
 
 msgid "You can also create one from a terminal with <0>{cliCommand} bug-report</0>."
 msgstr "Отчёт также можно создать в терминале командой <0>{cliCommand} bug-report</0>."
@@ -18933,6 +18942,9 @@ msgstr "Вы по-прежнему можете её просмотреть, н�
 
 msgid "You can still look through it, but it can't be applied. Resolve the reasons below, then check again."
 msgstr "Вы по-прежнему можете её просмотреть, но применить её нельзя. Устраните указанные ниже причины и проверьте снова."
+
+msgid "You can still open this brain as a member of {workspaceName}."
+msgstr "Вы по-прежнему сможете открывать этот мозг как участник рабочего пространства {workspaceName}."
 
 msgid "You can switch to annual billing when your trial ends."
 msgstr "Когда пробный период закончится, вы сможете перейти на ежегодную оплату."
@@ -19368,9 +19380,6 @@ msgstr "Описание слишком длинное для отправки. 
 
 msgid "Your earlier edit of this message is still saving. You can save once it finishes."
 msgstr "Предыдущая правка этого сообщения ещё сохраняется. Дождитесь завершения, чтобы сохранить новые изменения."
-
-msgid "Your earlier Run them now also covers: {list}."
-msgstr "Ваш прежний ответ «Запускать» теперь также распространяется на: {list}."
 
 msgid "Your edit was saved, but this view could not be refreshed. Your text is kept here."
 msgstr "Ваша правка сохранена, но не удалось обновить это представление. Ваш текст сохранён здесь."

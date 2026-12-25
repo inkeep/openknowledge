@@ -66,7 +66,7 @@ Before the first chat in a brain's folder, the desktop app asks once whether eve
 - **Allow** lets every agent use the folder's config.
 - **Don't allow** starts chats without it. Claude Code and Codex (codex-acp adapter 2.14.0 or later) skip the files. Other agents, including OpenCode, start in a separate scratch folder and still read and edit the brain with OpenKnowledge tools. Leaving the prompt unanswered takes this option.
 
-Change the answer under **Brain settings > Folder sync > Agent config files**. It's stored in `agents.trustedBrains` for this brain on this computer and covers files added later. When a file in an allowed brain is added or changed, the next chat starts with a line naming it. An **Allowed** answer saved before OpenKnowledge asked about every agent gets one line listing all the files it now covers.
+Change the answer under **Brain settings > Folder sync > Agent config files**. It's stored in `agents.trustedBrains` for this brain on this computer and covers files added later. When a file in an allowed brain is added or changed, the next chat starts with a line naming it. If OpenKnowledge has no record yet of an allowed brain's files, the next chat there starts with one line listing files the answer covers.
 
 ## Permissions and defaults
 

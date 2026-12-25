@@ -15,6 +15,7 @@ import {
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { thisPageCloudServer } from '@/lib/storage-scope';
+import { exactTextContent } from '@/test-utils/exact-text.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { BrainGeneralSection } from './BrainGeneralSection';
 
@@ -434,6 +435,13 @@ describe('Transfer to another workspace: who keeps access', () => {
     expect(whoKeepsAccess(dialog)).toEqual([
       ['Everyone who can open it today', "Keep access. They're all in Globex"],
     ]);
+    expect(
+      within(dialog).getByText(
+        exactTextContent(
+          'Any files open to everyone in Acme will no longer be open to that workspace.',
+        ),
+      ),
+    ).toBeVisible();
     expect(nothingAdded(dialog)).toBeNull();
     expect(within(dialog).queryByRole('link', { name: 'See who has access now' })).toBeNull();
     expect(transfer.dataset.variant).toBe('default');
@@ -443,6 +451,17 @@ describe('Transfer to another workspace: who keeps access', () => {
     await vi.waitFor(() =>
       expect(moved).toHaveBeenCalledWith({ workspace: 'globex', brain: 'docs' }),
     );
+  });
+
+  test('out of a Personal workspace, which has no files open to a workspace, the dialog names none', async () => {
+    const h = mountTransfer({
+      docs: PRIVATE_DOCS,
+      workspaces: [{ ...ACME_WORKSPACE, kind: 'personal' }, GLOBEX_OWNED],
+    });
+    const dialog = await openTransfer(h);
+    await ready(dialog);
+    expect(whoKeepsAccess(dialog)).toHaveLength(1);
+    expect(dialog).not.toMatchTextContent(/files open to everyone/);
   });
 
   test('workspaces that share a name are told apart by their URL name wherever the dialog names them', async () => {

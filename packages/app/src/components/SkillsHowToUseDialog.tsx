@@ -122,7 +122,7 @@ export function SkillsHowToUseDialog({
                 command.
               </Trans>
             </DialogDescription>{' '}
-            <SkillFoldersInfo cloud={cloudBrainPath !== null} global={globalSkillsShown} />
+            <SkillFoldersInfo global={globalSkillsShown} />
           </p>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-7 pb-1">
@@ -244,13 +244,7 @@ function Step({
   );
 }
 
-function SkillFoldersInfo({
-  cloud,
-  global,
-}: {
-  readonly cloud: boolean;
-  readonly global: boolean;
-}) {
+function SkillFoldersInfo({ global }: { readonly global: boolean }) {
   const { t } = useLingui();
   const title = t`About skill folders`;
   return (
@@ -277,20 +271,12 @@ function SkillFoldersInfo({
         </p>
         {global ? (
           <p>
-            {cloud ? (
-              <Trans>
-                Global skills stay on this computer: agents connected to a Cloud brain don't get
-                them over MCP. Claude Code doesn't read <code translate="no">~/.agents/skills</code>
-                , so link a Global skill into <code translate="no">~/.claude/skills</code> for
-                Claude Code to use it.
-              </Trans>
-            ) : (
-              <Trans>
-                Agents connected to a brain on this device get Global skills over MCP too. Claude
-                Code doesn't read <code translate="no">~/.agents/skills</code>, so link a Global
-                skill into <code translate="no">~/.claude/skills</code> for Claude Code to use it.
-              </Trans>
-            )}
+            <Trans>
+              Global skills stay on this computer: agents connected to a brain don't get them over
+              MCP. Claude Code doesn't read <code translate="no">~/.agents/skills</code>, so link a
+              Global skill into <code translate="no">~/.claude/skills</code> for Claude Code to use
+              it.
+            </Trans>
           </p>
         ) : null}
       </PopoverContent>

@@ -644,6 +644,14 @@ export function BrainTransferDialog({
                       afterAudience={ready.audience}
                     />
                     <TransferGuests guests={ready.guestImpacts} />
+                    {source?.kind === 'team' ? (
+                      <p className="text-sm text-muted-foreground">
+                        <Trans>
+                          Any files open to everyone in {renderEntityName(sourceName)} will no
+                          longer be open to that workspace.
+                        </Trans>
+                      </p>
+                    ) : null}
                     {loses ? (
                       <p className="text-sm text-muted-foreground">
                         {workspaceSettingsAccess(workspace).allowsAction(

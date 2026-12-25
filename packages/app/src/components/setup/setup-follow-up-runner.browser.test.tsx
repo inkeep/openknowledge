@@ -79,7 +79,9 @@ test('a resumed setup whose steps both fail shows one notice naming each, then f
   expect(notices[0]?.textContent).toContain(
     "OpenKnowledge couldn't confirm that people at \u2066acme.test\u2069 can join your workspace on their own.",
   );
-  expect(notices[0]?.textContent).toContain("You aren't subscribed to product updates yet.");
+  expect(notices[0]?.textContent).toContain(
+    "You aren't subscribed to product updates yet. To sign up, open Resources › Subscribe in your workspace.",
+  );
   expect(readSetupFollowUps(ACCOUNT)).toEqual([]);
 });
 
