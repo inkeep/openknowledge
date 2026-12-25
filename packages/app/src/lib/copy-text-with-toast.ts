@@ -23,16 +23,19 @@ export function copyTextWithToast(
   );
 }
 
-export function copyLinkWithToast(link: string | (() => string)): void {
-  let text: string;
-  try {
-    text = typeof link === 'function' ? link() : link;
-  } catch (error) {
+export function copyLinkWithToast(link: string | (() => string | Promise<string>)): void {
+  const copy = (text: string) => copyTextWithToast(text, t`Link copied`, t`Couldn't copy the link`);
+  const refuse = (error: unknown) => {
     console.warn('[copyLinkWithToast] no link to copy:', error);
     toast.show({ title: t`Couldn't copy the link`, tone: 'error' });
-    return;
+  };
+  try {
+    const text = typeof link === 'function' ? link() : link;
+    if (typeof text === 'string') copy(text);
+    else void text.then(copy, refuse);
+  } catch (error) {
+    refuse(error);
   }
-  copyTextWithToast(text, t`Link copied`, t`Couldn't copy the link`);
 }
 
 export function copyFullPathWithToast(path: string): void {

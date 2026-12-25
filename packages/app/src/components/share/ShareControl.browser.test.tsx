@@ -6,6 +6,7 @@ import { I18nProvider } from '@lingui/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent as browserUser, page } from 'vitest/browser';
 import * as Y from 'yjs';
@@ -14,7 +15,6 @@ import { DocumentPageActions } from '@/components/DocumentPageActions';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { DocumentExport } from '@/components/publish/PageExportActions';
 import { PublishSiteProvider } from '@/components/publish/PublishSite';
-import { BaseToaster } from '@/components/ui/base-toast';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -25,6 +25,7 @@ import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-st
 import { queryClient } from '@/lib/data/query-client';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
+import { toast, toastId } from '@/lib/toast';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { DocumentShare } from './DocumentShare';
@@ -111,6 +112,16 @@ afterEach(() => {
   switchBrainScope({ brainPath: null });
   initializeBrainScope({ brainPath: null });
 });
+
+function nextAnnouncement() {
+  const { promise, resolve } = Promise.withResolvers<ReactNode>();
+  const show = vi.spyOn(toast, 'show').mockImplementationOnce((notice) => {
+    resolve(notice.title);
+    return toastId('announced');
+  });
+  onTestFinished(() => show.mockRestore());
+  return promise;
+}
 
 function sharePage(document: Y.Doc, labelled: boolean | 'menu') {
   return (
@@ -417,9 +428,58 @@ test('reopening More actions while access is undecided omits Share', async () =>
     .toBeVisible();
 });
 
+test.each([false, 'menu'] as const)(
+  'each press of desktop Copy link reads the address again after a failed brain read and keeps the focus in the header (labelled: %s)',
+  async (labelled) => {
+    const api = fakeShareApi({ role: 'owner', audience: 'restricted', access: [] });
+    api.failNextRead(
+      'project',
+      publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Brain unavailable'),
+      2,
+    );
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      api.fetch(input instanceof Request ? input : new Request(String(input), init)),
+    );
+    const document = new Y.Doc();
+    document.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, DOCUMENT_ID);
+    onTestFinished(() => document.destroy());
+    render(sharePage(document, labelled));
+    const copy = page.getByRole(labelled === 'menu' ? 'menuitem' : 'button', {
+      name: 'Copy link',
+      exact: true,
+    });
+    const more = page.getByRole('button', { name: 'More actions' });
+    const press = async () => {
+      if (labelled === 'menu') await more.click();
+      await expect.element(copy).not.toHaveAttribute('aria-disabled', 'true');
+      if (labelled === 'menu') await browserUser.keyboard('{ArrowDown}');
+      await expect.element(copy).toHaveFocus();
+      const announced = nextAnnouncement();
+      await browserUser.keyboard('{Enter}');
+      return announced;
+    };
+
+    if (labelled !== 'menu') {
+      await expect.element(copy).toBeVisible();
+      await browserUser.tab();
+    }
+    expect(await press()).toBe("Couldn't copy the link");
+    await expect.element(labelled === 'menu' ? more : copy).toHaveFocus();
+    expect(clipboard.writes).toEqual([]);
+
+    expect(await press()).toBe('Link copied');
+    await expect
+      .element(labelled === 'menu' ? more : page.getByTestId('share-control'))
+      .toHaveFocus();
+    expect(clipboard.writes).toEqual([
+      'https://cloud.example.com/inkeep/product-specs/~/launch-plan.md',
+    ]);
+  },
+);
+
 test('Copy link can be focused and explains why it is unavailable while the address is pending', async () => {
   const api = fakeShareApi({ role: 'owner', audience: 'restricted', access: [] });
-  api.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Brain unavailable'));
+  api.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Brain unavailable'), 2);
   const workspaces = Promise.withResolvers<void>();
   onTestFinished(() => workspaces.resolve());
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -455,42 +515,13 @@ test('Copy link can be focused and explains why it is unavailable while the addr
   expect(clipboard.writes).toEqual([]);
   workspaces.resolve();
   await expect.element(foldedCopy).not.toHaveAttribute('aria-disabled', 'true');
-  render(
-    <I18nProvider i18n={i18n}>
-      <BaseToaster />
-    </I18nProvider>,
-  );
+  const announced = nextAnnouncement();
   await foldedCopy.click();
-  await expect
-    .element(page.getByText("Couldn't copy the link", { exact: true }).first())
-    .toBeVisible();
+  expect(await announced).toBe("Couldn't copy the link");
   await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
   expect(clipboard.writes).toEqual([]);
   view.rerender(sharePage(document, false));
   await expect.element(copy).not.toHaveAttribute('aria-disabled', 'true');
-});
-
-test('a copy that cannot find the page\'s address keeps the icon-only Copy link tooltip open, saying "Couldn\'t copy"', async () => {
-  const api = fakeShareApi({ role: 'owner', audience: 'restricted', access: [] });
-  api.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Brain unavailable'));
-  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-    api.fetch(input instanceof Request ? input : new Request(String(input), init)),
-  );
-  const document = new Y.Doc();
-  document.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, DOCUMENT_ID);
-  onTestFinished(() => document.destroy());
-  render(sharePage(document, false));
-  const copy = page.getByRole('button', { name: 'Copy link', exact: true });
-  await expect.element(copy).not.toHaveAttribute('aria-disabled', 'true');
-
-  await copy.hover();
-  await expect.element(page.getByRole('tooltip')).toHaveTextContent('Copy link');
-  await copy.click();
-
-  await expect.element(page.getByRole('status')).toHaveTextContent("Couldn't copy");
-  await expect.element(page.getByRole('tooltip')).toHaveTextContent("Couldn't copy");
-  await expect.element(page.getByRole('tooltip')).not.toHaveTextContent('Copy link');
-  expect(clipboard.writes).toEqual([]);
 });
 
 test.each(['owner'] as const)(

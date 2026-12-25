@@ -1,8 +1,9 @@
 import { agentIdForTerminalCli, getAgentRecord } from '@inkeep/openknowledge-core/agent-registry';
 import { TERMINAL_CLIS, type TerminalCli } from '@inkeep/openknowledge-core/handoff';
-import { useLingui } from '@lingui/react/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { TriangleAlert } from 'lucide-react';
 import { use, useEffect, useEffectEvent, useReducer, useRef, useState } from 'react';
+import { EntityName } from '@/components/entity-name';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import {
@@ -15,6 +16,7 @@ import {
   type ApplyConnections,
   connectionsFromSnapshot,
   intentsForParts,
+  setupBlockedBy,
 } from './settings/AgentConnectionDialogs';
 import { deriveRowConnectionStatus } from './settings/agent-connection-status';
 import {
@@ -23,13 +25,15 @@ import {
   connectionsReadAwaiting,
   connectionsReadFailure,
   FIRST_CONNECTIONS_READ,
+  snapshotHasFacts,
   transitionConnectionsRead,
 } from './settings/agent-connections-read-state';
 import { FocusLostFromBanner, TerminalNoticeBanner } from './TerminalNoticeBanner';
 
 function checkFailed(read: ConnectionsRead): boolean {
   const failure = connectionsReadFailure(read);
-  return failure !== null && failure !== 'no-facts';
+  if (failure === 'no-facts') return read.snapshot !== null && snapshotHasFacts(read.snapshot);
+  return failure !== null;
 }
 
 export function TerminalAgentConnectionBanner({
@@ -49,6 +53,7 @@ export function TerminalAgentConnectionBanner({
   const [restartRequired, setRestartRequired] = useState(false);
   const agentId = agentIdForTerminalCli(cli);
   const { displayName } = TERMINAL_CLIS[cli];
+  const name = displayName;
 
   const { read } = connectionsRead;
   const snapshot = read.snapshot;
@@ -123,6 +128,9 @@ export function TerminalAgentConnectionBanner({
 
   const manageable = connectionsRead.access === 'manage';
   const checkingAgain = read.kind === 'checking';
+  const neverOpened = connection !== undefined && setupBlockedBy(connection) === 'structural-na';
+  const stillNeverOpened = neverOpened && read.attempt > 1;
+  if (open && neverOpened && !checkingAgain) setOpen(false);
   const connectionCheckFailed = manageable && (checkFailed(read) || status === 'no-status');
 
   return (
@@ -132,7 +140,7 @@ export function TerminalAgentConnectionBanner({
         data-read-state={read.kind}
         data-read-failure={connectionsReadFailure(read) ?? undefined}
       >
-        {connectionCheckFailed && !restartRequired ? (
+        {connectionCheckFailed && !notConnectedDismissed && !restartRequired ? (
           <TerminalNoticeBanner
             testId="terminal-connection-check-failed-banner"
             icon={
@@ -140,6 +148,7 @@ export function TerminalAgentConnectionBanner({
             }
             action={
               <Button
+                ref={actionRef}
                 size="sm"
                 aria-disabled={checkingAgain || undefined}
                 className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
@@ -160,15 +169,35 @@ export function TerminalAgentConnectionBanner({
         !restartRequired ? (
           <TerminalNoticeBanner
             testId="terminal-readiness-banner"
-            onDismiss={() => setNotConnectedDismissed(true)}
+            onDismiss={() => {
+              setNotConnectedDismissed(true);
+              setOpen(false);
+            }}
             icon={<TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />}
             action={
-              <Button ref={actionRef} size="sm" onClick={() => setOpen(true)}>
-                {t`Connect tools`}
+              <Button
+                ref={actionRef}
+                size="sm"
+                disabled={checkingAgain}
+                focusableWhenDisabled
+                onClick={() => {
+                  setOpen(true);
+                  if (neverOpened) sendRead({ kind: 'retry-requested' });
+                }}
+              >
+                {checkingAgain ? t`Checking` : stillNeverOpened ? t`Check again` : t`Connect tools`}
               </Button>
             }
           >
-            {t`${displayName} is installed, but OpenKnowledge tools aren't connected to it yet.`}
+            {stillNeverOpened && !checkingAgain ? (
+              <Trans>
+                Open <EntityName>{name}</EntityName> once, then check again.
+              </Trans>
+            ) : (
+              <Trans>
+                {displayName} is installed, but OpenKnowledge tools aren't connected to it yet.
+              </Trans>
+            )}
           </TerminalNoticeBanner>
         ) : null}
         {restartRequired ? (
@@ -185,7 +214,7 @@ export function TerminalAgentConnectionBanner({
             {t`Restart this terminal session to use the newly installed OpenKnowledge tools.`}
           </TerminalNoticeBanner>
         ) : null}
-        {open && connection !== undefined ? (
+        {open && connection !== undefined && !neverOpened ? (
           <ConnectToolDialog
             connection={connection}
             open

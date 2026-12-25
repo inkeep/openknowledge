@@ -66,7 +66,7 @@ function settled(
   if (snapshot !== null && snapshotHasFacts(snapshot)) return { kind: 'ready', attempt, snapshot };
   return snapshot === null
     ? { kind: 'failed', attempt, failure: 'unreachable', snapshot: kept }
-    : { kind: 'failed', attempt, failure: 'no-facts', snapshot };
+    : { kind: 'failed', attempt, failure: 'no-facts', snapshot: kept ?? snapshot };
 }
 
 function nextAttempt(read: ConnectionsRead): ConnectionsRead {
@@ -131,7 +131,7 @@ export function transitionConnectionsRead(
       const access = answered === 'manage' ? state.access : answered;
       if (event.answer.snapshot === null)
         return access === state.access ? state : { ...state, access };
-      return { read: settled(read.attempt + 1, event.answer.snapshot, read.snapshot), access };
+      return { read: settled(read.attempt + 1, event.answer.snapshot, null), access };
     }
   }
 }

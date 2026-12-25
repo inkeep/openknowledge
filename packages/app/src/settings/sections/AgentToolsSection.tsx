@@ -22,8 +22,9 @@ import {
   ConnectionAgentIcon,
   connectionName,
   connectionsFromSnapshot,
-  hasConfigurableCell,
   intentsForParts,
+  SETUP_PARTS,
+  setupBlockedBy,
 } from '@/components/settings/AgentConnectionDialogs';
 import {
   configuringAgent,
@@ -189,10 +190,10 @@ function ToolsContent({
         : deriveRowConnectionStatus({ agentId, mode: 'external', snapshot, detected });
     if (status === 'not-installed' || status === 'no-status') return [];
     const connection = connections.find((candidate) => candidate.id === agentId);
-    const configurable = connection !== undefined && hasConfigurableCell(connection);
+    const setupBlock = connection === undefined ? null : setupBlockedBy(connection);
+    const configurable = connection !== undefined && setupBlock === null;
     const outdated =
-      connection !== undefined &&
-      Object.values(connection.cells).some((cell) => cell.state === 'drifted');
+      configurable && SETUP_PARTS.some((part) => connection.cells[part]?.state === 'drifted');
     const turnOn =
       status === 'connected' &&
       connection !== undefined &&
@@ -226,14 +227,7 @@ function ToolsContent({
       getAgentRecord(agentId)?.modes.external?.requirements.some(
         (requirement) => requirement.piece === 'skill' && requirement.satisfiedByAny.length > 0,
       ) ?? true;
-    const blocked =
-      read.access === 'manage' && action === null && !connected && connection !== undefined
-        ? (Object.values(connection.cells)
-            .map((cell) => cell.disabledReason)
-            .filter((reason) => reason !== null)
-            .sort((a, b) => Number(a === 'structural-na') - Number(b === 'structural-na'))[0] ??
-          null)
-        : null;
+    const blocked = read.access === 'manage' && action === null && !connected ? setupBlock : null;
     return [{ agentId, outdated, turnOn, connected, action, mcp, skill, skillOffered, blocked }];
   });
   return (

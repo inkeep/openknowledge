@@ -745,6 +745,56 @@ test('an app with nothing OpenKnowledge can set up yet says why and can check ag
   expect(opened.textContent).not.toContain('once, then check again');
 });
 
+test('an app that was never opened offers no setup, whatever its brain-level entries say', async () => {
+  const blocked = { state: 'structural-na' } as const;
+  mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={noInstalledTools}
+      applyConnections={async () =>
+        connectionAnswer(
+          connectionSnapshot(['codex', 'cursor'], {
+            'codex/mcp/user/config-entry': blocked,
+            'codex/skill/user/skill-bundle-copy': blocked,
+            'codex/mcp/project/config-entry': { state: 'unprobed' },
+            'cursor/mcp/user/config-entry': blocked,
+            'cursor/skill/user/skill-bundle-copy': blocked,
+            'cursor/mcp/project/config-entry': { state: 'drifted' },
+          }),
+        )
+      }
+    />
+  ));
+  for (const name of ['Codex', 'Cursor']) {
+    const row = await screen.findByRole('group', { name });
+    expect(
+      within(row)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Check again']);
+    expect(row).toHaveAccessibleDescription(`Not connected Open ${name} once, then check again.`);
+  }
+});
+
+test('an outdated brain-level entry, which the dialog cannot change, does not make the row Outdated', async () => {
+  mountSettingsSection(() => (
+    <AgentToolsSection
+      installed={noInstalledTools}
+      applyConnections={async () =>
+        connectionAnswer(
+          connectionSnapshot(['codex'], {
+            'codex/mcp/user/config-entry': { state: 'satisfied' },
+            'codex/skill/user/skill-bundle-copy': { state: 'satisfied' },
+            'codex/mcp/project/config-entry': { state: 'drifted' },
+          }),
+        )
+      }
+    />
+  ));
+  const row = await screen.findByRole('group', { name: 'Codex' });
+  expect(within(row).getByRole('button', { name: 'Manage Codex' })).toBeVisible();
+  expect(row).toHaveAccessibleDescription('Connected MCP set up Skill set up');
+});
+
 test('every single-color app mark stays visible against its row in the dark theme', async () => {
   localStorage.setItem('ok-theme-v1', 'dark');
   onTestFinished(() => localStorage.removeItem('ok-theme-v1'));

@@ -122,9 +122,11 @@ export function ShareCopyLinkButton({
 function PageCopyLinkButton({
   model,
   labelled,
+  shareRef,
 }: {
   model: Pick<ShareDocumentModel, 'linkToCopy' | 'canCopyLink'>;
   labelled: boolean;
+  shareRef: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useLingui();
   const reasonId = useId();
@@ -132,6 +134,17 @@ function PageCopyLinkButton({
   const label = t`Copy link`;
   const pending = !model.canCopyLink;
   const reason = pending ? t`The page link is still being prepared.` : null;
+  const copyLink = () => {
+    const link = model.linkToCopy();
+    if (typeof link === 'string') copy.copy();
+    else copyLinkWithToast(() => link);
+  };
+  const passFocusToShare = (button: HTMLButtonElement) => () => {
+    if (button.ownerDocument.activeElement !== button) return;
+    queueMicrotask(() => {
+      if (!button.isConnected) shareRef.current?.focus();
+    });
+  };
   const tooltip = reason ?? (labelled ? null : <TooltipWords label={label} state={copy.state} />);
   return (
     <>
@@ -142,10 +155,11 @@ function PageCopyLinkButton({
           render={
             <Button
               {...shareButtonAppearance(labelled)}
+              ref={passFocusToShare}
               aria-label={label}
               disabled={pending}
               focusableWhenDisabled
-              onClick={pending ? undefined : copy.copy}
+              onClick={pending ? undefined : copyLink}
             />
           }
         >
@@ -269,7 +283,8 @@ export function ShareControl({
     return <ShareMenuItem model={model} shareName={name} shareWords={words} onIntent={onIntent} />;
   if (model.mode === 'hidden') return null;
   if (model.mode === 'undecided') return <span hidden />;
-  if (model.mode === 'copy') return <PageCopyLinkButton model={model} labelled={labelled} />;
+  if (model.mode === 'copy')
+    return <PageCopyLinkButton model={model} labelled={labelled} shareRef={triggerRef} />;
   model.mode satisfies 'share' | 'pending';
   const tooltip = labelled ? words : words === null ? label : t`Share · ${words}`;
   return (

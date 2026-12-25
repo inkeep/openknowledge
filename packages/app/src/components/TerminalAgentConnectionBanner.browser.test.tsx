@@ -191,6 +191,133 @@ test('Connect tools opens the connect dialog, and closing it returns focus to th
   await waitFor(() => expect(document.activeElement).toBe(connect));
 });
 
+function neverOpenedSnapshot(): HostSnapshot {
+  const snapshot = terminalAgentSnapshot();
+  const blocked = AGENT_REGISTRY.claude.satisfiers.filter(
+    ({ scope, piece }) => scope === 'user' && piece !== 'cli',
+  );
+  return {
+    ...snapshot,
+    probes: {
+      ...snapshot.probes,
+      satisfiers: {
+        ...snapshot.probes.satisfiers,
+        ...Object.fromEntries(blocked.map(({ id }) => [id, { state: 'structural-na' }])),
+      },
+    },
+  };
+}
+
+test('Connect tools reads again when the first reading came before the tool made its folder', async () => {
+  const user = userEvent.setup();
+  const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
+  renderBanner(reads);
+  await waitFor(() => expect(reads).toHaveLength(1));
+  reads[0](result(neverOpenedSnapshot()));
+
+  await user.click(await screen.findByRole('button', { name: 'Connect tools' }));
+  await waitFor(() => expect(reads).toHaveLength(2));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  reads[1](result(terminalAgentSnapshot()));
+
+  const dialog = await screen.findByRole('dialog');
+  for (const name of ['Global MCP server', 'Skill'])
+    expect(within(dialog).getByRole('checkbox', { name })).toBeChecked();
+  expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(reads).toHaveLength(2);
+});
+
+test('a tool that still has no folder says to open it once, and Check again leads on', async () => {
+  const user = userEvent.setup();
+  const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
+  renderBanner(reads);
+  await waitFor(() => expect(reads).toHaveLength(1));
+  reads[0](result(neverOpenedSnapshot()));
+
+  await user.click(await screen.findByRole('button', { name: 'Connect tools' }));
+  await waitFor(() => expect(reads).toHaveLength(2));
+  reads[1](result(neverOpenedSnapshot()));
+
+  const checkAgain = await screen.findByRole('button', { name: 'Check again' });
+  expect(checkAgain).toHaveFocus();
+  expect(screen.getByTestId('terminal-readiness-banner').textContent).toContain(
+    `Open ${TERMINAL_CLIS.claude.displayName} once, then check again.`,
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  await user.click(checkAgain);
+  await waitFor(() => expect(reads).toHaveLength(3));
+  reads[2](result(terminalAgentSnapshot()));
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+});
+
+const NO_FACTS: HostSnapshot = {
+  ...terminalAgentSnapshot(),
+  probes: { env: 'desktop', satisfiers: {} },
+};
+
+test.each([
+  ['answers nothing', null],
+  ['answers without a single fact', NO_FACTS],
+])(
+  'a second reading that %s keeps the dialog closed and leads on from Try again',
+  async (_, answer) => {
+    const user = userEvent.setup();
+    const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
+    renderBanner(reads);
+    await waitFor(() => expect(reads).toHaveLength(1));
+    reads[0](result(neverOpenedSnapshot()));
+
+    await user.click(await screen.findByRole('button', { name: 'Connect tools' }));
+    await waitFor(() => expect(reads).toHaveLength(2));
+    reads[1](result(answer));
+
+    const tryAgain = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByTestId('terminal-connection-check-failed-banner').textContent).toContain(
+      "Couldn't check which tools are connected.",
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(tryAgain).toHaveFocus());
+
+    await user.click(tryAgain);
+    await waitFor(() => expect(reads).toHaveLength(3));
+    expect(tryAgain).toHaveFocus();
+    reads[2](result(terminalAgentSnapshot()));
+
+    const connect = await screen.findByRole('button', { name: 'Connect tools' });
+    await waitFor(() => expect(connect).toHaveFocus());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  },
+);
+
+test.each([
+  ['finds something to set up', terminalAgentSnapshot(), 'ready'],
+  ['fails', null, 'failed'],
+] as const)(
+  'dismissing the notice takes the dialog back, also when the second reading %s',
+  async (_, answer, settled) => {
+    const user = userEvent.setup();
+    const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
+    const view = renderBanner(reads);
+    await waitFor(() => expect(reads).toHaveLength(1));
+    reads[0](result(neverOpenedSnapshot()));
+
+    await user.click(await screen.findByRole('button', { name: 'Connect tools' }));
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    reads[1](result(answer));
+
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-read-state]')).toHaveAttribute(
+        'data-read-state',
+        settled,
+      ),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  },
+);
+
 describe('TerminalAgentConnectionBanner', () => {
   test.each(TERMINAL_CLI_IDS)(
     '%s opens its Settings setup dialog without dismissing the banner',

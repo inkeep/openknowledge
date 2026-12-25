@@ -128,7 +128,9 @@ export function copyableLinkForHash(
 }
 
 async function loadLinkForHash(hash: string): Promise<string> {
-  const link = linkForHash(hash, await loadDocumentLinkAddress());
+  const pressedIn = getCloudBrain()?.projectUrl;
+  const address = await loadDocumentLinkAddress();
+  const link = pressedIn === getCloudBrain()?.projectUrl ? linkForHash(hash, address) : null;
   if (link === null) throw new Error(`no link for ${hash}`);
   return link;
 }

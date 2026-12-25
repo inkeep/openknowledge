@@ -14,10 +14,9 @@ import {
   workspaceActiveMembersReadOptions,
 } from '@/lib/data/settings-reads';
 import { pickablePeoplePage } from '@/lib/data/workspace-people';
-import { hashFromStudioPath } from '@/lib/doc-hash';
+import { hashFromDocOrArtifactName, hashFromStudioPath } from '@/lib/doc-hash';
 import {
-  documentLink,
-  linkForHash,
+  copyableLinkForHash,
   useDocumentLinkAddress,
   useDocumentLinkAddressPending,
 } from '@/lib/document-link';
@@ -57,7 +56,7 @@ export function useShareDocument(documentPath: string | null, provider: Hocuspoc
     file,
     settingUp,
     brain: brain.data,
-    brainFailed: brain.isError,
+    brainFailed: brain.errorUpdateCount > 0,
   });
   if (dialog.kind === 'open') {
     if (mode !== 'share') sendDialog({ kind: 'share-access-lost' });
@@ -181,15 +180,12 @@ export function useShareDocument(documentPath: string | null, provider: Hocuspoc
       : null;
 
   const studioPaths = useStudioPaths();
-  const link =
-    documentPath === null
-      ? null
-      : studioPaths.has(documentPath)
-        ? linkForHash(hashFromStudioPath(documentPath), linkAddress)
-        : documentLink(documentPath, null, linkAddress);
   const linkToCopy = () => {
-    if (link === null) throw new Error('This document has no link to copy');
-    return link;
+    if (documentPath === null) throw new Error('No document is open to copy a link to');
+    const hash = studioPaths.has(documentPath)
+      ? hashFromStudioPath(documentPath)
+      : hashFromDocOrArtifactName(documentPath);
+    return copyableLinkForHash(hash, linkAddress);
   };
 
   return {

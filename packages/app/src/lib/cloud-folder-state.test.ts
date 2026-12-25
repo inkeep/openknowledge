@@ -153,23 +153,23 @@ function installBridge(
 const RETURN_SERVER = 'https://ok.example.com';
 const RETURN_BRAIN_ID = '11111111-1111-4111-8111-111111111111';
 const RETURN_BRAIN_URL = cloudBrainBaseUrl(RETURN_SERVER, RETURN_BRAIN_ID);
+const RETURN_VIEW = WindowViewSchema.parse({
+  kind: 'brain',
+  brain: {
+    host: 'cloud',
+    account: { server: RETURN_SERVER, accountId: 'usr_ada' },
+    workspaceId: 'workspace',
+    brainId: RETURN_BRAIN_ID,
+  },
+  name: 'Notes',
+});
 
 async function returnWithPendingRead(
   linked: CloudFolderState,
 ): Promise<PromiseWithResolvers<CloudFolderState | null>> {
-  const view = WindowViewSchema.parse({
-    kind: 'brain',
-    brain: {
-      host: 'cloud',
-      account: { server: RETURN_SERVER, accountId: 'usr_ada' },
-      workspaceId: 'workspace',
-      brainId: RETURN_BRAIN_ID,
-    },
-    name: 'Notes',
-  });
   const { getFolderState } = installBridge(linked, { windowKind: 'main' });
   onTestFinished(_resetAppliedWindowView);
-  noteAppliedReport(view);
+  noteAppliedReport(RETURN_VIEW);
   const leave = subscribeCloudFolderState(RETURN_BRAIN_URL, () => {});
   await expect.poll(() => getCloudFolderState(RETURN_BRAIN_URL)).toEqual(linked);
   leave();
@@ -180,7 +180,7 @@ async function returnWithPendingRead(
   getFolderState.mockClear();
   getFolderState.mockReturnValue(reply.promise);
   onTestFinished(subscribeCloudFolderState(RETURN_BRAIN_URL, () => {}));
-  noteAppliedReport(view);
+  noteAppliedReport(RETURN_VIEW);
   await expect.poll(() => getFolderState.mock.lastCall).toEqual([{ projectUrl: RETURN_BRAIN_URL }]);
   return reply;
 }
@@ -450,6 +450,30 @@ describe('cloud folder store', () => {
     await Promise.resolve();
     expect(getCloudFolderState(BRAIN_URL)).toBeNull();
     unsubscribe();
+  });
+
+  test.each([
+    ['window report', () => noteAppliedReport(RETURN_VIEW)],
+    [
+      'screen that needs the folder',
+      () => onTestFinished(subscribeCloudFolderState(RETURN_BRAIN_URL, () => {})),
+    ],
+  ])('a read that failed is asked again at the next %s, and not before', async (_, askAgain) => {
+    const linked = folderState({ projectUrl: RETURN_BRAIN_URL });
+    const { getFolderState } = installBridge(linked, { windowKind: 'main' });
+    getFolderState.mockRejectedValueOnce(new Error('reply was never sent'));
+    onTestFinished(_resetAppliedWindowView);
+    noteAppliedReport(RETURN_VIEW);
+    onTestFinished(subscribeCloudFolderState(RETURN_BRAIN_URL, () => {}));
+    await expect.poll(() => getCloudFolderState(RETURN_BRAIN_URL)).toBeNull();
+    expect(cloudFolderStateIsRead(RETURN_BRAIN_URL)).toBe(false);
+    expect(getFolderState).toHaveBeenCalledOnce();
+
+    askAgain();
+
+    await expect.poll(() => cloudFolderStateIsRead(RETURN_BRAIN_URL)).toBe(true);
+    expect(getCloudFolderState(RETURN_BRAIN_URL)).toEqual(linked);
+    expect(getFolderState).toHaveBeenCalledTimes(2);
   });
 
   test('a null brain never touches the bridge', () => {

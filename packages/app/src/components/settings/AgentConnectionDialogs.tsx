@@ -1,6 +1,7 @@
 import {
   type AgentId,
   type ApplyIntent,
+  type BlockedReason,
   buildConnectionsView,
   CONNECTION_ROW_AGENT_IDS,
   type ConnectionCell,
@@ -29,9 +30,7 @@ export const CONNECTION_PARTS: readonly ConnectionPart[] = [
   'discoverySkill',
 ];
 
-function isPartDisabled(cell: ConnectionCell): boolean {
-  return cell.disabledReason !== null;
-}
+export const SETUP_PARTS = ['globalMcp', 'discoverySkill'] as const;
 
 type VisibleAgentId = (typeof CONNECTION_ROW_AGENT_IDS)[number];
 
@@ -120,8 +119,13 @@ export function installedCount(parts: ConnectionParts): number {
   return Object.values(parts).filter(Boolean).length;
 }
 
-export function hasConfigurableCell(connection: AgentConnection): boolean {
-  return Object.values(connection.cells).some((cell) => !isPartDisabled(cell));
+export function setupBlockedBy(connection: AgentConnection): BlockedReason | null {
+  const reasons = SETUP_PARTS.flatMap((part) => {
+    const cell = connection.cells[part];
+    return cell === undefined ? [] : [cell.disabledReason];
+  });
+  if (reasons.includes(null)) return null;
+  return reasons.find((reason) => reason !== 'structural-na') ?? reasons[0] ?? null;
 }
 
 export function intentsForParts(

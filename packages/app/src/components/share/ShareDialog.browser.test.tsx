@@ -119,7 +119,7 @@ vi.mock('@/lib/share/clipboard-adapter', () => ({
   },
 }));
 vi.mock('@/lib/document-link', () => ({
-  documentLink: () => link.current,
+  copyableLinkForHash: () => link.current ?? Promise.reject(new Error('no link')),
   useDocumentLinkAddress: () => null,
   useDocumentLinkAddressPending: () => false,
 }));
@@ -1127,20 +1127,37 @@ describe('copying the document link', () => {
     },
   );
 
-  test('a document with no link says "Couldn\'t copy" on the button, with no toast', async () => {
+  test('a refused copy keeps the icon-only Copy link tooltip open, saying "Couldn\'t copy"', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    clipboard.refuses = true;
+    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [] });
+    fake.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'));
+    await renderShare(fake, { labelled: false });
+    const copy = page.getByRole('button', { name: 'Copy link', exact: true });
+    await copy.hover();
+    await expect.element(page.getByRole('tooltip')).toHaveTextContent('Copy link');
+
+    await copy.click();
+
+    await expect.element(page.getByRole('status')).toHaveTextContent("Couldn't copy");
+    await expect.element(page.getByRole('tooltip')).toHaveTextContent("Couldn't copy");
+    await expect.element(page.getByRole('tooltip')).not.toHaveTextContent('Copy link');
+    expect(clipboard.writes).toEqual([]);
+  });
+
+  test('a link that has to be loaded reports its failure in a toast', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     link.current = null;
     const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [] });
     fake.failNextRead('project', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'));
     await renderShare(fake);
-    const button = await screen.findByRole('button', { name: 'Copy link' });
 
-    await userEvent.click(button);
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy link' }));
 
-    await waitFor(() => expect(button).toHaveTextContent("Couldn't copy"));
-    expect(screen.getByRole('status')).toHaveTextContent("Couldn't copy");
+    await waitFor(() =>
+      expect(notices('error').map(({ title }) => title)).toEqual(["Couldn't copy the link"]),
+    );
     expect(clipboard.writes).toEqual([]);
-    expect(notices('error')).toEqual([]);
   });
 
   test('Copy link in the Share dialog says "Copied" in place of a toast', async () => {

@@ -122,7 +122,14 @@ describe('read-answered', () => {
         attempt: 3,
         answer: answered(NO_FACTS),
       }),
-    ).toEqual(at({ kind: 'failed', attempt: 3, failure: 'no-facts', snapshot: NO_FACTS }));
+    ).toEqual(
+      at({
+        kind: 'failed',
+        attempt: 3,
+        failure: 'no-facts',
+        snapshot: state.read.snapshot ?? NO_FACTS,
+      }),
+    );
     expect(
       transitionConnectionsRead(state, {
         kind: 'read-answered',

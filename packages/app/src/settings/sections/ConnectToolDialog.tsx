@@ -17,6 +17,7 @@ import {
   ConnectionAgentIcon,
   installedCount,
   partsForConnection,
+  SETUP_PARTS,
 } from '@/components/settings/AgentConnectionDialogs';
 import {
   type ConnectionApplyOutcome,
@@ -54,7 +55,7 @@ import { SETTINGS_ROW_BOX_CLASS } from '@/settings/kit/settings-row-classes';
 
 export type ConnectionParts = ReturnType<typeof partsForConnection>;
 const CONNECTION_PARTS = ['projectMcp', 'projectSkill', 'globalMcp', 'discoverySkill'] as const;
-type VisiblePart = 'globalMcp' | 'discoverySkill';
+type VisiblePart = (typeof SETUP_PARTS)[number];
 
 type ConnectionSaveResult =
   | ApplyAgentConnectionsResult
@@ -267,7 +268,7 @@ export function ConnectToolDialog({
               {thisComputerLabel(globalThis.window?.okDesktop?.platform, t)}
             </Fieldset.Legend>
             <SettingsActionGroup>
-              {(['globalMcp', 'discoverySkill'] as const).map((part) => {
+              {SETUP_PARTS.map((part) => {
                 const cell = connection.cells[part];
                 return cell === undefined ? null : (
                   <ToolPartRow

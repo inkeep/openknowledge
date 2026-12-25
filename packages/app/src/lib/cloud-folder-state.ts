@@ -341,6 +341,7 @@ function seed(projectUrl: string): void {
   const generation = getBrainScopeGeneration();
   const settle = (state: CloudFolderState | null, read: boolean): void => {
     if (seededAt !== attachment) return;
+    if (!read) requested.delete(projectUrl);
     const accept =
       read && generation === getBrainScopeGeneration() && !desktopAnswered.has(projectUrl);
     if (accept) {

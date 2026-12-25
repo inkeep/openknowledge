@@ -5,7 +5,7 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { brainCapabilities, documentCapabilities } from '@inkeep/openknowledge-core/public-api';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type FileAccess, setPresentedBrainAccess } from '@/cloud-web/file-access';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { setBrowserBrainId } from './brain-capabilities';
@@ -18,7 +18,7 @@ import { createDesktopClients } from './data/clients/desktop-clients';
 import { installClients } from './data/clients/installed-clients';
 import { createLocalEndpointStandIn } from './data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient, refreshChannelReads } from './data/query-client';
-import { documentLink, loadDocumentLinkAddress } from './document-link';
+import { copyableLinkForHash, documentLink, loadDocumentLinkAddress } from './document-link';
 
 const BRAIN_ID = '11111111-1111-4111-8111-111111111111';
 const FILE_RENDERER = { origin: 'null', pathname: '/Applications/OpenKnowledge.app/index.html' };
@@ -177,6 +177,40 @@ describe('document links', () => {
       'https://cloud.example.com/acme/docs/~/note.md#a%20%26%20b',
     );
     expect(documentLink('note.md', 'a & b', null)).toBeNull();
+  });
+
+  test('Cloud Desktop links no page once another brain is shown before its address arrives', async () => {
+    vi.stubGlobal('window', { location: FILE_RENDERER, okDesktop: {} });
+    const endpoint = createLocalEndpointStandIn();
+    installClients(
+      createDesktopClients({
+        cloudServer: issued(parseCloudServer('https://cloud.example.com')),
+        ...endpoint.inputs,
+        backgroundHost: { status: async () => null, onStatus: () => () => {} },
+      }),
+    );
+    const brain = Promise.withResolvers<Response>();
+    onTestFinished(() => brain.resolve(new Response(null, { status: 404 })));
+    endpoint.answerCloud('brains.get', () => brain.promise);
+    endpoint.answerCloud('workspaces.list', () =>
+      Response.json(cloudWorkspaceListAnswer([{ workspaceId: 'workspace', alias: 'acme' }])),
+    );
+    enterCloudBrain('https://cloud.example.com');
+    const link = copyableLinkForHash('#/note.md', null);
+
+    enterListedBrain({
+      brain: { host: 'device', brainId: issued(parseDeviceBrainId(BRAIN_ID)) },
+      server: 'http://127.0.0.1:4242',
+      name: 'notes',
+      folder: '/Users/me/notes',
+    });
+    brain.resolve(
+      Response.json(
+        cloudBrainAnswer({ brainId: BRAIN_ID, workspaceId: 'workspace', alias: 'docs' }),
+      ),
+    );
+
+    await expect(link).rejects.toThrow('no link for #/note.md');
   });
 
   test('Cloud Desktop still links a page when the brain answer has capabilities it cannot read', async () => {
