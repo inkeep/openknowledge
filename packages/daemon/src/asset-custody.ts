@@ -306,6 +306,19 @@ export class AssetCustody {
     return row === undefined ? null : toHold(row);
   }
 
+  renamedAssets(workspaceId: string): Map<PathFold, AssetId> {
+    const rows = this.#prep(
+      `SELECT subject, json_extract(fingerprint, '$.renamedAsset') AS asset_id FROM asset_hold
+       WHERE workspace_id = ? AND json_extract(fingerprint, '$.renamedAsset') IS NOT NULL`,
+    ).all(workspaceId);
+    const renamed = new Map<PathFold, AssetId>();
+    for (const row of rows) {
+      const subject = parseSubject(reqString(row.subject));
+      if (subject.kind === 'path') renamed.set(subject.fold, reqString(row.asset_id) as AssetId);
+    }
+    return renamed;
+  }
+
   openHold(workspaceId: string, hold: AssetHold): AssetHold {
     this.#prep(
       `INSERT INTO asset_hold (workspace_id, subject, rel_path, reason, fingerprint, first_seen_at)
@@ -1309,12 +1322,14 @@ function parseFingerprint(json: string): Fingerprint {
           path: stringField(value.path) as RelPath,
           ...failedCheckField(value.failedCheck),
           ...localLimitField(value.localLimit),
+          ...renamedAssetField(value.renamedAsset),
         };
       case 'clash':
         return {
           kind: 'clash',
           path: stringField(value.path) as RelPath,
           clashesWith: stringField(value.clashesWith) as RelPath,
+          ...renamedAssetField(value.renamedAsset),
         };
       case 'record':
         return {
@@ -1385,6 +1400,10 @@ function localLimitField(value: unknown): { localLimit?: LocalNameLimit } {
     throw new TypeError('asset custody: unreadable hold fingerprint');
   }
   return { localLimit: limit as LocalNameLimit };
+}
+
+function renamedAssetField(value: unknown): { renamedAsset?: AssetId } {
+  return value === undefined ? {} : { renamedAsset: stringField(value) as AssetId };
 }
 
 function hintsField(value: unknown): StatHints {

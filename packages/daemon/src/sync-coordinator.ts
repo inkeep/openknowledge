@@ -6368,6 +6368,7 @@ export class SyncCoordinator {
           inode == null || size == null || mtimeMs == null ? null : { ino: inode, size, mtimeMs },
       });
     }
+    const heldRenames = this.#assets.heldRenames();
     for (const settled of this.#custody.assets.settlements(this.#workspaceId)) {
       if (!inScope(settled.relPath)) continue;
       if (!this.#scope.admits({ lane: 'asset', relPath: settled.relPath as RelPath })) {
@@ -6381,7 +6382,7 @@ export class SyncCoordinator {
         relPath: settled.relPath,
         digest: settled.sha256,
         inode: settled.hints?.ino ?? null,
-        refusedRename: this.#assets.refusedRenameOf(settled.assetId),
+        refusedRename: heldRenames.get(settled.assetId) ?? null,
         hints: settled.hints,
       });
     }
