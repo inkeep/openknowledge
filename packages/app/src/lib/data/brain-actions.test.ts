@@ -955,7 +955,7 @@ test('a pending input can only be read against a list its action reads again aft
   ).toThrow(PendingActionReadError);
   expect(() =>
     brainActions.pendingBrainAction(
-      brainActions.brainDeletion,
+      { ...brainActions.brainDeletion, refreshesOnFailure: undefined },
       SCOPE,
       keys.brains(SCOPE.workspaceId),
     ),

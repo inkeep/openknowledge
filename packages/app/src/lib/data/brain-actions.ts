@@ -126,8 +126,9 @@ export const brainDeletion: BrainActionDefinition<void, 'confirmed'> = {
   landed: async (reads) => (await reads.brain()) === null,
   staleReads: (scope) => [
     settingsKeys(scope.accountId).brains(scope.workspaceId),
-    settingsKeys(scope.accountId).workspaceUsage(scope.workspaceId),
+    ...workspaceReads(scope.accountId),
   ],
+  refreshesOnFailure: true,
   removesBrain: () => true,
 };
 
@@ -156,9 +157,10 @@ export const brainTransfer: BrainActionDefinition<BrainTransferInput> = {
       keys.guestInvitations(scope.workspaceId),
       keys.workspaceInvitations(scope.workspaceId),
       keys.brainInvitationLists(),
-      keys.brainTransferPreviews(),
+      ...workspaceReads(scope.accountId),
     ];
   },
+  refreshesOnFailure: true,
   notFoundMayNameInput: true,
 };
 

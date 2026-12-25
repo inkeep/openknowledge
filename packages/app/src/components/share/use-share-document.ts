@@ -22,7 +22,7 @@ import {
 } from '@/lib/document-link';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { pageAudience } from '@/lib/share/page-audience';
-import type { ShareTarget } from '@/lib/share/share-actions';
+import { type ShareTarget, usePendingGeneralAccess } from '@/lib/share/share-actions';
 import { shareMode } from '@/lib/share/share-mode';
 import {
   type DirectoryMember,
@@ -221,7 +221,9 @@ export function useShareDocument(documentPath: string | null, provider: Hocuspoc
     brainMembers,
     workspaces,
     access,
+    accessIsCurrent: !access.isFetching && !access.isError,
     invitations,
+    pendingGeneralAccess: usePendingGeneralAccess(documentId),
     members: directory.data?.items ?? null,
     loadMembers,
     linkToCopy,

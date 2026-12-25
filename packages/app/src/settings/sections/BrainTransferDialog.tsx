@@ -285,10 +285,6 @@ export function BrainTransferDialog({
           toast.show({ title: t`This brain is no longer available.`, tone: 'info' });
           gone();
           return;
-        case 'misaddressed':
-        case 'refused':
-          void workspaces.refetch();
-          return;
         case 'outdated':
           void preview.refetch();
           return;
@@ -296,11 +292,12 @@ export function BrainTransferDialog({
           const refusal = transferRefusalOf(error);
           if (refusal === undefined) return;
           if (refusal.reason === 'preview_changed') void preview.refetch();
-          if (refusal.reason === 'workspace_read_only') void workspaces.refetch();
           if (refusal.reason === 'alias_taken')
             setAlias(takenAlias(input.alias ?? brain.alias, brain.alias));
           return;
         }
+        case 'misaddressed':
+        case 'refused':
         case 'superseded':
         case 'busy':
         case 'failed':

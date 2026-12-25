@@ -13,7 +13,16 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   afterEach,
@@ -68,6 +77,7 @@ import {
   sharingConflict,
 } from './share-api.test-helper';
 import { shareMenu } from './share-menu.test-helper';
+import { useShareDocument } from './use-share-document';
 
 const DOC_LINK = 'https://app.openknowledge.com/projects/p#launch-plan';
 const published = vi.hoisted(() => vi.fn<(notice: Notice, quiet: boolean) => void>());
@@ -248,6 +258,36 @@ function failAccessAfterWrite(fake: FakeShareApi, write: string, failedReads = 2
     },
   };
   return { server, statuses, accessReads: accessReads.promise };
+}
+
+function holdableReads(fake: FakeShareApi) {
+  let held: Promise<void> | null = null;
+  const server: FakeShareApi = {
+    ...fake,
+    fetch: async (input, init) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      if (
+        held !== null &&
+        request.method === 'GET' &&
+        /\/(access|invitations)(\?|$)/.test(request.url)
+      )
+        await held;
+      return fake.fetch(request);
+    },
+  };
+  return {
+    server,
+    holdAccessReads: () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      held = promise;
+      const release = () => {
+        held = null;
+        resolve();
+      };
+      onTestFinished(release);
+      return release;
+    },
+  };
 }
 
 async function waitForShareFeedback() {
@@ -771,6 +811,28 @@ describe('who gets Share and who gets Copy link', () => {
         name: 'Jamie: Editor. Everyone in Inkeep can edit this brain.',
       }),
     ).toBeTruthy();
+  });
+
+  test('Try again after only the access read failed keeps the people on screen, though the workspace list would fail now', async () => {
+    principal.id = SARAH.userId;
+    const fake = publicBrain();
+    await renderShare(fake);
+    const dialog = await openDialog();
+    await within(dialog).findByText('Jamie');
+    fake.failNextRead('access', publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Boom'));
+    await queryClient.refetchQueries({ type: 'active' });
+    await within(dialog).findByText('Could not load who has access.');
+    fake.failNextRead(
+      'workspaces',
+      new Response(null, { status: 503, headers: { 'Retry-After': '0' } }),
+      2,
+    );
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(within(dialog).queryByText('Could not load who has access.')).toBeNull();
+    expect(within(dialog).getByText('Jamie')).toBeTruthy();
   });
 
   test('a page shared directly stays in the short list when the brain has many members', async () => {
@@ -1507,6 +1569,27 @@ describe('sharing from the dialog', () => {
     expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
   });
 
+  test('people just shared with are listed before the lists are read again', async () => {
+    const fake = ownerWithMembers();
+    const { server, holdAccessReads } = holdableReads(fake);
+    await renderShare(server);
+    const dialog = await openDialog();
+    await chooseDana(dialog);
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: ADD_PEOPLE }),
+      'lee@acme.co{Enter}',
+    );
+    const release = holdAccessReads();
+    await userEvent.click(within(dialog).getByTestId('share-send'));
+    await within(dialog).findByRole('button', { name: 'Dana Kim: Viewer' });
+    await within(dialog).findByRole('button', { name: 'lee@acme.co: Viewer' });
+    expect(notices('success')).toEqual([]);
+    release();
+    await waitForShareFeedback();
+    expect(within(dialog).getAllByRole('button', { name: 'Dana Kim: Viewer' })).toHaveLength(1);
+    expect(within(dialog).getAllByRole('button', { name: 'lee@acme.co: Viewer' })).toHaveLength(1);
+  });
+
   test('sharing by email sends an invitation, and the invite shows by email', async () => {
     await renderShare(
       fakeShareApi({
@@ -2239,13 +2322,14 @@ describe('sharing from the dialog', () => {
     expect(notices('error')).toEqual([]);
   });
 
-  test('Add people reports an unconfirmed change when a page left before acceptance cannot be read', async ({
+  test('Add people reports an unconfirmed change, and names its page, when a page left before acceptance cannot be read', async ({
     signal,
   }) => {
     expect(await sendFromPageLeft(signal, 'fails')).toEqual([503, 503]);
     expect(notices('success')).toEqual([]);
-    expect(notices('error')).toHaveLength(1);
-    expect(titles('error')).toEqual([UNCONFIRMED_CHANGE]);
+    expect(notices('error')).toMatchObject([
+      { title: UNCONFIRMED_CHANGE, description: 'launch-plan' },
+    ]);
     expect(published.mock.calls[0]?.[1]).toBe(false);
   });
 
@@ -2333,7 +2417,7 @@ describe('sharing from the dialog', () => {
     expect(notices('error')).toEqual([]);
   });
 
-  test('canceling an invitation asks first, then revokes it once and says so even when the access read fails', async () => {
+  test('canceling an invitation asks first, then revokes it once, says so and lists it no more, even when the reads after it fail', async () => {
     const fault = failAccessAfterWrite(
       fakeShareApi({
         role: 'owner',
@@ -2355,6 +2439,9 @@ describe('sharing from the dialog', () => {
       name: 'Cancel the invitation for lee@northwind.com?',
     });
     expect(api.requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
+    const unavailable = publicApiError(503, 'SERVICE_UNAVAILABLE', 'Invitations are unavailable');
+    unavailable.headers.set('Retry-After', '0');
+    fault.server.failNextRead('invitations', unavailable, 2);
     await userEvent.click(within(confirmation).getByRole('button', { name: 'Cancel invitation' }));
     await fault.accessReads;
     await waitFor(() =>
@@ -2768,7 +2855,7 @@ describe('managing people who were added', () => {
     expect(api.requests.filter((request) => request.startsWith('DELETE'))).toHaveLength(1);
   });
 
-  test('Remove reports an unconfirmed change when the access read fails after acceptance', async () => {
+  test('Remove reports an unconfirmed change, and lists the person no more, when the access read fails after acceptance', async () => {
     const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner, guest] });
     const { server, statuses } = failAccessAfterWrite(
       fake,
@@ -2793,6 +2880,9 @@ describe('managing people who were added', () => {
     expect(statuses).toEqual([200, 503, 503]);
     expect(notices('success')).toEqual([]);
     expect(within(confirmation).getByText(UNCONFIRMED_CHANGE)).toBeVisible();
+    await userEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    await within(dialog).findByText('Sarah');
+    expect(within(dialog).queryByRole('button', { name: 'Jamie: Viewer' })).toBeNull();
   });
 
   test('Cancel, Escape and an outside press each return from removal to the same filtered people list', async () => {
@@ -2874,6 +2964,9 @@ describe('general access on a file in a Private brain', () => {
   }
 
   async function pickGeneralAccess(dialog: HTMLElement, option: RegExp) {
+    await waitFor(() =>
+      expect(screen.queryByRole('menu', { name: 'Workspace access' })).toBeNull(),
+    );
     await userEvent.click(await within(dialog).findByTestId('share-general-access-menu'));
     const menu = await screen.findByRole('menu', { name: 'Workspace access' });
     await userEvent.click(await within(menu).findByRole('menuitemradio', { name: option }));
@@ -2933,6 +3026,171 @@ describe('general access on a file in a Private brain', () => {
       expect(screen.getByTestId('share-control').getAttribute('data-audience')).toBe('project'),
     );
     expect(within(dialog).queryByText('Can view')).toBeNull();
+  });
+
+  test('Share reopened while a change of Workspace access is under way shows the new choice as busy, with a menu that no key opens', async () => {
+    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
+    await renderShare(fake);
+    const first = await openDialog();
+    await waitFor(() => expect(shownSetting(first)).toBe('Only people with access'));
+    const release = fake.holdNextWrite();
+    onTestFinished(release);
+    await pickGeneralAccess(first, /^Everyone in Inkeep/);
+    await waitFor(() =>
+      expect(within(first).getByTestId('share-general-access-menu')).toHaveFocus(),
+    );
+    await userEvent.click(within(first).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByTestId('share-dialog')).toBeNull());
+    const reopened = await openDialog();
+    const setting = within(reopened).getByTestId('share-general-access-menu');
+    expect(setting.textContent).toBe('Everyone in Inkeep');
+    expect(setting.getAttribute('aria-disabled')).toBe('true');
+    await tabTo(setting);
+    for (const key of ['{Enter}', ' ', '{ArrowDown}']) {
+      await browserUser.keyboard(key);
+      expect(setting).toHaveAttribute('aria-expanded', 'false');
+      expect(setting).toHaveFocus();
+    }
+    release();
+    await waitFor(() =>
+      expect(titles('success')).toEqual(['Everyone in Inkeep can open launch-plan']),
+    );
+    await waitFor(() => expect(setting).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(setting).toHaveFocus();
+    await browserUser.keyboard('{Enter}');
+    await userEvent.click(
+      await screen.findByRole('menuitemradio', { name: /^Only people with access/ }),
+    );
+    await waitFor(() =>
+      expect(titles('success')).toEqual([
+        'Everyone in Inkeep can open launch-plan',
+        'Only people with access can open launch-plan',
+      ]),
+    );
+    expect(fake.generalAccess()).toBe('restricted');
+  });
+
+  test('each page keeps its own change of Workspace access while another page is shown, and a failure names its page', async () => {
+    const pages = {
+      'launch-plan': {
+        documentId: DOCUMENT_ID,
+        fake: fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] }),
+      },
+      roadmap: {
+        documentId: OTHER_DOCUMENT_ID,
+        fake: fakeShareApi({
+          role: 'owner',
+          audience: 'restricted',
+          generalAccess: 'workspace',
+          access: [owner],
+        }),
+      },
+    };
+    const fetchPage: FakeShareApi['fetch'] = (input, init) => {
+      const request = new Request(input, init);
+      return request.url.includes(OTHER_DOCUMENT_ID)
+        ? pages.roadmap.fake.fetch(
+            new Request(request.url.replaceAll(OTHER_DOCUMENT_ID, DOCUMENT_ID), request),
+          )
+        : pages['launch-plan'].fake.fetch(request);
+    };
+    vi.stubGlobal('fetch', vi.fn(fetchPage));
+    window.history.pushState(null, '', `${BRAIN_PATH}/launch-plan`);
+    const view = render(null);
+    const openShareOn = async (documentPath: keyof typeof pages) => {
+      view.rerender(
+        <I18nProvider i18n={i18n}>
+          <PublishSiteProvider>
+            <DocumentShare
+              key={documentPath}
+              documentPath={documentPath}
+              provider={providerFor(pages[documentPath].documentId)}
+            />
+          </PublishSiteProvider>
+        </I18nProvider>,
+      );
+      await waitFor(() => expect(screen.queryByTestId('share-dialog')).toBeNull());
+      const dialog = await openDialog();
+      return { dialog, setting: await within(dialog).findByTestId('share-general-access-menu') };
+    };
+    const refuseLaunchPlan = pages['launch-plan'].fake.holdNextWrite();
+    const acceptRoadmap = pages.roadmap.fake.holdNextWrite();
+    onTestFinished(refuseLaunchPlan);
+    onTestFinished(acceptRoadmap);
+    pages['launch-plan'].fake.refuseNextWrite(publicApiError(403, 'FORBIDDEN', 'Forbidden'));
+
+    const launchPlan = await openShareOn('launch-plan');
+    await pickGeneralAccess(launchPlan.dialog, /^Everyone in Inkeep/);
+    const roadmap = await openShareOn('roadmap');
+    expect(roadmap.setting).toHaveTextContent('Everyone in Inkeep');
+    expect(roadmap.setting).not.toHaveAttribute('aria-busy');
+    await pickGeneralAccess(roadmap.dialog, /^Only people with access/);
+
+    const launchPlanAgain = await openShareOn('launch-plan');
+    expect(launchPlanAgain.setting).toHaveTextContent('Everyone in Inkeep');
+    expect(launchPlanAgain.setting).toHaveAttribute('aria-busy', 'true');
+    const roadmapAgain = await openShareOn('roadmap');
+    expect(roadmapAgain.setting).toHaveTextContent('Only people with access');
+    expect(roadmapAgain.setting).toHaveAttribute('aria-busy', 'true');
+
+    refuseLaunchPlan();
+    await waitFor(() =>
+      expect(notices('error')).toMatchObject([
+        { title: 'You can no longer share this page.', description: 'launch-plan' },
+      ]),
+    );
+    expect(roadmapAgain.setting).toHaveAttribute('aria-busy', 'true');
+    acceptRoadmap();
+    await waitFor(() =>
+      expect(titles('success')).toEqual(['Only people with access can open roadmap']),
+    );
+    await waitFor(() => expect(roadmapAgain.setting).not.toHaveAttribute('aria-busy'));
+    const launchPlanRefused = await openShareOn('launch-plan');
+    expect(launchPlanRefused.setting).toHaveTextContent('Only people with access');
+    expect(launchPlanRefused.setting).not.toHaveAttribute('aria-busy');
+  });
+
+  test('picking the setting shown while the list is read again is checked with the server', async () => {
+    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
+    const { server, holdAccessReads } = holdableReads(fake);
+    await renderShare(server);
+    const dialog = await openDialog();
+    await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
+    const release = holdAccessReads();
+    fake.changeGeneralAccessElsewhere('workspace');
+    act(() => refreshReads(queryClient, [shownAccessKey()]));
+    await pickGeneralAccess(dialog, /^Only people with access/);
+    await waitFor(() => expect(generalWrites()).toHaveLength(1));
+    release();
+    await waitFor(() =>
+      expect(titles('error')).toEqual(['Access to this page changed. Try again.']),
+    );
+    await waitFor(() => expect(shownSetting(dialog)).toBe('Everyone in Inkeep'));
+  });
+
+  test('the list of who has access is not current while it is read again, even when nothing else on the page changes', async () => {
+    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
+    const { server, holdAccessReads } = holdableReads(fake);
+    vi.stubGlobal('fetch', vi.fn(server.fetch));
+    window.history.pushState(null, '', `${BRAIN_PATH}/launch-plan`);
+    const provider = providerFor(DOCUMENT_ID);
+    const { result } = renderHook(() => useShareDocument('launch-plan', provider), {
+      wrapper: ({ children }) => (
+        <I18nProvider i18n={i18n}>
+          <PublishSiteProvider>{children}</PublishSiteProvider>
+        </I18nProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.generalAccess).toBe('restricted'));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const release = holdAccessReads();
+    act(() => refreshReads(queryClient, [shownAccessKey()]));
+    await waitFor(() =>
+      expect(queryClient.isFetching({ queryKey: shownAccessKey() })).toBeGreaterThan(0),
+    );
+    await waitFor(() => expect(result.current.accessIsCurrent).toBe(false));
+    release();
+    await waitFor(() => expect(result.current.accessIsCurrent).toBe(true));
   });
 
   test('a stale general access change is refused without replaying it', async () => {
@@ -3086,7 +3344,7 @@ describe('general access on a file in a Private brain', () => {
     expect(screen.getByTestId('share-control').getAttribute('data-audience')).toBe('workspace');
   });
 
-  test('taking a page back from the workspace reports an unconfirmed change when the access read fails after acceptance', async () => {
+  test('taking a page back from the workspace reports an unconfirmed change but shows what the server accepted, and sends it again when it is picked again, when the access read fails after acceptance', async () => {
     const fake = fakeShareApi({
       role: 'owner',
       audience: 'restricted',
@@ -3102,7 +3360,12 @@ describe('general access on a file in a Private brain', () => {
     expect(statuses).toEqual([200, 503, 503]);
     expect(titles('error')).toContain(UNCONFIRMED_CHANGE);
     expect(notices('success')).toEqual([]);
-    await waitFor(() => expect(shownSetting(dialog)).toBe('Everyone in Inkeep'));
+    const setting = within(dialog).getByTestId('share-general-access-menu');
+    await waitFor(() => expect(setting).not.toHaveAttribute('aria-busy'));
+    expect(shownSetting(dialog)).toBe('Only people with access');
+    await pickGeneralAccess(dialog, /^Only people with access/);
+    await waitFor(() => expect(titles('error')).toEqual([UNCONFIRMED_CHANGE, UNCONFIRMED_CHANGE]));
+    expect(statuses).toEqual([200, 503, 503, 200, 503, 503]);
   });
 
   test('Workspace access keeps a failed confirmation when access refreshes during the invitation wait', async ({

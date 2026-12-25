@@ -1,4 +1,4 @@
-import { knownRows } from '@inkeep/openknowledge-core/public-api';
+import { can, knownRows, readWorkspaceCapabilities } from '@inkeep/openknowledge-core/public-api';
 import {
   focusManager,
   MutationObserver,
@@ -6,7 +6,7 @@ import {
   QueryObserver,
 } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { brainActionOptions, brainDeletion } from './brain-actions';
+import { brainActionOptions, brainDeletion, brainTransfer } from './brain-actions';
 import { showEachTestOnPage } from './page-globals.test-helper';
 import { createQueryClient } from './query-client';
 import { brainSettingsAccess } from './settings-access';
@@ -16,6 +16,7 @@ import {
   type SettingsApiBrainSeed,
   type SettingsApiFake,
   type SettingsApiOperation,
+  withWorkspaceGrants,
 } from './settings-api.test-helper';
 import type { SettingsLayerScope } from './settings-keys';
 import {
@@ -29,6 +30,7 @@ import { createSameOriginSettingsWriteHost } from './settings-write-host.test-he
 
 const ACCOUNT_ID = SETTINGS_API_ACCOUNT.id;
 const WORKSPACE_ID = 'ws_acme';
+const TARGET_WORKSPACE_ID = 'ws_beta';
 const BRAIN_ID = '0a8f2c1e-5b7d-4e3a-9c6b-2d1f0e9a8b7c';
 
 const BRAIN_SCOPE: SettingsLayerScope<'project'> = {
@@ -61,9 +63,18 @@ afterEach(() => {
   fake?.uninstall();
 });
 
-function setUp(brainRole: SettingsApiBrainSeed['role'] = 'editor') {
+function setUp(brainRole: SettingsApiBrainSeed['role'] = 'editor', atBrainLimit = false) {
   installed = installSettingsApi({
-    workspaces: [{ workspaceId: WORKSPACE_ID, name: 'Acme', alias: 'acme', role: 'owner' }],
+    workspaces: [
+      {
+        workspaceId: WORKSPACE_ID,
+        name: 'Acme',
+        alias: 'acme',
+        role: 'owner',
+        brainLimitReached: atBrainLimit,
+      },
+      { workspaceId: TARGET_WORKSPACE_ID, name: 'Beta', alias: 'beta', role: 'owner' },
+    ],
     brains: [
       {
         brainId: BRAIN_ID,
@@ -80,6 +91,19 @@ function setUp(brainRole: SettingsApiBrainSeed['role'] = 'editor') {
 
 function requestsOf(fake: SettingsApiFake, operation: SettingsApiOperation): number {
   return fake.requests.filter((request) => request.operation === operation).length;
+}
+
+async function moveBrain(queries: QueryClient, beforeSending?: () => void) {
+  const target = { targetWorkspaceId: TARGET_WORKSPACE_ID, audience: 'team' } as const;
+  const { preview } = await host.accountApi.brains.previewTransfer({
+    brainId: BRAIN_ID,
+    ...target,
+  });
+  beforeSending?.();
+  await new MutationObserver(queries, brainActionOptions(host, brainTransfer, BRAIN_SCOPE)).mutate({
+    ...target,
+    preview,
+  });
 }
 
 function watchFocusRefreshes(queries: QueryClient) {
@@ -218,4 +242,70 @@ describe('the single workspace read', () => {
     expect(requestsOf(fake, 'workspaces.get')).toBe(2);
     expect(fake.violations).toEqual([]);
   });
+
+  test.each([
+    {
+      change: 'deleting a brain',
+      run: (queries: QueryClient) =>
+        new MutationObserver(
+          queries,
+          brainActionOptions(host, brainDeletion, BRAIN_SCOPE),
+        ).mutate(),
+    },
+    {
+      change: 'a lost answer to a deletion while the brain cannot be read',
+      run: async (queries: QueryClient, fake: SettingsApiFake) => {
+        fake.failNext('brains.delete', { answer: 'none', applied: true });
+        fake.failNext('brains.get', { answer: 'none', applied: false });
+        const deleted = new MutationObserver(
+          queries,
+          brainActionOptions(host, brainDeletion, BRAIN_SCOPE),
+        ).mutate();
+        await expect(deleted).rejects.toMatchObject({ failure: { kind: 'unanswered' } });
+      },
+    },
+    {
+      change: 'moving a brain to another workspace',
+      run: (queries: QueryClient) => moveBrain(queries),
+    },
+    {
+      change: 'a lost answer after another Owner moved the brain with other access',
+      run: async (queries: QueryClient, fake: SettingsApiFake) => {
+        const state = fake.brains.get(BRAIN_ID);
+        if (state === undefined) throw new Error('Expected the Docs brain');
+        fake.failNext('brains.transfer', { answer: 'none', applied: false });
+        const moved = moveBrain(queries, () => {
+          state.brain = {
+            ...state.brain,
+            workspaceId: TARGET_WORKSPACE_ID,
+            audience: 'restricted',
+          };
+        });
+        await expect(moved).rejects.toMatchObject({ failure: { kind: 'unanswered' } });
+      },
+    },
+  ])(
+    '$change shows at once that a workspace at its brain limit has room again',
+    async ({ run }) => {
+      const { fake, queries } = setUp('owner', true);
+      const read = new QueryObserver(
+        queries,
+        workspaceListReadOptions(host, { accountId: ACCOUNT_ID }),
+      );
+      onTestFinished(read.subscribe(() => {}));
+      const hasRoom = () => {
+        const listed = read.getCurrentResult().data?.items.find(({ id }) => id === WORKSPACE_ID);
+        return listed && can(readWorkspaceCapabilities(listed.capabilities), 'createBrains');
+      };
+      await vi.waitFor(() => expect(hasRoom()).toBe(false));
+
+      fake.workspaces = fake.workspaces.map((entry) =>
+        withWorkspaceGrants(entry, { brainLimitReached: false }),
+      );
+      await run(queries, fake);
+
+      await vi.waitFor(() => expect(hasRoom()).toBe(true));
+      expect(fake.violations).toEqual([]);
+    },
+  );
 });

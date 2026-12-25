@@ -3,23 +3,39 @@ import {
   DocumentAccessManagementRefusalSchema,
   decodeRefusal,
   isPrincipalMismatchRefusal,
+  knownRows,
   type PublicApiClient,
   publicApiCallNotSent,
   publicApiChangeMayHaveApplied,
   REASON,
 } from '@inkeep/openknowledge-core/public-api';
-import { CancelledError } from '@tanstack/react-query';
+import {
+  CancelledError,
+  MutationObserver,
+  type QueryKey,
+  useMutationState,
+} from '@tanstack/react-query';
 import { connectBrainApi } from '@/lib/brain-api-support';
 import { getBrainScopeGeneration } from '@/lib/brain-scope';
-import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
+import {
+  type BrainReadScope,
+  brainReadKey,
+  pageBrainReadScope,
+  useBrainReadScope,
+} from '@/lib/data/brain-read-scope';
+import { patchCachedReads } from '@/lib/data/cached-reads';
 import { queryClient, queryReadInFlight } from '@/lib/data/query-client';
 import { classifyInvitationEmail, type InvitationEmail } from '@/lib/invitation-email-state';
 import { clearInvitationLinkToast } from '@/lib/invitation-email-toast';
 import { connectPublicApi } from '@/lib/public-api-client';
 import {
+  type DocumentAccess,
+  type DocumentAccessPerson,
   documentAccessReadOptions,
   documentInvitationsKey,
   type GeneralAccess,
+  knownGeneralAccess,
+  type PendingFileInvitation,
 } from './share-reads';
 
 export type ShareActionFailure =
@@ -148,7 +164,9 @@ async function runFor<T>(
   documentId: string,
   confirmation: 'access-read' | 'write-response',
   send: (api: PublicApiClient) => Promise<T>,
+  storeAnswer: (scope: BrainReadScope, answer: T) => Promise<void>,
 ): Promise<T> {
+  const readScope = pageBrainReadScope();
   const confirmationScope = confirmation === 'access-read' ? getBrainScopeGeneration() : undefined;
   let result: T;
   try {
@@ -158,6 +176,7 @@ async function runFor<T>(
     if (!UNSETTLED.has(failure.kind)) await refreshSharing(documentId);
     throw error instanceof ShareActionError ? error : new ShareActionError(failure, error);
   }
+  await storeAnswer(readScope, result);
   const confirmed = await refreshSharing(documentId, confirmationScope);
   if (
     confirmationScope !== undefined &&
@@ -167,11 +186,47 @@ async function runFor<T>(
   return result;
 }
 
-async function runAccessChange(
+async function runAccessChange<T>(
   documentId: string,
-  send: (api: PublicApiClient) => Promise<unknown>,
+  send: (api: PublicApiClient) => Promise<T>,
+  applyAnswer: (access: DocumentAccess, answer: T) => DocumentAccess,
 ): Promise<void> {
-  await runFor('project', documentId, 'access-read', send);
+  await runFor('project', documentId, 'access-read', send, (scope, answer) =>
+    patchCachedReads<DocumentAccess>(
+      queryClient,
+      documentAccessReadOptions(scope, documentId).queryKey,
+      (access) => applyAnswer(access, answer),
+    ),
+  );
+}
+
+function patchInvitations(
+  scope: BrainReadScope,
+  documentId: string,
+  patch: (pending: readonly PendingFileInvitation[]) => readonly PendingFileInvitation[],
+): Promise<void> {
+  return patchCachedReads(queryClient, documentInvitationsKey(scope, documentId), patch);
+}
+
+function withoutDirectShare(access: DocumentAccess, userId: string): DocumentAccess {
+  return {
+    ...access,
+    people: access.people.flatMap((person) => {
+      if (person.user.id !== userId) return [person];
+      return person.accessFrom === 'document' ? [] : [{ ...person, direct: null }];
+    }),
+  };
+}
+
+function withPeople(
+  access: DocumentAccess,
+  added: readonly DocumentAccessPerson[],
+): DocumentAccess {
+  const addedIds = new Set(added.map(({ user }) => user.id));
+  return {
+    ...access,
+    people: [...access.people.filter(({ user }) => !addedIds.has(user.id)), ...added],
+  };
 }
 
 export interface ShareTarget {
@@ -190,27 +245,52 @@ function readFailureOf(error: unknown): ShareActionFailure {
 }
 
 export function addViewers(target: ShareTarget, userIds: readonly string[]): Promise<void> {
-  return runAccessChange(target.documentId, (api) =>
-    api.brains.documents.access.add({
-      brainId: target.brainId,
-      documentId: target.documentId,
-      grants: userIds.map((userId) => ({ userId, role: 'viewer' as const })),
-    }),
+  return runAccessChange(
+    target.documentId,
+    (api) =>
+      api.brains.documents.access.add({
+        brainId: target.brainId,
+        documentId: target.documentId,
+        grants: userIds.map((userId) => ({ userId, role: 'viewer' as const })),
+      }),
+    (access, { items }) => withPeople(access, knownRows(items)),
   );
 }
 
-export function inviteByEmail(target: ShareTarget, email: string): Promise<InvitationEmail> {
-  return runFor('account', target.documentId, 'write-response', async (api) => {
-    const invitation = await api.workspaces.invitations.create({
-      workspaceId: target.workspaceId,
-      kind: 'document',
-      brainId: target.brainId,
-      documentId: target.documentId,
-      email,
-      role: 'viewer',
-    });
-    if (invitation.kind === 'workspace') throw new ShareActionError({ kind: 'unanswered' }, null);
-    return classifyInvitationEmail(invitation);
+export async function inviteByEmail(target: ShareTarget, email: string): Promise<InvitationEmail> {
+  const { documentId } = target;
+  const created = await runFor(
+    'account',
+    documentId,
+    'write-response',
+    async (api) => {
+      const invitation = await api.workspaces.invitations.create({
+        workspaceId: target.workspaceId,
+        kind: 'document',
+        brainId: target.brainId,
+        documentId,
+        email,
+        role: 'viewer',
+      });
+      if (invitation.kind === 'workspace') throw new ShareActionError({ kind: 'unanswered' }, null);
+      return invitation;
+    },
+    async (scope, answer) => {
+      if (answer.kind !== 'document') return;
+      const { invitationUrl: _url, emailDelivery: _delivery, ...invitation } = answer;
+      await patchInvitations(scope, documentId, (pending) => [
+        ...pending.filter(({ id }) => id !== invitation.id),
+        invitation,
+      ]);
+    },
+  );
+  return classifyInvitationEmail(created);
+}
+
+function generalAccessChangeKey(scope: BrainReadScope, documentId: string | null): QueryKey {
+  return brainReadKey(scope, ['brains', 'documents', 'access', 'update'], {
+    brainId: scope.brainId,
+    documentId,
   });
 }
 
@@ -219,17 +299,41 @@ export async function setGeneralAccess(
   generalAccess: GeneralAccess,
   generalAccessEtag: string,
 ): Promise<void> {
-  await runAccessChange(target.documentId, (api) =>
-    api.brains.documents.access.update({
-      brainId: target.brainId,
-      documentId: target.documentId,
-      ifMatch: generalAccessEtag,
-      generalAccess,
-    }),
-  );
+  const change = new MutationObserver(queryClient, {
+    mutationKey: generalAccessChangeKey(pageBrainReadScope(), target.documentId),
+    mutationFn: (next: GeneralAccess) =>
+      runAccessChange(
+        target.documentId,
+        (api) =>
+          api.brains.documents.access.update({
+            brainId: target.brainId,
+            documentId: target.documentId,
+            ifMatch: generalAccessEtag,
+            generalAccess: next,
+          }),
+        (access, saved) => ({
+          ...access,
+          generalAccess: knownGeneralAccess(saved.generalAccess),
+          generalAccessEtag: saved.etag,
+        }),
+      ),
+  });
+  await change.mutate(generalAccess).finally(() => change.reset());
   const { queryKey } = documentAccessReadOptions(pageBrainReadScope(), target.documentId);
   if (queryClient.getQueryData(queryKey)?.generalAccess !== generalAccess)
     throw new ShareActionError({ kind: 'changed' }, null);
+}
+
+export function usePendingGeneralAccess(documentId: string | null): GeneralAccess | null {
+  const mutationKey = generalAccessChangeKey(useBrainReadScope(), documentId);
+  const pending = useMutationState(
+    {
+      filters: { mutationKey, exact: true, status: 'pending' },
+      select: ({ state }) => state.variables as GeneralAccess,
+    },
+    queryClient,
+  );
+  return pending.at(-1) ?? null;
 }
 
 export function removeViewer(
@@ -237,17 +341,27 @@ export function removeViewer(
   userId: string,
   grantEtag: string,
 ): Promise<void> {
-  return runAccessChange(target.documentId, (api) =>
-    api.brains.documents.access.remove({
-      params: { brainId: target.brainId, documentId: target.documentId, userId },
-      query: { ifMatch: grantEtag },
-    }),
+  return runAccessChange(
+    target.documentId,
+    (api) =>
+      api.brains.documents.access.remove({
+        params: { brainId: target.brainId, documentId: target.documentId, userId },
+        query: { ifMatch: grantEtag },
+      }),
+    (access) => withoutDirectShare(access, userId),
   );
 }
 
 export async function revokeInvitation(target: ShareTarget, invitationId: string): Promise<void> {
-  await runFor('account', target.documentId, 'write-response', (api) =>
-    api.workspaces.invitations.delete({ workspaceId: target.workspaceId, invitationId }),
+  await runFor(
+    'account',
+    target.documentId,
+    'write-response',
+    (api) => api.workspaces.invitations.delete({ workspaceId: target.workspaceId, invitationId }),
+    (scope) =>
+      patchInvitations(scope, target.documentId, (pending) =>
+        pending.filter(({ id }) => id !== invitationId),
+      ),
   );
   clearInvitationLinkToast(invitationId);
 }

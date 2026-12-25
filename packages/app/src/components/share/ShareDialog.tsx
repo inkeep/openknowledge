@@ -374,7 +374,7 @@ function ShareDialogViews({
       if (inputRef.current?.checkVisibility()) {
         showFailureToast(message);
       } else {
-        toast.show({ title: message, tone: 'error' });
+        toast.show({ title: message, description: renderEntityName(docTitle), tone: 'error' });
       }
     }
   };
@@ -1318,7 +1318,7 @@ function FileGeneralAccess({ model, docTitle }: { model: ShareDocumentModel; doc
   const { t } = useLingui();
   const failureMessage = useFailureMessage();
   const noteId = useId();
-  const [pending, setPending] = useState<GeneralAccess | null>(null);
+  const pending = model.pendingGeneralAccess;
   const workspace = model.workspaceName;
   const shown = pending ?? model.generalAccess;
   const labels: Record<GeneralAccess, string> = {
@@ -1327,16 +1327,10 @@ function FileGeneralAccess({ model, docTitle }: { model: ShareDocumentModel; doc
   };
 
   const change = async (next: GeneralAccess) => {
-    const target = model.target;
-    if (
-      target === null ||
-      pending !== null ||
-      next === model.generalAccess ||
-      model.access.data === undefined
-    )
-      return;
-    setPending(next);
-    await setGeneralAccess(target, next, model.access.data.generalAccessEtag).then(
+    const { target, access } = model;
+    const alreadySet = next === model.generalAccess && model.accessIsCurrent;
+    if (target === null || pending !== null || alreadySet || access.data === undefined) return;
+    await setGeneralAccess(target, next, access.data.generalAccessEtag).then(
       () =>
         toast.show({
           title:
@@ -1359,16 +1353,16 @@ function FileGeneralAccess({ model, docTitle }: { model: ShareDocumentModel; doc
                   ),
           tone: 'success',
         }),
-      (failure: unknown) =>
+      (failure: unknown) => {
+        const tryAgain = t`Couldn't change who can open ${docTitle}. Try again.`;
+        const title = failureMessage(shareFailureOf(failure), tryAgain);
         toast.show({
-          title: failureMessage(
-            shareFailureOf(failure),
-            t`Couldn't change who can open ${docTitle}. Try again.`,
-          ),
+          title,
+          description: title === tryAgain ? undefined : renderEntityName(docTitle),
           tone: 'error',
-        }),
+        });
+      },
     );
-    setPending(null);
   };
 
   if (shown === null)
@@ -1384,16 +1378,17 @@ function FileGeneralAccess({ model, docTitle }: { model: ShareDocumentModel; doc
         title={
           <DropdownMenu>
             <DropdownMenuTrigger
+              disabled={pending !== null || model.target === null}
               render={
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="-ms-1.5 h-auto pointer-coarse:min-h-9 max-w-full whitespace-normal border-0 px-1.5 py-1 text-start text-sm text-foreground normal-case aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                  focusableWhenDisabled
+                  className="-ms-1.5 h-auto pointer-coarse:min-h-9 max-w-full whitespace-normal border-0 px-1.5 py-1 text-start text-sm text-foreground normal-case"
                   aria-label={t`Workspace access: ${current}`}
                   aria-describedby={unrecognized ? noteId : undefined}
                   aria-busy={pending !== null || undefined}
-                  aria-disabled={pending !== null || model.target === null || undefined}
                   data-testid="share-general-access-menu"
                 />
               }

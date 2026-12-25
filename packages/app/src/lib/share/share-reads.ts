@@ -67,7 +67,7 @@ function knownAudience(audience: string): BrainAudience | null {
   return audience === 'team' || audience === 'restricted' ? audience : null;
 }
 
-function knownGeneralAccess(generalAccess: string): DocumentAccess['generalAccess'] {
+export function knownGeneralAccess(generalAccess: string): DocumentAccess['generalAccess'] {
   return generalAccess === 'restricted' || generalAccess === 'workspace'
     ? generalAccess
     : 'unrecognized';
