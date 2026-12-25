@@ -282,7 +282,15 @@ export async function queueComment(
     passage === undefined ? undefined : { from: 1, to: 3, text: passage },
     writesMark === undefined ? {} : { writesMark },
   );
+  if (scope.branch !== undefined) await leaveUnderBranch(operationId, scope.branch);
   return operationId;
+}
+
+export async function leaveUnderBranch(operationId: string, branch: string): Promise<void> {
+  await changeStoredComment(operationId, ({ scope, ...stored }) => {
+    const [backendId, principalId, brainKey]: unknown[] = JSON.parse(String(scope));
+    return { ...stored, scope: JSON.stringify([backendId, principalId, brainKey, branch]) };
+  });
 }
 
 export async function changeStoredComment(
@@ -302,8 +310,9 @@ export async function changeStoredComment(
       if (cursor === null) return;
       if (cursor.value.operation.operationId === operationId) {
         const next = change(cursor.value);
-        if (next === null) cursor.delete();
-        else cursor.update(next);
+        if (next === null || next.scope !== cursor.value.scope) cursor.delete();
+        if (next !== null)
+          tx.objectStore('outbox').put(next, JSON.stringify([next.scope, operationId]));
       }
       cursor.continue();
     };

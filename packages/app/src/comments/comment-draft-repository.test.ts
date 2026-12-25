@@ -10,8 +10,10 @@ import {
   type CommentDraftInput,
   type CommentDraftScope,
   type CommentDraftSession,
+  clearCommentAnchorCleanup,
   clearCommentDraft,
   enqueueCommentOperation,
+  listCommentAnchorCleanups,
   listCommentDrafts,
   listCommentOutbox,
   listCommentOutboxEntries,
@@ -23,6 +25,7 @@ import {
   queueCommentAwaitingDocument,
   removeUnreadableCommentOutbox,
   restoreCommentOutbox,
+  saveCommentAnchorCleanup,
   saveCommentDraft,
   scopeKey,
   setAsideUnreadableCommentDraft,
@@ -30,7 +33,12 @@ import {
   updateCommentOutbox,
 } from './comment-draft-repository';
 import { purgeSignedOutCommentDrafts } from './comment-draft-sign-out';
-import { rewriteStoredDraft, storedDraftsForAccount } from './stored-comment-draft.test-helper';
+import { leaveUnderBranch } from './comment-outbox.test-helper';
+import {
+  rewriteStoredDraft,
+  storedDraftsForAccount,
+  storeUnreadableDraft,
+} from './stored-comment-draft.test-helper';
 
 const SERVER =
   parseCloudServer('https://app.openknowledge.com') ?? expect.unreachable('the server parses');
@@ -38,7 +46,7 @@ const LOCAL_BRAIN = 'local/3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const ALEX = 'usr_7km2xp9qa4ls';
 
 function scopeOf(principalId = 'usr_1', backendId: string = SERVER): CommentDraftScope {
-  return { backendId, brainKey: 'brain' as BrainKey, principalId, branch: 'main' };
+  return { backendId, brainKey: 'brain' as BrainKey, principalId };
 }
 
 function draft(
@@ -235,17 +243,20 @@ describe('an unsent comment', () => {
     expect(await bodies(scopeOf())).toEqual(['Hello']);
   });
 
-  test('belongs to its server, account, brain and branch', async () => {
+  test('belongs to its server, account and brain', async () => {
     const input = draft();
     await saveCommentDraft(await openCommentDraftSession(scopeOf()), input, null);
 
     for (const other of [
       scopeOf('usr_1', LOCAL_BRAIN),
       scopeOf('usr_12'),
-      { ...scopeOf(), brainKey: 'other' as BrainKey },
-      { ...scopeOf(), branch: 'other' },
-    ])
-      expect(await loadCommentDraft(await openCommentDraftSession(other), input.id)).toBeNull();
+      { ...scopeOf(), brainKey: 'brai' as BrainKey },
+      { ...scopeOf(), brainKey: 'brain2' as BrainKey },
+    ]) {
+      const session = await openCommentDraftSession(other, input.id);
+      expect(await loadCommentDraft(session, input.id)).toBeNull();
+      expect(await listCommentDrafts(session)).toEqual([]);
+    }
   });
 
   test('tells its listeners once it is stored or removed, and at once when its account signs out', async () => {
@@ -431,8 +442,7 @@ function waitingComment(body: string, mentions: CommentDraftInput['value']['ment
 describe('a comment waiting for its page to connect', () => {
   test('is neither a queued nor an unreadable record, and is queued with its mention once the page connects', async () => {
     const warning = vi.spyOn(console, 'warn');
-    const { branch: _branch, ...withoutBranch } = scopeOf();
-    const session = await openCommentDraftSession(withoutBranch);
+    const session = await openCommentDraftSession(scopeOf());
     const waiting = waitingComment('Codex tighten this', [
       { kind: 'agent', agentId: 'codex-acp', start: 0, end: 5 },
     ]);
@@ -683,6 +693,127 @@ test('a record carrying a retry marker is stored as version 2, which a build tha
   }
 });
 
+describe('what an earlier build filed under a Git branch', () => {
+  const brain = scopeOf();
+
+  test('a queued comment is found, changed, taken back and put back like any other', async () => {
+    const input = draft();
+    const session = await openCommentDraftSession(brain);
+    await queueReply(session, input);
+    await leaveUnderBranch(input.id, 'a');
+    const [queued] = await listCommentOutbox(session);
+    expect(queued?.operation.operationId).toBe(input.id);
+
+    expect(await updateCommentOutbox(session, input.id, () => null)).toBeNull();
+    expect(await listCommentOutbox(session)).toEqual([]);
+    await restoreCommentOutbox(session, queued ?? expect.unreachable('the comment is listed'));
+
+    const failed = { status: 'failed' as const, attempts: 1 };
+    await updateCommentOutbox(session, input.id, (record) => ({ ...record, ...failed }));
+    expect(await listCommentOutbox(session)).toEqual([expect.objectContaining(failed)]);
+  });
+
+  test('a queued comment this build cannot read can be removed by hand', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const session = await openCommentDraftSession(brain);
+    const input = draft();
+    await queueReply(session, input);
+    await patchQueuedRecord(session, input.id, queuedPayload({ body: 42 }));
+    await leaveUnderBranch(input.id, 'a');
+
+    const { unreadable } = await listCommentOutboxEntries(session);
+
+    expect(unreadable).toHaveLength(1);
+    for (const { key } of unreadable) {
+      const elsewhere = { ...brain, brainKey: 'elsewhere' as BrainKey };
+      expect(
+        await removeUnreadableCommentOutbox(await openCommentDraftSession(elsewhere), key),
+      ).toBe(false);
+      expect(await removeUnreadableCommentOutbox(session, key)).toBe(true);
+    }
+    expect((await listCommentOutboxEntries(session)).unreadable).toEqual([]);
+  });
+
+  test('of two unfinished comments in one place the later comes back first, and the other once it is sent', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const input = draft();
+    const written = (body: string) => ({ ...input, value: { body, mentions: [] } });
+    for (const [branch, body] of [
+      ['b', 'later'],
+      ['a', 'earlier'],
+    ] as const) {
+      vi.setSystemTime(body === 'later' ? 2_000 : 1_000);
+      await saveCommentDraft(
+        await openCommentDraftSession({ ...brain, branch }),
+        written(body),
+        null,
+      );
+    }
+
+    const composer = await openCommentDraftSession(brain, input.id);
+    const { record, revision } = await loadCommentDraftState(composer, input.id);
+    expect(record?.value.body).toBe('later');
+    const saved = await saveCommentDraft(composer, written('later, and more'), revision);
+    expect(saved.status).toBe('saved');
+    await enqueueCommentOperation(
+      composer,
+      input.id,
+      saved.record.revision,
+      replyTo(input, 'later, and more'),
+    );
+
+    const next = await openCommentDraftSession(brain, input.id);
+    expect((await loadCommentDraft(next, input.id))?.value.body).toBe('earlier');
+    expect(await listCommentOutbox(next)).toMatchObject([{ scope: scopeKey(brain) }]);
+  });
+
+  test('a comment waiting for its page is listed, and queued once the page connects', async () => {
+    const session = await openCommentDraftSession(brain);
+    const waiting = waitingComment('Written on a branch');
+    await queueCommentAwaitingDocument(session, waiting);
+    await patchQueuedRecord(session, waiting.operationId, () => ({ branch: 'a' }));
+    expect(await listCommentsAwaitingDocument(session)).toMatchObject([waiting]);
+
+    await bindCommentAwaitingDocument(session, waiting.operationId, {
+      documentPath: waiting.documentPath,
+      docId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
+      target: { kind: 'document' },
+      anchor: undefined,
+      writesMark: false,
+    });
+
+    expect(await listCommentOutbox(session)).toHaveLength(1);
+  });
+
+  test('an unfinished comment this build cannot read is set aside to make room', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const input = draft();
+    await storeUnreadableDraft(await openCommentDraftSession({ ...brain, branch: 'a' }), input);
+
+    const composer = await openCommentDraftSession(brain, input.id);
+    await expect(loadCommentDraft(composer, input.id)).rejects.toMatchObject({ code: 'schema' });
+    const revision = await setAsideUnreadableCommentDraft(composer, input.id);
+
+    expect((await saveCommentDraft(composer, input, revision)).status).toBe('saved');
+  });
+
+  test('a highlight still to be cleaned up is listed until it is', async () => {
+    const filed = await openCommentDraftSession({ ...brain, branch: 'a' });
+    await saveCommentAnchorCleanup(filed, 'doc-id', 'thread');
+    await saveCommentAnchorCleanup(filed, 'doc-id', 'another thread');
+    const session = await openCommentDraftSession(brain);
+    await saveCommentAnchorCleanup(session, 'doc-id', 'thread');
+    expect(await listCommentAnchorCleanups(session)).toHaveLength(3);
+
+    await clearCommentAnchorCleanup(session, 'thread');
+
+    expect(await listCommentAnchorCleanups(session)).toEqual([
+      expect.objectContaining({ threadId: 'another thread' }),
+    ]);
+  });
+});
+
 describe('one live edit per message', () => {
   async function saveEdit(session: CommentDraftSession, body: string, place = {}) {
     const input: CommentDraftInput = {
@@ -749,6 +880,17 @@ describe('one live edit per message', () => {
       expect(second.replaced).toEqual([first.operation.operationId]);
     },
   );
+
+  test('a new edit replaces one an earlier build filed under a Git branch', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const { record: first } = await queueEdit(session, 'first');
+    await leaveUnderBranch(first.operation.operationId, 'a');
+
+    const second = await queueEdit(session, 'second');
+
+    expect(await liveBodies(session)).toEqual(['second']);
+    expect(second.replaced).toEqual([first.operation.operationId]);
+  });
 
   test('a new edit is refused while the earlier one is being sent, and stays a draft', async () => {
     const session = await openCommentDraftSession(scopeOf());

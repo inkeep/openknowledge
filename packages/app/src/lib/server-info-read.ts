@@ -81,7 +81,6 @@ export function brainServerStatusReadOptions(scope: BrainReadScope) {
       brainId: scope.brainId,
     }),
     queryFn: () => readShownBrainServerStatus(AbortSignal.timeout(STATUS_TIMEOUT_MS)),
-    staleTime: OPENING_READ_REUSE_MS,
     retry: false,
   });
 }
@@ -92,11 +91,6 @@ export function readOpeningServer(): Promise<BrainServer> {
 
 export function keepOpeningServer(facts: BrainServer): void {
   queryClient.setQueryData(brainServerReadOptions(pageBrainReadScope()).queryKey, facts);
-}
-
-export function readOpeningServerStatus(): Promise<ServerRead<BrainServerStatus>> {
-  const options = brainServerStatusReadOptions(pageBrainReadScope());
-  return settleServerRead(() => queryClient.query(options));
 }
 
 export async function takeOpeningServer(): Promise<ServerRead<BrainServer>> {

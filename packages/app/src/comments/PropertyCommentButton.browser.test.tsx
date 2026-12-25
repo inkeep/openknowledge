@@ -26,10 +26,6 @@ vi.mock('@/editor/DocumentContext', () => ({
     principal: { id: 'property-author', displayName: 'Me', displayImage: null },
   }),
 }));
-vi.mock('@/lib/current-branch-store', () => ({
-  subscribeToBranch: () => () => {},
-  getBranchSnapshot: () => 'main',
-}));
 vi.mock('./provider', () => ({ useCommentsAvailable: () => true }));
 vi.mock('./CommentedDocContext', () => ({
   useCommentedPath: () => 'document',
@@ -78,7 +74,6 @@ function openPropertyDraftSession() {
     backendId: `local/${brainId}`,
     brainKey: `local/${brainId}` as BrainKey,
     principalId: 'property-author',
-    branch: 'main',
   });
 }
 

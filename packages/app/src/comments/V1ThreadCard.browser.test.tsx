@@ -56,10 +56,6 @@ vi.mock('@/components/emoji-picker', async () => {
     ),
   };
 });
-vi.mock('@/lib/current-branch-store', () => ({
-  subscribeToBranch: () => () => {},
-  getBranchSnapshot: () => 'main',
-}));
 
 import {
   colorFromSeed,

@@ -46,10 +46,6 @@ vi.mock('@/editor/DocumentContext', () => ({
     principal: { id: 'principal-me', displayName: 'Me', displayImage: null },
   }),
 }));
-vi.mock('@/lib/current-branch-store', () => ({
-  subscribeToBranch: () => () => {},
-  getBranchSnapshot: () => 'main',
-}));
 vi.mock('./v1-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./v1-client')>()),
   applyCommentOperation: fixture.apply,
@@ -226,7 +222,6 @@ function session() {
     backendId: resolveCommentDraftBackendId() ?? expect.unreachable('the page has a backend'),
     brainKey: pageBrainKey() ?? expect.unreachable('the page shows a brain'),
     principalId: ME,
-    branch: 'main',
   });
 }
 
@@ -305,7 +300,7 @@ async function storeWithoutReplacing(
     opened.scope.backendId,
     opened.scope.principalId,
     opened.scope.brainKey,
-    opened.scope.branch ?? null,
+    null,
   ]);
   const stored = {
     ...beside,

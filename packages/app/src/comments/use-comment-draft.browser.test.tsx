@@ -21,6 +21,7 @@ import {
   enqueueCommentOperation,
   listCommentDrafts,
   listCommentOutbox,
+  listCommentOutboxEntries,
   loadCommentDraftState,
   openCommentDraftSession,
   purgeCommentDraftsForAccount,
@@ -32,14 +33,9 @@ import { readCommentThread } from './v1-client';
 
 const fixture = vi.hoisted(() => ({
   principal: null as { id: string; displayName: string } | null,
-  branch: 'main' as string | null,
 }));
 vi.mock('@/editor/DocumentContext', () => ({
   useOptionalDocumentContext: () => ({ principal: fixture.principal }),
-}));
-vi.mock('@/lib/current-branch-store', () => ({
-  subscribeToBranch: () => () => {},
-  getBranchSnapshot: () => fixture.branch,
 }));
 vi.mock(import('./comment-draft-repository'), { spy: true });
 vi.mock(import('./v1-client'), { spy: true });
@@ -67,12 +63,12 @@ const localBrain = (brainId: string) => ({
   brainKey: `local/${brainId}` as BrainKey,
 });
 
-async function sessionOf(place: { backendId: string; brainKey: BrainKey }, branch = 'main') {
-  return await openCommentDraftSession({ ...place, principalId: 'me', branch });
+async function sessionOf(place: { backendId: string; brainKey: BrainKey; branch?: string }) {
+  return await openCommentDraftSession({ ...place, principalId: 'me' });
 }
 
-async function savedIn(...place: Parameters<typeof sessionOf>): Promise<string[]> {
-  return (await listCommentDrafts(await sessionOf(...place))).map(({ value }) => value.body);
+async function savedIn(place: Parameters<typeof sessionOf>[0]): Promise<string[]> {
+  return (await listCommentDrafts(await sessionOf(place))).map(({ value }) => value.body);
 }
 
 async function openedDraft(options: Parameters<typeof useCommentDraft>[0] = REPLY) {
@@ -152,7 +148,6 @@ beforeEach(() => {
   ownBrain = newDeviceBrain();
   setBrowserBrainId(ownBrain);
   fixture.principal = { id: 'me', displayName: 'Me' };
-  fixture.branch = 'main';
 });
 
 afterEach(() => {
@@ -628,7 +623,6 @@ describe('an unfinished comment', () => {
     await act(() => expect(result.current.discard(result.current.revision)).resolves.toBe(false));
     expect(result.current).toMatchObject({
       value: { body: 'unchanged' },
-      acknowledged: false,
       error: expect.any(Error),
     });
     await act(() => expect(result.current.discard(result.current.revision)).resolves.toBe(true));
@@ -704,22 +698,29 @@ describe('whose draft it is', () => {
     expect(result.current.value.body).toBe('');
   });
 
-  test('another account or another branch sees neither what is stored nor what is not yet, while a branch learned late does not take it away', async () => {
-    fixture.branch = null;
+  test('one an earlier build filed under a Git branch comes back in its field, and is kept and queued once', async () => {
+    const filed = await sessionOf({ ...localBrain(ownBrain), branch: 'a' });
+    await saveCommentDraft(filed, { ...REPLY, value: written('begun') }, null);
+
+    const { result } = await openedDraft();
+    expect(result.current).toMatchObject({ restored: true, value: { body: 'begun' } });
+    act(() => result.current.setValue(written('begun and finished')));
+    await act(() => result.current.flush());
+    expect(await savedIn(localBrain(ownBrain))).toEqual(['begun and finished']);
+
+    await act(async () => {
+      const sent = result.current.revision;
+      expect(await result.current.enqueue(sent, replyWith('begun and finished'))).toBe(true);
+    });
+    expect(await savedIn(localBrain(ownBrain))).toEqual([]);
+    expect(await listCommentOutbox(await sessionOf(localBrain(ownBrain)))).toHaveLength(1);
+  });
+
+  test('another account sees neither what is stored nor what is not yet', async () => {
     const { result, rerender } = renderHook(() => useCommentDraft(REPLY));
     act(() => result.current.setValue(written('mine')));
-
-    fixture.branch = 'main';
-    rerender();
-    expect(result.current.value.body).toBe('mine');
     await waitFor(async () => expect(await savedIn(localBrain(ownBrain))).toEqual(['mine']));
 
-    fixture.branch = 'other';
-    rerender();
-    expect(result.current.value.body).toBe('');
-    fixture.branch = 'main';
-    rerender();
-    await waitFor(() => expect(result.current.value.body).toBe('mine'));
     vi.mocked(saveCommentDraft).mockRejectedValueOnce(new Error('quota'));
     act(() => result.current.setValue(written('mine, not stored yet')));
     await waitFor(() => expect(result.current.error?.message).toBe('quota'));
@@ -730,10 +731,31 @@ describe('whose draft it is', () => {
     const theirs = await openCommentDraftSession({
       ...localBrain(ownBrain),
       principalId: 'someone-else',
-      branch: 'main',
     });
     expect(await listCommentDrafts(theirs)).toEqual([]);
   });
+});
+
+test('a reply begun under a Git branch in an earlier build shows in its thread the moment it is sent', async () => {
+  const thread = threadSaying('Which day?');
+  const filed = await sessionOf({ ...localBrain(ownBrain), branch: 'a' });
+  await saveCommentDraft(
+    filed,
+    { ...REPLY, docId: thread.documentId, value: written('Thursday') },
+    null,
+  );
+  vi.mocked(listCommentOutboxEntries).mockReturnValue(new Promise(() => {}));
+  showCard(thread);
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Reply' }).textContent).toBe('Thursday'),
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+
+  await waitFor(() =>
+    expect(screen.getAllByRole('listitem').at(-1)?.textContent).toContain('Thursday'),
+  );
+  expect(screen.getByRole('textbox', { name: 'Reply' }).textContent).toBe('');
 });
 
 test('an edit restored after someone changed the message meanwhile shows their text and is saved only when asked again', async () => {

@@ -36,6 +36,7 @@ import { claimCommentAgentLaunch, listCommentAgentLaunches } from './comment-age
 import {
   type CommentDraftScope,
   type CommentOutboxRecord,
+  holdCommentOutbox,
   listCommentOutbox,
   openCommentDraftSession,
   requestCommentOutboxRetry,
@@ -321,7 +322,6 @@ beforeEach(async () => {
     backendId: crypto.randomUUID(),
     brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
-    branch: 'main',
   };
   vi.mocked(attachPendingCommentAnchor).mockReset().mockReturnValue('marked');
   vi.mocked(releasePendingCommentAnchor).mockReset();
@@ -1282,6 +1282,102 @@ describe('a comment and the brain it was written in', () => {
       expect(await outbox()).toEqual([]);
     },
   );
+});
+
+describe('a comment an earlier build filed under the Git branch of its day', () => {
+  const branches = ['a', 'b', undefined];
+
+  test('is sent once whatever the branch, as is every other one waiting for the page', async () => {
+    const ids: string[] = [];
+    for (const branch of branches)
+      ids.push(await queueComment({ ...scope, branch }, create, `under ${branch}`));
+    expect((await outbox()).map(({ operation }) => operation.payload.body)).toEqual(
+      branches.map((branch) => `under ${branch}`),
+    );
+
+    await openWindow();
+    await openWindow();
+    await focus();
+
+    expect(server.keys).toEqual(ids);
+    await openList();
+    await focus();
+    expect(await outbox()).toEqual([]);
+    expect(server.writes()).toEqual([]);
+  });
+
+  test('is never sent by itself if it is an edit, and is once you save it again', async () => {
+    const operationId = await queueComment({ ...scope, branch: 'a' }, edit, 'an old edit');
+    server.next('read', unavailable);
+    await openList();
+
+    await openWindow();
+    await elapse(MINUTE);
+
+    expect(server.writes()).toEqual([]);
+    expect(listedBodies()).toEqual(['The root']);
+    expect(await recordOf(operationId)).toMatchObject({ status: 'unknown', parked: 'absent' });
+
+    server.next('edit', unavailable);
+    await tryAgain(operationId);
+    await elapse(MINUTE);
+
+    expect(server.writes()).toEqual(['edit', 'edit']);
+    expect(listedBodies()).toEqual(['an old edit']);
+    expect(await outbox()).toEqual([]);
+  });
+
+  test('is done if it is an edit that the comment already shows', async () => {
+    await queueComment({ ...scope, branch: 'a' }, edit, 'an old edit');
+    server.threads.set('thread', threadOf('thread', messageOf('thread', 'root', 'an old edit')));
+    await openList();
+
+    await openWindow();
+
+    expect(server.writes()).toEqual([]);
+    expect(await outbox()).toEqual([]);
+  });
+
+  test('stays beside a later edit of the same text until you decide', async () => {
+    const first = await queueComment({ ...scope, branch: 'b' }, edit, 'the first edit');
+    const editsMessage = (messageId: string) =>
+      changeStoredComment(first, (stored) => ({
+        ...stored,
+        operation: { ...(stored.operation as object), messageId },
+      }));
+    await editsMessage('another');
+    await elapse(1_000);
+    const later = await queueComment({ ...scope, branch: 'a' }, edit, 'the later edit');
+    await editsMessage('root');
+    await openList();
+
+    await openWindow();
+
+    expect(server.writes()).toEqual([]);
+    expect(await outbox()).toMatchObject([{ parked: 'absent' }, { parked: 'absent' }]);
+
+    await tryAgain(later);
+
+    expect(listedBodies()).toEqual(['the later edit']);
+    expect(await outbox()).toMatchObject([
+      { operation: { payload: { body: 'the first edit' } }, parked: 'absent' },
+    ]);
+  });
+
+  test('waits out a pause the server asked for on any branch', async () => {
+    const operationId = await queueComment({ ...scope, branch: 'a' }, reply);
+    await holdCommentOutbox(
+      await openCommentDraftSession({ ...scope, branch: 'b' }),
+      Date.now() + MINUTE,
+    );
+    await openWindow();
+    await focus();
+    expect(server.keys).toEqual([]);
+
+    await elapse(MINUTE);
+
+    expect(server.keys).toEqual([operationId]);
+  });
 });
 
 describe('two windows and one outbox', () => {

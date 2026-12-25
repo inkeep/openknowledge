@@ -79,13 +79,7 @@ export function PropertyCommentButton({
   async function post() {
     const body = draft.trim();
     if (body.length === 0 || documentPath === null) return;
-    if (
-      docId === null ||
-      hold !== null ||
-      persisted.setAside ||
-      persisted.acknowledged ||
-      persisted.waitingOn === 'account'
-    )
+    if (docId === null || hold !== null || persisted.setAside || persisted.waitingOn === 'account')
       return;
     const submittedRevision = persisted.revision;
     if (!composer.begin('submit', submittedRevision)) return;
@@ -165,11 +159,6 @@ export function PropertyCommentButton({
           placeholder={t`Add a comment`}
           className="min-h-16 resize-none text-sm"
         />
-        {persisted.acknowledged && (
-          <p role="alert" className="text-xs text-destructive">
-            <Trans>Comment posted, but local recovery data could not be cleared.</Trans>
-          </p>
-        )}
         {persisted.setAside ? (
           <UnreadableCommentDraft onSetAside={persisted.setAside} inputRef={inputRef} />
         ) : (
@@ -226,8 +215,7 @@ export function PropertyCommentButton({
                 composer.inFlight ||
                 docId === null ||
                 composer.state.kind === 'queued' ||
-                Boolean(persisted.setAside) ||
-                persisted.acknowledged
+                Boolean(persisted.setAside)
               }
             >
               <Trans>Add Comment</Trans>

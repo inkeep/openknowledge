@@ -67,10 +67,6 @@ vi.mock('@/lib/share/share-reads', async (importOriginal) => ({
         }
       : { isPending: true, error: null, data: undefined, fetchStatus: 'idle' },
 }));
-vi.mock('@/lib/current-branch-store', () => ({
-  subscribeToBranch: () => () => {},
-  getBranchSnapshot: () => 'main',
-}));
 vi.mock('@/lib/acp/thread-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/acp/thread-client')>()),
   getAgentThreadClient: () => ({
@@ -252,7 +248,6 @@ function draftSession() {
     backendId: issued(resolveCommentDraftBackendId()),
     brainKey: pageBrainKey() ?? expect.unreachable('the page shows a brain'),
     principalId: ME,
-    branch: 'main',
   });
 }
 

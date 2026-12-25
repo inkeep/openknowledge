@@ -239,7 +239,7 @@ function MessageView({
       if (await recovery.discard(recovery.revision)) finishEditing();
       return;
     }
-    if (draft.trim().length === 0 || recovery.acknowledged) return;
+    if (draft.trim().length === 0) return;
     const revision = recovery.revision;
     if (replaceWait !== null) {
       if (composer.begin('submit', revision)) refuseWhileReplacing();
@@ -443,9 +443,9 @@ function MessageView({
             {recovery.setAside ? (
               <UnreadableCommentDraft onSetAside={recovery.setAside} inputRef={editFieldRef} />
             ) : (
-              (recovery.error || recovery.acknowledged) && (
+              recovery.error && (
                 <p role="alert" className="text-xs text-destructive">
-                  {composer.state.kind === 'queued' || recovery.acknowledged ? (
+                  {composer.state.kind === 'queued' ? (
                     <Trans>Comment posted, but local recovery data could not be cleared.</Trans>
                   ) : (
                     <Trans>
@@ -531,8 +531,7 @@ function MessageView({
                     composer.inFlight ||
                     draft.trim().length === 0 ||
                     composer.state.kind === 'queued' ||
-                    Boolean(recovery.setAside) ||
-                    recovery.acknowledged
+                    Boolean(recovery.setAside)
                   }
                   onClick={() => void save()}
                 >
@@ -692,7 +691,6 @@ export function V1ThreadCard({
       reply.trim().length === 0 ||
       controls.reply.kind !== 'enabled' ||
       replyRecovery.setAside ||
-      replyRecovery.acknowledged ||
       replyRecovery.waitingOn === 'account'
     )
       return;
@@ -1097,11 +1095,11 @@ export function V1ThreadCard({
           inputRef={showReply ? replyFieldRef : threadRef}
         />
       ) : (
-        (replyError || replyRecovery.error || replyRecovery.acknowledged) && (
+        (replyError || replyRecovery.error) && (
           <p role="alert" className="text-xs text-destructive">
             {replyError ? (
               <Trans>Could not post this comment. Your text is kept here.</Trans>
-            ) : replyComposer.state.kind === 'queued' || replyRecovery.acknowledged ? (
+            ) : replyComposer.state.kind === 'queued' ? (
               <Trans>Comment posted, but local recovery data could not be cleared.</Trans>
             ) : (
               <Trans>
@@ -1142,8 +1140,7 @@ export function V1ThreadCard({
                   cardControlDisabled(controls.reply) ||
                   reply.trim().length === 0 ||
                   replyComposer.state.kind === 'queued' ||
-                  Boolean(replyRecovery.setAside) ||
-                  replyRecovery.acknowledged
+                  Boolean(replyRecovery.setAside)
                 }
                 onClick={() => void submitReply()}
                 className="rounded-lg aria-disabled:opacity-50"

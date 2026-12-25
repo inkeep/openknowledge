@@ -29,6 +29,7 @@ import {
   claimCommentOutbox,
   commentDraftStorageFailure,
   holdCommentOutbox,
+  isFiledUnderBranch,
   listCommentOutbox,
   openCommentDraftSession,
   readCommentOutboxHold,
@@ -130,7 +131,8 @@ function checkBeforeAttempt(record: CommentOutboxRecord): OutboxCheck | undefine
     record.attemptMarkers !== true &&
     record.attempts > 0 &&
     !deduplicatedByOperationId(record.operation);
-  return sentByEarlierBuild ? 'read-back' : undefined;
+  const mayBeOlderThanTheComment = record.operation.kind === 'edit' && isFiledUnderBranch(record);
+  return sentByEarlierBuild || mayBeOlderThanTheComment ? 'read-back' : undefined;
 }
 
 function pacedByServer(result: CommentsFailure): boolean {

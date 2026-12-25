@@ -7,11 +7,6 @@ import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
-vi.mock('@/lib/current-branch-store', () => ({
-  subscribeToBranch: () => () => {},
-  getBranchSnapshot: () => 'main',
-}));
-
 import { CommentOutboxProvider } from './CommentOutboxStatus';
 import { V1ThreadCard } from './V1ThreadCard';
 

@@ -42,7 +42,6 @@ import type { CommentsSnapshot } from './v1-store';
 const fixture = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   const state = {
-    branch: 'main' as string | null,
     context: {
       principal: { id: 'comment-author', displayName: 'Me', displayImage: null },
       poolEntries: [] as { documentPath: string; provider: { document: unknown } }[],
@@ -66,13 +65,6 @@ vi.mock('@/editor/DocumentContext', async () => {
     useOptionalDocumentContext: () => useSyncExternalStore(subscribe, () => fixture.context),
   };
 });
-vi.mock('@/lib/current-branch-store', () => ({
-  subscribeToBranch: (listener: () => void) => {
-    fixture.listeners.add(listener);
-    return () => fixture.listeners.delete(listener);
-  },
-  getBranchSnapshot: () => fixture.branch,
-}));
 vi.mock('./use-mentionable-agents', () => ({
   useMentionableAgents: () => [],
   canStartCommentAgents: () => true,
@@ -138,7 +130,6 @@ async function sentComments(): Promise<SentComment[]> {
 drainIndexedDbAfterEachTest();
 
 beforeEach(() => {
-  fixture.branch = 'main';
   fixture.context = {
     principal: { id: 'comment-author', displayName: 'Me', displayImage: null },
     poolEntries: [],
@@ -294,8 +285,7 @@ async function commentOnPassage(
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull());
 }
 
-test('a comment posted before the page has a branch or a document id shows as sending, then sends once when both have arrived', async () => {
-  fixture.branch = null;
+test('a comment posted before the page has a document id shows as sending, then sends once when it has arrived', async () => {
   const { editor, connect } = openPage();
   const view = renderWithI18n(app(editor, null));
 
@@ -307,10 +297,6 @@ test('a comment posted before the page has a branch or a document id shows as se
   await wakeAndSettle();
   expect(await sentComments()).toEqual([]);
 
-  act(() => {
-    fixture.branch = 'main';
-    fixture.publish();
-  });
   connect();
   view.rerender(app(editor, DOC_ID));
 
@@ -406,34 +392,6 @@ test('a comment whose selected text is deleted before the document id arrives is
       target: { kind: 'document' },
       body: 'About a passage that goes away',
     }),
-  ]);
-});
-
-test('a comment written on one branch is not sent while another branch is shown, and goes out back on its own', async () => {
-  const { editor, connect } = openPage();
-  const view = renderWithI18n(app(editor, null));
-  await commentOnPassage(editor, 'Written on main');
-  await screen.findByRole('article');
-
-  act(() => {
-    fixture.branch = 'feature';
-    fixture.publish();
-  });
-  connect();
-  view.rerender(app(editor, DOC_ID));
-  await wakeAndSettle();
-  await wakeAndSettle();
-  expect(await sentComments()).toEqual([]);
-
-  act(() => {
-    fixture.branch = 'main';
-    fixture.publish();
-  });
-
-  await waitFor(async () => expect(await sentComments()).toHaveLength(1));
-  await wakeAndSettle();
-  expect(await sentComments()).toEqual([
-    expect.objectContaining({ documentId: DOC_ID, body: 'Written on main' }),
   ]);
 });
 

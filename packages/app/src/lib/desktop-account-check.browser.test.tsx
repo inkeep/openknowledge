@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vi
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 
 const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '' as BrainKey, principalId: '', branch: 'main' },
+  scope: { backendId: '', brainKey: '' as BrainKey, principalId: '' },
 }));
 vi.mock('@/comments/use-comment-draft', () => ({ useCommentDraftScope: () => fixture.scope }));
 vi.mock('@/comments/v1-store', () => ({
@@ -192,7 +192,6 @@ test('a queued comment replayed by a Desktop cloud window after Desktop switched
     backendId: crypto.randomUUID(),
     brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'account-a',
-    branch: 'main',
   };
   const session = await openCommentDraftSession(fixture.scope);
   const draft = await saveCommentDraft(

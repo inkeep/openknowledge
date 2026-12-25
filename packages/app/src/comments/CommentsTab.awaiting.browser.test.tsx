@@ -17,8 +17,6 @@ const fixture = vi.hoisted(() => ({
   context: {} as Record<string, unknown>,
   controlPlane: { kind: 'none' } as { kind: string; links?: null },
   singleFile: true,
-  branch: null as string | null,
-  branchListeners: new Set<() => void>(),
 }));
 
 vi.mock('@/editor/DocumentContext', () => ({
@@ -30,13 +28,6 @@ vi.mock('@/lib/single-file-mode', () => ({ useSingleFileMode: () => fixture.sing
 vi.mock('@/lib/brain-capabilities', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/brain-capabilities')>()),
   useControlPlane: () => fixture.controlPlane,
-}));
-vi.mock('@/lib/current-branch-store', () => ({
-  subscribeToBranch: (listener: () => void) => {
-    fixture.branchListeners.add(listener);
-    return () => fixture.branchListeners.delete(listener);
-  },
-  getBranchSnapshot: () => fixture.branch,
 }));
 vi.mock('./V1CommentsPanel', () => ({
   V1CommentsPanel: ({
@@ -68,7 +59,6 @@ let document: Y.Doc;
 beforeEach(() => {
   fixture.controlPlane = { kind: 'none' };
   fixture.singleFile = true;
-  fixture.branch = null;
   setBrowserBrainId(crypto.randomUUID());
   setCommentsAvailable(true);
   document = new Y.Doc();
@@ -108,13 +98,6 @@ async function queueWhileConnecting(documentPath = 'notes'): Promise<void> {
     operationId: crypto.randomUUID(),
     clientCreatedAt: Date.now(),
     displayDraft: { body: 'Written while the page connected', mentions: [], visibility: 'shared' },
-  });
-}
-
-function publishBranch(branch: string): void {
-  act(() => {
-    fixture.branch = branch;
-    for (const listener of fixture.branchListeners) listener();
   });
 }
 
@@ -188,14 +171,13 @@ test('removing a comment waiting for its page can be undone, and the comment the
   expect(window.document.activeElement).toBe(field);
 });
 
-test('a removed comment can still be put back after the branch arrives and the page connects, and focus stays where the person moved it', async () => {
+test('a removed comment can still be put back after the page connects, and focus stays where the person moved it', async () => {
   await queueWhileConnecting();
   renderWithI18n(<CommentsTab documentPath="notes" />);
   await removeTheWaitingComment();
   const field = besideAnotherField();
   field.focus();
 
-  publishBranch('main');
   expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
   act(() => document.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, 'doc-notes'));
 

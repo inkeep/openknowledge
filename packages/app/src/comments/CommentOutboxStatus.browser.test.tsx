@@ -68,7 +68,6 @@ function newScope(): CommentDraftScope {
     backendId: crypto.randomUUID(),
     brainKey: crypto.randomUUID() as BrainKey,
     principalId: 'me',
-    branch: 'main',
   };
 }
 

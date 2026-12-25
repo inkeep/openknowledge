@@ -179,7 +179,6 @@ function draftScopeOf(place: CloudPlace): CommentDraftScope {
     backendId: pageCloudServer(),
     brainKey,
     principalId: place.accountId,
-    branch: 'main',
   };
 }
 
