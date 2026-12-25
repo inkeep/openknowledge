@@ -72,6 +72,7 @@ import {
   fileRestoreRefusalOf,
   fileRestoreRefusalRelists,
 } from '@/lib/file-restore-refusal';
+import { refusesHistory } from '@/lib/history-refusal';
 import { messageText } from '@/lib/named-message';
 import { pagePollInterval, pagePollingState, subscribeToPollingResume } from '@/lib/page-polling';
 import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
@@ -150,7 +151,7 @@ function historyFailureOf(error: unknown): FileHistoryFailure {
   if (isCloudNetworkError(error)) return 'offline';
   if (isPublicApiRouteNotFound(error) && brainCapabilities().rendererVersionDrift)
     return 'unserved';
-  return 'unavailable';
+  return refusesHistory(error) ? 'refused' : 'unavailable';
 }
 
 type Translate = (message: MessageDescriptor) => string;
@@ -161,6 +162,7 @@ function failureCopy(failure: FileHistoryFailure, translate: Translate): string 
       return translate(CLOUD_UNAVAILABLE_OFFLINE_MESSAGE);
     case 'unserved':
       return translate(msg`Update OpenKnowledge Desktop to keep working with this brain`);
+    case 'refused':
     case 'unavailable':
       return translate(msg`History unavailable`);
   }
@@ -411,6 +413,7 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
   const people = useMentionNames(true);
   const timeline = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const showOlderButton = useRef<HTMLButtonElement>(null);
   useFocusKeptAfterRemoval(timeline, heading);
   const failure = fileHistoryFailure(history);
   const checkingRelist = relistPending(history);
@@ -494,7 +497,11 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
   const currentEtag = list?.items[0]?.etag;
   const restoreOutcome = shownRestoreOutcome(restore);
   const selectedListed = selected !== null && selected.assetId === list?.assetId;
-  if (selected !== null && !selectedListed && (onScreen || !restoreInProgressOrShown(restore)))
+  if (
+    selected !== null &&
+    !selectedListed &&
+    (onScreen || failure === 'refused' || !restoreInProgressOrShown(restore))
+  )
     setSelected(null);
   const selectedEntry = selected?.entry;
   const previewOpen = previewHost !== null && selected !== null;
@@ -608,7 +615,11 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
       });
       sendHistory({ kind: 'older-listed', cursor, older });
       const [firstAppended] = older.items;
-      if (older.nextCursor === null && firstAppended !== undefined)
+      if (
+        older.nextCursor === null &&
+        firstAppended !== undefined &&
+        document.activeElement === showOlderButton.current
+      )
         setPendingFocus(firstAppended.version);
     } catch (error) {
       if (scope.signal.aborted) return;
@@ -733,6 +744,7 @@ export function FileTimeline({ path, onScreen, onPreviewShown }: FileTimelinePro
             {listed.list.nextCursor !== null ? (
               <div className="flex flex-col items-center gap-1 px-4 pb-4">
                 <Button
+                  ref={showOlderButton}
                   variant="outline"
                   size="sm"
                   aria-disabled={listed.older.kind === 'loading' || undefined}

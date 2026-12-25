@@ -277,7 +277,7 @@ describe('the file Timeline reaches a file’s versions by its asset ID', () => 
       expect(lists).toEqual([]);
 
       history.lookup = (path) => assetLookupAnswer(path);
-      await settle(BACKED_OFF_POLL_MS);
+      await settle(2 * FILE_HISTORY_POLL_BASE_MS);
 
       await vi.waitFor(() => expect(versionRows()).toHaveLength(2));
       expect(lookups.length).toBeGreaterThanOrEqual(2);
@@ -378,6 +378,58 @@ describe('a refresh that finds no file at the path', () => {
         failure: screen.getByTestId('file-history-failure').textContent,
         loadingAnnounced: screen.queryByText('Loading timeline history') !== null,
       }).toEqual({ previewed: [], failure: 'History unavailable', loadingAnnounced: false });
+    },
+  );
+});
+
+describe('a refresh the server refuses because of who asks', () => {
+  test.for([
+    {
+      refusal: 'refuses the reader',
+      answer: () => publicApiError(403, 'FORBIDDEN', 'Access denied'),
+    },
+    {
+      refusal: 'no longer knows the sign-in',
+      answer: () => publicApiError(401, 'UNAUTHORIZED', 'Sign in again'),
+    },
+    {
+      refusal: 'has no such brain for the reader',
+      answer: () => publicApiError(404, 'NOT_FOUND', 'Brain not found', { resource: 'brain' }),
+    },
+  ])(
+    'once the server $refusal, the listed versions and the open preview go, and only a read that succeeds brings the versions back',
+    async ({ answer }) => {
+      await openWithOlderVersionPreviewed();
+      const served = { ...history };
+      const shown = () => ({
+        listed: listedVersions(),
+        previewed: previewedVersions(),
+        failure: screen.getByTestId('file-history-failure').textContent,
+      });
+      const nothing = { listed: [], previewed: [], failure: 'History unavailable' };
+
+      history.lookup = answer;
+      history.list = answer;
+      await settle(FILE_HISTORY_POLL_BASE_MS);
+      await vi.waitFor(() => expect(shown()).toEqual(nothing));
+
+      history.lookup = () => publicApiError(503, 'SERVICE_UNAVAILABLE', 'Unavailable');
+      history.list = history.lookup;
+      const lookupsWhenRefused = lookups.length;
+      await settle(BACKED_OFF_POLL_MS);
+      await vi.waitFor(() => expect(lookups.length).toBeGreaterThan(lookupsWhenRefused));
+      await settle();
+      expect(shown()).toEqual(nothing);
+
+      history = served;
+      await vi.waitFor(async () => {
+        await settle(BACKED_OFF_POLL_MS);
+        expect(shown()).toEqual({
+          listed: [versionIdOf('v2'), versionIdOf('v1')],
+          previewed: [],
+          failure: '',
+        });
+      });
     },
   );
 });

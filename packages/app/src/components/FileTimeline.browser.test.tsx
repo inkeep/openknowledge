@@ -212,7 +212,7 @@ describe('FileTimeline list', () => {
 
     renderTimeline();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Show older' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Show older' }));
 
     await waitFor(() => expect(versionRows()).toHaveLength(4));
     expect(listCalls.at(-1)).toEqual({ assetId: assetIdOf(PATH), cursor: 'older-page' });
@@ -223,6 +223,58 @@ describe('FileTimeline list', () => {
       ),
     );
     expect(screen.queryByText(/No earlier versions/)).toBeNull();
+  });
+
+  test('a last older page that lands after the person moved on leaves them where they are typing', async () => {
+    const lastPage = Promise.withResolvers<Response>();
+    serveVersions(({ cursor }) =>
+      cursor === null
+        ? { items: [version('v2', 1, { current: true })], nextCursor: 'last-page' }
+        : lastPage.promise,
+    );
+    renderWithI18n(
+      <>
+        <textarea aria-label="Comment" />
+        <FileTimeline path={PATH} onScreen />
+      </>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Show older' }));
+    const comment = screen.getByRole('textbox', { name: 'Comment' });
+    await userEvent.click(comment);
+    await userEvent.keyboard('half a sen');
+
+    await finishHeldPage(
+      { items: [version('v1', 60)], nextCursor: null },
+      'last-page',
+      lastPage.resolve,
+    );
+    await waitFor(() => expect(versionRows()).toHaveLength(2));
+    await userEvent.keyboard('tence');
+
+    expect(comment).toHaveValue('half a sentence');
+  });
+
+  test('a last older page that lands after the person moved to another version leaves focus on that version', async () => {
+    const lastPage = Promise.withResolvers<Response>();
+    serveVersions(({ cursor }) =>
+      cursor === null
+        ? { items: [version('v2', 1, { current: true })], nextCursor: 'last-page' }
+        : lastPage.promise,
+    );
+    renderTimeline();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show older' }));
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    const [row] = versionRows();
+    expect(document.activeElement).toBe(row);
+
+    await finishHeldPage(
+      { items: [version('v1', 60)], nextCursor: null },
+      'last-page',
+      lastPage.resolve,
+    );
+    await waitFor(() => expect(versionRows()).toHaveLength(2));
+
+    expect(document.activeElement).toBe(row);
   });
 
   test('an older page that fails to load says so under Show older and keeps the versions already shown', async () => {

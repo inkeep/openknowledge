@@ -746,6 +746,23 @@ test('a restore whose check of the file at its path cannot reach the cloud says 
   expect(currentVersion()).toBe(versionIdOf('v2'));
 });
 
+test('a restore made with the panel collapsed takes the version preview away when the server then refuses the reader the list', async () => {
+  const dialog = await openRestoreDialog({ answer: 'restored', panel: 'collapsed' });
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+    assetVersionsRequest(input)?.kind === 'list'
+      ? publicApiError(403, 'FORBIDDEN', 'Access denied')
+      : answer(input, init),
+  );
+
+  await userEvent.click(within(dialog).getByTestId('file-version-restore-confirm'));
+
+  await expect
+    .poll(() => screen.getByTestId('file-history-failure').textContent, { timeout: 5_000 })
+    .toBe('History unavailable');
+  expect(restoresSent).toBe(1);
+  await waitFor(() => expect(document.querySelector('[data-file-version-preview]')).toBeNull());
+});
+
 describe('a restore confirmed after the path stopped naming the previewed file', () => {
   for (const scenario of PATH_CHANGED_SCENARIOS)
     test(`when the path names ${scenario.atPath} with the panel ${scenario.panel}, no restore is sent, the refusal stays in the ${scenario.region} region once the Timeline has listed the path again, and the preview ${scenario.previewKept ? 'stays open without offering Restore' : 'closes'}`, async () => {

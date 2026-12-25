@@ -24,6 +24,11 @@ export function historyRefusalOfError(error: unknown): HistoryRefusal | null {
   return typeof type === 'string' ? historyRefusalOfProblemType(type) : null;
 }
 
+export function refusesHistory(error: unknown): boolean {
+  const { kind } = classifyPublicApiError(error);
+  return kind === 'unauthorized' || kind === 'forbidden' || kind === 'not-found';
+}
+
 export function historyRefusalMessage(refusal: HistoryRefusal): MessageDescriptor {
   switch (refusal) {
     case 'unavailable':

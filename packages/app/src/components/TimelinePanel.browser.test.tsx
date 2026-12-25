@@ -27,6 +27,7 @@ import { closeTimelineDiff, useTimelineDiffView } from '@/lib/timeline-diff-stor
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   documentMetadataAnswer,
+  documentVersionsRequest,
   listsDocumentVersions,
 } from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
@@ -445,31 +446,165 @@ describe('TimelineContent — the history poll never stacks', () => {
     }
   });
 
-  test('a failing response slows the poll rather than tightening the interval', async () => {
-    vi.useFakeTimers();
-    try {
-      const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 503 })));
-      globalThis.fetch = fetchMock as never;
+  test.each([503, 403])(
+    'an answer of %i slows the poll rather than tightening the interval or ending it',
+    async (status) => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = vi.fn(() =>
+          Promise.resolve(
+            publicApiError(status, status === 503 ? 'SERVICE_UNAVAILABLE' : 'FORBIDDEN', 'Refused'),
+          ),
+        );
+        globalThis.fetch = fetchMock as never;
 
-      renderTimeline();
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      await vi.waitFor(() => expect(screen.getByText('History unavailable')).toBeTruthy());
+        renderTimeline();
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(screen.getByText('History unavailable')).toBeTruthy());
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(15_000);
-      });
-      await expect(
-        vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 300 }),
-      ).rejects.toThrow();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(15_000);
+        });
+        await expect(
+          vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 300 }),
+        ).rejects.toThrow();
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(5_000);
-      });
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    } finally {
-      vi.useRealTimers();
-    }
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
+describe('TimelineContent — a listed history that can no longer be read', () => {
+  const EARLIER = 'c'.repeat(40);
+  const listed = () =>
+    Response.json({
+      items: [editEntry('a'.repeat(40), 'Alice'), editEntry(EARLIER, 'Bob')],
+      nextCursor: 'older-page',
+    });
+  const olderPage = () =>
+    Response.json({ items: [editEntry('d'.repeat(40), 'Cleo')], nextCursor: 'still-older' });
+  const unavailable = () => publicApiError(503, 'SERVICE_UNAVAILABLE', 'Unavailable');
+  const originalUrl = location.href;
+  let listAnswer: () => Response | Promise<Response>;
+  let restores: { readonly signal: AbortSignal; readonly answer: (response: Response) => void }[];
+
+  beforeEach(() => {
+    listAnswer = listed;
+    restores = [];
+    globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const metadata = documentMetadataAnswer(input);
+      if (metadata !== null) return Promise.resolve(metadata);
+      const asked = documentVersionsRequest(input);
+      if (asked?.kind === 'list')
+        return Promise.resolve(asked.query.has('cursor') ? olderPage() : listAnswer());
+      if (!String(input).includes('brain:restoreVersion') || !init?.signal)
+        return Promise.resolve(new Response(null, { status: 404 }));
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      restores.push({ signal: init.signal, answer: resolve });
+      return promise;
+    }) as never;
   });
+
+  afterEach(() => window.history.replaceState(null, '', originalUrl));
+
+  async function refreshAnswers(answer: () => Response | Promise<Response>): Promise<void> {
+    listAnswer = answer;
+    await act(() => queryClient.refetchQueries());
+  }
+
+  const versionRows = () => screen.queryAllByTestId('timeline-entry-open');
+
+  test.each([
+    { failure: 'answers 503', answer: unavailable, copy: 'History unavailable' },
+    {
+      failure: 'answers 500',
+      answer: () => publicApiError(500, 'INTERNAL_SERVER_ERROR', 'Internal error'),
+      copy: 'History unavailable',
+    },
+    {
+      failure: 'cannot reach the cloud',
+      answer: () => Promise.reject(new TypeError('Failed to fetch')),
+      copy: 'Not available offline. This will load when you reconnect.',
+    },
+  ])(
+    'a refresh that $failure keeps the versions, an open restore box and a restore on its way, and says so until one succeeds',
+    async ({ answer, copy }) => {
+      const brainId = '0195ca00-0000-7000-8000-000000000001';
+      window.history.replaceState(null, '', `/projects/${brainId}/`);
+      setBrowserBrainId(brainId);
+      bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
+      publishListedDocuments(['notes.md']);
+      renderTimeline();
+      await waitFor(() => expect(versionRows()).toHaveLength(2));
+      fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
+      await waitFor(() => expect(versionRows()).toHaveLength(3));
+      fireEvent.click(screen.getAllByTestId('timeline-entry-restore')[1]);
+      const confirm = await screen.findByTestId('timeline-entry-restore-confirm');
+
+      await refreshAnswers(answer);
+      const said = await screen.findByText(copy);
+      const hidden = '[aria-hidden="true"]';
+      expect(versionRows()[0].closest(hidden)).not.toBeNull();
+      expect(said.closest(hidden)).toBeNull();
+      expect(said.closest('[aria-live="polite"]')).not.toBeNull();
+      expect(versionRows()).toHaveLength(3);
+      expect(screen.getByRole('button', { name: 'Show older', hidden: true })).toBeTruthy();
+      await refreshAnswers(listed);
+      await waitFor(() => expect(screen.queryByText(copy)).toBeNull());
+
+      fireEvent.click(confirm);
+      await waitFor(() => expect(restores).toHaveLength(1));
+      await refreshAnswers(answer);
+      await screen.findByText(copy);
+      expect(restores[0].signal.aborted).toBe(false);
+
+      restores[0].answer(new Response(null, { status: 200 }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await refreshAnswers(listed);
+      await waitFor(() => expect(screen.queryByText(copy)).toBeNull());
+      expect(versionRows()).toHaveLength(3);
+    },
+  );
+
+  test.each([
+    ['refuses the reader', () => publicApiError(403, 'FORBIDDEN', 'Access denied')],
+    ['no longer knows the sign-in', () => publicApiError(401, 'UNAUTHORIZED', 'Sign in again')],
+    [
+      'has no such brain for the reader',
+      () => publicApiError(404, 'NOT_FOUND', 'Brain not found', { resource: 'brain' }),
+    ],
+  ])(
+    'once the server %s, the versions and an open one leave the screen, and only a read that succeeds brings the versions back',
+    async (_, refusal) => {
+      const { result: opened } = renderHook(() => useTimelineDiffView());
+      renderTimeline();
+      await waitFor(() => expect(versionRows()).toHaveLength(2));
+      fireEvent.click(versionRows()[1]);
+
+      await refreshAnswers(unavailable);
+      expect(await screen.findByText('History unavailable')).toBeTruthy();
+      expect(opened.current?.version).toBe(EARLIER);
+
+      await refreshAnswers(refusal);
+      await waitFor(() => expect(versionRows()).toEqual([]));
+      expect(screen.getByText('History unavailable')).toBeTruthy();
+      expect(opened.current).toBeNull();
+
+      await refreshAnswers(unavailable);
+      expect(screen.getByText('History unavailable')).toBeTruthy();
+      expect(versionRows()).toEqual([]);
+
+      await refreshAnswers(listed);
+      await waitFor(() => expect(versionRows()).toHaveLength(2));
+      expect(screen.queryByText('History unavailable')).toBeNull();
+    },
+  );
 });
 
 describe('TimelineContent for a page not yet on the server', () => {

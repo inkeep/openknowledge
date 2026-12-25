@@ -1,7 +1,7 @@
 import { appendedOlderPage } from '@/components/history-pages';
 import type { AssetVersionList } from '@/lib/asset-versions-client';
 
-export type FileHistoryFailure = 'offline' | 'unserved' | 'unavailable';
+export type FileHistoryFailure = 'offline' | 'unserved' | 'refused' | 'unavailable';
 
 export type OlderVersionsLoad =
   | { readonly kind: 'idle' }
@@ -96,7 +96,7 @@ function newestFailed(state: FileHistoryState, failure: FileHistoryFailure): Fil
   return {
     ...state,
     listing:
-      listing.kind === 'listed'
+      listing.kind === 'listed' && failure !== 'refused'
         ? { ...listing, refreshFailure: failure }
         : { kind: 'failed', failure },
     relist: state.relist === 'asked' ? 'retrying' : state.relist,

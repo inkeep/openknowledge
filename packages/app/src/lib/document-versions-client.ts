@@ -15,6 +15,7 @@ import { getPageListCache } from '@/editor/page-list-cache';
 import { type BrainApiConnection, callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
 import { type BrainReadScope, brainReadKey } from '@/lib/data/brain-read-scope';
 import { rereadWhenListChanged } from '@/lib/data/reread-changed-list';
+import { refusesHistory } from '@/lib/history-refusal';
 import { nextPageQuery, readEveryPage } from '@/lib/list-pages';
 import { pollWhileActive } from '@/lib/page-polling';
 import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
@@ -29,6 +30,10 @@ const LIST_DOCUMENT_HEADINGS = publicApiCall((api) => api.brains.documents.headi
 export interface VersionListing {
   readonly entries: TimelineEntry[];
   readonly nextCursor: string | null;
+}
+
+export interface NewestVersions extends VersionListing {
+  readonly refused?: true;
 }
 
 export interface DocumentVersionContent {
@@ -146,7 +151,7 @@ const TIMELINE_VERSION_LIMIT = 100;
 const TIMELINE_POLL_MS = 10_000;
 
 export function documentVersionsOptions(scope: BrainReadScope, documentPath: string) {
-  return queryOptions<VersionListing>({
+  return queryOptions<NewestVersions>({
     queryKey: brainReadKey(scope, ['brains', 'documents', 'versions', 'list'], {
       brainId: scope.brainId,
       documentPath,
@@ -159,12 +164,15 @@ export function documentVersionsOptions(scope: BrainReadScope, documentPath: str
         if (publicApiNotFoundResource(error) === 'document')
           return { entries: [], nextCursor: null };
         if (!signal.aborted) logHistoryRequestFailed(documentPath, 'newest', error);
+        if (refusesHistory(error)) return { entries: [], nextCursor: null, refused: true };
         throw error;
       }
     },
     networkMode: 'offlineFirst',
     refetchInterval: pollWhileActive((query) =>
-      query.state.status === 'error' ? TIMELINE_POLL_MS * 2 : TIMELINE_POLL_MS,
+      query.state.status === 'error' || query.state.data?.refused
+        ? TIMELINE_POLL_MS * 2
+        : TIMELINE_POLL_MS,
     ),
   });
 }

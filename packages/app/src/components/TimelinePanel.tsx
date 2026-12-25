@@ -535,12 +535,13 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
     : versions.data === undefined && lastFailure?.documentPath === documentPath
       ? lastFailure
       : null;
+  const refused = versions.data?.refused === true;
   const error =
-    failure === null
-      ? null
-      : isCloudNetworkError(failure.error)
-        ? cloudUnavailableOfflineCopy()
-        : t`History unavailable`;
+    failure !== null && isCloudNetworkError(failure.error)
+      ? cloudUnavailableOfflineCopy()
+      : failure !== null || refused
+        ? t`History unavailable`
+        : null;
   const loading = readable && versions.isPending && error === null;
   const identity = JSON.stringify([scope.brainId, documentPath]);
   const [older, setOlder] = useState<OlderVersions>(() => noOlderVersions(identity));
@@ -559,7 +560,7 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
   }, [identity]);
   const own = older.identity === identity ? older : noOlderVersions(identity);
   const history: VersionListing | null =
-    versions.data === undefined ? null : timelineHistory(versions.data, own.loaded);
+    versions.data === undefined || refused ? null : timelineHistory(versions.data, own.loaded);
   const continuation = history?.nextCursor ?? null;
   const loadingOlder = own.request?.kind === 'loading';
   const olderFailureError = own.request?.kind === 'failed' ? own.request.failure : null;
@@ -576,6 +577,9 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
     if (pendingFocus?.kind === 'title') titleRef.current?.focus();
     if (pendingFocus?.kind === 'title' || pendingRowMissing) setPendingFocus(null);
   }, [pendingFocus, pendingRowMissing]);
+  useEffect(() => {
+    if (refused) closeTimelineDiff();
+  }, [refused]);
 
   function handleRestoreSuccess() {
     closeTimelineDiff();
@@ -644,11 +648,13 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
         />
         {loading && onScreen && <TimelineLoadingRows />}
 
-        {!loading && error && (
-          <div className="px-4 py-3">
-            <PanelError>{error}</PanelError>
-          </div>
-        )}
+        <div
+          role="status"
+          aria-live="polite"
+          className={cn('px-4 py-3', error === null && 'sr-only')}
+        >
+          {error === null ? null : <PanelError>{error}</PanelError>}
+        </div>
 
         {!loading && !error && entries.length === 0 && continuation === null && (
           <div className="px-4 py-3">
@@ -658,7 +664,7 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
           </div>
         )}
 
-        {!loading && !error && entries.length > 0 && (
+        {!loading && entries.length > 0 && (
           <div className="flex flex-col gap-1 p-2">
             {entries.map((entry, index) => (
               <EntryRow
@@ -675,7 +681,6 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
         )}
 
         {!loading &&
-          !error &&
           history !== null &&
           (continuation !== null || own.request !== null || own.added !== null) && (
             <div className="relative flex flex-col items-center gap-1 px-4 pb-4">

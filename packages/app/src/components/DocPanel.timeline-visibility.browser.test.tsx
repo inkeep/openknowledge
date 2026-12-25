@@ -40,16 +40,17 @@ afterEach(() => {
 
 describe('DocPanel page Timeline', () => {
   test('shows its loading rows only while the panel is expanded', async () => {
+    const loadingRows = () => document.querySelectorAll('[data-slot="skeleton"]').length;
     const view = renderWithI18n(panel(true));
-    await screen.findByRole('heading', { name: 'Timeline' });
-    expect(screen.queryByRole('status')).toBeNull();
+    await screen.findByTestId('timeline-restore-unsettled');
+    expect(loadingRows()).toBe(0);
 
     view.rerender(panel(false));
 
-    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(loadingRows()).toBeGreaterThan(0);
 
     view.rerender(panel(true));
 
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(loadingRows()).toBe(0);
   });
 });
