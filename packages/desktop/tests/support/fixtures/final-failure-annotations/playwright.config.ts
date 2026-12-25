@@ -9,7 +9,12 @@ export default defineConfig({
   retries: 2,
   retryStrategy: env.FINAL_FAILURE_FIXTURE_ISOLATED_RETRIES === '1' ? 'isolated' : 'immediate',
   workers: 1,
-  reporter: [[FINAL_FAILURE_ANNOTATIONS]],
+  reporter: [
+    [FINAL_FAILURE_ANNOTATIONS],
+    ...(env.FINAL_FAILURE_FIXTURE_TIMES_OUT_ONCE_HANGING === '1'
+      ? [['./global-timeout-once-hanging.ts'] as const]
+      : []),
+  ],
   globalSetup:
     env.FINAL_FAILURE_FIXTURE_SETUP_FAILS === '1' ? './failing-global-setup.ts' : undefined,
 });

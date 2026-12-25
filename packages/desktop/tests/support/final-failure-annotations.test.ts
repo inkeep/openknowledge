@@ -195,7 +195,10 @@ describe('an error outside any test', () => {
   test(
     'is an error when the run timed out though no test failed',
     () => {
-      const run = runFixture(['hangs'], { args: ['--global-timeout=10000'] });
+      const run = runFixture(['hangs'], {
+        args: ['--global-timeout=10000'],
+        env: { FINAL_FAILURE_FIXTURE_TIMES_OUT_ONCE_HANGING: '1' },
+      });
       expect(run.signal, run.stderr).toBeNull();
       expect(run.status, run.stdout).toBe(1);
       expect(

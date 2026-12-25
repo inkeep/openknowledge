@@ -39,6 +39,49 @@ const CHILD_WRITER = `
   }
 `;
 
+const REFUSAL_LIMIT_MS = 30_000;
+
+async function refusedOnFakeClock(attempt: () => Promise<void>, signal: AbortSignal) {
+  vi.useFakeTimers({
+    toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'],
+    fakeNodeBuiltins: true,
+  });
+  const readDate = Date.now;
+  const startedAt = readDate();
+  const pass = (ms: number) => {
+    vi.advanceTimersByTime(ms);
+    if (readDate() - startedAt > REFUSAL_LIMIT_MS)
+      throw new Error(`still waiting for the lock after ${REFUSAL_LIMIT_MS} ms`);
+  };
+  const wait = Atomics.wait;
+  const blockedWait = vi.spyOn(Atomics, 'wait').mockImplementation((array, index, value, ms) => {
+    pass(ms ?? Number.POSITIVE_INFINITY);
+    return wait(array, index, value, 0);
+  });
+  const busyWait = vi.spyOn(Date, 'now').mockImplementation(() => {
+    pass(1);
+    return readDate();
+  });
+  try {
+    let settled = false;
+    const refused = attempt().finally(() => {
+      settled = true;
+    });
+    refused.catch(() => undefined);
+    while (!settled) {
+      signal.throwIfAborted();
+      await new Promise((resolve) => setImmediate(resolve));
+      if (vi.getTimerCount() > 0) await vi.advanceTimersToNextTimerAsync();
+      pass(0);
+    }
+    return await refused;
+  } finally {
+    blockedWait.mockRestore();
+    busyWait.mockRestore();
+    vi.useRealTimers();
+  }
+}
+
 describe.each(['async', 'sync'] as const)('Pi trust lock (%s)', (mode) => {
   let root: string;
   let configured: string;
@@ -125,23 +168,25 @@ describe.each(['async', 'sync'] as const)('Pi trust lock (%s)', (mode) => {
     expect(existsSync(`${configured}.lock`)).toBe(false);
   });
 
-  test('uses the same canonical lock when configured aliases differ', async () => {
+  test('uses the same canonical lock when configured aliases differ', async ({ signal }) => {
     const otherConfigured = join(root, 'other-configured', 'trust.json');
     mkdirSync(dirname(otherConfigured));
     const canonicalLock = `${canonical}.ok.lock`;
     writeFileSync(canonicalLock, 'held through another alias');
     configured = otherConfigured;
     const callback = vi.fn();
-    await expect(runLock(callback)).rejects.toMatchObject({ code: 'LOCK_TIMEOUT' });
+    await expect(refusedOnFakeClock(() => runLock(callback), signal)).rejects.toMatchObject({
+      code: 'LOCK_TIMEOUT',
+    });
     expect(callback).not.toHaveBeenCalled();
     expect(readFileSync(canonicalLock, 'utf8')).toBe('held through another alias');
     expect(existsSync(`${configured}.lock`)).toBe(false);
   });
 
-  test('refuses a busy Pi directory lock and releases the canonical lock', async () => {
+  test('refuses a busy Pi directory lock and releases the canonical lock', async ({ signal }) => {
     mkdirSync(`${configured}.lock`);
     const callback = vi.fn();
-    const pending = runLock(callback);
+    const pending = refusedOnFakeClock(() => runLock(callback), signal);
     await expect(pending).rejects.toMatchObject({ code: 'ELOCKED' });
     await expect(pending).rejects.toThrow(`${configured}.lock within 5000ms`);
     expect(callback).not.toHaveBeenCalled();

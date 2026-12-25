@@ -56,6 +56,39 @@ vi.mock('../auth/host-auth.ts', async (importOriginal) => ({
   }),
 }));
 
+const LONGEST_MENU_WAIT_MS = 5_000;
+const menuPushes = vi.hoisted(() => ({ timesSooner: 1 }));
+
+vi.mock('../status/menu-pushes.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../status/menu-pushes.ts')>();
+  return {
+    ...original,
+    createMenuPushes(options: Parameters<typeof original.createMenuPushes>[0]) {
+      const pushes = original.createMenuPushes(options);
+      return {
+        ...pushes,
+        changed() {
+          const schedule = globalThis.setTimeout;
+          const arming = vi
+            .spyOn(globalThis, 'setTimeout')
+            .mockImplementation((callback, ms = 0, ...args) =>
+              schedule(
+                callback,
+                ms < LONGEST_MENU_WAIT_MS ? ms / menuPushes.timesSooner : ms,
+                ...args,
+              ),
+            );
+          try {
+            pushes.changed();
+          } finally {
+            arming.mockRestore();
+          }
+        },
+      };
+    },
+  };
+});
+
 vi.mock('@inkeep/openknowledge-server/brain-mcp', async (importOriginal) => {
   const original = await importOriginal<typeof import('@inkeep/openknowledge-server/brain-mcp')>();
   return {
@@ -109,6 +142,7 @@ let releaseCloud: () => void = () => undefined;
 const clients: Client[] = [];
 
 beforeEach(() => {
+  menuPushes.timesSooner = 20;
   hostHome = createHostHome();
   apiToken.fail = 'discovery-failed';
   apiToken.asked = 0;
@@ -244,6 +278,7 @@ test('folder sync coming back online refreshes the offline tray before the next 
   const createWatch = vi.spyOn(bindings, 'createCloudReachabilityWatch');
   onTestFinished(() => createWatch.mockRestore());
   const { menu, initial } = await startOfflineTray();
+  menuPushes.timesSooner = 1;
   const watch = createWatch.mock.results[0];
   assert(watch.type === 'return');
   const brain = 'https://cloud.example/brains/p-1';
@@ -262,6 +297,7 @@ test.each([
   'returning retries a paused tray check only for temporary failures ($outcome)',
   async ({ cloud, view, retries }) => {
     const { socketPath, menu, initial } = await startOfflineTray();
+    menuPushes.timesSooner = 1;
     setCloud(cloud);
     await vi.advanceTimersByTimeAsync(DISCOVERY_RELIST_MS);
     await menu.quiet();

@@ -2,7 +2,7 @@ export const ROUND_READS = {
   test: './run-host-account.test.ts',
   reads:
     "the bundled cloud discovery skill the discovery index is written from, the server and CLI package manifests read for their versions, the CLI one by the brain check helper the host forks from the built tool, and that helper's source: the tool's entry, the module that holds the helper's command name, and the answering module with everything it imports, and the parse worker module the server starts by path with everything it imports",
-  roots: ['packages/cli/src/brain-checks/answer.ts', 'packages/server/src/parse-worker.ts'],
+  roots: ['packages/cli/src/brain-check-helper.ts', 'packages/server/src/parse-worker.ts'],
   include: [
     'packages/cli/src/require-node.ts',
     'packages/cli/src/bin.ts',

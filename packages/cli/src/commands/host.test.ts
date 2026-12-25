@@ -743,6 +743,7 @@ async function observeInventoryHost(channel: 'cloud' | 'dev', signal: AbortSigna
     env: {
       HOME: hostHome.home,
       USERPROFILE: hostHome.home,
+      NODE_COMPILE_CACHE: hostHome.env.NODE_COMPILE_CACHE,
       SystemRoot: process.env.SystemRoot,
       PATH: process.env.PATH,
       OPENKNOWLEDGE_CHANNEL: channel,

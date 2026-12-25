@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { BRAIN_CHECK_HELPER_COMMAND } from './helper-command.ts';
 
 const [locator, gatePath, timeout, probeBrainId] = process.argv.slice(2);
 const send = process.send?.bind(process);
@@ -49,22 +50,27 @@ syncBuiltinESMExports();
 if (probeBrainId !== undefined) {
   assert.equal(JSON.parse(fs.readFileSync(locator, 'utf8')).projectId, probeBrainId);
 } else {
-  const { answerBrainQuestion, runBrainCheckHelper } = await import('./answer.ts');
-  const pending = new Set<Promise<unknown>>();
-  runBrainCheckHelper(async (question) => {
-    const answer = Promise.resolve(answerBrainQuestion(question));
-    pending.add(answer);
-    try {
-      return await answer;
-    } finally {
-      pending.delete(answer);
-    }
+  const answers = new Map<number, PromiseWithResolvers<void>>();
+  process.send = new Proxy(send, {
+    apply(answer, self, args: [{ readonly id: number }]) {
+      answers.get(args[0].id)?.resolve();
+      return Reflect.apply(answer, self, args);
+    },
   });
-  process.on('message', (message) => {
-    if (message === 'checkpoint')
-      setImmediate(async () => {
-        await Promise.allSettled(pending);
-        send('checkpoint');
-      });
+  process.emit = new Proxy(process.emit, {
+    apply(emit, self, args: [string, 'checkpoint' | { readonly id: number }]) {
+      const [event, message] = args;
+      if (event === 'message') {
+        if (message === 'checkpoint')
+          setImmediate(async () => {
+            await Promise.all(Array.from(answers.values(), ({ promise }) => promise));
+            send('checkpoint');
+          });
+        else answers.set(message.id, Promise.withResolvers());
+      }
+      return Reflect.apply(emit, self, args);
+    },
   });
+  process.argv = [process.execPath, import.meta.filename, BRAIN_CHECK_HELPER_COMMAND];
+  await import(new URL('../../dist/cli.mjs', import.meta.url).href);
 }

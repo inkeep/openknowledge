@@ -1,5 +1,5 @@
 import { agentUploadKeyGenerations, type UploadClient } from '@inkeep/openknowledge-core/uploads';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { convergingClient, discardEarly, endEarly } from './upload-ending.ts';
 
 const UPLOAD_ID = 'u-landed';
@@ -144,6 +144,32 @@ function fakeClient(options: {
   return { client, calls };
 }
 
+async function endedOnFakeClock(limitMs: number, ending: () => ReturnType<typeof endEarly>) {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const deadlines = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const deadline = new AbortController();
+    setTimeout(() => deadline.abort(new DOMException('Timed out', 'TimeoutError')), ms);
+    return deadline.signal;
+  });
+  onTestFinished(() => {
+    deadlines.mockRestore();
+    vi.useRealTimers();
+  });
+  const endsAt = Date.now() + limitMs;
+  let settled = false;
+  const ended = ending().finally(() => {
+    settled = true;
+  });
+  ended.catch(() => undefined);
+  while (!settled && vi.getTimerCount() > 0 && Date.now() < endsAt) {
+    await vi.advanceTimersToNextTimerAsync();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  if (!settled || Date.now() >= endsAt)
+    throw new Error(`the upload had not ended within ${limitMs} ms`);
+  return ended;
+}
+
 const LANDED_WITH_ETAG = {
   kind: 'landed',
   landed: expect.objectContaining({
@@ -168,9 +194,11 @@ test('a landed upload whose read carries no result and whose read and replay eac
     replays: [{ afterMs: 3_000 }],
   });
 
-  expect(await endEarly(client, { kind: 'aborted', uploadId: UPLOAD_ID })).toEqual(
-    LANDED_WITH_ETAG,
-  );
+  expect(
+    await endedOnFakeClock(20_000, () =>
+      endEarly(client, { kind: 'aborted', uploadId: UPLOAD_ID }),
+    ),
+  ).toEqual(LANDED_WITH_ETAG);
   expect(calls).toEqual(['get', 'complete']);
 }, 20_000);
 
@@ -189,7 +217,11 @@ test('a landed upload whose read carries no result and whose first replay fails 
 test('a landed upload whose read carries no result and whose replays never answer is reported landed but unread, never as a pending discard', async () => {
   const { client, calls } = fakeClient({ readResult: 'missing', replays: ['never', 'never'] });
 
-  expect(await endEarly(client, { kind: 'aborted', uploadId: UPLOAD_ID })).toEqual({
+  expect(
+    await endedOnFakeClock(30_000, () =>
+      endEarly(client, { kind: 'aborted', uploadId: UPLOAD_ID }),
+    ),
+  ).toEqual({
     kind: 'landed-unread',
     landed: { path: 'shots/landed.png', src: 'landed.png' },
   });
@@ -221,9 +253,11 @@ test('a read probe that times out on an upload that had landed is reconciled thr
     replays: [{ afterMs: 0 }],
   });
 
-  expect(await endEarly(client, { kind: 'aborted', uploadId: UPLOAD_ID })).toEqual(
-    LANDED_WITH_ETAG,
-  );
+  expect(
+    await endedOnFakeClock(20_000, () =>
+      endEarly(client, { kind: 'aborted', uploadId: UPLOAD_ID }),
+    ),
+  ).toEqual(LANDED_WITH_ETAG);
   expect(calls).toEqual(['get', 'delete', 'complete']);
 }, 20_000);
 

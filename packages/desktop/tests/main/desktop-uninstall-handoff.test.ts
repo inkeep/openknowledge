@@ -2446,130 +2446,151 @@ const SHORT_SLEEP_STRETCH = HANDOFF_BOUND_OVER_SUBJECT_WORK * HANDOFF_STALL_OVER
 const COUNTED_PROGRESS_WAIT_STALL_MS = PROGRESS_READY_DECLARED_WAIT_MS * SHORT_SLEEP_STRETCH;
 const PROGRESS_WINDOW_GAVE_UP = /^The uninstall progress window .+; no cleanup was started\.$/;
 
+const PROGRESS_READY_DECLARED_WAIT_SECONDS = Math.ceil(PROGRESS_READY_DECLARED_WAIT_MS / 1000);
+
+function onceForEachShell<T>(observe: (shell: string) => Promise<T>) {
+  const observed = new Map<string, Promise<T>>();
+  return (shell: string) => {
+    const known = observed.get(shell) ?? observe(shell);
+    observed.set(shell, known);
+    return known;
+  };
+}
+
+async function runWithWindowNeverReady(
+  shell: string,
+  sleepOver: (f: HandoffFixture, sleepsPath: string) => string,
+  beforeSpawn: () => Promise<void> = async () => {},
+) {
+  vi.resetModules();
+  vi.doMock('../../src/main/desktop-uninstall-result.ts', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../src/main/desktop-uninstall-result.ts')>()),
+    UNINSTALL_PROGRESS_READY_TIMEOUT_MS: PROGRESS_READY_DECLARED_WAIT_MS,
+  }));
+  try {
+    const { buildDesktopUninstallHandoffScript: buildWithDeclaredWait } = await import(
+      '../../src/main/desktop-uninstall-handoff.ts'
+    );
+    const f = fixture();
+    const recorder = signalRecorder(f);
+    const sleeps = join(f.dir, 'sleeps');
+    const profilePath = join(f.dir, 'profile-path');
+    const script = buildWithDeclaredWait(
+      handoffInput(f),
+      withSignalSeam(
+        {
+          ...f.commands,
+          ps: f.executable('ps', 'exit 1'),
+          psTimeoutSeconds: HANDOFF_WATCHDOG_SECONDS,
+          sleep: sleepOver(f, sleeps),
+          result: [
+            f.executable(
+              'never-ready-ui',
+              `printf '%s' "${'$'}{1#--user-data-dir=}" > '${profilePath}'
+exec /bin/sleep ${COUNTED_PROGRESS_WAIT_STALL_MS / 1000}`,
+            ),
+          ],
+        },
+        recorder.path,
+      ),
+    );
+    expectEverySignalRoutedThrough(recorder.path, script);
+    await beforeSpawn();
+    const startedAt = Date.now();
+    const run = await runKeepingTheBoundFailure({
+      shell,
+      script,
+      boundMs: HANDOFF_LIVENESS_BOUND_MS,
+      scriptCompletesWithinMs: PROGRESS_READY_DECLARED_WAIT_MS,
+      scriptStallsForMs: COUNTED_PROGRESS_WAIT_STALL_MS,
+      fixtureDir: f.dir,
+    });
+    const finishedAt = Date.now();
+    expect(signalsTheirSenderDidNotHold(recorder.read()), UNHELD_SIGNAL_FAILURE).toEqual([]);
+    if (run instanceof HandoffTimeoutError) throw run;
+    return {
+      startedAt,
+      finishedAt,
+      polls: existsSync(sleeps)
+        ? readFileSync(sleeps, 'utf8')
+            .split('\n')
+            .filter((line) => line !== '')
+        : [],
+      giveUp: readProgressGiveUp(f.dir, run),
+      profile: existsSync(profilePath)
+        ? { left: existsSync(readFileSync(profilePath, 'utf8')) }
+        : undefined,
+      resultShown: existsSync(f.events),
+    };
+  } finally {
+    vi.doUnmock('../../src/main/desktop-uninstall-result.ts');
+    vi.resetModules();
+  }
+}
+
+const windowNeverReadyUnderStretchedPolls = onceForEachShell((shell) =>
+  runWithWindowNeverReady(shell, (f, sleeps) =>
+    contendedSleep(f, sleeps, PROGRESS_READY_DECLARED_WAIT_MS),
+  ),
+);
+
+const windowNeverReadyFromAWholeSecond = onceForEachShell((shell) =>
+  runWithWindowNeverReady(
+    shell,
+    (f, sleeps) =>
+      f.executable(
+        'dated-sleep',
+        `printf '%s %s\\n' "$(/bin/date +%s)" "$1" >> '${sleeps}'
+exec /bin/sleep "$1"`,
+      ),
+    async () => {
+      const oneSecondMs = inMilliseconds(1);
+      const waitingFromSecond = Math.floor(Date.now() / oneSecondMs);
+      while (Math.floor(Date.now() / oneSecondMs) === waitingFromSecond) {
+        await delay(oneSecondMs - (Date.now() % oneSecondMs));
+      }
+    },
+  ),
+);
+
 describe.skipIf(process.platform === 'win32')('progress window readiness wait', () => {
   test('gives up on a progress window that never becomes ready inside the declared wait, however long each poll takes', {
     timeout: HANDOFF_EXECUTION_TIMEOUT_MS,
   }, async () => {
-    vi.resetModules();
-    vi.doMock('../../src/main/desktop-uninstall-result.ts', async (importOriginal) => ({
-      ...(await importOriginal<typeof import('../../src/main/desktop-uninstall-result.ts')>()),
-      UNINSTALL_PROGRESS_READY_TIMEOUT_MS: PROGRESS_READY_DECLARED_WAIT_MS,
-    }));
-    try {
-      const { buildDesktopUninstallHandoffScript: buildWithDeclaredWait } = await import(
-        '../../src/main/desktop-uninstall-handoff.ts'
-      );
-      const f = fixture();
-      const sleeps = join(f.dir, 'sleeps');
-      const script = buildWithDeclaredWait(handoffInput(f), {
-        ...f.commands,
-        ps: f.executable('ps', 'exit 1'),
-        psTimeoutSeconds: HANDOFF_WATCHDOG_SECONDS,
-        sleep: f.executable(
-          'contended-sleep',
-          `printf '%s\\n' "$1" >> '${sleeps}'
-exec /bin/sleep "$(/usr/bin/awk -v requested="$1" -v wait=${PROGRESS_READY_DECLARED_WAIT_MS / 1000} -v stretch=${SHORT_SLEEP_STRETCH} 'BEGIN { print ((requested < wait) ? requested * stretch : requested) }')"`,
-        ),
-        result: [
-          f.executable(
-            'never-ready-ui',
-            `printf '%s' "${'$'}{1#--user-data-dir=}" > '${f.dir}/profile-path'
-exec /bin/sleep ${COUNTED_PROGRESS_WAIT_STALL_MS / 1000}`,
-          ),
-        ],
-      });
-      const outcome = await runBoundedHandoffScript({
-        shell: '/bin/sh',
-        script,
-        boundMs: HANDOFF_LIVENESS_BOUND_MS,
-        scriptCompletesWithinMs: PROGRESS_READY_DECLARED_WAIT_MS,
-        scriptStallsForMs: COUNTED_PROGRESS_WAIT_STALL_MS,
-        fixtureDir: f.dir,
-      });
-      expect(
-        countRecordedLines(sleeps),
-        'the readiness wait never slept through commands.sleep, so this run never stretched a single poll and says nothing about how the wait is bounded',
-      ).toBeGreaterThan(0);
-      expect({
-        status: outcome.status,
-        announcedReady: outcome.stdout.includes('OK_UNINSTALL_READY'),
-        loggedOutcome: lastLoggedLine(readCleanupLog(f.dir)),
-      }).toEqual({
-        status: 1,
-        announcedReady: false,
-        loggedOutcome: expect.stringMatching(PROGRESS_WINDOW_GAVE_UP),
-      });
-      expect(existsSync(readFileSync(join(f.dir, 'profile-path'), 'utf8'))).toBe(false);
-      expect(existsSync(f.events)).toBe(false);
-    } finally {
-      vi.doUnmock('../../src/main/desktop-uninstall-result.ts');
-      vi.resetModules();
-    }
+    const { polls, giveUp, profile, resultShown } =
+      await windowNeverReadyUnderStretchedPolls('/bin/sh');
+    expect(
+      polls.length,
+      'the readiness wait never slept through commands.sleep, so this run never stretched a single poll and says nothing about how the wait is bounded',
+    ).toBeGreaterThan(0);
+    expect(giveUp).toMatchObject({
+      status: 1,
+      announcedReady: false,
+      loggedOutcome: expect.stringMatching(PROGRESS_WINDOW_GAVE_UP),
+    });
+    expect(profile).toEqual({ left: false });
+    expect(resultShown).toBe(false);
   });
 
   test.each(UNINSTALL_SHELLS)(
     'says it waited the declared time, in whole seconds, for a progress window that never becomes ready, however long each poll takes, under %s',
     { timeout: HANDOFF_EXECUTION_TIMEOUT_MS },
     async (shell) => {
-      vi.resetModules();
-      vi.doMock('../../src/main/desktop-uninstall-result.ts', async (importOriginal) => ({
-        ...(await importOriginal<typeof import('../../src/main/desktop-uninstall-result.ts')>()),
-        UNINSTALL_PROGRESS_READY_TIMEOUT_MS: PROGRESS_READY_DECLARED_WAIT_MS,
-      }));
-      try {
-        const { buildDesktopUninstallHandoffScript: buildWithDeclaredWait } = await import(
-          '../../src/main/desktop-uninstall-handoff.ts'
-        );
-        const declaredWaitSeconds = Math.ceil(PROGRESS_READY_DECLARED_WAIT_MS / 1000);
-        const f = fixture();
-        const recorder = signalRecorder(f);
-        const sleeps = join(f.dir, 'sleeps');
-        const script = buildWithDeclaredWait(
-          handoffInput(f),
-          withSignalSeam(
-            {
-              ...f.commands,
-              ps: f.executable('ps', 'exit 1'),
-              psTimeoutSeconds: HANDOFF_WATCHDOG_SECONDS,
-              sleep: contendedSleep(f, sleeps, PROGRESS_READY_DECLARED_WAIT_MS),
-              result: [
-                f.executable(
-                  'never-ready-ui',
-                  `exec /bin/sleep ${COUNTED_PROGRESS_WAIT_STALL_MS / 1000}`,
-                ),
-              ],
-            },
-            recorder.path,
-          ),
-        );
-        expectEverySignalRoutedThrough(recorder.path, script);
-        const run = await runKeepingTheBoundFailure({
-          shell,
-          script,
-          boundMs: HANDOFF_LIVENESS_BOUND_MS,
-          scriptCompletesWithinMs: PROGRESS_READY_DECLARED_WAIT_MS,
-          scriptStallsForMs: COUNTED_PROGRESS_WAIT_STALL_MS,
-          fixtureDir: f.dir,
-        });
-        expect(signalsTheirSenderDidNotHold(recorder.read()), UNHELD_SIGNAL_FAILURE).toEqual([]);
-        if (run instanceof HandoffTimeoutError) throw run;
-        expect(
-          countRecordedLines(sleeps),
-          'the readiness wait never slept through commands.sleep, so this run never stretched a single poll and says nothing about the wait the logged reason reports',
-        ).toBeGreaterThan(0);
-        expect(
-          readProgressGiveUp(f.dir, run),
-          `a progress window that never became ready must be logged as not ready within the ${declaredWaitSeconds}s the wait was declared for, rounded up to whole seconds, however long each poll took, or a window too slow to start reads the same as one that crashed or could not be waited for`,
-        ).toEqual({
-          status: 1,
-          announcedReady: false,
-          cleanupRuns: 0,
-          loggedOutcome: progressWindowNotReadyWithin(declaredWaitSeconds),
-        });
-      } finally {
-        vi.doUnmock('../../src/main/desktop-uninstall-result.ts');
-        vi.resetModules();
-      }
+      const declaredWaitSeconds = PROGRESS_READY_DECLARED_WAIT_SECONDS;
+      const { polls, giveUp } = await windowNeverReadyUnderStretchedPolls(shell);
+      expect(
+        polls.length,
+        'the readiness wait never slept through commands.sleep, so this run never stretched a single poll and says nothing about the wait the logged reason reports',
+      ).toBeGreaterThan(0);
+      expect(
+        giveUp,
+        `a progress window that never became ready must be logged as not ready within the ${declaredWaitSeconds}s the wait was declared for, rounded up to whole seconds, however long each poll took, or a window too slow to start reads the same as one that crashed or could not be waited for`,
+      ).toEqual({
+        status: 1,
+        announcedReady: false,
+        cleanupRuns: 0,
+        loggedOutcome: progressWindowNotReadyWithin(declaredWaitSeconds),
+      });
     },
   );
 
@@ -2577,71 +2598,27 @@ exec /bin/sleep ${COUNTED_PROGRESS_WAIT_STALL_MS / 1000}`,
     'says a progress window did not become ready within the declared time only once that time has passed, under %s',
     { timeout: HANDOFF_EXECUTION_TIMEOUT_MS },
     async (shell) => {
-      vi.resetModules();
-      vi.doMock('../../src/main/desktop-uninstall-result.ts', async (importOriginal) => ({
-        ...(await importOriginal<typeof import('../../src/main/desktop-uninstall-result.ts')>()),
-        UNINSTALL_PROGRESS_READY_TIMEOUT_MS: PROGRESS_READY_DECLARED_WAIT_MS,
-      }));
-      try {
-        const { buildDesktopUninstallHandoffScript: buildWithDeclaredWait } = await import(
-          '../../src/main/desktop-uninstall-handoff.ts'
-        );
-        const declaredWaitSeconds = Math.ceil(PROGRESS_READY_DECLARED_WAIT_MS / 1000);
-        const f = fixture();
-        const recorder = signalRecorder(f);
-        const sleeps = join(f.dir, 'sleeps');
-        const script = buildWithDeclaredWait(
-          handoffInput(f),
-          withSignalSeam(
-            {
-              ...f.commands,
-              ps: f.executable('ps', 'exit 1'),
-              psTimeoutSeconds: HANDOFF_WATCHDOG_SECONDS,
-              sleep: contendedSleep(f, sleeps, PROGRESS_READY_DECLARED_WAIT_MS),
-              result: [
-                f.executable(
-                  'never-ready-ui',
-                  `exec /bin/sleep ${COUNTED_PROGRESS_WAIT_STALL_MS / 1000}`,
-                ),
-              ],
-            },
-            recorder.path,
-          ),
-        );
-        expectEverySignalRoutedThrough(recorder.path, script);
-        const startedAt = Date.now();
-        const run = await runKeepingTheBoundFailure({
-          shell,
-          script,
-          boundMs: HANDOFF_LIVENESS_BOUND_MS,
-          scriptCompletesWithinMs: PROGRESS_READY_DECLARED_WAIT_MS,
-          scriptStallsForMs: COUNTED_PROGRESS_WAIT_STALL_MS,
-          fixtureDir: f.dir,
-        });
-        const elapsedMs = Date.now() - startedAt;
-        expect(signalsTheirSenderDidNotHold(recorder.read()), UNHELD_SIGNAL_FAILURE).toEqual([]);
-        if (run instanceof HandoffTimeoutError) throw run;
-        expect(
-          countRecordedLines(sleeps),
-          'the readiness wait never slept through commands.sleep, so this run never polled the window the way the wait it reports is measured',
-        ).toBeGreaterThan(0);
-        expect(
-          readProgressGiveUp(f.dir, run),
-          `a progress window that never became ready must be logged as not ready within the ${declaredWaitSeconds}s the wait was declared for, or this run reports no wait for its elapsed time to be held to`,
-        ).toEqual({
-          status: 1,
-          announcedReady: false,
-          cleanupRuns: 0,
-          loggedOutcome: progressWindowNotReadyWithin(declaredWaitSeconds),
-        });
-        expect(
-          elapsedMs,
-          `the handoff logged that its progress window did not become ready within ${declaredWaitSeconds} seconds, yet the whole run took ${elapsedMs}ms from just before it was spawned, so it gave up before that wait had passed and the reason it logged is false. ${inMilliseconds(declaredWaitSeconds)}ms is not a performance figure but that reported wait in milliseconds, the constant this test mocks into the product rounded up to whole seconds, and host load only ever lengthens a run, so no machine is fast enough to take a run that really waited below it`,
-        ).toBeGreaterThanOrEqual(inMilliseconds(declaredWaitSeconds));
-      } finally {
-        vi.doUnmock('../../src/main/desktop-uninstall-result.ts');
-        vi.resetModules();
-      }
+      const declaredWaitSeconds = PROGRESS_READY_DECLARED_WAIT_SECONDS;
+      const { polls, giveUp, startedAt, finishedAt } =
+        await windowNeverReadyUnderStretchedPolls(shell);
+      expect(
+        polls.length,
+        'the readiness wait never slept through commands.sleep, so this run never polled the window the way the wait it reports is measured',
+      ).toBeGreaterThan(0);
+      expect(
+        giveUp,
+        `a progress window that never became ready must be logged as not ready within the ${declaredWaitSeconds}s the wait was declared for, or this run reports no wait for its elapsed time to be held to`,
+      ).toEqual({
+        status: 1,
+        announcedReady: false,
+        cleanupRuns: 0,
+        loggedOutcome: progressWindowNotReadyWithin(declaredWaitSeconds),
+      });
+      const elapsedMs = finishedAt - startedAt;
+      expect(
+        elapsedMs,
+        `the handoff logged that its progress window did not become ready within ${declaredWaitSeconds} seconds, yet the whole run took ${elapsedMs}ms from just before it was spawned, so it gave up before that wait had passed and the reason it logged is false. ${inMilliseconds(declaredWaitSeconds)}ms is not a performance figure but that reported wait in milliseconds, the constant this test mocks into the product rounded up to whole seconds, and host load only ever lengthens a run, so no machine is fast enough to take a run that really waited below it`,
+      ).toBeGreaterThanOrEqual(inMilliseconds(declaredWaitSeconds));
     },
   );
 
@@ -2649,82 +2626,29 @@ exec /bin/sleep ${COUNTED_PROGRESS_WAIT_STALL_MS / 1000}`,
     'says a progress window did not become ready within the declared time only once the clock it reads has counted more whole seconds than that, under %s',
     { timeout: HANDOFF_EXECUTION_TIMEOUT_MS },
     async (shell) => {
-      vi.resetModules();
-      vi.doMock('../../src/main/desktop-uninstall-result.ts', async (importOriginal) => ({
-        ...(await importOriginal<typeof import('../../src/main/desktop-uninstall-result.ts')>()),
-        UNINSTALL_PROGRESS_READY_TIMEOUT_MS: PROGRESS_READY_DECLARED_WAIT_MS,
-      }));
-      try {
-        const { buildDesktopUninstallHandoffScript: buildWithDeclaredWait } = await import(
-          '../../src/main/desktop-uninstall-handoff.ts'
-        );
-        const declaredWaitSeconds = Math.ceil(PROGRESS_READY_DECLARED_WAIT_MS / 1000);
-        const oneSecondMs = inMilliseconds(1);
-        const f = fixture();
-        const recorder = signalRecorder(f);
-        const sleeps = join(f.dir, 'sleeps');
-        const script = buildWithDeclaredWait(
-          handoffInput(f),
-          withSignalSeam(
-            {
-              ...f.commands,
-              ps: f.executable('ps', 'exit 1'),
-              psTimeoutSeconds: HANDOFF_WATCHDOG_SECONDS,
-              sleep: f.executable(
-                'recorded-sleep',
-                `printf '%s\\n' "$1" >> '${sleeps}'
-exec /bin/sleep "$1"`,
-              ),
-              result: [
-                f.executable(
-                  'never-ready-ui',
-                  `exec /bin/sleep ${COUNTED_PROGRESS_WAIT_STALL_MS / 1000}`,
-                ),
-              ],
-            },
-            recorder.path,
-          ),
-        );
-        expectEverySignalRoutedThrough(recorder.path, script);
-        const waitingFromSecond = Math.floor(Date.now() / oneSecondMs);
-        while (Math.floor(Date.now() / oneSecondMs) === waitingFromSecond) {
-          await delay(oneSecondMs - (Date.now() % oneSecondMs));
-        }
-        const startedAt = Date.now();
-        const run = await runKeepingTheBoundFailure({
-          shell,
-          script,
-          boundMs: HANDOFF_LIVENESS_BOUND_MS,
-          scriptCompletesWithinMs: PROGRESS_READY_DECLARED_WAIT_MS,
-          scriptStallsForMs: COUNTED_PROGRESS_WAIT_STALL_MS,
-          fixtureDir: f.dir,
-        });
-        const finishedAt = Date.now();
-        expect(signalsTheirSenderDidNotHold(recorder.read()), UNHELD_SIGNAL_FAILURE).toEqual([]);
-        if (run instanceof HandoffTimeoutError) throw run;
-        expect(
-          countRecordedLines(sleeps),
-          'the readiness wait never slept through commands.sleep, so it never polled the window with the real, exactly requested sleeps this test gives it, and the whole second its give-up lands in was not read under that polling',
-        ).toBeGreaterThan(0);
-        expect(
-          readProgressGiveUp(f.dir, run),
-          `a progress window that never became ready must be logged as not ready within the ${declaredWaitSeconds}s the wait was declared for, or this run reports no wait for the clock it read to be held to`,
-        ).toEqual({
-          status: 1,
-          announcedReady: false,
-          cleanupRuns: 0,
-          loggedOutcome: progressWindowNotReadyWithin(declaredWaitSeconds),
-        });
-        const spawnedInSecond = Math.floor(startedAt / oneSecondMs);
-        const endedInSecond = Math.floor(finishedAt / oneSecondMs);
-        expect(
-          endedInSecond - spawnedInSecond,
-          `the handoff logged that its progress window did not become ready within ${declaredWaitSeconds} seconds, yet the wall clock counted only ${endedInSecond - spawnedInSecond} whole seconds from the second the handoff was spawned in to the second it ended in (spawned ${startedAt % oneSecondMs}ms into second ${spawnedInSecond}, ended ${finishedAt % oneSecondMs}ms into second ${endedInSecond}). The script reads that same clock in whole seconds once its window has started, so a wait that gives up only when the clock reads later than that start plus ${declaredWaitSeconds} ends more than ${declaredWaitSeconds} whole seconds after the second of the spawn; ending here means it gave up while its clock still read inside the declared wait, which can be before that wait has passed, so the reason it logged can be false. ${declaredWaitSeconds} is not a performance figure but that declared wait, the constant this test mocks into the product rounded up to whole seconds, counted in the whole seconds of the clock the script itself reads, and host load only moves the end later, so no machine is fast enough to take a run that really waited under it: this asserts only that the logged "within ${declaredWaitSeconds} seconds" is true on the clock the script counts it by`,
-        ).toBeGreaterThan(declaredWaitSeconds);
-      } finally {
-        vi.doUnmock('../../src/main/desktop-uninstall-result.ts');
-        vi.resetModules();
-      }
+      const declaredWaitSeconds = PROGRESS_READY_DECLARED_WAIT_SECONDS;
+      const oneSecondMs = inMilliseconds(1);
+      const { polls, giveUp, startedAt, finishedAt } =
+        await windowNeverReadyFromAWholeSecond(shell);
+      expect(
+        polls.length,
+        'the readiness wait never slept through commands.sleep, so it never polled the window with the real, exactly requested sleeps this test gives it, and the whole second its give-up lands in was not read under that polling',
+      ).toBeGreaterThan(0);
+      expect(
+        giveUp,
+        `a progress window that never became ready must be logged as not ready within the ${declaredWaitSeconds}s the wait was declared for, or this run reports no wait for the clock it read to be held to`,
+      ).toEqual({
+        status: 1,
+        announcedReady: false,
+        cleanupRuns: 0,
+        loggedOutcome: progressWindowNotReadyWithin(declaredWaitSeconds),
+      });
+      const spawnedInSecond = Math.floor(startedAt / oneSecondMs);
+      const endedInSecond = Math.floor(finishedAt / oneSecondMs);
+      expect(
+        endedInSecond - spawnedInSecond,
+        `the handoff logged that its progress window did not become ready within ${declaredWaitSeconds} seconds, yet the wall clock counted only ${endedInSecond - spawnedInSecond} whole seconds from the second the handoff was spawned in to the second it ended in (spawned ${startedAt % oneSecondMs}ms into second ${spawnedInSecond}, ended ${finishedAt % oneSecondMs}ms into second ${endedInSecond}). The script reads that same clock in whole seconds once its window has started, so a wait that gives up only when the clock reads later than that start plus ${declaredWaitSeconds} ends more than ${declaredWaitSeconds} whole seconds after the second of the spawn; ending here means it gave up while its clock still read inside the declared wait, which can be before that wait has passed, so the reason it logged can be false. ${declaredWaitSeconds} is not a performance figure but that declared wait, the constant this test mocks into the product rounded up to whole seconds, counted in the whole seconds of the clock the script itself reads, and host load only moves the end later, so no machine is fast enough to take a run that really waited under it: this asserts only that the logged "within ${declaredWaitSeconds} seconds" is true on the clock the script counts it by`,
+      ).toBeGreaterThan(declaredWaitSeconds);
     },
   );
 
@@ -2732,91 +2656,35 @@ exec /bin/sleep "$1"`,
     'stops polling a progress window that never becomes ready once the clock it reads has counted past the declared time, under %s',
     { timeout: HANDOFF_EXECUTION_TIMEOUT_MS },
     async (shell) => {
-      vi.resetModules();
-      vi.doMock('../../src/main/desktop-uninstall-result.ts', async (importOriginal) => ({
-        ...(await importOriginal<typeof import('../../src/main/desktop-uninstall-result.ts')>()),
-        UNINSTALL_PROGRESS_READY_TIMEOUT_MS: PROGRESS_READY_DECLARED_WAIT_MS,
-      }));
-      try {
-        const { buildDesktopUninstallHandoffScript: buildWithDeclaredWait } = await import(
-          '../../src/main/desktop-uninstall-handoff.ts'
-        );
-        const declaredWaitSeconds = Math.ceil(PROGRESS_READY_DECLARED_WAIT_MS / 1000);
-        const oneSecondMs = inMilliseconds(1);
-        const f = fixture();
-        const recorder = signalRecorder(f);
-        const sleeps = join(f.dir, 'sleeps');
-        const script = buildWithDeclaredWait(
-          handoffInput(f),
-          withSignalSeam(
-            {
-              ...f.commands,
-              ps: f.executable('ps', 'exit 1'),
-              psTimeoutSeconds: HANDOFF_WATCHDOG_SECONDS,
-              sleep: f.executable(
-                'dated-sleep',
-                `printf '%s %s\\n' "$(/bin/date +%s)" "$1" >> '${sleeps}'
-exec /bin/sleep "$1"`,
-              ),
-              result: [
-                f.executable(
-                  'never-ready-ui',
-                  `exec /bin/sleep ${COUNTED_PROGRESS_WAIT_STALL_MS / 1000}`,
-                ),
-              ],
-            },
-            recorder.path,
-          ),
-        );
-        expectEverySignalRoutedThrough(recorder.path, script);
-        const waitingFromSecond = Math.floor(Date.now() / oneSecondMs);
-        while (Math.floor(Date.now() / oneSecondMs) === waitingFromSecond) {
-          await delay(oneSecondMs - (Date.now() % oneSecondMs));
-        }
-        const run = await runKeepingTheBoundFailure({
-          shell,
-          script,
-          boundMs: HANDOFF_LIVENESS_BOUND_MS,
-          scriptCompletesWithinMs: PROGRESS_READY_DECLARED_WAIT_MS,
-          scriptStallsForMs: COUNTED_PROGRESS_WAIT_STALL_MS,
-          fixtureDir: f.dir,
-        });
-        expect(signalsTheirSenderDidNotHold(recorder.read()), UNHELD_SIGNAL_FAILURE).toEqual([]);
-        if (run instanceof HandoffTimeoutError) throw run;
-        expect(
-          countRecordedLines(sleeps),
-          'the readiness wait never slept through commands.sleep, so no poll read the clock the script reads, and there is no poll to hold to the declared wait',
-        ).toBeGreaterThan(0);
-        expect(
-          readProgressGiveUp(f.dir, run),
-          `a progress window that never became ready must be logged as not ready within the ${declaredWaitSeconds}s the wait was declared for, or this run reports no wait for its polls to be held to`,
-        ).toEqual({
-          status: 1,
-          announcedReady: false,
-          cleanupRuns: 0,
-          loggedOutcome: progressWindowNotReadyWithin(declaredWaitSeconds),
-        });
-        const polls = readFileSync(sleeps, 'utf8')
-          .split('\n')
-          .filter((line) => line !== '');
-        expect(
-          polls.filter((poll) => !/^\d+ /.test(poll)),
-          'each poll records the whole second /bin/date reads just before it sleeps, and these records carry none, so the fixture could not read the clock the script reads and these polls cannot be placed against the declared wait',
-        ).toEqual([]);
-        const polledSeconds = polls.map((poll) => Number(poll.split(' ')[0]));
-        const [firstPolledSecond] = polledSeconds;
-        const secondsPastFirstPoll = polledSeconds.map((second) => second - firstPolledSecond);
-        const polledPastTheWait = secondsPastFirstPoll
-          .slice(0, -1)
-          .filter((seconds) => seconds > declaredWaitSeconds);
-        expect(
-          polledPastTheWait,
-          `the handoff kept polling a progress window that never became ready after the clock it reads had counted past the declared wait: ${polledPastTheWait.length} of its ${polls.length} polls, not counting the last, were taken more than ${declaredWaitSeconds} whole seconds after the first poll's second (whole seconds after the first poll's second, poll by poll: ${secondsPastFirstPoll.join(' ')}). Each poll reads the clock after the script has read it for that poll and before the script reads it again, and the first poll's second is no earlier than the second the wait started counting from, so a poll taken past the first poll's second plus ${declaredWaitSeconds} puts the script's next read past its deadline, where it must give up: only the last poll can lie past it, and polling on means the wait read a clock past its deadline and kept waiting, so it lasts longer than it was declared to. ${declaredWaitSeconds} is not a performance figure but that declared wait, the constant this test mocks into the product rounded up to whole seconds, and this measures no elapsed time and bounds nothing by host speed: it only orders whole-second readings of the clock the script reads, an order host load cannot change. Load can only lower the number of polls or move the first one later, which can let a late give-up through but never fails a wait that gives up on its first read past its deadline`,
-        ).toEqual([]);
-      } finally {
-        vi.doUnmock('../../src/main/desktop-uninstall-result.ts');
-        vi.resetModules();
-      }
+      const declaredWaitSeconds = PROGRESS_READY_DECLARED_WAIT_SECONDS;
+      const { polls, giveUp } = await windowNeverReadyFromAWholeSecond(shell);
+      expect(
+        polls.length,
+        'the readiness wait never slept through commands.sleep, so no poll read the clock the script reads, and there is no poll to hold to the declared wait',
+      ).toBeGreaterThan(0);
+      expect(
+        giveUp,
+        `a progress window that never became ready must be logged as not ready within the ${declaredWaitSeconds}s the wait was declared for, or this run reports no wait for its polls to be held to`,
+      ).toEqual({
+        status: 1,
+        announcedReady: false,
+        cleanupRuns: 0,
+        loggedOutcome: progressWindowNotReadyWithin(declaredWaitSeconds),
+      });
+      expect(
+        polls.filter((poll) => !/^\d+ /.test(poll)),
+        'each poll records the whole second /bin/date reads just before it sleeps, and these records carry none, so the fixture could not read the clock the script reads and these polls cannot be placed against the declared wait',
+      ).toEqual([]);
+      const polledSeconds = polls.map((poll) => Number(poll.split(' ')[0]));
+      const [firstPolledSecond] = polledSeconds;
+      const secondsPastFirstPoll = polledSeconds.map((second) => second - firstPolledSecond);
+      const polledPastTheWait = secondsPastFirstPoll
+        .slice(0, -1)
+        .filter((seconds) => seconds > declaredWaitSeconds);
+      expect(
+        polledPastTheWait,
+        `the handoff kept polling a progress window that never became ready after the clock it reads had counted past the declared wait: ${polledPastTheWait.length} of its ${polls.length} polls, not counting the last, were taken more than ${declaredWaitSeconds} whole seconds after the first poll's second (whole seconds after the first poll's second, poll by poll: ${secondsPastFirstPoll.join(' ')}). Each poll reads the clock after the script has read it for that poll and before the script reads it again, and the first poll's second is no earlier than the second the wait started counting from, so a poll taken past the first poll's second plus ${declaredWaitSeconds} puts the script's next read past its deadline, where it must give up: only the last poll can lie past it, and polling on means the wait read a clock past its deadline and kept waiting, so it lasts longer than it was declared to. ${declaredWaitSeconds} is not a performance figure but that declared wait, the constant this test mocks into the product rounded up to whole seconds, and this measures no elapsed time and bounds nothing by host speed: it only orders whole-second readings of the clock the script reads, an order host load cannot change. Load can only lower the number of polls or move the first one later, which can let a late give-up through but never fails a wait that gives up on its first read past its deadline`,
+      ).toEqual([]);
     },
   );
 });
@@ -3065,6 +2933,46 @@ describe.skipIf(process.platform === 'win32')(
   },
 );
 
+const queryNeverAnsweringUnderStretchedPolls = onceForEachShell(async (shell) => {
+  const f = fixture();
+  const recorder = signalRecorder(f);
+  const sleeps = join(f.dir, 'sleeps');
+  const queryIdentity = join(f.dir, 'query-identity');
+  const script = buildDesktopUninstallHandoffScript(
+    handoffInput(f),
+    withSignalSeam(
+      {
+        ...f.commands,
+        ps: f.executable(
+          'ps',
+          `${recordsItsOwnIdentity(queryIdentity)}\nexec /bin/sleep ${COUNTED_QUERY_WAIT_STALL_MS / 1000}`,
+        ),
+        psTimeoutSeconds: QUERY_DECLARED_WAIT_MS / 1000,
+        sleep: contendedSleep(f, sleeps, QUERY_DECLARED_WAIT_MS),
+      },
+      recorder.path,
+    ),
+  );
+  expectEverySignalRoutedThrough(recorder.path, script);
+  const run = await runKeepingTheBoundFailure({
+    shell,
+    script,
+    boundMs: HANDOFF_LIVENESS_BOUND_MS,
+    scriptCompletesWithinMs: QUERY_DECLARED_WAIT_MS,
+    scriptStallsForMs: COUNTED_QUERY_WAIT_STALL_MS,
+    fixtureDir: f.dir,
+  });
+  const records = recorder.read();
+  expect(signalsTheirSenderDidNotHold(records), UNHELD_SIGNAL_FAILURE).toEqual([]);
+  if (run instanceof HandoffTimeoutError) throw run;
+  return {
+    records,
+    polls: countRecordedLines(sleeps),
+    giveUp: readQueryGiveUp(f.dir, run),
+    query: readRecordedIdentity(queryIdentity),
+  };
+});
+
 describe.skipIf(process.platform === 'win32')('how the process query gives up', () => {
   test.each(UNINSTALL_SHELLS)(
     'says a process query that never answers ran out of its timeout, ahead of failing closed, under %s',
@@ -3310,38 +3218,13 @@ exec /bin/sleep ${STUCK_QUERY_SECONDS}`,
     'gives up on a process query that never answers inside its declared timeout under %s, however long each poll takes',
     { timeout: HANDOFF_EXECUTION_TIMEOUT_MS },
     async (shell) => {
-      const f = fixture();
-      const recorder = signalRecorder(f);
-      const sleeps = join(f.dir, 'sleeps');
-      const script = buildDesktopUninstallHandoffScript(
-        handoffInput(f),
-        withSignalSeam(
-          {
-            ...f.commands,
-            ps: f.executable('ps', `exec /bin/sleep ${COUNTED_QUERY_WAIT_STALL_MS / 1000}`),
-            psTimeoutSeconds: QUERY_DECLARED_WAIT_MS / 1000,
-            sleep: contendedSleep(f, sleeps, QUERY_DECLARED_WAIT_MS),
-          },
-          recorder.path,
-        ),
-      );
-      expectEverySignalRoutedThrough(recorder.path, script);
-      const run = await runKeepingTheBoundFailure({
-        shell,
-        script,
-        boundMs: HANDOFF_LIVENESS_BOUND_MS,
-        scriptCompletesWithinMs: QUERY_DECLARED_WAIT_MS,
-        scriptStallsForMs: COUNTED_QUERY_WAIT_STALL_MS,
-        fixtureDir: f.dir,
-      });
-      expect(signalsTheirSenderDidNotHold(recorder.read()), UNHELD_SIGNAL_FAILURE).toEqual([]);
-      if (run instanceof HandoffTimeoutError) throw run;
+      const { polls, giveUp } = await queryNeverAnsweringUnderStretchedPolls(shell);
       expect(
-        countRecordedLines(sleeps),
+        polls,
         'the process query never slept through commands.sleep, so this run never stretched a single poll and says nothing about how the wait is bounded',
       ).toBeGreaterThan(0);
       expect(
-        readQueryGiveUp(f.dir, run),
+        giveUp,
         `a process query that never answered must give up on its ${QUERY_DECLARED_WAIT_MS / 1000}s timeout and say so, whatever each poll costs, or a query bounded by how many polls it makes stretches with the host`,
       ).toEqual({
         status: 1,
@@ -3355,51 +3238,19 @@ exec /bin/sleep ${STUCK_QUERY_SECONDS}`,
     'stops polling a process query that never answers at the first poll that finds its timer has run out, under %s',
     { timeout: HANDOFF_EXECUTION_TIMEOUT_MS },
     async (shell) => {
-      const f = fixture();
-      const recorder = signalRecorder(f);
-      const sleeps = join(f.dir, 'sleeps');
-      const queryIdentity = join(f.dir, 'query-identity');
-      const script = buildDesktopUninstallHandoffScript(
-        handoffInput(f),
-        withSignalSeam(
-          {
-            ...f.commands,
-            ps: f.executable(
-              'ps',
-              `${recordsItsOwnIdentity(queryIdentity)}\nexec /bin/sleep ${COUNTED_QUERY_WAIT_STALL_MS / 1000}`,
-            ),
-            psTimeoutSeconds: QUERY_DECLARED_WAIT_MS / 1000,
-            sleep: contendedSleep(f, sleeps, QUERY_DECLARED_WAIT_MS),
-          },
-          recorder.path,
-        ),
-      );
-      expectEverySignalRoutedThrough(recorder.path, script);
-      const run = await runKeepingTheBoundFailure({
-        shell,
-        script,
-        boundMs: HANDOFF_LIVENESS_BOUND_MS,
-        scriptCompletesWithinMs: QUERY_DECLARED_WAIT_MS,
-        scriptStallsForMs: COUNTED_QUERY_WAIT_STALL_MS,
-        fixtureDir: f.dir,
-      });
-      const records = recorder.read();
-      expect(signalsTheirSenderDidNotHold(records), UNHELD_SIGNAL_FAILURE).toEqual([]);
-      if (run instanceof HandoffTimeoutError) throw run;
-      const polls = countRecordedLines(sleeps);
+      const { polls, giveUp, records, query } = await queryNeverAnsweringUnderStretchedPolls(shell);
       expect(
         polls,
         'the process query never slept through commands.sleep, so this run has no poll to hold to the probes that found its timer still running',
       ).toBeGreaterThan(0);
       expect(
-        readQueryGiveUp(f.dir, run),
+        giveUp,
         `a process query that never answered must give up on its ${QUERY_DECLARED_WAIT_MS / 1000}s timeout and say so, or the polls this run counts were not ended by that timeout`,
       ).toEqual({
         status: 1,
         probeResidue: [],
         loggedGiveUp: gaveUpThenFailedClosed(processQueryTimedOut(QUERY_DECLARED_WAIT_MS / 1000)),
       });
-      const query = readRecordedIdentity(queryIdentity);
       expect(
         RECORDED_PID.test(query.pid) && RECORDED_PID.test(query.parent),
         `the process query recorded ${JSON.stringify(query)} as its pid and its parent's, so this run cannot tell the probes its subshell sent from anyone else's, or the query from the other child that subshell probes`,

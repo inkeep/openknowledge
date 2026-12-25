@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcessByStdio, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   mkdirSync,
@@ -12,8 +12,19 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { createCliBundleLayout } from '../tests/support/cli-bundle-layout.test-helper.ts';
 
 const CLI_PACKAGE_ROOT = dirname(import.meta.dirname);
@@ -22,11 +33,15 @@ const CLI_ENTRY = join(CLI_PACKAGE_ROOT, 'dist', 'cli.mjs');
 const REPORT_SHARE_OF_CASE_BUDGET = 10;
 const OUTPUT_TAIL_CHARACTERS = 2_000;
 
+type CliChild = ChildProcessByStdio<null, Readable, Readable>;
+
 let caseBudget: { timeoutMs: number; endsAt: number } | undefined;
 
-beforeEach(({ task }) => {
-  caseBudget = { timeoutMs: task.timeout, endsAt: performance.now() + task.timeout };
-});
+function startCaseBudget(timeoutMs: number) {
+  caseBudget = { timeoutMs, endsAt: performance.now() + timeoutMs };
+}
+
+beforeEach(({ task }) => startCaseBudget(task.timeout));
 
 function traceLabel(wait: string) {
   const caseName = expect.getState().currentTestName;
@@ -84,6 +99,7 @@ async function traceCliSpawn(
     cwd: string;
     env: NodeJS.ProcessEnv;
     timeout?: number;
+    spawned?: (child: CliChild) => void;
   },
 ) {
   const label = traceLabel(`${site}: spawn (${command})`);
@@ -109,6 +125,7 @@ async function traceCliSpawn(
   const stderr: Buffer[] = [];
   child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
   child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+  options.spawned?.(child);
   const closed = new Promise<'closed'>((resolve, reject) => {
     child.on('error', reject);
     child.once('close', () => resolve('closed'));
@@ -295,6 +312,8 @@ describe('CLI argv parsing', () => {
 describe('a CLI child that does not complete', () => {
   const CASE_BUDGET_MS = 5_000;
   const HOLD_MS = CASE_BUDGET_MS * 4;
+  const GIVES_UP_AFTER_MS = CASE_BUDGET_MS * 0.9;
+  const GAVE_UP_IN_TIME_TO_REPORT = `did not complete within ${GIVES_UP_AFTER_MS} ms`;
 
   function failureOf(run: () => unknown) {
     return Promise.resolve()
@@ -305,26 +324,53 @@ describe('a CLI child that does not complete', () => {
       );
   }
 
+  async function failureWhenBudgetRunsOut(
+    inPlace: (child: CliChild) => Promise<unknown>,
+    run: (spawned: (child: CliChild) => void) => Promise<unknown>,
+  ) {
+    if (caseBudget === undefined) throw new Error('no case budget is recorded');
+    vi.useFakeTimers({
+      toFake: ['performance', 'setTimeout', 'clearTimeout'],
+      fakeNodeBuiltins: true,
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    startCaseBudget(caseBudget.timeoutMs);
+    const started = Promise.withResolvers<CliChild>();
+    const failure = failureOf(() => run(started.resolve));
+    const child = await started.promise;
+    await inPlace(child);
+    await vi.advanceTimersByTimeAsync(GIVES_UP_AFTER_MS - 1);
+    expect(child.killed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    return failure;
+  }
+
   test(
     'a child still running at the case budget fails the case with its pid, state and last output',
     async () => {
-      const message = await failureOf(() =>
-        traceCliSpawn('blocked child', 'hold', {
-          cmd: [
-            process.execPath,
-            '-e',
-            `
+      const message = await failureWhenBudgetRunsOut(
+        (child) => once(child.stdout, 'data'),
+        (spawned) =>
+          traceCliSpawn('blocked child', 'hold', {
+            cmd: [
+              process.execPath,
+              '-e',
+              `
           const fs = require('node:fs');
           process.on('SIGTERM', () => {});
           fs.writeSync(1, 'holding the main thread\\n');
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${HOLD_MS});
           `,
-          ],
-          cwd: CLI_PACKAGE_ROOT,
-          env: { ...process.env, ...ISOLATED_HOME_ENV },
-        }),
+            ],
+            cwd: CLI_PACKAGE_ROOT,
+            env: { ...process.env, ...ISOLATED_HOME_ENV },
+            spawned,
+          }),
       );
 
+      expect(message).toContain(GAVE_UP_IN_TIME_TO_REPORT);
       expect(message).toContain('was still running');
       expect(message).toMatch(/pid \d+/);
       expect(message).toContain('holding the main thread');
@@ -347,24 +393,28 @@ describe('a CLI child that does not complete', () => {
         }
       }, 100);
     `;
-      const message = await failureOf(() =>
-        traceCliSpawn('exited child', 'exit', {
-          cmd: [
-            process.execPath,
-            '-e',
-            `
+      const message = await failureWhenBudgetRunsOut(
+        (child) => Promise.all([once(child.stdout, 'data'), once(child, 'exit')]),
+        (spawned) =>
+          traceCliSpawn('exited child', 'exit', {
+            cmd: [
+              process.execPath,
+              '-e',
+              `
           const fs = require('node:fs');
           const { spawn } = require('node:child_process');
           spawn(process.execPath, ['-e', ${JSON.stringify(holder)}], { stdio: ['ignore', 'inherit', 'inherit'] });
           fs.writeSync(1, 'exiting while a descendant holds stdout and stderr\\n');
           process.exit(0);
           `,
-          ],
-          cwd: CLI_PACKAGE_ROOT,
-          env: { ...process.env, ...ISOLATED_HOME_ENV },
-        }),
+            ],
+            cwd: CLI_PACKAGE_ROOT,
+            env: { ...process.env, ...ISOLATED_HOME_ENV },
+            spawned,
+          }),
       );
 
+      expect(message).toContain(GAVE_UP_IN_TIME_TO_REPORT);
       expect(message).toContain('exited with code 0');
       expect(message).toContain('stdout and stderr stayed open');
       expect(message).toMatch(/pid \d+/);

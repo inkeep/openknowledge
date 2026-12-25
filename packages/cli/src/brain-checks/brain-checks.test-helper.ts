@@ -5,7 +5,6 @@ import { closeSync, constants, openSync, rmSync, writeFileSync, writeSync } from
 import { createServer, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 import { type BrainChecks, type BrainChecksOptions, createBrainChecks } from './ask.ts';
 import { BRAIN_CHECK_HELPER_COMMAND } from './helper-command.ts';
 
@@ -14,7 +13,6 @@ export const BUILT_CLI_ENTRY = resolve(import.meta.dirname, '../../dist/cli.mjs'
 export interface HelperEntry {
   readonly entry: string;
   readonly args: readonly string[];
-  readonly execArgv?: readonly string[];
 }
 
 export const BUILT_HELPER: HelperEntry = {
@@ -42,7 +40,7 @@ export function heldBrainChecks(
     fork: () => {
       const child = fork(helper.entry, [...helper.args], {
         execPath: process.execPath,
-        execArgv: [...(helper.execArgv ?? [])],
+        execArgv: [],
         cwd: options.cwd,
         env: options.env,
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -79,16 +77,13 @@ export function inProcessHost(home: string): {
 }
 
 export const STAND_IN_HELPER: HelperEntry = {
-  entry: resolve(import.meta.dirname, 'stand-in.test-helper.ts'),
+  entry: resolve(import.meta.dirname, '../brain-check-helper.ts'),
   args: [],
 };
 
 export const BUILT_HELPER_WITH_FAULTS: HelperEntry = {
-  ...BUILT_HELPER,
-  execArgv: [
-    '--import',
-    pathToFileURL(resolve(import.meta.dirname, 'stand-in-faults.test-helper.ts')).href,
-  ],
+  entry: resolve(import.meta.dirname, 'stand-in-faults.test-helper.ts'),
+  args: [BRAIN_CHECK_HELPER_COMMAND],
 };
 
 export interface Engaged {

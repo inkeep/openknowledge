@@ -67,7 +67,7 @@ import {
   type LocalFolderHost,
   startLocalFolderHost,
 } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
-import { lockBaseUrl, readServerLock } from '@inkeep/openknowledge-server';
+import { isProcessAlive, lockBaseUrl, readServerLock } from '@inkeep/openknowledge-server';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -78,15 +78,15 @@ import { brainCliSubprocesses } from '../../brain/subprocess.test-helper.ts';
 import { answerBrainQuestion } from '../../brain-checks/answer.ts';
 import { BRAIN_CHECK_BOUND_MS } from '../../brain-checks/ask.ts';
 import {
+  BUILT_HELPER_WITH_FAULTS,
   type HeldBrainChecks,
   type HeldRead,
   type HelperEntry,
   heldBrainChecks,
   heldRead,
-  STAND_IN_HELPER,
 } from '../../brain-checks/brain-checks.test-helper.ts';
 import { BRAIN_CHECK_HELPER_COMMAND } from '../../brain-checks/helper-command.ts';
-import { STAND_IN_ENV } from '../../brain-checks/stand-in.test-helper.ts';
+import { STAND_IN_ENV } from '../../brain-checks/stand-in-faults.test-helper.ts';
 import { initFolderInChild } from '../../commands/init-folder.test-helper.ts';
 import type { BrainFolderTrash } from '../children/local-brain-deletion.ts';
 import type { SupervisorOptions } from '../children/supervisor.ts';
@@ -271,7 +271,7 @@ async function stuckFolderHost(
   const read = await heldRead(hostHome.home);
   heldReads.push(read);
   const started = await startAppHost({
-    brainCheckHelper: STAND_IN_HELPER,
+    brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
     ...(question === 'entry' ? { bound: 'product' as const } : {}),
     env: {
       ...serverEnv(),
@@ -304,7 +304,7 @@ const [standIn, entry, ...rest] = process.argv.slice(2);
 const realFork = childProcess.fork;
 childProcess.fork = (modulePath, args, options) =>
   Array.isArray(args) && args[0] === '${BRAIN_CHECK_HELPER_COMMAND}'
-    ? realFork(standIn, [], options)
+    ? realFork(standIn, args, options)
     : realFork(modulePath, args, options);
 syncBuiltinESMExports();
 process.argv = [process.argv[0], entry, ...rest];
@@ -982,7 +982,7 @@ test('a folder that answers after its read sends `brains`, and the read made on 
   heldReads.push(read);
   const engaged = read.engaged();
   const started = await startAppHost({
-    brainCheckHelper: STAND_IN_HELPER,
+    brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
     bound: firstBoundEndsOnce(engaged),
     env: {
       ...serverEnv(),
@@ -1012,7 +1012,7 @@ test('two reads that arrive while a folder is being checked share that check, an
   const read = await heldRead(hostHome.home);
   heldReads.push(read);
   const starting = startAppHost({
-    brainCheckHelper: STAND_IN_HELPER,
+    brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
     env: {
       ...serverEnv(),
       [STAND_IN_ENV.name]: wiki.brainId,
@@ -1043,7 +1043,7 @@ test('a brain made while a read is listing is in what that read answers', async 
   const read = await heldRead(hostHome.home);
   heldReads.push(read);
   const starting = startAppHost({
-    brainCheckHelper: STAND_IN_HELPER,
+    brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
     env: {
       ...serverEnv(),
       [STAND_IN_ENV.name]: alpha.brainId,
@@ -1559,7 +1559,7 @@ test('a brain whose name cannot be written at startup is logged by its id and er
   heldReads.push(read);
   const namingBound = Promise.withResolvers<void>();
   const starting = startAppHost({
-    brainCheckHelper: STAND_IN_HELPER,
+    brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
     bound: () => namingBound.promise,
     env: {
       ...serverEnv(),
@@ -1726,7 +1726,7 @@ test('while a folder to sync has not answered, another folder is checked and eve
   const read = await heldRead(hostHome.home);
   heldReads.push(read);
   const started = await startAppHost({
-    brainCheckHelper: STAND_IN_HELPER,
+    brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
     env: {
       ...serverEnv(),
       [STAND_IN_ENV.name]: held,
@@ -1762,7 +1762,7 @@ test('a real background process stops with a clean exit while its brain check he
   const driver = join(hostHome.home, 'stand-in-driver.mjs');
   writeFileSync(driver, STAND_IN_DRIVER);
   const background = startHostProcess(hostHome, [], {
-    before: [driver, STAND_IN_HELPER.entry],
+    before: [driver, BUILT_HELPER_WITH_FAULTS.entry],
     env: {
       ...hostHome.env,
       [STAND_IN_ENV.name]: wiki.brainId,
@@ -2602,7 +2602,7 @@ test('a save made while a running brain’s check is held past its bound reaches
   heldReads.push(read);
   let pastBound = false;
   const starting = startAppHost({
-    brainCheckHelper: STAND_IN_HELPER,
+    brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
     bound: () => (pastBound ? Promise.resolve() : heldBound()),
     env: {
       ...serverEnv(),
@@ -2963,4 +2963,8 @@ test('unavailable deletion refuses a running brain even after its folder moves',
     }),
   ).toEqual({ kind: 'refused', reason: 'in-use' });
   expect((await fetch(`${open.server.apiOrigin}/v1/brains/local/bootstrap`)).ok).toBe(true);
+  if (process.platform !== 'win32')
+    await vi.waitFor(() => expect(isProcessAlive(open.server.pid)).toBe(false), {
+      timeout: 30_000,
+    });
 }, 60_000);

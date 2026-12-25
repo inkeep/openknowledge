@@ -1,5 +1,4 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { BRAIN_CHECK_HELPER_COMMAND } from './helper-command.ts';
 import type { BrainQuestion } from './questions.ts';
 
 export const STAND_IN_ENV = {
@@ -30,7 +29,7 @@ function asksAbout(question: BrainQuestion): boolean {
   return about.some((named) => named === env[STAND_IN_ENV.name]);
 }
 
-export function meetStandInFaults(question: BrainQuestion): void {
+function meetStandInFaults(question: BrainQuestion): void {
   const listings = env[STAND_IN_ENV.listings];
   if (listings !== undefined && question.kind === 'records') appendFileSync(listings, 'records\n');
   const hold = env[STAND_IN_ENV.hold];
@@ -44,7 +43,7 @@ export function meetStandInFaults(question: BrainQuestion): void {
     }
 }
 
-if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND)
+if (import.meta.main) {
   process.emit = new Proxy(process.emit, {
     apply(emit, self, args: [string, { readonly question: BrainQuestion }]) {
       const [event, message] = args;
@@ -52,3 +51,5 @@ if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND)
       return Reflect.apply(emit, self, args);
     },
   });
+  await import(new URL('../../dist/cli.mjs', import.meta.url).href);
+}

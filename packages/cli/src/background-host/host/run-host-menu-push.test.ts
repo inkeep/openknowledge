@@ -14,12 +14,12 @@ import { SYNC_GRAY_AFTER_MS, SYNC_RED_AFTER_MS } from '@inkeep/openknowledge-cor
 import { openLocalBrain, recordImportedBrain } from '@inkeep/openknowledge-local-brain';
 import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import {
+  BUILT_HELPER_WITH_FAULTS,
   type HeldRead,
   heldRead,
   inProcessHost,
-  STAND_IN_HELPER,
 } from '../../brain-checks/brain-checks.test-helper.ts';
-import { STAND_IN_ENV } from '../../brain-checks/stand-in.test-helper.ts';
+import { STAND_IN_ENV } from '../../brain-checks/stand-in-faults.test-helper.ts';
 import { loadHostControl } from '../../commands/host-control.ts';
 import { PACKAGE_VERSION } from '../../constants.ts';
 import * as brainWatch from '../status/brain-watch.ts';
@@ -229,7 +229,7 @@ async function startHost(
     kind: 'app',
     trigger: 'login',
     home: hostHome.home,
-    brainCheckHelper: STAND_IN_HELPER,
+    brainCheckHelper: BUILT_HELPER_WITH_FAULTS,
     env: {
       ...inProcessHost(hostHome.home).env,
       OPENKNOWLEDGE_CHANNEL: 'cloud',

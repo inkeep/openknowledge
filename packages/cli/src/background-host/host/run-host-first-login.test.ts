@@ -25,7 +25,7 @@ import {
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { bindingRoot } from '../../../../local-brain/src/packaged-discovery.test-helper.ts';
 import { resolveInstalledNativeBinding } from '../../../../sqlite-storage/src/db/installed-native-binding.test-helper.ts';
-import { STAND_IN_HELPER } from '../../brain-checks/brain-checks.test-helper.ts';
+import { BUILT_HELPER } from '../../brain-checks/brain-checks.test-helper.ts';
 import { recordsHelper } from '../../brain-checks/held-records.test-helper.ts';
 import { runBrainCli } from '../../brain-cli.ts';
 import * as endpoint from '../endpoint/local-endpoint.ts';
@@ -255,7 +255,7 @@ async function startPackagedApp(home: string) {
       NODE_OPTIONS: '--conditions=development',
     },
     port: 0,
-    brainCheckHelper: STAND_IN_HELPER,
+    brainCheckHelper: BUILT_HELPER,
     brainCheckBound: () => new Promise(() => {}),
   });
   if (typeof host === 'string') throw new Error(`Expected a fresh app host, got ${host}`);

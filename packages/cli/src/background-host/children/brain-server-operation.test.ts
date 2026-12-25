@@ -59,11 +59,11 @@ import {
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { BRAIN_CHECK_BOUND_MS } from '../../brain-checks/ask.ts';
 import {
+  BUILT_HELPER_WITH_FAULTS,
   heldBrainChecks,
   heldRead,
-  STAND_IN_HELPER,
 } from '../../brain-checks/brain-checks.test-helper.ts';
-import { STAND_IN_ENV } from '../../brain-checks/stand-in.test-helper.ts';
+import { STAND_IN_ENV } from '../../brain-checks/stand-in-faults.test-helper.ts';
 import { setUpBrainFolder } from '../../commands/brain-folder-location.ts';
 import { createLocalBrains } from '../../mcp/brain/local-brains.ts';
 import {
@@ -765,7 +765,7 @@ describe('the start-brain-server operation', () => {
         [STAND_IN_ENV.hold]: read.path,
       },
       cwd: home,
-      helper: STAND_IN_HELPER,
+      helper: BUILT_HELPER_WITH_FAULTS,
       discovery: { stateRoot: stateRoot() },
       bound: () => {
         answerAwaited.resolve();
