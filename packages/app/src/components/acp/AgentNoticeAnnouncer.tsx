@@ -6,11 +6,13 @@ const ANNOUNCE_SPACING_MS = 150;
 
 export function AgentNoticeAnnouncer({
   notices,
+  openRequests,
   repliedAtSeq,
   agentName,
   replayThroughSeq,
 }: {
   notices: readonly { readonly seq: number; readonly text: string }[];
+  openRequests: readonly { readonly seq: number; readonly title: string }[];
   repliedAtSeq: number | undefined;
   agentName: string;
   replayThroughSeq: number;
@@ -33,7 +35,8 @@ export function AgentNoticeAnnouncer({
   }, []);
 
   useEffect(() => {
-    const floor = Math.max(replayThroughSeq, spokenThroughRef.current);
+    const spokenThrough = spokenThroughRef.current;
+    const floor = Math.max(replayThroughSeq, spokenThrough);
     const arrived = notices
       .map((item) => {
         const headline = noticeHeadline(item.text);
@@ -43,11 +46,19 @@ export function AgentNoticeAnnouncer({
         repliedAtSeq === undefined ? [] : { seq: repliedAtSeq, message: t`${agentName} replied` },
       )
       .filter((item) => item.seq > floor)
+      .concat(
+        openRequests
+          .filter((item) => item.seq > spokenThrough)
+          .map((item) => ({
+            seq: item.seq,
+            message: `${t`Waiting for your approval`}. ${item.title}`,
+          })),
+      )
       .sort((a, b) => a.seq - b.seq);
     if (arrived.length === 0) return;
     spokenThroughRef.current = arrived[arrived.length - 1]?.seq ?? floor;
     queueRef.current?.announce(arrived.map((item) => item.message));
-  }, [notices, repliedAtSeq, agentName, replayThroughSeq, t]);
+  }, [notices, openRequests, repliedAtSeq, agentName, replayThroughSeq, t]);
 
   return (
     <div

@@ -1468,6 +1468,7 @@ describe('resolvePermissionOutcome', () => {
     command: null,
     toolCallId: null,
     mergedIntoToolCall: false,
+    seq: 1,
     toolKind: 'execute',
     options: [
       { optionId: 'yes', name: 'Yes, run it', kind: 'allow_once' },

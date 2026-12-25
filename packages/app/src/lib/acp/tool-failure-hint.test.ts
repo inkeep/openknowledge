@@ -21,6 +21,7 @@ const answered = (resolved: RenderedPermission['resolved']): RenderedPermission 
   resolved,
   toolCallId: 'c1',
   mergedIntoToolCall: true,
+  seq: 1,
 });
 
 test.for([

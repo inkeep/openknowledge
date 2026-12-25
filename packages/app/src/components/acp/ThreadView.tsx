@@ -2128,6 +2128,15 @@ export function ThreadView({
   };
 
   const replayPending = state === null || state.lastSeq < state.replayThroughSeq;
+  const canAnswerRequests = !archived && status !== 'exited' && status !== 'error';
+  const openRequests =
+    model === null || replayPending || !canAnswerRequests
+      ? []
+      : model.items.flatMap((item) =>
+          item.kind === 'permission' && item.resolved === null
+            ? [{ seq: item.seq, title: item.title }]
+            : [],
+        );
   const turnCopies = agentTurnCopies(
     visibleItems,
     archived && !replayPending ? undefined : model?.openTurn,
@@ -2153,7 +2162,7 @@ export function ThreadView({
         item={item}
         threadId={info.threadId}
         agent={info.agent}
-        actionable={!archived && status !== 'exited' && status !== 'error'}
+        actionable={canAnswerRequests}
         displayed={active}
         streaming={turnActive && index === visibleItems.length - 1}
         turnCopy={turnCopies.get(index)}
@@ -2376,6 +2385,7 @@ export function ThreadView({
             <ThreadHeader info={info} followFile={followFile} onToggleFollow={toggleFollow} />
             <AgentNoticeAnnouncer
               notices={agentNotices}
+              openRequests={openRequests}
               repliedAtSeq={model?.repliedAtSeq}
               agentName={agentName}
               replayThroughSeq={state?.replayThroughSeq ?? Number.POSITIVE_INFINITY}
@@ -5253,8 +5263,6 @@ function PermissionPrompt({
   const client = useAgentThreadClient();
   const outcome = resolvePermissionOutcome(item);
   const pending = outcome === null;
-  const cardRef = useRef<HTMLDivElement>(null);
-  const primaryRef = useRef<HTMLButtonElement>(null);
 
   const selectOption = (optionId: string): void => {
     client.respondPermission(threadId, item.requestId, { kind: 'selected', optionId });
@@ -5269,25 +5277,16 @@ function PermissionPrompt({
     primaryReject === undefined
       ? []
       : [primaryReject, ...rejectOptions.filter((option) => option !== primaryReject)];
-  const focusRefForDeny = primaryAllow === undefined ? primaryRef : undefined;
   const titleId = useId();
   const commandId = useId();
   const describedBy = item.command !== null ? commandId : undefined;
   const denyDescribedBy = primaryAllow === undefined ? describedBy : undefined;
-
-  useEffect(() => {
-    if (!pending || !actionable) return;
-    const root = cardRef.current?.closest('[data-agent-thread-root]');
-    if (root == null || !root.contains(document.activeElement)) return;
-    primaryRef.current?.focus();
-  }, [pending, actionable]);
 
   const resolvedLabel = outcomeLabel(outcome);
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a permission card is a title, a command and decision buttons, not a form-control set, so <fieldset> would impose form-field semantics and chrome.
     <div
-      ref={cardRef}
       className={cn(
         'rounded-md border px-2.5 py-2 text-sm',
         pending && actionable ? 'border-border bg-muted/30' : 'border-border/60 bg-muted/20',
@@ -5317,7 +5316,6 @@ function PermissionPrompt({
               return (
                 <Button
                   key={option.optionId}
-                  ref={isPrimary ? primaryRef : undefined}
                   aria-describedby={isPrimary ? describedBy : undefined}
                   type="button"
                   size="sm"
@@ -5342,7 +5340,6 @@ function PermissionPrompt({
               denyOptions.map((option, index) => (
                 <Button
                   key={option.optionId}
-                  ref={index === 0 ? focusRefForDeny : undefined}
                   aria-describedby={index === 0 ? denyDescribedBy : undefined}
                   type="button"
                   size="sm"
@@ -5357,7 +5354,6 @@ function PermissionPrompt({
               ))
             ) : (
               <Button
-                ref={focusRefForDeny}
                 aria-describedby={denyDescribedBy}
                 type="button"
                 size="sm"
@@ -5380,7 +5376,6 @@ function PermissionPrompt({
               const only = denyOptions[0];
               return (
                 <Button
-                  ref={focusRefForDeny}
                   aria-describedby={denyDescribedBy}
                   type="button"
                   size="sm"
@@ -5397,7 +5392,6 @@ function PermissionPrompt({
             })()
           ) : (
             <Button
-              ref={focusRefForDeny}
               aria-describedby={denyDescribedBy}
               type="button"
               size="sm"
@@ -5413,7 +5407,6 @@ function PermissionPrompt({
           )}
           {primaryAllow !== undefined ? (
             <Button
-              ref={primaryRef}
               aria-describedby={describedBy}
               type="button"
               size="sm"

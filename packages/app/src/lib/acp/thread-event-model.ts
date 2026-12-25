@@ -77,6 +77,7 @@ export interface RenderedPermission {
   resolved: { optionId: string | null; auto: boolean } | null;
   toolCallId: string | null;
   mergedIntoToolCall: boolean;
+  seq: number;
 }
 
 interface RenderedNotice {
@@ -680,6 +681,7 @@ export class ThreadRenderModelBuilder {
           resolved: null,
           toolCallId,
           mergedIntoToolCall: callIndex !== undefined,
+          seq,
         };
         this.permissionIndex.set(event.requestId, this.items.length);
         if (toolCallId !== null) {

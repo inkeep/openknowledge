@@ -703,7 +703,37 @@ function approvalAsked(toolCallId: string, ts: number): ThreadEvent {
   };
 }
 
-test('a summary line that holds focus when its last call asks for approval hands focus to the prompt', async () => {
+test.for([
+  ['before the first word', '', 'Also look at the menus'],
+  ['in the middle of a sentence', 'Also look ', 'at the menus'],
+])(
+  'a request for approval that arrives %s leaves the keyboard in the chat box',
+  async ([, before, after]) => {
+    const info = echoThread({ status: 'running' });
+    const events = [
+      ...turnStarted(NOW - 10_000),
+      toolCall('lint', 'execute', 'pnpm lint', 'pending', NOW - 8_000),
+    ];
+    mountThread(info, events);
+    const box = screen.getByRole('textbox', { name: 'Message Echo' });
+    await userEvent.click(box);
+    if (before !== '') await userEvent.keyboard(before);
+
+    await receive({
+      op: 'events',
+      threadId: info.threadId,
+      fromSeq: events.length,
+      events: [approvalAsked('lint', NOW - 7_000)],
+    });
+    await userEvent.keyboard(after);
+
+    expect(screen.getByTestId('agent-thread-permission')).toBeVisible();
+    expect(box).toHaveFocus();
+    expect(box.textContent).toBe('Also look at the menus');
+  },
+);
+
+test('a summary line that holds focus when its last call asks for approval hands focus to the call that takes its place', async () => {
   const info = echoThread({ status: 'running' });
   const events = [
     ...turnStarted(NOW - 10_000),
@@ -723,8 +753,10 @@ test('a summary line that holds focus when its last call asks for approval hands
   });
 
   expect(line.isConnected).toBe(false);
-  const prompt = screen.getByTestId('agent-thread-permission');
-  expect(document.activeElement).toBe(within(prompt).getByRole('button', { name: 'Allow' }));
+  expect(screen.getByTestId('agent-thread-permission')).toBeVisible();
+  const [inItsPlace] = screen.getAllByTestId('agent-thread-tool-call');
+  expect(toolTitles(inItsPlace)).toEqual(['bash ./scripts/run-grid.sh']);
+  expect(document.activeElement).toBe(inItsPlace);
 });
 
 test('a waiting call that holds focus when its approval expires hands focus to the summary line it joins', async () => {
