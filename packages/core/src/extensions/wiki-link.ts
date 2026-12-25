@@ -3,6 +3,7 @@ import {
   escapeDecodedTableCellPipes,
   normalizeWikiSeparatorEscapes,
 } from '../markdown/wiki-escape.ts';
+import { isExternalWikiTarget } from '../utils/link-targets.ts';
 import { renderInlineObjectText } from './input-rule-text.ts';
 
 export interface WikiLinkAttrs {
@@ -16,7 +17,12 @@ const WIKI_LINK_PATTERN = /^\[\[([^[\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\]\]
 const WIKI_TARGET_SYNTAX_CHARACTERS = /[[\]|#\r\n]/;
 
 export function wikiLinkHoldsTarget(target: string): boolean {
-  return target !== '' && target === target.trim() && !WIKI_TARGET_SYNTAX_CHARACTERS.test(target);
+  return (
+    target !== '' &&
+    target === target.trim() &&
+    !WIKI_TARGET_SYNTAX_CHARACTERS.test(target) &&
+    !isExternalWikiTarget(target)
+  );
 }
 
 export function normalizeNullableString(value: unknown): string | null {

@@ -8,6 +8,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
+import { renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import {
@@ -30,6 +31,7 @@ import {
   fetchPages,
   filterHeadings,
   filterPages,
+  headingPagePath,
   loadWikiLinkContext,
   type PageItem,
   type WikiLinkContext,
@@ -45,6 +47,12 @@ import {
 } from '../link-validation-policy';
 import { currentDocumentIndex } from '../page-list-cache';
 import { claimSingleFileLinkClick } from '../single-file-link-click';
+import { getSharedMarkdownManager } from '../utils/md-singleton';
+import {
+  markdownLinkUnlessWikiLinkHolds,
+  type Picked,
+  type PickedWikiLink,
+} from '../wiki-link-suggestion/picked-link';
 
 const PAGES_CACHE_TTL_MS = 5_000;
 
@@ -327,6 +335,27 @@ const wikiLinkClickHandler = EditorView.domEventHandlers({
   },
 });
 
+function replaceTypedLink(
+  view: EditorView,
+  typed: { readonly from: number; readonly to: number },
+  link: PickedWikiLink,
+  picked: Picked,
+  fromDocumentPath: string,
+): void {
+  const closed = view.state.doc.sliceString(typed.to, typed.to + 2) === ']]';
+  const markdownLink = markdownLinkUnlessWikiLinkHolds(link, picked, fromDocumentPath);
+  const insert =
+    markdownLink === null
+      ? renderWikiLink(link)
+      : getSharedMarkdownManager()
+          .serialize({ type: 'doc', content: [{ type: 'paragraph', content: [markdownLink] }] })
+          .trimEnd();
+  view.dispatch({
+    changes: { from: typed.from, to: closed ? typed.to + 2 : typed.to, insert },
+    selection: { anchor: typed.from + insert.length },
+  });
+}
+
 async function wikiLinkCompletionSource(
   context: CompletionContext,
   currentPath: string | null,
@@ -358,11 +387,13 @@ async function wikiLinkCompletionSource(
         label: h.text,
         detail: `H${h.level}`,
         apply(view: EditorView, _c: unknown, from: number, to: number) {
-          const suffix = view.state.doc.sliceString(to, to + 2) === ']]' ? '' : ']]';
-          view.dispatch({
-            changes: { from, to, insert: h.slug + suffix },
-            selection: { anchor: from + h.slug.length + suffix.length },
-          });
+          replaceTypedLink(
+            view,
+            { from: from - pageTarget.length - 3, to },
+            { target: pageTarget.trim(), alias: null, anchor: h.slug },
+            { kind: 'page', path: headingPagePath(pageTarget) },
+            currentPath ?? '',
+          );
         },
       })),
     };
@@ -388,13 +419,13 @@ async function wikiLinkCompletionSource(
       label: p.title,
       detail: p.title !== p.documentPath ? p.documentPath : undefined,
       apply(view: EditorView, _c: unknown, from: number, to: number) {
-        const suffix = view.state.doc.sliceString(to, to + 2) === ']]' ? '' : ']]';
-        const insert =
-          p.kind === 'asset' ? `${p.documentPath}|${p.title}${suffix}` : p.documentPath + suffix;
-        view.dispatch({
-          changes: { from, to, insert },
-          selection: { anchor: from + insert.length },
-        });
+        replaceTypedLink(
+          view,
+          { from: from - 2, to },
+          { target: p.documentPath, alias: p.kind === 'asset' ? p.title : null, anchor: null },
+          { kind: p.kind === 'asset' ? 'file' : 'page', path: p.documentPath },
+          currentPath ?? '',
+        );
       },
     })),
   };

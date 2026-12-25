@@ -22,8 +22,15 @@ import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import { LINT_NAV_EVENT, type LintNavDetail } from '@/editor/lint-nav';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { dynamicActivate } from '@/lib/activate-locale';
+import type { BrainListing } from '@/lib/brain-listing';
+import { listingOf } from '@/lib/brain-listing.test-helper';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { hashFromDocPath } from '@/lib/doc-hash';
 import { i18n } from '@/lib/i18n';
+import {
+  __resetServerCapabilitiesStoreForTests,
+  setAdvertisedServerCapabilities,
+} from '@/lib/server-capabilities-store';
 import { writeSidebarDragPayload } from '@/lib/sidebar-drag';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
@@ -59,8 +66,14 @@ function pageHash(documentPath: string, anchor?: string | null): string {
   return hashFromDocPath(storedDocumentPath(documentPath), anchor);
 }
 
-vi.mock('@/lib/brain-listing', () => ({
-  listBrainEntries: async () => ({ entries: [], truncated: false }),
+const listBrainEntries = vi.hoisted(() =>
+  vi.fn(async (): Promise<BrainListing> => ({ entries: [] })),
+);
+vi.mock('@/lib/brain-listing', () => ({ listBrainEntries }));
+
+vi.mock(import('@/lib/document-versions-client'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  listWikiLinkTargetHeadings: async () => [{ level: 2, text: 'Gear', slug: 'gear' }],
 }));
 
 const originalFetch = globalThis.fetch;
@@ -297,6 +310,52 @@ describe('SourceEditor host contract', () => {
     });
     vi.restoreAllMocks();
   }
+
+  test.each([
+    { picks: 'C# notes', query: 'notes', saved: '[C# notes](../C%23%20notes.md)' },
+    { picks: 'scan#1.pdf', query: 'scan', saved: '[scan#1.pdf](../scan%231.pdf)' },
+    { picks: 'Gear', query: 'a|b#', saved: '[a|b#gear](../a%7Cb.md#gear)' },
+    { picks: 'plain', query: 'plain', saved: '[[plain.md]]' },
+    { picks: 'Gear', query: 'plain#', saved: '[[plain#gear]]' },
+    { picks: 'Gear', query: 'plain #', saved: '[[plain#gear]]' },
+    { picks: 'plain', query: 'plain', saved: '[[plain.md]]', behind: 'Today' },
+  ])(
+    'picking $picks for "$query" in front of "$behind" writes a link that names it, and typing goes on behind it',
+    async ({ picks, query, saved, behind = '' }) => {
+      switchBrainScope(getBrainScope());
+      listBrainEntries.mockResolvedValue(
+        listingOf([
+          { kind: 'document', documentPath: 'C# notes.md', docExt: '.md', title: 'C# notes' },
+          { kind: 'document', documentPath: 'a|b.md', docExt: '.md', title: 'a|b' },
+          { kind: 'document', documentPath: 'plain.md', docExt: '.md', title: 'plain' },
+          { kind: 'asset', path: 'scan#1.pdf' },
+        ]),
+      );
+      onTestFinished(() => {
+        listBrainEntries.mockReset();
+        switchBrainScope(getBrainScope());
+      });
+      listPages('C# notes.md', 'a|b.md', 'plain.md');
+      setAdvertisedServerCapabilities({ linkGraph: false });
+      onTestFinished(__resetServerCapabilitiesStoreForTests);
+      const { provider, ytext } = makeProvider(`work/pick-${query}${behind}.md`, behind);
+      const { container } = render(<Harness provider={provider} ytext={ytext} wordWrap={true} />);
+      await userEvent.click(await findCmContent(container));
+
+      await userEvent.keyboard(`{Home}[[[[${query}`);
+      const option = await waitFor(() => {
+        const menu = document.querySelector<HTMLElement>(
+          '.cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled)',
+        );
+        if (menu === null) throw new Error('No menu takes a pick');
+        return within(menu).getByRole('option', { name: (name) => name.startsWith(picks) });
+      });
+      await userEvent.click(option);
+      await userEvent.keyboard(' and more');
+
+      expect(ytext.toString()).toBe(`${saved} and more${behind}`);
+    },
+  );
 
   test('a sidebar image dropped into a deck lands as a Markdown image the deck can show', async () => {
     const documentPath = 'talks/source-deck-drop';

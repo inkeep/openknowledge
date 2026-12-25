@@ -27,7 +27,10 @@ import {
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
+import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { __resetPageListCacheForTests } from '../page-list-cache';
+import { setEditorPath } from './doc-context';
 import { setEditorSingleFileMode } from './editor-mode-context';
 import { WikiLink } from './wiki-link';
 
@@ -224,6 +227,41 @@ describe('the [[ fallback row outside a local single-file window', () => {
     );
   });
 });
+
+test.each([
+  { picks: 'a page', query: 'notes', text: 'C# notes', href: '../C%23%20notes.md' },
+  { picks: 'an uploaded file', query: 'scan', text: 'scan#1.pdf', href: '../scan%231.pdf' },
+  { picks: 'a heading', query: 'a|b#', text: 'a|b#gear', href: '../a%7Cb.md#gear' },
+])(
+  '$picks whose name a wiki link cannot hold becomes a Markdown link that later typing stays out of',
+  async ({ query, text, href }) => {
+    listBrainEntries.mockResolvedValue(
+      listingOf([
+        { kind: 'document', documentPath: 'C# notes.md', docExt: '.md', title: 'C# notes' },
+        { kind: 'document', documentPath: 'a|b.md', docExt: '.md', title: 'a|b' },
+        { kind: 'asset', path: 'scan#1.pdf' },
+      ]),
+    );
+    publishListedDocuments(['C# notes.md', 'a|b.md']);
+    onTestFinished(() => __resetPageListCacheForTests());
+    listWikiLinkTargetHeadings.mockResolvedValue([{ level: 2, text: 'Gear', slug: 'gear' }]);
+    const note = await openNote('brain');
+    setEditorPath(note, 'work/today.md');
+
+    await typeWikiQuery(query);
+    await screen.findByRole('option');
+    await userEvent.keyboard('{Enter} and more');
+
+    expect(note.getJSON().content?.[0]?.content).toEqual([
+      {
+        type: 'text',
+        text,
+        marks: [{ type: 'link', attrs: expect.objectContaining({ href }) }],
+      },
+      { type: 'text', text: ' and more' },
+    ]);
+  },
+);
 
 describe('the [[ menu under a non-English locale', () => {
   test('the single-file row and a failed page load are not shown in English', async () => {

@@ -1,6 +1,5 @@
 import { SLIDE_IMAGE_EXTENSIONS } from '@inkeep/openknowledge-core/constants/upload';
 import { wikiLinkHoldsTarget } from '@inkeep/openknowledge-core/extensions/wiki-link';
-import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import { encodeHrefPath } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import { wikiLinkTargetForPage } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import type { JSONContent } from '@tiptap/core';
@@ -97,9 +96,7 @@ export function existingPathInsertContent(
 function insertKindFor(kind: InsertKind, wikiTarget: string, fromDocumentPath: string): InsertKind {
   switch (kind) {
     case 'wiki-link':
-      return wikiLinkHoldsTarget(wikiTarget) && !isExternalWikiTarget(wikiTarget)
-        ? kind
-        : 'markdown-link';
+      return wikiLinkHoldsTarget(wikiTarget) ? kind : 'markdown-link';
     case 'jsx-file':
       return fileCardHoldsPath(wikiTarget, fromDocumentPath) ? kind : 'markdown-link';
     case 'wikiembed':

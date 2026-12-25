@@ -10,7 +10,10 @@ import {
 } from '@inkeep/openknowledge-core/search/brain-search';
 import { isHiddenPath } from '@inkeep/openknowledge-core/util/doc-name';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
-import { wikiLinkTargetForPage } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
+import {
+  resolveWikiLinkTargetPath,
+  wikiLinkTargetForPage,
+} from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { t } from '@lingui/core/macro';
 import type { Editor, Range } from '@tiptap/core';
 import type { ResolvedPos } from '@tiptap/pm/model';
@@ -22,8 +25,10 @@ import { listWikiLinkTargetHeadings } from '@/lib/document-versions-client';
 import { type DocumentListing, fetchDocumentListShared } from '@/lib/documents-fetch';
 import { listBacklinks, listForwardLinks } from '@/lib/link-graph-client';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
+import { getPageListCache } from '../page-list-cache';
 import { MAX_SUGGESTIONS } from '../suggestion-menu/SuggestionList';
 import { type SuggestionSource, suggestionMenu } from '../suggestion-menu/suggestion-menu';
+import { markdownLinkUnlessWikiLinkHolds, type Picked } from '../wiki-link-suggestion/picked-link';
 import { WikiLinkSuggestionMenu } from '../wiki-link-suggestion/WikiLinkSuggestionMenu';
 import { parseQuery } from '../wiki-link-suggestion/wiki-link-query';
 import { getEditorPath } from './doc-context';
@@ -419,16 +424,44 @@ function linkAttrs(item: WikiLinkSuggestionItem, pages: readonly PageItem[]): Wi
     case 'asset':
       return { target: item.target, alias: item.title, anchor: null };
     case 'anchor':
-      return { target: item.documentPath, alias: null, anchor: item.slug };
+      return { target: item.documentPath.trim(), alias: null, anchor: item.slug };
     case 'create':
     case 'link':
       return buildUnresolvedWikiLinkAttrs(item.title);
   }
 }
 
-function insertWikiLink(editor: Editor, range: Range, attrs: WikiLinkAttrs | null): boolean {
-  if (attrs !== null)
-    editor.chain().focus().deleteRange(range).insertContent({ type: 'wikiLink', attrs }).run();
+export function headingPagePath(pageTarget: string): string {
+  const listing = getPageListCache();
+  return (listing && resolveWikiLinkTargetPath(pageTarget, listing)) ?? pageTarget;
+}
+
+function pickedFrom(item: WikiLinkSuggestionItem): Picked | null {
+  switch (item.kind) {
+    case 'page':
+      return { kind: 'page', path: item.documentPath };
+    case 'asset':
+      return { kind: 'file', path: item.path };
+    case 'anchor':
+      return { kind: 'page', path: headingPagePath(item.documentPath) };
+    case 'create':
+    case 'link':
+      return null;
+  }
+}
+
+function insertLink(
+  editor: Editor,
+  range: Range,
+  attrs: WikiLinkAttrs | null,
+  picked: Picked | null,
+): boolean {
+  if (attrs === null) return true;
+  const markdownLink =
+    picked && markdownLinkUnlessWikiLinkHolds(attrs, picked, getEditorPath(editor) ?? '');
+  const chain = editor.chain().focus().deleteRange(range);
+  if (markdownLink === null) chain.insertContent({ type: 'wikiLink', attrs }).run();
+  else chain.insertContent(markdownLink).unsetMark('link').run();
   return true;
 }
 
@@ -467,7 +500,8 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
     menu: WikiLinkSuggestionMenu,
     itemKey: wikiLinkItemKey,
     open,
-    command: ({ range, props: item }) => insertWikiLink(editor, range, linkAttrs(item, knownPages)),
-    commitQuery: ({ range, query }) => insertWikiLink(editor, range, computeFallbackAttrs(query)),
+    command: ({ range, props: item }) =>
+      insertLink(editor, range, linkAttrs(item, knownPages), pickedFrom(item)),
+    commitQuery: ({ range, query }) => insertLink(editor, range, computeFallbackAttrs(query), null),
   });
 }
