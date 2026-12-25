@@ -484,7 +484,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     );
     if (closed || replacement === 'cancelled') return;
     unverifiedOwner = null;
-    replacement = 'pending';
+    owedStart ??= 'retry';
     setStatus('connecting');
     armReconnect();
   };
@@ -960,8 +960,8 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
       }
       if (owner.kind === 'unverified') {
         reportUnverifiedOwner(owner);
+        if (asked !== null) owedStart = asked;
         if (!deps.expectation) recoverIfUnanswered(owner);
-        else if (asked !== null) owedStart = asked;
         armReconnect();
         return null;
       }
@@ -1069,6 +1069,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
         (launch === 'user' ||
           (launch !== null && replacement !== 'cancelled') ||
           (replaced !== null && replacement === 'pending'));
+      if (confirmed && asked !== null) owedStart = asked;
       const held = launchOwed && quitting && !(replaced === 'drained' && replacement === 'pending');
       const trigger = asked ?? 'replacement';
       const replayed = launch === 'retry' && asked !== 'retry';
