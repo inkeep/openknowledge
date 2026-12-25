@@ -77,9 +77,14 @@ export function BrainCard({
       </span>
       {preview}
       <div className="-mt-5 flex min-w-0 grow flex-col gap-1 px-3.5 pb-3.5">
-        <div className="flex min-w-0 items-center gap-2 text-sm [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground">
+        <div className="flex min-w-0 items-start gap-x-2 gap-y-1 text-sm has-data-[slot=badge]:flex-wrap [&>svg]:mt-0.75 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground">
           {icon}
-          <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
+          <span
+            title={name}
+            className="line-clamp-3 min-w-0 wrap-anywhere font-medium text-foreground"
+          >
+            {title}
+          </span>
           {badge}
         </div>
         {children}

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { shellQueries } from '@/cloud-web/shell-data';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -14,6 +15,7 @@ import {
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { thisPageCloudServer } from '@/lib/storage-scope';
+import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { BrainGeneralSection } from './BrainGeneralSection';
 
 const ACME = 'ws_acme';
@@ -443,6 +445,35 @@ describe('Transfer to another workspace: who keeps access', () => {
     );
   });
 
+  test('workspaces that share a name are told apart by their URL name wherever the dialog names them', async () => {
+    const h = mountTransfer({
+      docs: { ...PRIVATE_DOCS, people: [MORGAN_IN_ACME] },
+      workspaces: [
+        ACME_WORKSPACE,
+        { ...GLOBEX_OWNED, name: 'Acme', alias: 'acme-2' },
+        { ...GLOBEX_OWNED, workspaceId: 'ws_hooli', name: 'Acme', alias: 'acme-3' },
+        { ...GLOBEX_OWNED, workspaceId: 'ws_initech', name: 'Initech', alias: 'initech' },
+      ],
+    });
+    const dialog = await openTransfer(h);
+    await ready(dialog);
+    const picker = within(dialog).getByRole('combobox', { name: 'Workspace after the transfer' });
+    expect(within(dialog).getByRole('cell', { name: 'Acme (acme)' })).toBeVisible();
+    expect(picker).toHaveTextContent('Acme (acme-2)');
+    expect(whoKeepsAccess(dialog)).toContainEqual([
+      "People currently added to Docs who aren't in Acme (acme-2)",
+      'Lose access',
+    ]);
+
+    await h.user.click(picker);
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Acme (acme-2)',
+      'Acme (acme-3)',
+      'Initech',
+    ]);
+  });
+
   test('when nobody loses access on a brain opening to the whole target, the one row is the same', async () => {
     const h = mountTransfer({ docs: { ...PRIVATE_DOCS, people: [JORDAN_IN_BOTH] } });
     const dialog = await openTransfer(h);
@@ -858,5 +889,24 @@ describe('Transfer to another workspace: the link and the card while things chan
         .closest('[aria-live="polite"]'),
     ).toBe(live);
     expect(live?.getAttribute('aria-busy')).toBe('false');
+  });
+});
+
+describe('Transfer to another workspace: on a phone', () => {
+  withAppStylesheet();
+
+  test('the picker shows the whole name of the chosen workspace', async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(375, 812);
+    const h = mountTransfer({
+      workspaces: [ACME_WORKSPACE, { ...GLOBEX_OWNED, name: 'Acme Research' }],
+    });
+    const dialog = await openTransfer(h);
+    await ready(dialog);
+
+    const picker = within(dialog).getByRole('combobox', { name: 'Workspace after the transfer' });
+    const name = within(picker).getByText('Acme Research');
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
   });
 });

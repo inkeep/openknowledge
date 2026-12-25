@@ -5,8 +5,13 @@ import { userEvent } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
-import { parkPointerInCorner } from '../../../tests/foundation/color-contrast.test-helper';
+import {
+  applyTheme,
+  parkPointerInCorner,
+  THEMES,
+} from '../../../tests/foundation/color-contrast.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
+import { textMeasurement } from '../../../tests/foundation/theme-contrast.test-helper';
 import { expectUnclippedFocus } from '../../../tests/foundation/unclipped-focus.test-helper';
 import {
   connectThreads,
@@ -857,6 +862,34 @@ describe('focus ring', () => {
       await expectUnclippedFocus(toggle(), () => shiftTabTo(toggle()));
     },
   );
+});
+
+describe('the file name after a step', () => {
+  withAppStylesheet();
+
+  test.for(THEMES)('is readable in the %s theme', (theme) => {
+    applyTheme(theme);
+    mountThread(echoThread({ status: 'running' }), [
+      ...turnStarted(NOW - 10_000),
+      {
+        kind: 'session_update',
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'notes',
+          title: 'Edit',
+          kind: 'edit',
+          status: 'completed',
+          rawInput: { path: 'notes.md' },
+        },
+        ts: NOW - 9_000,
+      },
+      reply('Updated the notes.', NOW - 8_000),
+    ]);
+
+    const fileName = screen.getByTestId('agent-thread-tool-preview');
+    expect(fileName).toHaveTextContent('notes.md');
+    expect(textMeasurement(fileName).ratio).toBeGreaterThanOrEqual(4.5);
+  });
 });
 
 function gapToInlineEnd(container: HTMLElement, element: Element): number {

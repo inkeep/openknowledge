@@ -21,7 +21,7 @@ const GRAPH_LEGEND_LAYOUTS: Record<GraphLegendVariant, GraphLegendLayout> = {
     titleClassName: 'mb-1.5',
     rowClassName: 'gap-2',
     swatchClassName: 'size-2.5',
-    labelClassName: 'max-w-[140px]',
+    labelClassName: 'max-w-[140px] truncate',
     overflowClassName: 'pl-[18px]',
   },
   docked: {
@@ -30,7 +30,7 @@ const GRAPH_LEGEND_LAYOUTS: Record<GraphLegendVariant, GraphLegendLayout> = {
     titleClassName: 'mb-1',
     rowClassName: 'gap-1.5',
     swatchClassName: 'size-2',
-    labelClassName: 'max-w-[112px]',
+    labelClassName: 'max-w-[112px] line-clamp-3 wrap-anywhere',
     overflowClassName: 'pl-[14px]',
   },
 };
@@ -72,7 +72,7 @@ export function GraphLegend({
             className={cn('inline-block shrink-0 rounded-full', layout.swatchClassName)}
             style={{ backgroundColor: clusterColor(cluster, clusterPalette) }}
           />
-          <span className={cn('truncate', layout.labelClassName)}>{cluster}</span>
+          <span className={layout.labelClassName}>{cluster}</span>
         </div>
       ))}
       {overflow > 0 && (

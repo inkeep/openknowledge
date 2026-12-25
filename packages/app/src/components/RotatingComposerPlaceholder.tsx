@@ -20,7 +20,7 @@ export function RotatingComposerPlaceholder({
       aria-hidden
       data-testid={testId}
       className={cn(
-        'pointer-events-none absolute inset-0 text-base leading-[1.5] text-muted-foreground/60 transition-opacity duration-500 ease-in-out md:text-sm',
+        'pointer-events-none absolute inset-0 text-base leading-[1.5] text-muted-foreground transition-opacity duration-500 ease-in-out md:text-sm',
         visible ? 'opacity-100' : 'opacity-0',
         className,
       )}

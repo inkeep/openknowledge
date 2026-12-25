@@ -7,7 +7,7 @@ export function HighlightedText({ text, query }: { text: string; query: string }
       {segments.map((segment) => {
         const key = `${segment.start}:${segment.match ? 'match' : 'plain'}`;
         return segment.match ? (
-          <mark key={key} className="rounded-sm bg-primary/10 px-0.5 font-semibold text-primary">
+          <mark key={key} className="rounded-sm bg-primary/10 px-0.5 font-semibold text-foreground">
             {segment.text}
           </mark>
         ) : (

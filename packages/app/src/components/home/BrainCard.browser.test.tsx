@@ -3,8 +3,10 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { SettingsIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
+import { Badge } from '@/components/ui/base-badge';
 import { i18n } from '@/lib/i18n';
+import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { BrainCard, BrainCardList } from './BrainCard';
 import { BrainPreview } from './BrainPreview';
 
@@ -92,5 +94,32 @@ describe('BrainCard', () => {
 
     expect(rightClicks).toEqual([{ card: 'HHandbook', defaultPrevented: false }]);
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('BrainCard on a phone', () => {
+  withAppStylesheet();
+
+  test('shows the end of a long name, on its own and beside a badge', async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(390, 844);
+    const name = 'Workspace launch readiness review for November – A';
+    renderCards(
+      <>
+        <BrainCard name={name} seed="p1" title={<a href="/acme/a">{name}</a>} />
+        <BrainCard name={name} seed="p2" title={name} badge={<Badge>Setting up</Badge>} />
+      </>,
+    );
+
+    const titles = screen.getAllByTitle(name);
+    expect(titles).toHaveLength(2);
+    for (const title of titles) {
+      const box = title.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(title);
+      expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+      expect(text.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.bottom);
+    }
   });
 });

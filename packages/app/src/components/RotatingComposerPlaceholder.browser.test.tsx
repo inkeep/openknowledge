@@ -2,7 +2,9 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 import { SUGGESTION_FADE_MS, SUGGESTION_HOLD_MS } from '@/hooks/use-rotating-suggestion';
+import { applyTheme, THEMES } from '../../tests/foundation/color-contrast.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import { textMeasurement } from '../../tests/foundation/theme-contrast.test-helper';
 import { RotatingComposerPlaceholder } from './RotatingComposerPlaceholder';
 
 const PHRASES = ['Message Claude', 'Type @ to mention a page'] as const;
@@ -164,6 +166,22 @@ describe('RotatingComposerPlaceholder', () => {
       1.5 * Number.parseFloat(style.fontSize),
     );
   });
+
+  for (const theme of THEMES) {
+    test(`is readable yet quieter than typed text in the ${theme} theme`, () => {
+      applyTheme(theme);
+      render(
+        <div className="relative h-8 bg-card">
+          <span className="text-foreground">Typed text</span>
+          <RotatingComposerPlaceholder phrases={PHRASES} rotating={false} testId="ph" />
+        </div>,
+      );
+
+      const hint = textMeasurement(placeholderText(screen.getByTestId('ph'))).ratio;
+      expect(hint).toBeGreaterThanOrEqual(4.5);
+      expect(hint).toBeLessThan(textMeasurement(screen.getByText('Typed text')).ratio);
+    });
+  }
 
   test('merges the caller className onto the overlay', () => {
     render(

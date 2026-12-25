@@ -183,6 +183,7 @@ function SpellcheckLanguagesRow({
                       ))}
                     </ComboboxValue>
                     <ComboboxChipsInput
+                      className="min-w-full"
                       aria-describedby={
                         note === undefined ? descriptionId : `${descriptionId} ${noteId}`
                       }

@@ -27,7 +27,7 @@ export function PaletteFilterChip({
       className={cn(
         'h-auto gap-1.5 rounded-full border px-2.5 py-1 font-medium',
         active
-          ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary'
+          ? 'border-primary/30 bg-primary/10 text-foreground hover:bg-primary/10 hover:text-foreground [&_svg]:text-primary'
           : 'border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground',
       )}
     >

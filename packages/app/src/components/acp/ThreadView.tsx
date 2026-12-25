@@ -4751,7 +4751,7 @@ function ToolCallCard({
       {display.preview === undefined ? null : (
         <bdi
           translate="no"
-          className="min-w-0 flex-1 truncate text-muted-foreground/70"
+          className="min-w-0 flex-1 truncate text-muted-foreground"
           data-testid="agent-thread-tool-preview"
         >
           {display.preview}

@@ -56,6 +56,7 @@ import type { SettingsWriteHost } from '@/lib/data/settings-write';
 import { messageContent, namedMessage, type ProseMessage } from '@/lib/named-message';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import { spacesAsHyphensRef } from '@/settings/kit/spaces-into-hyphens';
 import { useBrainRoleLabel } from '@/settings/kit/use-brain-role-label';
 import { workspaceAccessOf } from '@/settings/sections/billing-view';
@@ -64,6 +65,7 @@ import {
   type TransferDestination,
   type TransferPreview,
   type TransferRow,
+  type TransferWorkspace,
   takenAlias,
   todayTransferAudience,
   transferAudienceFor,
@@ -232,6 +234,9 @@ function Loading() {
   );
 }
 
+const PHONE_ROW_CLASS =
+  'max-sm:grid max-sm:grid-cols-[minmax(0,4fr)_minmax(0,9fr)] max-sm:items-center';
+
 export function BrainTransferDialog({
   host,
   scope,
@@ -336,8 +341,13 @@ export function BrainTransferDialog({
       </AlertDialogContent>
     );
 
+  const listed = workspaces.data.items;
+  const nameOf = (entry: TransferWorkspace) =>
+    listed.some((other) => other.id !== entry.id && other.name === entry.name)
+      ? `${entry.name} (${entry.alias})`
+      : entry.name;
   const unknownOutcome = transfer.isError ? transferFailure.unknownOutcome(transfer.error) : null;
-  const lostName = view.kind === 'nowhere' ? (view.lost?.name ?? '') : '';
+  const lostName = view.kind === 'nowhere' && view.lost !== null ? nameOf(view.lost) : '';
   if (view.kind === 'nowhere')
     return (
       <AlertDialogContent>
@@ -377,19 +387,19 @@ export function BrainTransferDialog({
 
   const workspace = view.workspace;
   const held = view.kind === 'held';
-  const targetName = workspace.name;
+  const targetName = nameOf(workspace);
   const previewTerminal = preview.isError
     ? transferFailure.previewProblem(preview.error, targetName)
     : null;
-  const source = workspaces.data.items.find((entry) => entry.id === scope.workspaceId);
-  const sourceName = source?.name ?? '';
+  const source = listed.find((entry) => entry.id === scope.workspaceId);
+  const sourceName = source === undefined ? '' : nameOf(source);
   const pending = transfer.isPending;
   const failure = transfer.isError
     ? transferFailure.message(
         transfer.error,
         targetName,
         source !== undefined && workspaceAccessOf(source).state === 'read_only'
-          ? source.name
+          ? sourceName
           : undefined,
       )
     : held
@@ -464,29 +474,34 @@ export function BrainTransferDialog({
             <div className="overflow-hidden rounded-lg border">
               <table className="w-full table-fixed text-sm">
                 <thead>
-                  <tr className="border-b">
-                    <td className="w-[42%] px-4 py-2.5" />
+                  <tr className={cn('border-b', PHONE_ROW_CLASS)}>
+                    <td className="w-[42%] px-4 py-2.5 max-sm:absolute" />
                     <th
                       scope="col"
-                      className="w-[24%] px-4 py-2.5 text-start font-normal text-muted-foreground"
+                      className="px-4 py-2.5 text-start font-normal text-muted-foreground sm:w-[24%]"
                     >
                       <Trans>Today</Trans>
                     </th>
                     <th
                       scope="col"
-                      className="px-4 py-2.5 text-start font-normal text-muted-foreground"
+                      className="px-4 py-2.5 text-start font-normal text-muted-foreground max-sm:ps-0"
                     >
                       <Trans>After the transfer</Trans>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr className="border-b">
-                    <th scope="row" className="px-4 py-3 text-start font-medium">
+                  <tr className={cn('border-b', PHONE_ROW_CLASS)}>
+                    <th
+                      scope="row"
+                      className="px-4 py-3 text-start font-medium max-sm:col-span-2 max-sm:pb-0"
+                    >
                       <Trans>Workspace</Trans>
                     </th>
-                    <td className="truncate px-4 py-3 text-muted-foreground">{sourceName}</td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-3 text-muted-foreground max-sm:pe-2 max-sm:wrap-anywhere sm:truncate">
+                      {sourceName}
+                    </td>
+                    <td className="px-4 py-2.5 max-sm:ps-0">
                       <Select<string>
                         value={workspace.id}
                         onValueChange={(next) => {
@@ -504,26 +519,29 @@ export function BrainTransferDialog({
                         <SelectContent>
                           {targets.map((entry) => (
                             <SelectItem key={entry.id} value={entry.id}>
-                              {entry.name}
+                              {nameOf(entry)}
                             </SelectItem>
                           ))}
                           {held ? (
                             <SelectItem value={workspace.id} disabled>
-                              {workspace.name}
+                              {targetName}
                             </SelectItem>
                           ) : null}
                         </SelectContent>
                       </Select>
                     </td>
                   </tr>
-                  <tr>
-                    <th scope="row" className="px-4 py-3 text-start font-medium">
+                  <tr className={PHONE_ROW_CLASS}>
+                    <th
+                      scope="row"
+                      className="px-4 py-3 text-start font-medium max-sm:col-span-2 max-sm:pb-0"
+                    >
                       <Trans>Workspace access</Trans>
                     </th>
-                    <td className="truncate px-4 py-3 text-muted-foreground">
+                    <td className="px-4 py-3 text-muted-foreground max-sm:pe-2 max-sm:wrap-anywhere sm:truncate">
                       {todayAudienceLabel}
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 max-sm:ps-0">
                       {workspace.kind !== 'team' ? (
                         <span className="flex min-w-0 items-center gap-2 px-2.5">
                           <Lock aria-hidden="true" className="size-4 text-muted-foreground" />

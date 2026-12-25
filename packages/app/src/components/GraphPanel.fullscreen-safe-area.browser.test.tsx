@@ -14,17 +14,22 @@ import { PageListProvider } from './PageListContext';
 
 vi.mock('@/lib/link-graph-client', { spy: true });
 
+type LinkGraph = PublicApiOutputs['brains']['links']['graph'];
+
+let nodes: LinkGraph['nodes'];
+
 withAppStylesheet();
 
 beforeEach(() => {
+  nodes = [];
   const beneath = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
     brainApiRoute(input) === 'links/graph' && (init?.method ?? 'GET') === 'GET'
       ? Response.json({
-          nodes: [],
+          nodes,
           links: [],
           truncated: false,
-        } satisfies PublicApiOutputs['brains']['links']['graph'])
+        } satisfies LinkGraph)
       : beneath(input, init),
   );
 });
@@ -150,5 +155,38 @@ describe('GraphPanel fullscreen safe-area behavior', () => {
     expect(getComputedStyle(header).paddingLeft).toBe(before.padding);
     expect(title.getBoundingClientRect().left).toBe(before.title);
     expect(Number.parseFloat(before.padding)).toBeLessThan(91);
+  });
+});
+
+describe('GraphPanel cluster legend', () => {
+  test('the docked graph shows the end of a long cluster name', async () => {
+    const clusters = ['North shore field crews east', 'North shore field crews west'];
+    nodes = clusters.map((cluster, index) => ({
+      key: `page-${index}`,
+      kind: 'document',
+      target: `page-${index}.md`,
+      id: `00000000-0000-4000-8000-0000000000c${index}`,
+      path: `page-${index}.md`,
+      title: `Page ${index}`,
+      anchor: null,
+      cluster,
+      category: null,
+      tags: [],
+      managed: false,
+    }));
+    renderWithI18n(
+      <PageListProvider enabled={false}>
+        <GraphPanel activePath="" />
+      </PageListProvider>,
+    );
+
+    for (const cluster of clusters) {
+      const label = await screen.findByText(cluster);
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      const box = label.getBoundingClientRect();
+      expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+      expect(text.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.bottom);
+    }
   });
 });

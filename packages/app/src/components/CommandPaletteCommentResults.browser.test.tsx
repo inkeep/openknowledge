@@ -1,13 +1,20 @@
 import type { CommentMessage, CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import { useState } from 'react';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { setCommentsAvailable } from '@/comments/provider';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { Command } from '@/components/ui/command';
 import { currentRoute } from '@/lib/app-route';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
+import {
+  applyTheme,
+  colorContrastOf,
+  THEMES,
+} from '../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteCommentResults } from './CommandPaletteCommentResults';
 
@@ -234,4 +241,42 @@ test('Cmd+K searches the comments of the whole brain by a badge that comes and g
   await userEvent.keyboard('{Enter}');
   await expect.element(palette).not.toBeInTheDocument();
   expect(currentRoute()).toBe('#/?thread=thread-1');
+});
+
+describe('what the search marks', () => {
+  withAppStylesheet();
+
+  for (const theme of THEMES) {
+    test(`the active filter and the matching words are readable in the ${theme} theme`, async () => {
+      applyTheme(theme);
+      setCommentsAvailable(true);
+      vi.stubGlobal('fetch', async () =>
+        Response.json({ items: [], skills: [], truncated: false }),
+      );
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+        setCommentsAvailable(false);
+      });
+      viewer.threads = [threadBy(null)];
+      renderWithI18n(<Palette />);
+      const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+      const filter = palette.getByRole('button', { name: 'In comments', exact: true });
+      const row = palette.getByTestId('command-palette-comment-thread-1');
+
+      await filter.click();
+      await userEvent.keyboard('shorter');
+      await expect.element(row).toHaveAttribute('aria-selected', 'true');
+      await expect.element(filter).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(() => row.element().querySelector('mark')?.textContent).toBe('shorter');
+      await palette.getByRole('combobox').hover();
+      await settleAnimations();
+
+      for (const marked of [filter, row]) {
+        const contrast = await colorContrastOf(marked.element());
+        expect(contrast.checked).not.toEqual([]);
+        expect(contrast.failing).toEqual([]);
+        expect(contrast.undetermined).toEqual([]);
+      }
+    });
+  }
 });

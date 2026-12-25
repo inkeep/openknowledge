@@ -1,5 +1,5 @@
 import { act, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { resetPageAccountForTests } from '@/lib/page-account';
 import {
@@ -7,6 +7,7 @@ import {
   failedDeviceSettingsReadResponse,
   unreadableDeviceSettingsResponse,
 } from '@/settings/root/device-settings-response.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import {
   answerDesktopAccount,
@@ -412,4 +413,29 @@ test('resetting an unusable spelling language from the keyboard focuses the lang
   expect(await received.promise).toEqual({ reset: ['spelling.languages'] });
   await expect.poll(() => reset.isConnected).toBe(false);
   expect(screen.getByRole('combobox', { name: 'Spelling languages' })).toHaveFocus();
+});
+
+describe('the language field beside a chosen language', () => {
+  withAppStylesheet();
+
+  test('has room for its whole hint', async () => {
+    await openLanguagePicker({
+      kind: 'spelling-languages-query',
+      ok: true,
+      state: { available: ['en-US', 'vi'], defaults: ['en-US'] },
+    });
+    const input = await screen.findByRole<HTMLInputElement>('combobox', {
+      name: 'Spelling languages',
+    });
+    expect(screen.getByText('American English')).toBeVisible();
+
+    const hint = document.body.appendChild(document.createElement('span'));
+    onTestFinished(() => hint.remove());
+    hint.style.font = getComputedStyle(input).font;
+    hint.style.position = 'absolute';
+    hint.textContent = input.placeholder;
+    await document.fonts.ready;
+    expect(hint.textContent).toBe('Search languages');
+    expect(input.clientWidth).toBeGreaterThanOrEqual(hint.getBoundingClientRect().width);
+  });
 });
