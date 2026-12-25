@@ -51,7 +51,7 @@ import {
   setAdvertisedServerCapabilities,
   subscribeToServerCapabilities,
 } from './server-capabilities-store';
-import { hasServerSkillMoves } from './server-skill-moves';
+import { hasServerSkillMoves, setServerSkillMoves } from './server-skill-moves';
 
 type FetchFn = typeof globalThis.fetch;
 
@@ -142,6 +142,7 @@ afterEach(() => {
   setBrowserBrainId(null);
   getCollaborationLifecycle().setEnabled(false);
   getCollaborationLiveness().setMode(null);
+  setServerSkillMoves(false);
   switchBrainScope({ brainPath: null });
 });
 
