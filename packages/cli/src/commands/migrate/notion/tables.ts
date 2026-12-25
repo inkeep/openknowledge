@@ -4,56 +4,103 @@ import { markdownSourcePositions } from '@inkeep/openknowledge-core/markdown';
 import { type ParsedCsv, parseCsv } from './csv.ts';
 import type { DatabaseInfo } from './databases.ts';
 import { settingsLength } from './link-targets.ts';
+import { isPagePath, readRelations } from './relations.ts';
 
 export interface RenderTableOptions {
+  existing?: string;
+  fillCell?: (index: number, column: number) => string | undefined;
   wideThreshold?: number;
+  resolve?: (href: string, index: number, kind: 'table') => { resolved: boolean; href: string };
   titleColumn?: number;
   linkForTitle?: (title: string, index: number) => string | null;
 }
 
-export interface RenderedTable {
-  table: string;
-  columns: number;
-  wide: boolean;
-}
+export type RenderedTable = ReturnType<typeof renderCsvTable>;
 
 function escapeCell(value: string): string {
   return value.replace(/\r\n|\r|\n/g, '<br>').replace(/(?<!\\)(\\*)\|/g, '$1$1\\|');
 }
 
-export function renderCsvTable(
-  csvText: string | ParsedCsv,
-  opts: RenderTableOptions = {},
-): RenderedTable {
+function linkLabel(title: string) {
+  return escapeCell(title).replace(/[[\]]/g, '\\$&');
+}
+
+function cellLink(title: string, href: string) {
+  return `[${linkLabel(title)}](${href})`;
+}
+
+function savedLink(cell: string | undefined, title: string, start = 0) {
+  const link = cell && readMarkdownLinkAt(cell, start);
+  if (!link || link.image || link.titleSuffix || link.label !== linkLabel(title)) return;
+  if (isPagePath(link.href.split(/[?#]/, 1)[0])) return cell.slice(start, link.end);
+}
+
+export function renderCsvTable(csvText: string | ParsedCsv, opts: RenderTableOptions = {}) {
   const { header, rows } = typeof csvText === 'string' ? parseCsv(csvText) : csvText;
   const columns = header.length;
-  if (columns === 0) return { table: '', columns: 0, wide: false };
-
-  const wideThreshold = opts.wideThreshold ?? 15;
+  const savedTitleRows = new Set<number>();
+  let rowsLinked = 0;
+  let cellsFilled = 0;
   const titleCol = opts.titleColumn ?? 0;
-
-  const headerLine = `| ${header.map(escapeCell).join(' | ')} |`;
-  const sepLine = `| ${header.map(() => '---').join(' | ')} |`;
-  const bodyLines = rows.map((row, index) => {
-    const cells = header.map((_h, ci) => {
-      const raw = row[ci] ?? '';
-      const display = escapeCell(raw);
-      if (ci === titleCol && opts.linkForTitle && raw.trim() !== '') {
-        const link = opts.linkForTitle(raw, index);
+  const lines = columns
+    ? [`| ${header.map(escapeCell).join(' | ')} |`, `| ${header.map(() => '---').join(' | ')} |`]
+    : [];
+  const original = [...lines];
+  const previous = opts.existing?.trimEnd().split('\n\n').at(-1)?.split('\n');
+  const saved = previous?.[0] === lines[0] && previous?.[1] === lines[1] ? previous : undefined;
+  for (const [index, row] of rows.entries()) {
+    const prior = saved?.[index + 2]?.slice(2, -2).split(' | ');
+    const expected = header.map((_, i) => escapeCell(row[i] ?? ''));
+    const cells = header.map((_, ci) => {
+      const old = prior?.[ci];
+      const source = row[ci] ?? '';
+      const empty = !source.trim();
+      const fill = empty && opts.fillCell?.(index, ci);
+      const raw = fill || source;
+      const savedFill = empty ? old : undefined;
+      if (savedFill !== undefined) expected[ci] = savedFill;
+      if (savedFill?.includes('](')) return savedFill;
+      if (fill && !old) cellsFilled++;
+      if (ci === titleCol && !empty) {
+        const savedTitle = savedLink(old, raw);
+        if (savedTitle) {
+          savedTitleRows.add(index);
+          expected[ci] = savedTitle;
+          return savedTitle;
+        }
+        const link = opts.linkForTitle?.(raw, index);
         if (link) {
-          const label = display.replace(/[[\]]/g, '\\$&');
-          return `[${label}](${encodeHrefPath(link)})`;
+          rowsLinked++;
+          return cellLink(raw, encodeHrefPath(link));
         }
       }
-      return display;
+      const unescaped = savedFill?.replace(/(?<!\\)\\+\|/g, (pipe) => pipe.slice(pipe.length / 2));
+      const relations = readRelations(unescaped || raw);
+      if (!relations.length) return savedFill || escapeCell(raw);
+      let previousCell = '';
+      const updated = relations.map(({ title, href }, i) => {
+        if (i) previousCell += ', ';
+        const link = savedLink(old, title, previousCell.length);
+        const plain = escapeCell(`${title} (${href})`);
+        previousCell += link ?? plain;
+        if (link) return link;
+        const target = opts.resolve?.(href, index, 'table');
+        return target?.resolved ? cellLink(title, target.href) : plain;
+      });
+      if (!empty) expected[ci] = previousCell;
+      return updated.join(', ');
     });
-    return `| ${cells.join(' | ')} |`;
-  });
-
+    original.push(`| ${expected.join(' | ')} |`);
+    lines.push(`| ${cells.join(' | ')} |`);
+  }
   return {
-    table: [headerLine, sepLine, ...bodyLines].join('\n'),
+    table: lines.join('\n'),
+    original: original.join('\n'),
     columns,
-    wide: columns > wideThreshold,
+    savedTitleRows,
+    rowsLinked,
+    cellsFilled,
+    wide: columns > (opts.wideThreshold ?? 15),
   };
 }
 
@@ -80,10 +127,16 @@ export function isTableStub(markdown: string, db: DatabaseInfo) {
   );
 }
 
-export function renderDatabasePage(db: DatabaseInfo, existing: string | undefined, table: string) {
+export function renderDatabasePage(
+  db: DatabaseInfo,
+  existing: string | undefined,
+  { table, original }: RenderedTable,
+) {
   const title = extractStubTitle(existing ?? '', db.fallbackTitle);
   if (existing === undefined || isTableStub(existing, db)) return buildStubPage(title, table);
-  if (existing.trimEnd().endsWith(`\n\n${table}`)) return existing;
+  const end = existing.trimEnd();
+  if (end.endsWith(`\n\n${original}`))
+    return end.slice(0, -original.length) + table + existing.slice(end.length);
   if (!/ [a-f0-9]{32}_all\.csv$/i.test(db.csvPath)) return null;
   const { hasTable, destinations } = markdownSourcePositions(existing);
   if (hasTable) return null;

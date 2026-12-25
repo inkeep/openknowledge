@@ -132,10 +132,8 @@ export function migrateCommand(): Command {
       }
       const { report } = plan;
 
-      if (!report.isNotionExport && !options.force) {
-        const message =
-          `No Notion export markers in ${escapeDisplayPath(target)}. ` +
-          'A previous cleanup with --strip-ids may have removed them. Check the folder before using --force.';
+      if (plan.exportHint) {
+        const message = `No Notion export markers in ${escapeDisplayPath(target)}. ${plan.exportHint}`;
         if (json) {
           console.log(
             JSON.stringify(

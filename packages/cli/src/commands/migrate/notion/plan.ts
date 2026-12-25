@@ -34,10 +34,12 @@ import { asideToCallout } from '@inkeep/openknowledge-core/markdown';
 import { escapeDisplayPath } from '../../../utils/escape-display-path.ts';
 import { extractBase64Images } from './base64-images.ts';
 import { detectDatabases } from './databases.ts';
-import { isNotionExport } from './detect.ts';
+import { exportHint, isNotionExport, ZIP_HINT } from './detect.ts';
 import { exportLinks } from './export-links.ts';
 import { walkFiles } from './fs-walk.ts';
+import { fixLinkTargets } from './link-targets.ts';
 import { planPaths } from './paths.ts';
+import { repairPropertyRelations } from './properties-frontmatter.ts';
 import { matchRows } from './rows.ts';
 import { splitPage } from './split.ts';
 import { renderCsvTable, renderDatabasePage } from './tables.ts';
@@ -90,6 +92,7 @@ export interface Report {
 }
 
 export interface Plan {
+  exportHint?: string;
   changes: Array<{ path: string; content: string; create?: boolean }>;
   root: string;
   originals: ReadonlyMap<string, string>;
@@ -219,8 +222,11 @@ export function buildPlan(dir: string, opts: PlanOptions = {}): Plan {
     (path) => directories.add(path),
   );
   if (unreadable.includes(dir)) {
+    const zip = /\.zip$/i.test(dir) && existsSync(dir) && lstatSync(dir).isFile();
     throw new PlanRefusalError(
-      `Can't read ${escapeDisplayPath(dir)}. Check the folder's path and permissions, then run again.`,
+      zip
+        ? `${escapeDisplayPath(dir)} is a ZIP file. ${ZIP_HINT}`
+        : `Can't read ${escapeDisplayPath(dir)}. Check the folder's path and permissions, then run again.`,
       'unreadable',
       [dir],
     );
@@ -275,6 +281,7 @@ export function buildPlan(dir: string, opts: PlanOptions = {}): Plan {
       deletions: [],
       cleanup: [],
       report: emptyReport(false),
+      exportHint: exportHint(files),
     };
   }
 
@@ -288,6 +295,8 @@ export function buildPlan(dir: string, opts: PlanOptions = {}): Plan {
   }
   const report = emptyReport(notion);
   report.unreadable.push(...unreadable);
+  const links = selected.has('links');
+  const frontmatter = selected.has('frontmatter');
   const doTables = selected.has('tables');
   const originals = new Map<string, string>();
   const pages = new Map<string, string>();
@@ -341,45 +350,68 @@ export function buildPlan(dir: string, opts: PlanOptions = {}): Plan {
     if (content !== undefined) pages.set(alias, content);
   }
 
-  const databases = detectDatabases(files, {
+  const readCsv = doTables || frontmatter;
+  const { databases, keepIds } = detectDatabases(readCsv || opts.stripIds ? files : [], {
+    readCsv,
     onUnreadable: (path) => report.unreadable.push(path),
   });
   const tables = new Map<string, ReadonlySet<string>>();
-  const keepIds = new Set<string>();
+  const originalLinks =
+    doTables && links && databases.length
+      ? exportLinks(
+          new Map([...pages.keys()].map((path) => [path, path])),
+          redirects,
+          pages,
+          tables,
+          { root: dir, fragmentTargets: new Set() },
+        )
+      : undefined;
   for (const db of databases) {
     const writePath = db.stubPath ?? db.stubTargetPath;
-    if (db.folderMatch === 'short-id') {
-      keepIds.add(db.csvPath);
-      keepIds.add(writePath);
-    }
-    if (report.unreadable.length > 0 || (!doTables && !selected.has('frontmatter'))) continue;
+    if (report.unreadable.length > 0) continue;
     if (db.csv.malformed || db.csv.header.length === 0) {
       report.malformedCsvs.push(db.csvPath);
       continue;
     }
     const matched = matchRows(db, pages);
-    if (selected.has('frontmatter')) {
-      for (const [path, content] of matched.lifted) pages.set(path, content);
+    if (frontmatter) {
+      for (const [path, markdown] of matched.lifted) pages.set(path, markdown);
       report.transforms.frontmatter += matched.lifted.size;
     }
     if (!doTables) continue;
     const existing = pages.get(writePath);
     if (db.stubPath && existing === undefined) continue;
+    const relationReport = emptyReport(notion);
     const rendered = renderCsvTable(db.csv, {
+      existing,
+      resolve: originalLinks?.(writePath, relationReport).resolve,
       titleColumn: matched.titleColumn,
+      fillCell: matched.fillCell,
       linkForTitle: (_, index) => {
         const path = matched.links[index];
         return path ? relative(dirname(writePath), path).split(sep).join('/') : null;
       },
     });
-    const content = renderDatabasePage(db, existing, rendered.table);
+    const content = renderDatabasePage(db, existing, rendered);
     if (content === null) {
       report.skippedTables.push(writePath);
       continue;
     }
-    report.rowsLinked += matched.rowsLinked;
-    report.cellsFilled += matched.cellsFilled;
+    const firstRow = content.slice(0, content.lastIndexOf(rendered.table)).split('\n').length + 2;
+    for (const issue of relationReport.unresolvedLinks) {
+      issue.line += firstRow;
+      report.unresolvedLinks.push(issue);
+    }
+    if (content !== existing) {
+      report.transforms.tables++;
+      report.notionLinksFixed += relationReport.notionLinksFixed;
+      report.caseFixed += relationReport.caseFixed;
+      report.parenthesesEncoded += relationReport.parenthesesEncoded;
+      report.rowsLinked += rendered.rowsLinked;
+      report.cellsFilled += rendered.cellsFilled;
+    }
     for (const row of matched.unmatchedRows) {
+      if (rendered.savedTitleRows.has(row.row - 2)) continue;
       if (row.reason === 'ambiguous') report.ambiguousTitleLinks++;
       report.unmatchedRows.push(row);
     }
@@ -404,23 +436,19 @@ export function buildPlan(dir: string, opts: PlanOptions = {}): Plan {
     stripIds: !!opts.stripIds,
     attachments: selected.has('images') && selected.has('links') && !symlinks.length,
   });
+  for (const issue of report.unresolvedLinks) issue.path = paths.get(issue.path) ?? issue.path;
   report.unreadable = [...new Set(report.unreadable)];
   const deletions = report.unreadable.length === 0 ? removableCsvs : [];
   report.csvsRemoved = deletions.length;
   const removed = new Set(deletions);
   const fragmentTargets = new Set<string>();
-  const links = selected.has('links');
-  const repair = exportLinks(
-    paths,
-    redirects,
-    pages,
-    links ? report : emptyReport(notion),
-    tables,
-    { root: dir, fragmentTargets },
-  );
+  const linkReport = links ? report : emptyReport(notion);
+  const linksFrom = exportLinks(paths, redirects, pages, tables, { root: dir, fragmentTargets });
   for (const [path, before] of pages) {
     if (!links && !(selected.has('split') && before.includes('#'))) continue;
-    const content = repair(path, before);
+    const resolver = linksFrom(path, linkReport);
+    const repaired = repairPropertyRelations(before, resolver.resolve);
+    const content = fixLinkTargets(repaired, resolver);
     if (links && content !== before) {
       pages.set(path, content);
       report.transforms.links++;
@@ -453,7 +481,6 @@ export function buildPlan(dir: string, opts: PlanOptions = {}): Plan {
       } else report.unsplittable.push(to);
     }
     if (content === originals.get(from)) continue;
-    if (tables.has(from)) report.transforms.tables++;
     changes.push({ path: to, content, create: moving || !onDisk.has(from) });
   }
   for (const asset of assets) asset.path = paths.get(asset.path) ?? asset.path;

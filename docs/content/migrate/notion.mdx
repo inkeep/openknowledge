@@ -31,7 +31,7 @@ Notion sends the download link by email or to your Notion inbox if you've turned
 
 ### Unzip the export
 
-Unzip the download into a new folder outside any existing brain. If Notion split the export, extract all parts into the same folder. Keep the original ZIP and all export ZIPs outside that folder so they won’t upload with your pages. Leave ZIPs attached to pages intact.
+Unzip the download into a new folder outside any existing brain. If you find another ZIP for the export inside, unzip it too. Extract all export parts into the same folder. Keep the original ZIP and all export ZIPs outside that folder so they won’t upload with your pages. Leave ZIPs attached to pages intact.
 
 If Windows can’t extract files with long paths, try 7-Zip.
 
@@ -137,9 +137,9 @@ Keep the original ZIP file and access to the Notion workspace until you've check
 | --- | --- |
 | Databases | OpenKnowledge converts each `_all.csv` file to a Markdown table and links rows to matching pages. It fills empty cells when it finds the values in page properties. Rows without a clear match stay unlinked. |
 | Database links and inline views | Links to converted databases open the table page. OpenKnowledge replaces `Untitled` with the database title when available and removes filter and sort settings it recognizes. Check for any settings left as text. |
-| Relations, rollups and formulas | The table keeps the values Notion exported. Calculations and relations no longer update. Board, calendar, gallery and timeline layouts don't carry over. |
-| Database row properties | OpenKnowledge moves `Key: Value` lines below the title into YAML frontmatter. You can edit them in the [Properties panel](/docs/features/editor#properties). |
-| Links to Notion | OpenKnowledge updates a link when its page ID matches one exported page. Other links still point to Notion. |
+| Relations, rollups and formulas | The table links to related pages when it finds a single match in the export. Other relations keep their original text and appear in the cleanup report. Calculations and relations no longer update. Board, calendar, gallery and timeline layouts don't carry over. |
+| Database row properties | OpenKnowledge moves properties below the title into YAML frontmatter, including multiline values that match the CSV. You can edit them in the [Properties panel](/docs/features/editor#properties). |
+| Links to Notion | OpenKnowledge updates a link when its page ID matches one exported page. If neither page moves, a row property keeps the Notion address without a warning. Other links still point to Notion. |
 | Callouts | OpenKnowledge converts `<aside>` blocks to `> [!note]` callouts. |
 | Embedded images | OpenKnowledge saves each base64 image as a file next to the page. |
 | Page and folder names | With `--strip-ids`, OpenKnowledge removes IDs where names stay unique. It moves files out of folders named only by an ID and updates links. It can't restore names that Notion shortened. |

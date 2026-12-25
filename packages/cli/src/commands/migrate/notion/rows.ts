@@ -10,6 +10,7 @@ import { fixLinkTargets } from './link-targets.ts';
 import { normalizeKey } from './normalized-index.ts';
 import type { Report } from './plan.ts';
 import { propertiesToFrontmatter } from './properties-frontmatter.ts';
+import { bareFilename, compareRelations, readRelations } from './relations.ts';
 
 export function pageHeading(markdown: string): string | undefined {
   return stripFrontmatter(markdown)
@@ -33,16 +34,24 @@ function propertyValue(value: unknown): string {
     : '';
 }
 
-function propertyForTable(value: string, page: string, csv: string) {
-  return fixLinkTargets(value, {
-    resolve(href) {
-      if (/^(?:[a-z][\w+.-]*:|\/)/i.test(href)) return { href };
-      const base = href.split(/[?#]/, 1)[0];
-      const target = base ? resolve(dirname(page), decodeHrefPath(base)) : page;
-      const fromTable = relative(dirname(csv), target).split(sep).join('/');
-      return { href: encodeHrefPath(fromTable) + href.slice(base.length) };
-    },
-  });
+function propertyForTable(
+  value: string,
+  page: string,
+  csv: string,
+  pages: ReadonlyMap<string, string>,
+) {
+  const relations = readRelations(value);
+  function rebase(href: string) {
+    if (/^(?:[a-z][\w+.-]*:|\/)/i.test(href)) return { href };
+    const base = href.split(/[?#]/, 1)[0];
+    const target = base ? resolve(dirname(page), decodeHrefPath(base)) : page;
+    if (relations.length && bareFilename(base) && !pages.has(target)) return { href };
+    const fromTable = relative(dirname(csv), target).split(sep).join('/');
+    return { href: encodeHrefPath(fromTable) + href.slice(base.length) };
+  }
+  if (relations.length)
+    return relations.map(({ title, href }) => `${title} (${rebase(href).href})`).join(', ');
+  return fixLinkTargets(value, { resolve: rebase });
 }
 
 interface RowPage {
@@ -52,17 +61,26 @@ interface RowPage {
 
 function corroborates(
   page: RowPage,
-  header: string[],
+  { header, rows }: DatabaseInfo['csv'],
   row: string[],
   titleColumn: number,
 ): boolean {
   let matches = false;
   for (let i = 0; i < header.length; i++) {
     if (i === titleColumn) continue;
-    const value = row[i]?.split(/[\r\n]/, 1)[0].trim();
+    const value = row[i]?.replace(/\r\n?/g, '\n').trim();
     const property = page.properties.get(header[i].trim());
     if (!value || !property) continue;
-    if (property !== value) return false;
+    if (property !== value) {
+      const relation = compareRelations(property, value);
+      if (relation === 'titles-only') continue;
+      if (
+        relation === 'different' &&
+        (property !== value.split('\n', 1)[0].trim() ||
+          rows.some((other) => other[i]?.trim() === property))
+      )
+        return false;
+    }
     matches = true;
   }
   return matches;
@@ -70,18 +88,28 @@ function corroborates(
 
 export function matchRows(db: DatabaseInfo, pages: ReadonlyMap<string, string>) {
   const unmatchedRows: Report['unmatchedRows'] = [];
-  let cellsFilled = 0;
   const { header, rows } = db.csv;
+  const multiline = new Map<string, string[][]>();
+  for (const row of rows) {
+    if (!row.some((cell) => /[\r\n]/.test(cell))) continue;
+    for (const cell of row) {
+      const key = titleKey(cell);
+      if (!key) continue;
+      const candidates = multiline.get(key) ?? [];
+      candidates.push(row);
+      multiline.set(key, candidates);
+    }
+  }
   const lifted = new Map<string, string>();
   const propertyNames = new Set<string>();
   const headings = new Map<string, RowPage[]>();
   const filenames = new Map<string, RowPage[]>();
   for (const path of db.rowFiles) {
     const source = pages.get(path) ?? '';
-    const markdown = propertiesToFrontmatter(source, db.propertyKeys);
-    if (!db.sharedFolder && source !== markdown) lifted.set(path, markdown);
-    const heading = pageHeading(markdown);
+    const heading = pageHeading(source);
     const key = heading ? titleKey(heading) : normalizeKey(path);
+    const markdown = propertiesToFrontmatter(source, db.propertyKeys, header, multiline.get(key));
+    if (!db.sharedFolder && source !== markdown) lifted.set(path, markdown);
     const index = heading ? headings : filenames;
     const candidates = index.get(key) ?? [];
     const properties = new Map(
@@ -129,7 +157,7 @@ export function matchRows(db: DatabaseInfo, pages: ReadonlyMap<string, string>) 
     const hits =
       candidates.length === 1
         ? candidates
-        : candidates.filter((page) => corroborates(page, header, row, titleColumn));
+        : candidates.filter((page) => corroborates(page, db.csv, row, titleColumn));
     return { page: hits.length === 1 ? hits[0] : undefined, reason: 'ambiguous' } as const;
   });
   const accepted = new Set<number>();
@@ -139,10 +167,10 @@ export function matchRows(db: DatabaseInfo, pages: ReadonlyMap<string, string>) 
     const winners =
       indices.length === 1
         ? indices
-        : indices.filter((index) => corroborates(page, header, rows[index], titleColumn));
+        : indices.filter((index) => corroborates(page, db.csv, rows[index], titleColumn));
     if (winners.length === 1) accepted.add(winners[0]);
   }
-  const links = proposals.map(({ page, reason }, index) => {
+  const matches = proposals.map(({ page, reason }, index) => {
     const row = rows[index];
     if (!page || !accepted.has(index)) {
       unmatchedRows.push({
@@ -153,19 +181,18 @@ export function matchRows(db: DatabaseInfo, pages: ReadonlyMap<string, string>) 
       });
       return null;
     }
-    for (let i = 0; i < header.length; i++) {
-      if (i === titleColumn) continue;
-      const value = page.properties.get(header[i].trim());
-      if (value && !row[i]?.trim()) {
-        row[i] = propertyForTable(value, page.path, db.csvPath);
-        cellsFilled++;
-      }
-    }
-    return page.path;
+    return page;
   });
+  function fillCell(index: number, column: number) {
+    const page = matches[index];
+    const value = page?.properties.get(header[column].trim());
+    if (page && value && column !== titleColumn)
+      return propertyForTable(value, page.path, db.csvPath, pages);
+  }
+  const links = matches.map((page) => page?.path);
   if (db.folderMatch === 'inferred') {
     const confirmed = new Set(links);
     for (const path of lifted.keys()) if (!confirmed.has(path)) lifted.delete(path);
   }
-  return { lifted, titleColumn, links, cellsFilled, unmatchedRows, rowsLinked: accepted.size };
+  return { lifted, titleColumn, links, fillCell, unmatchedRows };
 }
