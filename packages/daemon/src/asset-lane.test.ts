@@ -32,6 +32,7 @@ import type { FolderSyncSnapshotEntry } from '@inkeep/openknowledge-core/public-
 import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import { ATOMIC_TEMP_PATH_RE, statMtimeMs } from '@inkeep/openknowledge-core/server';
 import {
+  CLOUD_UPLOAD_IDLE_EXPIRY_MS,
   CLOUD_UPLOAD_LIMITS,
   partsDigest,
   type UploadLimits,
@@ -14016,10 +14017,38 @@ describe('AssetLane uploads and the account that started them', () => {
     await rig.settle();
     expect(rig.cloud.calls).toHaveLength(calls);
     expect(rig.custody.uploads(WS)).toHaveLength(1);
+    expect(rig.events.findLast((event) => event.kind === 'upload-status')).toEqual({
+      kind: 'upload-status',
+      relPath: 'refused.jpg',
+      status: { kind: 'held', reason: 'lost-access', ownsListedUpload: true },
+    });
     await rig.lane.retry(assetStuckSubject({ kind: 'path', fold: pathFold('refused.jpg') }));
+    expect(rig.events.findLast((event) => event.kind === 'upload-status')).toMatchObject({
+      status: { kind: 'retrying' },
+    });
     await rig.settle({ until: () => rig.custody.uploads(WS).length === 0 });
     expect(rig.custody.holds(WS)).toEqual([]);
     expect(rig.custody.uploads(WS)).toEqual([]);
+  });
+
+  test('a held upload stops counting as the listed one once the cloud has let it expire, since the name can then be a teammate’s', async () => {
+    let aheadMs = 0;
+    const rig = createRig({ principal: () => OWNER, now: () => Date.now() + aheadMs });
+    rig.write('refused.jpg', bytes(70, 81));
+    rig.cloud.refusePart('refused.jpg', { kind: 'lost-access' });
+    await rig.start();
+    await rig.settle({ until: () => rig.custody.holds(WS).length > 0 });
+
+    aheadMs = CLOUD_UPLOAD_IDLE_EXPIRY_MS;
+    await rig.settle();
+
+    expect(rig.custody.uploads(WS)).toHaveLength(1);
+    expect(rig.events.findLast((event) => event.kind === 'upload-status')).toMatchObject({
+      status: { kind: 'held', reason: 'lost-access' },
+    });
+    expect(rig.events.findLast((event) => event.kind === 'upload-status')).not.toHaveProperty(
+      'status.ownsListedUpload',
+    );
   });
 
   test('a part refused with 403 while another account is signed in creates nothing under that account after the file changes or Retry', async () => {

@@ -151,10 +151,19 @@ function daemonView(
 function listedView(
   listingState: UploadListingState,
   daemonOwned: NotReadyAssetUploadView | undefined,
+  heldHere: boolean,
 ): NotReadyAssetUploadView {
   if (daemonOwned?.kind === 'unverified') return daemonOwned;
-  if (listingState === 'uploading') return UPLOADING;
+  if (listingState === 'uploading' && !heldHere) return UPLOADING;
   return daemonOwned?.kind === 'failed' ? daemonOwned : UNFINISHED;
+}
+
+function holdsListedUpload(daemon: CloudAssetStatusEntry | undefined): boolean {
+  return (
+    daemon?.kind === 'status' &&
+    daemon.status.kind === 'held' &&
+    daemon.status.ownsListedUpload === true
+  );
 }
 
 function queueHeldView(
@@ -180,7 +189,8 @@ function deriveAssetUploadView(
   if (local !== undefined) return { kind: 'uploading', local };
   if (queueHeld !== undefined) return queueHeld;
   const daemonOwned = daemonView(daemon);
-  if (listingState !== undefined) return listedView(listingState, daemonOwned);
+  if (listingState !== undefined)
+    return listedView(listingState, daemonOwned, holdsListedUpload(daemon));
   return daemonOwned ?? (arrivingUnlisted ? UPLOADING : READY);
 }
 

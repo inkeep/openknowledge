@@ -16665,6 +16665,9 @@ msgstr "এই ফাইলটি মুছে ফেলা হয়েছে, 
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "এই ফাইলটি খালি করা হয়েছে, তাই ক্লাউড এর আগের কপিটি রেখে দেয়"
 
+msgid "This file was moved or deleted"
+msgstr "এই ফাইলটি সরানো বা মুছে ফেলা হয়েছে"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "এই ফাইলটি ব্রেইনকে তার {limit} সংরক্ষণ সীমার বাইরে নিয়ে যেত, তাই এটি আপলোড করা হয়নি।"
 

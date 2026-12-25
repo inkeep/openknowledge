@@ -2770,6 +2770,7 @@ export type CloudAssetFileStatus =
       readonly kind: 'held';
       readonly reason: CloudFolderStuckReason;
       readonly cloudCopyKept?: true;
+      readonly ownsListedUpload?: true;
     };
 
 export type CloudAssetRoot = 'staging' | 'folder';

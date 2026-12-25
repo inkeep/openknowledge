@@ -16665,6 +16665,9 @@ msgstr "حُذف هذا الملف، لذا لا يمكن استعادة نسخ�
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "أُفرغ هذا الملف، لذا تحتفظ السحابة بنسخته السابقة"
 
+msgid "This file was moved or deleted"
+msgstr "تم نقل هذا الملف أو حذفه"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "سيتجاوز هذا الملف حد التخزين للدماغ البالغ {limit}، لذلك لم يتم رفعه."
 

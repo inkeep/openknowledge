@@ -6,6 +6,8 @@ import type {
 import { docTabId, type RenamedFolderMapping } from './editor-tabs';
 import type { RecoveredEditReason } from './recovered-edits';
 
+export type SidebarActivationKind = 'automatic' | 'deliberate';
+
 export interface LocalRenameReconciliation {
   renamed: readonly RenamedDocMapping[];
   renamedFolders?: readonly RenamedFolderMapping[];
@@ -69,10 +71,12 @@ export interface ClientRemovalReconciliationPorts {
     renamedFolders: readonly RenamedFolderMapping[];
     renamedAssets: readonly RenamedAssetMapping[];
     routeWrite: RenamedTabRouteWrite;
+    sidebarActivation: SidebarActivationKind;
   }): void;
   closeTabs(tabIds: readonly string[]): void;
   currentTabMountKey(tabId: string): string | undefined;
-  removeDocumentTab(documentPath: string): void;
+  arrivedChangeActivation(): SidebarActivationKind;
+  removeDocumentTab(documentPath: string, sidebarActivation: SidebarActivationKind): void;
   isSkillRelocating(scope: 'project', name: string): boolean;
   clearActiveTargetForRemoval(documentPath: string): void;
   navigateToDocument(documentPath: string): void;
@@ -114,7 +118,13 @@ export function createClientRemovalReconciler(
       await Promise.all(
         uniquePaths(cleanupPaths).map((documentPath) => ports.closeAndClear(documentPath)),
       );
-      ports.remapTabs({ renamed, renamedFolders, renamedAssets, routeWrite: 'replace' });
+      ports.remapTabs({
+        renamed,
+        renamedFolders,
+        renamedAssets,
+        routeWrite: 'replace',
+        sidebarActivation: 'deliberate',
+      });
     },
 
     async reconcileLocalRemoval({ tabMountKeys, itemKeys, tabIdsToClose, documentPathsToClear }) {
@@ -142,6 +152,7 @@ export function createClientRemovalReconciler(
           renamedFolders: [],
           renamedAssets: [],
           routeWrite: 'push',
+          sidebarActivation: 'deliberate',
         }),
       );
     },
@@ -153,6 +164,7 @@ export function createClientRemovalReconciler(
     },
 
     async reconcileAuthRename({ fromDocumentPath, toDocumentPath, announce }) {
+      const sidebarActivation = ports.arrivedChangeActivation();
       const focusGeneration = ports.beginAuthRenameFocus(fromDocumentPath, toDocumentPath);
       try {
         const wasActive = ports.getActivePoolPath() === fromDocumentPath;
@@ -166,7 +178,13 @@ export function createClientRemovalReconciler(
           ]);
         const isStillOpen = wasActive && ports.focusedPaneShows([fromDocumentPath, toDocumentPath]);
         if (isStillOpen) ports.openAndActivate(toDocumentPath);
-        ports.remapTabs({ renamed, renamedFolders: [], renamedAssets: [], routeWrite: 'push' });
+        ports.remapTabs({
+          renamed,
+          renamedFolders: [],
+          renamedAssets: [],
+          routeWrite: 'push',
+          sidebarActivation,
+        });
         if (isStillOpen || ports.focusedPaneShows([toDocumentPath])) {
           ports.navigateToDocument(toDocumentPath);
           if (announce) ports.announceFollowedRename(fromDocumentPath, toDocumentPath);
@@ -178,9 +196,10 @@ export function createClientRemovalReconciler(
     },
 
     reconcileDraftChangedElsewhere({ fromDocumentPath, toDocumentPath, wasActive }) {
+      const sidebarActivation = ports.arrivedChangeActivation();
       ports.cancelRenameFocus();
       if (toDocumentPath === null) {
-        ports.removeDocumentTab(fromDocumentPath);
+        ports.removeDocumentTab(fromDocumentPath, sidebarActivation);
         ports.clearActiveTargetForRemoval(fromDocumentPath);
         if (wasActive && ports.showDocumentDeletedState?.(fromDocumentPath) !== true)
           ports.navigateHome();
@@ -188,12 +207,19 @@ export function createClientRemovalReconciler(
       }
       const renamed = [{ fromPath: fromDocumentPath, toPath: toDocumentPath }];
       if (wasActive) ports.openAndActivate(toDocumentPath);
-      ports.remapTabs({ renamed, renamedFolders: [], renamedAssets: [], routeWrite: 'push' });
+      ports.remapTabs({
+        renamed,
+        renamedFolders: [],
+        renamedAssets: [],
+        routeWrite: 'push',
+        sidebarActivation,
+      });
       if (wasActive || ports.focusedPaneShows([toDocumentPath]))
         ports.navigateToDocument(toDocumentPath);
     },
 
     async reconcileAuthRemoval({ documentPath }) {
+      const sidebarActivation = ports.arrivedChangeActivation();
       ports.cancelRenameFocus();
       const wasActive = ports.getActivePoolPath() === documentPath;
       const skillBundle = parseBrainSkillBundleDoc(documentPath);
@@ -201,7 +227,7 @@ export function createClientRemovalReconciler(
         skillBundle !== null && ports.isSkillRelocating('project', skillBundle.name);
       await ports.closeAndClear(documentPath, 'document-deleted');
       if (wasSkillRelocating) return;
-      ports.removeDocumentTab(documentPath);
+      ports.removeDocumentTab(documentPath, sidebarActivation);
       ports.clearActiveTargetForRemoval(documentPath);
       if (wasActive && ports.showDocumentDeletedState?.(documentPath) !== true)
         ports.navigateHome();

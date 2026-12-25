@@ -253,6 +253,14 @@ export function listedTabItems(
   return { byKey, byAddress };
 }
 
+export function listedDocumentId(
+  items: TabItems | undefined,
+  documentPath: string,
+): string | undefined {
+  const address = docTabId(documentPath);
+  return items?.byAddress.get(address)?.slice(tabItemKey(address, '').length);
+}
+
 export interface KeyedWorkspace {
   readonly workspace: EditorWorkspaceState;
   readonly items: TabItems;

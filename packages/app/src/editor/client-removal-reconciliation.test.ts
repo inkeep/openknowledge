@@ -111,6 +111,7 @@ function createPorts(
     },
     closeTabs: (tabIds) => log.push(`close-tabs:${tabIds.join(',')}`),
     currentTabMountKey: (tabId) => options.currentTabMountKeys?.[tabId],
+    arrivedChangeActivation: () => 'automatic',
     removeDocumentTab: (documentPath) => log.push(`remove-tab:${documentPath}`),
     isSkillRelocating:
       options.skillMarks === 'module'

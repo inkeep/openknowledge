@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { type ReactNode, useLayoutEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
+import { trackTrash } from '@/components/file-tree-pending-removals';
 import { docNavigationTarget } from '@/components/navigation-targets';
 import { BaseToaster } from '@/components/ui/base-toast';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
@@ -78,8 +79,16 @@ setBrainRuntime(false);
 
 const { DocumentProvider, useDocumentContext } = await import('./DocumentContext');
 const { documentIndexOf } = await import('./document-index');
-const { __resetPageListCacheForTests, setPageListCache } = await import('./page-list-cache');
+const { __resetPageListCacheForTests, beginPageListRefresh, setPageListCache } = await import(
+  './page-list-cache'
+);
+const { __resetNoteWindowDeletedForTests, getNoteWindowDeletedDoc } = await import(
+  '@/lib/note-window-deleted-store'
+);
 const { beginSkillRelocation, endSkillRelocation } = await import('@/lib/documents-events');
+const { beginExplicitRenameFocus, clearRenameFocusIdentity } = await import(
+  './rename-focus-intent'
+);
 
 function listDocuments(documents: readonly string[]): void {
   const paths = new Set(documents.map(storedDocumentPath));
@@ -1918,6 +1927,69 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     },
   );
 
+  test.each(['click', 'hover'])(
+    'a Files row opened by %s names the page it stands for, so the server can answer where that page moved',
+    async (gesture) => {
+      mockCollabUrl = 'ws://localhost:1/collab';
+      globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
+      const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
+      await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+      act(() =>
+        result.current.syncOpenTabsWithKnownTargets({
+          pages: new Set(['plan.md']),
+          folderPaths: new Set(),
+          assetPaths: new Set(),
+          index: documentIndexOf(
+            new Set([storedDocumentPath('plan.md')]),
+            true,
+            listedTabItems([
+              { kind: 'document', documentPath: 'plan.md', docId: 'listed', path: 'plan.md' },
+            ]),
+          ),
+        }),
+      );
+      act(() => {
+        if (gesture === 'hover') result.current.prewarm('plan.md');
+        else
+          result.current.openTarget(docNavigationTarget('plan.md', 'plain'), { itemId: 'listed' });
+      });
+      const token = await window.__providerPool?.peek('plan.md')?.provider.getToken();
+      expect(JSON.parse(token ?? '{}')).toMatchObject({ expectedDocumentId: 'listed' });
+    },
+  );
+
+  test('hovering a Files row whose page is already open under its new name opens nothing', async () => {
+    mockCollabUrl = 'ws://localhost:1/collab';
+    globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
+    const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
+    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+    act(() =>
+      result.current.syncOpenTabsWithKnownTargets({
+        pages: new Set(['plan.md']),
+        folderPaths: new Set(),
+        assetPaths: new Set(),
+        index: documentIndexOf(
+          new Set([storedDocumentPath('plan.md')]),
+          true,
+          listedTabItems([
+            { kind: 'document', documentPath: 'plan.md', docId: 'listed', path: 'plan.md' },
+          ]),
+        ),
+      }),
+    );
+    act(() =>
+      result.current.openTarget(docNavigationTarget('plan.md', 'plain'), { itemId: 'listed' }),
+    );
+    act(() => result.current.activeProvider?.permissionDeniedHandler('rename-redirect:roadmap.md'));
+    await waitFor(() => expect(result.current.activeTabId).toBe(docTabId('roadmap.md')));
+
+    act(() => {
+      result.current.prewarm('plan.md');
+    });
+    expect(window.__providerPool?.peek('plan.md')).toBeNull();
+    expect(window.__providerPool?.peek('roadmap.md')).not.toBeNull();
+  });
+
   test('the first listing waits for a background editor opened from the sidebar to receive its move redirect', async () => {
     mockCollabUrl = 'ws://localhost:1/collab';
     globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
@@ -2289,6 +2361,147 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     );
     expect(screen.getByTestId('active-tab').textContent).toBe(SAME_STEM_MDX_TAB);
     expect(window.location.hash).toBe('#/foo.mdx');
+  });
+});
+
+describe('DocumentContext when a change moves the tab in front', () => {
+  afterEach(() => {
+    cleanup();
+    clearRenameFocusIdentity();
+    mockCollabUrl = null;
+    globalThis.fetch = originalFetch;
+    window.localStorage.clear();
+    window.location.hash = '';
+  });
+
+  async function openPageThenFolder(front: 'page' | 'folder') {
+    mockCollabUrl = 'ws://localhost:1/collab';
+    globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
+    const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
+    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+    const openPage = () => result.current.openTarget(docNavigationTarget('plan.md', 'plain'));
+    const openFolder = () =>
+      result.current.openTarget({ kind: 'folder', target: 'team', folderPath: 'team' });
+    act(front === 'page' ? openFolder : openPage);
+    act(front === 'page' ? openPage : openFolder);
+    expect(result.current.isAutomaticSidebarActivation).toBe(false);
+    return result;
+  }
+
+  test.each([
+    { change: 'deleted', by: 'someone else', automatic: true },
+    { change: 'deleted', by: 'this person', automatic: false },
+    { change: 'renamed', by: 'someone else', automatic: true },
+    { change: 'renamed', by: 'this person', automatic: false },
+  ])(
+    'a page $change by $by counts as an automatic choice for Files: $automatic',
+    async ({ change, by, automatic }) => {
+      const result = await openPageThenFolder('page');
+      if (by === 'this person') {
+        if (change === 'renamed') beginExplicitRenameFocus('plan.md');
+        else {
+          const trash = Promise.withResolvers<[]>();
+          trackTrash([{ kind: 'file', path: 'plan.md' }], trash.promise);
+          onTestFinished(() => trash.resolve([]));
+        }
+      }
+      act(() =>
+        result.current.activeProvider?.permissionDeniedHandler(
+          change === 'renamed' ? 'rename-redirect:roadmap.md' : 'doc-deleted',
+        ),
+      );
+
+      const next = change === 'renamed' ? docTabId('roadmap.md') : folderTabId('team');
+      await waitFor(() => expect(result.current.activeTabId).toBe(next));
+      expect(result.current.isAutomaticSidebarActivation).toBe(automatic);
+    },
+  );
+
+  test('with keyboard focus on its own row in Files, a page renamed by someone else takes that focus along', async () => {
+    const row = document.body.appendChild(document.createElement('button'));
+    row.dataset.itemPath = 'plan.md';
+    onTestFinished(() => row.remove());
+    const result = await openPageThenFolder('page');
+    row.focus();
+    act(() => result.current.activeProvider?.permissionDeniedHandler('rename-redirect:roadmap.md'));
+
+    await waitFor(() => expect(result.current.activeTabId).toBe(docTabId('roadmap.md')));
+    expect(result.current.isAutomaticSidebarActivation).toBe(false);
+  });
+
+  test('a folder that a new listing has under another name counts as an automatic choice for Files', async () => {
+    const result = await openPageThenFolder('folder');
+    const list = (folder: string) =>
+      act(() =>
+        result.current.syncOpenTabsWithKnownTargets({
+          pages: new Set(['plan.md']),
+          assetPaths: new Set(),
+          folderPaths: new Set([folder]),
+          index: documentIndexOf(
+            new Set([storedDocumentPath('plan.md')]),
+            true,
+            listedTabItems([
+              { kind: 'document', documentPath: 'plan.md', docId: 'page', path: 'plan.md' },
+              { kind: 'folder', path: folder, folderId: 'folder' },
+            ]),
+          ),
+        }),
+      );
+    list('team');
+    expect(result.current.isAutomaticSidebarActivation).toBe(false);
+    list('crew');
+
+    expect(result.current.activeTabId).toBe(folderTabId('crew'));
+    expect(result.current.isAutomaticSidebarActivation).toBe(true);
+  });
+});
+
+describe('DocumentContext in a window with one file', () => {
+  afterEach(() => {
+    cleanup();
+    mockCollabUrl = null;
+    globalThis.fetch = originalFetch;
+    Reflect.deleteProperty(window, 'okDesktop');
+    __resetNoteWindowDeletedForTests();
+    __resetPageListCacheForTests();
+    window.localStorage.clear();
+    window.location.hash = '';
+  });
+
+  test('says the file is gone, leaves its address, and opens it again once a later listing has it back', async () => {
+    Object.defineProperty(window, 'okDesktop', {
+      configurable: true,
+      value: { windowKind: 'lone-file', config: {} },
+    });
+    mockCollabUrl = 'ws://localhost:1/collab';
+    globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
+    const list = (paths: string[], refreshAttempt: number) =>
+      act(() =>
+        setPageListCache(
+          { pages: new Set(paths), folderPaths: new Set(), pagesBySlug: new Map() },
+          [refreshAttempt],
+        ),
+      );
+    const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
+    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+    window.location.hash = '#/todo.md';
+    act(() => result.current.openTarget(docNavigationTarget('todo.md', 'plain')));
+
+    const readBeforeRemoval = beginPageListRefresh();
+    act(() => result.current.activeProvider?.permissionDeniedHandler('doc-deleted'));
+    await waitFor(() => expect(getNoteWindowDeletedDoc()).toBe('todo.md'));
+    expect(window.location.hash).toBe('');
+    expect(result.current.openTabs).toEqual([]);
+
+    list(['todo.md'], readBeforeRemoval);
+    list([], beginPageListRefresh());
+    expect(getNoteWindowDeletedDoc()).toBe('todo.md');
+    expect(result.current.openTabs).toEqual([]);
+
+    list(['todo.md'], beginPageListRefresh());
+    expect(getNoteWindowDeletedDoc()).toBeNull();
+    expect(result.current.activeTabId).toBe(docTabId('todo.md'));
+    expect(window.location.hash).toBe('#/todo.md');
   });
 });
 

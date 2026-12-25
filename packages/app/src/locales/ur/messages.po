@@ -16665,6 +16665,9 @@ msgstr "یہ فائل حذف کر دی گئی تھی، اس لیے اس کے و�
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "یہ فائل خالی کر دی گئی، اس لیے کلاؤڈ اس کی پچھلی کاپی رکھتا ہے"
 
+msgid "This file was moved or deleted"
+msgstr "اس فائل کو منتقل یا حذف کر دیا گیا"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "یہ فائل دماغ کو اس کی {limit} اسٹوریج حد سے آگے لے جاتی، اس لیے اسے اپ لوڈ نہیں کیا گیا۔"
 

@@ -8,6 +8,7 @@ import {
   type ReactNode,
   use,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -19,6 +20,7 @@ import {
   installCommentDraftUnloadHandler,
 } from '@/comments/comment-draft-lifecycle';
 import type { PrincipalState } from '@/comments/machines/principal-machine';
+import { type PendingTreeRemoval, trashesTouching } from '@/components/file-tree-pending-removals';
 import type {
   DocNavigationTarget,
   DocumentView,
@@ -80,8 +82,9 @@ import {
   followedRenameNotice,
 } from '@/lib/followed-rename-address';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { parseBrainSkillContentPath } from '@/lib/managed-artifact-doc-name';
-import { markNoteWindowDocDeleted } from '@/lib/note-window-deleted-store';
+import { markNoteWindowDocDeleted, takeReturnedDoc } from '@/lib/note-window-deleted-store';
 import { isNoteWindow } from '@/lib/note-window-mode';
 import { followPagesMadeDuringSetup } from '@/lib/pending-brain-pages';
 import { mark } from '@/lib/perf';
@@ -107,6 +110,7 @@ import {
   type LocalRemovalReconciliation,
   type LocalRenameReconciliation,
   type RenamedTabRouteWrite,
+  type SidebarActivationKind,
 } from './client-removal-reconciliation';
 import { createConflictHeldRemoval, reconnectHeldDocument } from './conflict-held-removal';
 import type { DocumentIndex } from './document-index';
@@ -146,6 +150,7 @@ import {
   folderTabId,
   type KeyedWorkspace,
   keyWorkspace,
+  listedDocumentId,
   type OpenedDocumentKind,
   openedDocumentKind,
   parseEditorTabId,
@@ -170,8 +175,10 @@ import { recordAutomaticDocumentSelection } from './initial-document-selection';
 import { startBrainOfflinePrefetch } from './offline-prefetch';
 import {
   currentDocumentIndex,
+  type PageListRefresh,
   requestPageListRefresh,
   subscribeDocumentIndex,
+  subscribePageListRefreshes,
 } from './page-list-cache';
 import { takePagesCreatedHere } from './pages-created-here';
 import { subscribePreviewTabPromotion } from './preview-tab-promotion';
@@ -361,8 +368,6 @@ function captureFileTreeOpenFocus(
   };
 }
 
-type SidebarActivationKind = 'automatic' | 'deliberate';
-
 type OpenTargetTransitionOptions = OpenTargetOptions & {
   preserveActiveTarget?: boolean;
   sidebarActivation?: SidebarActivationKind;
@@ -379,6 +384,7 @@ interface RemapTabOptions {
   preservePreview?: boolean;
   activateTab?: { paneId: EditorPaneId; tabId: string };
   routeWrite?: RemappedTabRouteWrite;
+  sidebarActivation?: SidebarActivationKind;
 }
 
 const DocumentContext = createContext<DocumentContextValue | null>(null);
@@ -1385,11 +1391,31 @@ export function DocumentProvider({
     if (!tabSessionLoaded) tabSessionUserClosedRef.current = true;
   }
 
+  function arrivedChangeActivation(): SidebarActivationKind {
+    const activeTabId = focusedPane(workspaceRef.current).activeTabId;
+    if (activeTabId === null) return 'automatic';
+    const tab = parseEditorTabId(activeTabId);
+    const place: PendingTreeRemoval | null =
+      tab.kind === 'doc'
+        ? { kind: 'file', path: tab.documentPath }
+        : tab.kind === 'folder'
+          ? { kind: 'folder', path: tab.folderPath }
+          : tab.kind === 'asset'
+            ? { kind: 'asset', path: tab.assetPath }
+            : null;
+    if (place === null) return 'automatic';
+    const treePath = place.kind === 'folder' ? `${place.path}/` : place.path;
+    const onItsRow = deepActiveElement()?.dataset.itemPath === treePath;
+    const startedHere = isExplicitRenameOf(place.path) || trashesTouching([place]) !== null;
+    return onItsRow || startedHere ? 'deliberate' : 'automatic';
+  }
+
   function remapTabsForRename(
     renamed: readonly RenamedDocMapping[],
     renamedFolders: readonly { fromPath: string; toPath: string }[],
     renamedAssets: readonly { fromPath: string; toPath: string }[],
     routeWrite: RenamedTabRouteWrite,
+    sidebarActivation: SidebarActivationKind,
   ) {
     markTabSessionClosedDuringRestore();
     const renameTabId = (tabId: string) =>
@@ -1411,7 +1437,7 @@ export function DocumentProvider({
     const focusedTabRenamed = focusedTabId !== null && renameTabId(focusedTabId) !== focusedTabId;
     commitTabRemap(
       renameTabId,
-      { preservePreview: renamedFolders.length > 0 },
+      { preservePreview: renamedFolders.length > 0, sidebarActivation },
       focusedTabRenamed ? routeWrite : 'push',
     );
   }
@@ -1533,12 +1559,14 @@ export function DocumentProvider({
         (movedTabId === nextFocusedTabId ||
           (routeWrite === 'replace-or-keep' && movedTabId === null)),
     );
-    if (hashWrite === 'keep') commitWorkspace(nextWorkspace);
+    if (hashWrite === 'keep')
+      commitWorkspace(nextWorkspace, false, 'push', options?.sidebarActivation);
     else
       commitWorkspace(
         nextWorkspace,
         previousFocusedTabId !== null && previousFocusedTabId !== nextFocusedTabId,
         hashWrite,
+        options?.sidebarActivation,
       );
     const pending = pendingSidebarOpen.current;
     if (pending?.sequence === selectionSequence)
@@ -1614,6 +1642,7 @@ export function DocumentProvider({
         remapTabIds((tab) => destinations.get(tab) ?? tab, {
           preservePreview: true,
           routeWrite: 'replace-or-keep',
+          sidebarActivation: arrivedChangeActivation(),
         });
         closeProvidersWithoutOpenTabs(destinations.keys(), workspaceRef.current);
         const followUps: ListedEditCarry[] = [];
@@ -1733,11 +1762,12 @@ export function DocumentProvider({
         p.open(documentPath);
         p.setActive(documentPath);
       },
-      remapTabs: ({ renamed, renamedFolders, renamedAssets, routeWrite }) =>
-        remapTabsForRename(renamed, renamedFolders, renamedAssets, routeWrite),
+      remapTabs: ({ renamed, renamedFolders, renamedAssets, routeWrite, sidebarActivation }) =>
+        remapTabsForRename(renamed, renamedFolders, renamedAssets, routeWrite, sidebarActivation),
       closeTabs: (tabIds) => closeTabsAcrossPanes(tabIds, { force: true }),
       currentTabMountKey: (tabId) => keyedRef.current.mountKeys.get(tabId),
-      removeDocumentTab: (documentPath) => {
+      arrivedChangeActivation,
+      removeDocumentTab: (documentPath, sidebarActivation) => {
         const address = docTabId(documentPath);
         const key = keysRef.current.get(address);
         if (key !== undefined) retireListedKey(address, key);
@@ -1745,7 +1775,7 @@ export function DocumentProvider({
           type: 'prune-tabs',
           keep: (tabId) => documentPathForTabId(tabId) !== documentPath,
         }).workspace;
-        commitWorkspace(nextWorkspace);
+        commitWorkspace(nextWorkspace, false, 'push', sidebarActivation);
       },
       isSkillRelocating,
       clearActiveTargetForRemoval: (documentPath) => {
@@ -1772,8 +1802,11 @@ export function DocumentProvider({
         const focused = focusedPane(workspaceRef.current);
         navigateToWorkspaceHash(paneRoute(focused, studioPathsRef.current));
       },
-      showDocumentDeletedState: (documentPath) =>
-        isNoteWindow() ? markNoteWindowDocDeleted(documentPath) : false,
+      showDocumentDeletedState: (documentPath) => {
+        if (isNoteWindow()) return markNoteWindowDocDeleted(documentPath);
+        if (readLocalSingleFileHost() !== null) markNoteWindowDocDeleted(documentPath);
+        return false;
+      },
     });
   }
 
@@ -2119,7 +2152,7 @@ export function DocumentProvider({
       return;
     }
     if (documentPath && target.kind !== 'large-file') {
-      const entry = p.open(documentPath);
+      const entry = p.open(documentPath, false, target.kind === 'doc' ? options.itemId : undefined);
       if (!entry) return;
       consumePrewarmClick(documentPath, entry.poolEventId);
     }
@@ -2182,6 +2215,19 @@ export function DocumentProvider({
         : undefined,
     );
   };
+  const reopenReturnedDoc = useEffectEvent(({ snapshot }: PageListRefresh) => {
+    const documentPath =
+      readLocalSingleFileHost() === null ? null : takeReturnedDoc(snapshot.pages);
+    if (documentPath === null) return;
+    openTargetWithOptions(
+      docNavigationTarget(documentPath, 'plain'),
+      { deliberate: false },
+      undefined,
+      'activate-owner',
+      true,
+    );
+  });
+  useEffect(() => subscribePageListRefreshes(reopenReturnedDoc), []);
   const openTarget = (target: ResolvedNavigationTarget, options?: OpenTargetOptions) => {
     openTargetWithOptions(target, options);
   };
@@ -2711,6 +2757,7 @@ export function DocumentProvider({
               remapTabIds((tab) => (tab === address ? current : tab), {
                 preservePreview: true,
                 routeWrite: 'replace-or-keep',
+                sidebarActivation: arrivedChangeActivation(),
               });
               closeProvidersWithoutOpenTabs([address], workspaceRef.current);
             };
@@ -2754,6 +2801,7 @@ export function DocumentProvider({
           remapTabIds(remap, {
             preservePreview: true,
             routeWrite: 'replace-or-keep',
+            sidebarActivation: arrivedChangeActivation(),
             openRoute:
               routed !== null && changes.has(routed) && tabItems.byAddress.has(routed)
                 ? routed
@@ -2870,8 +2918,16 @@ export function DocumentProvider({
     },
     prewarm: (documentPath: string): string | null => {
       if (collabUrl === null) return null;
+      const address = docTabId(documentPath);
+      const key = listingRef.current?.byAddress.get(address);
+      const openAt = key === undefined ? undefined : keyedRef.current.items.byKey.get(key);
+      if (openAt !== undefined && openAt !== address) return null;
       const p = currentPool();
-      const entry = p.prewarm(documentPath);
+      const entry = p.prewarm(
+        documentPath,
+        false,
+        listedDocumentId(listingRef.current, documentPath),
+      );
       return entry?.poolEventId ?? null;
     },
     systemProvider,

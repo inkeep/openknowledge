@@ -16665,6 +16665,9 @@ msgstr "이 파일은 삭제되어 버전을 복원할 수 없습니다."
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "이 파일이 비워져서 클라우드는 이전 사본을 유지합니다"
 
+msgid "This file was moved or deleted"
+msgstr "이 파일은 이동되었거나 삭제되었습니다"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "이 파일은 브레인의 {limit} 저장 공간 한도를 넘게 하므로 업로드하지 않았습니다."
 

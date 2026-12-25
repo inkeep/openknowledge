@@ -726,7 +726,7 @@ test('a table opened by a Project Viewer who becomes a Project Editor gets colum
     bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'principal-viewer'));
   });
   await waitFor(() => expect(heading.isContentEditable).toBe(true));
-  expect(pointAtColumnBorder()).not.toBeNull();
+  await waitFor(() => expect(pointAtColumnBorder()).not.toBeNull());
   expect(heading.isConnected).toBe(true);
 });
 

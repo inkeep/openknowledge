@@ -16665,6 +16665,9 @@ msgstr "此文件已被删除，因此无法恢复它的版本。"
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "此文件已被清空，因此云端保留它先前的副本"
 
+msgid "This file was moved or deleted"
+msgstr "此文件已被移动或删除"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "此文件会使大脑超出 {limit} 的存储空间上限，因此未上传。"
 

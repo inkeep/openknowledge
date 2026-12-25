@@ -332,6 +332,7 @@ function reconciler(pool: ProviderPool) {
     remapTabs: noop,
     closeTabs: noop,
     currentTabMountKey: () => undefined,
+    arrivedChangeActivation: () => 'automatic',
     removeDocumentTab: noop,
     isSkillRelocating: () => false,
     clearActiveTargetForRemoval: noop,

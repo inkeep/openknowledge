@@ -16665,6 +16665,9 @@ msgstr "File ini telah dihapus, jadi versinya tidak dapat dipulihkan."
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "Berkas ini dikosongkan, jadi cloud menyimpan salinan sebelumnya"
 
+msgid "This file was moved or deleted"
+msgstr "File ini telah dipindahkan atau dihapus"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "Berkas ini akan membuat otak melebihi batas penyimpanan {limit}, jadi tidak diunggah."
 

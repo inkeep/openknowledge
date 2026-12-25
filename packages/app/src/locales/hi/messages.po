@@ -16665,6 +16665,9 @@ msgstr "यह फ़ाइल हटा दी गई थी, इसलिए �
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "यह फ़ाइल खाली कर दी गई, इसलिए क्लाउड इसकी पिछली प्रति रखता है"
 
+msgid "This file was moved or deleted"
+msgstr "इस फ़ाइल को ले जाया गया या हटा दिया गया"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "यह फ़ाइल ब्रेन को उसकी {limit} संग्रहण सीमा से आगे ले जाती, इसलिए इसे अपलोड नहीं किया गया।"
 

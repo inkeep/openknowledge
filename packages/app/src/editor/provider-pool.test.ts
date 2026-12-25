@@ -1211,6 +1211,26 @@ describe('ProviderPool doc-lineage epoch records', () => {
     }
   });
 
+  test('a page opened from a list names the listed document ID until its name turns out to belong to another page', async () => {
+    pool = new ProviderPool(3, DUMMY_WS, {
+      persistenceFactory: vi.fn(makePersistenceStub),
+    });
+    pool.setExpectedServerInstanceId(TEST_SERVER_INSTANCE_ID);
+    const documentPath = uniquePath('pp-listed-id');
+    const entry = pool.open(documentPath, false, 'document-listed');
+    if (!entry) throw new Error('expected entry');
+    expect((await tokenOf(entry)).expectedDocumentId).toBe('document-listed');
+
+    emitProviderEvent(entry.provider, 'authenticationFailed', { reason: 'doc-lineage-mismatch' });
+    await vi.waitFor(() => {
+      expect(pool.peek(documentPath)).not.toBeNull();
+      expect(pool.peek(documentPath)).not.toBe(entry);
+    });
+    const reopened = pool.peek(documentPath);
+    if (!reopened) throw new Error('expected reopened entry');
+    expect((await tokenOf(reopened)).expectedDocumentId).toBeUndefined();
+  });
+
   test('doc-lineage-mismatch rejection drops the record and reopens claim-less', async () => {
     const store = storedValues();
     const documentPath = uniquePath('pp-lineage-reject');

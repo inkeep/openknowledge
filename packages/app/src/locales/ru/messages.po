@@ -16667,6 +16667,9 @@ msgstr "Этот файл удалён, поэтому восстановить 
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "Этот файл был очищен, поэтому в облаке остаётся его предыдущая копия"
 
+msgid "This file was moved or deleted"
+msgstr "Этот файл перемещён или удалён"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "С этим файлом мозг превысил бы лимит хранилища ({limit}), поэтому файл не загружен."
 

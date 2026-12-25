@@ -16665,6 +16665,9 @@ msgstr "Ce fichier a été supprimé, ses versions ne peuvent donc pas être res
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "Ce fichier a été vidé, le cloud conserve donc sa copie précédente"
 
+msgid "This file was moved or deleted"
+msgstr "Ce fichier a été déplacé ou supprimé"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "Ce fichier dépasserait la limite de stockage de {limit} du cerveau, il n'a donc pas été envoyé."
 

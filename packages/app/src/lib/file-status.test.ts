@@ -1,4 +1,7 @@
-import type { CloudAssetStatusEntry } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  CloudAssetFileStatus,
+  CloudAssetStatusEntry,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { expect, test } from 'vitest';
 import { fileStatus, fileStatusMark } from './file-status';
 
@@ -59,4 +62,15 @@ test('an interrupted upload and a held file are red, working files spin and wait
   expect(fileStatusMark('uploading')).toBe('spinner');
   expect(fileStatusMark('pending-rename')).toBe('gray');
   expect(fileStatusMark('pending-delete')).toBe('gray');
+});
+
+test('a held file reads as failed over an upload the cloud still lists only when that upload is its own', () => {
+  const target = { root: 'folder', relPath: 'diagram.png' } as const;
+  const held = { kind: 'held', reason: 'lost-access' } as const;
+  const listed = (status: CloudAssetFileStatus) =>
+    fileStatus({ listing: 'uploading', daemon: { ...target, kind: 'status', status } });
+  expect(listed({ ...held, ownsListedUpload: true })).toEqual([
+    { kind: 'failed', ...target, reason: 'lost-access' },
+  ]);
+  expect(listed(held)).toEqual([{ kind: 'uploading' }]);
 });

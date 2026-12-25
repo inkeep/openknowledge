@@ -1827,7 +1827,7 @@ export class ProviderPool {
     return entry;
   }
 
-  open(documentPath: string, backgroundOnly = false): PoolEntry | null {
+  open(documentPath: string, backgroundOnly = false, listedDocumentId?: string): PoolEntry | null {
     if (this.readOnlyDocument !== undefined)
       return documentPath === this.readOnlyDocument.documentPath && !backgroundOnly
         ? this.openReadOnly(this.readOnlyDocument)
@@ -1886,7 +1886,7 @@ export class ProviderPool {
     const lineageEpochRecordAtOpen = lineageRecordAtOpen?.epoch ?? null;
     const tabIdentityAtOpen = this.tabIdentity;
     let claimedLineageEpoch = lineageEpochRecordAtOpen;
-    const recordedDocumentId = lineageRecordAtOpen?.documentId ?? null;
+    const documentIdAtOpen = lineageRecordAtOpen?.documentId ?? listedDocumentId ?? null;
     const document = new Y.Doc();
     const provider = createCollaborationProvider(
       {
@@ -1906,7 +1906,7 @@ export class ProviderPool {
               expectedDocumentId:
                 this.createdDocumentIds.get(document) ??
                 documentLineageId(document) ??
-                recordedDocumentId,
+                documentIdAtOpen,
             },
           ),
       },
@@ -3421,13 +3421,17 @@ export class ProviderPool {
     }
   }
 
-  prewarm(documentPath: string, backgroundOnly = false): PoolEntry | null {
+  prewarm(
+    documentPath: string,
+    backgroundOnly = false,
+    listedDocumentId?: string,
+  ): PoolEntry | null {
     if (isSystemDoc(documentPath)) return null;
     const existing = this.entries.get(documentPath);
     if (existing) {
       return existing;
     }
-    const entry = this.open(documentPath, backgroundOnly);
+    const entry = this.open(documentPath, backgroundOnly, listedDocumentId);
     if (!entry) return null;
     const idx = this.lruOrder.indexOf(documentPath);
     if (idx !== -1) {

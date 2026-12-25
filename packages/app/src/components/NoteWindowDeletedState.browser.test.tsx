@@ -2,6 +2,7 @@ import { act, cleanup, screen } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { setBrowserSingleFileSession } from '@/lib/local-single-file-host';
 import {
   __resetNoteWindowDeletedForTests,
   getNoteWindowDeletedDoc,
@@ -25,6 +26,32 @@ describe('NoteWindowDeletedState', () => {
     expect(screen.getByRole('button', { name: 'Close window' })).not.toBeNull();
     await expect.element(page.getByRole('button', { name: 'Close window' })).toHaveFocus();
   });
+
+  test.each([
+    { host: 'desktop', closable: true },
+    { host: 'browser', closable: false },
+  ])(
+    'for one file on its own in the $host, allows for a move and offers only a close that works',
+    ({ host, closable }) => {
+      if (host === 'browser') setBrowserSingleFileSession(true);
+      else
+        Object.defineProperty(window, 'okDesktop', {
+          configurable: true,
+          value: { windowKind: 'lone-file', config: {} },
+        });
+      onTestFinished(() => {
+        setBrowserSingleFileSession(false);
+        Reflect.deleteProperty(window, 'okDesktop');
+      });
+      render(<NoteWindowDeletedState documentPath="todo.md" />);
+
+      expect(screen.getByRole('heading').textContent).toBe('This file was moved or deleted');
+      expect(screen.getByText('todo.md')).not.toBeNull();
+      const close = screen.queryByRole('button', { name: 'Close window' });
+      expect(close !== null).toBe(closable);
+      expect(document.activeElement).toBe(close ?? screen.getByRole('heading'));
+    },
+  );
 
   test('the close affordance is a real button, so it is keyboard reachable', async () => {
     render(

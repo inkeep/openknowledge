@@ -16665,6 +16665,9 @@ msgstr "Este arquivo foi excluído, então as versões dele não podem ser resta
 msgid "This file was emptied, so the cloud keeps its earlier copy"
 msgstr "Este arquivo foi esvaziado, então a nuvem mantém a cópia anterior"
 
+msgid "This file was moved or deleted"
+msgstr "Este arquivo foi movido ou excluído"
+
 msgid "This file would take the brain past its {limit} storage limit, so it was not uploaded."
 msgstr "Este arquivo ultrapassaria o limite de armazenamento de {limit} do cérebro, então não foi enviado."
 

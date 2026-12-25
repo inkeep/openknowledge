@@ -29,6 +29,7 @@ import {
   sweepStaleAtomicTemps,
 } from '@inkeep/openknowledge-core/server';
 import {
+  CLOUD_UPLOAD_IDLE_EXPIRY_MS,
   CLOUD_UPLOAD_LIMITS,
   cloudUploadHoldSeconds,
   parseUploadEtag,
@@ -691,7 +692,7 @@ function statusKey(status: AssetLaneUploadStatus): string {
     case 'leg-paused':
       return `${status.kind}:${status.cause}`;
     case 'held':
-      return `${status.kind}:${status.reason}:${status.cloudCopyKept === true ? 'kept' : ''}`;
+      return `${status.kind}:${status.reason}:${status.cloudCopyKept === true ? 'kept' : ''}:${status.ownsListedUpload === true ? 'own' : ''}`;
     case 'pending-rename':
       return `${status.kind}:${status.from}`;
     case 'settling':
@@ -2464,7 +2465,17 @@ export class AssetLane {
   #reportHolds(holds: readonly AssetHold[]): void {
     for (const hold of holds) {
       if (hold.subject.kind === 'path') {
-        this.#report(hold.relPath, { kind: 'held', reason: hold.reason });
+        const upload = this.#custody.uploadAt(this.#ws, hold.subject.fold);
+        const ownsListedUpload =
+          upload !== null &&
+          upload.server !== null &&
+          pathFold(upload.cloudName) === hold.subject.fold &&
+          this.#now() < hold.firstSeenMs + CLOUD_UPLOAD_IDLE_EXPIRY_MS;
+        this.#report(hold.relPath, {
+          kind: 'held',
+          reason: hold.reason,
+          ...(ownsListedUpload ? { ownsListedUpload } : {}),
+        });
       } else if (
         hold.fingerprint.kind === 'rename' &&
         !this.#custody.settlements(this.#ws).some((settlement) => {
@@ -7075,6 +7086,9 @@ export class AssetLane {
     if (subject.kind === 'path') {
       this.#renameHeld.delete(subject.fold);
       if (released !== null) countFailureNotice('resolved', released.reason);
+      const reported = this.#reported.get(subject.fold);
+      if (reported?.status.kind === 'held' && reported.status.ownsListedUpload === true)
+        this.#report(reported.relPath, RETRYING);
     } else if (released !== null) this.#retireAssetHoldStatus(released);
   }
 
