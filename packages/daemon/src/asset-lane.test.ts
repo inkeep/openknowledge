@@ -16323,6 +16323,65 @@ describe('asset effects under a binding safety hold', () => {
     },
   );
 
+  test.each([
+    { holds: ['outcome-checking'], reported: ['waiting-for-connection'] },
+    { holds: ['branch-mismatch'], reported: [] },
+    { holds: ['outcome-checking', 'branch-mismatch'], reported: [] },
+  ] as const)(
+    'offline while $holds pauses sync, a new file reports only $reported',
+    async ({ holds, reported }) => {
+      useFakeClock();
+      const { rig, gate } = createGatedRig();
+      for (const kind of holds) gate.raise(kind);
+      rig.write('drop.png', bytes(232, 90));
+      rig.lane.touch([rel('drop.png')]);
+      await rig.schedule(() => rig.lane.tick(null));
+      await elapse(STABILITY_MS);
+      expect(
+        rig.events.map((event) =>
+          event.kind === 'upload-status' ? event.status.kind : event.kind,
+        ),
+      ).toEqual(reported);
+      expect(rig.cloud.calls).toEqual([]);
+      expect(rig.files()).toEqual(['drop.png']);
+    },
+  );
+
+  test('the cloud answering during a hold ends the offline spell: files stop waiting for the connection, and the next unreachable upload asks for a listing', async () => {
+    useFakeClock();
+    let listingRequests = 0;
+    const { rig, gate } = createGatedRig({
+      http: createAssetHttp(
+        'http://cloud.test/projects/p1',
+        () => Promise.reject(new TypeError('fetch failed')),
+        SILENT,
+        { channel: 'desktop_daemon' },
+      ),
+      requestListing: () => {
+        listingRequests += 1;
+      },
+    });
+    rig.write('photo.png', bytes(233, 90));
+    await rig.start();
+    await elapse(STABILITY_MS);
+    await rig.drain();
+    expect(listingRequests).toBe(1);
+
+    gate.raise('outcome-checking');
+    await rig.schedule(() => rig.lane.tick(null));
+    expect(trail(rig).at(-1)).toBe('photo.png waiting-for-connection');
+    rig.lane.cloudAnsweredWhileHeld();
+    expect(rig.lane.offline).toBe(false);
+    expect(trail(rig).at(-1)).toBe('photo.png settling');
+    gate.clear('outcome-checking');
+
+    rig.lane.reconnected();
+    await rig.tick();
+    await elapse(STABILITY_MS);
+    await rig.drain();
+    expect(listingRequests).toBe(2);
+  });
+
   test.each(['open', 'raised after admission'] as const)(
     'a completion whose hold lands after admission but before the request publishes nothing until the hold clears (%s)',
     async (mode) => {

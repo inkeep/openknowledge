@@ -178,6 +178,7 @@ import {
 import type { StagedChoiceRecord } from './binding-safety/held-conflict-store.ts';
 import { assertAdmitted, ensureDirectoryInRoot } from './binding-safety/root-directory.ts';
 import {
+  awaitsOnlyCloudOutcome,
   crossAll,
   isSafetyRefusal,
   ROOT_HOLD_KINDS,
@@ -2805,7 +2806,13 @@ export class SyncCoordinator {
     signals?: AssetTouchSignals,
   ): void {
     if (signals !== undefined) this.#resolveAssetSignals(unlinked, signals);
-    if (this.#holdDefers('asset-observation')) return;
+    if (this.#holdDefers('asset-observation')) {
+      if (source === 'watcher' && this.#awaitingCloudOutcome()) {
+        this.#assets.touch(relPaths, unlinked);
+        if (!this.#assets.offline) this.#requestReconcile();
+      }
+      return;
+    }
     for (const relPath of unlinked) {
       this.#stuck.unlinkedAt(relPath);
       this.#routeTally.unlinked(relPath);
@@ -3432,14 +3439,16 @@ export class SyncCoordinator {
 
   uploadNow(handoff: UploadNowHandoff): UploadNowResult {
     if (this.#stopRequested()) return { kind: 'refused', reason: 'stopping' };
-    const registering = this.#awaitingRegistration();
-    if (this.#holdClosed() && !registering) return { kind: 'refused', reason: 'held' };
+    const held = this.#holdClosed();
+    const awaitsConnection =
+      this.#awaitingRegistration() || (this.#awaitingCloudOutcome() && this.#assets.offline);
+    if (held && !awaitsConnection) return { kind: 'refused', reason: 'held' };
     const nudge = parseUploadNudge(handoff, this.#hostNames);
     if (nudge === null) return { kind: 'refused', reason: 'invalid-handoff' };
     if (!this.#assets.routesToAsset(nudge.relPath)) {
       return { kind: 'refused', reason: 'outside-asset-lane' };
     }
-    if (registering) {
+    if (awaitsConnection) {
       this.#recordDropLink(handoff, nudge);
       this.#assets.awaitConnection(nudge);
       return { kind: 'accepted' };
@@ -3503,8 +3512,9 @@ export class SyncCoordinator {
 
   removeLinks(removal: LinkRemoval): RemoveLinksResult {
     if (this.#stopRequested()) return { kind: 'refused', reason: 'stopping' };
-    const registering = this.#awaitingRegistration();
-    if (this.#holdClosed() && !registering) return { kind: 'refused', reason: 'held' };
+    const held = this.#holdClosed();
+    const recordable = this.#awaitingRegistration() || this.#awaitingCloudOutcome();
+    if (held && !recordable) return { kind: 'refused', reason: 'held' };
     const { relPath } = removal;
     const sha256 = typeof removal.sha256 === 'string' ? parseSha256Hex(removal.sha256) : null;
     if (
@@ -3514,7 +3524,7 @@ export class SyncCoordinator {
     ) {
       return { kind: 'refused', reason: 'invalid-removal' };
     }
-    if (!registering && !this.#settlingOnly() && this.#effectsClosed())
+    if (!recordable && !this.#settlingOnly() && this.#effectsClosed())
       return { kind: 'refused', reason: 'held' };
     return { kind: 'accepted', links: this.#assets.removeLinks(relPath as RelPath, sha256) };
   }
@@ -3558,7 +3568,14 @@ export class SyncCoordinator {
 
   async reconcileNow(): Promise<void> {
     if (!this.#stopRequested()) this.#folderSync.session.reconnected();
-    if (this.#stopRequested() || this.#holdClosed()) return;
+    if (this.#stopRequested()) return;
+    if (this.#holdClosed()) {
+      if (this.#awaitingCloudOutcome()) {
+        this.#listingBackoff.recoverySignalled();
+        this.#requestReconcile();
+      }
+      return;
+    }
     this.#recoverySignalled();
     void this.#refreshUploadLimits();
     if (this.#settlingOnly()) this.#assetsReconnectOwed = true;
@@ -4285,6 +4302,8 @@ export class SyncCoordinator {
     this.#emitSafety(status);
     this.#settling.notifyIdle();
     const before = new Set(previous.holds.map((hold) => hold.kind));
+    if (before.has('outcome-checking') && !this.#gate.has('outcome-checking'))
+      this.#listingBackoff.succeeded();
     const appeared = status.holds.filter((hold) => !before.has(hold.kind));
     if (appeared.length === 0) return;
     this.#awaitingMoves = { folders: this.#awaitingMoves.folders, movesOut: new Map() };
@@ -4295,6 +4314,7 @@ export class SyncCoordinator {
       this.#reportFolderGone();
     }
     this.#cancelHeldTransport();
+    if (this.#awaitingCloudOutcome()) this.#requestReconcile();
   }
 
   #cancelHeldTransport(): void {
@@ -4570,7 +4590,9 @@ export class SyncCoordinator {
       },
       onLiveChange: (live) => {
         this.#log.debug({ live }, 'the cloud change feed went live or dropped');
-        if (!live) this.#tightenSafetyPoll('feed-down');
+        if (live) return;
+        if (this.#awaitingCloudOutcome()) this.#requestReconcile();
+        else this.#tightenSafetyPoll('feed-down');
       },
     });
     this.#unsubscribeLiveness = this.#liveness.onEnabledChange(() => {
@@ -5820,6 +5842,10 @@ export class SyncCoordinator {
   #awaitingRegistration(): boolean {
     const { holds } = this.#gate.status;
     return holds.length > 0 && holds.every(isFolderSyncUnregisteredHold);
+  }
+
+  #awaitingCloudOutcome(): boolean {
+    return awaitsOnlyCloudOutcome(this.#gate.holds());
   }
 
   #holdClosed(): boolean {
@@ -8521,6 +8547,11 @@ export class SyncCoordinator {
     if (this.#holdClosed()) {
       await this.#clearStuckOfPagesGoneEverywhere();
       await this.#recordHeldSaveConflictsDuringReview();
+      if (this.#awaitingCloudOutcome()) {
+        const listing = await this.#askForListingWhileHeld();
+        if (listing === 'answered') this.#assets.cloudAnsweredWhileHeld();
+        else if (listing === 'failed') await this.#assets.tick(null);
+      }
       return;
     }
     const excludedDownloads = this.#stuck
@@ -13439,6 +13470,20 @@ export class SyncCoordinator {
     }
     this.#noteReachable();
     return parsed;
+  }
+
+  async #askForListingWhileHeld(): Promise<'answered' | 'failed' | 'not-asked'> {
+    if (!this.#listingBackoff.admit()) return 'not-asked';
+    try {
+      await this.#readCountedListing((raw) =>
+        parseServerListing(raw, this.#listingRouter(), this.#hostNames, this.#boundFolder),
+      );
+      return 'answered';
+    } catch (err) {
+      if (err instanceof ListingKeptMovingError) return 'answered';
+      this.#log.warn({ err: asError(err) }, 'could not list the cloud documents');
+      return 'failed';
+    }
   }
 
   async #cloudAnswers(): Promise<boolean> {

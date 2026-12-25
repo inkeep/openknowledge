@@ -20,6 +20,10 @@ export const GRANT_PASSABLE_HOLD_KINDS: ReadonlySet<SafetyHoldKind> = new Set([
   'batch-interrupted',
 ]);
 
+export function awaitsOnlyCloudOutcome(holds: readonly SafetyHoldKind[]): boolean {
+  return holds.length > 0 && holds.every((kind) => kind === 'outcome-checking');
+}
+
 const SAFETY_PHASES = ['checking', 'settling', 'ready', 'applying', 'pausing', 'paused'] as const;
 
 export type SafetyPhase = (typeof SAFETY_PHASES)[number];

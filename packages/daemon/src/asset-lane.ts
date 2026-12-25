@@ -132,6 +132,7 @@ import {
 import { observeSettling, type SettlingState } from './asset-stability.ts';
 import { ensureDirectoryInRoot } from './binding-safety/root-directory.ts';
 import {
+  awaitsOnlyCloudOutcome,
   crossWith,
   type EffectGate,
   isSafetyRefusal,
@@ -1392,6 +1393,12 @@ export class AssetLane {
     return this.#safety === undefined || this.#safety.admit('baseline-advance').kind === 'permit';
   }
 
+  #offlineReport(): 'whole' | 'statuses-only' | 'refused' {
+    const admission = this.#safety?.admit('baseline-advance');
+    if (admission === undefined || admission.kind === 'permit') return 'whole';
+    return awaitsOnlyCloudOutcome(admission.refusal.holds) ? 'statuses-only' : 'refused';
+  }
+
   #admit(effect: SafetyEffectKind, scope: SafetyScope): SafetyPermit | null | undefined {
     if (this.#safety === undefined) return undefined;
     const admission = this.#safety.admit(effect, scope);
@@ -1498,6 +1505,8 @@ export class AssetLane {
   awaitConnection(nudge: UploadNudge): void {
     if (this.#stopped) return;
     this.uploadNow(nudge, 'immediate');
+    const settlement = this.#custody.byFold(this.#ws, pathFold(nudge.relPath));
+    if (settlement !== null && sameStatHints(settlement.hints, nudge.hints)) return;
     this.#report(nudge.relPath, WAITING_FOR_CONNECTION);
   }
 
@@ -2024,6 +2033,22 @@ export class AssetLane {
     return this.#cloudEpoch;
   }
 
+  get offline(): boolean {
+    return this.#offline;
+  }
+
+  cloudAnsweredWhileHeld(): void {
+    this.#leaveOffline();
+    for (const { relPath, status } of this.#reported.values())
+      if (status.kind === 'waiting-for-connection') this.#report(relPath, SETTLING);
+  }
+
+  #leaveOffline(): void {
+    if (!this.#offline) return;
+    this.#offline = false;
+    this.#lastUnreachableAtMs = Number.NEGATIVE_INFINITY;
+  }
+
   setListing(...listing: ListingRead): void {
     this.#adoptManifest(manifestOf(...listing));
   }
@@ -2040,11 +2065,9 @@ export class AssetLane {
   }
 
   #adoptManifest(manifest: Manifest | null): void {
-    if (this.#offline && manifest !== null) {
-      this.#lastUnreachableAtMs = Number.NEGATIVE_INFINITY;
-    }
     this.#manifest = manifest;
-    this.#offline = manifest === null;
+    if (manifest === null) this.#offline = true;
+    else this.#leaveOffline();
   }
 
   async #tickWith(manifest: Manifest): Promise<void> {
@@ -2672,8 +2695,10 @@ export class AssetLane {
   }
 
   async #reportOffline(): Promise<void> {
-    if (this.#stopped || !this.#tickAdmitted()) return;
-    await this.#finishDrains();
+    if (this.#stopped) return;
+    const report = this.#offlineReport();
+    if (report === 'refused') return;
+    if (report === 'whole') await this.#finishDrains();
     this.#loadLineage();
     const keptCopies = keptCopyHolds(this.#custody.holds(this.#ws));
     this.#reportHolds(keptCopies);
@@ -2782,7 +2807,7 @@ export class AssetLane {
         this.#observedAbsent(fold);
       }
     }
-    await this.#reportDrained();
+    if (report === 'whole') await this.#reportDrained();
   }
 
   #fileOperationAwaitsListing(fold: PathFold): boolean {
