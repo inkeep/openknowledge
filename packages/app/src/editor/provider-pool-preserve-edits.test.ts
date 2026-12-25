@@ -7065,10 +7065,20 @@ test('a Home storage failure remains diagnosable after the same brain reopens wi
   }
 });
 
-for (const changed of [false, true]) {
-  const name = changed
-    ? 'a non-Home save refuses a released page whose kept copy predates its latest edit'
-    : 'a non-Home save accepts fully kept text when the page create finishes during the copy';
+async function keptTextsOf(documentPath: string): Promise<string[]> {
+  return (await readRecoveredEdits(localScope))
+    .filter((edit) => edit.documentPath === documentPath)
+    .map((edit) => edit.markdown);
+}
+
+for (const edit of ['none', 'saved', 'failed', 'pending create', 'pending failure'] as const) {
+  const name = {
+    none: 'a non-Home save accepts fully kept text when the page create finishes during the copy',
+    saved: 'a non-Home save waits for newer typing after the create finishes',
+    failed: 'a non-Home save refuses a released page whose kept copy predates its latest edit',
+    'pending create': 'a non-Home save waits for newer typing before the create finishes',
+    'pending failure': 'a non-Home save refuses an unwritten edit before the create finishes',
+  }[edit];
   test(name, async () => {
     const pool = makePool(null, null, undefined, true);
     const documentPath = randomUUID();
@@ -7080,38 +7090,35 @@ for (const changed of [false, true]) {
     await pool.noteCreateKey(documentPath, createKey);
     const source = entry.provider.document.getText('source');
     source.insert(0, 'fully kept text');
-    if (changed) await pool.noteCreateKey(documentPath, createKey);
+    const pending = edit === 'pending create' || edit === 'pending failure';
+    const fails = edit === 'failed' || edit === 'pending failure';
+    if (edit !== 'none') await pool.noteCreateKey(documentPath, createKey);
     await pool.prepareForNavigation();
-    const allowNewCopy = Promise.withResolvers<void>();
-    const saveCopy = recoveredEdits.saveRecoveredEdit;
-    let newerWrite: ReturnType<typeof saveCopy> | undefined;
-    if (changed) {
-      vi.spyOn(recoveredEdits, 'saveRecoveredEdit').mockImplementation(async (scope, input) => {
-        if (
-          input.documentPath === documentPath &&
-          input.markdown === 'fully kept text newer text'
-        ) {
-          newerWrite = allowNewCopy.promise.then(() => saveCopy(scope, input));
-          return newerWrite;
-        }
-        return saveCopy(scope, input);
-      });
-      homeCleanup.push(async () => {
-        allowNewCopy.resolve();
-        await newerWrite;
-      });
-    }
+    let started = false;
+    let written = '';
+    const unfinished: string[] = [];
+    const aborted = Promise.withResolvers<void>();
     const put = IDBObjectStore.prototype.put;
-    const snapshot = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
       this: IDBObjectStore,
       value,
       ...args
     ) {
       const request = put.call(this, value, ...args);
-      if (this.name === 'edits' && value.docName === documentPath) {
-        snapshot.mockRestore();
-        pool.releaseCreated(documentPath);
-        if (changed) source.insert(source.length, ' newer text');
+      if (this.name !== 'edits' || value.docName !== documentPath) return request;
+      unfinished.push(...pool.navigationSaveSteps.list());
+      this.transaction.addEventListener('complete', () => {
+        written = value.markdown;
+      });
+      if (!started) {
+        started = true;
+        if (!pending) pool.releaseCreated(documentPath);
+        if (edit !== 'none') source.insert(source.length, ' newer text');
+      } else if (edit === 'pending create' && value.markdown === 'fully kept text newer text') {
+        source.insert(source.length, ' last words');
+      } else if (fails && value.markdown === 'fully kept text newer text') {
+        this.transaction.addEventListener('abort', () => aborted.resolve());
+        request.addEventListener('success', () => this.transaction.abort());
       }
       return request;
     });
@@ -7119,19 +7126,184 @@ for (const changed of [false, true]) {
       () => 'saved',
       (error: unknown) => error,
     );
-    expect(pool.documentPathsAwaitingCreate()).not.toContain(documentPath);
+    expect(started).toBe(true);
+    expect(pool.documentPathsAwaitingCreate().includes(documentPath)).toBe(pending);
     expect(entry.persistence).toBeNull();
-    const kept = await readRecoveredEdits(localScope);
-    expect(
-      kept.filter((row) => row.documentPath === documentPath).map((row) => row.markdown),
-    ).toContain('fully kept text');
-    if (changed) {
-      expect(source.toString()).toBe('fully kept text newer text');
+    const typed =
+      edit === 'none'
+        ? 'fully kept text'
+        : edit === 'pending create'
+          ? 'fully kept text newer text last words'
+          : 'fully kept text newer text';
+    expect(source.toString()).toBe(typed);
+    if (fails) {
+      await aborted.promise;
+      expect(await keptTextsOf(documentPath)).toEqual(['fully kept text']);
       expect(result, 'navigation refused the unkept newer edit').toBeInstanceOf(Error);
     } else {
-      expect(source.toString()).toBe('fully kept text');
       expect(result, 'navigation save with all live text already kept').toBe('saved');
+      expect(written).toBe(typed);
+      expect(await keptTextsOf(documentPath)).toEqual([typed]);
+      if (edit === 'pending create') {
+        expect(unfinished).toContainEqual(expect.stringMatching(/^held-page-write /));
+        expect(unfinished).toContainEqual(expect.stringMatching(/^held-page-update /));
+        expect(pool.navigationSaveSteps.list()).toEqual([]);
+      }
     }
+  });
+}
+
+async function newPageBeingCreated(serverInstanceId: string | null) {
+  const pool = makePool(serverInstanceId, null, undefined, true);
+  const documentPath = randomUUID();
+  expect(pool.holdUntilCreated(documentPath)).toBe(true);
+  const entry = pool.open(documentPath);
+  if (entry?.kind !== 'active') throw new Error('Expected a held page');
+  pool.setActive(documentPath);
+  entry.provider.document.getText('source').insert(0, 'typed before the create');
+  await pool.noteCreateKey(documentPath, randomUUID());
+  expect(await keptTextsOf(documentPath)).toEqual(['typed before the create']);
+  const server = new Y.Doc();
+  homeCleanup.push(() => server.destroy());
+  server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'created-page');
+  const createWithoutAcknowledgingText = async (signal: AbortSignal) => {
+    pool.releaseCreated(documentPath);
+    await openWire(entry.provider);
+    receiveServerUpdate(entry.provider, documentPath, Y.encodeStateAsUpdate(server));
+    expect(entry.hasSynced).toBe(true);
+    await waitForPageReplay(pool, signal);
+    expect(entry.provider.unsyncedChanges).toBeGreaterThan(0);
+  };
+  return { pool, documentPath, entry, createWithoutAcknowledgingText };
+}
+
+test('a save finishes when the server’s first copy of a created page arrives while its text is being kept', async ({
+  signal,
+}) => {
+  const { pool, documentPath, entry, createWithoutAcknowledgingText } =
+    await newPageBeingCreated(null);
+  const saveCopy = recoveredEdits.saveRecoveredEdit;
+  const copyStarted = Promise.withResolvers<void>();
+  const allowCopy = Promise.withResolvers<void>();
+  vi.spyOn(recoveredEdits, 'saveRecoveredEdit').mockImplementationOnce(async (scope, input) => {
+    copyStarted.resolve();
+    await allowCopy.promise;
+    return saveCopy(scope, input);
+  });
+
+  const saving = pool.prepareForNavigation();
+  homeCleanup.push(async () => {
+    allowCopy.resolve();
+    await Promise.allSettled([saving]);
+  });
+  await copyStarted.promise;
+  await createWithoutAcknowledgingText(signal);
+  allowCopy.resolve();
+
+  await expect(saving).resolves.toBeUndefined();
+  const kept = (await readRecoveredEdits(localScope)).filter(
+    (edit) => edit.documentPath === documentPath,
+  );
+  expect(kept.map((edit) => edit.markdown)).toEqual(['typed before the create']);
+  expect(kept[0]?.heldState).toEqual(Y.encodeStateAsUpdate(entry.provider.document));
+});
+
+test('Home keeps typing after the editor save when a new page is released before storage attaches', async () => {
+  const { opened, key, location, homeAction } = await deviceHomeReplayPage('', false);
+  const { pool } = opened;
+  const documentPath = randomUUID();
+  expect(pool.holdUntilCreated(documentPath)).toBe(true);
+  const entry = pool.open(documentPath);
+  if (entry?.kind !== 'active') throw new Error('Expected a held page');
+  pool.setActive(documentPath);
+  const source = entry.provider.document.getText('source');
+  source.insert(0, 'before');
+  const prepare = pool.prepareForNavigation.bind(pool);
+  vi.spyOn(pool, 'prepareForNavigation').mockImplementationOnce(async (departure) => {
+    await prepare(departure);
+    pool.releaseCreated(documentPath);
+    expect(entry.persistence).toBeNull();
+    pool.setExpectedServerInstanceId('server-one');
+    await entry.persistenceAttachTask;
+    assert.isNotNull(entry.persistence);
+    await entry.persistence.whenSynced;
+    source.insert(source.length, ' and after');
+  });
+
+  let kept: string | undefined;
+  await homeAction(async () => {
+    const stored = await readStoredDocument({ ...key, documentPath });
+    kept = stored?.document.getText('source').toString();
+    stored?.document.destroy();
+  })();
+
+  expect(source.toString()).toBe('before and after');
+  expect(location.pathname).toBe('/this-device/');
+  expect(kept).toBe('before and after');
+});
+
+for (const order of [
+  'reload',
+  'reload before sync',
+  'Home',
+  'typing during creation',
+  'typing after creation',
+] as const) {
+  const name = {
+    reload: 'a reload saves a page created during departure to its local copy',
+    'reload before sync': 'a reload accepts a new page stored before its first sync',
+    Home: 'Home saves a page created during departure to its local copy',
+    'typing during creation':
+      'a reload keeps typing during the first local save when creation finishes during departure',
+    'typing after creation':
+      'a reload keeps typing during the first local save when creation finished before departure',
+  }[order];
+  test(name, async ({ signal }) => {
+    const { pool, documentPath, entry, createWithoutAcknowledgingText } =
+      await newPageBeingCreated('server-one');
+    const createFirst = order === 'typing after creation';
+    const moreTyping = createFirst || order === 'typing during creation';
+    if (createFirst) await createWithoutAcknowledgingText(signal);
+    const read = replayOutbox.readReplayOutboxEntry;
+    const started = Promise.withResolvers<void>();
+    const allowed = Promise.withResolvers<void>();
+    vi.spyOn(replayOutbox, 'readReplayOutboxEntry').mockImplementationOnce(async (key) => {
+      started.resolve();
+      await allowed.promise;
+      return read(key);
+    });
+    const saving = pool.prepareForNavigation(
+      order === 'Home' ? new AbortController().signal : undefined,
+    );
+    homeCleanup.push(async () => {
+      allowed.resolve();
+      await Promise.allSettled([saving]);
+    });
+    await started.promise;
+    if (order === 'reload before sync') pool.releaseCreated(documentPath);
+    else if (!createFirst) await createWithoutAcknowledgingText(signal);
+    while ((await keptTextsOf(documentPath)).length > 0) signal.throwIfAborted();
+    if (order === 'reload before sync') expect(entry.hasSynced).toBe(false);
+    expect(await localCopyText(documentPath)).toBe('typed before the create');
+    const persistence = entry.persistence;
+    assert.isNotNull(persistence);
+    const source = entry.provider.document.getText('source');
+    const flush = persistence.flushFullState.bind(persistence);
+    let written = '';
+    vi.spyOn(persistence, 'flushFullState').mockImplementation(async () => {
+      const result = await flush();
+      written = source.toString();
+      if (moreTyping && written === 'typed before the create')
+        source.insert(source.length, ' and later');
+      return result;
+    });
+    allowed.resolve();
+
+    await expect(saving).resolves.toBeUndefined();
+    const typed = moreTyping ? 'typed before the create and later' : 'typed before the create';
+    expect(source.toString()).toBe(typed);
+    expect(written).toBe(typed);
+    expect(await localCopyText(documentPath)).toBe(typed);
   });
 }
 

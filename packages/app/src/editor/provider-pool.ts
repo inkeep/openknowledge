@@ -5657,21 +5657,26 @@ export class ProviderPool {
     homeDeparture?.throwIfAborted();
     const checkedDeviceEntries = new Map<ActivePoolEntry, HeldPageCopies | undefined>();
     const leftWithoutLocalSave = new Set<ActivePoolEntry>();
-    const saves = Array.from(this._entries.values(), async (entry) => {
+    const newPageStates = new Map<ActivePoolEntry, Uint8Array>();
+    const saveHeldPage = (entry: ActivePoolEntry, copies: HeldPageCopies) =>
+      this.navigationSaveSteps.track('held-page-write', this.keepHeldPageText(entry, copies));
+    const savePage = async (entry: PoolEntry): Promise<void> => {
       if (entry.kind !== 'active' || this.pagesMovedAway.has(entry.documentPath)) return;
       if (device) {
         const replay = this.checkDeviceNavigationReplay(entry, homeDeparture);
         const held = this.pagesAwaitingCreate.get(entry.documentPath);
         checkedDeviceEntries.set(entry, held?.copies);
+        if (entry.openedAwaitingCreate)
+          newPageStates.set(entry, Y.encodeStateAsUpdate(entry.provider.document));
         if (homeDeparture === undefined && held !== undefined) {
-          await Promise.all([this.keepHeldPageText(entry, held.copies), replay]);
+          await Promise.all([saveHeldPage(entry, held.copies), replay]);
           return;
         }
         if ((await replay) === 'closed') return;
       }
       const held = this.pagesAwaitingCreate.get(entry.documentPath);
       if (held !== undefined) {
-        await this.keepHeldPageText(entry, held.copies);
+        await saveHeldPage(entry, held.copies);
         return;
       }
       const originalHold = checkedDeviceEntries.get(entry);
@@ -5724,7 +5729,8 @@ export class ProviderPool {
             'document-changed',
           );
       }
-    });
+    };
+    const saves = Array.from(this._entries.values(), savePage);
     const markLeftWithoutLocalSave = () => {
       for (const entry of leftWithoutLocalSave) this.departuresWithoutLocalSave.add(entry);
     };
@@ -5743,8 +5749,44 @@ export class ProviderPool {
       ),
     );
     if (replay !== undefined) throw replay;
-    if (homeDeparture !== undefined)
-      await this.waitForReplayLookups([...checkedDeviceEntries.keys()]);
+    const waitedWrites = new Map<HeldPageCopies, Promise<void>>();
+    const settle = async () => {
+      for (;;) {
+        if (homeDeparture !== undefined)
+          await this.waitForReplayLookups([...checkedDeviceEntries.keys()]);
+        const pending: Promise<void>[] = [];
+        for (const [entry, beforeSave] of newPageStates) {
+          const path = entry.documentPath;
+          if (
+            entry.kind !== 'active' ||
+            this._entries.get(path) !== entry ||
+            this.pagesMovedAway.has(path)
+          )
+            continue;
+          const hold = checkedDeviceEntries.get(entry);
+          if (
+            hold !== undefined &&
+            (this.pagesAwaitingCreate.get(path)?.copies === hold ||
+              (homeDeparture === undefined && this.copiesOfPagesBeingSaved.get(path) === hold))
+          ) {
+            if (!hold.queued && waitedWrites.get(hold) === hold.writing) continue;
+            if (equalFlat(beforeSave, Y.encodeStateAsUpdate(entry.provider.document))) continue;
+            waitedWrites.set(hold, hold.writing);
+            pending.push(this.navigationSaveSteps.track('held-page-update', hold.writing));
+          } else if (this.hasPendingDeviceSaveEdits(entry)) {
+            if (
+              hold === undefined &&
+              equalFlat(beforeSave, Y.encodeStateAsUpdate(entry.provider.document))
+            )
+              continue;
+            pending.push(savePage(entry));
+          }
+        }
+        if (pending.length === 0) return;
+        await Promise.all(pending);
+      }
+    };
+    await settle();
     const check = () => {
       homeDeparture?.throwIfAborted();
       if (this.disposed || this.mismatchInFlight !== null)
@@ -5780,18 +5822,14 @@ export class ProviderPool {
     check();
     if (homeDeparture === undefined) markLeftWithoutLocalSave();
     else {
-      checkBeforeDeviceHome(
-        homeDeparture,
-        () => this.waitForReplayLookups([...checkedDeviceEntries.keys()]),
-        () => {
-          check();
-          markLeftWithoutLocalSave();
-          this.homeDepartures.add(homeDeparture);
-          homeDeparture.addEventListener('abort', () => this.homeDepartures.delete(homeDeparture), {
-            once: true,
-          });
-        },
-      );
+      checkBeforeDeviceHome(homeDeparture, settle, () => {
+        check();
+        markLeftWithoutLocalSave();
+        this.homeDepartures.add(homeDeparture);
+        homeDeparture.addEventListener('abort', () => this.homeDepartures.delete(homeDeparture), {
+          once: true,
+        });
+      });
     }
   }
 
