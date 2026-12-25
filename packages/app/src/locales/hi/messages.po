@@ -626,6 +626,9 @@ msgstr "{count, plural, one {# कमांड चला रहा है} other
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {# खोज कर रहा है} other {# खोजें कर रहा है}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, one {# फ़ाइल का लिंक नहीं जोड़ा गया} other {# फ़ाइलों के लिंक नहीं जोड़े गए}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {वे # ब्रेन के एकमात्र स्वामी हैं। {name} को हटाने के लिए किसी कार्यक्षेत्र स्वामी से कहें।} other {वे # ब्रेन के एकमात्र स्वामी हैं। {name} को हटाने के लिए किसी कार्यक्षेत्र स्वामी से कहें।}}"
 
@@ -15566,6 +15569,9 @@ msgstr "फ़ाइल {assetPath} पर है। ये दस्ताव�
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "फ़ाइल {assetPath} पर है। ये दस्तावेज़ अभी भी इसके पुराने पथ से लिंक हैं और इन्हें अपडेट करना होगा: {names}, +{overflow} और"
 
+msgid "The file is at {path}"
+msgstr "फ़ाइल {path} पर है"
+
 msgid "The file to replace no longer exists."
 msgstr "जिस फ़ाइल को बदलना था, वह अब मौजूद नहीं है।"
 
@@ -15706,6 +15712,9 @@ msgstr "पिछले आधे घंटे की त्रुटिया�
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "इस ब्राउज़र के पिछले आधे घंटे के कंसोल संदेश और त्रुटियाँ, सिंक इवेंट, समय-माप और आपने पेज का उपयोग कैसे किया। पहचाने गए सीक्रेट हटा दिए जाते हैं, लेकिन पेजों के नाम और अन्य टेक्स्ट अब भी दिख सकते हैं। आपका टाइप या कॉपी किया गया टेक्स्ट कभी नहीं।"
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "{pageName} में {fileName} का लिंक नहीं जोड़ा गया"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "इस फ़ाइल का लिंक लोड होने से पहले ही समाप्त हो गया।"

@@ -1575,7 +1575,7 @@ export function DocumentProvider({
     const p = currentPool();
     for (const tabId of removedTabIds) {
       const documentPath = documentPathForTabId(tabId);
-      if (documentPath && !remainingPaths.has(documentPath)) p.close(documentPath);
+      if (documentPath && !remainingPaths.has(documentPath)) p.closeTab(documentPath);
     }
   }
 
@@ -2567,7 +2567,7 @@ export function DocumentProvider({
         type: 'prune-tabs',
         keep: (tabId) => documentPathForTabId(tabId) !== documentPath,
       }).workspace;
-      if (collabUrl !== null) currentPool().close(documentPath);
+      if (collabUrl !== null) currentPool().closeTab(documentPath);
       commitWorkspace(nextWorkspace, focusedWasClosed);
     },
     closeActiveTabOrWindow,

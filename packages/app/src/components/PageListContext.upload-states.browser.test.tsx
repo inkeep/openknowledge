@@ -1,7 +1,9 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { holdDroppedUploadRow } from '@/lib/arriving-asset-links';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
+import { resolvePageAddress } from './page-address';
 
 const { listBrainEntries } = vi.hoisted(() => ({
   listBrainEntries:
@@ -75,11 +77,49 @@ describe('PageListContext projects listing upload states', () => {
       ['assets/broken.zip', 'incomplete'],
       ['assets/odd.png', 'uploading'],
     ]);
+    expect(latest?.assetModified.get('assets/done.png')).toBe('2026-01-01T00:00:00.000Z');
     expect([...(latest?.assetPaths ?? [])].sort()).toEqual([
       'assets/big.mov',
       'assets/broken.zip',
       'assets/done.png',
       'assets/odd.png',
     ]);
+  });
+
+  test('a folder whose first file is still uploading opens at its address before the listing has it', async () => {
+    listedEntries = [
+      {
+        kind: 'document',
+        documentPath: 'Customer notes.md',
+        path: 'Customer notes.md',
+        docExt: '.md',
+      },
+    ];
+    const address = { kind: 'folder', folderPath: 'Customer notes.assets' } as const;
+    const openAddress = () => {
+      const listing = latest ?? expect.unreachable('the listing loaded');
+      return resolvePageAddress(
+        address,
+        { ...listing, index: listing.documentIndex },
+        { canCreate: true, listingAuthoritative: true },
+      ).kind;
+    };
+    render(
+      <PageListProvider>
+        <Probe />
+      </PageListProvider>,
+    );
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+    await screen.findByTestId('settled');
+    expect(openAddress()).toBe('not-found');
+
+    const upload = holdDroppedUploadRow('Customer notes.assets/metrics.csv');
+    onTestFinished(() => upload.release());
+
+    await waitFor(() => expect(openAddress()).toBe('open'));
+    act(() => upload.release());
+    await waitFor(() => expect(openAddress()).toBe('not-found'));
   });
 });

@@ -121,6 +121,7 @@ import {
 import { isSystemDoc } from './is-system-doc';
 import { getMountId } from './mount-id-registry';
 import { setupObservers } from './observers';
+import { deferUntilPageReleased, isPageHeld } from './page-holds';
 import {
   getPageListCache,
   type PageListRefresh,
@@ -779,6 +780,7 @@ export class ProviderPool {
   private readonly pendingRenames = new Map<string, Promise<void>>();
   private readonly pagesAwaitingCreate = new Map<string, AwaitingCreate>();
   private readonly pagesMovedAway = new Map<string, () => void>();
+  private readonly tabsClosedWhileHeld = new Set<string>();
   private readonly pagesCreatedFromHold: HeldNewPage[] = [];
   private readonly copiesOfPagesBeingSaved = new Map<string, HeldPageCopies>();
   private draftChangesInFlight = 0;
@@ -1831,6 +1833,7 @@ export class ProviderPool {
         ? this.openReadOnly(this.readOnlyDocument)
         : null;
     if (isSystemDoc(documentPath)) return null;
+    if (!backgroundOnly) this.tabsClosedWhileHeld.delete(documentPath);
 
     const pooled = this.entries.get(documentPath);
     if (this.pendingRenames.has(documentPath)) return pooled?.kind === 'active' ? pooled : null;
@@ -3607,6 +3610,19 @@ export class ProviderPool {
         (documentPath) => this.getRecordedLineage(documentPath, stored) !== null,
       ),
     );
+  }
+
+  closeTab(documentPath: string): void {
+    const finishClosing = () => {
+      if (this.tabsClosedWhileHeld.delete(documentPath)) this.close(documentPath);
+    };
+    if (!this.entries.has(documentPath) || !deferUntilPageReleased(documentPath, finishClosing)) {
+      this.close(documentPath);
+      return;
+    }
+    this.tabsClosedWhileHeld.add(documentPath);
+    if (this.activePath === documentPath) this.activePath = null;
+    this.notify();
   }
 
   close(documentPath: string, preserve = true): void {
@@ -6093,6 +6109,7 @@ export class ProviderPool {
     const movedAway = new Set(this.pagesMovedAway.keys());
     for (const stopForwarding of this.pagesMovedAway.values()) stopForwarding();
     this.pagesMovedAway.clear();
+    this.tabsClosedWhileHeld.clear();
     this.pendingDocumentSync?.dispose();
     this.unregisterPendingSyncLifecycle?.();
     const leftForHome = [...this.homeDepartures].some((departure) =>
@@ -6153,6 +6170,7 @@ export class ProviderPool {
       if (
         entry?.kind === 'active' &&
         (this.pagesAwaitingCreate.has(documentPath) ||
+          isPageHeld(documentPath) ||
           (entry.persistence === null && this.hasPendingEdits(entry)) ||
           (this.pendingDocumentSync !== null &&
             ((entry.localLoadedSnapshot && !entry.hasSynced

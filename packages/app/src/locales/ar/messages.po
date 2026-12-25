@@ -626,6 +626,9 @@ msgstr "{count, plural, zero {يشغّل # أمر} one {يشغّل أمرًا و
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, zero {يجري # عملية بحث} one {يجري عملية بحث واحدة} two {يجري عمليتي بحث} few {يجري # عمليات بحث} many {يجري # عملية بحث} other {يجري # عملية بحث}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, zero {لم تتم إضافة روابط إلى # ملف} one {لم تتم إضافة الرابط إلى ملف واحد} two {لم تتم إضافة الرابطين إلى ملفين} few {لم تتم إضافة الروابط إلى # ملفات} many {لم تتم إضافة الروابط إلى # ملفًا} other {لم تتم إضافة الروابط إلى # ملف}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, zero {هذا الشخص ليس المالك الوحيد لأي دماغ. اطلب من مالك مساحة العمل إزالة {name}.} one {هذا الشخص هو المالك الوحيد لدماغ واحد. اطلب من مالك مساحة العمل إزالة {name}.} two {هذا الشخص هو المالك الوحيد لدماغين. اطلب من مالك مساحة العمل إزالة {name}.} few {هذا الشخص هو المالك الوحيد لـ # أدمغة. اطلب من مالك مساحة العمل إزالة {name}.} many {هذا الشخص هو المالك الوحيد لـ # دماغًا. اطلب من مالك مساحة العمل إزالة {name}.} other {هذا الشخص هو المالك الوحيد لـ # دماغ. اطلب من مالك مساحة العمل إزالة {name}.}}"
 
@@ -15566,6 +15569,9 @@ msgstr "الملف موجود في {assetPath}. لا تزال هذه المست�
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "الملف موجود في {assetPath}. لا تزال هذه المستندات تشير إليه بمساره القديم وتحتاج إلى تحديث: {names}، و{overflow} أخرى"
 
+msgid "The file is at {path}"
+msgstr "الملف موجود في {path}"
+
 msgid "The file to replace no longer exists."
 msgstr "الملف المراد استبداله لم يعد موجودًا."
 
@@ -15706,6 +15712,9 @@ msgstr "آخر نصف ساعة من الأخطاء وأحداث المزامنة
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "آخر نصف ساعة من رسائل وحدة التحكم وأخطاء هذا المتصفح وأحداث المزامنة والتوقيتات وكيفية استخدامك للصفحة. تُزال الأسرار المعروفة، لكن قد تظل أسماء الصفحات ونصوص أخرى ظاهرة. ولا يُسجَّل أبدًا النص الذي تكتبه أو تنسخه."
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "لم تتم إضافة الرابط إلى {fileName} في {pageName}"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "انتهت صلاحية رابط هذا الملف قبل أن يكتمل تحميله."

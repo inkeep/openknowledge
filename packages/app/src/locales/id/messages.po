@@ -626,6 +626,9 @@ msgstr "{count, plural, other {sedang menjalankan # perintah}}"
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, other {sedang menjalankan # pencarian}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, other {Tautan ke # file tidak ditambahkan}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, other {Orang ini satu-satunya Pemilik # otak. Minta Pemilik ruang kerja untuk menghapus {name}.}}"
 
@@ -15566,6 +15569,9 @@ msgstr "Berkas ini ada di {assetPath}. Dokumen berikut masih menautkannya lewat 
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "Berkas ini ada di {assetPath}. Dokumen berikut masih menautkannya lewat jalur lama dan perlu diperbarui: {names}, +{overflow} lainnya"
 
+msgid "The file is at {path}"
+msgstr "File ini ada di {path}"
+
 msgid "The file to replace no longer exists."
 msgstr "Berkas yang akan diganti sudah tidak ada."
 
@@ -15706,6 +15712,9 @@ msgstr "Setengah jam terakhir kesalahan, peristiwa sinkronisasi, pengukuran wakt
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "Setengah jam terakhir pesan konsol dan kesalahan, peristiwa sinkronisasi, pengukuran waktu, dan cara Anda menggunakan halaman di browser ini. Rahasia yang dikenali dihapus, tetapi nama halaman dan teks lain masih dapat muncul. Tidak pernah teks yang Anda ketik atau salin."
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "Tautan ke {fileName} tidak ditambahkan ke {pageName}"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "Tautan ke file ini kedaluwarsa sebelum selesai dimuat."

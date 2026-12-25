@@ -11,7 +11,9 @@ import { i18n, type MessageDescriptor } from '@lingui/core';
 import { msg, plural, t } from '@lingui/core/macro';
 import type { ReactElement } from 'react';
 import { renderEntityName, renderFilePath } from '@/components/entity-name';
+import { assetFileName } from '@/lib/asset-file-name';
 import { formatLocalizedDecimalByteSize, formatLocalizedFileSize } from '@/lib/byte-size';
+import { pageTitleOf } from '@/lib/listed-entry';
 import { pathInputError } from '@/lib/path-input-message';
 import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
 import { type NoticeGroup, toast } from '@/lib/toast';
@@ -131,6 +133,33 @@ export function toastUploadFailure(
         ? renderOnLocaleChange(() => source().description)
         : copy.description;
   toast.show({ group: UPLOAD_FAILURES, title, tone: 'error', description });
+}
+
+const LINKS_NOT_ADDED: NoticeGroup = {
+  kind: 'upload-link-not-added',
+  summary: (count) =>
+    renderOnLocaleChange(
+      () =>
+        t`${plural(count, { one: "The link to # file wasn't added", other: "The links to # files weren't added" })}`,
+    ),
+};
+
+export function toastLinkNotAdded(storedPath: string, parentPath: string): void {
+  toast.show({
+    group: LINKS_NOT_ADDED,
+    title: renderLocalizedMessage(
+      msg({ message: "The link to {fileName} wasn't added to {pageName}" }),
+      {
+        fileName: renderEntityName(assetFileName(storedPath)),
+        pageName: renderEntityName(pageTitleOf(parentPath)),
+      },
+    ),
+    description: renderLocalizedMessage(msg({ message: 'The file is at {path}' }), {
+      path: renderFilePath(storedPath),
+    }),
+    tone: 'warning',
+    lifetime: { kind: 'until-closed' },
+  });
 }
 
 function refusalTitle(refusal: UploadRefusal) {

@@ -17,7 +17,7 @@ import { resolveAssetBrainPath } from '@inkeep/openknowledge-core/utils/link-tar
 import { encodeHrefPath } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import { i18n } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
-import type { Editor } from '@tiptap/core';
+import type { Editor, JSONContent } from '@tiptap/core';
 import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
@@ -42,6 +42,7 @@ import {
 import { editorTeardownCause } from '../editor-teardown.ts';
 import { getEditorPageId, getEditorPath } from '../extensions/doc-context.ts';
 import { getEditorSingleFileMode } from '../extensions/editor-mode-context.ts';
+import { holdPage } from '../page-holds.ts';
 import { caretAfterBlock } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
@@ -74,7 +75,12 @@ import {
   type UploadAttempt,
 } from './upload-breadcrumbs.ts';
 import { uploadCancelledMessage } from './upload-failure.ts';
-import { messageCopy, toastUploadFailure, type UploadFailureCopy } from './upload-refusal-copy.ts';
+import {
+  messageCopy,
+  toastLinkNotAdded,
+  toastUploadFailure,
+  type UploadFailureCopy,
+} from './upload-refusal-copy.ts';
 
 const uploadPluginKey = new PluginKey<UploadPluginState>('imageUpload');
 
@@ -586,16 +592,24 @@ export async function uploadAndInsert(
   );
 
   const pageId = getEditorPageId(editor);
-  const written = await writeThroughDaemon(
-    file,
-    {
-      parentPath,
-      linksPage: true,
-      ...(pageId === null ? {} : { pageId }),
-      ...(origin.intake === undefined ? {} : { intake: origin.intake }),
-    },
-    { linkedAssetPaths: () => pageLinkedAssetPaths(editor) },
-  );
+  const releasePage = holdPage(parentPath);
+  let written: DaemonWrite;
+  try {
+    written = await writeThroughDaemon(
+      file,
+      {
+        parentPath,
+        linksPage: true,
+        ...(pageId === null ? {} : { pageId }),
+        ...(origin.intake === undefined ? {} : { intake: origin.intake }),
+      },
+      { linkedAssetPaths: () => pageLinkedAssetPaths(editor) },
+    );
+    if (written.kind !== 'not-active')
+      await insertDaemonWrite(editor, attempt, insertPos, file, parentPath, written);
+  } finally {
+    releasePage();
+  }
   if (written.kind === 'not-active') {
     await uploadCloudAndInsert(
       file,
@@ -605,9 +619,7 @@ export async function uploadAndInsert(
       attempt,
       skeletonWidget,
     );
-    return;
   }
-  await insertDaemonWrite(editor, attempt, insertPos, file, parentPath, written);
 }
 
 function announceDeduped(assetContentPath: string): void {
@@ -669,7 +681,10 @@ async function insertDaemonWrite(
     else showError(editor, uploadId, copy);
     return;
   }
-  if (editor.isDestroyed) return;
+  if (editor.isDestroyed) {
+    toastLinkNotAdded(written.path, parentPath);
+    return;
+  }
   const linkTo = (path: string, track: boolean): UploadedLink => ({
     fileName: file.name,
     fileSize: file.size,
@@ -693,6 +708,7 @@ async function insertDaemonWrite(
   const reserved = await waitForLinkTarget(written.path, CLOUD_ASSET_LINK_WAIT_MS, lifetime.signal);
   if (editor.isDestroyed) {
     lifetime.release();
+    toastLinkNotAdded(written.path, parentPath);
     return;
   }
   if (reserved?.deduped === true) {
@@ -928,6 +944,29 @@ function insertUploadedLink(
     }
   };
 
+  const insertBlock = (content: JSONContent, src: string) => {
+    editor
+      .chain()
+      .command(({ tr: chainTr }) => {
+        chainTr.setMeta(uploadPluginKey, { type: 'remove', id: uploadId });
+        return true;
+      })
+      .focus()
+      .insertContentAt(mappedPos, content)
+      .command(({ tr: chainTr, dispatch }) => {
+        if (!dispatch) return true;
+        const owned = insertedJsxNode(chainTr, src);
+        const caret = owned && caretAfterBlock(chainTr.doc.resolve(owned.label.to));
+        if (caret) chainTr.setSelection(caret);
+        track(chainTr, owned);
+        return true;
+      })
+      .run();
+    if (editor.state.doc !== state.doc) return;
+    clearSkeleton(editor, uploadId);
+    toastLinkNotAdded(assetContentPath, parentPath);
+  };
+
   if (shape.kind === 'jsx-file') {
     const jsxNode = state.schema.nodes.jsxComponent;
     if (!jsxNode) {
@@ -952,23 +991,7 @@ function insertUploadedLink(
         },
       },
     };
-    editor
-      .chain()
-      .command(({ tr: chainTr }) => {
-        chainTr.setMeta(uploadPluginKey, { type: 'remove', id: uploadId });
-        return true;
-      })
-      .focus()
-      .insertContentAt(mappedPos, fileNodeData)
-      .command(({ tr: chainTr, dispatch }) => {
-        if (!dispatch) return true;
-        const owned = insertedJsxNode(chainTr, resolvedSrc);
-        const caret = owned && caretAfterBlock(chainTr.doc.resolve(owned.label.to));
-        if (caret) chainTr.setSelection(caret);
-        track(chainTr, owned);
-        return true;
-      })
-      .run();
+    insertBlock(fileNodeData, resolvedSrc);
     return;
   }
 
@@ -981,23 +1004,7 @@ function insertUploadedLink(
     }
     const childData = buildMediaJsxNodeData(shape.kind, mediaSrc);
 
-    editor
-      .chain()
-      .command(({ tr: chainTr }) => {
-        chainTr.setMeta(uploadPluginKey, { type: 'remove', id: uploadId });
-        return true;
-      })
-      .focus()
-      .insertContentAt(mappedPos, childData)
-      .command(({ tr: chainTr, dispatch }) => {
-        if (!dispatch) return true;
-        const owned = insertedJsxNode(chainTr, mediaSrc);
-        const caret = owned && caretAfterBlock(chainTr.doc.resolve(owned.label.to));
-        if (caret) chainTr.setSelection(caret);
-        track(chainTr, owned);
-        return true;
-      })
-      .run();
+    insertBlock(childData, mediaSrc);
     return;
   }
 

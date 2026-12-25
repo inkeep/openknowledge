@@ -24,6 +24,7 @@ describe('buildFolderOverviewData', () => {
         ['reports/monthly.md', { size: 150, modified: '2026-04-11T00:00:00Z' }],
       ]),
       folderPaths: new Set(['reports/q1', 'reports/q2', 'reports/q2/deep']),
+      files: [],
     });
 
     expect(data.title).toBe('Reports');
@@ -70,6 +71,7 @@ describe('buildFolderOverviewData', () => {
       ]),
       pageMeta: new Map(),
       folderPaths: new Set(['guides', 'notes']),
+      files: [],
     });
 
     expect(data.children).toEqual([
@@ -86,6 +88,7 @@ describe('buildFolderOverviewData', () => {
         pageTitles: new Map([['docs/readme.md', title]]),
         pageMeta: new Map(),
         folderPaths: new Set(),
+        files: [],
       });
 
       expect(data.children[0]).toMatchObject({ kind: 'file', title: 'readme' });
@@ -99,6 +102,7 @@ describe('buildFolderOverviewData', () => {
       pageTitles: new Map([['docs/guide.mdx', 'Getting started']]),
       pageMeta: new Map([['docs/guide.mdx', { size: 1, modified: '', docExt: '.mdx' }]]),
       folderPaths: new Set(),
+      files: [],
     });
 
     expect(data.children[0]).toMatchObject({
@@ -114,6 +118,7 @@ describe('buildFolderOverviewData', () => {
       pageTitles: new Map([['docs/notes.md', 'Notes.md']]),
       pageMeta: new Map(),
       folderPaths: new Set(),
+      files: [],
     });
 
     expect(data.children[0]).toMatchObject({ title: 'Notes.md' });
@@ -126,6 +131,7 @@ describe('buildFolderOverviewData', () => {
       pageTitles: new Map(),
       pageMeta: new Map(),
       folderPaths: new Set(),
+      files: [],
     });
 
     expect(data.children).toEqual([
@@ -146,6 +152,7 @@ describe('buildFolderOverviewData', () => {
       pageTitles: new Map([['intro.md', 'Intro']]),
       pageMeta: new Map([['intro.md', { size: 10, modified: '2026-05-01T00:00:00Z' }]]),
       folderPaths: new Set(['docs', 'reports', 'reports/q1']),
+      files: [],
     });
 
     expect(data.children).toEqual([

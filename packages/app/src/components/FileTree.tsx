@@ -241,6 +241,7 @@ import {
   type ResolvedNavigationTarget,
 } from '@/components/navigation-targets';
 import { usePageList } from '@/components/PageListContext';
+import { usePendingUploadSources } from '@/components/pending-upload-sources';
 import { RemoveUploadDialog } from '@/components/RemoveUploadDialog';
 import { RenameLinkWarning } from '@/components/RenameLinkWarning';
 import { RestartServerButton } from '@/components/RestartServerButton';
@@ -273,11 +274,7 @@ import {
   remapPathForFolderRenames,
   tabItemKey,
 } from '@/editor/editor-tabs';
-import {
-  noteUploadsStoppedOnLeave,
-  useCloudUploadRetryingPaths,
-  useCloudUploadWaitingPaths,
-} from '@/editor/image-upload/cloud-upload-queue';
+import { noteUploadsStoppedOnLeave } from '@/editor/image-upload/cloud-upload-queue';
 import { uploadsWhileSettingUpMessage } from '@/editor/image-upload/upload-admission';
 import { assetStillUploadingMessage } from '@/editor/image-upload/upload-failure';
 import {
@@ -298,8 +295,6 @@ import { useConflicts } from '@/hooks/use-conflicts';
 import { useOfflineStatus } from '@/hooks/use-offline-status';
 import { currentRoute } from '@/lib/app-route';
 import { withdrawArrivalEditorFocus } from '@/lib/arrival-editor-focus';
-import { useDroppedUploadRows, useSettledAssetRows } from '@/lib/arriving-asset-links';
-import { useAssetUploadStatuses } from '@/lib/asset-upload-status';
 import {
   brainCapabilities,
   getCloudBrain,
@@ -1330,12 +1325,14 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       couldNotReachServerTitle,
     },
   });
-  const assetUploadStatuses = useAssetUploadStatuses();
-  const waitingUploadPaths = useCloudUploadWaitingPaths();
-  const retryingUploadPaths = useCloudUploadRetryingPaths();
+  const {
+    statuses: assetUploadStatuses,
+    waitingPaths: waitingUploadPaths,
+    retryingPaths: retryingUploadPaths,
+    settled: settledUploadRows,
+    dropped: droppedUploadRows,
+  } = usePendingUploadSources();
   const uploadLimits = useUploadLimits();
-  const settledUploadRows = useSettledAssetRows();
-  const droppedUploadRows = useDroppedUploadRows();
   const pendingUploadVisibility = { showHiddenFiles };
   const pendingUploadRows = withPendingUploadRows(
     listedDocuments,

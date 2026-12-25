@@ -37,6 +37,7 @@ vi.mock('@/lib/use-collab-url', () => ({
 
 const { DocumentProvider, useDocumentContext } = await import('./DocumentContext');
 const { assetTabId, docTabId } = await import('./editor-tabs');
+const { holdPage } = await import('./page-holds');
 const { __resetCloudUploadQueueForTests, createCloudUploadQueue } = await import(
   './image-upload/cloud-upload-queue'
 );
@@ -464,5 +465,29 @@ describe('a tab opened from a sidebar upload in a brain’s synced folder on Des
     await syncListing([]);
 
     expectPendingTabOpenAndActive();
+  });
+});
+
+describe('closing the tab of a page whose dropped file is not linked yet', () => {
+  test('keeps the page loaded until the link lands, then closes it', async () => {
+    enterCloudWeb();
+    await mountTabs();
+    await act(async () => {
+      liveContext().openTarget(
+        { kind: 'doc', target: PREVIOUS_PAGE, documentPath: PREVIOUS_PAGE },
+        { disposition: 'permanent', consumeActiveNewTab: false },
+      );
+    });
+    const linkLanded = holdPage(PREVIOUS_PAGE);
+    onTestFinished(linkLanded);
+
+    await act(async () => liveContext().closeTab(docTabId(PREVIOUS_PAGE)));
+
+    expect(openTabs()).toBe('');
+    expect(liveContext().providerPool?.has(PREVIOUS_PAGE)).toBe(true);
+
+    await act(async () => linkLanded());
+
+    expect(liveContext().providerPool?.has(PREVIOUS_PAGE)).toBe(false);
   });
 });

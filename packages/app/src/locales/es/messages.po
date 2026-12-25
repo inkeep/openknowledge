@@ -626,6 +626,9 @@ msgstr "{count, plural, one {ejecutando # comando} many {ejecutando # comandos} 
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {realizando # búsqueda} many {realizando # búsquedas} other {realizando # búsquedas}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, one {No se añadió el enlace a # archivo} many {No se añadieron los enlaces a # archivos} other {No se añadieron los enlaces a # archivos}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {Es el único propietario de # cerebro. Pide a un propietario del espacio de trabajo que quite a {name}.} many {Es el único propietario de # cerebros. Pide a un propietario del espacio de trabajo que quite a {name}.} other {Es el único propietario de # cerebros. Pide a un propietario del espacio de trabajo que quite a {name}.}}"
 
@@ -15566,6 +15569,9 @@ msgstr "El archivo está en {assetPath}. Estos documentos todavía lo enlazan po
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "El archivo está en {assetPath}. Estos documentos todavía lo enlazan por su ruta anterior y hay que actualizarlos: {names}, +{overflow} más"
 
+msgid "The file is at {path}"
+msgstr "El archivo está en {path}"
+
 msgid "The file to replace no longer exists."
 msgstr "El archivo que quieres reemplazar ya no existe."
 
@@ -15706,6 +15712,9 @@ msgstr "La última media hora de errores, eventos de sincronización, tiempos y 
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "La última media hora de mensajes de consola y errores, eventos de sincronización, tiempos y cómo usaste la página en este navegador. Se eliminan los secretos conocidos, pero aún pueden aparecer nombres de páginas y otro texto. Nunca el texto que escribes o copias."
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "No se añadió el enlace a {fileName} en {pageName}"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "El enlace a este archivo caducó antes de que terminara de cargarse."

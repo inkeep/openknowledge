@@ -628,6 +628,9 @@ msgstr "{count, plural, one {выполняет # команду} few {выпо�
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {выполняет # поиск} few {выполняет # поиска} many {выполняет # поисков} other {выполняет # поиска}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, one {Не добавлена ссылка на # файл} few {Не добавлены ссылки на # файла} many {Не добавлены ссылки на # файлов} other {Не добавлены ссылки на # файла}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {Это единственный владелец # мозга. Попросите владельца рабочего пространства удалить участника {name}.} few {Это единственный владелец # мозгов. Попросите владельца рабочего пространства удалить участника {name}.} many {Это единственный владелец # мозгов. Попросите владельца рабочего пространства удалить участника {name}.} other {Это единственный владелец # мозга. Попросите владельца рабочего пространства удалить участника {name}.}}"
 
@@ -15568,6 +15571,9 @@ msgstr "Файл находится здесь: {assetPath}. Эти докуме
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "Файл находится здесь: {assetPath}. Эти документы всё ещё ссылаются на него по старому пути, и их нужно обновить: {names} и ещё {overflow}"
 
+msgid "The file is at {path}"
+msgstr "Файл находится здесь: {path}"
+
 msgid "The file to replace no longer exists."
 msgstr "Заменяемый файл больше не существует."
 
@@ -15708,6 +15714,9 @@ msgstr "Последние полчаса ошибок, событий синх�
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "Последние полчаса сообщений консоли и ошибок, событий синхронизации, замеров времени и того, как вы пользовались страницей в этом браузере. Известные секреты удаляются, но названия страниц и другой текст всё равно могут попасть в отчёт. Никогда не текст, который вы вводите или копируете."
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "Ссылка на {fileName} не добавлена на страницу {pageName}"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "Срок действия ссылки на этот файл истёк до завершения загрузки."

@@ -2,15 +2,23 @@ import { useActivityClock } from '@/lib/acp/activity-clock';
 import { timeBefore } from '@/lib/time-display';
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ArrowDown, ArrowUp, ArrowUpDown, File, Folder, FolderOpen, Plus } from 'lucide-react';
 import { useState } from 'react';
+import { FileEntryIcon } from '@/components/file-entry-icon';
+import { fileStatusCopy, isReportableFileStatus } from '@/components/file-status-copy';
+import { withPendingUploadRows } from '@/components/file-tree-pending-uploads';
+import { type FileRowStatus, fileStatusesByTreePath } from '@/components/file-tree-status';
 import {
   buildFolderOverviewData,
   type FolderOverviewEntry,
+  foldersFirst,
+  listedFolderFiles,
 } from '@/components/folder-overview-data';
 import { NewItemDialog } from '@/components/NewItemDialog';
 import { usePageList } from '@/components/PageListContext';
+import { usePendingUploadSources } from '@/components/pending-upload-sources';
 import { Button } from '@/components/ui/base-button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -23,10 +31,12 @@ import {
 } from '@/components/ui/table';
 import { useDocumentAccess } from '@/editor/document-access';
 import { routeHref } from '@/lib/app-route';
-import { hashFromDocOrArtifactName, hashFromFolderPath } from '@/lib/doc-hash';
+import { hashFromAssetPath, hashFromDocOrArtifactName, hashFromFolderPath } from '@/lib/doc-hash';
 import { showEditAccessRefusal } from '@/lib/edit-access-refusal';
 import { refuseOverStorageLimit } from '@/lib/storage-limit-capability';
 import { compareTimes } from '@/lib/time';
+import { useUploadLimits } from '@/lib/upload-limits-store';
+import { useSettingValue } from '@/settings/root/use-setting';
 
 type SortKey = 'name' | 'modified';
 type SortDir = 'asc' | 'desc';
@@ -41,21 +51,65 @@ function sortEntries(
   dir: SortDir,
 ): FolderOverviewEntry[] {
   return [...entries].sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+    const byKind = foldersFirst(a, b);
+    if (byKind !== 0) return byKind;
     let cmp = 0;
     switch (key) {
       case 'name':
         cmp = a.title.localeCompare(b.title) || a.name.localeCompare(b.name);
         break;
       case 'modified': {
-        const aM = a.kind === 'file' ? a.modified : null;
-        const bM = b.kind === 'file' ? b.modified : null;
+        const aM = a.kind === 'folder' ? null : a.modified;
+        const bM = b.kind === 'folder' ? null : b.modified;
         cmp = compareTimes(aM, bM);
         break;
       }
     }
     return dir === 'asc' ? cmp : -cmp;
   });
+}
+
+function entryHash(entry: FolderOverviewEntry): string {
+  switch (entry.kind) {
+    case 'folder':
+      return hashFromFolderPath(entry.path);
+    case 'file':
+      return hashFromDocOrArtifactName(entry.path);
+    case 'asset':
+      return hashFromAssetPath(entry.path);
+  }
+}
+
+function EntryIcon({ entry }: { entry: FolderOverviewEntry }) {
+  switch (entry.kind) {
+    case 'folder':
+      return <Folder className="size-4 shrink-0 text-muted-foreground" />;
+    case 'file':
+      return <File className="size-4 shrink-0 text-muted-foreground" />;
+    case 'asset':
+      return (
+        <FileEntryIcon
+          kind="file"
+          path={entry.path}
+          bodyIndexed={false}
+          showExtensionBadge={false}
+          className="size-4 text-muted-foreground"
+        />
+      );
+  }
+}
+
+function UploadStatusLine({ status }: { status: FileRowStatus }) {
+  const { i18n } = useLingui();
+  const limits = useUploadLimits();
+  const state = status.states.find(isReportableFileStatus);
+  if (state === undefined) return null;
+  const { title } = fileStatusCopy(state, limits);
+  return (
+    <span className="truncate text-xs text-muted-foreground">
+      {i18n._({ ...title, values: { name: escapeNameForDisplay(status.fileName) } })}
+    </span>
+  );
 }
 
 function SortableHeader({
@@ -99,7 +153,10 @@ const FOLDER_COLUMN_CLASS =
 export function FolderOverview({ folderPath }: { folderPath: string }) {
   const { t, i18n } = useLingui();
   const now = useActivityClock();
-  const { folderPaths, loading, pages, pageTitles, pageMeta } = usePageList();
+  const pageList = usePageList();
+  const { folderPaths, loading, pages, pageTitles, pageMeta } = pageList;
+  const uploads = usePendingUploadSources();
+  const showHiddenFiles = useSettingValue('files.showHidden');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const { canEdit } = useDocumentAccess();
   const [sortKey, setSortKey] = useState<SortKey>('name');
@@ -143,7 +200,25 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
     );
   }
 
-  const data = buildFolderOverviewData(folderPath, { pages, pageTitles, pageMeta, folderPaths });
+  const fileRows = withPendingUploadRows(
+    listedFolderFiles(folderPath, pageList, { showHiddenFiles }),
+    uploads.statuses,
+    uploads.waitingPaths,
+    { showHiddenFiles },
+    uploads,
+  );
+  const uploadStatuses = fileStatusesByTreePath(fileRows, {
+    daemonStatuses: uploads.statuses,
+    waitingPaths: uploads.waitingPaths,
+    retryingPaths: uploads.retryingPaths,
+  });
+  const data = buildFolderOverviewData(folderPath, {
+    pages,
+    pageTitles,
+    pageMeta,
+    folderPaths,
+    files: fileRows.documents,
+  });
   const sorted = sortEntries(data.children, sortKey, sortDir);
   const heading = data.title || (folderPath === '' ? t`All files` : data.title);
 
@@ -217,22 +292,16 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
               <TableBody>
                 {sorted.length ? (
                   sorted.map((entry) => {
-                    const hash =
-                      entry.kind === 'folder'
-                        ? hashFromFolderPath(entry.path)
-                        : hashFromDocOrArtifactName(entry.path);
+                    const uploadStatus =
+                      entry.kind === 'asset' ? uploadStatuses.get(entry.treePath) : undefined;
                     return (
-                      <TableRow key={entry.path}>
+                      <TableRow key={entry.kind === 'asset' ? entry.treePath : entry.path}>
                         <TableCell>
                           <a
-                            href={routeHref(hash)}
+                            href={routeHref(entryHash(entry))}
                             className="flex items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            {entry.kind === 'folder' ? (
-                              <Folder className="size-4 shrink-0 text-muted-foreground" />
-                            ) : (
-                              <File className="size-4 shrink-0 text-muted-foreground" />
-                            )}
+                            <EntryIcon entry={entry} />
                             <span className="flex min-w-0 flex-col">
                               <span className="truncate">{entry.title}</span>
                               {entry.fileName && (
@@ -240,13 +309,14 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
                                   {entry.fileName}
                                 </span>
                               )}
+                              {uploadStatus && <UploadStatusLine status={uploadStatus} />}
                             </span>
                           </a>
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          {entry.kind === 'file'
-                            ? formatRelativeDate(entry.modified, i18n.locale, now)
-                            : '—'}
+                          {entry.kind === 'folder'
+                            ? '—'
+                            : formatRelativeDate(entry.modified, i18n.locale, now)}
                         </TableCell>
                       </TableRow>
                     );

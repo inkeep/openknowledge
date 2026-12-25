@@ -32,6 +32,7 @@ import { type ClientPersistenceProvider, UNKNOWN_BRANCH_SENTINEL } from './clien
 import { canEditDocument } from './document-access';
 import { SyncCapacityError } from './document-refusals';
 import { dismissDocumentSaveNotice, showDocumentSaveNotice } from './document-save-notices';
+import { holdPage } from './page-holds';
 import { ProviderPool } from './provider-pool.test-helper';
 import {
   installWebStorageInNode,
@@ -3182,6 +3183,22 @@ describe('ProviderPool client-persistence attachment (US-003)', () => {
 
     expect(pool.has(doc2)).toBe(false);
     expect(destroySpy).toHaveBeenCalledTimes(1);
+  });
+
+  test('a page still waiting for a dropped file’s link is not evicted', () => {
+    pool = new ProviderPool(2, DUMMY_WS);
+    const held = uniquePath('pp-held');
+    const active = uniquePath('pp-held');
+    const next = uniquePath('pp-held');
+    pool.open(held);
+    pool.open(active);
+    pool.setActive(active);
+    const release = holdPage(held);
+    onTestFinished(release);
+
+    pool.open(next);
+
+    expect(pool.has(held)).toBe(true);
   });
 
   test('dispose() destroys every pool entry’s persistence', async () => {

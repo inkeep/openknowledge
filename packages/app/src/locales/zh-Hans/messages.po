@@ -626,6 +626,9 @@ msgstr "{count, plural, other {正在运行 # 个命令}}"
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, other {正在进行 # 次搜索}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, other {# 个文件的链接未添加}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, other {此人是 # 个大脑的唯一所有者。请让工作区所有者移除 {name}。}}"
 
@@ -15566,6 +15569,9 @@ msgstr "文件位于 {assetPath}。以下文档仍通过旧路径链接到它，
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "文件位于 {assetPath}。以下文档仍通过旧路径链接到它，需要更新：{names}，另有 {overflow} 个"
 
+msgid "The file is at {path}"
+msgstr "文件位于 {path}"
+
 msgid "The file to replace no longer exists."
 msgstr "要替换的文件已不存在。"
 
@@ -15706,6 +15712,9 @@ msgstr "最近半小时的错误、同步事件、耗时和页面编辑，以及
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "此浏览器最近半小时的控制台消息和错误、同步事件、耗时，以及你如何使用页面。已知密钥会被移除，但仍可能出现页面名称和其他文字。绝不包含你输入或复制的文字。"
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "未将 {fileName} 的链接添加到 {pageName}"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "此文件的链接在加载完成前已过期。"

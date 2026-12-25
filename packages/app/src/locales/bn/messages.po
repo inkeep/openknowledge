@@ -626,6 +626,9 @@ msgstr "{count, plural, one {#টি কমান্ড চালাচ্ছে
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {#টি অনুসন্ধান করছে} other {#টি অনুসন্ধান করছে}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, one {# ফাইলের লিঙ্ক যোগ করা হয়নি} other {# ফাইলের লিঙ্ক যোগ করা হয়নি}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {তিনি # টি ব্রেইনের একমাত্র মালিক। {name}-কে সরাতে কোনো ওয়ার্কস্পেস মালিককে বলুন।} other {তিনি # টি ব্রেইনের একমাত্র মালিক। {name}-কে সরাতে কোনো ওয়ার্কস্পেস মালিককে বলুন।}}"
 
@@ -15566,6 +15569,9 @@ msgstr "ফাইলটি {assetPath}-এ আছে। এই নথিগু�
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "ফাইলটি {assetPath}-এ আছে। এই নথিগুলো এখনও পুরোনো পথ দিয়ে এটির সাথে লিঙ্ক করা আছে এবং আপডেট করা প্রয়োজন: {names}, +{overflow} আরও"
 
+msgid "The file is at {path}"
+msgstr "ফাইলটি {path}-এ আছে"
+
 msgid "The file to replace no longer exists."
 msgstr "যে ফাইলটি প্রতিস্থাপন করার কথা সেটি আর নেই।"
 
@@ -15706,6 +15712,9 @@ msgstr "শেষ আধ ঘণ্টার ত্রুটি, সিঙ্ক�
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "এই ব্রাউজারের শেষ আধ ঘণ্টার কনসোল বার্তা ও ত্রুটি, সিঙ্কের ঘটনা, সময়ের হিসাব এবং আপনি পাতাটি কীভাবে ব্যবহার করেছেন। চেনা গোপন তথ্য সরিয়ে ফেলা হয়, তবে পাতার নাম ও অন্যান্য লেখা এখনও দেখা যেতে পারে। আপনার টাইপ বা কপি করা লেখা কখনো নয়।"
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "{pageName}-এ {fileName}-এর লিঙ্ক যোগ করা হয়নি"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "এই ফাইলের লিংকটি লোড হওয়া শেষ হওয়ার আগেই মেয়াদোত্তীর্ণ হয়েছে।"

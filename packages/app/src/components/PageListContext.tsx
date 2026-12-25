@@ -73,6 +73,7 @@ import { createRefreshScheduler } from '@/lib/refresh-scheduler';
 import { BRAIN_CHANGES, createFreshness, refreshOnReturn, stampFetch } from '@/lib/return-refresh';
 import { writeSavedPageList } from '@/lib/saved-page-list';
 import { deriveKnownFolderPaths } from './navigation-targets';
+import { usePendingUploadFolders } from './pending-upload-sources';
 
 export const PUSH_REFRESH_COALESCE_MS = 300;
 
@@ -127,6 +128,7 @@ export interface PageListContextValue {
   uploadStates: ReadonlyMap<string, UploadListingState>;
   assetVersions: ReadonlyMap<string, string>;
   assetSizes: ReadonlyMap<string, number>;
+  assetModified: ReadonlyMap<string, string>;
   assetClasses: ReadonlyMap<string, string>;
   storedFileReasons: ReadonlyMap<string, ListedStoredFileReason>;
   filePaths: ReadonlySet<string>;
@@ -240,6 +242,7 @@ interface BrainListingSummary {
   uploadStates: [string, UploadListingState][];
   assetVersions: [string, string][];
   assetSizes: [string, number][];
+  assetModified: [string, string][];
   assetClasses: [string, string][];
   storedFileReasons: [string, ListedStoredFileReason][];
   folderPaths: string[];
@@ -289,6 +292,16 @@ function assetSizesOf(entries: readonly ListingRow[]): [string, number][] {
     sizes.push([entry.path, entry.size]);
   }
   return sizes;
+}
+
+function assetModifiedOf(entries: readonly ListingRow[]): [string, string][] {
+  const modified: [string, string][] = [];
+  for (const entry of entries) {
+    if (!listsAsAssetOrFile(entry)) continue;
+    if (typeof entry.path !== 'string' || entry.path.length === 0) continue;
+    if (entry.modified !== undefined) modified.push([entry.path, entry.modified]);
+  }
+  return modified;
 }
 
 function assetClassesOf(entries: readonly ListingRow[]): [string, string][] {
@@ -362,6 +375,7 @@ function summarizeListing({
     uploadStates: uploadStatesOf(entries),
     assetVersions: assetVersionsOf(entries, currentAssetVersionHost()),
     assetSizes: assetSizesOf(entries),
+    assetModified: assetModifiedOf(entries),
     assetClasses: assetClassesOf(entries),
     storedFileReasons: storedFileReasonsOf(entries),
     folderPaths: pathsOfKind(entries, 'folder'),
@@ -394,6 +408,7 @@ const EMPTY_PAGE_LIST: Omit<PageListContextValue, 'documentIndex'> = {
   uploadStates: new Map(),
   assetVersions: new Map(),
   assetSizes: new Map(),
+  assetModified: new Map(),
   assetClasses: new Map(),
   storedFileReasons: new Map(),
   filePaths: new Set(),
@@ -443,6 +458,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
   );
   const [assetVersions, setAssetVersions] = useState<ReadonlyMap<string, string>>(new Map());
   const [assetSizes, setAssetSizes] = useState<ReadonlyMap<string, number>>(new Map());
+  const [assetModified, setAssetModified] = useState<ReadonlyMap<string, string>>(new Map());
   const [assetClasses, setAssetClasses] = useState<ReadonlyMap<string, string>>(new Map());
   const [storedFileReasons, setStoredFileReasons] = useState<
     ReadonlyMap<string, ListedStoredFileReason>
@@ -497,6 +513,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
     setUploadStates(new Map(uploadStates));
     setAssetVersions(new Map(listing.assetVersions));
     setAssetSizes(new Map(listing.assetSizes));
+    setAssetModified(new Map(listing.assetModified));
     setAssetClasses(new Map(listing.assetClasses));
     setStoredFileReasons(new Map(listing.storedFileReasons));
     setServerFolderPaths(new Set(listing.folderPaths));
@@ -646,6 +663,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
       setUploadStates(new Map());
       setAssetVersions(new Map());
       setAssetSizes(new Map());
+      setAssetModified(new Map());
       setAssetClasses(new Map());
       setStoredFileReasons(new Map());
       setServerFolderPaths(new Set());
@@ -712,9 +730,11 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
   const pageMeta: ReadonlyMap<string, PageMeta> = serverPageMeta;
   const assetPaths = asTargetNamespace('file', serverAssetPaths);
   const filePaths = asTargetNamespace('file', serverFilePaths);
+  const pendingUploadFolders = usePendingUploadFolders();
   const folderPaths = createTargetNamespace('folder', [
     ...deriveKnownFolderPaths(pages),
     ...serverFolderPaths,
+    ...pendingUploadFolders,
   ]);
   const pagesBySlug = buildPagesBySlugIndex(pages, toWikiLinkSlug);
   const pagesByBasename = buildPagesByBasenameIndex(pages, toWikiLinkSlug);
@@ -801,6 +821,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
         uploadStates,
         assetVersions: unconfirmed ? NO_ASSET_VERSIONS : assetVersions,
         assetSizes: unconfirmed ? NO_ASSET_SIZES : assetSizes,
+        assetModified,
         assetClasses: unconfirmed ? NO_ASSET_CLASSES : assetClasses,
         storedFileReasons: unconfirmed ? NO_STORED_FILE_REASONS : storedFileReasons,
         filePaths,

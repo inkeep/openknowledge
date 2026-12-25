@@ -626,6 +626,9 @@ msgstr "{count, plural, one {uruchamia # polecenie} few {uruchamia # polecenia} 
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {wykonuje # wyszukiwanie} few {wykonuje # wyszukiwania} many {wykonuje # wyszukiwań} other {wykonuje # wyszukiwania}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, one {Nie dodano linku do # pliku} few {Nie dodano linków do # plików} many {Nie dodano linków do # plików} other {Nie dodano linków do # pliku}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {Ta osoba jest jedynym właścicielem # mózgu. Poproś właściciela obszaru roboczego o usunięcie {name}.} few {Ta osoba jest jedynym właścicielem # mózgów. Poproś właściciela obszaru roboczego o usunięcie {name}.} many {Ta osoba jest jedynym właścicielem # mózgów. Poproś właściciela obszaru roboczego o usunięcie {name}.} other {Ta osoba jest jedynym właścicielem # mózgu. Poproś właściciela obszaru roboczego o usunięcie {name}.}}"
 
@@ -15566,6 +15569,9 @@ msgstr "Plik znajduje się w {assetPath}. Te dokumenty nadal odwołują się do 
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "Plik znajduje się w {assetPath}. Te dokumenty nadal odwołują się do niego starą ścieżką i wymagają aktualizacji: {names} i jeszcze {overflow}"
 
+msgid "The file is at {path}"
+msgstr "Plik znajduje się w {path}"
+
 msgid "The file to replace no longer exists."
 msgstr "Plik do zastąpienia już nie istnieje."
 
@@ -15706,6 +15712,9 @@ msgstr "Ostatnie pół godziny błędów, zdarzeń synchronizacji, pomiarów cza
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "Ostatnie pół godziny komunikatów konsoli i błędów, zdarzeń synchronizacji, pomiarów czasu i sposobu korzystania ze strony w tej przeglądarce. Znane sekrety są usuwane, ale nazwy stron i inny tekst mogą nadal się pojawić. Nigdy tekst, który wpisujesz lub kopiujesz."
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "Nie dodano linku do {fileName} na stronie {pageName}"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "Link do tego pliku wygasł, zanim plik się wczytał."

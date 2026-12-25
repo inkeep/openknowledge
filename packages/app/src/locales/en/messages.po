@@ -626,6 +626,9 @@ msgstr "{count, plural, one {running # command} other {running # commands}}"
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {running # search} other {running # searches}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 
@@ -15566,6 +15569,9 @@ msgstr "The file is at {assetPath}. These documents still link to it by its old 
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 
+msgid "The file is at {path}"
+msgstr "The file is at {path}"
+
 msgid "The file to replace no longer exists."
 msgstr "The file to replace no longer exists."
 
@@ -15706,6 +15712,9 @@ msgstr "The last half hour of errors, sync events, timings and page edits, and t
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "The link to {fileName} wasn't added to {pageName}"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "The link to this file expired before it finished loading."

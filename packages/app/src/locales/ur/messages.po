@@ -626,6 +626,9 @@ msgstr "{count, plural, one {# کمانڈ چلا رہا ہے} other {# کمان�
 msgid "{count, plural, one {running # search} other {running # searches}}"
 msgstr "{count, plural, one {# تلاش کر رہا ہے} other {# تلاشیں کر رہا ہے}}"
 
+msgid "{count, plural, one {The link to # file wasn't added} other {The links to # files weren't added}}"
+msgstr "{count, plural, one {# فائل کا لنک شامل نہیں ہوا} other {# فائلوں کے لنک شامل نہیں ہوئے}}"
+
 msgid "{count, plural, one {They're the only Owner of # brain. Ask a workspace Owner to remove {name}.} other {They're the only Owner of # brains. Ask a workspace Owner to remove {name}.}}"
 msgstr "{count, plural, one {وہ # دماغ کے واحد مالک ہیں۔ {name} کو ہٹانے کے لیے کسی ورک اسپیس مالک سے کہیں۔} other {وہ # دماغوں کے واحد مالک ہیں۔ {name} کو ہٹانے کے لیے کسی ورک اسپیس مالک سے کہیں۔}}"
 
@@ -15566,6 +15569,9 @@ msgstr "فائل {assetPath} پر ہے۔ یہ دستاویزات اب بھی ا�
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}, +{overflow} more"
 msgstr "فائل {assetPath} پر ہے۔ یہ دستاویزات اب بھی اس کے پرانے راستے سے لنک ہیں اور انہیں اپ ڈیٹ کرنا ہوگا: {names}، +{overflow} مزید"
 
+msgid "The file is at {path}"
+msgstr "فائل {path} پر ہے"
+
 msgid "The file to replace no longer exists."
 msgstr "جس فائل کو بدلنا تھا وہ اب موجود نہیں ہے۔"
 
@@ -15706,6 +15712,9 @@ msgstr "آخری آدھے گھنٹے کی خرابیاں، مطابقت پذیر
 
 msgid "The last half hour of this browser's console messages and errors, sync events, timings and how you used the page. Known secrets are removed, but page names and other text can still appear. Never the text you type or copy."
 msgstr "اس براؤزر کی آخری آدھے گھنٹے کے کنسول پیغامات اور خرابیاں، مطابقت پذیری کے واقعات، اوقات کی پیمائش اور آپ نے صفحہ کیسے استعمال کیا۔ پہچانے گئے راز ہٹا دیے جاتے ہیں، لیکن صفحات کے نام اور دیگر متن اب بھی ظاہر ہو سکتے ہیں۔ آپ کا ٹائپ یا کاپی کیا گیا متن کبھی نہیں۔"
+
+msgid "The link to {fileName} wasn't added to {pageName}"
+msgstr "{pageName} میں {fileName} کا لنک شامل نہیں ہوا"
 
 msgid "The link to this file expired before it finished loading."
 msgstr "اس فائل کا لنک لوڈ مکمل ہونے سے پہلے ہی ختم ہو گیا۔"
