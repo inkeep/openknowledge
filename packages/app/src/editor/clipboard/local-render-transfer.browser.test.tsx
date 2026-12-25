@@ -12,7 +12,6 @@ import { Editor, EditorContent } from '@tiptap/react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
-import * as Y from 'yjs';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import {
@@ -403,16 +402,9 @@ describe('content carrying a local URL arriving in the page', () => {
 
 describe('content carrying a local URL arriving in source mode', () => {
   function sourceView(): SourceView {
-    const ydoc = new Y.Doc();
     const view = new SourceView({
       doc: 'Before',
-      extensions: [
-        createSourceClipboardExtension({
-          ydoc,
-          ytext: ydoc.getText('source'),
-          documentPath: 'note',
-        }),
-      ],
+      extensions: [createSourceClipboardExtension()],
       parent: document.body.appendChild(document.createElement('div')),
     });
     return view;

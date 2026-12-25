@@ -1,5 +1,4 @@
 import { HtmlPayloadTooLargeError } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
-import { ChunkedInsertError } from '@inkeep/openknowledge-core/utils/chunked-insert';
 import type { UrlPortabilityReason } from './clipboard-sanitize.ts';
 import type { ClipboardSource } from './detect-source.ts';
 
@@ -8,7 +7,6 @@ type ClipboardEventName =
   | 'clipboard-source-detected'
   | 'clipboard-html-conversion-failed'
   | 'clipboard-serialize-failed'
-  | 'clipboard-chunked-insert-failed'
   | 'clipboard-hast-override-invoked'
   | 'clipboard-walker-fallback-fired'
   | 'clipboard-walker-url-blocked'
@@ -42,8 +40,7 @@ type ClipboardStage =
   | 'mdManagerParse'
   | 'applyJsonSlice'
   | 'branchA'
-  | 'linkifySelection'
-  | 'chunkedYTextInsert';
+  | 'linkifySelection';
 
 type SerializeKind = 'text' | 'html';
 
@@ -75,15 +72,6 @@ interface ConversionFailInfo {
 interface SerializeFailInfo {
   view: ClipboardView;
   kind: SerializeKind;
-  reason: string;
-}
-
-interface ChunkedInsertFailInfo {
-  view: ClipboardView;
-  chunksCompleted: number;
-  totalChunks: number;
-  bytesWritten: number;
-  bytesRemaining: number;
   reason: string;
 }
 
@@ -246,23 +234,8 @@ export function resetUnmappedLucideSeenForTest(): void {
   unmappedLucideSeen.clear();
 }
 
-export function logChunkedInsertFail(info: ChunkedInsertFailInfo): void {
-  console.warn(
-    JSON.stringify({
-      event: 'clipboard-chunked-insert-failed' satisfies ClipboardEventName,
-      view: info.view,
-      chunksCompleted: info.chunksCompleted,
-      totalChunks: info.totalChunks,
-      bytesWritten: info.bytesWritten,
-      bytesRemaining: info.bytesRemaining,
-      reason: info.reason,
-    }),
-  );
-}
-
 export function classifyError(err: unknown): string | undefined {
   if (err instanceof HtmlPayloadTooLargeError) return 'HtmlPayloadTooLargeError';
-  if (err instanceof ChunkedInsertError) return 'ChunkedInsertError';
   if (err instanceof Error && err.name && err.name !== 'Error') return err.name;
   return undefined;
 }

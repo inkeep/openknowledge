@@ -17,12 +17,6 @@ msgstr " · brain files as references"
 msgid " or "
 msgstr " or "
 
-msgid " Your selection could not be restored."
-msgstr " Your selection could not be restored."
-
-msgid " Your selection has been restored."
-msgstr " Your selection has been restored."
-
 msgid ", {brainName}"
 msgstr ", {brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgid "Paste duplicate"
 msgstr "Paste duplicate"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "Paste failed.{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "Paste image URL or click upload"
 
@@ -11868,9 +11859,6 @@ msgstr "Paste this address into your tool's MCP or connector settings. <0>Setup 
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "Paste without formatting"

@@ -17,12 +17,6 @@ msgstr " · 브레인 파일은 참조로"
 msgid " or "
 msgstr " 또는 "
 
-msgid " Your selection could not be restored."
-msgstr " 선택 영역을 복원할 수 없습니다."
-
-msgid " Your selection has been restored."
-msgstr " 선택 영역을 복원했습니다."
-
 msgid ", {brainName}"
 msgstr ", {brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "복사한 텍스트를 서식 없이 붙여넣습니다. Safari에서는
 msgid "Paste duplicate"
 msgstr "복제하여 붙여넣기"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "붙여넣기에 실패했습니다.{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "이미지 URL을 붙여넣거나 업로드를 클릭하세요"
 
@@ -11868,9 +11859,6 @@ msgstr "이 주소를 사용 중인 도구의 MCP 또는 커넥터 설정에 붙
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "이 MCP 주소를 AI 도구의 MCP 또는 커넥터 설정에 붙여넣고 로그인하세요."
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "붙여넣기가 완료되지 않았습니다. {chunksCompleted}/{totalChunks}개 청크가 적용되었습니다.{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "서식 없이 붙여넣기"

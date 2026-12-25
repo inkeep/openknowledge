@@ -1,4 +1,4 @@
-import { ChunkedInsertError, HtmlPayloadTooLargeError } from '@inkeep/openknowledge-core';
+import { HtmlPayloadTooLargeError } from '@inkeep/openknowledge-core';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import {
@@ -69,17 +69,6 @@ describe('classifyError — taxonomy classifier for `errorClass` telemetry field
   test('HtmlPayloadTooLargeError instance returns its name', () => {
     const err = new HtmlPayloadTooLargeError('payload too large');
     expect(classifyError(err)).toBe('HtmlPayloadTooLargeError');
-  });
-
-  test('ChunkedInsertError instance returns its name', () => {
-    const err = new ChunkedInsertError('insert failed', {
-      chunksCompleted: 1,
-      totalChunks: 5,
-      bytesWritten: 100,
-      bytesRemaining: 400,
-      cause: new Error('boom'),
-    });
-    expect(classifyError(err)).toBe('ChunkedInsertError');
   });
 
   test('Error subclass with non-default `name` returns the custom name', () => {

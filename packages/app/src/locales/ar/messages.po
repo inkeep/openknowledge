@@ -17,12 +17,6 @@ msgstr " · ملفات الدماغ كمراجع"
 msgid " or "
 msgstr " أو "
 
-msgid " Your selection could not be restored."
-msgstr " تعذّرت استعادة تحديدك."
-
-msgid " Your selection has been restored."
-msgstr " تمت استعادة تحديدك."
-
 msgid ", {brainName}"
 msgstr "، {brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "يلصق النص المنسوخ دون تنسيقه. في Safari، اض
 msgid "Paste duplicate"
 msgstr "لصق نسخة"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "فشل اللصق.{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "الصق رابط صورة أو انقر «رفع»"
 
@@ -11868,9 +11859,6 @@ msgstr "الصق هذا العنوان في إعدادات MCP أو الموصل
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "الصق عنوان MCP هذا في إعدادات MCP أو الموصلات في أداة الذكاء الاصطناعي لديك، ثم سجّل الدخول."
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "كان اللصق ناقصًا — وصل {chunksCompleted} من {totalChunks} مقطع.{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "لصق بدون تنسيق"

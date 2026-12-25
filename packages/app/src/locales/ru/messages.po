@@ -19,12 +19,6 @@ msgstr " · файлы мозга как ссылки"
 msgid " or "
 msgstr " или "
 
-msgid " Your selection could not be restored."
-msgstr " Не удалось восстановить выделение."
-
-msgid " Your selection has been restored."
-msgstr " Выделение восстановлено."
-
 msgid ", {brainName}"
 msgstr ", {brainName}"
 
@@ -11853,9 +11847,6 @@ msgstr "Вставить скопированный текст без форма
 msgid "Paste duplicate"
 msgstr "Вставить дубликат"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "Не удалось вставить.{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "Вставьте URL изображения или нажмите «Загрузить»"
 
@@ -11870,9 +11861,6 @@ msgstr "Вставьте этот адрес в настройки MCP или к
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "Вставьте этот адрес MCP в настройки MCP или коннекторов вашего ИИ-инструмента и войдите."
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "Вставка выполнена не полностью: вставлено фрагментов — {chunksCompleted} из {totalChunks}.{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "Вставить без форматирования"

@@ -17,12 +17,6 @@ msgstr " · 大腦檔案以參照方式傳送"
 msgid " or "
 msgstr " 或 "
 
-msgid " Your selection could not be restored."
-msgstr " 無法還原你的選取內容。"
-
-msgid " Your selection has been restored."
-msgstr " 已還原你的選取內容。"
-
 msgid ", {brainName}"
 msgstr "，{brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "貼上複製的文字，不含格式。在 Safari 中，請按 ⌥⇧⌘
 msgid "Paste duplicate"
 msgstr "貼上副本"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "貼上失敗。{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "貼上圖片 URL，或點一下上傳"
 
@@ -11868,9 +11859,6 @@ msgstr "將此位址貼到你的工具的 MCP 或連接器設定中。<0>設定�
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "將此 MCP 位址貼到你的 AI 工具的 MCP 或連接器設定中，然後登入。"
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "貼上不完整——{totalChunks} 個區塊中只完成了 {chunksCompleted} 個。{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "無格式貼上"

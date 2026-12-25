@@ -17,12 +17,6 @@ msgstr " · 大脑文件以引用方式发送"
 msgid " or "
 msgstr " 或 "
 
-msgid " Your selection could not be restored."
-msgstr " 无法恢复你的选择。"
-
-msgid " Your selection has been restored."
-msgstr " 已恢复你的选择。"
-
 msgid ", {brainName}"
 msgstr "，{brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "粘贴复制的文本，不带格式。在 Safari 中，请按 ⌥⇧⌘
 msgid "Paste duplicate"
 msgstr "粘贴副本"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "粘贴失败。{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "粘贴图片 URL，或点击上传"
 
@@ -11868,9 +11859,6 @@ msgstr "将此地址粘贴到你的工具的 MCP 或连接器设置中。<0>设�
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "将此 MCP 地址粘贴到你的 AI 工具的 MCP 或连接器设置中，然后登录。"
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "粘贴不完整——{totalChunks} 个分块中只完成了 {chunksCompleted} 个。{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "无格式粘贴"

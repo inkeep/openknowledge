@@ -144,7 +144,7 @@ describe('map-driven Observer A — cross-CRDT integration', () => {
   }, 30_000);
 });
 
-test('a Source paste continues after its first chunk when Visual closes the fence', async () => {
+test('text written right behind a Source paste stays there when Visual closes the fence in between', async () => {
   const clients = await createTestClients(server.port, {
     count: 2,
     perClientOptions: { syncControl: true },
@@ -152,7 +152,7 @@ test('a Source paste continues after its first chunk when Visual closes the fenc
   const [source, visual] = clients;
   const beforePaste = 'Untouched paragraph\n\n```html\n<div></div>\n```';
   const suffix = '\n\nExisting paragraph\n';
-  const firstChunk = 'Paste header\n\nFirst chunk';
+  const pasted = 'Paste header\n\nPasted text';
   const continuation = ' and its continuation';
   const following = 'Following paragraph';
   try {
@@ -161,14 +161,14 @@ test('a Source paste continues after its first chunk when Visual closes the fenc
       position: 'replace',
     });
     await pollUntil(() => clients.every((c) => c.ytext.toString() === beforePaste + suffix));
-    source.ytext.insert(beforePaste.length, firstChunk);
-    await pollUntil(() => visual.fragment.toString().includes(firstChunk));
+    source.ytext.insert(beforePaste.length, pasted);
+    await pollUntil(() => visual.fragment.toString().includes(pasted));
     source.pauseSync();
     appendParagraph(visual, following);
     const closedSuffix = `\n\nExisting paragraph\n\`\`\`\n\n${following}\n`;
     await pollUntil(() => visual.ytext.toString().endsWith(closedSuffix));
-    expect(source.ytext.toString()).toBe(beforePaste + firstChunk + suffix);
-    source.ytext.insert(beforePaste.length + firstChunk.length, continuation);
+    expect(source.ytext.toString()).toBe(beforePaste + pasted + suffix);
+    source.ytext.insert(beforePaste.length + pasted.length, continuation);
     source.resumeSync();
     for (const client of clients) await awaitConvergedServerText(server, client);
     await assertAllConverged(clients);
@@ -176,7 +176,7 @@ test('a Source paste continues after its first chunk when Visual closes the fenc
     await pollUntil(() =>
       readTestDoc(server.contentDir, source.documentPath).includes(continuation),
     );
-    const expected = beforePaste + firstChunk + continuation + closedSuffix;
+    const expected = beforePaste + pasted + continuation + closedSuffix;
     expect({
       source: source.ytext.toString(),
       visual: visual.ytext.toString(),

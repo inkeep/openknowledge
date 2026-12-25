@@ -18,10 +18,6 @@ import {
   waitForActiveProviderSynced as waitForProvider,
 } from './_helpers';
 
-const PERF_BASELINE: { qa022: { p50Ms: number } } = JSON.parse(
-  readFileSync(join(fileURLToPath(import.meta.url), '..', 'perf-baseline.json'), 'utf-8'),
-);
-
 const _dirname = fileURLToPath(new URL('.', import.meta.url));
 const FIXTURE_ROOT = join(_dirname, '../../../core/src/markdown/rehype-plugins/fixtures');
 function fixture(name: string): string {
@@ -711,76 +707,6 @@ test.describe('WYSIWYG FR-specific paste behavior', () => {
   });
 });
 
-/**
- * The chunked Y.Text insertion path (`chunkedYTextInsert`) is invoked exclusively by the Source
- * dispatcher (per precedent #mdast-canonical-clipboard), so the frame-timing test must target `.cm-content`, not
- * `.ProseMirror`.
- */
-async function pasteHtmlInSource(page: Page, html: string, plain: string) {
-  await page.evaluate(
-    ({ html: h, plain: p }) => {
-      const editor = document.querySelector('.cm-content');
-      if (!editor) throw new Error('Source editor (.cm-content) not found');
-      const dt = new DataTransfer();
-      dt.setData('text/plain', p);
-      dt.setData('text/html', h);
-      const event = new ClipboardEvent('paste', {
-        clipboardData: dt,
-        bubbles: true,
-        cancelable: true,
-      });
-      editor.dispatchEvent(event);
-    },
-    { html, plain },
-  );
-}
-
-test.describe('FR-21 large-paste chunked insertion (Source view)', () => {
-  let documentPath: string;
-
-  test.beforeEach(async ({ page, api }) => {
-    documentPath = `test-paste-chunk-${randomUUID().slice(0, 8)}`;
-    await api.createPage(`${documentPath}.md`);
-    await page.goto(`/#/${documentPath}.md`);
-    await waitForProvider(page);
-    await page.waitForSelector('.ProseMirror:not(.composer-prosemirror)');
-    await page
-      .getByRole('button', { name: 'Markdown editor', pressed: false })
-      .click({ timeout: 10_000 });
-    await page.waitForSelector('.cm-content', { timeout: 10_000 });
-  });
-
-  test('1MB HTML paste lands in Y.Text via chunked insertion without blocking', async ({
-    page,
-  }) => {
-    const seed = 'seeded line\n'.repeat(1000);
-    await page.evaluate((s) => {
-      const editor = document.querySelector('.cm-content');
-      if (!editor) throw new Error('no cm-content');
-      const dt = new DataTransfer();
-      dt.setData('text/plain', s);
-      editor.dispatchEvent(
-        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
-      );
-    }, seed);
-    await expect
-      .poll(() => getYText(page).then((s) => s.length), { timeout: 10_000 })
-      .toBeGreaterThan(8_000);
-
-    const paragraph = '<p>line of prose that is pasted in a big block</p>';
-    const html = paragraph.repeat(22_000);
-    const plain = 'line of prose that is pasted in a big block\n'.repeat(22_000);
-    expect(html.length).toBeGreaterThan(1_000_000);
-
-    const before = (await getYText(page)).length;
-    await pasteHtmlInSource(page, html, plain);
-    await expect(async () => {
-      const after = (await getYText(page)).length;
-      expect(after - before).toBeGreaterThan(900_000);
-    }).toPass({ timeout: 30_000 });
-  });
-});
-
 test.describe('FR-22 drag-and-drop MIME parity (dragstart uses same hooks as copy)', () => {
   let documentPath: string;
 
@@ -1111,110 +1037,6 @@ test.describe('FR-12 WYSIWYG cut writes MIMEs AND deletes selection', () => {
       const yt = await getYText(page);
       expect(yt).not.toContain('Cut Me');
     }).toPass({ timeout: 5_000 });
-  });
-});
-
-test.describe('FR-21 chunked insertion maintains 60fps frame budget', () => {
-  let documentPath: string;
-
-  test.beforeEach(async ({ page, api }) => {
-    documentPath = `test-paste-fps-${randomUUID().slice(0, 8)}`;
-    await api.createPage(`${documentPath}.md`);
-    await page.goto(`/#/${documentPath}.md`);
-    await waitForProvider(page);
-    await page.waitForSelector('.ProseMirror:not(.composer-prosemirror)');
-    await page
-      .getByRole('button', { name: 'Markdown editor', pressed: false })
-      .click({ timeout: 10_000 });
-    await page.waitForSelector('.cm-content', { timeout: 10_000 });
-  });
-
-  test('QA-022 chunked-paste p50 frame-time stays within baseline-relative budget', async ({
-    page,
-  }) => {
-    test.slow();
-    await page.evaluate(() => {
-      const state = window as unknown as {
-        __frameTimes: number[];
-        __ytextSamples: Array<{ ts: number; len: number }>;
-        __stopSampler: () => void;
-      };
-      state.__frameTimes = [];
-      state.__ytextSamples = [];
-      let lastTs = performance.now();
-      let stop = false;
-      const sampler = (ts: number) => {
-        if (stop) return;
-        state.__frameTimes.push(ts - lastTs);
-        const provider = (
-          window as unknown as {
-            __activeProvider?: {
-              document?: { getText: (name: string) => { toString: () => string } };
-            };
-          }
-        ).__activeProvider;
-        const yt = provider?.document?.getText('source');
-        state.__ytextSamples.push({ ts, len: yt?.toString().length ?? 0 });
-        lastTs = ts;
-        requestAnimationFrame(sampler);
-      };
-      requestAnimationFrame(sampler);
-      state.__stopSampler = () => {
-        stop = true;
-      };
-    });
-
-    const paragraph = '<p>line of prose that is pasted in a big block</p>';
-    const html = paragraph.repeat(22_000);
-    const plain = 'line of prose that is pasted in a big block\n'.repeat(22_000);
-    const before = (await getYText(page)).length;
-    await pasteHtmlInSource(page, html, plain);
-    await expect(async () => {
-      const after = (await getYText(page)).length;
-      expect(after - before).toBeGreaterThan(900_000);
-    }).toPass({ timeout: 30_000 });
-
-    const metrics = await page.evaluate((baseline) => {
-      const state = window as unknown as {
-        __frameTimes: number[];
-        __ytextSamples: Array<{ ts: number; len: number }>;
-        __stopSampler: () => void;
-      };
-      state.__stopSampler();
-      const samples = state.__frameTimes;
-      const ytSamples = state.__ytextSamples;
-      const firstGrowthIdx = ytSamples.findIndex((s) => s.len > baseline + 1024);
-      const plateauStart = (() => {
-        for (let i = ytSamples.length - 2; i > firstGrowthIdx; i--) {
-          if (ytSamples[i + 1].len === ytSamples[i].len) continue;
-          return i + 1;
-        }
-        return ytSamples.length;
-      })();
-      const chunkingWindow = samples.slice(firstGrowthIdx, plateauStart);
-      const sorted = [...chunkingWindow].sort((a, b) => a - b);
-      const p = (q: number) => sorted[Math.floor(sorted.length * q)] ?? 0;
-      return {
-        windowFrames: chunkingWindow.length,
-        totalFrames: samples.length,
-        firstGrowthIdx,
-        plateauStart,
-        p50: p(0.5),
-        p95: p(0.95),
-        max: sorted[sorted.length - 1] ?? 0,
-        over16: chunkingWindow.filter((s) => s > 16).length,
-        over32: chunkingWindow.filter((s) => s > 32).length,
-      };
-    }, before);
-
-    const p50Threshold = Math.max(2 * PERF_BASELINE.qa022.p50Ms, 80);
-    console.log(
-      `FR-21 frame metrics: ${JSON.stringify(metrics)} (p50 threshold = ${p50Threshold}ms, baseline = ${PERF_BASELINE.qa022.p50Ms}ms)`,
-    );
-    expect(metrics.windowFrames).toBeGreaterThan(2);
-    expect(metrics.p50).toBeLessThan(p50Threshold);
-    const estimatedWallTime = metrics.p50 * metrics.windowFrames;
-    expect(estimatedWallTime).toBeLessThan(5000);
   });
 });
 

@@ -17,12 +17,6 @@ msgstr " · file otak sebagai referensi"
 msgid " or "
 msgstr " atau "
 
-msgid " Your selection could not be restored."
-msgstr " Pilihan Anda tidak dapat dipulihkan."
-
-msgid " Your selection has been restored."
-msgstr " Pilihan Anda telah dipulihkan."
-
 msgid ", {brainName}"
 msgstr ", {brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "Menempelkan teks yang disalin tanpa formatnya. Di Safari, tekan ⌥⇧�
 msgid "Paste duplicate"
 msgstr "Tempel gandaan"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "Penempelan gagal.{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "Tempelkan URL gambar atau klik unggah"
 
@@ -11868,9 +11859,6 @@ msgstr "Tempel alamat ini ke pengaturan MCP atau konektor di alat Anda. <0>Langk
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "Tempelkan alamat MCP ini ke pengaturan MCP atau konektor di alat AI Anda, lalu masuk."
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "Penempelan belum lengkap — {chunksCompleted} dari {totalChunks} potongan sudah masuk.{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "Tempel tanpa format"

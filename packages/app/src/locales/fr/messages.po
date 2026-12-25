@@ -17,12 +17,6 @@ msgstr " · fichiers du cerveau en tant que références"
 msgid " or "
 msgstr " ou "
 
-msgid " Your selection could not be restored."
-msgstr " Votre sélection n'a pas pu être restaurée."
-
-msgid " Your selection has been restored."
-msgstr " Votre sélection a été restaurée."
-
 msgid ", {brainName}"
 msgstr ", {brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "Colle le texte copié sans sa mise en forme. Dans Safari, appuyez sur �
 msgid "Paste duplicate"
 msgstr "Coller le duplicata"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "Échec du collage.{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "Collez l'URL d'une image ou cliquez pour l'envoyer"
 
@@ -11868,9 +11859,6 @@ msgstr "Collez cette adresse dans les paramètres MCP ou de connecteurs de votre
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "Collez cette adresse MCP dans les paramètres MCP ou de connecteurs de votre outil d'IA, puis connectez-vous."
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "Le collage était incomplet — {chunksCompleted} morceaux sur {totalChunks} sont arrivés.{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "Coller sans mise en forme"

@@ -8,7 +8,6 @@ import { getMetrics, isPairedWriteOrigin } from '@inkeep/openknowledge-server';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { z } from 'zod';
-import { pasteChunkedIntoSource } from '../../src/editor/clipboard/source-clipboard.ts';
 import {
   agentPatch,
   agentUndoRequest,
@@ -67,7 +66,7 @@ type Op =
   | { kind: 'agent-undo' }
   | { kind: 'external-change'; newContent: string; marker: string }
   | {
-      kind: 'chunked-source-paste';
+      kind: 'source-paste';
       clientIdx: number;
       text: string;
       marker: string;
@@ -88,9 +87,8 @@ function randomShortText(rng: Rng): string {
 }
 
 const SEED_PARAGRAPH = 'seed paragraph';
-const CHUNKED_PASTE_FILLER = 'lorem ipsum dolor sit amet '.repeat(3700);
-const CHUNKED_PASTE_OPTIONS = { thresholdBytes: 32 * 1024, chunkSizeBytes: 4 * 1024 };
-const CHUNKED_PASTE_BUDGET_BYTES = DOCUMENT_OPEN_BYTE_LIMIT / 2;
+const PASTE_FILLER = 'lorem ipsum dolor sit amet '.repeat(3700);
+const PASTE_BUDGET_BYTES = DOCUMENT_OPEN_BYTE_LIMIT / 2;
 
 function seedShape(seed: number): { clientCount: number; opCount: number } {
   return { clientCount: 2 + (seed % 2), opCount: 12 };
@@ -138,12 +136,12 @@ function generateOps(rng: Rng, clientCount: number, opCount: number): Op[] {
       ops.push({ kind: 'external-change', newContent: stabilized, marker });
       ops.push({ kind: 'wait', ms: 500 });
     } else if (roll < 0.77) {
-      const marker = `M${markerIdx}-chunked-${randomShortText(rng)}`;
-      const text = `${marker}\n\n${CHUNKED_PASTE_FILLER}\n`;
-      if (pastedBytes + Buffer.byteLength(text) <= CHUNKED_PASTE_BUDGET_BYTES) {
+      const marker = `M${markerIdx}-pasted-${randomShortText(rng)}`;
+      const text = `${marker}\n\n${PASTE_FILLER}\n`;
+      if (pastedBytes + Buffer.byteLength(text) <= PASTE_BUDGET_BYTES) {
         markerIdx++;
         pastedBytes += Buffer.byteLength(text);
-        ops.push({ kind: 'chunked-source-paste', clientIdx, text, marker });
+        ops.push({ kind: 'source-paste', clientIdx, text, marker });
       }
       ops.push({ kind: 'wait', ms: 500 });
     } else if (roll < 0.8) {
@@ -260,28 +258,10 @@ async function applyOp(
       });
       break;
     }
-    case 'chunked-source-paste': {
+    case 'source-paste': {
       const client = clients[op.clientIdx];
       if (!client) return false;
-      const end = client.ytext.length;
-      await pasteChunkedIntoSource({
-        deps: { ydoc: client.doc, ytext: client.ytext, documentPath },
-        view: {
-          state: {
-            doc: client.ytext,
-            sliceDoc: (from, to) => client.ytext.toString().slice(from, to),
-          },
-          dispatch() {
-            throw new Error('A paste at the end of a page has no selection to replace');
-          },
-        },
-        from: end,
-        to: end,
-        markdown: op.text,
-        html: '',
-        source: 'generic',
-        chunking: { ...CHUNKED_PASTE_OPTIONS, yieldFn: () => wait(0) },
-      });
+      client.ytext.insert(client.ytext.length, op.text);
       break;
     }
     case 'agent-write': {
@@ -462,7 +442,7 @@ const ALL_OP_KINDS = [
   'agent-patch',
   'agent-undo',
   'external-change',
-  'chunked-source-paste',
+  'source-paste',
   'jsx-block',
   'large-embed',
   'sync-pause',
@@ -478,7 +458,7 @@ const WRITE_SURFACE_TO_OP_KIND: Record<string, readonly string[]> = {
   'observer-a-sync': ['wysiwyg-type', 'type-chars'],
   'observer-b-sync': ['source-type'],
   'file-watcher': ['external-change'],
-  'chunked-source-paste': ['chunked-source-paste'],
+  'source-paste': ['source-paste'],
   'indented-jsx-construct': ['jsx-block'],
   'large-embed-construct': ['large-embed'],
   rollback: ['agent-write', 'agent-patch'],
@@ -743,8 +723,8 @@ describe('bridge-convergence fuzzer (FR-17)', () => {
             acceptableForPrefix.set(prefix, accepts);
           }
 
-          const chunkGlueRe = /^M\d+-chunked-/;
-          const hasChunkedPaste = ops.some((o) => o.kind === 'chunked-source-paste');
+          const pasteGlueRe = /^M\d+-pasted-/;
+          const hasPaste = ops.some((o) => o.kind === 'source-paste');
 
           const missingContent: Array<{ clientIdx: number; prefix: string }> = [];
           for (let ci = 0; ci < clients.length; ci++) {
@@ -759,9 +739,9 @@ describe('bridge-convergence fuzzer (FR-17)', () => {
               const matched = [...accepts].some(
                 (l) =>
                   gotLines.has(l) ||
-                  (hasChunkedPaste &&
+                  (hasPaste &&
                     gotLineList.some(
-                      (line) => line.startsWith(l) && chunkGlueRe.test(line.slice(l.length)),
+                      (line) => line.startsWith(l) && pasteGlueRe.test(line.slice(l.length)),
                     )),
               );
               if (!matched) {

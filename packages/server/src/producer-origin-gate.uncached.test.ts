@@ -24,8 +24,6 @@ const BODY_WRITE_PRIMITIVES = new Set<string>([
 
 const MUTATION_METHODS = new Set<string>(['insert', 'delete', 'applyDelta', 'format', 'push']);
 
-const ORIGIN_FORWARDING_FNS = new Set<string>(['chunkedYTextInsert']);
-
 interface Violation {
   readonly file: string;
   readonly line: number;
@@ -129,33 +127,9 @@ function transactCallbackAndOrigin(call: Node): { body: Node; origin: Node | und
   return { body, origin: args[cbIndex + 1] };
 }
 
-function chunkedInsertOriginArg(call: Node): Node | undefined {
-  if (!Node.isCallExpression(call)) return undefined;
-  const options = call.getArguments()[4];
-  if (!options?.isKind(SyntaxKind.ObjectLiteralExpression)) return undefined;
-  const prop = options.getProperty('origin');
-  if (prop?.isKind(SyntaxKind.PropertyAssignment)) return prop.getInitializer();
-  if (prop?.isKind(SyntaxKind.ShorthandPropertyAssignment)) return prop.getNameNode();
-  return undefined;
-}
-
 function analyzeSourceFile(rel: string, sf: SourceFile): Violation[] {
   const violations: Violation[] = [];
   for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
-    const name = calleeName(call);
-
-    if (name && ORIGIN_FORWARDING_FNS.has(name)) {
-      const originArg = chunkedInsertOriginArg(call);
-      if (!isNamedFrozenOrigin(originArg)) {
-        violations.push({
-          file: rel,
-          line: call.getStartLineNumber(),
-          detail: `${name}(...) omits a named frozen \`origin\` option`,
-        });
-      }
-      continue;
-    }
-
     const callee = call.getExpression();
     if (!callee.isKind(SyntaxKind.PropertyAccessExpression) || callee.getName() !== 'transact')
       continue;
@@ -194,7 +168,7 @@ function collectCandidateFiles(root: string): string[] {
         walk(abs);
       } else if (isScannableFile(entry)) {
         const text = readFileSync(abs, 'utf8');
-        if (text.includes('.transact(') || text.includes('chunkedYTextInsert(')) out.push(abs);
+        if (text.includes('.transact(')) out.push(abs);
       }
     }
   };
@@ -263,20 +237,7 @@ describe('producer origin gate', () => {
     expect(analyzeSourceFile('planted-bad-origin.ts', sf)).toHaveLength(3);
   });
 
-  it('catches a chunkedYTextInsert call missing a named origin (planted positive)', () => {
-    const brain = newBrain();
-    const sf = brain.createSourceFile(
-      'planted-chunked.ts',
-      `function paste(doc: any, ytext: any) {
-         chunkedYTextInsert(doc, ytext, 0, 'big', { resolveOffset: (n: number) => n });
-       }`,
-    );
-    const violations = analyzeSourceFile('planted-chunked.ts', sf);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.detail).toContain('chunkedYTextInsert');
-  });
-
-  it('passes body writes and chunked inserts with named origins', () => {
+  it('passes body writes with named origins', () => {
     const brain = newBrain();
     const sf = brain.createSourceFile(
       'controls.ts',
@@ -289,9 +250,6 @@ describe('producer origin gate', () => {
          session.dc.document.transact(() => {
            replaceRawBody(session, 'body');
          }, session.origin);
-       }
-       function chunked(doc: any, ytext: any) {
-         chunkedYTextInsert(doc, ytext, 0, 'big', { origin: SOURCE_PASTE_ORIGIN });
        }`,
     );
     expect(analyzeSourceFile('controls.ts', sf)).toHaveLength(0);

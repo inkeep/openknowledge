@@ -1,18 +1,14 @@
-import {
-  bindFrontmatterDoc,
-  LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT,
-} from '@inkeep/openknowledge-core';
+import { bindFrontmatterDoc } from '@inkeep/openknowledge-core';
 import { Editor, isMacOS } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { createElement } from 'react';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { page as screen, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { composeAndWriteRawBody, replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { AddPropertiesButton } from '../../src/components/AddPropertiesButton';
 import { PropertyProvider } from '../../src/components/PropertyContext';
 import { PropertyPanel } from '../../src/components/PropertyPanel';
-import { OK_INTERNAL_CLIPBOARD_MIME } from '../../src/editor/clipboard/comment-scrub';
 import { readUndoManager, textPosition } from '../../src/editor/editor-rig.test-helper';
 import { getMarkdownSourceViewForDoc } from '../../src/editor/full-page-cm-views';
 import {
@@ -88,8 +84,10 @@ function openVisualEditor(markdown = START): OpenEditor & { readonly editor: Edi
   };
 }
 
-function openMarkdownEditor(): OpenEditor & { showVisualEditor(visual: boolean): void } {
-  const page = seededPage();
+function openMarkdownEditor(
+  markdown = START,
+): OpenEditor & { showVisualEditor(visual: boolean): void } {
+  const page = seededPage(markdown);
   const source = page.ydoc.getText('source');
   const markdownEditor = (isSourceModeActive: boolean) =>
     createElement(SourceEditor, {
@@ -113,46 +111,6 @@ function openMarkdownEditor(): OpenEditor & { showVisualEditor(visual: boolean):
 async function typeAtEnd({ surface }: OpenEditor, text: string): Promise<void> {
   await userEvent.click(surface);
   await userEvent.keyboard(`{ControlOrMeta>}{End}{/ControlOrMeta}${text}`);
-}
-
-function holdFramesForLongerThanAnUndoStep(): void {
-  let heldUntil: number | undefined;
-  const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-    heldUntil ??= performance.now() + 1_000;
-    const wait = Math.max(0, heldUntil - performance.now());
-    return window.setTimeout(() => callback(performance.now()), wait);
-  });
-  onTestFinished(() => frames.mockRestore());
-}
-
-async function pasteInPieces(
-  { surface, read }: OpenEditor,
-  { format, data, arrives }: { format: string; data: string; arrives: string },
-  afterFirstPiece?: () => void,
-): Promise<void> {
-  const clipboardData = new DataTransfer();
-  clipboardData.setData(format, data);
-  surface.dispatchEvent(
-    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
-  );
-  expect(read().shared).toContain(arrives.slice(0, 100));
-  expect(read().shared).not.toContain(arrives);
-  afterFirstPiece?.();
-  await expect.poll(() => read().shared, { timeout: 10_000 }).toContain(arrives);
-}
-
-function pasteVeryLargePage(opened: OpenEditor, afterFirstPiece?: () => void): Promise<void> {
-  const paragraph = 'pasted '.repeat(1_000).trim();
-  const paragraphs = Array.from({ length: 80 }, () => paragraph);
-  return pasteInPieces(
-    opened,
-    {
-      format: 'text/html',
-      data: paragraphs.map((text) => `<p>${text}</p>`).join(''),
-      arrives: paragraphs.join('\n\n'),
-    },
-    afterFirstPiece,
-  );
 }
 
 function serverRewrites(doc: Y.Doc, markdown: string): void {
@@ -232,75 +190,33 @@ test.each(ROWS)(
   },
 );
 
-test('One Undo in the Markdown editor takes back a very large formatted paste and brings back what it replaced', async () => {
-  const opened = openMarkdownEditor();
+test('A very large formatted paste into the Markdown editor is one change to the page, and one Undo brings back what it replaced', async () => {
+  const opened = openMarkdownEditor('Meeting notes\r\nAgenda\r\n');
   const before = opened.read();
+  expect(before.shared).toContain('\r\n');
   await userEvent.click(opened.surface);
   await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  let changes = 0;
+  opened.page.ydoc.on('update', () => {
+    changes += 1;
+  });
 
-  holdFramesForLongerThanAnUndoStep();
-  await pasteVeryLargePage(opened);
+  const paragraphs = Array.from({ length: 80 }, () => 'pasted 😀 '.repeat(800).trim());
+  const markdown = `${paragraphs.join('\n\n')}\n`;
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/html', paragraphs.map((text) => `<p>${text}</p>`).join(''));
+  opened.surface.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+  );
   const pasted = opened.read();
-  expect(pasted.shared).not.toContain('Meeting notes');
+  expect(pasted).toEqual({ shown: markdown, shared: markdown });
+  expect(changes).toBe(1);
 
   await userEvent.keyboard(UNDO);
   expect(opened.read()).toEqual(before);
 
   await userEvent.keyboard(REDO_KEYS[0].press);
   expect(opened.read()).toEqual(pasted);
-});
-
-test('Text cut in the visual editor that is too large for one message arrives in pieces, and Redo does not send it whole', async () => {
-  const opened = openMarkdownEditor();
-  const start = opened.read();
-  await typeAtEnd(opened, 'Typed first. ');
-  const before = opened.read();
-  expect(before).not.toEqual(start);
-  const messages: number[] = [];
-  opened.page.ydoc.on('update', (update: Uint8Array) => messages.push(update.byteLength));
-
-  const markdown = `${'語'.repeat(999)}\n`.repeat(520);
-  expect(markdown.length).toBeLessThan(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT);
-  await pasteInPieces(opened, {
-    format: OK_INTERNAL_CLIPBOARD_MIME,
-    data: markdown,
-    arrives: markdown,
-  });
-
-  await userEvent.keyboard(UNDO);
-  expect(opened.read()).toEqual(before);
-
-  await userEvent.keyboard(REDO_KEYS[0].press);
-  expect(opened.read()).toEqual(before);
-  expect(Math.max(...messages)).toBeLessThan(LOCAL_COLLABORATION_MESSAGE_BYTE_LIMIT);
-
-  await userEvent.keyboard(UNDO);
-  expect(opened.read()).toEqual(start);
-});
-
-test('Letters typed after a very large formatted paste in the Markdown editor land behind it', async () => {
-  const opened = openMarkdownEditor();
-  await userEvent.click(opened.surface);
-  await userEvent.keyboard('{ControlOrMeta>}{Home}{/ControlOrMeta}');
-
-  await pasteVeryLargePage(opened);
-  await userEvent.keyboard('typed next');
-
-  expect(opened.read().shared).toMatch(/pasted\ntyped nextMeeting notes\n$/);
-  expect(opened.read().shown).toBe(opened.read().shared);
-});
-
-test('A cursor that the person moves during a very large formatted paste in the Markdown editor stays there', async () => {
-  const opened = openMarkdownEditor();
-  await userEvent.click(opened.surface);
-  await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}');
-
-  await pasteVeryLargePage(opened, () =>
-    getMarkdownSourceViewForDoc(opened.page.documentPath)?.dispatch({ selection: { anchor: 0 } }),
-  );
-  await userEvent.keyboard('typed next ');
-
-  expect(opened.read().shared).toMatch(/^typed next Meeting notes\npasted /);
 });
 
 test.each(EDITORS.flatMap((editor) => REDO_KEYS.map((redo) => ({ ...editor, ...redo }))))(

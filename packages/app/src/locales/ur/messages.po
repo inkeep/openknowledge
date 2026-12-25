@@ -17,12 +17,6 @@ msgstr " · دماغ فائلیں حوالے کے طور پر"
 msgid " or "
 msgstr " یا "
 
-msgid " Your selection could not be restored."
-msgstr " آپ کا انتخاب بحال نہیں کیا جا سکا۔"
-
-msgid " Your selection has been restored."
-msgstr " آپ کا انتخاب بحال کر دیا گیا ہے۔"
-
 msgid ", {brainName}"
 msgstr "، {brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "کاپی کیا گیا متن فارمیٹنگ کے بغیر چسپاں 
 msgid "Paste duplicate"
 msgstr "نقل چسپاں کریں"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "چسپاں کرنا ناکام رہا۔{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "تصویر کا URL چسپاں کریں یا اپ لوڈ پر کلک کریں"
 
@@ -11868,9 +11859,6 @@ msgstr "یہ پتہ اپنے ٹول کی MCP یا کنیکٹر کی ترتیبا
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "یہ MCP پتہ اپنے AI ٹول کی MCP یا کنیکٹر کی ترتیبات میں پیسٹ کریں اور سائن اِن کریں۔"
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "چسپاں کرنا نامکمل رہا — {totalChunks} میں سے {chunksCompleted} حصے پہنچے۔{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "فارمیٹنگ کے بغیر چسپاں کریں"

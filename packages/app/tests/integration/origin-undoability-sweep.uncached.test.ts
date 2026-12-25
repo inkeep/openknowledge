@@ -79,11 +79,6 @@ const ORIGIN_UNDO_CONTRACT: Record<string, UndoRow> = {
     why: 'Frontmatter property-panel write to the YAML region of Y.Text; single-root, captured by no editor UndoManager, and one landing while source mode is inactive clears the source undo history on return.',
     contract: 'editor-undo.browser.test.ts, source-undo-mode-flip.test.ts',
   },
-  SOURCE_PASTE_ORIGIN: {
-    undo: 'client-editor-um',
-    why: 'Very large source-mode paste writing Y.Text(source) directly in pieces, bypassing CM6 dispatch, and the rollback of one that failed. The paste has the source editor UndoManager track it, so the pieces join the selection delete the binding made in one step, and Cmd+Z takes back the whole paste. Tracked, so a piece landing after a mode flip never clears the source undo history on return.',
-    contract: 'source-clipboard-chunked-placement.test.ts, editor-undo.browser.test.ts',
-  },
   TAB_REPLAY_ORIGIN: {
     undo: 'replay-not-undoable',
     clearsSourceUndoOnModeReturn: true,

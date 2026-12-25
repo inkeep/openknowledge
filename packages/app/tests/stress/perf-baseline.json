@@ -1,12 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "schemaVersion": 1,
-  "qa022": {
-    "p50Ms": 17,
-    "capturedAt": "2026-04-17",
-    "capturedFrom": "Three local runs. Recalibrate with the median of five CI runs.",
-    "notes": "Median frame time during a 1 MB paste in Source mode must stay below max(2 × p50Ms, 80 ms). CI samples ranged from 33 to 67 ms, so the 80 ms floor accommodates runner variance."
-  },
   "v2g1WarmSwitch": {
     "p50Ms": null,
     "absoluteFloorMs": 200,

@@ -1691,7 +1691,6 @@
     "tests/foundation/theme-text-contrast.browser.test.tsx": 8.2,
     "tests/foundation/tree-muted-built.browser.test.ts": 0.3,
     "tests/integration/editor-undo.browser.test.ts": 3,
-    "tests/integration/source-chunked-paste-rollback-line-endings.browser.test.ts": 0,
     "tests/integration/source-peer-line-ending-join.browser.test.ts": 0,
     "tests/integration/source-redo-selection-line-endings.browser.test.ts": 0.1,
     "tests/stress/_helpers/select-all-probe.browser.test.ts": 0

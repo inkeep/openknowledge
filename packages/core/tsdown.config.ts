@@ -229,7 +229,6 @@ const entry = {
   'util-escape-regexp': 'src/util/escape-regexp.ts',
   'util-windows-program-lookup': 'src/util/windows-program-lookup.ts',
   'utils-asset-href': 'src/utils/asset-href.ts',
-  'utils-chunked-insert': 'src/utils/chunked-insert.ts',
   'utils-code-fence-tracker': 'src/utils/code-fence-tracker.ts',
   'utils-code-highlight-limits': 'src/utils/code-highlight-limits.ts',
   'utils-embed-url-rewrite': 'src/utils/embed-url-rewrite.ts',

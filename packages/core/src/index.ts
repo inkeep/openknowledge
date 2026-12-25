@@ -2446,7 +2446,6 @@ export {
 } from './utils/asset-href.ts';
 export { type Base64TrailingBits, decodeBase64 } from './utils/base64.ts';
 export { brainFileAtAddress } from './utils/brain-file-address.ts';
-export { ChunkedInsertError, chunkedYTextInsert } from './utils/chunked-insert.ts';
 export { createCodeFenceTracker } from './utils/code-fence-tracker.ts';
 export { highlightWithinLimits } from './utils/code-highlight-limits.ts';
 export { isEmbedUrlRewritable, rewriteEmbedUrl } from './utils/embed-url-rewrite.ts';

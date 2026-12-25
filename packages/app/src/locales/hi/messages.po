@@ -17,12 +17,6 @@ msgstr " · ब्रेन फ़ाइलें संदर्भ के र�
 msgid " or "
 msgstr " या "
 
-msgid " Your selection could not be restored."
-msgstr " आपका चयन बहाल नहीं किया जा सका।"
-
-msgid " Your selection has been restored."
-msgstr " आपका चयन बहाल कर दिया गया है।"
-
 msgid ", {brainName}"
 msgstr ", {brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "कॉपी किया गया टेक्स्ट बिना �
 msgid "Paste duplicate"
 msgstr "नकल चिपकाएँ"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "चिपकाना विफल।{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "छवि URL चिपकाएँ या अपलोड पर क्लिक करें"
 
@@ -11868,9 +11859,6 @@ msgstr "इस पते को अपने टूल की MCP या कन�
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "यह MCP पता अपने AI टूल की MCP या कनेक्टर सेटिंग में पेस्ट करें और साइन इन करें।"
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "चिपकाना अधूरा रहा — {totalChunks} में से {chunksCompleted} खंड ही पहुँचे।{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "फ़ॉर्मैटिंग के बिना चिपकाएँ"

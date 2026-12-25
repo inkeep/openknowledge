@@ -1357,12 +1357,6 @@
       "types": "./dist/utils-asset-href.d.mts",
       "default": "./dist/utils-asset-href.mjs"
     },
-    "./utils/chunked-insert": {
-      "@inkeep/source": "./src/utils/chunked-insert.ts",
-      "development": "./src/utils/chunked-insert.ts",
-      "types": "./dist/utils-chunked-insert.d.mts",
-      "default": "./dist/utils-chunked-insert.mjs"
-    },
     "./utils/code-fence-tracker": {
       "@inkeep/source": "./src/utils/code-fence-tracker.ts",
       "development": "./src/utils/code-fence-tracker.ts",

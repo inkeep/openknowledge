@@ -197,7 +197,6 @@ import * as utilEscapeRegexpSubpath from '@inkeep/openknowledge-core/util/escape
 import * as utilWindowsProgramLookupSubpath from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import * as utilsAssetHrefSubpath from '@inkeep/openknowledge-core/utils/asset-href';
 import * as utilsBrainFileAddressSubpath from '@inkeep/openknowledge-core/utils/brain-file-address';
-import * as utilsChunkedInsertSubpath from '@inkeep/openknowledge-core/utils/chunked-insert';
 import * as utilsCodeFenceTrackerSubpath from '@inkeep/openknowledge-core/utils/code-fence-tracker';
 import * as utilsCodeHighlightLimitsSubpath from '@inkeep/openknowledge-core/utils/code-highlight-limits';
 import * as utilsEmbedUrlRewriteSubpath from '@inkeep/openknowledge-core/utils/embed-url-rewrite';
@@ -445,7 +444,6 @@ const MODULE_SUBPATHS: Record<string, object> = {
   './util/doc-name': utilPathSubpath,
   './util/escape-regexp': utilEscapeRegexpSubpath,
   './utils/asset-href': utilsAssetHrefSubpath,
-  './utils/chunked-insert': utilsChunkedInsertSubpath,
   './utils/code-fence-tracker': utilsCodeFenceTrackerSubpath,
   './utils/code-highlight-limits': utilsCodeHighlightLimitsSubpath,
   './utils/embed-url-rewrite': utilsEmbedUrlRewriteSubpath,

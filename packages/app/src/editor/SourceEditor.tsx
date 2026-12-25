@@ -291,12 +291,6 @@ export function SourceEditor({
           let selectionStatsTimer: ReturnType<typeof setTimeout> | null = null;
           const undoManager = new Y.UndoManager(ytext);
           try {
-            const sourceClipboard = createSourceClipboardExtension({
-              ydoc: provider.document,
-              ytext,
-              documentPath: resolvedPath,
-              undoManager,
-            });
             const themeCompartment = new Compartment();
             const wordWrapCompartment = new Compartment();
             const placeholderCompartment = new Compartment();
@@ -336,7 +330,7 @@ export function SourceEditor({
                 createSourcePolishExtension(),
                 createSkillPathLinksSourceExtension(resolvedPath),
                 landingFlashSource(),
-                sourceClipboard,
+                createSourceClipboardExtension(),
                 createSidebarDropSourceExtension({
                   documentPath: resolvedPath,
                   undoManager,

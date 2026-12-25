@@ -17,12 +17,6 @@ msgstr " · ব্রেইনের ফাইল রেফারেন্স �
 msgid " or "
 msgstr " বা "
 
-msgid " Your selection could not be restored."
-msgstr " আপনার নির্বাচন পুনরুদ্ধার করা যায়নি।"
-
-msgid " Your selection has been restored."
-msgstr " আপনার নির্বাচন পুনরুদ্ধার করা হয়েছে।"
-
 msgid ", {brainName}"
 msgstr ", {brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "কপি করা লেখা বিন্যাস ছাড়া�
 msgid "Paste duplicate"
 msgstr "প্রতিলিপি পেস্ট করুন"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "পেস্ট ব্যর্থ।{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "ছবির URL পেস্ট করুন বা আপলোডে ক্লিক করুন"
 
@@ -11868,9 +11859,6 @@ msgstr "এই ঠিকানাটি আপনার টুলের MCP ব�
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "এই MCP ঠিকানাটি আপনার AI টুলের MCP বা কানেক্টর সেটিংয়ে পেস্ট করুন এবং সাইন ইন করুন।"
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "পেস্ট অসম্পূর্ণ ছিল — {totalChunks}টি খণ্ডের মধ্যে {chunksCompleted}টি পৌঁছেছে।{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "বিন্যাস ছাড়া পেস্ট করুন"

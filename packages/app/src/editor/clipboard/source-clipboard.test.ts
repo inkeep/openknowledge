@@ -279,11 +279,7 @@ function pasteInto(
     },
   };
   const event = Object.assign(makePasteEvent(data), { shiftKey });
-  const handled = handlePaste(event, view as unknown as never, {
-    documentPath: 'note',
-    ydoc: {} as never,
-    ytext: {} as never,
-  });
+  const handled = handlePaste(event, view as unknown as never);
   return {
     handled,
     prevented: event.prevented,
@@ -300,11 +296,7 @@ describe('handlePaste — source mode paste dispatch', () => {
     });
     const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
+    const handled = handlePaste(event, view as unknown as never);
 
     expect(handled).toBe(false);
     expect(event.prevented).toBe(false);
@@ -324,11 +316,7 @@ describe('handlePaste — source mode paste dispatch', () => {
       });
       const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-      const handled = handlePaste(event, view as unknown as never, {
-        documentPath: 'note',
-        ydoc: {} as never,
-        ytext: {} as never,
-      });
+      const handled = handlePaste(event, view as unknown as never);
 
       expect(handled).toBe(false);
       expect(event.prevented).toBe(false);
@@ -355,11 +343,7 @@ describe('handlePaste — source mode paste dispatch', () => {
     });
     const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
+    const handled = handlePaste(event, view as unknown as never);
 
     expect(handled).toBe(false);
     expect(view.dispatchCalls).toHaveLength(0);
@@ -403,11 +387,7 @@ describe('handlePaste — source mode paste dispatch', () => {
     });
     const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
+    const handled = handlePaste(event, view as unknown as never);
 
     expect(handled).toBe(false);
     expect(view.dispatchCalls).toHaveLength(0);
@@ -431,11 +411,7 @@ describe('handlePaste — source mode paste dispatch', () => {
     });
     const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
+    const handled = handlePaste(event, view as unknown as never);
 
     expect(handled).toBe(false);
     expect(view.dispatchCalls).toHaveLength(0);
@@ -478,11 +454,7 @@ describe('handlePaste — source mode paste dispatch', () => {
     });
     const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
+    const handled = handlePaste(event, view as unknown as never);
 
     expect(handled).toBe(false);
     expect(event.prevented).toBe(false);
@@ -496,11 +468,7 @@ describe('handlePaste — source mode paste dispatch', () => {
     });
     const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
+    const handled = handlePaste(event, view as unknown as never);
 
     expect(handled).toBe(false);
     expect(event.prevented).toBe(false);
@@ -514,11 +482,7 @@ describe('handlePaste — source mode paste dispatch', () => {
       'text/html': '<div style="color:#d4d4d4"><span>const x = 1;</span></div>',
     });
     const view = makeFakeView({ from: 0, to: 0, text: '' });
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
+    const handled = handlePaste(event, view as unknown as never);
     expect(handled).toBe(false);
     expect(event.prevented).toBe(false);
     expect(view.dispatchCalls).toHaveLength(0);
@@ -608,11 +572,7 @@ describe('source mode and a link that only works in the window it came from', ()
     const event = makePasteEvent({ [type]: value });
     const view = makeFakeView({ from: 0, to: 0, text: '' });
 
-    const handled = handlePaste(event, view as unknown as never, {
-      documentPath: 'note',
-      ydoc: {} as never,
-      ytext: {} as never,
-    });
+    const handled = handlePaste(event, view as unknown as never);
 
     expect(handled).toBe(true);
     expect(event.prevented).toBe(true);

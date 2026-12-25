@@ -17,12 +17,6 @@ msgstr " · pliki mózgu jako odwołania"
 msgid " or "
 msgstr " lub "
 
-msgid " Your selection could not be restored."
-msgstr " Nie udało się przywrócić zaznaczenia."
-
-msgid " Your selection has been restored."
-msgstr " Zaznaczenie zostało przywrócone."
-
 msgid ", {brainName}"
 msgstr ", {brainName}"
 
@@ -11851,9 +11845,6 @@ msgstr "Wklej skopiowany tekst bez formatowania. W Safari naciśnij ⌥⇧⌘V."
 msgid "Paste duplicate"
 msgstr "Wklej duplikat"
 
-msgid "Paste failed.{restoreSuffix}"
-msgstr "Nie udało się wkleić.{restoreSuffix}"
-
 msgid "Paste image URL or click upload"
 msgstr "Wklej adres URL obrazu lub kliknij, aby wgrać"
 
@@ -11868,9 +11859,6 @@ msgstr "Wklej ten adres w ustawieniach MCP lub konektorów swojego narzędzia. <
 
 msgid "Paste this MCP address into your AI tool's MCP or connector settings and sign in."
 msgstr "Wklej ten adres MCP w ustawieniach MCP lub konektorów swojego narzędzia AI i zaloguj się."
-
-msgid "Paste was incomplete — {chunksCompleted} of {totalChunks} chunks landed.{restoreSuffix}"
-msgstr "Wklejenie było niekompletne — dotarło {chunksCompleted} z {totalChunks} fragmentów.{restoreSuffix}"
 
 msgid "Paste without formatting"
 msgstr "Wklej bez formatowania"

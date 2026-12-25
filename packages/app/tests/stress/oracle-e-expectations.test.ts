@@ -21,16 +21,16 @@ describe('oracle (e) expectation walk — refused-op accounting', () => {
     expect(preMarkerLines.has(markerPrefixOf('M4-foxtrot bravo'))).toBe(false);
   });
 
-  test('a chunked-source-paste op is intentionally excluded from the walk', () => {
+  test('a source-paste op is intentionally excluded from the walk', () => {
     const ops: OracleEOp[] = [
       { kind: 'agent-write', position: 'replace', marker: 'M0-anchor words' },
-      { kind: 'chunked-source-paste', marker: 'M2-pasted chunk' },
+      { kind: 'source-paste', marker: 'M2-pasted text' },
     ];
 
     const { preMarkerLines } = buildOracleEExpectations(ops, new Set());
 
     expect(preMarkerLines.get(markerPrefixOf('M0-anchor words'))).toBe('M0-anchor words');
-    expect(preMarkerLines.has(markerPrefixOf('M2-pasted chunk'))).toBe(false);
+    expect(preMarkerLines.has(markerPrefixOf('M2-pasted text'))).toBe(false);
   });
 
   test('a refused replace-position agent write does not clear previously applied markers', () => {

@@ -821,10 +821,6 @@ export type {
   withReceivedProgramLookup,
 } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 export type { toDesktopAssetHref } from '@inkeep/openknowledge-core/utils/asset-href';
-export type {
-  ChunkedInsertError,
-  chunkedYTextInsert,
-} from '@inkeep/openknowledge-core/utils/chunked-insert';
 export type { createCodeFenceTracker } from '@inkeep/openknowledge-core/utils/code-fence-tracker';
 export type { highlightWithinLimits } from '@inkeep/openknowledge-core/utils/code-highlight-limits';
 export type { rewriteEmbedUrl } from '@inkeep/openknowledge-core/utils/embed-url-rewrite';
