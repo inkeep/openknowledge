@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type BigIntStats, constants } from 'node:fs';
+import { type BigIntStats, constants, lstatSync } from 'node:fs';
 import {
   link,
   lstat,
@@ -47,6 +47,7 @@ import {
   type PublishedFile,
   publicationArtifactPath,
   readPublicationFile,
+  standsBesideAsAPage,
   untilReadSettles,
 } from './publication.ts';
 
@@ -537,8 +538,17 @@ export class Materializer {
         if (mode !== null) await this.#chmodStaged(record, paths.stage, mode, permit);
         await this.#verifyStaged(record, paths.stage);
         if (!linked) await this.#publish(paths.stage, paths.target, record, permit);
-        else if (!(await this.#replaceLinked(record, permit)))
-          await this.#replaceInTwoSteps(input.key, record, permit);
+        else {
+          const outcome = await this.#replaceLinked(record, permit);
+          if (outcome === 'renamed-away') {
+            this.#log.warn(
+              { relPath: record.relPath },
+              'Wrote nothing at the old name of a page that another program renamed during its save',
+            );
+            return this.#hold(input.key, record, 'destination-recreated', null, permit);
+          }
+          if (outcome === 'refused') await this.#replaceInTwoSteps(input.key, record, permit);
+        }
       } catch (error) {
         if (error instanceof PublicationAdmissionRefused) throw error;
         const current = await this.#read(record, paths.target);
@@ -746,7 +756,7 @@ export class Materializer {
   async #replaceLinked(
     record: PublicationRecord,
     permit: SafetyPermit | undefined,
-  ): Promise<boolean> {
+  ): Promise<'replaced' | 'refused' | 'renamed-away'> {
     const linkReplace = this.#fs.linkReplace;
     const identity = record.displacedIdentity;
     if (linkReplace === undefined || identity === null)
@@ -758,9 +768,10 @@ export class Materializer {
     if (page !== null) {
       this.#checkAdmission(record);
       try {
-        return await crossWith(permit, () =>
+        const replaced = await crossWith(permit, () =>
           linkReplace.replace(paths.stage, paths.target, this.#owned(record, 'capture', identity)),
         );
+        return replaced ? 'replaced' : 'refused';
       } catch (error) {
         if (
           error instanceof PublicationAdmissionRefused ||
@@ -770,8 +781,22 @@ export class Materializer {
           throw error;
       }
     }
+    if (this.#displacedFileHasAnotherName(record)) return 'renamed-away';
     await this.#publish(paths.stage, paths.target, record, permit);
-    return true;
+    return 'replaced';
+  }
+
+  #displacedFileHasAnotherName(record: PublicationRecord): boolean {
+    if (this.#fs.linkReplace === undefined) return false;
+    const displaced = lstatSync(this.#paths(record).capture, { throwIfNoEntry: false });
+    return displaced !== undefined && displaced.nlink > 1;
+  }
+
+  #displacedTextStandsBeside(record: PublicationRecord): boolean {
+    return (
+      this.#fs.linkReplace !== undefined &&
+      standsBesideAsAPage(this.#paths(record).capture, record.relPath)
+    );
   }
 
   async #replaceInTwoSteps(
@@ -1185,7 +1210,7 @@ export class Materializer {
       capture === null
         ? null
         : await this.#readAndCapture(key, record, capture, 'publication-retirement');
-    if (retained !== null && !accounted(retained.bytes))
+    if (retained !== null && !accounted(retained.bytes) && !this.#displacedTextStandsBeside(record))
       return { reason: 'retained-file-changed', bytes: retained.bytes };
     if (
       record.phase !== 'prepared' &&
@@ -1218,7 +1243,11 @@ export class Materializer {
     await this.#normalizeOwnedLinks(key, record, permit);
     await this.#keepChangedStage(key, record, permit);
     retained = await this.#readAndCapture(key, record, paths.capture, 'publication-recovery');
-    if (retained !== null && !equalPublicationBytes(retained.bytes, record.accountedBytes))
+    if (
+      retained !== null &&
+      !equalPublicationBytes(retained.bytes, record.accountedBytes) &&
+      !this.#displacedTextStandsBeside(record)
+    )
       return this.#hold(key, record, 'retained-file-changed', retained.bytes, permit);
     if (record.phase === 'held')
       return this.#hold(key, record, record.holdReason, record.localBytes, permit);
@@ -1243,7 +1272,7 @@ export class Materializer {
       return this.#recovered(record, { state: 'published', file: current });
     if (record.publicationSucceeded)
       return this.#hold(key, record, 'destination-recreated', current?.bytes ?? null, permit);
-    if (current === null && retained !== null) {
+    if (current === null && retained !== null && !this.#displacedFileHasAnotherName(record)) {
       try {
         await this.#publish(paths.capture, paths.target, record, permit);
       } catch (error) {
@@ -1299,7 +1328,7 @@ export class Materializer {
       !held.publicationSucceeded &&
       retained !== null &&
       equalPublicationBytes(retained.bytes, local);
-    if (restorable && current === null) {
+    if (restorable && current === null && !this.#displacedFileHasAnotherName(record)) {
       try {
         await this.#publish(paths.capture, paths.target, held, permit);
       } catch (error) {

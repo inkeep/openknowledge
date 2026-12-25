@@ -31,6 +31,7 @@ import {
   publicationArtifactPath,
   readPublicationFile,
   SymlinkCycleError,
+  standsBesideAsAPage,
   Trash,
   untilReadSettles,
   WriteEscapeError,
@@ -206,6 +207,12 @@ class PublicationTargetChanged extends Error {
     this.bytes = bytes;
     this.reason = reason;
   }
+}
+
+interface OwnedPaths {
+  readonly paths: readonly string[];
+  readonly fileIdentity: string;
+  readonly withAnyLinkCount?: boolean;
 }
 
 class ProjectionPathRefusal extends Error {}
@@ -910,10 +917,7 @@ export class LocalProjector {
     );
   }
 
-  #target(
-    relPath: string,
-    ownedPair?: { readonly paths: readonly string[]; readonly fileIdentity: string },
-  ): string {
+  #target(relPath: string, ownedPair?: OwnedPaths): string {
     this.#assertRoot();
     portablePathKey(relPath);
     const parts = relPath.split('/');
@@ -935,7 +939,7 @@ export class LocalProjector {
         const entry = lstatSync(path, { bigint: true });
         const ownedLink =
           ownedPair?.paths.includes(path) &&
-          entry.nlink === 2n &&
+          (ownedPair.withAnyLinkCount === true || entry.nlink === 2n) &&
           `${entry.dev}:${entry.ino}` === ownedPair.fileIdentity;
         const heldPath = parts.slice(0, index + 1).join('/');
         const kind = index < parts.length - 1 ? 'folder' : 'document';
@@ -957,18 +961,24 @@ export class LocalProjector {
     return target;
   }
 
-  #stagingPair(
+  #ownArtifact(
     publication: PublicationRecord | null,
     path: string,
-  ): { readonly paths: readonly string[]; readonly fileIdentity: string } | undefined {
+    removing: boolean,
+  ): OwnedPaths | undefined {
     if (publication === null) return undefined;
     const target = resolve(this.#folder, publication.relPath);
-    if (path !== publicationArtifactPath(target, publication, 'draft')) return undefined;
-    const stage = lstatSync(publicationArtifactPath(target, publication, 'stage'), {
-      bigint: true,
-      throwIfNoEntry: false,
-    });
-    return stage && { paths: [path], fileIdentity: `${stage.dev}:${stage.ino}` };
+    const stagePath = publicationArtifactPath(target, publication, 'stage');
+    if (path === publicationArtifactPath(target, publication, 'draft')) {
+      const stage = lstatSync(stagePath, { bigint: true, throwIfNoEntry: false });
+      return stage && { paths: [path], fileIdentity: `${stage.dev}:${stage.ino}` };
+    }
+    const fileIdentity = publication.displacedIdentity;
+    return removing &&
+      fileIdentity !== null &&
+      path === publicationArtifactPath(target, publication, 'capture')
+      ? { paths: [path], fileIdentity, withAnyLinkCount: true }
+      : undefined;
   }
 
   async #capture(
@@ -1069,6 +1079,7 @@ export class LocalProjector {
       paths: readonly string[],
       requireCurrent: boolean,
       ownedLink?: OwnedPublicationLink,
+      removing = false,
     ) => {
       this.#assertRoot();
       await this.#transact((tx) => assertOwner(CustodyStore.fromTransaction(tx)));
@@ -1100,7 +1111,7 @@ export class LocalProjector {
       for (const path of paths)
         this.#target(
           relative(this.#folder, path).split(sep).join('/'),
-          ownedPair ?? this.#stagingPair(publication, path),
+          ownedPair ?? this.#ownArtifact(publication, path, removing),
         );
       if (
         requireCurrent &&
@@ -1144,7 +1155,7 @@ export class LocalProjector {
           else await publishNatively(from, to);
         },
         unlink: async (path, ownedPair) => {
-          await assertMutation([path], false, ownedPair);
+          await assertMutation([path], false, ownedPair, true);
           if (this.#fs.unlink) await this.#fs.unlink(path, ownedPair);
           else await tracedRm(path);
         },
@@ -1340,10 +1351,42 @@ export class LocalProjector {
       destination !== null &&
       !pageLeft &&
       !backToAccounted &&
+      !(await this.#pageHasRead(key, publication, held, destination)) &&
       !(await this.#pendingRenameAccounts(key.docId, publication.relPath, [destination.bytes]))
     )
       return undefined;
-    return this.#retireStoppedPublication(key, materializer, publication, destination, pageLeft);
+    const outcome = await this.#retireStoppedPublication(
+      key,
+      materializer,
+      publication,
+      destination,
+      pageLeft,
+    );
+    if (outcome === 'retired')
+      this.#log.warn(
+        { docId: key.docId, relPath: publication.relPath, reason: held.reason },
+        'held document publication was released, the newest text is saved next',
+      );
+    return outcome;
+  }
+
+  async #pageHasRead(
+    key: DocKey,
+    publication: PublicationRecord,
+    held: HeldPublication,
+    destination: PublishedFile,
+  ): Promise<boolean> {
+    const base = await this.#transact((tx) => CustodyStore.fromTransaction(tx).readBase(key));
+    if (base === null || !equalPublicationBytes(base.baseBytes, destination.bytes)) return false;
+    if (held.retainedPath === null) return true;
+    const retained = await readPublicationFile(held.retainedPath);
+    return (
+      retained === null ||
+      standsBesideAsAPage(held.retainedPath, publication.relPath) ||
+      [publication.accountedBytes, publication.incomingBytes, destination.bytes].some((version) =>
+        equalPublicationBytes(retained.bytes, version),
+      )
+    );
   }
 
   async #retireStoppedPublication(

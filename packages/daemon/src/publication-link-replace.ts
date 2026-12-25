@@ -1,4 +1,4 @@
-import type { BigIntStats } from 'node:fs';
+import { type BigIntStats, lstatSync } from 'node:fs';
 import { lstat, link as nodeLink, unlink as nodeUnlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { filesystemIdentity } from '@inkeep/openknowledge-core/server';
@@ -176,7 +176,8 @@ export function createLinkReplace(options: LinkReplaceOptions = {}): Publication
     async replace(from, to, owned, beforeRename) {
       await sync(from);
       beforeRename?.();
-      if ((await identity(to)) !== owned.fileIdentity)
+      const page = lstatSync(to, { bigint: true, throwIfNoEntry: false });
+      if (page === undefined || filesystemIdentity(page) !== owned.fileIdentity)
         throw new Error('Publication target changed before its replacement');
       try {
         await rename(from, to);

@@ -926,8 +926,8 @@ describe('a checkout in the middle of a publication', () => {
     () => checkoutBeforePublication('exchange', 'swapping', 'lands'),
   );
 
-  test('between the link and the rename never settles the stale publication', () =>
-    checkoutBeforePublication('link', 'page-linked'));
+  test('between the link and the rename never settles the stale publication, and the edit lands when the locked branch returns', () =>
+    checkoutBeforePublication('link', 'page-linked', 'lands'));
 });
 
 describe('a checkout of another branch at an outgoing deletion or asset landing', () => {

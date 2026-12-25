@@ -1,6 +1,7 @@
 import {
   appendFileSync,
   chmodSync,
+  existsSync,
   linkSync,
   lstatSync,
   mkdtempSync,
@@ -334,6 +335,13 @@ describe('Materializer replaces a file through a hard link and one rename', () =
       ...(assertAdmitted === undefined ? {} : { assertAdmitted }),
     });
 
+  const retireWithoutPage = () =>
+    materializer(linking()).retirePublication(key, {
+      publicationId: String(custody.readPublication(key)?.id),
+      versions: [encoder.encode(A), encoder.encode(B), null],
+      destination: null,
+    });
+
   const linking = (
     linkReplace: PublicationLinkReplace = createLinkReplace({ logger: capturingLog() }),
   ): PublicationFsAdapter => ({ ...daemonFsAdapter, linkReplace });
@@ -543,6 +551,32 @@ describe('Materializer replaces a file through a hard link and one rename', () =
     expect(leftovers()).toEqual([]);
   });
 
+  test('a page renamed while the save waits for the disk has already been replaced', async () => {
+    const stage = join(folder, 'stage.md');
+    const moved = join(folder, 'moved.md');
+    writeFileSync(stage, B);
+    const linkReplace = createLinkReplace({ logger: capturingLog() });
+    const page = lstatSync(target, { bigint: true });
+    const displaced = {
+      publicationId: 'publication',
+      source: 'capture' as const,
+      destinationPath: target,
+      fileIdentity: `${page.dev}:${page.ino}`,
+    };
+    let otherProgram: Promise<void> | undefined;
+    await linkReplace.replace(stage, target, displaced, () => {
+      otherProgram = new Promise((resolve) => {
+        process.nextTick(() => {
+          renameSync(target, moved);
+          resolve();
+        });
+      });
+    });
+    await otherProgram;
+    expect(readFileSync(moved, 'utf8')).toBe(B);
+    expect(existsSync(target)).toBe(false);
+  });
+
   test('the replacement checks the fence after syncing the stage and before the rename', async () => {
     const calls: string[] = [];
     const linkReplace = createLinkReplace({
@@ -750,6 +784,28 @@ describe('Materializer replaces a file through a hard link and one rename', () =
       expect(links(target)).toBe(1n);
       expect(artifacts('capture')).toEqual([]);
       expect(artifacts('stage')).toEqual([B]);
+    });
+
+    test('after the link and a rename by another program leaves the renamed file alone and writes no page', async () => {
+      const moved = join(folder, 'moved.md');
+      const crash = dying(linking());
+      await materializer({
+        ...crash.adapter,
+        linkReplace: intercepting(linking().linkReplace as PublicationLinkReplace, {
+          afterLink: (page) => {
+            renameSync(page, moved);
+            crash.die();
+          },
+        }),
+      })
+        .materialize(input(B, 2, A))
+        .catch(() => undefined);
+      expect(await recover()).toMatchObject({ kind: 'held', local: null, publishedFile: null });
+      expect(existsSync(target)).toBe(false);
+      expect(await retireWithoutPage()).toBeNull();
+      expect(leftovers()).toEqual([]);
+      expect(readFileSync(moved, 'utf8')).toBe(A);
+      expect(links(moved)).toBe(1n);
     });
 
     test('after the link keeps a write made in place on the page and holds it', async () => {
@@ -1344,6 +1400,62 @@ describe('Materializer replaces a file through a hard link and one rename', () =
       expect(links(target)).toBe(1n);
       expect(leftovers()).toEqual([]);
     });
+
+    test.each(['afterLink', 'beforeReplace'] as const)(
+      'a page renamed at %s is not written again under its old name',
+      async (moment) => {
+        const moved = join(folder, 'moved.md');
+        const rename = () => {
+          if (existsSync(target)) renameSync(target, moved);
+        };
+        const result = await materializer(
+          linking(
+            intercepting(createLinkReplace({ logger: capturingLog() }), { [moment]: rename }),
+          ),
+        ).materialize(input(B, 2, A));
+        expect(result).toMatchObject({ kind: 'held', local: null, publishedFile: null });
+        expect(existsSync(target)).toBe(false);
+        expect(await retireWithoutPage()).toBeNull();
+        expect(leftovers()).toEqual([]);
+        expect(readFileSync(moved, 'utf8')).toBe(A);
+        expect(links(moved)).toBe(1n);
+      },
+    );
+
+    test.each(['while the new file is flushed', 'in the instant before the rename'] as const)(
+      'a page written and hard-linked by a backup elsewhere %s keeps the write on the page and is held',
+      async (moment) => {
+        const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'ok-link-elsewhere-')));
+        const backup = join(elsewhere, 'backup.md');
+        let outsideWrites = 0;
+        const writeOutside = () => {
+          if (outsideWrites++ > 0) return;
+          linkSync(target, backup);
+          writeFileSync(target, W);
+        };
+        try {
+          const result = await materializer(
+            linking(
+              createLinkReplace({
+                logger: capturingLog(),
+                sync: async () => {
+                  if (moment === 'while the new file is flushed') writeOutside();
+                },
+                rename: async (from, to) => {
+                  if (moment === 'in the instant before the rename') writeOutside();
+                  renameSync(from, to);
+                },
+              }),
+            ),
+          ).materialize(input(B, 2, A));
+          expect(result).toMatchObject({ kind: 'held', local: encoder.encode(W) });
+          expect(readFileSync(target, 'utf8')).toBe(W);
+          expect(readFileSync(backup, 'utf8')).toBe(W);
+        } finally {
+          rmSync(elsewhere, { recursive: true, force: true });
+        }
+      },
+    );
 
     test('a page that refuses both the replacement and the two steps is left untouched with no second name', async () => {
       const original = inode(target);

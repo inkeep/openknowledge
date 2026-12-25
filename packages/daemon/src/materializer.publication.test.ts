@@ -580,37 +580,44 @@ describe('Materializer publication preservation', () => {
     expect(custody.readAcknowledgedFile(key)).toMatchObject({ seq: 3 });
   });
 
-  test('restores accounted bytes from an interrupted displacement before accepting a new attempt', async () => {
-    const interruption = new Error('Interrupted after moving accounted bytes');
-    const fsAdapter = stagingThrough({
-      ...daemonFsAdapter,
-      rename: async (from: string, to: string) => {
-        await daemonFsAdapter.rename(from, to);
-        throw interruption;
-      },
-    });
-    await expect(
-      new Materializer({ boundFolder: folder, custody, fsAdapter }).materialize(input(B, 2, A)),
-    ).rejects.toBe(interruption);
-    custody.close();
-    custody = CustodyStore.open(dbPath);
-    const materializer = new Materializer({ boundFolder: folder, custody });
-    const recovered = await materializer.materialize(input(B, 3, A));
-    expect(recovered).toMatchObject({ kind: 'recovered', state: 'restored' });
-    expect(readFileSync(target, 'utf8')).toBe(A);
-    expect(replicaSource(custody)).toBe(B);
-    expect(custody.readBase(key)?.seq).toBe(1);
-    if (recovered.kind !== 'recovered') throw new Error('Expected accounted-file recovery');
-    expect(
-      await materializer.retirePublication(key, {
-        publicationId: recovered.publicationId,
-        versions: [encoder.encode(A)],
-        destination: recovered.file,
-      }),
-    ).toBeNull();
-    expect(await materializer.materialize(input(B, 3, A))).toMatchObject({ kind: 'settled' });
-    expect(readFileSync(target, 'utf8')).toBe(B);
-  });
+  test.each([
+    ['', false],
+    [' of a page that a backup has hard-linked', true],
+  ])(
+    'restores accounted bytes from an interrupted displacement%s before accepting a new attempt',
+    async (_, linked) => {
+      if (linked) linkSync(target, join(folder, 'backup.md'));
+      const interruption = new Error('Interrupted after moving accounted bytes');
+      const fsAdapter = stagingThrough({
+        ...daemonFsAdapter,
+        rename: async (from: string, to: string) => {
+          await daemonFsAdapter.rename(from, to);
+          throw interruption;
+        },
+      });
+      await expect(
+        new Materializer({ boundFolder: folder, custody, fsAdapter }).materialize(input(B, 2, A)),
+      ).rejects.toBe(interruption);
+      custody.close();
+      custody = CustodyStore.open(dbPath);
+      const materializer = new Materializer({ boundFolder: folder, custody });
+      const recovered = await materializer.materialize(input(B, 3, A));
+      expect(recovered).toMatchObject({ kind: 'recovered', state: 'restored' });
+      expect(readFileSync(target, 'utf8')).toBe(A);
+      expect(replicaSource(custody)).toBe(B);
+      expect(custody.readBase(key)?.seq).toBe(1);
+      if (recovered.kind !== 'recovered') throw new Error('Expected accounted-file recovery');
+      expect(
+        await materializer.retirePublication(key, {
+          publicationId: recovered.publicationId,
+          versions: [encoder.encode(A)],
+          destination: recovered.file,
+        }),
+      ).toBeNull();
+      expect(await materializer.materialize(input(B, 3, A))).toMatchObject({ kind: 'settled' });
+      expect(readFileSync(target, 'utf8')).toBe(B);
+    },
+  );
 
   test('restores the displaced file before reporting a failed candidate publication', async () => {
     let publicationError: unknown;

@@ -277,6 +277,7 @@ export {
   type PublishedFile,
   publicationArtifactPath,
   readPublicationFile,
+  standsBesideAsAPage,
   untilReadSettles,
 } from './publication.ts';
 export {

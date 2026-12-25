@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { type BigIntStats, constants } from 'node:fs';
+import { type BigIntStats, constants, lstatSync, readdirSync } from 'node:fs';
 import { type FileHandle, lstat, open } from 'node:fs/promises';
-import { sep } from 'node:path';
-import { ATOMIC_TEMP_INFIX } from '@inkeep/openknowledge-core/server';
+import { dirname, extname, join, sep } from 'node:path';
+import { ATOMIC_TEMP_INFIX, filesystemIdentity } from '@inkeep/openknowledge-core/server';
 
 export class PublicationFileError extends Error {
   readonly kind: 'not-regular-file' | 'changed-during-read';
@@ -100,6 +100,18 @@ export function publicationArtifactPath(
     return `${target.slice(0, folderEnd)}${namedAfterFile}`;
   const fileDigest = createHash('sha256').update(fileName, 'utf8').digest('hex').slice(0, 16);
   return `${target.slice(0, folderEnd)}.ok-${fileDigest}.publication-${source}${ATOMIC_TEMP_INFIX}${publication.id}`;
+}
+
+export function standsBesideAsAPage(hidden: string, page: string): boolean {
+  const file = lstatSync(hidden, { bigint: true, throwIfNoEntry: false });
+  if (file === undefined || file.nlink < 2n) return false;
+  const folder = dirname(hidden);
+  const extension = extname(page).toLowerCase();
+  return readdirSync(folder).some((name) => {
+    if (name.startsWith('.') || extname(name).toLowerCase() !== extension) return false;
+    const entry = lstatSync(join(folder, name), { bigint: true, throwIfNoEntry: false });
+    return entry !== undefined && filesystemIdentity(entry) === filesystemIdentity(file);
+  });
 }
 
 export function equalPublicationBytes(left: Uint8Array | null, right: Uint8Array | null): boolean {

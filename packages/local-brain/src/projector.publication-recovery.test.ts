@@ -1767,6 +1767,53 @@ test('publication recovery continues to refuse an additional unrelated hardlink'
   expect(await readFile(other, 'utf8')).toBe(earlier);
 });
 
+test.each([
+  ['', base, async () => undefined],
+  [
+    ' that a backup has linked too',
+    base,
+    (moved: string, root: string) => link(moved, join(root, 'backup.md')),
+  ],
+  [' and written to since', latest, (moved: string) => writeFile(moved, latest)],
+])(
+  'a page saves again when an interrupted save had left its second name on a file renamed meanwhile%s',
+  async (_, movedText, afterwards) => {
+    const f = await fixture();
+    await f.edit(earlier);
+    const moved = join(f.folder, 'moved.md');
+    const interruption = new Error('Interrupted after another program renamed the original file');
+    const native = createLinkReplace();
+    await expect(
+      f
+        .projector({
+          ...daemonFsAdapter,
+          linkReplace: {
+            supports: (path, purpose) => native.supports(path, purpose),
+            link: (target, aside, displaced) => native.link(target, aside, displaced),
+            replace: async (from, target) => {
+              await rename(target, moved);
+              await rename(from, target);
+              throw interruption;
+            },
+          },
+        })
+        .drain(),
+    ).rejects.toBe(interruption);
+    expect(lstatSync(moved).nlink).toBe(2);
+    await afterwards(moved, f.root);
+
+    const sync = await f.files(f.projector());
+    await sync.reconcile();
+    await f.edit('Written after the interruption.\n');
+    await sync.reconcile();
+
+    expect(await f.disk()).toBe('Written after the interruption.\n');
+    expect(await readFile(moved, 'utf8')).toBe(movedText);
+    expect((await readdir(f.folder)).filter((name) => name.includes('.publication-'))).toEqual([]);
+    expect(await f.publication()).toBeNull();
+  },
+);
+
 test.each(['current', 'superseded'] as const)(
   'rename recovery removes the original source for a %s publication ticket',
   async (revision) => {
@@ -1961,6 +2008,229 @@ test('file intake merges an outside save made through the page between its link 
     publication: null,
   });
   expect(await LocalProjectionJournal.pending(f.db, f.bindingId)).toEqual([]);
+});
+
+test.each([
+  ['written over', (path: string, content: string) => writeFile(path, content)],
+  [
+    'replaced',
+    async (path: string, content: string) => {
+      await writeFile(`${path}.save`, content);
+      await rename(`${path}.save`, path);
+    },
+  ],
+] as const)(
+  'a page saves again when its file, %s during a save, changes once more before the page has read it',
+  async (_, saveOutside) => {
+    const f = await fixture([], dividedBase);
+    await f.edit(dividedIncoming);
+    const native = createLinkReplace();
+    let outsideSaves = 0;
+    const projector = f.projector({
+      ...daemonFsAdapter,
+      linkReplace: {
+        supports: (path, purpose) => native.supports(path, purpose),
+        link: async (target, aside, displaced) => {
+          const linked = await native.link(target, aside, displaced);
+          if (outsideSaves++ === 0) await saveOutside(target, `${dividedOutside}First.\n`);
+          return linked;
+        },
+        replace: (from, target, displaced, beforeRename) =>
+          native.replace(from, target, displaced, beforeRename),
+      },
+    });
+    expect(await projector.drain()).toEqual({ settled: 0, conflicts: [f.key.docId] });
+    expect(await f.disk()).toBe(`${dividedOutside}First.\n`);
+    await saveOutside(f.target, dividedOutside);
+
+    const sync = await f.files(projector);
+    await sync.reconcile();
+    await sync.reconcile();
+
+    expect(await f.disk()).toBe(dividedMerged);
+    expect(await f.publication()).toBeNull();
+    expect((await readdir(f.folder)).filter((name) => name.includes('.publication-'))).toEqual([]);
+  },
+);
+
+test.each([
+  ['renamed.md', 'a new file takes its name'],
+  ['renamed.tmp.md', 'a new file takes its name'],
+  ['renamed.md', 'nothing takes its name'],
+] as const)(
+  'a page saves again when its file is renamed to %s and written during a save and %s',
+  async (name, then) => {
+    const f = await fixture([], dividedBase);
+    await f.edit(dividedIncoming);
+    const renamed = join(f.folder, name);
+    const newFile = then === 'a new file takes its name';
+    const native = createLinkReplace();
+    let outsideSaves = 0;
+    const projector = f.projector({
+      ...daemonFsAdapter,
+      linkReplace: {
+        supports: (path, purpose) => native.supports(path, purpose),
+        link: async (target, aside, displaced) => {
+          const linked = await native.link(target, aside, displaced);
+          if (outsideSaves++ === 0) {
+            await rename(target, renamed);
+            await writeFile(renamed, 'Written after the rename.\n');
+            if (newFile) await writeFile(target, dividedOutside);
+          }
+          return linked;
+        },
+        replace: (from, target, displaced, beforeRename) =>
+          native.replace(from, target, displaced, beforeRename),
+      },
+    });
+    expect(await projector.drain()).toEqual({ settled: 0, conflicts: [f.key.docId] });
+
+    const sync = await f.files(projector);
+    await sync.reconcile();
+    await sync.reconcile();
+
+    expect(await f.publication()).toBeNull();
+    const moved = await readFile(renamed, 'utf8');
+    if (newFile) {
+      expect(await f.disk()).toBe(dividedMerged);
+      expect(moved).toBe('Written after the rename.\n');
+    } else {
+      expect(moved).toContain('Written after the rename.');
+      expect(moved).toContain('Canonical first.');
+    }
+    expect((await readdir(f.folder)).filter((name) => name.includes('.publication-'))).toEqual([]);
+  },
+);
+
+test.each([
+  ['while the new file is flushed', 'elsewhere', ['..', 'backup.md']],
+  ['in the instant before the rename', 'elsewhere', ['..', 'backup.md']],
+  ['while the new file is flushed', 'beside the page that is no page', ['note.md.bak']],
+  ['in the instant before the rename', 'beside the page that is no page', ['note.md.bak']],
+] as const)(
+  'a save stays held while an outside change made %s stands only in its hidden file and in a backup %s',
+  async (moment, _, backup) => {
+    const f = await fixture([], dividedBase);
+    await f.edit(dividedIncoming);
+    let outsideSaves = 0;
+    const saveAndBackUpAt = async (now: typeof moment) => {
+      if (now !== moment || outsideSaves++ > 0) return;
+      await link(f.target, join(f.folder, ...backup));
+      await writeFile(f.target, dividedOutside);
+    };
+    const projector = f.projector({
+      ...daemonFsAdapter,
+      linkReplace: createLinkReplace({
+        sync: async (path) => {
+          syncFileAndParents(path);
+          await saveAndBackUpAt('while the new file is flushed');
+        },
+        rename: async (from, to) => {
+          await saveAndBackUpAt('in the instant before the rename');
+          publishFile(from, to, true);
+        },
+      }),
+    });
+    await projector.drain();
+    expect(outsideSaves).toBeGreaterThan(0);
+    const sync = await f.files(projector);
+    for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+
+    const texts = await Promise.all(
+      (await readdir(f.folder, { withFileTypes: true }))
+        .filter((entry) => entry.isFile() && !entry.name.endsWith('.bak'))
+        .map((entry) => readFile(join(f.folder, entry.name), 'utf8')),
+    );
+    expect(texts.some((text) => text.includes('Outside second.'))).toBe(true);
+    expect(await f.publication()).toMatchObject({ phase: 'held' });
+  },
+);
+
+test('a page written and renamed in the instant before the rename keeps both files and saves again', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const renamed = join(f.folder, 'renamed.md');
+  let outsideSaves = 0;
+  const projector = f.projector({
+    ...daemonFsAdapter,
+    linkReplace: createLinkReplace({
+      rename: async (from, to) => {
+        if (outsideSaves++ === 0) {
+          await writeFile(f.target, 'Written before the rename.\n');
+          await rename(f.target, renamed);
+        }
+        publishFile(from, to, true);
+      },
+    }),
+  });
+  await projector.drain();
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+
+  expect(await f.publication()).toBeNull();
+  expect(await f.disk()).toBe(dividedIncoming);
+  expect(await readFile(renamed, 'utf8')).toBe('Written before the rename.\n');
+  expect((await readdir(f.folder)).filter((name) => name.includes('.publication-'))).toEqual([]);
+});
+
+test('a second outside change stays in the folder when a backup elsewhere has linked the file that a save is about to take back', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const native = createLinkReplace();
+  let replacements = 0;
+  const projector = f.projector({
+    ...daemonFsAdapter,
+    linkReplace: {
+      supports: (path, purpose) => native.supports(path, purpose),
+      link: (target, aside, displaced) => native.link(target, aside, displaced),
+      replace: async (from, target, displaced, beforeRename) => {
+        replacements += 1;
+        if (replacements === 1) await writeFile(target, dividedOutside);
+        if (replacements === 2) {
+          await link(target, join(f.root, 'backup.md'));
+          await writeFile(target, `${dividedOutside}Newest.\n`);
+        }
+        return native.replace(from, target, displaced, beforeRename);
+      },
+    },
+  });
+  await projector.drain();
+  expect(replacements).toBeGreaterThan(1);
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+
+  const texts = await Promise.all(
+    (await readdir(f.folder, { withFileTypes: true }))
+      .filter((entry) => entry.isFile())
+      .map((entry) => readFile(join(f.folder, entry.name), 'utf8')),
+  );
+  expect(texts.some((text) => text.includes('Newest.'))).toBe(true);
+});
+
+test('a save stays held while an outside change that nobody has read stands only in its hidden file', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const { publish } = daemonFsAdapter;
+  if (publish === undefined) throw new Error('Missing publication seam');
+  let hidden = '';
+  const projector = f.projector({
+    ...daemonFsAdapter,
+    rename: async (from, to) => {
+      await daemonFsAdapter.rename(from, to);
+      if (from === f.target) hidden = to;
+    },
+    publish: async (from, to) => {
+      await publish(from, to);
+      if (to === f.target) await writeFile(hidden, dividedOutside);
+    },
+  });
+  await projector.drain();
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect(await readFile(hidden, 'utf8')).toBe(dividedOutside);
+  expect(await f.publication()).toMatchObject({ phase: 'held' });
 });
 
 test.each(['renamed', 'linked'] as const)(
