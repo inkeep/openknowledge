@@ -225,6 +225,7 @@ async function choose(label: string, typed: string) {
   await expect.element(option).toBeVisible();
   await userEvent.keyboard(typed);
   await expect.element(option).toHaveAttribute('data-highlighted');
+  await expect.element(option).toHaveFocus();
   await userEvent.keyboard('{Enter}');
 }
 
@@ -597,6 +598,7 @@ test('a keyboard change whose unknown read back arrives while the closing list s
   await expect.element(option).toBeVisible();
   await userEvent.keyboard('op');
   await expect.element(option).toHaveAttribute('data-highlighted');
+  await expect.element(option).toHaveFocus();
   const popup = (option.element() as HTMLElement).closest<HTMLElement>(
     '[data-slot="select-content"]',
   );

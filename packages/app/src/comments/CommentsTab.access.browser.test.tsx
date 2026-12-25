@@ -13,7 +13,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { enterBrain, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
@@ -21,6 +21,7 @@ import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { i18n } from '@/lib/i18n';
 import spanishCatalog from '@/locales/es/messages.json';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -411,18 +412,13 @@ test('a failed permission read leaves offline comments recovery in the named pan
     refreshing: false,
     failure: { ok: false, reason: 'unreachable', status: null, source: 'transport' },
   };
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
+  retryReadsAtOnce();
   renderTab('editor');
-  await vi.waitFor(async () => {
-    await act(() => vi.advanceTimersByTimeAsync(1_000));
-    expect(screen.getByRole('alert').textContent).toBe(
-      'Not available offline. This will load when you reconnect.',
-    );
-  });
-  expect(screen.getByRole('region', { name: 'Comments' })).toBeTruthy();
+
+  const panel = page.getByRole('region', { name: 'Comments' });
+  await expect
+    .element(panel.getByRole('alert'))
+    .toHaveTextContent('Not available offline. This will load when you reconnect.');
   expect(screen.queryByText(invitation)).toBeNull();
 
   fixture.refresh.mockClear();

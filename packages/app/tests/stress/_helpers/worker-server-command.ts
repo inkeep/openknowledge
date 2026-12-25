@@ -4,7 +4,7 @@ import { testHomeEnvironment } from '../../../../../test-support/test-home-envir
 import type { WorkerServing } from './production-shell-server.ts';
 import { APP_PACKAGE_ROOT } from './seed-key.ts';
 import type { ServerLog, ViteStartupRequest } from './server-process.ts';
-import type { WorkerSandbox } from './worker-sandbox.ts';
+import { testRegistryFile, type WorkerSandbox } from './worker-sandbox.ts';
 
 function testAgentsFile(sandbox: WorkerSandbox): string {
   return join(sandbox.contentDir, '.openknowledge', 'local', 'acp-agents.json');
@@ -37,10 +37,6 @@ function loopbackBypassesProxy(env: NodeJS.ProcessEnv): Record<'NO_PROXY' | 'no_
           .filter((host) => host !== undefined && host !== '')
           .join(',');
   return { NO_PROXY: hosts, no_proxy: hosts };
-}
-
-export function testRegistryFile(contentDir: string): string {
-  return join(contentDir, '.openknowledge', 'local', 'acp-registry.json');
 }
 
 export interface WorkerServerLaunch {

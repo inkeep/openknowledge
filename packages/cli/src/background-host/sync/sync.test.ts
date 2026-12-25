@@ -122,7 +122,7 @@ function start(
 
 function seed(bindings: { projectUrl: string; folder: string; projectDir?: string }[]) {
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
-  mkdirSync(paths.dataDir, { recursive: true });
+  mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 });
   writeFileSync(
     join(paths.dataDir, 'folder-bindings.json'),
     JSON.stringify({
@@ -2348,7 +2348,7 @@ async function startLiveFolderSync(
   const brainUrl = `http://127.0.0.1:${address.port}/brains/11111111-1111-4111-8111-111111111111`;
   const folder = join(home, 'Notes');
   mkdirSync(folder);
-  mkdirSync(bindingStateDir(brainUrl, folder), { recursive: true });
+  mkdirSync(bindingStateDir(brainUrl, folder), { recursive: true, mode: 0o700 });
   seed([{ projectUrl: brainUrl, folder }]);
   const paths = backgroundHostPaths(DESKTOP_PRODUCTS.cloud, home);
   let server: ControlServer | undefined;

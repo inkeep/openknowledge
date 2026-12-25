@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { isTerminalPlatform } from '../../src/shared/terminal-platform.ts';
+import { resolveShellWithDetails } from '../../src/utility/shell-resolution.ts';
 import { KNOWN_GIT_BASH_CRASH } from '../support/known-git-bash-crash.test-helper.ts';
 import {
   HARNESS_CHILD_KILL_WAIT_MS,
@@ -36,27 +37,36 @@ const SCENARIO_COUNT = harnessScenarioTitles(process.platform).length;
 const SUCCESS_RESULT = `HARNESS_RESULT ok=${SCENARIO_COUNT} fail=0 refused=0`;
 const FIRST_POWERSHELL_START_LIMIT_MS = 120_000;
 
-async function startWindowsPowerShellOnce(): Promise<void> {
+async function startPowerShellOnce(shell: string): Promise<void> {
   const startedAt = performance.now();
   try {
-    await promisify(execFile)(
-      windowsPowerShellPath(),
-      ['-NoProfile', '-NonInteractive', '-Command', 'exit'],
-      { timeout: FIRST_POWERSHELL_START_LIMIT_MS, windowsHide: true },
-    );
+    await promisify(execFile)(shell, ['-NoProfile', '-NonInteractive', '-Command', 'exit'], {
+      timeout: FIRST_POWERSHELL_START_LIMIT_MS,
+      windowsHide: true,
+    });
   } catch (cause) {
     if ((cause as { killed?: boolean }).killed !== true) throw cause;
     throw new Error(
-      `this machine did not start Windows PowerShell in ${FIRST_POWERSHELL_START_LIMIT_MS / 1_000} s, so no terminal scenario ran`,
+      `this machine did not start ${shell} in ${FIRST_POWERSHELL_START_LIMIT_MS / 1_000} s, so no terminal scenario ran`,
       { cause },
     );
   }
-  console.log(`WINDOWS_POWERSHELL firstStartMs=${Math.round(performance.now() - startedAt)}`);
+  console.log(
+    `WINDOWS_POWERSHELL firstStartMs=${Math.round(performance.now() - startedAt)} shell=${shell}`,
+  );
 }
 
 describe('PTY host — real shell I/O (Node runtime)', () => {
   beforeAll(async () => {
-    if (process.platform === 'win32') await startWindowsPowerShellOnce();
+    if (process.platform !== 'win32') return;
+    const automatic = resolveShellWithDetails(process.env, { platform: 'win32' });
+    const shells = [windowsPowerShellPath()];
+    if (automatic.rung === 'pwsh-path' || automatic.rung === 'pwsh-known-install')
+      shells.push(automatic.shell);
+    const starts = await Promise.allSettled(shells.map(startPowerShellOnce));
+    for (const started of starts) {
+      if (started.status === 'rejected') throw started.reason;
+    }
   }, FIRST_POWERSHELL_START_LIMIT_MS + HARNESS_CHILD_KILL_WAIT_MS);
 
   test.skipIf(!TERMINAL_PLATFORM)(

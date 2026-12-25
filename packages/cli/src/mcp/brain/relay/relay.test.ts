@@ -143,12 +143,13 @@ test('a session listening for tool changes moves between the closed and running 
     method: 'subscriptions/listen',
     params: { notifications: { toolsListChanged: true }, _meta: MODERN },
   });
-  await vi.waitUntil(
+  await session.waitFor(
     () =>
-      session.received.some(
+      session.received.find(
         (answer) => answer.method === 'notifications/subscriptions/acknowledged',
       ),
-    { timeout: 60_000, interval: 20 },
+    'the relay to acknowledge the subscription',
+    60_000,
   );
   await session.run('echo closed >> log.md', MODERN);
   await startHost();

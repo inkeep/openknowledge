@@ -39,7 +39,7 @@ describe('markdownSourceLinkClass', () => {
     );
   });
 
-  test('validation.links off keeps a missing target navigable without broken styling', () => {
+  test('validation.links off leaves a missing target without broken styling', () => {
     setLinkValidationVisible(false);
     expect(markdownSourceLinkClass('/not-existing', 'README', makeCache({ pages: [] }))).toBe(
       'cm-md-internal-link',

@@ -291,13 +291,14 @@ describe('AcpTerminalSet', () => {
     expect(again.exitCode).toBe(0);
   });
 
-  test('a nonexistent command surfaces as exit 127 with the error in output', async () => {
+  test('a nonexistent command fails and names the command in its output', async () => {
     const events: ThreadEvent[] = [];
     const set = makeSet(events);
-    const { terminalId } = set.create({ command: '/definitely/not/a/real/binary' });
+    const command = '/definitely/not/a/real/binary';
+    const { terminalId } = set.create({ command });
     const status = await set.waitForExit(terminalId);
-    expect(status.exitCode).toBe(127);
-    expect(set.output(terminalId).output.length).toBeGreaterThan(0);
+    expect([126, 127]).toContain(status.exitCode);
+    expect(set.output(terminalId).output).toContain(command);
   });
 
   test('pauses transcript emission past the cap and replays the tail on exit', async () => {

@@ -11,7 +11,7 @@ import {
   GATEWAY_OWNER_PROOF_PATH,
   serveControlSocket,
 } from '@inkeep/openknowledge-core/server';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import {
   createHostHome,
   type HostHome,
@@ -94,12 +94,7 @@ async function startStandInApp(answer: (message: Received, response: ServerRespo
     server.close();
     await control.close();
   });
-  const reached = (id: string) =>
-    vi.waitUntil(() => received.some((message) => message.id === id), {
-      timeout: 30_000,
-      interval: 20,
-    });
-  return { received, heartbeats, bearers, token, reached };
+  return { received, heartbeats, bearers, token };
 }
 
 function answerWith(response: ServerResponse, status: number, body: object) {
@@ -123,7 +118,11 @@ test('a held call blocks no other, and cancelling reaches the app or stops the c
   });
   const session = openSession(hostHome);
   session.send(call('held'));
-  await app.reached('held');
+  await session.waitFor(
+    () => app.received.find((message) => message.id === 'held'),
+    'the app to receive the held tool call',
+    30_000,
+  );
   session.send(call('unsent'));
   session.cancel('unsent');
   await session.request('tools/list', { _meta: MODERN });
@@ -145,10 +144,11 @@ test('a call cut off by the app is not sent again and says whether it may have r
   session.send(call('write'));
   session.send(call('read', 'search'));
   const answerTo = (id: string) =>
-    vi.waitUntil(() => session.received.find((answer) => answer.id === id), {
-      timeout: 30_000,
-      interval: 20,
-    });
+    session.waitFor(
+      () => session.received.find((answer) => answer.id === id),
+      `the relay to answer the ${id} tool call`,
+      30_000,
+    );
   expect((await answerTo('write')).result).toMatchObject({
     isError: true,
     structuredContent: {
@@ -203,8 +203,12 @@ test('when the app refuses a request unrun, the full server answers and both reg
   );
   const session = openSession(hostHome);
   await session.initialize();
-  await vi.waitUntil(() => app.heartbeats.length >= 2, { timeout: 30_000, interval: 20 });
-  expect(new Set(app.heartbeats)).toEqual(new Set([session.pid]));
+  const heartbeats = await session.waitFor(
+    () => (app.heartbeats.length >= 2 ? app.heartbeats : undefined),
+    'the relay and full server to register their heartbeats',
+    30_000,
+  );
+  expect(new Set(heartbeats)).toEqual(new Set([session.pid]));
   const listed = await session.request('tools/list');
   expect(listed.result?.tools?.map((tool) => tool.name)).toContain('exec');
 }, 60_000);
@@ -227,7 +231,11 @@ test.skipIf(process.platform === 'win32')(
     });
     const session = openSession(hostHome);
     await session.request('tools/list', { _meta: MODERN });
-    await vi.waitUntil(() => app.heartbeats.length > 0, { timeout: 30_000, interval: 20 });
+    await session.waitFor(
+      () => (app.heartbeats.length > 0 ? app.heartbeats : undefined),
+      'the chat session to register its heartbeat',
+      30_000,
+    );
     for (const path of ['/mcp', '/_ok/agent'])
       expect(readChatGatewayToken(app.bearers.get(path) ?? '', app.token)).toEqual({
         threadId: 'thread-1',

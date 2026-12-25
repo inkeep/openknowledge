@@ -31,9 +31,43 @@ export function openSession(hostHome: HostHome, ...options: string[]) {
   const child = spawn(process.execPath, [CLI_ENTRY, ...argv], {
     cwd: hostHome.home,
     env: hostHome.env,
-    stdio: ['pipe', 'pipe', 'ignore'],
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
-  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+  let exit: string | undefined;
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  child.on('error', (error) => {
+    stderr += `${error.message}\n`;
+  });
+  const closed = new Promise<void>((resolve) => {
+    child.once('close', (code, signal) => {
+      exit = signal === null ? `exit ${code}` : `signal ${signal}`;
+      resolve();
+    });
+  });
+  const waitFor = async <T extends object>(
+    read: () => T | undefined,
+    label: string,
+    timeout: number,
+  ): Promise<T> => {
+    try {
+      return await vi.waitUntil(
+        () => {
+          const result = read();
+          if (result === undefined && exit !== undefined) throw new Error(`CLI ended with ${exit}`);
+          return result;
+        },
+        { timeout, interval: 20 },
+      );
+    } catch (cause) {
+      throw new Error(
+        `Waiting for ${label} (CLI ${exit ?? 'still running'}): ${stderr.trim() || '(no stderr)'}`,
+        { cause },
+      );
+    }
+  };
   onTestFinished(async () => {
     child.stdin.end();
     await closed;
@@ -53,10 +87,11 @@ export function openSession(hostHome: HostHome, ...options: string[]) {
   const request = async (method: string, params: object = {}) => {
     const id = ++nextId;
     send({ id, method, params });
-    return vi.waitUntil(() => received.find((answer) => answer.id === id), {
-      timeout: 60_000,
-      interval: 20,
-    });
+    return waitFor(
+      () => received.find((answer) => answer.id === id),
+      `CLI reply to ${method} (${id})`,
+      60_000,
+    );
   };
   const run = async (command: string, meta?: object) => {
     const answer = await request('tools/call', {
@@ -93,6 +128,7 @@ export function openSession(hostHome: HostHome, ...options: string[]) {
     received,
     send,
     request,
+    waitFor,
     run,
     initialize,
     startSleep,
