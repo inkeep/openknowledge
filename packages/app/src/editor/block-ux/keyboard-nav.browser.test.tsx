@@ -403,24 +403,30 @@ test.each([
   await expect.poll(() => getComputedStyle(chrome).opacity).toBe(asks ? '1' : '0');
 });
 
-test('Escape right after a paragraph is selected leaves the editor without opening the toolbar, which opens once the paragraph is selected again', async () => {
+test('Escape right after a paragraph is selected leaves the editor, and the toolbar that was about to open stays closed until somebody comes back', async () => {
   const editor = await openBlocks(paragraph('alpha'));
+  editor.commands.setNodeSelection(0);
+  await expect.poll(toolbarIsVisible).toBe(true);
+  editor.commands.setTextSelection(1);
+  await expect.poll(toolbarIsVisible).toBe(false);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   onTestFinished(() => {
     vi.useRealTimers();
   });
 
+  const left = new Promise((resolve) =>
+    editor.view.dom.addEventListener('blur', resolve, { once: true }),
+  );
   editor.commands.setNodeSelection(0);
   await userEvent.keyboard('{Escape}');
+  await left;
   await vi.advanceTimersByTimeAsync(1000);
   vi.useRealTimers();
 
   expect(describeSelection(editor.state.selection).nodeType).toBe('paragraph');
-  expect(editor.view.hasFocus()).toBe(false);
   expect(toolbarIsVisible()).toBe(false);
 
   editor.view.dom.focus();
-  editor.commands.setNodeSelection(0);
   await expect.poll(toolbarIsVisible).toBe(true);
 });
 
