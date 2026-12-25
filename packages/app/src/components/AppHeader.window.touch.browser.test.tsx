@@ -330,6 +330,19 @@ test('keyboard focus on the phone search icon shows its shortcut in the tooltip'
   await expect.element(tooltip.getByText(/^(Ctrl|⌘) K$/)).toBeVisible();
 });
 
+test('focus on Back moves to the heading of the Files list as the phone rotates to the wide layout', async () => {
+  await openPaneWindow();
+  await openPaneDocument();
+  await page.viewport(390, 844);
+  await page.getByRole('button', { name: /^Show Files/ }).click();
+  const back = page.getByRole('button', { name: 'Back to editor', exact: true });
+  await expect.element(back).toHaveFocus();
+
+  await page.viewport(1600, 900);
+  await expect.element(back).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: 'brain', exact: true })).toHaveFocus();
+});
+
 test('focus stays on Agents as the phone rotates to the wide layout and back', async () => {
   await openPaneWindow();
   await openPaneDocument();

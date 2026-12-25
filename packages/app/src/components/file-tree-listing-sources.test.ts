@@ -758,7 +758,7 @@ describe('files listing source recovery', () => {
     });
   });
 
-  test('learns the ID of a loaded folder it never saw listed from its path, once, and reads its revision by that ID', async () => {
+  test('learns the ID of a loaded folder it never saw listed from its path, once, as a folder to read again, and then reads its revision by that ID', async () => {
     const deep = fixtureId('folder', 'docs/deep');
     const { asked, listing } = served((next) => {
       if (next.route === 'lookup') return Response.json(folderItem('docs/deep'));
@@ -772,13 +772,15 @@ describe('files listing source recovery', () => {
     const first = await listing.readRevisions(['docs/deep'], new AbortController().signal);
     const second = await listing.readRevisions(['docs/deep'], new AbortController().signal);
 
-    expect(first).toEqual({ kind: 'revisions', revisions: new Map([['docs/deep', 'r7']]) });
-    expect(second).toEqual(first);
+    expect(first).toEqual({
+      kind: 'revisions',
+      revisions: new Map([['docs/deep', expect.not.stringMatching(/^r7$/)]]),
+    });
+    expect(second).toEqual({ kind: 'revisions', revisions: new Map([['docs/deep', 'r7']]) });
     expect(
       asked.map(({ route, query, folderIds }) => [route, query.get('path'), folderIds]),
     ).toEqual([
       ['lookup', 'docs/deep', []],
-      ['revisions', null, [deep]],
       ['revisions', null, [deep]],
     ]);
   });
@@ -810,6 +812,26 @@ describe('files listing source recovery', () => {
     expect(
       asked.filter(({ route }) => route === 'revisions').map(({ folderIds }) => folderIds),
     ).toEqual([[docs]]);
+  });
+
+  test('a folder ID learned from a path never replaces one the parent listed while the answer was on its way', async () => {
+    const lookup = Promise.withResolvers<Response>();
+    const replacement = { ...folderItem('docs'), id: fixtureId('folder', 'replacement') };
+    const { asked, listing } = served((next) => {
+      if (next.route === 'lookup') return lookup.promise;
+      if (next.route === 'revisions')
+        return revisions(next.folderIds.map((folderId) => ({ folderId, revision: 'r1' })));
+      return page([replacement]);
+    });
+    const learning = listing.readRevisions(['docs'], new AbortController().signal);
+    await vi.waitFor(() => expect(asked.map(({ route }) => route)).toEqual(['lookup']));
+    await listing.listPage(request(''));
+    lookup.resolve(Response.json(folderItem('docs')));
+    await learning;
+
+    await listing.readRevisions(['docs'], new AbortController().signal);
+
+    expect(asked.at(-1)).toMatchObject({ route: 'revisions', folderIds: [replacement.id] });
   });
 
   test('a lookup refused because the brain is gone never reads the folder as gone', async () => {
@@ -936,6 +958,7 @@ describe('files listing source recovery', () => {
     brainId = '0195ca00-0000-7000-8000-000000000002';
     asked.length = 0;
 
+    await listing.readRevisions(['docs'], new AbortController().signal);
     expect(await listing.readRevisions(['docs'], new AbortController().signal)).toEqual({
       kind: 'revisions',
       revisions: new Map([['docs', 'r1']]),
@@ -1071,6 +1094,7 @@ describe('the tree over the files listing', () => {
 
   function requestName({ route, query, ifNoneMatch }: Asked): string {
     if (route === 'revisions' || ifNoneMatch !== null) return 'check';
+    if (route === 'lookup') return `address of ${query.get('path')}`;
     const folder =
       query.get('folderPath') ??
       ['docs', 'notes'].find((path) => fixtureId('folder', path) === query.get('folderId')) ??
@@ -1307,6 +1331,310 @@ describe('the tree over the files listing', () => {
     connected = true;
     await vi.advanceTimersByTimeAsync(2_000);
     expect(notice()).toBe(filesRetrying);
+  });
+
+  test('files whose first listing was lost are not taken for none, and are asked for again though the folders of the open page answer', async () => {
+    let rootLost = true;
+    const { controller, shown, sent, notice } = limitedTree(
+      (asked) => {
+        if (rootLost && requestName(asked) === 'root') throw new TypeError('Failed to fetch');
+        if (asked.route === 'lookup') return Response.json(folderItem('docs'));
+        return requestName(asked) === 'docs' ? page([]) : docsAndNotes(asked);
+      },
+      { limited: () => false },
+    );
+    controller.ensureDirectoriesLoaded(['docs']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent()).toEqual(['root', 'docs']);
+    expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(sent()).toContain('root');
+    expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+    rootLost = false;
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(shown()).toEqual(['docs/', 'notes/']);
+    expect(notice()).toBeNull();
+  });
+
+  test('a folder whose listing was lost and that is gone once the connection is back takes the notice with it', async () => {
+    let connected = false;
+    const { controller, shown, notice } = limitedTree(
+      (asked) => {
+        if (!connected) throw new TypeError('Failed to fetch');
+        return requestName(asked) === 'docs'
+          ? apiError(404, 'NOT_FOUND')
+          : page([folderItem('notes')]);
+      },
+      { limited: () => false },
+    );
+    controller.ensureDirectoriesLoaded(['docs']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+    connected = true;
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(shown()).toEqual(['notes/']);
+    expect(notice()).toBeNull();
+  });
+
+  test.for<{
+    folder: string;
+    answer: { folderRevision: string; nextCursor: string | null };
+    listed: string[];
+  }>([
+    {
+      folder: 'stayed as it was',
+      answer: { folderRevision: 'r1', nextCursor: 'page-2' },
+      listed: ['a.md', 'b.md'],
+    },
+    {
+      folder: 'changed meanwhile',
+      answer: { folderRevision: 'r2', nextCursor: 'page-2' },
+      listed: ['a-new.md', 'b.md'],
+    },
+    {
+      folder: 'fits its first page by now',
+      answer: { folderRevision: 'r2', nextCursor: null },
+      listed: ['a-new.md'],
+    },
+  ])(
+    'a next page lost with the connection is made up for once it is back, when the folder $folder',
+    async ({ answer, listed }) => {
+      let lost = true;
+      const { controller, shown, notice } = limitedTree(
+        ({ query }) => {
+          if (!query.has('cursor'))
+            return lost
+              ? page([documentItem('a.md')], { nextCursor: 'page-2' })
+              : page([documentItem(listed[0] ?? '')], answer);
+          if (lost) throw new TypeError('Failed to fetch');
+          return page([documentItem('b.md')]);
+        },
+        { limited: () => false, pageSize: 1 },
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      controller.loadMore('');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+      lost = false;
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(shown()).toEqual(listed);
+      expect(notice()).toBeNull();
+    },
+  );
+
+  test('a next page lost with the connection outlasts a re-read of its folder that fails, and is asked for once one succeeds', async () => {
+    let answer: (from: string | null) => Response = () =>
+      page([documentItem('a.md')], { nextCursor: 'page-2' });
+    const { controller, shown, notice } = limitedTree(({ query }) => answer(query.get('cursor')), {
+      limited: () => false,
+      pageSize: 1,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    answer = () => {
+      throw new TypeError('Failed to fetch');
+    };
+    controller.loadMore('');
+    await vi.advanceTimersByTimeAsync(0);
+    answer = () => apiError(500, 'INTERNAL_SERVER_ERROR', 'Fault');
+    controller.handleFilesChanged(['']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe('Fault');
+
+    answer = (from) =>
+      from === null
+        ? page([documentItem('a.md')], { nextCursor: 'page-2' })
+        : page([documentItem('b.md')]);
+    controller.handleFilesChanged(['']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()).toEqual(['a.md', 'b.md']);
+    expect(notice()).toBeNull();
+  });
+
+  test('a next page still on its way when its folder changes is asked for again after the re-read', async () => {
+    const { controller, shown, sent } = limitedTree(
+      ({ query }) =>
+        query.has('cursor')
+          ? page([documentItem('b.md')])
+          : page([documentItem('a.md')], { nextCursor: 'page-2' }),
+      { limited: () => false, pageSize: 1 },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    sent();
+    controller.loadMore('');
+    controller.handleFilesChanged(['']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent()).toEqual(['root', 'root from page-2']);
+    expect(shown()).toEqual(['a.md', 'b.md']);
+  });
+
+  test('a re-read lost with the connection keeps the notice though the next page of the same folder answers', async () => {
+    let first = 'a.md';
+    let lost = false;
+    const { controller, shown, notice } = limitedTree(
+      ({ query }) => {
+        if (query.has('cursor')) return page([documentItem('c.md')]);
+        if (lost) throw new TypeError('Failed to fetch');
+        return page([documentItem(first)], { nextCursor: 'page-2' });
+      },
+      { limited: () => false, pageSize: 1 },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    first = 'b.md';
+    lost = true;
+    controller.handleFilesChanged(['']);
+    await vi.advanceTimersByTimeAsync(0);
+    controller.loadMore('');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()).toEqual(['a.md', 'c.md']);
+    expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+    lost = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(shown()).toContain('b.md');
+    expect(notice()).toBeNull();
+  });
+
+  test.for([
+    { other: 'answers', notes: () => page([documentItem('notes/today.md')]), left: null },
+    { other: 'fails', notes: () => apiError(500, 'INTERNAL_SERVER_ERROR', 'Fault'), left: 'Fault' },
+  ])(
+    'a folder whose listing was lost keeps the notice and is asked for again though another folder $other',
+    async ({ notes, left }) => {
+      let docsLost = true;
+      const { controller, shown, sent, notice } = limitedTree(
+        (asked) => {
+          if (docsLost && requestName(asked) === 'docs') throw new TypeError('Failed to fetch');
+          return requestName(asked) === 'notes' ? notes() : docsAndNotes(asked);
+        },
+        { limited: () => false },
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      controller.observeExpandedFolderPaths(['docs/', 'notes/']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent()).toContain('notes');
+      expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+      docsLost = false;
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(shown()).toContain('docs/plan.md');
+      expect(notice()).toBe(left);
+    },
+  );
+
+  test('a check for changes lost with the connection is made again though a folder turns out to be gone meanwhile', async () => {
+    let files = ['a.md'];
+    let lost = false;
+    const { controller, shown, notice } = limitedTree(
+      (asked) => {
+        if (requestName(asked) === 'docs') return apiError(404, 'NOT_FOUND');
+        if (lost) throw new TypeError('Failed to fetch');
+        return page(
+          files.map((path) => documentItem(path)),
+          { etag: '"e1"', folderRevision: `r${files.length}` },
+        );
+      },
+      { limited: () => false },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    lost = true;
+    files = ['a.md', 'b.md'];
+    await controller.recover();
+    controller.ensureDirectoriesLoaded(['docs']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()).toEqual(['a.md']);
+    expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+    lost = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(shown()).toEqual(['a.md', 'b.md']);
+    expect(notice()).toBeNull();
+  });
+
+  test('a check for changes lost before any folder was listed leaves no notice once the folders are there', async () => {
+    let lost = true;
+    const { controller, shown, notice } = limitedTree(
+      (asked) => {
+        if (lost) throw new TypeError('Failed to fetch');
+        return docsAndNotes(asked);
+      },
+      { limited: () => false },
+    );
+    controller.ensureDirectoriesLoaded(['docs']);
+    await controller.recover();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe(messages.couldNotReachServerTitle);
+
+    lost = false;
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(shown()).toEqual(['docs/', 'docs/plan.md', 'notes/']);
+    expect(notice()).toBeNull();
+  });
+
+  test.each([
+    { failure: 'a timeout', answer: () => apiError(504, 'GATEWAY_TIMEOUT', 'Too slow') },
+    { failure: 'a server fault', answer: () => apiError(500, 'INTERNAL_SERVER_ERROR', 'Fault') },
+  ])(
+    'a folder that failed to load with $failure keeps its error while another folder answers or a file action clears its own, until it is read or closed',
+    async ({ answer }) => {
+      let failing = true;
+      const { controller, shown, notice } = limitedTree(
+        (asked) => (failing && requestName(asked) === 'docs' ? answer() : docsAndNotes(asked)),
+        { limited: () => false },
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      controller.observeExpandedFolderPaths(['docs/']);
+      await vi.advanceTimersByTimeAsync(0);
+      const failed = notice();
+      expect(failed).not.toBeNull();
+
+      controller.observeExpandedFolderPaths(['docs/', 'notes/']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown()).toContain('notes/today.md');
+      expect(notice()).toBe(failed);
+
+      controller.setError('Network error — please try again');
+      expect(notice()).toBe('Network error — please try again');
+      controller.setError(null);
+      expect(notice()).toBe(failed);
+
+      controller.observeExpandedFolderPaths(['notes/']);
+      expect(notice()).toBeNull();
+
+      controller.observeExpandedFolderPaths(['docs/', 'notes/']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(notice()).toBe(failed);
+
+      failing = false;
+      controller.observeExpandedFolderPaths(['docs/', 'notes/']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown()).toContain('docs/plan.md');
+      expect(notice()).toBeNull();
+    },
+  );
+
+  test('a folder that failed to load takes its error with it when an empty folder of the same name replaces it', async () => {
+    let docs = folderItem('docs');
+    const { controller, shown, notice } = limitedTree(
+      (asked) =>
+        requestName(asked) === 'docs'
+          ? apiError(500, 'INTERNAL_SERVER_ERROR', 'Fault')
+          : page([docs]),
+      { limited: () => false },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    controller.observeExpandedFolderPaths(['docs/']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notice()).toBe('Fault');
+
+    docs = { ...folderItem('docs', false), id: fixtureId('folder', 'replacement') };
+    void controller.reread('');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()).toEqual(['docs/']);
+    expect(notice()).toBeNull();
   });
 
   test('a refused folder that is closed is not asked for again, and takes the notice with it', async () => {
@@ -1671,6 +1999,43 @@ describe('the tree over the files listing', () => {
     controller.dispose();
   });
 
+  test.for<[string, (controller: FileTreeListingController) => void | Promise<void>]>([
+    ['on a recovery', (controller) => controller.recover()],
+    ['when its parent changes', (controller) => controller.handleFilesChanged([''])],
+  ])(
+    'a folder opened by its path shows the folder that replaced it %s, each time, though all stand at the same revision',
+    async ([, learnTheFolderId]) => {
+      let children = 'old';
+      const { controller, shown } = tree((next) => {
+        if (next.route === 'lookup')
+          return Response.json({ ...folderItem('deep'), id: fixtureId('folder', children) });
+        if (next.route === 'revisions')
+          return revisions(
+            next.folderIds.map((folderId) => ({
+              folderId,
+              revision: folderId === fixtureId('folder', children) ? 'r1' : null,
+            })),
+          );
+        if (next.query.get('folderPath') === 'deep')
+          return page([documentItem(`deep/${children}.md`)]);
+        return page([folderItem('alpha')], { nextCursor: 'more' });
+      }, 1);
+      await settle();
+      controller.ensureDirectoriesLoaded(['deep']);
+      await settle();
+      expect(shown()).toEqual(['alpha/', 'deep/', 'deep/old.md']);
+
+      for (const replacement of ['new', 'newer']) {
+        children = replacement;
+        await learnTheFolderId(controller);
+        await settle();
+
+        expect(shown()).toEqual(['alpha/', 'deep/', `deep/${replacement}.md`]);
+      }
+      controller.dispose();
+    },
+  );
+
   test('a folder trimmed back to its first page keeps the rows of the first page the server sent', async () => {
     const pages: Record<string, readonly unknown[][]> = {
       '': [
@@ -1706,7 +2071,7 @@ describe('the tree over the files listing', () => {
     controller.dispose();
   });
 
-  test('a listing that changed while it was paged is read again from its first page', async () => {
+  test('a listing that changed while it was paged is read again from its first page and on to the page asked for', async () => {
     let generation = 1;
     const firstPages: string[] = [];
     const { controller, shown } = tree((next) => {
@@ -1730,12 +2095,43 @@ describe('the tree over the files listing', () => {
     await settle();
 
     expect(firstPages).toEqual(['generation-1', 'generation-2']);
-    expect(shown()).toEqual(['a-2.md']);
-    controller.loadMore('');
-    await settle();
     expect(shown()).toEqual(['a-2.md', 'b-2.md']);
     controller.dispose();
   });
+
+  test.for<[string, (controller: FileTreeListingController) => void, string]>([
+    ['scrolling', (controller) => controller.loadMore(''), 'idle'],
+    ['a search', (controller) => controller.setSearchActive(true), 'partial'],
+  ])(
+    'a folder that changes under every next page of %s stops being asked, and says that it is not complete',
+    async ([, readOn, searchCoverage]) => {
+      const { asked, controller, shown } = tree(async (next) => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return next.query.has('cursor')
+          ? apiError(412, 'PRECONDITION_FAILED', 'Changed', {
+              reason: 'listing_changed',
+              type: 'urn:openknowledge:error:listing-changed',
+            })
+          : page([documentItem('a.md')], { nextCursor: 'page-2' });
+      }, 1);
+      onTestFinished(() => controller.dispose());
+      await settle();
+      for (const ask of [readOn, () => controller.recover()]) {
+        const askedBefore = asked.length;
+        void ask(controller);
+        for (let index = 0; index < 5; index += 1) await settle();
+        const askedInAll = asked.length;
+        expect(askedInAll).toBeGreaterThan(askedBefore);
+        await settle();
+        expect(asked).toHaveLength(askedInAll);
+      }
+      expect(shown()).toEqual(['a.md']);
+      expect(controller.getSnapshot()).toMatchObject({
+        error: messages.fallbackErrorTitle,
+        searchCoverage,
+      });
+    },
+  );
 });
 
 describe('a cloud tab whose brain id has not loaded', () => {

@@ -98,6 +98,31 @@ describe('the row of a file whose upload just settled here', () => {
   });
 });
 
+describe('a file waiting to upload under the name of a file that is already there', () => {
+  const waiting = new Set([TEAMMATE_DIAGRAM.path]);
+  const queued = { daemonStatuses: new Map(), waitingPaths: waiting, retryingPaths: waiting };
+
+  test('leaves the listed file unmarked and free to rename or delete', () => {
+    const rows = withPendingUploadRows([TEAMMATE_DIAGRAM], new Map(), waiting, SIDEBAR);
+
+    expect(rows.documents).toEqual([TEAMMATE_DIAGRAM]);
+    expect(stillUploadingTreePaths(rows, new Map(), waiting)).toEqual(new Set());
+    expect(fileStatusesByTreePath(rows, queued)).toEqual(new Map());
+  });
+
+  test.for<[string, readonly FileEntry[]]>([
+    ['the listing does not have it', []],
+    ['the listing has it as uploading', [{ ...TEAMMATE_DIAGRAM, uploadState: 'uploading' }]],
+  ])('marks its own row as retrying when %s', ([, listed]) => {
+    const rows = withPendingUploadRows(listed, new Map(), waiting, SIDEBAR);
+
+    expect(stillUploadingTreePaths(rows, new Map(), waiting)).toEqual(waiting);
+    expect(fileStatusesByTreePath(rows, queued).get(TEAMMATE_DIAGRAM.path)?.states).toContainEqual({
+      kind: 'retrying',
+    });
+  });
+});
+
 describe('the row of a file just dropped on the sidebar', () => {
   test('shows as uploading in its folder before anything else knows the file', () => {
     const rows = withPendingUploadRows([], new Map(), new Set(), SIDEBAR, {

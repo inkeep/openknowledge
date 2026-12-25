@@ -379,6 +379,36 @@ describe('FileTreeListingController after a local removal', () => {
     expect(revisions.map((request) => request.paths)).toEqual([['gone'], ['gone']]);
   });
 
+  test('a retained folder probe answered for a folder that has since been replaced keeps the new folder', async () => {
+    const revision =
+      Promise.withResolvers<Awaited<ReturnType<DirectoryListingSource['readRevisions']>>>();
+    const { controller, pending, reply } = harness(0, () => revision.promise);
+    await settle();
+    reply(0, [{ ...folder('docs'), entryKey: 'old' }]);
+    await settle();
+    controller.observeExpandedFolderPaths(['docs/']);
+    await settle();
+    reply(1, [document('docs/old.md')]);
+    await settle();
+    controller.handleFilesChanged(['']);
+    await settle();
+    reply(2, [document('a.md'), document('b.md')], 'root-next');
+    await settle();
+    expect(paths(controller)).toContain('docs/old.md');
+
+    controller.loadMore('');
+    await settle();
+    reply(3, [{ ...folder('docs'), entryKey: 'new' }]);
+    await settle();
+    expect(pending[4]?.request.path).toBe('docs');
+    reply(4, [document('docs/new.md')]);
+    await settle();
+    revision.resolve({ kind: 'revisions', revisions: new Map([['docs', null]]) });
+    await settle();
+
+    expect(paths(controller)).toEqual(['a.md', 'b.md', 'docs/', 'docs/new.md']);
+  });
+
   test.each(['missing', 'recovery'])(
     'a remotely deleted folder gets a fresh hidden-page budget after %s discovery',
     async (discovery) => {

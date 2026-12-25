@@ -505,7 +505,7 @@ describe('useFileTreeListing with the namespace source', () => {
     expect(fake.requests).toHaveLength(3);
   });
 
-  test('a stale cursor restarts only that directory and keeps the loaded window size', async () => {
+  test('a stale cursor restarts only that directory, keeps the loaded window size and goes on to the next page', async () => {
     const fake = createFakeNamespace([
       folderEntry('big'),
       documentEntry('root-doc.md'),
@@ -523,12 +523,13 @@ describe('useFileTreeListing with the namespace source', () => {
 
     fake.add(documentEntry('big/aaa-new.md'));
     act(() => result.current.loadMore('big/'));
-    await waitFor(() => expect(names(result.current.documents)).toContain('big/aaa-new.md'));
+    await waitFor(() => expect(result.current.documents).toHaveLength(302));
     expect(fake.requests.map((request) => [request.path, request.cursor, request.limit])).toEqual([
       ['big', '1:200', 100],
       ['big', undefined, 200],
+      ['big', '2:200', 100],
     ]);
-    expect(result.current.documents).toHaveLength(202);
+    expect(names(result.current.documents)).toContain('big/aaa-new.md');
     expect(names(result.current.documents)).toContain('root-doc.md');
   });
 

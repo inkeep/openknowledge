@@ -182,7 +182,10 @@ describe('the hidden files switch for a brain on this computer', () => {
     );
 
     await userEvent.click(screen.getByText('Files'), { button: 'right' });
-    const emptySpaceOption = await screen.findByTestId('empty-space-menu-show-hidden-files');
+    const emptySpaceMenu = await screen.findByRole('menu', { name: 'Files' });
+    const emptySpaceOption = within(emptySpaceMenu).getByTestId(
+      'empty-space-menu-show-hidden-files',
+    );
     expect(emptySpaceOption.getAttribute('aria-checked')).toBe('true');
     await userEvent.click(emptySpaceOption);
     await vi.waitFor(async () =>
@@ -306,8 +309,22 @@ test('the sidebar offers disabled choices with their loading reason until this b
   await userEvent.click(trigger);
   const choice = await screen.findByTestId('tree-options-show-hidden-files');
   expect(choice).toHaveAttribute('aria-disabled', 'true');
-  expect(choice).toHaveAccessibleDescription('Settings are still loading. Try again in a moment.');
-  expect(await screen.findByTestId('tree-options-sort')).toHaveAttribute('aria-disabled', 'true');
+  const loadingReason = 'Settings are still loading. Try again in a moment.';
+  expect(choice).toHaveAccessibleDescription(loadingReason);
+  const sort = await screen.findByTestId('tree-options-sort');
+  expect(sort).toHaveAttribute('aria-disabled', 'true');
+  const shownReasons = () =>
+    screen.queryAllByText(loadingReason, { selector: '[data-slot="tooltip-content"]' });
+  for (const row of [choice, sort]) {
+    await userEvent.unhover(row);
+    await vi.waitFor(() => expect(shownReasons()).toEqual([]));
+    await userEvent.hover(row);
+    await vi.waitFor(() => expect(shownReasons()).toHaveLength(1));
+    expect(shownReasons()[0]).toBeVisible();
+    await userEvent.click(row, { force: true });
+  }
+  expect(choice).toHaveAttribute('aria-checked', 'false');
+  expect(sort).toHaveAttribute('aria-expanded', 'false');
   fixture.endpoint.serve();
   await vi.waitFor(() => expect(choice).not.toHaveAttribute('aria-disabled', 'true'));
 });

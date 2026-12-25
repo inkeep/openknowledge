@@ -638,6 +638,7 @@ function FileSidebarInner() {
                   ) : (
                     <CollapsibleTrigger
                       ref={filesHeadingRef}
+                      data-files-heading=""
                       data-sidebar-root-context
                       className="flex min-w-0 flex-1 items-center gap-1.5"
                     >
@@ -702,6 +703,7 @@ function FileSidebarInner() {
                                         checked={hidden.value}
                                         onCheckedChange={(value) => hidden.set(value)}
                                         closeOnClick
+                                        className="data-disabled:pointer-events-auto"
                                         disabled={!hidden.canChange}
                                         aria-describedby={
                                           deviceSettingsReason
@@ -733,6 +735,7 @@ function FileSidebarInner() {
                                   <TooltipTrigger
                                     render={
                                       <DropdownMenuSubTrigger
+                                        className="data-disabled:pointer-events-auto"
                                         disabled={sortChoices.every((choice) => !choice.canChange)}
                                         aria-describedby={sortReason ? sortReasonId : undefined}
                                         data-testid="tree-options-sort"
@@ -927,7 +930,11 @@ function FileSidebarInner() {
             direction={fileSidebarEdge === 'left' ? 'right' : 'left'}
           />
         </ContextMenuTrigger>
-        <ContextMenuContent className="min-w-52" finalFocus={handleCreateMenuFinalFocus}>
+        <ContextMenuContent
+          aria-label={t`Files`}
+          className="min-w-52"
+          finalFocus={handleCreateMenuFinalFocus}
+        >
           {canEdit ? (
             <>
               <ContextMenuItem

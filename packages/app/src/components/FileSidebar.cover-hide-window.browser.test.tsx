@@ -1,10 +1,52 @@
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { openHeaderWindow } from './app-header-window.test-helper';
 import { openPaneDocument } from './pane-window.test-helper';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 390, height: 800 };
+
+test('widening the window while focus is on Back moves focus to the heading of the Files list', async () => {
+  await openHeaderWindow({ platform: 'darwin', locale: 'en', viewport: WIDE });
+  await openPaneDocument();
+  await page.viewport(NARROW.width, NARROW.height);
+  await page.getByRole('button', { name: /^Show Files \(/ }).click();
+  const back = page.getByRole('button', { name: 'Back to editor', exact: true });
+  await expect.element(back).toHaveFocus();
+
+  await page.viewport(WIDE.width, WIDE.height);
+  await expect.element(back).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: 'brain', exact: true })).toHaveFocus();
+});
+
+test('a control that takes focus as the window widens away from Back keeps it', async () => {
+  await openHeaderWindow({ platform: 'darwin', locale: 'en', viewport: WIDE });
+  await openPaneDocument();
+  await page.viewport(NARROW.width, NARROW.height);
+  await page.getByRole('button', { name: /^Show Files \(/ }).click();
+  const back = page.getByRole('button', { name: 'Back to editor', exact: true });
+  await expect.element(back).toHaveFocus();
+  const backControl = back.element();
+  const field = document.createElement('input');
+  document.body.append(field);
+  const framesAfterFocus = Promise.withResolvers<void>();
+  const observer = new MutationObserver(() => {
+    if (backControl.isConnected) return;
+    observer.disconnect();
+    field.focus();
+    requestAnimationFrame(() => requestAnimationFrame(() => framesAfterFocus.resolve()));
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  onTestFinished(() => {
+    observer.disconnect();
+    field.remove();
+  });
+
+  await page.viewport(WIDE.width, WIDE.height);
+  await framesAfterFocus.promise;
+  await expect.element(page.getByRole('button', { name: 'brain', exact: true })).toBeVisible();
+  expect(document.activeElement).toBe(field);
+});
 
 test('Hide Files in the Files cover keeps Files closed after widening, where Back lets it dock', async () => {
   await openHeaderWindow({ platform: 'darwin', locale: 'en', viewport: WIDE });

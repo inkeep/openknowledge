@@ -83,6 +83,11 @@ function pendingAssetEntry(
   };
 }
 
+export function isUploadRow(rows: PendingUploadRows, entry: FileEntry): boolean {
+  if (!isAssetEntry(entry)) return false;
+  return entry.uploadState !== undefined || rows.pendingPaths.has(fileEntryToTreePath(entry));
+}
+
 export function stillUploadingTreePaths(
   rows: PendingUploadRows,
   statuses: ReadonlyMap<string, CloudAssetStatusEntry>,
@@ -100,7 +105,7 @@ export function stillUploadingTreePaths(
   for (const entry of rows.documents) {
     if (!isAssetEntry(entry)) continue;
     if (
-      waitingPaths.has(entry.path) ||
+      (waitingPaths.has(entry.path) && isUploadRow(rows, entry)) ||
       reserved.has(entry.path) ||
       entry.uploadState === 'uploading'
     ) {

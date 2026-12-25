@@ -199,6 +199,7 @@ interface RootListing {
 interface ListedFolders {
   readonly brainId: string;
   readonly folderIds: Map<string, string>;
+  readonly lookedUpIds: Map<string, string>;
   root: RootListing | undefined;
 }
 
@@ -236,10 +237,10 @@ export function createNamespaceListingSource(
 ): DirectoryListingSource {
   let client: Promise<PublicApiClient | undefined> | undefined;
   let listed: ListedFolders | undefined;
-  let unrevisedRootAnswers = 0;
-  const changedRoot = () => {
-    unrevisedRootAnswers += 1;
-    return `unrevised-${unrevisedRootAnswers}`;
+  let unrevisedAnswers = 0;
+  const unlikeAnyRevision = () => {
+    unrevisedAnswers += 1;
+    return `unrevised-${unrevisedAnswers}`;
   };
   const api = () => {
     client ??= connect().catch((error: unknown) => {
@@ -249,7 +250,8 @@ export function createNamespaceListingSource(
     return client;
   };
   const listedFolders = (id: string): ListedFolders => {
-    if (listed?.brainId !== id) listed = { brainId: id, folderIds: new Map(), root: undefined };
+    if (listed?.brainId !== id)
+      listed = { brainId: id, folderIds: new Map(), lookedUpIds: new Map(), root: undefined };
     return listed;
   };
 
@@ -267,13 +269,13 @@ export function createNamespaceListingSource(
       },
       { signal },
     );
-    if (answer.status === 304) return root.revision ?? changedRoot();
+    if (answer.status === 304) return root.revision ?? unlikeAnyRevision();
     listedFolders(id).root = {
       query: root.query,
       etag: answer.headers.etag,
       revision: answer.body.folderRevision,
     };
-    return answer.body.folderRevision ?? changedRoot();
+    return answer.body.folderRevision ?? unlikeAnyRevision();
   };
 
   return {
@@ -400,7 +402,7 @@ export function createNamespaceListingSource(
       const unseen: string[] = [];
       for (const path of paths) {
         if (path === '') continue;
-        const folderId = folders.folderIds.get(path);
+        const folderId = folders.folderIds.get(path) ?? folders.lookedUpIds.get(path);
         if (folderId === undefined) unseen.push(path);
         else byFolder(path, folderId);
       }
@@ -412,20 +414,6 @@ export function createNamespaceListingSource(
           procedure = 'brains.files.list';
           revisions.set('', await rootRevision(connected, id, folders.root, signal));
         }
-        procedure = 'brains.folders.lookup';
-        const learned = await Promise.all(
-          unseen.map(
-            async (path) => [path, await folderIdAt(connected, id, path, signal)] as const,
-          ),
-        );
-        for (const [path, folderId] of learned) {
-          if (folderId === null) {
-            revisions.set(path, null);
-            continue;
-          }
-          folders.folderIds.set(path, folderId);
-          byFolder(path, folderId);
-        }
         procedure = 'brains.folders.revisions.get';
         const folderIds = [...pathsByFolder.keys()];
         for (let offset = 0; offset < folderIds.length; offset += FOLDER_REVISIONS_MAX) {
@@ -435,7 +423,18 @@ export function createNamespaceListingSource(
           );
           for (const folder of result.items)
             for (const path of pathsByFolder.get(folder.folderId) ?? [])
-              revisions.set(path, folder.revision);
+              if (folder.revision === null && folders.lookedUpIds.delete(path)) unseen.push(path);
+              else revisions.set(path, folder.revision);
+        }
+        procedure = 'brains.folders.lookup';
+        const learned = await Promise.all(
+          unseen.map(
+            async (path) => [path, await folderIdAt(connected, id, path, signal)] as const,
+          ),
+        );
+        for (const [path, folderId] of learned) {
+          if (folderId !== null) folders.lookedUpIds.set(path, folderId);
+          revisions.set(path, folderId === null ? null : unlikeAnyRevision());
         }
       } catch (error) {
         if (isAbort(error, signal)) throw error;

@@ -178,11 +178,15 @@ export function FileSidebarProvider({
   }, [embeddedHost]);
 
   React.useLayoutEffect(() => {
-    if (cover && canDock) {
-      dismissCoverEvent(
-        !document.getElementById(FILE_SIDEBAR_ID)?.contains(document.activeElement),
-      );
-    }
+    if (!cover || !canDock) return;
+    const focused = document.activeElement;
+    dismissCoverEvent(!document.getElementById(FILE_SIDEBAR_ID)?.contains(focused));
+    if (focused?.matches('[data-files-back]'))
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active !== null && active !== document.body && active !== focused) return;
+        document.querySelector<HTMLElement>('[data-files-heading]')?.focus();
+      });
   }, [cover, canDock]);
 
   React.useLayoutEffect(() => {

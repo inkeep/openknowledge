@@ -119,6 +119,12 @@ function confirmFolder(request: InflightRequest, treePath: string): void {
   request.confirmedFolders.add(treePath);
 }
 
+interface FailedRead {
+  readonly path: string;
+  readonly request: 'window' | 'next-page' | 'check';
+  readonly title: string | null;
+}
+
 interface Reread {
   readonly path: string;
   readonly after: number;
@@ -268,6 +274,7 @@ export class FileTreeListingController {
   #refusedRounds = 0;
   #refusalTitle: string | null = null;
   readonly #refused = new Map<string, 'window' | 'next-page'>();
+  #failedReads: readonly FailedRead[] = [];
   #active: ListingLifetime | null = null;
   #lastRecovery = 0;
   #removalGeneration = 0;
@@ -338,6 +345,7 @@ export class FileTreeListingController {
     this.#directories.clear();
     this.#clearRetry();
     this.#refused.clear();
+    this.#failedReads = [];
     this.#dropUnwantedRefusals();
     this.#clearOutage();
     this.#stopWatchingConnection?.();
@@ -441,9 +449,8 @@ export class FileTreeListingController {
   }
 
   setError(action: string | null | ((current: string | null) => string | null)): void {
-    this.#update({
-      error: typeof action === 'function' ? action(this.#snapshot.error) : action,
-    });
+    const error = typeof action === 'function' ? action(this.#snapshot.error) : action;
+    this.#update({ error: error ?? this.#standingError() });
   }
 
   recordOptimisticAdd(entry: FileEntry): void {
@@ -562,7 +569,9 @@ export class FileTreeListingController {
       ]),
     ];
     if (loaded.length === 0) {
+      this.#endFailedRead('', 'check');
       void this.#loadWindow('', 'first');
+      this.#askFailedReadsAgain();
       return;
     }
     this.#requests += Math.ceil(loaded.length / REVISION_BATCH);
@@ -576,12 +585,14 @@ export class FileTreeListingController {
       return;
     }
     if (result.kind === 'network-error') {
-      this.#reportConnectivityFailure();
+      this.#reportLostRead('', 'check');
       return;
     }
+    this.#endFailedRead('', 'check');
     if (result.kind !== 'revisions') {
       this.#invalidate(loaded);
       this.#syncVisibleDirectories('in-tree');
+      this.#askFailedReadsAgain();
       return;
     }
     const changed: string[] = [];
@@ -616,6 +627,7 @@ export class FileTreeListingController {
     const listingsBefore = this.#inflight.size;
     this.#invalidate(changed);
     this.#syncVisibleDirectories('in-tree');
+    this.#askFailedReadsAgain();
     this.#noteConnectivityRecovered(this.#inflight.size > listingsBefore ? 'kept' : 'reset');
   }
 
@@ -765,21 +777,59 @@ export class FileTreeListingController {
   }
 
   #noteConnectivityRecovered(backoff: 'reset' | 'kept' = 'reset'): void {
+    if (backoff === 'reset' && this.#missesLostRead()) return;
     this.#clearRetry();
-    this.#clearOutage();
     if (backoff === 'reset') this.#connectivity?.succeeded();
     else this.#connectivity?.reached();
-    const error =
-      this.#snapshot.error === this.#connectivityError ? this.#refusalTitle : this.#snapshot.error;
+    if (this.#missesLostRead()) return;
+    this.#clearOutage();
+    const outageShown = this.#snapshot.error === this.#connectivityError;
     this.#connectivityError = null;
-    this.#update({ reconnecting: false, error });
+    this.#update({
+      reconnecting: false,
+      error: outageShown ? this.#standingError() : this.#snapshot.error,
+    });
   }
 
-  #reportServerReachableError(title: string): void {
+  #missesLostRead(): boolean {
+    return this.#failedReads.some(({ title }) => title === null);
+  }
+
+  #missesNextPage(path: string): boolean {
+    return this.#failedReads.some((read) => read.path === path && read.request === 'next-page');
+  }
+
+  #standingError(): string | null {
+    return (
+      this.#connectivityError ??
+      this.#refusalTitle ??
+      this.#failedReads.find(({ title }) => title !== null)?.title ??
+      null
+    );
+  }
+
+  #recordFailedRead({ path, request, title }: FailedRead): void {
+    const meta = this.#directory(path);
+    if (request === 'window' && meta !== undefined) meta.stale = true;
+    if (request === 'window' && this.#missesNextPage(path))
+      this.#recordFailedRead({ path, request: 'next-page', title });
+    this.#endFailedRead(path, request);
+    if (this.#isVisible(path)) this.#failedReads = [...this.#failedReads, { path, request, title }];
+  }
+
+  #endFailedRead(path: string, request?: FailedRead['request']): void {
+    const standing = this.#standingError();
+    this.#failedReads = this.#failedReads.filter(
+      (read) => read.path !== path || (request !== undefined && read.request !== request),
+    );
+    if (this.#snapshot.error === standing) this.#update({ error: this.#standingError() });
+  }
+
+  #reportServerReachableError(): void {
     this.#noteConnectivityRecovered();
     this.#lastRecovery = 0;
     this.#forgetLiveness();
-    this.#update({ error: title });
+    this.#update({ error: this.#standingError() });
   }
 
   #reportRefusal(
@@ -788,15 +838,22 @@ export class FileTreeListingController {
     { title, retryAfterMs }: DirectoryRefusal,
   ): void {
     if (retryAfterMs === undefined) {
-      this.#endRefusal(path);
+      this.#endRefusal(path, request);
+      this.#recordFailedRead({ path, request, title });
     } else {
+      this.#endFailedRead(path, request);
       const meta = this.#directory(path);
       if (request === 'window' && meta !== undefined) meta.stale = true;
       if (!this.#refused.has(path)) this.#refused.set(path, request);
       this.#refusalTitle = title;
       this.#askRefusedAgainAfter(retryAfterMs);
     }
-    this.#reportServerReachableError(title);
+    this.#reportServerReachableError();
+  }
+
+  #reportUnreadable(path: string, request: 'window' | 'next-page'): void {
+    this.#recordFailedRead({ path, request, title: this.#messages.fallbackErrorTitle });
+    this.#reportServerReachableError();
   }
 
   #askRefusedAgainAfter(namedWaitMs: number): void {
@@ -813,21 +870,33 @@ export class FileTreeListingController {
     this.#refusedRounds += 1;
     this.#dropUnwantedRefusals();
     if (this.#refused.size === 0) return;
-    for (const [path, request] of this.#refused) {
-      if (this.#inflight.has(path)) continue;
-      const meta = this.#directory(path);
-      if (request === 'next-page' && !meta?.stale) void this.#loadNextPage(path);
-      else void this.#loadWindow(path, meta === undefined ? 'first' : 'refresh');
-    }
+    for (const path of this.#refused.keys()) this.#askAgain(path);
     this.#askRefusedAgainAfter(0);
   }
 
+  #askFailedReadsAgain(): void {
+    for (const { path } of this.#failedReads) this.#askAgain(path);
+  }
+
+  #askAgain(path: string): void {
+    if (this.#inflight.has(path)) return;
+    const meta = this.#directory(path);
+    if (meta === undefined) void this.#loadWindow(path, 'first');
+    else if (meta.stale) void this.#loadWindow(path, 'refresh');
+    else void this.#loadNextPage(path);
+  }
+
   #endRefusal(path: string, answered = this.#refused.get(path)): void {
+    this.#endFailedRead(path, answered);
     if (this.#refused.get(path) === answered) this.#refused.delete(path);
     this.#dropUnwantedRefusals();
   }
 
   #dropUnwantedRefusals(): void {
+    for (const { path, request } of this.#failedReads) {
+      const wanted = request !== 'next-page' || this.#directory(path)?.cursors.at(-1);
+      if (!wanted || !this.#isVisible(path)) this.#endFailedRead(path, request);
+    }
     for (const [path, request] of this.#refused) {
       const wanted = request === 'window' || this.#directory(path)?.cursors.at(-1);
       if (wanted && this.#isProtected(path)) continue;
@@ -837,10 +906,15 @@ export class FileTreeListingController {
     if (this.#refused.size > 0 || this.#refusalTitle === null) return;
     this.#clearRefusalTimer();
     this.#refusedRounds = 0;
-    const error = this.#snapshot.error === this.#refusalTitle ? null : this.#snapshot.error;
+    const refusalShown = this.#snapshot.error === this.#refusalTitle;
     this.#refusalTitle = null;
-    this.#update({ error });
+    if (refusalShown) this.#update({ error: this.#standingError() });
     if (this.#searchActive) void this.#crawlForSearch();
+  }
+
+  #reportLostRead(path: string, request: FailedRead['request']): void {
+    this.#recordFailedRead({ path, request, title: null });
+    this.#reportConnectivityFailure();
   }
 
   #reportConnectivityFailure(): void {
@@ -998,6 +1072,7 @@ export class FileTreeListingController {
       ...this.#prefetchQueue,
       ...this.#prefetchFailedAt.keys(),
       ...this.#emptyVisibleAutoPages.keys(),
+      ...this.#failedReads.map((read) => read.path),
     ]);
     for (const key of paths) {
       if (!isAncestorOrSelf(path, key)) continue;
@@ -1007,6 +1082,7 @@ export class FileTreeListingController {
   }
 
   #forgetDirectory(path: string) {
+    this.#endFailedRead(path);
     this.#directories.delete(this.#directoryKey(path));
     this.#inflight.get(path)?.controller.abort();
     this.#inflight.delete(path);
@@ -1124,11 +1200,11 @@ export class FileTreeListingController {
         if (result.kind === 'missing') return { kind: 'missing' };
         if (!report && result.kind !== 'page') return { kind: 'failed' };
         if (result.kind === 'unsupported') {
-          this.#update({ error: this.#messages.fallbackErrorTitle });
+          this.#reportUnreadable(path, 'window');
           return { kind: 'failed' };
         }
         if (result.kind === 'network-error') {
-          this.#reportConnectivityFailure();
+          this.#reportLostRead(path, 'window');
           this.#logFailure(path, 'fetch failed', result.cause);
           return { kind: 'failed' };
         }
@@ -1147,7 +1223,7 @@ export class FileTreeListingController {
       if (!stale && last !== undefined)
         return { kind: 'window', folderId, startedAt, entries, cursors, pageCounts, page: last };
     }
-    if (report) this.#update({ error: this.#messages.fallbackErrorTitle });
+    if (report) this.#reportUnreadable(path, 'window');
     return { kind: 'failed' };
   }
 
@@ -1161,6 +1237,7 @@ export class FileTreeListingController {
     );
     this.#publishPaging();
     this.#endRefusal(path);
+    this.#noteConnectivityRecovered();
     if (missingId === undefined) return;
     const active = this.#active;
     void this.reread(parentDirectory(path)).then(() => {
@@ -1176,6 +1253,13 @@ export class FileTreeListingController {
   }
 
   async #loadWindow(path: string, kind: 'first' | 'refresh'): Promise<void> {
+    const cutsOffNextPage = this.#inflight.get(path)?.kind === 'more';
+    await this.#readWindow(path, kind);
+    const wantsNextPage = cutsOffNextPage || this.#missesNextPage(path);
+    if (wantsNextPage && !this.#directory(path)?.stale) await this.#loadNextPage(path);
+  }
+
+  async #readWindow(path: string, kind: 'first' | 'refresh'): Promise<void> {
     if (
       this.#refusalTimer !== null &&
       (this.#refused.get(path) === 'window' ||
@@ -1218,7 +1302,7 @@ export class FileTreeListingController {
         if (this.#inflight.get(path) === request) this.#inflight.delete(path);
         this.#publishLoading();
         if (controller.signal.aborted) return;
-        this.#reportConnectivityFailure();
+        this.#reportLostRead(path, 'window');
         this.#logFailure(path, 'fetch failed', cause);
         return;
       }
@@ -1307,10 +1391,10 @@ export class FileTreeListingController {
     });
     this.#commit(next);
     this.#pruneOrphanedDirectories();
-    this.#noteConnectivityRecovered();
     this.#endRefusal(path, 'window');
+    this.#noteConnectivityRecovered();
     this.#update({
-      error: this.#refusalTitle,
+      error: this.#standingError(),
       ...(result.page.truncatedShownCount !== undefined
         ? { truncatedShownCount: result.page.truncatedShownCount }
         : path === ''
@@ -1468,6 +1552,7 @@ export class FileTreeListingController {
     const active = this.#active;
     if (!active) return;
     const removalGeneration = this.#removalGeneration;
+    const probedMeta = new Map(paths.map((path) => [path, this.#directory(path)]));
     this.#requests += 1;
     const result = await this.#options.source
       .readRevisions(paths, active.revisions.signal)
@@ -1479,18 +1564,27 @@ export class FileTreeListingController {
       return;
     }
     if (result?.kind !== 'revisions') return;
+    const changed: string[] = [];
     let entries = this.#snapshot.entries as FileEntry[];
     for (const path of paths) {
-      if (!result.revisions.has(path) || result.revisions.get(path) !== null) continue;
+      if (!result.revisions.has(path)) continue;
+      const revision = result.revisions.get(path);
+      const meta = this.#directory(path);
+      if (revision !== null || meta !== probedMeta.get(path)) {
+        if (revision !== meta?.revision) changed.push(path);
+        continue;
+      }
       this.#dropDirectoryMeta(path);
       entries = pruneDirectoryContents(entries, treeDirectory(path), { includeSelf: true });
     }
-    if (entries === this.#snapshot.entries) return;
-    this.#commit(entries);
-    this.#publishPaging();
+    if (entries !== this.#snapshot.entries) {
+      this.#commit(entries);
+      this.#publishPaging();
+    }
+    this.#invalidate(changed);
   }
 
-  async #loadNextPage(path: string): Promise<void> {
+  async #loadNextPage(path: string, restarts = 0): Promise<'gave-up' | undefined> {
     const meta = this.#directory(path);
     const cursor = meta?.cursors.at(-1);
     if (meta === undefined || !cursor || this.#inflight.has(path)) return;
@@ -1520,15 +1614,19 @@ export class FileTreeListingController {
         this.#conflictsWithNewerListing(path, result.page.entries, startedAt)) ||
       (result.kind === 'missing' && request.confirmedFolders?.has(treeDirectory(path)))
     ) {
-      void this.#loadWindow(path, 'refresh');
-      return;
+      await this.#readWindow(path, 'refresh');
+      if (this.#directory(path) === meta) return;
+      if (restarts < MAX_STALE_RESTARTS) return this.#loadNextPage(path, restarts + 1);
+      if (!this.#directory(path)?.cursors.at(-1)) return;
+      this.#reportUnreadable(path, 'next-page');
+      return 'gave-up';
     }
     if (result.kind === 'missing') {
       this.#applyMissing(path);
       return;
     }
     if (result.kind === 'network-error') {
-      this.#reportConnectivityFailure();
+      this.#reportLostRead(path, 'next-page');
       this.#logFailure(path, 'fetch failed', result.cause);
       return;
     }
@@ -1537,7 +1635,7 @@ export class FileTreeListingController {
       return;
     }
     if (result.kind === 'unsupported') {
-      this.#reportServerReachableError(this.#messages.fallbackErrorTitle);
+      this.#reportUnreadable(path, 'next-page');
       return;
     }
     meta.listedAt = ++this.#listingVersion;
@@ -1552,9 +1650,9 @@ export class FileTreeListingController {
       result.page.entries,
     );
     this.#commit(entries);
+    this.#endRefusal(path, 'next-page');
     this.#noteConnectivityRecovered();
     this.#publishPaging();
-    this.#endRefusal(path, 'next-page');
     this.#evictToBudget(path);
     this.#continueThroughHiddenEntries(path);
   }
@@ -1618,10 +1716,12 @@ export class FileTreeListingController {
       const meta = this.#directory(path);
       const cursor = meta?.cursors.at(-1);
       if (meta !== undefined && !cursor) return;
-      if (meta === undefined) await this.#loadWindow(path, 'first');
-      else await this.#loadNextPage(path);
+      const outcome = await (meta === undefined
+        ? this.#loadWindow(path, 'first')
+        : this.#loadNextPage(path));
       if (this.#inflight.has(path)) return;
-      if (this.#directory(path) === meta && meta?.cursors.at(-1) === cursor) {
+      const unchanged = this.#directory(path) === meta && meta?.cursors.at(-1) === cursor;
+      if (unchanged || outcome === 'gave-up') {
         if (searchGeneration === this.#searchGeneration && !this.#refused.has(path))
           this.#searchUnreadable.add(path);
         return;

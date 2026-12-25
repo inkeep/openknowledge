@@ -2,7 +2,11 @@ import type { CloudAssetStatusEntry } from '@inkeep/openknowledge-core/desktop-b
 import { assetFileName } from '@/lib/asset-file-name';
 import { type FileStatus, fileStatus } from '@/lib/file-status';
 import { fileEntryToTreePath } from './file-tree-adapter';
-import { daemonUploadStatus, type PendingUploadRows } from './file-tree-pending-uploads';
+import {
+  daemonUploadStatus,
+  isUploadRow,
+  type PendingUploadRows,
+} from './file-tree-pending-uploads';
 import { isAssetEntry } from './file-tree-utils';
 
 export interface FileRowStatus {
@@ -28,11 +32,12 @@ export function fileStatusesByTreePath(
     const treePath = fileEntryToTreePath(entry);
     const daemonPath = rows.daemonPaths.get(treePath);
     const asset = isAssetEntry(entry) ? entry : undefined;
+    const uploadRow = isUploadRow(rows, entry);
     const states = fileStatus({
       listing: asset?.uploadState,
       daemon: daemonPath === undefined ? undefined : sources.daemonStatuses.get(daemonPath),
-      retrying: asset !== undefined && sources.retryingPaths?.has(treePath),
-      waiting: asset !== undefined && sources.waitingPaths.has(treePath),
+      retrying: uploadRow && sources.retryingPaths?.has(treePath),
+      waiting: uploadRow && sources.waitingPaths.has(treePath),
       busy: sources.busyPaths?.has(treePath),
       notSaved: sources.offlineUnavailable?.has(treePath),
     });
