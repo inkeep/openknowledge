@@ -1423,9 +1423,14 @@ section[data-editor-pane-id] {
   container-name: editor-document;
 }
 
-.tiptap-editor {
+.tiptap-editor,
+.editor-content-aligned,
+.source-editor {
   --content-max-width: 1024px;
   --margin-width: 4rem;
+}
+
+.tiptap-editor {
   display: grid;
   width: 100%;
   container-type: inline-size;
@@ -1437,8 +1442,6 @@ section[data-editor-pane-id] {
 }
 
 .editor-content-aligned {
-  --content-max-width: 1024px;
-  --margin-width: 4rem;
   display: grid;
   width: 100%;
   grid-template-columns:
@@ -1450,6 +1453,17 @@ section[data-editor-pane-id] {
 
 .editor-content-aligned > * {
   grid-column: content;
+}
+
+.source-editor {
+  --column-side: calc((100% - var(--content-max-width)) / 2);
+  --space-before-text: max(var(--margin-left-width, var(--margin-width)), var(--column-side));
+  --space-after-text: max(var(--margin-right-width, var(--margin-width)), var(--column-side));
+}
+
+[data-slide-deck-editor] .source-editor {
+  --space-before-text: 0px;
+  --space-after-text: 0px;
 }
 
 @property --ask-composer-height {
@@ -1543,12 +1557,14 @@ section[data-editor-pane-id] {
 
 @container editor-document (width < 40rem) {
   .tiptap-editor,
+  .source-editor,
   .property-panel {
     --margin-left-width: 3.75rem;
     --margin-right-width: 2.5rem;
   }
 
   .tiptap-editor:where(:dir(rtl)),
+  .source-editor:where(:dir(rtl)),
   .property-panel:where(:dir(rtl)) {
     --margin-left-width: 2.5rem;
     --margin-right-width: 3.75rem;
@@ -1578,6 +1594,11 @@ section[data-editor-pane-id] {
     --margin-width: 1rem;
     --margin-left-width: 1rem;
     --margin-right-width: 1rem;
+  }
+
+  .source-editor {
+    --margin-left-width: 0px;
+    --margin-right-width: 0px;
   }
 
   .tiptap-editor[data-comment-markers],
@@ -2522,6 +2543,18 @@ body[data-editor-tab-dragging] * {
   padding-top: 1.4em;
 }
 
+.source-editor .cm-lineWrapping {
+  margin-inline-end: var(--space-after-text);
+}
+
+.source-editor .cm-lineWrapping::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: var(--space-after-text);
+  content: "";
+}
+
 @media (width < 40rem) and (pointer: coarse) {
   .source-editor .cm-content {
     padding-top: 0.25em;
@@ -2542,6 +2575,11 @@ body[data-editor-tab-dragging] * {
 
 :where(html[data-color-theme]) .cm-gutters {
   @apply text-muted-foreground/80!;
+}
+
+.source-editor :where(.cm-scroller:has(> .cm-lineWrapping)) > .cm-gutters {
+  justify-content: flex-end;
+  min-width: calc(var(--space-before-text) - 1rem);
 }
 
 .cm-lineNumbers .cm-gutterElement {

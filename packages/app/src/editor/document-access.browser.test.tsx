@@ -1,12 +1,13 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
+import type { StoredValues } from '@inkeep/openknowledge-core/settings';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { type Editor, getSchema, type NodeViewProps } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
@@ -169,21 +170,30 @@ function openEntry(state: ClientState, documentPath: string, document: Y.Doc) {
   return provider;
 }
 
-async function mount(state: ClientState, documentPath: string, isSourceMode = false) {
+async function mount(
+  state: ClientState,
+  documentPath: string,
+  isSourceMode = false,
+  { settings = {}, inPane = false }: { settings?: StoredValues; inPane?: boolean } = {},
+) {
+  const pool = (
+    <EditorActivityPool
+      activePath={documentPath}
+      focusedPath={documentPath}
+      isSourceMode={isSourceMode}
+      onRecycle={() => {}}
+    />
+  );
   await act(async () => {
     renderWithPersonalSettings(
       <FileAccessContext value={state === 'file view' ? FILE_ACCESS : null}>
         <PropertyProvider>
           <ConflictsProvider>
-            <EditorActivityPool
-              activePath={documentPath}
-              focusedPath={documentPath}
-              isSourceMode={isSourceMode}
-              onRecycle={() => {}}
-            />
+            {inPane ? <section data-editor-pane-id="pane">{pool}</section> : pool}
           </ConflictsProvider>
         </PropertyProvider>
       </FileAccessContext>,
+      settings,
     );
   });
 }
@@ -1295,5 +1305,110 @@ describe('a malformed MDX block', () => {
     await userEvent.click(content);
     await userEvent.keyboard('{End} restored');
     await waitFor(() => expect(blockSource(document)).toContain(' restored'));
+  });
+});
+
+describe("the edges of a page's text", () => {
+  withAppStylesheet();
+
+  const ARABIC = 'ملاحظات مشتركة للفريق';
+
+  async function openMarkdownAt(width: number, markdown: string) {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(width, 800);
+    enter('Project Editor');
+    openEntry('Project Editor', PAGE, pageWithBlocksDocument(markdown));
+  }
+
+  async function firstLine(selector: string, text: string): Promise<Element> {
+    return waitFor(() => {
+      const line = window.document.querySelector(selector);
+      expect(line?.textContent).toContain(text);
+      return line as Element;
+    });
+  }
+
+  async function edgesIn(lineSelector: string, isSourceMode: boolean, text: string) {
+    await mount('Project Editor', PAGE, isSourceMode, { inPane: true });
+    const line = await firstLine(lineSelector, text);
+    const words = window.document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode();
+    if (words === null) throw new Error('the line holds no text');
+    const firstLetter = window.document.createRange();
+    firstLetter.setStart(words, 0);
+    firstLetter.setEnd(words, 1);
+    const letter = firstLetter.getBoundingClientRect();
+    const box = line.getBoundingClientRect();
+    cleanup();
+    return window.document.documentElement.dir === 'rtl'
+      ? { start: letter.right, end: box.left }
+      : { start: letter.left, end: box.right };
+  }
+
+  async function bothAt(width: number, lines: number, lang: 'en' | 'ar') {
+    const root = window.document.documentElement;
+    const before = { lang: root.lang, dir: root.dir };
+    onTestFinished(() => void Object.assign(root, before));
+    Object.assign(root, { lang, dir: lang === 'ar' ? 'rtl' : 'ltr' });
+    const text = lang === 'ar' ? ARABIC : BODY;
+    await openMarkdownAt(width, `${text}\n`.repeat(lines));
+    return {
+      visual: await edgesIn('.ProseMirror > p', false, text),
+      source: await edgesIn('.cm-line', true, text),
+    };
+  }
+
+  test.each([
+    { width: 1_300, lines: 1, lang: 'en' },
+    { width: 1_300, lines: 1_200, lang: 'en' },
+    { width: 900, lines: 1, lang: 'en' },
+    { width: 600, lines: 1, lang: 'en' },
+    { width: 1_300, lines: 1, lang: 'ar' },
+  ] as const)(
+    'are the same in both editors in a pane of $width pixels with $lines lines in $lang',
+    async ({ width, lines, lang }) => {
+      const { visual, source } = await bothAt(width, lines, lang);
+      expect(source.start).toBeCloseTo(visual.start, 0);
+      expect(source.end).toBeCloseTo(visual.end, 0);
+    },
+  );
+
+  test.each([
+    { lines: 1_200, lang: 'en' },
+    { lines: 1, lang: 'ar' },
+  ] as const)(
+    'end at the same place where line numbers are wider than the margin ($lines lines in $lang)',
+    async ({ lines, lang }) => {
+      const { visual, source } = await bothAt(600, lines, lang);
+      expect(source.end).toBeCloseTo(visual.end, 0);
+    },
+  );
+
+  test('leave the space beside a line to the editor, so that a page dropped there goes in', async () => {
+    await openMarkdownAt(1_300, `${BODY}\n`.repeat(3));
+    await mount('Project Editor', PAGE, true, { inPane: true });
+    const line = await firstLine('.cm-line', BODY);
+    const { top, height } = line.getBoundingClientRect();
+    const content = line.closest('.cm-content');
+    const paneEnd = line.closest('.cm-scroller')?.getBoundingClientRect().right ?? 0;
+    for (const x of [line.getBoundingClientRect().right + 2, paneEnd - 2])
+      expect(window.document.elementFromPoint(x, top + height / 2)).toBe(content);
+  });
+
+  test('without word wrap, the line numbers leave a line that is scrolled sideways in reach', async () => {
+    await openMarkdownAt(1_300, `${BODY} `.repeat(200));
+    await mount('Project Editor', PAGE, true, {
+      settings: { 'editor.wordWrap': false },
+      inPane: true,
+    });
+    const line = await firstLine('.cm-line', BODY);
+    await waitFor(() => expect(window.document.querySelector('.cm-lineWrapping')).toBeNull());
+    const scroller = window.document.querySelector('.cm-scroller') as Element;
+    scroller.scrollLeft = 2_000;
+    const { top, height } = line.getBoundingClientRect();
+    const nearTheStart = scroller.getBoundingClientRect().left + 100;
+    expect(
+      window.document.elementFromPoint(nearTheStart, top + height / 2)?.closest('.cm-line'),
+    ).toBe(line);
   });
 });

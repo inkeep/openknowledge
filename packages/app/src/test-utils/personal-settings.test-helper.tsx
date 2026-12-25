@@ -65,8 +65,7 @@ export function PersonalSettingsTestProvider({
   );
 }
 
-export function renderWithPersonalSettings(ui: ReactElement) {
-  const settings = {};
+export function renderWithPersonalSettings(ui: ReactElement, settings: StoredValues = {}) {
   return render(ui, {
     wrapper: ({ children }) => (
       <PersonalSettingsTestProvider settings={settings}>{children}</PersonalSettingsTestProvider>
