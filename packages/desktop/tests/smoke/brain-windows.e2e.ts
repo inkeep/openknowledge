@@ -154,6 +154,22 @@ function timesInFile(path: string, text: string): number {
   return existsSync(path) ? readFileSync(path, 'utf8').split(text).length - 1 : 0;
 }
 
+const STYLES_WERE_READ = 'data-test-styles-were-read';
+
+function readStylesAfterEveryEdit(hiddenSide: Locator): Promise<JSHandle<MutationObserver>> {
+  return hiddenSide.evaluateHandle((element, marker) => {
+    const read = () => {
+      for (const block of element.children) void getComputedStyle(block).display;
+      document.documentElement.setAttribute(marker, '');
+    };
+    const edits = new MutationObserver(() =>
+      requestAnimationFrame(() => requestAnimationFrame(read)),
+    );
+    edits.observe(element, { childList: true, characterData: true, subtree: true });
+    return edits;
+  }, STYLES_WERE_READ);
+}
+
 async function rightPressDuring(
   page: Page,
   text: Locator,
@@ -322,6 +338,8 @@ test.describe('Two windows on one brain', () => {
       const line = source.getByText('A middle paragraph.', { exact: true });
       await expect(middle).toBeVisible();
       await markdown.click();
+      const hiddenSide = page.locator('.ok-mode-hidden .ProseMirror');
+      const reading = await readStylesAfterEveryEdit(hiddenSide);
       await line.click();
       await page.keyboard.press('End');
       await page.keyboard.press('Enter');
@@ -332,6 +350,11 @@ test.describe('Two windows on one brain', () => {
       await expect
         .poll(() => timesInFile(file, 'A middle paragraph. typed after Enter\n\n\n'))
         .toBe(1);
+      await expect(hiddenSide).toContainText('A middle paragraph. typed after Enter', {
+        timeout: 30_000,
+      });
+      await expect(page.locator('html')).toHaveAttribute(STYLES_WERE_READ);
+      await reading.evaluate((edits) => edits.disconnect());
       await markdown.click();
       await expect(middle).toBeVisible();
     });

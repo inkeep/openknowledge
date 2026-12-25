@@ -4272,6 +4272,10 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
   pointer-events: none;
 }
 
+.ok-mode-hidden .tiptap-editor {
+  container-type: normal;
+}
+
 .tag {
   display: inline-block;
   padding: 0.05rem 0.4rem;
