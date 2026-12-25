@@ -19092,8 +19092,8 @@ msgstr "غادرت {name}"
 msgid "You left {workspaces} when you deleted it. To come back to one, its members invite you again."
 msgstr "غادرت {workspaces} عندما حذفت حسابك. للعودة إلى إحداها، يجب أن يدعوك أعضاؤها مرة أخرى."
 
-msgid "You lose the files shared with you in {0}."
-msgstr "ستفقد الملفات التي شوركت معك في {0}."
+msgid "You lose the brains and files shared with you in {0}."
+msgstr "ستفقد الأدمغة والملفات التي شوركت معك في {0}."
 
 msgid "You may no longer have access to it, or it was moved or deleted."
 msgstr "ربما لم تعد لديك صلاحية الوصول إليه، أو تم نقله أو حذفه."

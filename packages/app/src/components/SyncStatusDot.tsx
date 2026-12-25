@@ -22,6 +22,7 @@ import {
 import { EntityName } from '@/components/entity-name';
 import { useAnnouncement } from '@/components/LiveAnnouncement';
 import {
+  NOTICE_ACTION_CLASS,
   NoticeActionControl,
   NoticeActionRow,
   NoticeActions,
@@ -1118,7 +1119,7 @@ function LeaveRequestCard({
         ref={stayRef}
         size="sm"
         variant="ghost"
-        className="h-auto min-h-7 max-w-full whitespace-normal wrap-anywhere"
+        className={NOTICE_ACTION_CLASS}
         onClick={() => choose(request.stay.run)}
       >
         {request.stay.label}
@@ -1138,7 +1139,7 @@ function LeaveRequestCard({
         size="sm"
         variant="outline"
         className={cn(
-          'h-auto min-h-7 max-w-full whitespace-normal wrap-anywhere',
+          NOTICE_ACTION_CLASS,
           request.leave.destructive && 'text-destructive hover:text-destructive',
         )}
         onClick={() => choose(request.leave.run)}

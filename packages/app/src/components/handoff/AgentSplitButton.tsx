@@ -182,6 +182,7 @@ export function AgentSplitButton({
                       onClick={row.onSelect}
                       data-testid={terminalTestId(row.cli)}
                       aria-label={row.ariaLabel}
+                      aria-current={row.selected ? 'true' : undefined}
                     >
                       <TargetIcon
                         id={cliIconTargetId(row.cli)}
@@ -233,6 +234,7 @@ export function AgentSplitButton({
                         key={target.id}
                         onClick={() => onSelectTarget(target)}
                         data-testid={testIds.option(target.id)}
+                        aria-current={selectedTargetId === target.id ? 'true' : undefined}
                       >
                         <TargetIcon id={target.id} aria-hidden="true" className="size-4" />
                         <span className="flex-1">

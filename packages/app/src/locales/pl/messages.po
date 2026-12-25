@@ -19092,8 +19092,8 @@ msgstr "Opuszczono {name}"
 msgid "You left {workspaces} when you deleted it. To come back to one, its members invite you again."
 msgstr "Usuwając konto, opuściłeś {workspaces}. Aby wrócić do któregoś z nich, jego członkowie muszą Cię ponownie zaprosić."
 
-msgid "You lose the files shared with you in {0}."
-msgstr "Tracisz pliki udostępnione Ci w {0}."
+msgid "You lose the brains and files shared with you in {0}."
+msgstr "Tracisz mózgi i pliki udostępnione Ci w {0}."
 
 msgid "You may no longer have access to it, or it was moved or deleted."
 msgstr "Być może nie masz już do niego dostępu albo został przeniesiony lub usunięty."

@@ -121,7 +121,7 @@ function WayOutButton({
       wayOut={wayOut}
       variant="outline-mono"
       size="sm"
-      className="h-auto min-h-7 max-w-full whitespace-normal"
+      className="h-auto min-h-(--btn-h) max-w-full whitespace-normal"
       onClick={() => control.setConfirming(true)}
     />
   );

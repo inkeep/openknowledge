@@ -1099,7 +1099,7 @@ function Notes({
       ) : null}
       {guestOf.length > 0 ? (
         <p>
-          <Trans>You lose the files shared with you in {names(guestOf)}.</Trans>
+          <Trans>You lose the brains and files shared with you in {names(guestOf)}.</Trans>
         </p>
       ) : null}
       {personal.length === 1 ? (

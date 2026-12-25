@@ -19092,8 +19092,8 @@ msgstr "你已退出 {name}"
 msgid "You left {workspaces} when you deleted it. To come back to one, its members invite you again."
 msgstr "删除账户时，你退出了 {workspaces}。要回到其中某个工作区，需要它的成员再次邀请你。"
 
-msgid "You lose the files shared with you in {0}."
-msgstr "你将失去在 {0} 中与你共享的文件。"
+msgid "You lose the brains and files shared with you in {0}."
+msgstr "你将失去在 {0} 中与你共享的大脑和文件。"
 
 msgid "You may no longer have access to it, or it was moved or deleted."
 msgstr "你可能已无权访问，或它已被移动或删除。"

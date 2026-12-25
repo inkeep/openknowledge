@@ -19092,8 +19092,8 @@ msgstr "{name}에서 나갔습니다"
 msgid "You left {workspaces} when you deleted it. To come back to one, its members invite you again."
 msgstr "계정을 삭제할 때 {workspaces}에서 나갔습니다. 다시 들어가려면 해당 워크스페이스 멤버가 다시 초대해야 합니다."
 
-msgid "You lose the files shared with you in {0}."
-msgstr "{0}에서 공유받은 파일에 접근할 수 없게 됩니다."
+msgid "You lose the brains and files shared with you in {0}."
+msgstr "{0}에서 공유받은 브레인과 파일에 접근할 수 없게 됩니다."
 
 msgid "You may no longer have access to it, or it was moved or deleted."
 msgstr "더 이상 접근 권한이 없거나, 이동 또는 삭제되었을 수 있습니다."

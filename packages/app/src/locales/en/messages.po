@@ -19092,8 +19092,8 @@ msgstr "You left {name}"
 msgid "You left {workspaces} when you deleted it. To come back to one, its members invite you again."
 msgstr "You left {workspaces} when you deleted it. To come back to one, its members invite you again."
 
-msgid "You lose the files shared with you in {0}."
-msgstr "You lose the files shared with you in {0}."
+msgid "You lose the brains and files shared with you in {0}."
+msgstr "You lose the brains and files shared with you in {0}."
 
 msgid "You may no longer have access to it, or it was moved or deleted."
 msgstr "You may no longer have access to it, or it was moved or deleted."

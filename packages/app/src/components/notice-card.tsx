@@ -125,7 +125,8 @@ function MascotIcon({ busy, children }: { busy?: boolean; children: ReactNode })
   );
 }
 
-const NOTICE_ACTION_CLASS = 'h-auto min-h-7 min-w-0 max-w-full whitespace-normal wrap-anywhere';
+export const NOTICE_ACTION_CLASS =
+  'h-auto min-h-(--btn-h) min-w-0 max-w-full whitespace-normal wrap-anywhere';
 
 export function noticeLinkProps(variant: 'ghost' | 'outline') {
   return {

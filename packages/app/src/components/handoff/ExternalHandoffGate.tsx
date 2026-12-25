@@ -7,6 +7,7 @@ import {
   statePolicyFor,
 } from '@inkeep/openknowledge-core/agent-registry';
 import type { HandoffOutcome, HandoffTarget } from '@inkeep/openknowledge-core/handoff';
+import { can } from '@inkeep/openknowledge-core/public-api';
 import { useLingui } from '@lingui/react/macro';
 import { createContext, type ReactNode, use, useEffect, useRef, useState } from 'react';
 import {
@@ -251,6 +252,8 @@ export function ExternalHandoffGateProvider({
     setting: t`Setup prompts`,
     completionNotice: 'feature',
   });
+  const savedSkip = skipSetupPrompt.answeredEntry;
+  const offersSkip = savedSkip === undefined || can(savedSkip.capabilities, 'change');
   const notSaved = () =>
     toast.show({ title: t`Your change was not saved. Try again in a moment.`, tone: 'error' });
   const [state, setState] = useState<GateState>({ kind: 'idle' });
@@ -448,7 +451,7 @@ export function ExternalHandoffGateProvider({
           alternateAction={{
             label: t`Open ${handoffLabel}`,
             onClick: () => {
-              if (rememberSkip) {
+              if (rememberSkip && offersSkip) {
                 const saving = skipSetupPrompt.set(
                   [...skipSetupPrompt.value, setupState.pending.target],
                   {
@@ -461,11 +464,13 @@ export function ExternalHandoffGateProvider({
               }
               runReady(setupState.pending);
             },
-            preference: {
-              checked: rememberSkip,
-              label: dontAskAgainOnThisComputerLabel(platform, handoffLabel),
-              onCheckedChange: setRememberSkip,
-            },
+            preference: offersSkip
+              ? {
+                  checked: rememberSkip,
+                  label: dontAskAgainOnThisComputerLabel(platform, handoffLabel),
+                  onCheckedChange: setRememberSkip,
+                }
+              : undefined,
           }}
           onSave={async (parts, alsoRemove) => {
             const result = await applyConnections(

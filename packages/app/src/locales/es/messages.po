@@ -19092,8 +19092,8 @@ msgstr "Saliste de {name}"
 msgid "You left {workspaces} when you deleted it. To come back to one, its members invite you again."
 msgstr "Saliste de {workspaces} al eliminarla. Para volver a uno, sus miembros tienen que invitarte de nuevo."
 
-msgid "You lose the files shared with you in {0}."
-msgstr "Pierdes los archivos compartidos contigo en {0}."
+msgid "You lose the brains and files shared with you in {0}."
+msgstr "Pierdes los cerebros y los archivos compartidos contigo en {0}."
 
 msgid "You may no longer have access to it, or it was moved or deleted."
 msgstr "Es posible que ya no tengas acceso, o que se haya movido o eliminado."

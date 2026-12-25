@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useSyncExternalStore } from 'react';
 import { CopyStatus } from '@/components/copy/copy-trigger';
 import { useCopyAction } from '@/components/copy/use-copy';
+import { NOTICE_ACTION_CLASS } from '@/components/notice-card';
 import { Button } from '@/components/ui/base-button';
 import { Progress } from '@/components/ui/base-progress';
 import type { BugReportSendManager, BugReportSendOperation } from '@/lib/bug-report-send-manager';
@@ -169,7 +170,7 @@ function CopyReportReference({
       <Button
         variant="outline"
         size="sm"
-        className="h-auto min-h-7 max-w-full whitespace-normal wrap-anywhere"
+        className={NOTICE_ACTION_CLASS}
         onClick={copyReference.copy}
       >
         {t`Copy reference`}

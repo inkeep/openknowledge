@@ -19092,8 +19092,8 @@ msgstr "আপনি {name} ছেড়েছেন"
 msgid "You left {workspaces} when you deleted it. To come back to one, its members invite you again."
 msgstr "অ্যাকাউন্ট মোছার সময় আপনি {workspaces} ছেড়ে গেছেন। এগুলোর কোনোটিতে ফিরতে হলে তার সদস্যদের আপনাকে আবার আমন্ত্রণ জানাতে হবে।"
 
-msgid "You lose the files shared with you in {0}."
-msgstr "{0}-এ আপনার সাথে শেয়ার করা ফাইলগুলো আপনি হারাবেন।"
+msgid "You lose the brains and files shared with you in {0}."
+msgstr "{0}-এ আপনার সাথে শেয়ার করা ব্রেইন ও ফাইলগুলো আপনি হারাবেন।"
 
 msgid "You may no longer have access to it, or it was moved or deleted."
 msgstr "হয়তো এটিতে আপনার আর অ্যাক্সেস নেই, অথবা এটি সরানো বা মুছে ফেলা হয়েছে।"

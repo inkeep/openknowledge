@@ -1,5 +1,11 @@
 import type { HandoffOutcome, HandoffTarget } from '@inkeep/openknowledge-core';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import {
+  createSettingsService,
+  DEVICE_SETTINGS,
+  type StoredSettings,
+  type UnreadableSettings,
+} from '@inkeep/openknowledge-core/settings';
 import { I18nProvider } from '@lingui/react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -7,12 +13,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
 import {
   deviceSettingsRequestMethods,
+  failedDeviceSettingsReadResponse,
   unreadableDeviceSettingsResponse,
 } from '@/settings/root/device-settings-response.test-helper';
 import { terminalAgentSnapshot } from '../terminal-agent-connections.test-helper';
@@ -104,6 +112,13 @@ async function untickSetup(): Promise<void> {
   await userEvent.click(screen.getByRole('checkbox', { name: 'Global MCP server' }));
   await userEvent.click(screen.getByRole('checkbox', { name: 'Skill' }));
 }
+
+const BROKEN_FILE: UnreadableSettings = {
+  message: 'The agents group is not a mapping.',
+  file: '/Users/someone/.openknowledge/settings.yml',
+  line: 1,
+  column: 9,
+};
 
 beforeEach(() => {
   vi.stubGlobal('okDesktop', { config: { mcpLauncher: 'cloud' }, platform: 'darwin' });
@@ -214,5 +229,63 @@ describe('ExternalHandoffGate', () => {
     expect(rawDispatch).toHaveBeenCalledTimes(1);
     expect(deviceSettingsRequestMethods(gate.endpoint).slice(-2)).toEqual(['PATCH', 'GET']);
     expect(await gate.skipped()).toEqual([]);
+  });
+
+  test.for<[string, StoredSettings]>([
+    [
+      'a value stands where the agents group belongs',
+      { kind: 'stored', values: {}, changeBlocked: { 'agents.skipSetupPrompt': BROKEN_FILE } },
+    ],
+    ['the file cannot be read as YAML', { kind: 'unreadable', unreadable: BROKEN_FILE }],
+  ])(
+    "Don't ask again goes away, and an earlier tick is not saved, while the settings file on this device needs a repair: %s",
+    async ([, stored]) => {
+      showLocalBrain(LOCAL_BRAIN);
+      const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+      const gate = renderGate(
+        async () => needsSetup(),
+        <GateHarness rawDispatch={rawDispatch} target="cursor" />,
+      );
+      const brokenFile = createSettingsService({
+        settings: DEVICE_SETTINGS,
+        store: {
+          load: async () => stored,
+          apply: async () => ({ kind: 'unreadable', unreadable: BROKEN_FILE }),
+        },
+      });
+      const ticked = Promise.withResolvers<void>();
+      gate.endpoint.answerLocal('device.settings.get', async () => {
+        await ticked.promise;
+        return brokenFile.read();
+      });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Open cursor' }));
+      await screen.findByRole('dialog');
+      await untickSetup();
+      await userEvent.click(screen.getByRole('checkbox', { name: /Don't ask again/ }));
+      ticked.resolve();
+      await waitFor(() =>
+        expect(screen.queryByRole('checkbox', { name: /Don't ask again/ })).toBeNull(),
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Open Cursor' }));
+      await waitFor(() => expect(rawDispatch).toHaveBeenCalledTimes(1));
+      expect(await noticeTitlesUntilNow()).toEqual([]);
+    },
+  );
+
+  test("Don't ask again stays on offer while this device's settings can't be read for now", async () => {
+    showLocalBrain(LOCAL_BRAIN);
+    const gate = renderGate(
+      async () => needsSetup(),
+      <GateHarness rawDispatch={async () => ({ ok: true })} target="cursor" />,
+    );
+    gate.endpoint.answerLocal('device.settings.get', failedDeviceSettingsReadResponse);
+    await waitFor(() => expect(deviceSettingsRequestMethods(gate.endpoint)).toContain('GET'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open cursor' }));
+    await screen.findByRole('dialog');
+    await untickSetup();
+
+    expect(screen.getByRole('checkbox', { name: /Don't ask again/ })).toBeVisible();
   });
 });

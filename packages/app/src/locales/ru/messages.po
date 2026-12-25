@@ -19094,8 +19094,8 @@ msgstr "Вы покинули рабочее пространство {name}"
 msgid "You left {workspaces} when you deleted it. To come back to one, its members invite you again."
 msgstr "При удалении аккаунта вы покинули рабочие пространства: {workspaces}. Чтобы вернуться в одно из них, попросите его участников пригласить вас снова."
 
-msgid "You lose the files shared with you in {0}."
-msgstr "Вы потеряете доступ к файлам, которыми с вами поделились в {0}."
+msgid "You lose the brains and files shared with you in {0}."
+msgstr "Вы потеряете доступ к мозгам и файлам, которыми с вами поделились в {0}."
 
 msgid "You may no longer have access to it, or it was moved or deleted."
 msgstr "Возможно, у вас больше нет доступа, либо объект перемещён или удалён."

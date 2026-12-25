@@ -415,13 +415,13 @@ describe('deleting the account from Profile', () => {
     ]);
   });
 
-  test('a workspace the person was only a guest of says which files they lose, not that they leave it', async () => {
+  test('a workspace the person was only a guest of says they lose the brains and files shared there, not that they leave it', async () => {
     const { dialog } = await openDialog({
       ...PLAIN_PREVIEW,
       leavingWorkspaces: [{ workspaceId: ACME.workspaceId, name: 'Acme', role: 'guest' }],
     });
 
-    expect(lines(dialog)).toContain('You lose the files shared with you in Acme.');
+    expect(lines(dialog)).toContain('You lose the brains and files shared with you in Acme.');
     expect(lines(dialog).some((line) => line?.startsWith('You leave'))).toBe(false);
   });
 

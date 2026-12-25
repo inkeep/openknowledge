@@ -44,7 +44,9 @@ export function OutdatedServerRestart({
         size="sm"
         className={cn(
           'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
-          buttonVariant === 'outline-mono' ? 'shrink-0' : 'h-auto min-h-7 py-0.5 whitespace-normal',
+          buttonVariant === 'outline-mono'
+            ? 'shrink-0'
+            : 'h-auto min-h-(--btn-h) py-0.5 whitespace-normal',
         )}
         aria-disabled={restarting || undefined}
         aria-describedby={warningId}

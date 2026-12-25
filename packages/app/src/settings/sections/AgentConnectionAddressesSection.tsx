@@ -44,6 +44,7 @@ export function AgentConnectionAddressesSection({
     background?.current ?? noStatus,
     noStatus,
   );
+  const processUp = status === 'running' || status === 'shutdown-unconfirmed';
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     if (status === null) return;
@@ -52,8 +53,7 @@ export function AgentConnectionAddressesSection({
       const current = ++latest;
       void readAddresses().then(
         (answer) => {
-          if (current === latest)
-            setUnavailable(status === 'running' && answer?.localMcpUrl === null);
+          if (current === latest) setUnavailable(processUp && answer?.localMcpUrl === null);
         },
         () => {},
       );
@@ -64,7 +64,7 @@ export function AgentConnectionAddressesSection({
       latest++;
       unsubscribe();
     };
-  }, [readAddresses, status]);
+  }, [readAddresses, status, processUp]);
   const device = origin === null;
   if (origin === undefined && status === null) return null;
   const product = desktopProductForCliCommand(window.okDesktop?.cliCommandName);
@@ -93,7 +93,7 @@ export function AgentConnectionAddressesSection({
             <SettingsUrlValue origin={origin} path="mcp" copyLabel={t`Copy Cloud MCP address`} />
           </SettingsReadOnlyRow>
         )}
-        {status === null ? null : status === 'running' && unavailable ? (
+        {status === null ? null : processUp && unavailable ? (
           <SettingsActionRow entry="deviceAgents.local" action={null}>
             <SettingsRowLabel
               description={device ? t`Local brains only` : t`Local and Cloud brains`}

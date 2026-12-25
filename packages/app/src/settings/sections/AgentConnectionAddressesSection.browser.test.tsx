@@ -110,6 +110,35 @@ test('returning to the window restores the Dev product address once it is availa
   expect(shownAddress(section, '127.0.0.1:4100/mcp')).toBeNull();
 });
 
+test.each([
+  { status: 'running', offered: false },
+  { status: 'shutdown-unconfirmed', offered: false },
+  { status: 'could-not-start', offered: true },
+] as const)(
+  'with no address reported, a process at $status leaves the address to copy: $offered',
+  async ({ status, offered }) => {
+    const read = Promise.withResolvers<void>();
+    mountSettingsSection(() => (
+      <AgentConnectionAddressesSection
+        backgroundProcess={backgroundProcessAt(status)}
+        readAddresses={async () => {
+          read.resolve();
+          return { localMcpUrl: null, cloudMcpUrl: null, logPath };
+        }}
+      />
+    ));
+    await act(() => read.promise);
+    await vi.waitFor(() => {
+      expect(screen.queryAllByRole('button', { name: 'Copy MCP URL' })).toHaveLength(
+        offered ? 1 : 0,
+      );
+      expect(screen.queryAllByText('MCP address unavailable on this device')).toHaveLength(
+        offered ? 0 : 1,
+      );
+    });
+  },
+);
+
 test('device mode remains visible before the first host status', async () => {
   mountSettingsSection(() => (
     <AgentConnectionAddressesSection origin={null} backgroundProcess={null} />
