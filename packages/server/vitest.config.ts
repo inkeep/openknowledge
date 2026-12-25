@@ -21,6 +21,9 @@ const testAuthorityRegistryDefault = fileURLToPath(
 );
 
 export const SERVER_ISOLATED_TEST_FILES: readonly string[] = [
+  'src/acp/thread-manager-handshake.integration.test.ts',
+  'src/acp/thread-manager-stuck-reopen.integration.test.ts',
+  'src/acp/thread-manager.integration.test.ts',
   'src/config-file-watcher-readiness.test.ts',
   'src/content-divergence-telemetry.test.ts',
   'src/content-filter.test.ts',
@@ -42,6 +45,9 @@ export const SERVER_INTEGRATION_TEST_FILES: readonly string[] = [
   'src/acp/managed-runtime-flow.integration.test.ts',
   'src/acp/pi-bridge-flow.integration.test.ts',
   'src/acp/project-trust-flow.integration.test.ts',
+  'src/acp/thread-manager-handshake.integration.test.ts',
+  'src/acp/thread-manager-steering.integration.test.ts',
+  'src/acp/thread-manager-stuck-reopen.integration.test.ts',
   'src/acp/thread-manager.integration.test.ts',
   'src/acp/unclaimed-agent.integration.test.ts',
   'src/asset-serve-middleware.integration.test.ts',

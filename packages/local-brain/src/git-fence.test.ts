@@ -256,6 +256,7 @@ async function open(at = folder): Promise<LocalBrainRuntime> {
     folder: at,
     projectDir: at,
     stateRoot,
+    gitSettleMs: 50,
     resident: async () => undefined,
     invalidateResident: async () => undefined,
     onError: (error) => {
