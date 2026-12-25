@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/base-button';
 import { revealPassage } from '@/editor/reveal-passage';
 import { useMentionName } from '@/hooks/use-mention-name';
 import type { PassageAttachment } from '@/lib/acp/passage-attachment';
+import { unnamedMentionMessage } from '@/lib/brain-guest';
 import { pageTitleOf } from '@/lib/listed-entry';
 import { cn } from '@/lib/utils';
 
@@ -36,7 +37,7 @@ function NoteWithMentions({ passage }: { readonly passage: PassageAttachment }):
       continue;
     }
     if (part.kind === 'person') {
-      const name = part.displayName ?? t`Unknown user`;
+      const name = part.displayName ?? t(unnamedMentionMessage());
       children.push(
         <span
           key={`person-${offset}`}

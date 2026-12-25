@@ -96,7 +96,11 @@ function useReportHistory(reloadKey = 0) {
     const bugReport = window.okDesktop?.bugReport;
     if (!bugReport) return;
     setPending((prev) => ({ ...prev, [row.id]: 'deleting' }));
-    await deleteBugReport(bugReport, row.id);
+    await deleteBugReport(
+      bugReport,
+      row.id,
+      () => t`Couldn't delete the report. Try deleting it again.`,
+    );
     await load();
     clearPending([row.id]);
   }

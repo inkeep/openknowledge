@@ -2886,6 +2886,9 @@ msgstr "اس دماغ کی ایک اور اشاعت ابھی جاری ہے۔ ت�
 msgid "Answered"
 msgstr "جواب دیا گیا"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "یہ شخص جو دماغ ابھی سیٹ اپ کر رہا ہے، وہ منسوخ ہو جائے گا۔"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "وہ دماغ جن کے واحد مالک {name} ہیں، آپ کو منتقل ہو جائیں گے۔"
 
@@ -4941,8 +4944,11 @@ msgstr "چیٹ حذف نہیں ہو سکی کیونکہ ایجنٹ سروس شر
 msgid "Couldn't delete the chat. Try again."
 msgstr "چیٹ حذف نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
 
-msgid "Couldn't delete the report. Try again."
-msgstr "رپورٹ حذف نہیں کی جا سکی۔ دوبارہ کوشش کریں۔"
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "رپورٹ حذف نہیں کی جا سکی۔ یہ اب بھی ”پچھلی رپورٹس“ میں ہے، جہاں سے آپ اسے حذف کر سکتے ہیں۔"
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "رپورٹ حذف نہیں کی جا سکی۔ اسے دوبارہ حذف کرنے کی کوشش کریں۔"
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "یہ تھیم حذف نہیں کی جا سکی۔ تازہ کر کے دوبارہ کوشش کریں۔"
@@ -10572,6 +10578,9 @@ msgstr "کوشش نہیں کی گئی"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "{failedSkill} ناکام ہونے کی وجہ سے کوشش نہیں کی گئی: {reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "{failedSkill} میں تبدیلی کی تصدیق نہ ہونے کی وجہ سے کوشش نہیں کی گئی۔"
+
 msgid "Not available"
 msgstr "دستیاب نہیں ہے"
 
@@ -15153,6 +15162,9 @@ msgstr "کاموں کی فہرست"
 msgid "Team"
 msgstr "ٹیم"
 
+msgid "Team member"
+msgstr "ٹیم کا رکن"
+
 msgid "Team name"
 msgstr "ٹیم کا نام"
 
@@ -17381,6 +17393,9 @@ msgstr "یہ ونڈو ابھی جانچ نہیں سکتی کہ آیا یہ تر�
 
 msgid "This workspace"
 msgstr "یہ ورک اسپیس"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "اس ورک اسپیس کو ابھی حذف نہیں کیا جا سکتا، کیونکہ اس میں ابھی کچھ بدل رہا ہے، مثلاً کوئی دماغ سیٹ اپ ہو رہا ہے۔ چند منٹ بعد دوبارہ کوشش کریں۔"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "اس ورک اسپیس کو اس وقت تک حذف نہیں کیا جا سکتا جب تک ہم اس کے کسی دماغ تک رسائی میں موجود ایک مسئلہ ٹھیک نہ کر دیں۔"

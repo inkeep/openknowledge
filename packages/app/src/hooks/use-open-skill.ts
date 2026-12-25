@@ -12,6 +12,7 @@ import {
 import { useDocumentContext } from '@/editor/DocumentContext';
 import type { TabOpenDisposition } from '@/editor/editor-panes';
 import { useSkills, whenSkillsListContains } from '@/hooks/use-skills';
+import { readFailureText } from '@/lib/brain-call-failure';
 import { readSkillList } from '@/lib/data/skill-lists';
 import {
   hashFromSkillFile,
@@ -23,7 +24,6 @@ import { skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
 import { openSkillPreviewTab } from '@/lib/open-managed-artifact-tab';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { SKILL_MD_PATH } from '@/lib/skill-sort';
-import { readFailureText } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
 
 export function useOpenSkill(): (

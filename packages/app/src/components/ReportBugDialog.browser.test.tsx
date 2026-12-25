@@ -530,7 +530,7 @@ describe('ReportBugDialog', () => {
 
     await vi.waitFor(() =>
       expect(shownNotices().map((notice) => notice.title)).toContain(
-        "Couldn't delete the report. Try again.",
+        "Couldn't delete the report. It's still under Previous reports, where you can delete it.",
       ),
     );
   });

@@ -6,6 +6,7 @@ import {
   workspaceMemberAnswers,
   workspaceMemberDue,
 } from '@/editor/mentions/mention-discovery';
+import { unnamedMentionMessage } from '@/lib/brain-guest';
 import {
   mentionNamePending,
   mentionPeopleAvailability,
@@ -68,5 +69,6 @@ export function useMentionName(
   const { t } = useLingui();
   const { nameOf, pendingFor } = useMentionNames(enabled);
   return (userId) =>
-    nameOf(userId) ?? (showLoading && pendingFor(userId) ? PENDING_MENTION_NAME : t`Unknown user`);
+    nameOf(userId) ??
+    (showLoading && pendingFor(userId) ? PENDING_MENTION_NAME : t(unnamedMentionMessage()));
 }

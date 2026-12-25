@@ -360,16 +360,26 @@ test('a delete that removed only some copies says so and reads the skills again'
   expect(reread).toHaveBeenCalled();
 });
 
-test('a delete whose folder lookup lost its connection sent nothing, so it is not unconfirmed', async () => {
-  const brain = serveBrain([brainSkill('demo')]);
-  brain.answer('brains.folders.lookup', droppedConnection);
+test.each([
+  { lookup: 'lost its connection', answer: droppedConnection, error: expect.any(String) },
+  {
+    lookup: 'was cut off',
+    answer: () =>
+      new Response('{"kind":"folder","id":"', { headers: { 'content-type': 'application/json' } }),
+    error: "The server's answer couldn't be read. Try again.",
+  },
+])(
+  'a delete whose folder lookup $lookup sent nothing, so it is not unconfirmed',
+  async ({ answer, error }) => {
+    const brain = serveBrain([brainSkill('demo')]);
+    brain.answer('brains.folders.lookup', answer);
 
-  const failed = await deleteSkill('project', 'demo', { host: undefined, path: DEMO_PATH });
+    const failed = await deleteSkill('project', 'demo', { host: undefined, path: DEMO_PATH });
 
-  expect(failed).toMatchObject({ ok: false });
-  expect(failed).not.toHaveProperty('unconfirmed');
-  expect(brain.sent('brains.skills.delete')).toEqual([]);
-});
+    expect(failed).toEqual({ ok: false, error });
+    expect(brain.sent('brains.skills.delete')).toEqual([]);
+  },
+);
 
 test('adding several skills stops at a lost answer without calling that skill failed', async () => {
   const brain = serveBrain();
@@ -393,7 +403,11 @@ test('adding several skills stops at a lost answer without calling that skill fa
       { requested: 'a', status: 'imported' },
       { requested: 'b', status: 'unconfirmed' },
       { requested: 'c', status: 'unconfirmed' },
-      { requested: 'd', status: 'failed', error: undefined },
+      {
+        requested: 'd',
+        status: 'failed',
+        error: "Not attempted, because the change to c couldn't be confirmed.",
+      },
     ],
   });
 });

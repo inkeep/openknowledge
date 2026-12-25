@@ -2886,6 +2886,9 @@ msgstr "Inna publikacja tego mózgu wciąż trwa. Spróbuj ponownie za chwilę."
 msgid "Answered"
 msgstr "Odpowiedziano"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "Tworzenie mózgów, które ta osoba jeszcze konfiguruje, zostanie anulowane."
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Mózgi, których jedynym właścicielem jest {name}, przejdą na Ciebie."
 
@@ -4941,8 +4944,11 @@ msgstr "Nie udało się usunąć czatu, ponieważ usługa agenta nie została ur
 msgid "Couldn't delete the chat. Try again."
 msgstr "Nie udało się usunąć czatu. Spróbuj ponownie."
 
-msgid "Couldn't delete the report. Try again."
-msgstr "Nie udało się usunąć zgłoszenia. Spróbuj ponownie."
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "Nie udało się usunąć zgłoszenia. Nadal jest na liście Poprzednie zgłoszenia i można je tam usunąć."
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "Nie udało się usunąć zgłoszenia. Spróbuj usunąć je ponownie."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Nie udało się usunąć tego motywu. Odśwież i spróbuj ponownie."
@@ -10572,6 +10578,9 @@ msgstr "Nie podjęto próby"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "Pominięto po niepowodzeniu {failedSkill}: {reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "Pominięto, bo nie udało się potwierdzić zmiany w {failedSkill}."
+
 msgid "Not available"
 msgstr "Niedostępne"
 
@@ -15153,6 +15162,9 @@ msgstr "Lista zadań"
 msgid "Team"
 msgstr "Zespołowy"
 
+msgid "Team member"
+msgstr "Członek zespołu"
+
 msgid "Team name"
 msgstr "Nazwa zespołu"
 
@@ -17381,6 +17393,9 @@ msgstr "To okno nie może teraz sprawdzić, czy te edycje są zapisane. Sprawdza
 
 msgid "This workspace"
 msgstr "Ten obszar roboczy"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "Nie można teraz usunąć tego obszaru roboczego, bo coś się w nim jeszcze zmienia, na przykład trwa konfiguracja mózgu. Spróbuj ponownie za kilka minut."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Tego obszaru roboczego nie można usunąć, dopóki nie naprawimy problemu z dostępem do jednego z jego mózgów."

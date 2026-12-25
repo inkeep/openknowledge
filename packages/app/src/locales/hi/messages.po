@@ -2886,6 +2886,9 @@ msgstr "इस ब्रेन का एक और प्रकाशन अभ
 msgid "Answered"
 msgstr "उत्तर दिया गया"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "यह व्यक्ति जो ब्रेन अभी सेट अप कर रहा है, उसे रद्द कर दिया जाएगा।"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "जिन ब्रेन के एकमात्र स्वामी {name} हैं, वे आपके पास आ जाएँगे।"
 
@@ -4941,8 +4944,11 @@ msgstr "चैट हटाई नहीं जा सकी, क्योंक
 msgid "Couldn't delete the chat. Try again."
 msgstr "चैट हटाई नहीं जा सकी। फिर कोशिश करें।"
 
-msgid "Couldn't delete the report. Try again."
-msgstr "रिपोर्ट नहीं हटाई जा सकी। फिर से कोशिश करें।"
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "रिपोर्ट नहीं हटाई जा सकी। यह अब भी “पिछली रिपोर्ट” में है, जहाँ से आप इसे हटा सकते हैं।"
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "रिपोर्ट नहीं हटाई जा सकी। इसे फिर से हटाने की कोशिश करें।"
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "यह थीम नहीं हटाई जा सकी। रीफ़्रेश करके फिर से कोशिश करें।"
@@ -10572,6 +10578,9 @@ msgstr "प्रयास नहीं किया गया"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "{failedSkill} विफल होने के कारण प्रयास नहीं किया गया: {reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "{failedSkill} में बदलाव की पुष्टि न हो पाने के कारण प्रयास नहीं किया गया।"
+
 msgid "Not available"
 msgstr "उपलब्ध नहीं है"
 
@@ -15153,6 +15162,9 @@ msgstr "कार्य सूची"
 msgid "Team"
 msgstr "टीम"
 
+msgid "Team member"
+msgstr "टीम सदस्य"
+
 msgid "Team name"
 msgstr "टीम का नाम"
 
@@ -17381,6 +17393,9 @@ msgstr "यह विंडो अभी जाँच नहीं सकती 
 
 msgid "This workspace"
 msgstr "यह कार्यक्षेत्र"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "यह कार्यक्षेत्र अभी हटाया नहीं जा सकता, क्योंकि इसमें अभी कुछ बदल रहा है, जैसे कोई ब्रेन सेट अप हो रहा है। कुछ मिनट बाद फिर कोशिश करें।"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "इस कार्यक्षेत्र को तब तक हटाया नहीं जा सकता जब तक हम इसके किसी ब्रेन की पहुँच में आई एक समस्या ठीक नहीं कर देते।"

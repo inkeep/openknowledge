@@ -645,9 +645,12 @@ function ReportBugDialog({
       return { ok: false, error: createFailure(error) } as const;
     });
     if (result?.ok && creation.canceled)
-      void deleteBugReport(bugReport, zipBasename(result.zipPath)).then(() =>
-        setCanceledDeletions((count) => count + 1),
-      );
+      void deleteBugReport(
+        bugReport,
+        zipBasename(result.zipPath),
+        () =>
+          t`Couldn't delete the report. It's still under Previous reports, where you can delete it.`,
+      ).then(() => setCanceledDeletions((count) => count + 1));
     if (result === null || opSeqRef.current !== seq) return;
     if (result.ok) {
       attachmentIntake.clearProblem();

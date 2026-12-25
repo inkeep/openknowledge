@@ -61,6 +61,8 @@ function useDeletionFailure() {
           : t`This workspace can't be deleted until we fix a problem with access to one of its brains.`;
       case 'busy':
         return t`The workspace couldn't be deleted. Try again.`;
+      case 'still-changing':
+        return t`This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes.`;
       case 'unavailable-shortly':
         return t`The workspace wasn't deleted. Try again shortly.`;
       case 'refused':

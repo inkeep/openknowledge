@@ -7,17 +7,20 @@ import {
   publicApiCallNotSent,
 } from '@inkeep/openknowledge-core/public-api';
 import { type ProblemType, ProblemTypeSchema } from '@inkeep/openknowledge-core/schemas/api';
+import { t } from '@lingui/core/macro';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { brainRefusalCopy } from '@/lib/brain-refusal-copy';
-import { cloudActionOfflineCopy } from '@/lib/cloud-connection-copy';
+import { cloudActionOfflineCopy, isCloudBrain } from '@/lib/cloud-connection-copy';
+import { cloudLoadErrorMessage } from '@/lib/cloud-network-error';
 import {
   failedOpenWriteGuidance,
   openingWriteGuidance,
   refusedAfterFailedOpen,
   refusedWhileOpening,
+  thrownAsLostConnection,
   writeOutcomeUnknown,
 } from '@/lib/public-api-failure';
-import { clientOutdatedGuidance } from '@/lib/public-api-guidance';
+import { clientOutdatedGuidance, gatewayFailureGuidance } from '@/lib/public-api-guidance';
 
 type ProblemSlug = ProblemType extends `urn:openknowledge:error:${infer Slug}` ? Slug : never;
 
@@ -116,14 +119,23 @@ export function lookupNotSent<T>(lookup: Promise<T>): Promise<T> {
         ? writeOutcomeUnknown(error.refusal)
         : publicApiCallMayHaveApplied(classifyPublicApiError(error));
     if (!answerUnknown) throw error;
+    console.warn('[brain-call] the lookup before a change failed:', error);
+    const lost = isCloudBrain() && thrownAsLostConnection(error);
     throw publicApiCallNotSent(
-      new Error(error instanceof Error ? error.message : String(error), { cause: error }),
+      new Error(lost ? cloudActionOfflineCopy() : readFailureText(error), { cause: error }),
     );
   });
 }
 
 export function refusalText({ message, status }: Refusal): string {
   return message === '' ? `HTTP ${status}` : message;
+}
+
+export function readFailureText(error: unknown): string {
+  const refusal = refusalOf(error);
+  if (refusal !== undefined) return refusalText(refusal);
+  if (classifyPublicApiError(error).source === 'gateway') return gatewayFailureGuidance();
+  return cloudLoadErrorMessage(error, t`The server's answer couldn't be read. Try again.`);
 }
 
 export function notFound(error: unknown): boolean {

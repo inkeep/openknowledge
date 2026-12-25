@@ -8,10 +8,11 @@ import { useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { useOpenSkill } from '@/hooks/use-open-skill';
 import { useSkills } from '@/hooks/use-skills';
+import { readFailureText } from '@/lib/brain-call-failure';
 import { readSkillList } from '@/lib/data/skill-lists';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { skillNameSetsByScope } from '@/lib/skill-scope';
-import { createSkill, readFailureText } from '@/lib/skills-api';
+import { createSkill } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
 import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 

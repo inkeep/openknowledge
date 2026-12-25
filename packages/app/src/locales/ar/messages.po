@@ -2886,6 +2886,9 @@ msgstr "لا يزال نشر آخر لهذا الدماغ قيد التنفيذ.
 msgid "Answered"
 msgstr "تمت الإجابة"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "سيُلغى أي دماغ لا يزال هذا الشخص يُعدّه."
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "الأدمغة التي يكون {name} مالكها الوحيد ستنتقل إليك."
 
@@ -4941,8 +4944,11 @@ msgstr "تعذّر حذف الدردشة لأن خدمة الوكيل لم تب�
 msgid "Couldn't delete the chat. Try again."
 msgstr "تعذّر حذف الدردشة. أعد المحاولة."
 
-msgid "Couldn't delete the report. Try again."
-msgstr "تعذّر حذف التقرير. حاول مرة أخرى."
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "تعذّر حذف التقرير. لا يزال ضمن «التقارير السابقة»، ويمكنك حذفه من هناك."
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "تعذّر حذف التقرير. حاول حذفه مرة أخرى."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "تعذّر حذف هذه السمة. حدّث الصفحة وحاول مرة أخرى."
@@ -10572,6 +10578,9 @@ msgstr "لم تتم المحاولة"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "لم تتم المحاولة لأن {failedSkill} فشلت: {reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "لم تتم المحاولة لتعذّر تأكيد التغيير على {failedSkill}."
+
 msgid "Not available"
 msgstr "غير متاح"
 
@@ -15153,6 +15162,9 @@ msgstr "قائمة مهام"
 msgid "Team"
 msgstr "فريق"
 
+msgid "Team member"
+msgstr "عضو في الفريق"
+
 msgid "Team name"
 msgstr "اسم الفريق"
 
@@ -17381,6 +17393,9 @@ msgstr "لا تستطيع هذه النافذة الآن التحقق مما إ�
 
 msgid "This workspace"
 msgstr "مساحة العمل هذه"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "لا يمكن حذف مساحة العمل هذه الآن لأن شيئًا فيها لا يزال يتغيّر، كدماغ قيد الإعداد مثلًا. أعد المحاولة بعد بضع دقائق."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "لا يمكن حذف مساحة العمل هذه حتى نصلح مشكلة في الوصول إلى أحد أدمغتها."

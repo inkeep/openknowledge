@@ -3,6 +3,7 @@ import { UserMention as BaseUserMention } from '@inkeep/openknowledge-core/exten
 import { t } from '@lingui/core/macro';
 import { type Editor, Extension } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
+import { unnamedMentionMessage } from '@/lib/brain-guest';
 import { subscribeToReturn } from '@/lib/return-refresh';
 import { type MentionCorrection, openMentionCorrection } from '../mentions/mention-correction';
 import {
@@ -27,7 +28,7 @@ const ACTIVE_CLASS = 'bg-accent text-accent-foreground';
 const DEACTIVATED_CLASS = 'bg-muted text-muted-foreground';
 
 export function cachedUserMentionName(userId: string): string {
-  return getCachedMentionPerson(userId)?.displayName ?? t`Unknown user`;
+  return getCachedMentionPerson(userId)?.displayName ?? t(unnamedMentionMessage());
 }
 
 const CORRECTABLE_CLASSES = [
@@ -117,7 +118,7 @@ export const UserMention = BaseUserMention.extend({
           marker.textContent = t`Deactivated`;
           dom.replaceChildren(name, ' ', marker);
         } else {
-          dom.textContent = person?.displayName ?? t`Unknown user`;
+          dom.textContent = person?.displayName ?? t(unnamedMentionMessage());
         }
         for (const name of ACTIVE_CLASS.split(' ')) dom.classList.toggle(name, !deactivated);
         for (const name of DEACTIVATED_CLASS.split(' ')) dom.classList.toggle(name, deactivated);

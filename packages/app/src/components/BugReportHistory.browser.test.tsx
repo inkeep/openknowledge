@@ -390,7 +390,11 @@ describe('BugReportHistoryList', () => {
 
     await waitFor(() =>
       expect(shownNotices()).toEqual([
-        { type: 'error', title: "Couldn't delete the report. Try again.", description: null },
+        {
+          type: 'error',
+          title: "Couldn't delete the report. Try deleting it again.",
+          description: null,
+        },
       ]),
     );
     await expect.element(screen.getByLabelText('Delete report')).toBeEnabled();

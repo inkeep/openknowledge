@@ -2886,6 +2886,9 @@ msgstr "Another publish of this brain is still running. Try again in a moment."
 msgid "Answered"
 msgstr "Answered"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "Any brain they're still setting up is canceled."
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Any brains {name} owns alone will move to you."
 
@@ -4941,8 +4944,11 @@ msgstr "Couldn't delete the chat because the agent service didn't start. Choose 
 msgid "Couldn't delete the chat. Try again."
 msgstr "Couldn't delete the chat. Try again."
 
-msgid "Couldn't delete the report. Try again."
-msgstr "Couldn't delete the report. Try again."
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "Couldn't delete the report. Try deleting it again."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Couldn’t delete this theme. Refresh and try again."
@@ -10572,6 +10578,9 @@ msgstr "Not attempted"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "Not attempted after {failedSkill} failed: {reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+
 msgid "Not available"
 msgstr "Not available"
 
@@ -15153,6 +15162,9 @@ msgstr "Task List"
 msgid "Team"
 msgstr "Team"
 
+msgid "Team member"
+msgstr "Team member"
+
 msgid "Team name"
 msgstr "Team name"
 
@@ -17381,6 +17393,9 @@ msgstr "This window can't check right now whether these edits are saved. It keep
 
 msgid "This workspace"
 msgstr "This workspace"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "This workspace can't be deleted until we fix a problem with access to one of its brains."

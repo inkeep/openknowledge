@@ -21,10 +21,12 @@ interface Props {
   onDeleted: () => void;
 }
 
-function otherFolders(skill: SkillsListEntry): string[] {
+function otherFoldersThatLoseIt(skill: SkillsListEntry): string[] {
   const own = skill.path.split('/').slice(0, -2).join('/');
-  const ownRoot = skill.scope === 'global' ? `~/${own}` : own;
-  return skillFolderRoots(skill).filter((root) => root !== ownRoot);
+  if (skill.scope === 'global')
+    return skillFolderRoots(skill).filter((root) => root !== `~/${own}`);
+  const reachedByLink = { ...skill, hosts: skill.symlinkedHosts ?? [] };
+  return skillFolderRoots(reachedByLink).filter((root) => root !== own);
 }
 
 export function SkillDeleteDialog({ skill, onOpenChange, onDeleted }: Props) {
@@ -82,7 +84,7 @@ export function SkillDeleteDialog({ skill, onOpenChange, onDeleted }: Props) {
     </code>
   );
   const toTrash = brainTrash && skill.scope === 'project';
-  const folders = otherFolders(skill).join(', ');
+  const folders = otherFoldersThatLoseIt(skill).join(', ');
   return (
     <ConfirmationDialog
       open

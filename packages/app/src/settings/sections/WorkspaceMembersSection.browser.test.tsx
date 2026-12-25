@@ -1818,7 +1818,7 @@ const CONFIRMATIONS: readonly ConfirmationCase[] = [
     open: (h) => openRowAction(h, 'Priya Rao', 'Remove from workspace'),
     title: 'Remove Priya Rao from Acme?',
     description:
-      "They'll lose access to Acme and its brains. Any brains Priya Rao owns alone will move to you.",
+      "They'll lose access to Acme and its brains. Any brains Priya Rao owns alone will move to you. Any brain they're still setting up is canceled.",
     action: 'Remove',
     pending: 'Removing',
     operation: 'workspaces.members.remove',
@@ -2290,6 +2290,7 @@ function withPriyaOwningAlone(
 }
 
 const MOVES_TO_YOU = 'Any brains Priya Rao owns alone will move to you.';
+const UNFINISHED_ARE_CANCELED = "Any brain they're still setting up is canceled.";
 
 describe('WorkspaceMembersSection: removing the only Owner of brains', () => {
   test('a workspace Owner is warned in general terms, removes the person without naming a brain and is told which brains they now own', async () => {
@@ -2298,7 +2299,7 @@ describe('WorkspaceMembersSection: removing the only Owner of brains', () => {
     await openRowAction(h, 'Priya Rao', 'Remove from workspace');
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove Priya Rao from Acme?' });
     expect(dialog).toHaveAccessibleDescription(
-      `They'll lose access to Acme and its brains. ${MOVES_TO_YOU}`,
+      `They'll lose access to Acme and its brains. ${MOVES_TO_YOU} ${UNFINISHED_ARE_CANCELED}`,
     );
     expect(within(dialog).queryByRole('list')).toBeNull();
     expect(within(dialog).queryByText('Wine')).toBeNull();
@@ -2350,7 +2351,9 @@ describe('WorkspaceMembersSection: removing the only Owner of brains', () => {
       name: 'Remove Priya Rao from Acme?',
     });
     await vi.waitFor(() =>
-      expect(reopened).toHaveAccessibleDescription("They'll lose access to Acme and its brains."),
+      expect(reopened).toHaveAccessibleDescription(
+        `They'll lose access to Acme and its brains. ${UNFINISHED_ARE_CANCELED}`,
+      ),
     );
   });
 });

@@ -169,7 +169,7 @@ function mountMentions(...userIds: readonly string[]) {
     );
 }
 
-test('guest discovery reads direct mention candidates without any directory email or workspace roster', async () => {
+test('a guest reads the names of direct mention candidates and "Team member" for anyone else, without any directory email or workspace roster', async () => {
   const endpoint = openCloudBrain({ standing: 'guest' });
   endpoint.answerCloud('brains.mentionCandidates.list', () => ({
     items: [
@@ -186,6 +186,9 @@ test('guest discovery reads direct mention candidates without any directory emai
     people: [{ userId: shelby.userId, displayName: shelby.displayName, removed: false }],
     complete: false,
   });
+  await expect
+    .poll(mountMentions(shelby.userId, ada.userId))
+    .toEqual([shelby.displayName, 'Team member']);
   const requests = endpoint.requests.map((request) => request.url.pathname);
   expect(requests).toContain(`/v1/brains/${BRAIN_ID}/mention-candidates`);
   expect(requests).not.toContain(`/v1/brains/${BRAIN_ID}/members`);

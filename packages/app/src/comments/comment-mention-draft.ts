@@ -6,6 +6,7 @@ import {
 } from '@inkeep/openknowledge-core/comments-api';
 import { displayNameFromClientName } from '@inkeep/openknowledge-core/utils/identity';
 import { t } from '@lingui/core/macro';
+import { unnamedMentionMessage } from '@/lib/brain-guest';
 import { agentCreditLabel } from './comment-author-label';
 
 export function commentAgentLabel(
@@ -65,7 +66,7 @@ export function draftFromCommentMessage(
       body += label;
       continue;
     }
-    const label = names.get(part.userId) ?? t`Unknown user`;
+    const label = names.get(part.userId) ?? t(unnamedMentionMessage());
     mentions.push({
       userId: part.userId,
       start: body.length,

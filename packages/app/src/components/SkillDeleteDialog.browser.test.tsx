@@ -84,12 +84,10 @@ async function description() {
 }
 
 describe('the skill delete dialog', () => {
-  test('names the other agent folders and identical copies that lose the skill', async () => {
+  test('names a folder that links to the skill, and not one with a copy of its own, which stays', async () => {
     renderDialog(skill({ hosts: ['agents', 'claude', 'cursor'], symlinkedHosts: ['claude'] }));
 
-    expect(await description()).toContain(
-      'Agents that read .claude/skills, .cursor/skills lose it too.',
-    );
+    expect(await description()).toContain('Agents that read .claude/skills lose it too.');
   });
 
   test('names a folder that reaches the skill through a link to its whole skills folder', async () => {
@@ -98,17 +96,19 @@ describe('the skill delete dialog', () => {
     expect(await description()).toContain('Agents that read .codex/skills lose it too.');
   });
 
-  test('a Global skill names the other home folders', async () => {
+  test('a Global skill names the other home folders, whose equal copies go with it', async () => {
     renderDialog(
       skill({
         scope: 'global',
         path: '.agents/skills/alpha/SKILL.md',
-        hosts: ['agents', 'claude'],
+        hosts: ['agents', 'claude', 'cursor'],
         symlinkedHosts: ['claude'],
       }),
     );
 
-    expect(await description()).toContain('Agents that read ~/.claude/skills lose it too.');
+    expect(await description()).toContain(
+      'Agents that read ~/.claude/skills, ~/.cursor/skills lose it too.',
+    );
   });
 
   test('a skill copied from a plugin does not name the plugin provider folder, which holds no copy', async () => {

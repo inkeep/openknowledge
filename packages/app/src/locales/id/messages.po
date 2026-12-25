@@ -2886,6 +2886,9 @@ msgstr "Penerbitan lain dari otak ini masih berjalan. Coba lagi sebentar lagi."
 msgid "Answered"
 msgstr "Dijawab"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "Otak yang masih disiapkan orang ini akan dibatalkan."
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Otak yang Pemilik satu-satunya adalah {name} akan berpindah kepada Anda."
 
@@ -4941,8 +4944,11 @@ msgstr "Chat tidak dapat dihapus karena layanan agen tidak dimulai. Pilih Batal,
 msgid "Couldn't delete the chat. Try again."
 msgstr "Chat tidak dapat dihapus. Coba lagi."
 
-msgid "Couldn't delete the report. Try again."
-msgstr "Laporan tidak dapat dihapus. Coba lagi."
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "Laporan tidak dapat dihapus. Laporan itu masih ada di Laporan sebelumnya dan dapat Anda hapus di sana."
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "Laporan tidak dapat dihapus. Coba hapus lagi."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Tema ini tidak dapat dihapus. Muat ulang lalu coba lagi."
@@ -10572,6 +10578,9 @@ msgstr "Tidak dicoba"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "Tidak dicoba karena {failedSkill} gagal: {reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "Tidak dicoba karena perubahan pada {failedSkill} tidak dapat dipastikan."
+
 msgid "Not available"
 msgstr "Tidak tersedia"
 
@@ -15153,6 +15162,9 @@ msgstr "Daftar Tugas"
 msgid "Team"
 msgstr "Tim"
 
+msgid "Team member"
+msgstr "Anggota tim"
+
 msgid "Team name"
 msgstr "Nama tim"
 
@@ -17381,6 +17393,9 @@ msgstr "Jendela ini belum dapat memeriksa apakah suntingan ini sudah tersimpan. 
 
 msgid "This workspace"
 msgstr "Ruang kerja ini"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "Ruang kerja ini belum bisa dihapus sekarang karena masih ada yang berubah di dalamnya, misalnya otak yang sedang disiapkan. Coba lagi dalam beberapa menit."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Ruang kerja ini tidak dapat dihapus sampai kami memperbaiki masalah pada akses ke salah satu otaknya."

@@ -2886,6 +2886,9 @@ msgstr "Outra publicação deste cérebro ainda está em andamento. Tente novame
 msgid "Answered"
 msgstr "Respondido"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "Qualquer cérebro que essa pessoa ainda esteja configurando será cancelado."
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Os cérebros dos quais {name} é o único proprietário passarão para você."
 
@@ -4941,8 +4944,11 @@ msgstr "Não foi possível excluir o chat porque o serviço de agentes não foi 
 msgid "Couldn't delete the chat. Try again."
 msgstr "Não foi possível excluir o chat. Tente de novo."
 
-msgid "Couldn't delete the report. Try again."
-msgstr "Não foi possível excluir o relatório. Tente novamente."
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "Não foi possível excluir o relatório. Ele continua em Relatórios anteriores, onde você pode excluí-lo."
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "Não foi possível excluir o relatório. Tente excluí-lo de novo."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Não foi possível excluir este tema. Atualize a página e tente novamente."
@@ -10572,6 +10578,9 @@ msgstr "Não tentadas"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "Não tentado porque {failedSkill} falhou: {reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "Não tentado porque não foi possível confirmar a alteração em {failedSkill}."
+
 msgid "Not available"
 msgstr "Não disponível"
 
@@ -15153,6 +15162,9 @@ msgstr "Lista de tarefas"
 msgid "Team"
 msgstr "Equipe"
 
+msgid "Team member"
+msgstr "Membro da equipe"
+
 msgid "Team name"
 msgstr "Nome da equipe"
 
@@ -17381,6 +17393,9 @@ msgstr "Esta janela não consegue verificar agora se essas edições estão salv
 
 msgid "This workspace"
 msgstr "Este espaço de trabalho"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "Não dá para excluir este espaço de trabalho agora porque algo nele ainda está mudando, como um cérebro sendo configurado. Tente de novo em alguns minutos."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Este espaço de trabalho não pode ser excluído até corrigirmos um problema com o acesso a um de seus cérebros."

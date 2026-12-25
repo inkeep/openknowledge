@@ -1,6 +1,7 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
+import { readFailureText } from '@/lib/brain-call-failure';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
 import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { heldReadFailure, queryClient } from '@/lib/data/query-client';
@@ -17,7 +18,6 @@ import {
   subscribeToSkillsChanged,
 } from '@/lib/documents-events';
 import { subscribeRuntimeProfile } from '@/lib/runtime-profile';
-import { readFailureText } from '@/lib/skills-api';
 import { useCloudOfflineRetry } from '@/lib/use-cloud-offline-retry';
 
 export {

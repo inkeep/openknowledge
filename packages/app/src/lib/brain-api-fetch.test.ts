@@ -1749,6 +1749,21 @@ describe('brain API operations', () => {
     expect(brains.documents.versions.restore).not.toHaveBeenCalled();
   });
 
+  it.each(['Failed to fetch', 'network error'])(
+    'says that the cloud is out of reach when the lookup before a change loses its connection: %s',
+    async (browserWords) => {
+      stored.cloud = true;
+      onTestFinished(() => {
+        stored.cloud = false;
+      });
+      brains.documents.lookup.mockRejectedValueOnce(new TypeError(browserWords));
+      await expect(
+        callBrainFiles('restoreVersion', { body: { documentPath: 'plan.md', version: 'v1' } }),
+      ).rejects.toThrow("You're offline or can't reach the cloud. Reconnect and try again.");
+      expect(brains.documents.versions.restore).not.toHaveBeenCalled();
+    },
+  );
+
   it("passes the caller's abort signal to the /v1 call", async () => {
     brains.folders.create.mockResolvedValue({ kind: 'folder', id: FOLDER_ID, path: 'notes' });
     const controller = new AbortController();

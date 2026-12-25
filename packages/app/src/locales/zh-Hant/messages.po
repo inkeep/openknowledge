@@ -2886,6 +2886,9 @@ msgstr "此大腦的另一次發布仍在進行中。請稍後再試。"
 msgid "Answered"
 msgstr "已回答"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "此人仍在設定的大腦將會取消。"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "{name} 是唯一擁有者的大腦將轉移給你。"
 
@@ -4941,8 +4944,11 @@ msgstr "無法刪除聊天，因為智慧代理服務未啟動。請選擇「取
 msgid "Couldn't delete the chat. Try again."
 msgstr "無法刪除聊天。請再試一次。"
 
-msgid "Couldn't delete the report. Try again."
-msgstr "無法刪除這份報告。請再試一次。"
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "無法刪除這份報告。它仍在「先前的回報」中，你可以在那裡刪除它。"
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "無法刪除這份報告。請再試一次刪除。"
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "無法刪除這個主題。請重新整理後再試一次。"
@@ -10572,6 +10578,9 @@ msgstr "未嘗試"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "因 {failedSkill} 失敗而未嘗試：{reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "因無法確認對 {failedSkill} 的變更而未嘗試。"
+
 msgid "Not available"
 msgstr "無法使用"
 
@@ -15153,6 +15162,9 @@ msgstr "工作清單"
 msgid "Team"
 msgstr "團隊"
 
+msgid "Team member"
+msgstr "團隊成員"
+
 msgid "Team name"
 msgstr "團隊名稱"
 
@@ -17381,6 +17393,9 @@ msgstr "此視窗目前無法檢查這些編輯是否已儲存。它會持續檢
 
 msgid "This workspace"
 msgstr "這個工作區"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "暫時無法刪除此工作區，因為其中仍有內容在變更，例如正在設定的大腦。請幾分鐘後再試。"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "這個工作區中某個大腦的存取權有問題，修復之前無法刪除這個工作區。"

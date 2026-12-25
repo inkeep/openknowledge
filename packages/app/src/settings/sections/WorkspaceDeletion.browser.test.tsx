@@ -374,6 +374,11 @@ describe('Workspace deletion', () => {
         status: 409,
         code: 'CONCURRENT_OPERATION',
         message: `Workspace changed. ${cancelled}`,
+        says: "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes.",
+      },
+      {
+        status: 409,
+        data: { reason: 'principal_mismatch' },
         says: "The workspace couldn't be deleted. Try again.",
       },
       {

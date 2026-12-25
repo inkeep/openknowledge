@@ -41,7 +41,13 @@ import {
   connectBrainApi,
   requirePublicApiClient,
 } from '@/lib/brain-api-support';
-import { orReconnect, type Refusal, refusalOf, refusalText } from '@/lib/brain-call-failure';
+import {
+  orReconnect,
+  type Refusal,
+  readFailureText,
+  refusalOf,
+  refusalText,
+} from '@/lib/brain-call-failure';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { skillFolder } from '@/lib/brain-skill-answers';
 import { cloudActionOfflineCopy, isCloudBrain } from '@/lib/cloud-connection-copy';
@@ -68,11 +74,7 @@ import {
   thrownWriteMayHaveApplied,
   writeOutcomeUnknown,
 } from '@/lib/public-api-failure';
-import {
-  clientOutdatedGuidance,
-  gatewayFailureGuidance,
-  unconfirmedSkillChangeGuidance,
-} from '@/lib/public-api-guidance';
+import { clientOutdatedGuidance, unconfirmedSkillChangeGuidance } from '@/lib/public-api-guidance';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { statusMayClearByWaiting } from '@/lib/server-info-read';
 import { hasServerSkillMoves } from '@/lib/server-skill-moves';
@@ -154,13 +156,6 @@ function connectLocalSkills(scope?: BrainRequestScope) {
 
 function thrownText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-export function readFailureText(error: unknown): string {
-  const refusal = refusalOf(error);
-  if (refusal !== undefined) return refusalText(refusal);
-  if (classifyPublicApiError(error).source === 'gateway') return gatewayFailureGuidance();
-  return cloudLoadErrorMessage(error, t`The server's answer couldn't be read. Try again.`);
 }
 
 function failedRead(error: unknown): { ok: false; error: string } {
@@ -567,7 +562,9 @@ async function sendEach<Status extends string>(
     if (stoppedAt !== undefined) {
       const { skill: failedSkill, reason } = stoppedAt;
       const error =
-        reason === undefined ? undefined : t`Not attempted after ${failedSkill} failed: ${reason}`;
+        reason === undefined
+          ? t`Not attempted, because the change to ${failedSkill} couldn't be confirmed.`
+          : t`Not attempted after ${failedSkill} failed: ${reason}`;
       rows.push({ requested, status: 'failed', error, warnings: [] });
       continue;
     }

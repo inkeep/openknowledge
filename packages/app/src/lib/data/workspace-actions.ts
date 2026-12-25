@@ -115,6 +115,7 @@ type WorkspaceDeletionFailure =
   | { readonly kind: 'administrator-required' }
   | { readonly kind: 'brain-access-blocked'; readonly subscriptionCanceled: boolean }
   | { readonly kind: 'busy' }
+  | { readonly kind: 'still-changing' }
   | { readonly kind: 'unavailable-shortly' }
   | { readonly kind: 'refused' }
   | { readonly kind: 'failed' };
@@ -144,7 +145,7 @@ export function classifyWorkspaceDeletionFailure(error: unknown): WorkspaceDelet
       if (reason === WORKSPACE_DELETION_LIMIT_REASON) return { kind: 'deletion-limit' };
       if (reason === REASON.billing_not_configured) return { kind: 'billing-not-configured' };
       if (reason === REASON.administrator_required) return { kind: 'administrator-required' };
-      return { kind: 'busy' };
+      return { kind: failure.cause === 'CONCURRENT_OPERATION' ? 'still-changing' : 'busy' };
     case 'SERVICE_UNAVAILABLE':
       return { kind: 'unavailable-shortly' };
     case 'FORBIDDEN':

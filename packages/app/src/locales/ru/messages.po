@@ -2888,6 +2888,9 @@ msgstr "Другая публикация этого мозга ещё выпо�
 msgid "Answered"
 msgstr "Ответ отправлен"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "Создание мозгов, которые этот человек ещё настраивает, будет отменено."
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "Мозги, единственным владельцем которых является {name}, перейдут к вам."
 
@@ -4943,8 +4946,11 @@ msgstr "Не удалось удалить чат, потому что служ�
 msgid "Couldn't delete the chat. Try again."
 msgstr "Не удалось удалить чат. Повторите попытку."
 
-msgid "Couldn't delete the report. Try again."
-msgstr "Не удалось удалить отчёт. Повторите попытку."
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "Не удалось удалить отчёт. Он остался в разделе «Предыдущие отчёты», где его можно удалить."
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "Не удалось удалить отчёт. Попробуйте удалить его ещё раз."
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "Не удалось удалить эту тему. Обновите страницу и повторите попытку."
@@ -10574,6 +10580,9 @@ msgstr "Не выполнялось"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "Не выполнялось из-за сбоя навыка «{failedSkill}»: {reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "Не выполнялось, потому что не удалось подтвердить изменение навыка «{failedSkill}»."
+
 msgid "Not available"
 msgstr "Недоступно"
 
@@ -15155,6 +15164,9 @@ msgstr "Список задач"
 msgid "Team"
 msgstr "Команда"
 
+msgid "Team member"
+msgstr "Участник команды"
+
 msgid "Team name"
 msgstr "Название команды"
 
@@ -17383,6 +17395,9 @@ msgstr "Это окно сейчас не может проверить, сох�
 
 msgid "This workspace"
 msgstr "Это рабочее пространство"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "Сейчас это рабочее пространство нельзя удалить: в нём ещё что-то меняется, например настраивается мозг. Повторите попытку через несколько минут."
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "Это рабочее пространство нельзя удалить, пока мы не устраним проблему с доступом к одному из его мозгов."

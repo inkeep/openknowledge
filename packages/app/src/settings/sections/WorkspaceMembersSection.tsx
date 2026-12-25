@@ -1322,7 +1322,8 @@ function MemberRemovalConfirmation({
                     { name: renderEntityName(name) },
                   )}
                 </span>
-              ) : null}
+              ) : null}{' '}
+              <Trans>Any brain they're still setting up is canceled.</Trans>
             </>
           }
           action={t`Remove`}

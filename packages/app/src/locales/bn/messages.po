@@ -2886,6 +2886,9 @@ msgstr "এই ব্রেইনের আরেকটি প্রকাশ �
 msgid "Answered"
 msgstr "উত্তর দেওয়া হয়েছে"
 
+msgid "Any brain they're still setting up is canceled."
+msgstr "এই ব্যক্তি এখনও যে ব্রেইন সেট আপ করছেন, তা বাতিল হবে।"
+
 msgid "Any brains {name} owns alone will move to you."
 msgstr "যেসব ব্রেইনের একমাত্র মালিক {name}, সেগুলো আপনার কাছে চলে আসবে।"
 
@@ -4941,8 +4944,11 @@ msgstr "চ্যাটটি মোছা যায়নি, কারণ এ�
 msgid "Couldn't delete the chat. Try again."
 msgstr "চ্যাটটি মোছা যায়নি। আবার চেষ্টা করুন।"
 
-msgid "Couldn't delete the report. Try again."
-msgstr "রিপোর্টটি মুছে ফেলা যায়নি। আবার চেষ্টা করুন।"
+msgid "Couldn't delete the report. It's still under Previous reports, where you can delete it."
+msgstr "রিপোর্টটি মুছে ফেলা যায়নি। এটি এখনও “আগের রিপোর্ট”-এ আছে, সেখান থেকে আপনি এটি মুছে ফেলতে পারেন।"
+
+msgid "Couldn't delete the report. Try deleting it again."
+msgstr "রিপোর্টটি মুছে ফেলা যায়নি। এটি আবার মুছে ফেলার চেষ্টা করুন।"
 
 msgid "Couldn’t delete this theme. Refresh and try again."
 msgstr "এই থিম মুছে ফেলা যায়নি। রিফ্রেশ করে আবার চেষ্টা করুন।"
@@ -10572,6 +10578,9 @@ msgstr "চেষ্টা করা হয়নি"
 msgid "Not attempted after {failedSkill} failed: {reason}"
 msgstr "{failedSkill} ব্যর্থ হওয়ায় চেষ্টা করা হয়নি: {reason}"
 
+msgid "Not attempted, because the change to {failedSkill} couldn't be confirmed."
+msgstr "{failedSkill}-এর পরিবর্তনটি নিশ্চিত করা যায়নি বলে চেষ্টা করা হয়নি।"
+
 msgid "Not available"
 msgstr "উপলব্ধ নয়"
 
@@ -15153,6 +15162,9 @@ msgstr "কাজের তালিকা"
 msgid "Team"
 msgstr "টিম"
 
+msgid "Team member"
+msgstr "দলের সদস্য"
+
 msgid "Team name"
 msgstr "টিমের নাম"
 
@@ -17381,6 +17393,9 @@ msgstr "এই সম্পাদনাগুলো সংরক্ষিত হ
 
 msgid "This workspace"
 msgstr "এই ওয়ার্কস্পেস"
+
+msgid "This workspace can't be deleted right now, because something in it is still changing, such as a brain being set up. Try again in a few minutes."
+msgstr "এই ওয়ার্কস্পেসটি এখন মুছে ফেলা যাবে না, কারণ এর কিছু একটা এখনও বদলাচ্ছে, যেমন কোনো ব্রেইন সেট আপ হচ্ছে। কয়েক মিনিট পরে আবার চেষ্টা করুন।"
 
 msgid "This workspace can't be deleted until we fix a problem with access to one of its brains."
 msgstr "এই ওয়ার্কস্পেসের একটি ব্রেইনের প্রবেশাধিকারের সমস্যা আমরা ঠিক না করা পর্যন্ত এটি মুছে ফেলা যাবে না।"
