@@ -483,7 +483,7 @@ export function ExternalHandoffGateProvider({
             onClick: () => {
               if (rememberSkip && offersSkip) {
                 const saving = skipSetupPrompt.set(
-                  [...skipSetupPrompt.value, setupState.pending.target],
+                  (saved) => [...new Set([...saved, setupState.pending.target])],
                   {
                     onFailed: (error) => {
                       if (error.failure.kind !== 'superseded') notSaved();

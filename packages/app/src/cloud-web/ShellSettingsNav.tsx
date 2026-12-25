@@ -22,6 +22,7 @@ import {
 import { brainAddressOfRoute, routeOfBrainAddress } from '@/lib/app-route';
 import { brainCapabilities } from '@/lib/brain-capabilities';
 import { subscribeShownBrain } from '@/lib/brain-scope';
+import { docPathFromHash } from '@/lib/doc-hash';
 import {
   type SettingsSearch,
   useSettingsSearching,
@@ -36,7 +37,8 @@ import { SettingsNavItem } from './SettingsNavItem';
 import { SettingsSearchMenuResults, SettingsSidebarSearch } from './SettingsSearch';
 import { useSettingsLayerLabel } from './settings-layer-label';
 import { type SettingsLayer, type SettingsLayerGroup, settingsGroups } from './settings-sections';
-import { type GuestWorkspace, useGuestWorkspace } from './shared-files';
+import { sharedFileTarget } from './shared-file-target';
+import { type GuestWorkspace, useGuestWorkspace, useSharedFiles } from './shared-files';
 import { shellQueries, skippedAccountQuery, useSignedInAccount } from './shell-data';
 import { type ShellWorkspace, shellWorkspaces } from './shell-lists';
 import { shellBrainPath, workspaceHomePath } from './shell-paths';
@@ -148,12 +150,22 @@ function BackToWorkspace({
   const router = useRouter();
   const { workspace, brains, refetchBrains } = useRouteWorkspace(workspaceAlias);
   const { guest, guestBrainsKnown } = useSettingsViewer(workspaceAlias, workspace);
-  const listArrived = workspace === null ? guestBrainsKnown : brains !== null;
+  const shared = useSharedFiles(useSignedInAccount().data?.id ?? null, { retryOnMount: false });
+  const listArrived =
+    workspace === null ? guestBrainsKnown : brains !== null && shared.status !== 'pending';
   const brain =
     guest === null
       ? brains?.find(({ alias, availability }) => alias === brainAlias && availability === 'ready')
       : guest.brains.find(({ alias }) => alias === brainAlias);
-  if (brainAlias === undefined || (listArrived && brain === undefined))
+  const sharedPage = shared.files.find(({ url }) => {
+    const target = sharedFileTarget(url);
+    return (
+      target?.workspace === workspaceAlias &&
+      target.brain === brainAlias &&
+      docPathFromHash(`#${target.hash}`) === docPathFromHash(route)
+    );
+  });
+  if (brainAlias === undefined || (listArrived && brain === undefined && sharedPage === undefined))
     return backToHome(router, (workspace ?? guest)?.alias ?? homeAlias);
   return (
     <BackLink
@@ -163,7 +175,7 @@ function BackToWorkspace({
         switchToBrain(router, {
           workspace: workspaceAlias,
           brain: brainAlias,
-          name: brain?.name ?? brainAlias,
+          name: brain?.name ?? sharedPage?.title ?? brainAlias,
           refreshBrains: refetchBrains,
           hash: route,
           focus: 'heading',

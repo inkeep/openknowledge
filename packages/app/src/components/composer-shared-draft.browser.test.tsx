@@ -41,6 +41,7 @@ let accept: (() => void)[] = [];
 beforeEach(() => {
   accept = [];
   localStorage.clear();
+  sessionStorage.clear();
   __resetComposerDraftForTests();
   registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude' }, { makeDefault: true });
   onTestFinished(
@@ -62,6 +63,7 @@ beforeEach(() => {
   onTestFinished(() => {
     answered.mockRestore();
     localStorage.clear();
+    sessionStorage.clear();
     __resetComposerDraftForTests();
     __resetServerCapabilitiesStoreForTests();
     reloadRegisteredAgentsFromStorage();

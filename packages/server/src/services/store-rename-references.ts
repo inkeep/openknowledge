@@ -132,7 +132,7 @@ export function linksNotRewrittenClause(notRewritten: LinkRewriteStop): string {
     case 'storage_refused':
       return 'storage stopped accepting writes for the brain';
     case 'access_refused':
-      return 'your brain access could not be confirmed while the links were being rewritten';
+      return 'your edit access was lost or could not be confirmed while the links were being rewritten';
     case 'failed':
       return 'rewriting the links failed';
   }

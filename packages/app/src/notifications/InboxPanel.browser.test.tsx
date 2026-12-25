@@ -426,6 +426,51 @@ describe('rows grouped in the app from single notifications', () => {
     );
   });
 
+  test('two people who share a name are both named, and so is the third person', async () => {
+    const alex = person('Alex');
+    const otherAlex = personCredit({ userId: 'user_alex_two_00000000000000000', name: 'Alex' });
+    api.items = inboxRow({
+      subject: thread,
+      workspaceId: ACME,
+      brainId: ROADMAP,
+      title: 'Launch plan',
+      count: 4,
+      unreadCount: 4,
+      actors: [alex, otherAlex, person('Priya'), alex],
+      latestAt: Date.now() - MINUTE,
+    });
+    renderInbox();
+
+    expect(await rowNames()).toEqual([
+      'Unread: Alex, Alex, and Priya replied in Launch plan, Roadmap, 4 updates · 1 minute ago',
+    ]);
+    expect((await entries())[0]?.textContent).toContain(
+      'Alex, Alex, and Priya replied in Launch plan',
+    );
+  });
+
+  test('people without a name are not listed one by one', async () => {
+    api.items = inboxRow({
+      subject: thread,
+      workspaceId: ACME,
+      brainId: ROADMAP,
+      title: 'Launch plan',
+      count: 3,
+      unreadCount: 3,
+      actors: [
+        personCredit({ userId: 'user_gone_one_00000000000000000', name: '' }),
+        person('Priya'),
+        personCredit({ userId: 'user_gone_two_00000000000000000', name: '' }),
+      ],
+      latestAt: Date.now() - MINUTE,
+    });
+    renderInbox();
+
+    expect(await rowNames()).toEqual([
+      'Unread: Someone and Priya replied in Launch plan, Roadmap, 3 updates · 1 minute ago',
+    ]);
+  });
+
   test('with Unread on, a row counts and names only its unread notifications', async () => {
     api.items = inboxRow({
       subject: thread,

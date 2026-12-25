@@ -4,6 +4,7 @@ import {
   __resetComposerDraftForTests,
   clearComposerDraft,
   getComposerDraft,
+  sentComposerDraft,
   setComposerDismissed,
   setComposerDraftDoc,
   subscribeComposerDraft,
@@ -21,9 +22,24 @@ function mention(path: string, label = path): JSONContent {
   return { type: 'composerMention', attrs: { path, label } };
 }
 
+function openWindow() {
+  let session: Record<string, string> = {};
+  return {
+    load<T>(work: () => T): T {
+      sessionStorage.clear();
+      for (const [name, value] of Object.entries(session)) sessionStorage.setItem(name, value);
+      __resetComposerDraftForTests();
+      const result = work();
+      session = { ...sessionStorage };
+      return result;
+    },
+  };
+}
+
 afterEach(() => {
   __resetComposerDraftForTests();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe('the Ask AI draft while signed out', () => {
@@ -89,6 +105,57 @@ describe('the Ask AI draft while signed out', () => {
     expect(getComposerDraft().doc).toBeNull();
     expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')).toEqual(newer);
   });
+
+  test('two windows each bring back their own unsent prompt after a reload, and a new window starts with the last one typed', () => {
+    const [one, other] = [openWindow(), openWindow()];
+    const first = doc(text('summarize the plan'));
+    const second = doc(text('compare the two budgets'));
+    one.load(() => setComposerDraftDoc(first));
+    other.load(() => setComposerDraftDoc(second));
+
+    expect(one.load(() => getComposerDraft().doc)).toEqual(first);
+    expect(other.load(() => getComposerDraft().doc)).toEqual(second);
+    expect(openWindow().load(() => getComposerDraft().doc)).toEqual(second);
+  });
+
+  test('a sent prompt does not come back after a reload, and the other window keeps its own', () => {
+    const [one, other] = [openWindow(), openWindow()];
+    const first = doc(text('summarize the plan'));
+    const sent = doc(text('compare the two budgets'));
+    one.load(() => setComposerDraftDoc(first));
+    other.load(() => {
+      setComposerDraftDoc(sent);
+      sentComposerDraft(sent).clear();
+    });
+
+    expect(other.load(() => getComposerDraft().doc)).toBeNull();
+    expect(one.load(() => getComposerDraft().doc)).toEqual(first);
+  });
+
+  const stored = doc(text('summarize the plan'));
+  test.each([
+    { did: 'showed a draft it did not type', stored, work: getComposerDraft, keeps: stored },
+    { did: 'showed an empty box', stored: null, work: getComposerDraft, keeps: null },
+    { did: 'emptied its box', stored, work: () => setComposerDraftDoc(doc()), keeps: null },
+    {
+      did: 'sent its prompt',
+      stored,
+      work: () => sentComposerDraft(getComposerDraft().doc).clear(),
+      keeps: null,
+    },
+  ])(
+    'a window that $did comes back the same after a reload, though another window typed since',
+    ({ stored, work, keeps }) => {
+      if (stored !== null) localStorage.setItem(DRAFT_KEY, JSON.stringify(stored));
+      const [one, other] = [openWindow(), openWindow()];
+      const newer = doc(text('compare the two budgets'));
+      one.load<unknown>(work);
+      other.load(() => setComposerDraftDoc(newer));
+
+      expect(one.load(() => getComposerDraft().doc)).toEqual(keeps);
+      expect(openWindow().load(() => getComposerDraft().doc)).toEqual(newer);
+    },
+  );
 
   test('notifies subscribers on every set, and not after unsubscribe', () => {
     let notifications = 0;

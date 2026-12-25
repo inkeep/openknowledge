@@ -36,7 +36,7 @@ const IncompleteLinkRewriteSchema = z
   .object({
     reason: responseEnum(LINKS_NOT_REWRITTEN_REASONS, {
       description:
-        'Why: `too_many_linking_documents` or `too_much_linking_text` when the linking documents exceed what one move rewrites, `storage_full` when the brain is full, `storage_refused` when storage refused writes, `access_refused` when access could not be confirmed, else `failed`. Other values can appear.',
+        'Why: `too_many_linking_documents` or `too_much_linking_text` when the linking documents exceed what one move rewrites, `storage_full` when the brain is full, `storage_refused` when storage refused writes, `access_refused` when edit access was lost or unconfirmed, else `failed`. Other values can appear.',
     }),
   })
   .meta({

@@ -1,4 +1,5 @@
 import type {
+  OkUpdateManualCheckInfo,
   OkUpdateRelaunchFailedInfo,
   OkUpdateRelaunchResult,
   OkUpdateWaitingChat,
@@ -8,6 +9,7 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { checkForUpdates } from '@/lib/update-check';
 import {
   addSchemaIncompatibilityNotice,
   appendErrorDetail,
@@ -36,7 +38,7 @@ type RelaunchFailedCb = (info: OkUpdateRelaunchFailedInfo) => void;
 type WhatsNewCb = (info: { version: string; releaseUrl: string }) => void;
 type WhatsNewDismissedCb = (info: { version: string }) => void;
 type StuckHintCb = (info: { downloadUrl: string }) => void;
-type ManualCheckCb = (info: { phase: 'started' | 'settled' }) => void;
+type ManualCheckCb = (info: OkUpdateManualCheckInfo) => void;
 type WaitingCb = (info: OkUpdateWaitingForAgentsInfo) => void;
 
 interface FakeBridge {
@@ -1125,28 +1127,54 @@ describe('pickActiveNotice', () => {
     expect(pickActiveNotice(notices)?.id).toBe('update-downloaded');
   });
 
-  test.each(['relaunching', 'fetching-latest'] as const)(
-    'a manual check started during a relaunch (%s) keeps the relaunch progress on top',
-    (stage) => {
-      const bridge = makeFakeBridge();
-      let notices: UpdateNotice[] = [];
-      attachUpdateSubscribers(
-        castBridge(bridge),
-        (notice) => {
-          notices = [...notices.filter((n) => n.id !== notice.id), notice];
-        },
-        (id) => {
-          notices = notices.filter((n) => n.id !== id);
-        },
-      );
+  function openWindow() {
+    const bridge = makeFakeBridge();
+    const notices = new Map<string, UpdateNotice>();
+    attachUpdateSubscribers(
+      castBridge(bridge),
+      (notice) => notices.set(notice.id, notice),
+      (id) => notices.delete(id),
+    );
+    const checkFindsReady = async () => {
+      await checkForUpdates(castBridge(bridge), { from: 'command-palette', report: 'page' });
+      bridge._manualCheck?.({ phase: 'started' });
+      const whileChecking = pickActiveNotice([...notices.values()]);
+      bridge._manualCheck?.({ phase: 'settled', outcome: { kind: 'ready', version: '0.1.1' } });
+      return [whileChecking, pickActiveNotice([...notices.values()])].map(bodyText);
+    };
+    return { bridge, notices, checkFindsReady };
+  }
 
+  test.each([
+    ['relaunching', 'Relaunching to update…'],
+    ['fetching-latest', 'Getting the latest version…'],
+  ] as const)(
+    'a manual check during a relaunch (%s) keeps the relaunch progress on top, also once it finds the update ready',
+    async (stage, progress) => {
+      const { bridge, notices, checkFindsReady } = openWindow();
       bridge._downloaded?.({ version: '0.1.1' });
       if (stage === 'relaunching') bridge._relaunching?.({ version: '0.1.1' });
       else bridge._fetchingLatest?.({ version: '0.1.1' });
-      bridge._manualCheck?.({ phase: 'started' });
-      expect(bodyText(pickActiveNotice(notices))).toBe(
-        stage === 'relaunching' ? 'Relaunching to update…' : 'Getting the latest version…',
-      );
+
+      expect(await checkFindsReady()).toEqual([progress, progress]);
+      expect(notices.get('update-downloaded')?.action).toBeUndefined();
+    },
+  );
+
+  test.each(['the window that asked for it', 'another window'] as const)(
+    'once a relaunch was called off, a check offers it again in %s',
+    async (place) => {
+      const { bridge, notices, checkFindsReady } = openWindow();
+      bridge._downloaded?.({ version: '0.1.1' });
+      if (place === 'the window that asked for it')
+        notices.get('update-downloaded')?.action?.onClick?.();
+      bridge._relaunching?.({ version: '0.1.1' });
+      bridge._downloaded?.({ version: '0.1.1' });
+      bridge._waiting?.({ version: '0.1.1', phase: 'ended', chats: [] });
+      notices.clear();
+
+      expect((await checkFindsReady()).at(-1)).toBe('Version 0.1.1 is ready');
+      expect(labelText(notices.get('update-downloaded')?.action?.label)).toBe('Relaunch');
     },
   );
 

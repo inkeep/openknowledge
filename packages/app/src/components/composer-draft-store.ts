@@ -7,6 +7,7 @@ import {
   type BrowserStorageScope,
   localItem,
   type StoredItem,
+  sessionItem,
 } from '@/lib/browser-storage/web-storage';
 import { brainStorageScope, pageAccountForStorage, subscribePageBrain } from '@/lib/storage-scope';
 
@@ -22,7 +23,8 @@ const EMPTY: ComposerDraftState = { doc: null, dismissed: false };
 
 interface DraftPlace {
   readonly owner: string;
-  readonly item: StoredItem;
+  readonly own: StoredItem;
+  readonly shared: StoredItem;
 }
 
 function draftScope(): { base: string; scope: BrowserStorageScope } | undefined {
@@ -41,8 +43,11 @@ function draftPlace(): DraftPlace | null {
   const at = draftScope();
   if (at === undefined) return null;
   const owner = storageName(at.base, at.scope);
-  const item = localItem(at.base, at.scope);
-  return owner === undefined || item === undefined ? null : { owner, item };
+  const own = sessionItem(at.base, at.scope);
+  const shared = localItem(at.base, at.scope);
+  return owner === undefined || own === undefined || shared === undefined
+    ? null
+    : { owner, own, shared };
 }
 
 interface LoadedDraft {
@@ -55,17 +60,25 @@ let loaded: LoadedDraft | null = null;
 type DraftListener = (sent?: JSONContent) => void;
 const listeners = new Set<DraftListener>();
 
-function load(place: DraftPlace | null): ComposerDraftState {
-  const raw = place?.item.read() ?? null;
-  if (!raw) return EMPTY;
+function storedDoc(item: StoredItem): JSONContent | null {
+  const raw = item.read();
+  if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return EMPTY;
-    return { doc: parsed as JSONContent, dismissed: false };
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as JSONContent;
   } catch (err) {
     console.warn('failed to parse stored draft — clearing', err);
-    return EMPTY;
+    return null;
   }
+}
+
+function load(place: DraftPlace | null): ComposerDraftState {
+  if (place === null) return EMPTY;
+  if (place.own.read() !== null) return { ...EMPTY, doc: storedDoc(place.own) };
+  const doc = storedDoc(place.shared);
+  place.own.write(JSON.stringify(doc));
+  return { ...EMPTY, doc };
 }
 
 function ensureLoaded(): LoadedDraft {
@@ -79,8 +92,10 @@ function sameDoc(a: JSONContent | null, b: JSONContent | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function removeStored(place: DraftPlace | null, expected: JSONContent | null): void {
-  if (sameDoc(load(place).doc, expected)) place?.item.remove();
+function emptyStored(place: DraftPlace | null, expected: JSONContent | null): void {
+  if (place === null) return;
+  if (sameDoc(storedDoc(place.own), expected)) place.own.write(JSON.stringify(null));
+  if (sameDoc(storedDoc(place.shared), expected)) place.shared.remove();
 }
 
 function notify(sent?: JSONContent): void {
@@ -95,8 +110,11 @@ export function setComposerDraftDoc(doc: JSONContent | null): void {
   const next = composerDocHasContent(doc) ? doc : null;
   const { place, state } = ensureLoaded();
   loaded = { place, state: { ...state, doc: next } };
-  if (next === null) removeStored(place, state.doc);
-  else place?.item.write(JSON.stringify(next));
+  if (next === null) emptyStored(place, state.doc);
+  else {
+    place?.own.write(JSON.stringify(next));
+    place?.shared.write(JSON.stringify(next));
+  }
   notify();
 }
 
@@ -123,7 +141,7 @@ export function sentComposerDraft(sent: JSONContent | null): {
       if (sent === null) return;
       const { place, state } = ensureLoaded();
       if (place?.owner !== from?.owner) {
-        removeStored(from, sent);
+        emptyStored(from, sent);
         return;
       }
       if (!sameDoc(state.doc, sent)) return;

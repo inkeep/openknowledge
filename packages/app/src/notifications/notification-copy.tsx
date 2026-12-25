@@ -32,23 +32,27 @@ function actorCopy(credit: WriterCredit): NotificationName {
 }
 
 function notificationActors(entry: InboxEntry): NotificationName {
-  const names = new Map<string, ReactNode>();
-  for (const actor of entry.actors) {
-    const { plain, rich } = actorCopy(actor);
-    if (!names.has(plain)) names.set(plain, rich);
+  const actors: NotificationName[] = [];
+  for (const credit of entry.actors) {
+    const actor = actorCopy(credit);
+    const nameless = credit.createdBy?.name === '';
+    if (!nameless || actors.every(({ plain }) => plain !== actor.plain)) actors.push(actor);
   }
-  if (names.size === 0) return plainCopy(t`Someone`);
+  if (actors.length === 0) return plainCopy(t`Someone`);
   const list = new Intl.ListFormat(i18n.locale, { style: 'long', type: 'conjunction' });
-  const labels = [...names.keys()];
+  const names = actors.map(({ plain }) => plain);
+  const remaining = actors.values();
+  const parts = list.formatToParts(names).map(({ type, value }, index) => ({
+    key: `${index}:${value}`,
+    content: type === 'element' ? remaining.next().value?.rich : value,
+  }));
   return {
-    plain: list.format(labels),
+    plain: list.format(names),
     rich: (
       <>
-        {list
-          .formatToParts(labels)
-          .map(({ type, value }) =>
-            type === 'element' ? <Fragment key={value}>{names.get(value)}</Fragment> : value,
-          )}
+        {parts.map(({ key, content }) => (
+          <Fragment key={key}>{content}</Fragment>
+        ))}
       </>
     ),
   };

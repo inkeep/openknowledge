@@ -224,7 +224,8 @@ describe('moveBrainPath — links the move left alone are reported in fixed sent
     },
     {
       notRewritten: { reason: 'access_refused', refusal: new Error('denied') },
-      detail: 'Your brain access could not be confirmed while the links were being rewritten.',
+      detail:
+        'Your edit access was lost or could not be confirmed while the links were being rewritten.',
     },
   ] as const)(
     '$notRewritten.reason answers a sentence that names no cause',

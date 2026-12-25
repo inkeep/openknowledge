@@ -27,6 +27,7 @@ import type { AccountReturn } from './account-return';
 import { ShellAccountSettings } from './ShellAccountSettings';
 import { ShellFrame } from './ShellFrame';
 import { shellQueries } from './shell-data';
+import { NORTHWIND_SHARED_FILE } from './workspace-join.test-helper';
 
 beforeEach(async () => {
   await page.viewport(1280, 800);
@@ -174,6 +175,14 @@ describe("the account page's settings sidebar", () => {
     await waitFor(() => expect(queryClient.getQueryState(brains.queryKey)?.status).toBe('success'));
     const back = await screen.findByRole('link', { name: label });
     expect(back.getAttribute('href')).toBe(href);
+  });
+
+  test('leads a page guest Home when only the brain of their page is remembered', async () => {
+    installed = installSettingsApi({ workspaces: [], sharedFilePages: [[NORTHWIND_SHARED_FILE]] });
+    openAccountPage({ workspace: 'northwind', project: 'handbook' });
+    await expect
+      .element(page.getByRole('link', { name: 'Back to app' }))
+      .toHaveAttribute('href', '/northwind');
   });
 
   test.each([

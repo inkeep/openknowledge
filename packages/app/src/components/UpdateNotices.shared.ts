@@ -210,7 +210,7 @@ export function attachUpdateSubscribers(
   let downloadedVersion: string | null | undefined;
   let manualRecovery: InstallFailureRecovery | undefined;
   let manualCheckAutoDismissTimer: ReturnType<typeof setTimeout> | null = null;
-  let gettingLatest = false;
+  let installStage: 'getting-latest' | 'relaunching' | null = null;
   let downloadingVersion: string | null = null;
   let followedDownload: string | null = null;
 
@@ -243,7 +243,7 @@ export function attachUpdateSubscribers(
   };
 
   const dismissProgressNotice = (): void => {
-    gettingLatest = false;
+    installStage = null;
     downloadingVersion = null;
     dismissNotice(downloadedNoticeId);
   };
@@ -344,6 +344,7 @@ export function attachUpdateSubscribers(
     if (phase === 'ended') {
       forgetClosedWait();
       relaunchPending = null;
+      installStage = null;
       dismissNotice(waitingNoticeId);
       armReadyNotice();
       return;
@@ -529,7 +530,7 @@ export function attachUpdateSubscribers(
     }
     if (outcome === undefined || outcome.kind === 'ready' || pageShowsUpdate()) {
       dismissNotice(checkAnswerNoticeId);
-      if (outcome?.kind === 'ready') armReadyNotice();
+      if (outcome?.kind === 'ready' && installStage === null) armReadyNotice();
       return;
     }
     showCheckAnswer(outcome);
@@ -550,7 +551,7 @@ export function attachUpdateSubscribers(
       }
       dismissNotice(noLongerPendingNoticeId);
       if (!relaunchPending) {
-        gettingLatest = false;
+        installStage = null;
         downloadingVersion = null;
       }
       armReadyNotice();
@@ -561,7 +562,7 @@ export function attachUpdateSubscribers(
     bridge.onUpdateRelaunching(() => {
       forgetClosedWait();
       dismissNotice(waitingNoticeId);
-      gettingLatest = false;
+      installStage = 'relaunching';
       downloadingVersion = null;
       addNotice(relaunchingNotice);
     }),
@@ -569,7 +570,7 @@ export function attachUpdateSubscribers(
 
   unsubscribers.push(
     bridge.onUpdateFetchingLatest(() => {
-      gettingLatest = true;
+      installStage = 'getting-latest';
       downloadingVersion = null;
       onDownloadProgress(null);
       addNotice({
@@ -585,8 +586,9 @@ export function attachUpdateSubscribers(
 
   unsubscribers.push(
     bridge.onUpdateDownloadProgress(({ version, percent }) => {
-      if (gettingLatest || followedDownload === version) onDownloadProgress({ version, percent });
-      if (!gettingLatest) return;
+      if (installStage === 'getting-latest' || followedDownload === version)
+        onDownloadProgress({ version, percent });
+      if (installStage !== 'getting-latest') return;
       if (downloadingVersion === version) return;
       downloadingVersion = version;
       addNotice({

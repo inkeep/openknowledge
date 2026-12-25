@@ -224,7 +224,7 @@ export const LinksNotRewrittenSchema = z
   .object({
     reason: z.enum(LINKS_NOT_REWRITTEN_REASONS).meta({
       description:
-        "Why OpenKnowledge couldn't update all the links.\n\n- `too_many_linking_documents` or `too_much_linking_text` means there were too many documents or too much text to check in one move.\n- `storage_full` means the brain ran out of space.\n- `storage_refused` means the storage service stopped accepting writes to the brain.\n- `access_refused` means OpenKnowledge couldn't verify access to the brain.\n- `failed` covers other errors.",
+        "Why OpenKnowledge couldn't update all the links.\n\n- `too_many_linking_documents` or `too_much_linking_text` means there were too many documents or too much text to check in one move.\n- `storage_full` means the brain ran out of space.\n- `storage_refused` means the storage service stopped accepting writes to the brain.\n- `access_refused` means you lost edit access to the brain or OpenKnowledge couldn't verify it.\n- `failed` covers other errors.",
     }),
     detail: z.string().min(1).meta({ description: 'Explanation of the error.' }),
   })

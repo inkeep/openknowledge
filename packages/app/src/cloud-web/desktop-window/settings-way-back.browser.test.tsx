@@ -7,6 +7,7 @@ import { accountReturnState } from '../account-return';
 import { switchToBrain } from '../brain-switch';
 import type { ShellRouter } from '../router';
 import { shellQueries } from '../shell-data';
+import { NORTHWIND_SHARED_FILE } from '../workspace-join.test-helper';
 import { CLOUD_P_ID, openTwoBrainsAndHome } from './two-brains-and-home.test-helper';
 
 const NO_CHATS = { p: { threads: [] }, q: { threads: [] }, home: { threads: [] } };
@@ -37,13 +38,58 @@ async function listAsMember({ desktop }: OpenedWindow) {
   await queryClient.ensureQueryData(reads().brains('wsp_acme'));
 }
 
-async function listAsGuest({ desktop }: OpenedWindow) {
+async function endMembership({ desktop }: OpenedWindow) {
+  desktop.endpoint.answerCloud('workspaces.list', () => cloudWorkspaceListAnswer([]));
+  await readAfresh(reads().workspaces().queryKey);
+}
+
+async function listAsGuest(opened: OpenedWindow) {
+  const { desktop } = opened;
+  await endMembership(opened);
   const brain = await queryClient.ensureQueryData(reads().brain(CLOUD_P_ID));
   desktop.endpoint.answerCloud('brains.list', () => ({
     items: [{ ...brain, workspaceStanding: 'guest' }],
     nextCursor: null,
   }));
   await readAfresh(reads().discoveredBrains().queryKey);
+}
+
+async function sharePage({ desktop }: OpenedWindow, address: string, standing: 'guest' | 'member') {
+  const url = new URL(address, window.location.origin).href;
+  desktop.endpoint.answerCloud('me.sharedDocuments.list', () => ({
+    items: [
+      {
+        ...NORTHWIND_SHARED_FILE,
+        brainId: CLOUD_P_ID,
+        workspaceId: 'wsp_acme',
+        workspaceAlias: 'acme',
+        workspaceStanding: standing,
+        url,
+      },
+    ],
+    nextCursor: null,
+  }));
+  await readAfresh(reads().sharedFiles().queryKey);
+}
+
+async function listAsPageGuest(opened: OpenedWindow) {
+  await endMembership(opened);
+  await sharePage(opened, `${opened.paths.p}${PAGES.p.address}`, 'guest');
+}
+
+async function listAsGuestOfAnotherBrain(opened: OpenedWindow) {
+  await endMembership(opened);
+  await sharePage(opened, `/acme/other/${PAGES.p.address}`, 'guest');
+}
+
+async function listAsMemberGivenAPage(opened: OpenedWindow) {
+  opened.desktop.endpoint.answerCloud('workspaces.brains.list', () => ({
+    items: [],
+    nextCursor: null,
+  }));
+  await listAsMember(opened);
+  await readAfresh(reads().brains('wsp_acme').queryKey);
+  await sharePage(opened, `${opened.paths.p}${PAGES.p.address}`, 'member');
 }
 
 function shownAt(router: ShellRouter, address: string): Promise<void> {
@@ -111,26 +157,66 @@ test.each([
 );
 
 test.each([
-  { settings: "another workspace's settings", place: 'p', address: '/sales/~/settings/general' },
+  {
+    settings: "another workspace's settings",
+    place: 'p',
+    list: listAsMember,
+    address: '/sales/~/settings/general',
+    announced: 'P',
+  },
   {
     settings: 'account settings that name the brain',
     place: 'p',
+    list: listAsMember,
     address: '/~/account/agent-connections',
     origin: { workspace: 'acme', project: 'p' },
+    announced: 'P',
   },
-  { settings: 'account settings', place: 'q', address: '/~/account/agent-connections' },
+  {
+    settings: 'account settings',
+    place: 'q',
+    list: listAsMember,
+    address: '/~/account/agent-connections',
+    announced: 'Q',
+  },
+  {
+    settings: "a page guest's account settings",
+    place: 'p',
+    list: listAsPageGuest,
+    address: '/~/account/agent-connections',
+    announced: NORTHWIND_SHARED_FILE.title,
+  },
+  {
+    settings: "a member's account settings, given only that page,",
+    place: 'p',
+    list: listAsMemberGivenAPage,
+    address: '/~/account/agent-connections',
+    announced: NORTHWIND_SHARED_FILE.title,
+  },
 ] as const)(
   'the page open in brain $place is where $settings lead back to',
-  async ({ place, address, origin }) => {
+  async ({ place, list, address, origin, announced }) => {
     const opened = await openTwoBrainsAndHome(NO_CHATS, { start: place, pInCloud: true });
-    await listAsMember(opened);
+    await list(opened);
     const pageAddress = await openPage(opened, place);
     await opened.desktop.router.navigate({ href: address, state: accountReturnState(origin) });
     await shownAt(opened.desktop.router, address);
 
     await followBackLink(opened, 'Back to brain', pageAddress);
+    await expect
+      .element(page.getByRole('status').filter({ hasText: /^Open(ing|ed) / }))
+      .toMatchTextContent(new RegExp(`^Open(ing|ed) ${announced}$`));
   },
 );
+
+test("a guest whose shared page is in another brain is led Home, not to the page they can't open", async () => {
+  const opened = await openTwoBrainsAndHome(NO_CHATS, { start: 'p', pInCloud: true });
+  await listAsGuestOfAnotherBrain(opened);
+  await openPage(opened, 'p');
+  await opened.desktop.router.navigate({ href: '/~/account/agent-connections' });
+
+  await expect.element(backLink('Back to app')).toHaveAttribute('href', '/acme');
+});
 
 test('Settings reached again with the browser history leads back to the brain it was opened from', async () => {
   const opened = await openTwoBrainsAndHome(NO_CHATS, { start: 'p', pInCloud: true });

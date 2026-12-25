@@ -90,6 +90,7 @@ afterEach(() => {
   switchBrainScope({ brainPath: null });
   __resetComposerDraftForTests();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe('the Ask AI draft of a signed-in account', () => {

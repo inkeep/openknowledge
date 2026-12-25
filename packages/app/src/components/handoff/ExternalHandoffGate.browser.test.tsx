@@ -90,6 +90,8 @@ function renderGate(
   );
   return {
     endpoint: device.endpoint,
+    skipInAnotherWindow: (target: HandoffTarget) =>
+      device.settings.update({ set: { 'agents.skipSetupPrompt': [target] } }),
     skipped: async () =>
       (await device.settings.get(undefined)).settings['agents.skipSetupPrompt']?.value,
   };
@@ -167,6 +169,24 @@ describe('ExternalHandoffGate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open claude-code' }));
     expect((await screen.findByRole('dialog')).textContent).toContain('Claude');
     expect(applyConnections).toHaveBeenCalledTimes(2);
+  });
+
+  test('skipping one app keeps the app another window skipped in the meantime', async () => {
+    showLocalBrain(LOCAL_BRAIN);
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    const gate = renderGate(
+      async () => needsSetup(),
+      <GateHarness rawDispatch={rawDispatch} target="cursor" />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Open cursor' }));
+    await screen.findByRole('dialog');
+    await untickSetup();
+    await userEvent.click(screen.getByRole('checkbox', { name: /Don't ask again/ }));
+    await gate.skipInAnotherWindow('claude-code');
+    await userEvent.click(screen.getByRole('button', { name: 'Open Cursor' }));
+
+    await waitFor(async () => expect(await gate.skipped()).toContain('cursor'));
+    expect(await gate.skipped()).toEqual(['claude-code', 'cursor']);
   });
 
   test('opening without selecting skip asks again next time', async () => {
