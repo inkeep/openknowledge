@@ -29,9 +29,10 @@ import { useShownBrain } from '@/lib/brain-scope';
 import { assetPathFromHash, docPathFromHash } from '@/lib/doc-hash';
 import { usePlaceIsLive } from '@/lib/pinned-place';
 import { cn } from '@/lib/utils';
-import { localFilePathOfHref, openChatFileLink } from './chat-file-links';
+import { localFileOfHref, openChatFileLink } from './chat-file-links';
 import {
   isPagePathHref,
+  rehypeFileUrlLinks,
   rehypeNetworkPathLinksAsText,
   rehypeRelativeLinksFromBrainRoot,
   rehypeUnmatchedRelativePageLinksAsText,
@@ -101,16 +102,18 @@ function rehypeLinkDestinationClasses() {
 }
 
 const REPLY_REHYPE_PLUGINS = [
-  ...CHAT_REHYPE_PLUGINS.flatMap((plugin) =>
-    plugin === defaultRehypePlugins.harden
-      ? [
-          rehypeNetworkPathLinksAsText,
-          rehypeUnmatchedRelativePageLinksAsText,
-          rehypeRelativeLinksFromBrainRoot,
-          plugin,
-        ]
-      : [plugin],
-  ),
+  ...CHAT_REHYPE_PLUGINS.flatMap((plugin) => {
+    if (plugin === defaultRehypePlugins.raw) return [plugin, rehypeFileUrlLinks];
+    if (plugin === defaultRehypePlugins.harden) {
+      return [
+        rehypeNetworkPathLinksAsText,
+        rehypeUnmatchedRelativePageLinksAsText,
+        rehypeRelativeLinksFromBrainRoot,
+        plugin,
+      ];
+    }
+    return [plugin];
+  }),
   rehypeLinkDestinationClasses,
 ];
 
@@ -135,23 +138,23 @@ function AgentAnchor(props: { href?: string; children?: ReactNode }): ReactNode 
       </a>
     );
   }
-  const localPath =
-    href === undefined || window.okDesktop?.shell === undefined ? null : localFilePathOfHref(href);
+  const localFile =
+    href === undefined || window.okDesktop?.shell === undefined ? null : localFileOfHref(href);
   const brainListingPending =
     shownBrain?.kind === 'cloud'
       ? cloudPageFilenames === undefined
       : shownBrain?.kind === 'local' &&
         !resolverReady &&
         (pageList === null || pageList.loading || (!pageList.listed && pageList.error !== null));
-  if (href !== undefined && isPagePathHref(href) && (localPath === null || brainListingPending)) {
+  if (href !== undefined && isPagePathHref(href) && (localFile === null || brainListingPending)) {
     return children;
   }
-  if (localPath !== null) {
+  if (localFile !== null) {
     const open = (event: MouseEvent<HTMLAnchorElement>) => {
       if (event.type === 'auxclick' && event.button !== 1) return;
       event.preventDefault();
       if (event.detail > 1) return;
-      openChatFileLink(localPath);
+      openChatFileLink(localFile);
     };
     return (
       <a

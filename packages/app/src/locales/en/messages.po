@@ -584,6 +584,9 @@ msgstr "{count, plural, one {deleting # file} other {deleting # files}}"
 msgid "{count, plural, one {edited # file} other {edited # files}}"
 msgstr "{count, plural, one {edited # file} other {edited # files}}"
 
+msgid "{count, plural, one {Edited # file} other {Edited # files}}"
+msgstr "{count, plural, one {Edited # file} other {Edited # files}}"
+
 msgid "{count, plural, one {editing # file} other {editing # files}}"
 msgstr "{count, plural, one {editing # file} other {editing # files}}"
 
@@ -6471,6 +6474,9 @@ msgstr "Edited"
 
 msgid "Edited {editedAgo}"
 msgstr "Edited {editedAgo}"
+
+msgid "Edited {fileName}"
+msgstr "Edited {fileName}"
 
 msgid "Edited files"
 msgstr "Edited files"

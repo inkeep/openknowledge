@@ -173,6 +173,71 @@ test('a click on a file path outside the brain asks the desktop app to show it i
   expect(revealed).toEqual([path]);
 });
 
+const FILE_URL_REPLIES: readonly [string, string][] = [
+  ['a Markdown link', 'Saved [the slides](file:///Users/sam/OK%20backup/Pizza.pdf).'],
+  ['an HTML link', 'Saved <a href="file:///Users/sam/OK%20backup/Pizza.pdf">the slides</a>.'],
+  [
+    'a link that names this computer',
+    'Saved [the slides](file://localhost/Users/sam/OK%20backup/Pizza.pdf).',
+  ],
+];
+
+test.for(FILE_URL_REPLIES)(
+  'a click on %s to the file: address of a file outside the brain asks the desktop app to show it in its folder',
+  ([, reply]) => {
+    const { revealed } = desktopReveals({ ok: true, outcome: 'revealed' });
+    renderReply(reply);
+
+    expect(fireEvent.click(screen.getByRole('link', { name: 'the slides' }))).toBe(false);
+    expect(revealed).toEqual(['/Users/sam/OK backup/Pizza.pdf']);
+  },
+);
+
+test.for(FILE_URL_REPLIES)(
+  'outside the desktop app %s to a file: address reads as plain text',
+  ([, reply]) => {
+    const { container } = renderReply(reply);
+
+    expect(container.textContent?.trim()).toBe('Saved the slides.');
+    expect(screen.queryByRole('link')).toBeNull();
+  },
+);
+
+test.for([
+  ['a Markdown link', 'See [the notes](file://wineries/atwater-vineyards.md).'],
+  ['an HTML link', 'See <a href="file://wineries/atwater-vineyards.md">the notes</a>.'],
+] as const)(
+  '%s to the file: address of a page on another computer reads as plain text even when the brain lists a page by that path',
+  ([, reply]) => {
+    desktopReveals({ ok: true, outcome: 'revealed' });
+    const { container } = renderReply(reply);
+
+    expect(container.textContent?.trim()).toBe('See the notes.');
+    expect(screen.queryByRole('link')).toBeNull();
+  },
+);
+
+test('a click on the file: address of a file outside the brain never opens the brain file of the same path', () => {
+  startWithoutHash();
+  const { revealed } = desktopReveals({ ok: true, outcome: 'revealed' });
+  setChatFileLinkScope({ workspace, isListedFile: (relPath) => relPath === 'labels/atwater.png' });
+  renderReply('Here is [the label](file:///labels/atwater.png).');
+
+  expect(fireEvent.click(screen.getByRole('link', { name: 'the label' }))).toBe(false);
+  expect(window.location.hash).toBe('');
+  expect(revealed).toEqual(['/labels/atwater.png']);
+});
+
+test('a click on the file: address of a page outside the brain opens that page, not the brain page of the same path', async () => {
+  const { openedFileLinks } = desktopReveals({ ok: true, outcome: 'revealed' });
+  renderReply('See [the notes](file:///wineries/atwater-vineyards.md).');
+
+  expect(fireEvent.click(screen.getByRole('link', { name: 'the notes' }))).toBe(false);
+  await vi.waitFor(() =>
+    expect(openedFileLinks).toEqual(['file:///wineries/atwater-vineyards.md']),
+  );
+});
+
 test('a double-click on a file path asks the desktop app only once', () => {
   const { revealed } = desktopReveals({ ok: true, outcome: 'revealed' });
   renderReply('[the draft](/Users/sam/Downloads/draft.pdf)');

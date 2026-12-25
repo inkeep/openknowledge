@@ -584,6 +584,9 @@ msgstr "{count, plural, zero {يحذف # ملف} one {يحذف ملفًا واح
 msgid "{count, plural, one {edited # file} other {edited # files}}"
 msgstr "{count, plural, zero {عدّل # ملف} one {عدّل ملفًا واحدًا} two {عدّل ملفين} few {عدّل # ملفات} many {عدّل # ملفًا} other {عدّل # ملف}}"
 
+msgid "{count, plural, one {Edited # file} other {Edited # files}}"
+msgstr "{count, plural, zero {تم تعديل # ملف} one {تم تعديل ملف واحد} two {تم تعديل ملفين} few {تم تعديل # ملفات} many {تم تعديل # ملفًا} other {تم تعديل # ملف}}"
+
 msgid "{count, plural, one {editing # file} other {editing # files}}"
 msgstr "{count, plural, zero {يعدّل # ملف} one {يعدّل ملفًا واحدًا} two {يعدّل ملفين} few {يعدّل # ملفات} many {يعدّل # ملفًا} other {يعدّل # ملف}}"
 
@@ -6471,6 +6474,9 @@ msgstr "مُحرَّر"
 
 msgid "Edited {editedAgo}"
 msgstr "حُرِّر {editedAgo}"
+
+msgid "Edited {fileName}"
+msgstr "تم تعديل {fileName}"
 
 msgid "Edited files"
 msgstr "تم تعديل الملفات"

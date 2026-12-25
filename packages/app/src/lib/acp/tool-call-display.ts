@@ -7,6 +7,7 @@ import {
   unwrapMcpInput,
 } from '@inkeep/openknowledge-core/acp/tool-call-input';
 import { fileNameTitle } from '@inkeep/openknowledge-core/constants/doc-extensions';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import { plural, t } from '@lingui/core/macro';
 import type { RenderedToolCall } from './thread-event-model';
@@ -108,7 +109,7 @@ function inlineText(value: unknown): string | null {
 
 function linkedPageLabel(name: unknown): string | null {
   const text = inlineText(name);
-  return text === null ? null : fileNameTitle(text);
+  return text === null ? null : escapeNameForDisplay(fileNameTitle(text));
 }
 
 function deadLinkSources(op: Record<string, unknown>): readonly unknown[] | undefined {
@@ -149,7 +150,7 @@ function openKnowledgeDisplay(tool: string, args: Record<string, unknown>): Tool
       ? t`${plural(found.length, { one: '# document', other: '# documents' })}`
       : first === undefined
         ? null
-        : fileNameTitle(first);
+        : escapeNameForDisplay(fileNameTitle(first));
 
   switch (tool) {
     case 'write':
@@ -181,7 +182,7 @@ function openKnowledgeDisplay(tool: string, args: Record<string, unknown>): Tool
       if (subject === null || to === undefined) {
         return { glyph: 'move', text: t`OpenKnowledge moved a document` };
       }
-      const destination = fileNameTitle(to);
+      const destination = escapeNameForDisplay(fileNameTitle(to));
       return { glyph: 'move', text: t`OpenKnowledge moved ${subject} to ${destination}` };
     }
     case 'search': {
@@ -359,8 +360,26 @@ function shellRepeatsTitle({ toolKind, identity, title, rawInput }: ToolCallFact
   return SHELL_WORD.test(word) && (word === title || unquoteShellWord(word) === title);
 }
 
+export function reportedPaths({
+  locations,
+  diffs,
+}: Pick<RenderedToolCall, 'locations' | 'diffs'>): string[] {
+  return (diffs.length > 0 ? diffs : locations).map(({ path }) => path);
+}
+
+function editedFilesText(paths: readonly string[]): string {
+  const [first, ...others] = new Set(paths);
+  if (first === undefined) return t`Edited files`;
+  if (others.length > 0) {
+    const count = others.length + 1;
+    return plural(count, { one: 'Edited # file', other: 'Edited # files' });
+  }
+  const fileName = escapeNameForDisplay(first.replace(/^.*[\\/]/s, ''));
+  return t`Edited ${fileName}`;
+}
+
 export function describeToolCall(
-  call: ToolCallFacts & Pick<RenderedToolCall, 'status'>,
+  call: ToolCallFacts & Pick<RenderedToolCall, 'status' | 'locations' | 'diffs'>,
 ): ToolCallDisplay {
   const openKnowledge = identifyOpenKnowledgeToolCall(call.identity, call.rawInput);
   if (openKnowledge !== null) return openKnowledgeDisplay(openKnowledge.tool, openKnowledge.args);
@@ -370,7 +389,7 @@ export function describeToolCall(
     call.identity === null &&
     call.title === 'Editing files';
   const text = isCompletedGenericEdit
-    ? t`Edited files`
+    ? editedFilesText(reportedPaths(call))
     : (mcpServerAndTool(call.identity) ?? call.title);
   const value = shellRepeatsTitle(call) ? undefined : argumentValue(call.rawInput);
   const redundant = value !== undefined && text.includes(value);

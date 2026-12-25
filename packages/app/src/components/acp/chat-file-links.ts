@@ -14,6 +14,7 @@ import { pushRoute } from '@/lib/app-route';
 import { type Brain, relativeToBrain } from '@/lib/brain-paths';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { hashFromAssetPath } from '@/lib/doc-hash';
+import { FULL_PATH_FRAGMENT } from './doc-path-links';
 
 export interface ChatFileLinkScope {
   readonly workspace: Brain | null;
@@ -33,11 +34,19 @@ registerBrainScopeReset(() => setChatFileLinkScope(null));
 const DRIVE_HREF_PATH = /^\/(?=[a-z]:\/)/i;
 const DRIVE_PATH = /^[a-z]:\\/i;
 
-export function localFilePathOfHref(href: string): string | null {
+export interface LocalFile {
+  readonly path: string;
+  readonly isFullPath: boolean;
+}
+
+export function localFileOfHref(href: string): LocalFile | null {
   if (!href.startsWith('/') || href.startsWith('//')) return null;
   const path = decodeHrefPath(href.split(/[?#]/, 1)[0] ?? '');
   if (path === '' || path === '/') return null;
-  return DRIVE_HREF_PATH.test(path) ? path.slice(1).replaceAll('/', '\\') : path;
+  return {
+    path: DRIVE_HREF_PATH.test(path) ? path.slice(1).replaceAll('/', '\\') : path,
+    isFullPath: href.endsWith(FULL_PATH_FRAGMENT),
+  };
 }
 
 function fileUrlOf(absPath: string): string {
@@ -51,7 +60,7 @@ type ChatFileTarget =
   | { readonly kind: 'outside'; readonly absPath: string }
   | { readonly kind: 'outside-markdown'; readonly absPath: string };
 
-function targetOf(path: string, scope: ChatFileLinkScope): ChatFileTarget {
+function targetOf({ path, isFullPath }: LocalFile, scope: ChatFileLinkScope): ChatFileTarget {
   const relPath =
     scope.workspace === null ? null : relativeToBrain(scope.workspace.contentDir, path);
   if (relPath !== null && relPath !== '.') {
@@ -60,7 +69,7 @@ function targetOf(path: string, scope: ChatFileLinkScope): ChatFileTarget {
       : { kind: 'in-brain', relPath };
   }
   const rooted = path.replace(/^\/+/, '');
-  if (scope.isListedFile(rooted)) return { kind: 'listed', relPath: rooted };
+  if (!isFullPath && scope.isListedFile(rooted)) return { kind: 'listed', relPath: rooted };
   return isDocExtension(`.${extensionOf(path)}`)
     ? { kind: 'outside-markdown', absPath: path }
     : { kind: 'outside', absPath: path };
@@ -79,8 +88,8 @@ function assertNeverChatFileTarget(target: never): never {
   throw new Error(`unhandled chat file target: ${JSON.stringify(target)}`);
 }
 
-export function openChatFileLink(path: string): void {
-  const target = targetOf(path, currentScope);
+export function openChatFileLink(file: LocalFile): void {
+  const target = targetOf(file, currentScope);
   switch (target.kind) {
     case 'listed':
       pushRoute(hashFromAssetPath(target.relPath));

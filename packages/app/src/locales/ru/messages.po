@@ -586,6 +586,9 @@ msgstr "{count, plural, one {удаляет # файл} few {удаляет # ф
 msgid "{count, plural, one {edited # file} other {edited # files}}"
 msgstr "{count, plural, one {отредактировал # файл} few {отредактировал # файла} many {отредактировал # файлов} other {отредактировал # файла}}"
 
+msgid "{count, plural, one {Edited # file} other {Edited # files}}"
+msgstr "{count, plural, one {Отредактирован # файл} few {Отредактировано # файла} many {Отредактировано # файлов} other {Отредактировано # файла}}"
+
 msgid "{count, plural, one {editing # file} other {editing # files}}"
 msgstr "{count, plural, one {редактирует # файл} few {редактирует # файла} many {редактирует # файлов} other {редактирует # файла}}"
 
@@ -6473,6 +6476,9 @@ msgstr "Изменено"
 
 msgid "Edited {editedAgo}"
 msgstr "Изменено {editedAgo}"
+
+msgid "Edited {fileName}"
+msgstr "Отредактирован файл {fileName}"
 
 msgid "Edited files"
 msgstr "Файлы отредактированы"

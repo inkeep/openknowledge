@@ -584,6 +584,9 @@ msgstr "{count, plural, one {eliminando # archivo} many {eliminando # archivos} 
 msgid "{count, plural, one {edited # file} other {edited # files}}"
 msgstr "{count, plural, one {editó # archivo} many {editó # archivos} other {editó # archivos}}"
 
+msgid "{count, plural, one {Edited # file} other {Edited # files}}"
+msgstr "{count, plural, one {Se editó # archivo} many {Se editaron # archivos} other {Se editaron # archivos}}"
+
 msgid "{count, plural, one {editing # file} other {editing # files}}"
 msgstr "{count, plural, one {editando # archivo} many {editando # archivos} other {editando # archivos}}"
 
@@ -6471,6 +6474,9 @@ msgstr "Editado"
 
 msgid "Edited {editedAgo}"
 msgstr "Editado {editedAgo}"
+
+msgid "Edited {fileName}"
+msgstr "Se editó {fileName}"
 
 msgid "Edited files"
 msgstr "Se editaron los archivos"

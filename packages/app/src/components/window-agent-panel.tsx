@@ -1433,13 +1433,13 @@ function PanelGroupHost({
         return arrived !== null && brainKey(arrived) === brainKey(brain);
       };
       if (isTarget(getShownBrain())) {
-        openChatFileLink(link.path);
+        openChatFileLink(link.file);
         return;
       }
       if (!accepted) return;
       const stop = subscribeShownBrain(() => {
         const shown = getShownBrain();
-        if (isTarget(shown)) openChatFileLink(link.path);
+        if (isTarget(shown)) openChatFileLink(link.file);
         else if (shown === null) return;
         stop();
       });

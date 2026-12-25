@@ -584,6 +584,9 @@ msgstr "{count, plural, one {#টি ফাইল মুছছে} other {#ট�
 msgid "{count, plural, one {edited # file} other {edited # files}}"
 msgstr "{count, plural, one {#টি ফাইল সম্পাদনা করেছে} other {#টি ফাইল সম্পাদনা করেছে}}"
 
+msgid "{count, plural, one {Edited # file} other {Edited # files}}"
+msgstr "{count, plural, one {#টি ফাইল সম্পাদনা করা হয়েছে} other {#টি ফাইল সম্পাদনা করা হয়েছে}}"
+
 msgid "{count, plural, one {editing # file} other {editing # files}}"
 msgstr "{count, plural, one {#টি ফাইল সম্পাদনা করছে} other {#টি ফাইল সম্পাদনা করছে}}"
 
@@ -6471,6 +6474,9 @@ msgstr "সম্পাদিত"
 
 msgid "Edited {editedAgo}"
 msgstr "{editedAgo} সম্পাদিত"
+
+msgid "Edited {fileName}"
+msgstr "{fileName} সম্পাদনা করা হয়েছে"
 
 msgid "Edited files"
 msgstr "ফাইলগুলো সম্পাদনা করা হয়েছে"

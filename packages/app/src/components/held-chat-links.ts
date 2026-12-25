@@ -1,11 +1,11 @@
 import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
 import type { WindowTarget, WindowView } from '@inkeep/openknowledge-core/shell-bridge';
-import { localFilePathOfHref } from '@/components/acp/chat-file-links';
+import { type LocalFile, localFileOfHref } from '@/components/acp/chat-file-links';
 import type { ShownBrain } from '@/lib/brain-scope';
 
 export type HeldChatLink =
   | { readonly kind: 'route'; readonly hash: string }
-  | { readonly kind: 'file'; readonly path: string };
+  | { readonly kind: 'file'; readonly file: LocalFile };
 
 export function brainIdentityOf(shown: ShownBrain | null): BrainIdentity | null {
   switch (shown?.kind) {
@@ -39,6 +39,6 @@ export function heldChatLinkOf(anchor: HTMLAnchorElement): HeldChatLink | null {
   if (url?.origin === window.location.origin && url.hash.startsWith('#/'))
     return { kind: 'route', hash: url.hash };
   if (anchor.dataset.streamdown !== 'link' || window.okDesktop?.shell === undefined) return null;
-  const path = localFilePathOfHref(href);
-  return path === null ? null : { kind: 'file', path };
+  const file = localFileOfHref(href);
+  return file === null ? null : { kind: 'file', file };
 }

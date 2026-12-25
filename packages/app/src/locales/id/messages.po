@@ -584,6 +584,9 @@ msgstr "{count, plural, other {sedang menghapus # file}}"
 msgid "{count, plural, one {edited # file} other {edited # files}}"
 msgstr "{count, plural, other {telah mengedit # file}}"
 
+msgid "{count, plural, one {Edited # file} other {Edited # files}}"
+msgstr "{count, plural, other {# berkas telah disunting}}"
+
 msgid "{count, plural, one {editing # file} other {editing # files}}"
 msgstr "{count, plural, other {sedang mengedit # file}}"
 
@@ -6471,6 +6474,9 @@ msgstr "Disunting"
 
 msgid "Edited {editedAgo}"
 msgstr "Disunting {editedAgo}"
+
+msgid "Edited {fileName}"
+msgstr "{fileName} telah disunting"
 
 msgid "Edited files"
 msgstr "Berkas telah disunting"

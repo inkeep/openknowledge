@@ -36,6 +36,84 @@ test('shows an edit received already complete as finished', () => {
   expect(label({ ...start, update: { ...edit, status: 'completed' } })).toMatch(/^Edited\b/);
 });
 
+const diff = (path: string) =>
+  ({ type: 'diff', path, oldText: 'before', newText: 'after' }) as const;
+
+test.for([
+  {
+    reported: 'the diffs of an edit that needed no approval, two of them in one file',
+    facts: { locations: [], content: [diff('/a/notes.md'), diff('/a/notes.md'), diff('/a/b.ts')] },
+    text: 'Edited 2 files',
+  },
+  {
+    reported: 'the path of each file beside its diff',
+    facts: {
+      locations: [{ path: '/a/notes.md' }, { path: '/a/b.ts' }],
+      content: [diff('/a/notes.md'), diff('/a/b.ts')],
+    },
+    text: 'Edited 2 files',
+  },
+  {
+    reported: 'the old and the new path of one renamed file',
+    facts: {
+      locations: [{ path: '/a/draft.md' }, { path: '/a/notes.md' }],
+      content: [diff('/a/notes.md')],
+    },
+    text: 'Edited notes.md',
+  },
+  {
+    reported: 'a name with a character that turns the reading direction',
+    facts: { locations: [], content: [diff('/a/\u202Egnp.md')] },
+    text: 'Edited \\u202egnp.md',
+  },
+  {
+    reported: 'one file',
+    facts: { locations: [], content: [diff('/a/notes.md')] },
+    text: 'Edited notes.md',
+  },
+  {
+    reported: 'one file by its Windows path',
+    facts: { locations: [{ path: 'C:\\a\\notes.md' }] },
+    text: 'Edited notes.md',
+  },
+  { reported: 'no file', facts: { locations: [] }, text: 'Edited files' },
+])('a finished Codex edit that reports $reported reads "$text"', ({ facts, text }) => {
+  const started: ThreadEvent = { ...start, update: { ...edit, ...facts } };
+  expect(label(started, { kind: 'session_update', ts: 2, update: completion })).toBe(text);
+});
+
+test.for([
+  {
+    tool: 'write',
+    rawInput: { document: { path: 'a/\u202Egnp.md' } },
+    text: 'OpenKnowledge wrote to a/\\u202egnp',
+  },
+  {
+    tool: 'move',
+    rawInput: { from: 'a/draft.md', to: 'a/\u202Egnp.md' },
+    text: 'OpenKnowledge moved a/draft to a/\\u202egnp',
+  },
+  {
+    tool: 'links',
+    rawInput: { op: { kind: 'list_backlinks', path: 'a/\u202Egnp.md' } },
+    text: 'OpenKnowledge looked up backlinks to a/\\u202egnp',
+  },
+])(
+  'an OpenKnowledge $tool row spells out a character in a page name that turns the reading direction',
+  ({ tool, rawInput, text }) => {
+    const { text: shown } = describeToolCall({
+      title: tool,
+      toolKind: 'other',
+      status: 'completed',
+      identity: { name: `mcp__openknowledge__${tool}`, server: 'openknowledge', tool },
+      locations: [],
+      diffs: [],
+      rawInput,
+    });
+    expect(shown).toBe(text);
+  },
+);
+
 test('keeps the specific title supplied on completion', () => {
   const title = 'Updated the index';
   expect(label(start, { kind: 'session_update', ts: 2, update: { ...completion, title } })).toBe(
@@ -127,6 +205,8 @@ test.for([
     toolKind: 'execute',
     status: 'completed',
     identity: null,
+    locations: [],
+    diffs: [],
     rawInput: { command },
   });
 
@@ -152,6 +232,8 @@ test.for([
     toolKind: 'execute',
     status: 'completed',
     identity: null,
+    locations: [],
+    diffs: [],
     rawInput: { command },
   });
 
@@ -184,6 +266,8 @@ test.for([
     toolKind: 'execute',
     status: 'completed',
     identity: null,
+    locations: [],
+    diffs: [],
     rawInput: { command },
   });
 
@@ -197,6 +281,8 @@ test('a compact command keeps the selected argument from an envelope', () => {
     toolKind: 'execute',
     status: 'completed',
     identity: null,
+    locations: [],
+    diffs: [],
     rawInput: { command: "/bin/zsh -lc 'printf cyan'", arguments: { command: 'printf gold' } },
   });
 

@@ -584,6 +584,9 @@ msgstr "{count, plural, one {# فائل حذف کر رہا ہے} other {# فائ
 msgid "{count, plural, one {edited # file} other {edited # files}}"
 msgstr "{count, plural, one {# فائل میں ترمیم کی} other {# فائلوں میں ترمیم کی}}"
 
+msgid "{count, plural, one {Edited # file} other {Edited # files}}"
+msgstr "{count, plural, one {# فائل میں ترمیم کر دی گئی} other {# فائلوں میں ترمیم کر دی گئی}}"
+
 msgid "{count, plural, one {editing # file} other {editing # files}}"
 msgstr "{count, plural, one {# فائل میں ترمیم کر رہا ہے} other {# فائلوں میں ترمیم کر رہا ہے}}"
 
@@ -6471,6 +6474,9 @@ msgstr "ترمیم شدہ"
 
 msgid "Edited {editedAgo}"
 msgstr "{editedAgo} ترمیم ہوئی"
+
+msgid "Edited {fileName}"
+msgstr "{fileName} میں ترمیم کر دی گئی"
 
 msgid "Edited files"
 msgstr "فائلوں میں ترمیم کر دی گئی"

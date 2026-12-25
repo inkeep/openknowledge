@@ -2,7 +2,12 @@ import { identifyOpenKnowledgeToolCall } from '@inkeep/openknowledge-core/acp/to
 import { plural } from '@lingui/core/macro';
 import { formatToolList } from '../tool-list-format';
 import type { RenderedToolCall } from './thread-event-model';
-import { describeToolCall, type ToolCallGlyph, targetPaths } from './tool-call-display';
+import {
+  describeToolCall,
+  reportedPaths,
+  type ToolCallGlyph,
+  targetPaths,
+} from './tool-call-display';
 import type { StepRunSummary, StepTally } from './transcript-segments';
 
 export type StepKind =
@@ -33,10 +38,6 @@ const GLYPH_KINDS: Record<ToolCallGlyph, StepKind> = {
 };
 
 const FILE_KINDS: ReadonlySet<StepKind> = new Set(['edit', 'read', 'delete', 'move']);
-
-function reportedPaths(call: RenderedToolCall): string[] {
-  return [...call.locations.map(({ path }) => path), ...call.diffs.map(({ path }) => path)];
-}
 
 export function stepTallyOf(call: RenderedToolCall): StepTally<StepKind> {
   const kind = GLYPH_KINDS[describeToolCall(call).glyph];

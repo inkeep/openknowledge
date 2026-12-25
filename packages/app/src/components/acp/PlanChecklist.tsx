@@ -59,7 +59,7 @@ export function PlanChecklist({
         {open ? (
           <ChevronDown className="size-3.5" aria-hidden="true" />
         ) : (
-          <ChevronRight className="size-3.5" aria-hidden="true" />
+          <ChevronRight className="size-3.5 rtl:-scale-x-100" aria-hidden="true" />
         )}
         <span>{t`Plan (${done}/${plan.length})`}</span>
       </Button>

@@ -584,6 +584,9 @@ msgstr "{count, plural, other {파일 #개 삭제 중}}"
 msgid "{count, plural, one {edited # file} other {edited # files}}"
 msgstr "{count, plural, other {파일 #개 편집함}}"
 
+msgid "{count, plural, one {Edited # file} other {Edited # files}}"
+msgstr "{count, plural, other {파일 #개 편집 완료}}"
+
 msgid "{count, plural, one {editing # file} other {editing # files}}"
 msgstr "{count, plural, other {파일 #개 편집 중}}"
 
@@ -6471,6 +6474,9 @@ msgstr "편집됨"
 
 msgid "Edited {editedAgo}"
 msgstr "{editedAgo}에 편집됨"
+
+msgid "Edited {fileName}"
+msgstr "{fileName} 편집 완료"
 
 msgid "Edited files"
 msgstr "파일 편집 완료"

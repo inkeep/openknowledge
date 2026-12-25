@@ -1,5 +1,3 @@
-// oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
-
 import { groupAgentConfig } from '@inkeep/openknowledge-core/acp/agent-config';
 import { deriveAgentPosture } from '@inkeep/openknowledge-core/acp/agent-posture';
 import {
@@ -2932,7 +2930,7 @@ function ThreadHeader({
           {info.agent.version}
         </span>
       ) : null}
-      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+      <div className="ms-auto flex shrink-0 items-center gap-1.5">
         <PermissionPostureBadge info={info} />
         <Tooltip>
           <TooltipTrigger
@@ -3143,7 +3141,7 @@ function ThreadTranscriptSkeleton(): ReactNode {
       </div>
       <div aria-hidden="true" className="flex flex-col gap-6">
         <div className="flex justify-end">
-          <Skeleton className="h-12 w-3/5 rounded-2xl rounded-br-xs" />
+          <Skeleton className="h-12 w-3/5 rounded-2xl rounded-ee-xs" />
         </div>
         <div className="flex flex-col gap-2">
           <Skeleton className="h-3.5 w-11/12" />
@@ -3151,7 +3149,7 @@ function ThreadTranscriptSkeleton(): ReactNode {
           <Skeleton className="h-3.5 w-2/3" />
         </div>
         <div className="flex justify-end">
-          <Skeleton className="h-8 w-2/5 rounded-2xl rounded-br-xs" />
+          <Skeleton className="h-8 w-2/5 rounded-2xl rounded-ee-xs" />
         </div>
         <div className="flex flex-col gap-2">
           <Skeleton className="h-3.5 w-5/6" />
@@ -3916,7 +3914,7 @@ function ThreadNotice({
           <p>
             {headline}
             {item.attempts > 1 ? (
-              <span className="ml-1.5 opacity-70" data-testid="agent-thread-notice-attempts">
+              <span className="ms-1.5 opacity-70" data-testid="agent-thread-notice-attempts">
                 {t`(${plural(item.attempts, { one: '# attempt', other: '# attempts' })})`}
               </span>
             ) : null}
@@ -4089,13 +4087,13 @@ function MessageBubble({
   return (
     <div
       className={cn(
-        'group/user-message my-3 ml-auto flex flex-col',
+        'group/user-message my-3 ms-auto flex flex-col',
         editing ? 'w-full' : 'max-w-[85%]',
       )}
     >
       <div
         className={cn(
-          'wrap-break-word rounded-2xl rounded-br-xs bg-muted text-sm text-foreground',
+          'wrap-break-word rounded-2xl rounded-ee-xs bg-muted text-sm text-foreground',
           editing ? 'p-2' : 'px-3 py-1.5',
         )}
         data-testid="agent-thread-user-message"
@@ -4733,7 +4731,7 @@ function ToolCallCard({
           {display.preview}
         </bdi>
       )}
-      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+      <span className="ms-auto flex shrink-0 items-center gap-1.5">
         {span === undefined ||
         span.endedAt === null ||
         isUnfinishedToolStatus(call.status) ? null : (
@@ -5054,7 +5052,7 @@ function TerminalBlock({
         <span className="truncate font-mono text-[11px] text-muted-foreground" title={commandLine}>
           {commandLine}
         </span>
-        <span className="ml-auto shrink-0">
+        <span className="ms-auto shrink-0">
           {exit === null && stopped ? (
             <span
               className="text-[10px] text-muted-foreground"
@@ -5107,7 +5105,7 @@ function RawInputBlock({ text, chosen }: { text: string; chosen: ChosenOpen }): 
         {open ? (
           <ChevronDown className="size-3" aria-hidden="true" />
         ) : (
-          <ChevronRight className="size-3" aria-hidden="true" />
+          <ChevronRight className="size-3 rtl:-scale-x-100" aria-hidden="true" />
         )}
         <span>{t`Input`}</span>
       </Button>
@@ -5237,7 +5235,7 @@ function PermissionPrompt({
                   type="button"
                   size="sm"
                   variant={isPrimary ? 'default' : 'outline'}
-                  className="h-auto w-full justify-start whitespace-normal py-1.5 text-left text-xs normal-case font-sans"
+                  className="h-auto w-full justify-start whitespace-normal py-1.5 text-start text-xs normal-case font-sans"
                   onClick={() => selectOption(option.optionId)}
                   data-testid={isPrimary ? 'agent-thread-permission-allow' : undefined}
                   data-permission-kind={option.kind}
@@ -5262,7 +5260,7 @@ function PermissionPrompt({
                   type="button"
                   size="sm"
                   variant={index === 0 ? 'outline' : 'ghost'}
-                  className="h-auto w-full justify-start whitespace-normal py-1.5 text-left text-xs normal-case font-sans text-muted-foreground hover:text-foreground"
+                  className="h-auto w-full justify-start whitespace-normal py-1.5 text-start text-xs normal-case font-sans text-muted-foreground hover:text-foreground"
                   onClick={() => selectOption(option.optionId)}
                   data-testid={index === 0 ? 'agent-thread-permission-deny' : undefined}
                   data-permission-kind={option.kind}
@@ -5277,7 +5275,7 @@ function PermissionPrompt({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-auto w-full justify-start whitespace-normal py-1.5 text-left text-xs normal-case font-sans text-muted-foreground hover:text-foreground"
+                className="h-auto w-full justify-start whitespace-normal py-1.5 text-start text-xs normal-case font-sans text-muted-foreground hover:text-foreground"
                 onClick={() =>
                   client.respondPermission(threadId, item.requestId, { kind: 'cancelled' })
                 }
@@ -5599,13 +5597,13 @@ function ProjectTrustPrompt({
             data-testid="agent-thread-project-trust-files"
           >
             <ChevronRight
-              className="size-3.5 shrink-0 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
+              className="size-3.5 shrink-0 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none rtl:rotate-180 rtl:group-data-panel-open:rotate-90"
               aria-hidden="true"
             />
             {t`Which files`}
           </CollapsibleTrigger>
           <CollapsibleContent className={COLLAPSIBLE_CONTENT_MOTION}>
-            <dl className="mt-1.5 flex flex-col gap-1.5 pl-4 text-xs">
+            <dl className="mt-1.5 flex flex-col gap-1.5 ps-4 text-xs">
               {groups.map((group) => (
                 <div key={group.readers.join('\n')}>
                   <dt className="text-muted-foreground">
@@ -6120,7 +6118,7 @@ function ThreadComposer({
                 }}
               />
             ) : null}
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="ms-auto flex items-center gap-1.5">
               {usagePercent !== null && usage?.used !== undefined && usage?.size !== undefined ? (
                 <ContextUsageRing used={usage.used} size={usage.size} percent={usagePercent} />
               ) : null}
@@ -6380,7 +6378,7 @@ function QueuedMessageRow({
   return (
     <div
       className={cn(
-        'flex items-center gap-1 rounded-md border py-0.5 pl-2 pr-1',
+        'flex items-center gap-1 rounded-md border py-0.5 ps-2 pe-1',
         held ? 'border-input/40 border-dashed bg-muted/20' : 'border-input/60 bg-muted/30',
       )}
       data-testid="agent-thread-queued"

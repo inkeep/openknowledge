@@ -4,6 +4,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
 import { parkPointerInCorner } from '../../../tests/foundation/color-contrast.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { expectUnclippedFocus } from '../../../tests/foundation/unclipped-focus.test-helper';
@@ -929,6 +930,94 @@ describe('reading direction', () => {
       expect(
         [chevron, chevronOf(thinking), chevronOf(endLine)].map((glyph) => mirrored(glyph)),
       ).toEqual([pointsAgainstDrawing, pointsAgainstDrawing, pointsAgainstDrawing]);
+    },
+  );
+
+  test.for([
+    { dir: 'rtl', forward: -1 },
+    { dir: 'ltr', forward: 1 },
+  ] as const)(
+    'in $dir text a tool row, its terminal and its collapsed parts follow the reading direction',
+    async ({ dir, forward }) => {
+      document.documentElement.dir = dir;
+      onTestFinished(() => document.documentElement.removeAttribute('dir'));
+      const device = createDeviceSettingsFixture();
+      mountThread(
+        echoThread({ status: 'running' }),
+        [
+          {
+            kind: 'project_trust_consent_request',
+            requestId: 'trust',
+            agentName: 'Echo',
+            brainId: 'brain',
+            brainName: 'Notes',
+            found: ['.mcp.json'],
+            complete: true,
+            ts: NOW - 11_000,
+          },
+          ...turnStarted(NOW - 10_000),
+          {
+            kind: 'session_update',
+            update: {
+              sessionUpdate: 'plan',
+              entries: [{ content: 'Run the tests', status: 'pending', priority: 'medium' }],
+            },
+            ts: NOW - 9_500,
+          },
+          { kind: 'terminal_created', terminalId: 't1', command: 'ls', args: [], ts: NOW - 9_000 },
+          { kind: 'terminal_exit', terminalId: 't1', exitCode: 0, signal: null, ts: NOW - 8_500 },
+          {
+            kind: 'session_update',
+            update: {
+              sessionUpdate: 'tool_call',
+              toolCallId: 'list',
+              title: 'List files',
+              kind: 'execute',
+              status: 'in_progress',
+              rawInput: { cwd: '/notes' },
+              content: [{ type: 'terminal', terminalId: 't1' }],
+            },
+            ts: NOW - 9_000,
+          },
+          settled('list', 'completed', NOW - 8_000),
+        ],
+        true,
+        (tree) => <device.Wrapper>{tree}</device.Wrapper>,
+      );
+
+      const row = screen.getByRole('button', { name: /List files/ });
+      expect(within(row).queryByTestId('agent-thread-tool-preview')).toBeNull();
+      const status = within(row).getByTestId('agent-thread-tool-duration').parentElement;
+      if (status === null) throw new Error('the duration has no status group');
+      expect(gapToInlineEnd(row, status)).toBeCloseTo(0, 0);
+
+      await userEvent.click(row);
+      const exit = await screen.findByTestId('agent-thread-terminal-exit');
+      const terminalStatus = exit.parentElement;
+      const header = terminalStatus?.parentElement;
+      if (!terminalStatus || !header) throw new Error('the exit badge has no header');
+      expect(gapToInlineEnd(header, terminalStatus)).toBeCloseTo(0, 0);
+
+      const files = await screen.findByTestId('agent-thread-project-trust-files');
+      const collapsed = [
+        screen.getByTestId('agent-thread-plan-toggle'),
+        within(screen.getByTestId('agent-thread-tool-raw-input')).getByRole('button'),
+        files,
+      ];
+      for (const toggle of collapsed) {
+        const chevron = chevronOf(toggle);
+        expect(linearTransform(chevron).transformPoint(new DOMPoint(1, 0, 0, 0)).x).toBeCloseTo(
+          forward,
+          5,
+        );
+      }
+
+      await userEvent.click(files);
+      const opened = chevronOf(files);
+      await Promise.all(opened.getAnimations().map((animation) => animation.finished));
+      const tip = linearTransform(opened).transformPoint(new DOMPoint(1, 0, 0, 0));
+      expect(tip.x).toBeCloseTo(0, 5);
+      expect(tip.y).toBeCloseTo(1, 5);
     },
   );
 

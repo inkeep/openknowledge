@@ -83,6 +83,17 @@ describe('step run label', () => {
     ).toBe('Edited 1 file');
   });
 
+  test('a renamed file reported by its old and its new path counts as one edited file', () => {
+    expect(
+      runLabel([
+        call('a', 'edit', {
+          locations: [{ path: 'draft.md' }, { path: 'notes.md' }],
+          diffs: [diff('notes.md')],
+        }),
+      ]),
+    ).toBe('Edited 1 file');
+  });
+
   test('one OpenKnowledge write naming two documents counts both files', () => {
     expect(
       runLabel([openKnowledge('a', 'write', { documents: [{ path: 'a.md' }, { path: 'b.md' }] })]),

@@ -15,7 +15,7 @@ import type { DocumentIndex } from '@/editor/document-index';
 import type { Brain } from '@/lib/brain-paths';
 import { hashFromDocPath } from '@/lib/doc-hash';
 
-export type DocPathResolver = (candidate: string) => DocumentPath | null;
+export type DocPathResolver = (candidate: string, isFullPath?: boolean) => DocumentPath | null;
 
 const PATH_CHAR = String.raw`(?:(?!\p{DI})[\p{L}\p{M}\p{N}_./@-])`;
 const ANCHOR_CHAR = String.raw`(?:(?!\p{DI})[\p{L}\p{M}\p{N}_-])`;
@@ -63,7 +63,7 @@ function nextResolverKey(): number {
 }
 
 function resolverOver(workspace: Brain, listed: ListedPaths): DocPathResolver {
-  return (candidate: string): DocumentPath | null => {
+  return (candidate, isFullPath) => {
     const hashIdx = candidate.indexOf('#');
     const path = (hashIdx === -1 ? candidate : candidate.slice(0, hashIdx))
       .replace(/^@/, '')
@@ -74,7 +74,7 @@ function resolverOver(workspace: Brain, listed: ListedPaths): DocPathResolver {
     }
 
     const asAbsolute = listedAt(contentRelativePath(path, workspace), listed);
-    if (asAbsolute !== null) return asAbsolute;
+    if (asAbsolute !== null || isFullPath) return asAbsolute;
 
     if (path.startsWith('/')) return listedAt(rootedPath(path), listed);
 
@@ -242,7 +242,7 @@ function rewriteNode(
   node.children = next;
 }
 
-const FILE_SCHEME = /^file:\/\//i;
+const FILE_SCHEME = /^file:\/\/(?:localhost)?(?=\/|[a-z]:)/i;
 const FILE_DRIVE_SLASH = /^\/(?=[a-z]:(?:$|[/\\?]))/i;
 const WINDOWS_DRIVE = /^[a-z]:(?:$|[/\\?])/i;
 
@@ -295,13 +295,12 @@ function resolveCloudPageHref(
 function resolveLinkUrl(url: string, resolver: DocPathResolver): LinkTarget | null {
   const { path: rawPath, anchor } = splitFragment(url);
   if (rawPath === '') return null;
-  const path = FILE_SCHEME.test(rawPath)
-    ? rawPath.replace(FILE_SCHEME, '').replace(FILE_DRIVE_SLASH, '')
-    : rawPath;
+  const isFileUrl = FILE_SCHEME.test(rawPath);
+  const path = isFileUrl ? rawPath.replace(FILE_SCHEME, '').replace(FILE_DRIVE_SLASH, '') : rawPath;
   if (isForeignScheme(path)) return null;
   const decoded = decodeHrefPath(path);
   if (isForeignScheme(decoded)) return null;
-  const resolved = resolver(decoded);
+  const resolved = resolver(decoded, isFileUrl);
   return resolved === null
     ? null
     : { path: resolved, anchor: anchor === null ? null : decodeHrefAnchor(anchor) };
@@ -357,6 +356,29 @@ function unwrapAnchors(node: HastNode, unwraps: (href: string) => boolean): void
 
 export function rehypeUnmatchedRelativePageLinksAsText() {
   return (tree: HastNode) => unwrapAnchors(tree, isRelativePageHref);
+}
+
+function isFileUrlHref(href: string): boolean {
+  return /^file:/i.test(asUrlParserReads(href));
+}
+
+export const FULL_PATH_FRAGMENT = '#full-path';
+
+function fileUrlsAsPaths(node: HastNode): void {
+  const href = anchorHref(node);
+  if (href !== null && node.properties !== undefined && isFileUrlHref(href)) {
+    const url = URL.parse(href);
+    if (url?.hostname === '' || url?.hostname === 'localhost')
+      node.properties.href = `${url.pathname}${FULL_PATH_FRAGMENT}`;
+  }
+  for (const child of node.children ?? []) fileUrlsAsPaths(child);
+}
+
+export function rehypeFileUrlLinks() {
+  return (tree: HastNode) => {
+    if (window.okDesktop?.shell !== undefined) fileUrlsAsPaths(tree);
+    unwrapAnchors(tree, isFileUrlHref);
+  };
 }
 
 export function rehypeNetworkPathLinksAsText() {

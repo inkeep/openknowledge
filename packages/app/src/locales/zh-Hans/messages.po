@@ -584,6 +584,9 @@ msgstr "{count, plural, other {正在删除 # 个文件}}"
 msgid "{count, plural, one {edited # file} other {edited # files}}"
 msgstr "{count, plural, other {编辑了 # 个文件}}"
 
+msgid "{count, plural, one {Edited # file} other {Edited # files}}"
+msgstr "{count, plural, other {已编辑 # 个文件}}"
+
 msgid "{count, plural, one {editing # file} other {editing # files}}"
 msgstr "{count, plural, other {正在编辑 # 个文件}}"
 
@@ -6471,6 +6474,9 @@ msgstr "已编辑"
 
 msgid "Edited {editedAgo}"
 msgstr "{editedAgo}编辑"
+
+msgid "Edited {fileName}"
+msgstr "已编辑 {fileName}"
 
 msgid "Edited files"
 msgstr "已编辑文件"
