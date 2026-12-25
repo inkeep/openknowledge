@@ -58,6 +58,7 @@
     "test": "vitest run",
     "test:shard1": "vitest run --shard=1/2 --maxWorkers=4",
     "test:shard2": "vitest run --shard=2/2 --maxWorkers=4",
+    "test:share": "vitest run --shard=$OK_TEST_SHARE ${OK_TEST_WORKERS:+--maxWorkers=$OK_TEST_WORKERS}",
     "test:e2e:cli": "vitest run --config vitest.e2e.config.ts",
     "test:released-cli": "vitest run --config vitest.released-cli.config.ts",
     "prepare:released-cli": "node --import tsx tests/released-cli/prepare-released-cli.ts",

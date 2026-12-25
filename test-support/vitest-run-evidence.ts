@@ -30,7 +30,20 @@ export const VITEST_RUN_EVIDENCE_OWNER_ENV = 'OK_VITEST_RUN_EVIDENCE_OWNER';
 
 type Vitest = VitestPluginContext['vitest'];
 
-type RunIdentity = { package: string | null; script: string | null; config: string | null };
+type ShardSplit = { share: string; found: number; files: string[] };
+
+type RunIdentity = {
+  package: string | null;
+  script: string | null;
+  config: string | null;
+  split: ShardSplit | null;
+};
+
+const shardSplits = new WeakMap<Vitest, ShardSplit>();
+
+export function recordShardSplit(vitest: Vitest, split: ShardSplit): void {
+  shardSplits.set(vitest, split);
+}
 
 function nearestPackageName(start: string): string | null {
   for (let dir = start; ; dir = dirname(dir)) {
@@ -50,6 +63,7 @@ function runIdentity(vitest: Vitest, script: string | null): RunIdentity {
     package: nearestPackageName(root),
     script,
     config: configFile === undefined ? null : relative(root, configFile).split(sep).join('/'),
+    split: shardSplits.get(vitest) ?? null,
   };
 }
 

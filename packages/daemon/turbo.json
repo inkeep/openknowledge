@@ -242,6 +242,42 @@
         "test-results/vitest-test-shard6.json",
         "test-results/vitest-test-shard6.provenance.json"
       ]
+    },
+    "test:share": {
+      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
+      "env": ["OK_TEST_SHARE", "OK_TEST_WORKERS"],
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../app/tests/integration/**",
+        "!../app/tests/integration/**/*.test.ts",
+        "../app/tests/lingui-macro-shim.tsx",
+        "../app/package.json",
+        "../app/src/editor/observers.ts",
+        "../app/tests/free-port.test-helper.ts",
+        "../app/tests/brain-server.test-helper.ts",
+        "../app/tests/brain-listing.test-helper.ts",
+        "../app/tests/write-document.test-helper.ts",
+        "../app/tests/stress/_helpers/**",
+        "../sqlite-storage/src/**",
+        "../sqlite-storage/drizzle/**",
+        "../sqlite-storage/package.json",
+        "../local-brain/src/**",
+        "../local-brain/package.json",
+        "../node-sqlite-host/src/**",
+        "../node-sqlite-host/package.json",
+        "$TURBO_ROOT$/packages/app/src/editor/stored-names.test-helper.ts",
+        "$TURBO_ROOT$/packages/app/src/lib/brain-skill-answers.ts",
+        "$TURBO_ROOT$/packages/app/src/lib/listed-entry.ts",
+        "../../test-support/**",
+        "../../oxlint.config.ts",
+        "../../lint-plugins/**"
+      ],
+      "outputs": [
+        "test-results/vitest-test-share.json",
+        "test-results/vitest-test-share.provenance.json"
+      ]
     }
   }
 }

@@ -58,7 +58,8 @@
     "test:shard3": "vitest run --shard=3/6 --maxWorkers=3",
     "test:shard4": "vitest run --shard=4/6 --maxWorkers=3",
     "test:shard5": "vitest run --shard=5/6 --maxWorkers=3",
-    "test:shard6": "vitest run --shard=6/6 --maxWorkers=3"
+    "test:shard6": "vitest run --shard=6/6 --maxWorkers=3",
+    "test:share": "vitest run --shard=$OK_TEST_SHARE ${OK_TEST_WORKERS:+--maxWorkers=$OK_TEST_WORKERS}"
   },
   "dependencies": {
     "@hocuspocus/provider": "4.7.1",

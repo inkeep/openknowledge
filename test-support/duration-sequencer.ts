@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BaseSequencer, type TestSequencerConstructor, type TestSpecification } from 'vitest/node';
 import {
@@ -8,6 +8,7 @@ import {
   readTestDurations,
   tenthsAsSeconds,
 } from './unit-test-durations.mjs';
+import { recordShardSplit } from './vitest-run-evidence.ts';
 
 function recordedCosts(root: string) {
   const recorded = readTestDurations(root).seconds;
@@ -18,6 +19,8 @@ function canonicalPath(path: string): string {
   return join(realpathSync(dirname(path)), basename(path));
 }
 
+const WORKSPACE = canonicalPath(fileURLToPath(new URL('../', import.meta.url)));
+
 export function durationSequence(
   packageRoot: URL,
   { companionShare = 0, sortByDuration = true } = {},
@@ -27,6 +30,7 @@ export function durationSequence(
   const loaded = () => (costs ??= recordedCosts(root));
   const pathOf = (spec: TestSpecification) =>
     relative(root, canonicalPath(spec.moduleId)).split(sep).join('/');
+  const packageDir = relative(WORKSPACE, root).split(sep).join('/');
 
   class DurationSequencer extends BaseSequencer {
     override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
@@ -39,6 +43,12 @@ export function durationSequence(
         Math.round(paths.reduce((sum, path) => sum + costOf(path), 0) * companionShare);
       const split = partitionByDuration(paths, costOf, shard.count, companionCost);
       const mine = new Set(split.cells[shard.index - 1]);
+      const suite = new Set((await this.ctx.globTestSpecifications()).map(pathOf));
+      recordShardSplit(this.ctx, {
+        share: `${shard.index}/${shard.count}`,
+        found: suite.size,
+        files: [...mine].map((path) => posix.join(packageDir, path)).sort(),
+      });
       const total = split.loads.reduce((sum, load) => sum + load, 0);
       const unrecorded = paths.filter((path) => !recorded.has(path)).length;
       this.ctx.logger.log(

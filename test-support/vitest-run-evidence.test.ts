@@ -4,14 +4,16 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import { type ChildRun, runChildWithSilenceBound } from './child-silence-bound.test-helper';
+import { UNIT_TEST_DURATIONS_SCHEMA } from './unit-test-durations.mjs';
 import { VITEST_RUN_EVIDENCE_OWNER_ENV } from './vitest-run-evidence';
 
 const VITEST_CLI = resolve(
@@ -21,6 +23,10 @@ const VITEST_CLI = resolve(
 const BASE_MODULE = fileURLToPath(new URL('./vitest.base.ts', import.meta.url))
   .split(sep)
   .join('/');
+const SEQUENCER_MODULE = fileURLToPath(new URL('./duration-sequencer.ts', import.meta.url))
+  .split(sep)
+  .join('/');
+const WORKSPACE = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
 const CHILD_SILENCE_BOUND_MS = 300_000;
 const CHILD_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024;
 const BOUNDED_BY_CHILD_SILENCE = 0;
@@ -364,6 +370,7 @@ describe('each run names its report after the script that ran it and records whe
         package: '@ok-fixture/provenance',
         script: 'test:integration:shard1',
         config: 'vitest.config.mjs',
+        split: null,
         turboHash: 'f00dfeedcafe0123',
         runId: '4242',
         runAttempt: '2',
@@ -405,6 +412,7 @@ describe('each run names its report after the script that ran it and records whe
           package: '@ok-fixture/direct',
           script: null,
           config: 'vitest.config.mjs',
+          split: null,
           turboHash: null,
           runId: null,
           runAttempt: null,
@@ -645,6 +653,100 @@ describe('the report and the floor sit beside the configured reporters', () => {
         'vitest-test-unit.json',
         'vitest-test-unit.provenance.json',
       ]);
+    },
+    BOUNDED_BY_CHILD_SILENCE,
+  );
+});
+
+const RECORDED_SECONDS = {
+  'huge.fixture.test.mjs': 300,
+  'large.fixture.test.mjs': 120,
+  'medium.fixture.test.mjs': 100,
+  'small.fixture.test.mjs': 5,
+};
+const SUITE = [...Object.keys(RECORDED_SECONDS), 'added-since.fixture.test.mjs'].sort();
+const DURATION_SEQUENCE_CONFIG = [
+  `import { okVitestBase } from ${JSON.stringify(BASE_MODULE)};`,
+  `import { durationSequence } from ${JSON.stringify(SEQUENCER_MODULE)};`,
+  'export default {',
+  '  ...okVitestBase,',
+  '  test: {',
+  '    ...okVitestBase.test,',
+  '    globals: true,',
+  "    include: ['*.fixture.test.mjs'],",
+  "    sequence: durationSequence(new URL('./', import.meta.url)),",
+  '  },',
+  '};',
+  '',
+].join('\n');
+
+function timedSuite(): string {
+  const passing = "test('executes', () => { expect(1).toBe(1); });\n";
+  return fixturePackage(
+    '@ok-fixture/shares',
+    {
+      ...Object.fromEntries(SUITE.map((file) => [file, passing])),
+      'test-durations.json': JSON.stringify({
+        schema: UNIT_TEST_DURATIONS_SCHEMA,
+        runs: [1],
+        files: RECORDED_SECONDS,
+      }),
+    },
+    DURATION_SEQUENCE_CONFIG,
+  );
+}
+
+function inWorkspace(root: string, file: string): string {
+  return relative(WORKSPACE, join(realpathSync(root), file))
+    .split(sep)
+    .join('/');
+}
+
+async function runShare(
+  signal: AbortSignal,
+  root: string,
+  share: string,
+  filters: string[] = [],
+): Promise<{ split: unknown; ran: string[] }> {
+  const run = await runVitest(signal, root, ['run', `--shard=${share}`, ...filters], {
+    npm_lifecycle_event: 'test:share',
+  });
+  expect(run.status, run.output).toBe(0);
+  const results = join(root, 'test-results');
+  const report = readJson<VitestJsonReport>(join(results, 'vitest-test-share.json'));
+  const provenance = readJson<{ split: unknown }>(
+    join(results, 'vitest-test-share.provenance.json'),
+  );
+  return {
+    split: provenance.split,
+    ran: report.testResults.map(({ name }) => inWorkspace(root, basename(name))).sort(),
+  };
+}
+
+describe('the provenance of a sharded run records how the suite was split', () => {
+  test(
+    'the shares of a suite have no file in common and add up to what the runner found, each naming the files it ran',
+    async ({ signal }) => {
+      const root = timedSuite();
+      const everyFile = SUITE.map((file) => inWorkspace(root, file));
+      const ran: string[] = [];
+      for (const share of ['1/3', '2/3', '3/3']) {
+        const ranHere = await runShare(signal, root, share);
+        expect(ranHere.split).toEqual({ share, found: SUITE.length, files: ranHere.ran });
+        ran.push(...ranHere.ran);
+      }
+      expect(ran.sort()).toEqual(everyFile);
+    },
+    BOUNDED_BY_CHILD_SILENCE,
+  );
+
+  test(
+    'shares narrowed by a file filter still name the size of the whole suite, so they cannot add up to it',
+    async ({ signal }) => {
+      const root = timedSuite();
+      const { split, ran } = await runShare(signal, root, '1/1', ['large']);
+      expect(ran).toEqual([inWorkspace(root, 'large.fixture.test.mjs')]);
+      expect(split).toEqual({ share: '1/1', found: SUITE.length, files: ran });
     },
     BOUNDED_BY_CHILD_SILENCE,
   );

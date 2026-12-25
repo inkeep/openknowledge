@@ -571,6 +571,27 @@
         "test-results/vitest-test-shard2.provenance.json"
       ]
     },
+    "@inkeep/openknowledge#test:share": {
+      "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
+      "env": ["OK_FGA_TEST_URL", "OK_FGA_TEST_REQUIRED", "OK_TEST_SHARE", "OK_TEST_WORKERS"],
+      "dependsOn": ["^build", "build"],
+      "cache": true,
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/test-support/**",
+        "$TURBO_ROOT$/scripts/git-clean-env.mjs",
+        "$TURBO_ROOT$/scripts/read-jsonc.mjs",
+        "$TURBO_ROOT$/packages/desktop/src/main/background/client/host-client.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/background/client/update-drain.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/background/start-tries.ts",
+        "$TURBO_ROOT$/packages/desktop/src/main/update-preparation.ts"
+      ],
+      "outputs": [
+        "test-results/vitest-test-share.json",
+        "test-results/vitest-test-share.provenance.json"
+      ]
+    },
     "@inkeep/open-knowledge-desktop#test": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
       "dependsOn": ["^build"],
@@ -645,14 +666,10 @@
       ],
       "passThroughEnv": ["DEBUG"]
     },
-    "@inkeep/openknowledge-app#test:browser:part1": {
+    "@inkeep/openknowledge-app#test:browser:share": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": ["DEBUG"]
-    },
-    "@inkeep/openknowledge-app#test:browser:part2": {
-      "dependsOn": ["^build"],
-      "cache": false,
+      "env": ["OK_TEST_SHARE", "OK_TEST_WORKERS"],
       "passThroughEnv": ["DEBUG"]
     },
     "test:node": {
