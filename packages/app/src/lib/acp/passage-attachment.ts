@@ -1,14 +1,15 @@
 import {
   type AttachmentPart,
   type AttachmentSource,
-  PASSAGE_NOTE_MAX_LENGTH,
-  PASSAGE_NOTE_MAX_MENTIONS,
+  isValidPassageNote,
+  isValidPassageNoteMentions,
   PASSAGE_NOTE_MAX_NAME_LENGTH,
   type PassageNoteMention,
   THREAD_DOCUMENT_PATH,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
   type CommentMention,
+  passageNoteForAgent,
   serializeCommentDraft,
 } from '@inkeep/openknowledge-core/comments-api';
 import type { CommentRichDraft } from '@/comments/comment-rich-text';
@@ -31,12 +32,6 @@ export interface PassageNote {
 
 type NoteMention = Exclude<CommentMention, { kind: 'agent' }>;
 
-function serializedNoteUpTo(body: string, mentions: readonly NoteMention[], end: number) {
-  const cut = mentions.find((mention) => mention.start < end && end < mention.end)?.start ?? end;
-  const kept = mentions.filter((mention) => mention.end <= cut);
-  return { text: serializeCommentDraft(body.slice(0, cut), kept), kept };
-}
-
 export function passageNoteFromDraft({
   body,
   mentions,
@@ -44,20 +39,10 @@ export function passageNoteFromDraft({
   const noteMentions = mentions.filter(
     (mention): mention is NoteMention => !('kind' in mention && mention.kind === 'agent'),
   );
-  let low = 0;
-  let high = body.length;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (serializedNoteUpTo(body, noteMentions, middle).text.length <= PASSAGE_NOTE_MAX_LENGTH) {
-      low = middle;
-    } else {
-      high = middle - 1;
-    }
-  }
-  const { text, kept } = serializedNoteUpTo(body, noteMentions, low);
-  if (text.trim() === '') return undefined;
+  const text = serializeCommentDraft(body, noteMentions).trim();
+  if (text === '') return undefined;
   const people = new Map<string, string>();
-  for (const mention of kept) {
+  for (const mention of noteMentions) {
     if (!('userId' in mention) || people.has(mention.userId)) continue;
     people.set(
       mention.userId,
@@ -65,10 +50,8 @@ export function passageNoteFromDraft({
     );
   }
   return {
-    text: text.trim(),
-    mentions: [...people]
-      .slice(0, PASSAGE_NOTE_MAX_MENTIONS)
-      .map(([userId, displayName]) => ({ userId, displayName })),
+    text,
+    mentions: [...people].map(([userId, displayName]) => ({ userId, displayName })),
   };
 }
 
@@ -89,6 +72,26 @@ export function passageAttachment(
     ...(note === undefined ? {} : { note: note.text }),
     ...(note === undefined || note.mentions.length === 0 ? {} : { noteMentions: note.mentions }),
   };
+}
+
+export interface OutgoingMessage {
+  readonly text: string;
+  readonly attachments: readonly AttachmentPart[];
+}
+
+export function outgoingMessage(
+  words: string,
+  selected: readonly AttachmentPart[],
+): OutgoingMessage {
+  const paragraphs = words === '' ? [] : [words];
+  const attachments = selected.map((part) => {
+    if (part.kind !== 'blob' || part.note === undefined) return part;
+    const { note, noteMentions = [], ...passage } = part;
+    if (isValidPassageNote(note) && isValidPassageNoteMentions(noteMentions)) return part;
+    paragraphs.push(passageNoteForAgent(note, noteMentions));
+    return passage;
+  });
+  return { text: paragraphs.join('\n\n'), attachments };
 }
 
 export function commentPassageAttachment(documentPath: string, text: string): PassageAttachment {

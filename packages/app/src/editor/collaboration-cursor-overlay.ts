@@ -61,11 +61,22 @@ interface MountedCaret {
   inTable: boolean;
   labelArea: LabelArea;
   updateLabel: () => void;
+  nameUnderPointer: () => void;
   stop: () => void;
 }
 
 interface LabelArea {
   minTop: number;
+}
+
+interface PointerPlace {
+  at: { readonly x: number; readonly y: number } | null;
+}
+
+function isOver(caret: HTMLElement, { at }: PointerPlace): boolean {
+  if (at === null) return false;
+  const { left, right, top, bottom } = caret.getBoundingClientRect();
+  return at.x >= left - 1 && at.x <= right + 1 && at.y >= top && at.y <= bottom;
 }
 
 const physicalPlatform = { ...platform, isRTL: () => false };
@@ -269,15 +280,18 @@ function mountCaretEntry(
   layer: HTMLElement,
   elements: RemoteCaretElements,
   userKey: string,
+  pointer: PointerPlace,
 ): MountedCaret {
   const { caret, label } = elements;
   layer.append(caret, label);
-  const onEnter = () => label.classList.add(HOVERED_CLASS);
-  const onLeave = () => label.classList.remove(HOVERED_CLASS);
-  caret.addEventListener('pointerenter', onEnter);
-  caret.addEventListener('pointerleave', onLeave);
+  const nameUnderPointer = () => {
+    label.classList.toggle(HOVERED_CLASS, isOver(caret, pointer));
+  };
   const labelArea: LabelArea = { minTop: Number.NEGATIVE_INFINITY };
-  const updateLabel = () => positionLabel(caret, label, labelArea);
+  const updateLabel = () => {
+    positionLabel(caret, label, labelArea);
+    nameUnderPointer();
+  };
   let labelFrame = 0;
   const stopAutoUpdate = autoUpdate(caret, label, () => {
     cancelAnimationFrame(labelFrame);
@@ -290,12 +304,11 @@ function mountCaretEntry(
     inTable: false,
     labelArea,
     updateLabel,
+    nameUnderPointer,
     stop: () => {
       elements.stop?.();
       stopAutoUpdate();
       cancelAnimationFrame(labelFrame);
-      caret.removeEventListener('pointerenter', onEnter);
-      caret.removeEventListener('pointerleave', onLeave);
       caret.remove();
       label.remove();
     },
@@ -308,9 +321,11 @@ class CollaborationCursorOverlayView {
   private readonly caretBuilder: CollaborationCursorOverlayOptions['caretBuilder'];
   private readonly layer: HTMLDivElement;
   private readonly mounted = new Map<number, MountedCaret>();
+  private readonly pointer: PointerPlace = { at: null };
   private readonly resizeObserver: ResizeObserver | null;
   private readonly onAwarenessChange: (change: AwarenessChange) => void;
   private readonly onFocusChange: () => void;
+  private readonly onPointer: (event: PointerEvent) => void;
   private readonly onLayoutChange: () => void;
   private readonly onAncestorScroll: (event: Event) => void;
   private scrollRafOuterId: number | null = null;
@@ -346,6 +361,10 @@ class CollaborationCursorOverlayView {
       }
     };
     this.onFocusChange = () => this.publishLocalCursor();
+    this.onPointer = ({ type, clientX, clientY }) => {
+      this.pointer.at = type === 'pointerleave' ? null : { x: clientX, y: clientY };
+      for (const { nameUnderPointer } of this.mounted.values()) nameUnderPointer();
+    };
     this.onLayoutChange = () => this.reconcileOverlay();
     this.onAncestorScroll = (event: Event) => {
       if (this.destroyed || this.mounted.size === 0) return;
@@ -371,6 +390,8 @@ class CollaborationCursorOverlayView {
     this.awareness.on('change', this.onAwarenessChange);
     view.dom.addEventListener('focusin', this.onFocusChange);
     view.dom.addEventListener('focusout', this.onFocusChange);
+    view.dom.addEventListener('pointermove', this.onPointer);
+    view.dom.addEventListener('pointerleave', this.onPointer);
     view.dom.addEventListener('scroll', this.onLayoutChange, { capture: true, passive: true });
     view.dom.addEventListener('contentvisibilityautostatechange', this.onLayoutChange, {
       capture: true,
@@ -396,6 +417,8 @@ class CollaborationCursorOverlayView {
     this.awareness.off('change', this.onAwarenessChange);
     this.view.dom.removeEventListener('focusin', this.onFocusChange);
     this.view.dom.removeEventListener('focusout', this.onFocusChange);
+    this.view.dom.removeEventListener('pointermove', this.onPointer);
+    this.view.dom.removeEventListener('pointerleave', this.onPointer);
     this.view.dom.removeEventListener('scroll', this.onLayoutChange, { capture: true });
     this.view.dom.removeEventListener('contentvisibilityautostatechange', this.onLayoutChange, {
       capture: true,
@@ -504,6 +527,7 @@ class CollaborationCursorOverlayView {
             this.layer,
             this.caretBuilder(target.user, target.clientId),
             nextKey,
+            this.pointer,
           );
           this.mounted.set(target.clientId, entry);
         }

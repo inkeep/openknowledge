@@ -4,7 +4,17 @@ import { t } from '@lingui/core/macro';
 import { type Editor, Extension } from '@tiptap/core';
 import { DragHandlePlugin, normalizeNestedOptions } from '@tiptap/extension-drag-handle';
 import type { Node as PmNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
+import {
+  type EditorState,
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  type Selection,
+  TextSelection,
+  type Transaction,
+} from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
+import type { XmlElement } from 'yjs';
 import { createDragMenuLifecycle } from '../bubble-menu/drag-menu-lifecycle.ts';
 import { OPT_OUT_ATTR } from '../clipboard/index.ts';
 import { getDescriptor } from '../registry/index.ts';
@@ -13,6 +23,7 @@ import { isYSyncTransaction } from '../ysync-positions.ts';
 import { getEditorPath } from './doc-context.ts';
 import { GUTTER_PLUS_SVG } from './gutter-plus-icon.ts';
 import { createListItemDragController } from './list-item-drag.ts';
+import { posOfYElement, yElementAtPos } from './y-element-identity.ts';
 
 const HANDLE_HEIGHT = 20;
 const MAX_SINGLE_LINE_HEIGHT = 44;
@@ -130,6 +141,71 @@ function posAfterOwnEdits(
     to = end.pos;
   }
   return from;
+}
+
+type Dragging = NonNullable<EditorView['dragging']> & { readonly node?: NodeSelection };
+
+function wholeBlocksIn(state: EditorState, selection: Selection): XmlElement[] {
+  const blocks: XmlElement[] = [];
+  const { content, openStart, openEnd } = selection.content();
+  if (openStart > 0 || openEnd > 0 || !content.firstChild?.isBlock) return blocks;
+  state.doc.nodesBetween(selection.from, selection.to, (_block, pos) => {
+    if (pos < selection.from) return true;
+    const element = yElementAtPos(state, pos);
+    if (element) blocks.push(element);
+    return false;
+  });
+  return blocks;
+}
+
+function keepDraggedPieceCurrent(isListItemDrag: (state: EditorState) => boolean): Plugin {
+  let taken: XmlElement[] = [];
+  return new Plugin({
+    view(editorView) {
+      const { ownerDocument } = editorView.dom;
+      const take = ({ target }: DragEvent) => {
+        const { state } = editorView;
+        const dragged: Dragging | null = editorView.dragging;
+        if (!dragged) return;
+        taken = wholeBlocksIn(state, dragged.node ?? state.selection);
+        target?.addEventListener('dragend', letGo, { once: true });
+      };
+      const letGo = () => {
+        taken = [];
+        editorView.dragging = null;
+      };
+      ownerDocument.addEventListener('dragstart', take);
+      return {
+        update(view, previous) {
+          const { state } = view;
+          const dragged: Dragging | null = view.dragging;
+          if (!dragged || state.doc === previous.doc || isListItemDrag(state)) return;
+          if (taken.length === 0 && dragged.node) return;
+          const pos = taken.length === 1 ? posOfYElement(state, taken[0]) : null;
+          const node = pos === null ? undefined : NodeSelection.create(state.doc, pos);
+          const current: Dragging = {
+            slice: (node ?? state.selection).content(),
+            move: dragged.move,
+            node,
+          };
+          view.dragging = current;
+        },
+        destroy() {
+          ownerDocument.removeEventListener('dragstart', take);
+        },
+      };
+    },
+    props: {
+      handleDOMEvents: {
+        drop({ state }, event) {
+          const isGone = taken.every((block) => posOfYElement(state, block) === null);
+          if (taken.length === 0 || !isGone) return false;
+          event.preventDefault();
+          return true;
+        },
+      },
+    },
+  });
 }
 
 export const BlockDragHandle = Extension.create({
@@ -351,6 +427,7 @@ export const BlockDragHandle = Extension.create({
         },
       }),
       dragHandle,
+      keepDraggedPieceCurrent((state) => listItemDrag.plugin.getState(state)?.status !== 'idle'),
     ];
   },
 });

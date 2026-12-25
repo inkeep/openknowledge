@@ -463,7 +463,7 @@ describe('the Ask AI box under a selection', () => {
     expect(highlightedPassage(editor)).toBe('');
   });
 
-  test('a note pasted longer than a passage card can carry is cut to its first 4000 characters', async () => {
+  test('a question pasted longer than a passage card can carry leaves the box whole', async () => {
     const editor = editorWithSelection();
     renderAskAi(editor);
     const asked = captureAskAiRequests();
@@ -476,7 +476,7 @@ describe('the Ask AI box under a selection', () => {
     expect(asked.requests).toEqual([
       {
         snapshot: SELECTED_PASSAGE,
-        note: { text: `${'a'.repeat(3990)}${'b'.repeat(10)}`, mentions: [] },
+        note: { text: `${'a'.repeat(3990)}${'b'.repeat(20)}`, mentions: [] },
         submit: true,
       },
     ]);

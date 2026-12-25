@@ -6,7 +6,7 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import { type DragEvent, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { clearComposerDraft } from '@/components/composer-draft-store';
 import { isExternalFileDrag } from '@/components/file-tree-adapter';
-import { composerDocHasContent } from '@/editor/composer-mention/composer-doc';
+import { composerDocHasContent, composerDocOf } from '@/editor/composer-mention/composer-doc';
 import {
   type ComposerAttachmentPart,
   composerMentionExtensions,
@@ -68,13 +68,6 @@ export interface ComposerMentionInputHandle {
   };
   openMentionPicker: () => void;
   openSlashCommandPicker: () => void;
-}
-
-function textToParagraphs(text: string): JSONContent[] {
-  return text.split('\n').map((line) => ({
-    type: 'paragraph',
-    content: line === '' ? [] : [{ type: 'text', text: line }],
-  }));
 }
 
 export function ComposerMentionInput({
@@ -300,17 +293,17 @@ export function ComposerMentionInput({
       clear: () => editor?.commands.clearContent(true),
       setText: (text: string) => {
         if (!editor) return;
-        editor.commands.setContent(textToParagraphs(text));
+        editor.commands.setContent(composerDocOf(text).content);
         notifyContentMutation();
       },
       appendText: (text: string) => {
         if (text === '') return true;
         if (!editor || editor.isDestroyed) return false;
         const inserted = isComposerEmpty(editor)
-          ? editor.commands.setContent(textToParagraphs(text))
+          ? editor.commands.setContent(composerDocOf(text).content)
           : editor.commands.insertContentAt(editor.state.doc.content.size, [
               { type: 'paragraph', content: [] },
-              ...textToParagraphs(text),
+              ...composerDocOf(text).content,
             ]);
         if (inserted) notifyContentMutation();
         return inserted;

@@ -5,7 +5,7 @@ import { type Editor, getSchema } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { act, Suspense } from 'react';
 import { assert, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, page, userEvent } from 'vitest/browser';
+import { cdp, commands, type Locator, page, userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { PageListProvider } from '@/components/PageListContext';
@@ -261,6 +261,11 @@ test.each(['light', 'dark'])(
   },
 );
 
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
 async function drawnPeer(): Promise<{ caret: HTMLElement; name: HTMLElement }> {
   await expect.poll(() => document.querySelector('.collaboration-cursor__caret')).not.toBeNull();
   const caret = document.querySelector<HTMLElement>('.collaboration-cursor__caret');
@@ -289,6 +294,74 @@ test.each(['ltr', 'rtl'])(
     expect(name.textContent).toBe('Alex');
     expect(paintsOnTop(name)).toBe(true);
     expect(Number.parseFloat(getComputedStyle(caret).borderLeftWidth)).toBeGreaterThan(0);
+  },
+);
+
+test.each<{
+  press: string;
+  on: (line: Locator, at: Point) => Promise<void>;
+  selects: readonly [from: number, to: number];
+  typed: string;
+}>([
+  {
+    press: 'click',
+    on: (line, position) => line.click({ position, force: true }),
+    selects: [9, 9],
+    typed: 'Alpha brXavo charlie',
+  },
+  {
+    press: 'double click',
+    on: (line, position) => line.dblClick({ position, force: true }),
+    selects: [7, 12],
+    typed: 'Alpha X charlie',
+  },
+  {
+    press: 'Shift+click',
+    on: (line, position) => line.click({ position, force: true, modifiers: ['Shift'] }),
+    selects: [1, 9],
+    typed: 'Xavo charlie',
+  },
+  {
+    press: 'drag',
+    on: async (line, position) => {
+      const { left, top } = line.element().getBoundingClientRect();
+      const wordEnd = document.createRange();
+      wordEnd.setStart(line.element().firstChild ?? line.element(), 'Alpha bravo'.length);
+      onTestFinished(() => commands.mouse(['up']));
+      await commands.mouse([
+        { to: { x: left + position.x, y: top + position.y } },
+        'down',
+        { to: { x: wordEnd.getBoundingClientRect().left, y: top + position.y }, steps: 5 },
+        'up',
+      ]);
+    },
+    selects: [9, 12],
+    typed: 'Alpha brX charlie',
+  },
+])(
+  "a $press on a peer's caret does what it does on the text behind it",
+  async ({ on, selects, typed }) => {
+    const opened = await openPage('Alpha bravo charlie\n');
+    const { editor } = opened;
+    editor.commands.focus('start');
+    placePeerCaret(opened, 'Alpha br');
+    const { caret } = await drawnPeer();
+    const line = editor.view.dom.querySelector('p');
+    assert(line);
+    await expect.poll(() => caret.getBoundingClientRect().height).toBeGreaterThan(0);
+    const drawn = caret.getBoundingClientRect();
+    const text = line.getBoundingClientRect();
+
+    await on(page.elementLocator(line), {
+      x: drawn.left + drawn.width / 2 - text.left,
+      y: drawn.top + drawn.height / 2 - text.top,
+    });
+    await expect
+      .poll(() => [editor.state.selection.from, editor.state.selection.to])
+      .toEqual(selects);
+    await userEvent.keyboard('X');
+
+    expect(line.textContent).toBe(typed);
   },
 );
 

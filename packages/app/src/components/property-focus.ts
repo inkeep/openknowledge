@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect } from 'react';
+import type { MouseEvent } from 'react';
 
 const ADD_PROPERTIES = '[data-testid="add-properties-button"]';
 const PROPERTIES = `[data-testid="property-panel"], ${ADD_PROPERTIES}`;
@@ -36,15 +36,4 @@ export function keepKeyboardInProperties({
     if (buttons[place].isConnected || document.activeElement !== document.body) return;
     others.some(takesFocus);
   });
-}
-
-export function useHistoryStaysInProperties(): void {
-  useEffect(() => {
-    const keepFromPageText = (event: InputEvent) => {
-      if (!event.inputType.startsWith('history') || isInProperties(event.target)) return;
-      if (isInProperties(document.activeElement)) event.preventDefault();
-    };
-    document.addEventListener('beforeinput', keepFromPageText, true);
-    return () => document.removeEventListener('beforeinput', keepFromPageText, true);
-  }, []);
 }

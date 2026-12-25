@@ -5,3 +5,13 @@ export function composerDocHasContent(doc: JSONContent | null | undefined): bool
   if (!Array.isArray(blocks)) return false;
   return blocks.some((block) => Array.isArray(block.content) && block.content.length > 0);
 }
+
+export function composerDocOf(text: string): JSONContent & { readonly content: JSONContent[] } {
+  return {
+    type: 'doc',
+    content: text.split('\n').map((line) => ({
+      type: 'paragraph',
+      content: line === '' ? [] : [{ type: 'text', text: line }],
+    })),
+  };
+}

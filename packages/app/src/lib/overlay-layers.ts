@@ -27,6 +27,10 @@ export function isOverlayLayerOpen(key?: 'Escape'): boolean {
   return false;
 }
 
+export function openLayerAround(element: Element | null): Element | null {
+  return element?.closest(OPEN_OVERLAY_LAYER_SELECTOR) ?? null;
+}
+
 export function isTooltipOpen(): boolean {
   return document.querySelector(OPEN_TOOLTIP_SELECTOR) !== null;
 }
