@@ -1,6 +1,6 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { beforeEach, expect, onTestFinished, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { paneButton, paneUnit } from '@/components/pane-window.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import {
@@ -120,6 +120,7 @@ async function dropAgentsOn(
   zone: keyof typeof DROP_POINTS,
 ): Promise<void> {
   const at = DROP_POINTS[zone];
+  await expect.element(page.getByRole('tab', { name: /^Chat in p\b/ })).toBeVisible();
   await userEvent.pointer([
     { keys: '[MouseLeft>]', coords: freePlaceToDragAgentsBy() },
     { coords: { x: target.x + target.width * at.x, y: target.y + target.height * at.y } },
