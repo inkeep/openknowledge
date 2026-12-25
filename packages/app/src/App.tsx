@@ -726,6 +726,7 @@ function NavigationHandler({
         if (
           holdsAddressOfFollowedRename(route) ||
           (address.kind === 'doc' &&
+            awaitingCreate === undefined &&
             address.path === getRenameFocusTarget() &&
             documentIndex.listedPath(address.path) === undefined)
         ) {

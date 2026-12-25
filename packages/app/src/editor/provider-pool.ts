@@ -4891,13 +4891,13 @@ export class ProviderPool {
         ...clientsThatWrote(provider.document),
         provider.document.clientID,
       ]);
-      const firstSync = ({ state }: { state: boolean }) => {
-        if (!state) return;
-        provider.off('synced', firstSync);
+      const firstServerContent = (_update: Uint8Array, origin: unknown) => {
+        if (origin !== provider) return;
+        provider.document.off('update', firstServerContent);
         if (this._entries.get(documentPath) === entry)
           dropServerBlankBesideHeldText(provider.document, writtenHere);
       };
-      provider.on('synced', firstSync);
+      provider.document.on('update', firstServerContent);
       this.managedProviders.get(provider)?.resume();
       this.session.attach(provider);
       if (entry.persistence === null && this.learnedServerInstanceId() !== null)

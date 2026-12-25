@@ -4,6 +4,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { parseHocuspocusAuthToken } from '@inkeep/openknowledge-server';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import {
   initialSyncStatus,
   type SyncDotModel,
@@ -306,6 +307,25 @@ describe('what the sync dot reads of new pages a pool holds until they are creat
 
     expect(dot.status()).toEqual({ kind: 'back-online', pages: 1 });
   });
+});
+
+test('the server’s blank paragraph does not stay beside what was typed into a new page whose letters are confirmed before the page arrives', () => {
+  const pool = openPool();
+  const documentPath = `untitled-${randomUUID()}`;
+  const server = new Y.Doc();
+  server.getXmlFragment('default').push([new Y.XmlElement('paragraph')]);
+  pool.holdUntilCreated(documentPath);
+  const entry = pool.open(documentPath);
+  if (entry?.kind !== 'active') throw new Error('Expected an open page');
+  const { provider } = entry;
+  const fragment = provider.document.getXmlFragment('default');
+  pool.releaseCreated(documentPath);
+
+  typeKeystrokes(fragment, 'Typed at once');
+  emitProviderEvent(provider, 'synced', { state: true });
+  Y.applyUpdate(provider.document, Y.encodeStateAsUpdate(server), provider);
+
+  expect(fragment.toString()).toBe('<paragraph>Typed at once</paragraph>');
 });
 
 describe('the recovery copy of a new page a pool holds until it is created', () => {

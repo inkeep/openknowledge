@@ -314,12 +314,14 @@ function EditorActivityPoolInner({
   const effectiveVisiblePaths = visiblePaths ?? new Set([activePath]);
   const effectivePresentedPaths = presentedPaths ?? effectiveVisiblePaths;
   const focusedEditorKind = useDocumentEditorKind(focusedPath ?? null);
+  const focusedEntry = poolEntries.find((entry) => entry.documentPath === focusedPath);
+  const focusedDeck = useDeckSource(focusedEntry?.provider ?? null, focusedPath ?? null);
   const focusedMode =
     focusedEditorKind === null
       ? null
       : focusedEditorKind === 'text'
         ? 'text'
-        : isSourceMode
+        : isSourceMode || focusedDeck.forcesSource
           ? 'source'
           : 'wysiwyg';
   useLayoutEffect(() => {

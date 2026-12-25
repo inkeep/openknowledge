@@ -1,16 +1,24 @@
+import { EditorView } from '@codemirror/view';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
-import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { registerEditor, unregisterEditor } from './active-editor';
+import { fullPageCmCommands } from './full-page-cm-commands';
+import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
 import {
+  beginCreatedFileFocus,
   beginDomOwnedRenameFocus,
   beginExplicitRenameFocus,
   cancelRenameFocusIntent,
   claimRenameFocus,
   clearRenameFocusIdentity,
+  dropRenameFocus,
   finishRenameFocus,
   getRenameFocusTarget,
   isExplicitRenameOf,
+  moveCreatedFileFocus,
   publishRenameFocusIdentity,
   resolveExplicitRenameFocus,
 } from './rename-focus-intent';
@@ -47,8 +55,7 @@ test.each([
     const show = () => publishRenameFocusIdentity({ documentPath: 'Untitled', mode: opens });
 
     if (shown === 'before') show();
-    if (opens === becomes) beginExplicitRenameFocus('Untitled');
-    else beginExplicitRenameFocus('Untitled', 'text');
+    beginExplicitRenameFocus('Untitled');
     if (shown === 'after') show();
     resolveExplicitRenameFocus([{ fromPath: 'Untitled', toPath: named }]);
     publishRenameFocusIdentity({ documentPath: named, mode: becomes });
@@ -95,16 +102,37 @@ test.each(['a control', 'another document'])(
   },
 );
 
-test('a text-file focus request is cancelled when the placeholder editor mode changes', () => {
-  const { tree, destination } = treeWithFocusBesideAnEditor();
+test.each([
+  { path: 'test.py', shown: 'wysiwyg', mode: 'text' },
+  { path: 'test.py', shown: 'source', mode: 'text' },
+  { path: 'Named.md', shown: 'text', mode: 'wysiwyg' },
+  { path: 'Named.md', shown: 'wysiwyg', mode: 'source' },
+] as const)(
+  'a created $path takes the cursor in its $mode editor when the page shown before was in a $shown editor',
+  ({ path, shown, mode }) => {
+    const { row } = filesWithTheFocus();
+    const destination = editorDom();
+    publishRenameFocusIdentity({ documentPath: 'shown', mode: shown });
 
-  publishRenameFocusIdentity({ documentPath: 'Untitled', mode: 'wysiwyg' });
-  beginExplicitRenameFocus('Untitled', 'text');
-  resolveExplicitRenameFocus([{ fromPath: 'Untitled', toPath: 'test.py' }]);
-  expect(getRenameFocusTarget()).toBe('test.py');
-  publishRenameFocusIdentity({ documentPath: 'Untitled', mode: 'source' });
-  publishRenameFocusIdentity({ documentPath: 'test.py', mode: 'text' });
-  claimRenameFocus('test.py', 'text', true, {}, destination, true, () => destination.focus());
+    beginCreatedFileFocus(path);
+    publishRenameFocusIdentity({ documentPath: path, mode });
+    claimRenameFocus(path, mode, true, {}, destination, true, () => destination.focus());
+
+    expect(document.activeElement).toBe(destination);
+    expect(row.matches(':focus')).toBe(false);
+  },
+);
+
+test('a renamed page leaves the cursor alone once it was switched to its other editor meanwhile', () => {
+  const { tree } = filesWithTheFocus();
+  const destination = editorDom();
+  publishRenameFocusIdentity({ documentPath: 'old.md', mode: 'wysiwyg' });
+
+  beginExplicitRenameFocus('old.md');
+  publishRenameFocusIdentity({ documentPath: 'old.md', mode: 'source' });
+  resolveExplicitRenameFocus([{ fromPath: 'old.md', toPath: 'new.md' }]);
+  publishRenameFocusIdentity({ documentPath: 'new.md', mode: 'wysiwyg' });
+  claimRenameFocus('new.md', 'wysiwyg', true, {}, destination, true, () => destination.focus());
 
   expect(document.activeElement).toBe(tree);
 });
@@ -165,16 +193,51 @@ function editorDom(): HTMLDivElement {
   return element;
 }
 
-function registeredSource() {
+function openPage(documentPath: string): Editor {
   const host = document.createElement('div');
   document.body.append(host);
   const editor = new Editor({ element: host, extensions: [StarterKit] });
-  registerEditor('old', editor);
+  registerEditor(documentPath, editor);
   onTestFinished(() => {
-    unregisterEditor('old', editor);
+    unregisterEditor(documentPath, editor);
     editor.destroy();
   });
-  return editor.view.dom;
+  return editor;
+}
+
+function registeredSource() {
+  return openPage('old').view.dom;
+}
+
+function filesWithTheFocus() {
+  const tree = document.createElement('file-tree-container');
+  const root = tree.attachShadow({ mode: 'open' });
+  const row = document.createElement('button');
+  const field = document.createElement('input');
+  root.append(row, field);
+  document.body.append(tree);
+  const reached: string[] = [];
+  row.addEventListener('keydown', ({ key }) => reached.push(key));
+  row.addEventListener('paste', () => reached.push('paste'));
+  row.focus();
+  return { tree, row, field, reached };
+}
+
+function paste(target: EventTarget, text: string): void {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  target.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true, composed: true }),
+  );
+}
+
+function takeTheCursor(documentPath: string): Editor {
+  const editor = openPage(documentPath);
+  publishRenameFocusIdentity({ documentPath, mode: 'wysiwyg' });
+  claimRenameFocus(documentPath, 'wysiwyg', true, {}, editor.view.dom, true, () =>
+    editor.view.focus(),
+  );
+  return editor;
 }
 
 describe('rename focus handoff', () => {
@@ -431,5 +494,287 @@ describe('rename focus handoff', () => {
     beginExplicitRenameFocus('old');
     resolveExplicitRenameFocus([{ fromPath: 'unrelated', toPath: 'new' }]);
     expect(claimRenameFocus('new', 'source', true, {}, document.body, true, () => {})).toBe(false);
+  });
+});
+
+describe('typing on after Enter in the name field, before the page takes the cursor', () => {
+  test('letters, Enter, Backspace and pasted text reach the new page once and in order, and none reaches Files', async () => {
+    const { row, reached } = filesWithTheFocus();
+    beginCreatedFileFocus('New.md');
+
+    await userEvent.keyboard('Thx{Backspace}e{Enter}');
+    paste(row, 'pasted ');
+    row.blur();
+    await userEvent.keyboard('end');
+    const created = takeTheCursor('New.md');
+    await userEvent.keyboard('!');
+
+    expect(created.getHTML()).toBe('<p>The</p><p>pasted end!</p>');
+    expect(reached).toEqual([]);
+  });
+
+  test.each([
+    '{Control>}z{/Control}',
+    '{Control>}{Shift>}Z{/Shift}{/Control}',
+    '{Control>}y{/Control}',
+    '{Control>}a{/Control}',
+    '{Control>}c{/Control}',
+    '{Control>}x{/Control}',
+    '{Control>}d{/Control}',
+    '{Control>}{Backspace}{/Control}',
+    '{Meta>}{Backspace}{/Meta}',
+    '{Delete}',
+  ])('%s does nothing while letters wait, and is for Files again when none do', async (command) => {
+    const { row, reached } = filesWithTheFocus();
+    const reachedDocument: string[] = [];
+    const note = ({ key }: KeyboardEvent) => reachedDocument.push(key);
+    document.addEventListener('keydown', note, true);
+    onTestFinished(() => document.removeEventListener('keydown', note, true));
+    const modifiers = ['Control', 'Meta', 'Shift'];
+    const commandsAmong = (keys: string[]) => keys.filter((key) => !modifiers.includes(key));
+
+    beginCreatedFileFocus('New.md');
+    await userEvent.keyboard('ab');
+    reachedDocument.length = 0;
+    await userEvent.keyboard(command);
+    expect(commandsAmong(reachedDocument)).toEqual([]);
+    const created = takeTheCursor('New.md');
+    expect(created.getText()).toBe('ab');
+
+    row.focus();
+    beginCreatedFileFocus('Next.md');
+    await userEvent.keyboard(command);
+    expect(commandsAmong(reachedDocument)).toHaveLength(1);
+    expect(commandsAmong(reached)).toHaveLength(1);
+  });
+
+  test('Undo in the open page stays with it while letters wait for its new name', async () => {
+    const source = openPage('old.md');
+    const reached: string[] = [];
+    source.view.dom.addEventListener('keydown', ({ key }) => reached.push(key));
+    publishRenameFocusIdentity({ documentPath: 'old.md', mode: 'wysiwyg' });
+    source.view.focus();
+    beginDomOwnedRenameFocus('old.md', 'new.md');
+
+    await userEvent.keyboard('a{Control>}z{/Control}');
+
+    expect(reached).toEqual(['Control', 'z']);
+  });
+
+  test('the letters are in the new page as soon as it has the cursor, without another key', async () => {
+    filesWithTheFocus();
+    beginCreatedFileFocus('New.md');
+    await userEvent.keyboard('ab');
+
+    const created = openPage('New.md');
+    publishRenameFocusIdentity({ documentPath: 'New.md', mode: 'wysiwyg' });
+    created.view.focus();
+
+    await expect.poll(() => created.getText()).toBe('ab');
+  });
+
+  test('keys typed before the server answers a rename reach the renamed page', async () => {
+    const { reached } = filesWithTheFocus();
+    publishRenameFocusIdentity({ documentPath: 'old.md', mode: 'wysiwyg' });
+    const rename = beginExplicitRenameFocus('old.md');
+
+    await userEvent.keyboard('be');
+    resolveExplicitRenameFocus([{ fromPath: 'old.md', toPath: 'new.md' }], rename);
+    await userEvent.keyboard('fore');
+
+    expect(takeTheCursor('new.md').getText()).toBe('before');
+    expect(reached).toEqual([]);
+  });
+
+  test.each(['ArrowDown', 'Tab', 'Escape'])(
+    '%s works in Files as always and ends the wait, and what was typed before it stays with the new page',
+    async (key) => {
+      const { reached } = filesWithTheFocus();
+      const other = openPage('other.md');
+      beginCreatedFileFocus('New.md');
+
+      await userEvent.keyboard(`ab{${key}}`);
+      expect(reached).toEqual([key]);
+
+      publishRenameFocusIdentity({ documentPath: 'other.md', mode: 'wysiwyg' });
+      expect(takeTheCursor('New.md').getText()).toBe('ab');
+      expect(other.getText()).toBe('');
+    },
+  );
+
+  test('a page chosen meanwhile gets none of the letters', async () => {
+    const { tree, reached } = filesWithTheFocus();
+    beginCreatedFileFocus('New.md');
+    await userEvent.keyboard('ab');
+
+    tree.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const other = takeTheCursor('other.md');
+    await userEvent.keyboard('c');
+
+    expect(other.getText()).toBe('');
+    expect(reached).toEqual(['c']);
+    expect(takeTheCursor('New.md').getText()).toBe('ab');
+  });
+
+  test.each(['while they wait', 'after a click elsewhere'])(
+    'a new page that the server stores under another name gets the letters there, also %s',
+    async (when) => {
+      const { tree } = filesWithTheFocus();
+      beginCreatedFileFocus('New.md');
+      await userEvent.keyboard('ab');
+      if (when === 'after a click elsewhere')
+        tree.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+
+      moveCreatedFileFocus('New.md', 'New-2.md');
+
+      expect(takeTheCursor('New-2.md').getText()).toBe('ab');
+    },
+  );
+
+  test.each(['at once', 'after a click elsewhere'])(
+    'a refused name lets the letters go, also for a later page of that name, when it is refused %s',
+    async (when) => {
+      const { tree, reached } = filesWithTheFocus();
+      const request = beginCreatedFileFocus('New.md');
+      await userEvent.keyboard('ab');
+      if (when === 'after a click elsewhere')
+        tree.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+
+      dropRenameFocus(request);
+      await userEvent.keyboard('c');
+
+      expect(reached).toEqual(['c']);
+      expect(takeTheCursor('New.md').getText()).toBe('');
+    },
+  );
+
+  test('once a rename is confirmed, letters whose wait ends go into the renamed page, not into the old one still on screen', async () => {
+    const { row } = filesWithTheFocus();
+    const old = openPage('old.md');
+    publishRenameFocusIdentity({ documentPath: 'old.md', mode: 'wysiwyg' });
+    beginExplicitRenameFocus('old.md');
+    await userEvent.keyboard('ab');
+    resolveExplicitRenameFocus([{ fromPath: 'old.md', toPath: 'new.md' }]);
+
+    row.blur();
+    row.focus();
+
+    expect(takeTheCursor('new.md').getText()).toBe('ab');
+    expect(old.getText()).toBe('');
+  });
+
+  test('files named one after the other each get their own letters, whichever opens first', async () => {
+    const { row } = filesWithTheFocus();
+    for (const [path, letters] of [
+      ['First.md', 'ab'],
+      ['Second.md', 'cd'],
+      ['Third.md', 'ef'],
+    ] as const) {
+      beginCreatedFileFocus(path);
+      row.focus();
+      await userEvent.keyboard(letters);
+    }
+
+    expect(takeTheCursor('Second.md').getText()).toBe('cd');
+    expect(takeTheCursor('First.md').getText()).toBe('ab');
+    expect(takeTheCursor('Third.md').getText()).toBe('ef');
+  });
+
+  test('a name refused while the next file waits takes only its own letters with it', async () => {
+    filesWithTheFocus();
+    const first = beginCreatedFileFocus('First.md');
+    await userEvent.keyboard('ab');
+    beginCreatedFileFocus('Second.md');
+    await userEvent.keyboard('cd');
+
+    dropRenameFocus(first);
+    await userEvent.keyboard('e');
+
+    expect(takeTheCursor('Second.md').getText()).toBe('cde');
+    expect(takeTheCursor('First.md').getText()).toBe('');
+  });
+
+  test('a file named again gets only what is typed after its last naming', async () => {
+    const { tree } = filesWithTheFocus();
+    beginCreatedFileFocus('New.md');
+    await userEvent.keyboard('ab');
+    tree.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+
+    beginCreatedFileFocus('New.md');
+    await userEvent.keyboard('cd');
+
+    expect(takeTheCursor('New.md').getText()).toBe('cd');
+  });
+
+  test.each(['wysiwyg', 'source'] as const)(
+    'letters whose wait ended before anybody knew that the page opens as %s go into that editor, not into the hidden one',
+    async (shown) => {
+      filesWithTheFocus();
+      beginCreatedFileFocus('New.md');
+      await userEvent.keyboard('ab{ArrowDown}');
+
+      const visual = openPage('New.md');
+      const source = new EditorView({ parent: document.body });
+      registerFullPageCmView('New.md', source, 'sourceEditor', fullPageCmCommands);
+      onTestFinished(() => {
+        unregisterFullPageCmView('New.md', source);
+        source.destroy();
+      });
+      for (const [mode, dom] of [
+        ['source', source.contentDOM],
+        ['wysiwyg', visual.view.dom],
+      ] as const)
+        claimRenameFocus('New.md', mode, mode === shown, {}, dom, true, () => dom.focus());
+
+      expect({ source: source.state.doc.toString(), wysiwyg: visual.getText() }).toEqual({
+        source: '',
+        wysiwyg: '',
+        [shown]: 'ab',
+      });
+    },
+  );
+
+  test('letters left waiting when another brain opens stay out of its page of the same name', async () => {
+    const { tree } = filesWithTheFocus();
+    beginCreatedFileFocus('New.md');
+    await userEvent.keyboard('ab');
+    tree.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+
+    switchBrainScope({ brainPath: '/other' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+
+    expect(takeTheCursor('New.md').getText()).toBe('');
+  });
+
+  test('without an answer Files gets its keys back after half a minute', async () => {
+    const { reached } = filesWithTheFocus();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    beginCreatedFileFocus('New.md');
+    await userEvent.keyboard('a');
+    expect(reached).toEqual([]);
+
+    vi.advanceTimersByTime(30_000);
+    await userEvent.keyboard('b');
+
+    expect(reached).toEqual(['b']);
+  });
+
+  test.each(['Board.excalidraw', 'Flow.mmd'])(
+    'Files keeps its keys for a new %s, which opens without a cursor',
+    async (path) => {
+      const { reached } = filesWithTheFocus();
+      beginCreatedFileFocus(path);
+      await userEvent.keyboard('a');
+      expect(reached).toEqual(['a']);
+    },
+  );
+
+  test('a name field in Files keeps what is typed into it', async () => {
+    const { field } = filesWithTheFocus();
+    beginCreatedFileFocus('New.md');
+    field.focus();
+    await userEvent.keyboard('ab');
+    expect(field.value).toBe('ab');
   });
 });
