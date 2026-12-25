@@ -99,6 +99,9 @@ import type {
   OkEditorViewMenuStateChange,
   OkEditorViewMenuStateSnapshot,
   OkMcpWiringConfirmRequest,
+  OkMcpWiringDetectedEditor,
+  OkMcpWiringDetection,
+  OkMcpWiringPart,
   OkMcpWiringResult,
   OkMcpWiringShowPayload,
   OkMenuDispatchCommand,
@@ -449,14 +452,8 @@ export interface HandoffStatsLine {
 
 export type McpWiringEditorId = EditorId;
 
-export interface McpWiringEditorDetection {
-  readonly id: McpWiringEditorId;
-  readonly label: string;
-  readonly detected: boolean;
-  readonly willReplace: boolean;
-  readonly configPath: string | null;
-  readonly entryLocator: string;
-}
+export type McpWiringDetectedEditor = OkMcpWiringDetectedEditor;
+export type McpWiringDetection = OkMcpWiringDetection;
 
 export interface McpWiringPathInstallDescriptor {
   readonly shellDetected: boolean;
@@ -469,6 +466,7 @@ export type McpWiringConfirmRequest = OkMcpWiringConfirmRequest;
 
 export type McpWiringGlobalSkillDescriptor = OkMcpWiringShowPayload['globalSkills'][number];
 
+export type McpWiringPart = OkMcpWiringPart;
 export type McpWiringConfirmResult = OkMcpWiringResult;
 export type McpWiringSkipResult = { ok: true } | { ok: false; error: string };
 
@@ -716,6 +714,10 @@ export interface RequestChannels {
   'ok:startup:renderer-marks': {
     args: [marks: { pageListReadyMs: number; firstContentMs: number }];
     result: undefined;
+  };
+  'ok:mcp-wiring:detected-editors': {
+    args: [];
+    result: McpWiringDetection | null;
   };
   'ok:mcp-wiring:confirm': {
     args: [request: McpWiringConfirmRequest];

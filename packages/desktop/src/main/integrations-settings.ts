@@ -1,5 +1,6 @@
 import type { McpConfigDeclineReason } from '@inkeep/openknowledge';
 import {
+  CONNECTION_ROW_AGENT_IDS,
   currentMcpServerName,
   EMPTY_DETECTION_SNAPSHOT,
   EMPTY_PROBE_SNAPSHOT,
@@ -138,7 +139,21 @@ export function detectedEditorsFromProbes(probes: EditorPresenceProbes): Set<Mcp
   if (scheme('cursor')) detected.add('cursor' as McpWiringEditorId);
   if (scheme('lm-studio')) detected.add('lm-studio' as McpWiringEditorId);
   if (scheme('copilot')) detected.add('copilot' as McpWiringEditorId);
+  if (scheme('antigravity') || scheme('antigravity-ide'))
+    detected.add('antigravity' as McpWiringEditorId);
   return detected;
+}
+
+export async function detectEditorsForSetup(
+  probeEditorPresence: () => Promise<EditorPresenceProbes>,
+): Promise<ReadonlySet<McpWiringEditorId> | null> {
+  const probes = await probeEditorPresence();
+  const detected = detectedEditorsFromProbes(probes);
+  const found = new Set(CONNECTION_ROW_AGENT_IDS.filter((id) => detected.has(id)));
+  const everyCheckAnswered =
+    TERMINAL_CLI_IDS.every((id) => probes.cliOnPath[id] !== undefined) &&
+    !Object.values(probes.schemeHandler).includes(undefined);
+  return found.size > 0 || everyCheckAnswered ? found : null;
 }
 
 export function testPinnedSchemeHandlers(

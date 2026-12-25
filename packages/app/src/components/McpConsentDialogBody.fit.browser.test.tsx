@@ -3,7 +3,11 @@ import { ALL_EDITOR_IDS, EDITOR_LABELS } from '@inkeep/openknowledge-core/consta
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import type { OkMcpWiringShowPayload, OkOnboardingToastPayload } from '@/lib/desktop-bridge-types';
+import type {
+  OkMcpWiringDetectedEditor,
+  OkMcpWiringShowPayload,
+  OkOnboardingToastPayload,
+} from '@/lib/desktop-bridge-types';
 import { installOnboardingToastListener } from '@/lib/install-onboarding-toast';
 import { createMcpConsentStore } from '@/lib/mcp-consent-store';
 import { startupWarning } from '@/lib/retired-env-vars-toast.test-helper';
@@ -12,37 +16,37 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { McpConsentDialogBody } from './McpConsentDialogBody';
 import { BaseToaster } from './ui/base-toast';
 
-function firstRun(tools: number, holdingEntry: number): OkMcpWiringShowPayload {
-  return {
-    origin: 'first-run',
-    showIconAndStartAtLoginOffered: true,
-    detectedEditors: ALL_EDITOR_IDS.slice(0, tools).map((id, index) => ({
-      id,
-      label: EDITOR_LABELS[id],
-      detected: true,
-      willReplace: index < holdingEntry,
-      configPath: `~/.config/${id}/mcp.json`,
-      entryLocator: 'mcpServers.openknowledge-cloud',
-    })),
-    pathInstall: {
-      commandName: 'openknowledge-cloud',
-      shellDetected: true,
-      rcFilesToTouch: ['~/.zshrc'],
-      alreadyInstalled: false,
-    },
-    globalSkills: [
-      {
-        id: 'discovery',
-        installed: false,
-        skipped: [],
-        name: 'open-knowledge-discovery',
-        paths: ['~/.claude/skills/open-knowledge-discovery'],
-      },
-    ],
-  };
+function toolsFound(tools: number, holdingEntry: number): readonly OkMcpWiringDetectedEditor[] {
+  return ALL_EDITOR_IDS.slice(0, tools).map((id, index) => ({
+    id,
+    label: EDITOR_LABELS[id],
+    willReplace: index < holdingEntry,
+    configPath: `~/.config/${id}/mcp.json`,
+    entryLocator: 'mcpServers.openknowledge-cloud',
+  }));
 }
 
-function installDesktop(payload: OkMcpWiringShowPayload) {
+const FIRST_RUN: OkMcpWiringShowPayload = {
+  origin: 'first-run',
+  showIconAndStartAtLoginOffered: true,
+  pathInstall: {
+    commandName: 'openknowledge-cloud',
+    shellDetected: true,
+    rcFilesToTouch: ['~/.zshrc'],
+    alreadyInstalled: false,
+  },
+  globalSkills: [
+    {
+      id: 'discovery',
+      installed: false,
+      skipped: [],
+      name: 'open-knowledge-discovery',
+      paths: ['~/.claude/skills/open-knowledge-discovery'],
+    },
+  ],
+};
+
+function installDesktop(editors: readonly OkMcpWiringDetectedEditor[]) {
   vi.stubGlobal('okDesktop', {
     platform: 'darwin',
     config: { mcpLauncher: 'cloud' },
@@ -57,8 +61,9 @@ function installDesktop(payload: OkMcpWiringShowPayload) {
     },
     mcpWiring: {
       confirm: async () => ({ ok: true }),
+      detectedEditors: async () => ({ editors, globalSkills: FIRST_RUN.globalSkills }),
       onShow(listener: (request: OkMcpWiringShowPayload) => void) {
-        listener(payload);
+        listener(FIRST_RUN);
         return () => {};
       },
       signalReady: () => {},
@@ -119,7 +124,7 @@ test.each([
     const { innerWidth: width, innerHeight: height } = window;
     onTestFinished(() => page.viewport(width, height));
     await page.viewport(DESKTOP_WINDOW_DEFAULT_SIZE.width, DESKTOP_WINDOW_DEFAULT_SIZE.height);
-    const store = installDesktop(firstRun(tools, holdingEntry));
+    const store = installDesktop(toolsFound(tools, holdingEntry));
     renderWithI18n(<McpConsentDialogBody store={store} />);
 
     await expect.element(page.getByRole('alertdialog', { name: /Let's get set up/ })).toBeVisible();
@@ -144,7 +149,7 @@ test.each([
   const { innerWidth, innerHeight } = window;
   onTestFinished(() => page.viewport(innerWidth, innerHeight));
   await page.viewport(width, height);
-  const store = installDesktop(firstRun(4, 0));
+  const store = installDesktop(toolsFound(4, 0));
   const unsubscribe = installOnboardingToastListener({ bridge: window.okDesktop });
   if (unsubscribe) onTestFinished(unsubscribe);
   renderWithI18n(

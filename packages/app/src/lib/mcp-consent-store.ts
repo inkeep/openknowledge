@@ -2,6 +2,7 @@ import { t } from '@lingui/core/macro';
 import type {
   OkDesktopBridge,
   OkMcpWiringConfirmRequest,
+  OkMcpWiringDetection,
   OkMcpWiringResult,
   OkMcpWiringShowPayload,
 } from '@/lib/desktop-bridge-types';
@@ -11,6 +12,7 @@ export interface McpConsentStore {
   signalReady(): void;
   getSnapshot(): OkMcpWiringShowPayload | null;
   subscribe(listener: () => void): () => void;
+  detectedEditors(): Promise<OkMcpWiringDetection | null>;
   confirm(request: OkMcpWiringConfirmRequest): Promise<OkMcpWiringResult>;
   skip(): Promise<OkMcpWiringResult>;
   dismiss(): void;
@@ -65,6 +67,10 @@ export function createMcpConsentStore(): McpConsentStore {
       return () => {
         listeners.delete(listener);
       };
+    },
+
+    async detectedEditors() {
+      return bridge === null ? null : bridge.mcpWiring.detectedEditors().catch(() => null);
     },
 
     async confirm(request): Promise<OkMcpWiringResult> {

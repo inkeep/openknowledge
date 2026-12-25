@@ -5479,6 +5479,10 @@ msgstr "Penyelesaian untuk {path} tidak bisa disimpan."
 msgid "Couldn't save this change. It applies until you reload or close this window."
 msgstr "Perubahan ini tidak dapat disimpan. Perubahan ini berlaku hingga Anda memuat ulang atau menutup jendela ini."
 
+#. Error in the first-launch setup dialog, which stays open
+msgid "Couldn't save your choice. Try again."
+msgstr "Pilihan Anda tidak dapat disimpan. Coba lagi."
+
 msgid "Couldn't save your edits"
 msgstr "Perubahan Anda tidak dapat disimpan"
 
@@ -5511,6 +5515,10 @@ msgstr "Gagal menyiapkan"
 
 msgid "Couldn't set up {brainName}"
 msgstr "Gagal menyiapkan {brainName}"
+
+#. Error in the first-launch setup dialog, which stays open, or in a notice after it; parts is a comma-separated list such as Cursor, Terminal command, Skill
+msgid "Couldn't set up: {parts}"
+msgstr "Gagal menyiapkan: {parts}"
 
 msgid "Couldn't settle the copies of {name}. {detail}"
 msgstr "Tidak dapat menyelesaikan salinan {name}. {detail}"
@@ -11344,6 +11352,10 @@ msgstr "OpenKnowledge tidak dapat mengubah file ini untuk {name}."
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge tidak bisa memeriksa sinkronisasi folder untuk otak ini, jadi otak ini belum bisa dihapus sekarang. Mulai ulang OpenKnowledge lalu coba lagi."
 
+#. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
+msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
+msgstr "OpenKnowledge tidak bisa memeriksa alat AI apa saja yang Anda miliki, jadi hubungkan dari Pengaturan > {agentConnectionsLabel}."
+
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge tidak dapat mengonfirmasi bahwa orang di {domain} dapat bergabung sendiri ke ruang kerja Anda. Periksa Akses perusahaan di Pengaturan › Anggota."
 
@@ -12114,6 +12126,10 @@ msgstr "Bersiap mencopot OpenKnowledge"
 
 msgid "Preparing video {elapsed} / {total}"
 msgstr "Menyiapkan video {elapsed} / {total}"
+
+#. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
+msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
+msgstr "Tekan “{finishSetup}” untuk mencoba lagi, atau lakukan ini nanti di Pengaturan > {agentConnectionsLabel}."
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "Tekan <0>Spasi</0> atau ketuk blob untuk mulai"

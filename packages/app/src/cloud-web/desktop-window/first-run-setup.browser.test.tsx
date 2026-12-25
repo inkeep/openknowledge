@@ -19,7 +19,6 @@ import { openDesktopWindow } from './desktop-window.test-helper';
 
 const FIRST_RUN: OkMcpWiringShowPayload = {
   origin: 'first-run',
-  detectedEditors: [],
   pathInstall: { shellDetected: true, rcFilesToTouch: ['~/.zshrc'], alreadyInstalled: false },
   globalSkills: [],
 };
@@ -41,6 +40,7 @@ function setupBridge(offered = true) {
       readySignals += 1;
       if (offered) offer();
     },
+    detectedEditors: async () => ({ editors: [], globalSkills: [] }),
     confirm: async () => ({ ok: true }),
     skip: async () => ({ ok: true }),
     reconfigure: async () => false,

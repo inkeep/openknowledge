@@ -15,13 +15,17 @@ import { cn } from '@/lib/utils';
 export function DialogFailureMessage({
   children,
   copyable = true,
+  copyDetail,
 }: {
   readonly children: ReactElement;
   readonly copyable?: boolean;
+  readonly copyDetail?: string;
 }) {
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start">
-      <NoticeMessage copyable={copyable}>{children}</NoticeMessage>
+      <NoticeMessage copyable={copyable} copyDetail={copyDetail}>
+        {children}
+      </NoticeMessage>
     </div>
   );
 }

@@ -1,5 +1,9 @@
 import { join } from 'node:path';
-import { EMPTY_DETECTION_SNAPSHOT, EMPTY_PROBE_SNAPSHOT } from '@inkeep/openknowledge-core';
+import {
+  EMPTY_DETECTION_SNAPSHOT,
+  EMPTY_PROBE_SNAPSHOT,
+  TERMINAL_CLI_IDS,
+} from '@inkeep/openknowledge-core';
 import type { IpcMainInvokeEvent } from 'electron';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { writeUserMcpConfigs } from '../../../cli/src/commands/mcp-config-write.ts';
@@ -13,6 +17,7 @@ import type {
 } from '../shared/ipc-channels.ts';
 import {
   classifyEditorState,
+  detectEditorsForSetup,
   detectedEditorsFromProbes,
   type IntegrationsCliSurface,
   type IntegrationsPathSurface,
@@ -248,6 +253,39 @@ describe('detectedEditorsFromProbes', () => {
       schemeHandler: {},
     });
     expect(got.has('copilot' as McpWiringEditorId)).toBe(false);
+  });
+});
+
+describe('detectEditorsForSetup', () => {
+  const answered = Object.fromEntries(TERMINAL_CLI_IDS.map((id) => [id, false]));
+
+  test.each([
+    { found: 'a command on PATH', cliOnPath: { ...answered, codex: true }, editors: ['codex'] },
+    {
+      found: 'one command, with no answer for the rest',
+      cliOnPath: { codex: true },
+      editors: ['codex'],
+    },
+    { found: 'nothing', cliOnPath: answered, editors: [] },
+    { found: 'no answer from the shell', cliOnPath: {}, editors: null },
+  ])('$found: $editors', async ({ cliOnPath, editors }) => {
+    const detected = await detectEditorsForSetup(async () => ({ cliOnPath, schemeHandler: {} }));
+    expect(detected && [...detected]).toEqual(editors);
+  });
+
+  test('has no answer while an app could not be looked up', async () => {
+    const schemeHandler = { cursor: undefined, codex: false };
+    expect(
+      await detectEditorsForSetup(async () => ({ cliOnPath: answered, schemeHandler })),
+    ).toBeNull();
+  });
+
+  test('leaves out Claude Desktop, which Settings has no row for', async () => {
+    const detected = await detectEditorsForSetup(async () => ({
+      cliOnPath: answered,
+      schemeHandler: { 'claude-code': true },
+    }));
+    expect([...(detected ?? [])]).toEqual(['claude']);
   });
 });
 

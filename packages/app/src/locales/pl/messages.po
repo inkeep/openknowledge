@@ -5479,6 +5479,10 @@ msgstr "Nie udało się zapisać rozwiązania dla {path}."
 msgid "Couldn't save this change. It applies until you reload or close this window."
 msgstr "Nie udało się zapisać zmiany. Będzie obowiązywać do ponownego wczytania lub zamknięcia tego okna."
 
+#. Error in the first-launch setup dialog, which stays open
+msgid "Couldn't save your choice. Try again."
+msgstr "Nie udało się zapisać Twojego wyboru. Spróbuj ponownie."
+
 msgid "Couldn't save your edits"
 msgstr "Nie udało się zapisać Twoich zmian"
 
@@ -5511,6 +5515,10 @@ msgstr "Nie udało się skonfigurować"
 
 msgid "Couldn't set up {brainName}"
 msgstr "Nie udało się skonfigurować {brainName}"
+
+#. Error in the first-launch setup dialog, which stays open, or in a notice after it; parts is a comma-separated list such as Cursor, Terminal command, Skill
+msgid "Couldn't set up: {parts}"
+msgstr "Nie udało się skonfigurować: {parts}"
 
 msgid "Couldn't settle the copies of {name}. {detail}"
 msgstr "Nie udało się rozstrzygnąć kopii {name}. {detail}"
@@ -11344,6 +11352,10 @@ msgstr "OpenKnowledge nie mogło zmienić tego pliku dla {name}."
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge nie może sprawdzić synchronizacji folderu tego mózgu, więc nie można go teraz usunąć. Uruchom ponownie OpenKnowledge i spróbuj ponownie."
 
+#. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
+msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
+msgstr "OpenKnowledge nie może sprawdzić, jakie masz narzędzia AI, więc połącz je w Ustawieniach > {agentConnectionsLabel}."
+
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge nie mógł potwierdzić, że osoby z {domain} mogą samodzielnie dołączać do Twojego obszaru roboczego. Sprawdź Dostęp firmowy w Ustawienia › Członkowie."
 
@@ -12114,6 +12126,10 @@ msgstr "Przygotowywanie do odinstalowania OpenKnowledge"
 
 msgid "Preparing video {elapsed} / {total}"
 msgstr "Przygotowywanie filmu {elapsed} / {total}"
+
+#. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
+msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
+msgstr "Naciśnij „{finishSetup}”, aby spróbować ponownie, lub zrób to później w Ustawieniach > {agentConnectionsLabel}."
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "Naciśnij <0>Spację</0> lub dotknij bloba, aby rozpocząć"

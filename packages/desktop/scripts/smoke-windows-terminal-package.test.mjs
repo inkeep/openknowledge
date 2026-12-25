@@ -610,7 +610,7 @@ describe('packaged Windows terminal smoke driver', () => {
         removeHandler() {},
       },
       reclaimDisableEnv: spawned.OPENKNOWLEDGE_RECLAIM_DISABLE ?? null,
-      cli: { detectInstalledEditors: () => [], allEditorIds: [], editorTargets: {} },
+      cli: { detectEditors: async () => new Set(), allEditorIds: [], editorTargets: {} },
       pathInstall: {
         computeDescriptor: () => ({
           shellDetected: false,

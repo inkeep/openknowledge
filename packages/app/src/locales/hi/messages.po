@@ -5479,6 +5479,10 @@ msgstr "{path} का समाधान नहीं सहेजा जा स
 msgid "Couldn't save this change. It applies until you reload or close this window."
 msgstr "यह बदलाव सहेजा नहीं जा सका। यह विंडो फिर से लोड करने या बंद करने तक लागू रहेगा।"
 
+#. Error in the first-launch setup dialog, which stays open
+msgid "Couldn't save your choice. Try again."
+msgstr "आपकी पसंद सहेजी नहीं जा सकी। फिर कोशिश करें।"
+
 msgid "Couldn't save your edits"
 msgstr "आपके संपादन सहेजे नहीं जा सके"
 
@@ -5511,6 +5515,10 @@ msgstr "सेट अप नहीं हो सका"
 
 msgid "Couldn't set up {brainName}"
 msgstr "{brainName} तैयार नहीं हो सका"
+
+#. Error in the first-launch setup dialog, which stays open, or in a notice after it; parts is a comma-separated list such as Cursor, Terminal command, Skill
+msgid "Couldn't set up: {parts}"
+msgstr "सेट अप नहीं हो सका: {parts}"
 
 msgid "Couldn't settle the copies of {name}. {detail}"
 msgstr "{name} की कॉपियों का निपटारा नहीं हो सका। {detail}"
@@ -11344,6 +11352,10 @@ msgstr "OpenKnowledge {name} के लिए इस फ़ाइल को ब�
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge इस ब्रेन का फ़ोल्डर सिंक जाँच नहीं सका, इसलिए इसे अभी हटाया नहीं जा सकता। OpenKnowledge फिर से शुरू करें और फिर कोशिश करें।"
 
+#. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
+msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
+msgstr "OpenKnowledge जाँच नहीं सका कि आपके पास कौन-से AI टूल हैं, इसलिए उन्हें सेटिंग > {agentConnectionsLabel} से जोड़ें।"
+
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge पुष्टि नहीं कर सका कि {domain} के लोग खुद से आपके कार्यक्षेत्र में शामिल हो सकते हैं। सेटिंग › सदस्य में कंपनी पहुँच जाँचें।"
 
@@ -12114,6 +12126,10 @@ msgstr "OpenKnowledge हटाने की तैयारी"
 
 msgid "Preparing video {elapsed} / {total}"
 msgstr "वीडियो तैयार किया जा रहा है {elapsed} / {total}"
+
+#. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
+msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
+msgstr "फिर कोशिश करने के लिए “{finishSetup}” दबाएँ, या इसे बाद में सेटिंग > {agentConnectionsLabel} में करें।"
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "शुरू करने के लिए <0>स्पेस</0> दबाएँ या blob पर टैप करें"

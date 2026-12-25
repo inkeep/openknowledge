@@ -400,9 +400,10 @@ export function writeEditorMcpConfig(
   }
 
   const enforceAvailability =
-    !installOptions.skipAvailabilityCheck ||
-    target.offerOnlyWhenDetected === true ||
-    writeWouldFabricateDetection(target, cwd, home);
+    installOptions.toolsInstalled !== true &&
+    (!installOptions.skipAvailabilityCheck ||
+      target.offerOnlyWhenDetected === true ||
+      writeWouldFabricateDetection(target, cwd, home));
   if (!configPathOverride && enforceAvailability && !isEditorTargetAvailable(target, cwd, home)) {
     return {
       editorId: target.id,
@@ -657,6 +658,7 @@ export interface UserMcpConfigsOptions {
   home?: string;
   replaceEntry?: boolean;
   pruneOnly?: boolean;
+  toolsInstalled?: boolean;
 }
 
 export async function writeUserMcpConfigs(opts: UserMcpConfigsOptions): Promise<EditorMcpResult[]> {
@@ -678,6 +680,7 @@ export async function writeUserMcpConfigs(opts: UserMcpConfigsOptions): Promise<
     skipAvailabilityCheck: true,
     ...(opts.replaceEntry === true ? { replaceEntry: true } : {}),
     ...(opts.pruneOnly === true ? { pruneOnly: true } : {}),
+    ...(opts.toolsInstalled === true ? { toolsInstalled: true } : {}),
   };
   return targets.map((target) => writeEditorMcpConfig(target, '', installOptions, opts.home));
 }

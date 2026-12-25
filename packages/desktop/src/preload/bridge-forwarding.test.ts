@@ -1383,6 +1383,13 @@ describe('preload cloud local-folder marshalling', () => {
     });
   });
 
+  it('asks main which AI tools setup can connect', async () => {
+    const bridge = await loadBridge();
+    invokeMock.mockResolvedValueOnce(null as never);
+    await expect(bridge.mcpWiring.detectedEditors()).resolves.toBeNull();
+    expect(invokeMock).toHaveBeenLastCalledWith('ok:mcp-wiring:detected-editors');
+  });
+
   it('forwards asset-status events without the raw IPC event object', async () => {
     const bridge = await loadBridge();
     const seen: unknown[] = [];

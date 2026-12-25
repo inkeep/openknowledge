@@ -28,7 +28,7 @@ function resolvedPath(path: string): string {
   return join(realpathSync(existing), relative(existing, path));
 }
 
-function planUserSkillSetup(home: string) {
+function planUserSkillSetup(home: string, tools: readonly EditorId[]) {
   const name = currentDesktopProduct().discoverySkillDirName;
   const present = new Map<string, EditorId>();
   const candidates: EditorId[] = [];
@@ -45,8 +45,7 @@ function planUserSkillSetup(home: string) {
     roots.set(root, value);
   };
 
-  for (const editor of ALL_EDITOR_IDS) {
-    if (!isCloudUserSkillHostPresent(editor, home)) continue;
+  for (const editor of tools) {
     const own = CLOUD_SKILL_ROOTS.user[editor];
     if (own === null) continue;
     const copies = cloudSkillCopyRoots('user', editor, home, name);
@@ -98,8 +97,13 @@ function planUserSkillSetup(home: string) {
   };
 }
 
-export function prepareUserSkillSetup(home: string) {
-  const { name, present, skipped, disclosed, directory } = planUserSkillSetup(home);
+const ownerOf = (root: string) => ALL_EDITOR_IDS.find((id) => CLOUD_SKILL_ROOTS.user[id] === root);
+
+export function prepareUserSkillSetup(home: string, found: ReadonlySet<EditorId> = new Set()) {
+  const tools = ALL_EDITOR_IDS.filter(
+    (editor) => found.has(editor) || isCloudUserSkillHostPresent(editor, home),
+  );
+  const { name, present, skipped, disclosed, directory } = planUserSkillSetup(home, tools);
   const paths = [...disclosed.keys()].map((root) => displayPath(directory(root), home));
 
   return {
@@ -108,11 +112,14 @@ export function prepareUserSkillSetup(home: string) {
     installed: present.size > 0,
     skipped: [...skipped.values()],
     apply(enabled: boolean) {
-      const current = planUserSkillSetup(home);
+      const current = planUserSkillSetup(home, tools);
       const results = enabled
-        ? [...current.targets.values()].map((editor) => writeUserSkill(editor, home))
+        ? [...disclosed.keys()]
+            .flatMap((root) => ownerOf(root) ?? [])
+            .filter((editor) => cloudSkillCopyRoots('user', editor, home, name).length === 0)
+            .map((editor) => writeUserSkill(editor, home, { toolInstalled: true }))
         : [...current.disclosed].map(([root, reader]) => {
-            const owner = ALL_EDITOR_IDS.find((id) => CLOUD_SKILL_ROOTS.user[id] === root);
+            const owner = ownerOf(root);
             return owner === undefined
               ? removeUserSkillAt(
                   reader,

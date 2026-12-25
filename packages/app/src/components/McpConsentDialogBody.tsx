@@ -1,10 +1,13 @@
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
+import { EDITOR_LABELS } from '@inkeep/openknowledge-core/constants/editors';
 import { i18n } from '@lingui/core';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type ComponentType,
   type ReactNode,
   type RefObject,
+  useEffect,
+  useEffectEvent,
   useId,
   useReducer,
   useRef,
@@ -13,8 +16,11 @@ import {
 } from 'react';
 import { DEVICE_BACKGROUND_PROCESS_SECTION } from '@/cloud-web/settings-sections';
 import { AgentIconStack } from '@/components/AgentIconStack';
+import { ErrorDetails } from '@/components/ErrorDetails';
 import { renderFilePath } from '@/components/entity-name';
+import { useFailureToast } from '@/components/failure-toast';
 import OkIcon from '@/components/icons/ok.svg?react';
+import { DialogFailureMessage } from '@/components/notice-message';
 import { RowDisclosure } from '@/components/RowDisclosure';
 import { AGENT_CONNECTIONS_SECTION_LABEL } from '@/components/settings/settings-section-labels';
 import {
@@ -44,7 +50,12 @@ import {
   useBackgroundHostIconPlace,
 } from '@/lib/background-host-status';
 import { okCliCommandName } from '@/lib/channel-cli-copy';
-import type { OkMcpWiringShowPayload } from '@/lib/desktop-bridge-types';
+import type {
+  OkMcpWiringDetection,
+  OkMcpWiringPart,
+  OkMcpWiringResult,
+  OkMcpWiringShowPayload,
+} from '@/lib/desktop-bridge-types';
 import { type McpConsentStore, mcpConsentStore } from '@/lib/mcp-consent-store';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import {
@@ -54,7 +65,7 @@ import {
 } from '@/lib/skill-install-messages';
 import { setupWaitsText } from '@/lib/temporary-place';
 import { toast } from '@/lib/toast';
-import { formatToolList } from '@/lib/tool-list-format';
+import { formatToolList, formatUnitList } from '@/lib/tool-list-format';
 import { cn } from '@/lib/utils';
 import {
   CHOOSING,
@@ -63,7 +74,6 @@ import {
   transitionConsentSubmission,
 } from './mcp-consent-submission-state';
 
-type EditorDetection = OkMcpWiringShowPayload['detectedEditors'][number];
 type PathInstallDescriptor = OkMcpWiringShowPayload['pathInstall'];
 
 const SUBTEXT = 'text-1sm leading-normal';
@@ -75,10 +85,18 @@ export function isPathRowActionable(pathInstall: PathInstallDescriptor): boolean
   return pathInstall.shellDetected && !pathInstall.alreadyInstalled;
 }
 
-export function connectableEditors(
-  editors: readonly EditorDetection[],
-): readonly EditorDetection[] {
-  return editors.filter((e) => e.detected);
+function useDetection(store: McpConsentStore): OkMcpWiringDetection | null | 'checking' {
+  const [detection, setDetection] = useState<OkMcpWiringDetection | null | 'checking'>('checking');
+  useEffect(() => {
+    let live = true;
+    void store.detectedEditors().then((answer) => {
+      if (live) setDetection(answer);
+    });
+    return () => {
+      live = false;
+    };
+  }, [store]);
+  return detection;
 }
 
 interface ConsentContentProps {
@@ -163,6 +181,70 @@ const DISMISSIBLE_SURFACE: ConsentSurface = {
   Footer: DialogFooter,
 };
 
+function useNotSetUpTitle() {
+  const { t } = useLingui();
+  return (notSetUp: readonly OkMcpWiringPart[]) => {
+    const parts = formatUnitList(
+      notSetUp.map((part) =>
+        part === 'terminal-command'
+          ? t`Terminal command`
+          : part === 'skill'
+            ? t`Skill`
+            : EDITOR_LABELS[part],
+      ),
+      i18n.locale,
+    );
+    return t({
+      message: `Couldn't set up: ${parts}`,
+      comment:
+        'Error in the first-launch setup dialog, which stays open, or in a notice after it; parts is a comma-separated list such as Cursor, Terminal command, Skill',
+    });
+  };
+}
+
+function SetupFailure({
+  failure,
+}: {
+  readonly failure: Extract<OkMcpWiringResult, { ok: false }> | null;
+}) {
+  const { t } = useLingui();
+  const notSetUpTitle = useNotSetUpTitle();
+  const notSetUp = failure?.notSetUp ?? [];
+  const title =
+    failure === null
+      ? null
+      : notSetUp.length === 0
+        ? t({
+            message: "Couldn't save your choice. Try again.",
+            comment: 'Error in the first-launch setup dialog, which stays open',
+          })
+        : notSetUpTitle(notSetUp);
+  const closeNotice = useEffectEvent(useFailureToast(title, 'inline', { closeWhenCleared: true }));
+  useEffect(() => () => closeNotice(), []);
+  if (failure === null) return null;
+  const finishSetup = t`Finish setup`;
+  const agentConnectionsLabel = t(AGENT_CONNECTIONS_SECTION_LABEL);
+  return (
+    <div className="flex shrink-0 flex-col gap-1">
+      <DialogFailureMessage copyDetail={failure.error}>
+        <div role="alert" className="flex flex-col gap-1 text-sm">
+          <p className="font-medium text-destructive">{title}</p>
+          {notSetUp.length > 0 && (
+            <p>
+              {t({
+                message: `Press ${finishSetup} to try again, or do this later in Settings > ${agentConnectionsLabel}.`,
+                comment:
+                  'Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name',
+              })}
+            </p>
+          )}
+        </div>
+      </DialogFailureMessage>
+      <ErrorDetails detail={failure.error} />
+    </div>
+  );
+}
+
 export interface McpConsentDialogBodyProps {
   store?: McpConsentStore;
   toast?: ToastImpl;
@@ -222,8 +304,12 @@ interface McpConsentDialogFormProps {
 
 function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormProps) {
   const { t } = useLingui();
+  const notSetUpTitle = useNotSetUpTitle();
   const pathInstall = payload.pathInstall;
-  const globalSkills = payload.globalSkills;
+  const detection = useDetection(store);
+  const checkingEditors = detection === 'checking';
+  const answer = checkingEditors ? null : detection;
+  const globalSkills = answer?.globalSkills ?? payload.globalSkills;
   const offeredSkills = globalSkills.filter((skill) => skill.paths.length > 0);
   const skillsOffered = offeredSkills.length > 0;
   const skippedFolders = globalSkills.flatMap(({ name, skipped }) =>
@@ -231,15 +317,15 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
   );
   const pathActionable = isPathRowActionable(pathInstall);
   const commandName = pathInstall.commandName ?? okCliCommandName();
-  const editors = connectableEditors(payload.detectedEditors);
+  const editors = answer?.editors ?? [];
   const hasEditors = editors.length > 0;
   const replacing = editors.filter((e) => e.willReplace);
   const replacingAll = replacing.length > 0 && replacing.length === editors.length;
   const firstRun = payload.origin === 'first-run';
   const [connectChecked, setConnectChecked] = useState(!firstRun);
   const skillsInstalled = globalSkills.some((skill) => skill.installed);
-  const [skillsChecked, setSkillsChecked] = useState(firstRun || skillsInstalled);
-  const [skillsTouched, setSkillsTouched] = useState(false);
+  const [skillsChoice, setSkillsChoice] = useState<boolean | null>(null);
+  const skillsChecked = skillsChoice ?? (firstRun || skillsInstalled);
   const connecting = connectChecked && hasEditors;
   const installingSkills = skillsChecked && skillsOffered;
   const [pathChecked, setPathChecked] = useState(true);
@@ -247,7 +333,8 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
   const iconPlace = useBackgroundHostIconPlace();
   const iconOnly = startAtLoginNeedsNewerMacOS();
   const [submission, sendSubmission] = useReducer(transitionConsentSubmission, CHOOSING);
-  const mcpRowShown = hasEditors;
+  const [failure, setFailure] = useState<Extract<OkMcpWiringResult, { ok: false }> | null>(null);
+  const mcpRowShown = checkingEditors || hasEditors;
   const discoveryRowShown = globalSkills.length > 0;
   const skillName = globalSkills[0]?.name;
   const agentConnectionsLabel = t(AGENT_CONNECTIONS_SECTION_LABEL);
@@ -256,6 +343,24 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
     comment:
       'Toast after first-launch setup ends without connecting AI tools; agentConnectionsLabel is the Settings sidebar pane name',
   });
+  const checkStatus = checkingEditors
+    ? t`Checking your AI tools…`
+    : detection === null
+      ? t({
+          message: `OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > ${agentConnectionsLabel}.`,
+          comment:
+            'Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name',
+        })
+      : hasEditors
+        ? formatToolList(
+            editors.map((editor) => editor.label),
+            i18n.locale,
+          )
+        : t({
+            message: `No AI tools detected yet. Once you install one, connect it from Settings > ${agentConnectionsLabel}.`,
+            comment:
+              'Shown in place of the AI-tools checkbox when no AI tool was detected; agentConnectionsLabel is the Settings sidebar pane name',
+          });
   const busyAction = consentEndingInFlight(submission);
   const busy = busyAction !== null;
   const idPrefix = useId();
@@ -266,6 +371,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
     const event = { kind: 'ended', ending } as const;
     if (transitionConsentSubmission(submission, event) === submission) return false;
     sendSubmission(event);
+    setFailure(null);
     return true;
   }
 
@@ -279,13 +385,13 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
         ? undefined
         : skillsChecked
           ? offeredSkills.map((s) => s.id)
-          : skillsTouched
-            ? []
-            : undefined,
+          : skillsChoice === null
+            ? undefined
+            : [],
       ...(keepRunningShown && keepRunningChecked ? { showIconAndStartAtLogin: true } : {}),
     });
     if (!result.ok) {
-      toast.error(result.error);
+      setFailure(result);
       sendSubmission({ kind: 'save-refused' });
       return;
     }
@@ -347,6 +453,8 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
             'Toast after first-launch setup on macOS when the icon was turned on but macOS holds Start at login until the person allows it in System Settings; backgroundSection is the Settings sidebar pane name',
         }),
       );
+    if (result.notSetUp?.length)
+      toast.warning(notSetUpTitle(result.notSetUp), { description: settingsPointer });
     if (!connecting) {
       toast.message(settingsPointer);
     }
@@ -367,7 +475,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
     if (result.ok) {
       toast.message(settingsPointer);
     } else {
-      toast.error(result.error);
+      setFailure(result);
       sendSubmission({ kind: 'save-refused' });
     }
   }
@@ -476,7 +584,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
             </div>
           )}
 
-          {(hasEditors || discoveryRowShown) && (
+          {(mcpRowShown || discoveryRowShown || detection === null) && (
             <div className="flex flex-col gap-1.5">
               <h3 className="text-sm font-medium text-foreground">
                 <Trans comment="Section label above the AI-tools checkboxes in the first-launch dialog">
@@ -503,10 +611,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
                           id={`${idPrefix}-skills`}
                           checked={installingSkills}
                           disabled={busy || !skillsOffered}
-                          onCheckedChange={() => {
-                            setSkillsChecked((prev) => !prev);
-                            setSkillsTouched(true);
-                          }}
+                          onCheckedChange={() => setSkillsChoice(!skillsChecked)}
                           data-testid="mcp-consent-skill-checkbox"
                         />
                         <span className="flex min-w-0 flex-1 items-center gap-1.5 pe-28 text-sm font-medium text-foreground">
@@ -583,16 +688,25 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
                 )}
 
                 {mcpRowShown ? (
-                  <div className="relative overflow-hidden rounded-lg border border-border bg-card/50 px-4 py-3 [--agent-stack-cutout:color-mix(in_oklab,var(--color-card)_50%,var(--color-popover))] hover:bg-card-hover hover:[--agent-stack-cutout:var(--color-card-hover)]">
+                  <div
+                    className={cn(
+                      'relative overflow-hidden rounded-lg border border-border bg-card/50 px-4 py-3 [--agent-stack-cutout:color-mix(in_oklab,var(--color-card)_50%,var(--color-popover))]',
+                      hasEditors &&
+                        'hover:bg-card-hover hover:[--agent-stack-cutout:var(--color-card-hover)]',
+                    )}
+                  >
                     <Label
                       htmlFor={`${idPrefix}-connect`}
-                      className="flex min-w-0 cursor-pointer flex-col items-start gap-1 font-normal"
+                      className={cn(
+                        'flex min-w-0 flex-col items-start gap-1 font-normal',
+                        hasEditors && 'cursor-pointer',
+                      )}
                     >
                       <span className="flex w-full items-center gap-2.5">
                         <Checkbox
                           id={`${idPrefix}-connect`}
-                          checked={connectChecked}
-                          disabled={busy}
+                          checked={connecting}
+                          disabled={busy || !hasEditors}
                           onCheckedChange={() => setConnectChecked((prev) => !prev)}
                           data-testid="mcp-consent-connect-checkbox"
                         />
@@ -605,11 +719,17 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
                           </Trans>
                         </span>
                       </span>
-                      <AgentIconStack
-                        agents={editors}
-                        className="ms-6.5 mt-1"
-                        testId="mcp-consent-connect-agents"
-                      />
+                      {checkingEditors ? (
+                        <span aria-hidden className={cn(ROW_SUBTEXT, 'mt-1 min-h-6')}>
+                          {checkStatus}
+                        </span>
+                      ) : (
+                        <AgentIconStack
+                          agents={editors}
+                          className="ms-6.5 mt-1"
+                          testId="mcp-consent-connect-agents"
+                        />
+                      )}
                       {showReplaceWarning && (
                         <span
                           className={ROW_WARNING}
@@ -624,48 +744,45 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
                         </span>
                       )}
                     </Label>
-                    <RowDisclosure
-                      label={t({
-                        message: 'Learn more about the MCP server',
-                        comment:
-                          "Accessible name of the Learn more button on the first-launch MCP row; it starts with the button's visible text",
-                      })}
-                      summary={
-                        <Trans comment="Learn more summary for the first-launch MCP row; harnesses are agent tools such as Claude Code or Codex">
-                          Registers the OpenKnowledge MCP in the agent apps and harnesses found on
-                          your computer.
-                        </Trans>
-                      }
-                      title={t`Writes an entry to`}
-                      testId="mcp-consent-connect-info"
-                    >
-                      <span
-                        className="flex flex-col gap-2"
-                        data-testid="mcp-consent-connect-details"
+                    {hasEditors && (
+                      <RowDisclosure
+                        label={t({
+                          message: 'Learn more about the MCP server',
+                          comment:
+                            "Accessible name of the Learn more button on the first-launch MCP row; it starts with the button's visible text",
+                        })}
+                        summary={
+                          <Trans comment="Learn more summary for the first-launch MCP row; harnesses are agent tools such as Claude Code or Codex">
+                            Registers the OpenKnowledge MCP in the agent apps and harnesses found on
+                            your computer.
+                          </Trans>
+                        }
+                        title={t`Writes an entry to`}
+                        testId="mcp-consent-connect-info"
                       >
-                        {editors.map((editor) => (
-                          <span key={editor.id} className="flex min-w-0 flex-col">
-                            <span className="font-medium">{editor.label}</span>
-                            <span className="wrap-break-word opacity-75">
-                              <code className="break-all">
-                                {editor.configPath ?? t`unavailable on this platform`}
-                              </code>
+                        <span
+                          className="flex flex-col gap-2"
+                          data-testid="mcp-consent-connect-details"
+                        >
+                          {editors.map((editor) => (
+                            <span key={editor.id} className="flex min-w-0 flex-col">
+                              <span className="font-medium">{editor.label}</span>
+                              <span className="wrap-break-word opacity-75">
+                                <code className="break-all">
+                                  {editor.configPath ?? t`unavailable on this platform`}
+                                </code>
+                              </span>
                             </span>
-                          </span>
-                        ))}
-                      </span>
-                    </RowDisclosure>
+                          ))}
+                        </span>
+                      </RowDisclosure>
+                    )}
                   </div>
                 ) : null}
 
-                {!hasEditors && (
-                  <p className={SECTION_SUBTEXT} data-testid="mcp-consent-no-tools">
-                    <Trans comment="Shown in place of the AI-tools checkbox when no AI tool was detected; agentConnectionsLabel is the Settings sidebar pane name">
-                      No AI tools detected yet. Once you install one, connect it from Settings &gt;{' '}
-                      {agentConnectionsLabel}.
-                    </Trans>
-                  </p>
-                )}
+                <p role="status" className={mcpRowShown ? 'sr-only' : SECTION_SUBTEXT}>
+                  {checkStatus}
+                </p>
               </div>
             </div>
           )}
@@ -743,6 +860,7 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
             </div>
           ) : null}
         </Surface.Body>
+        <SetupFailure failure={failure} />
         <Surface.Footer className="sm:justify-between">
           {firstRun ? (
             <AlertDialogCancel

@@ -53,8 +53,8 @@ function createTmpHome(prefix: string): string {
   return mkdtempSync(join(tmpdir(), `ok-m6b-${prefix}-`));
 }
 
-function seedEditorDetectionDirs(tmpHome: string, editorHints: readonly string[]): void {
-  for (const rel of editorHints) {
+function seedEditorFolders(tmpHome: string, folders: readonly string[]): void {
+  for (const rel of folders) {
     mkdirSync(join(tmpHome, rel), { recursive: true });
   }
 }
@@ -82,6 +82,7 @@ async function firstRunInWindow(
         ...homeEnv(tmpHome),
         ...env,
         OK_M6B_FORCE: '1',
+        OK_DESKTOP_TEST_SCHEME_HANDLERS: 'claude,cursor',
         ...(brainDir === undefined ? {} : pickedFoldersEnv(brainDir)),
       },
     }),
@@ -127,7 +128,7 @@ test.describe('M6b first-launch MCP-wiring smoke (US-010)', () => {
     captureStderrFor,
   }) => {
     const tmpHome = createTmpHome('happy');
-    seedEditorDetectionDirs(tmpHome, ['.claude']);
+    seedEditorFolders(tmpHome, ['.claude']);
     const window = await firstRunInBrainWindow(captureStderrFor, tmpHome);
 
     await leaveTheTerminalCommandOut(window);
@@ -172,7 +173,7 @@ test.describe('M6b first-launch MCP-wiring smoke (US-010)', () => {
     captureStderrFor,
   }) => {
     const tmpHome = createTmpHome('toast-position');
-    seedEditorDetectionDirs(tmpHome, ['.claude']);
+    seedEditorFolders(tmpHome, ['.claude']);
     const window = await firstRunInWindow(captureStderrFor, tmpHome, { OK_LOG_LEVEL: 'info' });
     await expect(window.getByTestId('mcp-consent-add')).toBeVisible({ timeout: 30_000 });
     await leaveTheTerminalCommandOut(window);
@@ -196,7 +197,7 @@ test.describe('M6b first-launch MCP-wiring smoke (US-010)', () => {
     captureStderrFor,
   }) => {
     const tmpHome = createTmpHome('skip');
-    seedEditorDetectionDirs(tmpHome, ['.claude']);
+    seedEditorFolders(tmpHome, ['.claude']);
     const window = await firstRunInWindow(captureStderrFor, tmpHome);
     await expect
       .poll(() => new URL(window.url()).pathname, { timeout: 30_000 })
@@ -225,7 +226,7 @@ test.describe('M6b first-launch MCP-wiring smoke (US-010)', () => {
   }) => {
     test.skip(WINDOWS, 'chmod-based read-only-directory injection is POSIX-only.');
     const tmpHome = createTmpHome('partial');
-    seedEditorDetectionDirs(tmpHome, ['.claude', '.cursor']);
+    seedEditorFolders(tmpHome, ['.claude', '.cursor']);
     const cursorDir = join(tmpHome, '.cursor');
     chmodSync(cursorDir, 0o444);
     try {

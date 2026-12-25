@@ -18,7 +18,6 @@ const LABEL = 'Add menu bar icon and start at login';
 const PAYLOAD: OkMcpWiringShowPayload = {
   origin: 'first-run',
   showIconAndStartAtLoginOffered: true,
-  detectedEditors: [],
   pathInstall: {
     commandName: 'openknowledge-cloud',
     shellDetected: false,
@@ -59,6 +58,7 @@ function install({
         backgroundHost: { iconPlace: iconPlaceRead, startAtLoginNeedsNewerMacOS },
       },
       mcpWiring: {
+        detectedEditors: async () => ({ editors: [], globalSkills: [] }),
         confirm: (request: OkMcpWiringConfirmRequest) => {
           calls.push('confirm');
           confirmRequests.push(request);

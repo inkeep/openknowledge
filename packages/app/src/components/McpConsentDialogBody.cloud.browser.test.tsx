@@ -1,41 +1,36 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import type { OkMcpWiringConfirmRequest, OkMcpWiringShowPayload } from '@/lib/desktop-bridge-types';
+import type {
+  OkMcpWiringConfirmRequest,
+  OkMcpWiringDetectedEditor,
+  OkMcpWiringShowPayload,
+} from '@/lib/desktop-bridge-types';
 import type { McpConsentStore } from '@/lib/mcp-consent-store';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { McpConsentDialogBody } from './McpConsentDialogBody';
 import { BaseToaster } from './ui/base-toast';
 
+const EDITORS: readonly OkMcpWiringDetectedEditor[] = [
+  {
+    id: 'claude',
+    label: 'Claude',
+    willReplace: false,
+    configPath: '~/.claude.json',
+    entryLocator: 'mcpServers.openknowledge-cloud',
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor',
+    willReplace: false,
+    configPath: '~/.cursor/mcp.json',
+    entryLocator: 'mcpServers.openknowledge-cloud',
+  },
+];
+
 const PAYLOAD: OkMcpWiringShowPayload = {
   origin: 'first-run',
-  detectedEditors: [
-    {
-      id: 'claude',
-      label: 'Claude',
-      detected: true,
-      willReplace: false,
-      configPath: '~/.claude.json',
-      entryLocator: 'mcpServers.openknowledge-cloud',
-    },
-    {
-      id: 'cursor',
-      label: 'Cursor',
-      detected: true,
-      willReplace: false,
-      configPath: '~/.cursor/mcp.json',
-      entryLocator: 'mcpServers.openknowledge-cloud',
-    },
-    {
-      id: 'codex',
-      label: 'Codex',
-      detected: false,
-      willReplace: false,
-      configPath: '~/.codex/config.toml',
-      entryLocator: '[mcp_servers.openknowledge-cloud]',
-    },
-  ],
   pathInstall: {
     commandName: 'openknowledge-cloud',
     shellDetected: true,
@@ -57,7 +52,10 @@ const PATH = 'mcp-consent-path-checkbox';
 const SKILL = 'mcp-consent-skill-checkbox';
 const MCP = 'mcp-consent-connect-checkbox';
 
-function renderCloudSetup(payload: OkMcpWiringShowPayload = PAYLOAD, refusals: string[] = []) {
+async function renderCloudSetup(
+  payload: OkMcpWiringShowPayload = PAYLOAD,
+  refusals: string[] = [],
+) {
   const confirms: OkMcpWiringConfirmRequest[] = [];
   const store: McpConsentStore = {
     confirm: async (request) => {
@@ -65,6 +63,7 @@ function renderCloudSetup(payload: OkMcpWiringShowPayload = PAYLOAD, refusals: s
       const error = refusals.shift();
       return error === undefined ? { ok: true } : { ok: false, error };
     },
+    detectedEditors: async () => ({ editors: EDITORS, globalSkills: payload.globalSkills }),
     dismiss: () => {},
     getSnapshot: () => payload,
     install: () => undefined,
@@ -79,6 +78,7 @@ function renderCloudSetup(payload: OkMcpWiringShowPayload = PAYLOAD, refusals: s
       toast={{ error: () => {}, warning: () => {}, message: () => {} }}
     />,
   );
+  await expect.element(page.getByText('Checking your AI tools…')).not.toBeInTheDocument();
   return confirms;
 }
 
@@ -93,7 +93,7 @@ afterEach(() => {
 });
 
 test('Cloud first run leaves the MCP box unticked and the Skill ticked, and Finish setup writes the skill but no MCP entry', async () => {
-  const confirms = renderCloudSetup();
+  const confirms = await renderCloudSetup();
 
   expect(screen.getByTestId(PATH)).toBeChecked();
   expect(screen.getByTestId(MCP)).not.toBeChecked();
@@ -106,7 +106,7 @@ test('Cloud first run leaves the MCP box unticked and the Skill ticked, and Fini
 });
 
 test('reopening setup without an installed Skill starts unchecked and allows installing it', async () => {
-  const confirms = renderCloudSetup({ ...PAYLOAD, origin: 'reconfigure' });
+  const confirms = await renderCloudSetup({ ...PAYLOAD, origin: 'reconfigure' });
   const skill = page.getByTestId(SKILL);
   expect(skill.element()).not.toBeChecked();
   await skill.click();
@@ -117,7 +117,7 @@ test('reopening setup without an installed Skill starts unchecked and allows ins
 });
 
 test('reopening setup without an installed Skill and finishing for another option leaves the Skill alone', async () => {
-  const confirms = renderCloudSetup({ ...PAYLOAD, origin: 'reconfigure' });
+  const confirms = await renderCloudSetup({ ...PAYLOAD, origin: 'reconfigure' });
 
   await userEvent.click(screen.getByTestId(MCP));
   expect(screen.getByTestId(SKILL)).not.toBeChecked();
@@ -126,7 +126,9 @@ test('reopening setup without an installed Skill and finishing for another optio
 });
 
 test('unticking the Skill after a refused Finish that ticked it asks to remove it', async () => {
-  const confirms = renderCloudSetup({ ...PAYLOAD, origin: 'reconfigure' }, ['MCP write failed']);
+  const confirms = await renderCloudSetup({ ...PAYLOAD, origin: 'reconfigure' }, [
+    'MCP write failed',
+  ]);
 
   await userEvent.click(screen.getByTestId(SKILL));
   await page.getByTestId('mcp-consent-add').click();
@@ -137,7 +139,7 @@ test('unticking the Skill after a refused Finish that ticked it asks to remove i
 });
 
 test('reopening setup with the Skill installed allows explicitly removing it', async () => {
-  const confirms = renderCloudSetup({
+  const confirms = await renderCloudSetup({
     ...PAYLOAD,
     origin: 'reconfigure',
     globalSkills: PAYLOAD.globalSkills.map((skill) => ({ ...skill, installed: true })),
@@ -165,6 +167,7 @@ test('an unticked Finish that leaves edited copies in place names each folder as
   };
   const store: McpConsentStore = {
     confirm: async () => ({ ok: true, skillCopiesKept: kept }),
+    detectedEditors: async () => ({ editors: EDITORS, globalSkills: payload.globalSkills }),
     dismiss: () => {},
     getSnapshot: () => payload,
     install: () => undefined,
@@ -195,8 +198,8 @@ test('an unticked Finish that leaves edited copies in place names each folder as
   }
 });
 
-test('the Cloud MCP row names the detected AI tools and not an undetected one', () => {
-  renderCloudSetup();
+test('the Cloud MCP row names the detected AI tools', async () => {
+  await renderCloudSetup();
 
   const names = within(screen.getByTestId('mcp-consent-connect-agents'))
     .getAllByRole('img')
@@ -205,7 +208,7 @@ test('the Cloud MCP row names the detected AI tools and not an undetected one', 
 });
 
 test('ticking MCP beside the ticked Skill writes both', async () => {
-  const confirms = renderCloudSetup();
+  const confirms = await renderCloudSetup();
 
   await userEvent.click(screen.getByTestId(MCP));
   expect(screen.getByTestId(MCP)).toBeChecked();
@@ -226,7 +229,7 @@ test.each([
 ])(
   'with the terminal command not actionable ($case), Finish setup with nothing ticked writes nothing',
   async ({ shellDetected, alreadyInstalled }) => {
-    const confirms = renderCloudSetup({
+    const confirms = await renderCloudSetup({
       ...PAYLOAD,
       pathInstall: { ...PAYLOAD.pathInstall, shellDetected, alreadyInstalled },
     });
@@ -239,5 +242,58 @@ test.each([
     await waitFor(() =>
       expect(confirms).toEqual([{ editorIds: [], pathInstall: undefined, skills: [] }]),
     );
+  },
+);
+
+test.each([
+  {
+    origin: 'first-run',
+    leave: 'Skip for now',
+    says: ['This can be configured in Settings > Agent connections'],
+  },
+  { origin: 'reconfigure', leave: 'Cancel', says: [] },
+] as const)(
+  '$leave after a failed Finish takes the failure away with setup',
+  async ({ origin, leave, says }) => {
+    let snapshot: OkMcpWiringShowPayload | null = { ...PAYLOAD, origin };
+    const listeners = new Set<() => void>();
+    const close = () => {
+      snapshot = null;
+      for (const listener of listeners) listener();
+    };
+    const store: McpConsentStore = {
+      confirm: async () => ({ ok: false, error: 'EACCES', notSetUp: ['cursor'] }),
+      detectedEditors: async () => ({ editors: EDITORS, globalSkills: PAYLOAD.globalSkills }),
+      dismiss: close,
+      getSnapshot: () => snapshot,
+      install: () => undefined,
+      signalReady: () => {},
+      skip: async () => {
+        close();
+        return { ok: true };
+      },
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    renderWithI18n(
+      <>
+        <McpConsentDialogBody store={store} />
+        <BaseToaster />
+      </>,
+    );
+    const notices = within(screen.getByRole('region', { name: 'Notifications', hidden: true }));
+    await page.getByTestId('mcp-consent-add').click();
+    expect(await notices.findByText("Couldn't set up: Cursor")).toBeInTheDocument();
+    expect(notices.queryByText(/Press Finish setup/)).toBeNull();
+
+    await page.getByRole('button', { name: leave }).click();
+
+    await waitFor(() => expect(screen.queryByTestId('mcp-consent-add')).toBeNull());
+    for (const message of says) expect(await notices.findByText(message)).toBeVisible();
+    await waitFor(() => expect(notices.queryByText("Couldn't set up: Cursor")).toBeNull(), {
+      timeout: 1000,
+    });
   },
 );

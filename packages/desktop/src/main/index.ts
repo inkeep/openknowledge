@@ -18,7 +18,6 @@ import {
   classifyExistingMcpEntry,
   createCliProbeResolver,
   defaultBugReportZipPath,
-  detectInstalledEditors,
   EDITOR_TARGETS,
   editorConfigPathDisplay,
   editorEntryLocator,
@@ -530,6 +529,7 @@ import {
   createMainSettingsClient,
   mainEndpointFetch,
 } from './endpoint-client/main-endpoint-client.ts';
+import { mainEndpointSettled } from './endpoint-client/main-endpoint-settled.ts';
 import { showErrorDialog } from './error-dialog.ts';
 import { createFileRefusalDialog } from './file-refusal-dialog.ts';
 import {
@@ -546,7 +546,11 @@ import {
   resolveWindowInstanceLabels,
 } from './instance-identity.ts';
 import { deriveInstanceUserDataDir, updaterFeedOverrideUserDataDir } from './instance-isolation.ts';
-import { registerIntegrationsSettings, testPinnedSchemeHandlers } from './integrations-settings.ts';
+import {
+  detectEditorsForSetup,
+  registerIntegrationsSettings,
+  testPinnedSchemeHandlers,
+} from './integrations-settings.ts';
 import { handleAssetUpload } from './ipc/asset-upload.ts';
 import {
   type BugReportScreenshotEntry,
@@ -3634,7 +3638,7 @@ function openNoteWindowFrom(
 
 function createMcpWiringCliSurface(): McpWiringCliSurface {
   return {
-    detectInstalledEditors: (cwd, home) => detectInstalledEditors(cwd, home),
+    detectEditors: () => detectEditorsForSetup(probeEditorPresence),
     writeUserMcpConfigs: (writeOpts) => writeUserMcpConfigs(writeOpts),
     readExistingMcpEntry: (editorId, home) =>
       readExistingMcpEntry(userMcpTarget(editorId), '', home),
@@ -3734,6 +3738,7 @@ function createMcpWiringOpts(opts: ArmMcpWiringOpts = {}) {
       hasIconProgram: cloudBackgroundHost.hasIconProgram,
       iconPlace: cloudBackgroundHost.iconPlace,
       showIcon: async () => {
+        if (shellWindowMain) await mainEndpointSettled(shellWindowMain);
         await createMainSettingsClient(
           () => shellWindowMain?.mainEndpoint.current() ?? null,
         ).device.settings.update({ set: { 'background.showIcon': true } });

@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
+import { TERMINAL_CLI_IDS } from '@inkeep/openknowledge-core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   ALL_EDITOR_IDS,
@@ -20,13 +21,14 @@ import {
   userMcpTarget,
 } from '../../../cli/src/commands/editors.ts';
 import {
-  detectInstalledEditors,
   readExistingMcpEntry,
   writeUserMcpConfigs,
 } from '../../../cli/src/commands/mcp-config-write.ts';
 import { classifyExistingMcpEntry } from '../../../cli/src/commands/mcp-entry-classification.ts';
 import { writeUserSkill } from '../../../cli/src/integrations/write-user-skill.ts';
+import type { McpWiringDetection } from '../shared/ipc-channels.ts';
 import { commandWrapperPathInBundle } from './bundle-paths.ts';
+import { detectEditorsForSetup, type EditorPresenceProbes } from './integrations-settings.ts';
 import {
   type McpWiringCliSurface,
   type McpWiringDispatchTarget,
@@ -51,8 +53,18 @@ vi.mock('../shared/desktop-variant.ts', async (importOriginal) => {
 const SILENT = { info() {}, warn() {}, error() {}, event() {} };
 const SENDER_ID = 7;
 
+const NO_COMMANDS = Object.fromEntries(TERMINAL_CLI_IDS.map((id) => [id, false]));
+let probeEditorPresence: () => Promise<EditorPresenceProbes>;
+
+function install(commands: Record<string, boolean>, schemeHandler: Record<string, boolean> = {}) {
+  probeEditorPresence = async () => ({
+    cliOnPath: { ...NO_COMMANDS, ...commands },
+    schemeHandler,
+  });
+}
+
 const cli: McpWiringCliSurface = {
-  detectInstalledEditors: (cwd, home) => detectInstalledEditors(cwd, home),
+  detectEditors: () => detectEditorsForSetup(probeEditorPresence),
   writeUserMcpConfigs: (writeOpts) => writeUserMcpConfigs(writeOpts),
   readExistingMcpEntry: (editorId, home) =>
     readExistingMcpEntry(userMcpTarget(editorId, 'cloud'), '', home),
@@ -76,6 +88,7 @@ beforeEach(() => {
   mkdirSync(dirname(wrapper), { recursive: true });
   writeFileSync(wrapper, '#!/bin/sh\nexit 0\n');
   for (const dir of ['.claude', '.cursor']) mkdirSync(join(home, dir), { recursive: true });
+  install({ claude: true, cursor: true });
   for (const name of [
     'CLAUDE_CONFIG_DIR',
     'PI_CODING_AGENT_DIR',
@@ -126,7 +139,11 @@ function pathInstallSurface() {
   };
 }
 
-function firstRun(events: Array<Record<string, unknown>> = [], forceShow = false) {
+function firstRun(
+  events: Array<Record<string, unknown>> = [],
+  forceShow = false,
+  pathInstall = pathInstallSurface(),
+) {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const shown: unknown[] = [];
   const target: McpWiringDispatchTarget = {
@@ -145,6 +162,8 @@ function firstRun(events: Array<Record<string, unknown>> = [], forceShow = false
     platform: 'darwin',
     ipcMain: {
       handle: (channel: string, fn: (...args: unknown[]) => unknown) => {
+        if (handlers.has(channel))
+          throw new Error(`Attempted to register a second handler for '${channel}'`);
         handlers.set(channel, fn);
       },
       removeHandler: (channel: string) => {
@@ -152,7 +171,7 @@ function firstRun(events: Array<Record<string, unknown>> = [], forceShow = false
       },
     } as unknown as Parameters<typeof runMcpWiringOnFirstLaunch>[0]['ipcMain'],
     cli,
-    pathInstall: pathInstallSurface(),
+    pathInstall,
     prepareSkills: prepareFirstRunSkills,
     immediateDispatchTarget: target,
     logger: { ...SILENT, event: (e) => events.push(e) },
@@ -164,7 +183,10 @@ function firstRun(events: Array<Record<string, unknown>> = [], forceShow = false
       ok: boolean;
       error?: string;
     }>;
-  return { confirm, skip, shown, armed: handle.armed };
+  const detection = () =>
+    handlers.get('ok:mcp-wiring:detected-editors')?.({}) as Promise<McpWiringDetection | null>;
+  const detectedEditors = async () => (await detection())?.editors.map(({ id }) => id) ?? null;
+  return { confirm, skip, shown, detection, detectedEditors, armed: handle.armed };
 }
 
 function fileSnapshot(dir: string): Map<string, string> {
@@ -326,17 +348,111 @@ describe('Cloud first-run Finish', () => {
     expect(readMcpStatusMarker(home)).toMatchObject({ configured: false });
   });
 
-  test("offers Pi's native global MCP when Pi is installed, and writes it when ticked", async () => {
-    mkdirSync(join(home, '.pi', 'agent'), { recursive: true });
-    const { confirm, shown } = firstRun();
+  test('offers the tools Settings finds, started or not, and no tool that only left its folder behind', async () => {
+    mkdirSync(join(home, '.hermes'));
+    install({ claude: true, codex: true });
+    const { confirm, detectedEditors } = firstRun();
+    expect(existsSync(join(home, '.codex'))).toBe(false);
 
-    expect(shown).toEqual([
-      expect.objectContaining({
-        detectedEditors: expect.arrayContaining([
-          expect.objectContaining({ id: 'pi', detected: true, configPath: '~/.pi/agent/mcp.json' }),
-        ]),
-      }),
-    ]);
+    expect(await detectedEditors()).toEqual(['claude', 'codex']);
+    expect(await confirm({ editorIds: ['claude', 'codex', 'hermes'], pathInstall: false })).toEqual(
+      { ok: true },
+    );
+
+    expect(readFileSync(join(home, '.codex', 'config.toml'), 'utf8')).toContain(
+      '[mcp_servers.openknowledge-cloud]',
+    );
+    expect(readdirSync(join(home, '.hermes'))).toEqual([]);
+    expect(readMcpStatusMarker(home)).toMatchObject({ editors: ['claude', 'codex'] });
+  });
+
+  test('a tool that was only just installed gets the Skill too, in the folder setup named with the tools', async () => {
+    for (const dir of ['.claude', '.cursor']) rmSync(join(home, dir), { recursive: true });
+    install({ codex: true });
+    const setup = firstRun();
+    expect(setup.shown[0]).toMatchObject({ globalSkills: [{ paths: [] }] });
+
+    expect(await setup.detection()).toMatchObject({
+      editors: [{ id: 'codex' }],
+      globalSkills: [{ id: 'discovery', paths: ['~/.agents/skills/openknowledge'], skipped: [] }],
+    });
+    expect(await setup.confirm({ editorIds: ['codex'], skills: ['discovery'] })).toEqual({
+      ok: true,
+    });
+
+    expect(existsSync(join(home, '.codex', 'config.toml'))).toBe(true);
+    expect(existsSync(join(home, '.agents/skills/openknowledge/SKILL.md'))).toBe(true);
+  });
+
+  test.each([
+    { finish: 'before the tools are listed', asked: false, folders: ['.claude'] },
+    { finish: 'with the tools listed', asked: true, folders: ['.agents', '.claude'] },
+  ])(
+    'the Skill goes only into the folders setup had named, at a second Finish too: $finish',
+    async ({ asked, folders }) => {
+      install({ codex: true });
+      const setup = firstRun();
+      if (asked) await setup.detection();
+      const request = {
+        editorIds: asked ? ['codex'] : [],
+        pathInstall: true,
+        skills: ['discovery'],
+      };
+      const skillFolders = () =>
+        ['.agents', '.claude', '.cursor'].filter((dir) =>
+          existsSync(join(home, dir, 'skills/openknowledge/SKILL.md')),
+        );
+
+      mkdirSync(join(home, '.zprofile'));
+      expect(await setup.confirm(request)).toMatchObject({
+        ok: false,
+        notSetUp: ['terminal-command'],
+      });
+      expect(skillFolders()).toEqual(folders);
+
+      rmSync(join(home, '.zprofile'), { recursive: true });
+      mkdirSync(join(home, '.codex'), { recursive: true });
+      expect(await setup.confirm(request)).toEqual({ ok: true });
+      expect(skillFolders()).toEqual(folders);
+    },
+  );
+
+  test('a list that arrives while Finish is at work adds no folder to it', async () => {
+    const answer = Promise.withResolvers<EditorPresenceProbes>();
+    probeEditorPresence = () => answer.promise;
+    const terminalCommand = pathInstallSurface();
+    const setup = firstRun([], false, {
+      ...terminalCommand,
+      applyConsent: async (status) => {
+        answer.resolve({ cliOnPath: { ...NO_COMMANDS, codex: true }, schemeHandler: {} });
+        expect(await listed).toMatchObject({ editors: [{ id: 'codex' }] });
+        return terminalCommand.applyConsent(status);
+      },
+    });
+    const listed = setup.detection();
+
+    expect(
+      await setup.confirm({ editorIds: [], pathInstall: true, skills: ['discovery'] }),
+    ).toEqual({ ok: true });
+    expect(existsSync(join(home, '.claude/skills/openknowledge/SKILL.md'))).toBe(true);
+    expect(existsSync(join(home, '.agents'))).toBe(false);
+  });
+
+  test('a check for AI tools that never ends keeps neither the window, Finish nor Skip waiting', async () => {
+    probeEditorPresence = () => new Promise(() => {});
+    const setup = firstRun();
+    void setup.detectedEditors();
+
+    expect(setup.shown).toHaveLength(1);
+    expect(await setup.confirm({ editorIds: [], pathInstall: false })).toEqual({ ok: true });
+    expect(await firstRun([], true).skip()).toEqual({ ok: true });
+  });
+
+  test("offers Pi's native global MCP when Pi is installed, and writes it when ticked", async () => {
+    install({ pi: true });
+    const { confirm, detectedEditors } = firstRun();
+
+    expect(await detectedEditors()).toEqual(['pi']);
     expect(await confirm({ editorIds: ['pi'], pathInstall: false })).toEqual({ ok: true });
 
     const piConfig = JSON.parse(readFileSync(join(home, '.pi', 'agent', 'mcp.json'), 'utf8'));
@@ -353,6 +469,7 @@ describe('Cloud first-run Finish', () => {
       'claude_desktop_config.json',
     );
     mkdirSync(dirname(claudeDesktopConfig), { recursive: true });
+    install({ claude: true, cursor: true }, { 'claude-code': true });
     const { confirm } = firstRun();
 
     expect(
@@ -379,8 +496,8 @@ describe('Cloud first-run Finish', () => {
 
     const result = await confirm({ editorIds: ['claude', 'cursor'], pathInstall: false });
 
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("Couldn't add MCP to Cursor");
+    expect(result).toMatchObject({ ok: false, notSetUp: ['cursor'] });
+    expect(result.error).toContain(cursorConfig);
     expect(readExistingMcpEntry(userMcpTarget('claude', 'cloud'), '', home)).not.toBeNull();
     expect(readFileSync(dirname(cursorConfig), 'utf8')).toBe('occupied');
     expect(readMcpStatusMarker(home)).toBeNull();
@@ -403,9 +520,8 @@ describe('Cloud first-run Finish', () => {
 
     const result = await confirm({ editorIds: ['cursor'], pathInstall: true });
 
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("Couldn't add openknowledge-cloud to your PATH");
-    expect(result.error).toContain('The dialog will reappear on next launch');
+    expect(result).toMatchObject({ ok: false, notSetUp: ['terminal-command'] });
+    expect(result.error).toContain('.zprofile');
     expect(readMcpStatusMarker(home)).toBeNull();
     expect(readFileSync(join(home, '.zshrc'), 'utf8')).toContain(
       '# >>> openknowledge cloud cli >>>',

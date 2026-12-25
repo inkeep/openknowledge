@@ -64,6 +64,7 @@ const TOUCH_BROWSER_TEST_FILES = '**/*.touch.browser.test.ts?(x)';
 const FILES_THAT_CHECK_THE_CLIPBOARD = [
   'src/components/notice-copy.browser.test.tsx',
   'src/components/ConnectingBanner.lifecycle.browser.test.tsx',
+  'src/components/McpConsentDialog.browser.test.tsx',
   'src/components/SkillsTree.bulk-move.browser.test.tsx',
   'src/components/ui/base-toast.gestures.browser.test.tsx',
   'src/cloud-web/ThisMacBrainCard.browser.test.tsx',

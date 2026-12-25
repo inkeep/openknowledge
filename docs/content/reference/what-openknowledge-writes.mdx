@@ -113,7 +113,7 @@ When you click **Finish setup** with the [Skill](../features/skills/index.mdx) c
 | Pi | `~/.pi/agent/skills/` |
 | Antigravity | `~/.gemini/config/skills/` |
 
-The Skill follows `XDG_CONFIG_HOME` for OpenCode and `PI_CODING_AGENT_DIR` for Pi only when OpenKnowledge starts with them, such as from a terminal. For Claude Code it always goes to `~/.claude/skills/`, and only if `~/.claude` exists. Claude Code doesn't read that folder when you set `CLAUDE_CONFIG_DIR`. Running `openknowledge start` installs no global skills.
+The Skill follows `XDG_CONFIG_HOME` for OpenCode and `PI_CODING_AGENT_DIR` for Pi only when OpenKnowledge starts with them, such as from a terminal. For Claude Code it always goes to `~/.claude/skills/`. Setup creates a folder that is missing. Claude Code doesn't read that folder when you set `CLAUDE_CONFIG_DIR`. Running `openknowledge start` installs no global skills.
 
 To remove the copies this app installed, reopen **File > Set up OpenKnowledge integrations…**. Uncheck the Skill and any other options you don't want to enable, then click **Finish setup**. Edited copies and copies you or another edition installed stay in place.
 

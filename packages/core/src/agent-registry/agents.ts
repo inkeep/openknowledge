@@ -1117,7 +1117,7 @@ const antigravity = defineAgent({
   setupDocSlug: EDITOR_SETUP_DOC_SLUG.antigravity,
   offersConnectionRow: true,
   offerOnlyWhenDetected: true,
-  detectionSources: ['cli-on-path:antigravity'],
+  detectionSources: ['cli-on-path:antigravity', 'scheme-handler:antigravity'],
   satisfiers: [
     userMcpEntry({
       agent: 'antigravity',

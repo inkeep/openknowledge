@@ -75,12 +75,16 @@ function isInstalledAgentScheme(scheme: string): scheme is InstalledAgentScheme 
 }
 
 function xdgMimeReal(scheme: string, timeoutMs: number): Promise<{ stdout: string; code: number }> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     execFile(
       'xdg-mime',
       ['query', 'default', `x-scheme-handler/${scheme}`],
       { timeout: timeoutMs, encoding: 'utf-8', windowsHide: true },
       (err, stdout) => {
+        if (err?.killed) {
+          reject(err);
+          return;
+        }
         if (err) {
           resolve({ stdout: '', code: typeof err.code === 'number' ? err.code : 1 });
           return;
@@ -158,7 +162,7 @@ async function detectProtocolOnce(
         if (await probe(scheme)) return { installed: true };
       } catch {}
     }
-    if (deps.platform === 'darwin' && controller.signal.aborted) return 'timed-out';
+    if (controller.signal.aborted) return 'timed-out';
     return { installed: false };
   }
 
@@ -169,7 +173,7 @@ async function detectProtocolOnce(
     if (!trimmed) return { installed: false };
     return { installed: true };
   } catch {
-    return { installed: false };
+    return 'timed-out';
   }
 }
 
@@ -206,7 +210,17 @@ export function createEditorPresenceProbe(
     const copilotHome = copilotHomePresent();
     const [cliOnPath, ...schemes] = await Promise.all([
       resolveTerminalCliInstalledMap().catch(() => ({})),
-      ...(['claude', 'codex', 'cursor', 'lmstudio', 'vscode'] as const).map((scheme) =>
+      ...(
+        [
+          'claude',
+          'codex',
+          'cursor',
+          'lmstudio',
+          'vscode',
+          'antigravity',
+          'antigravity-ide',
+        ] as const
+      ).map((scheme) =>
         scheme === 'vscode' && !copilotHome
           ? Promise.resolve(false)
           : pinnedSchemes !== null
@@ -220,11 +234,13 @@ export function createEditorPresenceProbe(
     return {
       cliOnPath,
       schemeHandler: {
-        'claude-code': schemes[0] ?? false,
-        codex: schemes[1] ?? false,
-        cursor: schemes[2] ?? false,
-        'lm-studio': schemes[3] ?? false,
-        copilot: schemes[4] ?? false,
+        'claude-code': schemes[0],
+        codex: schemes[1],
+        cursor: schemes[2],
+        'lm-studio': schemes[3],
+        copilot: schemes[4],
+        antigravity: schemes[5],
+        'antigravity-ide': schemes[6],
       },
     };
   }

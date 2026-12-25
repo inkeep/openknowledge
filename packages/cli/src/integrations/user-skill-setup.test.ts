@@ -108,6 +108,69 @@ describe('first-run Skill setup over tools that share one skills folder', () => 
     expect(fresh.paths).toEqual([]);
   });
 
+  test('names and writes the folder of a tool that was found but never started', () => {
+    mkdirSync(join(home, '.claude'));
+    const found = new Set(['codex', 'antigravity', 'hermes'] as const);
+
+    const setup = prepareUserSkillSetup(home, found);
+
+    expect(setup.paths).toEqual([
+      '~/.claude/skills/openknowledge',
+      '~/.agents/skills/openknowledge',
+      '~/.gemini/config/skills/openknowledge',
+    ]);
+    expect(setup.apply(true)).toEqual({ ok: true, kept: [] });
+    for (const path of setup.paths)
+      expect(existsSync(join(home, path.slice(2), 'SKILL.md')), path).toBe(true);
+    expect(existsSync(join(home, '.codex'))).toBe(false);
+  });
+
+  test('every Finish writes the folders setup named and no other, whatever appeared since', () => {
+    mkdirSync(join(home, '.cursor'));
+    const setup = prepareUserSkillSetup(home);
+    expect(setup.paths).toEqual(['~/.cursor/skills/openknowledge']);
+    mkdirSync(join(home, '.claude'));
+    mkdirSync(join(home, '.codex'));
+
+    for (const attempt of ['first', 'second'])
+      expect(setup.apply(true), attempt).toEqual({ ok: true, kept: [] });
+
+    expect(existsSync(join(home, '.cursor/skills/openknowledge/SKILL.md'))).toBe(true);
+    expect(existsSync(join(home, '.claude/skills'))).toBe(false);
+    expect(existsSync(join(home, '.agents'))).toBe(false);
+  });
+
+  test('ticking the Skill again after unticking it puts it back into the folder setup named and no other', () => {
+    mkdirSync(join(home, '.cursor'));
+    expect(prepareUserSkillSetup(home, new Set(['codex'] as const)).apply(true).ok).toBe(true);
+    const setup = prepareUserSkillSetup(home);
+    expect(setup.paths).toEqual(['~/.agents/skills/openknowledge']);
+    const skill = join(home, '.agents/skills/openknowledge/SKILL.md');
+
+    expect(setup.apply(false)).toEqual({ ok: true, kept: [] });
+    expect(existsSync(skill)).toBe(false);
+    expect(setup.apply(true)).toEqual({ ok: true, kept: [] });
+
+    expect(existsSync(skill)).toBe(true);
+    expect(existsSync(join(home, '.cursor/skills'))).toBe(false);
+  });
+
+  test('ticking the Skill again succeeds when the tool still reads an edited copy that stayed', () => {
+    mkdirSync(join(home, '.cursor'));
+    expect(prepareUserSkillSetup(home).apply(true).ok).toBe(true);
+    mkdirSync(join(home, '.claude'));
+    expect(prepareUserSkillSetup(home).apply(true).ok).toBe(true);
+    const edited = join(home, '.claude/skills/openknowledge/SKILL.md');
+    writeFileSync(edited, `${readFileSync(edited, 'utf8')}\nMy own note.\n`);
+
+    const setup = prepareUserSkillSetup(home);
+    expect(setup.apply(false)).toEqual({ ok: true, kept: ['~/.claude/skills/openknowledge'] });
+    expect(existsSync(join(home, '.cursor/skills/openknowledge'))).toBe(false);
+
+    expect(setup.apply(true)).toEqual({ ok: true, kept: [] });
+    expect(readFileSync(edited, 'utf8')).toContain('My own note.');
+  });
+
   test('names the edited copy an unticked Finish leaves in place', () => {
     mkdirSync(join(home, '.claude'));
     const setup = prepareUserSkillSetup(home);

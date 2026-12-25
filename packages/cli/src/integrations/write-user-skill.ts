@@ -73,13 +73,17 @@ function ownershipBlock(editor: EditorId, skillPath: string): OwnershipBlocked |
   return null;
 }
 
-export function writeUserSkill(editor: EditorId, home: string): UserSkillWriteResult {
+export function writeUserSkill(
+  editor: EditorId,
+  home: string,
+  { toolInstalled = false }: { readonly toolInstalled?: boolean } = {},
+): UserSkillWriteResult {
   const product = currentDesktopProduct();
   const skillPath = userSkillPath(editor, home, product);
   if (skillPath === null) {
     return { editorId: editor, label: editor, action: 'skipped-unsupported', path: '' };
   }
-  if (!isCloudUserSkillHostPresent(editor, home)) {
+  if (!toolInstalled && !isCloudUserSkillHostPresent(editor, home)) {
     return { editorId: editor, label: editor, action: 'skipped-unsupported', path: skillPath };
   }
   const copy = findCloudSkillCopy('user', editor, home, product.discoverySkillDirName);

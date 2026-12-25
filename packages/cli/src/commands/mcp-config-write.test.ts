@@ -1097,6 +1097,20 @@ describe('consent bypass never fabricates its own detection evidence (PRD-8007)'
     });
   }
 
+  it('a caller that found the tools itself gets their folders made, whether or not they ever ran', async () => {
+    const editors = ['cursor', 'codex', 'hermes'] as const;
+    const results = await writeUserMcpConfigs({
+      editors: [...editors],
+      home: fakeHome,
+      toolsInstalled: true,
+    });
+
+    expect(results.map(({ editorId, action }) => [editorId, action])).toEqual(
+      editors.map((editor) => [editor, 'written']),
+    );
+    for (const { configPath } of results) expect(existsSync(configPath)).toBe(true);
+  });
+
   it('refuses when the probe is an ANCESTOR of the config dir, not just equal to it', () => {
     const probeRoot = join(fakeHome, '.synthetic-probe');
     const syntheticTarget = {

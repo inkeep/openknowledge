@@ -5479,6 +5479,10 @@ msgstr "{path}의 해결 결과를 저장하지 못했습니다."
 msgid "Couldn't save this change. It applies until you reload or close this window."
 msgstr "변경 사항을 저장할 수 없습니다. 이 창을 새로고침하거나 닫을 때까지만 적용됩니다."
 
+#. Error in the first-launch setup dialog, which stays open
+msgid "Couldn't save your choice. Try again."
+msgstr "선택한 내용을 저장할 수 없습니다. 다시 시도하세요."
+
 msgid "Couldn't save your edits"
 msgstr "수정 내용을 저장하지 못했습니다"
 
@@ -5511,6 +5515,10 @@ msgstr "설정하지 못함"
 
 msgid "Couldn't set up {brainName}"
 msgstr "{brainName}을(를) 설정하지 못했어요"
+
+#. Error in the first-launch setup dialog, which stays open, or in a notice after it; parts is a comma-separated list such as Cursor, Terminal command, Skill
+msgid "Couldn't set up: {parts}"
+msgstr "설정하지 못한 항목: {parts}"
 
 msgid "Couldn't settle the copies of {name}. {detail}"
 msgstr "{name}의 사본을 정리할 수 없습니다. {detail}"
@@ -11344,6 +11352,10 @@ msgstr "OpenKnowledge가 {name}의 이 파일을 변경하지 못했습니다."
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge가 이 브레인의 폴더 동기화를 확인할 수 없어 지금은 삭제할 수 없습니다. OpenKnowledge를 다시 시작한 후 다시 시도하세요."
 
+#. Shown in the first-launch setup dialog in place of the AI-tools checkbox when the check for installed AI tools gave no answer; agentConnectionsLabel is the Settings sidebar pane name
+msgid "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > {agentConnectionsLabel}."
+msgstr "OpenKnowledge가 어떤 AI 도구가 있는지 확인할 수 없으니 설정 > {agentConnectionsLabel}에서 연결하세요."
+
 msgid "OpenKnowledge couldn't confirm that people at {domain} can join your workspace on their own. Check Company access in Settings › Members."
 msgstr "OpenKnowledge에서 {domain} 사용자가 워크스페이스에 직접 참여할 수 있는지 확인하지 못했습니다. 설정 › 멤버에서 회사 접근 권한을 확인하세요."
 
@@ -12114,6 +12126,10 @@ msgstr "OpenKnowledge 제거 준비 중"
 
 msgid "Preparing video {elapsed} / {total}"
 msgstr "동영상 준비 중 {elapsed} / {total}"
+
+#. Below the error in the first-launch setup dialog; finishSetup is the label of the button under it, and agentConnectionsLabel is the Settings sidebar pane name
+msgid "Press {finishSetup} to try again, or do this later in Settings > {agentConnectionsLabel}."
+msgstr "다시 시도하려면 ‘{finishSetup}’ 버튼을 누르거나 나중에 설정 > {agentConnectionsLabel}에서 진행하세요."
 
 msgid "Press <0>Space</0> or tap the blob to start"
 msgstr "<0>스페이스</0>를 누르거나 블롭을 탭하여 시작"

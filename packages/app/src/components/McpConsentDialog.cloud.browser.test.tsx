@@ -1,39 +1,34 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import type { OkMcpWiringConfirmRequest, OkMcpWiringShowPayload } from '@/lib/desktop-bridge-types';
+import type {
+  OkMcpWiringConfirmRequest,
+  OkMcpWiringDetectedEditor,
+  OkMcpWiringShowPayload,
+} from '@/lib/desktop-bridge-types';
 import type { McpConsentStore } from '@/lib/mcp-consent-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { McpConsentDialogBody } from './McpConsentDialogBody';
 
+const EDITORS: readonly OkMcpWiringDetectedEditor[] = [
+  {
+    id: 'claude',
+    label: 'Claude',
+    willReplace: false,
+    configPath: '~/.claude.json',
+    entryLocator: 'mcpServers.openknowledge-cloud',
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor',
+    willReplace: false,
+    configPath: '~/.cursor/mcp.json',
+    entryLocator: 'mcpServers.openknowledge-cloud',
+  },
+];
+
 const CLOUD_PAYLOAD: OkMcpWiringShowPayload = {
   origin: 'first-run',
-  detectedEditors: [
-    {
-      id: 'claude',
-      label: 'Claude',
-      detected: true,
-      willReplace: false,
-      configPath: '~/.claude.json',
-      entryLocator: 'mcpServers.openknowledge-cloud',
-    },
-    {
-      id: 'cursor',
-      label: 'Cursor',
-      detected: true,
-      willReplace: false,
-      configPath: '~/.cursor/mcp.json',
-      entryLocator: 'mcpServers.openknowledge-cloud',
-    },
-    {
-      id: 'codex',
-      label: 'Codex',
-      detected: false,
-      willReplace: false,
-      configPath: '~/.codex/config.toml',
-      entryLocator: '[mcp_servers.openknowledge-cloud]',
-    },
-  ],
   pathInstall: {
     commandName: 'openknowledge-cloud',
     shellDetected: true,
@@ -53,7 +48,6 @@ const CLOUD_PAYLOAD: OkMcpWiringShowPayload = {
 
 const NO_TOOLS_PAYLOAD: OkMcpWiringShowPayload = {
   ...CLOUD_PAYLOAD,
-  detectedEditors: CLOUD_PAYLOAD.detectedEditors.map((e) => ({ ...e, detected: false })),
   globalSkills: [
     { id: 'discovery', installed: false, skipped: [], name: 'open-knowledge-discovery', paths: [] },
   ],
@@ -61,13 +55,17 @@ const NO_TOOLS_PAYLOAD: OkMcpWiringShowPayload = {
 
 const MCP_ROW_LABEL = 'Add the OpenKnowledge MCP server';
 
-function harness(snapshot: OkMcpWiringShowPayload = CLOUD_PAYLOAD) {
+function harness(
+  snapshot: OkMcpWiringShowPayload = CLOUD_PAYLOAD,
+  editors: readonly OkMcpWiringDetectedEditor[] = EDITORS,
+) {
   const confirms: OkMcpWiringConfirmRequest[] = [];
   const store: McpConsentStore = {
     confirm: async (request) => {
       confirms.push(request);
       return { ok: true };
     },
+    detectedEditors: async () => ({ editors, globalSkills: snapshot.globalSkills }),
     dismiss: () => {},
     getSnapshot: () => snapshot,
     install: () => undefined,
@@ -86,6 +84,7 @@ async function renderCloudDialog(h = harness()) {
       toast={{ error: () => {}, warning: () => {}, message: () => {} }}
     />,
   );
+  await expect.element(page.getByText('Checking your AI tools…')).not.toBeInTheDocument();
   return h;
 }
 
@@ -148,7 +147,7 @@ describe('Cloud first run', () => {
   );
 
   test('with no AI tools detected only the terminal row is actionable and nothing else is written', async () => {
-    const h = await renderCloudDialog(harness(NO_TOOLS_PAYLOAD));
+    const h = await renderCloudDialog(harness(NO_TOOLS_PAYLOAD, []));
 
     expect(checkbox(PATH).getAttribute('aria-disabled')).not.toBe('true');
     expect(checkbox(SKILL).getAttribute('aria-disabled')).toBe('true');

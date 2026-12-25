@@ -1573,6 +1573,7 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
     signalReady: () => {
       invoke('ok:mcp-wiring:renderer-ready').catch(() => {});
     },
+    detectedEditors: () => invoke('ok:mcp-wiring:detected-editors'),
     confirm: (request) =>
       invoke('ok:mcp-wiring:confirm', {
         editorIds: request.editorIds,

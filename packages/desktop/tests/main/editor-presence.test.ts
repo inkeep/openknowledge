@@ -1,3 +1,6 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { detectAgentsForRegistry } from '../../src/main/agent-registry-probes.ts';
 import { createEditorPresenceProbe, detectProtocol } from '../../src/main/ipc-handlers.ts';
@@ -16,12 +19,13 @@ function setup(
   fallback = async () => false,
   readCli = async () => ({}),
   copilotHomePresent = () => false,
+  otherApps: typeof handler | null = handler,
 ) {
   const deps = {
     platform: 'darwin' as const,
     timeoutMs: 2000,
     getApplicationInfoForProtocol: (url: string, signal: AbortSignal) =>
-      url === `${scheme}://` ? lookup(signal) : Promise.resolve(handler),
+      url === `${scheme}://` ? lookup(signal) : Promise.resolve(otherApps),
     runMacOsProbe: fallback,
   };
   return {
@@ -50,7 +54,7 @@ describe('editor presence', () => {
       expect(lookup).toHaveBeenCalledTimes(1);
       expect(lookup.mock.calls[0]?.[0].aborted).toBe(true);
       expect(await pendingHandoff).toEqual({ installed: false });
-      expect((await pendingPresence).schemeHandler['lm-studio']).toBe(false);
+      expect((await pendingPresence).schemeHandler['lm-studio']).toBeUndefined();
 
       lookup.mockImplementation(() => Promise.resolve(handler));
       expect((await probes.presence()).schemeHandler['lm-studio']).toBe(true);
@@ -87,6 +91,38 @@ describe('editor presence', () => {
     },
   );
 
+  test.each(['antigravity', 'antigravity-ide'])(
+    'finds Antigravity by the %s link alone, without agy on the PATH',
+    async (link) => {
+      const { presence } = setup(link, async () => handler, undefined, undefined, undefined, null);
+      expect((await detectAgentsForRegistry(presence)).detected).toEqual(['antigravity']);
+    },
+  );
+
+  test.each([
+    { probe: 'found nothing', answer: false, cursor: undefined },
+    { probe: 'found the app', answer: true, cursor: true },
+  ])(
+    'a Windows lookup that ran into its deadline is no answer, unless the second probe answered: it $probe',
+    async ({ answer, cursor }) => {
+      const presence = createEditorPresenceProbe(
+        {
+          platform: 'win32',
+          timeoutMs: 2000,
+          getApplicationInfoForProtocol: (url) =>
+            url === 'cursor://' ? new Promise(() => {}) : Promise.reject(new Error('no handler')),
+          runWindowsProbe: async (scheme) => scheme === 'cursor' && answer,
+        },
+        async () => ({}),
+        () => null,
+        () => false,
+      );
+      const pending = presence();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect((await pending).schemeHandler).toMatchObject({ cursor, codex: false });
+    },
+  );
+
   test('caches a positive known-agent fallback after a deadline', async () => {
     const fallback = vi.fn(async () => true);
     const lookup = vi.fn(heldUntilAbort);
@@ -115,8 +151,31 @@ describe('editor presence', () => {
     expect((await probes.presence()).schemeHandler['lm-studio']).toBe(true);
 
     firstCli.resolve({});
-    expect((await older).schemeHandler['lm-studio']).toBe(false);
+    expect((await older).schemeHandler['lm-studio']).toBeUndefined();
     lookup.mockResolvedValue(null);
     expect((await probes.presence()).schemeHandler['lm-studio']).toBe(true);
   });
+});
+
+test.skipIf(process.platform === 'win32').for([
+  { lookup: 'ran into its deadline is no answer', does: 'exec /bin/sleep 60', timeoutMs: 100 },
+  { lookup: 'found nothing is a no', does: 'exit 4', timeoutMs: 60_000, cursor: false },
+])('a Linux lookup that $lookup', async ({ does, timeoutMs, cursor }, { onTestFinished }) => {
+  const bin = mkdtempSync(join(tmpdir(), 'ok-xdg-mime-'));
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    rmSync(bin, { recursive: true, force: true });
+  });
+  const xdgMime = join(bin, 'xdg-mime');
+  writeFileSync(xdgMime, `#!/bin/sh\n${does}\n`);
+  chmodSync(xdgMime, 0o755);
+  vi.stubEnv('PATH', bin);
+  const presence = createEditorPresenceProbe(
+    { platform: 'linux', timeoutMs, getApplicationInfoForProtocol: async () => null },
+    async () => ({}),
+    () => null,
+    () => false,
+  );
+
+  expect((await presence()).schemeHandler).toMatchObject({ cursor });
 });

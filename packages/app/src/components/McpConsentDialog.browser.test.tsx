@@ -1,8 +1,9 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 import type {
   OkDesktopBridge,
+  OkMcpWiringDetectedEditor,
   OkMcpWiringResult,
   OkMcpWiringShowPayload,
 } from '@/lib/desktop-bridge-types';
@@ -20,6 +21,7 @@ function desktopBridge(mcpWiring: Partial<OkDesktopBridge['mcpWiring']>): OkDesk
     mcpWiring: {
       onShow: () => () => {},
       signalReady: () => {},
+      detectedEditors: async () => ({ editors: EDITORS, globalSkills: [DISCOVERY_SKILL] }),
       confirm: async () => ({ ok: true }),
       skip: async () => ({ ok: true }),
       reconfigure: async () => true,
@@ -37,56 +39,31 @@ const DISCOVERY_SKILL = {
   paths: ['~/.agents/skills/open-knowledge-discovery', '~/.claude/skills/open-knowledge-discovery'],
 };
 
+const EDITORS: readonly OkMcpWiringDetectedEditor[] = [
+  {
+    id: 'claude',
+    label: 'Claude',
+    willReplace: true,
+    configPath: '~/.claude.json',
+    entryLocator: 'mcpServers.openknowledge',
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor',
+    willReplace: false,
+    configPath: '~/.cursor/mcp.json',
+    entryLocator: 'mcpServers.openknowledge',
+  },
+];
+
 const payload: OkMcpWiringShowPayload = {
   origin: 'first-run',
-  detectedEditors: [
-    {
-      id: 'claude',
-      label: 'Claude',
-      detected: true,
-      willReplace: true,
-      configPath: '~/.claude.json',
-      entryLocator: 'mcpServers.openknowledge',
-    },
-    {
-      id: 'cursor',
-      label: 'Cursor',
-      detected: true,
-      willReplace: false,
-      configPath: '~/.cursor/mcp.json',
-      entryLocator: 'mcpServers.openknowledge',
-    },
-    {
-      id: 'codex',
-      label: 'Codex',
-      detected: false,
-      willReplace: false,
-      configPath: '~/.codex/config.toml',
-      entryLocator: '[mcp_servers.openknowledge]',
-    },
-  ],
   pathInstall: {
     shellDetected: true,
     rcFilesToTouch: ['~/.zshrc', '~/.config/fish/conf.d/openknowledge.fish'],
     alreadyInstalled: false,
   },
   globalSkills: [DISCOVERY_SKILL],
-};
-
-const noneDetectedPayload: OkMcpWiringShowPayload = {
-  origin: 'first-run',
-  detectedEditors: [
-    {
-      id: 'codex',
-      label: 'Codex',
-      detected: false,
-      willReplace: false,
-      configPath: '~/.codex/config.toml',
-      entryLocator: '[mcp_servers.openknowledge]',
-    },
-  ],
-  pathInstall: payload.pathInstall,
-  globalSkills: [{ ...DISCOVERY_SKILL, paths: [] }],
 };
 
 interface RecordedConfirm {
@@ -99,10 +76,14 @@ function makeHarness({
   confirmResult = async () => ({ ok: true as const }),
   skipResult = async () => ({ ok: true as const }),
   snapshot = payload,
+  detectedEditors = async () => EDITORS,
+  skillsWithTools = snapshot.globalSkills,
 }: {
   confirmResult?: (editorIds: readonly string[]) => Promise<OkMcpWiringResult>;
   skipResult?: () => Promise<OkMcpWiringResult>;
   snapshot?: OkMcpWiringShowPayload;
+  detectedEditors?: () => Promise<readonly OkMcpWiringDetectedEditor[] | null>;
+  skillsWithTools?: OkMcpWiringShowPayload['globalSkills'];
 } = {}) {
   const confirmCalls: RecordedConfirm[] = [];
   const skipCalls: string[] = [];
@@ -111,6 +92,10 @@ function makeHarness({
   const toastErrorOptions: Array<{ duration?: number } | undefined> = [];
   const toastMessages: string[] = [];
   const store: McpConsentStore = {
+    detectedEditors: async () => {
+      const editors = await detectedEditors();
+      return editors && { editors, globalSkills: skillsWithTools };
+    },
     confirm: async (request) => {
       confirmCalls.push({
         editorIds: [...request.editorIds],
@@ -136,7 +121,8 @@ function makeHarness({
       toastErrors.push(message);
       toastErrorOptions.push(options);
     },
-    warning: (message) => toastMessages.push(message),
+    warning: (message, options) =>
+      toastMessages.push([message, options?.description].filter(Boolean).join('\n')),
     message: (message) => toastMessages.push(message),
   };
   return {
@@ -154,10 +140,7 @@ function makeHarness({
 
 function allReplacingHarness() {
   return makeHarness({
-    snapshot: {
-      ...payload,
-      detectedEditors: payload.detectedEditors.map((e) => ({ ...e, willReplace: e.detected })),
-    },
+    detectedEditors: async () => EDITORS.map((e) => ({ ...e, willReplace: true })),
   });
 }
 
@@ -165,7 +148,15 @@ async function tick(testId: string) {
   await userEvent.click(screen.getByTestId(testId));
 }
 
+const CHECKING = 'Checking your AI tools…';
+
 const SETTINGS_POINTER = 'This can be configured in Settings > Agent connections';
+
+const NO_TOOLS =
+  'No AI tools detected yet. Once you install one, connect it from Settings > Agent connections.';
+
+const NO_ANSWER =
+  "OpenKnowledge couldn't check which AI tools you have, so connect them in Settings > Agent connections.";
 
 function agentNames() {
   return within(screen.getByTestId('mcp-consent-connect-agents'))
@@ -177,6 +168,7 @@ async function renderDialog(harness = makeHarness()) {
   renderWithI18n(
     <McpConsentDialogBody payload={harness.snapshot} store={harness.store} toast={harness.toast} />,
   );
+  await waitFor(() => expect(screen.queryByText(CHECKING)).toBeNull());
   return harness;
 }
 
@@ -218,6 +210,134 @@ describe('McpConsentDialog AI-tools decision', () => {
     expect(screen.queryByText('openknowledge-cloud init')).toBeNull();
   });
 
+  function renderWhileChecking(
+    snapshot: Partial<OkMcpWiringShowPayload> = {},
+    skillsWithTools?: OkMcpWiringShowPayload['globalSkills'],
+  ) {
+    const found = Promise.withResolvers<readonly OkMcpWiringDetectedEditor[] | null>();
+    const harness = makeHarness({
+      snapshot: { ...payload, ...snapshot },
+      detectedEditors: () => found.promise,
+      skillsWithTools,
+    });
+    renderWithI18n(
+      <McpConsentDialogBody
+        payload={harness.snapshot}
+        store={harness.store}
+        toast={harness.toast}
+      />,
+    );
+    return { ...harness, found };
+  }
+
+  test('the tools fill in beside choices already made, and no tool can be ticked before', async () => {
+    const { found, confirmCalls } = renderWhileChecking();
+    const dialog = screen.getByRole('alertdialog');
+    const connect = screen.getByTestId('mcp-consent-connect-checkbox');
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(CHECKING);
+    expect(connect.getAttribute('aria-disabled')).toBe('true');
+    const row = connect.closest('div');
+    if (row === null) throw new Error('The MCP row is not a card.');
+    const resting = getComputedStyle(row).backgroundColor;
+    await userEvent.hover(row);
+    expect(getComputedStyle(row).backgroundColor).toBe(resting);
+    expect(screen.queryByText(NO_TOOLS)).toBeNull();
+    await tick('mcp-consent-path-checkbox');
+
+    found.resolve(EDITORS);
+
+    await waitFor(() => expect(agentNames()).toEqual(['Claude', 'Cursor']));
+    expect(screen.queryByText(CHECKING)).toBeNull();
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('Claude and Cursor');
+    expect(screen.getByRole('alertdialog')).toBe(dialog);
+    expect(connect.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByTestId('mcp-consent-path-checkbox').getAttribute('aria-checked')).toBe(
+      'false',
+    );
+    await tick('mcp-consent-connect-checkbox');
+    await tick('mcp-consent-add');
+    expect(confirmCalls).toEqual([
+      { editorIds: ['claude', 'cursor'], pathInstall: false, skills: ['discovery'] },
+    ]);
+  });
+
+  test.each([
+    { answer: 'no tool', editors: [], says: NO_TOOLS },
+    { answer: 'no answer', editors: null, says: NO_ANSWER },
+    { answer: 'no answer', editors: null, says: NO_ANSWER, globalSkills: [] },
+  ])('a check that ends with $answer says "$says" in place of the row', async (check) => {
+    const { found } = renderWhileChecking({
+      globalSkills: check.globalSkills ?? payload.globalSkills,
+    });
+    const status = screen.getByRole('status');
+    expect(screen.queryByText(check.says)).toBeNull();
+
+    found.resolve(check.editors);
+
+    expect(await screen.findByText(check.says)).toBeVisible();
+    expect(status).toHaveTextContent(check.says);
+    expect(screen.queryByTestId('mcp-consent-connect-checkbox')).toBeNull();
+    expect(screen.queryAllByText(NO_TOOLS)).toHaveLength(check.editors === null ? 0 : 1);
+  });
+
+  test.each(['first-run', 'reconfigure'] as const)(
+    'Finish in a %s dialog that is still checking connects nothing and does not wait',
+    async (origin) => {
+      const { confirmCalls, toastMessages } = renderWhileChecking({ origin });
+      expect(screen.getByTestId('mcp-consent-connect-checkbox').getAttribute('aria-checked')).toBe(
+        'false',
+      );
+      await tick('mcp-consent-add');
+      await waitFor(() => expect(toastMessages).toEqual([SETTINGS_POINTER]));
+      expect(confirmCalls.map(({ editorIds }) => editorIds)).toEqual([[]]);
+    },
+  );
+
+  const NO_SKILL_FOLDER = [{ ...DISCOVERY_SKILL, paths: [] }];
+
+  test('the Skill is offered with the tools that were found, and its folders are named before Finish', async () => {
+    const { found, confirmCalls } = renderWhileChecking({ globalSkills: NO_SKILL_FOLDER }, [
+      DISCOVERY_SKILL,
+    ]);
+    const skill = page.getByTestId('mcp-consent-skill-checkbox');
+    await expect.element(skill).toBeDisabled();
+
+    found.resolve(EDITORS);
+
+    await expect.element(skill).toBeChecked();
+    await page.getByRole('button', { name: 'Learn more about the Skill' }).click();
+    for (const path of DISCOVERY_SKILL.paths)
+      await expect.element(page.getByTestId('mcp-consent-skill-details')).toMatchTextContent(path);
+    await userEvent.keyboard('{Escape}');
+    await page.getByTestId('mcp-consent-add').click();
+    expect(confirmCalls.map(({ skills }) => skills)).toEqual([['discovery']]);
+  });
+
+  test.each([
+    { origin: 'first-run', choice: 'unticked', installed: false, sends: [] },
+    { origin: 'reconfigure', choice: 'ticked', installed: false, sends: ['discovery'] },
+    { origin: 'reconfigure', choice: 'unticked', installed: true, sends: [] },
+  ] as const)(
+    'a Skill box $choice in a $origin dialog stays so when the tools arrive',
+    async ({ origin, installed, sends }) => {
+      const before = { ...DISCOVERY_SKILL, installed, paths: DISCOVERY_SKILL.paths.slice(1) };
+      const { found, confirmCalls } = renderWhileChecking({ origin, globalSkills: [before] }, [
+        { ...DISCOVERY_SKILL, installed: true },
+      ]);
+      await tick('mcp-consent-skill-checkbox');
+      const chosen = screen.getByTestId('mcp-consent-skill-checkbox').ariaChecked;
+
+      found.resolve(EDITORS);
+
+      await waitFor(() => expect(agentNames()).toEqual(['Claude', 'Cursor']));
+      expect(screen.getByTestId('mcp-consent-skill-checkbox').ariaChecked).toBe(chosen);
+      await tick('mcp-consent-add');
+      expect(confirmCalls.map(({ skills }) => skills)).toEqual([sends]);
+    },
+  );
+
   test('the MCP row names every tool in the write set without opening anything', async () => {
     await renderDialog();
 
@@ -227,20 +347,16 @@ describe('McpConsentDialog AI-tools decision', () => {
   test('tools that share a brand mark share one icon named for all of them', async () => {
     await renderDialog(
       makeHarness({
-        snapshot: {
-          ...payload,
-          detectedEditors: [
-            ...payload.detectedEditors,
-            {
-              id: 'claude-desktop',
-              label: 'Claude Desktop',
-              detected: true,
-              willReplace: false,
-              configPath: '~/Library/Application Support/Claude/claude_desktop_config.json',
-              entryLocator: 'mcpServers.openknowledge',
-            },
-          ],
-        },
+        detectedEditors: async () => [
+          ...EDITORS,
+          {
+            id: 'claude-desktop',
+            label: 'Claude Desktop',
+            willReplace: false,
+            configPath: '~/Library/Application Support/Claude/claude_desktop_config.json',
+            entryLocator: 'mcpServers.openknowledge',
+          },
+        ],
       }),
     );
 
@@ -364,10 +480,7 @@ describe('McpConsentDialog AI-tools decision', () => {
   test('no overwrite warning when nothing will be replaced', async () => {
     await renderDialog(
       makeHarness({
-        snapshot: {
-          ...payload,
-          detectedEditors: payload.detectedEditors.map((e) => ({ ...e, willReplace: false })),
-        },
+        detectedEditors: async () => EDITORS.map((e) => ({ ...e, willReplace: false })),
       }),
     );
     await tick('mcp-consent-connect-checkbox');
@@ -453,18 +566,17 @@ describe('McpConsentDialog AI-tools decision', () => {
   test("the null-configPath fallback renders in the row's disclosure", async () => {
     await renderDialog(
       makeHarness({
+        detectedEditors: async () => [
+          {
+            id: 'claude-desktop',
+            label: 'Claude Desktop',
+            willReplace: false,
+            configPath: null,
+            entryLocator: 'mcpServers.openknowledge',
+          },
+        ],
         snapshot: {
           origin: 'first-run',
-          detectedEditors: [
-            {
-              id: 'claude-desktop',
-              label: 'Claude Desktop',
-              detected: true,
-              willReplace: false,
-              configPath: null,
-              entryLocator: 'mcpServers.openknowledge',
-            },
-          ],
           pathInstall: { shellDetected: false, rcFilesToTouch: [], alreadyInstalled: false },
           globalSkills: [],
         },
@@ -514,6 +626,17 @@ describe('McpConsentDialog AI-tools decision', () => {
     expect(harness.toastMessages).toEqual([]);
   });
 
+  test('a tool whose settings file was left alone is named after setup, with the way to Settings', async () => {
+    const harness = await renderDialog(
+      makeHarness({ confirmResult: async () => ({ ok: true, notSetUp: ['cursor'] }) }),
+    );
+    await tick('mcp-consent-connect-checkbox');
+    await tick('mcp-consent-add');
+    await waitFor(() =>
+      expect(harness.toastMessages).toEqual([`Couldn't set up: Cursor\n${SETTINGS_POINTER}`]),
+    );
+  });
+
   test('no skills offered: no skill row, and confirm sends no skill decision', async () => {
     const harness = await renderDialog(makeHarness({ snapshot: { ...payload, globalSkills: [] } }));
 
@@ -538,20 +661,23 @@ describe('McpConsentDialog AI-tools decision', () => {
 
   test('a destination but no detected tool: the skill row and the note both show', async () => {
     await renderDialog(
-      makeHarness({ snapshot: { ...noneDetectedPayload, globalSkills: [DISCOVERY_SKILL] } }),
+      makeHarness({
+        snapshot: { ...payload, globalSkills: [DISCOVERY_SKILL] },
+        detectedEditors: async () => [],
+      }),
     );
 
     expect(screen.queryByTestId('mcp-consent-connect-checkbox')).toBeNull();
     expect(screen.getByTestId('mcp-consent-skill-checkbox')).toBeTruthy();
-    const note = screen.getByTestId('mcp-consent-no-tools').textContent ?? '';
-    expect(note).toContain('No AI tools detected');
-    expect(note).toContain('Settings > Agent connections.');
-    expect(note).not.toContain('AI tools & CLI');
+    expect(screen.getByRole('status')).toHaveTextContent(NO_TOOLS);
   });
 
   test('a destination but no detected tool: the ticked skill row sends the skill', async () => {
     const harness = await renderDialog(
-      makeHarness({ snapshot: { ...noneDetectedPayload, globalSkills: [DISCOVERY_SKILL] } }),
+      makeHarness({
+        snapshot: { ...payload, globalSkills: [DISCOVERY_SKILL] },
+        detectedEditors: async () => [],
+      }),
     );
 
     expect(screen.getByTestId('mcp-consent-skill-checkbox').getAttribute('aria-checked')).toBe(
@@ -567,12 +693,15 @@ describe('McpConsentDialog AI-tools decision', () => {
 
   test('neither tools nor skills: the section is absent, and confirm is empty', async () => {
     const harness = await renderDialog(
-      makeHarness({ snapshot: { ...noneDetectedPayload, globalSkills: [] } }),
+      makeHarness({
+        snapshot: { ...payload, globalSkills: [] },
+        detectedEditors: async () => [],
+      }),
     );
 
     expect(screen.queryByTestId('mcp-consent-connect-checkbox')).toBeNull();
     expect(screen.queryByTestId('mcp-consent-skill-checkbox')).toBeNull();
-    expect(screen.queryByTestId('mcp-consent-no-tools')).toBeNull();
+    expect(screen.queryByText(NO_TOOLS)).toBeNull();
 
     await tick('mcp-consent-add');
     await waitFor(() => {
@@ -589,7 +718,7 @@ describe('McpConsentDialog AI-tools decision', () => {
     expect(add.textContent).toBe('Finish setup');
   });
 
-  test('failed Continue resets busy state, reports the error, and allows retry', async () => {
+  test('a failed Finish says what is missing, how to go on and where to find it, until Finish is pressed again', async () => {
     const first = Promise.withResolvers<OkMcpWiringResult>();
     const second = Promise.withResolvers<OkMcpWiringResult>();
     const outcomes = [first, second];
@@ -604,19 +733,32 @@ describe('McpConsentDialog AI-tools decision', () => {
     expect(add.getAttribute('aria-disabled')).toBe('true');
     expect(add.textContent).toBe('Working');
 
-    first.resolve({ ok: false, error: 'Could not write Claude config' });
-    await waitFor(() => {
-      expect(add.getAttribute('aria-disabled')).toBe('false');
+    first.resolve({
+      ok: false,
+      error: 'EACCES: permission denied',
+      notSetUp: ['cursor', 'terminal-command', 'skill'],
     });
-
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(
+      "Couldn't set up: Cursor, Terminal command, Skill" +
+        'Press Finish setup to try again, or do this later in Settings > Agent connections.',
+    );
+    expect(add.getAttribute('aria-disabled')).toBe('false');
     expect(add.textContent).toBe('Finish setup');
-    expect(harness.toastErrors).toEqual(['Could not write Claude config']);
+    const details = screen.getByText('EACCES: permission denied');
+    expect(details).not.toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    expect(details).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    await screen.findAllByText('Copied');
+    expect((await commands.readSystemClipboard()).text).toMatch(
+      /^Couldn't set up: Cursor, Terminal command, Skill\n[\s\S]*\nEACCES: permission denied$/,
+    );
 
     await userEvent.click(add);
-    second.resolve({ ok: false, error: 'Still unwritable' });
-    await waitFor(() => {
-      expect(harness.confirmCalls.length).toBe(2);
-    });
+    await waitFor(() => expect(harness.confirmCalls.length).toBe(2));
+    expect(screen.queryByRole('alert')).toBeNull();
+    second.resolve({ ok: true });
   });
 });
 
@@ -751,7 +893,7 @@ describe('McpConsentDialog dismissal', () => {
     expect(harness.toastMessages).toEqual([SETTINGS_POINTER]);
   });
 
-  test('failed skip resets busy state and reports the error', async () => {
+  test('a skip that cannot be saved says so without the way back to Finish or the system error', async () => {
     const first = Promise.withResolvers<OkMcpWiringResult>();
     const harness = makeHarness({ skipResult: async () => first.promise });
     await renderDialog(harness);
@@ -766,7 +908,10 @@ describe('McpConsentDialog dismissal', () => {
     await waitFor(() => {
       expect(add.getAttribute('aria-disabled')).toBe('false');
     });
-    expect(harness.toastErrors).toEqual(['Could not write marker']);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Couldn't save your choice. Try again.",
+    );
+    expect(screen.getByText('Could not write marker')).not.toBeVisible();
   });
 
   test('opens with focus on Skip, so the focus trap is live', async () => {

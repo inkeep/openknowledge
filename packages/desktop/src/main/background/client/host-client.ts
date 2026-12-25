@@ -100,7 +100,11 @@ import {
 } from '@inkeep/openknowledge-server';
 import { z } from 'zod';
 import type { DesktopLogger } from '../../desktop-logger.ts';
-import { BACKGROUND_START_TRIES, BACKGROUND_START_TRY_WINDOW_MS } from '../start-tries.ts';
+import {
+  BACKGROUND_START_TRIES,
+  BACKGROUND_START_TRY_WINDOW_MS,
+  BACKGROUND_START_WAIT_MS,
+} from '../start-tries.ts';
 import type { BrainServerConnection } from './brain-server.ts';
 import { BackgroundHostDrainError } from './update-drain.ts';
 
@@ -335,7 +339,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
   let control: ControlClient | null = null;
   let connecting: Promise<ControlClient | null> | null = null;
   let status: BackgroundHostStatus = 'connecting';
-  const startWaitMs = deps.startWaitMs ?? 20_000;
+  const startWaitMs = deps.startWaitMs ?? BACKGROUND_START_WAIT_MS;
   let answeredPid: number | null = null;
   let firstConnect = true;
   let replacement: 'idle' | 'pending' | 'cancelled' = 'idle';

@@ -13,7 +13,7 @@ import { CONFIG_LEFT_UNCHANGED } from '../../../cli/src/commands/config-text.ts'
 import { writeUserMcpConfigs } from '../../../cli/src/commands/mcp-config-write.ts';
 import { classifyExistingMcpEntry } from '../../../cli/src/commands/mcp-entry-classification.ts';
 import { createTomlConfigEngine } from '../../../cli/src/native/toml-config-engine.ts';
-import type { McpWiringEditorId } from '../shared/ipc-channels.ts';
+import type { McpWiringConfirmResult, McpWiringEditorId } from '../shared/ipc-channels.ts';
 import {
   type McpStatusMarker,
   type McpWiringCliSurface,
@@ -132,6 +132,8 @@ function stubIpcMain(): WiringOpts['ipcMain'] & {
   return {
     handlers,
     handle(channel: string, fn: (...args: unknown[]) => unknown) {
+      if (handlers.has(channel))
+        throw new Error(`Attempted to register a second handler for '${channel}'`);
       handlers.set(channel, fn);
     },
     removeHandler(channel: string) {
@@ -184,7 +186,7 @@ function buildFirstLaunchCli(): { cli: McpWiringCliSurface; writes: McpWiringEdi
   const target = fakeTarget('claude' as McpWiringEditorId);
   const writes: McpWiringEditorId[][] = [];
   const cli: McpWiringCliSurface = {
-    detectInstalledEditors: () => ['claude' as McpWiringEditorId],
+    detectEditors: async () => new Set(['claude' as McpWiringEditorId]),
     classifyExistingMcpEntry: () => ({ kind: 'absent' }) as McpEntryClassification,
     readExistingMcpEntry: () => null,
     allEditorIds: ['claude' as McpWiringEditorId],
@@ -612,6 +614,79 @@ describe('first-run startup capability', () => {
   });
 });
 
+describe('the check for AI tools', () => {
+  const CLAUDE = new Set(['claude' as McpWiringEditorId]);
+
+  function setupAnswering(...answers: (() => Promise<ReadonlySet<McpWiringEditorId> | null>)[]) {
+    const ipcMain = stubIpcMain();
+    const sender = fakeWebContents(11);
+    const events: Record<string, unknown>[] = [];
+    const { cli, writes } = buildFirstLaunchCli();
+    const detectEditors = vi.fn(async () => (await answers.shift()?.()) ?? null);
+    runMcpWiringOnFirstLaunch(
+      buildWiringOpts({
+        ipcMain,
+        immediateDispatchTarget: sender,
+        cli: { ...cli, detectEditors },
+        logger: { ...SILENT_LOGGER, event: (event) => events.push(event) },
+      }),
+    );
+    const invoke = (channel: string, ...args: unknown[]) =>
+      ipcMain.handlers.get(channel)?.({ sender }, ...args);
+    return {
+      ask: () => invoke('ok:mcp-wiring:detected-editors'),
+      finish: () => invoke('ok:mcp-wiring:confirm', { editorIds: ['claude'] }),
+      endings: () => events.filter(({ event }) => event === 'mcp-wiring-tools-checked'),
+      detectEditors,
+      writes,
+    };
+  }
+
+  const refuses = async () => {
+    throw new Error('spawn EAGAIN');
+  };
+
+  test.each([
+    { ending: 'one tool', answer: async () => CLAUDE, logged: { severity: 'info', found: 1 } },
+    {
+      ending: 'none',
+      answer: async () => new Set<never>(),
+      logged: { severity: 'info', found: 0 },
+    },
+    { ending: 'no answer', answer: async () => null, logged: { severity: 'warn', found: null } },
+    {
+      ending: 'an error',
+      answer: refuses,
+      logged: { severity: 'warn', found: null, error: 'spawn EAGAIN' },
+    },
+  ])('logs once how it ended: $ending', async ({ answer, logged }) => {
+    const { ask, endings } = setupAnswering(answer);
+    await ask();
+    expect(endings()).toEqual([{ event: 'mcp-wiring-tools-checked', ...logged }]);
+  });
+
+  test.each([
+    { ending: 'no answer', first: async () => null },
+    { ending: 'an error', first: refuses },
+  ])('asks again after $ending', async ({ first }) => {
+    const { ask, detectEditors } = setupAnswering(first, async () => CLAUDE);
+    expect(await ask()).toBeNull();
+    expect(await ask()).toMatchObject({ editors: [{ id: 'claude' }] });
+    expect(detectEditors).toHaveBeenCalledTimes(2);
+  });
+
+  test('Finish goes by the list the dialog showed, not by a later answer', async () => {
+    const { ask, finish, detectEditors, writes } = setupAnswering(
+      async () => CLAUDE,
+      async () => new Set<never>(),
+    );
+    expect(await ask()).toMatchObject({ editors: [{ id: 'claude' }] });
+    expect(await finish()).toEqual({ ok: true });
+    expect(writes).toEqual([['claude']]);
+    expect(detectEditors).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('runMcpWiringOnFirstLaunch — AppImage launch', () => {
   test('a packaged Linux AppImage launch shows nothing and registers no consent handlers', () => {
     const linuxLaunch = (executablePath: string, env: Record<string, string>) => {
@@ -665,7 +740,7 @@ describe('runMcpWiringOnFirstLaunch — dev channel', () => {
       const result = await confirm?.({ sender: { id: 11 } }, { editorIds: ['claude'] });
       expect(result).toMatchObject({ ok: false });
       expect((result as { error: string }).error).toContain(
-        "Couldn't add MCP to Claude: A dev build registers no OpenKnowledge MCP entry in user-level editor config. To use this checkout, point your AI tool at `node <checkout>/packages/cli/dist/cli.mjs mcp` with OPENKNOWLEDGE_CHANNEL=dev in its environment, or set OPENKNOWLEDGE_CHANNEL=stable. The dialog will reappear on next launch so you can retry.",
+        ': A dev build registers no OpenKnowledge MCP entry in user-level editor config. To use this checkout, point your AI tool at `node <checkout>/packages/cli/dist/cli.mjs mcp` with OPENKNOWLEDGE_CHANNEL=dev in its environment, or set OPENKNOWLEDGE_CHANNEL=stable',
       );
       expect(readMcpStatusMarker('/home/u', fs)).toBeNull();
     } finally {
@@ -840,16 +915,6 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
         payload: {
           origin: 'first-run',
           showIconAndStartAtLoginOffered: false,
-          detectedEditors: [
-            {
-              id: 'claude',
-              label: 'claude',
-              detected: true,
-              willReplace: false,
-              configPath: '~/.config-for-claude.json',
-              entryLocator: 'mcpServers.openknowledge',
-            },
-          ],
           pathInstall: {
             shellDetected: true,
             rcFilesToTouch: ['~/.zshrc'],
@@ -859,6 +924,18 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
         },
       },
     ]);
+    expect(await ipcMain.handlers.get('ok:mcp-wiring:detected-editors')?.({ sender: wc })).toEqual({
+      editors: [
+        {
+          id: 'claude',
+          label: 'claude',
+          willReplace: false,
+          configPath: '~/.config-for-claude.json',
+          entryLocator: 'mcpServers.openknowledge',
+        },
+      ],
+      globalSkills: [],
+    });
     const otherWindow = fakeWebContents(12);
     ackMount(ipcMain, otherWindow);
     expect(otherWindow.sent).toEqual([]);
@@ -882,7 +959,7 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
     const claude = fakeTarget('claude' as McpWiringEditorId);
     const cursor = fakeTarget('cursor' as McpWiringEditorId);
     const cli: McpWiringCliSurface = {
-      detectInstalledEditors: () => ['claude' as McpWiringEditorId, 'cursor' as McpWiringEditorId],
+      detectEditors: async () => new Set<McpWiringEditorId>(['claude', 'cursor']),
       classifyExistingMcpEntry: () => ({ kind: 'absent' }) as McpEntryClassification,
       readExistingMcpEntry: () => null,
       allEditorIds: ['claude' as McpWiringEditorId, 'cursor' as McpWiringEditorId],
@@ -919,7 +996,7 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
 
     const confirm = ipcMain.handlers.get('ok:mcp-wiring:confirm');
     const result = await confirm?.({ sender: { id: 11 } }, { editorIds: ['claude', 'cursor'] });
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, notSetUp: ['cursor'] });
 
     expect(readMcpStatusMarker('/home/u', fs)).toMatchObject({
       configured: true,
@@ -950,7 +1027,7 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
         immediateDispatchTarget: wc,
         cli: {
           ...cli,
-          detectInstalledEditors: () => editors,
+          detectEditors: async () => new Set(editors),
           allEditorIds: editors,
           editorTargets: Object.fromEntries(
             editors.map((editor) => [editor, fakeTarget(editor)]),
@@ -966,10 +1043,62 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
     );
 
     const confirm = ipcMain.handlers.get('ok:mcp-wiring:confirm');
-    expect(await confirm?.({ sender: { id: 11 } }, { editorIds: editors })).toEqual({ ok: true });
+    expect(await confirm?.({ sender: { id: 11 } }, { editorIds: editors })).toEqual({
+      ok: true,
+      notSetUp: ['hermes'],
+    });
     expect(readMcpStatusMarker('/home/u', fs)).toMatchObject({
       configured: true,
       editors: ['claude'],
+    });
+  });
+
+  test('a settings file left alone is named beside a tool that could not be written, not for a Skill that could not be removed', async () => {
+    const ipcMain = stubIpcMain();
+    const sender = fakeWebContents(11);
+    const { cli } = buildFirstLaunchCli();
+    const editors = ['claude', 'cursor'] as McpWiringEditorId[];
+    const answers = {
+      claude: { action: 'failed', error: 'EACCES: tool' },
+      cursor: { action: 'declined', declineReason: 'unparseable' },
+    } as const;
+    const skill = { id: 'discovery', name: 'openknowledge', installed: true, skipped: [] };
+    runMcpWiringOnFirstLaunch(
+      buildWiringOpts({
+        ipcMain,
+        immediateDispatchTarget: sender,
+        cli: {
+          ...cli,
+          detectEditors: async () => new Set(editors),
+          allEditorIds: editors,
+          editorTargets: Object.fromEntries(
+            editors.map((editor) => [editor, fakeTarget(editor)]),
+          ) as Record<McpWiringEditorId, EditorMcpTarget>,
+          writeUserMcpConfigs: async (request) =>
+            (await cli.writeUserMcpConfigs(request)).map((result) => ({
+              ...result,
+              ...answers[result.editorId as keyof typeof answers],
+            })),
+        },
+        prepareSkills: () =>
+          stubSkills([{ ...skill, paths: ['x'] }], {
+            applyConsent: () => ({ ok: false, error: 'EACCES: skill' }),
+          }),
+      }),
+    );
+    const finish = (request: object) =>
+      ipcMain.handlers.get('ok:mcp-wiring:confirm')?.({ sender }, request);
+    const cursorLeftAlone = `Cursor (/home/u/.config-for-claude.json): ${CONFIG_LEFT_UNCHANGED}`;
+
+    expect(await finish({ editorIds: editors })).toEqual({
+      ok: false,
+      error: ['Claude (/home/u/.config-for-claude.json): EACCES: tool', cursorLeftAlone].join('\n'),
+      notSetUp: ['claude', 'cursor'],
+    });
+    expect(await finish({ editorIds: ['cursor'], skills: [] })).toEqual({
+      ok: false,
+      error: ['Skill: EACCES: skill', cursorLeftAlone].join('\n'),
+      notSetUp: [],
     });
   });
 
@@ -1331,6 +1460,7 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
     ackMount(ipcMain, navigator);
     const confirm = ipcMain.handlers.get('ok:mcp-wiring:confirm');
     const attempt = confirm?.({ sender: { id: 1 } }, { editorIds: ['claude'] });
+    await vi.waitFor(() => expect(failFirstWrite).toBeDefined());
     const editor = fakeWebContents(2);
     ackMount(ipcMain, editor);
     navigator.destroy();
@@ -1440,6 +1570,7 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
       { sender: { id: 1 } },
       { editorIds: ['claude'] },
     );
+    await vi.waitFor(() => expect(failWrite).toBeDefined());
     const editor = fakeWebContents(2);
     ackMount(ipcMain, editor);
     navigator.destroy();
@@ -1560,6 +1691,14 @@ describe('runMcpWiringOnFirstLaunch: a window that closes before the consent is 
     ipcMain.handlers.get('ok:mcp-wiring:renderer-ready')?.({ sender: afterClose });
     expect(later.sent).toEqual([]);
     expect(afterClose.sent).toEqual([]);
+  });
+
+  test('setup opened again takes over every channel the closed one held', () => {
+    const ipcMain = stubIpcMain();
+    runMcpWiringOnFirstLaunch(buildWiringOpts({ ipcMain })).destroy();
+    expect(runMcpWiringOnFirstLaunch(buildWiringOpts({ ipcMain, forceShow: true })).armed).toBe(
+      true,
+    );
   });
 
   test('a destroyed handle does not show the dialog again', () => {
@@ -1711,11 +1850,12 @@ describe('runMcpWiringOnFirstLaunch — PATH consent leg', () => {
     const first = (await confirm?.(
       { sender: { id: 11 } },
       { editorIds: ['claude'], pathInstall: true },
-    )) as { ok: boolean; error?: string };
-    expect(first.ok).toBe(false);
-    expect(first.error).toContain(
-      "Couldn't add openknowledge to your PATH (EACCES: /home/u/.zshrc).",
-    );
+    )) as McpWiringConfirmResult;
+    expect(first).toEqual({
+      ok: false,
+      error: 'Terminal command: EACCES: /home/u/.zshrc',
+      notSetUp: ['terminal-command'],
+    });
     expect(readMcpStatusMarker('/home/u', fs)).toBeNull();
     expect(events.find((e) => e.event === 'mcp-wiring-path-consent-failed')).toMatchObject({
       decision: 'granted',
@@ -1730,7 +1870,7 @@ describe('runMcpWiringOnFirstLaunch — PATH consent leg', () => {
     expect(readMcpStatusMarker('/home/u', fs)).toMatchObject({ configured: true });
   });
 
-  test('a partial PATH leg fails the dialog before the skills apply, so it shows again', async () => {
+  test('a terminal command that fails halfway does not hold up the skill, and setup is not recorded', async () => {
     const ipcMain = stubIpcMain();
     const wc = fakeWebContents(11);
     const fs = memoryFs();
@@ -1767,11 +1907,70 @@ describe('runMcpWiringOnFirstLaunch — PATH consent leg', () => {
 
     expect(result).toEqual({
       ok: false,
-      error: `Couldn't add openknowledge to your PATH (${partial}). The dialog will reappear on next launch so you can retry.`,
+      error: `Terminal command: ${partial}`,
+      notSetUp: ['terminal-command'],
     });
-    expect(skills.consentCalls).toEqual([]);
+    expect(skills.consentCalls).toEqual([['discovery']]);
     expect(readMcpStatusMarker('/home/u', fs)).toBeNull();
   });
+
+  test.each([
+    { choice: 'ticked', wanted: true, notSetUp: ['terminal-command', 'skill', 'claude'] },
+    { choice: 'unticked', wanted: false, notSetUp: ['claude'] },
+  ])(
+    'a Finish where every part fails names what was asked for with the terminal command and the skill $choice',
+    async ({ wanted, notSetUp }) => {
+      const ipcMain = stubIpcMain();
+      const sender = fakeWebContents(11);
+      const { cli } = buildFirstLaunchCli();
+      runMcpWiringOnFirstLaunch(
+        buildWiringOpts({
+          ipcMain,
+          immediateDispatchTarget: sender,
+          cli: {
+            ...cli,
+            writeUserMcpConfigs: async (request) =>
+              (await cli.writeUserMcpConfigs(request)).map((result) => ({
+                ...result,
+                action: 'failed' as const,
+                error: 'EACCES: tool',
+              })),
+          },
+          pathInstall: stubPathInstall({
+            applyConsent: async () => ({ ok: false, error: 'EACCES: rc file' }),
+          }),
+          prepareSkills: () =>
+            stubSkills(
+              [
+                {
+                  id: 'discovery',
+                  name: 'openknowledge',
+                  installed: true,
+                  skipped: [],
+                  paths: ['x'],
+                },
+              ],
+              { applyConsent: () => ({ ok: false, error: 'EACCES: skill' }) },
+            ),
+        }),
+      );
+
+      expect(
+        await ipcMain.handlers.get('ok:mcp-wiring:confirm')?.(
+          { sender },
+          { editorIds: ['claude'], pathInstall: wanted, skills: wanted ? ['discovery'] : [] },
+        ),
+      ).toEqual({
+        ok: false,
+        error: [
+          'Terminal command: EACCES: rc file',
+          'Skill: EACCES: skill',
+          'Claude (/home/u/.config-for-claude.json): EACCES: tool',
+        ].join('\n'),
+        notSetUp,
+      });
+    },
+  );
 
   test('a throwing descriptor degrades to a hidden PATH row instead of killing the dialog', () => {
     const ipcMain = stubIpcMain();

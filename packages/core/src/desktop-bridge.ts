@@ -3082,17 +3082,17 @@ export interface OkStateSnapshot {
 
 export type OkMcpWiringEditorId = EditorId;
 
+export interface OkMcpWiringDetectedEditor {
+  readonly id: OkMcpWiringEditorId;
+  readonly label: string;
+  readonly willReplace: boolean;
+  readonly configPath: string | null;
+  readonly entryLocator: string;
+}
+
 export interface OkMcpWiringShowPayload {
   readonly showIconAndStartAtLoginOffered?: boolean;
   readonly origin: 'first-run' | 'reconfigure';
-  readonly detectedEditors: readonly {
-    readonly id: OkMcpWiringEditorId;
-    readonly label: string;
-    readonly detected: boolean;
-    readonly willReplace: boolean;
-    readonly configPath: string | null;
-    readonly entryLocator: string;
-  }[];
   readonly pathInstall: {
     readonly shellDetected: boolean;
     readonly rcFilesToTouch: readonly string[];
@@ -3111,6 +3111,11 @@ export interface OkMcpWiringShowPayload {
   }[];
 }
 
+export interface OkMcpWiringDetection {
+  readonly editors: readonly OkMcpWiringDetectedEditor[];
+  readonly globalSkills: OkMcpWiringShowPayload['globalSkills'];
+}
+
 export interface OkMcpWiringConfirmRequest {
   readonly editorIds: readonly OkMcpWiringEditorId[];
   readonly pathInstall?: boolean;
@@ -3118,13 +3123,16 @@ export interface OkMcpWiringConfirmRequest {
   readonly showIconAndStartAtLogin?: true;
 }
 
+export type OkMcpWiringPart = OkMcpWiringEditorId | 'terminal-command' | 'skill';
+
 export type OkMcpWiringResult =
   | {
       ok: true;
       showIconAndStartAtLoginNotApplied?: 'icon' | 'start-at-login' | 'start-at-login-held';
       skillCopiesKept?: readonly string[];
+      notSetUp?: readonly OkMcpWiringPart[];
     }
-  | { ok: false; error: string };
+  | { ok: false; error: string; notSetUp?: readonly OkMcpWiringPart[] };
 
 export type OkIntegrationsEditorState = 'installed' | 'not-installed' | 'foreign' | 'unmanageable';
 
@@ -4077,6 +4085,7 @@ export interface OkDesktopBridge {
   mcpWiring: {
     onShow(cb: (payload: OkMcpWiringShowPayload) => void): OkUnsubscribe;
     signalReady(): void;
+    detectedEditors(): Promise<OkMcpWiringDetection | null>;
     confirm(request: OkMcpWiringConfirmRequest): Promise<OkMcpWiringResult>;
     skip(): Promise<OkMcpWiringResult>;
     reconfigure(): Promise<boolean>;

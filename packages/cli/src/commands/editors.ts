@@ -191,6 +191,7 @@ export interface McpInstallOptions {
   mode?: McpInstallMode;
   platformName?: NodeJS.Platform;
   skipAvailabilityCheck?: boolean;
+  toolsInstalled?: boolean;
   replaceEntry?: boolean;
   pruneOnly?: boolean;
   home?: string;
