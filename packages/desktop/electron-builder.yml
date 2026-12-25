@@ -11,16 +11,16 @@ copyright: Copyright © 2026 Inkeep
 # electron-rebuild / native-module ABI compilation cannot drift.
 electronVersion: "45.8.2"
 
-# @electron/rebuild stays enabled for mac and Windows from this config because
-# other native modules still use that pass. node-pty's N-API prebuilds do not
-# require an Electron ABI rebuild.
+# electron-builder compiles no native module while it packages, on any system.
+# `scripts/prepare-sqlite.mjs` and `scripts/sqlite-driver.mjs` prepare SQLite for
+# Electron, and every other native module the app loads has a build that is
+# ready before packaging starts.
 #
-# Linux skips the pass instead: `run-electron-builder.mjs` sets
-# `npmRebuild: false` in its generated config whenever `--linux` is present. The
-# skip is NOT expressed as a `beforeBuild` hook returning false: in
+# This is NOT expressed as a `beforeBuild` hook returning false: in
 # app-builder-lib that also asserts "node_modules are staged externally", which
 # suppresses dependency collection entirely and ships an asar the app cannot
 # start from.
+npmRebuild: false
 
 directories:
   output: dist-desktop
@@ -432,12 +432,11 @@ win:
   # the addon picks prebuilds/win32-<process.arch> at runtime, which keeps
   # x64-under-emulation working on arm64 hosts.
   #
-  # Unlike Linux (whose overlay skips the rebuild pass entirely), mac/win keep
-  # @electron/rebuild enabled, and node-pty's node-gyp output under build/
-  # shadows the prebuilds at require() time — a cross-arch build would then
-  # ship builder-host binaries. Pruning build/** makes the per-arch prebuild
-  # the only loadable addon. third_party/ is ConPTY C++ source weight with no
-  # runtime role.
+  # An install that rebuilds for Electron leaves node-pty's node-gyp output
+  # under build/, which shadows the prebuilds at require() time — a cross-arch
+  # build would then ship builder-host binaries. Pruning build/** makes the
+  # per-arch prebuild the only loadable addon. third_party/ is ConPTY C++ source
+  # weight with no runtime role.
   files:
     - *app-out
     - *no-renderer
@@ -569,9 +568,9 @@ linux:
   #
   # The arm64 deb is built on a NATIVE arm64 runner (the `build-linux` matrix
   # in .github/workflows/desktop-build-win-linux.yml), never cross-compiled:
-  # pnpm installs only the host-arch `@parcel/watcher` prebuild and the Linux
-  # build skips @electron/rebuild in the generated config, so an
-  # x64-host arm64 deb would package but ship the wrong native binaries.
+  # pnpm installs only the host-arch `@parcel/watcher` prebuild and packaging
+  # compiles nothing, so an x64-host arm64 deb would package but ship the wrong
+  # native binaries.
   target:
     - target: deb
       arch: [x64, arm64]

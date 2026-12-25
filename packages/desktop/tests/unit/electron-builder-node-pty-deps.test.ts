@@ -97,8 +97,8 @@ describe('node-pty desktop packaging config', () => {
     expect(patterns).toContain('!**/node_modules/node-pty/prebuilds/linux-*/**');
     expect(
       patterns,
-      "mac/win builds keep @electron/rebuild enabled and node-pty's node-gyp output under " +
-        'build/ shadows the prebuilds at require() time — without this prune a cross-arch ' +
+      "an install that rebuilds for Electron leaves node-pty's node-gyp output under build/, " +
+        'which shadows the prebuilds at require() time — without this prune a cross-arch ' +
         'build ships builder-host binaries.',
     ).toContain('!**/node_modules/node-pty/build/**');
     expect(patterns).toContain('!**/node_modules/node-pty/third_party/**');

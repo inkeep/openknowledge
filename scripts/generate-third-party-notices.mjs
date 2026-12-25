@@ -62,7 +62,6 @@ function loadLicenseTexts() {
     ofl: loadLicenseText('ofl-1.1'),
     gpl2: loadLicenseText('gpl-2.0'),
     liberation: loadLicenseText('liberation-1'),
-    zstd: loadLicenseText('zstd-bsd-3-clause'),
     gpl3: readFileSync(join(REPO_ROOT, 'LICENSE'), 'utf8').trim(),
   };
 }
@@ -1040,25 +1039,6 @@ function embeddedFontsSection(credited, texts, isSlidevOnly) {
   return { text: lines.join('\n'), needsGpl2: licenses.has('LIBERATION-1') };
 }
 
-function zstdEntry(entry, texts) {
-  const version = entry.pkg['mongodb:zstd_version'];
-  if (!version) {
-    throw new Error(
-      `${entry.pkg.name}@${entry.pkg.version} no longer declares the zstd version it compiles ` +
-        "(`mongodb:zstd_version` in its package.json). Read the version from the package's build " +
-        'scripts and update zstdEntry in scripts/generate-third-party-notices.mjs.',
-    );
-  }
-  return [
-    `### \`zstd@${version}\`, compiled into \`${entry.pkg.name}\` ${entry.pkg.version}`,
-    'Homepage: https://github.com/facebook/zstd',
-    '',
-    "Licensed under BSD-3-Clause OR GPL-2.0-only; OpenKnowledge distributes it under the BSD 3-Clause License, reproduced below from zstd's LICENSE. The zstd library is statically linked into the addon binary, which the macOS desktop app ships in `Contents/Resources/app.asar.unpacked/` and `Contents/Resources/cli/dist/assets/`. The npm CLI tarball and the Windows and Linux desktop packages do not include it.",
-    '',
-    fenced(texts.zstd),
-  ].join('\n');
-}
-
 function readNoticesSnapshot(pkgName, version, missingRemedy) {
   const snapshotName = `${pkgName.replace(/^@/, '').replace('/', '-')}-${version}.json`;
   const relPath = `scripts/notices-data/${snapshotName}`;
@@ -1117,22 +1097,18 @@ function shippedVersionsOf(entries, name) {
     .sort((a, b) => byteCompare(a.pkg.version, b.pkg.version));
 }
 
-function nativeLibrariesSection(entries, texts) {
+function nativeLibrariesSection(entries) {
   const keyrings = shippedVersionsOf(entries, '@napi-rs/keyring');
-  const parts = [
-    ...shippedVersionsOf(entries, '@mongodb-js/zstd').map((e) => zstdEntry(e, texts)),
-    ...keyrings.map(keyringEntry),
-  ];
-  if (parts.length === 0) return null;
+  if (keyrings.length === 0) return null;
   return {
     text: [
       '## Libraries compiled into bundled native addons',
       '',
       'The native addons below are listed elsewhere in this document under their package license. Their binaries also contain the libraries listed here, compiled in from source.',
       '',
-      parts.join('\n\n'),
+      keyrings.map(keyringEntry).join('\n\n'),
     ].join('\n'),
-    needsGpl2: keyrings.length > 0,
+    needsGpl2: true,
   };
 }
 
@@ -1552,7 +1528,7 @@ async function build() {
     );
   }
   push(
-    `\`node-liblzma\`@${lgplResolved.pkg.version} is an **optional** transitive dependency of \`just-bash\`, used by \`@inkeep/openknowledge\` for sandboxed shell execution. The package is licensed under LGPL-3.0. Its JavaScript is bundled into the CLI's \`dist/\` (the \`lzma-*.mjs\` modules), so it ships in the npm CLI tarball and in every desktop package, which copies that \`dist/\`. The desktop packages also carry the \`node-liblzma\` package itself: the Windows and Linux packages inside \`app.asar\`, and the macOS app unpacked, with its separately loaded native addon, in \`Contents/Resources/app.asar.unpacked/node_modules/node-liblzma/\`. The addon contains no liblzma code of its own: it resolves liblzma at run time (the arm64 build links Homebrew's \`xz\`), so it loads only where that library is installed. The npm CLI tarball and the Windows and Linux desktop packages do not include the addon. Corresponding source for the bundled JavaScript and the addon: ${homepageOf(lgplResolved.pkg)}/tree/v${lgplResolved.pkg.version}.`,
+    `\`node-liblzma\`@${lgplResolved.pkg.version} is an **optional** transitive dependency of \`just-bash\`, used by \`@inkeep/openknowledge\` for sandboxed shell execution. The package is licensed under LGPL-3.0. The desktop packages carry its JavaScript, without its native addon. Corresponding source: ${homepageOf(lgplResolved.pkg)}/tree/v${lgplResolved.pkg.version}.`,
     '',
   );
   push(nodeLiblzmaCopyright(lgplResolved.pkg), '');
@@ -1594,7 +1570,7 @@ async function build() {
   hr();
 
   const shippedEntries = [...grouped.values()].flat();
-  const nativeLibraries = nativeLibrariesSection(shippedEntries, LICENSE_TEXTS);
+  const nativeLibraries = nativeLibrariesSection(shippedEntries);
   if (nativeLibraries) {
     push(nativeLibraries.text, '');
     hr();

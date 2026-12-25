@@ -312,7 +312,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## LGPL-3.0 — transitive optional dependency
 
-`node-liblzma`@2.2.0 is an **optional** transitive dependency of `just-bash`, used by `@inkeep/openknowledge` for sandboxed shell execution. The package is licensed under LGPL-3.0. Its JavaScript is bundled into the CLI's `dist/` (the `lzma-*.mjs` modules), so it ships in the npm CLI tarball and in every desktop package, which copies that `dist/`. The desktop packages also carry the `node-liblzma` package itself: the Windows and Linux packages inside `app.asar`, and the macOS app unpacked, with its separately loaded native addon, in `Contents/Resources/app.asar.unpacked/node_modules/node-liblzma/`. The addon contains no liblzma code of its own: it resolves liblzma at run time (the arm64 build links Homebrew's `xz`), so it loads only where that library is installed. The npm CLI tarball and the Windows and Linux desktop packages do not include the addon. Corresponding source for the bundled JavaScript and the addon: https://github.com/oorabona/node-liblzma/tree/v2.2.0.
+`node-liblzma`@2.2.0 is an **optional** transitive dependency of `just-bash`, used by `@inkeep/openknowledge` for sandboxed shell execution. The package is licensed under LGPL-3.0. The desktop packages carry its JavaScript, without its native addon. Corresponding source: https://github.com/oorabona/node-liblzma/tree/v2.2.0.
 
 Copyright (C) 2014-2015 Olivier Orabona <olivier.orabona@gmail.com>
 
@@ -1566,44 +1566,6 @@ The native harness-config addon's `.node` binaries statically link the Rust crat
 ## Libraries compiled into bundled native addons
 
 The native addons below are listed elsewhere in this document under their package license. Their binaries also contain the libraries listed here, compiled in from source.
-
-### `zstd@1.5.6`, compiled into `@mongodb-js/zstd` 7.0.0
-Homepage: https://github.com/facebook/zstd
-
-Licensed under BSD-3-Clause OR GPL-2.0-only; OpenKnowledge distributes it under the BSD 3-Clause License, reproduced below from zstd's LICENSE. The zstd library is statically linked into the addon binary, which the macOS desktop app ships in `Contents/Resources/app.asar.unpacked/` and `Contents/Resources/cli/dist/assets/`. The npm CLI tarball and the Windows and Linux desktop packages do not include it.
-
-```
-BSD License
-
-For Zstandard software
-
-Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without modification,
-are permitted provided that the following conditions are met:
-
- * Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
- * Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
- * Neither the name Facebook, nor Meta, nor the names of its contributors may
-   be used to endorse or promote products derived from this software without
-   specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
-ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
 
 ### Rust crates and C libraries in `@napi-rs/keyring` 2.1.2
 Homepage: https://github.com/Brooooooklyn/keyring-node/tree/v2.1.2
@@ -17933,7 +17895,6 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `micromark-extension-gfm-autolink-literal@2.1.0` | `patches/micromark-extension-gfm-autolink-literal@2.1.0.patch` |
 | `micromark-extension-gfm-footnote@2.1.0` | `patches/micromark-extension-gfm-footnote@2.1.0.patch` |
 | `next-validate-link@1.6.6` | `patches/next-validate-link@1.6.6.patch` |
-| `node-liblzma@2.2.0` | `patches/node-liblzma@2.2.0.patch` |
 | `pdfjs-dist@6.2.108` | `patches/pdfjs-dist@6.2.108.patch` |
 | `prosemirror-tables@1.8.5` | `patches/prosemirror-tables@1.8.5.patch` |
 | `prosemirror-view@1.44.3` | `patches/prosemirror-view@1.44.3.patch` |
