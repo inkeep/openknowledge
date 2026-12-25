@@ -288,10 +288,10 @@ const EDITS = [
   },
 ] as const;
 
-const LAST_KEY_PAUSE_MS = 400;
+const KEY_PAUSE_MS = 400;
 const SLOW = {
   speed: 'slow',
-  speedLabel: `each key after the page went idle, the last after ${LAST_KEY_PAUSE_MS} ms`,
+  speedLabel: `each key once the page is idle or ${KEY_PAUSE_MS} ms later, the last after ${KEY_PAUSE_MS} ms`,
 } as const;
 const FAST = { speed: 'fast', speedLabel: 'one keyboard burst' } as const;
 
@@ -489,9 +489,11 @@ function watchForSwap(sourceEditor: HTMLElement) {
   };
 }
 
-function pageIdle(): Promise<void> {
+function pageIdleOrPaused(): Promise<void> {
   return new Promise((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => requestIdleCallback(() => resolve()))),
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => requestIdleCallback(() => resolve(), { timeout: KEY_PAUSE_MS })),
+    ),
   );
 }
 
@@ -502,9 +504,9 @@ async function type(keys: readonly string[], speed: 'slow' | 'fast'): Promise<vo
   }
   for (const [index, key] of keys.entries()) {
     if (index === keys.length - 1)
-      await new Promise<void>((resolve) => setTimeout(resolve, LAST_KEY_PAUSE_MS));
+      await new Promise<void>((resolve) => setTimeout(resolve, KEY_PAUSE_MS));
     await userEvent.keyboard(key);
-    await pageIdle();
+    await pageIdleOrPaused();
   }
 }
 
