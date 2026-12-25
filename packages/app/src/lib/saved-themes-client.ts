@@ -5,7 +5,7 @@ import {
   GENERIC_REFUSAL,
 } from '@inkeep/openknowledge-core/public-api';
 import type { SavedThemeScheme } from '@inkeep/openknowledge-core/schemas/api';
-import type { Base16Scheme } from '@inkeep/openknowledge-core/theme/base16';
+import { BASE16_SLOTS, type Base16Scheme } from '@inkeep/openknowledge-core/theme/base16';
 import { deriveSavedThemeName } from '@inkeep/openknowledge-core/theme/theme-plugins';
 import { SETTINGS_THEME_SCHEMA_VERSION } from '@inkeep/openknowledge-core/user-settings-api';
 import { useQueryClient } from '@tanstack/react-query';
@@ -141,6 +141,12 @@ function savedThemeSchemeToColorTheme(id: string, scheme: Base16Scheme): ColorTh
     scheme,
     toTokens: () => base16ToTokens(scheme),
   };
+}
+
+function haveSameColors(left: SavedThemeScheme, right: SavedThemeScheme): boolean {
+  return BASE16_SLOTS.every(
+    (slot) => left.palette[slot].toLowerCase() === right.palette[slot].toLowerCase(),
+  );
 }
 
 export function savedThemesSnapshot(
@@ -457,8 +463,13 @@ function SavedThemesClient({ children, owner }: { children?: ReactNode; owner: S
           const listed = await refresh();
           if (ownerEnded(requestOwner)) return SUPERSEDED;
           if (!listed) return { ok: false, reason: 'unconfirmed' };
-          if (named.ok && !heldBefore && snapshotOf(client).schemes.has(named.id))
-            return { ok: true, id: named.id };
+          if (named.ok && !heldBefore) {
+            const stored = snapshotOf(client).schemes.get(named.id);
+            if (stored !== undefined)
+              return haveSameColors(stored, input.scheme)
+                ? { ok: true, id: named.id }
+                : { ok: false, reason: 'name-taken' };
+          }
         }
         if (result.status === 409)
           return result.refusal?.reason === 'account_limit'

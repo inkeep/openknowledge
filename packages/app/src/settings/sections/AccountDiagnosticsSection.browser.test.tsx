@@ -162,6 +162,36 @@ test('an applied Off with a refused save deletes the recording and reports the s
   expect(localStorage.getItem('ok-device-setting-diagnostics.record')).toBeNull();
 });
 
+test('Reset to default stays while the browser refuses to delete an unusable choice, and works once it can', async () => {
+  localStorage.setItem('ok-device-setting-diagnostics.record', 'maybe');
+  renderSection(
+    <>
+      <AccountDiagnosticsSection />
+      <BaseToaster />
+    </>,
+  );
+  const reset = { name: 'Reset to default Record detailed diagnostics' };
+  const refusal = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+    throw new DOMException('The operation is insecure.', 'SecurityError');
+  });
+
+  await userEvent.click(await screen.findByRole('button', reset));
+
+  expect(
+    await screen.findByText('Your change was not saved. Try again in a moment.'),
+  ).toBeVisible();
+  expect(localStorage.getItem('ok-device-setting-diagnostics.record')).toBe('maybe');
+  expect(await recordSwitch()).toBeChecked();
+  expect(screen.getByRole('button', reset)).toBeVisible();
+
+  refusal.mockRestore();
+  await userEvent.click(screen.getByRole('button', reset));
+
+  await waitFor(() => expect(screen.queryByRole('button', reset)).toBeNull());
+  expect(localStorage.getItem('ok-device-setting-diagnostics.record')).toBeNull();
+  expect(await recordSwitch()).toBeChecked();
+});
+
 test('the row reports the deletion that failed when the saved Off stopped the recorder', async () => {
   await recordSomething();
   renderSection(

@@ -476,6 +476,34 @@ test('resetting an unusable spelling language from the keyboard focuses the lang
 describe('the language field beside a chosen language', () => {
   withAppStylesheet();
 
+  test('a saved language this computer does not have is marked as not found, however long its name', async () => {
+    await openLanguagePicker(
+      {
+        kind: 'spelling-languages-query',
+        ok: true,
+        state: { available: ['en-US', 'vi'], defaults: ['en-US'] },
+      },
+      (endpoint) =>
+        endpoint.answerLocal('device.settings.get', () => ({
+          settings: {
+            'spelling.languages': {
+              value: ['vi', 'zh-Hant-HK'],
+              source: 'chosen',
+              capabilities: { change: { allowed: true, reasons: [] } },
+            },
+          },
+        })),
+    );
+    const missing = new Intl.DisplayNames('en', { type: 'language' }).of('zh-Hant-HK');
+    const name = await screen.findByText(`${missing}`);
+    const label = name.parentElement ?? expect.unreachable('the name stands in its label');
+    await document.fonts.ready;
+    expect(label.textContent).toBe(`${missing} (not found)`);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    expect(screen.getByText('Vietnamese')).toBeVisible();
+  });
+
   test('has room for its whole hint', async () => {
     await openLanguagePicker({
       kind: 'spelling-languages-query',

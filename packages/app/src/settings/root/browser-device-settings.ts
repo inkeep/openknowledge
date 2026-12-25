@@ -92,8 +92,11 @@ export function createBrowserDeviceSettings(queries: QueryClient) {
         const change = changeSchema.parse(request);
         const value = change.set?.[name];
         const saved = value === undefined ? item.remove() : item.write(String(value));
+        const stillUnusable = !saved && held()?.settings[name].source === 'unusable';
         const applied = publish(
-          answer(value ?? definition.default, value === undefined ? 'default' : 'chosen'),
+          value === undefined
+            ? answer(definition.default, stillUnusable ? 'unusable' : 'default')
+            : answer(value, 'chosen'),
         );
         unsaved = saved ? undefined : applied;
         for (const notify of listeners) notify();

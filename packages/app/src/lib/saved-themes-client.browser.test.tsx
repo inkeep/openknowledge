@@ -555,10 +555,34 @@ describe('a saved theme change whose answer never arrived', () => {
 
     let result: unknown;
     await act(async () => {
-      result = await current().createTheme({ name: 'Midnight', scheme: scheme('Midnight') });
+      result = await current().createTheme({
+        name: 'Midnight',
+        scheme: { ...scheme('Midnight'), palette: { ...palette(), base0A: '#A0A0A0' } },
+      });
     });
 
     expect(result).toEqual({ ok: true, id: 'saved-midnight' });
+    expect(savedLabels()).toEqual(['Midnight']);
+  });
+
+  test('a create the list answers with other colors under that name is a taken name', async () => {
+    silenceWarnings();
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('loaded').textContent).toBe('true'));
+    createSettingsTheme.mockImplementation(() => {
+      listSettingsThemes.mockResolvedValue(listed(resource('saved-midnight', 'Midnight')));
+      return failure('unconfirmed', null);
+    });
+
+    let result: unknown;
+    await act(async () => {
+      result = await current().createTheme({
+        name: 'Midnight',
+        scheme: { ...scheme('Midnight'), palette: { ...palette(), base00: '#123456' } },
+      });
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'name-taken' });
     expect(savedLabels()).toEqual(['Midnight']);
   });
 

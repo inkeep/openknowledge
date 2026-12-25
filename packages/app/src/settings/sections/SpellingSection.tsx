@@ -1,4 +1,5 @@
 import { classifySettingSource } from '@inkeep/openknowledge-core/settings';
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { RotateCcw } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
 } from '@/components/ui/combobox';
 import { DEVICE_ROOT } from '@/lib/data/query-roots';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { SettingSwitchRow, SettingUnanswered, useSettingNote } from '@/settings/kit/setting-rows';
 import {
   SettingsActionGroup,
@@ -124,6 +126,21 @@ function SpellcheckLanguagesRow({
     i18n.locale,
   );
   const languageLabel = (code: string) => labels.get(code) ?? code;
+  const isMissing = (code: string) => languages?.available.includes(code) === false;
+  const savedLanguageLabel = (code: string) => {
+    const missingName = languageLabel(code);
+    return isMissing(code) ? t`${missingName} (not found)` : missingName;
+  };
+  const savedLanguageChipLabel = (code: string) => {
+    const missingName = <span className="truncate">{languageLabel(code)}</span>;
+    return isMissing(code) ? (
+      <span className="flex min-w-0 whitespace-pre">
+        {renderLocalizedMessage(msg({ message: '{missingName} (not found)' }), { missingName })}
+      </span>
+    ) : (
+      missingName
+    );
+  };
 
   if (!handle.answeredEntry) return <SettingUnanswered handle={handle} />;
   const description =
@@ -194,7 +211,7 @@ function SpellcheckLanguagesRow({
                           showRemove={selected.length > 1}
                           removeLabel={t`Remove ${languageLabel(code)}`}
                         >
-                          <span className="truncate">{languageLabel(code)}</span>
+                          {savedLanguageChipLabel(code)}
                         </ComboboxChip>
                       ))}
                     </ComboboxValue>
@@ -256,7 +273,9 @@ function SpellcheckLanguagesRow({
       view={
         <SettingsViewOnlyRow
           entry="spelling.languages"
-          value={languages?.available.length ? selected.map(languageLabel).join(', ') : description}
+          value={
+            languages?.available.length ? selected.map(savedLanguageLabel).join(', ') : description
+          }
           note={note}
           status={viewOnlyStatus(write.status)}
         />

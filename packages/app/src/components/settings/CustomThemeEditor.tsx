@@ -125,6 +125,13 @@ function SavedThemeEditorBody({
   const [paste, setPaste] = useState('');
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [pasteAnnouncement, setPasteAnnouncement] = useState('');
+  const [importStateKey, setImportStateKey] = useState(editorStateKey);
+  if (importStateKey !== editorStateKey) {
+    setImportStateKey(editorStateKey);
+    setPaste('');
+    setPasteError(null);
+    setPasteAnnouncement('');
+  }
   const yaml = base16ToYaml(scheme);
   const yamlCopyKey = `${editorStateKey}:${yaml}`;
   const [refusedYamlCopyKey, setRefusedYamlCopyKey] = useState<string | null>(null);

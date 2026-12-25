@@ -262,14 +262,21 @@ test('a newer uncommitted draft survives an older autosave response', async () =
   expect(saves().at(-1)).toMatchObject({ scheme: { palette: { base00: '#445566' } } });
 });
 
-test('a pending draft stays with its theme, and on the page, when another is edited, and Done returns to its pencil', async () => {
+test('when another theme is edited, a pending draft stays with its own and on the page, a failed import goes, and Done returns to the pencil', async () => {
   const { editor, saveHeld } = await renderEditorInGallery();
+  const importBox = (of: HTMLElement) =>
+    within(of).getByRole('textbox', { name: 'Import a base16 theme' });
   const held = saveHeld();
   await editHex(editor, '#112233');
   await held.reached;
+  await userEvent.fill(importBox(editor), 'not a scheme');
+  await userEvent.tab();
+  expect(importBox(editor)).toBeInvalid();
   await userEvent.click(screen.getByRole('button', { name: 'Edit Second' }));
   const second = await screen.findByRole('region', { name: 'Editing Second' });
   expect(hex(second)).toHaveValue('#bbbbbb');
+  expect(importBox(second)).toHaveValue('');
+  expect(importBox(second)).toBeValid();
   await editHex(second, '#cccccc', false);
   expect(paintedPalette()).toContain('--background: #112233;');
   await userEvent.click(screen.getByRole('button', { name: 'Edit Active' }));
