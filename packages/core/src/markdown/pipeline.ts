@@ -40,6 +40,7 @@ import { imagePromoterPlugin } from './image-promoter.ts';
 import { indentedCodePromoterPlugin } from './indented-code-promoter.ts';
 import { insertInteriorBlankRunParagraphs } from './interior-blank-runs.ts';
 import { linkReferenceDestinationPlugin } from './link-reference-destination.ts';
+import { moveMarksInsideLinks } from './marks-inside-links.ts';
 import { mathPromoterPlugin } from './math-promoter.ts';
 import type { SourceDocBoundary } from './mdast-augmentation.ts';
 import { mergedPostParseWalkerPlugin } from './merged-walker.ts';
@@ -321,6 +322,8 @@ function toSerializableMdast(doc: PmNode, opts: SerializeMdOptions): MdastRoot {
   mintEmptyTaskItemContent(mdast);
 
   stripTrailingEdge(mdast);
+
+  moveMarksInsideLinks(mdast);
 
   pruneZeroEmissionBlocks(mdast);
 

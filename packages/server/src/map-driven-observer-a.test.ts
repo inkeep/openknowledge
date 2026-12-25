@@ -993,6 +993,30 @@ test.for([
 );
 
 test.for([
+  {
+    name: 'a bold link between letters',
+    block: '请参考[**文档**](https://example.com/doc)了解更多。',
+  },
+  { name: 'an escaped quote in a code block title', block: '```js title="a\\\\"\nx\n```' },
+])('typing in the first paragraph leaves $name as written', ({ block }, { onTestFinished }) => {
+  const seed = `First.\n\nabout ~50 <a href="x" target="_blank">a</a>\n\n${block}\n\nLast.\n`;
+  const { doc, xmlFragment, ytext } = createTestDoc();
+  onTestFinished(() => doc.destroy());
+  onTestFinished(setupServerObservers({ doc, xmlFragment, ytext, mdManager, schema }));
+  doc.transact(() => {
+    composeAndWriteRawBody(doc, seed, 'agent');
+  }, AGENT_WRITE_ORIGIN);
+  const first = xmlFragment.get(0);
+  if (!(first instanceof Y.XmlElement)) throw new Error('missing paragraph');
+  const text = first.get(0);
+  if (!(text instanceof Y.XmlText)) throw new Error('missing text');
+
+  for (const typed of ' ok') doc.transact(() => text.insert(text.length, typed), 'alice');
+
+  expect(ytext.toString()).toBe(seed.replace('First.', 'First. ok'));
+});
+
+test.for([
   { name: 'lands without a page limit', refused: false },
   { name: 'is not counted as applied when refused', refused: true },
 ])('a residual splice $name', ({ refused }, { onTestFinished }) => {

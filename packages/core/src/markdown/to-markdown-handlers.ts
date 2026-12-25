@@ -7,7 +7,11 @@ import {
   formatLinkUrl,
   formatRawDestination,
 } from './angle-destination-escapes.ts';
-import { scanBraceSpans } from './autolink-void-html-guard.ts';
+import {
+  protectFromMdx,
+  restoreFromMdxString,
+  scanBraceSpans,
+} from './autolink-void-html-guard.ts';
 import { widenFenceLength } from './code-fence.ts';
 import {
   type RawMdxFallbackMdast,
@@ -344,10 +348,12 @@ export const toMarkdownHandlers = {
         : '';
     const infoGap = node.data?.sourceInfoPadding;
     const fence = char.repeat(len);
-    const lang = node.lang ?? '';
+    const lang = escapeInfoBackslashes(node.lang ?? '');
     const infoPadding = typeof infoGap === 'number' && infoGap >= 1 ? ' '.repeat(infoGap) : '';
     const langGap = lang ? infoPadding : '';
-    const meta = node.meta ? `${lang ? ' ' : infoPadding || ' '}${node.meta}` : '';
+    const meta = node.meta
+      ? `${lang ? ' ' : infoPadding || ' '}${escapeInfoBackslashes(node.meta)}`
+      : '';
     if (
       node.data?.sourceUnclosedFence === true &&
       parent?.type === 'root' &&
@@ -1224,7 +1230,7 @@ const CHARACTER_GROUP_PUNCTUATION = 2;
 
 type FlankClass = 'ws' | 'punct' | 'other';
 
-function classifyFlank(code: number): FlankClass {
+export function classifyFlank(code: number): FlankClass {
   if (Number.isNaN(code)) return 'ws';
   const group = classifyCharacter(code);
   if (group === CHARACTER_GROUP_WHITESPACE) return 'ws';
@@ -1321,6 +1327,10 @@ function shouldEncodeAttentionBoundary(
 
 function encodeCharacterReference(code: number): string {
   return `&#x${code.toString(16).toUpperCase()};`;
+}
+
+function escapeInfoBackslashes(info: string): string {
+  return restoreFromMdxString(protectFromMdx(info).replace(/\\(?=[!-/:;=>?@[-`{-~])/g, '\\\\'));
 }
 
 function shortestAbsentRunLength(value: string, char: string, minimum: number): number {
