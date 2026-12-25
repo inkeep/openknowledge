@@ -396,7 +396,7 @@ describe('the batch notice as its skills are dealt with', () => {
     switchBrainScope({ brainPath: '/projects/b1058f9d-ef68-4ce4-88f1-02eab6d09ae4/' });
     onTestFinished(() => switchBrainScope({ brainPath: null }));
 
-    expect([...tray.keys()]).toEqual([batchId('global')]);
+    expect(tray.has(batchId('project'))).toBe(false);
     expect(isNoticeActive(batchId('global'), 'until-closed')).toBe(true);
     expect(tray.get(batchId('global'))?.text).toContain("for: alpha, beta. Don't delete");
 

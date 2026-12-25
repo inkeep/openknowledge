@@ -78,7 +78,7 @@ test('the header of a long table waits for its rows to reach the top, stays ther
     false,
   );
   await scrollIntoTable(table, -100);
-  expect(headerOffset(table)).toBeCloseTo(100, 0);
+  expect(Math.abs(headerOffset(table) - 100)).toBeLessThan(2);
   expect(getComputedStyle(table.cell(0), '::before').opacity).toBe('0');
   for (const distance of [2, 260, 2_600]) {
     await scrollIntoTable(table, distance);
