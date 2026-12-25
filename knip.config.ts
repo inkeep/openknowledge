@@ -96,7 +96,6 @@ export default {
     'packages/native-config/scripts/ci-toolchain.mjs': ['files'],
     'scripts/assert-app-built.mjs': ['files'],
     'scripts/acp-mcp-rig/*.mjs': ['files'],
-    'scripts/brain-naming-lease.*.mjs': ['files'],
     'packages/desktop/src/main/url-scheme.ts': ['types'],
     'packages/desktop/src/shared/bridge-contract.ts': ['types'],
     'packages/desktop/src/shared/ipc-channels.ts': ['types'],

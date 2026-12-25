@@ -34,7 +34,7 @@ describe('a repo root with no PRECEDENTS.md of its own', () => {
     rmSync(foreignRoot, { recursive: true, force: true });
   });
 
-  test('is a scratch tree with no PRECEDENTS.md, the shape the codemod --root flag is pointed at', () => {
+  test("is a scratch tree with no PRECEDENTS.md, the shape the sweep's --root flag is pointed at", () => {
     expect(existsSync(join(foreignRoot, 'PRECEDENTS.md'))).toBe(false);
     expect(foreignRoot).not.toBe(THIS_TREE);
     expect(thisTree.has(nameThisTreeListed)).toBe(true);
