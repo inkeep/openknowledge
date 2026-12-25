@@ -19,7 +19,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { skillEntryFileLivePath } from '@/lib/managed-artifact-doc-name';
-import { isValidBundleFilePath } from '@/lib/skill-bundle-paths';
+import { isValidBundleFilePath, withoutFinalDots } from '@/lib/skill-bundle-paths';
 import { skillFileCopyHost } from '@/lib/skill-scope';
 import { writeSkillFile } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
@@ -74,9 +74,10 @@ export function SkillFileCreateDialog({
   if (!target) return null;
 
   const trimmed = path.trim();
-  const incomplete = trimmed === '' || trimmed.endsWith('/');
-  const basename = trimmed.split('/').pop() ?? '';
-  const effective = basename !== '' && !basename.includes('.') ? `${trimmed}.md` : trimmed;
+  const named = withoutFinalDots(trimmed);
+  const basename = named.split('/').pop() ?? '';
+  const incomplete = basename === '';
+  const effective = incomplete || basename.includes('.') ? named : `${named}.md`;
   const fileType = target.skill.scope === 'project' ? attachmentTypeOf(effective) : null;
   const refusedMessage =
     refused !== effective
@@ -84,7 +85,10 @@ export function SkillFileCreateDialog({
       : fileType === null
         ? t`A file named ${effective} already exists in this skill.`
         : t`Unsupported file type: ${fileType}.`;
-  const problem = incomplete ? null : (bundlePathProblem(trimmed) ?? refusedMessage);
+  const problem =
+    incomplete && !trimmed.endsWith('.')
+      ? null
+      : (bundlePathProblem(incomplete ? trimmed : named) ?? refusedMessage);
   const invalid = incomplete || problem !== null;
   const canSave = !invalid && !saving;
   const folderPart = trimmed.includes('/') ? trimmed.split('/').slice(0, -1).join('/') : null;

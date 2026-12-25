@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import { context, ROOT_CONTEXT, SpanStatusCode, trace } from '@opentelemetry/api';
@@ -56,6 +57,20 @@ function classifyTransferFailure(err: unknown): 'connection_closed' | 'stream_fa
     : 'stream_failure';
 }
 
+function describeTransferFailure(responseStarted: boolean) {
+  return responseStarted
+    ? {
+        event: 'api.asset.pipeline-failed',
+        status: 'Asset transfer incomplete',
+        message: '[asset] pipeline failed mid-stream',
+      }
+    : {
+        event: 'api.asset.read-failed',
+        status: 'Asset could not be read',
+        message: '[asset] reading failed before the response started',
+      };
+}
+
 async function resolveRequestedRange(
   req: IncomingMessage,
   source: AssetByteSource,
@@ -111,27 +126,34 @@ export async function serveAssetBytes(request: AssetServeRequest): Promise<Asset
     path,
     callerHeaders: { ...headersAlreadyOnResponse(res), ...request.headers },
   });
-  writePlannedHeaders(res, plan.headers);
+  const answer = (status: number) => {
+    writePlannedHeaders(res, plan.headers);
+    res.writeHead(status);
+  };
 
   if (plan.kind === 'unsatisfiable') {
     await cancelQuietly(got.stream, log);
-    res.writeHead(416);
+    answer(416);
     res.end();
     return { ok: true, status: 416 };
   }
 
   const status = plan.status;
-  res.writeHead(status);
 
   if (!plan.sendBody) {
     await cancelQuietly(got.stream, log);
+    answer(status);
     res.end();
     return { ok: true, status };
   }
 
+  const body = fromWebReadable(got.stream);
   try {
-    await pipeline(fromWebReadable(got.stream), res);
+    await once(body, 'readable');
+    answer(status);
+    await pipeline(body, res);
   } catch (transferError) {
+    const failure = describeTransferFailure(res.headersSent);
     const active = trace.getActiveSpan();
     const useActive = active?.isRecording() === true;
     const span = useActive
@@ -143,20 +165,22 @@ export async function serveAssetBytes(request: AssetServeRequest): Promise<Asset
         span.recordException(
           transferError instanceof Error ? transferError : String(transferError),
         );
-        span.setStatus({ code: SpanStatusCode.ERROR, message: 'Asset transfer incomplete' });
+        span.setStatus({ code: SpanStatusCode.ERROR, message: failure.status });
         log.error(
           {
-            event: 'api.asset.pipeline-failed',
+            event: failure.event,
             handler: request.handler ?? 'asset',
             assetPath: normalizeFsPath(path),
             err: transferError,
           },
-          '[asset] pipeline failed mid-stream',
+          failure.message,
         );
       });
     } finally {
       if (!useActive) span.end();
     }
+    body.destroy();
+    if (!res.headersSent) return { ok: false, reason: 'storage-error' };
     if (!res.destroyed) {
       res.destroy(transferError instanceof Error ? transferError : undefined);
     }

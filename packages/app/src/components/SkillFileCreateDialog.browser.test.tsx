@@ -261,6 +261,41 @@ test('an attachment cannot be created in a brain skill, says why on the path and
   );
 });
 
+test.each(['project', 'global'] as const)(
+  'a name that ends in a dot is created without it in a %s skill, and dots alone are no name',
+  async (scope) => {
+    const { skill } = skillTarget('demo');
+    writeSkillFile.mockResolvedValue({ ok: false, error: 'Lost connection' });
+    renderWithI18n(
+      <SkillFileCreateDialog target={{ skill: { ...skill, scope } }} onOpenChange={vi.fn()} />,
+    );
+    const input = screen.getByRole('textbox', { name: 'Path' });
+    const create = screen.getByRole('button', { name: 'Create' });
+
+    for (const typed of ['references/notes.', 'references/notes..', 'references/notes.md.']) {
+      writeSkillFile.mockClear();
+      await userEvent.fill(input, typed);
+      expect(screen.getByText(/^Will be created as/)).toHaveTextContent(
+        'Will be created as references/notes.md',
+      );
+      await userEvent.click(create);
+      expect(writeSkillFile).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ scope, path: 'references/notes.md', content: '# notes\n' }),
+      );
+    }
+
+    await userEvent.fill(input, 'references/...');
+    expect(create).toBeDisabled();
+    expect(screen.getByText('Add a file name (e.g. notes.md)')).toBeVisible();
+    await userEvent.fill(input, 'references/..');
+    expect(create).toBeDisabled();
+    expect(input).toHaveAccessibleDescription(/can't leave the skill/);
+    await userEvent.fill(input, 'SKILL.md.');
+    expect(create).toBeDisabled();
+    expect(input).toHaveAccessibleDescription(/^SKILL\.md is managed by the skill/);
+  },
+);
+
 test('a Global skill still takes a new attachment', async () => {
   const path = 'assets/logo.svg';
   writeSkillFile.mockResolvedValueOnce({ ok: true, path });

@@ -1,30 +1,42 @@
-import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
-import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
+import {
+  loneFileDigest,
+  parseCloudBrainId,
+  parseCloudServer,
+  parseDeviceBrainId,
+} from '@inkeep/openknowledge-core/names';
+import { assetHref, toDesktopAssetHref } from '@inkeep/openknowledge-core/utils/asset-href';
 import { screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands } from 'vitest/browser';
 import { LoadingImage } from '@/components/ui/loading-image';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { setBrowserBrainId } from './brain-capabilities';
-import { enterBrain, switchBrainScope } from './brain-scope';
+import {
+  enterBrain,
+  enterLoneFile,
+  holdShownLocalBrainServer,
+  switchBrainScope,
+} from './brain-scope';
 import { notifyConnectionRecovered } from './connectivity-retry';
 import { installOfflineAssetFallback } from './offline-assets';
 
 const BRAIN = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const PATHNAME = `/v1/brains/${BRAIN}/assets/download`;
+const PAGE_PICTURE = '/images/map.png';
 const PIXEL =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const LONG_AFTER_MS = 60 * 60 * 1000;
 
-const picture = () =>
+const picture = (pathname = PATHNAME, origin?: string) =>
   commands.servePathBytes({
-    pathname: PATHNAME,
+    ...(origin === undefined ? {} : { origin }),
+    pathname,
     contentType: 'image/png',
     body: { base64: PIXEL },
   });
-const refusal = (retryAfterSeconds?: number) =>
+const refusal = (retryAfterSeconds?: number, pathname = PATHNAME) =>
   commands.servePathBytes({
-    pathname: PATHNAME,
+    pathname,
     status: 503,
     contentType: 'application/json',
     headers: retryAfterSeconds === undefined ? {} : { 'retry-after': String(retryAfterSeconds) },
@@ -33,8 +45,8 @@ const refusal = (retryAfterSeconds?: number) =>
 const damaged = () =>
   commands.servePathBytes({ pathname: PATHNAME, contentType: 'image/png', body: 'not a picture' });
 
-const asks = async () =>
-  (await commands.servedPathsRequested()).filter((path) => path === PATHNAME).length;
+const asks = async (pathname = PATHNAME) =>
+  (await commands.servedPathsRequested()).filter((path) => path === pathname).length;
 const slot = () => screen.getByTestId('image-slot');
 const shown = () => {
   const image = slot().querySelector('img');
@@ -59,6 +71,26 @@ function showBrainOn(origin: string): void {
   });
 }
 
+function otherOrigin(): string {
+  const other = new URL(location.href);
+  other.hostname = other.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+  return other.origin;
+}
+
+function showDesktopBrainOn(server: string): void {
+  const brainId = parseDeviceBrainId(BRAIN);
+  if (brainId === undefined) throw new Error('the fixture was refused');
+  vi.stubGlobal('okDesktop', {});
+  enterBrain({ brain: { host: 'device', brainId }, server });
+}
+
+async function showLoneFileOn(origin: string): Promise<void> {
+  const path = '/notes/note.md';
+  const digest = await loneFileDigest(path);
+  vi.stubGlobal('okDesktop', {});
+  enterLoneFile({ origin, documentName: 'note', fileName: 'note.md', path }, digest);
+}
+
 beforeEach(() => {
   showBrainOn(location.origin);
   hidden = false;
@@ -72,6 +104,7 @@ beforeEach(() => {
 afterEach(async () => {
   uninstall();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   switchBrainScope({ brainPath: null });
   setBrowserBrainId(null);
@@ -96,11 +129,11 @@ async function pauses(ms: number): Promise<void> {
     .toEqual({ last: ms, pending: 1 });
 }
 
-async function nothingArmedAfterPainting(asked = 0): Promise<void> {
+async function nothingArmedAfterPainting(asked = 0, pathname = PATHNAME): Promise<void> {
   for (let frame = 0; frame < 3; frame++)
     await new Promise((resolve) => requestAnimationFrame(resolve));
   expect(vi.getTimerCount()).toBe(0);
-  expect(await asks()).toBe(asked);
+  expect(await asks(pathname)).toBe(asked);
 }
 
 async function passSpread(): Promise<void> {
@@ -157,21 +190,38 @@ test('a picture whose server is back by the time the failure is looked into is s
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test('a refused picture that was replaced while it waited is neither asked for nor put back', async () => {
-  await refusal();
-  const { rerender } = showPicture();
-  await showsError();
-  await pauses(2_000);
-  await picture();
-  const next = `data:image/png;base64,${PIXEL}`;
-  rerender(<LoadingImage src={next} alt="Map" loading="lazy" />);
+test.each([
+  {
+    shownAt: 'its download address',
+    enter: () => {},
+    href: () => assetHref('images/map.png'),
+    pathname: PATHNAME,
+  },
+  {
+    shownAt: 'the address of its file',
+    enter: () => switchBrainScope({ brainPath: null }),
+    href: () => toDesktopAssetHref(PAGE_PICTURE),
+    pathname: PAGE_PICTURE,
+  },
+])(
+  'a refused picture at $shownAt that was replaced while it waited is neither asked for nor put back',
+  async ({ enter, href, pathname }) => {
+    enter();
+    await refusal(undefined, pathname);
+    const { rerender } = renderWithI18n(<LoadingImage src={href()} alt="Map" loading="lazy" />);
+    await showsError();
+    await pauses(2_000);
+    await picture(pathname);
+    const next = `data:image/png;base64,${PIXEL}`;
+    rerender(<LoadingImage src={next} alt="Map" loading="lazy" />);
 
-  vi.advanceTimersByTime(2_000);
-  await passSpread();
+    vi.advanceTimersByTime(2_000);
+    await passSpread();
 
-  await nothingArmedAfterPainting();
-  expect(slot().querySelector('img')).toHaveAttribute('src', next);
-});
+    await nothingArmedAfterPainting(0, pathname);
+    expect(slot().querySelector('img')).toHaveAttribute('src', next);
+  },
+);
 
 test('a refused picture is not asked for while its tab is hidden', async () => {
   await refusal();
@@ -254,9 +304,8 @@ test.each([
 ])(
   'a failed picture from another origin, whose answers cannot be read, is loaded again only if its server $first at first',
   async ({ reached, shows }) => {
-    const other = new URL(location.href);
-    other.hostname = other.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
-    showBrainOn(other.origin);
+    const other = otherOrigin();
+    showBrainOn(other);
     await refusal();
     uninstall();
     const network = window.fetch;
@@ -283,3 +332,95 @@ test.each([
     } else await nothingArmedAfterPainting();
   },
 );
+
+test.each([
+  {
+    shownAs: 'a picture in a page of a brain in the desktop app',
+    server: otherOrigin(),
+    enter: showDesktopBrainOn,
+    href: () => toDesktopAssetHref(PAGE_PICTURE),
+  },
+  {
+    shownAs: 'a picture first drawn while the desktop app waits for its server',
+    server: otherOrigin(),
+    enter: (server: string) => {
+      showDesktopBrainOn(server);
+      onTestFinished(holdShownLocalBrainServer());
+    },
+    href: () => toDesktopAssetHref(PAGE_PICTURE),
+  },
+  {
+    shownAs: 'a picture in a file opened on its own',
+    server: otherOrigin(),
+    enter: showLoneFileOn,
+    href: () => toDesktopAssetHref(PAGE_PICTURE),
+  },
+  {
+    shownAs: 'the cover of a file opened on its own',
+    server: otherOrigin(),
+    enter: showLoneFileOn,
+    href: () => assetHref('images/map.png'),
+  },
+  {
+    shownAs: 'a picture in a page of a brain in the browser editor',
+    server: location.origin,
+    enter: () => switchBrainScope({ brainPath: null }),
+    href: () => toDesktopAssetHref(PAGE_PICTURE),
+  },
+])('$shownAs comes back by itself after its server was away', async ({ server, enter, href }) => {
+  await enter(server);
+  uninstall();
+  const network = window.fetch;
+  onTestFinished(() => {
+    window.fetch = network;
+  });
+  let away = true;
+  window.fetch = async (input, init) => {
+    if (away) throw new TypeError('Failed to fetch');
+    return network(input, init);
+  };
+  uninstall = installOfflineAssetFallback();
+  const src = href();
+  const { pathname } = new URL(src, location.href);
+  await commands.servePathBytes({ pathname, status: 503, contentType: 'text/plain', body: '' });
+  renderWithI18n(<LoadingImage src={src} alt="Map" />);
+  await showsError();
+  await pauses(2_000);
+  away = false;
+  await picture(pathname, server);
+
+  vi.advanceTimersByTime(2_000);
+  await passSpread();
+
+  await expect.poll(shown).toBe(true);
+  expect(slot()).not.toHaveAttribute('data-image-error');
+});
+
+test.each([
+  {
+    kind: 'a missing picture in a page of a local brain is asked for once more and then left',
+    enter: () => switchBrainScope({ brainPath: null }),
+    asked: 2,
+  },
+  {
+    kind: 'a failed picture of the Cloud app itself is not asked for again',
+    enter: () => showBrainOn(location.origin),
+    asked: 1,
+  },
+])('$kind', async ({ enter, asked }) => {
+  enter();
+  await commands.servePathBytes({
+    pathname: PAGE_PICTURE,
+    status: 404,
+    contentType: 'text/plain',
+    body: '',
+  });
+  renderWithI18n(<LoadingImage src={PAGE_PICTURE} alt="Map" />);
+  await showsError();
+  await expect.poll(() => asks(PAGE_PICTURE)).toBe(asked);
+  await expect.poll(() => vi.getTimerCount()).toBe(0);
+
+  window.dispatchEvent(new Event('online'));
+
+  await nothingArmedAfterPainting(asked, PAGE_PICTURE);
+});
