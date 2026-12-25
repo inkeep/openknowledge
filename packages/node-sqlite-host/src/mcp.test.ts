@@ -126,6 +126,18 @@ test('Node MCP authenticates and shares document lifecycle and checkpoints with 
           retryable: false,
         },
       });
+      const mentionCandidates = await client.callTool({
+        name: 'comments',
+        arguments: { op: { kind: 'list_mention_candidates' } },
+      });
+      expect(mentionCandidates.structuredContent).toEqual({
+        error: {
+          code: 'not-implemented',
+          message:
+            '`list_mention_candidates` is not available on this connection, so nothing ran. Post the comment without a mention.',
+          retryable: false,
+        },
+      });
       async function exec(command: string) {
         const result = await client.callTool({ name: 'exec', arguments: { command } });
         expect(result.isError, JSON.stringify(result)).not.toBe(true);

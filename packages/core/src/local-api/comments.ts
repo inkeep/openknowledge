@@ -24,7 +24,7 @@ const listLocalMentionCandidates = procedure(
     operationId: 'local_comments_mentionCandidates_list',
     summary: 'List the people you can mention in this brain',
     description:
-      'Lists people you can mention in a local comment, including those recorded during Cloud import. For a Cloud brain, use `brains_members_list`.',
+      'Lists people you can mention in a local comment, including those recorded during Cloud import. For a Cloud brain, use `brains_mentionCandidates_list`.',
     tags: ['Comments'],
   },
   {

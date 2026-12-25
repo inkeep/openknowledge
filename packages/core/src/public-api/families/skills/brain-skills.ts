@@ -121,7 +121,10 @@ const BrainSkillForkSchema = z
     host: z.string().min(1).meta({
       description: 'Host ID of the AI tool with a different copy, such as `claude`.',
     }),
-    path: z.string().min(1).meta({ description: "Brain-relative path of that copy's SKILL.md." }),
+    path: z.string().min(1).meta({
+      description:
+        'Path to that copy’s `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill.',
+    }),
     description: z.string().nullable().meta({
       description: 'The copy’s `description` from frontmatter, or `null` if absent.',
     }),
@@ -202,13 +205,17 @@ export const BrainSkillPluginSchema = z
   });
 
 export const BrainSkillMetadataSchema = z.strictObject({
-  name: z.string().min(1).meta({ description: 'Skill name, unique in the brain.' }),
+  name: z
+    .string()
+    .min(1)
+    .meta({ description: 'Skill name, unique in the brain or among your Global skills.' }),
   description: z
     .string()
     .nullable()
     .meta({ description: 'The skill’s `description` from frontmatter, or `null` if absent.' }),
   path: z.string().min(1).meta({
-    description: 'Path to `SKILL.md` relative to the brain. Edits apply to this copy.',
+    description:
+      'Path to `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill. Edits apply to this copy.',
   }),
   hosts: z
     .array(z.string())
@@ -218,7 +225,7 @@ export const BrainSkillMetadataSchema = z.strictObject({
   }),
   forks: z.array(BrainSkillForkSchema).meta({
     description:
-      'Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork`.',
+      'Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork` for a brain skill.',
   }),
   filePaths: z
     .array(z.string())
@@ -251,7 +258,7 @@ export const BrainSkillMetadataSchema = z.strictObject({
   }),
   revertable: z.boolean().meta({
     description:
-      'Whether `brains_skills_revert` can restore the imported version from the brain’s history.',
+      'Whether the imported version can be restored from the brain’s history. Always false for a Global skill.',
   }),
   plugin: BrainSkillPluginSchema.nullable().meta({
     description:

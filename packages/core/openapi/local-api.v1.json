@@ -3133,7 +3133,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "description": "Skill name, unique in the brain."
+            "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
             "description": "The skill’s `description` from frontmatter, or `null` if absent.",
@@ -3142,7 +3142,7 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "Path to `SKILL.md` relative to the brain. Edits apply to this copy."
+            "description": "Path to `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill. Edits apply to this copy."
           },
           "hosts": {
             "type": "array",
@@ -3163,7 +3163,7 @@
             "items": {
               "$ref": "#/components/schemas/BrainSkillFork"
             },
-            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork`."
+            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork` for a brain skill."
           },
           "filePaths": {
             "type": "array",
@@ -3246,7 +3246,7 @@
           },
           "revertable": {
             "type": "boolean",
-            "description": "Whether `brains_skills_revert` can restore the imported version from the brain’s history."
+            "description": "Whether the imported version can be restored from the brain’s history. Always false for a Global skill."
           },
           "plugin": {
             "anyOf": [
@@ -3297,7 +3297,7 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "Brain-relative path of that copy's SKILL.md."
+            "description": "Path to that copy’s `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill."
           },
           "description": {
             "description": "The copy’s `description` from frontmatter, or `null` if absent.",
@@ -3520,7 +3520,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "description": "Skill name, unique in the brain."
+            "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
             "description": "The skill’s `description` from frontmatter, or `null` if absent.",
@@ -3529,7 +3529,7 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "Path to `SKILL.md` relative to the brain. Edits apply to this copy."
+            "description": "Path to `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill. Edits apply to this copy."
           },
           "hosts": {
             "type": "array",
@@ -3550,7 +3550,7 @@
             "items": {
               "$ref": "#/components/schemas/BrainSkillFork"
             },
-            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork`."
+            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork` for a brain skill."
           },
           "filePaths": {
             "type": "array",
@@ -3633,7 +3633,7 @@
           },
           "revertable": {
             "type": "boolean",
-            "description": "Whether `brains_skills_revert` can restore the imported version from the brain’s history."
+            "description": "Whether the imported version can be restored from the brain’s history. Always false for a Global skill."
           },
           "plugin": {
             "anyOf": [
@@ -3739,7 +3739,7 @@
           }
         },
         "required": ["code", "message"],
-        "description": "The brain is busy with other requests. Without `strandedDocs`, nothing was done; with it, an asset move already changed those documents. Retry the same request only when the answer carries `Retry-After`, after that delay.",
+        "description": "The brain is opening, or it, your account or the server is busy. Without `strandedDocs`, nothing was done; with it, an asset move already changed those documents. Retry the same request only when the answer carries `Retry-After`, after that delay.",
         "additionalProperties": false
       },
       "SkillMovedToAgents": {
@@ -3748,7 +3748,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "description": "Skill name, unique in the brain."
+            "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
             "description": "The skill’s `description` from frontmatter, or `null` if absent.",
@@ -3757,7 +3757,7 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "Path to `SKILL.md` relative to the brain. Edits apply to this copy."
+            "description": "Path to `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill. Edits apply to this copy."
           },
           "hosts": {
             "type": "array",
@@ -3778,7 +3778,7 @@
             "items": {
               "$ref": "#/components/schemas/BrainSkillFork"
             },
-            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork`."
+            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork` for a brain skill."
           },
           "filePaths": {
             "type": "array",
@@ -3861,7 +3861,7 @@
           },
           "revertable": {
             "type": "boolean",
-            "description": "Whether `brains_skills_revert` can restore the imported version from the brain’s history."
+            "description": "Whether the imported version can be restored from the brain’s history. Always false for a Global skill."
           },
           "plugin": {
             "anyOf": [
@@ -3945,7 +3945,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "description": "Skill name, unique in the brain."
+            "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
             "description": "The skill’s `description` from frontmatter, or `null` if absent.",
@@ -3954,7 +3954,7 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "Path to `SKILL.md` relative to the brain. Edits apply to this copy."
+            "description": "Path to `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill. Edits apply to this copy."
           },
           "hosts": {
             "type": "array",
@@ -3975,7 +3975,7 @@
             "items": {
               "$ref": "#/components/schemas/BrainSkillFork"
             },
-            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork`."
+            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork` for a brain skill."
           },
           "filePaths": {
             "type": "array",
@@ -4058,7 +4058,7 @@
           },
           "revertable": {
             "type": "boolean",
-            "description": "Whether `brains_skills_revert` can restore the imported version from the brain’s history."
+            "description": "Whether the imported version can be restored from the brain’s history. Always false for a Global skill."
           },
           "plugin": {
             "anyOf": [
@@ -4111,7 +4111,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "description": "Skill name, unique in the brain."
+            "description": "Skill name, unique in the brain or among your Global skills."
           },
           "description": {
             "description": "The skill’s `description` from frontmatter, or `null` if absent.",
@@ -4120,7 +4120,7 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "Path to `SKILL.md` relative to the brain. Edits apply to this copy."
+            "description": "Path to `SKILL.md`: relative to the brain for a brain skill, or to your home folder for a Global skill. Edits apply to this copy."
           },
           "hosts": {
             "type": "array",
@@ -4141,7 +4141,7 @@
             "items": {
               "$ref": "#/components/schemas/BrainSkillFork"
             },
-            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork`."
+            "description": "Copies with the same name but different content in other tool folders. Choose which copy to keep with `brains_skills_resolveFork` for a brain skill."
           },
           "filePaths": {
             "type": "array",
@@ -4224,7 +4224,7 @@
           },
           "revertable": {
             "type": "boolean",
-            "description": "Whether `brains_skills_revert` can restore the imported version from the brain’s history."
+            "description": "Whether the imported version can be restored from the brain’s history. Always false for a Global skill."
           },
           "plugin": {
             "anyOf": [
@@ -5122,7 +5122,7 @@
           }
         },
         "required": ["code", "message", "data"],
-        "description": "You reached an account limit. Free up space or leave a Guest Editor role before adding another. `limit` names the resource and `maximum` the allowed count. Retrying the same request does not help.",
+        "description": "You are at or over the limit for the items `limit` names, such as themes. Get below `maximum` before adding another. For Guest Editors, an active paid plan past its trial also works. Retrying the same request does not help.",
         "additionalProperties": false
       },
       "LocalSettingsThemeDeleted": {
@@ -7915,7 +7915,7 @@
       "get": {
         "operationId": "local_comments_mentionCandidates_list",
         "summary": "List the people you can mention in this brain",
-        "description": "Lists people you can mention in a local comment, including those recorded during Cloud import. For a Cloud brain, use `brains_members_list`.\n\nDefault order: `displayName` ascending by UTF-16 code unit, then `userId` ascending.\n\n### Required permissions\n\nConnect to the local brain server from this computer. No access token is required.",
+        "description": "Lists people you can mention in a local comment, including those recorded during Cloud import. For a Cloud brain, use `brains_mentionCandidates_list`.\n\nDefault order: `displayName` ascending by UTF-16 code unit, then `userId` ascending.\n\n### Required permissions\n\nConnect to the local brain server from this computer. No access token is required.",
         "tags": ["Comments"],
         "parameters": [
           {
@@ -13455,7 +13455,7 @@
                     "type": "boolean"
                   },
                   "companions": {
-                    "description": "Base64-encoded companion files with SHA-256 digests. Include `SKILL.md` in `files`. The combined limit is 512 files and 16 MiB.",
+                    "description": "Base64-encoded companion files with SHA-256 digests. Include `SKILL.md` in `files`. The combined limit is 512 files and 16 MiB, with lower limits for Markdown and other text.",
                     "maxItems": 512,
                     "type": "array",
                     "items": {

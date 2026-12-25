@@ -439,7 +439,7 @@ export const CONTROL_PLANE_CAUSES = {
     status: 409,
     retryable: false,
     summary:
-      'You reached an account limit. Free up space or leave a Guest Editor role before adding another. `limit` names the resource and `maximum` the allowed count.',
+      'You are at or over the limit for the items `limit` names, such as themes. Get below `maximum` before adding another. For Guest Editors, an active paid plan past its trial also works.',
     data: {
       limit: z.string().meta({
         description:

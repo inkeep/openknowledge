@@ -96,12 +96,12 @@ function folderSyncControlPermission(local?: LocalServing) {
 
 const folderSyncExecutePermission = brainAction(
   editBrain,
-  `Losing access during execution returns \`permission_changed\`. ${bindingOwner}`,
+  `Losing access during execution can return \`permission_changed\`, or \`batch_sealed\` when it also ends the folder's binding. ${bindingOwner}`,
 );
 
 const folderSyncGroupPermission = brainAction(
   editBrain,
-  `Losing access while an operation runs returns \`permission_changed\`. Losing it between operations leaves the next one \`unsettled\`. ${bindingOwner}`,
+  `Losing access while an operation runs can return \`permission_changed\`, or \`batch_sealed\` when it also ends the folder's binding. Losing it between operations leaves the next one \`unsettled\`. ${bindingOwner}`,
 );
 
 function isControlCharacter(code: number): boolean {
@@ -1600,7 +1600,7 @@ export const sealFolderSyncBatch = procedure(
     operationId: 'brains_folderSync_batches_seal',
     summary: 'Seal a folder sync batch',
     description:
-      'Closes a batch permanently, marks any pending operations refused (`batch_sealed`), and discards pages of a `staging` batch. Returns the final batch state (or `409` `FOLDER_SYNC_DETAILS_COMPACTED` after acknowledgment).',
+      'Closes a batch permanently, marks any pending operations refused (`batch_sealed`), and discards pages of a `staging` batch. Returns the final batch state.',
   },
   {
     credentials: 'api-client',

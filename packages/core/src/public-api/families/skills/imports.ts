@@ -40,7 +40,7 @@ export const skillImportFields = {
   }),
   companions: z.array(SkillCompanionBytesSchema).max(SKILL_SERVE_MAX_FILES).optional().meta({
     description:
-      'Base64-encoded companion files with SHA-256 digests. Include `SKILL.md` in `files`. The combined limit is 512 files and 16 MiB.',
+      'Base64-encoded companion files with SHA-256 digests. Include `SKILL.md` in `files`. The combined limit is 512 files and 16 MiB, with lower limits for Markdown and other text.',
   }),
   files: z
     .array(

@@ -43,7 +43,7 @@ export const TRANSFER_CAUSES = {
     status: 429,
     retryable: 'varies',
     summary:
-      'The brain is busy with other requests. Without `strandedDocs`, nothing was done; with it, an asset move already changed those documents.',
+      'The brain is opening, or it, your account or the server is busy. Without `strandedDocs`, nothing was done; with it, an asset move already changed those documents.',
     data: STRANDED_ASSET_FIELDS,
     legacyReason: null,
   }),

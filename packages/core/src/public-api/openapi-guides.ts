@@ -197,7 +197,7 @@ export const GUIDES = {
           '| Response | Meaning | What to do |',
           '| --- | --- | --- |',
           `| ${oneLine('`429` with `Retry-After`')}` +
-            ' | You reached a [rate limit](#tag/rate-limits) or upload limit (`TOO_MANY_REQUESTS`), or the brain is busy (`BRAIN_BUSY`). | Wait for the specified delay before retrying. |',
+            ' | You reached a [rate limit](#tag/rate-limits) or upload limit (`TOO_MANY_REQUESTS`), or the brain is still opening, or it, your account or the server is busy (`BRAIN_BUSY`). | Wait for the specified delay before retrying. |',
           `| ${oneLine('`429` without `Retry-After`')}` +
             ' | A collaboration connection reached the open connection limit. | Connect again after another connection to the brain closes. |',
           `| ${oneLine('`429` with `data.agentHolds`')}` +
@@ -210,8 +210,9 @@ export const GUIDES = {
         '`Retry-After` gives a delay in seconds or an HTTP date. Before repeating a write, check [Retries and removals](#tag/retries-and-removals).',
         '### Request limits',
         [
-          'Requests over the size limit return `413 PAYLOAD_TOO_LARGE`.\n\n| Request body | Maximum size |\n| --- | --- |\n| Brain operation | 1 MiB |\n| Upload operation | 16 KiB |\n| Management operation | 16 KiB |\n| Add brain members, remove a workspace member or change a brain’s audience | 256 KiB |\n| Submit a bug report | 2 MiB |\n| Publish a page | 4 MiB |\n',
-          '- **JSON request bodies.** For operations that list `408 REQUEST_TIMEOUT`, Cloud allows 90 seconds to send the body before the operation starts. This includes JSON imports and searches with a browser session. Searches with a bearer token use the read timeout below. The 90-second limit does not apply to publishing a page.',
+          'Requests over the size limit return `413 PAYLOAD_TOO_LARGE`.\n\n| Request body | Maximum size |\n| --- | --- |\n| Brain operation | 1 MiB |\n| Import a file | 4 MiB file |\n| Import a skill from `files` | 16 MiB of files, or 8 MiB of JSON with a browser session; less for Markdown and other text (see below) |\n| Upload operation | 16 KiB |\n| Management operation | 16 KiB |\n| Add brain members, remove a workspace member or change a brain’s audience | 256 KiB |\n| Submit a bug report | 2 MiB |\n| Publish a page | 4 MiB |\n',
+          '- **JSON request bodies.** For operations that list `408 REQUEST_TIMEOUT`, Cloud allows 90 seconds to send the body before the operation starts. This includes JSON imports and searches with a browser session. Reads sent with a bearer token, such as searches, use the read timeout below. The 90-second limit does not apply to publishing a page.',
+          '- **Skill imports.** Keep each Markdown file to 512 KiB or less. Keep Markdown files and other editable text files up to 512 KiB well under 1,000,000 characters in total, because their paths and the text the server adds for each file also count. An import over either limit can return `413`. If the files decode to more than 16 MiB but the request body fits, the import returns `400` instead of `413`.',
           '- **Timeouts.** To allow time for a `504`, set your client timeout above 15 seconds for brain reads such as document searches and above 35 seconds for management reads such as page build status. If you use one timeout, choose the longer one.',
           '- **Content type.** Use `application/json` or a `+json` type such as `application/merge-patch+json`. Other types return `415 UNSUPPORTED_MEDIA_TYPE`. File transfers send raw bytes as `application/octet-stream`; see below.',
         ].join('\n'),
@@ -234,7 +235,7 @@ export const GUIDES = {
         'Even if you send requests one at a time, you can reach an account limit. Requests from other sessions or to other brains can count toward the same limit.',
         [
           '- For `429 TOO_MANY_REQUESTS` with `Retry-After`, wait for the specified delay.',
-          '- If a direct MCP POST returns HTTP `429` with `error.data.code` set to `rate-limited`, read `Retry-After` from the response headers. No tool ran.',
+          '- If a direct MCP POST returns HTTP `429`, read `Retry-After` from the response headers. No tool ran.',
           '- If an MCP tool returns `rate-limited` with `error.data.retryAfterSeconds`, wait that many seconds before retrying.',
           '- Invitation limits return `INVITATION_LIMIT` with `Retry-After`. `data.limit` names the limit and `data.retryAt` says when it resets.',
         ].join('\n'),
@@ -354,7 +355,7 @@ export const GUIDES = {
         '### Local limitations',
         [
           '- Account and workspace management require the cloud.',
-          '- You can upload, read and download files and browse the skill registry. Local servers do not support skill management or skill imports, asset versions, upload usage, or listing or refreshing uploads. Version downloads return `404`.',
+          '- You can upload, read and download files and browse the skill registry. Local servers do not support asset versions, upload usage, or listing or refreshing uploads. Version downloads return `404`.',
         ].join('\n'),
         '### How its uploads differ',
         '[Create, send, complete](#tag/uploading-files) works as it does in Cloud, with these differences:',

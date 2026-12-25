@@ -79,7 +79,7 @@ const state = z
   .object({
     status: responseEnum(['importing', 'sealed', 'canceled'], {
       description:
-        'An `importing` brain accepts batches and assets. The `status` changes to `sealed` on completion or `canceled` after cancellation or expiry and removal of imported records.',
+        'An `importing` brain accepts batches and assets. `canceled` follows cancellation or expiry and removal of imported records. Once an import is `sealed`, registering or canceling it returns `409`.',
     }),
     id: importIdField.meta({
       description: 'UUID supplied as `importId` during registration.',
@@ -112,7 +112,7 @@ const state = z
         'Cloud account ID of the importing Owner. The server maps all `ownerLocalIds` to this ID.',
     }),
     receipt: namedReceipt.nullable().meta({
-      description: 'Verification receipt once `status` is `sealed`, or `null` beforehand.',
+      description: 'Always `null` here. Sealing the import returns the receipt.',
     }),
   })
   .meta({ description: 'Import status after registration or cancellation.' });
@@ -677,7 +677,7 @@ export const fileTransferOpenApi: {
             ),
             header(
               FOLDER_SYNC_IDENTITY_HEADER.binding,
-              'The synced folder, as `<bindingId>.<incarnationId>`. Only the OpenKnowledge folder sync client needs this header. When enforcement is enabled, it must match the upload’s binding, or the request returns `409` `UPGRADE_REQUIRED`, `FOLDER_SYNC_BINDING_NOT_CURRENT` or `FOLDER_SYNC_OPERATION_REQUIRED`.',
+              'The synced folder, as `<bindingId>.<incarnationId>`. Only the folder sync client sends it. With a supported protocol, a revoked binding returns `409` `FOLDER_SYNC_BINDING_NOT_CURRENT`. With enforcement enabled, it must match the upload’s binding, or the request returns `409` `UPGRADE_REQUIRED`, `FOLDER_SYNC_BINDING_NOT_CURRENT` or `FOLDER_SYNC_OPERATION_REQUIRED`.',
             ),
           ],
           requestBody: binary,
