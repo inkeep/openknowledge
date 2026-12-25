@@ -16,6 +16,10 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  const { switchBrainScope } = await loadBrainScope();
+  const [{ switchBrainScope }, { __resetPaneVisibilityStoreForTests }] = await Promise.all([
+    loadBrainScope(),
+    import('@/lib/pane-visibility-store'),
+  ]);
   switchBrainScope({ brainPath: null });
+  __resetPaneVisibilityStoreForTests();
 });

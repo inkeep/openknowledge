@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import {
   __resetPaneVisibilityStoreForTests,
   type PaneVisibilityRequest,
@@ -6,9 +6,8 @@ import {
 } from '@/lib/pane-visibility-store';
 import { requestSkillsDockExpanded } from './skills-dock-expanded-store';
 
-afterEach(() => {
-  __resetPaneVisibilityStoreForTests();
-});
+beforeEach(__resetPaneVisibilityStoreForTests);
+afterEach(__resetPaneVisibilityStoreForTests);
 
 test('asking for the dock also asks a hidden editor to show, since the dock lives in it', () => {
   const requests: PaneVisibilityRequest[] = [];
