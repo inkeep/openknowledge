@@ -1082,6 +1082,13 @@ export class StaleResidentEditError extends Error {
   }
 }
 
+export class MissingEarlierEditError extends Error {
+  constructor() {
+    super('cannot append: an earlier edit that this one builds on is missing');
+    this.name = 'MissingEarlierEditError';
+  }
+}
+
 export interface DocLifetime {
   readonly docId: DocId;
   readonly epoch: string;

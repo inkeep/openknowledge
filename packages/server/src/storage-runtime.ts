@@ -141,6 +141,7 @@ export * from './telemetry-api.ts';
 export { recordHistoryRead } from './timeline-telemetry.ts';
 export {
   decodedUpdateIsRepresented,
+  decodedUpdateLacksEarlierEdit,
   hasUnresolvedUpdates,
   sameDocumentState,
   updateIsRepresented,

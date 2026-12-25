@@ -60,7 +60,15 @@ function decodedPending(store: StructStore): readonly DecodedUpdate[] {
 
 function covers(ranges: readonly ClockRange[] | undefined, clock: number, end: number): boolean {
   if (clock >= end) return true;
-  return ranges?.some((range) => range.clock <= clock && range.end >= end) === true;
+  if (ranges === undefined) return false;
+  let low = 0;
+  let high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (ranges[middle].end < end) low = middle + 1;
+    else high = middle;
+  }
+  return low < ranges.length && ranges[low].clock <= clock;
 }
 
 function structsAreRepresented(
@@ -130,6 +138,28 @@ function decodedUpdateIsRepresentedOrThrow(document: Y.Doc, update: DecodedUpdat
 export function decodedUpdateIsRepresented(document: Y.Doc, update: DecodedUpdate): boolean {
   if (!hasUnresolvedUpdates(document)) return isYjsUpdateIntegrated(document, update);
   return decodedUpdateIsRepresentedOrThrow(document, update);
+}
+
+export function decodedUpdateLacksEarlierEdit({ store }: Y.Doc, update: DecodedUpdate): boolean {
+  const pending = decodedPending(store);
+  const waiting = mergedRanges(pending.flatMap((each) => [...structRanges(each)]));
+  const waitingDeletes = pending.flatMap((each) => [...deleteRanges(each)]);
+  const arriving = mergedRanges(structRanges(update));
+  const deletable = mergedRanges([...structRanges(update), ...waitingDeletes]);
+  const heldOrIn = (ranges: RangesByClient, client: number, clock: number, length = 1): boolean =>
+    covers(ranges.get(client), Math.max(clock, Y.getState(store, client)), clock + length);
+  for (const [client, clock, length] of deleteRanges(update))
+    if (!heldOrIn(deletable, client, clock, length)) return true;
+  return update.structs.some((struct) => {
+    const { client, clock } = struct.id;
+    if (struct instanceof Y.Skip || heldOrIn(waiting, client, clock, struct.length)) return false;
+    const anchors =
+      struct instanceof Y.Item ? [struct.origin, struct.rightOrigin, struct.parent] : [];
+    return (
+      (clock > 0 && !heldOrIn(arriving, client, clock - 1)) ||
+      anchors.some((id) => id instanceof Y.ID && !heldOrIn(arriving, id.client, id.clock))
+    );
+  });
 }
 
 export function updateIsRepresented(document: Y.Doc, update: Uint8Array): boolean {
