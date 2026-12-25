@@ -1,9 +1,4 @@
-import { commentLeafText } from '@inkeep/openknowledge-core/comments/leaf-text';
-import {
-  getWikiLinkText,
-  type WikiLinkAttrs,
-} from '@inkeep/openknowledge-core/extensions/wiki-link';
-import { getHeadingSlug } from '@inkeep/openknowledge-core/utils/slug';
+import { appHeadingName } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { Extension } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
@@ -16,36 +11,12 @@ interface HeadingAnchorTarget {
   readonly id: string;
 }
 
-function embedText({ type, attrs }: PmNode): string {
-  return type.name === 'wikiLinkEmbed' ? getWikiLinkText(attrs as WikiLinkAttrs) : '';
-}
-
-function objectText(leaf: PmNode): string {
-  switch (leaf.type.name) {
-    case 'wikiLink':
-      return getWikiLinkText(leaf.attrs as WikiLinkAttrs);
-    case 'userMention':
-      return leaf.attrs.userId;
-    default:
-      return commentLeafText(leaf);
-  }
-}
-
-function headingSlug(heading: PmNode, slugCounts: Map<string, number>): string {
-  const textWith = (leafText: (leaf: PmNode) => string) =>
-    heading.textBetween(0, heading.content.size, null, leafText);
-  return (
-    getHeadingSlug(textWith(embedText), slugCounts) ||
-    getHeadingSlug(textWith(objectText), slugCounts)
-  );
-}
-
 export function headingAnchorTargets(doc: PmNode): HeadingAnchorTarget[] {
   const targets: HeadingAnchorTarget[] = [];
   const slugCounts = new Map<string, number>();
   doc.descendants((node, pos) => {
     if (node.type.name !== 'heading') return;
-    const id = headingSlug(node, slugCounts);
+    const id = appHeadingName(node, slugCounts);
     if (id) targets.push({ pos, node, id });
   });
   return targets;
