@@ -5010,6 +5010,9 @@ msgstr "Couldn't keep running in the background or turn on Start at login. Turn 
 msgid "Couldn't leave {brainName}. Try again."
 msgstr "Couldn't leave {brainName}. Try again."
 
+msgid "Couldn't leave {name}. Contact support@openknowledge.com."
+msgstr "Couldn't leave {name}. Contact support@openknowledge.com."
+
 msgid "Couldn't leave {name}. Try again."
 msgstr "Couldn't leave {name}. Try again."
 
@@ -5342,6 +5345,9 @@ msgstr "Couldn't remove {domain}. Try again."
 
 msgid "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
 msgstr "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
+
+msgid "Couldn't remove {name}. Contact support@openknowledge.com."
+msgstr "Couldn't remove {name}. Contact support@openknowledge.com."
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Couldn't remove {name}. Try again."
@@ -19155,6 +19161,9 @@ msgstr "You're a guest in {name}."
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "You're a guest in {name}. You see only what's shared with you."
 
+msgid "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+msgstr "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+
 msgid "You're all caught up!"
 msgstr "You're all caught up!"
 
@@ -19205,9 +19214,6 @@ msgstr "You're the only Owner of {brainName}. Make someone else an Owner first, 
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "You've reached the limit for workspaces you can own. Leave or delete one first."
-
-msgid "You've reached the workspace membership limit."
-msgstr "You've reached the workspace membership limit."
 
 msgid "you@company.com"
 msgstr "you@company.com"

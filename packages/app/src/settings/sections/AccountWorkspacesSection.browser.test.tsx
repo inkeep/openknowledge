@@ -435,6 +435,13 @@ describe('account Workspaces', () => {
       reason: null,
     },
     {
+      refusal: 'only support can make the change',
+      change: (fake: SettingsApiFake) =>
+        fake.failNext('workspaces.leave', { status: 409, code: 'ADMINISTRATOR_REQUIRED' }),
+      message: "Couldn't leave Owner team. Contact support@openknowledge.com.",
+      reason: null,
+    },
+    {
       refusal: 'the server stops waiting on a pending change',
       change: (fake: SettingsApiFake) => fake.failNext('workspaces.leave', { status: 503 }),
       message: "Couldn't leave Owner team. Try again.",

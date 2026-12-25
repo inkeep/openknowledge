@@ -11,6 +11,7 @@ export type WorkspaceActionFailureBase =
   | { readonly kind: 'workspace-unavailable' }
   | { readonly kind: 'invitation-unavailable' }
   | { readonly kind: 'refused' }
+  | { readonly kind: 'administrator-required' }
   | { readonly kind: 'busy' }
   | { readonly kind: 'unanswered' }
   | { readonly kind: 'failed' };
@@ -50,6 +51,7 @@ export function classifyWorkspaceActionFailure<
   const classified = classifyPublicApiError(error);
   if (publicApiChangeMayHaveApplied(classified)) return { kind: 'unanswered' };
   if (classified.source !== 'api') return { kind: 'failed' };
+  if (classified.cause === 'ADMINISTRATOR_REQUIRED') return { kind: 'administrator-required' };
   const data = classified.defined ? classified.data : undefined;
   switch (classified.code) {
     case 'UNAUTHORIZED':
@@ -94,6 +96,7 @@ export function workspaceActionFailureRefresh(
     case 'superseded':
     case 'limit':
     case 'domain-refused':
+    case 'administrator-required':
     case 'brain-access-blocked':
     case 'failed':
       return null;

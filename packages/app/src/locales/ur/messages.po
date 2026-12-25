@@ -5010,6 +5010,9 @@ msgstr "بیک گراؤنڈ میں چلتا رکھنا یا لاگ ان پر ش�
 msgid "Couldn't leave {brainName}. Try again."
 msgstr "{brainName} چھوڑا نہیں جا سکا۔ دوبارہ کوشش کریں۔"
 
+msgid "Couldn't leave {name}. Contact support@openknowledge.com."
+msgstr "{name} نہیں چھوڑا جا سکا۔ support@openknowledge.com سے رابطہ کریں۔"
+
 msgid "Couldn't leave {name}. Try again."
 msgstr "{name} نہیں چھوڑا جا سکا۔ دوبارہ کوشش کریں۔"
 
@@ -5342,6 +5345,9 @@ msgstr "{domain} کو ہٹایا نہیں جا سکا۔ دوبارہ کوشش ک
 
 msgid "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
 msgstr "{name} کو ہٹایا نہیں جا سکا: ان کے ایک دماغ تک رسائی اس وقت تک تبدیل نہیں ہو سکتی جب تک ہم اس میں موجود ایک مسئلہ ٹھیک نہ کر دیں۔"
+
+msgid "Couldn't remove {name}. Contact support@openknowledge.com."
+msgstr "{name} کو ہٹایا نہیں جا سکا۔ support@openknowledge.com سے رابطہ کریں۔"
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "{name} کو ہٹایا نہیں جا سکا۔ دوبارہ کوشش کریں۔"
@@ -19155,6 +19161,9 @@ msgstr "آپ {name} میں مہمان ہیں۔"
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "آپ {name} میں مہمان ہیں۔ آپ صرف وہی دیکھتے ہیں جو آپ کے ساتھ شیئر کیا گیا ہے۔"
 
+msgid "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+msgstr "آپ زیادہ سے زیادہ تعداد میں ورک اسپیسز کے رکن ہیں۔ ان میں سے کسی ایک کو چھوڑیں، پھر دوبارہ کوشش کریں۔"
+
 msgid "You're all caught up!"
 msgstr "آپ سب کچھ دیکھ چکے ہیں!"
 
@@ -19205,9 +19214,6 @@ msgstr "آپ {brainName} کے واحد مالک ہیں۔ پہلے کسی اور 
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "آپ جتنی ورک اسپیسز کے مالک ہو سکتے ہیں، اس کی حد تک پہنچ گئے ہیں۔ پہلے کسی ایک کو چھوڑیں یا حذف کریں۔"
-
-msgid "You've reached the workspace membership limit."
-msgstr "آپ ورک اسپیس رکنیت کی حد تک پہنچ گئے ہیں۔"
 
 msgid "you@company.com"
 msgstr "you@company.com"

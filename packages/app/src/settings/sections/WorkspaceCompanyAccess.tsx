@@ -287,6 +287,7 @@ function useFailureMessage(change: PendingChange) {
         return approving
           ? t`It isn't clear whether ${domain} was approved. Try again.`
           : t`It isn't clear whether ${domain} was removed. Try again.`;
+      case 'administrator-required':
       case 'busy':
       case 'limit':
       case 'already-invited':

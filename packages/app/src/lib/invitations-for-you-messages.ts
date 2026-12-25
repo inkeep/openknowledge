@@ -32,7 +32,7 @@ export function invitationAnswerMessage(
         : null;
     case 'membership-limit':
       return action === 'join'
-        ? t`You've reached the workspace membership limit.`
+        ? t`You're a member of the maximum number of workspaces. Leave one of them, then try again.`
         : namedMessage(msg({ message: "Couldn't decline the invitation to {name}. Try again." }), {
             name,
           });

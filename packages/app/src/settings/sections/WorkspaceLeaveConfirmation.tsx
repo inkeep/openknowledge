@@ -176,6 +176,11 @@ export function useWorkspaceLeave({
         return t`Couldn't leave this workspace. Your access has changed.`;
       case 'unanswered':
         return t`It isn't clear whether you left this workspace. Reload the page to check.`;
+      case 'administrator-required':
+        return namedMessage(
+          msg({ message: "Couldn't leave {name}. Contact support@openknowledge.com." }),
+          { name },
+        );
       case 'busy':
       case 'invitation-unavailable':
       case 'failed':

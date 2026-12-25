@@ -630,7 +630,7 @@ function useActionFailureText(
     case 'brain-setting-up':
       return invitationHoldUpMessage(failure.reason, workspace);
     case 'membership-limit':
-      return t`You've reached the workspace membership limit.`;
+      return t`You're a member of the maximum number of workspaces. Leave one of them, then try again.`;
     case 'unknown':
       return t`We could not confirm your answer. It may have been saved. Reload the page to check before trying again.`;
     case 'unavailable':

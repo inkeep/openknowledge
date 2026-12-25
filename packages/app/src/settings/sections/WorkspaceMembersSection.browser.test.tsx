@@ -2406,25 +2406,31 @@ describe('WorkspaceMembersSection: confirmations', () => {
     expect(within(memberRow('Priya Rao')).queryByText('Deactivated')).not.toBeNull();
   });
 
-  test('a removal blocked by a refused access update to one of their brains says it needs a fix, not a retry', async () => {
+  test.for([
+    {
+      refusal: 'a refused access update to one of their brains',
+      failure: {
+        status: 409,
+        data: { reason: 'brain_access_blocked', brainId: 'brain-1', retryable: false },
+      },
+      message:
+        "Couldn't remove Priya Rao: access to one of their brains can't change until we fix a problem with it.",
+    },
+    {
+      refusal: 'a change only support can make',
+      failure: { status: 409, code: 'ADMINISTRATOR_REQUIRED' },
+      message: "Couldn't remove Priya Rao. Contact support@openknowledge.com.",
+    },
+  ])('a removal blocked by $refusal does not offer a retry', async ({ failure, message }) => {
     const h = mountMembers(DIRECTORY);
 
     await openRowAction(h, 'Priya Rao', 'Remove from workspace');
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove Priya Rao from Acme?' });
-    h.fake.failNext('workspaces.members.remove', {
-      status: 409,
-      data: {
-        reason: 'brain_access_blocked',
-        brainId: 'brain-1',
-        retryable: false,
-      },
-    });
+    h.fake.failNext('workspaces.members.remove', failure);
 
     await h.user.click(within(dialog).getByRole('button', { name: 'Remove' }));
 
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "Couldn't remove Priya Rao: access to one of their brains can't change until we fix a problem with it.",
-    );
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(message);
     expect(screen.getByRole('alertdialog', { name: 'Remove Priya Rao from Acme?' })).toBe(dialog);
   });
 

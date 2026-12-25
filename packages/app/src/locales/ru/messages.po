@@ -5012,6 +5012,9 @@ msgstr "Не удалось включить ни работу в фоновом
 msgid "Couldn't leave {brainName}. Try again."
 msgstr "Не удалось покинуть мозг {brainName}. Повторите попытку."
 
+msgid "Couldn't leave {name}. Contact support@openknowledge.com."
+msgstr "Не удалось покинуть рабочее пространство {name}. Напишите на support@openknowledge.com."
+
 msgid "Couldn't leave {name}. Try again."
 msgstr "Не удалось покинуть рабочее пространство {name}. Повторите попытку."
 
@@ -5344,6 +5347,9 @@ msgstr "Не удалось удалить домен {domain}. Повторит
 
 msgid "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
 msgstr "Не удалось удалить пользователя {name}: доступ к одному из его мозгов нельзя изменить, пока мы не устраним связанную с ним проблему."
+
+msgid "Couldn't remove {name}. Contact support@openknowledge.com."
+msgstr "Не удалось удалить пользователя {name}. Напишите на support@openknowledge.com."
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Не удалось удалить пользователя {name}. Повторите попытку."
@@ -19157,6 +19163,9 @@ msgstr "Вы гость в {name}."
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "Вы гость в рабочем пространстве {name}. Вам видно только то, чем с вами поделились."
 
+msgid "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+msgstr "Вы участник максимального числа рабочих пространств. Выйдите из одного из них и повторите попытку."
+
 msgid "You're all caught up!"
 msgstr "Вы всё прочитали!"
 
@@ -19207,9 +19216,6 @@ msgstr "Вы единственный владелец мозга {brainName}. �
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "Вы достигли лимита рабочих пространств, которыми можете владеть. Сначала покиньте или удалите одно из них."
-
-msgid "You've reached the workspace membership limit."
-msgstr "Достигнуто максимальное число рабочих пространств, в которых вы можете состоять."
 
 msgid "you@company.com"
 msgstr "name@company.com"

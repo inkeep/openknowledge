@@ -51,6 +51,7 @@ function useDeletionFailure() {
           : t`The workspace wasn't deleted. Its subscription is already cancelled, with no refund. Contact support@openknowledge.com.`;
       case 'internal':
       case 'billing-not-configured':
+      case 'administrator-required':
         return t`The workspace wasn't deleted. Contact support@openknowledge.com.`;
       case 'deletion-limit':
         return t`This workspace exceeds the brain limit for deleting it here. Contact support@openknowledge.com.`;

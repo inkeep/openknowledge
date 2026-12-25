@@ -5010,6 +5010,9 @@ msgstr "No se pudo seguir ejecutando en segundo plano ni activar Iniciar al inic
 msgid "Couldn't leave {brainName}. Try again."
 msgstr "No se pudo salir de {brainName}. Inténtalo de nuevo."
 
+msgid "Couldn't leave {name}. Contact support@openknowledge.com."
+msgstr "No se pudo salir de {name}. Contacta con support@openknowledge.com."
+
 msgid "Couldn't leave {name}. Try again."
 msgstr "No se pudo salir de {name}. Inténtalo de nuevo."
 
@@ -5342,6 +5345,9 @@ msgstr "No se pudo quitar {domain}. Inténtalo de nuevo."
 
 msgid "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
 msgstr "No se pudo quitar a {name}: el acceso a uno de sus cerebros no puede cambiar hasta que solucionemos un problema con él."
+
+msgid "Couldn't remove {name}. Contact support@openknowledge.com."
+msgstr "No se pudo quitar a {name}. Contacta con support@openknowledge.com."
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "No se pudo quitar a {name}. Inténtalo de nuevo."
@@ -19155,6 +19161,9 @@ msgstr "Eres invitado en {name}."
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "Eres invitado en {name}. Solo ves lo que se compartió contigo."
 
+msgid "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+msgstr "Eres miembro del número máximo de espacios de trabajo. Sal de uno de ellos y vuelve a intentarlo."
+
 msgid "You're all caught up!"
 msgstr "¡Estás al día!"
 
@@ -19205,9 +19214,6 @@ msgstr "Eres el único propietario de {brainName}. Primero haz que otra persona 
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "Alcanzaste el límite de espacios de trabajo que puedes tener en propiedad. Sal de uno o elimínalo primero."
-
-msgid "You've reached the workspace membership limit."
-msgstr "Alcanzaste el límite de membresías de espacios de trabajo."
 
 msgid "you@company.com"
 msgstr "tu@empresa.com"

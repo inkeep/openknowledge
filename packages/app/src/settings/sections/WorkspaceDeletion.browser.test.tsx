@@ -370,6 +370,11 @@ describe('Workspace deletion', () => {
     },
     {
       status: 409,
+      code: 'ADMINISTRATOR_REQUIRED',
+      message: "The workspace wasn't deleted. Contact support@openknowledge.com.",
+    },
+    {
+      status: 409,
       data: { reason: 'billing_not_configured', retryable: false },
       message: "The workspace wasn't deleted. Contact support@openknowledge.com.",
     },

@@ -5010,6 +5010,9 @@ msgstr "Tidak dapat tetap berjalan di latar belakang atau menyalakan Mulai saat 
 msgid "Couldn't leave {brainName}. Try again."
 msgstr "Tidak dapat keluar dari {brainName}. Coba lagi."
 
+msgid "Couldn't leave {name}. Contact support@openknowledge.com."
+msgstr "Tidak dapat keluar dari {name}. Hubungi support@openknowledge.com."
+
 msgid "Couldn't leave {name}. Try again."
 msgstr "Tidak dapat keluar dari {name}. Coba lagi."
 
@@ -5342,6 +5345,9 @@ msgstr "Tidak dapat menghapus {domain}. Coba lagi."
 
 msgid "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
 msgstr "Tidak dapat menghapus {name}: akses ke salah satu otak mereka tidak dapat diubah sampai kami memperbaiki masalah padanya."
+
+msgid "Couldn't remove {name}. Contact support@openknowledge.com."
+msgstr "Tidak dapat menghapus {name}. Hubungi support@openknowledge.com."
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Tidak dapat menghapus {name}. Coba lagi."
@@ -19155,6 +19161,9 @@ msgstr "Anda adalah tamu di {name}."
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "Anda tamu di {name}. Anda hanya melihat yang dibagikan dengan Anda."
 
+msgid "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+msgstr "Jumlah ruang kerja tempat Anda menjadi anggota sudah maksimum. Keluar dari salah satunya, lalu coba lagi."
+
 msgid "You're all caught up!"
 msgstr "Anda sudah membaca semuanya!"
 
@@ -19205,9 +19214,6 @@ msgstr "Anda satu-satunya Pemilik {brainName}. Jadikan orang lain sebagai Pemili
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "Anda telah mencapai batas jumlah ruang kerja yang dapat Anda miliki. Keluar dari salah satunya atau hapus satu terlebih dahulu."
-
-msgid "You've reached the workspace membership limit."
-msgstr "Anda telah mencapai batas keanggotaan ruang kerja."
 
 msgid "you@company.com"
 msgstr "anda@perusahaan.com"

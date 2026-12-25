@@ -1256,6 +1256,14 @@ describe('a pending invitation for the signed-in recipient', () => {
       'invitation-brain-setting-up',
       "A brain in your invitation to Acme is still being set up, so you haven't joined yet. Your invitation still works. Try again in a moment.",
     ],
+    [
+      'workspace_membership_limit',
+      409,
+      'WORKSPACE_MEMBERSHIP_LIMIT',
+      {},
+      'invitation-membership-limit',
+      "You're a member of the maximum number of workspaces. Leave one of them, then try again.",
+    ],
   ] as const)(
     'says what an Accept refused with %s means, without asking for a new invitation, and joins when accepted again',
     async (_reason, status, code, data, testId, message) => {

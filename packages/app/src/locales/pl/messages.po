@@ -5010,6 +5010,9 @@ msgstr "Nie udało się włączyć działania w tle ani uruchamiania po zalogowa
 msgid "Couldn't leave {brainName}. Try again."
 msgstr "Nie udało się opuścić mózgu {brainName}. Spróbuj ponownie."
 
+msgid "Couldn't leave {name}. Contact support@openknowledge.com."
+msgstr "Nie udało się opuścić {name}. Napisz na support@openknowledge.com."
+
 msgid "Couldn't leave {name}. Try again."
 msgstr "Nie udało się opuścić {name}. Spróbuj ponownie."
 
@@ -5342,6 +5345,9 @@ msgstr "Nie udało się usunąć {domain}. Spróbuj ponownie."
 
 msgid "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
 msgstr "Nie udało się usunąć {name}: dostępu do jednego z mózgów tej osoby nie można zmienić, dopóki nie naprawimy związanego z nim problemu."
+
+msgid "Couldn't remove {name}. Contact support@openknowledge.com."
+msgstr "Nie udało się usunąć {name}. Napisz na support@openknowledge.com."
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "Nie udało się usunąć {name}. Spróbuj ponownie."
@@ -19155,6 +19161,9 @@ msgstr "Jesteś gościem w {name}."
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "Jesteś gościem w {name}. Widzisz tylko to, co Ci udostępniono."
 
+msgid "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+msgstr "Jesteś członkiem maksymalnej liczby obszarów roboczych. Opuść jeden z nich i spróbuj ponownie."
+
 msgid "You're all caught up!"
 msgstr "Wszystko przeczytane!"
 
@@ -19205,9 +19214,6 @@ msgstr "Jesteś jedynym właścicielem {brainName}. Najpierw nadaj komuś innemu
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "Masz już maksymalną liczbę obszarów roboczych na własność. Najpierw opuść lub usuń jeden z nich."
-
-msgid "You've reached the workspace membership limit."
-msgstr "Osiągnięto limit członkostwa w obszarach roboczych."
 
 msgid "you@company.com"
 msgstr "you@company.com"

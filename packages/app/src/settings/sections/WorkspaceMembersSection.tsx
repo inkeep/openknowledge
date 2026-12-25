@@ -1280,6 +1280,11 @@ function MemberRemovalConfirmation({
           }),
           { name },
         );
+      case 'administrator-required':
+        return namedMessage(
+          msg({ message: "Couldn't remove {name}. Contact support@openknowledge.com." }),
+          { name },
+        );
       default:
         return namedMessage(msg({ message: "Couldn't remove {name}. Try again." }), { name });
     }

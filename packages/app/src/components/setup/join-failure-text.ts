@@ -19,7 +19,7 @@ export function useJoinFailureText(failure: JoinWorkspacesFailure | null): Prose
           { name },
         );
       case 'membership-limit':
-        return t`You've reached the workspace membership limit.`;
+        return t`You're a member of the maximum number of workspaces. Leave one of them, then try again.`;
       case 'invitation-blocked':
         return namedMessage(
           msg({

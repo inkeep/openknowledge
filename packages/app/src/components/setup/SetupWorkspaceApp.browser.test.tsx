@@ -2328,6 +2328,12 @@ describe('SetupWorkspaceApp', () => {
       { reasons: ['workspace_read_only'] },
       'Beta is read-only until a workspace owner subscribes. Your invitation still works once they do.',
     ],
+    [
+      409,
+      'WORKSPACE_MEMBERSHIP_LIMIT',
+      undefined,
+      "You're a member of the maximum number of workspaces. Leave one of them, then try again.",
+    ],
   ] as const)(
     'keeps an invitation whose Join is refused with %i %s and %o in the list, saying what the invitation page says',
     async (status, code, data, message) => {
@@ -3123,12 +3129,18 @@ describe('SetupWorkspaceApp', () => {
     ],
     [409, 'CONFLICT', "Couldn't join Acme. Try again.", true],
     [
+      409,
+      'WORKSPACE_MEMBERSHIP_LIMIT',
+      "You're a member of the maximum number of workspaces. Leave one of them, then try again.",
+      true,
+    ],
+    [
       503,
       'SERVICE_UNAVAILABLE',
       'OpenKnowledge is temporarily unavailable. Try again in a few minutes.',
       true,
     ],
-  ])('explains a %i refusal to join', async (status, code, message, stillListed) => {
+  ])('explains a %i %s refusal to join', async (status, code, message, stillListed) => {
     signedIn({
       joinable: [ACME_JOINABLE],
       join: async () => {
@@ -3344,7 +3356,10 @@ describe('SetupWorkspaceApp', () => {
 
   test.each([
     ['PERSONAL_WORKSPACE_LIMIT', 'You already have a personal workspace.'],
-    ['WORKSPACE_MEMBERSHIP_LIMIT', "You've reached the workspace membership limit."],
+    [
+      'WORKSPACE_MEMBERSHIP_LIMIT',
+      "You're a member of the maximum number of workspaces. Leave one of them, then try again.",
+    ],
   ])('names the %s refusal and keeps the form open', async (code, message) => {
     signedIn({ create: createRefusal(409, code) });
     renderSetup();

@@ -5010,6 +5010,9 @@ msgstr "无法在后台保持运行或开启「登录时启动」。请在「设
 msgid "Couldn't leave {brainName}. Try again."
 msgstr "无法退出 {brainName}。请重试。"
 
+msgid "Couldn't leave {name}. Contact support@openknowledge.com."
+msgstr "无法退出 {name}。请联系 support@openknowledge.com。"
+
 msgid "Couldn't leave {name}. Try again."
 msgstr "无法退出 {name}。请重试。"
 
@@ -5342,6 +5345,9 @@ msgstr "无法移除 {domain}。请重试。"
 
 msgid "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
 msgstr "无法移除 {name}：此人的一个大脑存在问题，修复之前无法更改其访问权限。"
+
+msgid "Couldn't remove {name}. Contact support@openknowledge.com."
+msgstr "无法移除 {name}。请联系 support@openknowledge.com。"
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "无法移除 {name}。请重试。"
@@ -19155,6 +19161,9 @@ msgstr "你是{name}的访客。"
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "你是 {name} 的访客，只能看到与你共享的内容。"
 
+msgid "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+msgstr "你以成员身份加入的工作区数量已达上限。请先退出其中一个，然后重试。"
+
 msgid "You're all caught up!"
 msgstr "全部看完了！"
 
@@ -19205,9 +19214,6 @@ msgstr "你是 {brainName} 的唯一所有者。请先将其他人设为所有�
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "你拥有的工作区数量已达上限。请先退出或删除一个。"
-
-msgid "You've reached the workspace membership limit."
-msgstr "你已达到工作区成员资格上限。"
 
 msgid "you@company.com"
 msgstr "you@company.com"

@@ -101,6 +101,7 @@ export function useInvitationFailure() {
         return conflict(action, email);
       case 'already-invited':
       case 'invitation-answered':
+      case 'administrator-required':
       case 'domain-refused':
       case 'brain-access-blocked':
       case 'sole-brain-owner':

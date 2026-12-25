@@ -5010,6 +5010,9 @@ msgstr "تعذّر مواصلة العمل في الخلفية أو تفعيل �
 msgid "Couldn't leave {brainName}. Try again."
 msgstr "تعذّرت مغادرة {brainName}. حاول مجددًا."
 
+msgid "Couldn't leave {name}. Contact support@openknowledge.com."
+msgstr "تعذّرت مغادرة {name}. تواصل مع support@openknowledge.com."
+
 msgid "Couldn't leave {name}. Try again."
 msgstr "تعذّرت مغادرة {name}. حاول مرة أخرى."
 
@@ -5342,6 +5345,9 @@ msgstr "تعذّرت إزالة {domain}. حاول مرة أخرى."
 
 msgid "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
 msgstr "تعذّرت إزالة {name}: لا يمكن تغيير الوصول إلى أحد أدمغته حتى نصلح مشكلة فيه."
+
+msgid "Couldn't remove {name}. Contact support@openknowledge.com."
+msgstr "تعذّرت إزالة {name}. تواصل مع support@openknowledge.com."
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "تعذّرت إزالة {name}. حاول مرة أخرى."
@@ -19155,6 +19161,9 @@ msgstr "أنت ضيف في {name}."
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "أنت ضيف في {name}. لا ترى إلا ما تمت مشاركته معك."
 
+msgid "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+msgstr "أنت عضو في الحد الأقصى من مساحات العمل. غادر إحداها، ثم حاول مرة أخرى."
+
 msgid "You're all caught up!"
 msgstr "لقد اطّلعت على كل شيء!"
 
@@ -19205,9 +19214,6 @@ msgstr "أنت المالك الوحيد لـ {brainName}. عيّن شخصًا �
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "بلغت الحد الأقصى لعدد مساحات العمل التي يمكنك امتلاكها. غادر إحداها أو احذفها أولًا."
-
-msgid "You've reached the workspace membership limit."
-msgstr "لقد بلغت الحد الأقصى لعضوية مساحات العمل."
 
 msgid "you@company.com"
 msgstr "you@company.com"

@@ -33,7 +33,7 @@ export function CreateWorkspaceActions({
       case 'failed':
         return t`Your workspace could not be created. Try again.`;
       case 'membership-limit':
-        return t`You've reached the workspace membership limit.`;
+        return t`You're a member of the maximum number of workspaces. Leave one of them, then try again.`;
       case 'ownership-limit':
         return t`You've reached the limit for workspaces you can own. Leave or delete one first.`;
       case 'personal-workspace-limit':

@@ -5010,6 +5010,9 @@ msgstr "ব্যাকগ্রাউন্ডে চালু রাখা ব
 msgid "Couldn't leave {brainName}. Try again."
 msgstr "{brainName} ছাড়া যায়নি। আবার চেষ্টা করুন।"
 
+msgid "Couldn't leave {name}. Contact support@openknowledge.com."
+msgstr "{name} ছাড়া যায়নি। support@openknowledge.com-এ যোগাযোগ করুন।"
+
 msgid "Couldn't leave {name}. Try again."
 msgstr "{name} ছাড়া যায়নি। আবার চেষ্টা করুন।"
 
@@ -5342,6 +5345,9 @@ msgstr "{domain} সরানো যায়নি। আবার চেষ্
 
 msgid "Couldn't remove {name}: access to one of their brains can't change until we fix a problem with it."
 msgstr "{name}-কে সরানো যায়নি: তাঁর একটি ব্রেইনের সমস্যা আমরা ঠিক না করা পর্যন্ত এর প্রবেশাধিকার বদলানো যাবে না।"
+
+msgid "Couldn't remove {name}. Contact support@openknowledge.com."
+msgstr "{name}-কে সরানো যায়নি। support@openknowledge.com-এ যোগাযোগ করুন।"
 
 msgid "Couldn't remove {name}. Try again."
 msgstr "{name}-কে সরানো যায়নি। আবার চেষ্টা করুন।"
@@ -19155,6 +19161,9 @@ msgstr "আপনি {name}-এ অতিথি।"
 msgid "You're a guest in {name}. You see only what's shared with you."
 msgstr "আপনি {name}-এ অতিথি। আপনি শুধু আপনার সাথে শেয়ার করা জিনিস দেখতে পান।"
 
+msgid "You're a member of the maximum number of workspaces. Leave one of them, then try again."
+msgstr "আপনি সর্বোচ্চ সংখ্যক ওয়ার্কস্পেসের সদস্য। এগুলোর একটি ছেড়ে আবার চেষ্টা করুন।"
+
 msgid "You're all caught up!"
 msgstr "আপনি সব দেখে ফেলেছেন!"
 
@@ -19205,9 +19214,6 @@ msgstr "আপনি {brainName}-এর একমাত্র মালিক।
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "আপনি যতগুলো ওয়ার্কস্পেসের মালিক হতে পারেন, সেই সীমায় পৌঁছে গেছেন। আগে একটি ছাড়ুন বা মুছুন।"
-
-msgid "You've reached the workspace membership limit."
-msgstr "আপনি ওয়ার্কস্পেস সদস্যপদের সীমায় পৌঁছে গেছেন।"
 
 msgid "you@company.com"
 msgstr "you@company.com"
