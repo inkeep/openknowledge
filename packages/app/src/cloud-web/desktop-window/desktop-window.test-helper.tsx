@@ -33,6 +33,7 @@ import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { OFFERED_PLANS, SIGN_UP_TRIALS } from '@/lib/plan-offers.test-helper';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { closeShellRouter } from '../close-shell-router.test-helper';
 import type { ShellRouter } from '../router';
 import type { ShellWindowKind } from '../router-context';
 import { DesktopWindowRoot } from './DesktopWindowRoot';
@@ -204,6 +205,7 @@ export async function openDesktopWindow(
     fetch: endpoint.inputs.fetch,
     WebSocket: endpoint.inputs.WebSocket,
   });
+  onTestFinished(() => closeShellRouter(start.router));
   const tree = (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
