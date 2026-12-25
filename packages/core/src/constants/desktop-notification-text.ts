@@ -8,10 +8,6 @@ export const DESKTOP_NOTIFICATION_TEXT = {
   repliedIn: '{actors} replied in {title}',
   addedYouTo: '{actors} added you to {title}',
   sharedWithYou: '{actors} shared {title} with you',
-  invitedInvitee: '{actors} invited {invitee}',
-  sentAnInvitation: '{actors} sent an invitation',
-  acceptedAnInvitation: '{actors} accepted an invitation',
-  joinedThroughDomain: '{actors} joined through the company domain',
   newActivityIn: 'New activity in {title}',
   newNotifications: '{count, plural, one {# new notification} other {# new notifications}}',
   unreadNotifications:

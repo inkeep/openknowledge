@@ -375,7 +375,7 @@ function makeOkDesktopStub(
   }),
   ptyAvailable = true,
 ) {
-  const menuHandlers: Array<(action: string) => void> = [];
+  const menuHandlers: Array<(action: string, origin: { launcherBorne: boolean }) => void> = [];
   const viewMenuPushes: Array<{
     editorVisible?: boolean;
     terminalVisible?: boolean;
@@ -387,11 +387,11 @@ function makeOkDesktopStub(
     viewMenuPushes,
     dockStateUpdates,
     dispatchMenuAction(action: string) {
-      for (const cb of menuHandlers) cb(action);
+      for (const cb of menuHandlers) cb(action, { launcherBorne: false });
     },
     stub: {
       config: { ptyAvailable, capabilities: { localFs: true } },
-      onMenuAction(cb: (action: string) => void) {
+      onMenuAction(cb: (action: string, origin: { launcherBorne: boolean }) => void) {
         menuHandlers.push(cb);
         return () => {
           const index = menuHandlers.indexOf(cb);

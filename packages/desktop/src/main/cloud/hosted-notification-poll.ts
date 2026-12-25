@@ -8,6 +8,7 @@ import {
   type InboxNotificationEventName,
   type NotificationSubject,
   notificationInboxPath,
+  notificationInterrupts,
   workspacePathById,
   workspaceSettingsPathById,
 } from '@inkeep/openknowledge-core/notifications-api';
@@ -240,7 +241,7 @@ export function createHostedNotificationPoll(
       const { eventName } = item;
       if (!isKnownEventName(eventName)) continue;
       const subject = notificationSubject(item);
-      if (subject === null) continue;
+      if (subject === null || !notificationInterrupts({ eventName, subject })) continue;
       count += 1;
       const key = JSON.stringify([item.brainId, subject.kind, subject.id]);
       const shown = latestBySubject.get(key);

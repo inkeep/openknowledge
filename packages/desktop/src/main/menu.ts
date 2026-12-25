@@ -21,9 +21,10 @@ import {
 import type { OkDesktopWindowKind } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
 import type { BrowserWindow, Dialog, MenuItemConstructorOptions, Task } from 'electron';
+import type { OkMenuActionOrigin } from '../shared/bridge-contract.ts';
 import type { EditorActiveTargetSnapshot } from '../shared/ipc-channels.ts';
 import { type LastPickedFrom, promptForExistingMarkdownFile } from './dialog-helpers.ts';
-import type { RoutedEditCommand } from './menu-action-target.ts';
+import { menuItemOrigin, type RoutedEditCommand } from './menu-action-target.ts';
 import { type MenuTranslator, translateEnglish } from './menu-translator.ts';
 import { NEW_WINDOW_ARGUMENT } from './url-scheme.ts';
 import type { WindowReload } from './window-reload.ts';
@@ -46,6 +47,7 @@ export interface MenuDeps {
   localFs?: boolean;
   syncedFolder?: boolean;
   viewMenuWindow?: ViewMenuWindow | null;
+  editorMenuWithheld?: boolean;
   dialog: Dialog;
   errorDialogParent(): BrowserWindow | null;
   readonly lastPickedFrom: LastPickedFrom;
@@ -68,12 +70,12 @@ export interface MenuDeps {
   onOpenInNewWindow?(): void;
   fileOps?: FileOpsCapabilities;
   canEdit?: boolean;
-  onNewFile?(): void;
+  onNewFile?(origin: OkMenuActionOrigin): void;
   onNewFolder?(): void;
   onNewProject?(): void;
   onRename?(): void;
-  onDuplicate?(): void;
-  onMoveToTrash?(): void;
+  onDuplicate?(origin: OkMenuActionOrigin): void;
+  onMoveToTrash?(origin: OkMenuActionOrigin): void;
   onUndo?(): void;
   onRedo?(): void;
   onPasteWithoutFormatting?(): void;
@@ -85,19 +87,19 @@ export interface MenuDeps {
   onCopyRelativePath?(): void;
   showHiddenFilesChecked?: boolean;
   canChangeShowHiddenFiles?: boolean;
-  onToggleShowHiddenFiles?(): void;
+  onToggleShowHiddenFiles?(origin: OkMenuActionOrigin): void;
   sidebarVisible?: boolean;
-  onToggleSidebar?(): void;
+  onToggleSidebar?(origin: OkMenuActionOrigin): void;
   noteWindow?: boolean;
   docPanelVisible?: boolean;
-  onToggleDocPanel?(): void;
+  onToggleDocPanel?(origin: OkMenuActionOrigin): void;
   terminalVisible?: boolean;
-  onToggleTerminal?(): void;
+  onToggleTerminal?(origin: OkMenuActionOrigin): void;
   terminalPlacement?: TerminalPlacement;
   onMoveTerminal?(): void;
   agentPanelVisible?: boolean;
   hasEditorSelection?: boolean;
-  onToggleAgentPanel?(): void;
+  onToggleAgentPanel?(origin: OkMenuActionOrigin): void;
   singleFileWindow?: boolean;
   onNewTerminal?(): void;
   onKillTerminal?(): void;
@@ -185,6 +187,13 @@ interface MenuCommandBinding {
   checked?(deps: MenuDeps): boolean;
   offeredInSingleFileWindows?: true;
   viewMenuWindows?: readonly ViewMenuWindow[];
+  withheldWithEditorMenu?: true;
+}
+
+function pageAction(
+  act: ((origin: OkMenuActionOrigin) => void) | undefined,
+): MenuItemConstructorOptions['click'] {
+  return (_item, _window, event) => act?.(menuItemOrigin(event));
 }
 
 const EDITOR_PANE_WINDOWS = ['main', 'lone-file'] as const;
@@ -207,10 +216,15 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
     click: (d) => () => d.onOpenInNewWindow?.(),
     enabled: (d) => d.onOpenInNewWindow !== undefined,
   },
-  'new-file': { click: (d) => () => d.onNewFile?.(), enabled: (d) => d.onNewFile !== undefined },
+  'new-file': {
+    click: (d) => pageAction(d.onNewFile),
+    enabled: (d) => d.onNewFile !== undefined,
+    withheldWithEditorMenu: true,
+  },
   'new-folder': {
     click: (d) => () => d.onNewFolder?.(),
     enabled: (d) => d.onNewFolder !== undefined,
+    withheldWithEditorMenu: true,
   },
   'new-project': {
     click: (d) => () => d.onNewProject?.(),
@@ -236,11 +250,20 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
     },
     enabled: (d) => d.openEphemeralFile !== undefined,
   },
-  duplicate: { click: (d) => () => d.onDuplicate?.(), enabled: (d) => d.onDuplicate !== undefined },
-  rename: { click: (d) => () => d.onRename?.(), enabled: (d) => d.onRename !== undefined },
+  duplicate: {
+    click: (d) => pageAction(d.onDuplicate),
+    enabled: (d) => d.onDuplicate !== undefined,
+    withheldWithEditorMenu: true,
+  },
+  rename: {
+    click: (d) => () => d.onRename?.(),
+    enabled: (d) => d.onRename !== undefined,
+    withheldWithEditorMenu: true,
+  },
   'move-to-trash': {
-    click: (d) => () => d.onMoveToTrash?.(),
+    click: (d) => pageAction(d.onMoveToTrash),
     enabled: (d) => d.onMoveToTrash !== undefined,
+    withheldWithEditorMenu: true,
   },
   'reveal-in-finder': {
     click: (d) => () => d.onRevealInFinder?.(),
@@ -268,6 +291,7 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
   'close-tab': {
     click: (d) => () => d.onCloseActiveTabOrWindow?.(),
     enabled: (d) => d.onCloseActiveTabOrWindow !== undefined,
+    withheldWithEditorMenu: true,
   },
   'check-for-updates': {
     click: (d) => d.onCheckForUpdates,
@@ -296,19 +320,19 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
     checked: (d) => d.spellCheckEnabled,
   },
   'toggle-sidebar': {
-    click: (d) => () => d.onToggleSidebar?.(),
+    click: (d) => pageAction(d.onToggleSidebar),
     present: (d) => d.noteWindow !== true,
     enabled: (d) => d.onToggleSidebar !== undefined,
     viewMenuWindows: ['main', 'home'],
   },
   'toggle-doc-panel': {
-    click: (d) => () => d.onToggleDocPanel?.(),
+    click: (d) => pageAction(d.onToggleDocPanel),
     present: (d) => d.noteWindow !== true,
     enabled: (d) => d.onToggleDocPanel !== undefined,
     viewMenuWindows: EDITOR_PANE_WINDOWS,
   },
   'toggle-terminal': {
-    click: (d) => () => d.onToggleTerminal?.(),
+    click: (d) => pageAction(d.onToggleTerminal),
     present: (d) => d.noteWindow !== true,
     enabled: (d) => d.onToggleTerminal !== undefined,
     viewMenuWindows: DOCK_WINDOWS,
@@ -320,13 +344,16 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
     viewMenuWindows: EDITOR_PANE_WINDOWS,
   },
   'toggle-agent-panel': {
-    click: (d) => () => d.onToggleAgentPanel?.(),
+    click: (d) => pageAction(d.onToggleAgentPanel),
     present: (d) => d.noteWindow !== true,
     enabled: (d) => d.onToggleAgentPanel !== undefined && d.viewMenuWindow !== 'lone-file',
     viewMenuWindows: DOCK_WINDOWS,
   },
   'toggle-show-hidden-files': {
-    click: (d) => () => d.onToggleShowHiddenFiles?.(),
+    click: (d) => (item, _window, event) => {
+      item.checked = !item.checked;
+      d.onToggleShowHiddenFiles?.(menuItemOrigin(event));
+    },
     enabled: (d) => d.onToggleShowHiddenFiles !== undefined,
     checked: (d) =>
       (d.viewMenuWindow === undefined || d.viewMenuWindow === 'main') &&
@@ -430,6 +457,7 @@ function buildCommandLeaves(
       allowedWindows === undefined ||
       viewMenuWindow === undefined ||
       (viewMenuWindow !== null && allowedWindows.includes(viewMenuWindow));
+    const withheld = deps.editorMenuWithheld === true && binding?.withheldWithEditorMenu === true;
     for (const placement of cmd.menu) {
       const plat = placement.platform ?? 'all';
       if (plat !== 'all' && plat !== platform) continue;
@@ -455,7 +483,11 @@ function buildCommandLeaves(
         item.visible = available;
       }
       item.enabled =
-        (placement.smartHide === true || available) && depWired && servable && supportedInWindow;
+        (placement.smartHide === true || available) &&
+        depWired &&
+        servable &&
+        supportedInWindow &&
+        !withheld;
       const list = staged.get(placement.section) ?? [];
       list.push({ order: placement.order, item });
       staged.set(placement.section, list);

@@ -5,6 +5,7 @@ import type {
   OkMenuActionDispatch,
   OkMenuActionOrigin,
 } from './desktop-bridge-types';
+import { isOverlayLayerOpen } from './overlay-layers';
 
 type Listener = (dispatch: OkMenuActionDispatch) => boolean;
 
@@ -29,6 +30,7 @@ function ensureBridgeForwarder(): void {
   const bridge = typeof window !== 'undefined' ? window.okDesktop : undefined;
   if (bridge == null || typeof bridge.onMenuAction !== 'function') return;
   bridgeForwarderUnsubscribe = bridge.onMenuAction((action, origin) => {
+    if (origin.yieldsToOverlay === true && isOverlayLayerOpen()) return;
     emitLocalMenuAction(action, origin);
   });
 }

@@ -164,19 +164,8 @@ const HOSTED_SUBJECT_FALLBACK = {
   document: DESKTOP_NOTIFICATION_TEXT.aDocument,
 } as const satisfies Record<NotificationSubjectKind, string>;
 
-function hostedSentence(
-  eventName: InboxNotificationEventName | null,
-  title: string | null,
-): string {
+function hostedSentence(eventName: InboxNotificationEventName | null): string {
   switch (eventName) {
-    case 'invitation_sent':
-      return title === null
-        ? DESKTOP_NOTIFICATION_TEXT.sentAnInvitation
-        : DESKTOP_NOTIFICATION_TEXT.invitedInvitee;
-    case 'invitation_accepted':
-      return DESKTOP_NOTIFICATION_TEXT.acceptedAnInvitation;
-    case 'membership_joined':
-      return DESKTOP_NOTIFICATION_TEXT.joinedThroughDomain;
     case 'comment_mention':
       return DESKTOP_NOTIFICATION_TEXT.mentionedYou;
     case 'comment_reply':
@@ -232,10 +221,9 @@ export function desktopNotificationText(
     case 'hosted': {
       const title = content.title === null ? null : escapeNameForDisplay(content.title);
       return {
-        title: translate(hostedSentence(content.eventName, title), {
+        title: translate(hostedSentence(content.eventName), {
           actors: actorLabel(content.actor, translate),
           title: title ?? translate(HOSTED_SUBJECT_FALLBACK[content.subjectKind]),
-          invitee: title ?? '',
         }),
         body: escapeNameForDisplay(content.place ?? ''),
       };

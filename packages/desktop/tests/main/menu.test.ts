@@ -1,9 +1,13 @@
 import { EventEmitter } from 'node:events';
 import { ALL_FILE_OPS_CAPABILITIES, menuLabelForPlatform } from '@inkeep/openknowledge-core';
-import type { OkDesktopWindowKind, OkMenuAction } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  OkDesktopWindowKind,
+  OkMenuAction,
+  OkMenuActionOrigin,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
-import type { MenuItemConstructorOptions } from 'electron';
+import type { KeyboardEvent, MenuItemConstructorOptions } from 'electron';
 import { describe, expect, test, vi } from 'vitest';
 import {
   cloudBrain,
@@ -231,6 +235,51 @@ describe('focused window menu availability', () => {
     const menuWindow = viewMenuWindowFor('main', brainView, reports.get(1).editorMenuEnabled);
 
     expect(enabledItems(menuWindow, [...editorActions, ...terminalSessions])).toEqual([]);
+  });
+
+  test('the File commands brain Settings holds back grey out while it is open, and come back when it closes or its page is replaced', () => {
+    const heldBack = ['New file', 'New folder', 'Duplicate', 'Rename', TRASH_LABEL, 'Close tab'];
+    const reports = new EditorViewMenuStateRegistry();
+    const window = Object.assign(new EventEmitter(), { id: 1, webContents: new EventEmitter() });
+    const menu = () => {
+      const state = reports.get(window.id);
+      const template = buildMenuTemplate(
+        makeDeps({
+          viewMenuWindow: viewMenuWindowFor(
+            'main',
+            { kind: 'brain', brain: localBrainRef(1), name: 'Plans' },
+            state.editorMenuEnabled,
+          ),
+          activeTarget: { kind: 'doc', identifier: storedDocumentPath('a.md') },
+          onNewFile: vi.fn(),
+          onNewFolder: vi.fn(),
+          onDuplicate: vi.fn(),
+          onRename: vi.fn(),
+          onMoveToTrash: vi.fn(),
+          onCloseActiveTabOrWindow: vi.fn(),
+          onRevealInFinder: vi.fn(),
+          ...buildViewMenuStateDeps(state, vi.fn()),
+        }),
+      );
+      return [...heldBack, REVEAL_LABEL].map((label) => {
+        const item = findByLabel(template, label);
+        return [label, item === undefined ? 'missing' : item.enabled ? 'offered' : 'greyed'];
+      });
+    };
+    reports.trackWindow(window, vi.fn());
+    const everyCommandOffered = [...heldBack, REVEAL_LABEL].map((label) => [label, 'offered']);
+
+    expect(menu()).toEqual(everyCommandOffered);
+    reports.update(window.id, { editorMenuEnabled: false, editorMenuWithheld: true });
+    expect(menu()).toEqual([
+      ...heldBack.map((label) => [label, 'greyed']),
+      [REVEAL_LABEL, 'offered'],
+    ]);
+    reports.update(window.id, { editorMenuEnabled: true, editorMenuWithheld: false });
+    expect(menu()).toEqual(everyCommandOffered);
+    reports.update(window.id, { editorMenuEnabled: false, editorMenuWithheld: true });
+    window.webContents.emit('did-navigate');
+    expect(menu()).toEqual(everyCommandOffered);
   });
 
   test('a replacement document offers editor commands only after its editor reports', () => {
@@ -1289,6 +1338,77 @@ describe('buildMenuTemplate — File menu state-aware items (US-020 / FR16 + FR1
   });
 });
 
+describe('a page command that has a shortcut says how it was chosen', () => {
+  const event = {
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    triggeredByAccelerator: true,
+  };
+  const ways = {
+    'its shortcut on a Mac': { ...event, metaKey: true },
+    'its shortcut on Windows or Linux': { ...event, ctrlKey: true },
+    'a click': { ...event, triggeredByAccelerator: false },
+    'Return on the highlighted item': event,
+  };
+
+  test.each([
+    ['New file', 'new-doc'],
+    ['Duplicate', 'duplicate'],
+    [TRASH_LABEL, 'move-to-trash'],
+    ['Hide sidebar', 'toggle-sidebar'],
+    ['Hide document panel', 'toggle-doc-panel'],
+    ['Show Terminal', 'toggle-terminal'],
+    ['Show Agents', 'toggle-agent-panel'],
+    ['Show hidden files', 'toggle-show-hidden-files'],
+  ] as const)('%s yields to an open dialog only when its shortcut was pressed', (label, action) => {
+    const yields = (way: keyof typeof ways): [OkMenuAction, boolean][] => {
+      const sent: [OkMenuAction, boolean][] = [];
+      const send = (action: OkMenuAction, origin?: OkMenuActionOrigin) =>
+        sent.push([action, origin?.yieldsToOverlay === true]);
+      const template = buildMenuTemplate(
+        makeDeps({
+          onNewFile: (origin) => send('new-doc', origin),
+          onDuplicate: (origin) => send('duplicate', origin),
+          onMoveToTrash: (origin) => send('move-to-trash', origin),
+          ...buildViewMenuStateDeps(createDefaultEditorViewMenuState(), send),
+        }),
+      );
+      const click = findByLabel(template, label)?.click as
+        | ((item: unknown, window: unknown, event: KeyboardEvent) => void)
+        | undefined;
+      click?.({}, undefined, ways[way]);
+      return sent;
+    };
+
+    expect(yields('its shortcut on a Mac')).toEqual([[action, true]]);
+    expect(yields('its shortcut on Windows or Linux')).toEqual([[action, true]]);
+    expect(yields('a click')).toEqual([[action, false]]);
+    expect(yields('Return on the highlighted item')).toEqual([[action, false]]);
+  });
+
+  test.each([true, false])(
+    'Show hidden files keeps its check mark at %s when Electron flips it for a shortcut, until the page reports a change',
+    (showHiddenFilesChecked) => {
+      const template = buildMenuTemplate(
+        makeDeps({ showHiddenFilesChecked, onToggleShowHiddenFiles: vi.fn() }),
+      );
+      const { checked, click } = findByLabel(template, 'Show hidden files') ?? {};
+      expect(checked).toBe(showHiddenFilesChecked);
+      const flippedByElectron = { checked: !checked };
+
+      (click as ((item: object, window: unknown, event: KeyboardEvent) => void) | undefined)?.(
+        flippedByElectron,
+        undefined,
+        ways['its shortcut on a Mac'],
+      );
+
+      expect(flippedByElectron.checked).toBe(showHiddenFilesChecked);
+    },
+  );
+});
+
 describe('buildMenuTemplate — File menu for a person who can only view the project', () => {
   const FILE_CHANGING_LABELS = ['New file', 'New folder', 'Rename', 'Duplicate', TRASH_LABEL];
   const docDeps = (canEdit: boolean) =>
@@ -1481,7 +1601,9 @@ describe('buildMenuTemplate — View menu visibility toggles + tree-scoped expan
         onCollapseAll,
       }),
     );
-    (findByLabel(template, 'Show hidden files')?.click as (() => void) | undefined)?.();
+    (findByLabel(template, 'Show hidden files')?.click as ((item: object) => void) | undefined)?.(
+      {},
+    );
     expect(onToggleShowHiddenFiles).toHaveBeenCalledTimes(1);
     (findByLabel(template, 'Expand all')?.click as (() => void) | undefined)?.();
     expect(onExpandAll).toHaveBeenCalledTimes(1);

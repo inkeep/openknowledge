@@ -31,6 +31,7 @@ function reportEditorMenu(): void {
   if (bridge?.windowKind !== 'main') return;
   bridge.editor?.notifyViewMenuStateChanged?.({
     editorMenuEnabled: editorsPresent > 0 && editorMenuHolds === 0,
+    editorMenuWithheld: editorMenuWithheld(),
   });
 }
 

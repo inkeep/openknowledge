@@ -37,6 +37,7 @@ export type HandedTarget = 'start' | 'event' | 'gone';
 
 export interface AppWindowRegistry<W extends AppWindowHandle> {
   windows(): readonly AppWindow<W>[];
+  everyWindowLastUsedFirst(): readonly AppWindow<W>[];
   window(id: AppWindowId): AppWindow<W> | undefined;
   byWebContents(webContentsId: number): AppWindow<W> | undefined;
   windowOf(event: AppWindowSender): AppWindow<W> | undefined;
@@ -85,6 +86,7 @@ function showsTheApp(window: AppWindowHandle): boolean {
 export function createAppWindowRegistry<W extends AppWindowHandle>(): AppWindowRegistryWriter<W> {
   const windows = new Map<AppWindowId, AppWindow<W>>();
   const startTargets = new Map<AppWindowId, WindowTarget | null>();
+  const lastUsedFirst: AppWindow<W>[] = [];
   const focusedListeners = new Set<(appWindow: AppWindow<W>) => void>();
   const closedListeners = new Set<(appWindow: AppWindow<W>) => void>();
 
@@ -109,6 +111,11 @@ export function createAppWindowRegistry<W extends AppWindowHandle>(): AppWindowR
     return true;
   }
 
+  function forgetUse(appWindow: AppWindow<W>): void {
+    const at = lastUsedFirst.indexOf(appWindow);
+    if (at !== -1) lastUsedFirst.splice(at, 1);
+  }
+
   function byWebContents(webContentsId: number): AppWindow<W> | undefined {
     for (const appWindow of windows.values()) {
       if (appWindow.webContentsId === webContentsId) return appWindow;
@@ -118,6 +125,7 @@ export function createAppWindowRegistry<W extends AppWindowHandle>(): AppWindowR
 
   const registry: AppWindowRegistry<W> = {
     windows: () => [...windows.values()],
+    everyWindowLastUsedFirst: () => [...new Set([...lastUsedFirst, ...windows.values()])],
     window: (id) => windows.get(id),
     byWebContents,
     windowOf: (event) => {
@@ -160,6 +168,8 @@ export function createAppWindowRegistry<W extends AppWindowHandle>(): AppWindowR
     focused: (id) => {
       const appWindow = windows.get(id);
       if (appWindow === undefined) return;
+      forgetUse(appWindow);
+      lastUsedFirst.unshift(appWindow);
       for (const listener of focusedListeners) listener(appWindow);
     },
     closed: (id) => {
@@ -167,6 +177,7 @@ export function createAppWindowRegistry<W extends AppWindowHandle>(): AppWindowR
       if (appWindow === undefined) return;
       windows.delete(id);
       startTargets.delete(id);
+      forgetUse(appWindow);
       for (const listener of closedListeners) listener(appWindow);
     },
   };

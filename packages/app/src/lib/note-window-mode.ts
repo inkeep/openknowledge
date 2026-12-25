@@ -11,6 +11,15 @@ export function isEditorWindow(): boolean {
   return kind === 'main' || kind === 'lone-file';
 }
 
+export function showsOneDocument(): boolean {
+  const kind = desktopWindowKind();
+  return kind === 'note' || kind === 'lone-file';
+}
+
+export function closeDesktopWindow(): void {
+  void window.okDesktop?.menu.dispatch({ kind: 'role', role: 'close' });
+}
+
 export function isNoteWindow(): boolean {
   return desktopWindowKind() === 'note';
 }

@@ -809,25 +809,17 @@ describe('hosted notification banners from the account poll', () => {
     ]);
   });
 
-  test('being added to a brain opens that brain, and to a workspace opens its home page', async () => {
+  test('being added to a brain raises a banner that opens that brain', async () => {
     const r = rig();
     await started(r);
     r.server.record(
       addedTo('added-brain', { brainId: HANDBOOK, title: 'Handbook', at: T0 + 1_000 }),
     );
-    r.server.record(addedTo('added-workspace', { brainId: null, title: 'Acme', at: T0 + 2_000 }));
     await r.fire();
 
-    expect(r.banners()).toEqual([
-      { title: 'Alex added you to Handbook', body: '' },
-      { title: 'Alex added you to Acme', body: '' },
-    ]);
+    expect(r.banners()).toEqual([{ title: 'Alex added you to Handbook', body: '' }]);
     r.recorder.click(0);
-    r.recorder.click(1);
-    expect(r.opened).toEqual([
-      { kind: 'project', projectKey: HANDBOOK_URL, open: null },
-      { kind: 'browser', url: `${ORIGIN}/~/workspaces/wsp_01jcx3r7m8e9fq2v5w6yz0abcd` },
-    ]);
+    expect(r.opened).toEqual([{ kind: 'project', projectKey: HANDBOOK_URL, open: null }]);
   });
 
   test('being added to a brain whose name was not recorded says a brain', async () => {
@@ -841,7 +833,7 @@ describe('hosted notification banners from the account poll', () => {
     expect(r.opened).toEqual([{ kind: 'project', projectKey: HANDBOOK_URL, open: null }]);
   });
 
-  test('an invite, an accepted invite or a join opens the workspace members settings and reads as the Inbox does', async () => {
+  test('an invite, an accepted invite, a join or a new workspace only counts, while a mention among them raises its banner', async () => {
     const r = rig();
     await started(r);
     r.server.record({
@@ -864,21 +856,12 @@ describe('hosted notification banners from the account poll', () => {
       eventName: 'membership_joined',
       subject: { kind: 'member', userId: NORA_ID },
     });
+    r.server.record(addedTo('added-workspace', { brainId: null, title: 'Acme', at: T0 + 4_000 }));
+    r.server.record(comment('mention', { at: T0 + 5_000 }));
     await r.fire();
 
-    expect(r.banners()).toEqual([
-      { title: 'Alex sent an invitation', body: '' },
-      { title: 'Nora accepted an invitation', body: '' },
-      { title: 'Nora joined through the company domain', body: '' },
-    ]);
-    r.recorder.click(0);
-    r.recorder.click(1);
-    r.recorder.click(2);
-    const members = {
-      kind: 'browser',
-      url: `${ORIGIN}/~/workspaces/wsp_01jcx3r7m8e9fq2v5w6yz0abcd/settings/members`,
-    };
-    expect(r.opened).toEqual([members, members, members]);
+    expect(r.banners()).toEqual([{ title: 'Alex mentioned you in Q4 plan', body: 'Roadmap' }]);
+    expect(r.badge.at(-1)).toBe(5);
   });
 
   test('a notification type this build does not know raises nothing, while a known one beside it still does', async () => {

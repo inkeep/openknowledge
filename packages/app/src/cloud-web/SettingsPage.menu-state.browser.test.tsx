@@ -34,9 +34,12 @@ test('opening brain settings over the editor withdraws the editor menu and closi
       Object.assign(editor, { notifyViewMenuStateChanged: notify });
     },
   });
-  const lastEditorMenuReport = () =>
-    notify.mock.calls.findLast(([state]) => state.editorMenuEnabled !== undefined)?.[0]
-      .editorMenuEnabled;
+  const lastEditorMenuReport = () => {
+    const report = notify.mock.calls.findLast(
+      ([state]) => state.editorMenuEnabled !== undefined,
+    )?.[0];
+    return { enabled: report?.editorMenuEnabled, withheld: report?.editorMenuWithheld };
+  };
   const brainPath = `/this-device/${brainId}/`;
   const shownEditor = async () => {
     await desktop.shownAt(brainPath);
@@ -54,12 +57,17 @@ test('opening brain settings over the editor withdraws the editor menu and closi
     search: { settings: 'preferences' },
   });
   expect(await screen.findByRole('dialog', { name: 'Files and links' })).toBeVisible();
-  await waitFor(() => expect(lastEditorMenuReport()).toBe(false));
+  await waitFor(() => expect(lastEditorMenuReport().enabled).toBe(false));
   expect(desktop.bridge.requests.reports.at(-1)?.view).toMatchObject({ kind: 'brain', brain });
   const settings = lastEditorMenuReport();
   desktop.router.history.back();
 
   await shownEditor();
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect([editor, settings, lastEditorMenuReport()]).toEqual([true, false, true]);
+  const offered = { enabled: true, withheld: false };
+  expect([editor, settings, lastEditorMenuReport()]).toEqual([
+    offered,
+    { enabled: false, withheld: true },
+    offered,
+  ]);
 });

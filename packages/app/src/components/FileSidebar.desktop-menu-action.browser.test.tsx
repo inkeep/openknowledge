@@ -225,10 +225,13 @@ function renderSidebar() {
   return render(sidebarForActiveTarget(), { wrapper: SidebarLocale });
 }
 
-function captureMenuAction(callback: (action: MenuAction) => void): () => void {
-  menuActionCallback = callback;
+function captureMenuAction(
+  callback: (action: MenuAction, origin: { launcherBorne: boolean }) => void,
+): () => void {
+  const send = (action: MenuAction) => callback(action, { launcherBorne: false });
+  menuActionCallback = send;
   return () => {
-    if (menuActionCallback === callback) menuActionCallback = null;
+    if (menuActionCallback === send) menuActionCallback = null;
   };
 }
 
@@ -336,12 +339,7 @@ describe('FileSidebar menu-action runtime routing', () => {
         shell: {
           showItemInFolder: showItemInFolderMock,
         },
-        onMenuAction: (callback: (action: MenuAction) => void) => {
-          menuActionCallback = callback;
-          return () => {
-            if (menuActionCallback === callback) menuActionCallback = null;
-          };
-        },
+        onMenuAction: captureMenuAction,
       },
     });
   });

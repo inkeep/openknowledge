@@ -1,4 +1,4 @@
-import type { OkMenuAction } from '../shared/bridge-contract';
+import type { OkMenuAction, OkMenuActionOrigin } from '../shared/bridge-contract';
 import type { EditorViewMenuStateSnapshot } from '../shared/ipc-channels';
 import type { MenuDeps } from './menu';
 
@@ -28,12 +28,18 @@ export class EditorViewMenuStateRegistry {
       const state = this.#states.get(id);
       if (
         state === undefined ||
-        (state.editorMenuEnabled !== true && state.agentPanelVisible !== true)
+        (state.editorMenuEnabled !== true &&
+          state.editorMenuWithheld !== true &&
+          state.agentPanelVisible !== true)
       )
         return;
       this.#states.set(
         id,
-        mergeViewMenuState(state, { editorMenuEnabled: false, agentPanelVisible: false }),
+        mergeViewMenuState(state, {
+          editorMenuEnabled: false,
+          editorMenuWithheld: false,
+          agentPanelVisible: false,
+        }),
       );
       refreshMenu();
     });
@@ -67,6 +73,7 @@ export class EditorViewMenuStateRegistry {
 export function createDefaultEditorViewMenuState(): EditorViewMenuStateSnapshot {
   return {
     editorMenuEnabled: false,
+    editorMenuWithheld: false,
     showHiddenFiles: false,
     canChangeShowHiddenFiles: false,
     canExpandAll: true,
@@ -84,6 +91,7 @@ export function createDefaultEditorViewMenuState(): EditorViewMenuStateSnapshot 
 
 type ViewMenuStateDeps = Pick<
   MenuDeps,
+  | 'editorMenuWithheld'
   | 'showHiddenFilesChecked'
   | 'canChangeShowHiddenFiles'
   | 'canExpandAll'
@@ -109,9 +117,10 @@ type ViewMenuStateDeps = Pick<
 
 export function buildViewMenuStateDeps(
   state: EditorViewMenuStateSnapshot,
-  sendMenuAction: (action: OkMenuAction) => void,
+  sendMenuAction: (action: OkMenuAction, origin?: OkMenuActionOrigin) => void,
 ): ViewMenuStateDeps {
   return {
+    editorMenuWithheld: state.editorMenuWithheld,
     showHiddenFilesChecked: state.showHiddenFiles,
     canChangeShowHiddenFiles: state.canChangeShowHiddenFiles,
     canExpandAll: state.canExpandAll,
@@ -123,12 +132,12 @@ export function buildViewMenuStateDeps(
     terminalLive: state.terminalLive,
     agentPanelVisible: state.agentPanelVisible,
     hasEditorSelection: state.hasEditorSelection,
-    onToggleShowHiddenFiles: () => sendMenuAction('toggle-show-hidden-files'),
-    onToggleSidebar: () => sendMenuAction('toggle-sidebar'),
-    onToggleDocPanel: () => sendMenuAction('toggle-doc-panel'),
-    onToggleTerminal: () => sendMenuAction('toggle-terminal'),
+    onToggleShowHiddenFiles: (origin) => sendMenuAction('toggle-show-hidden-files', origin),
+    onToggleSidebar: (origin) => sendMenuAction('toggle-sidebar', origin),
+    onToggleDocPanel: (origin) => sendMenuAction('toggle-doc-panel', origin),
+    onToggleTerminal: (origin) => sendMenuAction('toggle-terminal', origin),
     onMoveTerminal: () => sendMenuAction('move-terminal'),
-    onToggleAgentPanel: () => sendMenuAction('toggle-agent-panel'),
+    onToggleAgentPanel: (origin) => sendMenuAction('toggle-agent-panel', origin),
     onNewTerminal: () => sendMenuAction('new-terminal'),
     onKillTerminal: () => sendMenuAction('kill-terminal'),
     onExpandAll: () => sendMenuAction('expand-all-tree'),

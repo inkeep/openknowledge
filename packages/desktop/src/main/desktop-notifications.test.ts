@@ -440,54 +440,6 @@ describe('banner text', () => {
     [
       {
         kind: 'hosted',
-        eventName: 'invitation_sent',
-        actor: { name: 'Alex', agent: null },
-        title: 'nora@acme.test',
-        subjectKind: 'invitation',
-        place: null,
-      },
-      'Alex invited nora@acme.test',
-      '',
-    ],
-    [
-      {
-        kind: 'hosted',
-        eventName: 'invitation_sent',
-        actor: { name: 'Alex', agent: null },
-        title: null,
-        subjectKind: 'invitation',
-        place: null,
-      },
-      'Alex sent an invitation',
-      '',
-    ],
-    [
-      {
-        kind: 'hosted',
-        eventName: 'invitation_accepted',
-        actor: { name: 'Nora', agent: null },
-        title: 'nora@acme.test',
-        subjectKind: 'invitation',
-        place: null,
-      },
-      'Nora accepted an invitation',
-      '',
-    ],
-    [
-      {
-        kind: 'hosted',
-        eventName: 'membership_joined',
-        actor: { name: 'Nora', agent: null },
-        title: null,
-        subjectKind: 'member',
-        place: null,
-      },
-      'Nora joined through the company domain',
-      '',
-    ],
-    [
-      {
-        kind: 'hosted',
         eventName: null,
         actor: { name: 'Alex', agent: null },
         title: 'Roadmap',
@@ -543,18 +495,6 @@ describe('banner text', () => {
         place: null,
       },
       { title: `${ESCAPED_NAME}'s Claude replied in Roadmap`, body: '' },
-    ],
-    [
-      'an invitee',
-      {
-        kind: 'hosted',
-        eventName: 'invitation_sent',
-        actor: { name: 'Alex', agent: null },
-        title: ODD_NAME,
-        subjectKind: 'invitation',
-        place: null,
-      },
-      { title: `Alex invited ${ESCAPED_NAME}`, body: '' },
     ],
     [
       'the brain an agent session runs in',

@@ -50,6 +50,22 @@ const target: WindowTarget = {
 };
 
 describe('the registry of app windows', () => {
+  it('lists the windows with the one used last first, those never used after them, and no closed one', () => {
+    const { registry, add, focused, closed } = createAppWindowRegistry<WindowStandIn>();
+    const [first, second, third] = [1, 2, 3].map((id) =>
+      add(windowStandIn(id, id * 10), 'main', null),
+    );
+    if (!first || !second || !third) throw new Error('three windows were added');
+
+    expect(registry.everyWindowLastUsedFirst()).toEqual([first, second, third]);
+    focused(second.id);
+    focused(third.id);
+    focused(second.id);
+    expect(registry.everyWindowLastUsedFirst()).toEqual([second, third, first]);
+    closed(second.id);
+    expect(registry.everyWindowLastUsedFirst()).toEqual([third, first]);
+  });
+
   it('admits a sender only from a registered window’s main frame at the app’s address', () => {
     const { registry, add } = createAppWindowRegistry<WindowStandIn>();
     const registered = add(windowStandIn(7, 70), 'main', null);

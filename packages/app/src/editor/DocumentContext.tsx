@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
+  closeWithoutAskingAgain,
   guardCommentDraftNavigation,
   guardCommentDraftNavigationResult,
   hasCommentDraftFlushers,
@@ -86,7 +87,7 @@ import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { parseBrainSkillContentPath } from '@/lib/managed-artifact-doc-name';
 import { markNoteWindowDocDeleted, takeReturnedDoc } from '@/lib/note-window-deleted-store';
-import { isNoteWindow } from '@/lib/note-window-mode';
+import { closeDesktopWindow, isNoteWindow, showsOneDocument } from '@/lib/note-window-mode';
 import { followPagesMadeDuringSetup } from '@/lib/pending-brain-pages';
 import { mark } from '@/lib/perf';
 import type { PrincipalIdentity } from '@/lib/principal-identity';
@@ -2304,6 +2305,7 @@ export function DocumentProvider({
     closeNewTabInPaneById(workspaceRef.current.focusedPaneId, tabId);
 
   const closeActiveTabOrWindow = (): boolean => {
+    if (showsOneDocument()) return false;
     const pane = focusedPane(workspaceRef.current);
     const activeNewTab = pane.activeNewTabId;
     if (activeNewTab) {
@@ -2548,7 +2550,7 @@ export function DocumentProvider({
         flushSync(() => {
           closedTab = closeActiveTabOrWindow();
         });
-        if (!closedTab) window.close();
+        if (!closedTab) closeWithoutAskingAgain(closeDesktopWindow);
         else if (focusIsDropped()) focusShownPage();
       })();
     });
@@ -3012,7 +3014,7 @@ export function DocumentProvider({
   value.closeActiveTabOrWindow = () => {
     if (!hasCommentDraftFlushers()) return closeActiveTabOrWindow();
     guardCommentDraftNavigation(() => {
-      if (!closeActiveTabOrWindow()) window.close();
+      if (!closeActiveTabOrWindow()) closeWithoutAskingAgain(closeDesktopWindow);
     })();
     return true;
   };

@@ -171,6 +171,7 @@ describe('createDefaultEditorViewMenuState — pre-first-push menu state', () =>
   test("matches the renderer's resolved config defaults exactly", () => {
     expect(createDefaultEditorViewMenuState()).toEqual({
       editorMenuEnabled: false,
+      editorMenuWithheld: false,
       showHiddenFiles: false,
       canChangeShowHiddenFiles: false,
       canExpandAll: true,

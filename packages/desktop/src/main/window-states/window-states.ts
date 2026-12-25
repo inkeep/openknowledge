@@ -107,7 +107,7 @@ export function createShellWindowStates(): ShellWindowStateStore {
   const changeListeners = new Set<() => void>();
   const shownListeners = new Set<(change: BrainShownChange) => void>();
 
-  const ordered = (): readonly ShellWindowState[] => {
+  const reportedLastUsedFirst = (): readonly ShellWindowState[] => {
     const rank = (id: ShellWindowId) => {
       const at = focusOrder.indexOf(id);
       return at === -1 ? focusOrder.length : at;
@@ -136,11 +136,11 @@ export function createShellWindowStates(): ShellWindowStateStore {
   };
 
   return {
-    windows: ordered,
+    windows: reportedLastUsedFirst,
     window: (id) => states.get(id),
     showing(brain) {
       const key = brainKey(brain);
-      return ordered()
+      return reportedLastUsedFirst()
         .filter((state) => {
           const shown = shownBrainOf(state);
           return shown !== null && refKey(shown) === key;
@@ -149,7 +149,7 @@ export function createShellWindowStates(): ShellWindowStateStore {
     },
     shownBrains() {
       const shown = new Map<BrainKey, BrainRef>();
-      for (const state of ordered()) {
+      for (const state of reportedLastUsedFirst()) {
         const brain = shownBrainOf(state);
         if (brain !== null && !shown.has(refKey(brain))) shown.set(refKey(brain), brain);
       }

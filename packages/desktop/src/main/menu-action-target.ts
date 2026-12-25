@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from 'electron';
 import type { OkMenuActionOrigin, OkMenuDispatchRequest } from '../shared/bridge-contract.ts';
 
 interface MenuActionTargetDeps<TSender, TWindow> {
@@ -39,6 +40,17 @@ export function routeEditCommand<TContents extends Record<RoutedEditCommand, () 
 export const LAUNCHER_FREE_ORIGIN: OkMenuActionOrigin = Object.freeze({ launcherBorne: false });
 
 export const LAUNCHER_BORNE_ORIGIN: OkMenuActionOrigin = Object.freeze({ launcherBorne: true });
+
+const SHORTCUT_ORIGIN: OkMenuActionOrigin = Object.freeze({
+  launcherBorne: false,
+  yieldsToOverlay: true,
+});
+
+export function menuItemOrigin(event?: KeyboardEvent): OkMenuActionOrigin {
+  const pressedShortcut =
+    event?.triggeredByAccelerator === true && (event.metaKey === true || event.ctrlKey === true);
+  return pressedShortcut ? SHORTCUT_ORIGIN : LAUNCHER_FREE_ORIGIN;
+}
 
 const ORIGIN_BY_DISPATCH_KIND = {
   query: LAUNCHER_FREE_ORIGIN,

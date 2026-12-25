@@ -2862,6 +2862,7 @@ export type OkMenuAction =
 
 export interface OkMenuActionOrigin {
   readonly launcherBorne: boolean;
+  readonly yieldsToOverlay?: boolean;
 }
 
 export interface OkMenuActionDispatch {
@@ -3254,6 +3255,7 @@ export interface OkEditorServerCapabilitiesSnapshot {
 
 export interface OkEditorViewMenuStateSnapshot {
   readonly editorMenuEnabled: boolean;
+  readonly editorMenuWithheld?: boolean;
   readonly showHiddenFiles: boolean;
   readonly canChangeShowHiddenFiles: boolean;
   readonly canExpandAll: boolean;

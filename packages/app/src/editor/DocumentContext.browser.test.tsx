@@ -7,7 +7,16 @@ import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useLayoutEffect, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  type Mock,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import { trackTrash } from '@/components/file-tree-pending-removals';
 import { docNavigationTarget } from '@/components/navigation-targets';
@@ -270,8 +279,11 @@ function seedCloseFallbackPaneSession(leftPinned = false) {
 
 type MenuActionLike = 'close-active-tab-or-window' | 'new-doc';
 
+const CLOSE_WINDOW = { kind: 'role', role: 'close' };
+
 interface EditorBridgeStub {
   bridge: OkDesktopBridge;
+  dispatched: Mock<OkDesktopBridge['menu']['dispatch']>;
   fire(action: MenuActionLike): void;
 }
 
@@ -284,7 +296,9 @@ function makeEditorBridgeStub(
   sessionState = persistedTabSession([], [], null, null),
 ): EditorBridgeStub {
   window.localStorage.setItem(TAB_SESSION_NAME, JSON.stringify(sessionState));
+  const dispatched = vi.fn<OkDesktopBridge['menu']['dispatch']>(async () => undefined);
   const bridge = {
+    menu: { dispatch: dispatched },
     config: {
       mode: 'editor',
       collabUrl: '',
@@ -297,6 +311,7 @@ function makeEditorBridgeStub(
 
   return {
     bridge,
+    dispatched,
     fire: (action) => {
       act(() => emitLocalMenuAction(action));
     },
@@ -1079,7 +1094,6 @@ describe('DocumentContext tab close force contract', () => {
 
   test('desktop close-active-tab-or-window action closes tabs before closing the editor window', async () => {
     seedActiveOtherTabSession();
-    const closeSpy = vi.spyOn(window, 'close').mockImplementation(() => {});
     const stub = makeEditorBridgeStub(
       persistedTabSession(
         [PINNED_TAB_ID, OTHER_TAB_ID],
@@ -1096,7 +1110,7 @@ describe('DocumentContext tab close force contract', () => {
 
     stub.fire('close-active-tab-or-window');
 
-    expect(closeSpy).toHaveBeenCalledTimes(0);
+    expect(stub.dispatched).not.toHaveBeenCalled();
     expect(screen.getByTestId('open-tabs').textContent).toBe(PINNED_TAB_ID);
 
     cleanup();
@@ -1109,14 +1123,61 @@ describe('DocumentContext tab close force contract', () => {
 
     emptyStub.fire('close-active-tab-or-window');
 
-    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(emptyStub.dispatched.mock.calls).toEqual([[CLOSE_WINDOW]]);
     expect(screen.getByTestId('open-tabs').textContent).toBe('');
-    closeSpy.mockRestore();
+  });
+
+  test.each(['note', 'lone-file'] as const)(
+    'desktop close-active-tab-or-window closes a %s window, which shows one page and no tabs, instead of emptying it',
+    async (windowKind) => {
+      seedActiveOtherTabSession();
+      const stub = makeEditorBridgeStub(
+        persistedTabSession(
+          [OTHER_TAB_ID],
+          [],
+          OTHER_TAB_ID,
+          new Date('2026-05-13T00:00:00.000Z').toISOString(),
+        ),
+      );
+      render(<BridgeCloseActiveHarness bridge={{ ...stub.bridge, windowKind }} />, {
+        wrapper: ProviderHarness,
+      });
+      await waitFor(() => expect(screen.getByTestId('open-tabs').textContent).not.toBe(''));
+
+      stub.fire('close-active-tab-or-window');
+
+      expect(stub.dispatched.mock.calls).toEqual([[CLOSE_WINDOW]]);
+      expect(screen.getByTestId('open-tabs').textContent).not.toBe('');
+    },
+  );
+
+  test('closing a page window without a comment that could not be saved asks once, and asks again only if the window stays', async () => {
+    onTestFinished(resetLeaveRequestsForTests);
+    onTestFinished(
+      registerCommentDraftFlush(async () => {
+        throw new Error('quota');
+      }),
+    );
+    const stub = makeEditorBridgeStub();
+    render(<BridgeCloseActiveHarness bridge={{ ...stub.bridge, windowKind: 'note' }} />, {
+      wrapper: ProviderHarness,
+    });
+    const closingIsHeld = () =>
+      !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+    stub.fire('close-active-tab-or-window');
+    await waitFor(() => expect(currentLeaveRequests()).toHaveLength(1));
+    expect(closingIsHeld()).toBe(true);
+    expect(stub.dispatched).not.toHaveBeenCalled();
+    await act(async () => currentLeaveRequests()[0]?.leave.run());
+
+    expect(stub.dispatched.mock.calls).toEqual([[CLOSE_WINDOW]]);
+    expect(closingIsHeld()).toBe(false);
+    expect(closingIsHeld()).toBe(true);
   });
 
   test('desktop close-active-tab-or-window leaves the tabs and the window alone while a dialog over the editor holds its menu', async () => {
     seedActiveOtherTabSession();
-    const closeSpy = vi.spyOn(window, 'close').mockImplementation(() => {});
     const stub = makeEditorBridgeStub(
       persistedTabSession(
         [PINNED_TAB_ID, OTHER_TAB_ID],
@@ -1137,8 +1198,7 @@ describe('DocumentContext tab close force contract', () => {
     stub.fire('close-active-tab-or-window');
 
     expect(screen.getByTestId('open-tabs').textContent).toBe(`${PINNED_TAB_ID}|${OTHER_TAB_ID}`);
-    expect(closeSpy).not.toHaveBeenCalled();
-    closeSpy.mockRestore();
+    expect(stub.dispatched).not.toHaveBeenCalled();
   });
 });
 

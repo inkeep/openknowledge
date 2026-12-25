@@ -500,6 +500,7 @@ import {
   promptForExistingFolder,
   promptForExistingMarkdownFile,
 } from './dialog-helpers.ts';
+import { windowInSight, windowToBringForward } from './dialog-window.ts';
 import {
   type DriverUtilityLike,
   isDriverBootSmokeMode,
@@ -3045,12 +3046,12 @@ async function runApplicationMenuRefresh(): Promise<void> {
     },
     fileOps: serverCapabilities.fileOps,
     canEdit: serverCapabilities.canEdit,
-    onNewFile: () => sendMenuAction('new-doc'),
+    onNewFile: (origin) => sendMenuAction('new-doc', null, origin),
     onNewFolder: () => sendMenuAction('new-folder'),
     onNewProject: () => sendMenuAction('new-project'),
     onRename: () => sendMenuAction('rename'),
-    onDuplicate: () => sendMenuAction('duplicate'),
-    onMoveToTrash: () => sendMenuAction('move-to-trash'),
+    onDuplicate: (origin) => sendMenuAction('duplicate', null, origin),
+    onMoveToTrash: (origin) => sendMenuAction('move-to-trash', null, origin),
     onUndo: () => runEditCommand('undo'),
     onRedo: () => runEditCommand('redo'),
     onPasteWithoutFormatting: () => runEditCommand('pasteAndMatchStyle'),
@@ -3063,7 +3064,9 @@ async function runApplicationMenuRefresh(): Promise<void> {
     onSendToAi: () => sendMenuAction('send-to-ai'),
     onCopyFullPath: () => sendMenuAction('copy-full-path'),
     onCopyRelativePath: () => sendMenuAction('copy-relative-path'),
-    ...buildViewMenuStateDeps(editorViewMenuState, sendMenuAction),
+    ...buildViewMenuStateDeps(editorViewMenuState, (action, origin) =>
+      sendMenuAction(action, null, origin),
+    ),
     onNewTerminalWindow:
       terminalWindowBrainFor(focusedWindow) === undefined
         ? undefined
@@ -3803,11 +3806,13 @@ function resolveTerminalCliInstalledMap(): Promise<Partial<Record<TerminalCli, b
 }
 
 function pickLoadedRendererForMcpDialog(): McpWiringDispatchTarget | undefined {
-  const isUsable = (win: BrowserWindow): boolean =>
-    !win.isDestroyed() && !win.webContents.isLoading();
-  const focused = BrowserWindow.getFocusedWindow();
-  if (focused && isUsable(focused)) return focused.webContents;
-  return BrowserWindow.getAllWindows().find(isUsable)?.webContents;
+  const windows = installedAppWindows()
+    .registry.everyWindowLastUsedFirst()
+    .filter(({ kind }) => kind !== 'terminal')
+    .map(({ window }) => window);
+  const target = windowToBringForward(windows);
+  if (target !== undefined) bringBrowserWindowToFront(target);
+  return target?.webContents;
 }
 
 function dispatchToastWhenReady(payload: EventChannels['ok:onboarding:toast']['payload']): void {
@@ -6425,17 +6430,11 @@ function bootPrimaryInstance(): void {
     appVersion: app.getVersion(),
     processId: process.pid,
     emit: (event) => {
-      const focused = BrowserWindow.getFocusedWindow();
-      const candidates = focused
-        ? [focused, ...BrowserWindow.getAllWindows()]
-        : BrowserWindow.getAllWindows();
-      for (const win of candidates) {
-        const contents = win.webContents;
-        if (contents.isDestroyed() || contents.isCrashed() || contents.isLoading()) continue;
-        sendToRenderer(contents, 'ok:bug-report:crash-detected', event);
-        return true;
-      }
-      return false;
+      const windows = appWindows?.registry.everyWindowLastUsedFirst() ?? [];
+      const win = windowInSight(windows.map(({ window }) => window));
+      if (win === undefined) return false;
+      sendToRenderer(win.webContents, 'ok:bug-report:crash-detected', event);
+      return true;
     },
     now: () => new Date(),
     currentBootSessionUuid: readBootSessionUuid,
@@ -6547,6 +6546,9 @@ function bootPrimaryInstance(): void {
       editorActiveTargets.delete(win.id);
       editorServerCapabilities.delete(win.id);
     });
+    const offerCrashInvite = () => crashDetection?.notifyRendererReady();
+    win.on('show', offerCrashInvite);
+    win.on('restore', offerCrashInvite);
     win.on('minimize', refreshMenuWhenNoWindowIsFocused);
     win.on('closed', refreshMenuWhenNoWindowIsFocused);
     win.on('session-end', (event) => {

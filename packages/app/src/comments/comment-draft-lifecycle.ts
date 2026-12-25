@@ -33,8 +33,10 @@ function assertNeverUnsavedCommentAnswer(answer: never): never {
 }
 
 let unsavedCommentQuestion: LeaveRequest | undefined;
+let nextUnloadAnswered = false;
 registerBrainScopeReset(() => {
   unsavedCommentQuestion = undefined;
+  nextUnloadAnswered = false;
 });
 
 function unsavedCommentQuestionWaiting(): boolean {
@@ -102,9 +104,16 @@ export function guardCommentDraftNavigation<Args extends unknown[]>(
   };
 }
 
+export function closeWithoutAskingAgain(close: () => void): void {
+  nextUnloadAnswered = hasCommentDraftFlushers();
+  close();
+}
+
 export function installCommentDraftUnloadHandler(): () => void {
   const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-    if (!hasCommentDraftFlushers()) return;
+    const answered = nextUnloadAnswered;
+    nextUnloadAnswered = false;
+    if (answered || !hasCommentDraftFlushers()) return;
     void flushCommentDrafts().catch(() => {});
     event.preventDefault();
   };

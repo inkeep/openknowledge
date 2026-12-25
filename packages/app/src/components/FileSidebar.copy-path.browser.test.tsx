@@ -20,7 +20,7 @@ const DOC_TARGET = {
 
 const rig = vi.hoisted(() => ({
   activeTarget: null as ResolvedNavigationTarget | null,
-  menuAction: null as ((action: string) => void) | null,
+  menuAction: null as ((action: string, origin: { launcherBorne: boolean }) => void) | null,
 }));
 
 function PassThrough({ children, asChild: _asChild, ...props }: Record<string, unknown>) {
@@ -109,7 +109,7 @@ beforeEach(() => {
           bridgeWrites.push(text);
         },
       },
-      onMenuAction: (callback: (action: string) => void) => {
+      onMenuAction: (callback: (action: string, origin: { launcherBorne: boolean }) => void) => {
         rig.menuAction = callback;
         return () => {
           if (rig.menuAction === callback) rig.menuAction = null;
@@ -141,7 +141,7 @@ const mountEditorWindowMenuActions = () => mount(<FileTargetMenuActionHandler />
 
 function chooseFromDesktopMenu(action: 'copy-full-path' | 'copy-relative-path') {
   if (rig.menuAction === null) throw new Error('the sidebar is not listening to the desktop menu');
-  rig.menuAction(action);
+  rig.menuAction(action, { launcherBorne: false });
 }
 
 describe('the desktop menu copy actions in an editor window', () => {
