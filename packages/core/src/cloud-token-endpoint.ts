@@ -12,9 +12,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { connect } from 'node:net';
+import { homedir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { cloudTokenKeyPath } from './cloud-state-paths.ts';
 import { recordOf } from './cloud-token-protocol.ts';
+import { cloudStateDirectoryMode } from './constants/openknowledge-user-home.ts';
+import { shellSingleQuote } from './handoff/terminal-launch.ts';
 
 const ENDPOINT_KEY = /^[A-Za-z0-9_-]{43}$/;
 const HEX_32_BYTES = /^[0-9a-f]{64}$/;
@@ -42,11 +45,13 @@ export interface CheckedTokenEndpoint {
 export class CloudTokenEndpointError extends Error {
   readonly code: 'EACCES' | 'EADDRINUSE';
 
-  constructor(code: 'EACCES' | 'EADDRINUSE') {
+  constructor(code: 'EACCES' | 'EADDRINUSE', openStateFolder?: string) {
     super(
-      code === 'EACCES'
-        ? 'Cloud token endpoint ownership is unsafe.'
-        : 'Cloud token endpoint is already in use.',
+      code === 'EADDRINUSE'
+        ? 'Cloud token endpoint is already in use.'
+        : openStateFolder === undefined
+          ? 'Cloud token endpoint ownership is unsafe.'
+          : `Cloud token endpoint ownership is unsafe: other accounts can change ${openStateFolder}. Check what is in it, then run: chmod 700 ${shellSingleQuote(openStateFolder)}`,
     );
     this.code = code;
   }
@@ -70,6 +75,40 @@ function sharedParent(dir: string, create: boolean): void {
   else if ((stat.mode & 0o077) !== 0) throw new CloudTokenEndpointError('EACCES');
 }
 
+function writableByOthers(stat: Stats): boolean {
+  return (stat.mode & 0o022) !== 0;
+}
+
+function isStateFolderInUserHome(dir: string): boolean {
+  return dirname(dir) === realpathSync(homedir()) && cloudStateDirectoryMode(dir) === 0o700;
+}
+
+function accountRecords(path: '/etc/group' | '/etc/passwd'): string[][] {
+  return readFileSync(path, 'utf8')
+    .split('\n')
+    .map((line) => line.split(':'));
+}
+
+function writableOnlyByOwnGroup(stat: Stats): boolean {
+  if ((stat.mode & 0o022) !== 0o020) return false;
+  const gid = String(stat.gid);
+  try {
+    const { username } = userInfo();
+    const groups = accountRecords('/etc/group').filter((group) => group[2] === gid);
+    return (
+      groups.length > 0 &&
+      groups.every(
+        ([name, , , members = '']) =>
+          name === username &&
+          members.split(',').every((member) => member === '' || member === username),
+      ) &&
+      accountRecords('/etc/passwd').every((user) => user[3] !== gid || user[0] === username)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function privateParent(home: string, path: string, create: boolean): void {
   const subpath = relative(resolve(home), dirname(path));
   if (isAbsolute(subpath) || subpath.split(sep).some((part) => !part || part === '..')) {
@@ -90,10 +129,21 @@ export function privateParent(home: string, path: string, create: boolean): void
         if (endpointErrorCode(error) !== 'EEXIST') throw error;
       }
     }
-    const stat = lstatSync(current);
+    let stat = lstatSync(current);
     owned(stat);
-    if (!stat.isDirectory() || (stat.mode & 0o022) !== 0)
-      throw new CloudTokenEndpointError('EACCES');
+    if (
+      create &&
+      index === 0 &&
+      stat.isDirectory() &&
+      isStateFolderInUserHome(current) &&
+      writableOnlyByOwnGroup(stat)
+    ) {
+      chmodSync(current, 0o700);
+      stat = lstatSync(current);
+    }
+    if (!stat.isDirectory()) throw new CloudTokenEndpointError('EACCES');
+    if (writableByOthers(stat))
+      throw new CloudTokenEndpointError('EACCES', index === 0 ? current : undefined);
     if (index === parts.length - 1 && (stat.mode & 0o777) !== 0o700)
       throw new CloudTokenEndpointError('EACCES');
   }

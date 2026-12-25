@@ -184,6 +184,17 @@ export async function runCloudStateCreator(name: string, home: string) {
       assert.deepEqual(producer.readSkillPlacementsStore(folder).roots, ['skills']);
       break;
     }
+    case 'installed skills marker': {
+      const producer = await import('../../../server/src/installed-skills-marker.ts');
+      await producer.recordSkillInstall(home, 'example', {
+        hosts: ['claude'],
+        scope: 'global',
+        scripts: false,
+        installedAt: timestamp,
+      });
+      assert.deepEqual(Object.keys(producer.readInstalledSkills(home).skills), ['example']);
+      break;
+    }
     case 'retained skill move ledger': {
       const producer = await import('../../../server/src/skill-move-retained-store.ts');
       const folder = brainFolder(home);

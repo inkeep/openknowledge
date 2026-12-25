@@ -8,6 +8,7 @@ const creators = [
   'agent binary staging',
   'ACP thread persistence',
   'skill placement ledger',
+  'installed skills marker',
   'retained skill move ledger',
   'external skill first-write backup',
   'plugin skill baselines',

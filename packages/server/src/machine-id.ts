@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
+import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import {
   atomicTempPath,
   machineIdFilePath,
@@ -32,7 +33,8 @@ function removeStagingFile(stagingPath: string): void {
 }
 
 function publishMachineId(filePath: string, minted: string): string {
-  tracedMkdirSync(dirname(filePath), { recursive: true });
+  const directory = dirname(filePath);
+  tracedMkdirSync(directory, { recursive: true, mode: cloudStateDirectoryMode(directory) });
   const stagingPath = atomicTempPath(filePath);
   try {
     tracedWriteFileSync(stagingPath, `${minted}\n`, { encoding: 'utf-8', mode: 0o600, flag: 'wx' });

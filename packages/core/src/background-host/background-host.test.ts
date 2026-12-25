@@ -10,10 +10,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { hostname, tmpdir } from 'node:os';
+import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DESKTOP_PRODUCTS } from '../constants/product.ts';
 import {
   backgroundHostPaths,
@@ -45,6 +45,27 @@ import {
   STOP_RETIRE_WAIT_MS,
   SYNC_CHILD_STOP_BUDGET_MS,
 } from './stop-budget.ts';
+
+const accounts = vi.hoisted(() => ({
+  files: {} as Partial<Record<string, string>>,
+  foreign: '',
+  unreadable: '',
+}));
+vi.mock(import('node:fs'), async (importOriginal) => {
+  const fs = await importOriginal();
+  return {
+    ...fs,
+    lstatSync: ((...args: Parameters<typeof fs.lstatSync>) => {
+      const stat = fs.lstatSync(...args);
+      if (stat !== undefined && args[0] === accounts.foreign) stat.uid = Number(stat.uid) + 1;
+      return stat;
+    }) as typeof fs.lstatSync,
+    readFileSync: ((...args: Parameters<typeof fs.readFileSync>) => {
+      if (args[0] === accounts.unreadable) throw new Error('unreadable');
+      return accounts.files[String(args[0])] ?? fs.readFileSync(...args);
+    }) as typeof fs.readFileSync,
+  };
+});
 
 const posix = process.platform !== 'win32';
 
@@ -203,6 +224,154 @@ describe.runIf(posix)('gateway token', () => {
     const token = ensureGatewayToken(paths);
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(readGatewayToken(paths.tokenPath)).toBe(token);
+  });
+});
+
+describe.runIf(posix)('a state folder that its group may write to', () => {
+  const me = userInfo().username;
+  const modeOf = (path: string) => statSync(path).mode & 0o777;
+  const makeOpen = (path: string, mode = 0o775) => {
+    mkdirSync(path, { recursive: true });
+    chmodSync(path, mode);
+  };
+  const useAccounts = (group: string, passwd = '') => {
+    const gid = String(statSync(home).gid);
+    accounts.files = {
+      '/etc/group': `other:x:${gid}0:other\n${group.replaceAll('GID', gid)}\n`,
+      '/etc/passwd': `other:x:4711:${gid}0:::\n${me}:x:4712:${gid}:::\n${passwd.replace('GID', gid)}\n`,
+    };
+  };
+
+  beforeEach(() => {
+    vi.stubEnv('HOME', home);
+    useAccounts(`${me}:x:GID:`);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    accounts.files = {};
+    accounts.foreign = '';
+    accounts.unreadable = '';
+  });
+
+  test.each([
+    ['stable', ''],
+    ['beta', ''],
+    ['cloud', me],
+  ] as const)(
+    'of %s becomes private when its process starts and the group is the user alone',
+    (name, members) => {
+      useAccounts(`${me}:x:GID:${members}`);
+      const paths = backgroundHostPaths(DESKTOP_PRODUCTS[name], home);
+      chmodSync(home, 0o755);
+      makeOpen(paths.stateRoot);
+      writeFileSync(join(paths.stateRoot, 'machine-id'), 'kept');
+
+      expect(readGatewayDiscovery(paths)).toBeNull();
+      expect(modeOf(paths.stateRoot)).toBe(0o775);
+
+      ensurePrivateRunDir(paths);
+
+      expect([modeOf(home), modeOf(paths.stateRoot), modeOf(paths.runDir)]).toEqual([
+        0o755, 0o700, 0o700,
+      ]);
+      expect(readdirSync(paths.stateRoot).sort()).toEqual(['machine-id', 'run']);
+    },
+  );
+
+  test.each([
+    { who: 'somebody else is in the group', group: `${me}:x:GID:${me},other` },
+    { who: 'the group is a shared one', group: 'users:x:GID:' },
+    {
+      who: 'it is the main group of another account',
+      group: `${me}:x:GID:`,
+      passwd: 'helper:x:4713:GID:::',
+    },
+    { who: 'the group is not on record here', group: '' },
+    { who: 'another group has the same number', group: `${me}:x:GID:\nother:x:GID:other` },
+    { who: 'everyone may write to it', group: `${me}:x:GID:`, mode: 0o777 },
+  ])('is refused with the way to repair it when $who', ({ group, passwd, mode = 0o775 }) => {
+    useAccounts(group, passwd);
+    const paths = backgroundHostPaths(DESKTOP_PRODUCTS.stable, home);
+    makeOpen(paths.stateRoot, mode);
+
+    expect(() => ensurePrivateRunDir(paths)).toThrow(
+      `chmod 700 '${realpathSync(paths.stateRoot)}'`,
+    );
+    expect(modeOf(paths.stateRoot)).toBe(mode);
+  });
+
+  test('is refused when the accounts of this computer cannot be read', () => {
+    accounts.unreadable = '/etc/passwd';
+    const paths = backgroundHostPaths(DESKTOP_PRODUCTS.stable, home);
+    makeOpen(paths.stateRoot);
+
+    expect(() => ensurePrivateRunDir(paths)).toThrow('ownership is unsafe');
+    expect(modeOf(paths.stateRoot)).toBe(0o775);
+  });
+
+  test('is refused when it belongs to another account', () => {
+    const paths = backgroundHostPaths(DESKTOP_PRODUCTS.stable, home);
+    makeOpen(paths.stateRoot);
+    accounts.foreign = realpathSync(paths.stateRoot);
+
+    expect(() => ensurePrivateRunDir(paths)).toThrow('ownership is unsafe');
+    expect(modeOf(paths.stateRoot)).toBe(0o775);
+  });
+
+  test('stays readable to others when they cannot write to it', () => {
+    const paths = backgroundHostPaths(DESKTOP_PRODUCTS.stable, home);
+    makeOpen(paths.stateRoot, 0o755);
+
+    ensurePrivateRunDir(paths);
+
+    expect(modeOf(paths.stateRoot)).toBe(0o755);
+  });
+
+  test.each([
+    {
+      what: 'a run folder inside it',
+      says: /ownership is unsafe\.$/,
+      product: DESKTOP_PRODUCTS.stable,
+      make: (root: string) => {
+        makeOpen(root);
+        makeOpen(join(root, 'run'));
+        return join(root, 'run');
+      },
+    },
+    {
+      what: 'a folder it links to',
+      product: DESKTOP_PRODUCTS.stable,
+      make: (root: string) => {
+        makeOpen(join(home, 'shared'));
+        symlinkSync(join(home, 'shared'), root);
+        return join(home, 'shared');
+      },
+    },
+    {
+      what: 'a folder of the same name it links to',
+      product: DESKTOP_PRODUCTS.stable,
+      make: (root: string) => {
+        const target = join(home, 'elsewhere', '.openknowledge');
+        makeOpen(target);
+        symlinkSync(target, root);
+        return target;
+      },
+    },
+    {
+      what: 'a folder that is not a state folder',
+      product: { userHomeDirName: 'shared' },
+      make: (root: string) => {
+        makeOpen(root);
+        return root;
+      },
+    },
+  ])('$what is refused and keeps its mode', ({ product, make, says = 'ownership is unsafe' }) => {
+    const open = make(join(home, product.userHomeDirName));
+    const paths = backgroundHostPaths(product, home);
+
+    expect(() => ensurePrivateRunDir(paths)).toThrow(says);
+    expect(modeOf(open)).toBe(0o775);
   });
 });
 

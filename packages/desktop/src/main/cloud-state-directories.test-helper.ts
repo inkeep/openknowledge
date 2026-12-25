@@ -19,6 +19,7 @@ const sharedFolderProducers = new Set([
   'process diagnostics',
   'bundle diagnostics',
   'skill placement ledger',
+  'installed skills marker',
   'retained skill move ledger',
   'plugin skill baselines',
   'project skills lock',
@@ -39,9 +40,14 @@ function resultReceipt(stdout: string) {
   }
   return value !== null &&
     typeof value === 'object' &&
-    ['umask', 'createdRootMode', 'createdModes', 'runMode', 'endpointError'].every((key) =>
-      Object.hasOwn(value, key),
-    )
+    [
+      'umask',
+      'createdRootMode',
+      'stateFoldersOpenToOthers',
+      'createdModes',
+      'runMode',
+      'endpointError',
+    ].every((key) => Object.hasOwn(value, key))
     ? 'received'
     : 'unknown';
 }
@@ -81,7 +87,9 @@ export function defineCloudStateDirectoryTests(producers: readonly CloudStatePro
         error.cause ??= { message: diagnostic };
       });
       const shared = sharedFolderProducers.has(name);
-      const checkedDirectories = shared ? ['folders'] : directories;
+      const checkedDirectories = shared
+        ? [name === 'installed skills marker' ? 'local' : 'folders']
+        : directories;
       const home = mkdtempSync(join(tmpdir(), 'ok-cloud-state-mode-'));
       const lifetime = new AbortController();
       let joined: Promise<unknown> = Promise.resolve();
@@ -107,7 +115,7 @@ export function defineCloudStateDirectoryTests(producers: readonly CloudStatePro
       process.stdin.on('end', () => process.exit(1));
       process.stdin.resume();
       process.umask(0o002);
-      const { lstatSync } = await import('node:fs');
+      const { lstatSync, readdirSync } = await import('node:fs');
       const { flushCompileCache } = await import('node:module');
       const { join } = await import('node:path');
       const home = process.env.HOME;
@@ -119,6 +127,10 @@ export function defineCloudStateDirectoryTests(producers: readonly CloudStatePro
       phase('modes');
       const createdRoot = lstatSync(root, { throwIfNoEntry: false });
       const createdRootMode = createdRoot === undefined ? null : createdRoot.mode & 0o777;
+      const stateFoldersOpenToOthers = readdirSync(home).filter(
+        (name) =>
+          name.startsWith('.openknowledge') && (lstatSync(join(home, name)).mode & 0o077) !== 0,
+      );
       const createdModes = ${JSON.stringify(checkedDirectories)}.map(
         (directory) => lstatSync(join(root, directory)).mode & 0o777,
       );
@@ -135,7 +147,7 @@ export function defineCloudStateDirectoryTests(producers: readonly CloudStatePro
       flushCompileCache();
       phase('write');
       process.stdout.write(
-        JSON.stringify({ umask: process.umask(), createdRootMode, createdModes, runMode, endpointError }) + '\\n',
+        JSON.stringify({ umask: process.umask(), createdRootMode, stateFoldersOpenToOthers, createdModes, runMode, endpointError }) + '\\n',
       );
     `;
       const child = spawn(
@@ -193,6 +205,7 @@ export function defineCloudStateDirectoryTests(producers: readonly CloudStatePro
       expect(observation).toEqual({
         umask: 0o002,
         createdRootMode: 0o700,
+        stateFoldersOpenToOthers: [],
         createdModes: checkedDirectories.map(() => 0o700),
         runMode: 0o700,
         endpointError: null,

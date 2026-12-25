@@ -8,6 +8,7 @@ import {
   InstalledSkillsSchema,
   parseInstalledSkills,
 } from '@inkeep/openknowledge-core';
+import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/openknowledge-user-home';
 import { atomicWriteFile } from '@inkeep/openknowledge-core/server';
 import { tracedAtomicFs, tracedMkdir } from './fs-traced.ts';
 import { createKeyedSerializer } from './keyed-serializer.ts';
@@ -85,7 +86,10 @@ async function writeInstalledSkills(brainDir: string, state: InstalledSkills): P
     );
   }
   const path = installedSkillsPath(brainDir);
-  await tracedMkdir(dirname(path), { recursive: true });
+  await tracedMkdir(dirname(path), {
+    recursive: true,
+    mode: cloudStateDirectoryMode(dirname(path)),
+  });
   await atomicWriteFile(path, `${JSON.stringify(parsed.data, null, 2)}\n`, { fs: tracedAtomicFs });
 }
 
