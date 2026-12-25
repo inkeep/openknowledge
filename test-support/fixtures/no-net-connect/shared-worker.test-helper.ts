@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { LookupFunction } from 'node:net';
 import { expect, test } from 'vitest';
@@ -7,6 +8,11 @@ const resolveToLoopback: LookupFunction = (_hostname, options, callback) => {
   if (options.all) callback(null, [{ address: '127.0.0.1', family: 4 }]);
   else callback(null, '127.0.0.1', 4);
 };
+
+export function recordWorker(logPath = process.env.OK_FIXTURE_WORKER_LOG): void {
+  if (logPath === undefined) throw new Error('OK_FIXTURE_WORKER_LOG names no file');
+  appendFileSync(logPath, `${process.pid}\n`);
+}
 
 export function defineSwallowedNodeHttpBlockTest(): void {
   test('swallowed node:http block in a shared worker fails', async () => {

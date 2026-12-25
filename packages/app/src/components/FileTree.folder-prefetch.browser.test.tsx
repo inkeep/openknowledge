@@ -243,6 +243,7 @@ function PierreTreeShadowRows() {
     }
   }, []);
 
+  // oxlint-disable-next-line react/refs -- createElement only passes the ref on; nothing reads it during render.
   return createElement('ok-file-tree', { ref: hostRef });
 }
 
