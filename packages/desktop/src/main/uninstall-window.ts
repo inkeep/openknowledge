@@ -12,7 +12,10 @@ export function noticeCloseIsConfirm(spec: { readonly cancelLabel?: string }): b
   return spec.cancelLabel === undefined;
 }
 
-export function uninstallPageUrl(theme: UninstallWindowTheme, locale?: SupportedLocale): string {
+export function uninstallPageUrl(
+  theme: UninstallWindowTheme,
+  locale: SupportedLocale | undefined,
+): string {
   const url = new URL(UNINSTALL_PAGE_PATH, APP_SHELL_ORIGIN);
   url.searchParams.set('theme', theme);
   if (locale !== undefined) url.searchParams.set('locale', locale);

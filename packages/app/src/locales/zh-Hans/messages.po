@@ -5287,6 +5287,9 @@ msgstr "无法在 Slidev 中打开此文档。"
 msgid "Couldn't open this file from your computer."
 msgstr "无法从你的电脑打开此文件。"
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "无法用 AI 打开此内容。请重试。"
+
 msgid "Couldn't paste the text. Try again."
 msgstr "无法粘贴文本。请重试。"
 
@@ -5546,6 +5549,9 @@ msgstr "无法处理{name}的多个副本。 {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "无法共享此页面。请重试。"
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "无法在文件夹中显示此内容。请重试。"
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "无法登录。请重试或刷新页面。"
@@ -11920,6 +11926,12 @@ msgstr "无格式粘贴"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "粘贴 YAML 或 JSON（两种 base16 布局都可以）以覆盖此主题。如需导出，请使用“复制为 YAML”。"
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "已粘贴为纯文本。部分格式无法转换。"
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "已粘贴为文本。无法添加链接。"
+
 msgid "Path"
 msgstr "路径"
 
@@ -16307,8 +16319,11 @@ msgstr "此智能体不提供斜杠命令 — 你的消息将作为纯文本发�
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "此智能体不提供让 OpenKnowledge 代为设置的方式。请参考其设置指南中的手动步骤。"
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "此设备上尚无此智能体的这类文件。请先打开一次智能体，然后重新检查。"
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "此设备上尚无此智能体的这类文件。请先打开一次智能体，然后重试。"
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "此设备上尚无此智能体的这类文件。打开过一次智能体后，即可启用此项。"
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "此智能体尚未公布其命令"
@@ -16556,8 +16571,8 @@ msgstr "这个大脑的服务器比这个应用旧，所以搜索只匹配文件
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "这个大脑的服务器运行的 OpenKnowledge 版本较旧，无法预览幻灯片。"
 
-msgid "This brain's server stopped"
-msgstr "此大脑的服务器已停止"
+msgid "This brain's server isn't answering"
+msgstr "此大脑的服务器没有响应"
 
 msgid "This brain's settings file can't be read"
 msgstr "无法读取此大脑的设置文件"
@@ -19506,8 +19521,8 @@ msgstr "你的编辑已保存，但无法刷新此视图。你的文字仍保存
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "你的编辑已保存。请先登录，然后选择“重试”以刷新此视图。你的文字保留在这里。"
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "你的编辑保留在此窗口中。重启服务器以继续保存。"
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "你的编辑保留在此窗口中，服务器响应后会保存。如果服务器没有响应，请重启它。"
 
 msgid "Your edits are saved"
 msgstr "你的编辑已保存"

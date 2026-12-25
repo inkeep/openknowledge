@@ -2,6 +2,7 @@
 
 import { asideToCallout, type MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { htmlToMdast, mdastToMarkdown } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import { t } from '@lingui/core/macro';
 import type { JSONContent } from '@tiptap/core';
 import {
   DOMSerializer,
@@ -330,7 +331,7 @@ function linkifySelection(view: EditorView, href: string, source: ClipboardSourc
       reason: `${(err as Error)?.message ?? 'unknown'} (href=${href})`,
       errorClass: classifyError(err),
     });
-    notifyPasteDegraded('wysiwyg', 'Pasted without linking — the link could not be applied.');
+    notifyPasteDegraded('wysiwyg', t`Pasted as text. The link couldn't be added.`);
     return false;
   }
 }

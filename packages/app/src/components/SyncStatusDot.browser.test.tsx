@@ -983,7 +983,7 @@ test.each([
   },
 );
 
-test('a stopped server on this computer offers Restart server in the desktop app', async () => {
+test('a server on this computer that gives no answer offers Restart server in the desktop app', async () => {
   Object.defineProperty(window, 'okDesktop', {
     configurable: true,
     writable: true,
@@ -994,7 +994,7 @@ test('a stopped server on this computer offers Restart server in the desktop app
   });
   show({ kind: 'server-stopped' }, 'local');
   const popover = await openPopover();
-  expect(within(popover).getByText("This brain's server stopped")).toBeTruthy();
+  expect(within(popover).getByText("This brain's server isn't answering")).toBeTruthy();
   expect(within(popover).getByRole('button', { name: 'Restart server' })).toBeTruthy();
 });
 
@@ -1495,7 +1495,7 @@ test.each([
   {
     status: { kind: 'server-stopped' } as const,
     project: 'local',
-    body: 'Your edits are kept in this window. Restart the server to keep saving.',
+    body: "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it.",
     actions: [],
     dismissible: false,
   },

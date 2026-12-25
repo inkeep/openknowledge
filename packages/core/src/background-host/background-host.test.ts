@@ -315,7 +315,9 @@ describe.runIf(posix)('a state folder that its group may write to', () => {
     makeOpen(paths.stateRoot);
     accounts.foreign = realpathSync(paths.stateRoot);
 
-    expect(() => ensurePrivateRunDir(paths)).toThrow('ownership is unsafe');
+    expect(() => ensurePrivateRunDir(paths)).toThrow(
+      `another account owns ${realpathSync(paths.stateRoot)}.`,
+    );
     expect(modeOf(paths.stateRoot)).toBe(0o775);
   });
 
@@ -331,7 +333,7 @@ describe.runIf(posix)('a state folder that its group may write to', () => {
   test.each([
     {
       what: 'a run folder inside it',
-      says: /ownership is unsafe\.$/,
+      says: /unsafe: other accounts can change \S+run\.$/,
       product: DESKTOP_PRODUCTS.stable,
       make: (root: string) => {
         makeOpen(root);

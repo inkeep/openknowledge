@@ -1,3 +1,4 @@
+import { t } from '@lingui/core/macro';
 import { toast } from '@/lib/toast';
 
 const THROTTLE_MS = 3000;
@@ -6,7 +7,7 @@ const lastShownAt: Map<string, number> = new Map();
 
 export function notifyPasteDegraded(
   scope: string,
-  message = 'Pasted as plain text — some formatting could not be converted.',
+  message = t`Pasted as plain text. Some formatting couldn't be converted.`,
 ): boolean {
   const now = Date.now();
   const last = lastShownAt.get(scope) ?? 0;

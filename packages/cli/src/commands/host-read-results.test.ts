@@ -1,4 +1,12 @@
-import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import {
@@ -182,7 +190,7 @@ test.for([
         {
           target: 'notes',
           says: '`notes` may still be running. ',
-          record: 'untrusted record',
+          record: 'other accounts can open it',
           mode: 0o644,
         },
       ]),
@@ -207,6 +215,43 @@ test.for([
     });
   },
 );
+
+test.runIf(process.platform !== 'win32').for([
+  {
+    refused: 'state folder that everyone may write to',
+    folder: 'stateRoot' as const,
+    change: (folder: string) => chmodSync(folder, 0o777),
+    says: (folder: string) =>
+      `other accounts can change ${folder}. Check what is in it, then run: \`chmod 700 '${folder}'\`.`,
+  },
+  {
+    refused: 'run folder that others may read',
+    folder: 'runDir' as const,
+    change: (folder: string) => chmodSync(folder, 0o755),
+    says: (folder: string) => `the permissions of ${folder} are 755, not 700.`,
+  },
+  {
+    refused: 'state folder behind a link',
+    folder: 'stateRoot' as const,
+    change: (folder: string) => {
+      renameSync(folder, `${folder}-elsewhere`);
+      symlinkSync(`${folder}-elsewhere`, folder);
+    },
+    says: (folder: string) => `${folder} is a link.`,
+  },
+])('ps names a $refused, and says what is wrong with it', async ({ folder, change, says }) => {
+  const { paths, json } = fixture();
+  ensurePrivateRunDir(paths);
+  writeFileSync(paths.discoveryPath, '{}', { mode: 0o600 });
+  change(paths[folder]);
+  const result = await json('ps');
+  expect(result.code, result.out).toBe(69);
+  const named = paths[folder].replace(paths.home, realpathSync(paths.home));
+  expect(JSON.parse(result.out).error).toEqual({
+    code: 'discovery-unreadable',
+    message: `Could not read discovery record ${paths.discoveryPath}: ${says(named)}`,
+  });
+});
 
 test.runIf(canDenyRead)('ps reports an unreadable discovery record', async () => {
   const { paths, json } = fixture();

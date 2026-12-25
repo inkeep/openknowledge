@@ -81,7 +81,7 @@ function loopbackUrl(raw: string, port: number): boolean {
 
 type RunFileProblem =
   | { kind: 'missing' }
-  | { kind: 'untrusted' }
+  | { kind: 'untrusted'; reason: string }
   | { kind: 'unreadable'; reason: string };
 
 function fileReadProblem(error: unknown): RunFileProblem {
@@ -97,14 +97,17 @@ function inspectRunFile(home: string, path: string): { kind: 'private' } | RunFi
   try {
     if (process.platform !== 'win32') privateParent(home, `${dirname(path)}/.`, false);
     const stat = lstatSync(path);
-    return stat.isFile() &&
-      (process.platform === 'win32' ||
-        (stat.uid === process.geteuid?.() && (stat.mode & 0o077) === 0))
+    if (!stat.isFile()) return { kind: 'untrusted', reason: 'it is not a regular file' };
+    if (process.platform === 'win32') return { kind: 'private' };
+    if (stat.uid !== process.geteuid?.())
+      return { kind: 'untrusted', reason: 'another account owns it' };
+    return (stat.mode & 0o077) === 0
       ? { kind: 'private' }
-      : { kind: 'untrusted' };
+      : { kind: 'untrusted', reason: 'other accounts can open it' };
   } catch (error) {
-    if (error instanceof CloudTokenEndpointError || !endpointErrorCode(error))
-      return { kind: 'untrusted' };
+    if (error instanceof CloudTokenEndpointError)
+      return { kind: 'untrusted', reason: error.refusal ?? 'untrusted record' };
+    if (!endpointErrorCode(error)) return { kind: 'untrusted', reason: 'untrusted record' };
     return fileReadProblem(error);
   }
 }
@@ -143,7 +146,7 @@ export function inspectGatewayRecord(
     kind: 'read-failure',
     message: `Could not read discovery record ${paths.discoveryPath}: ${reason}.`,
   });
-  if (read.kind === 'untrusted' && strict) return failure('untrusted record');
+  if (read.kind === 'untrusted' && strict) return failure(read.reason);
   if (read.kind === 'missing' || read.kind === 'untrusted') return NO_HOST;
   if (read.kind === 'unreadable') return failure(read.reason);
   const parsed = read.value;

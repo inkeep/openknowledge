@@ -523,7 +523,7 @@ test('a missing config file leaves its part disabled and explains how to create 
   expect(tip).toHaveAccessibleName('More information about Global MCP server');
   expect(
     await screen.findByText(
-      'This agent has no file of this kind on this device yet. Open the agent once, then check again.',
+      'This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened.',
     ),
   ).toBeVisible();
 });

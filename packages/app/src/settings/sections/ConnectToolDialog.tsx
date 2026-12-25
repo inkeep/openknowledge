@@ -413,7 +413,7 @@ function ApplyFailureAlert({ result }: { result: ApplyAgentConnectionsResult }) 
   const detailFor = (failed: ReportedAction, cause: string | undefined): ReactNode => {
     switch (failed.errorId) {
       case 'surface-missing':
-        return t`This agent has no file of this kind on this device yet. Open the agent once, then check again.`;
+        return t`This agent has no file of this kind on this device yet. Open the agent once, then try again.`;
       case 'foreign-artifact':
         return t`OpenKnowledge does not recognize this entry, and cannot safely replace it in this file's format.`;
       case 'kept-changed-copy':
@@ -641,7 +641,7 @@ function ToolPartRow({
         : t`This entry changed after OpenKnowledge wrote it. Turning it on replaces it.`;
   const reasons: Record<BlockedReason, string> = {
     foreign: t`OpenKnowledge does not recognize this entry, and cannot safely replace it in this file's format.`,
-    'structural-na': t`This agent has no file of this kind on this device yet. Open the agent once, then check again.`,
+    'structural-na': t`This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened.`,
     'not-installable': t`This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps.`,
     'agent-undetected': t`OpenKnowledge could not find this agent on this device.`,
   };

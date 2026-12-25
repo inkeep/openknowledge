@@ -49,6 +49,7 @@ import {
   MENU_LABELS,
   RETIRED_DESKTOP_ENV_VARS,
   retiredEnvVarMessage,
+  type SupportedLocale,
   TERMINAL_CLIS,
   type TerminalCli,
   type UninstallFeedbackAnswers,
@@ -2664,19 +2665,22 @@ const personalSettings = createDesktopPersonalSettings({
 });
 const readDiagnosticsRecord = followReportRecording(personalSettings);
 
+function chosenLocale(): SupportedLocale {
+  return resolveDesktopLocaleForPushed(personalSettings.current().language, {
+    preferredSystemLanguages: () => app.getPreferredSystemLanguages(),
+    env: process.env,
+  });
+}
+
 function currentMenuTranslator(): MenuTranslator {
   if (menuTranslator === null) {
-    const locale = resolveDesktopLocaleForPushed(personalSettings.current().language, {
-      preferredSystemLanguages: () => app.getPreferredSystemLanguages(),
-      env: process.env,
-    });
     menuTranslator = createMenuTranslator(
       resolveMenuCatalogDir({
         isPackaged: app.isPackaged,
         resourcesPath: process.resourcesPath,
         mainDir: __dirname,
       }),
-      locale,
+      chosenLocale(),
     );
   }
   return menuTranslator;
@@ -3231,7 +3235,7 @@ async function openDesktopUninstallRendererWindow(
 
   const theme = resolveUninstallWindowTheme(nativeTheme.shouldUseDarkColors);
   try {
-    await win.loadURL(uninstallPageUrl(theme));
+    await win.loadURL(uninstallPageUrl(theme, chosenLocale()));
   } catch (err) {
     release();
     if (!win.isDestroyed()) win.destroy();
@@ -3336,10 +3340,7 @@ async function startDesktopSelfUninstallFlow(): Promise<void> {
               process.execPath,
               app.isPackaged,
               app.getAppPath(),
-              resolveDesktopLocaleForPushed(personalSettings.current().language, {
-                preferredSystemLanguages: () => app.getPreferredSystemLanguages(),
-                env: process.env,
-              }),
+              chosenLocale(),
             ),
           },
         ),

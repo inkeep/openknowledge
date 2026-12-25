@@ -5287,6 +5287,9 @@ msgstr "Couldn't open this document in Slidev."
 msgid "Couldn't open this file from your computer."
 msgstr "Couldn't open this file from your computer."
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "Couldn't open this with AI. Try again."
+
 msgid "Couldn't paste the text. Try again."
 msgstr "Couldn't paste the text. Try again."
 
@@ -5546,6 +5549,9 @@ msgstr "Couldn't settle the copies of {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Couldn't share this page. Try again."
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "Couldn't show this in its folder. Try again."
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "Couldn't sign in. Try again or reload."
@@ -11920,6 +11926,12 @@ msgstr "Paste without formatting"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "Pasted as plain text. Some formatting couldn't be converted."
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "Pasted as text. The link couldn't be added."
+
 msgid "Path"
 msgstr "Path"
 
@@ -16307,8 +16319,11 @@ msgstr "This agent doesn't offer slash commands — your message will be sent as
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "This agent has no file of this kind on this device yet. Open the agent once, then check again."
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "This agent hasn't announced its commands yet"
@@ -16556,8 +16571,8 @@ msgstr "This brain's server is older than this app, so search only matches file 
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 
-msgid "This brain's server stopped"
-msgstr "This brain's server stopped"
+msgid "This brain's server isn't answering"
+msgstr "This brain's server isn't answering"
 
 msgid "This brain's settings file can't be read"
 msgstr "This brain's settings file can't be read"
@@ -19506,8 +19521,8 @@ msgstr "Your edit was saved, but this view could not be refreshed. Your text is 
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "Your edits are kept in this window. Restart the server to keep saving."
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
 
 msgid "Your edits are saved"
 msgstr "Your edits are saved"

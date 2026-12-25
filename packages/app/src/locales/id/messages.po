@@ -5287,6 +5287,9 @@ msgstr "Tidak dapat membuka dokumen ini di Slidev."
 msgid "Couldn't open this file from your computer."
 msgstr "Tidak dapat membuka file ini dari komputer Anda."
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "Tidak dapat membuka ini dengan AI. Coba lagi."
+
 msgid "Couldn't paste the text. Try again."
 msgstr "Teks tidak dapat ditempel. Coba lagi."
 
@@ -5546,6 +5549,9 @@ msgstr "Tidak dapat menyelesaikan salinan {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Tidak dapat membagikan halaman ini. Coba lagi."
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "Tidak dapat menampilkan ini di foldernya. Coba lagi."
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "Tidak dapat masuk. Coba lagi atau muat ulang halaman."
@@ -11920,6 +11926,12 @@ msgstr "Tempel tanpa format"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Tempel YAML atau JSON dalam salah satu tata letak base16 untuk menimpa tema ini. Gunakan “Salin sebagai YAML” untuk mengekspornya."
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "Ditempel sebagai teks biasa. Sebagian format tidak dapat dikonversi."
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "Ditempel sebagai teks. Tautan tidak dapat ditambahkan."
+
 msgid "Path"
 msgstr "Jalur"
 
@@ -16307,8 +16319,11 @@ msgstr "Agen ini tidak menawarkan perintah garis miring — pesan Anda akan diki
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "Agen ini tidak memberi OpenKnowledge cara untuk menyiapkannya untuk Anda. Panduan penyiapannya memuat langkah-langkah manual."
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "Agen ini belum memiliki file jenis ini di perangkat ini. Buka agen sekali, lalu periksa lagi."
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "Agen ini belum memiliki file jenis ini di perangkat ini. Buka agen sekali, lalu coba lagi."
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "Agen ini belum memiliki file jenis ini di perangkat ini. Anda dapat mengaktifkannya setelah agen pernah dibuka."
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "Agen ini belum mengumumkan perintahnya"
@@ -16556,8 +16571,8 @@ msgstr "Server otak ini lebih lama daripada aplikasi ini, jadi pencarian hanya m
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "Server otak ini menjalankan versi OpenKnowledge yang lebih lama, yang tidak dapat menampilkan pratinjau slide."
 
-msgid "This brain's server stopped"
-msgstr "Server otak ini berhenti"
+msgid "This brain's server isn't answering"
+msgstr "Server otak ini tidak merespons"
 
 msgid "This brain's settings file can't be read"
 msgstr "Berkas pengaturan otak ini tidak dapat dibaca"
@@ -19506,8 +19521,8 @@ msgstr "Suntingan Anda telah disimpan, tetapi tampilan ini tidak dapat diperbaru
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "Suntingan Anda sudah disimpan. Masuk, lalu pilih “Coba lagi” untuk menyegarkan tampilan ini. Teks Anda tetap disimpan di sini."
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "Perubahan Anda disimpan di jendela ini. Mulai ulang server untuk tetap menyimpan."
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "Perubahan Anda dipertahankan di jendela ini dan disimpan saat server merespons. Jika server tidak merespons, mulai ulang server."
 
 msgid "Your edits are saved"
 msgstr "Perubahan Anda sudah disimpan"

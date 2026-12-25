@@ -44,16 +44,16 @@ export interface CheckedTokenEndpoint {
 
 export class CloudTokenEndpointError extends Error {
   readonly code: 'EACCES' | 'EADDRINUSE';
+  readonly refusal: string | undefined;
 
-  constructor(code: 'EACCES' | 'EADDRINUSE', openStateFolder?: string) {
+  constructor(code: 'EACCES' | 'EADDRINUSE', refusal?: string) {
     super(
       code === 'EADDRINUSE'
         ? 'Cloud token endpoint is already in use.'
-        : openStateFolder === undefined
-          ? 'Cloud token endpoint ownership is unsafe.'
-          : `Cloud token endpoint ownership is unsafe: other accounts can change ${openStateFolder}. Check what is in it, then run: chmod 700 ${shellSingleQuote(openStateFolder)}`,
+        : `Cloud token endpoint ownership is unsafe${refusal === undefined ? '' : `: ${refusal}`}.`,
     );
     this.code = code;
+    this.refusal = refusal;
   }
 }
 
@@ -61,9 +61,18 @@ export function endpointErrorCode(error: unknown): string | undefined {
   return recordOf(error) && typeof error.code === 'string' ? error.code : undefined;
 }
 
-function owned(stat: Stats): void {
-  if (stat.uid !== process.geteuid?.() || stat.isSymbolicLink())
-    throw new CloudTokenEndpointError('EACCES');
+function owned(path: string, stat: Stats): void {
+  if (stat.isSymbolicLink()) throw new CloudTokenEndpointError('EACCES', `${path} is a link`);
+  if (stat.uid !== process.geteuid?.())
+    throw new CloudTokenEndpointError('EACCES', `another account owns ${path}`);
+}
+
+function wrongPermissions(path: string, stat: Stats, wanted: number): CloudTokenEndpointError {
+  const permissions = (stat.mode & 0o777).toString(8);
+  return new CloudTokenEndpointError(
+    'EACCES',
+    `the permissions of ${path} are ${permissions}, not ${wanted.toString(8)}`,
+  );
 }
 
 function sharedParent(dir: string, create: boolean): void {
@@ -72,7 +81,7 @@ function sharedParent(dir: string, create: boolean): void {
   if (!stat.isDirectory() || stat.uid !== process.getuid?.())
     throw new Error(`Cloud token socket directory ${dir} is not a directory owned by this user`);
   if (create) chmodSync(dir, 0o700);
-  else if ((stat.mode & 0o077) !== 0) throw new CloudTokenEndpointError('EACCES');
+  else if ((stat.mode & 0o077) !== 0) throw wrongPermissions(dir, stat, 0o700);
 }
 
 function writableByOthers(stat: Stats): boolean {
@@ -117,8 +126,9 @@ export function privateParent(home: string, path: string, create: boolean): void
   }
   let current = realpathSync(home);
   const anchor = lstatSync(current);
-  owned(anchor);
-  if (!anchor.isDirectory()) throw new CloudTokenEndpointError('EACCES');
+  owned(current, anchor);
+  if (!anchor.isDirectory())
+    throw new CloudTokenEndpointError('EACCES', `${current} is not a folder`);
   const parts = subpath.split(sep);
   for (const [index, part] of parts.entries()) {
     current = join(current, part);
@@ -130,7 +140,7 @@ export function privateParent(home: string, path: string, create: boolean): void
       }
     }
     let stat = lstatSync(current);
-    owned(stat);
+    owned(current, stat);
     if (
       create &&
       index === 0 &&
@@ -141,24 +151,30 @@ export function privateParent(home: string, path: string, create: boolean): void
       chmodSync(current, 0o700);
       stat = lstatSync(current);
     }
-    if (!stat.isDirectory()) throw new CloudTokenEndpointError('EACCES');
-    if (writableByOthers(stat))
-      throw new CloudTokenEndpointError('EACCES', index === 0 ? current : undefined);
+    if (!stat.isDirectory())
+      throw new CloudTokenEndpointError('EACCES', `${current} is not a folder`);
+    if (writableByOthers(stat)) {
+      const repair = `. Check what is in it, then run: \`chmod 700 ${shellSingleQuote(current)}\``;
+      throw new CloudTokenEndpointError(
+        'EACCES',
+        `other accounts can change ${current}${index === 0 ? repair : ''}`,
+      );
+    }
     if (index === parts.length - 1 && (stat.mode & 0o777) !== 0o700)
-      throw new CloudTokenEndpointError('EACCES');
+      throw wrongPermissions(current, stat, 0o700);
   }
 }
 
 function ownedSocket(path: string): Stats {
   const stat = lstatSync(path);
-  owned(stat);
-  if (!stat.isSocket()) throw new CloudTokenEndpointError('EACCES');
+  owned(path, stat);
+  if (!stat.isSocket()) throw new CloudTokenEndpointError('EACCES', `${path} is not a socket`);
   return stat;
 }
 
 function ownedTokenSocket(path: string): Stats {
   const stat = ownedSocket(path);
-  if ((stat.mode & 0o777) !== 0o600) throw new CloudTokenEndpointError('EACCES');
+  if ((stat.mode & 0o777) !== 0o600) throw wrongPermissions(path, stat, 0o600);
   return stat;
 }
 

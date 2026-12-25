@@ -5287,6 +5287,9 @@ msgstr "Impossible d'ouvrir ce document dans Slidev."
 msgid "Couldn't open this file from your computer."
 msgstr "Impossible d'ouvrir ce fichier depuis votre ordinateur."
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "Impossible d'ouvrir ceci avec l'IA. Réessayez."
+
 msgid "Couldn't paste the text. Try again."
 msgstr "Impossible de coller le texte. Réessayez."
 
@@ -5546,6 +5549,9 @@ msgstr "Impossible de départager les copies de {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Impossible de partager cette page. Réessayez."
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "Impossible d'afficher ceci dans son dossier. Réessayez."
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "Connexion impossible. Réessayez ou rechargez la page."
@@ -11920,6 +11926,12 @@ msgstr "Coller sans mise en forme"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Collez du YAML ou du JSON, dans l’une ou l’autre disposition base16, pour écraser ce thème. Utilisez « Copier au format YAML » pour l’exporter."
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "Collé en texte brut. Une partie de la mise en forme n'a pas pu être convertie."
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "Collé en tant que texte. Le lien n'a pas pu être ajouté."
+
 msgid "Path"
 msgstr "Chemin"
 
@@ -16307,8 +16319,11 @@ msgstr "Cet agent ne propose pas de commandes slash — votre message sera envoy
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "Cet agent ne permet pas à OpenKnowledge de le configurer à votre place. Son guide de configuration indique les étapes manuelles."
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "Cet agent n’a pas encore de fichier de ce type sur cet appareil. Ouvrez l’agent une fois, puis vérifiez à nouveau."
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "Cet agent n’a pas encore de fichier de ce type sur cet appareil. Ouvrez l’agent une fois, puis réessayez."
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "Cet agent n’a pas encore de fichier de ce type sur cet appareil. Vous pourrez activer cette option une fois que l’agent aura été ouvert."
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "Cet agent n'a pas encore annoncé ses commandes"
@@ -16556,8 +16571,8 @@ msgstr "Le serveur de ce cerveau est plus ancien que cette application : la rech
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "Le serveur de ce cerveau utilise une version plus ancienne d'OpenKnowledge, qui ne peut pas afficher l'aperçu des diapositives."
 
-msgid "This brain's server stopped"
-msgstr "Le serveur de ce cerveau s’est arrêté"
+msgid "This brain's server isn't answering"
+msgstr "Le serveur de ce cerveau ne répond pas"
 
 msgid "This brain's settings file can't be read"
 msgstr "Impossible de lire le fichier de paramètres de ce cerveau"
@@ -19506,8 +19521,8 @@ msgstr "Votre modification a été enregistrée, mais cette vue n'a pas pu être
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "Votre modification a été enregistrée. Connectez-vous, puis choisissez « Réessayer » pour actualiser cette vue. Votre texte est conservé ici."
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "Vos modifications sont conservées dans cette fenêtre. Redémarrez le serveur pour continuer à enregistrer."
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "Vos modifications sont conservées dans cette fenêtre et enregistrées dès que le serveur répond. S'il ne répond pas, redémarrez-le."
 
 msgid "Your edits are saved"
 msgstr "Vos modifications sont enregistrées"
