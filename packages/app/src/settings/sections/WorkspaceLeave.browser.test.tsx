@@ -6,6 +6,7 @@ import { page, userEvent } from 'vitest/browser';
 import { createShellRouter } from '@/cloud-web/router';
 import { readShellQuery, shellQueries } from '@/cloud-web/shell-data';
 import { NORTHWIND_SHARED_FILE } from '@/cloud-web/workspace-join.test-helper';
+import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
@@ -26,6 +27,7 @@ import { rememberLastWorkspace, rememberThisComputerAsLastPlace } from '@/lib/la
 import { toast } from '@/lib/toast';
 import { installNotificationsApi } from '@/notifications/notifications-api.test-helper';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
+import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { AccountWorkspacesSection } from './AccountWorkspacesSection';
 import { WorkspaceMembersSection } from './WorkspaceMembersSection';
@@ -275,6 +277,12 @@ async function pick(
     query,
   );
   await h.user.click(await screen.findByRole('option', { name: new RegExp(`^${name}`) }));
+}
+
+async function dialogStillUnderNotice(dialog: HTMLElement, signal: AbortSignal) {
+  await waitFor(() => expect(shownNoticeCards()).toHaveLength(1));
+  await framesPassed(signal);
+  await waitFor(() => expect(dialog.getAnimations()).toHaveLength(0));
 }
 
 describe('choosing new Owners while leaving', () => {
@@ -844,7 +852,9 @@ describe('recovering an ownership handover', () => {
     expect(leaveRequests(h.fake)).toHaveLength(0);
   });
 
-  test('partial handovers are disclosed and retry only needs the remaining brain', async () => {
+  test('partial handovers are disclosed and retry only needs the remaining brain', async ({
+    signal,
+  }) => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK_WITH_PRIYA, ROADMAP]);
     await chooseLeave(h.user);
     const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
@@ -872,6 +882,7 @@ describe('recovering an ownership handover', () => {
         ).queryByText('Handbook'),
       ).toBeNull(),
     );
+    await dialogStillUnderNotice(dialog, signal);
     h.fake.failNext('workspaces.leave', { status: 503 });
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
     await waitFor(() =>
@@ -879,6 +890,7 @@ describe('recovering an ownership handover', () => {
         "New Owners were saved for Handbook and Roadmap. Closing this won't undo those changes.",
       ),
     );
+    await dialogStillUnderNotice(dialog, signal);
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
     expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
     expect(
@@ -886,7 +898,9 @@ describe('recovering an ownership handover', () => {
     ).toHaveLength(1);
   });
 
-  test('after every handover succeeds a failed leave retries without granting Owner again', async () => {
+  test('after every handover succeeds a failed leave retries without granting Owner again', async ({
+    signal,
+  }) => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
     await chooseLeave(h.user);
     const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
@@ -903,6 +917,7 @@ describe('recovering an ownership handover', () => {
     expect(
       within(dialog).queryByRole('list', { name: "Brains you're the only Owner of" }),
     ).toBeNull();
+    await dialogStillUnderNotice(dialog, signal);
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
     expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
     expect(
@@ -1138,7 +1153,9 @@ describe('the leave dialog follows the workspace while it is open', () => {
     ).toBeVisible();
   });
 
-  test('a brain a later refusal names again gets its picker back, and leaves once another Owner is listed', async () => {
+  test('a brain a later refusal names again gets its picker back, and leaves once another Owner is listed', async ({
+    signal,
+  }) => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK_WITH_PRIYA, ROADMAP]);
     await chooseLeave(h.user);
     const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
@@ -1157,6 +1174,7 @@ describe('the leave dialog follows the workspace while it is open', () => {
         within(dialog).queryByRole('combobox', { name: 'Choose an Owner for Handbook' }),
       ).toBeNull(),
     );
+    await dialogStillUnderNotice(dialog, signal);
     const handbook = h.fake.brains.get(HANDBOOK.brainId);
     if (handbook === undefined) throw new Error('The seeded brain must exist');
     const setPriya = (role: 'editor' | 'owner') => {
