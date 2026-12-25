@@ -58,7 +58,7 @@ const createHost = (
   pathProbe?: (command: string) => string | null,
 ): ReturnType<typeof createPtyHostProbe> => {
   const host = createPtyHostProbe({
-    spawn: process.platform === 'win32' ? spawnInAnsweringTerminal(spawn) : spawn,
+    spawn: spawnInAnsweringTerminal(spawn),
     env,
     shellExists,
     ...(pathProbe === undefined ? {} : { pathProbe }),

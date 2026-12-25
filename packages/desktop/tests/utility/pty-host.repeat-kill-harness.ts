@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { SpawnPty } from '../../src/utility/pty-host.ts';
 import { buildInputReadyProbe } from '../smoke/_helpers/terminal-smoke-shell.ts';
+import { spawnInAnsweringTerminal } from '../support/answering-terminal.test-helper.ts';
 import {
   createHarnessReadinessAfterCompletion,
   createHarnessReadinessObserver,
@@ -27,7 +28,10 @@ const deadlineAt = performance.now() + harnessTimeouts(process.platform).budgetM
 
 async function main(): Promise<void> {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'ok-pty-repeat-kill-')));
-  const host = createPtyHostProbe({ spawn, env: { ...process.env } });
+  const host = createPtyHostProbe({
+    spawn: spawnInAnsweringTerminal(spawn),
+    env: { ...process.env },
+  });
   try {
     const witness = host.streamOf('witness');
     host.send({ type: 'create', ptyId: 'witness', cwd, cols: 80, rows: 24 });

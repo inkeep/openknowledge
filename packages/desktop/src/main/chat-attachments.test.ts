@@ -2142,7 +2142,7 @@ test.runIf(process.platform !== 'win32')(
 
 const CONTROL_HEARTBEAT_SLOTS = 1 << 16;
 
-function startControlHeartbeat(): { readonly beats: () => number[]; stop(): Promise<number> } {
+function startControlHeartbeat() {
   const ticks = new Float64Array(
     new SharedArrayBuffer(Float64Array.BYTES_PER_ELEMENT * (CONTROL_HEARTBEAT_SLOTS + 1)),
   );
@@ -2159,14 +2159,25 @@ const beat = () => {
 beat();`,
     { eval: true, workerData: ticks.buffer },
   );
+  let ended = false;
+  worker.once('exit', () => {
+    ended = true;
+  });
+  const beats = () => Array.from(ticks.subarray(1, ticks[0] + 1));
   return {
-    beats: () => Array.from(ticks.subarray(1, ticks[0] + 1)),
+    beats,
+    async beatAfter(instant: number) {
+      while ((beats().at(-1) ?? 0) <= instant) {
+        if (ended) throw new Error('The control thread ended before it beat again');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    },
     stop: () => worker.terminate(),
   };
 }
 
 const MAIN_THREAD_STALL_MS = 100;
-const LONGEST_COUNTED_CONTROL_GAP_MS = 20;
+const RUNNING_CONTROL_GAP_MS = 20;
 const MAIN_THREAD_STALLS =
   'stretches of 100 ms or more in which the main thread stood still while a worker thread of this process ran';
 
@@ -2179,7 +2190,7 @@ function blockedWhileControlRan(
   let blockedMs = 0;
   let last = from;
   for (const at of [...controlBeats.filter((beat) => beat > from && beat < to), to]) {
-    blockedMs += Math.min(at - last, LONGEST_COUNTED_CONTROL_GAP_MS);
+    if (at - last <= RUNNING_CONTROL_GAP_MS) blockedMs += at - last;
     last = at;
   }
   return blockedMs;
@@ -2190,12 +2201,8 @@ async function watchMainThread() {
   onTestFinished(async () => {
     await control.stop();
   });
-  const controlBeatAfter = async (instant: number) => {
-    while ((control.beats().at(-1) ?? 0) <= instant)
-      await new Promise((resolve) => setTimeout(resolve, 5));
-  };
   const now = () => performance.timeOrigin + performance.now();
-  await controlBeatAfter(0);
+  await control.beatAfter(0);
   const gaps: MainThreadGap[] = [];
   let beatCount = 0;
   let previous = now();
@@ -2216,7 +2223,7 @@ async function watchMainThread() {
       clearImmediate(handle);
       const beatsBeforeStop = beatCount;
       recordBeat();
-      await controlBeatAfter(previous);
+      await control.beatAfter(previous);
       const controlBeats = control.beats();
       const stalls = gaps
         .map((gap) => ({
