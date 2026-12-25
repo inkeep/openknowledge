@@ -7243,6 +7243,9 @@ msgstr "Mencari file Markdown"
 msgid "Finding the shells on this computer"
 msgstr "Mencari shell di komputer ini"
 
+msgid "Finding this brain's folder before sending your prompt from Home."
+msgstr "Mencari folder otak ini sebelum mengirim prompt Anda dari Beranda."
+
 msgid "Finds documents and files in this brain by title, content, or path"
 msgstr "Mencari dokumen dan berkas di otak ini berdasarkan judul, isi, atau path"
 
@@ -10058,9 +10061,11 @@ msgid "No agent is set up yet — pick one from the send menu."
 msgstr "Belum ada agen yang disiapkan — pilih satu dari menu kirim."
 
 #. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
-#. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
 msgid "No agents are set up yet — add an in-app agent in {agentConnectionsLabel} to attach files."
 msgstr "Belum ada agen yang disiapkan — untuk melampirkan berkas, tambahkan agen dalam aplikasi lewat {agentConnectionsLabel}."
+
+msgid "No agents are set up yet. Install one on this computer, such as Claude Code or Codex, to attach files."
+msgstr "Belum ada agen yang disiapkan. Untuk melampirkan berkas, instal agen di komputer ini, seperti Claude Code atau Codex."
 
 msgid "No agents enabled"
 msgstr "Tidak ada agen yang diaktifkan"

@@ -75,9 +75,12 @@ function ensureLoaded(): LoadedDraft {
   return loaded;
 }
 
-function persistDoc(place: DraftPlace | null, doc: JSONContent | null): void {
-  if (composerDocHasContent(doc)) place?.item.write(JSON.stringify(doc));
-  else place?.item.remove();
+function sameDoc(a: JSONContent | null, b: JSONContent | null): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function removeStored(place: DraftPlace | null, expected: JSONContent | null): void {
+  if (sameDoc(load(place).doc, expected)) place?.item.remove();
 }
 
 function notify(sent?: JSONContent): void {
@@ -92,7 +95,8 @@ export function setComposerDraftDoc(doc: JSONContent | null): void {
   const next = composerDocHasContent(doc) ? doc : null;
   const { place, state } = ensureLoaded();
   loaded = { place, state: { ...state, doc: next } };
-  persistDoc(place, next);
+  if (next === null) removeStored(place, state.doc);
+  else place?.item.write(JSON.stringify(next));
   notify();
 }
 
@@ -107,18 +111,22 @@ export function clearComposerDraft(): void {
   setComposerDraftDoc(null);
 }
 
-export function sentComposerDraft(sent: JSONContent | null): { readonly clear: () => void } {
+export function sentComposerDraft(sent: JSONContent | null): {
+  readonly clear: () => void;
+  readonly unedited: () => boolean;
+} {
   const from = draftPlace();
-  const isSent = (doc: JSONContent | null) => JSON.stringify(doc) === JSON.stringify(sent);
+  const before = getComposerDraft().doc;
   return {
+    unedited: () => getComposerDraft().doc === before,
     clear() {
       if (sent === null) return;
       const { place, state } = ensureLoaded();
       if (place?.owner !== from?.owner) {
-        if (isSent(load(from).doc)) from?.item.remove();
+        removeStored(from, sent);
         return;
       }
-      if (!isSent(state.doc)) return;
+      if (!sameDoc(state.doc, sent)) return;
       clearComposerDraft();
       notify(sent);
     },

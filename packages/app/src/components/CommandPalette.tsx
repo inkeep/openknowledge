@@ -543,7 +543,7 @@ interface CommandPaletteBodyProps {
   onOpenChange: (open: boolean) => void;
   onClosed: () => void;
   installStates: Record<HandoffTarget, InstallState>;
-  refreshInstallStates: () => Promise<void>;
+  refreshInstallStates: () => Promise<unknown>;
   runSkillCreate: (run: () => Promise<unknown>) => void;
   openNewItemDialog: PaletteCommandContext['openNewItemDialog'];
   reportBug: () => void;

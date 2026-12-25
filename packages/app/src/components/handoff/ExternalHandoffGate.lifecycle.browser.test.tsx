@@ -17,6 +17,8 @@ import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
+import { schemeStatesToTargetStates } from '@/lib/handoff/install-detect';
+import { KNOWN_TARGETS } from '@/lib/handoff/targets';
 import { i18n } from '@/lib/i18n';
 import { toast } from '@/lib/toast';
 import { renderLinguiTemplate } from '@/test-utils/lingui-mock';
@@ -25,7 +27,7 @@ import {
   cloudCliRouteSnapshot,
   terminalAgentSnapshot,
 } from '../terminal-agent-connections.test-helper';
-import type { HandoffDispatchInput } from './useHandoffDispatch';
+import type { HandoffDispatchInput, HandoffDispatchOptions } from './useHandoffDispatch';
 
 vi.doMock('@lingui/react/macro', () => ({
   ...actualLinguiMacro,
@@ -39,6 +41,8 @@ const moduleDispatch = vi.fn<typeof import('@/lib/handoff/dispatch').dispatchHan
 const recordHandoff = vi.fn(async () => undefined);
 vi.doMock('@/lib/handoff/dispatch', () => ({ dispatchHandoff: moduleDispatch }));
 vi.doMock('@/lib/handoff/telemetry', () => ({ recordHandoff }));
+const openExternal = vi.fn(async (_url: string) => ({ ok: true as const }));
+vi.doMock('@/lib/handoff/open-external', () => ({ openExternal }));
 
 const { ExternalHandoffGateProvider, useExternalHandoffGate } = await import(
   './ExternalHandoffGate'
@@ -165,15 +169,19 @@ function UnmountingPickerHarness({
 function SharedHookHarness({
   target = 'claude-code',
   installState = { installed: true, lastChecked: 1 },
+  checkInstalled,
   onOutcome,
 }: {
   target?: HandoffTarget;
   installState?: InstallState;
+  checkInstalled?: HandoffDispatchOptions['checkInstalled'];
   onOutcome?: (outcome: HandoffOutcome) => void;
 }) {
   const { dispatch } = useHandoffDispatch();
   return (
-    <Button onClick={() => void dispatch(target, input, { installState }).then(onOutcome)}>
+    <Button
+      onClick={() => void dispatch(target, input, { installState, checkInstalled }).then(onOutcome)}
+    >
       Open from shared hook
     </Button>
   );
@@ -202,7 +210,12 @@ afterEach(() => {
 });
 
 describe('ExternalHandoffGate', () => {
-  test('a known absent app stops at the shared hook before setup or transport', async () => {
+  test('a known absent app opens its download page and stops before setup or transport', async () => {
+    render(
+      <I18nProvider i18n={i18n}>
+        <BaseToaster />
+      </I18nProvider>,
+    );
     const applyConnections = vi.fn(async () => result(terminalAgentSnapshot()));
     const onOutcome = vi.fn();
     renderGate(
@@ -219,8 +232,14 @@ describe('ExternalHandoffGate', () => {
     await waitFor(() =>
       expect(onOutcome).toHaveBeenCalledWith({ ok: false, reason: 'not-installed' }),
     );
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+      KNOWN_TARGETS.find(({ id }) => id === 'codex')?.installUrl,
+    );
+    await expect
+      .element(page.getByRole('region', { name: 'Notifications' }).getByRole('dialog'))
+      .toMatchTextContent(/ChatGPT isn't installed yet — opening its download page\./);
     expect(applyConnections).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(moduleDispatch).not.toHaveBeenCalled();
     expect(recordHandoff).toHaveBeenCalledExactlyOnceWith({
       target: 'codex',
@@ -401,6 +420,30 @@ describe('ExternalHandoffGate', () => {
     expect(applyConnections.mock.invocationCallOrder[1]).toBeLessThan(
       moduleDispatch.mock.invocationCallOrder[1] ?? Number.POSITIVE_INFINITY,
     );
+  });
+
+  test('a transport Retry still goes out when the box that checked for the app is gone', async () => {
+    render(
+      <I18nProvider i18n={i18n}>
+        <BaseToaster />
+      </I18nProvider>,
+    );
+    moduleDispatch
+      .mockResolvedValueOnce({ ok: false, reason: 'dispatch-error' })
+      .mockResolvedValueOnce({ ok: true });
+    const checkInstalled = vi
+      .fn<NonNullable<HandoffDispatchOptions['checkInstalled']>>(async () => null)
+      .mockResolvedValueOnce(schemeStatesToTargetStates({ 'claude:': { installed: true } }));
+    renderGate(
+      vi.fn(async () => result(terminalAgentSnapshot(['claude']))),
+      <SharedHookHarness installState={{ installed: null }} checkInstalled={checkInstalled} />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open from shared hook' }));
+    const notices = page.getByRole('region', { name: 'Notifications' });
+    await notices.getByRole('button', { name: 'Try again' }).click();
+
+    await waitFor(() => expect(moduleDispatch).toHaveBeenCalledTimes(2));
   });
 
   test('a transport Retry opens setup when the prerequisite was revoked', async () => {

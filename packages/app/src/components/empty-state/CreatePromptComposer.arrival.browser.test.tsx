@@ -30,8 +30,12 @@ import {
   subscribeToAgentThreadLaunchRequests,
 } from '@/components/handoff/thread-launch-events';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
+import { Button } from '@/components/ui/base-button';
+import { stagingBridge } from '@/editor/composer-drop.test-helper';
 import { recheckInstalledClis } from '@/hooks/use-installed-clis.test-helper';
-import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { inAppEnabledKey } from '@/lib/acp/enabled-agents';
+import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import type { Brain } from '@/lib/brain-paths';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { sessionItem } from '@/lib/browser-storage/web-storage';
 import { queryClient } from '@/lib/data/query-client';
@@ -49,15 +53,19 @@ import {
   terminalCliId,
   threadAgentId,
 } from '@/lib/unified-agent-store';
+import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
+import { useSetting } from '@/settings/root/use-setting';
 
 const brainFolder = vi.hoisted(() => {
-  const known = { contentDir: '/tmp/field-notes', pathSeparator: '/' };
-  let shown: typeof known | null = known;
+  const known: Brain = { contentDir: '/tmp/field-notes', pathSeparator: '/' };
+  let shown: Brain | null = known;
   const listeners = new Set<() => void>();
+  const readers = new Set<() => void>();
   return {
     known,
+    readers,
     get: () => shown,
-    set(next: typeof known | null) {
+    set(next: Brain | null) {
       shown = next;
       for (const listener of listeners) listener();
     },
@@ -70,9 +78,28 @@ const brainFolder = vi.hoisted(() => {
   };
 });
 vi.mock('@/lib/use-brain', async () => {
-  const { useSyncExternalStore } = await import('react');
-  return { useBrain: () => useSyncExternalStore(brainFolder.subscribe, brainFolder.get) };
+  const { useEffect, useEffectEvent, useSyncExternalStore } = await import('react');
+  return {
+    useBrain: ({ onUnreadable }: { onUnreadable?: () => void } = {}) => {
+      const unreadable = useEffectEvent(() => onUnreadable?.());
+      useEffect(() => {
+        const reader = () => unreadable();
+        brainFolder.readers.add(reader);
+        return () => {
+          brainFolder.readers.delete(reader);
+        };
+      }, []);
+      return useSyncExternalStore(brainFolder.subscribe, brainFolder.get);
+    },
+  };
 });
+const { readFolder } = vi.hoisted(() => ({
+  readFolder: vi.fn<() => Promise<Brain | undefined>>(),
+}));
+vi.mock('@/lib/local-brain-folder', async () => ({
+  ...(await vi.importActual('@/lib/local-brain-folder')),
+  readShownLocalBrainFolder: readFolder,
+}));
 const { dispatch } = vi.hoisted(() => ({
   dispatch: vi.fn(async (..._args: unknown[]): Promise<HandoffOutcome> => ({ ok: true })),
 }));
@@ -109,6 +136,16 @@ function issued<T>(value: T | undefined): T {
 }
 
 const CODEX = threadAgentId({ source: 'registry', id: 'codex-acp' });
+
+function TurnOffCodex() {
+  const menus = useSetting('agents.inMenus', { setting: 'Codex', completionNotice: 'feature' });
+  const codex = inAppEnabledKey('registry', 'codex-acp');
+  return (
+    <Button disabled={!menus.canChange} onClick={() => menus.set({ [codex]: false })}>
+      {menus.value[codex] === false ? 'Codex is off' : 'Turn off Codex'}
+    </Button>
+  );
+}
 
 function arriveFromHome(
   ask: { prompt: string; agent: string; agentName: string },
@@ -203,6 +240,7 @@ beforeEach(() => {
   i18n.activate('en');
   query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   dispatch.mockClear();
+  readFolder.mockReset();
   launches = [];
   stopListening = subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail));
 });
@@ -322,13 +360,89 @@ describe('a prompt sent from Home', () => {
     renderComposer({ launchInTerminal, installedClis: { claude: true } });
 
     await screen.findByText('Summarize these notes');
-    act(() => saveStickyAgent(terminalCliId('claude')));
+    act(() => {
+      registerAgent(
+        { source: 'registry', id: 'claude-acp', name: 'Claude Agent' },
+        { makeDefault: true },
+      );
+      saveStickyAgent(terminalCliId('claude'));
+    });
     release();
 
     await expect.poll(() => launches.length).toBe(1);
     expect(launches[0]).toMatchObject({ agent: { source: 'registry', id: 'codex-acp' } });
     expect(launchInTerminal).not.toHaveBeenCalled();
   });
+
+  function holdWhileReading() {
+    return { ...heldFile('notes.md'), held: () => Promise.resolve() };
+  }
+
+  function holdWhileCheckingBeforeTheLaunch() {
+    const check = Promise.withResolvers<'exists'>();
+    const asked = Promise.withResolvers<void>();
+    const checkTargetExists = () => {
+      asked.resolve();
+      return check.promise;
+    };
+    installDesktopAppDetection();
+    Object.assign(window.okDesktop ?? {}, {
+      getPathForFile: (file: File) => `/home/qa/${file.name}`,
+      chatAttachments: stagingBridge(),
+      project: { checkTargetExists },
+    });
+    return {
+      file: new File(['# Notes'], 'notes.md', { type: 'text/markdown' }),
+      release: () => check.resolve('exists'),
+      held: () => asked.promise,
+    };
+  }
+
+  test.each([
+    { step: 'they are read', hold: holdWhileReading },
+    { step: 'they are checked right before the launch', hold: holdWhileCheckingBeforeTheLaunch },
+  ])(
+    'says why a Home ask with files was not sent when its agent is turned off while $step',
+    async ({ hold }) => {
+      localStorage.setItem(
+        'ok-acp-registered-agents-v1',
+        JSON.stringify({
+          agents: [
+            { source: 'registry', id: 'codex-acp', name: 'Codex' },
+            { source: 'registry', id: 'claude-acp', name: 'Claude Agent' },
+          ],
+          defaultKey: 'registry:codex-acp',
+        }),
+      );
+      reloadRegisteredAgentsFromStorage();
+      const device = createDeviceSettingsFixture(queryClient);
+      const { file, release, held } = hold();
+      arriveFromHome({ prompt: 'Summarize these notes', agent: CODEX, agentName: 'Codex' }, [file]);
+      render(
+        <I18nProvider i18n={i18n}>
+          <device.Wrapper>
+            <TurnOffCodex />
+            <CreatePromptComposer scenario="existing-repo" />
+          </device.Wrapper>
+        </I18nProvider>,
+      );
+      await expect.element(page.getByText('Summarize these notes')).toBeVisible();
+      await held();
+
+      await page.getByRole('button', { name: 'Turn off Codex' }).click();
+      await expect.element(page.getByRole('button', { name: 'Codex is off' })).toBeVisible();
+      release();
+
+      await expect
+        .element(page.getByRole('alert'))
+        .toHaveTextContent(
+          "Not sent: Codex isn't available in this brain, which would use Claude. Choose an agent, then send.",
+        );
+      expect(launches).toEqual([]);
+      expect(screen.getByRole('button', { name: /Remove notes\.md/ })).toBeVisible();
+      expect(peekHomeAsk()).toMatchObject({ prompt: 'Summarize these notes', files: [file] });
+    },
+  );
 
   test('keeps a Home ask with files for an explicit Send when a file is swapped while another is read', async () => {
     const ready = new File(['# Ready'], 'ready.md', { type: 'text/markdown' });
@@ -606,6 +720,121 @@ describe('a prompt sent from Home', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  test.each([
+    { recipient: 'an outside app', agent: 'cursor', agentName: 'Cursor Desktop' },
+    { recipient: 'a terminal agent', agent: terminalCliId('codex'), agentName: 'Codex CLI' },
+  ])(
+    "holds a prompt for $recipient until the brain's folder is known, then sends it once",
+    async ({ agent, agentName }) => {
+      brainFolder.set(null);
+      enterLocalBrainOnDesktop(async () => ({ codex: true }));
+      const launchInTerminal = settlingTerminalLaunch();
+      const sends = () => dispatch.mock.calls.length + launchInTerminal.mock.calls.length;
+      const prompt = 'Summarize the maple notes.';
+      arriveFromHome({ prompt, agent, agentName });
+      renderComposer({ launchInTerminal, installedClis: { codex: true } });
+      await expect
+        .element(
+          page.getByText("Finding this brain's folder before sending your prompt from Home."),
+        )
+        .toBeVisible();
+      await page.getByRole('button', { name: 'Choose agent' }).click();
+      await expect.element(page.getByRole('menuitem', { name: 'Cursor Desktop' })).toBeVisible();
+      await userEvent.keyboard('{Escape}');
+      expect(sends()).toBe(0);
+      expect(peekHomeAsk()?.prompt).toBe(prompt);
+
+      act(() => brainFolder.set(brainFolder.known));
+
+      await expect.poll(() => peekHomeAsk()).toBeNull();
+      expect(sends()).toBe(1);
+      expect([...dispatch.mock.calls, ...launchInTerminal.mock.calls][0]).toContainEqual(
+        expect.objectContaining({
+          createDescription: prompt,
+          projectDir: brainFolder.known.contentDir,
+        }),
+      );
+      expect(screen.queryByText(/Finding this brain's folder/)).toBeNull();
+    },
+  );
+
+  test.each([
+    { recipient: 'an outside app', agent: 'cursor', agentName: 'Cursor Desktop' },
+    { recipient: 'a terminal agent', agent: terminalCliId('codex'), agentName: 'Codex CLI' },
+  ])(
+    "puts a prompt for $recipient in the box with an error once the brain's folder can't be read, and reads it again on each send",
+    async ({ agent, agentName }) => {
+      brainFolder.set(null);
+      enterLocalBrainOnDesktop(async () => ({ codex: true }));
+      saveStickyAgent(agent);
+      const launchInTerminal = settlingTerminalLaunch();
+      const sends = () => [...dispatch.mock.calls, ...launchInTerminal.mock.calls];
+      const prompt = 'Summarize the maple notes.';
+      arriveFromHome({ prompt, agent, agentName });
+      renderComposer({ launchInTerminal, installedClis: { codex: true } });
+      const finding = page.getByText(/Finding this brain's folder/);
+      await expect.element(finding).toBeVisible();
+
+      act(() => {
+        for (const unreadable of brainFolder.readers) unreadable();
+      });
+
+      const error = page.getByRole('alert');
+      await expect
+        .element(error)
+        .toHaveTextContent("Couldn't send your prompt — please try again.");
+      await expect.element(page.getByRole('textbox')).toHaveTextContent(prompt);
+      expect(finding.query()).toBeNull();
+      const firstError = error.element();
+
+      readFolder.mockRejectedValueOnce(new Error('the server is still away'));
+      await page.getByTestId('create-with-agent').click();
+      await expect.poll(() => firstError.isConnected).toBe(false);
+      await expect
+        .element(error)
+        .toHaveTextContent("Couldn't send your prompt — please try again.");
+      expect(sends()).toEqual([]);
+      expect(peekHomeAsk()?.prompt).toBe(prompt);
+
+      readFolder.mockResolvedValueOnce(brainFolder.known);
+      await page.getByTestId('create-with-agent').click();
+      await expect.poll(() => peekHomeAsk()).toBeNull();
+      expect(sends()).toHaveLength(1);
+      expect(sends()[0]).toContainEqual(
+        expect.objectContaining({
+          createDescription: prompt,
+          projectDir: brainFolder.known.contentDir,
+        }),
+      );
+      expect(readFolder).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test.each([
+    { recipient: 'an outside app', picked: 'cursor' },
+    { recipient: 'a terminal agent', picked: terminalCliId('codex') },
+  ])(
+    "keeps a prompt typed for $recipient and says it was not sent while the brain's folder is unknown",
+    async ({ picked }) => {
+      brainFolder.set(null);
+      enterLocalBrainOnDesktop(async () => ({ codex: true }));
+      const launchInTerminal = settlingTerminalLaunch();
+      saveStickyAgent(picked);
+      renderComposer({ launchInTerminal, installedClis: { codex: true } });
+      await userEvent.click(await screen.findByRole('textbox'));
+      await userEvent.keyboard('Summarize the maple notes.');
+
+      await userEvent.click(screen.getByTestId('create-with-agent'));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "Couldn't send your prompt — please try again.",
+      );
+      expect(screen.getByRole('textbox')).toHaveTextContent('Summarize the maple notes.');
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(launchInTerminal).not.toHaveBeenCalled();
+    },
+  );
+
   test("keeps the prompt with a reason, and nothing to send to, when Home's CLI isn't available and no other agent is", async () => {
     localStorage.setItem(
       'ok-acp-registered-agents-v1',
@@ -750,6 +979,27 @@ describe('a prompt sent from Home', () => {
     expect(peekHomeAsk()?.prompt).toBe('Draft the launch post');
     expect(loadStickyAgent()).toBe('codex');
     expect(recordOnboardingUsedAgents).not.toHaveBeenCalled();
+  });
+
+  test('keeps the prompt in the box and leaves the message to the download notice when the external app is missing', async () => {
+    enterCloudBrainOnDesktop();
+    const handoff = Promise.withResolvers<HandoffOutcome>();
+    dispatch.mockReturnValueOnce(handoff.promise);
+    arriveFromHome({
+      prompt: 'Draft the launch post',
+      agent: 'cursor',
+      agentName: 'Cursor Desktop',
+    });
+    renderComposer();
+    const send = page.getByTestId('create-with-agent');
+    await expect.element(send).toHaveAttribute('aria-busy', 'true');
+
+    handoff.resolve({ ok: false, reason: 'not-installed' });
+
+    await expect.element(send).not.toHaveAttribute('aria-busy');
+    expect(page.getByRole('alert').query()).toBeNull();
+    await expect.element(page.getByRole('textbox')).toHaveTextContent('Draft the launch post');
+    expect(peekHomeAsk()?.prompt).toBe('Draft the launch post');
   });
 
   test('keeps the prompt on Home when the chat does not start', async () => {
@@ -947,8 +1197,11 @@ describe('a prompt sent from Home', () => {
     expect(screen.getByRole('textbox')).toHaveTextContent('Summarize this week');
     expect(recordOnboardingUsedAgents).not.toHaveBeenCalled();
 
+    const firstAlert = screen.getByRole('alert');
     await userEvent.click(screen.getByTestId('create-with-agent'));
     expect(launchInTerminal).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(firstAlert.textContent ?? '');
+    expect(screen.getByRole('alert')).not.toBe(firstAlert);
   });
 
   test('sends a terminal prompt once when it is submitted again before the main window answers', async () => {

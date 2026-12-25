@@ -25,7 +25,6 @@ import {
   OK_TERMINAL_SURFACE_PREAMBLE,
   OK_THREAD_SURFACE_PREAMBLE,
   type PromptTransport,
-  type TargetData,
   TERMINAL_CLIS,
   type TerminalCli,
   withBrainName,
@@ -36,7 +35,6 @@ import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
 import { t } from '@lingui/core/macro';
 import { type Brain, joinBrainPath } from '@/lib/brain-paths';
 import { dispatchHandoff as defaultDispatchHandoff } from '@/lib/handoff/dispatch';
-import { openExternal as defaultOpenExternal } from '@/lib/handoff/open-external';
 import { KNOWN_TARGETS } from '@/lib/handoff/targets';
 import {
   recordHandoff as defaultRecordHandoff,
@@ -124,7 +122,7 @@ export function buildBrainScopedHandoffInput(args: {
   };
 }
 
-function composerBrain(workspace: Brain | null): Brain | null {
+export function composerBrain(workspace: Brain | null): Brain | null {
   if (workspace?.contentDir) return workspace;
   const desktop = typeof window === 'undefined' ? undefined : window.okDesktop;
   if (desktop === undefined) return null;
@@ -176,10 +174,6 @@ export function buildCreateHandoffInput(
     projectDir: workspace.contentDir,
     ...cloudBrainField(workspace),
   };
-}
-
-export function openInstallUrl(target: TargetData): Promise<void> {
-  return defaultOpenExternal(target.installUrl).then(() => undefined);
 }
 
 export function buildFolderHandoffInput(args: {
@@ -630,6 +624,7 @@ interface UseHandoffDispatchResult {
 
 export interface HandoffDispatchOptions {
   readonly installState: InstallState;
+  readonly checkInstalled?: (() => Promise<Record<HandoffTarget, InstallState> | null>) | undefined;
   readonly restoreFocus?: () => void;
   readonly failureShownBy?: 'toast' | 'caller';
   readonly onRetryOpened?: () => void;
@@ -652,7 +647,10 @@ export function useHandoffDispatch(): UseHandoffDispatchResult {
           defaultHandoffDispatchDeps(),
           attempt,
           async (nextAttempt) => {
-            const outcome = await dispatchAttempt(target, input, nextAttempt, options);
+            const outcome = await dispatchAttempt(target, input, nextAttempt, {
+              ...options,
+              checkInstalled: undefined,
+            });
             if (outcome.ok) options.onRetryOpened?.();
             return outcome;
           },

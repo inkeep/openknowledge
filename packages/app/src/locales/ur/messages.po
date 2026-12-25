@@ -7243,6 +7243,9 @@ msgstr "Markdown فائلیں تلاش کی جا رہی ہیں"
 msgid "Finding the shells on this computer"
 msgstr "اس کمپیوٹر پر شیلز تلاش کیے جا رہے ہیں"
 
+msgid "Finding this brain's folder before sending your prompt from Home."
+msgstr "ہوم سے آپ کا پرامپٹ بھیجنے سے پہلے اس دماغ کا فولڈر تلاش کیا جا رہا ہے۔"
+
 msgid "Finds documents and files in this brain by title, content, or path"
 msgstr "عنوان، مواد یا پاتھ سے اس دماغ کی دستاویزات اور فائلیں تلاش کرتا ہے"
 
@@ -10058,9 +10061,11 @@ msgid "No agent is set up yet — pick one from the send menu."
 msgstr "ابھی کوئی ایجنٹ ترتیب نہیں دیا گیا — بھیجنے کے مینو سے ایک منتخب کریں۔"
 
 #. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
-#. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
 msgid "No agents are set up yet — add an in-app agent in {agentConnectionsLabel} to attach files."
 msgstr "ابھی کوئی ایجنٹ ترتیب نہیں دیا گیا — فائلیں منسلک کرنے کے لیے «{agentConnectionsLabel}» میں ایپ کے اندر کا ایجنٹ شامل کریں۔"
+
+msgid "No agents are set up yet. Install one on this computer, such as Claude Code or Codex, to attach files."
+msgstr "ابھی کوئی ایجنٹ ترتیب نہیں دیا گیا۔ فائلیں منسلک کرنے کے لیے اس کمپیوٹر پر کوئی ایجنٹ انسٹال کریں، جیسے Claude Code یا Codex۔"
 
 msgid "No agents enabled"
 msgstr "کوئی ایجنٹ فعال نہیں"

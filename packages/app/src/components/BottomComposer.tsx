@@ -24,13 +24,11 @@ import {
   buildComposerHandoffInput as buildExternalComposerHandoffInput,
   buildThreadLaunchInput,
   getDisplayNameDefault,
-  openInstallUrl,
   startAgentThreadForInput,
   useHandoffDispatch,
 } from '@/components/handoff/useHandoffDispatch';
 import { useInstalledAgents } from '@/components/handoff/useInstalledAgents';
 import { RotatingComposerPlaceholder } from '@/components/RotatingComposerPlaceholder';
-import { AGENT_CONNECTIONS_SECTION_LABEL } from '@/components/settings/settings-section-labels';
 import { useAgentSettingsOpener } from '@/components/settings/use-cloud-settings-surface';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
@@ -107,6 +105,8 @@ import {
 } from './composer-draft-store';
 import { nextTouchedFiles } from './composer-touched-files';
 import { useDocumentEditorKind } from './use-document-editor-kind';
+import { useLaunchError } from './use-launch-error';
+import { useNoAgentsAttachmentHint } from './use-no-agents-attachment-hint';
 
 function isNativeTextControl(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -163,7 +163,6 @@ export function BottomComposer({
   const stickyId = useStickyAgent();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isEmpty, setIsEmpty] = useState(true);
-  const [pending, setPending] = useState(false);
   const inputRef = useRef<ComposerMentionInputHandle>(null);
   const { isSeedIntact, onContentChanged: onPrefillContentChanged } = useConflictComposerPrefill(
     activeDocOrNull,
@@ -175,7 +174,7 @@ export function BottomComposer({
   useClearSentDraft(inputRef);
   const { doc: savedDraftDoc } = useSyncExternalStore(subscribeComposerDraft, getComposerDraft);
 
-  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [launchError, setLaunchError] = useLaunchError();
   const threadClient = useAgentThreadClient();
   const {
     pendingAttachments,
@@ -413,13 +412,14 @@ export function BottomComposer({
       ? (VISIBLE_TARGETS.find((target) => target.id === selection.target) ?? null)
       : null;
 
+  const [pendingRecipient, setPendingRecipient] = useState<LauncherSelection | null>(null);
   const canSend =
-    !pending &&
     pendingUploads.length === 0 &&
     (!isEmpty || pinnedSelection !== null || pendingAttachments.length > 0) &&
     (isTerminalSelected || resolvedTarget !== null || isThreadSelected);
 
   const inNoteWindow = isNoteWindow();
+  const noAgentsHint = useNoAgentsAttachmentHint();
   const dropRefusalReason = ((): string | null => {
     if (inNoteWindow) {
       return t`Attachments aren't available in note windows yet — use the main window to attach files.`;
@@ -435,14 +435,8 @@ export function BottomComposer({
           : t`This composer doesn't accept attachments.`;
       case 'terminal':
         return t`This composer doesn't accept attachments.`;
-      case 'none': {
-        const agentConnectionsLabel = t(AGENT_CONNECTIONS_SECTION_LABEL);
-        return t({
-          message: `No agents are set up yet — add an in-app agent in ${agentConnectionsLabel} to attach files.`,
-          comment:
-            'Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name',
-        });
-      }
+      case 'none':
+        return noAgentsHint;
       default: {
         const _exhaustive: never = selection;
         throw new Error(`Unhandled launcher selection: ${String(_exhaustive)}`);
@@ -515,16 +509,17 @@ export function BottomComposer({
 
   const launchSequence = useRef(0);
   const submissionPending = useRef(false);
-  const [pendingRecipient, setPendingRecipient] = useState<LauncherSelection | null>(null);
   const primarySelection = pendingRecipient ?? selection;
-  const showSubmissionPending = window.okDesktop !== undefined && pendingRecipient !== null;
-  const clearComposer = () => {
-    inputRef.current?.clear();
-    setPinnedSelection(null);
+  const clearSentContext = (attachments?: ReturnType<typeof getAttachments>) => {
+    setPinnedSelection((quoted) => (quoted === pinnedSelection ? null : quoted));
     setSelectionExpanded(false);
     setTouchedFiles([]);
     setDismissedFiles(new Set());
-    clearSent();
+    clearSent(attachments);
+  };
+  const clearComposer = () => {
+    inputRef.current?.clear();
+    clearSentContext();
     clearComposerDraft();
   };
 
@@ -535,6 +530,10 @@ export function BottomComposer({
     attachedBefore: ReturnType<typeof getAttachments>,
     clickedAt: number,
   ): Promise<AgentSendOutcome> => {
+    const clearCollapsed = () => {
+      if (sentDraft.unedited()) clearSentContext(attachedBefore);
+      sentDraft.clear();
+    };
     if (input === null) {
       toast.show({ title: t`Couldn't send your prompt — please try again.`, tone: 'error' });
       return 'not-sent';
@@ -561,7 +560,7 @@ export function BottomComposer({
               if (started === true) {
                 setLaunchError(null);
                 recordOnboardingUsedAgents();
-                if (inputRef.current === null) sentDraft.clear();
+                if (inputRef.current === null) clearCollapsed();
                 else if (before === JSON.stringify(inputRef.current?.getContent())) {
                   if (attachedBefore === getAttachments()) clearComposer();
                   else if (window.okDesktop !== undefined) clearSent(attachedBefore);
@@ -589,7 +588,8 @@ export function BottomComposer({
             }
             setLaunchError(null);
             recordOnboardingUsedAgents();
-            if (before === JSON.stringify(inputRef.current?.getContent())) clearComposer();
+            if (inputRef.current === null) clearCollapsed();
+            else if (before === JSON.stringify(inputRef.current.getContent())) clearComposer();
           });
         } catch {
           toast.show({ title: t`Couldn't open the terminal — please try again.`, tone: 'error' });
@@ -604,30 +604,20 @@ export function BottomComposer({
       });
       return 'not-sent';
     }
-    if (states[resolvedTarget.id]?.installed !== true) {
-      void openInstallUrl(resolvedTarget);
-      toast.show({
-        title: t`${resolvedTarget.displayName} isn't installed yet — opening its download page.`,
-        tone: 'info',
-      });
-      return 'not-sent';
-    }
-    setPending(true);
     const opened = () => {
       recordOnboardingUsedAgents();
-      if (inputRef.current === null) sentDraft.clear();
+      if (inputRef.current === null) clearCollapsed();
       else if (before === JSON.stringify(inputRef.current.getContent())) clearComposer();
     };
     return dispatch(resolvedTarget.id, input, {
       installState: states[resolvedTarget.id],
+      checkInstalled: refreshInstalledAgents,
       onRetryOpened: opened,
-    })
-      .then((outcome): AgentSendOutcome => {
-        if (!outcome.ok) return 'not-sent';
-        opened();
-        return 'sent';
-      })
-      .finally(() => setPending(false));
+    }).then((outcome): AgentSendOutcome => {
+      if (!outcome.ok) return 'not-sent';
+      opened();
+      return 'sent';
+    });
   };
 
   const composeCurrentInput = (
@@ -821,9 +811,9 @@ export function BottomComposer({
           </>
         ) : null}
       </ComposerContextChips>
-      {launchError !== null ? (
-        <div role="alert" className="text-sm text-destructive">
-          {launchError}
+      {launchError.text !== null ? (
+        <div key={launchError.attempt} role="alert" className="text-sm text-destructive">
+          {launchError.text}
         </div>
       ) : null}
       {pendingAttachments.length > 0 ||
@@ -849,7 +839,7 @@ export function BottomComposer({
         className="sr-only"
         data-testid="composer-submission-status"
       >
-        {showSubmissionPending ? t`Sending` : ''}
+        {pendingRecipient !== null ? t`Sending` : ''}
       </span>
       <div
         role="status"
@@ -960,13 +950,12 @@ export function BottomComposer({
                 {primarySelection.kind === 'desktop' ? (
                   <ArrowUpRight aria-hidden className="size-3" />
                 ) : null}
-                {pending || showSubmissionPending ? (
-                  <Spinner className="size-3.5" aria-hidden />
-                ) : null}
+                {pendingRecipient !== null ? <Spinner className="size-3.5" aria-hidden /> : null}
               </>
             }
             onPrimary={submit}
             primaryDisabled={!canSend}
+            primaryBusy={pendingRecipient !== null}
             enabledTargets={desktopAgents}
             selectedTargetId={isTerminalSelected ? null : (resolvedTarget?.id ?? null)}
             onSelectTarget={handleSelectAgent}

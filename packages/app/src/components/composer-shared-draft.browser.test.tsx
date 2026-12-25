@@ -1,13 +1,14 @@
 import type { InstallState } from '@inkeep/openknowledge-core';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { JSONContent } from '@tiptap/core';
-import { type Ref, useImperativeHandle, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useImperativeHandle, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { publishSelectionContext } from '@/editor/selection-context';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { __resetComposerDraftForTests } from './composer-draft-store';
+import { __resetComposerDraftForTests, getComposerDraft } from './composer-draft-store';
 
 vi.doMock('@/components/PageListContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/PageListContext')>();
@@ -40,14 +41,10 @@ vi.doMock('@/lib/use-brain', async (importOriginal) => {
   return { ...actual, useBrain: () => ({ contentDir: '/tmp/project', pathSeparator: '/' }) };
 });
 
-vi.doMock('@/hooks/use-selection-context', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/hooks/use-selection-context')>();
-  return { ...actual, useSelectionContext: () => null };
-});
-
 type StartThread =
   typeof import('@/components/handoff/useHandoffDispatch').startAgentThreadForInput;
 const sent: Array<Parameters<StartThread>[1]> = [];
+const opens: Array<(outcome: { ok: true }) => void> = [];
 const startAgentThreadForInput: StartThread = (_input, opts) => {
   sent.push(opts);
 };
@@ -56,7 +53,7 @@ vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/handoff/useHandoffDispatch')>();
   return {
     ...actual,
-    useHandoffDispatch: () => ({ dispatch: () => Promise.resolve({ ok: true }) }),
+    useHandoffDispatch: () => ({ dispatch: () => new Promise((opened) => opens.push(opened)) }),
     startAgentThreadForInput,
   };
 });
@@ -196,9 +193,14 @@ vi.doMock('@/editor/ComposerMentionInput', async (importOriginal) => {
 const { BottomComposer } = await import('./BottomComposer');
 const { CreatePromptComposer } = await import('./empty-state/CreatePromptComposer');
 const { registerAgent } = await import('@/lib/acp/registered-agents');
+const { TerminalLaunchProvider } = await import('@/components/handoff/TerminalLaunchContext');
+const { IN_APP_THREAD_ID, saveStickyAgent, terminalCliId } = await import(
+  '@/lib/unified-agent-store'
+);
 
 beforeEach(() => {
   sent.length = 0;
+  opens.length = 0;
   window.localStorage.clear();
   __resetComposerDraftForTests();
   registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude' }, { makeDefault: true });
@@ -317,6 +319,152 @@ describe('shared draft across composer placements', () => {
     act(() => sent[0]?.onSettled?.(true));
 
     await waitFor(() => expect(bottomInput().value).toBe(''));
+  });
+
+  describe('a prompt a terminal agent accepts after its box went away', () => {
+    const answers: Array<(started: boolean) => void> = [];
+
+    function withHeldTerminal(composer: ReactNode) {
+      return (
+        <TerminalLaunchProvider
+          value={{
+            installedClis: { claude: true },
+            launchInTerminal: (_input, _cli, onSettled) => {
+              if (onSettled !== undefined) answers.push(onSettled);
+            },
+          }}
+        >
+          {composer}
+        </TerminalLaunchProvider>
+      );
+    }
+
+    beforeEach(() => {
+      answers.length = 0;
+      saveStickyAgent(terminalCliId('claude'));
+    });
+
+    test('is not back in Ask AI when it was collapsed meanwhile and is reopened', async () => {
+      const askAi = (dismissed: boolean) =>
+        withHeldTerminal(
+          <BottomComposer documentPath="notes" surface="wysiwyg" dismissed={dismissed} />,
+        );
+      const docked = renderWithI18n(askAi(false));
+      await userEvent.fill(bottomInput(), 'draft a spec');
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(answers).toHaveLength(1));
+
+      docked.rerender(askAi(true));
+      expect(screen.queryByRole('textbox')).toBeNull();
+      act(() => answers[0]?.(true));
+      docked.rerender(askAi(false));
+
+      expect(bottomInput().value).toBe('');
+    });
+
+    describe('with a quoted passage', () => {
+      const askAi = (dismissed: boolean) =>
+        withHeldTerminal(
+          <BottomComposer documentPath="notes" surface="wysiwyg" dismissed={dismissed} />,
+        );
+      const quote = () => screen.queryByTestId('composer-selection-pill');
+      const highlight = (markdown: string) =>
+        publishSelectionContext('notes', 'wysiwyg', {
+          surface: 'wysiwyg',
+          documentPath: 'notes',
+          markdown,
+          charLen: markdown.length,
+          lineCount: 1,
+        });
+
+      beforeEach(() => highlight('Harvest starts in May.'));
+
+      afterEach(() => publishSelectionContext('notes', 'wysiwyg', null));
+
+      test.each([
+        {
+          agent: 'a terminal agent',
+          sticky: terminalCliId('claude'),
+          accept: () => answers.shift()?.(true),
+        },
+        {
+          agent: 'an in-app agent',
+          sticky: IN_APP_THREAD_ID,
+          accept: () => sent.shift()?.onSettled?.(true),
+        },
+        {
+          agent: 'an outside app',
+          sticky: 'cursor',
+          accept: () => opens.shift()?.({ ok: true }),
+        },
+      ])(
+        'leaves no quote behind in the collapsed box once $agent accepts it',
+        async ({ sticky, accept }) => {
+          saveStickyAgent(sticky);
+          const docked = renderWithI18n(askAi(false));
+          expect(quote()).not.toBeNull();
+          await userEvent.fill(bottomInput(), 'when is this');
+          await userEvent.keyboard('{Enter}');
+          await waitFor(() => expect(answers.length + sent.length + opens.length).toBe(1));
+
+          docked.rerender(askAi(true));
+          await act(async () => accept());
+          docked.rerender(askAi(false));
+
+          expect(bottomInput().value).toBe('');
+          expect(quote()).toBeNull();
+        },
+      );
+
+      test.each([
+        { box: 'open', collapsed: false },
+        { box: 'collapsed', collapsed: true },
+      ])('keeps a passage quoted after the send in the $box box', async ({ collapsed }) => {
+        const docked = renderWithI18n(askAi(false));
+        await userEvent.fill(bottomInput(), 'when is this');
+        await userEvent.keyboard('{Enter}');
+        await waitFor(() => expect(answers).toHaveLength(1));
+
+        docked.rerender(askAi(collapsed));
+        act(() => highlight('Pruning starts in June.'));
+        act(() => answers[0]?.(true));
+        docked.rerender(askAi(false));
+
+        expect(bottomInput().value).toBe('');
+        await userEvent.click(screen.getByRole('button', { name: 'Show selection preview' }));
+        expect(screen.getByText('Pruning starts in June.')).toBeVisible();
+      });
+
+      test('keeps the quote with a question typed after the send', async () => {
+        const docked = renderWithI18n(askAi(false));
+        await userEvent.fill(bottomInput(), 'when is this');
+        await userEvent.keyboard('{Enter}');
+        await waitFor(() => expect(answers).toHaveLength(1));
+        await userEvent.fill(bottomInput(), 'and where is this');
+
+        docked.rerender(askAi(true));
+        act(() => answers[0]?.(true));
+        docked.rerender(askAi(false));
+
+        expect(bottomInput().value).toBe('and where is this');
+        expect(quote()).not.toBeNull();
+      });
+    });
+
+    test('is not kept as a draft when its new tab was closed meanwhile', async () => {
+      const hero = renderWithI18n(
+        withHeldTerminal(<CreatePromptComposer scenario="new-project" />),
+      );
+      await userEvent.fill(heroInput(), 'draft a spec');
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(answers).toHaveLength(1));
+
+      hero.unmount();
+      expect(getComposerDraft().doc).not.toBeNull();
+      act(() => answers[0]?.(true));
+
+      expect(getComposerDraft().doc).toBeNull();
+    });
   });
 });
 

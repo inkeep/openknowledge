@@ -7245,6 +7245,9 @@ msgstr "Поиск файлов Markdown"
 msgid "Finding the shells on this computer"
 msgstr "Поиск оболочек на этом компьютере"
 
+msgid "Finding this brain's folder before sending your prompt from Home."
+msgstr "Ищем папку этого мозга, прежде чем отправить запрос с главной."
+
 msgid "Finds documents and files in this brain by title, content, or path"
 msgstr "Ищет документы и файлы в этом мозге по названию, содержимому или пути"
 
@@ -10060,9 +10063,11 @@ msgid "No agent is set up yet — pick one from the send menu."
 msgstr "Агент ещё не настроен — выберите его в меню отправки."
 
 #. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
-#. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
 msgid "No agents are set up yet — add an in-app agent in {agentConnectionsLabel} to attach files."
 msgstr "Агенты ещё не настроены. Чтобы прикреплять файлы, добавьте встроенного агента в разделе «{agentConnectionsLabel}»."
+
+msgid "No agents are set up yet. Install one on this computer, such as Claude Code or Codex, to attach files."
+msgstr "Агенты ещё не настроены. Чтобы прикреплять файлы, установите на этот компьютер агента, например Claude Code или Codex."
 
 msgid "No agents enabled"
 msgstr "Нет включённых агентов"

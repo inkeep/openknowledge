@@ -300,6 +300,15 @@ describe('Ask AI agent chooser in a desktop Cloud brain without folder sync', ()
     await expect
       .element(page.getByRole('textbox', { name: 'Ask AI' }))
       .toHaveTextContent('summarize the plan');
+
+    const alert = page.getByRole('alert');
+    const firstAlert = alert.element();
+    await page.getByTestId('ask-ai-send').click();
+    await expect.poll(() => forwarded).toHaveLength(2);
+    await expect.poll(() => alert.element()).not.toBe(firstAlert);
+    await expect
+      .element(alert)
+      .toHaveTextContent('Message not sent. Your draft was kept. Reconnect and try again.');
   });
 });
 

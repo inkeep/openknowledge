@@ -1,6 +1,6 @@
 import type { HandoffTarget, InstallState } from '@inkeep/openknowledge-core/handoff';
-import { noop, queryOptions, skipToken, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { queryOptions, skipToken, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { isCloudHost } from '@/lib/brain-capabilities';
 import { queryClient } from '@/lib/data/query-client';
 import { DEVICE_ROOT } from '@/lib/data/query-roots';
@@ -43,21 +43,38 @@ function installedAppsReadOptions(check: AppCheck | null) {
   });
 }
 
+export async function checkInstalledAgents(): Promise<Record<HandoffTarget, InstallState>> {
+  const check = thisHostsAppCheck();
+  const checked =
+    check === null
+      ? undefined
+      : await queryClient.query(installedAppsReadOptions(check)).catch(() => undefined);
+  return schemeStatesToTargetStates(checked?.states ?? {});
+}
+
 interface UseInstalledAgentsResult {
   states: Record<HandoffTarget, InstallState>;
   detects: boolean;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<Record<HandoffTarget, InstallState> | null>;
 }
 
 export function useInstalledAgents(): UseInstalledAgentsResult {
   const [check] = useState(() => thisHostsAppCheck());
-  const options = installedAppsReadOptions(check);
-  const { data } = useQuery(options, queryClient);
+  const { data } = useQuery(installedAppsReadOptions(check), queryClient);
+  const states = schemeStatesToTargetStates(data?.states ?? {});
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   return {
-    states: schemeStatesToTargetStates(data?.states ?? {}),
+    states,
     detects: check !== null,
     refresh: async () => {
-      if (check !== null) await queryClient.query(options).catch(noop);
+      const checked = await checkInstalledAgents();
+      return mounted.current ? checked : null;
     },
   };
 }

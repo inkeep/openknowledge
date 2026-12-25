@@ -7243,6 +7243,9 @@ msgstr "正在查找 Markdown 文件"
 msgid "Finding the shells on this computer"
 msgstr "正在查找此电脑上的 shell"
 
+msgid "Finding this brain's folder before sending your prompt from Home."
+msgstr "正在查找此大脑的文件夹，然后再发送你在主页输入的提示词。"
+
 msgid "Finds documents and files in this brain by title, content, or path"
 msgstr "按标题、内容或路径查找此大脑中的文档和文件"
 
@@ -10058,9 +10061,11 @@ msgid "No agent is set up yet — pick one from the send menu."
 msgstr "还没有配置任何智能体——请从发送菜单中选一个。"
 
 #. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
-#. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
 msgid "No agents are set up yet — add an in-app agent in {agentConnectionsLabel} to attach files."
 msgstr "还没有配置任何智能体——要附加文件，请在「{agentConnectionsLabel}」中添加应用内智能体。"
+
+msgid "No agents are set up yet. Install one on this computer, such as Claude Code or Codex, to attach files."
+msgstr "还没有配置任何智能体。要附加文件，请在此电脑上安装一个，例如 Claude Code 或 Codex。"
 
 msgid "No agents enabled"
 msgstr "没有启用任何智能体"

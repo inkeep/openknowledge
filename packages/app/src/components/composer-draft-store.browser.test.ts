@@ -75,6 +75,21 @@ describe('the Ask AI draft while signed out', () => {
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
 
+  test.each([
+    ['its sent prompt is cleared', () => clearComposerDraft()],
+    ['its box is emptied', () => setComposerDraftDoc(doc())],
+  ])('a newer draft saved by another window stays when %s', (_, empty) => {
+    setComposerDraftDoc(doc(text('summarize the plan')));
+    const newer = doc(text('compare the two budgets'));
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(newer));
+
+    empty();
+    clearComposerDraft();
+
+    expect(getComposerDraft().doc).toBeNull();
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')).toEqual(newer);
+  });
+
   test('notifies subscribers on every set, and not after unsubscribe', () => {
     let notifications = 0;
     const unsubscribe = subscribeComposerDraft(() => {

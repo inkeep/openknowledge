@@ -39,13 +39,14 @@ import { useClisWithoutTerminal } from '@/components/handoff/launcher/use-clis-w
 import {
   buildCreateHandoffInput,
   buildThreadLaunchInput,
+  composerBrain,
   getDisplayNameDefault,
-  openInstallUrl,
   startAgentThreadForInput,
   useHandoffDispatch,
 } from '@/components/handoff/useHandoffDispatch';
-import { AGENT_CONNECTIONS_SECTION_LABEL } from '@/components/settings/settings-section-labels';
 import { Button } from '@/components/ui/base-button';
+import { useLaunchError } from '@/components/use-launch-error';
+import { useNoAgentsAttachmentHint } from '@/components/use-no-agents-attachment-hint';
 import type {
   ComposerAttachmentDropPolicy,
   ComposerMentionInputHandle,
@@ -78,9 +79,11 @@ import {
   takeArrivalPrompt,
   useHomeArrivalShown,
 } from '@/lib/home-ask';
+import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
 import { recordOnboardingUsedAgents } from '@/lib/onboarding-signals';
 import { toast } from '@/lib/toast';
 import {
+  parseStickyThreadAgent,
   TERMINAL_CLI_ID,
   terminalCliId,
   threadAgentId,
@@ -162,7 +165,8 @@ export function CreatePromptComposer({
 }: CreatePromptComposerProps) {
   const { t } = useLingui();
   const { dispatch } = useHandoffDispatch();
-  const workspace = useBrain();
+  const [folderUnreadable, setFolderUnreadable] = useState(false);
+  const workspace = useBrain({ onUnreadable: () => setFolderUnreadable(true) });
   const stickyId = useStickyAgent();
   const clisWithoutTerminal = useClisWithoutTerminal();
   const launcher = useAgentLauncherWithDefault(stickyId, {
@@ -178,6 +182,7 @@ export function CreatePromptComposer({
   });
   const {
     states,
+    refresh: refreshInstalledAgents,
     terminalLaunch,
     selection,
     selectedCli,
@@ -209,7 +214,7 @@ export function CreatePromptComposer({
 
   useClearSentDraft(inputRef);
 
-  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [launchError, setLaunchError] = useLaunchError();
   const threadClient = useAgentThreadClient();
   const startsEarly = handOff === undefined;
   const {
@@ -242,6 +247,7 @@ export function CreatePromptComposer({
     selection.kind === 'desktop'
       ? (VISIBLE_TARGETS.find((target) => target.id === selection.target) ?? null)
       : null;
+  const noAgentsHint = useNoAgentsAttachmentHint();
   const dropRefusalReason = ((): string | null => {
     switch (selection.kind) {
       case 'thread':
@@ -254,14 +260,8 @@ export function CreatePromptComposer({
           : t`This composer doesn't accept attachments.`;
       case 'terminal':
         return t`This composer doesn't accept attachments.`;
-      case 'none': {
-        const agentConnectionsLabel = t(AGENT_CONNECTIONS_SECTION_LABEL);
-        return t({
-          message: `No agents are set up yet — add an in-app agent in ${agentConnectionsLabel} to attach files.`,
-          comment:
-            'Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name',
-        });
-      }
+      case 'none':
+        return noAgentsHint;
       default: {
         const _exhaustive: never = selection;
         throw new Error(`Unhandled launcher selection: ${String(_exhaustive)}`);
@@ -282,11 +282,11 @@ export function CreatePromptComposer({
 
   const [isEmpty, setIsEmpty] = useState(true);
 
-  const [showRequiredError, setShowRequiredError] = useState(false);
+  const [emptySends, setEmptySends] = useState(0);
 
   function handleEmptyChange(nextEmpty: boolean) {
     setIsEmpty(nextEmpty);
-    if (!nextEmpty) setShowRequiredError(false);
+    if (!nextEmpty) setEmptySends(0);
     if (nextEmpty && seedHeld.current) {
       seedHeld.current = false;
       releaseSeedFiles();
@@ -324,7 +324,7 @@ export function CreatePromptComposer({
   const launchSequence = useRef(0);
   const submissionPending = useRef(false);
   const [pendingRecipient, setPendingRecipient] = useState<LauncherSelection | null>(null);
-  const showSubmissionPending = window.okDesktop !== undefined && pendingRecipient !== null;
+  const showSubmissionPending = pendingRecipient !== null;
 
   function endArrival(arrival: string, sent: string) {
     if (arrivalInInput.current === arrival) {
@@ -355,7 +355,10 @@ export function CreatePromptComposer({
 
   async function launchThread(
     agent = defaultThreadAgent,
-    home?: { readonly clickedAt: number | undefined },
+    home?: {
+      readonly clickedAt: number | undefined;
+      readonly refusal: () => string | null;
+    },
   ) {
     const clickedAt = home?.clickedAt ?? clickStamp();
     if (pendingUploads.length > 0 || submissionPending.current) return;
@@ -370,7 +373,7 @@ export function CreatePromptComposer({
         mentions: [],
       };
       if (!hasValidPromptInput(instruction, mentions, false)) {
-        setShowRequiredError(true);
+        setEmptySends((sends) => sends + 1);
         return;
       }
       const submission =
@@ -386,6 +389,11 @@ export function CreatePromptComposer({
         attachments: submission.attachments,
         attachmentDraftId: submission.attachmentDraftId,
       });
+      const refusal = home?.refusal() ?? null;
+      if (refusal !== null) {
+        setLaunchError(refusal);
+        return;
+      }
       const sequence = ++launchSequence.current;
       const attachedBefore = submission.attachments;
       await new Promise<void>((resolve) => {
@@ -440,26 +448,30 @@ export function CreatePromptComposer({
     return true;
   }
 
-  function launchCli(cli: TerminalCli) {
+  function launchCli(cli: TerminalCli, brain = workspace) {
     if (submissionPending.current || terminalLaunch === null) return;
     const { instruction, mentions } = inputRef.current?.getContent() ?? {
       instruction: '',
       mentions: [],
     };
     if (!hasValidPromptInput(instruction, mentions, false)) {
-      setShowRequiredError(true);
+      setEmptySends((sends) => sends + 1);
       return;
     }
     if (refusesAttachments()) return;
     const input = buildCreateHandoffInput({
-      workspace,
+      workspace: brain,
       description: instruction,
       scenario,
       mentions,
     });
-    if (input === null) return;
+    if (input === null) {
+      setLaunchError(t`Couldn't send your prompt — please try again.`);
+      return;
+    }
     const carriedArrival = arrivalInInput.current;
     const sent = JSON.stringify(inputRef.current?.getContent());
+    const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
     const sequence = ++launchSequence.current;
     submissionPending.current = true;
     try {
@@ -473,7 +485,8 @@ export function CreatePromptComposer({
         setLaunchError(null);
         recordOnboardingUsedAgents();
         onChatStarted?.();
-        if (sent === JSON.stringify(inputRef.current?.getContent())) clearSentPrompt();
+        if (inputRef.current === null) sentDraft.clear();
+        else if (sent === JSON.stringify(inputRef.current.getContent())) clearSentPrompt();
         if (carriedArrival !== null) endArrival(carriedArrival, sent);
       });
     } catch (error) {
@@ -482,35 +495,27 @@ export function CreatePromptComposer({
     }
   }
 
-  function handleCreate(targetId: HandoffTarget) {
+  function handleCreate(targetId: HandoffTarget, brain = workspace) {
     if (submissionPending.current) return;
     const { instruction, mentions } = inputRef.current?.getContent() ?? {
       instruction: '',
       mentions: [],
     };
     if (!hasValidPromptInput(instruction, mentions, false)) {
-      setShowRequiredError(true);
+      setEmptySends((sends) => sends + 1);
       return;
     }
     if (refusesAttachments()) return;
-    if (states[targetId]?.installed !== true) {
-      const target = VISIBLE_TARGETS.find((candidate) => candidate.id === targetId);
-      if (target) {
-        void openInstallUrl(target);
-        toast.show({
-          title: t`${target.displayName} isn't installed yet — opening its download page.`,
-          tone: 'info',
-        });
-      }
-      return;
-    }
     const input = buildCreateHandoffInput({
-      workspace,
+      workspace: brain,
       description: instruction,
       scenario,
       mentions,
     });
-    if (input === null) return;
+    if (input === null) {
+      setLaunchError(t`Couldn't send your prompt — please try again.`);
+      return;
+    }
     const carriedArrival = arrivalInInput.current;
     const before = JSON.stringify(inputRef.current?.getContent());
     const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null);
@@ -522,6 +527,7 @@ export function CreatePromptComposer({
     };
     const handoff = dispatch(targetId, input, {
       installState: states[targetId],
+      checkInstalled: refreshInstalledAgents,
       onRetryOpened: opened,
       ...(carriedArrival === null ? {} : { failureShownBy: 'caller' as const }),
     });
@@ -534,10 +540,10 @@ export function CreatePromptComposer({
       setPendingRecipient(null);
     };
     void handoff.then(
-      ({ ok }) => {
+      (outcome) => {
         settle();
-        if (!ok) {
-          if (carriedArrival !== null)
+        if (!outcome.ok) {
+          if (carriedArrival !== null && outcome.reason !== 'not-installed')
             setLaunchError(t`Not sent: ${appName} didn't open. Send again when you're ready.`);
           return;
         }
@@ -587,14 +593,28 @@ export function CreatePromptComposer({
     return true;
   }
 
+  async function readFolderAgain() {
+    submissionPending.current = true;
+    setPendingRecipient(selection);
+    const folder = await readShownLocalBrainFolder().catch(() => undefined);
+    submissionPending.current = false;
+    setPendingRecipient(null);
+    return folder;
+  }
+
+  async function sendOutsideApp() {
+    const brain =
+      folderUnreadable && composerBrain(workspace) === null ? await readFolderAgain() : workspace;
+    if (cliSelected) launchCli(selectedCli, brain);
+    else if (selectedAgentId !== null) handleCreate(selectedAgentId, brain);
+  }
+
   function handleSubmit() {
     if (submissionPending.current || pendingUploads.length > 0 || handedOff()) return;
     if (threadSelected) {
       launchThread();
-    } else if (cliSelected) {
-      launchCli(selectedCli);
-    } else if (selectedAgentId !== null) {
-      handleCreate(selectedAgentId);
+    } else {
+      void sendOutsideApp();
     }
   }
 
@@ -616,10 +636,26 @@ export function CreatePromptComposer({
     return cli === undefined ? null : { kind: 'cli', cli };
   }
 
-  const sendArrival = useEffectEvent((route: LauncherRecipient, clickedAt?: number) => {
+  function unavailableReason(homeAgent: string): string {
+    const brainAgent = launcherSelectionName(selection);
+    return brainAgent === null
+      ? t`Not sent: ${homeAgent} isn't available in this brain, and no other agent is turned on. Turn one on, then send.`
+      : t`Not sent: ${homeAgent} isn't available in this brain, which would use ${brainAgent}. Choose an agent, then send.`;
+  }
+
+  const turnedOffReason = useEffectEvent((agentId: string, homeAgent: string) =>
+    launcher.threadAgents.some((agent) => threadAgentId(agent) === agentId)
+      ? null
+      : unavailableReason(homeAgent),
+  );
+
+  const sendArrival = useEffectEvent((route: LauncherRecipient, arrival: ArrivalAsk) => {
     switch (route.kind) {
       case 'thread':
-        void launchThread(route.agent, { clickedAt });
+        void launchThread(route.agent, {
+          clickedAt: homeAskClickedAt(arrival),
+          refusal: () => turnedOffReason(threadAgentId(route.agent), arrival.agentName),
+        });
         return;
       case 'desktop':
         handleCreate(route.target);
@@ -646,13 +682,13 @@ export function CreatePromptComposer({
       asked.heldParts.every((part) => parts.includes(part)) &&
       asked.files.every((file) => files.includes(file))
     )
-      sendArrival(staged.route, staged.clickedAt);
+      sendArrival(staged.route, staged.arrival);
   });
 
   const filesDidNotArrive = t`Not sent: the files you picked on Home didn't come through. Attach them again, then send.`;
   const [arrivalStaged, setArrivalStaged] = useState<{
     readonly route: LauncherRecipient;
-    readonly clickedAt: number | undefined;
+    readonly arrival: ArrivalAsk;
     readonly asked: AskedArrival;
   } | null>(null);
   const receiveArrival = useEffectEvent((arrival: ArrivalAsk) => {
@@ -660,23 +696,15 @@ export function CreatePromptComposer({
     if (arrival.doc === undefined || inputRef.current?.setDoc(arrival.doc) !== true)
       inputRef.current?.setText(arrival.prompt);
     const route = arrivalRoute(arrival);
-    const homeAgent = arrival.agentName;
-    const brainAgent = launcherSelectionName(selection);
     const plan: ArrivalPlan =
       route === null
-        ? {
-            kind: 'refuse',
-            reason:
-              brainAgent === null
-                ? t`Not sent: ${homeAgent} isn't available in this brain, and no other agent is turned on. Turn one on, then send.`
-                : t`Not sent: ${homeAgent} isn't available in this brain, which would use ${brainAgent}. Choose an agent, then send.`,
-          }
+        ? { kind: 'refuse', reason: unavailableReason(arrival.agentName) }
         : arrival.files.length !== arrival.fileCount
           ? { kind: 'refuse', reason: filesDidNotArrive }
           : { kind: 'send', route };
     if (arrival.files.length === 0) {
       if (plan.kind === 'refuse') setLaunchError(plan.reason);
-      else sendArrival(plan.route, homeAskClickedAt(arrival));
+      else sendArrival(plan.route, arrival);
       return;
     }
     const before = getAttachments().length;
@@ -691,7 +719,7 @@ export function CreatePromptComposer({
       if (getAttachments().length - before !== arrival.files.length)
         setLaunchError(filesDidNotArrive);
       else if (plan.kind === 'refuse') setLaunchError(plan.reason);
-      else setArrivalStaged({ route: plan.route, clickedAt: homeAskClickedAt(arrival), asked });
+      else setArrivalStaged({ route: plan.route, arrival, asked });
     });
   });
 
@@ -710,10 +738,16 @@ export function CreatePromptComposer({
     waitingArrival.agent.startsWith(`${TERMINAL_CLI_ID}:`)
       ? waitingArrival
       : null;
+  const folderHolds =
+    waitingArrival !== null &&
+    parseStickyThreadAgent(waitingArrival.agent) === null &&
+    !folderUnreadable &&
+    composerBrain(workspace) === null;
   const arrivalCanLand =
     probeSettled &&
     (selection.kind !== 'none' || noAgentsInstalled) &&
     cliCheckHolds === null &&
+    !folderHolds &&
     pendingRecipient === null;
   useEffect(() => {
     if (waitingArrival === null || !arrivalCanLand) return;
@@ -863,9 +897,9 @@ export function CreatePromptComposer({
                 className="max-h-96 overflow-y-auto px-4 py-3 text-sm leading-relaxed subtle-scrollbar [&_.ProseMirror]:min-h-16"
               />
             </div>
-            {launchError !== null ? (
-              <div role="alert" className="text-sm text-destructive">
-                {launchError}
+            {launchError.text !== null ? (
+              <div key={launchError.attempt} role="alert" className="text-sm text-destructive">
+                {launchError.text}
               </div>
             ) : null}
             <p
@@ -873,9 +907,11 @@ export function CreatePromptComposer({
               aria-live="polite"
               className="px-4 text-muted-foreground text-xs not-empty:pb-1"
             >
-              {checkingCli === undefined
-                ? null
-                : t`Checking that ${checkingCli} is on this computer before sending your prompt from Home.`}
+              {checkingCli !== undefined
+                ? t`Checking that ${checkingCli} is on this computer before sending your prompt from Home.`
+                : folderHolds
+                  ? t`Finding this brain's folder before sending your prompt from Home.`
+                  : null}
             </p>
             {pendingAttachments.length > 0 ||
             pendingUploads.length > 0 ||
@@ -946,8 +982,9 @@ export function CreatePromptComposer({
                   </Composer.AddMenu>
                 ) : null}
                 {target}
-                {showRequiredError && isEmpty ? (
+                {emptySends > 0 && isEmpty ? (
                   <p
+                    key={emptySends}
                     role="alert"
                     className="text-1sm text-destructive"
                     data-testid="create-input-required"

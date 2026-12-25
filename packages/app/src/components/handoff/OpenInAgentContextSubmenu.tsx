@@ -38,9 +38,9 @@ import { cliIconTargetId } from './terminal-cli-display';
 import {
   type HandoffDispatchInput,
   type HandoffDispatchOptions,
-  openInstallUrl,
   startAgentThreadForInput,
 } from './useHandoffDispatch';
+import { checkInstalledAgents } from './useInstalledAgents';
 
 export function contextRowHint(inputMissing: boolean): string | null {
   if (inputMissing) return t`No workspace`;
@@ -194,12 +194,9 @@ export function OpenInAgentContextSubmenu(props: OpenInAgentContextSubmenuProps)
                     onClick={() => {
                       if (!input) return;
                       onBeforeLaunch?.();
-                      if (installStates[target.id]?.installed !== true) {
-                        void openInstallUrl(target);
-                        return;
-                      }
                       void dispatch(target.id, input, {
                         installState: installStates[target.id],
+                        checkInstalled: checkInstalledAgents,
                         restoreFocus,
                       });
                     }}

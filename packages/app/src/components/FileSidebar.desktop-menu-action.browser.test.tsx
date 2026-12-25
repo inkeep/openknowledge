@@ -114,7 +114,6 @@ vi.doMock('@/components/handoff/OpenInAgentEmptySpaceSubmenu', () => ({
 const threadLaunchMock = vi.fn(
   (_input: unknown, _opts?: { agent?: { source: string; id: string } }) => {},
 );
-const openInstallUrlMock = vi.fn((_target: unknown) => Promise.resolve());
 vi.doMock('@/components/handoff/useHandoffDispatch', () => ({
   buildFolderHandoffInput: () => ({ docContext: null, docPath: '', folderRelativePath: 'notes' }),
   buildHandoffInput: () => ({
@@ -127,7 +126,7 @@ vi.doMock('@/components/handoff/useHandoffDispatch', () => ({
     docPath: '',
     projectDir: '/tmp/open-knowledge',
   }),
-  openInstallUrl: openInstallUrlMock,
+  openInstallUrl: async () => {},
   startAgentThreadForInput: threadLaunchMock,
   useHandoffDispatch: () => ({ dispatch: handoffDispatchMock }),
 }));
@@ -313,7 +312,6 @@ describe('FileSidebar menu-action runtime routing', () => {
       showItemInFolderMock,
       handoffDispatchMock,
       threadLaunchMock,
-      openInstallUrlMock,
       toastInfoMock,
       toastErrorMock,
       treeCalls.collapseAll,
@@ -637,20 +635,6 @@ describe('FileSidebar menu-action runtime routing', () => {
     expect(threadLaunchMock).not.toHaveBeenCalled();
   });
 
-  test('send-to-ai sends an uninstalled saved external app to its installer and says so', async () => {
-    saveStickyAgent('claude-code');
-    renderSidebar();
-    await waitFor(() => expect(menuActionCallback).not.toBeNull());
-
-    menuActionCallback?.('send-to-ai' as MenuAction);
-
-    expect(openInstallUrlMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'claude-code' }));
-    expect(handoffDispatchMock).not.toHaveBeenCalled();
-    expect(threadLaunchMock).not.toHaveBeenCalled();
-    expect(toastInfoMock).toHaveBeenCalledTimes(1);
-    expect(String(toastInfoMock.mock.calls[0]?.[0].title)).toContain("isn't installed yet");
-  });
-
   test('send-to-ai reports when no route is available at all', async () => {
     noAgentsInstalled = true;
     renderSidebar();
@@ -661,7 +645,6 @@ describe('FileSidebar menu-action runtime routing', () => {
     expect(toastErrorMock).toHaveBeenCalledTimes(1);
     expect(handoffDispatchMock).not.toHaveBeenCalled();
     expect(threadLaunchMock).not.toHaveBeenCalled();
-    expect(openInstallUrlMock).not.toHaveBeenCalled();
   });
 
   test.each([

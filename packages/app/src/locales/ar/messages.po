@@ -7243,6 +7243,9 @@ msgstr "جارٍ البحث عن ملفات Markdown"
 msgid "Finding the shells on this computer"
 msgstr "جارٍ البحث عن الـ shell على هذا الكمبيوتر"
 
+msgid "Finding this brain's folder before sending your prompt from Home."
+msgstr "يجري العثور على مجلد هذا الدماغ قبل إرسال موجّهك من الرئيسية."
+
 msgid "Finds documents and files in this brain by title, content, or path"
 msgstr "يبحث عن المستندات والملفات في هذا الدماغ حسب العنوان أو المحتوى أو المسار"
 
@@ -10058,9 +10061,11 @@ msgid "No agent is set up yet — pick one from the send menu."
 msgstr "لم يُعدّ أي وكيل بعد — اختر واحدًا من قائمة الإرسال."
 
 #. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
-#. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
 msgid "No agents are set up yet — add an in-app agent in {agentConnectionsLabel} to attach files."
 msgstr "لم يُعدّ أي وكيل بعد — لإرفاق الملفات، أضف وكيلًا داخل التطبيق من «{agentConnectionsLabel}»."
+
+msgid "No agents are set up yet. Install one on this computer, such as Claude Code or Codex, to attach files."
+msgstr "لم يُعدّ أي وكيل بعد. لإرفاق الملفات، ثبّت وكيلًا على هذا الكمبيوتر، مثل Claude Code أو Codex."
 
 msgid "No agents enabled"
 msgstr "لا يوجد وكلاء مفعَّلون"

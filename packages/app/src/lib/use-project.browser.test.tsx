@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cloudBrainAnswer } from './data/clients/cloud-answers.test-helper';
 import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
@@ -46,6 +47,30 @@ describe('useProject in a browser', () => {
     expect(fetchBrain.mock.calls.map(([input]) => String(input))).toEqual([
       `${window.location.origin}/v1/brains/local`,
     ]);
+  });
+
+  test.each([
+    { answer: 'fails', respond: async () => Response.json({}, { status: 500 }) },
+    {
+      answer: 'names no folder',
+      respond: async () =>
+        Response.json(
+          cloudBrainAnswer({
+            brainId: 'brn_01jcx3r7m8e9fq2v5w6yz0abcd',
+            workspaceId: 'wsp_01jcx3r7m8e9fq2v5w6yz0abcd',
+            alias: 'repo',
+          }),
+        ),
+    },
+  ])('says once that the folder cannot be read when the answer $answer', async ({ respond }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchBrain.mockImplementation(respond);
+    const onUnreadable = vi.fn();
+    const { result } = renderHook(() => useBrain({ onUnreadable }));
+    act(() => setAdvertisedServerCapabilities({ brainCapabilities: { localFs: true } }));
+
+    await expect.poll(() => onUnreadable.mock.calls.length).toBe(1);
+    expect(result.current).toBeNull();
   });
 
   test('never asks a server without local files for the local project', async () => {

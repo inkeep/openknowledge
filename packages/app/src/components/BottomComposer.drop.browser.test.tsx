@@ -13,6 +13,7 @@ import {
 } from '@/components/handoff/thread-launch-events';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
 import {
   attachmentChipEvidence,
   collectImageParts,
@@ -176,15 +177,22 @@ async function pressEnterIn(input: HTMLElement): Promise<void> {
   await userEvent.keyboard('{Enter}');
 }
 
-async function renderComposer(documentPath = 'notes', { withTerminal = true } = {}) {
+async function renderComposer(
+  documentPath = 'notes',
+  { withTerminal = true, withSettingsPage = false } = {},
+) {
   const { BottomComposer } = await import('./BottomComposer');
   const { TerminalLaunchProvider } = await import('@/components/handoff/TerminalLaunchContext');
   return renderWithI18n(
-    <TerminalLaunchProvider
-      value={withTerminal ? { launchInTerminal: () => {}, installedClis: { claude: true } } : null}
-    >
-      <BottomComposer documentPath={documentPath} surface="wysiwyg" />
-    </TerminalLaunchProvider>,
+    <SettingsPageOpenerContext value={withSettingsPage ? async () => {} : null}>
+      <TerminalLaunchProvider
+        value={
+          withTerminal ? { launchInTerminal: () => {}, installedClis: { claude: true } } : null
+        }
+      >
+        <BottomComposer documentPath={documentPath} surface="wysiwyg" />
+      </TerminalLaunchProvider>
+    </SettingsPageOpenerContext>,
   );
 }
 
@@ -420,20 +428,34 @@ describe('drops on the composer card outside the text box', () => {
 });
 
 describe('attachments with no agent configured at all', () => {
-  test('an image drop is refused with a visible reason, not silently ignored', async () => {
-    installStates = {};
-    seedInstructionDraft();
-    await renderComposer('notes', { withTerminal: false });
-
-    dropImageOn(getInput());
-
-    await waitFor(() => {
-      expect(dropRefusalText()).toContain(
+  test.each([
+    {
+      host: 'the app has an Agent connections page',
+      withSettingsPage: true,
+      reason:
         'No agents are set up yet — add an in-app agent in Agent connections to attach files.',
-      );
-    });
-    expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
-  });
+    },
+    {
+      host: 'the local browser editor has none',
+      withSettingsPage: false,
+      reason:
+        'No agents are set up yet. Install one on this computer, such as Claude Code or Codex, to attach files.',
+    },
+  ])(
+    'an image drop is refused with a way forward when $host',
+    async ({ withSettingsPage, reason }) => {
+      installStates = {};
+      seedInstructionDraft();
+      await renderComposer('notes', { withTerminal: false, withSettingsPage });
+
+      dropImageOn(getInput());
+
+      await waitFor(() => {
+        expect(dropRefusalText()).toContain(reason);
+      });
+      expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
+    },
+  );
 
   test('a pasted image is refused with a visible reason, not a silent no-op', async () => {
     installStates = {};

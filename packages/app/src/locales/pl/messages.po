@@ -7243,6 +7243,9 @@ msgstr "Wyszukiwanie plików Markdown"
 msgid "Finding the shells on this computer"
 msgstr "Wyszukiwanie powłok na tym komputerze"
 
+msgid "Finding this brain's folder before sending your prompt from Home."
+msgstr "Wyszukiwanie folderu tego mózgu, zanim prompt ze strony głównej zostanie wysłany."
+
 msgid "Finds documents and files in this brain by title, content, or path"
 msgstr "Znajduje dokumenty i pliki w tym mózgu po tytule, treści lub ścieżce"
 
@@ -10058,9 +10061,11 @@ msgid "No agent is set up yet — pick one from the send menu."
 msgstr "Żaden agent nie jest jeszcze skonfigurowany — wybierz jednego z menu wysyłania."
 
 #. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
-#. Composer hint when no agent is set up; agentConnectionsLabel is the Settings sidebar pane name
 msgid "No agents are set up yet — add an in-app agent in {agentConnectionsLabel} to attach files."
 msgstr "Żaden agent nie jest jeszcze skonfigurowany — dodaj agenta w aplikacji w sekcji {agentConnectionsLabel}, aby dołączać pliki."
+
+msgid "No agents are set up yet. Install one on this computer, such as Claude Code or Codex, to attach files."
+msgstr "Żaden agent nie jest jeszcze skonfigurowany. Zainstaluj agenta na tym komputerze, na przykład Claude Code lub Codex, aby dołączać pliki."
 
 msgid "No agents enabled"
 msgstr "Brak włączonych agentów"

@@ -38,9 +38,9 @@ import { cliIconTargetId } from './terminal-cli-display';
 import {
   type HandoffDispatchInput,
   type HandoffDispatchOptions,
-  openInstallUrl,
   startAgentThreadForInput,
 } from './useHandoffDispatch';
+import { checkInstalledAgents } from './useInstalledAgents';
 
 export function emptySpaceRowHint(inputMissing: boolean): string | null {
   if (inputMissing) return t`No workspace`;
@@ -189,12 +189,9 @@ export function OpenInAgentEmptySpaceSubmenu(props: OpenInAgentEmptySpaceSubmenu
                     disabled={!enabled}
                     onClick={() => {
                       if (!input) return;
-                      if (installStates[target.id]?.installed !== true) {
-                        void openInstallUrl(target);
-                        return;
-                      }
                       void dispatch(target.id, input, {
                         installState: installStates[target.id],
+                        checkInstalled: checkInstalledAgents,
                       });
                     }}
                     data-testid={`empty-space-open-in-${target.id}`}

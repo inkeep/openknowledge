@@ -108,7 +108,6 @@ vi.doMock('@/editor/ComposerMentionInput', async (importOriginal) => {
 });
 
 let installStates: Record<string, { installed: boolean | null }> = {};
-let installPagesOpened: string[] = [];
 vi.doMock('@/components/handoff/useInstalledAgents', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/handoff/useInstalledAgents')>();
   return {
@@ -206,9 +205,6 @@ vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
     startAgentThreadForInput: (input: unknown, opts?: StartThreadOptions) => {
       startThreadCalls.push(input);
       startThreadOpts.push(opts);
-    },
-    openInstallUrl: async (target: { id: string }) => {
-      installPagesOpened.push(target.id);
     },
   };
 });
@@ -395,7 +391,6 @@ beforeEach(() => {
   mockInlineMentions = [];
   emitMentions = null;
   dispatchCalls.length = 0;
-  installPagesOpened = [];
   startThreadCalls.length = 0;
   startThreadOpts.length = 0;
   recordAskedAiSpy.mockClear();
@@ -845,7 +840,7 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
     await typePrompt('in flight');
     await userEvent.click(sendButton());
 
-    expect(sendButton().disabled).toBe(true);
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
     expect(getInput().value).toBe('in flight');
 
     expect(dispatchCalls.map((call) => call.target)).toEqual(['cursor']);
@@ -1300,20 +1295,6 @@ describe('BottomComposer (failure + defensive guards)', () => {
     act(() => lastDispatchOptions?.onRetryOpened?.());
 
     expect(getInput().value).toBe('');
-  });
-
-  test('sending to an app that has not been found on this computer yet keeps the prompt', async () => {
-    saveStickyDefaultAgent('cursor');
-    installStates = { ...ALL_INSTALLED, cursor: { installed: null } };
-
-    renderComposer();
-    await typePrompt('condense this doc');
-    expect(sendButton().textContent).toContain('Cursor');
-    await userEvent.click(sendButton());
-
-    await expect.poll(() => installPagesOpened).toEqual(['cursor']);
-    expect(getInput().value).toBe('condense this doc');
-    expect(dispatchCalls).toHaveLength(0);
   });
 
   test('text typed while the app opens stays in the field', async () => {

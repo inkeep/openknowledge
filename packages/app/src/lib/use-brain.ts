@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useLocalFilesConfirmed } from './brain-capabilities';
 import type { Brain } from './brain-paths';
 import { getShownBrain } from './brain-scope';
@@ -10,7 +10,11 @@ function currentWindow(): Window | undefined {
   return typeof window === 'undefined' ? undefined : window;
 }
 
-export function useBrain(): Brain | null {
+export function useBrain({
+  onUnreadable,
+}: {
+  readonly onUnreadable?: () => void;
+} = {}): Brain | null {
   const pinned = usePinnedPlace();
   const listedFolder = useShownLocalBrainFolder({ load: pinned !== null && pinned.brain === null });
   const listed = syncBrain(currentWindow(), listedFolder);
@@ -18,17 +22,21 @@ export function useBrain(): Brain | null {
   const localFiles = useLocalFilesConfirmed();
   const [fetched, setFetched] = useState<Brain | null>(null);
 
+  const reportUnreadable = useEffectEvent(() => onUnreadable?.());
+
   useEffect(() => {
     if (listedKnown || !localFiles) return;
 
     let active = true;
     readShownLocalBrainFolder()
       .then((folder) => {
-        if (!active || folder === undefined) return;
-        setFetched(folder);
+        if (!active) return;
+        if (folder === undefined) reportUnreadable();
+        else setFetched(folder);
       })
       .catch((err) => {
         console.warn('[useBrain] reading the local brain failed:', err);
+        if (active) reportUnreadable();
       });
     return () => {
       active = false;

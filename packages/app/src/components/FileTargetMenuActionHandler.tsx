@@ -2,7 +2,6 @@ import { useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent } from 'react';
 import { useTerminalLaunch } from '@/components/handoff/TerminalLaunchContext';
 import {
-  openInstallUrl,
   startAgentThreadForInput,
   useHandoffDispatch,
 } from '@/components/handoff/useHandoffDispatch';
@@ -28,7 +27,6 @@ import {
   resolveActiveTargetRelativePath,
   resolveActiveTargetSyncedItem,
 } from '@/lib/file-menu-target-resolvers';
-import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { useSingleFileMode } from '@/lib/single-file-mode';
 import { revealSyncedItem, useSyncedFolderActive } from '@/lib/synced-folder';
@@ -56,7 +54,7 @@ export function FileTargetMenuActionHandler() {
   const workspace = useBrain();
   const offersSyncedReveal = useSyncedFolderActive() && workspace === null;
   const singleFile = useSingleFileMode();
-  const handoffInstallStates = useInstalledAgents().states;
+  const { states: handoffInstallStates, refresh: refreshInstalledAgents } = useInstalledAgents();
   const { dispatch: dispatchHandoff } = useHandoffDispatch();
   const terminalLaunch = useTerminalLaunch();
   const enabledOverrides = useEnabledOverrides();
@@ -117,18 +115,9 @@ export function FileTargetMenuActionHandler() {
           return;
         }
         if (selection.kind === 'terminal') return;
-        const target = VISIBLE_TARGETS.find((tg) => tg.id === selection.target);
-        if (!target) return;
-        if (handoffInstallStates[target.id]?.installed !== true) {
-          void openInstallUrl(target);
-          toast.show({
-            title: t`${target.displayName} isn't installed yet — opening its download page.`,
-            tone: 'info',
-          });
-          return;
-        }
-        void dispatchHandoff(target.id, input, {
-          installState: handoffInstallStates[target.id],
+        void dispatchHandoff(selection.target, input, {
+          installState: handoffInstallStates[selection.target],
+          checkInstalled: refreshInstalledAgents,
         });
         return;
       }

@@ -45,7 +45,6 @@ vi.doMock('./useHandoffDispatch', async (importOriginal) => {
       threadLaunchCalls.push(input);
       threadLaunchOpts.push(opts);
     },
-    openInstallUrl: () => Promise.resolve(),
   };
 });
 

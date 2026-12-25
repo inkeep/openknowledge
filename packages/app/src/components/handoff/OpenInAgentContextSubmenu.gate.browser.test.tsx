@@ -1,10 +1,17 @@
 import type { HandoffTarget, InstallState } from '@inkeep/openknowledge-core';
+import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+} from '@/components/ui/base-context-menu';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
+import { queryClient } from '@/lib/data/query-client';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { FileTreeRowMenu } from '../file-tree-row-menu';
 import { terminalAgentSnapshot } from '../terminal-agent-connections.test-helper';
@@ -53,6 +60,7 @@ vi.doMock('@/lib/handoff/telemetry', async (importOriginal) => {
 const { desktopEnabledKey } = await import('@/lib/acp/enabled-agents');
 const { ExternalHandoffGateProvider } = await import('./ExternalHandoffGate');
 const { OpenInAgentContextSubmenu } = await import('./OpenInAgentContextSubmenu');
+const { OpenInAgentEmptySpaceSubmenu } = await import('./OpenInAgentEmptySpaceSubmenu');
 const { useHandoffDispatch } = await import('./useHandoffDispatch');
 
 const input = {
@@ -61,7 +69,7 @@ const input = {
   projectDir: '/project',
 };
 
-function states(codexInstalled: boolean): Record<HandoffTarget, InstallState> {
+function states(codexInstalled: boolean | null): Record<HandoffTarget, InstallState> {
   return {
     'claude-code': { installed: false, lastChecked: 1 },
     codex: { installed: codexInstalled, lastChecked: 1 },
@@ -69,7 +77,7 @@ function states(codexInstalled: boolean): Record<HandoffTarget, InstallState> {
   };
 }
 
-function FileTreeMenu({ codexInstalled }: { codexInstalled: boolean }) {
+function FileTreeMenu({ codexInstalled }: { codexInstalled: boolean | null }) {
   const [open, setOpen] = useState(true);
   const { dispatch } = useHandoffDispatch();
   const close = () => setOpen(false);
@@ -94,23 +102,39 @@ function FileTreeMenu({ codexInstalled }: { codexInstalled: boolean }) {
   );
 }
 
+function EmptySpaceMenu({ codexInstalled }: { codexInstalled: boolean | null }) {
+  const { dispatch } = useHandoffDispatch();
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={<span />}>Project files</ContextMenuTrigger>
+      <ContextMenuContent>
+        <OpenInAgentEmptySpaceSubmenu
+          input={input}
+          installStates={states(codexInstalled)}
+          dispatch={dispatch}
+        />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
 function renderFileTreeMenu(
-  codexInstalled: boolean,
+  codexInstalled: boolean | null,
   applyConnections: () => Promise<ApplyAgentConnectionsResult>,
+  Menu = FileTreeMenu,
 ) {
   return renderWithI18n(
     <ExternalHandoffGateProvider applyConnections={applyConnections}>
-      <FileTreeMenu codexInstalled={codexInstalled} />
+      <Menu codexInstalled={codexInstalled} />
     </ExternalHandoffGateProvider>,
   );
 }
 
 async function selectCodex() {
   await userEvent.hover(await screen.findByRole('menuitem', { name: 'Open with AI' }));
-  await waitFor(() => {
-    expect(document.querySelector('[data-slot="dropdown-menu-sub-content"]')).toBeTruthy();
-  });
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Open with AI ChatGPT Desktop' }));
+  await userEvent.click(
+    await screen.findByRole('menuitem', { name: 'Open with AI ChatGPT Desktop' }),
+  );
 }
 
 describe('FileTree external handoff', () => {
@@ -118,7 +142,46 @@ describe('FileTree external handoff', () => {
     cleanup();
     vi.clearAllMocks();
     menuOverrides.current = {};
+    queryClient.clear();
+    delete window.okDesktop;
   });
+
+  test.each([
+    { menu: 'a file row', Menu: FileTreeMenu, open: async () => {} },
+    {
+      menu: 'the empty space',
+      Menu: EmptySpaceMenu,
+      open: () => page.getByText('Project files').click({ button: 'right' }),
+    },
+  ])(
+    'an app picked from the menu of $menu while it is still checked opens once found, after the menu is gone',
+    async ({ Menu, open }) => {
+      menuOverrides.current = { [desktopEnabledKey('codex')]: true };
+      const answer = Promise.withResolvers<{ installed: boolean }>();
+      window.okDesktop = {
+        platform: 'linux',
+        shell: { detectProtocol: () => answer.promise },
+      } as unknown as OkDesktopBridge;
+      renderFileTreeMenu(
+        null,
+        async () => ({
+          ok: true,
+          report: { actions: [], conflicts: [], withheld: [] },
+          snapshot: terminalAgentSnapshot(['codex']),
+        }),
+        Menu,
+      );
+      await open();
+
+      await selectCodex();
+      await expect.poll(() => page.getByRole('menu').query()).toBeNull();
+      expect(dispatchHandoff).not.toHaveBeenCalled();
+      answer.resolve({ installed: true });
+
+      await expect.poll(() => dispatchHandoff.mock.calls.length).toBe(1);
+      expect(openExternal).not.toHaveBeenCalled();
+    },
+  );
 
   test('an explicitly enabled app that is absent opens its installer without showing setup', async () => {
     menuOverrides.current = { [desktopEnabledKey('codex')]: true };

@@ -27,6 +27,7 @@ import {
   applyAgentConnectionIntents,
 } from '@/lib/agent-connections';
 import { deepActiveElement } from '@/lib/focus-return';
+import { openExternal } from '@/lib/handoff/open-external';
 import { recordHandoff } from '@/lib/handoff/telemetry';
 import { dontAskAgainOnThisComputerLabel } from '@/lib/platform-labels';
 import { toast } from '@/lib/toast';
@@ -138,7 +139,7 @@ function stopCheck(pending: PendingHandoff): void {
 
 function settleWithoutDispatch(
   pending: PendingHandoff,
-  reason: 'setup-canceled' | 'superseded',
+  reason: 'not-installed' | 'setup-canceled' | 'superseded',
 ): void {
   recordWithoutDispatch(pending.target, reason);
   pending.resolve({ ok: false, reason });
@@ -347,6 +348,34 @@ export function ExternalHandoffGateProvider({
     });
   }
 
+  function offerDownload(id: HandoffTarget): void {
+    const target = KNOWN_HANDOFF_TARGETS.find((candidate) => candidate.id === id);
+    if (target === undefined) return;
+    void openExternal(target.installUrl);
+    toast.show({
+      title: t`${target.displayName} isn't installed yet — opening its download page.`,
+      tone: 'info',
+    });
+  }
+
+  function startCheck(pending: PendingHandoff): void {
+    const { target } = pending;
+    if (skipSetupPrompt.value.includes(target)) {
+      runReady(pending);
+      return;
+    }
+    pending.check.deadlineTimer = setTimeout(() => {
+      if (!isActive(pending)) return;
+      warnReadinessBypass(target, 'read-timeout');
+      runReady(pending);
+    }, CHECK_DEADLINE_MS);
+    void check(pending).catch((error) => {
+      if (!isActive(pending)) return;
+      warnReadinessBypass(target, 'check-threw', error);
+      runReady(pending);
+    });
+  }
+
   function dispatch(
     target: HandoffTarget,
     rawDispatch: RawHandoffDispatch,
@@ -360,6 +389,7 @@ export function ExternalHandoffGateProvider({
     const id = ++requestVersion.current;
     if (options.installState.installed === false) {
       recordWithoutDispatch(target, 'not-installed');
+      offerDownload(target);
       return Promise.resolve({ ok: false, reason: 'not-installed' });
     }
     return new Promise<HandoffOutcome>((resolve, reject) => {
@@ -379,10 +409,6 @@ export function ExternalHandoffGateProvider({
         },
       };
       activeRef.current = pending;
-      if (skipSetupPrompt.value.includes(target)) {
-        runReady(pending);
-        return;
-      }
       setState({ kind: 'checking', id, target, visible: false });
       pending.check.statusTimer = setTimeout(() => {
         if (!isActive(pending)) return;
@@ -392,15 +418,19 @@ export function ExternalHandoffGateProvider({
             : current,
         );
       }, CHECK_STATUS_DELAY_MS);
-      pending.check.deadlineTimer = setTimeout(() => {
+      if (options.installState.installed !== null || options.checkInstalled === undefined) {
+        startCheck(pending);
+        return;
+      }
+      void options.checkInstalled().then((states) => {
         if (!isActive(pending)) return;
-        warnReadinessBypass(pending.target, 'read-timeout');
-        runReady(pending);
-      }, CHECK_DEADLINE_MS);
-      void check(pending).catch((error) => {
-        if (!isActive(pending)) return;
-        warnReadinessBypass(pending.target, 'check-threw', error);
-        runReady(pending);
+        if (states?.[target].installed === true) {
+          startCheck(pending);
+          return;
+        }
+        detach(pending);
+        settleWithoutDispatch(pending, states === null ? 'superseded' : 'not-installed');
+        if (states !== null) offerDownload(target);
       });
     });
   }
