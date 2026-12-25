@@ -4818,6 +4818,9 @@ msgstr "无法确认聊天是否已重新打开。请先查看聊天记录，再
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "无法确认「登录时启动」的更改。请重试。"
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "无法确认更改，更改可能仍会完成。如果稍后同步仍处于暂停状态，请重试。"
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "无法确认更改。请先检查大脑详情再重试。"
 
@@ -7346,6 +7349,9 @@ msgstr "文件夹设置"
 msgid "Folder sync"
 msgstr "文件夹同步"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "文件夹同步已在使用该文件夹或其中一部分，可能用于此大脑，或此设备上的其他大脑、账户或 OpenKnowledge 应用"
+
 msgid "Folder sync and AI tools are running"
 msgstr "文件夹同步和 AI 工具正在运行"
 
@@ -9512,6 +9518,9 @@ msgstr "删除你的账户将同时删除 {workspace} 中超过 {maximum} 个大
 
 msgid "Most installed"
 msgstr "安装量最高"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "此文件的大部分文本已在此设备上、云端或两处被删除"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "动作传感器访问已被阻止。请在浏览器设置中允许，然后重试。"
@@ -15237,9 +15246,6 @@ msgstr "该文件夹存放着电脑或其应用的设置或密钥。请改为选
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "该文件夹已属于另一个 OpenKnowledge 大脑"
 
-msgid "That folder is already used by another brain"
-msgstr "该文件夹已被另一个大脑使用"
-
 msgid "That folder is busy"
 msgstr "该文件夹正忙"
 
@@ -15907,8 +15913,8 @@ msgstr "所选标签页的内容显示在这里。"
 msgid "The selected text changed. Select it again and retry."
 msgstr "所选文本已更改。请重新选择并重试。"
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "服务器未能打开此页面，因此未同步。请选择重试以再次尝试。"
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "服务器未能打开此页面，因此未同步。请选择“重试”。"
 
 msgid "The server couldn't open this page."
 msgstr "服务器未能打开此页面。"
@@ -15948,9 +15954,6 @@ msgstr "无法在此取消 {workspace} 的订阅。请联系 {supportEmail}。"
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "{workspace} 的订阅今天结束，不会续订。任何退款均按照 <0>Self-Serve Terms</0> 第 7 条处理。"
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "切换未能及时响应，可能仍会完成。如果稍后同步仍处于暂停状态，请重试。"
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "无法检查同步文件夹。请恢复对该文件夹的访问权限并确保其可用，然后重试。此批次中的任何更改均未应用。"
@@ -16165,11 +16168,11 @@ msgstr "正在思考…"
 msgid "Third-party notices"
 msgstr "第三方声明"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "此账户无法在此大脑中进行更改。请重新登录，或向大脑所有者或编辑者申请编辑权限。"
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "此账号无法打开此大脑，请向工作区管理员申请访问权限"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "此账户无法向此大脑添加文件。请重新登录，或向大脑所有者或编辑者申请编辑权限。"
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "此账户没有经过验证的电子邮件地址。请使用电子邮件已验证的账户，或选择其他方式。"
@@ -16315,8 +16318,8 @@ msgstr "此大脑即将达到 {limit} 的大脑存储空间上限"
 msgid "This brain is full"
 msgstr "此大脑已满"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
-msgstr "此大脑已满，因此此更改未同步。请在应用中删除页面并清空废纸篓以释放空间，然后选择重试。"
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
+msgstr "此大脑已满，因此此更改未同步。请在应用中删除页面并清空废纸篓以释放空间，然后选择“重试”。"
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
 msgstr "此大脑已满。请让大脑所有者或编辑者释放空间。"
@@ -16435,8 +16438,8 @@ msgstr "此大脑的附件超出了一个云端大脑能容纳的量。请删除
 msgid "This brain’s database isn’t on this computer"
 msgstr "此电脑上没有这个大脑的数据库"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
-msgstr "此大脑的编辑容量已满。本地文件会保留。请等待容量释放，然后选择重试。"
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
+msgstr "此大脑的编辑容量已满。本地文件会保留。请等待容量释放，然后选择“重试”。"
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "此大脑的文件夹过大或无法读取，无法完整检查其中是否有 AI 工具可用来在你的电脑上运行命令的文件。"
@@ -17366,8 +17369,8 @@ msgstr "此工作区的资源存储空间已用完，因此未上传此资源。
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "此工作区的文档存储空间已用完，因此未添加新文档。请删除文档或升级方案。"
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
-msgstr "此工作区已超出文档（页面和其他可编辑文件）存储空间上限，因此未添加此文件。本地文件会保留。请删除文档或升级工作区套餐，然后选择重试。"
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
+msgstr "此工作区已超出文档（页面和其他可编辑文件）存储空间上限，因此未添加此文件。本地文件会保留。请删除文档或升级工作区套餐，然后选择“重试”。"
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."
 msgstr "此工作区已超出其方案的存储空间：{firstAmount}和{secondAmount}。"

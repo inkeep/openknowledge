@@ -495,7 +495,7 @@ describe('cloud folder commands', () => {
     const message =
       "Couldn't sync this path. Check that it's included in sync and stays inside the folder.";
     expect.soft(cloudFolderCommandFailureCopy('path-refused'), 'command copy').toBe(message);
-    expect.soft(cloudFolderStuckReasonCopy('path-refused', null), 'stuck copy').toBe(message);
+    expect.soft(cloudFolderStuckReasonCopy('path-refused', null, null), 'stuck copy').toBe(message);
   });
 
   test('each command forwards to its bridge method', async () => {

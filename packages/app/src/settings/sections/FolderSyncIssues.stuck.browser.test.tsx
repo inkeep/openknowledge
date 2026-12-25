@@ -160,7 +160,7 @@ describe('Folder sync settings: files that are not syncing', () => {
     expect(screen.queryByTestId('cloud-folder-stuck-retry')).toBeNull();
   });
 
-  test('cloud conflict markers point at the cloud editor and offer Retry', async () => {
+  test('cloud conflict markers point at the cloud editor and offer Try again', async () => {
     const bridge = installDesktop(
       folderState({
         phase: 'needs-attention',
@@ -451,7 +451,7 @@ describe('Folder sync settings: files that are not syncing', () => {
       .getAllByRole('button')
       .map((button) => button.textContent);
 
-  test('an oversized file names the limit the cloud advertised, says it syncs once smaller or can move out of the folder, and offers no Retry', async () => {
+  test('an oversized file names the limit the cloud advertised, says it syncs once smaller or can move out of the folder, and offers no Try again', async () => {
     const bridge = installDesktop(
       folderState({
         phase: 'needs-attention',
@@ -476,12 +476,12 @@ describe('Folder sync settings: files that are not syncing', () => {
     expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
       'Make it 5 GiB or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.',
     );
-    expect(rowButtons(row)).toEqual(['Show in folder', 'Dismiss']);
+    expect(rowButtons(row)).toEqual(['Reveal in Finder', 'Dismiss']);
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-reveal'));
     expect(bridge.revealAsset).toHaveBeenCalledWith({ relPath: 'media/huge.mov' });
   });
 
-  test('an oversized file held in the upload queue offers Show in folder and Dismiss but no Retry', async () => {
+  test('an oversized file held in the upload queue offers Reveal in Finder and Dismiss but no Try again', async () => {
     const relPath = 'media/huge.mov';
     const bridge = installDesktop(
       folderState({
@@ -514,8 +514,27 @@ describe('Folder sync settings: files that are not syncing', () => {
     expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
       'Make it 100 MiB or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.',
     );
-    expect(rowButtons(row)).toEqual(['Show in folder', 'Dismiss']);
+    expect(rowButtons(row)).toEqual(['Reveal in Finder', 'Dismiss']);
     expect(bridge.retryFolderDoc).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['win32', 'Reveal in File Explorer'],
+    ['linux', 'Open containing folder'],
+  ] as const)('on %s the row offers %s', async (platform, label) => {
+    installDesktop(
+      folderState({
+        phase: 'needs-attention',
+        stuck: [stuckDoc({ reason: 'symlink', shape: null })],
+      }),
+      { platform },
+    );
+    renderFolderSync();
+
+    expect(rowButtons(await screen.findByTestId('cloud-folder-stuck-row'))).toEqual([
+      label,
+      'Dismiss',
+    ]);
   });
 
   test('a page over the page line names the line, says how to recover, and Keep as read-only file asks the host to keep it as a file', async () => {
@@ -542,7 +561,7 @@ describe('Folder sync settings: files that are not syncing', () => {
     expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
       'Make the file smaller, or keep it as a read-only file. Keeping it replaces the shared editable document with a file for everyone in this brain.',
     );
-    expect(rowButtons(row)).toEqual(['Keep as read-only file', 'Show in folder', 'Dismiss']);
+    expect(rowButtons(row)).toEqual(['Keep as read-only file', 'Reveal in Finder', 'Dismiss']);
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-keep-as-file'));
     expect(bridge.resolveFolderDoc).toHaveBeenCalledWith({
       projectUrl: BRAIN_URL,
@@ -574,7 +593,7 @@ describe('Folder sync settings: files that are not syncing', () => {
     expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
       'Save the file again as UTF-8 to sync it as a page, or keep it as a read-only file. Keeping it replaces the shared page with a file for everyone in this brain.',
     );
-    expect(rowButtons(row)).toEqual(['Keep as read-only file', 'Show in folder', 'Dismiss']);
+    expect(rowButtons(row)).toEqual(['Keep as read-only file', 'Reveal in Finder', 'Dismiss']);
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-keep-as-file'));
     expect(bridge.resolveFolderDoc).toHaveBeenCalledWith({
       projectUrl: BRAIN_URL,
@@ -611,7 +630,7 @@ describe('Folder sync settings: files that are not syncing', () => {
     expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
       'It syncs once the file stops changing, or choose Try again.',
     );
-    expect(rowButtons(row)).toEqual(['Try again', 'Show in folder']);
+    expect(rowButtons(row)).toEqual(['Try again', 'Reveal in Finder']);
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-try-again'));
     expect(bridge.retryFolderDoc).toHaveBeenCalledWith({
       projectUrl: BRAIN_URL,
@@ -714,7 +733,7 @@ describe('Folder sync settings: files that are not syncing', () => {
     expect(within(row).getByTestId('cloud-folder-stuck-next-step').textContent).toBe(
       'Make it smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.',
     );
-    expect(rowButtons(row)).toEqual(['Show in folder', 'Dismiss']);
+    expect(rowButtons(row)).toEqual(['Reveal in Finder', 'Dismiss']);
   });
 
   test('a name-clash row that names the clashing file says which file it clashes with and what to do next', async () => {
@@ -750,14 +769,14 @@ describe('Folder sync settings: files that are not syncing', () => {
       'docs/AGENTS.md',
       "This is a link, so it isn't synced",
       'To sync the file, replace the link with a copy of the file it points to.',
-      ['Show in folder', 'Dismiss'],
+      ['Reveal in Finder', 'Dismiss'],
     ],
     [
       'special-file',
       'run/app.sock',
       "This is a pipe, socket or device rather than a regular file, so it isn't synced",
       'Only regular files sync. Dismiss this row if you meant to keep it here.',
-      ['Show in folder', 'Dismiss'],
+      ['Reveal in Finder', 'Dismiss'],
     ],
     [
       'inbound-floor',
@@ -771,7 +790,7 @@ describe('Folder sync settings: files that are not syncing', () => {
       'deploy/.envrc',
       '.envrc looks like a credentials file, so it was not uploaded.',
       'If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.',
-      ['Show in folder', 'Dismiss'],
+      ['Reveal in Finder', 'Dismiss'],
     ],
     [
       'name-clash',
@@ -855,7 +874,7 @@ describe('Folder sync settings: files that are not syncing', () => {
       expect(glyphs.left).toBeGreaterThanOrEqual(box.left);
       expect(glyphs.right).toBeLessThanOrEqual(box.right);
     }
-    expect(within(row).getByRole('button', { name: `Show in folder ${relPath}` })).toBeVisible();
+    expect(within(row).getByRole('button', { name: `Reveal in Finder ${relPath}` })).toBeVisible();
   });
 
   test('each row action is named for the file it acts on, so Dismiss on one link dismisses only that file', async () => {
@@ -884,7 +903,7 @@ describe('Folder sync settings: files that are not syncing', () => {
     await expandFolderRow(await screen.findByTestId('cloud-folder-stuck'), 'docs/');
     expect(screen.getAllByTestId('cloud-folder-stuck-row')).toHaveLength(2);
 
-    expect(screen.getByRole('button', { name: 'Show in folder docs/CLAUDE.md' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Reveal in Finder docs/CLAUDE.md' })).toBeDefined();
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss docs/AGENTS.md' }));
 
     expect(screen.getAllByTestId('cloud-folder-stuck-row').map((row) => row.dataset.doc)).toEqual([
@@ -1734,7 +1753,7 @@ describe('Folder sync settings: automatic recovery', () => {
 });
 
 describe('Folder sync settings: held files', () => {
-  test('a held file seeded at launch names itself and the reason and offers Upload again, Show in folder and Dismiss', async () => {
+  test('a held file seeded at launch names itself and the reason and offers Upload again, Reveal in Finder and Dismiss', async () => {
     const bridge = installDesktop(folderState({ phase: 'needs-attention', stuck: [heldFile()] }), {
       assetStatuses: [heldStatus()],
     });
@@ -1752,7 +1771,7 @@ describe('Folder sync settings: held files', () => {
       within(row)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Upload again', 'Show in folder', 'Dismiss']);
+    ).toEqual(['Upload again', 'Reveal in Finder', 'Dismiss']);
 
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-retry'));
     expect(bridge.retryFolderDoc).toHaveBeenCalledWith({
@@ -1908,7 +1927,7 @@ describe('Folder sync settings: held files', () => {
       within(row)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Retry', 'Show in folder', 'Report problem', 'Dismiss']);
+    ).toEqual(['Try again', 'Reveal in Finder', 'Report problem', 'Dismiss']);
 
     await userEvent.click(within(row).getByTestId('cloud-folder-stuck-report'));
     expect(takeReportBugPrefill()?.text).toContain('cloud-rejected');
@@ -1968,7 +1987,7 @@ describe('Folder sync settings: held files', () => {
       within(row)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Retry', 'Show in folder', 'Report problem', 'Dismiss']);
+    ).toEqual(['Try again', 'Reveal in Finder', 'Report problem', 'Dismiss']);
   });
 
   test('a folder of new files the cloud rejected names the stopped sync before upload statuses arrive', async () => {
@@ -2298,7 +2317,7 @@ test.each([
   ['cloud-edit-too-large', sizeRefusal],
   [
     'cloud-edit-capacity',
-    "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry.",
+    "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again.",
   ],
 ] as const)('a live %s refusal explains how to recover', async (reason, copy) => {
   installDesktop(
@@ -2311,7 +2330,7 @@ test.each([
   expect(screen.queryByText(/resident-limit/)).toBeNull();
 });
 
-test('a page the cloud refused for full storage names the condition and offers Retry', async () => {
+test('a page the cloud refused for full storage names the condition and offers Try again', async () => {
   installDesktop(
     folderState({
       phase: 'needs-attention',
@@ -2320,7 +2339,7 @@ test('a page the cloud refused for full storage names the condition and offers R
   );
   renderFolderSync();
   expect((await screen.findByTestId('cloud-folder-stuck-reason')).textContent).toBe(
-    "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry.",
+    "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again.",
   );
   expect(await screen.findByTestId('cloud-folder-stuck-retry')).toBeTruthy();
   expect(screen.queryByText(/couldn't reconnect this file/)).toBeNull();
@@ -2450,10 +2469,10 @@ describe('Folder sync settings: files grouped by folder and reason', () => {
         path,
         "This is a link, so it isn't synced",
         'To sync the file, replace the link with a copy of the file it points to.',
-        ['Show in folder', 'Dismiss'],
+        ['Reveal in Finder', 'Dismiss'],
       ]),
     );
-    expect(screen.getByRole('button', { name: 'Show in folder docs/b.md' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Reveal in Finder docs/b.md' })).toBeDefined();
 
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss docs/b.md' }));
 
@@ -2464,7 +2483,7 @@ describe('Folder sync settings: files grouped by folder and reason', () => {
     ).toEqual(['asset:docs/a.md', 'asset:docs/d.md']);
     expect(group.dataset.count).toBe('2');
     expect([...dismissedCloudFolderIncidents(BRAIN_URL)]).toEqual(['incident docs/b.md']);
-    expect(screen.getByRole('button', { name: 'Show in folder docs/d.md' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Reveal in Finder docs/d.md' })).toHaveFocus();
   });
 
   test('conflicts in one folder group only with conflicts changed on the same side', async () => {
@@ -2486,6 +2505,14 @@ describe('Folder sync settings: files grouped by folder and reason', () => {
             shape: 'delete-modify',
           }),
           stuckDoc({ incidentId: 'both-d', documentPath: 'notes/d.md', relPath: 'notes/d.md' }),
+          ...['e', 'f'].map((name) =>
+            stuckDoc({
+              incidentId: `emptied-${name}`,
+              documentPath: `notes/${name}.md`,
+              relPath: `notes/${name}.md`,
+              detail: 'suspect-emptying',
+            }),
+          ),
         ],
       }),
     );
@@ -2496,10 +2523,16 @@ describe('Folder sync settings: files grouped by folder and reason', () => {
       ['group', 'conflict', '2'],
       ['row', 'conflict', 'notes/b.md'],
       ['row', 'conflict', 'notes/c.md'],
+      ['group', 'conflict', '2'],
     ]);
     expect(
-      within(folderRow(list, 'notes/')).getByTestId('cloud-folder-stuck-group-reason').textContent,
-    ).toBe('You and the cloud both changed this file');
+      within(list)
+        .getAllByTestId('cloud-folder-stuck-group-reason')
+        .map((reason) => reason.textContent),
+    ).toEqual([
+      'You and the cloud both changed this file',
+      "Most of this file's text was deleted, on this device, in the cloud or both",
+    ]);
   });
 
   test('holds carried over from the move group by folder and cause apart from ordinary conflicts, and each names its cause, says it has been on hold since the move and offers Resolve', async () => {
@@ -2666,7 +2699,7 @@ describe('Folder sync settings: files grouped by folder and reason', () => {
     ]);
     expect([...dismissedCloudFolderIncidents(BRAIN_URL)]).toEqual(['incident docs/a.md']);
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Show in folder docs/b.md' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Reveal in Finder docs/b.md' })).toHaveFocus();
     });
   });
 });

@@ -4818,6 +4818,9 @@ msgstr "চ্যাটটি আবার খোলা হয়েছে ক�
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "“লগইন করলে চালু করুন”-এর পরিবর্তন নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।"
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "পরিবর্তনটি নিশ্চিত করা যায়নি, এবং এটি এখনও শেষ হতে পারে। একটু পরেও সিঙ্ক থেমে থাকলে আবার চেষ্টা করুন।"
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "পরিবর্তনটি নিশ্চিত করা যায়নি। আবার চেষ্টা করার আগে ব্রেইনের বিবরণ দেখে নিন।"
 
@@ -7346,6 +7349,9 @@ msgstr "ফোল্ডার সেটিংস"
 msgid "Folder sync"
 msgstr "ফোল্ডার সিঙ্ক"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "ফোল্ডার সিঙ্ক ইতিমধ্যেই সেই ফোল্ডারটি বা তার একটি অংশ ব্যবহার করছে, হয়তো এই ব্রেইনের জন্য, অথবা এই ডিভাইসের অন্য কোনো ব্রেইন, অ্যাকাউন্ট বা OpenKnowledge অ্যাপের জন্য"
+
 msgid "Folder sync and AI tools are running"
 msgstr "ফোল্ডার সিঙ্ক এবং AI টুল চলছে"
 
@@ -9512,6 +9518,9 @@ msgstr "আপনার অ্যাকাউন্টের সঙ্গে {wo
 
 msgid "Most installed"
 msgstr "সবচেয়ে বেশি ইনস্টল হওয়া"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "এই ফাইলের বেশিরভাগ লেখা মুছে ফেলা হয়েছে, এই ডিভাইসে, ক্লাউডে অথবা দুই জায়গাতেই"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "মোশন সেন্সরে প্রবেশাধিকার আটকানো আছে। আপনার ব্রাউজারের সেটিংসে এটি অনুমোদন করুন, তারপর আবার চেষ্টা করুন।"
@@ -15237,9 +15246,6 @@ msgstr "ওই ফোল্ডারে আপনার কম্পিউটা
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "সেই ফোল্ডারটি ইতিমধ্যেই অন্য একটি OpenKnowledge ব্রেইনের অংশ"
 
-msgid "That folder is already used by another brain"
-msgstr "সেই ফোল্ডারটি ইতিমধ্যেই অন্য একটি ব্রেইন ব্যবহার করছে"
-
 msgid "That folder is busy"
 msgstr "এই ফোল্ডারটি ব্যস্ত"
 
@@ -15907,8 +15913,8 @@ msgstr "বেছে নেওয়া ট্যাবের বিষয়ব
 msgid "The selected text changed. Select it again and retry."
 msgstr "নির্বাচিত লেখাটি বদলে গেছে। আবার নির্বাচন করে চেষ্টা করুন।"
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "সার্ভার এই পৃষ্ঠাটি খুলতে পারেনি, তাই এটি সিঙ্ক হয়নি। আবার চেষ্টা করতে আবার চেষ্টা করুন বেছে নিন।"
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "সার্ভার এই পৃষ্ঠাটি খুলতে পারেনি, তাই এটি সিঙ্ক হয়নি। আবার চেষ্টা করুন বেছে নিন।"
 
 msgid "The server couldn't open this page."
 msgstr "সার্ভার এই পৃষ্ঠাটি খুলতে পারেনি।"
@@ -15948,9 +15954,6 @@ msgstr "{workspace}-এর সাবস্ক্রিপশন এখানে 
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "{workspace}-এর সাবস্ক্রিপশন আজ শেষ হবে এবং নবায়ন হবে না। যেকোনো ফেরত <0>Self-Serve Terms</0>-এর §7 অনুযায়ী হবে।"
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "বদলের উত্তর সময়মতো আসেনি, এবং এটি এখনও শেষ হতে পারে। একটু পরেও সিঙ্ক থেমে থাকলে আবার চেষ্টা করুন।"
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "সিঙ্ক করা ফোল্ডারটি যাচাই করা যায়নি। ফোল্ডারে প্রবেশাধিকার পুনরুদ্ধার করুন এবং এটি উপলব্ধ আছে তা নিশ্চিত করে আবার চেষ্টা করুন। এই ব্যাচের কোনো পরিবর্তন প্রয়োগ করা হয়নি।"
@@ -16165,11 +16168,11 @@ msgstr "ভাবা হচ্ছে…"
 msgid "Third-party notices"
 msgstr "তৃতীয় পক্ষের নোটিশ"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "এই অ্যাকাউন্টটি এই ব্রেইনে কোনো পরিবর্তন করতে পারে না। আবার সাইন ইন করুন, অথবা ব্রেইনের মালিক বা সম্পাদকের কাছে সম্পাদনার অনুমতি চান।"
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "এই অ্যাকাউন্ট এই ব্রেইনটি খুলতে পারে না; ওয়ার্কস্পেসের প্রশাসকের কাছে প্রবেশাধিকার চান"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "এই অ্যাকাউন্টটি এই ব্রেইনে ফাইল যোগ করতে পারে না। আবার সাইন ইন করুন, অথবা ব্রেইনের মালিক বা সম্পাদকের কাছে সম্পাদনার অনুমতি চান।"
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "এই অ্যাকাউন্টে কোনো যাচাই করা ইমেল ঠিকানা নেই। যাচাই করা ইমেল আছে এমন অ্যাকাউন্ট ব্যবহার করুন, অথবা অন্য একটি বিকল্প বেছে নিন।"
@@ -16315,7 +16318,7 @@ msgstr "এই ব্রেইন {limit} ব্রেইন সংরক্ষ�
 msgid "This brain is full"
 msgstr "এই ব্রেইন পূর্ণ"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
 msgstr "এই ব্রেইনটি পূর্ণ, তাই এই পরিবর্তন সিঙ্ক হয়নি। জায়গা খালি করতে অ্যাপে পাতা মুছুন এবং সেখানেই ট্র্যাশ খালি করুন, তারপর আবার চেষ্টা করুন বেছে নিন।"
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
@@ -16435,7 +16438,7 @@ msgstr "এই ব্রেইনের সংযুক্তি একটি �
 msgid "This brain’s database isn’t on this computer"
 msgstr "এই ব্রেইনের ডেটাবেস এই কম্পিউটারে নেই"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
 msgstr "এই ব্রেইনের সম্পাদনা ক্ষমতা পূর্ণ। আপনার স্থানীয় ফাইল রাখা হয়েছে। ক্ষমতা খালি হলে আবার চেষ্টা করুন বেছে নিন।"
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
@@ -17366,7 +17369,7 @@ msgstr "এই ওয়ার্কস্পেসে সম্পদের জ
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "এই ওয়ার্কস্পেসে নথির জন্য সংরক্ষণ জায়গা শেষ, তাই কোনো নতুন নথি যোগ করা হয়নি। নথি মুছুন বা প্ল্যান আপগ্রেড করুন।"
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
 msgstr "এই ওয়ার্কস্পেস নথির (পাতা ও অন্যান্য সম্পাদনাযোগ্য ফাইল) সংরক্ষণ সীমা ছাড়িয়ে গেছে, তাই এই ফাইল যোগ করা হয়নি। আপনার স্থানীয় ফাইল রাখা হয়েছে। নথি মুছুন বা ওয়ার্কস্পেসের প্ল্যান আপগ্রেড করুন, তারপর আবার চেষ্টা করুন বেছে নিন।"
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."

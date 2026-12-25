@@ -1,3 +1,4 @@
+import { EMPTIED_CONFLICT_DETAIL } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { ReconcileInput, ReconcileOutcome } from './guarded-merge.ts';
 
 const SUBSTANTIAL_BASE_BYTES = 64;
@@ -45,7 +46,10 @@ export function isSuspectLocalEmptying(base: string, localRead: string): boolean
   return emptiedOrShrunk(base, localRead);
 }
 
-export type ConflictReason = 'block-conflict' | 'dropped-local-line' | 'suspect-emptying';
+export type ConflictReason =
+  | 'block-conflict'
+  | 'dropped-local-line'
+  | typeof EMPTIED_CONFLICT_DETAIL;
 
 export interface ConflictRecord {
   readonly reason: ConflictReason;
@@ -82,7 +86,7 @@ export function decideApply(input: ReconcileInput, outcome: ReconcileOutcome): A
         return { kind: 'conflict', record: conflictRecord('dropped-local-line', input) };
       }
       if (isSuspectEmptying(input.base, input.ours, outcome.newContent)) {
-        return { kind: 'conflict', record: conflictRecord('suspect-emptying', input) };
+        return { kind: 'conflict', record: conflictRecord(EMPTIED_CONFLICT_DETAIL, input) };
       }
       return { kind: 'apply', newContent: outcome.newContent };
     }
@@ -103,7 +107,7 @@ export function decideLocalPush(base: string, localRead: string): LocalPushDecis
   if (isSuspectLocalEmptying(base, localRead)) {
     return {
       kind: 'conflict',
-      record: { reason: 'suspect-emptying', base, ours: localRead, theirs: base },
+      record: { reason: EMPTIED_CONFLICT_DETAIL, base, ours: localRead, theirs: base },
     };
   }
   return { kind: 'push', content: localRead };

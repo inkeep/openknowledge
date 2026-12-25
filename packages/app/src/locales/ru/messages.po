@@ -4820,6 +4820,9 @@ msgstr "Не удалось подтвердить, что чат снова о�
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "Не удалось подтвердить изменение запуска при входе в систему. Повторите попытку."
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "Не удалось подтвердить изменение, и оно ещё может завершиться. Если через минуту синхронизация всё ещё будет приостановлена, попробуйте ещё раз."
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "Не удалось подтвердить изменение. Проверьте данные мозга, прежде чем повторять попытку."
 
@@ -7348,6 +7351,9 @@ msgstr "Настройки папки"
 msgid "Folder sync"
 msgstr "Синхронизация папок"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "Синхронизация папок уже использует эту папку или её часть, возможно, для этого мозга либо для другого мозга, аккаунта или приложения OpenKnowledge на этом устройстве"
+
 msgid "Folder sync and AI tools are running"
 msgstr "Синхронизация папок и инструменты ИИ работают"
 
@@ -9514,6 +9520,9 @@ msgstr "Вместе с вашим аккаунтом будет удалено 
 
 msgid "Most installed"
 msgstr "По числу установок"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "Большая часть текста этого файла удалена на этом устройстве, в облаке или и там, и там"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "Доступ к датчикам движения заблокирован. Разрешите его в настройках браузера и повторите попытку."
@@ -15239,9 +15248,6 @@ msgstr "В этой папке хранятся настройки или клю
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "Эта папка уже входит в другой мозг OpenKnowledge"
 
-msgid "That folder is already used by another brain"
-msgstr "Эта папка уже используется другим мозгом"
-
 msgid "That folder is busy"
 msgstr "Эта папка занята"
 
@@ -15909,8 +15915,8 @@ msgstr "Здесь показано содержимое выбранной вк
 msgid "The selected text changed. Select it again and retry."
 msgstr "Выделенный текст изменился. Выделите его снова и повторите попытку."
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "Сервер не смог открыть эту страницу, поэтому она не синхронизирована. Чтобы попробовать снова, выберите «Повторить»."
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "Сервер не смог открыть эту страницу, поэтому она не синхронизирована. Выберите «Повторить попытку»."
 
 msgid "The server couldn't open this page."
 msgstr "Сервер не смог открыть эту страницу."
@@ -15950,9 +15956,6 @@ msgstr "Здесь нельзя отменить подписку рабочег
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "Подписка рабочего пространства {workspace} заканчивается сегодня и не будет продлена. Возврат средств регулируется §7 <0>Условий самостоятельного обслуживания</0>."
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "Переключение не ответило вовремя и ещё может завершиться. Если через минуту синхронизация всё ещё будет приостановлена, попробуйте ещё раз."
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "Не удалось проверить синхронизируемую папку. Восстановите доступ к ней, убедитесь, что она доступна, и повторите попытку. Изменения из этого пакета не применены."
@@ -16167,11 +16170,11 @@ msgstr "Думает…"
 msgid "Third-party notices"
 msgstr "Уведомления о стороннем ПО"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "Этот аккаунт не может вносить изменения в этот мозг. Войдите снова или запросите доступ на редактирование у владельца или редактора мозга."
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "У этого аккаунта нет доступа к этому мозгу; запросите доступ у администратора рабочего пространства"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "Этот аккаунт не может добавлять файлы в этот мозг. Войдите снова или запросите доступ на редактирование у владельца или редактора мозга."
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "У этого аккаунта нет подтверждённого адреса электронной почты. Используйте аккаунт с подтверждённым адресом или выберите другой способ."
@@ -16317,8 +16320,8 @@ msgstr "Этот мозг почти достиг лимита хранилищ�
 msgid "This brain is full"
 msgstr "Этот мозг заполнен"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
-msgstr "Этот мозг заполнен, поэтому изменение не синхронизировано. Чтобы освободить место, удалите страницы в приложении и очистите там корзину, затем выберите «Повторить»."
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
+msgstr "Этот мозг заполнен, поэтому изменение не синхронизировано. Чтобы освободить место, удалите страницы в приложении и очистите там корзину, затем выберите «Повторить попытку»."
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
 msgstr "Этот мозг заполнен. Попросите владельца или редактора мозга освободить место."
@@ -16437,8 +16440,8 @@ msgstr "Вложений в этом мозге больше, чем может 
 msgid "This brain’s database isn’t on this computer"
 msgstr "На этом компьютере нет базы данных этого мозга"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
-msgstr "Лимит редактирования этого мозга исчерпан. Ваш локальный файл сохранён. Дождитесь, когда появится свободный объём, затем выберите «Повторить»."
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
+msgstr "Лимит редактирования этого мозга исчерпан. Ваш локальный файл сохранён. Дождитесь, когда появится свободный объём, затем выберите «Повторить попытку»."
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "Папка этого мозга слишком велика или недоступна для чтения, поэтому её нельзя полностью проверить на наличие файлов, которые инструменты ИИ могут использовать для выполнения команд на вашем компьютере."
@@ -17368,8 +17371,8 @@ msgstr "В этом рабочем пространстве закончилос
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "В этом рабочем пространстве закончилось место для документов, поэтому новый документ не добавлен. Удалите документы или перейдите на более высокий тариф."
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
-msgstr "Это рабочее пространство превысило лимит хранилища для документов (страниц и других редактируемых файлов), поэтому этот файл не добавлен. Ваш локальный файл сохранён. Удалите документы или повысьте тариф рабочего пространства, затем выберите «Повторить»."
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
+msgstr "Это рабочее пространство превысило лимит хранилища для документов (страниц и других редактируемых файлов), поэтому этот файл не добавлен. Ваш локальный файл сохранён. Удалите документы или повысьте тариф рабочего пространства, затем выберите «Повторить попытку»."
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."
 msgstr "Рабочее пространство превысило лимиты хранилища по тарифу: {firstAmount} и {secondAmount}."

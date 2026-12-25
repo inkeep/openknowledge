@@ -178,7 +178,9 @@ export function syncText(sync: MenuFolderSync | null, now: number): string {
     case 'error':
       return sync.retrying === true ? RETRYING_TEXT : 'Needs attention';
     case 'offline':
-      return sync.pending > 0 ? `${sync.pending} edits waiting to upload` : 'Offline';
+      return sync.pending > 0
+        ? `${counted(sync.pending, 'edit', 'edits')} waiting to upload`
+        : 'Offline';
     case 'paused':
       if (sync.connecting === true)
         return sync.registrationPending === true
@@ -194,7 +196,10 @@ export function syncText(sync: MenuFolderSync | null, now: number): string {
       return 'Repairing';
     case 'syncing':
     case 'downloading':
-      return withHeldFiles(sync, sync.pending > 0 ? `Syncing ${sync.pending} files` : 'Syncing');
+      return withHeldFiles(
+        sync,
+        sync.pending > 0 ? `Syncing ${counted(sync.pending, 'file', 'files')}` : 'Syncing',
+      );
     case 'up-to-date':
       return sync.lastSyncedAt === null
         ? 'In sync'

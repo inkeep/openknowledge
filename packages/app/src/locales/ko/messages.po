@@ -4818,6 +4818,9 @@ msgstr "채팅이 다시 열렸는지 확인할 수 없습니다. 다시 시도�
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "로그인 시 시작 변경 사항을 확인할 수 없습니다. 다시 시도하세요."
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "변경 사항을 확인할 수 없으며 아직 완료될 수 있습니다. 잠시 후에도 동기화가 일시 중지되어 있으면 다시 시도하세요."
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "변경 사항을 확인할 수 없습니다. 다시 시도하기 전에 브레인 세부 정보를 확인하세요."
 
@@ -7346,6 +7349,9 @@ msgstr "폴더 설정"
 msgid "Folder sync"
 msgstr "폴더 동기화"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "폴더 동기화에서 이미 해당 폴더 또는 그 일부를 사용하고 있습니다. 이 브레인 또는 이 기기의 다른 브레인, 계정, OpenKnowledge 앱에서 사용 중일 수 있습니다"
+
 msgid "Folder sync and AI tools are running"
 msgstr "폴더 동기화와 AI 도구가 실행 중입니다"
 
@@ -9512,6 +9518,9 @@ msgstr "계정과 함께 {workspace}의 브레인이 {maximum}개 넘게 삭제�
 
 msgid "Most installed"
 msgstr "가장 많이 설치됨"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "이 기기나 클라우드 또는 양쪽 모두에서 이 파일의 텍스트 대부분이 삭제되었습니다"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "동작 센서 접근이 차단되었습니다. 브라우저 설정에서 허용한 후 다시 시도하세요."
@@ -15237,9 +15246,6 @@ msgstr "해당 폴더에는 컴퓨터나 앱의 설정 또는 키가 들어 있�
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "해당 폴더는 이미 다른 OpenKnowledge 브레인의 일부입니다"
 
-msgid "That folder is already used by another brain"
-msgstr "해당 폴더는 이미 다른 브레인에서 사용 중입니다"
-
 msgid "That folder is busy"
 msgstr "이 폴더는 사용 중입니다"
 
@@ -15907,8 +15913,8 @@ msgstr "선택한 탭의 내용이 여기에 표시됩니다."
 msgid "The selected text changed. Select it again and retry."
 msgstr "선택한 텍스트가 변경되었습니다. 다시 선택한 후 시도하세요."
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "서버에서 이 페이지를 열 수 없어 동기화되지 않았습니다. 다시 시도하려면 다시 시도를 선택하세요."
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "서버에서 이 페이지를 열 수 없어 동기화되지 않았습니다. 다시 시도를 선택하세요."
 
 msgid "The server couldn't open this page."
 msgstr "서버에서 이 페이지를 열 수 없었습니다."
@@ -15948,9 +15954,6 @@ msgstr "{workspace}의 구독은 여기에서 취소할 수 없습니다. {suppo
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "{workspace}의 구독이 오늘 종료되며 갱신되지 않습니다. 환불은 <0>Self-Serve Terms</0> 제7조를 따릅니다."
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "전환이 제때 응답하지 않았으며 아직 완료될 수 있습니다. 잠시 후에도 동기화가 일시 중지되어 있으면 다시 시도하세요."
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "동기화된 폴더를 확인할 수 없습니다. 폴더에 대한 접근 권한을 복원하고 폴더를 사용할 수 있는지 확인한 후 다시 시도하세요. 이 배치의 변경 사항은 적용되지 않았습니다."
@@ -16165,11 +16168,11 @@ msgstr "생각 중…"
 msgid "Third-party notices"
 msgstr "타사 고지"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "이 계정은 이 브레인에서 변경할 수 없습니다. 다시 로그인하거나 브레인 소유자나 편집자에게 편집 권한을 요청하세요."
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "이 계정으로는 이 브레인을 열 수 없습니다. 워크스페이스 관리자에게 접근 권한을 요청하세요"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "이 계정은 이 브레인에 파일을 추가할 수 없습니다. 다시 로그인하거나 브레인 소유자나 편집자에게 편집 권한을 요청하세요."
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "이 계정에는 인증된 이메일 주소가 없습니다. 인증된 이메일이 있는 계정을 사용하거나 다른 옵션을 선택하세요."
@@ -16315,7 +16318,7 @@ msgstr "이 브레인이 브레인 저장 공간 한도 {limit}에 가까워졌�
 msgid "This brain is full"
 msgstr "이 브레인이 가득 참"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
 msgstr "이 브레인이 가득 차서 이 변경 내용이 동기화되지 않았습니다. 앱에서 페이지를 삭제하고 휴지통을 비워 공간을 확보한 뒤 다시 시도를 선택하세요."
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
@@ -16435,7 +16438,7 @@ msgstr "이 브레인의 첨부 파일이 클라우드 브레인 하나에 담�
 msgid "This brain’s database isn’t on this computer"
 msgstr "이 브레인의 데이터베이스가 이 컴퓨터에 없습니다"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
 msgstr "이 브레인의 편집 용량이 가득 찼습니다. 로컬 파일은 유지됩니다. 용량이 확보되면 다시 시도를 선택하세요."
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
@@ -17366,7 +17369,7 @@ msgstr "이 워크스페이스의 에셋 저장 공간이 부족해 이 에셋�
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "이 워크스페이스의 문서 저장 공간이 부족해 새 문서를 추가하지 않았습니다. 문서를 삭제하거나 요금제를 업그레이드하세요."
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
 msgstr "이 워크스페이스가 문서(페이지 및 기타 편집 가능한 파일) 저장 공간 한도를 초과해 이 파일을 추가하지 못했습니다. 로컬 파일은 유지됩니다. 문서를 삭제하거나 워크스페이스 플랜을 업그레이드한 뒤 다시 시도를 선택하세요."
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."

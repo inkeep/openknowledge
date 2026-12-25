@@ -4818,6 +4818,9 @@ msgstr "Nie udało się potwierdzić ponownego otwarcia czatu. Przed kolejną pr
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "Nie udało się potwierdzić zmiany uruchamiania po zalogowaniu. Spróbuj ponownie."
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "Nie udało się potwierdzić zmiany i może się ona jeszcze zakończyć. Jeśli za chwilę synchronizacja nadal będzie wstrzymana, spróbuj ponownie."
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "Nie udało się potwierdzić zmiany. Sprawdź szczegóły mózgu, zanim spróbujesz ponownie."
 
@@ -7346,6 +7349,9 @@ msgstr "Ustawienia folderu"
 msgid "Folder sync"
 msgstr "Synchronizacja folderu"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "Synchronizacja folderu już używa tamtego folderu lub jego części, być może dla tego mózgu albo dla innego mózgu, innego konta lub innej aplikacji OpenKnowledge na tym urządzeniu"
+
 msgid "Folder sync and AI tools are running"
 msgstr "Synchronizacja folderu i narzędzia AI działają"
 
@@ -9512,6 +9518,9 @@ msgstr "Wraz z Twoim kontem zostałoby usuniętych ponad {maximum} mózgów z {w
 
 msgid "Most installed"
 msgstr "Najczęściej instalowane"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "Większość tekstu tego pliku została usunięta, na tym urządzeniu, w chmurze lub w obu miejscach"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "Dostęp do czujników ruchu jest zablokowany. Zezwól na niego w ustawieniach przeglądarki i spróbuj ponownie."
@@ -15237,9 +15246,6 @@ msgstr "Ten folder zawiera ustawienia lub klucze komputera albo jego aplikacji. 
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "Ten folder jest już częścią innego mózgu OpenKnowledge"
 
-msgid "That folder is already used by another brain"
-msgstr "Ten folder jest już używany przez inny mózg"
-
 msgid "That folder is busy"
 msgstr "Ten folder jest zajęty"
 
@@ -15907,8 +15913,8 @@ msgstr "Tutaj wyświetla się zawartość wybranej karty."
 msgid "The selected text changed. Select it again and retry."
 msgstr "Zaznaczony tekst się zmienił. Zaznacz go ponownie i spróbuj jeszcze raz."
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "Serwer nie mógł otworzyć tej strony, więc nie została zsynchronizowana. Wybierz Spróbuj ponownie, aby ponowić próbę."
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "Serwer nie mógł otworzyć tej strony, więc nie została zsynchronizowana. Wybierz Spróbuj ponownie."
 
 msgid "The server couldn't open this page."
 msgstr "Serwer nie mógł otworzyć tej strony."
@@ -15948,9 +15954,6 @@ msgstr "Subskrypcji {workspace} nie można tu anulować. Napisz na {supportEmail
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "Subskrypcja obszaru {workspace} kończy się dziś i nie zostanie odnowiona. Ewentualny zwrot podlega §7 <0>Self-Serve Terms</0>."
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "Przełączenie nie odpowiedziało na czas i może się jeszcze zakończyć. Jeśli za chwilę synchronizacja nadal będzie wstrzymana, spróbuj ponownie."
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "Nie udało się sprawdzić synchronizowanego folderu. Przywróć dostęp do folderu i upewnij się, że jest dostępny, a następnie spróbuj ponownie. Nie zastosowano żadnych zmian z tej partii."
@@ -16165,11 +16168,11 @@ msgstr "Myślenie…"
 msgid "Third-party notices"
 msgstr "Informacje o stronach trzecich"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "To konto nie może wprowadzać zmian w tym mózgu. Zaloguj się ponownie lub poproś właściciela lub edytora mózgu o dostęp do edycji."
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "To konto nie może otworzyć tego mózgu; poproś administratora obszaru roboczego o dostęp"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "To konto nie może dodawać plików do tego mózgu. Zaloguj się ponownie lub poproś właściciela lub edytora mózgu o dostęp do edycji."
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "To konto nie ma zweryfikowanego adresu e-mail. Użyj konta ze zweryfikowanym adresem e-mail lub wybierz inną opcję."
@@ -16315,7 +16318,7 @@ msgstr "Ten mózg zbliża się do limitu miejsca na mózg wynoszącego {limit}"
 msgid "This brain is full"
 msgstr "Ten mózg jest pełny"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
 msgstr "Ten mózg jest pełny, więc ta zmiana nie została zsynchronizowana. Usuń strony w aplikacji i opróżnij tam Kosz, aby zwolnić miejsce, a następnie wybierz Spróbuj ponownie."
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
@@ -16435,7 +16438,7 @@ msgstr "Załączników tego mózgu jest więcej, niż zmieści jeden mózg w chm
 msgid "This brain’s database isn’t on this computer"
 msgstr "Bazy danych tego mózgu nie ma na tym komputerze"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
 msgstr "Pojemność edycji tego mózgu została wyczerpana. Lokalny plik jest zachowany. Poczekaj na wolną pojemność, a następnie wybierz Spróbuj ponownie."
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
@@ -17366,7 +17369,7 @@ msgstr "W tym obszarze roboczym skończyło się miejsce na zasoby, więc ten za
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "W tym obszarze roboczym skończyło się miejsce na dokumenty, więc nie dodano nowego dokumentu. Usuń dokumenty lub przejdź na wyższy plan."
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
 msgstr "Ten obszar roboczy przekroczył limit miejsca na dokumenty (strony i inne pliki do edycji), więc ten plik nie został dodany. Lokalny plik jest zachowany. Usuń dokumenty lub przejdź na wyższy plan obszaru roboczego, a następnie wybierz Spróbuj ponownie."
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."

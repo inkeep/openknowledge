@@ -444,7 +444,7 @@ function brainRow(source: BrainSource, view: MenuLayoutView): Omit<MenuBrainItem
     case 'local':
       return brainItem(
         source.row.name,
-        source.row.detail,
+        source.row.startProblem ?? source.row.detail,
         source.row.serving === 'starting' || localTrouble(source.row) ? source.row.status : '',
         openTarget(source.row.link),
       );

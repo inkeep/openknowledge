@@ -14,7 +14,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import {
   daemonFileActions,
-  fileRetryLabel,
+  daemonRetryLabel,
   retryDaemonUpload,
   revealDaemonUpload,
 } from '@/lib/daemon-upload-actions';
@@ -46,7 +46,7 @@ export function FileStatusMenuSection({
   const actions =
     daemon && state.kind !== 'not-saved' ? daemonFileActions(daemon.root, reason) : [];
   const items = [
-    { key: 'retry', label: fileRetryLabel(reason), run: retryDaemonUpload, Icon: RefreshCw },
+    { key: 'retry', label: daemonRetryLabel(reason), run: retryDaemonUpload, Icon: RefreshCw },
     { key: 'reveal', label: revealLabel, run: revealDaemonUpload, Icon: FolderOpen },
     { key: 'remove', label: t`Remove`, run: onRemove, Icon: Trash2 },
   ] as const;

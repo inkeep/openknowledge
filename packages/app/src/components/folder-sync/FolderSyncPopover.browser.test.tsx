@@ -549,7 +549,7 @@ describe('FolderSyncPopover switch', () => {
 
     await waitFor(() =>
       expect(within(popover).getByRole('alert')).toHaveTextContent(
-        "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again.",
+        "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again.",
       ),
     );
     show(

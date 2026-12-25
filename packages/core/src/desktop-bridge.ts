@@ -698,6 +698,8 @@ export function cloudFolderWaitingForOpenDocument(
   );
 }
 
+export const EMPTIED_CONFLICT_DETAIL = 'suspect-emptying';
+
 export const REJECTED_ATTACHMENT_CHANGE_DETAIL =
   'Cloud rejected changes to this attachment. Report the problem; sync resumes when the cloud copy changes.';
 

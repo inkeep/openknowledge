@@ -125,6 +125,22 @@ describe('cloud folder hold carried over from the move', () => {
       }),
     ).toEqual({ reason: 'You and the cloud both changed this file', nextStep: null });
   });
+
+  test('a conflict over a page that lost most of its text says so without naming who removed it', () => {
+    expect(
+      cloudFolderStuckDocCopy({
+        owner: 'user',
+        attempts: 1,
+        relPath: 'notes/plan.md',
+        reason: 'conflict',
+        shape: 'both-modified',
+        detail: 'suspect-emptying',
+      }),
+    ).toEqual({
+      reason: "Most of this file's text was deleted, on this device, in the cloud or both",
+      nextStep: null,
+    });
+  });
 });
 
 describe('attachment hold sentence in the file status', () => {

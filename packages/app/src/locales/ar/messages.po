@@ -4818,6 +4818,9 @@ msgstr "تعذّر التأكد من إعادة فتح الدردشة. راجع 
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "تعذّر تأكيد تغيير التشغيل عند تسجيل الدخول. حاول مرة أخرى."
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "تعذّر تأكيد التغيير، وقد يكتمل بعد. إذا بقيت المزامنة متوقفة مؤقتًا بعد قليل، فحاول مرة أخرى."
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "تعذّر تأكيد التغيير. تحقّق من تفاصيل الدماغ قبل إعادة المحاولة."
 
@@ -7346,6 +7349,9 @@ msgstr "إعدادات المجلد"
 msgid "Folder sync"
 msgstr "مزامنة المجلد"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "مزامنة المجلد تستخدم ذلك المجلد أو جزءًا منه بالفعل، ربما لهذا الدماغ، أو لدماغ آخر أو حساب آخر أو تطبيق OpenKnowledge آخر على هذا الجهاز"
+
 msgid "Folder sync and AI tools are running"
 msgstr "تعمل مزامنة المجلد وأدوات الذكاء الاصطناعي"
 
@@ -9512,6 +9518,9 @@ msgstr "سيُحذف أكثر من {maximum} دماغًا من {workspace} مع 
 
 msgid "Most installed"
 msgstr "الأكثر تثبيتًا"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "حُذف معظم نص هذا الملف، على هذا الجهاز أو في السحابة أو في كليهما"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "الوصول إلى مستشعرات الحركة محظور. اسمح به في إعدادات المتصفح، ثم حاول مرة أخرى."
@@ -15237,9 +15246,6 @@ msgstr "ذلك المجلد يحتوي على إعدادات أو مفاتيح �
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "هذا المجلد جزء بالفعل من دماغ OpenKnowledge آخر"
 
-msgid "That folder is already used by another brain"
-msgstr "هذا المجلد مستخدم بالفعل في دماغ آخر"
-
 msgid "That folder is busy"
 msgstr "هذا المجلد مشغول"
 
@@ -15907,8 +15913,8 @@ msgstr "يظهر محتوى علامة التبويب المحددة هنا."
 msgid "The selected text changed. Select it again and retry."
 msgstr "تغير النص المحدد. حدده مرة أخرى وأعد المحاولة."
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "تعذّر على الخادم فتح هذه الصفحة، لذا لم تتم مزامنتها. اختر إعادة المحاولة للمحاولة مرة أخرى."
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "تعذّر على الخادم فتح هذه الصفحة، لذا لم تتم مزامنتها. اختر أعد المحاولة."
 
 msgid "The server couldn't open this page."
 msgstr "تعذّر على الخادم فتح هذه الصفحة."
@@ -15948,9 +15954,6 @@ msgstr "لا يمكن إلغاء اشتراك {workspace} من هنا. تواص�
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "ينتهي اشتراك {workspace} اليوم ولن يتجدد. يخضع أي استرداد للبند 7 من <0>Self-Serve Terms</0>."
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "لم يصل رد على التبديل في الوقت المحدد، وقد يكتمل بعد. إذا بقيت المزامنة متوقفة مؤقتًا بعد قليل، فحاول مرة أخرى."
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "تعذّر التحقق من المجلد المتزامن. استعد صلاحية الوصول إلى المجلد وتأكد من توفره، ثم حاول مجددًا. لم تُطبّق أي تغييرات من هذه الدفعة."
@@ -16165,11 +16168,11 @@ msgstr "يجري التفكير…"
 msgid "Third-party notices"
 msgstr "إشعارات الجهات الخارجية"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "لا يمكن لهذا الحساب إجراء تغييرات في هذا الدماغ. سجّل الدخول مرة أخرى، أو اطلب صلاحية التعديل من مالك الدماغ أو محرره."
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "لا يمكن لهذا الحساب فتح هذا الدماغ؛ اطلب الوصول من مسؤول مساحة العمل"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "لا يمكن لهذا الحساب إضافة ملفات إلى هذا الدماغ. سجّل الدخول مرة أخرى، أو اطلب صلاحية التعديل من مالك الدماغ أو محرره."
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "لا يحتوي هذا الحساب على عنوان بريد إلكتروني تم التحقق منه. استخدم حسابًا ببريد إلكتروني تم التحقق منه، أو اختر خيارًا آخر."
@@ -16315,8 +16318,8 @@ msgstr "اقترب هذا الدماغ من حد تخزين الدماغ الب�
 msgid "This brain is full"
 msgstr "هذا الدماغ ممتلئ"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
-msgstr "هذا الدماغ ممتلئ، لذا لم تتم مزامنة هذا التغيير. احذف الصفحات في التطبيق وأفرغ المهملات فيه لتحرير مساحة، ثم اختر إعادة المحاولة."
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
+msgstr "هذا الدماغ ممتلئ، لذا لم تتم مزامنة هذا التغيير. احذف الصفحات في التطبيق وأفرغ المهملات فيه لتحرير مساحة، ثم اختر أعد المحاولة."
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
 msgstr "هذا الدماغ ممتلئ. اطلب من مالك الدماغ أو محرره تحرير مساحة."
@@ -16435,8 +16438,8 @@ msgstr "مرفقات هذا الدماغ أكثر مما يتسع له دماغ 
 msgid "This brain’s database isn’t on this computer"
 msgstr "قاعدة بيانات هذا الدماغ ليست على هذا الكمبيوتر"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
-msgstr "سعة التحرير لهذا الدماغ ممتلئة. يُحتفظ بملفك المحلي. انتظر حتى تتوفر سعة، ثم اختر إعادة المحاولة."
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
+msgstr "سعة التحرير لهذا الدماغ ممتلئة. يُحتفظ بملفك المحلي. انتظر حتى تتوفر سعة، ثم اختر أعد المحاولة."
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "مجلد هذا الدماغ كبير جدًا أو لا يمكن قراءته، لذا لا يمكن فحصه بالكامل بحثًا عن ملفات يمكن لأدوات الذكاء الاصطناعي استخدامها لتنفيذ أوامر على جهاز الكمبيوتر لديك."
@@ -17366,8 +17369,8 @@ msgstr "نفدت مساحة التخزين المخصصة للأصول في مس
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "نفدت مساحة التخزين المخصصة للمستندات في مساحة العمل هذه، لذلك لم تتم إضافة مستند جديد. احذف بعض المستندات أو قم بترقية الخطة."
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
-msgstr "تجاوزت مساحة العمل هذه حد التخزين المخصص للمستندات (الصفحات والملفات الأخرى القابلة للتحرير)، لذا لم تتم إضافة هذا الملف. يُحتفظ بملفك المحلي. احذف بعض المستندات أو قم بترقية خطة مساحة العمل، ثم اختر إعادة المحاولة."
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
+msgstr "تجاوزت مساحة العمل هذه حد التخزين المخصص للمستندات (الصفحات والملفات الأخرى القابلة للتحرير)، لذا لم تتم إضافة هذا الملف. يُحتفظ بملفك المحلي. احذف بعض المستندات أو قم بترقية خطة مساحة العمل، ثم اختر أعد المحاولة."
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."
 msgstr "تجاوزت مساحة العمل هذه سعة التخزين في خطتها: {firstAmount} و{secondAmount}."

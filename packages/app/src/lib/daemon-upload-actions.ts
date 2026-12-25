@@ -47,10 +47,6 @@ function specificRetryLabel(hold: CloudFolderStuckReason | null): string | undef
 }
 
 export function daemonRetryLabel(hold: CloudFolderStuckReason | null): string {
-  return specificRetryLabel(hold) ?? t`Retry`;
-}
-
-export function fileRetryLabel(hold: CloudFolderStuckReason | null): string {
   return specificRetryLabel(hold) ?? t`Try again`;
 }
 
@@ -69,7 +65,7 @@ export function heldFileRecoveryActions(
   const revealLabel = i18n._(
     bridge ? revealInFileManagerMessage(bridge.platform) : msg`Show in folder`,
   );
-  const retryLabel = fileRetryLabel(file.reason);
+  const retryLabel = daemonRetryLabel(file.reason);
   const qualifiedName = (label: string) =>
     fileName === undefined ? undefined : () => t`${label}: ${fileName}`;
   return {

@@ -264,8 +264,8 @@ export function FolderSyncSwitchProblem({ problem }: { readonly problem: SwitchP
     case 'may-have-applied':
       return (
         <Trans>
-          The switch didn't answer in time and may still finish. If sync is still paused in a
-          moment, try again.
+          Couldn't confirm the change, and it may still finish. If sync is still paused in a moment,
+          try again.
         </Trans>
       );
     case 'failed':

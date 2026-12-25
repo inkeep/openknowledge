@@ -63,7 +63,9 @@ function lineFor(
     case 'progressing':
       return (
         folderSyncProgress(state) ??
-        (state.pending > 0 ? `syncing ${state.pending} changes` : state.phase)
+        (state.pending > 0
+          ? `syncing ${state.pending} ${state.pending === 1 ? 'change' : 'changes'}`
+          : state.phase)
       );
     case 'blocked':
       return outcome.code === 'offline'

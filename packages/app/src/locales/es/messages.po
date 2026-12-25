@@ -4818,6 +4818,9 @@ msgstr "No se pudo confirmar si el chat se volvió a abrir. Consulta el Historia
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "No se pudo confirmar el cambio de Iniciar al iniciar sesión. Inténtalo de nuevo."
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "No se pudo confirmar el cambio y puede que aún termine. Si la sincronización sigue en pausa dentro de un momento, inténtalo de nuevo."
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "No se pudo confirmar el cambio. Revisa los detalles del cerebro antes de volver a intentarlo."
 
@@ -7346,6 +7349,9 @@ msgstr "Ajustes de la carpeta"
 msgid "Folder sync"
 msgstr "Sincronización de carpeta"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "La sincronización de carpeta ya usa esa carpeta o parte de ella, quizá para este cerebro, o para otro cerebro, otra cuenta u otra app de OpenKnowledge en este dispositivo"
+
 msgid "Folder sync and AI tools are running"
 msgstr "La sincronización de carpeta y las herramientas de IA se están ejecutando"
 
@@ -9512,6 +9518,9 @@ msgstr "Con tu cuenta se eliminarían más de {maximum} cerebros de {workspace}.
 
 msgid "Most installed"
 msgstr "Las más instaladas"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "Se eliminó la mayor parte del texto de este archivo, en este dispositivo, en la nube o en ambos"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "El acceso a los sensores de movimiento está bloqueado. Permítelo en los ajustes del navegador y vuelve a intentarlo."
@@ -15237,9 +15246,6 @@ msgstr "Esa carpeta guarda ajustes o claves de tu ordenador o de sus apps. Elige
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "Esa carpeta ya forma parte de otro cerebro de OpenKnowledge"
 
-msgid "That folder is already used by another brain"
-msgstr "Esa carpeta ya la usa otro cerebro"
-
 msgid "That folder is busy"
 msgstr "Esa carpeta está ocupada"
 
@@ -15907,8 +15913,8 @@ msgstr "Aquí se muestra el contenido de la pestaña seleccionada."
 msgid "The selected text changed. Select it again and retry."
 msgstr "El texto seleccionado cambió. Selecciónalo de nuevo y vuelve a intentarlo."
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "El servidor no pudo abrir esta página, así que no se sincronizó. Elige Reintentar para volver a intentarlo."
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "El servidor no pudo abrir esta página, así que no se sincronizó. Elige Inténtalo de nuevo."
 
 msgid "The server couldn't open this page."
 msgstr "El servidor no pudo abrir esta página."
@@ -15948,9 +15954,6 @@ msgstr "La suscripción de {workspace} no se puede cancelar aquí. Escribe a {su
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "La suscripción de {workspace} termina hoy y no se renovará. Cualquier reembolso sigue el §7 de los <0>Self-Serve Terms</0>."
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "El cambio no respondió a tiempo y puede que aún termine. Si la sincronización sigue en pausa dentro de un momento, inténtalo de nuevo."
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "No se pudo comprobar la carpeta sincronizada. Restablece el acceso a la carpeta y asegúrate de que esté disponible; después, vuelve a intentarlo. No se aplicó ningún cambio de este lote."
@@ -16165,11 +16168,11 @@ msgstr "Pensando…"
 msgid "Third-party notices"
 msgstr "Avisos de terceros"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "Esta cuenta no puede hacer cambios en este cerebro. Inicia sesión de nuevo o pide acceso de edición a un propietario o editor del cerebro."
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "Esta cuenta no puede abrir este cerebro; pide acceso a un administrador del espacio de trabajo"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "Esta cuenta no puede añadir archivos a este cerebro. Inicia sesión de nuevo o pide acceso de edición a un propietario o editor del cerebro."
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "Esta cuenta no tiene una dirección de correo electrónico verificada. Usa una cuenta con un correo verificado o elige otra opción."
@@ -16315,8 +16318,8 @@ msgstr "Este cerebro está cerca del límite de almacenamiento por cerebro de {l
 msgid "This brain is full"
 msgstr "Este cerebro está lleno"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
-msgstr "Este cerebro está lleno, así que este cambio no se sincronizó. Elimina páginas en la aplicación y vacía allí la Papelera para liberar espacio, y luego elige Reintentar."
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
+msgstr "Este cerebro está lleno, así que este cambio no se sincronizó. Elimina páginas en la aplicación y vacía allí la Papelera para liberar espacio, y luego elige Inténtalo de nuevo."
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
 msgstr "Este cerebro está lleno. Pide a un propietario o editor del cerebro que libere espacio."
@@ -16435,8 +16438,8 @@ msgstr "Los adjuntos de este cerebro superan lo que puede contener un cerebro en
 msgid "This brain’s database isn’t on this computer"
 msgstr "La base de datos de este cerebro no está en este equipo"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
-msgstr "La capacidad de edición de este cerebro está llena. Se conserva tu archivo local. Espera a que haya capacidad y elige Reintentar."
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
+msgstr "La capacidad de edición de este cerebro está llena. Se conserva tu archivo local. Espera a que haya capacidad y elige Inténtalo de nuevo."
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "La carpeta de este cerebro es demasiado grande o no se puede leer para comprobar por completo si hay archivos que las herramientas de IA pueden usar para ejecutar comandos en tu equipo."
@@ -17366,8 +17369,8 @@ msgstr "Este espacio de trabajo se quedó sin almacenamiento para recursos, así
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "Este espacio de trabajo se quedó sin almacenamiento para documentos, así que no se añadió ningún documento nuevo. Elimina documentos o mejora el plan."
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
-msgstr "Este espacio de trabajo supera su límite de almacenamiento de documentos (páginas y otros archivos editables), así que este archivo no se añadió. Se conserva tu archivo local. Elimina documentos o mejora el plan del espacio de trabajo y luego elige Reintentar."
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
+msgstr "Este espacio de trabajo supera su límite de almacenamiento de documentos (páginas y otros archivos editables), así que este archivo no se añadió. Se conserva tu archivo local. Elimina documentos o mejora el plan del espacio de trabajo y luego elige Inténtalo de nuevo."
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."
 msgstr "Este espacio de trabajo superó el almacenamiento de su plan: {firstAmount} y {secondAmount}."

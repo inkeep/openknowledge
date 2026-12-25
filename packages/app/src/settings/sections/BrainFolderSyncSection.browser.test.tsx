@@ -321,7 +321,10 @@ test.each([
   ['inside-project', 'That folder is already part of another OpenKnowledge brain'],
   ['locked', 'Another OpenKnowledge process is using that folder'],
   ['cap', 'This brain has too many documents for a local folder'],
-  ['already-bound', 'That folder is already used by another brain'],
+  [
+    'already-bound',
+    'Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device',
+  ],
   ['unavailable', 'Sign in first'],
   ['error', "Folder sync couldn't do that. Try again."],
 ] as const)(

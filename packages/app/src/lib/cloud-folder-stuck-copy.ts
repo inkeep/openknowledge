@@ -14,6 +14,7 @@ import {
   cloudFolderStuckRetryingSlowly,
   cloudFolderStuckStopped,
   cloudFolderWaitingForOpenDocument,
+  EMPTIED_CONFLICT_DETAIL,
   isCloudFolderStuckReason,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
@@ -51,12 +52,14 @@ function heldRejectedFileCopy(): CloudFolderStuckRowCopy {
 
 const STUCK_REASON_COPY: Record<
   CloudFolderStuckReason,
-  (shape: CloudFolderConflictShape | null) => string
+  (shape: CloudFolderConflictShape | null, detail: string | null) => string
 > = {
-  conflict: (shape) =>
-    shape === 'modify-delete'
-      ? t`You changed this file, but it was deleted in the cloud`
-      : t`You and the cloud both changed this file`,
+  conflict: (shape, detail) => {
+    if (shape === 'modify-delete') return t`You changed this file, but it was deleted in the cloud`;
+    return detail === EMPTIED_CONFLICT_DETAIL
+      ? t`Most of this file's text was deleted, on this device, in the cloud or both`
+      : t`You and the cloud both changed this file`;
+  },
   'cloud-conflict-markers': () =>
     t`The cloud copy has conflict markers; fix it in the cloud editor`,
   'path-refused': () =>
@@ -66,18 +69,18 @@ const STUCK_REASON_COPY: Record<
   'too-large': () => t`This file is too large to upload`,
   'cloud-open-too-large': documentTooLargeToSync,
   'cloud-open-failed': () =>
-    t`The server couldn't open this page, so it wasn't synced. Choose Retry to try again.`,
+    t`The server couldn't open this page, so it wasn't synced. Choose Try again.`,
   'page-too-large': () =>
     t`This document is larger than the document limit, so your change wasn't uploaded`,
   'page-not-utf8': () =>
     t`This page's file isn't saved as UTF-8 text, so your change wasn't uploaded`,
   'cloud-edit-too-large': documentTooLargeToSync,
   'cloud-edit-capacity': () =>
-    t`This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry.`,
+    t`This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again.`,
   'project-storage-full': () =>
-    t`This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry.`,
+    t`This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again.`,
   'page-storage-limit': () =>
-    t`This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry.`,
+    t`This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again.`,
   'cloud-rejected': escalatedCopy,
   unreachable: escalatedCopy,
   internal: escalatedCopy,
@@ -95,7 +98,7 @@ const STUCK_REASON_COPY: Record<
   'not-uploader': () =>
     t`Another account started uploading this file, so it continues only when that account signs in on this device`,
   'lost-access': () =>
-    t`This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access.`,
+    t`This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access.`,
   'changes-too-often': () => t`This file changes too often to sync`,
   symlink: () => t`This is a link, so it isn't synced`,
   'special-file': () =>
@@ -139,9 +142,10 @@ const STUCK_NEXT_STEP_COPY: Partial<Record<StuckNextStepKey, (doc: StuckRowFacts
 export function cloudFolderStuckReasonCopy(
   reason: string,
   shape: CloudFolderConflictShape | null,
+  detail: string | null,
 ): string {
   return isCloudFolderStuckReason(reason)
-    ? STUCK_REASON_COPY[reason](shape)
+    ? STUCK_REASON_COPY[reason](shape, detail)
     : t`This file isn't syncing`;
 }
 
@@ -153,7 +157,7 @@ export function cloudFolderStuckGroupReasonCopy(
   }
   const carried = carriedHoldCause(doc);
   return carried === null
-    ? cloudFolderStuckReasonCopy(doc.reason, doc.shape)
+    ? cloudFolderStuckReasonCopy(doc.reason, doc.shape, doc.detail)
     : i18n._(WAITING_CAUSE_LABELS[carried]);
 }
 
@@ -273,7 +277,7 @@ function userStuckDocCopy(doc: StuckRowFacts): CloudFolderStuckRowCopy {
     return { reason: uploadRefusalCopy(refusal).title, nextStep: stuckRowNextStep(doc) };
   }
   return {
-    reason: cloudFolderStuckReasonCopy(doc.reason, doc.shape),
+    reason: cloudFolderStuckReasonCopy(doc.reason, doc.shape, doc.detail),
     nextStep: stuckRowNextStep(doc),
   };
 }
@@ -361,5 +365,5 @@ export function assetHoldReasonCopy(
     const limit = formatLocalizedFileSize(limits.maxSize);
     return t`This file is larger than the ${limit} upload limit.`;
   }
-  return cloudFolderStuckReasonCopy(reason, null);
+  return cloudFolderStuckReasonCopy(reason, null, null);
 }

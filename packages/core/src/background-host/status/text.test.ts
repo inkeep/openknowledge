@@ -30,6 +30,12 @@ test('sync wording says where a Cloud project stands, including when it has no f
     syncText({ phase: 'offline', pending: 3, lastSyncedAt: null, pauseReason: null }, now),
   ).toBe('3 edits waiting to upload');
   expect(
+    syncText({ phase: 'syncing', pending: 1, lastSyncedAt: null, pauseReason: null }, now),
+  ).toBe('Syncing 1 file');
+  expect(
+    syncText({ phase: 'offline', pending: 1, lastSyncedAt: null, pauseReason: null }, now),
+  ).toBe('1 edit waiting to upload');
+  expect(
     syncText({ phase: 'needs-attention', pending: 0, lastSyncedAt: null, pauseReason: null }, now),
   ).toBe('Needs attention');
 });

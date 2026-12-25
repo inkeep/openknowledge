@@ -4818,6 +4818,9 @@ msgstr "Couldn't confirm that the chat reopened. Check Chat history before tryin
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "Couldn't confirm the change to Start at login. Try again."
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "Couldn't confirm the change. Check the brain's details before trying again."
 
@@ -7346,6 +7349,9 @@ msgstr "Folder settings"
 msgid "Folder sync"
 msgstr "Folder sync"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+
 msgid "Folder sync and AI tools are running"
 msgstr "Folder sync and AI tools are running"
 
@@ -9512,6 +9518,9 @@ msgstr "More than {maximum} brains of {workspace} would be deleted with your acc
 
 msgid "Most installed"
 msgstr "Most installed"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "Most of this file's text was deleted, on this device, in the cloud or both"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "Motion access is blocked. Allow it in your browser settings, then try again."
@@ -15237,9 +15246,6 @@ msgstr "That folder holds settings or keys for your computer or its apps. Choose
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "That folder is already part of another OpenKnowledge brain"
 
-msgid "That folder is already used by another brain"
-msgstr "That folder is already used by another brain"
-
 msgid "That folder is busy"
 msgstr "That folder is busy"
 
@@ -15907,8 +15913,8 @@ msgstr "The selected tab's content shows here."
 msgid "The selected text changed. Select it again and retry."
 msgstr "The selected text changed. Select it again and retry."
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "The server couldn't open this page, so it wasn't synced. Choose Try again."
 
 msgid "The server couldn't open this page."
 msgstr "The server couldn't open this page."
@@ -15948,9 +15954,6 @@ msgstr "The subscription of {workspace} can't be cancelled here. Contact {suppor
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
@@ -16165,11 +16168,11 @@ msgstr "Thinking…"
 msgid "Third-party notices"
 msgstr "Third-party notices"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "This account can't open this brain; ask a workspace administrator for access"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "This account has no verified email address. Use an account with a verified email, or choose another option."
@@ -16315,8 +16318,8 @@ msgstr "This brain is close to the {limit} brain storage limit"
 msgid "This brain is full"
 msgstr "This brain is full"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
-msgstr "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
+msgstr "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
 msgstr "This brain is full. Ask a brain Owner or Editor to free space."
@@ -16435,8 +16438,8 @@ msgstr "This brain's attachments are more than one cloud brain can hold. Remove 
 msgid "This brain’s database isn’t on this computer"
 msgstr "This brain’s database isn’t on this computer"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
-msgstr "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
+msgstr "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
@@ -17366,8 +17369,8 @@ msgstr "This workspace is out of storage for assets, so this asset was not uploa
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
-msgstr "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
+msgstr "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."
 msgstr "This workspace is over its storage plan: {firstAmount} and {secondAmount}."

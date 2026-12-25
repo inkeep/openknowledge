@@ -13,6 +13,7 @@ import {
   cloudFolderStuckRecheckable,
   cloudFolderStuckRetryingSlowly,
   cloudFolderStuckStopped,
+  EMPTIED_CONFLICT_DETAIL,
   isCloudFolderStuckReason,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
@@ -69,6 +70,7 @@ import {
 } from '@/lib/daemon-upload-actions';
 import { hashFromDocPath } from '@/lib/doc-hash';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { revealInFileManagerMessage } from '@/lib/platform-labels';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { setReportBugPrefill } from '@/lib/report-bug-prefill';
 import { toIsoString } from '@/lib/time';
@@ -510,7 +512,7 @@ function StuckActionButton({
           data-testid="cloud-folder-stuck-reveal"
           onClick={() => handlers.onReveal(doc)}
         >
-          <Trans>Show in folder</Trans>
+          {renderLocalizedMessage(revealInFileManagerMessage(window.okDesktop?.platform))}
         </Button>
       );
     case 'dismiss':
@@ -594,7 +596,13 @@ function stuckItemKey(doc: CloudFolderStuckDoc): string {
   if (doc.owner === 'system') return JSON.stringify(['file', doc.incidentId]);
   const carried = carriedHoldCause(doc);
   return carried === null
-    ? JSON.stringify(['folder', parentFolder(doc.relPath), doc.reason, doc.shape])
+    ? JSON.stringify([
+        'folder',
+        parentFolder(doc.relPath),
+        doc.reason,
+        doc.shape,
+        doc.detail === EMPTIED_CONFLICT_DETAIL,
+      ])
     : JSON.stringify(['carried', parentFolder(doc.relPath), carried]);
 }
 

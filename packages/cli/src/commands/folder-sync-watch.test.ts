@@ -132,6 +132,10 @@ test('a paused folder names the folder-sync status command for its brain, and Ct
   const host = fakeHost(folderState({}));
   const watching = watch(async () => host.client);
   await expect.poll(watching.out).toContain('Press Ctrl-C to stop');
+  host.emit(folderState({ phase: 'syncing', pending: 2 }));
+  await expect.poll(watching.out).toContain('syncing 2 changes');
+  host.emit(folderState({ phase: 'syncing', pending: 1 }));
+  await expect.poll(watching.out).toMatch(/syncing 1 change$/m);
   host.emit(folderState({ phase: 'paused', pauseReason: 'disk-full' }));
   expect(watching.out()).toContain(
     `paused (disk-full): run \`open-knowledge-cloud folder-sync status --brain ${BRAIN_URL}\` to see what it needs`,

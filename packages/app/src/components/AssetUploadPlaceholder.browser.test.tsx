@@ -270,7 +270,7 @@ test.each([
   [
     'staging',
     'lost-access',
-    'This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access.',
+    "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access.",
   ],
 ] as const)('the %s file held for %s explains how to recover', (root, reason, sentence) => {
   renderWithI18n(<AssetUploadPlaceholder fileName="photo.png" view={failed(root, reason)} />);

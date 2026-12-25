@@ -113,7 +113,7 @@ export function cloudFolderBindFailureCopy(failure: CloudFolderBindFailure): str
     case 'cap':
       return t`This brain has too many documents for a local folder`;
     case 'already-bound':
-      return t`That folder is already used by another brain`;
+      return t`Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device`;
     case 'unavailable':
       return t`Sign in first`;
     case 'branches-blocked':

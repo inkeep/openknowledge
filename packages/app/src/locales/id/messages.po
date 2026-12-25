@@ -4818,6 +4818,9 @@ msgstr "Tidak dapat memastikan apakah chat sudah dibuka kembali. Periksa Riwayat
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "Perubahan Mulai saat masuk tidak dapat dikonfirmasi. Coba lagi."
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "Tidak dapat mengonfirmasi perubahan, tetapi perubahan itu mungkin masih akan selesai. Jika sinkronisasi masih dijeda sebentar lagi, coba lagi."
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "Perubahan tidak dapat dikonfirmasi. Periksa detail otak sebelum mencoba lagi."
 
@@ -7346,6 +7349,9 @@ msgstr "Pengaturan folder"
 msgid "Folder sync"
 msgstr "Sinkronisasi folder"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "Sinkronisasi folder sudah menggunakan folder itu atau sebagian darinya, mungkin untuk otak ini, atau untuk otak, akun, atau aplikasi OpenKnowledge lain di perangkat ini"
+
 msgid "Folder sync and AI tools are running"
 msgstr "Sinkronisasi folder dan alat AI sedang berjalan"
 
@@ -9512,6 +9518,9 @@ msgstr "Lebih dari {maximum} otak di {workspace} akan terhapus bersama akun Anda
 
 msgid "Most installed"
 msgstr "Paling banyak dipasang"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "Sebagian besar teks berkas ini dihapus, di perangkat ini, di cloud, atau keduanya"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "Akses sensor gerak diblokir. Izinkan di pengaturan browser Anda, lalu coba lagi."
@@ -15237,9 +15246,6 @@ msgstr "Folder itu berisi pengaturan atau kunci untuk komputer Anda atau aplikas
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "Folder itu sudah menjadi bagian dari otak OpenKnowledge lain"
 
-msgid "That folder is already used by another brain"
-msgstr "Folder itu sudah digunakan oleh otak lain"
-
 msgid "That folder is busy"
 msgstr "Folder itu sedang sibuk"
 
@@ -15907,8 +15913,8 @@ msgstr "Isi tab yang dipilih ditampilkan di sini."
 msgid "The selected text changed. Select it again and retry."
 msgstr "Teks yang dipilih telah berubah. Pilih lagi lalu coba lagi."
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "Server tidak dapat membuka halaman ini, jadi halaman ini tidak disinkronkan. Pilih Coba lagi untuk mencoba lagi."
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "Server tidak dapat membuka halaman ini, jadi halaman ini tidak disinkronkan. Pilih Coba lagi."
 
 msgid "The server couldn't open this page."
 msgstr "Server tidak dapat membuka halaman ini."
@@ -15948,9 +15954,6 @@ msgstr "Langganan {workspace} tidak dapat dibatalkan di sini. Hubungi {supportEm
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "Langganan {workspace} berakhir hari ini dan tidak akan diperpanjang. Setiap pengembalian dana mengikuti §7 dari <0>Self-Serve Terms</0>."
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "Peralihan tidak merespons tepat waktu dan mungkin masih selesai. Jika sinkronisasi masih dijeda sebentar lagi, coba lagi."
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "Folder yang disinkronkan tidak dapat diperiksa. Pulihkan akses ke folder dan pastikan folder tersedia, lalu coba lagi. Tidak ada perubahan dalam batch ini yang diterapkan."
@@ -16165,11 +16168,11 @@ msgstr "Berpikir…"
 msgid "Third-party notices"
 msgstr "Pemberitahuan pihak ketiga"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "Akun ini tidak bisa membuat perubahan di otak ini. Masuk lagi, atau minta akses edit kepada pemilik atau editor otak."
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "Akun ini tidak dapat membuka otak ini; minta akses kepada admin ruang kerja"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "Akun ini tidak bisa menambahkan berkas ke otak ini. Masuk lagi, atau minta akses edit kepada pemilik atau editor otak."
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "Akun ini tidak memiliki alamat email yang terverifikasi. Gunakan akun dengan email terverifikasi, atau pilih opsi lain."
@@ -16315,7 +16318,7 @@ msgstr "Otak ini hampir mencapai batas penyimpanan otak {limit}"
 msgid "This brain is full"
 msgstr "Otak ini penuh"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
 msgstr "Otak ini penuh, jadi perubahan ini tidak disinkronkan. Hapus halaman di aplikasi dan kosongkan Tempat Sampah di sana untuk mengosongkan ruang, lalu pilih Coba lagi."
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
@@ -16435,7 +16438,7 @@ msgstr "Lampiran otak ini lebih banyak daripada yang dapat ditampung satu otak c
 msgid "This brain’s database isn’t on this computer"
 msgstr "Basis data otak ini tidak ada di komputer ini"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
 msgstr "Kapasitas pengeditan otak ini penuh. Berkas lokal Anda tetap disimpan. Tunggu hingga kapasitas tersedia, lalu pilih Coba lagi."
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
@@ -17366,7 +17369,7 @@ msgstr "Ruang kerja ini kehabisan penyimpanan untuk aset, jadi aset ini tidak di
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "Ruang kerja ini kehabisan penyimpanan untuk dokumen, jadi tidak ada dokumen baru yang ditambahkan. Hapus dokumen atau tingkatkan paket."
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
 msgstr "Ruang kerja ini melebihi batas penyimpanan dokumennya (halaman dan berkas lain yang dapat diedit), jadi berkas ini tidak ditambahkan. Berkas lokal Anda tetap disimpan. Hapus dokumen atau tingkatkan paket ruang kerja, lalu pilih Coba lagi."
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."

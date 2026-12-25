@@ -617,6 +617,29 @@ describe('open brains', () => {
     ]);
   });
 
+  test('a local brain that could not start gives the reason as its tooltip, in the menu and in the list of every brain', () => {
+    const reason = 'Another OpenKnowledge app is using notes; close it there first.';
+    const base = model();
+    const refused = { kind: 'other-channel-holder', message: reason } as const;
+    const layout = withOpen(['local-notes', 'local-research'], {
+      local: base.local.map((brain) =>
+        brain.id === 'local-notes' ? { ...brain, startFailure: refused } : brain,
+      ),
+    });
+    const shown = (items: readonly MenuItem[]) =>
+      items.flatMap((entry) =>
+        entry.kind === 'project' && ['notes', 'research'].includes(entry.name)
+          ? [[entry.name, entry.status, entry.toolTip]]
+          : [],
+      );
+    const rows = [
+      ['notes', 'Couldn’t open', reason],
+      ['research', '', '~/research'],
+    ];
+    expect(shown(layout.items)).toEqual(rows);
+    expect(shown(layout.submenus.projects ?? [])).toEqual(rows);
+  });
+
   test('each row opens its brain and shows its kind', () => {
     const rows = withOpen(['local-notes', 'cloud-Specs', 'cloud-Team KB']).items.flatMap((entry) =>
       entry.kind === 'project' ? [entry] : [],

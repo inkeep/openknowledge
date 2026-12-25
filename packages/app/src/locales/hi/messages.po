@@ -4818,6 +4818,9 @@ msgstr "चैट दोबारा खुली या नहीं, इसक
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "लॉग इन पर शुरू करें में बदलाव की पुष्टि नहीं हो सकी। फिर से कोशिश करें।"
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "बदलाव की पुष्टि नहीं हो सकी, और यह अभी भी पूरा हो सकता है। अगर थोड़ी देर बाद भी सिंक रुका रहे, तो फिर से कोशिश करें।"
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "बदलाव की पुष्टि नहीं हो सकी। फिर कोशिश करने से पहले ब्रेन का विवरण जांच लें।"
 
@@ -7346,6 +7349,9 @@ msgstr "फ़ोल्डर सेटिंग्स"
 msgid "Folder sync"
 msgstr "फ़ोल्डर सिंक"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "फ़ोल्डर सिंक पहले से उस फ़ोल्डर या उसके किसी हिस्से का उपयोग कर रहा है, शायद इसी ब्रेन के लिए, या इस डिवाइस पर किसी दूसरे ब्रेन, खाते या OpenKnowledge ऐप के लिए"
+
 msgid "Folder sync and AI tools are running"
 msgstr "फ़ोल्डर सिंक और AI टूल चल रहे हैं"
 
@@ -9512,6 +9518,9 @@ msgstr "आपके खाते के साथ {workspace} के {maximum} 
 
 msgid "Most installed"
 msgstr "सबसे ज़्यादा इंस्टॉल"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "इस फ़ाइल का ज़्यादातर टेक्स्ट हटा दिया गया, इस डिवाइस पर, क्लाउड में या दोनों जगह"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "मोशन सेंसर की पहुँच अवरुद्ध है। अपने ब्राउज़र की सेटिंग में इसकी अनुमति दें, फिर दोबारा कोशिश करें।"
@@ -15237,9 +15246,6 @@ msgstr "उस फ़ोल्डर में आपके कंप्यू�
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "वह फ़ोल्डर पहले से किसी अन्य OpenKnowledge ब्रेन का हिस्सा है"
 
-msgid "That folder is already used by another brain"
-msgstr "वह फ़ोल्डर पहले से किसी अन्य ब्रेन द्वारा उपयोग में है"
-
 msgid "That folder is busy"
 msgstr "यह फ़ोल्डर व्यस्त है"
 
@@ -15907,8 +15913,8 @@ msgstr "चुने गए टैब की सामग्री यहाँ 
 msgid "The selected text changed. Select it again and retry."
 msgstr "चुना गया टेक्स्ट बदल गया है। उसे फिर से चुनें और कोशिश करें।"
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "सर्वर यह पेज नहीं खोल सका, इसलिए यह सिंक नहीं हुआ। दोबारा कोशिश करने के लिए फिर कोशिश करें चुनें।"
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "सर्वर यह पेज नहीं खोल सका, इसलिए यह सिंक नहीं हुआ। फिर कोशिश करें चुनें।"
 
 msgid "The server couldn't open this page."
 msgstr "सर्वर यह पेज नहीं खोल सका।"
@@ -15948,9 +15954,6 @@ msgstr "{workspace} की सदस्यता यहाँ रद्द न�
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "{workspace} की सदस्यता आज खत्म हो जाएगी और नवीनीकृत नहीं होगी। कोई भी रिफ़ंड <0>Self-Serve Terms</0> के §7 के अनुसार होगा।"
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "बदलाव का जवाब समय पर नहीं आया, और यह अभी भी पूरा हो सकता है। अगर थोड़ी देर बाद भी सिंक रुका रहे, तो फिर से कोशिश करें।"
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "सिंक किए गए फ़ोल्डर की जाँच नहीं की जा सकी। फ़ोल्डर तक पहुँच बहाल करें और सुनिश्चित करें कि वह उपलब्ध है, फिर दोबारा कोशिश करें। इस बैच का कोई बदलाव लागू नहीं किया गया।"
@@ -16165,11 +16168,11 @@ msgstr "सोचा जा रहा है…"
 msgid "Third-party notices"
 msgstr "तृतीय-पक्ष सूचनाएँ"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "यह खाता इस ब्रेन में बदलाव नहीं कर सकता। फिर से साइन इन करें, या ब्रेन के मालिक या संपादक से संपादन की अनुमति माँगें।"
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "यह खाता इस ब्रेन को नहीं खोल सकता; कार्यक्षेत्र के व्यवस्थापक से एक्सेस माँगें"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "यह खाता इस ब्रेन में फ़ाइलें नहीं जोड़ सकता। फिर से साइन इन करें, या ब्रेन के मालिक या संपादक से संपादन की अनुमति माँगें।"
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "इस खाते में कोई सत्यापित ईमेल पता नहीं है। सत्यापित ईमेल वाला खाता इस्तेमाल करें, या कोई दूसरा विकल्प चुनें।"
@@ -16315,8 +16318,8 @@ msgstr "यह ब्रेन {limit} की ब्रेन संग्रह
 msgid "This brain is full"
 msgstr "यह ब्रेन भर गया है"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
-msgstr "यह ब्रेन भर चुका है, इसलिए यह बदलाव सिंक नहीं हुआ। जगह खाली करने के लिए ऐप में पेज हटाएँ और वहीं ट्रैश खाली करें, फिर फिर से कोशिश करें चुनें।"
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
+msgstr "यह ब्रेन भर चुका है, इसलिए यह बदलाव सिंक नहीं हुआ। जगह खाली करने के लिए ऐप में पेज हटाएँ और वहीं ट्रैश खाली करें, उसके बाद फिर कोशिश करें चुनें।"
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
 msgstr "यह ब्रेन भर चुका है। जगह खाली करने के लिए ब्रेन के मालिक या संपादक से कहें।"
@@ -16435,8 +16438,8 @@ msgstr "इस ब्रेन के संलग्नक एक क्ला�
 msgid "This brain’s database isn’t on this computer"
 msgstr "इस ब्रेन का डेटाबेस इस कंप्यूटर पर नहीं है"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
-msgstr "इस ब्रेन की संपादन क्षमता भर गई है। आपकी स्थानीय फ़ाइल सुरक्षित है। क्षमता उपलब्ध होने पर फिर से कोशिश करें चुनें।"
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
+msgstr "इस ब्रेन की संपादन क्षमता भर गई है। आपकी स्थानीय फ़ाइल सुरक्षित है। क्षमता उपलब्ध होने पर फिर कोशिश करें चुनें।"
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
 msgstr "इस ब्रेन का फ़ोल्डर इतना बड़ा है या पढ़ा नहीं जा सकता कि ऐसी फ़ाइलें पूरी तरह जाँची नहीं जा सकतीं जिनसे AI टूल आपके कंप्यूटर पर कमांड चला सकते हैं।"
@@ -17366,8 +17369,8 @@ msgstr "इस कार्यक्षेत्र में एसेट क�
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "इस कार्यक्षेत्र में दस्तावेज़ों के लिए संग्रहण खत्म हो गया है, इसलिए कोई नया दस्तावेज़ नहीं जोड़ा गया। दस्तावेज़ हटाएँ या प्लान अपग्रेड करें।"
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
-msgstr "यह कार्यक्षेत्र अपनी दस्तावेज़ संग्रहण सीमा (पेज और अन्य संपादन योग्य फ़ाइलें) से अधिक है, इसलिए यह फ़ाइल नहीं जोड़ी गई। आपकी स्थानीय फ़ाइल सुरक्षित है। दस्तावेज़ हटाएँ या कार्यक्षेत्र का प्लान अपग्रेड करें, फिर फिर से कोशिश करें चुनें।"
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
+msgstr "यह कार्यक्षेत्र अपनी दस्तावेज़ संग्रहण सीमा (पेज और अन्य संपादन योग्य फ़ाइलें) से अधिक है, इसलिए यह फ़ाइल नहीं जोड़ी गई। आपकी स्थानीय फ़ाइल सुरक्षित है। दस्तावेज़ हटाएँ या कार्यक्षेत्र का प्लान अपग्रेड करें, उसके बाद फिर कोशिश करें चुनें।"
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."
 msgstr "यह कार्यक्षेत्र अपने प्लान के संग्रहण से अधिक है: {firstAmount} और {secondAmount}।"

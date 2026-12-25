@@ -4818,6 +4818,9 @@ msgstr "اس بات کی تصدیق نہیں ہو سکی کہ چیٹ دوبار�
 msgid "Couldn't confirm the change to Start at login. Try again."
 msgstr "لاگ ان پر شروع کریں میں تبدیلی کی تصدیق نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
 
+msgid "Couldn't confirm the change, and it may still finish. If sync is still paused in a moment, try again."
+msgstr "تبدیلی کی تصدیق نہیں ہو سکی، اور یہ اب بھی مکمل ہو سکتی ہے۔ اگر کچھ دیر بعد بھی مطابقت پذیری رکی رہے تو دوبارہ کوشش کریں۔"
+
 msgid "Couldn't confirm the change. Check the brain's details before trying again."
 msgstr "تبدیلی کی تصدیق نہیں ہو سکی۔ دوبارہ کوشش کرنے سے پہلے دماغ کی تفصیلات دیکھ لیں۔"
 
@@ -7346,6 +7349,9 @@ msgstr "فولڈر کی ترتیبات"
 msgid "Folder sync"
 msgstr "فولڈر کی مطابقت پذیری"
 
+msgid "Folder sync already uses that folder or part of it, maybe for this brain, or for another brain, account or OpenKnowledge app on this device"
+msgstr "فولڈر کی مطابقت پذیری پہلے ہی وہ فولڈر یا اس کا کچھ حصہ استعمال کر رہی ہے، شاید اسی دماغ کے لیے، یا اس ڈیوائس پر کسی دوسرے دماغ، اکاؤنٹ یا OpenKnowledge ایپ کے لیے"
+
 msgid "Folder sync and AI tools are running"
 msgstr "فولڈر کی مطابقت پذیری اور AI ٹولز چل رہے ہیں"
 
@@ -9512,6 +9518,9 @@ msgstr "آپ کے اکاؤنٹ کے ساتھ {workspace} کے {maximum} سے ز�
 
 msgid "Most installed"
 msgstr "سب سے زیادہ نصب شدہ"
+
+msgid "Most of this file's text was deleted, on this device, in the cloud or both"
+msgstr "اس فائل کا زیادہ تر متن حذف کر دیا گیا، اس ڈیوائس پر، کلاؤڈ میں یا دونوں جگہ"
 
 msgid "Motion access is blocked. Allow it in your browser settings, then try again."
 msgstr "موشن سینسر تک رسائی بلاک ہے۔ اپنے براؤزر کی ترتیبات میں اس کی اجازت دیں، پھر دوبارہ کوشش کریں۔"
@@ -15237,9 +15246,6 @@ msgstr "اس فولڈر میں آپ کے کمپیوٹر یا اس کی ایپس 
 msgid "That folder is already part of another OpenKnowledge brain"
 msgstr "وہ فولڈر پہلے ہی کسی اور OpenKnowledge دماغ کا حصہ ہے"
 
-msgid "That folder is already used by another brain"
-msgstr "وہ فولڈر پہلے ہی کسی اور دماغ کے زیرِ استعمال ہے"
-
 msgid "That folder is busy"
 msgstr "یہ فولڈر مصروف ہے"
 
@@ -15907,8 +15913,8 @@ msgstr "منتخب ٹیب کا مواد یہاں دکھائی دیتا ہے۔"
 msgid "The selected text changed. Select it again and retry."
 msgstr "منتخب متن بدل گیا ہے۔ اسے دوبارہ منتخب کر کے کوشش کریں۔"
 
-msgid "The server couldn't open this page, so it wasn't synced. Choose Retry to try again."
-msgstr "سرور یہ صفحہ نہیں کھول سکا، اس لیے یہ مطابقت پذیر نہیں ہوا۔ دوبارہ کوشش کرنے کے لیے دوبارہ کوشش کریں کو منتخب کریں۔"
+msgid "The server couldn't open this page, so it wasn't synced. Choose Try again."
+msgstr "سرور یہ صفحہ نہیں کھول سکا، اس لیے یہ مطابقت پذیر نہیں ہوا۔ دوبارہ کوشش کریں کو منتخب کریں۔"
 
 msgid "The server couldn't open this page."
 msgstr "سرور یہ صفحہ نہیں کھول سکا۔"
@@ -15948,9 +15954,6 @@ msgstr "{workspace} کی سبسکرپشن یہاں منسوخ نہیں کی جا
 
 msgid "The subscription of {workspace} ends today and won't renew. Any refund follows §7 of the <0>Self-Serve Terms</0>."
 msgstr "{workspace} کی سبسکرپشن آج ختم ہو جائے گی اور تجدید نہیں ہوگی۔ رقم کی کوئی بھی واپسی <0>Self-Serve Terms</0> کی §7 کے مطابق ہوگی۔"
-
-msgid "The switch didn't answer in time and may still finish. If sync is still paused in a moment, try again."
-msgstr "تبدیلی کا جواب وقت پر نہیں آیا، اور یہ اب بھی مکمل ہو سکتی ہے۔ اگر کچھ دیر بعد بھی مطابقت پذیری رکی رہے تو دوبارہ کوشش کریں۔"
 
 msgid "The synced folder couldn't be checked. Restore access to the folder and make sure it is available, then try again. Nothing in this batch was applied."
 msgstr "مطابقت پذیر فولڈر کی جانچ نہیں ہو سکی۔ فولڈر تک رسائی بحال کریں اور یقینی بنائیں کہ وہ دستیاب ہے، پھر دوبارہ کوشش کریں۔ اس بیچ کی کوئی تبدیلی لاگو نہیں کی گئی۔"
@@ -16165,11 +16168,11 @@ msgstr "سوچا جا رہا ہے…"
 msgid "Third-party notices"
 msgstr "تیسرے فریق کے نوٹس"
 
+msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
+msgstr "یہ اکاؤنٹ اس دماغ میں تبدیلیاں نہیں کر سکتا۔ دوبارہ سائن اِن کریں، یا دماغ کے مالک یا ایڈیٹر سے ترمیم کی اجازت مانگیں۔"
+
 msgid "This account can't open this brain; ask a workspace administrator for access"
 msgstr "یہ اکاؤنٹ اس دماغ کو نہیں کھول سکتا؛ ورک اسپیس کے منتظم سے رسائی کی درخواست کریں"
-
-msgid "This account cannot add files to this brain. Sign in again, or ask a brain Owner or Editor for edit access."
-msgstr "یہ اکاؤنٹ اس دماغ میں فائلیں شامل نہیں کر سکتا۔ دوبارہ سائن اِن کریں، یا دماغ کے مالک یا ایڈیٹر سے ترمیم کی اجازت مانگیں۔"
 
 msgid "This account has no verified email address. Use an account with a verified email, or choose another option."
 msgstr "اس اکاؤنٹ میں کوئی تصدیق شدہ ای میل پتا نہیں ہے۔ تصدیق شدہ ای میل والا اکاؤنٹ استعمال کریں، یا کوئی اور آپشن منتخب کریں۔"
@@ -16315,7 +16318,7 @@ msgstr "یہ دماغ {limit} کی دماغ اسٹوریج حد کے قریب ہ
 msgid "This brain is full"
 msgstr "یہ دماغ بھر گیا ہے"
 
-msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Retry."
+msgid "This brain is full, so this change wasn't synced. Delete pages in the app and empty the trash there to free space, then choose Try again."
 msgstr "یہ دماغ بھر چکا ہے، اس لیے یہ تبدیلی مطابقت پذیر نہیں ہوئی۔ جگہ خالی کرنے کے لیے ایپ میں صفحات حذف کریں اور وہیں ردی خالی کریں، پھر دوبارہ کوشش کریں کو منتخب کریں۔"
 
 msgid "This brain is full. Ask a brain Owner or Editor to free space."
@@ -16435,7 +16438,7 @@ msgstr "اس دماغ کی منسلکات ایک کلاؤڈ دماغ کی گنج
 msgid "This brain’s database isn’t on this computer"
 msgstr "اس دماغ کا ڈیٹا بیس اس کمپیوٹر پر نہیں ہے"
 
-msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Retry."
+msgid "This brain's editing capacity is full. Your local file is kept. Wait for capacity, then choose Try again."
 msgstr "اس دماغ کی ترمیم کی گنجائش بھر گئی ہے۔ آپ کی مقامی فائل محفوظ ہے۔ گنجائش دستیاب ہونے پر دوبارہ کوشش کریں کو منتخب کریں۔"
 
 msgid "This brain's folder is too large or unreadable to check fully for files AI tools can use to run commands on your computer."
@@ -17366,7 +17369,7 @@ msgstr "اس ورک اسپیس میں اثاثوں کے لیے اسٹوریج خ
 msgid "This workspace is out of storage for documents, so no new document was added. Delete documents or upgrade the plan."
 msgstr "اس ورک اسپیس میں دستاویزات کے لیے اسٹوریج ختم ہو گئی ہے، اس لیے کوئی نئی دستاویز شامل نہیں کی گئی۔ دستاویزات حذف کریں یا پلان اپ گریڈ کریں۔"
 
-msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Retry."
+msgid "This workspace is over its document storage limit (pages and other editable files), so this file wasn't added. Your local file is kept. Delete documents or upgrade the workspace plan, then choose Try again."
 msgstr "یہ ورک اسپیس دستاویزات (صفحات اور دیگر قابل تدوین فائلیں) کی اپنی اسٹوریج حد سے تجاوز کر گئی ہے، اس لیے یہ فائل شامل نہیں کی گئی۔ آپ کی مقامی فائل محفوظ ہے۔ دستاویزات حذف کریں یا ورک اسپیس کا پلان اپ گریڈ کریں، پھر دوبارہ کوشش کریں کو منتخب کریں۔"
 
 msgid "This workspace is over its storage plan: {firstAmount} and {secondAmount}."
