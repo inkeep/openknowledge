@@ -7,33 +7,38 @@ import {
 } from '../shell-data';
 import { backgroundProcessNeedsYou } from './background-process-status';
 
+type NeedsYou = { readonly kind: 'background-process-needs-you' };
+
 type SessionRead =
   | { readonly kind: 'answered'; readonly session: SessionAnswer }
   | { readonly kind: 'failed'; readonly error: unknown }
-  | { readonly kind: 'background-process-needs-you' };
+  | NeedsYou;
 
-function readSessionUnlessBackgroundProcessNeedsYou(
+export function readUnlessBackgroundProcessNeedsYou<Read>(
   backgroundProcess: BackgroundProcessState,
-): Promise<SessionRead> {
+  read: () => Promise<Read>,
+): Promise<Read | NeedsYou> {
   if (backgroundProcessNeedsYou(backgroundProcess.current()))
     return Promise.resolve({ kind: 'background-process-needs-you' });
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const stopFollowing = backgroundProcess.subscribe(() => {
       if (!backgroundProcessNeedsYou(backgroundProcess.current())) return;
       stopFollowing();
       resolve({ kind: 'background-process-needs-you' });
     });
-    readShellQuery({ ...signedInSessionQueryOptions(), retry: false }).then(
-      (session) => {
-        stopFollowing();
-        resolve({ kind: 'answered', session });
-      },
-      (error: unknown) => {
-        stopFollowing();
-        resolve({ kind: 'failed', error });
-      },
-    );
+    read().then(resolve, reject).finally(stopFollowing);
   });
+}
+
+function readSessionUnlessBackgroundProcessNeedsYou(
+  backgroundProcess: BackgroundProcessState,
+): Promise<SessionRead> {
+  return readUnlessBackgroundProcessNeedsYou(backgroundProcess, () =>
+    readShellQuery({ ...signedInSessionQueryOptions(), retry: false }).then(
+      (session): SessionRead => ({ kind: 'answered', session }),
+      (error: unknown): SessionRead => ({ kind: 'failed', error }),
+    ),
+  );
 }
 
 export type ThisComputerAnswer = SessionRead['kind'];
@@ -47,8 +52,13 @@ export function askThisComputerWhoIsSignedIn(): Promise<ThisComputerAnswer> {
 export type ThisComputerAccount =
   | { readonly kind: 'signed-in'; readonly accountId: string }
   | { readonly kind: 'signed-out' }
-  | { readonly kind: 'background-process-needs-you' }
-  | { readonly kind: 'cannot-say'; readonly cause: string; readonly errorName: string };
+  | NeedsYou
+  | {
+      readonly kind: 'cannot-say';
+      readonly error: unknown;
+      readonly cause: string;
+      readonly errorName: string;
+    };
 
 function failureCause(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
@@ -68,6 +78,7 @@ export async function readThisComputerAccount(
         ? { kind: 'signed-out' }
         : {
             kind: 'cannot-say',
+            error: read.error,
             cause: failureCause(read.error),
             errorName: read.error instanceof Error ? read.error.name : typeof read.error,
           };

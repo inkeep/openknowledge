@@ -1,4 +1,7 @@
-import { clearSignedOutAccountAt } from '@inkeep/openknowledge-core/cloud-constants';
+import {
+  broadcastAccountSignOutSettled,
+  clearSignedOutAccountAt,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import type { BrainServer } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -86,6 +89,9 @@ async function openBrainPage({ desktop = false } = {}) {
   const { accountForgottenCheck } = await page.load<
     typeof import('@/comments/comment-thread-list-cache')
   >('/src/comments/comment-thread-list-cache.ts');
+  const { clearBrainBrowserStorage } = await page.load<
+    typeof import('./browser-storage/clear-brain')
+  >('/src/lib/browser-storage/clear-brain.ts');
   const server = defined(parseCloudServer(page.window.location.origin), 'server');
   const installed = await page.load<typeof import('./data/clients/installed-clients')>(
     '/src/lib/data/clients/installed-clients.ts',
@@ -99,16 +105,14 @@ async function openBrainPage({ desktop = false } = {}) {
       onSignedIn: () => {},
     }),
   );
+  const brainOf = (accountId: string) => ({
+    host: 'cloud' as const,
+    account: { server, accountId },
+    workspaceId: 'workspace-1',
+    brainId: defined(parseCloudBrainId(brainId), 'brain id'),
+  });
   const enterBrainAs = (accountId: string) =>
-    scope.enterBrain({
-      brain: {
-        host: 'cloud',
-        account: { server, accountId },
-        workspaceId: 'workspace-1',
-        brainId: defined(parseCloudBrainId(brainId), 'brain id'),
-      },
-      name: 'Handbook',
-    });
+    scope.enterBrain({ brain: brainOf(accountId), name: 'Handbook' });
   const requestedPaths = () =>
     network.mock.calls.map(
       ([input]) => new URL(requestUrl(input), page.window.location.origin).pathname,
@@ -123,6 +127,7 @@ async function openBrainPage({ desktop = false } = {}) {
     enterBrainAs,
     endAccountSession,
     accountForgottenCheck,
+    forgetDeletedBrain: () => clearBrainBrowserStorage(brainOf('account-a')),
   };
 }
 
@@ -142,6 +147,12 @@ test.each([
   { from: 'another window', desktop: false, opened: 'for the first time', savedBefore: false },
   { from: 'another window', desktop: true, opened: 'for the first time', savedBefore: false },
   { from: "the service's own page", desktop: false, opened: 'again', savedBefore: true },
+  {
+    from: "the service's own page",
+    desktop: false,
+    opened: 'for the first time',
+    savedBefore: false,
+  },
 ])(
   'a page (desktop: $desktop) still opening a brain $opened saves no offline start when the account signs out in $from',
   async ({ from, desktop, savedBefore }) => {
@@ -163,13 +174,34 @@ test.each([
       accountId: 'account-a',
     });
 
-    if (from === 'another window') {
-      await signingOut.endAccountSession();
-      await vi.waitFor(() => expect(toldOfSignOut()).toBe(true));
-    } else await clearSignedOutAccountAt(location.origin, 'account-a');
+    if (from === 'another window') await signingOut.endAccountSession();
+    else {
+      broadcastAccountSignOutSettled(true);
+      await clearSignedOutAccountAt(location.origin, 'account-a');
+    }
+    await vi.waitFor(() => expect(toldOfSignOut()).toBe(true));
     accountRead.resolve();
 
     expect(await start).toMatchObject({ status: 'ok' });
     await vi.waitFor(() => expect(Object.keys(localStorage)).toEqual([]));
   },
 );
+
+test('a page still opening a brain again saves no offline start when another window has deleted the brain', async () => {
+  const deleting = await openBrainPage();
+  deleting.enterBrainAs('account-a');
+  expect(await deleting.fetchApiConfig()).toMatchObject({ status: 'ok' });
+  expect(deleting.offlineBootstrap.readOfflineBootstrap()).not.toBeNull();
+  const starting = await openBrainPage();
+  starting.enterBrainAs('account-a');
+  const accountRead = Promise.withResolvers<void>();
+  starting.answers.accountRead = accountRead.promise;
+  const start = starting.fetchApiConfig();
+  await vi.waitFor(() => expect(starting.requestedPaths()).toContain('/v1/me'));
+
+  await deleting.forgetDeletedBrain();
+  accountRead.resolve();
+
+  expect(await start).toMatchObject({ status: 'ok' });
+  expect(starting.offlineBootstrap.readOfflineBootstrap()).toBeNull();
+});

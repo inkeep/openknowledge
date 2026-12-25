@@ -1,4 +1,8 @@
 import {
+  ACCOUNT_SIGN_OUT_CHANNEL,
+  ACCOUNT_SIGN_OUT_MESSAGES,
+} from '@inkeep/openknowledge-core/cloud-constants';
+import {
   type CommentThread,
   CommentThreadAnswerSchema,
   commentThreadFilledIn,
@@ -86,6 +90,9 @@ function listenForForgets(): void {
     if (!message.success) return;
     if (message.data.kind === 'forgotten-every') forgetEveryGeneration += 1;
     else noteForgotten(accountKey(message.data.server, message.data.accountId));
+  };
+  new BroadcastChannel(ACCOUNT_SIGN_OUT_CHANNEL).onmessage = ({ data }: MessageEvent<unknown>) => {
+    if (data === ACCOUNT_SIGN_OUT_MESSAGES.succeeded) forgetEveryGeneration += 1;
   };
 }
 

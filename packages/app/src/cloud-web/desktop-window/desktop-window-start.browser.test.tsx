@@ -15,6 +15,7 @@ import { getBrainScopeGeneration, getShownBrain } from '@/lib/brain-scope';
 import { CONVERT_STATUS_POLL_MS } from '@/lib/cloud-convert';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import type { CloudConvertStatus } from '@/lib/desktop-bridge-types';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
@@ -111,17 +112,16 @@ test.each([
   },
 );
 
+function withoutCloudServer(): void {
+  if (!window.okDesktop) throw new Error('Missing bridge');
+  Object.assign(window.okDesktop.config, { cloudServer: null, updateEligibility: 'self-managed' });
+}
+
 test('device startup reaches the local home without a session or Cloud request', async () => {
   const read = vi.fn(() => ({ kind: 'signed_out' as const, cloudOrigin: DESKTOP_CLOUD_SERVER }));
   const desktop = await openDesktopWindow({
     windowKind: 'main',
-    beforeStart: () => {
-      if (!window.okDesktop) throw new Error('Missing bridge');
-      Object.assign(window.okDesktop.config, {
-        cloudServer: null,
-        updateEligibility: 'self-managed',
-      });
-    },
+    beforeStart: withoutCloudServer,
     prepare: (endpoint) => {
       endpoint.answerLocal('account.get', read);
       endpoint.answerLocal('brains.list', () => ({
@@ -428,13 +428,18 @@ test('a terminal window runs only its terminal page: it reads its sessions and t
   expect(document.querySelector('[data-slot="shell-top-bar"]')).toBeNull();
 });
 
-test.each(['could-not-start', 'shutdown-unconfirmed'] as const)(
-  'a main window opened while the background process is %s waits at the doorway with no sign-in, and lands once Try again starts it',
-  async (status) => {
+test.each([
+  ['could-not-start', 'with a Cloud server'],
+  ['shutdown-unconfirmed', 'with a Cloud server'],
+  ['could-not-start', 'without a Cloud server'],
+] as const)(
+  'a main window opened while the background process is %s, in an app %s, waits at the doorway with no sign-in, and lands once Try again starts it',
+  async (status, app) => {
     const startBackgroundProcess = vi.fn(async () => null);
     let endpoint: LocalEndpointStandIn | undefined;
     const window = await openDesktopWindow({
       windowKind: 'main',
+      beforeStart: app === 'with a Cloud server' ? undefined : withoutCloudServer,
       prepare: (standIn) => {
         endpoint = standIn;
         signedOutThisComputer(standIn);
@@ -1088,3 +1093,54 @@ test("a main window started at a workspace its account belongs to lands in that 
 
   await window.shownAt(`/${MEMBER_WORKSPACE.alias}`);
 });
+
+test.each([
+  ['a workspace', '', `/${MEMBER_WORKSPACE.alias}`],
+  ["a workspace's settings", '/settings/members', `/${MEMBER_WORKSPACE.alias}/~/settings/members`],
+])(
+  'a main window started at %s while its computer cannot say who is signed in says so, and Try again goes there',
+  async (_place, page, landing) => {
+    retryReadsAtOnce();
+    const address = `/~/workspaces/${MEMBER_WORKSPACE.id}${page}`;
+    let accountReadable = false;
+    const window = await openDesktopWindow({
+      windowKind: 'main',
+      startAddress: address,
+      prepare(endpoint) {
+        answerDesktopAccount(endpoint, () => true);
+        endpoint.answerLocal('account.get', () =>
+          accountReadable
+            ? {
+                kind: 'signed_in',
+                cloudOrigin: DESKTOP_CLOUD_SERVER,
+                accountId: SETTINGS_API_ACCOUNT.id,
+                email: SETTINGS_API_ACCOUNT.email,
+                saved: true,
+              }
+            : endpoint.stateAnswer('cloud_unreachable'),
+        );
+        endpoint.answerCloud('workspaces.list', () => ({
+          items: [MEMBER_WORKSPACE],
+          nextCursor: null,
+        }));
+        endpoint.answerCloud('workspaces.get', () => MEMBER_WORKSPACE);
+        endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
+        endpoint.answerCloud('workspaces.members.list', () => ({ items: [], nextCursor: null }));
+      },
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: "Your account couldn't be loaded." }),
+    ).toBeVisible();
+    expect(window.router.state.location.pathname).toBe(address);
+    expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute(
+      'href',
+      '/this-device/',
+    );
+
+    accountReadable = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    await window.shownAt(landing);
+  },
+);

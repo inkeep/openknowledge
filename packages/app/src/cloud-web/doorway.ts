@@ -3,11 +3,15 @@ import { redirect } from '@tanstack/react-router';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 import { hasAccountSessionEnded } from '@/lib/brain-session-ended';
+import type { ThisComputerClients } from '@/lib/data/clients/clients';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { type ArrivalReason, workspaceArrivalPath } from '@/lib/workspace-arrival';
 import type { BillingCheckoutStart } from '@/settings/sections/billing-view';
 import { ACCOUNT_WORKSPACES_PATH } from './account-return';
-import { askThisComputerWhoIsSignedIn } from './desktop-window/this-computer-account';
+import {
+  readThisComputerAccount,
+  readUnlessBackgroundProcessNeedsYou,
+} from './desktop-window/this-computer-account';
 import { readThisComputerLanding } from './desktop-window/this-computer-landing';
 import {
   type AccountRead,
@@ -52,16 +56,20 @@ function readAccountOfSession(): Promise<AccountRead> {
   );
 }
 
-async function readAccount(): Promise<AccountRead> {
-  if (!servesThisComputer()) return readAccountOfSession();
-  const answer = await askThisComputerWhoIsSignedIn();
-  switch (answer) {
-    case 'answered':
+async function readAccount(
+  whenThisComputerCannotSay: (cause: unknown) => AccountRead,
+): Promise<AccountRead> {
+  const { thisComputer } = clients();
+  if (thisComputer === null) return readAccountOfSession();
+  const account = await readThisComputerAccount(thisComputer.backgroundProcess);
+  switch (account.kind) {
+    case 'signed-in':
       return readAccountOfSession();
+    case 'signed-out':
     case 'background-process-needs-you':
-      return { kind: 'background-process-needs-you' };
-    case 'failed':
-      return { kind: 'signed-out' };
+      return account;
+    case 'cannot-say':
+      return whenThisComputerCannotSay(account.error);
   }
 }
 
@@ -101,27 +109,37 @@ export async function readSharedLanding(accountId: string): Promise<SharedLandin
 
 const doorwayReads: DoorwayReads = {
   shared: readSharedLanding,
-  account: readAccount,
+  account: () => readAccount((cause) => ({ kind: 'failed', cause })),
   workspaces: readWorkspaces,
   landingWorkspace: findLandingWorkspace,
   landingBrains: (accountId, workspace) => readLandingBrains(accountId, workspace, 'cached'),
 };
 
-function servesThisComputer(): boolean {
-  return clients().thisComputer !== null;
-}
+const bareDoorwayReads: DoorwayReads = {
+  ...doorwayReads,
+  account: () =>
+    readAccount((cause) => {
+      console.warn('[doorway] the account of this computer could not be read', cause);
+      return { kind: 'signed-out' };
+    }),
+};
 
-async function landOnThisComputer(): Promise<never> {
-  const brainId = await readThisComputerLanding();
-  throw brainId === null
+async function landOnThisComputer(thisComputer: ThisComputerClients): Promise<never> {
+  const landing = await readUnlessBackgroundProcessNeedsYou(
+    thisComputer.backgroundProcess,
+    async () => ({ kind: 'read' as const, brainId: await readThisComputerLanding() }),
+  );
+  if (landing.kind === 'background-process-needs-you') throw new DoorwayWaitsForBackgroundProcess();
+  throw landing.brainId === null
     ? redirect({ to: '/this-device/' })
-    : redirect({ to: '/this-device/$brainId/', params: { brainId } });
+    : redirect({ to: '/this-device/$brainId/', params: { brainId: landing.brainId } });
 }
 
 async function followDestination(
   destination: DoorwayDestination,
   signInReturn: string,
 ): Promise<never> {
+  const { thisComputer } = clients();
   switch (destination.kind) {
     case 'brain':
       throw redirect({
@@ -139,10 +157,10 @@ async function followDestination(
       throw redirect({ to: ACCOUNT_WORKSPACES_PATH });
     case 'setup':
     case 'this-computer':
-      if (servesThisComputer()) return landOnThisComputer();
+      if (thisComputer !== null) return landOnThisComputer(thisComputer);
       throw redirect({ to: '/setup' });
     case 'sign-in':
-      if (servesThisComputer()) return landOnThisComputer();
+      if (thisComputer !== null) return landOnThisComputer(thisComputer);
       throw redirect({
         href: welcomeHref({ mode: 'login', next: signInReturn }),
         reloadDocument: true,
@@ -155,8 +173,9 @@ async function followDestination(
 }
 
 export async function enterByTheDoorway(): Promise<never> {
-  if (clients().kind === 'device') return landOnThisComputer();
-  return followDestination(await settleBareDoorway(doorwayReads), '/');
+  const installed = clients();
+  if (installed.kind === 'device') return landOnThisComputer(installed.thisComputer);
+  return followDestination(await settleBareDoorway(bareDoorwayReads), '/');
 }
 
 async function enterGuestWorkspace(accountId: string, workspaceId: string): Promise<void> {
@@ -173,7 +192,8 @@ export async function enterWorkspaceById(
   workspaceId: string,
   arrival: ArrivalReason | undefined,
 ): Promise<{ readonly accountId: string }> {
-  if (clients().kind === 'device') return landOnThisComputer();
+  const installed = clients();
+  if (installed.kind === 'device') return landOnThisComputer(installed.thisComputer);
   const destination = await settleDoorway({ kind: 'workspace-by-id', workspaceId }, doorwayReads);
   if (destination.kind === 'not-listed') {
     const { accountId } = destination;
@@ -194,7 +214,8 @@ export async function enterWorkspaceSettingsById(
   signInReturn: string,
   checkoutStart: BillingCheckoutStart | null,
 ): Promise<void> {
-  if (clients().kind === 'device') return landOnThisComputer();
+  const installed = clients();
+  if (installed.kind === 'device') return landOnThisComputer(installed.thisComputer);
   const destination = await settleDoorway(
     { kind: 'workspace-settings-by-id', workspaceId, section },
     doorwayReads,
