@@ -5287,6 +5287,9 @@ msgstr "無法在 Slidev 中開啟此文件。"
 msgid "Couldn't open this file from your computer."
 msgstr "無法從你的電腦開啟此檔案。"
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "無法用 AI 開啟此內容。請再試一次。"
+
 msgid "Couldn't paste the text. Try again."
 msgstr "無法貼上文字。請再試一次。"
 
@@ -5546,6 +5549,9 @@ msgstr "無法處理{name}的多個副本。 {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "無法分享此頁面。請再試一次。"
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "無法在資料夾中顯示此內容。請再試一次。"
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "無法登入。請再試一次或重新整理頁面。"
@@ -11920,6 +11926,12 @@ msgstr "無格式貼上"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "貼上 YAML 或 JSON（兩種 base16 排版都可以）以覆寫此主題。如需匯出，請使用「複製為 YAML」。"
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "已貼上為純文字。部分格式無法轉換。"
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "已貼上為文字。無法新增連結。"
+
 msgid "Path"
 msgstr "路徑"
 
@@ -16307,8 +16319,11 @@ msgstr "此智慧代理不提供斜線指令 — 你的訊息將以純文字傳�
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "此代理程式未提供讓 OpenKnowledge 代為設定的方式。請參閱其設定指南中的手動步驟。"
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "這部裝置上還沒有這個智慧代理的這類檔案。請先開啟一次智慧代理，再重新檢查。"
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "這部裝置上還沒有這個智慧代理的這類檔案。請先開啟一次智慧代理，然後再試一次。"
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "這部裝置上還沒有這個智慧代理的這類檔案。開啟過一次智慧代理後，即可啟用此項。"
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "此智慧代理尚未公布其指令"
@@ -16556,8 +16571,8 @@ msgstr "這個大腦的伺服器比這個應用程式舊，所以搜尋只會比
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "這個大腦的伺服器執行的 OpenKnowledge 版本較舊，無法預覽投影片。"
 
-msgid "This brain's server stopped"
-msgstr "此大腦的伺服器已停止"
+msgid "This brain's server isn't answering"
+msgstr "此大腦的伺服器沒有回應"
 
 msgid "This brain's settings file can't be read"
 msgstr "無法讀取此大腦的設定檔"
@@ -19506,8 +19521,8 @@ msgstr "你的編輯已儲存，但無法重新整理此畫面。你的文字仍
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "你的編輯已儲存。請先登入，再選擇「再試一次」來重新整理此檢視。你的文字會保留在這裡。"
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "你的編輯保留在此視窗中。重新啟動伺服器以繼續儲存。"
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "你的編輯保留在此視窗中，伺服器回應後就會儲存。如果伺服器沒有回應，請重新啟動它。"
 
 msgid "Your edits are saved"
 msgstr "你的編輯已儲存"

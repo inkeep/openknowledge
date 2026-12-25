@@ -5287,6 +5287,9 @@ msgstr "이 문서를 Slidev에서 열지 못했습니다."
 msgid "Couldn't open this file from your computer."
 msgstr "컴퓨터에서 이 파일을 열 수 없습니다."
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "AI로 열지 못했습니다. 다시 시도하세요."
+
 msgid "Couldn't paste the text. Try again."
 msgstr "텍스트를 붙여넣지 못했습니다. 다시 시도하세요."
 
@@ -5546,6 +5549,9 @@ msgstr "{name}의 사본을 정리할 수 없습니다. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "이 페이지를 공유할 수 없습니다. 다시 시도하세요."
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "폴더에서 표시하지 못했습니다. 다시 시도하세요."
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "로그인할 수 없습니다. 다시 시도하거나 페이지를 새로고침하세요."
@@ -11920,6 +11926,12 @@ msgstr "서식 없이 붙여넣기"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "이 테마를 덮어쓰려면 base16 레이아웃 중 하나로 된 YAML 또는 JSON을 붙여넣으세요. 내보내려면 “YAML로 복사”를 사용하세요."
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "일반 텍스트로 붙여넣었습니다. 일부 서식은 변환하지 못했습니다."
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "텍스트로 붙여넣었습니다. 링크를 추가하지 못했습니다."
+
 msgid "Path"
 msgstr "경로"
 
@@ -16307,8 +16319,11 @@ msgstr "이 에이전트는 슬래시 명령을 제공하지 않습니다. 메�
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "이 에이전트는 OpenKnowledge가 대신 설정할 수 있는 방법을 제공하지 않습니다. 설정 가이드에 수동 단계가 안내되어 있습니다."
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "이 기기에 이 에이전트의 해당 유형 파일이 아직 없습니다. 에이전트를 한 번 열고 다시 확인하세요."
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "이 기기에 이 에이전트의 해당 유형 파일이 아직 없습니다. 에이전트를 한 번 연 다음 다시 시도하세요."
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "이 기기에 이 에이전트의 해당 유형 파일이 아직 없습니다. 에이전트를 한 번 연 뒤에 켤 수 있습니다."
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "이 에이전트는 아직 명령을 알리지 않았습니다"
@@ -16556,8 +16571,8 @@ msgstr "이 브레인의 서버가 이 앱보다 오래되어 검색이 파일 �
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "이 브레인의 서버가 오래된 OpenKnowledge 버전을 실행 중이어서 슬라이드를 미리 볼 수 없습니다."
 
-msgid "This brain's server stopped"
-msgstr "이 브레인의 서버가 중지됨"
+msgid "This brain's server isn't answering"
+msgstr "이 브레인의 서버가 응답하지 않음"
 
 msgid "This brain's settings file can't be read"
 msgstr "이 브레인의 설정 파일을 읽을 수 없습니다"
@@ -19506,8 +19521,8 @@ msgstr "편집 내용이 저장되었지만 이 보기를 새로고침할 수 �
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "편집 내용이 저장되었습니다. 로그인한 다음 ‘다시 시도’를 선택하여 이 보기를 새로고침하세요. 입력한 내용은 여기에 보관됩니다."
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "수정 내용은 이 창에 보관되어 있습니다. 계속 저장하려면 서버를 다시 시작하세요."
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "수정 내용은 이 창에 보관되며 서버가 응답하면 저장됩니다. 응답하지 않으면 서버를 다시 시작하세요."
 
 msgid "Your edits are saved"
 msgstr "수정 내용을 저장했습니다"

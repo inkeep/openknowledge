@@ -5287,6 +5287,9 @@ msgstr "Não foi possível abrir este documento no Slidev."
 msgid "Couldn't open this file from your computer."
 msgstr "Não foi possível abrir este arquivo do seu computador."
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "Não foi possível abrir isto com IA. Tente novamente."
+
 msgid "Couldn't paste the text. Try again."
 msgstr "Não foi possível colar o texto. Tente novamente."
 
@@ -5546,6 +5549,9 @@ msgstr "Não foi possível resolver as cópias de {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Não foi possível compartilhar esta página. Tente novamente."
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "Não foi possível mostrar isto na pasta. Tente novamente."
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "Não foi possível entrar. Tente de novo ou recarregue a página."
@@ -11920,6 +11926,12 @@ msgstr "Colar sem formatação"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Cole YAML ou JSON, em qualquer um dos dois formatos base16, para sobrescrever este tema. Use “Copiar como YAML” para exportá-lo."
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "Colado como texto simples. Parte da formatação não pôde ser convertida."
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "Colado como texto. Não foi possível adicionar o link."
+
 msgid "Path"
 msgstr "Caminho"
 
@@ -16307,8 +16319,11 @@ msgstr "Este agente não oferece comandos de barra — sua mensagem será enviad
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "Este agente não oferece ao OpenKnowledge nenhuma forma de configurar isso para você. O guia de configuração dele traz as etapas manuais."
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "Este agente ainda não tem um arquivo desse tipo neste dispositivo. Abra o agente uma vez e verifique novamente."
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "Este agente ainda não tem um arquivo desse tipo neste dispositivo. Abra o agente uma vez e tente novamente."
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "Este agente ainda não tem um arquivo desse tipo neste dispositivo. Você poderá ativar isto depois que o agente for aberto uma vez."
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "Este agente ainda não anunciou seus comandos"
@@ -16556,8 +16571,8 @@ msgstr "O servidor deste cérebro é mais antigo que este app, então a busca s�
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "O servidor deste cérebro está rodando uma versão mais antiga do OpenKnowledge, que não consegue mostrar a prévia dos slides."
 
-msgid "This brain's server stopped"
-msgstr "O servidor deste cérebro parou"
+msgid "This brain's server isn't answering"
+msgstr "O servidor deste cérebro não está respondendo"
 
 msgid "This brain's settings file can't be read"
 msgstr "Não é possível ler o arquivo de configurações deste cérebro"
@@ -19506,8 +19521,8 @@ msgstr "Sua edição foi salva, mas não foi possível atualizar esta visualiza�
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "Sua edição foi salva. Entre e selecione “Tente de novo” para atualizar esta visualização. Seu texto continua salvo aqui."
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "Suas alterações ficam nesta janela. Reinicie o servidor para continuar salvando."
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "Suas alterações ficam nesta janela e serão salvas quando o servidor responder. Se ele não responder, reinicie-o."
 
 msgid "Your edits are saved"
 msgstr "Suas alterações foram salvas"

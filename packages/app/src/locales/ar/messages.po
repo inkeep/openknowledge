@@ -5287,6 +5287,9 @@ msgstr "تعذّر فتح هذا المستند في Slidev."
 msgid "Couldn't open this file from your computer."
 msgstr "تعذّر فتح هذا الملف من جهاز الكمبيوتر."
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "تعذّر فتح هذا بالذكاء الاصطناعي. حاول مرة أخرى."
+
 msgid "Couldn't paste the text. Try again."
 msgstr "تعذّر لصق النص. حاول مرة أخرى."
 
@@ -5546,6 +5549,9 @@ msgstr "تعذر حسم نسخ {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "تعذّرت مشاركة هذه الصفحة. حاول مرة أخرى."
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "تعذّر عرض هذا في مجلده. حاول مرة أخرى."
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "تعذّر تسجيل الدخول. أعد المحاولة أو أعد تحميل الصفحة."
@@ -11920,6 +11926,12 @@ msgstr "لصق بدون تنسيق"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "الصق YAML أو JSON بأي من تخطيطي base16 للكتابة فوق هذه السمة. استخدم «نسخ بصيغة YAML» لتصديرها."
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "تم اللصق كنص عادي. تعذّر تحويل بعض التنسيق."
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "تم اللصق كنص. تعذّرت إضافة الرابط."
+
 msgid "Path"
 msgstr "المسار"
 
@@ -16307,8 +16319,11 @@ msgstr "هذا الوكيل لا يقدم أوامر الشرطة المائلة
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "لا يتيح هذا الوكيل لـ OpenKnowledge طريقة لإعداد ذلك نيابةً عنك. يتضمّن دليل الإعداد الخاص به الخطوات اليدوية."
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "ليس لهذا الوكيل ملف من هذا النوع على هذا الجهاز بعد. افتح الوكيل مرة واحدة، ثم تحقق مجددًا."
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "ليس لهذا الوكيل ملف من هذا النوع على هذا الجهاز بعد. افتح الوكيل مرة واحدة، ثم أعد المحاولة."
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "ليس لهذا الوكيل ملف من هذا النوع على هذا الجهاز بعد. يمكنك تشغيل هذا الخيار بعد فتح الوكيل مرة واحدة."
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "لم يعلن هذا الوكيل عن أوامره بعد"
@@ -16556,8 +16571,8 @@ msgstr "خادم هذا الدماغ أقدم من هذا التطبيق، لذ�
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "يشغّل خادم هذا الدماغ نسخة أقدم من OpenKnowledge، ولا يمكنها معاينة الشرائح."
 
-msgid "This brain's server stopped"
-msgstr "توقف خادم هذا الدماغ"
+msgid "This brain's server isn't answering"
+msgstr "خادم هذا الدماغ لا يستجيب"
 
 msgid "This brain's settings file can't be read"
 msgstr "تتعذّر قراءة ملف إعدادات هذا الدماغ"
@@ -19506,8 +19521,8 @@ msgstr "تم حفظ تعديلك، لكن تعذّر تحديث هذا العر�
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "تم حفظ تعديلك. سجّل الدخول، ثم اختر «أعد المحاولة» لتحديث هذا العرض. تم الاحتفاظ بنصك هنا."
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "يُحتفظ بتعديلاتك في هذه النافذة. أعد تشغيل الخادم لمتابعة الحفظ."
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "يُحتفظ بتعديلاتك في هذه النافذة وتُحفظ عندما يستجيب الخادم. إذا لم يستجب، فأعد تشغيله."
 
 msgid "Your edits are saved"
 msgstr "تم حفظ تعديلاتك"

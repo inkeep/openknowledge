@@ -30,7 +30,7 @@ function runEntryScripts(search: string): Set<string> {
 }
 
 function entrySearchFor(theme: 'light' | 'dark'): string {
-  return new URL(uninstallPageUrl(theme)).search;
+  return new URL(uninstallPageUrl(theme, undefined)).search;
 }
 
 describe('the uninstall page theme stamp', () => {

@@ -5287,6 +5287,9 @@ msgstr "No se pudo abrir este documento en Slidev."
 msgid "Couldn't open this file from your computer."
 msgstr "No se pudo abrir este archivo desde tu equipo."
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "No se pudo abrir con IA. Inténtalo de nuevo."
+
 msgid "Couldn't paste the text. Try again."
 msgstr "No se pudo pegar el texto. Inténtalo de nuevo."
 
@@ -5546,6 +5549,9 @@ msgstr "No se pudieron resolver las copias de {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "No se pudo compartir esta página. Inténtalo de nuevo."
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "No se pudo mostrar en su carpeta. Inténtalo de nuevo."
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "No se pudo iniciar sesión. Inténtalo de nuevo o recarga la página."
@@ -11920,6 +11926,12 @@ msgstr "Pegar sin formato"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Pega YAML o JSON, en cualquiera de las dos disposiciones base16, para sobrescribir este tema. Usa «Copiar como YAML» para exportarlo."
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "Se pegó como texto sin formato. No se pudo convertir parte del formato."
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "Se pegó como texto. No se pudo añadir el enlace."
+
 msgid "Path"
 msgstr "Ruta"
 
@@ -16307,8 +16319,11 @@ msgstr "Este agente no ofrece comandos de barra — tu mensaje se enviará como 
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "Este agente no ofrece a OpenKnowledge ninguna forma de configurarlo por ti. Su guía de configuración incluye los pasos manuales."
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "Este agente aún no tiene un archivo de este tipo en este dispositivo. Abre el agente una vez y vuelve a comprobarlo."
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "Este agente aún no tiene un archivo de este tipo en este dispositivo. Abre el agente una vez y vuelve a intentarlo."
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "Este agente aún no tiene un archivo de este tipo en este dispositivo. Podrás activar esta opción cuando el agente se haya abierto una vez."
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "Este agente aún no ha anunciado sus comandos"
@@ -16556,8 +16571,8 @@ msgstr "El servidor de este cerebro es más antiguo que esta aplicación, así q
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "El servidor de este cerebro está ejecutando una versión más antigua de OpenKnowledge, que no puede mostrar la vista previa de diapositivas."
 
-msgid "This brain's server stopped"
-msgstr "El servidor de este cerebro se detuvo"
+msgid "This brain's server isn't answering"
+msgstr "El servidor de este cerebro no responde"
 
 msgid "This brain's settings file can't be read"
 msgstr "No se puede leer el archivo de configuración de este cerebro"
@@ -19506,8 +19521,8 @@ msgstr "Tu edición se guardó, pero no se pudo actualizar esta vista. Tu texto 
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "Tu edición se ha guardado. Inicia sesión y elige «Inténtalo de nuevo» para actualizar esta vista. Tu texto se conserva aquí."
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "Tus cambios se guardan en esta ventana. Reinicia el servidor para seguir guardando."
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "Tus cambios se conservan en esta ventana y se guardarán cuando el servidor responda. Si no responde, reinícialo."
 
 msgid "Your edits are saved"
 msgstr "Tus cambios se guardaron"

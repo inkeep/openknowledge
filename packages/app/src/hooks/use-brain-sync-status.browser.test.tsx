@@ -461,7 +461,7 @@ test('a local brain server that drops shows reconnecting after 3 s, stopped afte
   expect(shown()).toBe('Reconnecting to this brain…');
 
   await advance(17_000);
-  expect(shown()).toBe("This brain's server stopped");
+  expect(shown()).toBe("This brain's server isn't answering");
 
   act(() => socket.set('connected'));
   await advance(0);
@@ -1248,5 +1248,5 @@ test('a move to the cloud that ends while the brain’s server is still away sho
   );
   await advance(0);
 
-  expect(shown()).toBe("This brain's server stopped");
+  expect(shown()).toBe("This brain's server isn't answering");
 });

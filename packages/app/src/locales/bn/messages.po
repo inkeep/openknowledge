@@ -5287,6 +5287,9 @@ msgstr "এই নথিটি Slidev-এ খোলা যায়নি।"
 msgid "Couldn't open this file from your computer."
 msgstr "আপনার কম্পিউটার থেকে এই ফাইলটি খোলা যায়নি।"
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "এটি AI দিয়ে খোলা যায়নি। আবার চেষ্টা করুন।"
+
 msgid "Couldn't paste the text. Try again."
 msgstr "লেখাটি পেস্ট করা যায়নি। আবার চেষ্টা করুন।"
 
@@ -5546,6 +5549,9 @@ msgstr "{name}-এর কপিগুলোর মীমাংসা করা �
 
 msgid "Couldn't share this page. Try again."
 msgstr "এই পেজটি শেয়ার করা যায়নি। আবার চেষ্টা করুন।"
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "এটি এর ফোল্ডারে দেখানো যায়নি। আবার চেষ্টা করুন।"
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "সাইন ইন করা যায়নি। আবার চেষ্টা করুন বা পৃষ্ঠাটি আবার লোড করুন।"
@@ -11920,6 +11926,12 @@ msgstr "বিন্যাস ছাড়া পেস্ট করুন"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "এই থিমটি ওভাররাইট করতে যেকোনো base16 বিন্যাসে YAML বা JSON পেস্ট করুন। এটি রপ্তানি করতে “YAML হিসেবে কপি করুন” ব্যবহার করুন।"
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "সাধারণ টেক্সট হিসেবে পেস্ট করা হয়েছে। কিছু ফরম্যাটিং রূপান্তর করা যায়নি।"
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "টেক্সট হিসেবে পেস্ট করা হয়েছে। লিংকটি যোগ করা যায়নি।"
+
 msgid "Path"
 msgstr "পথ"
 
@@ -16307,8 +16319,11 @@ msgstr "এই এজেন্ট স্ল্যাশ কমান্ড দ�
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "এই এজেন্ট OpenKnowledge-কে আপনার হয়ে এটি সেট আপ করার কোনো উপায় দেয় না। এর সেটআপ গাইডে ম্যানুয়াল ধাপগুলি রয়েছে।"
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "এই ডিভাইসে এজেন্টটির এ ধরনের কোনো ফাইল এখনও নেই। এজেন্টটি একবার খুলে আবার পরীক্ষা করুন।"
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "এই ডিভাইসে এজেন্টটির এ ধরনের কোনো ফাইল এখনও নেই। এজেন্টটি একবার খুলে আবার চেষ্টা করুন।"
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "এই ডিভাইসে এজেন্টটির এ ধরনের কোনো ফাইল এখনও নেই। এজেন্টটি একবার খোলার পর আপনি এটি চালু করতে পারবেন।"
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "এই এজেন্ট এখনও তার কমান্ড ঘোষণা করেনি"
@@ -16556,8 +16571,8 @@ msgstr "এই ব্রেইনের সার্ভার এই অ্য�
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "এই ব্রেইনের সার্ভার OpenKnowledge-এর একটি পুরোনো সংস্করণ চালাচ্ছে, যা স্লাইডের পূর্বরূপ দেখাতে পারে না।"
 
-msgid "This brain's server stopped"
-msgstr "এই ব্রেইনের সার্ভার থেমে গেছে"
+msgid "This brain's server isn't answering"
+msgstr "এই ব্রেইনের সার্ভার সাড়া দিচ্ছে না"
 
 msgid "This brain's settings file can't be read"
 msgstr "এই ব্রেইনের সেটিংস ফাইল পড়া যাচ্ছে না"
@@ -19506,8 +19521,8 @@ msgstr "আপনার সম্পাদনা সংরক্ষিত হয
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "আপনার সম্পাদনা সংরক্ষিত হয়েছে। সাইন ইন করুন, তারপর এই ভিউ রিফ্রেশ করতে “আবার চেষ্টা করুন” বেছে নিন। আপনার লেখা এখানে রাখা আছে।"
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "আপনার সম্পাদনা এই উইন্ডোতে রাখা আছে। সংরক্ষণ চালিয়ে যেতে সার্ভার আবার চালু করুন।"
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "আপনার সম্পাদনা এই উইন্ডোতে রাখা আছে এবং সার্ভার সাড়া দিলে সংরক্ষিত হবে। সাড়া না দিলে সার্ভারটি আবার চালু করুন।"
 
 msgid "Your edits are saved"
 msgstr "আপনার সম্পাদনা সংরক্ষণ করা হয়েছে"

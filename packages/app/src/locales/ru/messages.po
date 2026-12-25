@@ -5289,6 +5289,9 @@ msgstr "Не удалось открыть этот документ в Slidev."
 msgid "Couldn't open this file from your computer."
 msgstr "Не удалось открыть этот файл с вашего компьютера."
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "Не удалось открыть это с помощью ИИ. Повторите попытку."
+
 msgid "Couldn't paste the text. Try again."
 msgstr "Не удалось вставить текст. Повторите попытку."
 
@@ -5548,6 +5551,9 @@ msgstr "Не удалось разрешить конфликт копий {name
 
 msgid "Couldn't share this page. Try again."
 msgstr "Не удалось поделиться этой страницей. Повторите попытку."
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "Не удалось показать это в папке. Повторите попытку."
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "Не удалось войти. Повторите попытку или обновите страницу."
@@ -11922,6 +11928,12 @@ msgstr "Вставить без форматирования"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Вставьте YAML или JSON в любом из двух форматов base16, чтобы перезаписать эту тему. Чтобы экспортировать её, используйте «Скопировать как YAML»."
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "Вставлено как обычный текст. Часть форматирования не удалось преобразовать."
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "Вставлено как текст. Не удалось добавить ссылку."
+
 msgid "Path"
 msgstr "Путь"
 
@@ -16309,8 +16321,11 @@ msgstr "Этот агент не поддерживает слэш-команд�
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "Этот агент не позволяет OpenKnowledge выполнить настройку за вас. Инструкции по ручной настройке есть в его руководстве."
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "У этого агента пока нет такого файла на этом устройстве. Откройте агента один раз и проверьте снова."
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "У этого агента пока нет такого файла на этом устройстве. Откройте агента один раз и повторите попытку."
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "У этого агента пока нет такого файла на этом устройстве. Включить это можно после первого открытия агента."
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "Этот агент ещё не сообщил о своих командах"
@@ -16558,8 +16573,8 @@ msgstr "Сервер этого мозга старше приложения, п
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "На сервере этого мозга работает более старая версия OpenKnowledge, которая не может показывать предпросмотр слайдов."
 
-msgid "This brain's server stopped"
-msgstr "Сервер этого мозга остановлен"
+msgid "This brain's server isn't answering"
+msgstr "Сервер этого мозга не отвечает"
 
 msgid "This brain's settings file can't be read"
 msgstr "Не удаётся прочитать файл настроек этого мозга"
@@ -19508,8 +19523,8 @@ msgstr "Ваша правка сохранена, но не удалось об�
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "Ваша правка сохранена. Войдите и нажмите «Повторить попытку», чтобы обновить это представление. Ваш текст сохранён здесь."
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "Ваши правки хранятся в этом окне. Перезапустите сервер, чтобы продолжить сохранение."
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "Ваши правки хранятся в этом окне и сохранятся, когда сервер ответит. Если он не отвечает, перезапустите его."
 
 msgid "Your edits are saved"
 msgstr "Ваши изменения сохранены"

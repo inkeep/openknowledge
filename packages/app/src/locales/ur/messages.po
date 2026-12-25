@@ -5287,6 +5287,9 @@ msgstr "یہ دستاویز Slidev میں نہیں کھولی جا سکی۔"
 msgid "Couldn't open this file from your computer."
 msgstr "آپ کے کمپیوٹر سے یہ فائل نہیں کھل سکی۔"
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "اسے AI کے ساتھ نہیں کھولا جا سکا۔ دوبارہ کوشش کریں۔"
+
 msgid "Couldn't paste the text. Try again."
 msgstr "متن پیسٹ نہیں ہو سکا۔ دوبارہ کوشش کریں۔"
 
@@ -5546,6 +5549,9 @@ msgstr "{name} کی کاپیوں کا فیصلہ نہیں ہو سکا۔ {detail}
 
 msgid "Couldn't share this page. Try again."
 msgstr "یہ صفحہ شیئر نہیں کیا جا سکا۔ دوبارہ کوشش کریں۔"
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "اسے اس کے فولڈر میں نہیں دکھایا جا سکا۔ دوبارہ کوشش کریں۔"
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "سائن اِن نہیں ہو سکا۔ دوبارہ کوشش کریں یا صفحہ دوبارہ لوڈ کریں۔"
@@ -11920,6 +11926,12 @@ msgstr "فارمیٹنگ کے بغیر چسپاں کریں"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "اس تھیم کو اوور رائٹ کرنے کے لیے base16 کے کسی بھی خاکے میں YAML یا JSON چسپاں کریں۔ اسے برآمد کرنے کے لیے “YAML کے طور پر نقل کریں” استعمال کریں۔"
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "سادہ متن کے طور پر چسپاں کیا گیا۔ کچھ فارمیٹنگ تبدیل نہیں ہو سکی۔"
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "متن کے طور پر چسپاں کیا گیا۔ لنک شامل نہیں کیا جا سکا۔"
+
 msgid "Path"
 msgstr "راستہ"
 
@@ -16307,8 +16319,11 @@ msgstr "یہ ایجنٹ سلیش کمانڈ پیش نہیں کرتا — آپ ک
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "یہ ایجنٹ OpenKnowledge کو آپ کی جانب سے یہ ترتیب دینے کا کوئی طریقہ نہیں دیتا۔ اس کی سیٹ اپ گائیڈ میں دستی مراحل موجود ہیں۔"
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "اس ڈیوائس پر اس ایجنٹ کی اب تک اس قسم کی کوئی فائل نہیں ہے۔ ایجنٹ کو ایک بار کھولیں، پھر دوبارہ چیک کریں۔"
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "اس ڈیوائس پر اس ایجنٹ کی اب تک اس قسم کی کوئی فائل نہیں ہے۔ ایجنٹ کو ایک بار کھولیں، پھر دوبارہ کوشش کریں۔"
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "اس ڈیوائس پر اس ایجنٹ کی اب تک اس قسم کی کوئی فائل نہیں ہے۔ ایجنٹ کو ایک بار کھولنے کے بعد آپ اسے آن کر سکتے ہیں۔"
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "اس ایجنٹ نے ابھی تک اپنی کمانڈز کا اعلان نہیں کیا"
@@ -16556,8 +16571,8 @@ msgstr "اس دماغ کا سرور اس ایپ سے پرانا ہے، اس لی
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "اس دماغ کا سرور OpenKnowledge کا ایک پرانا ورژن چلا رہا ہے، جو سلائیڈز کا پیش منظر نہیں دکھا سکتا۔"
 
-msgid "This brain's server stopped"
-msgstr "اس دماغ کا سرور رک گیا"
+msgid "This brain's server isn't answering"
+msgstr "اس دماغ کا سرور جواب نہیں دے رہا"
 
 msgid "This brain's settings file can't be read"
 msgstr "اس دماغ کی ترتیبات کی فائل پڑھی نہیں جا سکتی"
@@ -19506,8 +19521,8 @@ msgstr "آپ کی ترمیم محفوظ ہو گئی ہے، لیکن یہ منظ�
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "آپ کی ترمیم محفوظ ہو گئی ہے۔ سائن ان کریں، پھر اس منظر کو تازہ کرنے کے لیے «دوبارہ کوشش کریں» منتخب کریں۔ آپ کا متن یہاں محفوظ ہے۔"
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "آپ کی ترامیم اس ونڈو میں رکھی گئی ہیں۔ محفوظ کرنا جاری رکھنے کے لیے سرور دوبارہ شروع کریں۔"
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "آپ کی ترامیم اس ونڈو میں رکھی گئی ہیں اور سرور کے جواب دینے پر محفوظ ہو جائیں گی۔ اگر وہ جواب نہ دے تو اسے دوبارہ چلائیں۔"
 
 msgid "Your edits are saved"
 msgstr "آپ کی ترامیم محفوظ ہو گئی ہیں"

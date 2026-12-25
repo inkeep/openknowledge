@@ -5287,6 +5287,9 @@ msgstr "Nie można otworzyć tego dokumentu w Slidev."
 msgid "Couldn't open this file from your computer."
 msgstr "Nie udało się otworzyć tego pliku z komputera."
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "Nie udało się otworzyć tego z AI. Spróbuj ponownie."
+
 msgid "Couldn't paste the text. Try again."
 msgstr "Nie udało się wkleić tekstu. Spróbuj ponownie."
 
@@ -5546,6 +5549,9 @@ msgstr "Nie udało się rozstrzygnąć kopii {name}. {detail}"
 
 msgid "Couldn't share this page. Try again."
 msgstr "Nie udało się udostępnić tej strony. Spróbuj ponownie."
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "Nie udało się pokazać tego w folderze. Spróbuj ponownie."
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "Nie udało się zalogować. Spróbuj ponownie lub odśwież stronę."
@@ -11920,6 +11926,12 @@ msgstr "Wklej bez formatowania"
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "Wklej YAML lub JSON w dowolnym układzie base16, aby nadpisać ten motyw. Użyj opcji „Kopiuj jako YAML”, aby go wyeksportować."
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "Wklejono jako zwykły tekst. Nie udało się przekonwertować części formatowania."
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "Wklejono jako tekst. Nie udało się dodać linku."
+
 msgid "Path"
 msgstr "Ścieżka"
 
@@ -16307,8 +16319,11 @@ msgstr "Ten agent nie udostępnia poleceń slash — Twoja wiadomość zostanie 
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "Ten agent nie daje OpenKnowledge możliwości skonfigurowania tego za Ciebie. Jego przewodnik konfiguracji zawiera kroki ręczne."
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "Ten agent nie ma jeszcze pliku tego typu na tym urządzeniu. Otwórz agenta raz i sprawdź ponownie."
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "Ten agent nie ma jeszcze pliku tego typu na tym urządzeniu. Otwórz agenta raz i spróbuj ponownie."
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "Ten agent nie ma jeszcze pliku tego typu na tym urządzeniu. Możesz to włączyć, gdy agent zostanie raz otwarty."
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "Ten agent jeszcze nie ogłosił swoich poleceń"
@@ -16556,8 +16571,8 @@ msgstr "Serwer tego mózgu jest starszy niż ta aplikacja, więc wyszukiwanie do
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "Serwer tego mózgu uruchamia starszą wersję OpenKnowledge, która nie wyświetla podglądu slajdów."
 
-msgid "This brain's server stopped"
-msgstr "Serwer tego mózgu się zatrzymał"
+msgid "This brain's server isn't answering"
+msgstr "Serwer tego mózgu nie odpowiada"
 
 msgid "This brain's settings file can't be read"
 msgstr "Nie można odczytać pliku ustawień tego mózgu"
@@ -19506,8 +19521,8 @@ msgstr "Twoja edycja została zapisana, ale nie udało się odświeżyć tego wi
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "Twoja edycja została zapisana. Zaloguj się, a następnie wybierz „Spróbuj ponownie”, aby odświeżyć ten widok. Twój tekst jest tutaj zachowany."
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "Twoje zmiany są przechowywane w tym oknie. Uruchom ponownie serwer, aby dalej zapisywać."
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "Twoje zmiany są przechowywane w tym oknie i zostaną zapisane, gdy serwer odpowie. Jeśli nie odpowie, uruchom go ponownie."
 
 msgid "Your edits are saved"
 msgstr "Twoje zmiany zostały zapisane"

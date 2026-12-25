@@ -1,5 +1,5 @@
 import { useLingui } from '@lingui/react/macro';
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { useTerminalLaunch } from '@/components/handoff/TerminalLaunchContext';
 import {
   startAgentThreadForInput,
@@ -20,6 +20,8 @@ import {
   useDefaultRegisteredAgent,
   useRegisteredAgents,
 } from '@/lib/acp/registered-agents';
+import type { Brain } from '@/lib/brain-paths';
+import { getBrainScopeSignal, getShownBrain, shownOnThisComputer } from '@/lib/brain-scope';
 import { copyFullPathWithToast, copyRelativePathWithToast } from '@/lib/copy-text-with-toast';
 import {
   buildSendToAiInputForActiveTarget,
@@ -27,6 +29,7 @@ import {
   resolveActiveTargetRelativePath,
   resolveActiveTargetSyncedItem,
 } from '@/lib/file-menu-target-resolvers';
+import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { useSingleFileMode } from '@/lib/single-file-mode';
 import { revealSyncedItem, useSyncedFolderActive } from '@/lib/synced-folder';
@@ -62,15 +65,41 @@ export function FileTargetMenuActionHandler() {
   const defaultRegisteredAgent = useDefaultRegisteredAgent();
   const stickyAgentId = useStickyAgent();
 
+  const lookups = useRef(
+    new Map<string, { readonly brain: AbortSignal; act: (folder: Brain) => void }>(),
+  );
+
+  const inBrainFolder = async (failed: string, act: (folder: Brain) => void) => {
+    if (workspace !== null) return act(workspace);
+    if (!shownOnThisComputer(getShownBrain())) return;
+    const brain = getBrainScopeSignal();
+    const underWay = lookups.current.get(failed);
+    if (underWay?.brain === brain) {
+      underWay.act = act;
+      return;
+    }
+    const chosen = { brain, act };
+    lookups.current.set(failed, chosen);
+    const folder = await readShownLocalBrainFolder().catch(
+      (error: unknown) => void console.warn('[file-menu] reading the brain folder failed:', error),
+    );
+    if (brain.aborted) return;
+    lookups.current.delete(failed);
+    if (folder) chosen.act(folder);
+    else toast.show({ title: failed, tone: 'error' });
+  };
+
   const handle = useEffectEvent((action: FileTargetMenuAction) => {
     switch (action) {
       case 'reveal-in-finder': {
         if (!bridge) return;
-        if (workspace) {
-          void bridge.shell.showItemInFolder(resolveActiveTargetAbsPath(activeTarget, workspace));
+        if (offersSyncedReveal) {
+          void revealSyncedItem(resolveActiveTargetSyncedItem(activeTarget));
           return;
         }
-        if (offersSyncedReveal) void revealSyncedItem(resolveActiveTargetSyncedItem(activeTarget));
+        void inBrainFolder(t`Couldn't show this in its folder. Try again.`, (folder) => {
+          void bridge.shell.showItemInFolder(resolveActiveTargetAbsPath(activeTarget, folder));
+        });
         return;
       }
       case 'send-to-ai': {
@@ -102,28 +131,31 @@ export function FileTargetMenuActionHandler() {
           });
           return;
         }
-        const input = buildSendToAiInputForActiveTarget(activeTarget, workspace);
-        if (!input) return;
-        if (selection.kind === 'thread') {
-          startAgentThreadForInput(input, {
-            agent: { source: selection.agent.source, id: selection.agent.id },
+        void inBrainFolder(t`Couldn't open this with AI. Try again.`, (folder) => {
+          const input = buildSendToAiInputForActiveTarget(activeTarget, folder);
+          if (!input) return;
+          if (selection.kind === 'thread') {
+            startAgentThreadForInput(input, {
+              agent: { source: selection.agent.source, id: selection.agent.id },
+            });
+            return;
+          }
+          if (selection.kind === 'cli') {
+            terminalLaunch?.launchInTerminal(input, selection.cli);
+            return;
+          }
+          if (selection.kind === 'terminal') return;
+          void dispatchHandoff(selection.target, input, {
+            installState: handoffInstallStates[selection.target],
+            checkInstalled: refreshInstalledAgents,
           });
-          return;
-        }
-        if (selection.kind === 'cli') {
-          terminalLaunch?.launchInTerminal(input, selection.cli);
-          return;
-        }
-        if (selection.kind === 'terminal') return;
-        void dispatchHandoff(selection.target, input, {
-          installState: handoffInstallStates[selection.target],
-          checkInstalled: refreshInstalledAgents,
         });
         return;
       }
       case 'copy-full-path': {
-        if (!workspace) return;
-        copyFullPathWithToast(resolveActiveTargetAbsPath(activeTarget, workspace));
+        void inBrainFolder(t`Couldn't copy the full path`, (folder) => {
+          copyFullPathWithToast(resolveActiveTargetAbsPath(activeTarget, folder));
+        });
         return;
       }
       case 'copy-relative-path': {

@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cloudStateRoot } from './cloud-state-paths.ts';
-import { checkTokenEndpointTrust, serveTokenEndpoint } from './cloud-token-endpoint.ts';
+import {
+  checkTokenEndpoint,
+  checkTokenEndpointTrust,
+  serveTokenEndpoint,
+} from './cloud-token-endpoint.ts';
 import {
   cloudTokenKeyPath,
   cloudTokenSocketPath,
@@ -94,6 +98,20 @@ posix(
     expect((await lstat(dirname(path))).mode & 0o777).toBe(0o755);
   },
 );
+
+posix('names the socket or the folder that it refuses, and what is wrong with it', async () => {
+  const dir = await home();
+  const path = cloudTokenSocketPath(dir);
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  await writeFile(path, '');
+  expect(() => checkTokenEndpoint(dir, path)).toThrow(`: ${path} is not a socket.`);
+
+  const outside = await home();
+  await chmod(outside, 0o755);
+  expect(() => checkTokenEndpoint(dir, join(outside, 'host.sock'))).toThrow(
+    `: the permissions of ${outside} are 755, not 700.`,
+  );
+});
 
 const LISTENER = `
   import { chmodSync } from 'node:fs';

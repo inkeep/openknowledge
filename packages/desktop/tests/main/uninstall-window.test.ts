@@ -25,8 +25,12 @@ describe('resolveUninstallWindowTheme', () => {
 
 describe('uninstallPageUrl', () => {
   it('addresses the uninstall page at the app’s address with the theme main resolved', () => {
-    expect(uninstallPageUrl('dark')).toBe('ok-app://localhost/uninstall.html?theme=dark');
-    expect(uninstallPageUrl('light')).toBe('ok-app://localhost/uninstall.html?theme=light');
+    expect(uninstallPageUrl('dark', undefined)).toBe(
+      'ok-app://localhost/uninstall.html?theme=dark',
+    );
+    expect(uninstallPageUrl('light', undefined)).toBe(
+      'ok-app://localhost/uninstall.html?theme=light',
+    );
   });
 
   it('carries the locale the result window was handed', () => {

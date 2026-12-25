@@ -20,7 +20,10 @@ import { FileTargetMenuActionHandler } from '@/components/FileTargetMenuActionHa
 import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
 import { subscribeToAgentThreadLaunchRequests } from '@/components/handoff/thread-launch-events';
 import { useHandoffDispatch } from '@/components/handoff/useHandoffDispatch';
+import { type DocNavigationTarget, docNavigationTarget } from '@/components/navigation-targets';
 import { Button } from '@/components/ui/base-button';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import type { Brain } from '@/lib/brain-paths';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -28,15 +31,21 @@ import { queryClient } from '@/lib/data/query-client';
 import { DEVICE_ROOT } from '@/lib/data/query-roots';
 import { peekHomeAsk, queueHomeArrival, rememberHomeAsk, settleHomeAsk } from '@/lib/home-ask';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { toast } from '@/lib/toast';
 import { IN_APP_THREAD_ID, saveStickyAgent } from '@/lib/unified-agent-store';
 
 vi.mock('@/editor/DocumentContext', () => ({
-  useDocumentContext: () => ({ systemProvider: null, activePath: null, activeTarget: null }),
+  useDocumentContext: () => ({
+    systemProvider: null,
+    activePath: null,
+    activeTarget: shownPage.target,
+  }),
   useOptionalDocumentContext: () => null,
 }));
-const { folder, readFolder } = vi.hoisted(() => {
+const { folder, readFolder, shownPage } = vi.hoisted(() => {
   const known: Brain = { contentDir: '/tmp/field-notes', pathSeparator: '/' };
   return {
+    shownPage: { target: null as DocNavigationTarget | null },
     folder: { known, listed: true },
     readFolder: vi.fn<() => Promise<Brain | undefined>>(),
   };
@@ -75,6 +84,8 @@ const BOXES = [
 
 const openedApps = () => openApp.mock.calls.map(([{ target }]) => target);
 const openExternal = vi.fn(async (_url: string) => {});
+const showItemInFolder = vi.fn(async (_path: string) => {});
+const writeText = vi.fn(async (_text: string) => {});
 let answerCheck: (installed: boolean) => void = () => {};
 let failCheck: () => void = () => {};
 let query: QueryClient;
@@ -87,7 +98,8 @@ function openOnDesktop(id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301') {
     platform: 'linux',
     windowKind: 'main',
     config: {},
-    shell: { detectProtocol: () => answer.promise, openExternal },
+    shell: { detectProtocol: () => answer.promise, openExternal, showItemInFolder },
+    clipboard: { writeText },
   } as unknown as OkDesktopBridge;
   const brainId = parseDeviceBrainId(id);
   if (brainId === undefined) throw new Error('the brain id was refused');
@@ -161,13 +173,17 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   openApp.mockClear();
   openExternal.mockClear();
+  showItemInFolder.mockClear();
+  writeText.mockClear();
   folder.listed = true;
+  shownPage.target = null;
   readFolder.mockReset();
   readFolder.mockResolvedValue(folder.known);
 });
 
 afterEach(() => {
   answerCheck(false);
+  toast.clearAll();
   cleanup();
   queryClient.clear();
   query.clear();
@@ -533,3 +549,121 @@ test.each([
     expect(openExternal).toHaveBeenCalledTimes(pages);
   },
 );
+
+describe("the file menu when the brain's folder could not be read", () => {
+  const fileMenu = () =>
+    editor(
+      <>
+        <FileTargetMenuActionHandler />
+        <BaseToaster />
+      </>,
+    );
+
+  beforeEach(() => {
+    folder.listed = false;
+    openOnDesktop();
+    answerCheck(true);
+    saveStickyAgent('cursor');
+  });
+
+  test.each([
+    {
+      action: 'send-to-ai',
+      says: "Couldn't open this with AI. Try again.",
+      done: () => openApp.mock.calls.map(([{ projectDir }]) => projectDir),
+    },
+    {
+      action: 'copy-full-path',
+      says: "Couldn't copy the full path",
+      done: () => writeText.mock.calls.map(([text]) => text),
+    },
+    {
+      action: 'reveal-in-finder',
+      says: "Couldn't show this in its folder. Try again.",
+      done: () => showItemInFolder.mock.calls.map(([path]) => path),
+    },
+  ] as const)(
+    '$action says that it could not, and works once the folder can be read',
+    async ({ action, says, done }) => {
+      readFolder.mockRejectedValue(new Error('the server is away'));
+      render(fileMenu());
+      await expect.poll(() => readFolder.mock.calls.length).toBe(1);
+
+      emitLocalMenuAction(action);
+      await expect.element(page.getByText(says)).toBeVisible();
+      expect(done()).toEqual([]);
+
+      readFolder.mockResolvedValue(folder.known);
+      emitLocalMenuAction(action);
+      await expect.poll(done).toEqual([folder.known.contentDir]);
+    },
+  );
+
+  async function chooseDuringLookup(...actions: Parameters<typeof emitLocalMenuAction>[0][]) {
+    readFolder.mockRejectedValueOnce(new Error('the server is away'));
+    const { rerender } = render(fileMenu());
+    await expect.poll(() => readFolder.mock.calls.length).toBe(1);
+    const lookup = Promise.withResolvers<Brain>();
+    readFolder.mockReturnValue(lookup.promise);
+    for (const action of actions) emitLocalMenuAction(action);
+    await expect.poll(() => readFolder.mock.calls.length).toBe(1 + new Set(actions).size);
+    const showPage = (path: string) => {
+      shownPage.target = docNavigationTarget(path, 'plain');
+      rerender(fileMenu());
+    };
+    return { ...lookup, showPage };
+  }
+
+  test('choosing Open with AI again while the folder is looked up opens the app once', async () => {
+    const lookup = await chooseDuringLookup('send-to-ai', 'send-to-ai');
+
+    lookup.resolve(folder.known);
+    await expect.poll(openedApps).toEqual(['cursor']);
+    await new Promise((settled) => setTimeout(settled, 0));
+
+    expect(openedApps()).toEqual(['cursor']);
+  });
+
+  test('a command chosen again on another page meanwhile acts on that page, beside another command', async () => {
+    const lookup = await chooseDuringLookup('copy-full-path', 'send-to-ai');
+    lookup.showPage('plan.md');
+    emitLocalMenuAction('copy-full-path');
+
+    lookup.resolve(folder.known);
+
+    await expect.poll(openedApps).toEqual(['cursor']);
+    await expect.poll(() => writeText.mock.calls).toEqual([['/tmp/field-notes/plan.md']]);
+  });
+
+  test("a command chosen in another brain while the first one's folder is looked up works there", async () => {
+    await chooseDuringLookup('copy-full-path');
+    switchBrainScope({ brainPath: null });
+    openOnDesktop('8a4e3b11-3ad2-4c1e-9b0a-52d9f0a7c6e1');
+    readFolder.mockResolvedValue({ contentDir: '/tmp/recipes', pathSeparator: '/' });
+
+    emitLocalMenuAction('copy-full-path');
+
+    await expect.poll(() => writeText.mock.calls).toEqual([['/tmp/recipes']]);
+  });
+
+  test.each([
+    {
+      lookup: 'finds the folder',
+      settle: ({ resolve }: PromiseWithResolvers<Brain>) => resolve(folder.known),
+    },
+    {
+      lookup: 'fails',
+      settle: ({ reject }: PromiseWithResolvers<Brain>) => reject(new Error('still away')),
+    },
+  ])('once another brain is shown, a lookup that $lookup does and says nothing', async (late) => {
+    const lookup = await chooseDuringLookup('copy-full-path');
+    switchBrainScope({ brainPath: null });
+    openOnDesktop('8a4e3b11-3ad2-4c1e-9b0a-52d9f0a7c6e1');
+
+    late.settle(lookup);
+    await new Promise((settled) => setTimeout(settled, 0));
+
+    expect(writeText).not.toHaveBeenCalled();
+    expect(shownNotices()).toEqual([]);
+  });
+});

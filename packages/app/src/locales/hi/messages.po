@@ -5287,6 +5287,9 @@ msgstr "इस दस्तावेज़ को Slidev में नहीं 
 msgid "Couldn't open this file from your computer."
 msgstr "आपके कंप्यूटर से यह फ़ाइल नहीं खुल सकी।"
 
+msgid "Couldn't open this with AI. Try again."
+msgstr "इसे AI से नहीं खोला जा सका। फिर से कोशिश करें।"
+
 msgid "Couldn't paste the text. Try again."
 msgstr "टेक्स्ट पेस्ट नहीं किया जा सका। फिर से कोशिश करें।"
 
@@ -5546,6 +5549,9 @@ msgstr "{name} की कॉपियों का निपटारा नह�
 
 msgid "Couldn't share this page. Try again."
 msgstr "यह पेज शेयर नहीं किया जा सका। फिर से कोशिश करें।"
+
+msgid "Couldn't show this in its folder. Try again."
+msgstr "इसे इसके फ़ोल्डर में नहीं दिखाया जा सका। फिर से कोशिश करें।"
 
 msgid "Couldn't sign in. Try again or reload."
 msgstr "साइन इन नहीं हो सका। फिर कोशिश करें या पेज दोबारा लोड करें।"
@@ -11920,6 +11926,12 @@ msgstr "फ़ॉर्मैटिंग के बिना चिपकाए
 msgid "Paste YAML or JSON in either base16 layout to overwrite this theme. Use Copy as YAML to export it."
 msgstr "इस थीम को ओवरराइट करने के लिए किसी भी base16 विन्यास में YAML या JSON पेस्ट करें। इसे निर्यात करने के लिए “YAML के रूप में कॉपी करें” का उपयोग करें।"
 
+msgid "Pasted as plain text. Some formatting couldn't be converted."
+msgstr "सादे टेक्स्ट के रूप में पेस्ट किया गया। कुछ फ़ॉर्मैटिंग बदली नहीं जा सकी।"
+
+msgid "Pasted as text. The link couldn't be added."
+msgstr "टेक्स्ट के रूप में पेस्ट किया गया। लिंक नहीं जोड़ा जा सका।"
+
 msgid "Path"
 msgstr "पथ"
 
@@ -16307,8 +16319,11 @@ msgstr "यह एजेंट स्लैश कमांड नहीं द�
 msgid "This agent gives OpenKnowledge no way to set this up for you. Its setup guide has the manual steps."
 msgstr "यह एजेंट OpenKnowledge को आपके लिए इसे सेट अप करने का कोई तरीका नहीं देता। इसकी सेटअप गाइड में मैन्युअल चरण दिए गए हैं।"
 
-msgid "This agent has no file of this kind on this device yet. Open the agent once, then check again."
-msgstr "इस डिवाइस पर इस एजेंट की ऐसी कोई फ़ाइल अभी नहीं है। एजेंट को एक बार खोलें, फिर से जाँचें।"
+msgid "This agent has no file of this kind on this device yet. Open the agent once, then try again."
+msgstr "इस डिवाइस पर इस एजेंट की ऐसी कोई फ़ाइल अभी नहीं है। एजेंट को एक बार खोलें, फिर दोबारा कोशिश करें।"
+
+msgid "This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened."
+msgstr "इस डिवाइस पर इस एजेंट की ऐसी कोई फ़ाइल अभी नहीं है। एजेंट को एक बार खोलने के बाद आप इसे चालू कर सकते हैं।"
 
 msgid "This agent hasn't announced its commands yet"
 msgstr "इस एजेंट ने अभी तक अपने कमांड घोषित नहीं किए हैं"
@@ -16556,8 +16571,8 @@ msgstr "इस ब्रेन का सर्वर इस ऐप से प�
 msgid "This brain's server is running an older version of OpenKnowledge, which can't preview slides."
 msgstr "इस ब्रेन का सर्वर OpenKnowledge का एक पुराना संस्करण चला रहा है, जो स्लाइड का पूर्वावलोकन नहीं दिखा सकता।"
 
-msgid "This brain's server stopped"
-msgstr "इस ब्रेन का सर्वर रुक गया"
+msgid "This brain's server isn't answering"
+msgstr "इस ब्रेन का सर्वर जवाब नहीं दे रहा है"
 
 msgid "This brain's settings file can't be read"
 msgstr "इस ब्रेन की सेटिंग्स फ़ाइल पढ़ी नहीं जा सकती"
@@ -19506,8 +19521,8 @@ msgstr "आपका संपादन सहेज लिया गया ह�
 msgid "Your edit was saved. Sign in, then choose Try again to refresh this view. Your text is kept here."
 msgstr "आपका संपादन सहेज लिया गया है। साइन इन करें, फिर यह व्यू रीफ़्रेश करने के लिए “फिर कोशिश करें” चुनें। आपका टेक्स्ट यहाँ रखा गया है।"
 
-msgid "Your edits are kept in this window. Restart the server to keep saving."
-msgstr "आपके संपादन इस विंडो में रखे गए हैं। सहेजना जारी रखने के लिए सर्वर को फिर से शुरू करें।"
+msgid "Your edits are kept in this window and saved when the server answers. If it doesn't, restart it."
+msgstr "आपके संपादन इस विंडो में रखे गए हैं और सर्वर के जवाब देने पर सहेजे जाएँगे। अगर वह जवाब न दे, तो उसे फिर से शुरू करें।"
 
 msgid "Your edits are saved"
 msgstr "आपके संपादन सहेज लिए गए हैं"

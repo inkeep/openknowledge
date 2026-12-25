@@ -195,7 +195,7 @@ function useStatusTitle(status: ShownSyncStatus | null, brain: SyncBrainKind): s
     case 'access-paused-unsaved':
       return t`Edits not saved yet`;
     case 'server-stopped':
-      return t`This brain's server stopped`;
+      return t`This brain's server isn't answering`;
     case 'update-required':
       return window.okDesktop === undefined
         ? t`Reload to keep saving`
@@ -390,7 +390,12 @@ function StatusBody({ status, brain }: { status: ShownSyncStatus; brain: SyncBra
         </>
       );
     case 'server-stopped':
-      return <Trans>Your edits are kept in this window. Restart the server to keep saving.</Trans>;
+      return (
+        <Trans>
+          Your edits are kept in this window and saved when the server answers. If it doesn't,
+          restart it.
+        </Trans>
+      );
     case 'update-required':
       return window.okDesktop === undefined ? (
         <AppUpdateRequiredMessage desktop={false} />
