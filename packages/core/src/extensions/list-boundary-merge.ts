@@ -85,6 +85,7 @@ export const ListBoundaryMerge = Extension.create({
     };
     const forwardDelete = () => {
       const { editor } = this;
+      if (!editor.state.selection.empty) return false;
       if (!isNestedBoundaryDelete(editor.state))
         return listHelpers.handleDelete(editor, 'listItem');
       const { state, view } = editor;

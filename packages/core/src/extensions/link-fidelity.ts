@@ -1,3 +1,4 @@
+import { getAttributes } from '@tiptap/core';
 import Link from '@tiptap/extension-link';
 import { SAFE_URL_SCHEMES } from '../markdown/safe-url.ts';
 
@@ -61,6 +62,24 @@ export const LinkFidelity = Link.extend({
       sourceTarget: { default: null, rendered: false },
       sourceAnchor: { default: null, rendered: false },
       sourceAlias: { default: null, rendered: false },
+    };
+  },
+
+  addCommands() {
+    const inherited = this.parent?.();
+    const setLink = inherited?.setLink;
+    if (setLink === undefined) {
+      throw new Error(DERIVATION_ERROR);
+    }
+    return {
+      ...inherited,
+      setLink: (attributes) => (props) => {
+        const leadsElsewhere = getAttributes(props.state, this.name).href !== attributes.href;
+        const written: typeof attributes & { linkStyle?: LinkStyle } = leadsElsewhere
+          ? { ...attributes, linkStyle: 'inline' }
+          : attributes;
+        return setLink(written)(props);
+      },
     };
   },
 });

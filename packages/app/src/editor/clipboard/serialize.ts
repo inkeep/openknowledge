@@ -65,6 +65,9 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
       }
     }
     if (view.state.selection instanceof TextSelection && !view.state.selection.empty) {
+      if (isPartOfGfmAutolink(view.state.selection)) {
+        return slice.content.textBetween(0, slice.content.size);
+      }
       try {
         const stripped = stripEnclosingMarkerWrappers(slice, view.state);
         if (stripped !== slice) {
@@ -168,6 +171,11 @@ function cutsThroughGfmAutolink($pos: ResolvedPos): boolean {
         mark.isInSet(nodeAfter.marks),
     )
   );
+}
+
+function isPartOfGfmAutolink({ $from, $to }: TextSelection): boolean {
+  const isInOneText = $from.sameParent($to) && $from.index() === $to.indexAfter() - 1;
+  return isInOneText && (cutsThroughGfmAutolink($from) || cutsThroughGfmAutolink($to));
 }
 
 export function projectComponentCopySlice(selection: Selection): Slice | undefined {

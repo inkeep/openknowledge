@@ -183,6 +183,18 @@ describe('joining list items', () => {
     expect(saved(editor)).toBe('- [ ] top\n- [ ] next\n');
   });
 
+  test.each([BACKSPACE, DELETE, MOD_DELETE])(
+    '%s takes out an item selected from the end of the one above it',
+    async (keys) => {
+      const editor = openPage('- one\n- two\n- three');
+      selectBetween(editor, { after: 'one' }, { after: 'two' });
+
+      await userEvent.keyboard(keys);
+
+      expect(saved(editor)).toBe('- one\n- three\n');
+    },
+  );
+
   test.each<{ keys: string; page: string; caret: Caret; keeps: string[] }>([
     {
       keys: BACKSPACE,

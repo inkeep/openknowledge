@@ -432,6 +432,16 @@ test('copies only the selected word inside a Callout accordion', async () => {
   expect(markdown.serialize(receiver.getJSON())).toBe('ore\n');
 });
 
+test.each([
+  ['https://tracker.example/issues/ABC-123', 'ABC-123'],
+  ['https://tracker.example/issues/ABC-123', 'tracker.example'],
+  ['someone@tracker.example', 'someone'],
+])('copies from the bare address %s only the selected "%s" as text', async (address, text) => {
+  const { plain } = await copy(`See ${address} today\n`, { from: text, text });
+
+  expect(plain).toBe(text);
+});
+
 test('cuts only the selected callout text and removes that range', async () => {
   const editor = await mountClipboardEditor(gfmCallout);
   selectForClipboard(editor, shortSelection);

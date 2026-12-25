@@ -1023,6 +1023,25 @@ test('while a brain is not open, a toolbar holds Create page, Edit and Remove an
   }
 });
 
+test.each([
+  ['https://new.example', '[https://old.example](https://new.example)'],
+  ['https://old.example', 'https://old.example'],
+  ['slack:channel', 'https://old.example'],
+])(
+  'a bare address given the destination %s in the text toolbar is in the file as %s',
+  async (destination, saved) => {
+    const { editor } = mountNote('See https://old.example today', { formatting: true });
+    act(() => void editor.chain().focus().setTextSelection({ from: 5, to: 24 }).run());
+
+    const formatting = page.getByTestId('bubble-menu-bar');
+    await formatting.getByRole('button', { name: 'Insert link' }).click();
+    await formatting.getByRole('combobox').fill(destination);
+    await userEvent.keyboard('{Enter}');
+
+    expect(savedText(editor)).toBe(`See ${saved} today`);
+  },
+);
+
 describe('Create page in the toolbar of a link', () => {
   test('opens the created page, past any # in its name, and points the link at it, section and all', async () => {
     const { editor } = mountNote(
@@ -1132,6 +1151,45 @@ describe('the edit dialog of a link', () => {
     await expect.element(dialog()).not.toBeInTheDocument();
     expect(editor.getText()).toBe('Rewritten');
   });
+
+  async function saveDestination(editor: Editor, destination?: string): Promise<string> {
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    if (destination) await dialog().getByRole('combobox').first().fill(destination);
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await closeToolbar(editor);
+    return savedText(editor);
+  }
+
+  test.each([
+    ['https://old.example', 'https://new.example/plan', 'https://new.example/plan'],
+    ['https://old.example', 'mailto:new@b.example', 'mailto:new@b.example'],
+    ['https://old.example', 'guides/install', './guides/install'],
+    ['old@b.example', 'mailto:new@b.example', 'mailto:new@b.example'],
+  ])('a bare %s given the destination %s keeps it in the file', async (words, typed, saved) => {
+    const { editor } = mountNote(`See ${words} today`);
+    const before = editor.view.dom.querySelector('[data-link]')?.getAttribute('href') ?? '';
+
+    expect(await saveDestination(editor, typed)).toBe(`See [${words}](${saved}) today`);
+    expect(await saveDestination(editor, before)).toBe(`See [${words}](${before}) today`);
+  });
+
+  test.each([
+    ['https://old.example', ''],
+    ['www.old.example', ''],
+    ['old@b.example', ''],
+    ['https://old.example', 'the site '],
+  ])(
+    'a bare %s stays bare, and "%s" typed at its start stays plain, while its destination is not changed',
+    async (address, typed) => {
+      const { editor } = mountNote(`See ${address} today`);
+      const { schema, state, view } = editor;
+      if (typed) view.dispatch(state.tr.insert(5, schema.text(typed, state.doc.nodeAt(5)?.marks)));
+
+      expect(await saveDestination(editor)).toBe(`See ${typed}${address} today`);
+    },
+  );
 
   test('saves a new label and a typed section, says when the headings of the page could not be loaded, and says nothing when there are none', async () => {
     listPages([NOTE, 'guides/install.md'], { folders: ['guides'] });

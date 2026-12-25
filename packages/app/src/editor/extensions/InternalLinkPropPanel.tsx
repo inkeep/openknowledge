@@ -1,3 +1,4 @@
+import type { LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
 import {
   type ClassifiedLinkTarget,
   classifyMarkdownHref,
@@ -327,11 +328,15 @@ export function InternalLinkPropPanel({
     if (!live) return;
     const trimmedText = nextText.trim();
     if (!labelChanged || !trimmedText) {
+      const leadsElsewhere = live.attrs.href !== nextHref;
       editor
         .chain()
         .setTextSelection({ from: live.from, to: live.to })
         .extendMarkRange('link')
-        .updateAttributes('link', { href: nextHref })
+        .updateAttributes('link', {
+          href: nextHref,
+          ...(leadsElsewhere && { linkStyle: 'inline' satisfies LinkStyle }),
+        })
         .run();
       return;
     }

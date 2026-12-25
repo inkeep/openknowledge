@@ -611,6 +611,17 @@ test('plain pastes join the paragraph with every character and space they had, a
   expect(screen.queryByRole('option')).toBeNull();
 });
 
+test('an address pasted over a bare one is its destination in the saved comment', async () => {
+  const { field, drafts } = await renderCommentInput();
+  const { editor } = field as unknown as { editor: Editor };
+
+  pasteHtml(field, '', 'https://old.example');
+  editor.commands.selectAll();
+  pasteHtml(field, '', 'https://new.example');
+
+  expect(drafts.at(-1)?.body).toBe('[https://old.example](https://new.example)');
+});
+
 test('Enter picks a person from the moment one is highlighted, and the closed menu names nobody', async () => {
   const submit = vi.fn();
   const { field } = await renderCommentInput(submit);
