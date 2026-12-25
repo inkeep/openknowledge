@@ -214,6 +214,7 @@ export interface ExecCallRequest {
   readonly rerun?: boolean;
   readonly advise?: boolean;
   readonly connectionId?: string;
+  readonly apiSession?: string;
   readonly derivedConnection?: boolean;
   readonly base?: ReadonlyMap<string, StoredHeadVersion>;
   readonly session?: string;
@@ -318,6 +319,7 @@ export async function runExecShellAndSave(
       ? undefined
       : {
           id: connectionId,
+          apiSession: request.apiSession,
           views:
             !member && deps.shell === undefined ? deps.views : deps.views.forMember(member || null),
         };

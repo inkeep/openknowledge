@@ -342,6 +342,24 @@ describe('a remote exec shell', () => {
     );
   });
 
+  test.each([
+    ['over the API', 'api-a'],
+    ['with exec', 'mcp-a'],
+  ])(
+    'a runner reads a page that the caller just changed %s at its head, not at the lagging mirror',
+    async (_, session) => {
+      const store = memoryStore({ 'todo.md': 'first\n' });
+      store.editAfterMirror('todo.md', (text) => text.insert(text.length, 'appended\n'));
+      store.recordWrite(session, 'todo.md');
+      const { shell } = wired(store);
+      const result = await runExecCall(
+        { ...testExecDeps(store), shell },
+        { command: 'cat todo.md', connectionId: 'mcp-a', apiSession: 'api-a', attribution },
+      );
+      expect(result).toMatchObject({ kind: 'ran', run: { stdout: 'first\nappended\n' } });
+    },
+  );
+
   test('a write staged on the runner comes back to main to save', async () => {
     const store = memoryStore({ 'notes.md': '# Notes\n' });
     const { shell } = wired(store);

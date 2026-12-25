@@ -14,6 +14,7 @@ export interface BrainCaller {
   readonly actionAccess?: BrainActionAccess;
   readonly agentName?: string;
   readonly connectionId?: string;
+  readonly apiSession?: string;
   readonly derivedConnection?: boolean;
   readonly session: string;
   readonly actor: string;
@@ -151,6 +152,27 @@ export function forwardedApiSession(
       ? undefined
       : callerAgentIdentity(caller),
   );
+  return apiSessionOf(forwarded, principal, client);
+}
+
+export function toolCallApiSession(
+  identity: ForwardedAgentIdentity,
+  caller: BrainCaller,
+  principal: Pick<ResolvedPrincipal, 'id'>,
+  client: Pick<ResolvedClient, 'id' | 'signIn'> | undefined,
+): string | undefined {
+  return apiSessionOf(
+    forwardedIdentityHeaders(identity, callerAgentIdentity(caller)),
+    principal,
+    client,
+  );
+}
+
+function apiSessionOf(
+  forwarded: Record<string, string>,
+  principal: Pick<ResolvedPrincipal, 'id'>,
+  client: Pick<ResolvedClient, 'id' | 'signIn'> | undefined,
+): string | undefined {
   if (forwarded[MCP_SESSION_ID_HEADER] === undefined) return undefined;
   return forwarded[MCP_SESSION_NAME_HEADER] === undefined
     ? scopedConnectionSession('unnamed', forwarded, 'api', principal, client)

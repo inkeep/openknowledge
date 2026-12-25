@@ -41,7 +41,7 @@ import type { ForwardedAgentIdentity, V1Host } from './generated/binding/types.t
 import type { BrainFileReads } from './generated/extras/read-asset.ts';
 import { brainDocumentAdvisor } from './shared/advise.ts';
 import type { BrainNameSource } from './shared/brain.ts';
-import { brainCaller, forwardedApiSession } from './shared/caller.ts';
+import { brainCaller, forwardedApiSession, toolCallApiSession } from './shared/caller.ts';
 import type { AgentPresenceWriter } from './shared/presence.ts';
 import { calledToolName, parseMcpJson, readCappedMcpBody } from './shared/request-body.ts';
 import type { AgentRunIdentity } from './shared/run.ts';
@@ -541,7 +541,15 @@ export function createBrainMcpServicesHandler(
       serveMcp(request, body, {
         exec,
         execRequestRefusal: identity.execRequestRefusal,
-        caller,
+        caller: {
+          ...caller,
+          apiSession: toolCallApiSession(
+            forwardedIdentity,
+            caller,
+            identity.principal,
+            identity.client,
+          ),
+        },
         writerClient: {
           trustsRun: !sharedSignIn,
           ...(identity.client?.displayName === undefined

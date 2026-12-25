@@ -998,6 +998,25 @@ describe('applyAgentUndo — step drain semantics (V0-14)', () => {
     expect(source.toString()).toBe('first');
   });
 
+  test('an edit inside the capture window after an undo of several steps that changed no text is its own step', async () => {
+    const session = await manager.getSession('notes', 'writer');
+    session.um.captureTimeout = Number.POSITIVE_INFINITY;
+    const doc = session.dc.document;
+    const source = doc.getText('source');
+    doc.transact(() => source.insert(0, 'first'), session.origin);
+    session.um.stopCapturing();
+    doc.transact(() => source.insert(source.length, ' second'), session.origin);
+    session.um.stopCapturing();
+    doc.transact(() => source.insert(source.length, ' third'), session.origin);
+    doc.transact(() => source.delete('first'.length, ' second third'.length));
+    expect(applyAgentUndo(session, 2).undone).toBe(false);
+
+    doc.transact(() => source.insert(source.length, ' newest'), session.origin);
+    expect(source.toString()).toBe('first newest');
+    expect(applyAgentUndo(session, 1).undone).toBe(true);
+    expect(source.toString()).toBe('first');
+  });
+
   test('a later captured frame can be undone without crossing an uncaptured write', async () => {
     const session = await manager.getSession('notes', 'writer');
     const doc = session.dc.document;

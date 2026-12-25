@@ -69,6 +69,7 @@ export function runCallerCommand(
     advise: input.advise,
     signal,
     connectionId: caller.connectionId,
+    apiSession: caller.apiSession,
     derivedConnection: caller.derivedConnection,
     base: input.base,
     refuseUnreadOverwrites: input.refuseUnreadOverwrites,

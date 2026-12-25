@@ -1,6 +1,10 @@
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { copyDetachedFromSource } from '../detached-string.ts';
-import { DUPLICATE_WINDOW_MS, type StoredHeadVersion } from '../storage/providers.ts';
+import {
+  type CollaborationPersistence,
+  DUPLICATE_WINDOW_MS,
+  type StoredHeadVersion,
+} from '../storage/providers.ts';
 
 interface SeenDocument {
   readonly documentPath: DocumentPath;
@@ -351,5 +355,18 @@ export class ConnectionViews implements ConnectionView {
 
 export interface BrainConnection {
   readonly id: string;
+  readonly apiSession?: string;
   readonly views: ConnectionView;
+}
+
+export async function docsWrittenRecentlyBy(
+  { id, apiSession, views }: BrainConnection,
+  ledger: Required<Pick<CollaborationPersistence, 'recentlyWrittenDocs'>>,
+): Promise<DocumentPath[]> {
+  const since = views.windowStart();
+  const sessions = apiSession === undefined ? [id] : [id, apiSession];
+  const written = await Promise.all(
+    sessions.map((session) => ledger.recentlyWrittenDocs(session, since)),
+  );
+  return written.flat();
 }

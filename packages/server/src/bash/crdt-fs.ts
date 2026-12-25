@@ -99,7 +99,7 @@ import type {
   StoredTextAt,
 } from '../storage/providers.ts';
 import { QUARANTINED_PAGE_DETAIL, QuarantinedDocumentError } from '../storage/providers.ts';
-import type { BrainConnection } from './connection-views.ts';
+import { type BrainConnection, docsWrittenRecentlyBy } from './connection-views.ts';
 import { type RefusalCode, type RefusalLog, refusedNamePreview } from './refusals.ts';
 import { isReplicaOverloaded } from './remote-shell/contract.ts';
 import type { SearchClock } from './search-clock.ts';
@@ -1302,10 +1302,11 @@ export class CrdtFileSystem implements IFileSystem {
   ): Promise<boolean> {
     const { connection } = this.deps;
     if (!connection) return false;
-    this.recentWrites ??= this.readStore(op, path, async () => {
-      const since = connection.views.windowStart();
-      return new Set(await this.deps.ledger.recentlyWrittenDocs(connection.id, since));
-    });
+    this.recentWrites ??= this.readStore(
+      op,
+      path,
+      async () => new Set(await docsWrittenRecentlyBy(connection, this.deps.ledger)),
+    );
     return (await this.recentWrites).has(documentPath);
   }
 

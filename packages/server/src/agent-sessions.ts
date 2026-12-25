@@ -683,21 +683,16 @@ function applyAgentUndoInner(
       : undefined;
   document.transact((transaction) => {
     undoneSteps = popUndoFrames(um, framesToPop);
+    um.stopCapturing();
     const changed: ReadonlyMap<unknown, unknown> = transaction.changed;
     const activity = document.getMap('agent-flash');
     if (changed.has(activity)) evictStaleEntries(activity);
     undone = changed.has(document.getText('source'));
-    if (undone) {
-      um.stopCapturing();
-      if (!isTextOnlyDoc(session.documentPath))
-        deriveFragmentFromYtext(document, embedResolver, detect);
-    }
+    if (undone && !isTextOnlyDoc(session.documentPath))
+      deriveFragmentFromYtext(document, embedResolver, detect);
   }, undoOrigin);
 
-  if (!undone && steps === 1) {
-    um.stopCapturing();
-    um.undoStack.at(-1)?.meta.set(UNCAPTURED_WRITE_AFTER_FRAME, true);
-  }
+  if (!undone && steps === 1) um.undoStack.at(-1)?.meta.set(UNCAPTURED_WRITE_AFTER_FRAME, true);
   log.debug(
     {
       documentPath: session.documentPath,

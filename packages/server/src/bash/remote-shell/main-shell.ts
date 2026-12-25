@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BrainActionDeniedError } from '@inkeep/openknowledge-core/public-api';
 import type { BrainActionAccess, BrainActionAuthority } from '../../brain-action-authority.ts';
 import { getLogger } from '../../runtime-logger.ts';
+import { docsWrittenRecentlyBy } from '../connection-views.ts';
 import type { RemoteFollowUp, RemoteShell } from '../exec-call.ts';
 import {
   type LineMatcherMode,
@@ -208,12 +209,7 @@ export function createRemoteShell(
       ...(connection === undefined ? {} : { connectionId: connection.id }),
       seen: connection === undefined ? [] : connection.views.seenBy(connection.id),
       recent:
-        connection === undefined
-          ? []
-          : await input.store.ledger.recentlyWrittenDocs(
-              connection.id,
-              connection.views.windowStart(),
-            ),
+        connection === undefined ? [] : await docsWrittenRecentlyBy(connection, input.store.ledger),
       base: [...(input.base ?? [])],
       expectedHeads: [...(input.expectedHeads ?? [])],
       maxDocBytes: input.store.maxDocBytes,
