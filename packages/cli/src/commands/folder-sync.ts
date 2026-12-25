@@ -1,4 +1,5 @@
-import { posix, resolve } from 'node:path';
+import { lstatSync } from 'node:fs';
+import { join, posix, resolve } from 'node:path';
 import { AGENT_ASKS_USER, selectedCloudServer } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   currentCloudBrainUrl,
@@ -71,6 +72,7 @@ import {
   reviewForStatus,
 } from './folder-review.ts';
 import type { lookupFolderSyncName } from './folder-sync-name.ts';
+import { oversizedFileCopy, stuckReasonCopy } from './folder-sync-stuck-copy.ts';
 import {
   checkedOutBranches,
   FOLDER_SYNC_BRANCH_COMMAND,
@@ -100,6 +102,7 @@ export interface FolderSyncStuckFile {
   readonly relPath: string;
   readonly reason: CloudFolderStuckReason | null;
   readonly detail: string | null;
+  readonly limitBytes?: number | undefined;
   readonly owner: CloudFolderStuckOwner;
   readonly recovery?: {
     readonly lifecycle: CloudFolderRecoveryLifecycle;
@@ -597,7 +600,47 @@ function stuckDetail(file: FolderSyncStuckFile): string | null {
     : file.detail;
 }
 
-function syncStateJson(state: FolderSyncState | undefined) {
+function fileSizeAt(path: string): number | undefined {
+  try {
+    const stats = lstatSync(path);
+    return stats.isFile() ? stats.size : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface StuckRow {
+  readonly path: string;
+  readonly reason: CloudFolderStuckReason | null;
+  readonly detail: string | null;
+  readonly next?: string;
+  readonly retry: CloudFolderStuckStanding;
+  readonly action?: 'recheck';
+  readonly limitBytes?: number;
+  readonly sizeBytes?: number;
+}
+
+function stuckRow(file: FolderSyncStuckFile, folder: string): StuckRow {
+  const { limitBytes } = file;
+  const row = {
+    path: file.relPath,
+    reason: file.reason,
+    detail: stuckDetail(file),
+    retry: stuckRetry(file),
+    ...(cloudFolderStuckRecheckable(file) && { action: 'recheck' as const }),
+    ...(limitBytes !== undefined && { limitBytes }),
+  };
+  if (file.detail !== null || file.reason === null) return row;
+  if (file.reason !== 'too-large') return { ...row, ...stuckReasonCopy(file.reason) };
+  const sizeBytes = fileSizeAt(join(folder, file.relPath));
+  return {
+    ...row,
+    ...oversizedFileCopy({ limitBytes, sizeBytes }),
+    ...(sizeBytes !== undefined && { sizeBytes }),
+  };
+}
+
+function syncStateJson({ syncState: state, folder }: FolderSyncBinding) {
   if (state === undefined) return null;
   if (!state.readable) return { readable: false };
   return {
@@ -605,16 +648,7 @@ function syncStateJson(state: FolderSyncState | undefined) {
     phase: state.phase,
     ...(state.progress && { progress: state.progress }),
     pending: state.pending,
-    stuck: state.stuck.map((file) => {
-      const retry = stuckRetry(file);
-      return {
-        path: file.relPath,
-        reason: file.reason,
-        detail: stuckDetail(file),
-        retry,
-        ...(cloudFolderStuckRecheckable(file) && { action: 'recheck' }),
-      };
-    }),
+    stuck: state.stuck.map((file) => stuckRow(file, folder)),
     unreadableStuck: state.unreadableStuck,
   };
 }
@@ -633,7 +667,10 @@ export function folderSyncProgress({
   return null;
 }
 
-function syncStateText(state: FolderSyncState | undefined, brainUrl: string): string[] {
+function syncStateText(
+  { syncState: state, folder }: FolderSyncBinding,
+  brainUrl: string,
+): string[] {
   if (state === undefined) return [];
   if (!state.readable)
     return [
@@ -650,29 +687,28 @@ function syncStateText(state: FolderSyncState | undefined, brainUrl: string): st
   const stuck = state.stuck.length + state.unreadableStuck;
   if (stuck === 0) return lines;
   lines.push(stuck === 1 ? '1 file is not syncing:' : `${stuck} files are not syncing:`);
-  for (const file of state.stuck.slice(0, STUCK_LINES)) {
-    const detail = stuckDetail(file);
+  const rows = state.stuck.map((file) => stuckRow(file, folder));
+  for (const { path, detail, retry, next } of rows.slice(0, STUCK_LINES)) {
     lines.push(
-      `  - ${cloudFolderDiagnostic(file.relPath)}${detail === null ? '' : `: ${cloudFolderDiagnostic(detail)}`} (${STUCK_RETRY_TEXT[stuckRetry(file)]})`,
+      `  - ${cloudFolderDiagnostic(path)}${detail === null ? '' : `: ${cloudFolderDiagnostic(detail)}`} (${STUCK_RETRY_TEXT[retry]})`,
     );
+    if (next !== undefined) lines.push(`    Next: ${next}`);
   }
-  if (state.stuck.length > STUCK_LINES)
-    lines.push(`  and ${state.stuck.length - STUCK_LINES} more; use --json for all of them`);
+  if (rows.length > STUCK_LINES)
+    lines.push(`  and ${rows.length - STUCK_LINES} more; use --json for all of them`);
   if (state.unreadableStuck > 0)
     lines.push(
       `  and ${state.unreadableStuck} more that this CLI cannot read. Update ${brainCliProduct().productName}.`,
     );
-  if (state.stuck.some(cloudFolderStuckRecheckable))
+  if (rows.some(({ action }) => action === 'recheck'))
     lines.push(
       `To check one stopped upload, run \`${folderSyncCommandLine()} recheck <path> ${brainFlag(brainUrl)}\` with the path shown above.`,
     );
-  if (state.stuck.some((file) => stuckRetry(file) === 'needs-you'))
+  if (rows.some(({ retry, next }) => retry === 'needs-you' && next === undefined))
     lines.push(
       `Resolve files marked "needs you" in the folder sync settings of the ${brainCliProduct().productName} app.`,
     );
-  if (
-    state.stuck.some((file) => stuckRetry(file) === 'stopped' && !cloudFolderStuckRecheckable(file))
-  )
+  if (rows.some(({ retry, action }) => retry === 'stopped' && action === undefined))
     lines.push(
       `Other stopped files are resolved in the folder sync settings of the ${brainCliProduct().productName} app.`,
     );
@@ -1129,7 +1165,7 @@ export function cloudFolderSyncCommands(deps: FolderSyncDeps): {
             folder: target.binding.folder,
             sync: 'on',
             running: true,
-            syncState: syncStateJson(target.binding.syncState),
+            syncState: syncStateJson(target.binding),
             problem,
             safety: null,
             review: null,
@@ -1152,7 +1188,7 @@ export function cloudFolderSyncCommands(deps: FolderSyncDeps): {
           folder: target.binding.folder,
           sync: 'on',
           running: true,
-          syncState: syncStateJson(target.binding.syncState),
+          syncState: syncStateJson(target.binding),
           safety: safetyJson(safety),
           review,
           retired: retired.map(retiredJson),
@@ -1160,7 +1196,7 @@ export function cloudFolderSyncCommands(deps: FolderSyncDeps): {
         [
           `Folder sync for ${target.projectUrl}`,
           `Folder: ${target.binding.folder}`,
-          ...syncStateText(target.binding.syncState, target.projectUrl),
+          ...syncStateText(target.binding, target.projectUrl),
           safetyText(safety, target.projectUrl),
           ...(review === null
             ? []

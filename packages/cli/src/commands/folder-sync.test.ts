@@ -1,5 +1,11 @@
-import { resolve } from 'node:path';
-import { carriedHoldDetail } from '@inkeep/openknowledge-core/desktop-bridge';
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import {
+  CLOUD_FOLDER_ASSET_HOLD_REASONS,
+  CLOUD_FOLDER_NOT_SYNCED_REASONS,
+  carriedHoldDetail,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { ControlError } from '@inkeep/openknowledge-core/server';
 import { Command, CommanderError } from 'commander';
 import { describe, expect, onTestFinished, test } from 'vitest';
@@ -12,6 +18,7 @@ import {
   cloudFolderSyncCommands,
   type FolderSyncBinding,
   type FolderSyncControl,
+  type FolderSyncStuckFile,
   type FolderSyncUnavailable,
 } from './folder-sync.ts';
 import { switchConfirmText } from './folder-sync-text.ts';
@@ -1554,11 +1561,10 @@ test('status lists the files that are not syncing even when nothing pauses the f
   expect(text).not.toContain('x'.repeat(241));
   expect(text).toContain('  - memes/archive/meme-014.md (automatic retries stopped)');
   expect(text).toContain('  - memes/archive/meme-015.md (automatic retries stopped)');
-  expect(text).toContain('  - memes/clash.md (needs you to resolve it)');
-  expect(text).toContain('  and 1 more that this CLI cannot read. Update OpenKnowledge.');
   expect(text).toContain(
-    'Resolve files marked "needs you" in the folder sync settings of the OpenKnowledge app.',
+    '  - memes/clash.md: This file changed both here and in the cloud. (needs you to resolve it)',
   );
+  expect(text).toContain('  and 1 more that this CLI cannot read. Update OpenKnowledge.');
   expect(output.syncState).toEqual({
     readable: true,
     phase: 'repairing',
@@ -1579,10 +1585,197 @@ test('status lists the files that are not syncing even when nothing pauses the f
         retry: 'stopped',
         action: 'recheck',
       },
-      { path: 'memes/clash.md', reason: 'conflict', detail: null, retry: 'needs-you' },
+      {
+        path: 'memes/clash.md',
+        reason: 'conflict',
+        detail: 'This file changed both here and in the cloud.',
+        next: 'To pick the version to keep, choose Resolve for it in the folder sync settings of the OpenKnowledge app.',
+        retry: 'needs-you',
+      },
     ],
     unreadableStuck: 1,
   });
+});
+
+const MIB = 1024 * 1024;
+
+function folderHolding(files: Readonly<Record<string, number>>): string {
+  const folder = mkdtempSync(join(tmpdir(), 'ok-folder-sync-status-'));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  for (const [relPath, bytes] of Object.entries(files)) {
+    const path = join(folder, relPath);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, '');
+    truncateSync(path, bytes);
+  }
+  return folder;
+}
+
+async function stuckStatus(folder: string, stuck: readonly FolderSyncStuckFile[]) {
+  const host = fakeHost({
+    folders: [
+      {
+        projectUrl: URL_A,
+        folder,
+        syncState: {
+          readable: true,
+          phase: 'needs-attention',
+          pending: 0,
+          stuck,
+          unreadableStuck: 0,
+        },
+      },
+    ],
+    answers: { safetyStatus: () => ({ ok: true, status: safety([]) }) },
+  });
+  const text = (await run(['status'], host)).out;
+  const rows = json((await run(['status', '--json'], host)).out).syncState.stuck;
+  return { text, rows };
+}
+
+test('status says how far a file is over the upload limit and what to do about it, without sending anyone to the app', async () => {
+  const folder = folderHolding({ 'media/demo.mp4': 151 * MIB });
+  const { text, rows } = await stuckStatus(folder, [
+    {
+      relPath: 'media/demo.mp4',
+      reason: 'too-large',
+      detail: null,
+      owner: 'user',
+      limitBytes: 100 * MIB,
+    },
+  ]);
+
+  const detail = 'This file is 151 MiB, larger than the 100 MiB upload limit.';
+  const next =
+    'Make it 100 MiB or smaller and it syncs on its own. To keep it only on this computer, move it out of the synced folder. Moving it out also deletes any copy already in the cloud.';
+  expect(text).toContain(
+    `  - media/demo.mp4: ${detail} (needs you to resolve it)\n    Next: ${next}\n`,
+  );
+  expect(text).not.toContain('folder sync settings');
+  expect(rows).toEqual([
+    {
+      path: 'media/demo.mp4',
+      reason: 'too-large',
+      detail,
+      next,
+      retry: 'needs-you',
+      limitBytes: 100 * MIB,
+      sizeBytes: 151 * MIB,
+    },
+  ]);
+});
+
+test.each([
+  { size: '40 MiB', bytes: 40 * MIB },
+  { size: '100 MiB', bytes: 100 * MIB },
+])(
+  'status says a held file that is now $size fits the 100 MiB limit, and leaves its standing to the background process',
+  async ({ size, bytes }) => {
+    const folder = folderHolding({ 'media/demo.mp4': bytes });
+    const { text, rows } = await stuckStatus(folder, [
+      {
+        relPath: 'media/demo.mp4',
+        reason: 'too-large',
+        detail: null,
+        owner: 'user',
+        limitBytes: 100 * MIB,
+      },
+    ]);
+
+    expect(text).toContain(`It is now ${size}, within the 100 MiB upload limit.`);
+    expect(text).toContain('run status again in a minute');
+    expect(text).not.toContain('or smaller');
+    expect(rows).toMatchObject([{ retry: 'needs-you', sizeBytes: bytes }]);
+  },
+);
+
+test.each([
+  {
+    known: 'a file one byte over the limit',
+    files: { 'demo.mp4': 100 * MIB + 1 },
+    limitBytes: 100 * MIB,
+    detail: 'This file is just over the 100 MiB upload limit.',
+    next: 'Make it 100 MiB or smaller',
+  },
+  {
+    known: 'a file that is gone',
+    files: {},
+    limitBytes: 100 * MIB,
+    detail: 'This file is larger than the 100 MiB upload limit.',
+    next: 'Make it 100 MiB or smaller',
+  },
+  {
+    known: 'a background process that sends no limit',
+    files: { 'demo.mp4': 151 * MIB },
+    limitBytes: undefined,
+    detail: 'This file is 151 MiB, larger than the upload limit.',
+    next: 'Make it smaller',
+  },
+])('status explains an oversized file for $known', async ({ files, limitBytes, detail, next }) => {
+  const { rows } = await stuckStatus(folderHolding(files), [
+    { relPath: 'demo.mp4', reason: 'too-large', detail: null, owner: 'user', limitBytes },
+  ]);
+  expect(rows).toMatchObject([{ detail, next: expect.stringContaining(next), retry: 'needs-you' }]);
+});
+
+test('status keeps the reason the background process gives for an oversized cloud document, whose size here does not matter', async () => {
+  const detail = "The cloud document is larger than the 4 MiB limit, so it can't sync.";
+  const { rows } = await stuckStatus(folderHolding({ 'page.md': 10 }), [
+    { relPath: 'page.md', reason: 'too-large', detail, owner: 'user', limitBytes: 4 * MIB },
+  ]);
+  expect(rows).toEqual([
+    { path: 'page.md', reason: 'too-large', detail, retry: 'needs-you', limitBytes: 4 * MIB },
+  ]);
+});
+
+test.each([
+  ...CLOUD_FOLDER_ASSET_HOLD_REASONS,
+  ...CLOUD_FOLDER_NOT_SYNCED_REASONS,
+  'conflict' as const,
+  'cloud-conflict-markers' as const,
+  'path-refused' as const,
+  'permission' as const,
+])(
+  'status gives a reason and a next step for %s when the background process sends no detail',
+  async (reason) => {
+    const { text, rows } = await stuckStatus(folderHolding({}), [
+      { relPath: 'notes/file.bin', reason, detail: null, owner: 'user' },
+    ]);
+    const [row] = rows as [{ detail: string; next: string }];
+    expect(row).toMatchObject({ detail: expect.any(String), next: expect.any(String) });
+    expect(text).toContain(`  - notes/file.bin: ${row.detail} (`);
+    expect(text).toContain(`    Next: ${row.next}`);
+    expect(text).not.toContain('Resolve files marked');
+  },
+);
+
+test.each([
+  { reason: 'conflict', action: 'Resolve' },
+  { reason: 'permission', action: 'Try again' },
+  { reason: 'lost-access', action: 'Try again' },
+  { reason: 'cloud-copy-damaged', action: 'Download again' },
+  { reason: 'cloud-redirected', action: 'Download again' },
+  { reason: 'cloud-removed-by-member', action: 'Upload again' },
+  { reason: 'cloud-folder-deleted', action: 'Upload again' },
+] as const)(
+  'status names $action for $reason, which stays held until someone chooses it in the app',
+  async ({ reason, action }) => {
+    const { rows } = await stuckStatus(folderHolding({}), [
+      { relPath: 'notes/file.bin', reason, detail: null, owner: 'user' },
+    ]);
+    expect(rows).toMatchObject([
+      { next: expect.stringContaining(`choose ${action} for it in the folder sync settings`) },
+    ]);
+  },
+);
+
+test('status sends a file another account started uploading back to that account only', async () => {
+  const { rows } = await stuckStatus(folderHolding({}), [
+    { relPath: 'notes/file.bin', reason: 'not-uploader', detail: null, owner: 'user' },
+  ]);
+  expect(rows).toMatchObject([
+    { next: 'Sign in to that account on this computer to continue the upload.' },
+  ]);
 });
 
 test('status says a credentials file stays on this computer instead of saying it needs the person, and sends no one to settings for it', async () => {
@@ -1607,11 +1800,19 @@ test('status says a credentials file stays on this computer instead of saying it
   const output = json((await run(['status', '--format', 'json'], host)).out);
 
   expect(text).toContain('1 file is not syncing:');
-  expect(text).toContain('  - .env (stays on this computer)');
+  expect(text).toContain(
+    '  - .env: This looks like a credentials file. (stays on this computer)\n    Next: If it holds credentials, leave it here and delete any copy in the cloud.',
+  );
   expect(text).not.toContain('needs you to resolve it');
-  expect(text).not.toContain('resolved in the folder sync settings');
+  expect(text).not.toContain('folder sync settings');
   expect(output.syncState.stuck).toEqual([
-    { path: '.env', reason: 'secret-floor', detail: null, retry: 'stays-local' },
+    {
+      path: '.env',
+      reason: 'secret-floor',
+      detail: 'This looks like a credentials file.',
+      next: expect.stringContaining('delete any copy in the cloud'),
+      retry: 'stays-local',
+    },
   ]);
 });
 
@@ -1654,6 +1855,9 @@ test('status says in words that a file has been on hold since its brain moved to
   );
   expect(text).toContain(
     '  - notes/later.md: On hold since this brain moved to the cloud (needs you to resolve it)',
+  );
+  expect(text).toContain(
+    'Resolve files marked "needs you" in the folder sync settings of the OpenKnowledge app.',
   );
   expect(text).not.toContain('waiting-before-move:');
   expect(output.syncState.stuck).toEqual([

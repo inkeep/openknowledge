@@ -262,9 +262,17 @@ test('a folder listing reads the sync state the background process sends, and ma
             ...state.stuck,
             { relPath: 'broken.md' },
             {
+              relPath: 'media/demo.mp4',
+              reason: 'too-large',
+              detail: null,
+              owner: 'user',
+              limitBytes: 104857600,
+            },
+            {
               ...state.stuck[0],
               relPath: 'newer.md',
               reason: 'a-reason-from-a-newer-host',
+              limitBytes: 'a-limit-this-cli-cannot-read',
               recovery: {
                 ...state.stuck[0]?.recovery,
                 localCopy: 'absent',
@@ -312,6 +320,13 @@ test('a folder listing reads the sync state the background process sends, and ma
         readable: true,
         stuck: [
           expect.objectContaining({ relPath: 'memes/meme-019.md', reason: 'internal' }),
+          {
+            relPath: 'media/demo.mp4',
+            reason: 'too-large',
+            detail: null,
+            owner: 'user',
+            limitBytes: 104857600,
+          },
           {
             relPath: 'newer.md',
             reason: null,
