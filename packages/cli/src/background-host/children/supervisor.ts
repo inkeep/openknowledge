@@ -135,7 +135,7 @@ export function retireBrainServer(
   wait: RetireWait,
   fetchImpl: typeof fetch = fetch,
   now: () => number = Date.now,
-  expected?: { readonly pid: number; readonly startedAt: string },
+  expected?: { readonly pid: number; readonly startedAt?: string },
 ): Promise<RetireOutcome> {
   const answerWaitMs = Math.min(
     RETIRE_ANSWER_WAIT_MS,
@@ -151,9 +151,10 @@ export function retireBrainServer(
         if (
           lock &&
           expected &&
-          (lock.pid !== expected.pid || lock.startedAt !== expected.startedAt)
+          (lock.pid !== expected.pid ||
+            (expected.startedAt !== undefined && lock.startedAt !== expected.startedAt))
         )
-          throw new Error('The brain server changed during update preparation.');
+          throw new Error('Another server has taken over this folder.');
         return lock;
       },
       readFile: (path) => {
@@ -188,6 +189,24 @@ export function canonicalLockDir(lockDir: string): string {
       missing.unshift(basename(existing));
       existing = parent;
     }
+  }
+}
+
+function holderGone(lockDir: string, pid: number): boolean {
+  const lock = readServerLock(lockDir);
+  return !lock || lock.pid !== pid || !isProcessAlive(pid);
+}
+
+export async function waitForHolderExit(
+  lockDir: string,
+  pid: number,
+  now: () => number = Date.now,
+): Promise<boolean> {
+  const deadline = now() + SERVER_STOP_GRACE_MS;
+  for (;;) {
+    if (holderGone(lockDir, pid)) return true;
+    if (now() >= deadline) return false;
+    await sleep(POLL_MS);
   }
 }
 
@@ -250,15 +269,21 @@ export class OtherChannelHolderError extends Error {
   }
 }
 
+function crashPauseMessage(
+  subject: string,
+  retryInMs: number,
+  folder: ProtectedFolder | null,
+): string {
+  const minutes = Math.max(1, Math.ceil(retryInMs / 60_000));
+  return withFolderPermissionNotice(
+    `${subject} stopped unexpectedly several times in a row, so OpenKnowledge paused it. It can start again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+    folder,
+  );
+}
+
 export class ChildCrashLoopError extends Error {
   constructor(alias: string, retryInMs: number, folder: ProtectedFolder | null) {
-    const minutes = Math.max(1, Math.ceil(retryInMs / 60_000));
-    super(
-      withFolderPermissionNotice(
-        `\`${alias}\` stopped unexpectedly several times in a row, so OpenKnowledge paused it. It can start again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`,
-        folder,
-      ),
-    );
+    super(crashPauseMessage(`\`${alias}\``, retryInMs, folder));
     this.name = 'ChildCrashLoopError';
   }
 }
@@ -725,13 +750,27 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     return url === null ? undefined : { lock, url };
   };
 
-  const retire = async (entry: ChildRecord, timeoutMs: number, stops: NotStopped[] | undefined) => {
+  const retire = async (
+    entry: ChildRecord,
+    timeoutMs: number,
+    stops: NotStopped[] | undefined,
+    pid?: number,
+  ) => {
+    let asked = false;
     const outcome = await retireBrainServer(
       entry.lockDir,
       { timeoutMs },
-      options.fetch ?? fetch,
+      (url, init) => {
+        asked = true;
+        return (options.fetch ?? fetch)(url, init);
+      },
       now,
-    );
+      pid === undefined ? undefined : { pid },
+    ).catch((error: unknown): RetireOutcome => {
+      const holder = readServerLock(entry.lockDir)?.pid;
+      if (pid === undefined || holder === undefined || holder === pid) throw error;
+      return { kind: 'not-running', ...(asked ? { targetPid: pid } : {}) };
+    });
     const notStopped = notStoppedBy(outcome);
     if (notStopped !== undefined) stops?.push(notStopped);
     return outcome;
@@ -1051,20 +1090,6 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     agentError: new Error(message),
   });
 
-  const holderGone = (lockDir: string, pid: number): boolean => {
-    const lock = readServerLock(lockDir);
-    return !lock || lock.pid !== pid || !isProcessAlive(pid);
-  };
-
-  const waitForHolderExit = async (lockDir: string, pid: number): Promise<boolean> => {
-    const deadline = now() + SERVER_STOP_GRACE_MS;
-    for (;;) {
-      if (holderGone(lockDir, pid)) return true;
-      if (now() >= deadline) return false;
-      await sleep(POLL_MS);
-    }
-  };
-
   const retireForReplacement = async (
     entry: ChildRecord,
     lock: ServerLockMetadata,
@@ -1161,11 +1186,11 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     const stopped = await options.stopHolder(entry.lockDir);
     if (stopped.kind === 'refused')
       return holderStopRefused(lock, stopped.failure, stopped.message);
-    if (await waitForHolderExit(entry.lockDir, lock.pid)) return undefined;
+    if (await waitForHolderExit(entry.lockDir, lock.pid, now)) return undefined;
     return holderStopRefused(
       lock,
       'still-stopping',
-      `The server holding ${entry.alias} (pid ${lock.pid}) accepted the stop and is still shutting down.`,
+      `The server holding ${entry.alias} (pid ${lock.pid}) was told to stop and is still running. Wait a moment, then open the brain again.`,
     );
   };
 
@@ -1593,7 +1618,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     const refusal = holderRefusal(entry, lock);
     if (refusal) return refusal;
     if (lock.draining === true) {
-      if (await waitForHolderExit(entry.lockDir, lock.pid)) return 'none';
+      if (await waitForHolderExit(entry.lockDir, lock.pid, now)) return 'none';
       return olderServerStopping(entry, lock.pid);
     }
     const live = liveLock(entry.lockDir);
@@ -1642,10 +1667,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
         return failed(
           {
             kind: 'crash-loop',
-            message: withFolderPermissionNotice(
-              `${entry.alias}'s server stopped unexpectedly several times in a row, so OpenKnowledge paused it.`,
-              folder,
-            ),
+            message: crashPauseMessage(`${entry.alias}'s server`, retryInMs, folder),
             retryInMs,
           },
           new ChildCrashLoopError(entry.alias, retryInMs, folder),
@@ -1923,7 +1945,13 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       try {
         releaseKeepalive(entry);
         if (unownedPendingStart) return { outcome: { kind: 'not-running' }, stops };
-        const outcome = await retire(entry, STOP_RETIRE_WAIT_MS, servingStops);
+        const running = entry.lifecycle.serving;
+        const outcome = await retire(
+          entry,
+          STOP_RETIRE_WAIT_MS,
+          servingStops,
+          running.kind === 'running' ? holderPid(running) : undefined,
+        );
         const childAlive = held?.exitCode === null && held.signalCode === null;
         let result: RetireOutcome & { readonly signalled?: boolean } = outcome;
         const adoptedStillRunning =

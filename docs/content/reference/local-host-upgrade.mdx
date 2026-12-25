@@ -141,12 +141,12 @@ When the desktop app with the host upgrade finds an earlier server still holding
 | offers no safe way to be asked to stop. A server started by an earlier version says this | End the process the app names, then open the folder again |
 | did not answer when asked to stop | The same |
 | refused to stop | The same |
-| accepted the request to stop and is still shutting down | Wait for it to finish, then open the folder again. It is still saving the brain, so end the process the app names only if it never finishes |
+| was told to stop and is still running | Wait a moment, then open the folder again. It may still be saving the brain, so the app leaves it running. If you still see this message after several minutes, end the process the app names |
 | may still be stopping, because the request to stop it failed. The app names the error | Wait a moment. If it is still running, end the process the app names |
 
 Before ending a process yourself, confirm that it is an OpenKnowledge server. See [Manage local servers](/docs/reference/cli#manage-local-servers).
 
-When you open a brain and a process that does not answer still holds its lock, the app shows that process's PID and port. The **This brain is open in another app** page also offers **Stop it and open here**; the **Open a folder** dialog shows the message without that button. If the app then cannot read or trust the lock itself, it names the lock file, or the metadata folder on its path that is not a regular folder, instead and offers no way to stop the process, as described below.
+When you open a brain and a process that does not answer still holds its lock, the app shows that process's PID and port. The **This brain is open in another app** page also offers **Stop it and open here**, which asks the process to stop, ends it by force if it neither answers nor begins to shut down, and then opens the brain; the **Open a folder** dialog shows the message without that button. If the app then cannot read or trust the lock itself, it names the lock file, or the metadata folder on its path that is not a regular folder, instead and offers no way to stop the process, as described below.
 
 When you select **Restart server**, the app answers at once, without asking any server to stop, in these cases:
 

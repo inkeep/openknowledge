@@ -189,8 +189,16 @@ test('ps leaves out a registered process the live host reports as its own child'
 test('stop all keeps the brains it stopped and tells the ones it never asked from the one in flight when the host ends mid-run', async () => {
   const started = await startHost();
   owned.serving = ['notes', 'docs', 'wiki'];
-  owned.reported = owned.serving.map((brain, index) => ({
-    pid: 2 ** 22 + 10 + index,
+  const runningProcess = () => {
+    const idle = spawn(process.execPath, ['-e', 'process.stdin.resume()'], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    held.push(idle);
+    if (idle.pid === undefined) throw new Error('The server stand-in did not start');
+    return idle.pid;
+  };
+  owned.reported = owned.serving.map((brain) => ({
+    pid: runningProcess(),
     kind: 'project-server',
     project: brain,
     startedAt: new Date().toISOString(),

@@ -40,10 +40,7 @@ import {
   type StartAtLoginReply,
   StartAtLoginReplySchema,
 } from '../background-host/host/start-at-login-request.ts';
-import type {
-  RegisteredHold,
-  RegisteredProcessDeps,
-} from '../background-host/registry/end-registered.ts';
+import type { RegisteredHold } from '../background-host/registry/end-registered.ts';
 import { folderSyncRecordsProblem } from '../background-host/sync/folder-sync-records.ts';
 import {
   FOLDER_SYNC_RUNNING_REQUEST,
@@ -66,6 +63,8 @@ import type {
   HostStopping,
   HostUnverified,
 } from './host.ts';
+import { stopAfterRetire } from './host.ts';
+import { describeUnconfirmedHolder, inspectLock, unconfirmedLockHolder } from './lock-state.ts';
 import {
   type CloudPsRunning,
   menuViewSchema,
@@ -568,6 +567,14 @@ type RegisteredSweep = Awaited<
   >
 >;
 
+type RunningBrain = ReportedHostProcess & { readonly project: string };
+
+function runningBrain(entry: ReportedHostProcess): RunningBrain[] {
+  return entry.kind === 'project-server' && entry.project !== undefined
+    ? [{ ...entry, project: entry.project }]
+    : [];
+}
+
 function brainOutcomes(swept: RegisteredSweep): {
   readonly readIssues?: readonly string[];
   readonly stopped: BrainStopped[];
@@ -587,6 +594,62 @@ function brainOutcomes(swept: RegisteredSweep): {
       ...(wait === undefined ? {} : { wait }),
     })),
   };
+}
+
+function stopHold(
+  outcome: Exclude<BrainStop, { readonly kind: 'stopped' }>,
+): Pick<BrainLeft, 'reason' | 'wait'> {
+  switch (outcome.kind) {
+    case 'refused':
+      return {
+        reason: outcome.message,
+        ...(outcome.wait === undefined ? {} : { wait: outcome.wait }),
+      };
+    case 'failed':
+      return { reason: outcome.message };
+    case 'timeout':
+      return { reason: 'it did not stop in time' };
+    case 'unknown':
+      return { reason: 'it was not found running when asked to stop' };
+  }
+}
+
+function unlistedServer(
+  brain: string,
+  lockDir: string,
+): BrainLeft | { readonly readIssue: string } | undefined {
+  const state = inspectLock(lockDir, 'server');
+  switch (state.status) {
+    case 'alive': {
+      const unconfirmed = unconfirmedLockHolder(state);
+      if (unconfirmed !== undefined) return { readIssue: describeUnconfirmedHolder(unconfirmed) };
+      if (state.lock.draining === true)
+        return {
+          brain,
+          pid: state.lock.pid,
+          reason: 'it is still shutting down',
+          endManually: false,
+          wait: 'retire',
+        };
+      const { productName, cliCommandName } = brainCliProduct();
+      return {
+        brain,
+        pid: state.lock.pid,
+        reason: `${productName} did not find it among the servers it started, so it was not stopped; if you started it with \`${cliCommandName} start\`, press Ctrl+C in its terminal`,
+        endManually: true,
+      };
+    }
+    case 'corrupt':
+    case 'foreign-owner':
+    case 'read-error':
+    case 'unverified-owner':
+      return { readIssue: `The server lock at ${state.lockPath} could not be read or trusted.` };
+    case 'dead-pid':
+    case 'foreign-host':
+    case 'missing':
+    case 'reused-pid':
+      return undefined;
+  }
 }
 
 export async function loadHostControl(
@@ -664,16 +727,28 @@ export async function loadHostControl(
       readsWhileEnding,
       onReadFailure,
     );
-  const processes = (timeoutMs?: number, readsWhileEnding = false) =>
+  const processes = (
+    timeoutMs?: number,
+    readsWhileEnding = false,
+    onReadFailure?: (message: string) => 'not-running',
+  ) =>
     withOwner(
       async (control): Promise<ReportedHostProcess[]> =>
         z.array(hostProcessSchema).parse(await control.request('processes', {}, { timeoutMs })),
       readsWhileEnding,
+      onReadFailure,
     );
+  const processesToStop = async () => {
+    const readIssues: string[] = [];
+    const reported = await processes(server.BRAIN_STOP_WAIT_MS, false, (message) => {
+      readIssues.push(message);
+      return 'not-running';
+    });
+    return { reported, readIssues };
+  };
   const sweepRegisteredServers = async (
     select: (entry: RegisteredProcess) => boolean,
     reported: readonly ReportedHostProcess[],
-    deps: RegisteredProcessDeps = registryDeps,
   ) => {
     const { endRegisteredProcesses } = await import(
       '../background-host/registry/end-registered.ts'
@@ -682,7 +757,7 @@ export async function loadHostControl(
     return brainOutcomes(
       await endRegisteredProcesses(
         paths,
-        deps,
+        { ...registryDeps, echoReadIssues: false },
         new Set([process.pid, ...reported.map((entry) => entry.pid)]),
         undefined,
         (entry) =>
@@ -777,7 +852,7 @@ export async function loadHostControl(
   };
   const notAnswered = (
     sent: 'not-running' | 'too-new' | HostUnverified | HostStopping,
-  ): BrainStop => ({
+  ): Extract<BrainStop, { readonly kind: 'failed' }> => ({
     kind: 'failed',
     message:
       sent === 'not-running'
@@ -788,21 +863,74 @@ export async function loadHostControl(
             ? sent.unverified
             : sent.stopping,
   });
+  const stopListed = async (brains: readonly RunningBrain[], readIssues: string[]) => {
+    const stopped: BrainStopped[] = [];
+    const left: BrainLeft[] = [];
+    if (brains.length === 0) return { stopped, left };
+    const names = brains.map((entry) => entry.project);
+    let through: Awaited<ReturnType<typeof stopThroughHost>>;
+    try {
+      through = await stopThroughHost(names);
+    } catch (error) {
+      through = names.map((name) => ({
+        name,
+        outcome: { kind: 'failed', message: errorText(error) },
+      }));
+    }
+    const unlisted = (cause: string) => {
+      readIssues.push(
+        `Could not ask the background process again which servers still run: ${cause}`,
+      );
+      return [];
+    };
+    const listed = through.some(({ outcome }) => outcome.kind !== 'stopped')
+      ? await processes(server.BRAIN_STOP_WAIT_MS).then(
+          (again) => (Array.isArray(again) ? again : unlisted(notAnswered(again).message)),
+          (error: unknown) => unlisted(errorText(error)),
+        )
+      : [];
+    const running = new Set(listed.map((entry) => entry.pid));
+    const { isRunning } = await import('../background-host/registry/end-registered.ts');
+    for (const name of new Set(names)) {
+      const outcomes = through.flatMap((entry) => (entry.name === name ? [entry.outcome] : []));
+      const ended = outcomes.flatMap((outcome) =>
+        outcome.kind === 'stopped' ? [{ brain: name, forced: outcome.forced }] : [],
+      );
+      stopped.push(...ended);
+      const held = outcomes.findIndex((outcome) => outcome.kind !== 'stopped');
+      const outcome = outcomes[held];
+      if (outcome === undefined || outcome.kind === 'stopped') continue;
+      const asked = brains.filter((entry) => entry.project === name);
+      const remaining = asked.filter(({ pid }) => running.has(pid) || isRunning(pid));
+      for (let gone = asked.length - remaining.length; gone > ended.length; gone--)
+        stopped.push({ brain: name, forced: false });
+      const hold = stopHold(outcome);
+      const isTheOneLeft = remaining.length === 1 && held === asked.length - 1;
+      left.push(
+        ...remaining.map(({ pid }) => ({
+          brain: name,
+          pid,
+          endManually: false,
+          ...(isTheOneLeft
+            ? hold
+            : { reason: `one server of that name was not confirmed stopped: ${hold.reason}` }),
+        })),
+      );
+    }
+    return { stopped, left };
+  };
   return {
     async stopBrain(name: string) {
-      let reported: Awaited<ReturnType<typeof processes>>;
+      let found: Awaited<ReturnType<typeof processesToStop>>;
       try {
-        reported = await processes(server.BRAIN_STOP_WAIT_MS);
+        found = await processesToStop();
       } catch (error) {
         return { kind: 'failed', message: errorText(error) };
       }
+      const { reported, readIssues } = found;
       if (reported === 'too-new') return reported;
       if (typeof reported === 'object' && !Array.isArray(reported)) return reported;
-      const running = Array.isArray(reported)
-        ? reported.flatMap((entry) =>
-            entry.kind === 'project-server' && entry.project !== undefined ? [entry] : [],
-          )
-        : [];
+      const running = Array.isArray(reported) ? reported.flatMap(runningBrain) : [];
       const againAfterGit = ` Run \`${brainCliProduct().cliCommandName} stop ${name}\` again after the git operation finishes.`;
       let target: Awaited<ReturnType<typeof resolveStopTarget>>;
       try {
@@ -811,10 +939,9 @@ export async function loadHostControl(
         return { kind: 'failed', message: errorText(error) };
       }
       const saved = typeof target === 'string' ? undefined : target;
-      if (
-        Array.isArray(reported) &&
-        (saved || (target === 'by-name' && running.some((entry) => entry.project === name)))
-      ) {
+      const named = target === 'by-name' ? running.filter((entry) => entry.project === name) : [];
+      const { stopped, left } = await stopListed(named.length > 1 ? named : [], readIssues);
+      if (Array.isArray(reported) && (saved || named.length === 1)) {
         let through: Awaited<ReturnType<typeof stopThroughHost>>;
         try {
           through = await stopThroughHost([name], saved);
@@ -824,7 +951,9 @@ export async function loadHostControl(
         const outcome = through[0]?.outcome ?? { kind: 'timeout' };
         if (outcome.kind === 'refused' && outcome.wait === 'git')
           return { ...outcome, message: outcome.message + againAfterGit };
-        if (!saved || outcome.kind !== 'unknown') return outcome;
+        if (!saved && outcome.kind === 'stopped')
+          stopped.push({ brain: name, forced: outcome.forced });
+        else if (outcome.kind !== 'unknown') return outcome;
       }
       const savedLockDir = typeof target === 'string' ? undefined : target.lockDir;
       const swept = await sweepRegisteredServers(
@@ -836,21 +965,35 @@ export async function loadHostControl(
               entry.projectRoot === target.imported?.projectRoot,
         Array.isArray(reported) ? reported : [],
       );
-      const stopped = swept.stopped[0];
-      if (stopped !== undefined) return { kind: 'stopped', forced: stopped.forced };
-      const left = swept.left[0];
-      if (left !== undefined) {
-        const kill = killCommandFor([left]);
+      stopped.push(...swept.stopped);
+      left.push(...swept.left);
+      readIssues.push(...(swept.readIssues ?? []));
+      if (savedLockDir !== undefined && stopped.length + left.length === 0) {
+        const unlisted = unlistedServer(name, savedLockDir);
+        if (unlisted !== undefined && 'readIssue' in unlisted) readIssues.push(unlisted.readIssue);
+        else if (unlisted !== undefined) left.push(unlisted);
+      }
+      if (readIssues.length > 0 || (left.length > 0 && stopped.length + left.length > 1)) {
+        if (saved?.unavailable !== undefined) readIssues.push(saved.unavailable);
+        return { stopped, left, killCommand: killCommandFor(left), readIssues };
+      }
+      if (stopped.length > 0)
+        return { kind: 'stopped', forced: stopped.some((entry) => entry.forced) };
+      if (left[0] !== undefined) {
+        const [held] = left;
+        const kill = killCommandFor([held]);
         const next =
           kill !== null
             ? ` Check it, then run: \`${kill}\`.`
-            : left.wait === 'git'
+            : held.wait === 'git'
               ? againAfterGit
-              : '';
+              : held.wait === 'retire'
+                ? ` ${stopAfterRetire(name)}`
+                : '';
         return {
           kind: 'refused',
-          message: `${left.reason.charAt(0).toUpperCase()}${left.reason.slice(1)}.${next}`,
-          ...(left.wait === 'git' ? { wait: 'git' as const } : {}),
+          message: `${held.reason.charAt(0).toUpperCase()}${held.reason.slice(1)}.${next}`,
+          ...(held.wait === undefined ? {} : { wait: held.wait }),
         };
       }
       if (typeof target !== 'string' && target.unavailable !== undefined)
@@ -888,80 +1031,31 @@ export async function loadHostControl(
       };
       return {
         kind: 'unknown',
-        running: [...new Set([...running.flatMap(stopName), ...others.flatMap(stopName)])],
+        running: [
+          ...new Set([
+            ...running.filter((entry) => !named.includes(entry)).flatMap(stopName),
+            ...others.flatMap(stopName),
+          ]),
+        ],
       };
     },
     async stopAll() {
-      let reported: Awaited<ReturnType<typeof processes>>;
+      let found: Awaited<ReturnType<typeof processesToStop>>;
       try {
-        reported = await processes(server.BRAIN_STOP_WAIT_MS);
+        found = await processesToStop();
       } catch (error) {
         return { failed: errorText(error) };
       }
+      const { reported, readIssues } = found;
       if (reported === 'too-new') return reported;
       if (typeof reported === 'object' && !Array.isArray(reported)) return reported;
       const own = Array.isArray(reported) ? reported : [];
-      const names = own.flatMap((entry) =>
-        entry.kind === 'project-server' && entry.project !== undefined ? [entry.project] : [],
-      );
-      const stopped: BrainStopped[] = [];
-      const left: BrainLeft[] = [];
-      if (names.length > 0) {
-        let through: Awaited<ReturnType<typeof stopThroughHost>>;
-        try {
-          through = await stopThroughHost(names);
-        } catch (error) {
-          through = names.map((name) => ({
-            name,
-            outcome: { kind: 'failed', message: errorText(error) },
-          }));
-        }
-        for (const { name, outcome } of through) {
-          const pid = own.find((entry) => entry.project === name)?.pid ?? null;
-          switch (outcome.kind) {
-            case 'stopped':
-              stopped.push({ brain: name, forced: outcome.forced });
-              break;
-            case 'refused':
-              left.push({
-                brain: name,
-                pid,
-                reason: outcome.message,
-                endManually: false,
-                ...(outcome.wait === undefined ? {} : { wait: outcome.wait }),
-              });
-              break;
-            case 'failed':
-              left.push({ brain: name, pid, reason: outcome.message, endManually: false });
-              break;
-            case 'timeout':
-              left.push({
-                brain: name,
-                pid,
-                reason: 'it did not stop in time',
-                endManually: false,
-              });
-              break;
-            case 'unknown':
-              left.push({
-                brain: name,
-                pid,
-                reason: 'it was not found running when asked to stop',
-                endManually: false,
-              });
-              break;
-            default:
-              outcome satisfies never;
-          }
-        }
-      }
-      const swept = await sweepRegisteredServers(() => true, own, {
-        ...registryDeps,
-        echoReadIssues: false,
-      });
+      const { stopped, left } = await stopListed(own.flatMap(runningBrain), readIssues);
+      const swept = await sweepRegisteredServers(() => true, own);
       stopped.push(...swept.stopped);
       left.push(...swept.left);
-      return { stopped, left, killCommand: killCommandFor(left), readIssues: swept.readIssues };
+      readIssues.push(...(swept.readIssues ?? []));
+      return { stopped, left, killCommand: killCommandFor(left), readIssues };
     },
     async inventory() {
       const replies = await requests(

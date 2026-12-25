@@ -38,10 +38,13 @@ import {
   writeHostSafetyDiagnostic,
 } from '@inkeep/openknowledge-core/server';
 import {
+  acquireServerLock,
   assessLockHolder,
   isProcessAlive,
   readProcessLockDetailed,
   readProcessTable,
+  releaseServerLock,
+  stopProcessCommand,
   verdictHoldsLock,
 } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, expect, onTestFailed, onTestFinished, test, vi } from 'vitest';
@@ -67,6 +70,7 @@ import {
 import { createLocalFolderBrain } from '../background-host/testing/local-folder-brain.test-helper.ts';
 import { earlierBackgroundProcessAdvice } from '../brain/running-product.ts';
 import { runBrainCli } from '../brain-cli.ts';
+import { describeUnconfirmedHolder, inspectLock, unconfirmedLockHolder } from './lock-state.ts';
 import { registerWindowsProcessStartReader } from './windows-process-start-reader.ts';
 
 let hostHome: HostHome;
@@ -702,12 +706,15 @@ test('stop needs a target, explains an unknown brain when none runs, and stop al
   expect(JSON.parse(unknown.out)).toEqual({
     error: {
       code: 'brain-not-running',
-      message: 'No local brain is running here, so `nope` has nothing to stop.',
+      message:
+        'OpenKnowledge Cloud is not running a server for `nope`, so there is nothing to stop. A server you started with `openknowledge-cloud start` keeps running until you press Ctrl+C in its terminal.',
     },
   });
   const all = await cli(['stop', 'all']);
   expect(all.code, all.err).toBe(0);
-  expect(all.out).toBe('No local brain is running here, so there is nothing to stop.\n');
+  expect(all.out).toBe(
+    'OpenKnowledge Cloud is not running a server for any local brain, so there is nothing to stop. A server you started with `openknowledge-cloud start` keeps running until you press Ctrl+C in its terminal.\n',
+  );
   expect(JSON.parse((await cli(['stop', 'all', '--format', 'json'])).out)).toEqual({
     stopped: true,
     brains: [],
@@ -1320,6 +1327,32 @@ test('stop all and stop BRAIN leave a leftover brain server running while its fo
   }
 }, 60_000);
 
+test('stop BRAIN with two leftover servers of that name names the one it left running beside the one it stopped', async () => {
+  const held = await startLeftover();
+  const free = await startLeftover();
+  try {
+    const projectRoot = brainMidRebase();
+    registerLeftover(held.pid, { kind: 'project-server', project: 'notes', projectRoot });
+    registerLeftover(free.pid, { kind: 'project-server', project: 'notes', projectRoot: null });
+    const stopped = await cli(['stop', 'notes', '--format', 'json']);
+    expect(stopped.code, stopped.err).toBe(69);
+    expect(JSON.parse(stopped.out)).toMatchObject({
+      error: {
+        code: 'brains-stop-incomplete',
+        message: `Stopped \`notes\`. \`notes\` did not shut down on request, so it was ended. It starts again the next time an agent uses it. Not confirmed stopped: \`notes\` pid ${held.pid} (a git operation is in progress in its folder). Run \`openknowledge-cloud stop notes\` again after the git operation finishes.`,
+      },
+      brains: [{ brain: 'notes', forced: true }],
+      left: [{ brain: 'notes', pid: held.pid, wait: 'git' }],
+      killCommand: null,
+    });
+    await free.exited;
+    expect(isProcessAlive(held.pid)).toBe(true);
+  } finally {
+    await endLeftover(held);
+    await endLeftover(free);
+  }
+}, 60_000);
+
 test('stop all and stop BRAIN tell a brain server the running background process serves to wait for the git operation in its folder, as they tell a leftover', async () => {
   const host = startHostProcess(hostHome, ['--port', String(await freePort())]);
   hosts.push(host);
@@ -1554,6 +1587,121 @@ test('stop BRAIN and stop all signal nothing to a brain server a live background
   }
 }, 60_000);
 
+test('a named stop says a brain server it did not start is still running, and leaves it running', async () => {
+  vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
+  const brain = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
+  const { lockDir, projectRoot } = brain;
+  assert(lockDir !== undefined);
+  acquireServerLock(lockDir, { port: 4000, worktreeRoot: projectRoot });
+  onTestFinished(() => releaseServerLock(lockDir));
+  const stopped = await cli(['stop', 'notes', '--format', 'json']);
+  expect(stopped.code, stopped.err).toBe(69);
+  expect(JSON.parse(stopped.out)).toEqual({
+    error: {
+      code: 'brain-stop-refused',
+      message: `\`notes\` is still running. OpenKnowledge Cloud did not find it among the servers it started, so it was not stopped; if you started it with \`openknowledge-cloud start\`, press Ctrl+C in its terminal. Check it, then run: \`${stopProcessCommand(process.pid)}\`.`,
+    },
+  });
+});
+
+test('a named stop offers no command to end a server that is shutting down or a process it cannot confirm', async () => {
+  vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
+  const brain = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
+  const { lockDir, projectRoot } = brain;
+  assert(lockDir !== undefined);
+  const lockPath = acquireServerLock(lockDir, { port: 4000, worktreeRoot: projectRoot });
+  onTestFinished(() => rmSync(lockPath, { force: true }));
+  const stop = async () => {
+    const stopped = await cli(['stop', 'notes', '--format', 'json']);
+    expect(stopped.code, stopped.err).toBe(69);
+    return JSON.parse(stopped.out);
+  };
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  writeFileSync(lockPath, JSON.stringify({ ...lock, draining: true }));
+  expect(await stop()).toEqual({
+    error: {
+      code: 'brain-stop-refused',
+      message:
+        '`notes` is still running. It is still shutting down. Run `openknowledge-cloud stop notes` again once it has finished shutting down.',
+    },
+    wait: 'retire',
+  });
+  writeFileSync(
+    lockPath,
+    JSON.stringify({ ...lock, processStart: undefined, startedAt: '2999-01-01T00:00:00.000Z' }),
+  );
+  const state = inspectLock(lockDir, 'server');
+  const unconfirmed = unconfirmedLockHolder(state);
+  assert(unconfirmed !== undefined);
+  const cause = describeUnconfirmedHolder(unconfirmed);
+  expect(cause).toContain(`process ${process.pid} cannot be confirmed as the server`);
+  const refused = await stop();
+  expect(refused).toMatchObject({
+    error: {
+      code: 'brains-stop-incomplete',
+      message: `\`notes\` may still be running. ${cause}`,
+    },
+    left: [],
+    killCommand: null,
+  });
+  expect(refused.error.message).not.toContain(stopProcessCommand(process.pid));
+});
+
+test('a named stop that cannot read a server lock or a process record names it, and still stops what it can', async () => {
+  vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
+  const brain = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
+  assert(brain.lockDir !== undefined);
+  mkdirSync(brain.lockDir, { recursive: true });
+  const lockPath = join(brain.lockDir, 'server.lock');
+  writeFileSync(lockPath, '{');
+  const stop = async (name: string) => {
+    const stopped = await cli(['stop', name, '--format', 'json']);
+    expect(stopped.code, stopped.err).toBe(69);
+    return JSON.parse(stopped.out);
+  };
+  const unreadLock = `The server lock at ${lockPath} could not be read or trusted.`;
+  expect(await stop('notes')).toEqual({
+    error: {
+      code: 'brains-stop-incomplete',
+      message: `\`notes\` may still be running. ${unreadLock}`,
+    },
+    brains: [],
+    left: [],
+    killCommand: null,
+    readIssues: [unreadLock],
+  });
+  ensurePrivateRunDir(hostHome.paths);
+  const damaged = join(hostHome.paths.runDir, 'process-73.json');
+  writeFileSync(damaged, '{', { mode: 0o600 });
+  expect(await stop('nope')).toMatchObject({
+    error: {
+      code: 'brains-stop-incomplete',
+      message: expect.stringContaining(`\`nope\` may still be running. ${damaged}`),
+    },
+    readIssues: [expect.stringContaining(damaged)],
+  });
+  const leftover = await startLeftover();
+  try {
+    registerLeftover(leftover.pid, {
+      kind: 'project-server',
+      project: 'harbor',
+      projectRoot: null,
+    });
+    expect(await stop('harbor')).toMatchObject({
+      error: {
+        code: 'brains-stop-incomplete',
+        message: expect.stringMatching(/^Stopped `harbor`\..* Not everything could be checked\. /),
+      },
+      brains: [{ brain: 'harbor', forced: true }],
+      left: [],
+      readIssues: [expect.stringContaining(damaged)],
+    });
+    await leftover.exited;
+  } finally {
+    await endLeftover(leftover);
+  }
+}, 60_000);
+
 test('a named stop that finds its brain not running names each running brain by a name stop accepts for it', async () => {
   vi.stubEnv('OK_TEST_STATE_ROOT', undefined);
   const first = await createLocalFolderBrain(join('one', 'notes'), {
@@ -1577,7 +1725,7 @@ test('a named stop that finds its brain not running names each running brain by 
     expect(JSON.parse(stopped.out)).toEqual({
       error: {
         code: 'brain-not-running',
-        message: `No local brain named \`notes\` is running here. Running: ${second.alias}.`,
+        message: `OpenKnowledge Cloud is not running a server for \`notes\`. Running: ${second.alias}. A server you started with \`openknowledge-cloud start\` keeps running until you press Ctrl+C in its terminal.`,
       },
     });
     expect(isProcessAlive(running.pid)).toBe(true);
@@ -1602,13 +1750,14 @@ test('stop BRAIN and stop all with nothing running stop leftover brain servers d
     expect(JSON.parse(unknown.out)).toEqual({
       error: {
         code: 'brain-not-running',
-        message: 'No local brain named `nope` is running here. Running: docs.',
+        message:
+          'OpenKnowledge Cloud is not running a server for `nope`. Running: docs. A server you started with `openknowledge-cloud start` keeps running until you press Ctrl+C in its terminal.',
       },
     });
     const all = await cli(['stop', 'all'], hostHome.env);
     expect(all.code, all.err).toBe(0);
     expect(all.out).toBe(
-      'Stopped `docs`. `docs` did not shut down on request, so it was ended. Each starts again the next time an agent uses it.\n',
+      'Stopped `docs`. `docs` did not shut down on request, so it was ended. It starts again the next time an agent uses it.\n',
     );
     await docs.exited;
     expect(readRegisteredProcesses(hostHome.paths)).toEqual([]);

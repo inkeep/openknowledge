@@ -907,7 +907,10 @@ export async function inspectGatewayOwner<Verdict>(
     readonly readWhileDraining?: boolean;
   },
 ): Promise<GatewayReplacementOwnerState | DiscoveryReadFailure> {
-  const listed = inspectGatewayRecord(paths, options.expectation !== undefined);
+  const listed = inspectGatewayRecord(
+    paths,
+    options.expectation !== undefined || options.reportReadFailure === true,
+  );
   if (listed.kind === 'read-failure') {
     if (options.reportReadFailure) return listed;
     if (options.expectation) throw new GatewayConflictError(new Error(listed.message));

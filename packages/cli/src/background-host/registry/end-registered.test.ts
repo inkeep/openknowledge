@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
@@ -11,7 +12,7 @@ import {
   registerHostProcess,
 } from '@inkeep/openknowledge-core/server';
 import { isProcessAlive } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { endRegisteredProcesses, liveRegisteredProcesses } from './end-registered.ts';
 import {
   createHostProcessRegistry,
@@ -741,6 +742,57 @@ test('skips the retire request when the lock names another pid, and signals the 
   expect(result.ended.map((entry) => entry.pid)).toEqual([pid]);
 });
 
+test('a server that takes over the folder after the stop chose its target is not asked to retire', async () => {
+  const child = await startIdle();
+  const pid = child.pid ?? -1;
+  const lockDir = join(home, 'notes');
+  mkdirSync(lockDir);
+  const asked: string[] = [];
+  const replacement = createServer((request, response) => {
+    asked.push(`${request.method} ${request.url}`);
+    response.writeHead(200, { 'content-type': 'application/json' }).end('{"accepted":true}');
+  });
+  await new Promise<void>((resolve) => replacement.listen(0, '127.0.0.1', resolve));
+  onTestFinished(() => void replacement.close());
+  const address = replacement.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  const lockNames = (holder: number) =>
+    writeFileSync(
+      join(lockDir, 'server.lock'),
+      JSON.stringify({
+        pid: holder,
+        hostname: hostname(),
+        port: address.port,
+        startedAt: new Date().toISOString(),
+        worktreeRoot: lockDir,
+      }),
+    );
+  writeFileSync(join(lockDir, 'retire.secret'), 'secret');
+  lockNames(pid);
+  registerServer(pid, { projectRoot: null, lockDir });
+  let checks = 0;
+  const result = await endRegisteredProcesses(
+    paths(),
+    {
+      retireWaitMs: 5_000,
+      readStart: (checked) => {
+        const startedAt = readRegisteredProcessStart(checked);
+        checks += 1;
+        if (checks === 2) {
+          lockNames(process.pid);
+          child.kill('SIGKILL');
+        }
+        return startedAt;
+      },
+    },
+    new Set(),
+  );
+  expect(checks).toBe(2);
+  expect(asked).toEqual([]);
+  expect(result.ended.map((entry) => entry.pid)).toEqual([pid]);
+  expect(result.left).toEqual([]);
+}, 20_000);
+
 function registerRetirable(pid: number) {
   registerHostProcess(paths(), {
     pid,
@@ -931,7 +983,7 @@ test.each([
   {
     outcome: { kind: 'not-running' } as const,
     reason:
-      'its server lock was gone when it was asked to retire, but it was still running, so it was not signalled',
+      'its server lock was gone when it was to be asked to retire, but it was still running, so it was not signalled',
     endManually: true,
     wait: undefined,
   },
@@ -958,6 +1010,44 @@ test.each([
       expect.objectContaining({ reason, endManually, ...(wait === undefined ? {} : { wait }) }),
     ]);
     if (wait === undefined) expect(result.left[0]).not.toHaveProperty('wait');
+  },
+);
+
+test.each([
+  { found: 'names another server', holder: process.pid },
+  { found: 'cannot be read', holder: null },
+])(
+  'a server still running whose lock $found when it is to be asked is left with what was found',
+  async ({ holder }) => {
+    const pid = (await startIdle()).pid ?? -1;
+    const lockDir = join(home, 'notes');
+    mkdirSync(lockDir);
+    const holdLock = (by: number) =>
+      writeFileSync(
+        join(lockDir, 'server.lock'),
+        JSON.stringify({ pid: by, hostname: hostname(), port: 9 }),
+      );
+    holdLock(pid);
+    registerServer(pid, { projectRoot: null, lockDir });
+    const result = await endRegisteredProcesses(
+      paths(),
+      {
+        retireWaitMs: 200,
+        retire: async () => {
+          if (holder === null) writeFileSync(join(lockDir, 'server.lock'), '{');
+          else holdLock(holder);
+          throw new Error('Another server has taken over this folder.');
+        },
+      },
+      new Set(),
+    );
+    const found =
+      holder === null
+        ? 'its server lock could not be read or trusted'
+        : `its server lock named another server (pid ${holder})`;
+    expect(result.left.map((entry) => entry.reason)).toEqual([
+      `${found} when it was to be asked to retire, but it was still running, so it was not signalled`,
+    ]);
   },
 );
 

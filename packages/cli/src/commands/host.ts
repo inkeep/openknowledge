@@ -16,6 +16,9 @@ const notRunning = () => `The ${brainCliProduct().productName} background proces
 const tooNew = () =>
   `A newer ${brainCliProduct().productName} background process is running and cannot be controlled from this build. Update ${brainCliProduct().productName}, then try again.`;
 
+const nothingStopped = (subject: string, running: readonly string[] = []) =>
+  `${brainCliProduct().productName} is not running a server for ${subject}${running.length === 0 ? ', so there is nothing to stop' : `. Running: ${running.join(', ')}`}. A server you started with \`${brainCliProduct().cliCommandName} start\` keeps running until you press Ctrl+C in its terminal.`;
+
 const unverifiedCode = (value: HostUnverified) =>
   value.older === true ? 'host-too-old' : 'host-unverified';
 
@@ -56,12 +59,12 @@ export interface BrainLeft {
   readonly wait?: HoldWait;
 }
 
-export const stopAfterGit = () =>
-  `Run \`${brainCliProduct().cliCommandName} stop all\` again after the git operation finishes.`;
-export const stopAfterRetire = () =>
-  `Run \`${brainCliProduct().cliCommandName} stop all\` again once it has finished shutting down.`;
-export const stopAgainLater = () =>
-  `Run \`${brainCliProduct().cliCommandName} stop all\` again later.`;
+export const stopAfterGit = (target = 'all') =>
+  `Run \`${brainCliProduct().cliCommandName} stop ${target}\` again after the git operation finishes.`;
+export const stopAfterRetire = (target = 'all') =>
+  `Run \`${brainCliProduct().cliCommandName} stop ${target}\` again once it has finished shutting down.`;
+export const stopAgainLater = (target = 'all') =>
+  `Run \`${brainCliProduct().cliCommandName} stop ${target}\` again later.`;
 
 export function stopAgainText(
   entries: readonly {
@@ -69,16 +72,17 @@ export function stopAgainText(
     readonly endManually?: boolean;
     readonly wait?: HoldWait;
   }[],
+  target = 'all',
 ): string | null {
   const waiting = entries.filter(
     (entry) =>
       entry.endManually === false && (entry.kind === undefined || entry.kind === 'project-server'),
   );
   const sentences = [
-    ...(waiting.some((entry) => entry.wait === 'git') ? [stopAfterGit()] : []),
-    ...(waiting.some((entry) => entry.wait === 'retire') ? [stopAfterRetire()] : []),
+    ...(waiting.some((entry) => entry.wait === 'git') ? [stopAfterGit(target)] : []),
+    ...(waiting.some((entry) => entry.wait === 'retire') ? [stopAfterRetire(target)] : []),
     ...(waiting.some((entry) => entry.wait !== 'git' && entry.wait !== 'retire')
-      ? [stopAgainLater()]
+      ? [stopAgainLater(target)]
       : []),
   ];
   return sentences.length === 0 ? null : sentences.join(' ');
@@ -104,7 +108,7 @@ export function leftoverName(entry: LeftoverPlace): string {
 export type BrainStop =
   | { readonly kind: 'stopped'; readonly forced: boolean }
   | { readonly kind: 'unknown'; readonly running: readonly string[] }
-  | { readonly kind: 'refused'; readonly message: string; readonly wait?: 'git' }
+  | { readonly kind: 'refused'; readonly message: string; readonly wait?: HoldWait }
   | { readonly kind: 'timeout' }
   | { readonly kind: 'failed'; readonly message: string };
 
@@ -127,7 +131,9 @@ export interface HostControl {
       }
     | { readonly undetermined: string }
   >;
-  stopBrain(name: string): Promise<BrainStop | 'too-new' | HostUnverified | HostStopping>;
+  stopBrain(
+    name: string,
+  ): Promise<BrainStop | BrainsStopped | 'too-new' | HostUnverified | HostStopping>;
   stopAll(): Promise<
     BrainsStopped | { readonly failed: string } | 'too-new' | HostUnverified | HostStopping
   >;
@@ -165,9 +171,18 @@ export interface CloudBackgroundCommands {
 const brainList = (brains: readonly string[]): string =>
   brains.map((brain) => `\`${brain}\``).join(', ');
 
-function leftBrainText(left: BrainLeft): string {
-  const name = left.brain === null ? `pid ${left.pid}` : `\`${left.brain}\``;
+function leftBrainText(left: BrainLeft, pidToo: boolean): string {
+  const name = [
+    ...(left.brain === null ? [] : [`\`${left.brain}\``]),
+    ...(left.brain === null || pidToo ? [`pid ${left.pid}`] : []),
+  ].join(' ');
   return `${name} (${left.reason})`;
+}
+
+function stoppedText(stopped: readonly BrainStopped[]): string {
+  if (stopped.length === 0) return '';
+  const forced = stopped.filter((entry) => entry.forced).map((entry) => entry.brain);
+  return `Stopped ${brainList(stopped.map((entry) => entry.brain))}.${forced.length === 0 ? '' : ` ${brainList(forced)} did not shut down on request, so ${forced.length === 1 ? 'it was' : 'they were'} ended.`} ${stopped.length === 1 ? 'It' : 'Each'} starts again the next time an agent uses it.`;
 }
 
 export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCommands {
@@ -181,6 +196,34 @@ export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCom
     else deps.err(`${message}\n`);
     throw new CommanderError(69, CLOUD_CLI_EXIT, message);
   };
+  const refuseIncomplete = (json: boolean, result: BrainsStopped, target?: string) => {
+    const { stopped, left, killCommand, readIssues = [] } = result;
+    const brains = [...stopped, ...left].map((entry) => entry.brain);
+    const sharesName = ({ brain }: BrainLeft) =>
+      brains.filter((other) => other === brain).length > 1;
+    const mayRun =
+      stopped.length + left.length === 0
+        ? `\`${target}\` may still be running.`
+        : 'Not everything could be checked.';
+    return refuse(
+      json,
+      'brains-stop-incomplete',
+      [
+        stoppedText(stopped),
+        left.length === 0
+          ? ''
+          : `Not confirmed stopped: ${left.map((entry) => leftBrainText(entry, sharesName(entry))).join(', ')}.`,
+        target === undefined || readIssues.length === 0 ? '' : mayRun,
+        ...readIssues.map((issue) => `${issue.replace(/\.$/, '')}.`),
+        killCommand === null ? '' : `Check each one, then run: \`${killCommand}\`.`,
+        stopAgainText(left, target),
+        target === undefined ? AGENT_ASKS_USER : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      { brains: stopped, left, killCommand, ...(readIssues.length === 0 ? {} : { readIssues }) },
+    );
+  };
   const stopEvery = async (json: boolean) => {
     const control = await deps.control();
     const stopped = await control.stopAll();
@@ -193,43 +236,12 @@ export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCom
         'brains-stop-incomplete',
         `Could not stop local brains: ${stopped.failed} ${AGENT_ASKS_USER}`,
       );
-    const names = stopped.stopped.map((entry) => entry.brain);
-    const forced = stopped.stopped.filter((entry) => entry.forced).map((entry) => entry.brain);
-    const stoppedText =
-      names.length === 0
-        ? ''
-        : `Stopped ${brainList(names)}.${forced.length === 0 ? '' : ` ${brainList(forced)} did not shut down on request, so ${forced.length === 1 ? 'it was' : 'they were'} ended.`} Each starts again the next time an agent uses it.`;
-    if (stopped.left.length > 0 || stopped.readIssues?.length) {
-      const again = stopAgainText(stopped.left);
-      return refuse(
-        json,
-        'brains-stop-incomplete',
-        [
-          stoppedText,
-          stopped.left.length
-            ? `Not confirmed stopped: ${stopped.left.map(leftBrainText).join(', ')}.`
-            : '',
-          ...(stopped.readIssues ?? []),
-          ...(stopped.killCommand === null
-            ? []
-            : [`Check each one, then run: \`${stopped.killCommand}\`.`]),
-          ...(again === null ? [] : [again]),
-          AGENT_ASKS_USER,
-        ]
-          .filter((part) => part !== '')
-          .join(' '),
-        {
-          brains: stopped.stopped,
-          left: stopped.left,
-          killCommand: stopped.killCommand,
-          readIssues: stopped.readIssues,
-        },
-      );
-    }
+    if (stopped.left.length > 0 || stopped.readIssues?.length)
+      return refuseIncomplete(json, stopped);
     if (json) deps.out(`${JSON.stringify({ stopped: true, brains: stopped.stopped }, null, 2)}\n`);
     else
       deps.out(
-        `${names.length === 0 ? 'No local brain is running here, so there is nothing to stop.' : stoppedText}\n`,
+        `${stopped.stopped.length === 0 ? nothingStopped('any local brain') : stoppedText(stopped.stopped)}\n`,
       );
   };
   const stopTarget = new Command('stop')
@@ -256,14 +268,9 @@ export function cloudBackgroundCommands(deps: CloudHostDeps): CloudBackgroundCom
         return refuse(json, unverifiedCode(stopped), stopped.unverified);
       if (typeof stopped === 'object' && 'stopping' in stopped)
         return refuse(json, 'host-stopping', stopped.stopping);
+      if ('left' in stopped) return refuseIncomplete(json, stopped, target);
       if (stopped.kind === 'unknown')
-        return refuse(
-          json,
-          'brain-not-running',
-          stopped.running.length === 0
-            ? `No local brain is running here, so \`${target}\` has nothing to stop.`
-            : `No local brain named \`${target}\` is running here. Running: ${stopped.running.join(', ')}.`,
-        );
+        return refuse(json, 'brain-not-running', nothingStopped(`\`${target}\``, stopped.running));
       if (stopped.kind === 'refused')
         return refuse(
           json,

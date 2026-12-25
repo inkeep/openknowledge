@@ -409,6 +409,59 @@ describe('brain child supervisor', () => {
     }
   }, 60_000);
 
+  test('stopping a brain sends nothing to a server that took over its folder from the one it ran', async () => {
+    const brain = await folderBrain('notes');
+    const adopted = await startAnsweringHolder();
+    const replacement = await startAnsweringHolder();
+    const asked: string[] = [];
+    const { supervisor: host } = supervisor({
+      fetch: (input, init) => {
+        asked.push(String(input));
+        return fetch(input, init);
+      },
+    });
+    try {
+      acquireLockForChild(brain.lockDir, brain.projectRoot, adopted.url, adopted.pid);
+      await host.startFolder(brain);
+      expect(host.status()[0]).toMatchObject({ owner: 'adopted', serving: 'running' });
+      rmSync(join(brain.lockDir, 'server.lock'));
+      acquireLockForChild(brain.lockDir, brain.projectRoot, replacement.url, replacement.pid);
+      writeFileSync(join(brain.lockDir, RETIRE_SECRET_FILE), 'replacement-secret\n');
+      expect(await host.stop(brain.lockDir)).toMatchObject({ kind: 'not-running' });
+      expect(asked).toEqual([]);
+      expect(readServerLock(brain.lockDir)?.pid).toBe(replacement.pid);
+      expect(host.status()[0]).toMatchObject({ serving: 'stopped', owner: null });
+    } finally {
+      host.close();
+    }
+  }, 60_000);
+
+  test('a server the background process started is asked with SIGTERM, not killed, once another one holds its lock', async () => {
+    const brain = await folderBrain('notes');
+    const replacement = await startAnsweringHolder();
+    const asked: string[] = [];
+    const logged: string[] = [];
+    const { supervisor: host, children } = supervisor({
+      fetch: (input, init) => {
+        asked.push(String(input));
+        return fetch(input, init);
+      },
+      log: (message) => logged.push(message),
+    });
+    await host.startFolder(brain);
+    const [child] = children;
+    rmSync(join(brain.lockDir, 'server.lock'));
+    acquireLockForChild(brain.lockDir, brain.projectRoot, replacement.url, replacement.pid);
+    const outcome = await host.stop(brain.projectId);
+    expect(logged.filter((line) => line.startsWith('sent '))).toEqual([
+      expect.stringContaining(`sent SIGTERM to notes's server (pid ${child?.pid})`),
+    ]);
+    expect(outcome).toEqual({ kind: 'not-running', signalled: true });
+    expect(asked).toEqual([]);
+    expect(child?.exitCode).toBe(0);
+    expect(readServerLock(brain.lockDir)?.pid).toBe(replacement.pid);
+  }, 60_000);
+
   test('a server that refuses the retire request is ended by signal and reported as signalled', async () => {
     const brain = await folderBrain('notes');
     const { supervisor: host } = supervisor();
@@ -3655,6 +3708,13 @@ describe('brain child supervisor', () => {
     for (let index = 0; index < 3; index++)
       await expect(host.startFolder(brain)).rejects.toThrow(/could not be started/);
     await expect(host.startFolder(brain)).rejects.toThrow(/can start again in about 5 minutes\./);
+    expect(await host.startBrain({ target: folderTarget(brain) })).toMatchObject({
+      kind: 'failed',
+      failure: {
+        kind: 'crash-loop',
+        message: expect.stringMatching(/paused it\. It can start again in about 5 minutes\.$/),
+      },
+    });
     skipped = 5 * 60_000;
     await expect(host.startFolder(brain)).rejects.toThrow(/could not be started/);
     expect(attempts).toBe(4);

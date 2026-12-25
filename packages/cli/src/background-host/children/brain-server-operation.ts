@@ -227,6 +227,7 @@ export function createHolderStop(
     const outcome = await runStop({
       lockDir,
       force: true,
+      killIfUnanswered: true,
       retireTimeoutMs: STOP_RETIRE_WAIT_MS,
       log,
       error: log,

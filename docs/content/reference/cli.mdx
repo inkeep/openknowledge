@@ -327,7 +327,7 @@ Each local folder brain has a server. The desktop app manages them through a bac
 | `openknowledge start-at-login` | Choose `off`, `background` or `app`. `status` shows [what starts at login](./configuration.mdx#start-at-login). |
 | `openknowledge rotate-token` | Replace and print the token agents use to connect by URL. |
 
-For a server you started with `openknowledge start`, press `Ctrl+C` in its terminal. If `ps`, `stop` or `rotate-token` exits `69` because the background process is older, update and open the app, or wait ten idle minutes and retry. Agents usually see [`server-outdated`](./mcp.mdx#where-openknowledge-mcp-runs-a-tool-call) (on Windows, an older protocol-4 host can still serve agents over HTTP while control commands ask you to update). If `stop all` returns `brains-stop-incomplete`, `left` lists the servers still running.
+For a server you started with `openknowledge start`, press `Ctrl+C` in its terminal. If `ps`, `stop` or `rotate-token` exits `69` because the background process is older, update and open the app, or wait ten idle minutes and retry. Agents usually see [`server-outdated`](./mcp.mdx#where-openknowledge-mcp-runs-a-tool-call) (on Windows, an older protocol-4 host can still serve agents over HTTP while control commands ask you to update). If `stop` returns `brains-stop-incomplete`, `left` lists the servers it couldn't confirm stopped and `readIssues` what it couldn't read or confirm. A server can still be running when `left` is empty, so follow the message.
 
 ### How a server's process is confirmed
 

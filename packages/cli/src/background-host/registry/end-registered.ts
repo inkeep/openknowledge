@@ -16,6 +16,7 @@ import {
   type RetireOutcome,
   readServerLock,
 } from '@inkeep/openknowledge-server';
+import { lockFound } from '../../commands/lock-state.ts';
 import { gitOperationInProgress, retireBrainServer } from '../children/supervisor.ts';
 import { readRegisteredProcessStart, START_QUERY_FAILED } from './host-registry.ts';
 
@@ -31,7 +32,7 @@ export interface RegisteredProcessDeps {
   readonly readStart?: (pid: number) => number | null;
   readonly isAlive?: (pid: number) => boolean;
   readonly signal?: (pid: number, signal: NodeJS.Signals) => void;
-  readonly retire?: (lockDir: string, timeoutMs: number) => Promise<RetireOutcome>;
+  readonly retire?: (lockDir: string, timeoutMs: number, pid: number) => Promise<RetireOutcome>;
   readonly lockPid?: (lockDir: string) => number | null;
   readonly retireWaitMs?: number;
   readonly termGraceMs?: number;
@@ -103,20 +104,23 @@ function forget(paths: Paths, pid: number, warn?: (message: string) => void): vo
   }
 }
 
+function lockPidReader(deps: RegisteredProcessDeps) {
+  return deps.lockPid ?? ((lockDir: string) => readServerLock(lockDir)?.pid ?? null);
+}
+
 type RetirePlan = { readonly lockDir: string } | { readonly skipped: string | null };
 
 function retirePlan(entry: RegisteredProcess, deps: RegisteredProcessDeps): RetirePlan {
   if (entry.kind !== 'project-server') return { skipped: null };
   if (entry.lockDir === undefined) return { skipped: 'no server lock folder was recorded for it' };
-  const lockPid = deps.lockPid ?? ((lockDir: string) => readServerLock(lockDir)?.pid ?? null);
-  const pid = lockPid(entry.lockDir);
+  const pid = lockPidReader(deps)(entry.lockDir);
   if (pid === null)
     return { skipped: `its server lock in ${entry.lockDir} is missing or unreadable` };
   if (pid !== entry.pid) return { skipped: `its server lock in ${entry.lockDir} names pid ${pid}` };
   return { lockDir: entry.lockDir };
 }
 
-function retireHold(outcome: RetireOutcome, waitMs: number): RegisteredHold {
+function retireHold(outcome: RetireOutcome, waitMs: number, lock: string): RegisteredHold {
   switch (outcome.kind) {
     case 'refused':
       return {
@@ -125,8 +129,7 @@ function retireHold(outcome: RetireOutcome, waitMs: number): RegisteredHold {
       };
     case 'not-running':
       return {
-        reason:
-          'its server lock was gone when it was asked to retire, but it was still running, so it was not signalled',
+        reason: `${lock} when it was to be asked to retire, but it was still running, so it was not signalled`,
         endManually: true,
       };
     case 'timeout':
@@ -208,8 +211,9 @@ export async function endRegisteredProcesses(
   const killWaitMs = deps.killWaitMs ?? REGISTERED_KILL_WAIT_MS;
   const retire =
     deps.retire ??
-    ((lockDir: string, timeoutMs: number) =>
-      retireBrainServer(lockDir, { deadlineAt: Date.now() + timeoutMs }));
+    ((lockDir: string, timeoutMs: number, pid: number) =>
+      retireBrainServer(lockDir, { deadlineAt: Date.now() + timeoutMs }, fetch, Date.now, { pid }));
+  const lockPid = lockPidReader(deps);
   const identity = identityCheck(deps);
   const found = liveRegisteredProcesses(paths, deps, except);
   const live = {
@@ -264,13 +268,17 @@ export async function endRegisteredProcesses(
     if (now === 'gone') return end(entry);
     if (now === 'unknown') return leave(entry, UNVERIFIED_REASON);
     const deadline = Date.now() + retireWaitMs;
-    const outcome = await retire(lockDir, retireWaitMs).catch(
-      (error: unknown): RetireOutcome => ({
-        kind: 'refused',
-        reason: 'not-asked',
-        message: error instanceof Error ? error.message : String(error),
-      }),
+    const outcome = await retire(lockDir, retireWaitMs, entry.pid).catch(
+      (error: unknown): RetireOutcome =>
+        lockPid(lockDir) === entry.pid
+          ? {
+              kind: 'refused',
+              reason: 'not-asked',
+              message: error instanceof Error ? error.message : String(error),
+            }
+          : { kind: 'not-running' },
     );
+    const lock = lockFound(entry.pid, lockDir, lockPid(lockDir));
     const stillAlive = await waitGone(
       outcome.kind === 'retired' || outcome.kind === 'not-running' ? [entry] : [],
       () => deadline,
@@ -278,7 +286,7 @@ export async function endRegisteredProcesses(
     if ((outcome.kind === 'retired' || outcome.kind === 'not-running') && stillAlive.length === 0)
       return end(entry);
     if (!isAlive(entry.pid)) return end(entry);
-    const kept = retireHold(outcome, retireWaitMs);
+    const kept = retireHold(outcome, retireWaitMs, lock);
     leave(entry, kept.reason, kept);
   };
   const deliver = (entry: VerifiedRegistered, sig: NodeJS.Signals): Delivery => {

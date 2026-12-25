@@ -53,8 +53,11 @@ test.runIf(canDenyRead).for(['entry', 'directory'] as const)(
       const report = JSON.parse(result.out);
       expect(report).not.toMatchObject({ stopped: true });
       expect(report.error.code).toBe('brains-stop-incomplete');
-      expect(report.readIssues).toEqual([expect.stringContaining(affected)]);
-      expect(report.readIssues[0]).toMatch(/EACCES|permission/i);
+      expect(report.readIssues).toEqual([
+        ...(directory ? [expect.stringContaining(paths.discoveryPath)] : []),
+        expect.stringContaining(affected),
+      ]);
+      expect(report.readIssues.at(-1)).toMatch(/EACCES|permission/i);
     } finally {
       chmodSync(affected, directory ? 0o700 : 0o600);
     }
@@ -164,6 +167,46 @@ test('ps reports a malformed discovery record', async () => {
     /malformed|invalid|corrupt|pars(?:e|ing)|syntax|unexpected (?:token|end)/i,
   );
 });
+
+test.for([
+  {
+    target: 'notes',
+    says: '`notes` may still be running. ',
+    record: 'malformed JSON',
+    mode: 0o600,
+  },
+  { target: 'all', says: '', record: 'malformed JSON', mode: 0o600 },
+  ...(process.platform === 'win32'
+    ? []
+    : [
+        {
+          target: 'notes',
+          says: '`notes` may still be running. ',
+          record: 'untrusted record',
+          mode: 0o644,
+        },
+      ]),
+])(
+  'stop $target names a discovery record it cannot use: $record',
+  async ({ target, says, record, mode }) => {
+    const { paths, json } = fixture();
+    ensurePrivateRunDir(paths);
+    writeFileSync(paths.discoveryPath, '{');
+    chmodSync(paths.discoveryPath, mode);
+    const result = await json('stop', target);
+    expect(result.code, result.out).toBe(69);
+    const unread = `Could not read discovery record ${paths.discoveryPath}: ${record}.`;
+    expect(JSON.parse(result.out)).toMatchObject({
+      error: {
+        code: 'brains-stop-incomplete',
+        message: expect.stringMatching(new RegExp(`^${RegExp.escape(says + unread)}`)),
+      },
+      brains: [],
+      left: [],
+      readIssues: [unread],
+    });
+  },
+);
 
 test.runIf(canDenyRead)('ps reports an unreadable discovery record', async () => {
   const { paths, json } = fixture();

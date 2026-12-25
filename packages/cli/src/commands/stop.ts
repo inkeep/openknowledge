@@ -9,6 +9,7 @@ import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-versio
 import { desktopOwner } from '@inkeep/openknowledge-core/constants/product';
 import { BRAIN_ID_HEADER, type BrainServerStatus } from '@inkeep/openknowledge-core/public-api';
 import { LOCAL_BRAIN_ALIAS } from '@inkeep/openknowledge-core/public-api-values';
+import { SERVER_STOP_GRACE_MS } from '@inkeep/openknowledge-core/server';
 import {
   assessLockHolder,
   isProcessAlive,
@@ -16,10 +17,11 @@ import {
   type ProcessLockMetadata,
   type ProcessStart,
   type RetireOutcome,
+  readServerLock,
   type UnverifiedLockHolderCause,
 } from '@inkeep/openknowledge-server/cli-support';
 import type { Logger as PinoLoggerInstance } from 'pino';
-import { retireBrainServer } from '../background-host/children/supervisor.ts';
+import { retireBrainServer, waitForHolderExit } from '../background-host/children/supervisor.ts';
 import { getCliLogger } from '../cli-logger.ts';
 import { escapeDisplayPath } from '../utils/escape-display-path.ts';
 import {
@@ -37,6 +39,7 @@ import {
   describeUnrecordedOwner,
   inspectLock,
   type LockState,
+  lockFound,
 } from './lock-state.ts';
 import type { NativeFailure } from './windows-process-start-reader.ts';
 
@@ -135,6 +138,7 @@ interface RunStopDeps {
   platform?: NodeJS.Platform;
   readBootInstant?: () => number | null;
   refuseHolderStartedAfterLock?: boolean;
+  killIfUnanswered?: boolean;
 }
 
 type UnverifiedHolder =
@@ -212,7 +216,11 @@ export async function runStop(deps: RunStopDeps): Promise<StopOutcome> {
   const retired: StopTargetPlan[] = [];
   const signalled: StopTargetPlan[] = [];
   const failed: StopFailure[] = [];
-  const refuse = (target: StopTarget, holder: UnverifiedHolder): void => {
+  const refuse = (
+    target: StopTarget,
+    holder: UnverifiedHolder,
+    notSignalled = STOP_NOT_SIGNALLED,
+  ): void => {
     logger?.warn(
       {
         lockDir: deps.lockDir,
@@ -228,7 +236,7 @@ export async function runStop(deps: RunStopDeps): Promise<StopOutcome> {
     );
     failed.push({
       target,
-      error: describeUnverifiedHolderForStop(holder, logger !== undefined),
+      error: describeUnverifiedHolderForStop(holder, logger !== undefined, notSignalled),
       unverified: holder,
     });
   };
@@ -320,6 +328,17 @@ export async function runStop(deps: RunStopDeps): Promise<StopOutcome> {
   }
 
   for (const target of plan.targets) {
+    const leftAlone = (): boolean => {
+      if (deps.killIfUnanswered !== true) return false;
+      const current = readServerLock(deps.lockDir);
+      const isHolder = current?.pid === target.pid;
+      if (isHolder && current.draining !== true) return false;
+      log(
+        `left the server (pid ${target.pid}) alone: ${isHolder ? 'it has begun to shut down' : lockFound(target.pid, deps.lockDir, current?.pid ?? null)}`,
+      );
+      return true;
+    };
+    let unanswered: string | undefined = 'It was not asked to stop.';
     if (serverState.status === 'alive') {
       const retirement = await retire(deps.lockDir).catch(
         (cause: unknown): RetireOutcome => ({
@@ -343,6 +362,13 @@ export async function runStop(deps: RunStopDeps): Promise<StopOutcome> {
           stopped.push(target);
           continue;
         case 'timeout':
+          if (deps.killIfUnanswered === true) {
+            logger?.info(
+              { lockDir: deps.lockDir, pid: target.pid },
+              'stop sent no signal: the server accepted the stop request and is still shutting down',
+            );
+            continue;
+          }
           if (deps.force === true) {
             logger?.warn(
               { lockDir: deps.lockDir, pid: target.pid },
@@ -356,6 +382,7 @@ export async function runStop(deps: RunStopDeps): Promise<StopOutcome> {
           });
           continue;
         case 'refused':
+          unanswered = retirement.reason === 'rejected' ? undefined : retirement.message;
           logger?.info(
             { lockDir: deps.lockDir, pid: target.pid, refusal: retirement.message },
             'stop falling back to a signal: the server did not accept a retire request',
@@ -370,24 +397,54 @@ export async function runStop(deps: RunStopDeps): Promise<StopOutcome> {
       }
     }
     const nativeFailures: NativeFailure[] = [];
-    const holderStart = (deps.readProcessStart ?? readHolderProcessStart)(target.pid, {
-      platform,
-      onNativeFailure: (failure) => {
-        nativeFailures.push(failure);
-      },
-    });
-    const assessment = assessLockHolder(lock, {
-      isAlive: deps.isAlive ?? isProcessAlive,
-      readProcessStart: () => holderStart,
-      refuseHolderStartedAfterLock: deps.refuseHolderStartedAfterLock,
-      platform,
-      readBootInstant: deps.readBootInstant,
-    });
+    const assess = () => {
+      const holderStart = (deps.readProcessStart ?? readHolderProcessStart)(target.pid, {
+        platform,
+        onNativeFailure: (failure) => {
+          nativeFailures.push(failure);
+        },
+      });
+      return assessLockHolder(lock, {
+        isAlive: deps.isAlive ?? isProcessAlive,
+        readProcessStart: () => holderStart,
+        refuseHolderStartedAfterLock: deps.refuseHolderStartedAfterLock,
+        platform,
+        readBootInstant: deps.readBootInstant,
+      });
+    };
+    const unconfirmed = (cause: UnverifiedLockHolderCause): UnverifiedHolder =>
+      unverifiedHolder(cause, {
+        pid: target.pid,
+        lockPath: serverState.lockPath,
+        lock,
+        platform,
+        nativeFailures,
+      });
+    const assessment = assess();
     switch (assessment.verdict) {
       case 'writer':
+        if (leftAlone()) break;
         try {
           kill(target.pid, 'SIGTERM');
           signalled.push(target);
+          if (
+            deps.killIfUnanswered === true &&
+            unanswered !== undefined &&
+            !(await waitForHolderExit(deps.lockDir, target.pid))
+          ) {
+            const again = assess();
+            if (again.verdict === 'unverified') {
+              refuse(target, unconfirmed(again.cause), STOP_NOT_SIGNALLED_AGAIN);
+              break;
+            }
+            if (again.verdict === 'writer') {
+              if (leftAlone()) break;
+              kill(target.pid, 'SIGKILL');
+              log(
+                `sent SIGKILL to the server (pid ${target.pid}) because it had not exited ${SERVER_STOP_GRACE_MS} ms after SIGTERM. ${unanswered}`,
+              );
+            }
+          }
           stopped.push(target);
         } catch (err) {
           failed.push({ target, error: err instanceof Error ? err.message : String(err) });
@@ -403,16 +460,7 @@ export async function runStop(deps: RunStopDeps): Promise<StopOutcome> {
         );
         break;
       case 'unverified':
-        refuse(
-          target,
-          unverifiedHolder(assessment.cause, {
-            pid: target.pid,
-            lockPath: serverState.lockPath,
-            lock,
-            platform,
-            nativeFailures,
-          }),
-        );
+        refuse(target, unconfirmed(assessment.cause));
         break;
       default: {
         const exhaustive: never = assessment;
@@ -452,8 +500,14 @@ function unverifiedHolder(
 }
 
 const STOP_NOT_SIGNALLED = 'it was not signalled, and --force does not override this check.';
+const STOP_NOT_SIGNALLED_AGAIN =
+  'it was not signalled again, and --force does not override this check.';
 
-function describeUnverifiedHolderForStop(holder: UnverifiedHolder, causeRecorded: boolean): string {
+function describeUnverifiedHolderForStop(
+  holder: UnverifiedHolder,
+  causeRecorded: boolean,
+  notSignalled: string,
+): string {
   const { pid, lockPath } = holder;
   switch (holder.cause) {
     case 'foreign-host': {
@@ -461,26 +515,26 @@ function describeUnverifiedHolderForStop(holder: UnverifiedHolder, causeRecorded
       if (typeof lock.machineId !== 'string') {
         return (
           `The server lock at ${lockPath} ${describeForeignOwner(lock)}, and the start of process ${pid}, which is running on this machine, does not confirm it as the server that wrote the lock; ` +
-          `${STOP_NOT_SIGNALLED} If ${escapeDisplayPath(lock.hostname)} is another machine, stop the server there. ` +
+          `${notSignalled} If ${escapeDisplayPath(lock.hostname)} is another machine, stop the server there. ` +
           `If it is an earlier name of this machine, confirm that process ${pid} is an OpenKnowledge server before ending it yourself, and once no OpenKnowledge server is running for this brain, remove ${lockPath}.`
         );
       }
       return (
         `The server lock at ${lockPath} ${describeForeignOwner(lock)}, so process ${pid}, which is running on this machine, cannot be confirmed as the server that wrote it; ` +
-        `${STOP_NOT_SIGNALLED} ${describeOtherHomeFolderRemedy(lock, holder.platform)}`
+        `${notSignalled} ${describeOtherHomeFolderRemedy(lock, holder.platform)}`
       );
     }
     case 'unverified-owner':
       return (
         `The server lock at ${lockPath} ${describeUnrecordedOwner(pid)}, so it cannot be confirmed as the server that wrote the lock; ` +
-        `${STOP_NOT_SIGNALLED} Check whether process ${pid} is an OpenKnowledge server, and if it is, stop it yourself. ` +
+        `${notSignalled} Check whether process ${pid} is an OpenKnowledge server, and if it is, stop it yourself. ` +
         'Do not remove the lock file while that process is running.'
       );
     default: {
       const explanation = explainUnconfirmedHolder(holder, causeRecorded);
       const refusal = composeUnconfirmedHolderRefusal(
         explanation,
-        STOP_NOT_SIGNALLED,
+        notSignalled,
         describeUnconfirmedHolderLockRemoval(lockPath),
       );
       return explanation.laterConfirmation === undefined

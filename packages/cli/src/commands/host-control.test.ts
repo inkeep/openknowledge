@@ -678,3 +678,112 @@ test.for([{ alongside: 'nothing' }, { alongside: 'a folder sync it runs' }])(
     }
   },
 );
+
+const GIT_REFUSAL = {
+  kind: 'refused',
+  message: 'A git operation is in progress in its folder.',
+  wait: 'git',
+};
+const STOPPED = { kind: 'stopped', forced: false };
+const UNATTRIBUTED =
+  'one server of that name was not confirmed stopped: A git operation is in progress in its folder.';
+
+const RUNNING = [process.pid, process.ppid] as const;
+const GONE = [2_000_000_001, 2_000_000_002] as const;
+
+test.for([
+  {
+    when: 'the second is held',
+    pids: [GONE[0], RUNNING[1]],
+    answers: [STOPPED, GIT_REFUSAL],
+    after: [RUNNING[1]],
+    stopped: 1,
+    left: [{ pid: RUNNING[1], reason: GIT_REFUSAL.message, wait: 'git' }],
+  },
+  {
+    when: 'the second is held and the stop names the brain',
+    name: 'notes',
+    pids: [GONE[0], RUNNING[1]],
+    answers: [STOPPED, GIT_REFUSAL],
+    after: [RUNNING[1]],
+    stopped: 1,
+    left: [{ pid: RUNNING[1], reason: GIT_REFUSAL.message, wait: 'git' }],
+  },
+  {
+    when: 'the first is held',
+    pids: RUNNING,
+    answers: [GIT_REFUSAL, GIT_REFUSAL],
+    after: RUNNING,
+    stopped: 0,
+    left: RUNNING.map((pid) => ({ pid, reason: UNATTRIBUTED })),
+  },
+  {
+    when: 'the first ended by itself and the second is held',
+    pids: [GONE[0], RUNNING[1]],
+    answers: [GIT_REFUSAL, GIT_REFUSAL],
+    after: [RUNNING[1]],
+    stopped: 1,
+    left: [{ pid: RUNNING[1], reason: UNATTRIBUTED }],
+  },
+  {
+    when: 'both still run and the background process no longer lists them',
+    pids: RUNNING,
+    answers: [GIT_REFUSAL, GIT_REFUSAL],
+    after: [],
+    stopped: 0,
+    left: RUNNING.map((pid) => ({ pid, reason: UNATTRIBUTED })),
+  },
+  {
+    when: 'the processes cannot be listed again',
+    pids: [GONE[0], RUNNING[1]],
+    answers: [STOPPED, GIT_REFUSAL],
+    after: undefined,
+    stopped: 1,
+    left: [{ pid: RUNNING[1], reason: GIT_REFUSAL.message, wait: 'git' }],
+    readIssues: [
+      'Could not ask the background process again which servers still run: Control socket closed.',
+    ],
+  },
+  {
+    when: 'the first ends late and the second stops',
+    pids: GONE,
+    answers: [{ kind: 'timeout' }, STOPPED],
+    after: [],
+    stopped: 2,
+    left: [],
+  },
+])(
+  'a stop of two servers of one name names those still listed or running afterwards, and a reason only for the one it belongs to: $when',
+  async ({ name, pids, answers, after, stopped, left, readIssues = [] }) => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-host-control-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const startedAt = '2026-01-01T00:00:00.000Z';
+    const listings = [pids, after];
+    const replies = [...answers];
+    const host = {
+      kind: 'owner',
+      discovery: { pid: 4242, startedAt },
+      control: {
+        request: async (kind: string) => {
+          if (kind !== 'processes') return replies.shift();
+          const listed = listings.shift();
+          if (listed === undefined) throw new ControlError('failed', 'Control socket closed.');
+          return [
+            { pid: 4242, kind: 'gateway-host', startedAt },
+            ...listed.map((pid) => ({ pid, kind: 'project-server', project: 'notes', startedAt })),
+          ];
+        },
+        close: () => undefined,
+      },
+    };
+    owner.answers = [host, host, host];
+    const control = await loadHostControl(home, 'test', async () => ({ kind: 'started' }) as never);
+    expect(await (name === undefined ? control.stopAll() : control.stopBrain(name))).toEqual({
+      stopped: Array.from({ length: stopped }, () => ({ brain: 'notes', forced: false })),
+      left: left.map((entry) => ({ brain: 'notes', endManually: false, ...entry })),
+      killCommand: null,
+      readIssues,
+    });
+    expect(replies).toEqual([]);
+  },
+);

@@ -1,6 +1,7 @@
 import {
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   lstatSync,
   openSync,
@@ -246,6 +247,14 @@ export function inspectLock(
   opts: InspectLockOptions = {},
 ): LockState {
   return inspectLockFile(readLockFile(lockDir, lockName, opts), opts);
+}
+
+export function lockFound(pid: number, lockDir: string, holder: number | null): string {
+  if (holder !== null && holder !== pid)
+    return `its server lock named another server (pid ${holder})`;
+  return existsSync(lockFilePath(lockDir, 'server'))
+    ? 'its server lock could not be read or trusted'
+    : 'its server lock was gone';
 }
 
 export interface UnconfirmedLockHolder {

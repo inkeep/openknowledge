@@ -57,14 +57,20 @@ afterAll(() => rmSync(cliHome, { recursive: true, force: true }));
 const STUBBORN_SERVER = `
 const { createServer } = require('node:http');
 const { createHash } = require('node:crypto');
-const { writeFileSync } = require('node:fs');
+const { readFileSync, renameSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
-const [lockDir, marker, mode, brainId] = process.argv.slice(1);
+const [lockDir, marker, mode, brainId, machineId] = process.argv.slice(1);
 process.on('SIGTERM', () => {
-  writeFileSync(marker, String(Date.now()));
+  writeFileSync(marker, '');
   if (mode === 'exit-on-term') process.exit(0);
+  if (mode === 'busy') {
+    const lockPath = join(lockDir, 'server.lock');
+    const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+    writeFileSync(lockPath + '.next', JSON.stringify({ ...lock, draining: true }));
+    renameSync(lockPath + '.next', lockPath);
+  }
 });
-if (mode === 'hang') writeFileSync(join(lockDir, 'retire.secret'), 'secret');
+if (mode === 'hang' || mode === 'busy') writeFileSync(join(lockDir, 'retire.secret'), 'secret');
 if (mode === 'drain') writeFileSync(join(lockDir, 'retire.secret'), 'secret');
 if (mode === 'linger') writeFileSync(join(lockDir, 'retire.secret'), 'secret');
 const server = createServer((request, response) => {
@@ -79,6 +85,7 @@ const server = createServer((request, response) => {
     setTimeout(() => process.exit(0), 8000);
     return;
   }
+  if (mode === 'busy' && request.method === 'POST') return;
   if (mode !== 'hang') response.end('{}');
 });
 server.on('upgrade', (request, socket) => {
@@ -96,6 +103,7 @@ server.listen(0, '127.0.0.1', () => {
   writeFileSync(join(lockDir, 'server.lock'), JSON.stringify({
     pid: process.pid,
     hostname: require('node:os').hostname(),
+    machineId,
     channel: 'cloud',
     brainId,
     port: server.address().port,
@@ -150,7 +158,7 @@ function stubbornSupervisor(
     spawn: (file, _args, options) => {
       const child = spawn(
         file,
-        ['-e', STUBBORN_SERVER, brain.lockDir, marker, mode, brain.projectId],
+        ['-e', STUBBORN_SERVER, brain.lockDir, marker, mode, brain.projectId, getMachineId()],
         options,
       );
       rig.children.push(child);
@@ -345,6 +353,55 @@ test.concurrent('a brain server still draining its head batch after accepting th
   expect(existsSync(marker)).toBe(false);
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
 }, 40_000);
+
+async function openOverHolder(rig: StopRig, mode: 'hang' | 'linger' | 'busy') {
+  const brain = folderBrain(rig);
+  const marker = join(rig.root, 'sigterm');
+  await stubbornSupervisor(rig, brain, marker, mode).startFolder(brain);
+  const holder = rig.pids[0] ?? 0;
+  const result = await stubbornSupervisor(rig, brain, `${marker}-next`).startBrain({
+    target: {
+      kind: 'folder',
+      brainRoot: brain.projectRoot,
+      lockDir: brain.lockDir,
+      alias: brain.alias,
+      brainId: brain.projectId,
+    },
+    stopHolder: { pid: holder, channel: 'cloud' },
+  });
+  return { result, holder, marker };
+}
+
+test.concurrent('stopping the server that holds a brain ends one that hangs and opens the brain', async ({
+  rig,
+  expect,
+}) => {
+  const { result, holder, marker } = await openOverHolder(rig, 'hang');
+  expect(existsSync(marker)).toBe(true);
+  expect(result).toMatchObject({ kind: 'ready', outcome: 'started' });
+  expect(isProcessAlive(holder)).toBe(false);
+}, 60_000);
+
+test.concurrent.for([
+  { mode: 'linger', when: 'accepted the stop request', signalled: false },
+  { mode: 'busy', when: 'did not answer but shuts down once signalled', signalled: true },
+] as const)(
+  'stopping the server that holds a brain never kills one that $when, however long it takes',
+  { timeout: 60_000 },
+  async ({ mode, signalled }, { rig, expect }) => {
+    const { result, holder, marker } = await openOverHolder(rig, mode);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      failure: {
+        kind: 'holder-stop-refused',
+        failure: 'still-stopping',
+        message: `The server holding notes (pid ${holder}) was told to stop and is still running. Wait a moment, then open the brain again.`,
+      },
+    });
+    expect(existsSync(marker)).toBe(signalled);
+    expect(isProcessAlive(holder)).toBe(true);
+  },
+);
 
 test.concurrent('stopping everything also stops a brain server that is still starting', async ({
   rig,

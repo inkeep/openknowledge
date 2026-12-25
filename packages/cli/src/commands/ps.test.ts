@@ -574,7 +574,7 @@ test('stop reports each brain outcome with the state the server is in', async ()
     outcome({ kind: 'unknown', running: ['harbor', 'cobalt'] }),
   );
   expect(named.err).toContain(
-    'No local brain named `nope` is running here. Running: harbor, cobalt.',
+    'OpenKnowledge is not running a server for `nope`. Running: harbor, cobalt.',
   );
 });
 

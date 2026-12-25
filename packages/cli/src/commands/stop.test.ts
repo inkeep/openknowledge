@@ -1,15 +1,20 @@
-import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openKnowledgeUserHomeDisplayPath } from '@inkeep/openknowledge-core';
+import { SERVER_STOP_GRACE_MS } from '@inkeep/openknowledge-core/server';
 import {
+  acquireServerLock,
   getMachineId,
   lockFilePath,
   machineIdFilePath,
+  markServerLockDraining,
   type RetireOutcome,
+  releaseServerLock,
 } from '@inkeep/openknowledge-server';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
+import { readHolderProcessStart } from './holder-process-start.ts';
 import { inspectLock, type LockState } from './lock-state.ts';
 import { buildStopPlan, probeCollabClients, runStop } from './stop.ts';
 
@@ -396,6 +401,123 @@ describe('runStop retires before it signals', () => {
     });
     expect(retire).not.toHaveBeenCalled();
     expect(outcome.failed.map((failure) => failure.unverified?.cause)).toEqual(['foreign-host']);
+  });
+});
+
+describe('runStop with killIfUnanswered', () => {
+  const holding = (overrides: Partial<Parameters<typeof runStop>[0]> = {}) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], fakeNodeBuiltins: true });
+    const lockDir = mkdtempSync(join(tmpdir(), 'ok-stop-unanswered-'));
+    acquireServerLock(lockDir, { port: 3001, worktreeRoot: lockDir });
+    onTestFinished(() => {
+      vi.useRealTimers();
+      releaseServerLock(lockDir);
+      rmSync(lockDir, { recursive: true, force: true });
+    });
+    const killed: string[] = [];
+    const logged: string[] = [];
+    const run = runStop({
+      lockDir,
+      force: true,
+      killIfUnanswered: true,
+      kill: (_pid, sig) => killed.push(sig),
+      retire: async () => ({
+        kind: 'refused',
+        reason: 'no-answer',
+        message: 'The brain server did not answer the stop request.',
+      }),
+      log: (msg) => logged.push(msg),
+      error: () => {},
+      ...overrides,
+    });
+    return { run, killed, logged, lockDir };
+  };
+
+  test('SIGKILL waits until the grace after SIGTERM is over, and the log names it, the process and why', async () => {
+    const { run, killed, logged } = holding();
+    await vi.advanceTimersByTimeAsync(SERVER_STOP_GRACE_MS - 1);
+    expect(killed).toEqual(['SIGTERM']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await run).stopped).toHaveLength(1);
+    expect(killed).toEqual(['SIGTERM', 'SIGKILL']);
+    expect(logged[0]).toBe(
+      `sent SIGKILL to the server (pid ${process.pid}) because it had not exited ${SERVER_STOP_GRACE_MS} ms after SIGTERM. The brain server did not answer the stop request.`,
+    );
+  });
+
+  test('a server that begins to shut down after SIGTERM is not killed or counted as stopped', async () => {
+    const { run, killed, logged, lockDir } = holding();
+    await vi.advanceTimersByTimeAsync(SERVER_STOP_GRACE_MS - 1);
+    markServerLockDraining(lockDir);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await run).toMatchObject({ stopped: [], failed: [] });
+    expect(killed).toEqual(['SIGTERM']);
+    expect(logged).toEqual([
+      `left the server (pid ${process.pid}) alone: it has begun to shut down`,
+    ]);
+  });
+
+  test('a server already shutting down when it does not answer gets no signal at all', async () => {
+    const { run, killed } = holding({
+      retire: async (lockDir) => {
+        markServerLockDraining(lockDir);
+        return { kind: 'refused', reason: 'no-answer', message: 'no answer' };
+      },
+    });
+    expect(await run).toMatchObject({ stopped: [], failed: [] });
+    expect(killed).toEqual([]);
+  });
+
+  test.for([
+    {
+      lock: 'is held by another server',
+      change: (lockPath: string) => {
+        const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+        writeFileSync(
+          lockPath,
+          JSON.stringify({ ...lock, pid: process.ppid, processStart: undefined }),
+        );
+      },
+      found: `its server lock named another server (pid ${process.ppid})`,
+    },
+    {
+      lock: 'is gone',
+      change: (lockPath: string) => rmSync(lockPath),
+      found: 'its server lock was gone',
+    },
+    {
+      lock: 'cannot be read',
+      change: (lockPath: string) => writeFileSync(lockPath, '{'),
+      found: 'its server lock could not be read or trusted',
+    },
+  ])(
+    'a server whose lock $lock by the time it is signalled gets no signal, and the log says so',
+    async ({ change, found }) => {
+      const { run, killed, logged } = holding({
+        retire: async (lockDir) => {
+          change(lockFilePath(lockDir, 'server'));
+          return { kind: 'refused', reason: 'no-answer', message: 'no answer' };
+        },
+      });
+      expect(await run).toMatchObject({ stopped: [], failed: [] });
+      expect(killed).toEqual([]);
+      expect(logged).toEqual([`left the server (pid ${process.pid}) alone: ${found}`]);
+    },
+  );
+
+  test('a server that can no longer be confirmed after SIGTERM is refused with the cause, not killed', async () => {
+    const starts = [readHolderProcessStart(process.pid)];
+    const { run, killed } = holding({ readProcessStart: () => starts.shift() ?? null });
+    await vi.advanceTimersByTimeAsync(SERVER_STOP_GRACE_MS);
+    const outcome = await run;
+    expect(killed).toEqual(['SIGTERM']);
+    expect(outcome.stopped).toEqual([]);
+    expect(outcome.failed).toMatchObject([
+      {
+        unverified: { cause: 'process-start-unreadable', pid: process.pid },
+        error: expect.stringMatching(/^Could not read when .*; it was not signalled again, /),
+      },
+    ]);
   });
 });
 
