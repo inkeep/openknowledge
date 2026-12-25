@@ -51,6 +51,7 @@ import {
   assertSourceAdmitted,
 } from './size-limit.ts';
 import { recordMeasuredState, type StateCeiling, stateCeiling } from './state-size.ts';
+import { createTypingTally } from './typing-tally.ts';
 
 const log = getLogger('sqlite-storage:capture');
 
@@ -278,6 +279,7 @@ export function createSocketCaptureHook(
   };
   appender.onWriteLanded(forget);
   appender.onSegmentCleared(forget);
+  const tallyTyping = createTypingTally(brainId);
   const refusedForStorageFull = (
     refusal: StorageFullRefusedError,
     doc: DocId,
@@ -368,6 +370,7 @@ export function createSocketCaptureHook(
     }
     if (result.lastSeq !== null) onCaptured?.(frame, lineage, result.lastSeq);
     onAppended?.(lineage.id, lineage.epoch, result.rows, result.bytes);
+    tallyTyping({ document: frame.document, doc: lineage.id, writer: socketWriter.writer, update });
   };
 }
 
