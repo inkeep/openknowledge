@@ -18,7 +18,7 @@ export default async function Layout({ children }: LayoutProps<'/docs'>) {
   return (
     <DocsProvider>
       <DocsLayout
-        containerProps={{ className: 'mt-(--fd-banner-height)' }}
+        containerProps={{ className: 'mt-(--fd-banner-height) overflow-x-visible' }}
         tree={source.pageTree}
         sidebar={{
           banner: ISOLATED ? (

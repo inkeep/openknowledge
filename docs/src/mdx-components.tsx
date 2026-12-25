@@ -29,6 +29,7 @@ import {
 } from '@/components/previews/media-previews';
 import { MirrorPreview, MirrorSourcePreview } from '@/components/previews/mirror-previews';
 import { TabPreview, TabsPreview } from '@/components/previews/tabs-preview';
+import { ScrollableCode, ScrollableTable } from '@/components/scrollable-region';
 import { Tab, Tabs } from '@/components/tabs';
 import { VerifyExec } from '@/components/verify-exec';
 import { cn } from '@/lib/utils';
@@ -83,6 +84,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     MirrorPreview,
     MirrorSourcePreview,
     PdfPreview,
+    pre: ScrollableCode,
     PublicInstall: Fragment,
     PublicOnly,
     Step,
@@ -92,6 +94,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     TabPreview,
     Tabs,
     TabsPreview,
+    table: ScrollableTable,
     VideoPreview,
     TypeTable,
     VerifyExec,
