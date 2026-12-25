@@ -15,12 +15,18 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import type { ShellRouter } from '../cloud-web/router';
+import type { StoredDatabaseName } from '../lib/browser-storage/indexed-db';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
 import { CollaborationSession } from '../lib/collaboration-session';
-import { fakeCollabSockets, SYNC_FRAME } from '../lib/fake-collab-socket.test-helper';
+import {
+  type FakeCollabSocket,
+  fakeCollabSockets,
+  SYNC_FRAME,
+} from '../lib/fake-collab-socket.test-helper';
 import { readCopyRows } from './another-tab-copy.test-helper';
 import {
   clientPersistenceDbName,
+  closingWritesSettled,
   type PeekStoredLineageEpochArgs,
   peekStoredLineageEpoch,
   UNKNOWN_BRANCH_SENTINEL,
@@ -61,7 +67,7 @@ function serverAcknowledgement(documentAddress: string): Uint8Array {
   return toUint8Array(encoder);
 }
 
-function localCopyName(documentPath: string): string | undefined {
+function localCopyName(documentPath: string): StoredDatabaseName | undefined {
   return clientPersistenceDbName({
     storageScope: cloudBrainScope(ACCOUNT_ID),
     branch: UNKNOWN_BRANCH_SENTINEL,
@@ -131,6 +137,8 @@ function holdNextLocalCopyOpen(documentPath: string): { held: () => boolean; rel
   return { held: () => held, release: released.resolve };
 }
 
+const TURNS_A_DELETE_GETS_TO_READ_THE_COPY = 50;
+
 async function turnsOfTheEventLoop(turns: number): Promise<void> {
   for (let turn = 0; turn < turns; turn += 1)
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -144,7 +152,17 @@ function watchRelease(provider: HocuspocusProvider): () => boolean {
   return () => released;
 }
 
-async function openCloudPageInFirstSync() {
+const SCENARIO_BUDGET_MS = 25_000;
+
+function scenarioDeadline(): number {
+  return Date.now() + SCENARIO_BUDGET_MS;
+}
+
+function within(deadline: number): { timeout: number } {
+  return { timeout: Math.max(deadline - Date.now(), 1) };
+}
+
+async function openCloudPageInFirstSync(deadline = scenarioDeadline()) {
   const transport = fakeCollabSockets();
   const session = new CollaborationSession(COLLAB_URL, new CollaborationLifecycle(), {
     websocket: { WebSocketPolyfill: transport.Socket },
@@ -176,10 +194,12 @@ async function openCloudPageInFirstSync() {
   const entry = pool.open(path);
   if (entry?.kind !== 'active') throw new Error('Expected an active page');
   pool.setActive(path);
-  await expect.poll(() => transport.sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => transport.sockets.length, within(deadline)).toBeGreaterThan(0);
   transport.latest().open();
-  await expect.poll(() => transport.latest().sentKinds()).toContain(SYNC_FRAME);
-  await expect.poll(() => lookups.map((lookup) => lookup.documentPath)).toEqual([path]);
+  await expect.poll(() => transport.latest().sentKinds(), within(deadline)).toContain(SYNC_FRAME);
+  await expect
+    .poll(() => lookups.map((lookup) => lookup.documentPath), within(deadline))
+    .toEqual([path]);
 
   return {
     pool,
@@ -735,19 +755,32 @@ test('a Cloud page left before its local copy attached closes without a recovery
   expect(await recoveredEditsOf(entry.documentPath)).toEqual([]);
 });
 
-async function openStoredCloudPage() {
-  const { pool, entry, socket, releaseStoredCopyLookup } = await openCloudPageInFirstSync();
-  releaseStoredCopyLookup();
+function serverPageWithText(text: string): Y.Doc {
   const server = new Y.Doc();
   onTestFinished(() => server.destroy());
   server.getMap(LIFECYCLE_ROOT).set(LINEAGE_EPOCH_KEY, 'lineage-one');
-  server.getText('source').insert(0, 'saved text');
-  const address = entry.provider.effectiveName;
+  server.getText('source').insert(0, text);
+  return server;
+}
+
+function answerFirstSync(socket: FakeCollabSocket, address: string, server: Y.Doc): void {
   socket.receive(serverSyncFrame(address, messageYjsSyncStep2, Y.encodeStateAsUpdate(server)));
   socket.receive(serverSyncFrame(address, messageYjsSyncStep1, Y.encodeStateVector(server)));
   socket.receive(serverAcknowledgement(address));
+}
+
+async function openStoredCloudPage() {
+  const deadline = scenarioDeadline();
+  const { pool, entry, socket, releaseStoredCopyLookup } = await openCloudPageInFirstSync(deadline);
+  releaseStoredCopyLookup();
+  const server = serverPageWithText('saved text');
+  const address = entry.provider.effectiveName;
+  answerFirstSync(socket, address, server);
   await expect
-    .poll(() => entry.serverCopyStored, { message: 'the page is stored on this device' })
+    .poll(() => entry.serverCopyStored, {
+      message: 'the page is stored on this device',
+      ...within(deadline),
+    })
     .toBe(true);
   expect(entry.provider.unsyncedChanges, 'the server acknowledged the first sync').toBe(0);
   return {
@@ -771,6 +804,22 @@ async function textOfferedBack(documentPath: string): Promise<string[]> {
   return offered.filter((edit) => edit.documentPath === documentPath).map((edit) => edit.markdown);
 }
 
+test('a delete reads the stored copy of a closed Cloud page within the turns the held cases give it', async () => {
+  const { pool, entry } = await openStoredCloudPage();
+  const { documentPath } = entry;
+  const copy = localCopyName(documentPath);
+  if (copy === undefined) throw new Error('expected a stored copy');
+  pool.close(documentPath);
+  await closingWritesSettled(copy);
+  const reads = captureLocalCopyConnections(documentPath);
+
+  const deleted = pool.closeAndClearPersistence(documentPath, false, 'document-deleted');
+  await turnsOfTheEventLoop(TURNS_A_DELETE_GETS_TO_READ_THE_COPY);
+
+  expect(reads.length).toBeGreaterThan(0);
+  await deleted;
+});
+
 test('deleting a Cloud page while its closed tab is still being stored offers nothing back when nothing was typed', async () => {
   const { pool, entry, changeElsewhere } = await openStoredCloudPage();
   const { documentPath } = entry;
@@ -780,11 +829,40 @@ test('deleting a Cloud page while its closed tab is still being stored offers no
   expect(closingWrite.held(), 'the closing write has started').toBe(true);
 
   const deleted = pool.closeAndClearPersistence(documentPath, false, 'document-deleted');
-  await turnsOfTheEventLoop(50);
+  await turnsOfTheEventLoop(TURNS_A_DELETE_GETS_TO_READ_THE_COPY);
   closingWrite.release();
   await deleted;
 
   expect(await textOfferedBack(documentPath)).toEqual([]);
+});
+
+test('deleting a Cloud page while its closed tab is still being stored offers back typing the server never got', async () => {
+  const deadline = scenarioDeadline();
+  const { pool, entry, socket, releaseStoredCopyLookup } = await openCloudPageInFirstSync(deadline);
+  const { documentPath, provider } = entry;
+  releaseStoredCopyLookup();
+  await expect
+    .poll(() => entry.persistence, {
+      message: 'the local copy was attached',
+      ...within(deadline),
+    })
+    .not.toBeNull();
+  await entry.persistence?.whenSynced;
+  const server = serverPageWithText('saved text');
+  const closingWrite = holdNextLocalCopyOpen(documentPath);
+  answerFirstSync(socket, provider.effectiveName, server);
+  expect(entry.hasSynced, 'the server answered the first sync').toBe(true);
+  expect(entry.serverCopyStored, 'the page is not stored yet').toBeUndefined();
+  provider.document.getText('source').insert(0, 'typed here ');
+  pool.close(documentPath);
+  expect(closingWrite.held(), 'the closing write has started').toBe(true);
+
+  const deleted = pool.closeAndClearPersistence(documentPath, false, 'document-deleted');
+  await turnsOfTheEventLoop(TURNS_A_DELETE_GETS_TO_READ_THE_COPY);
+  closingWrite.release();
+  await deleted;
+
+  expect(await textOfferedBack(documentPath)).toEqual(['typed here saved text']);
 });
 
 test('deleting a Cloud page right after its tab closed still offers back typing the server never got', async () => {

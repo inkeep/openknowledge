@@ -323,8 +323,8 @@ function serverDoc(documentPath: string): Y.Doc {
   return doc;
 }
 
-function serverText(documentPath: string): string {
-  return server.hocuspocus.documents.get(documentPath)?.getText('source').toString() ?? '';
+function serverText(documentPath: string): string | undefined {
+  return server.hocuspocus.documents.get(documentPath)?.getText('source').toString();
 }
 
 function leaveStaleAgentFlash(documentPath: string): void {
@@ -350,6 +350,19 @@ async function openSynced(pool: ProviderPool, documentPath: string, deadline?: n
 
 function within(deadline: number | undefined): { timeout: number } {
   return { timeout: deadline === undefined ? 10_000 : Math.max(deadline - Date.now(), 1) };
+}
+
+async function finishedBy<T>(deadline: number, work: string, finished: Promise<T>): Promise<T> {
+  const expired = Promise.withResolvers<never>();
+  const timer = setTimeout(
+    () => expired.reject(new Error(`${work} did not finish in the scenario's time`)),
+    within(deadline).timeout,
+  );
+  try {
+    return await Promise.race([finished, expired.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function mount(pool: ProviderPool, documentPath: string): void {
@@ -554,8 +567,8 @@ test('a sibling tab draining a closed tab’s edit does not mark the document pe
   await expect
     .poll(
       () =>
-        serverText(documentPath).includes('edit from tab A') &&
-        serverText(documentPath).includes('agent paragraph') &&
+        serverText(documentPath)?.includes('edit from tab A') &&
+        serverText(documentPath)?.includes('agent paragraph') &&
         !serverDoc(documentPath).getMap('agent-flash').has('earlier-agent'),
       { timeout: 10_000 },
     )
@@ -946,8 +959,8 @@ test.each([
     await expect
       .poll(
         () =>
-          serverText(documentPath).includes('typed in A while disconnected') &&
-          serverText(documentPath).includes('typed in B during the takeover'),
+          serverText(documentPath)?.includes('typed in A while disconnected') &&
+          serverText(documentPath)?.includes('typed in B during the takeover'),
         within(deadline),
       )
       .toBe(true);
@@ -1185,13 +1198,17 @@ test('a page nobody typed in makes no recovery copy when its download fails with
 
 type DownloadingEntry = Extract<ReturnType<ProviderPool['peek']>, { kind: 'active' }>;
 
-async function answeredFirstSync(entry: DownloadingEntry): Promise<void> {
-  await expect.poll(() => entry.hasSynced, within(undefined)).toBe(true);
+async function answeredFirstSync(entry: DownloadingEntry, deadline: number): Promise<void> {
+  await expect.poll(() => entry.hasSynced, within(deadline)).toBe(true);
 }
 
-async function leaveResyncUnanswered(documentPath: string, entry: DownloadingEntry): Promise<void> {
-  await answeredFirstSync(entry);
-  await expect.poll(() => entry.provider.unsyncedChanges, within(undefined)).toBe(0);
+async function leaveResyncUnanswered(
+  documentPath: string,
+  entry: DownloadingEntry,
+  deadline: number,
+): Promise<void> {
+  await answeredFirstSync(entry, deadline);
+  await expect.poll(() => entry.provider.unsyncedChanges, within(deadline)).toBe(0);
   unansweredPaths.add(documentPath);
   entry.provider.forceSync();
   expect(entry.provider.unsyncedChanges, 'the resync is outstanding').toBeGreaterThan(0);
@@ -1239,8 +1256,8 @@ test.each([
   {
     ...typeInSource,
     when: 'just before the connection drops',
-    reach: async (documentPath: string, entry: DownloadingEntry) => {
-      await answeredFirstSync(entry);
+    reach: async (documentPath: string, entry: DownloadingEntry, deadline: number) => {
+      await answeredFirstSync(entry, deadline);
       unansweredPaths.add(documentPath);
     },
     afterwards: cutTheConnection,
@@ -1248,32 +1265,37 @@ test.each([
 ])(
   'text $edit $when keeps a downloading page, is there when the app starts again and reaches the server',
   async ({ apply, isIn, reach, afterwards = () => {} }) => {
+    const deadline = Date.now() + SCENARIO_BUDGET_MS;
     const storage = sharedLocalStorage();
     const documentPath = await createPage('# Downloaded\n');
     const storedCopyLookup = Promise.withResolvers<void>();
     const before = await openTab('A', storage, storedCopyLookup.promise);
-    const downloading = before.cacheDocumentForOffline(documentPath, SCENARIO_BUDGET_MS);
+    const downloading = before.cacheDocumentForOffline(documentPath, within(deadline).timeout);
     const entry = before.peek(documentPath);
     if (entry?.kind !== 'active') throw new Error('expected an active entry');
+    const serverHasEdit = () => {
+      const text = serverText(documentPath);
+      return text === undefined ? 'the page is not loaded' : isIn(text);
+    };
 
-    await reach(documentPath, entry);
+    await reach(documentPath, entry, deadline);
     apply(entry.provider.document);
     afterwards();
-    await answeredFirstSync(entry);
+    await answeredFirstSync(entry, deadline);
     storedCopyLookup.resolve();
 
-    expect(await downloading).toBe('cached');
+    expect(await finishedBy(deadline, 'the download', downloading)).toBe('cached');
     expect(before.has(documentPath), 'the page with unsent text is kept').toBe(true);
     expect(before.documentPathsWithPendingEdits()).toEqual([documentPath]);
-    expect(isIn(serverText(documentPath)), 'the server has not got the edit').toBe(false);
+    expect(serverHasEdit(), 'the server has not got the edit').toBe(false);
     closeTab(before);
-    await editsBeingKeptSettled();
+    await finishedBy(deadline, 'keeping the edit on this device', editsBeingKeptSettled());
     offline = false;
     unansweredPaths.clear();
     onSyncFrame = undefined;
 
     const after = await openTab('A', storage);
-    await expect.poll(() => isIn(serverText(documentPath)), within(undefined)).toBe(true);
-    await expect.poll(() => after.hasAnyUnsyncedWork(), within(undefined)).toBe(false);
+    await expect.poll(serverHasEdit, within(deadline)).toBe(true);
+    await expect.poll(() => after.hasAnyUnsyncedWork(), within(deadline)).toBe(false);
   },
 );
