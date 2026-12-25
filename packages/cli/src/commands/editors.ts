@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, posix, resolve, sep, win32 } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,6 +33,7 @@ import {
   SET_BY_OPEN_KNOWLEDGE,
   windowsPowerShellPath,
 } from '@inkeep/openknowledge-core/util/windows-program-lookup';
+import { parse as parseJsonc } from 'jsonc-parser';
 import { getTomlConfigEngine } from '../native/toml-config-engine.ts';
 import { NPM_PACKAGES, PRE_RENAME_NPM_PACKAGE } from '../npm-package.ts';
 import { toolFolderEnv } from '../utils/tool-folder-env.ts';
@@ -678,7 +679,8 @@ const GUIDE_ENTRIES: Partial<Record<EditorId, (command: string) => Record<string
 export function isGuideEntry(editorId: EditorId, entry: object): boolean {
   if (isDevChannel() || resolveDesktopProductName() === 'oss') return false;
   const guideEntry = GUIDE_ENTRIES[editorId]?.(currentDesktopProduct().cliCommandName);
-  return guideEntry !== undefined && isDeepStrictEqual(structuredClone(entry), guideEntry);
+  const written = editorId === 'opencode' ? { enabled: true, ...entry } : entry;
+  return guideEntry !== undefined && isDeepStrictEqual(structuredClone(written), guideEntry);
 }
 
 const STANDARD_MANAGED_ENTRY_KEYS = ['command', 'args', 'env'] as const;
@@ -790,11 +792,19 @@ export function resolveAppSupportPath(options: AppSupportOptions = {}): string {
   return env.XDG_CONFIG_HOME || pathApi.join(home, '.config');
 }
 
-export function resolveClaudeCodeConfigPath(options: AppSupportOptions = {}): string {
-  const platformName = options.platformName ?? process.platform;
+function claudeCodeConfigFiles(options: AppSupportOptions = {}) {
   const home = options.home ?? homedir();
   const env = options.env ?? toolFolderEnv();
-  return pathApiForPlatform(platformName).join(env.CLAUDE_CONFIG_DIR || home, '.claude.json');
+  const { join } = pathApiForPlatform(options.platformName ?? process.platform);
+  return {
+    current: join(env.CLAUDE_CONFIG_DIR || home, '.claude.json'),
+    older: join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), '.config.json'),
+  };
+}
+
+export function resolveClaudeCodeConfigPath(options: AppSupportOptions = {}): string {
+  const { current, older } = claudeCodeConfigFiles(options);
+  return isNonEmptyFile(older) ? older : current;
 }
 
 export function resolveClaudeDesktopConfigPath(options: AppSupportOptions = {}): string {
@@ -855,18 +865,40 @@ function resolveOpenCodeConfigDir(options: AppSupportOptions = {}): string {
   return pathApi.join(xdgConfigHome, 'opencode');
 }
 
-export function resolveOpenCodeConfigPath(options: AppSupportOptions = {}): string {
-  const platformName = options.platformName ?? process.platform;
-  return pathApiForPlatform(platformName).join(resolveOpenCodeConfigDir(options), 'opencode.json');
+function openCodeConfigFiles(options: AppSupportOptions = {}) {
+  const { join } = pathApiForPlatform(options.platformName ?? process.platform);
+  const dir = resolveOpenCodeConfigDir(options);
+  return {
+    jsonc: join(dir, 'opencode.jsonc'),
+    json: join(dir, 'opencode.json'),
+    older: join(dir, 'config.json'),
+  };
 }
 
-export function resolveEarlierOpenCodeConfigPath(
-  options: AppSupportOptions = {},
-): string | undefined {
-  const platformName = options.platformName ?? process.platform;
-  return platformName === 'win32'
-    ? win32.join(resolveAppSupportPath(options), 'opencode', 'opencode.json')
-    : undefined;
+function holdsOpenCodeEntry(file: string): boolean {
+  const { mcpServerName, retiredMcpServerNames } = currentDesktopProduct();
+  try {
+    const servers = parseJsonc(readFileSync(file, 'utf-8'))?.mcp;
+    return (
+      isPlainRecord(servers) &&
+      (servers[mcpServerName] !== undefined ||
+        retiredMcpServerNames.some((name) => entryLaunchesOk(servers[name])))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function resolveOpenCodeConfigPath(options: AppSupportOptions = {}): string {
+  const { jsonc, json } = openCodeConfigFiles(options);
+  const holding = [jsonc, json].find(holdsOpenCodeEntry);
+  return holding ?? (existsSync(json) || !existsSync(jsonc) ? json : jsonc);
+}
+
+export function earlierOpenCodeConfigPaths(options: AppSupportOptions = {}): string[] {
+  return (options.platformName ?? process.platform) === 'win32'
+    ? [win32.join(resolveAppSupportPath(options), 'opencode', 'opencode.json')]
+    : [];
 }
 
 export function resolveOpenClawConfigPath(options: AppSupportOptions = {}): string {
@@ -913,6 +945,15 @@ function lmStudioConfigCandidates(
   ];
 }
 
+function isNonEmptyFile(file: string): boolean {
+  try {
+    const stat = statSync(file);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
+}
+
 function isNonEmptyDir(dir: string): boolean {
   try {
     return readdirSync(dir).length > 0;
@@ -935,7 +976,7 @@ interface EditorMcpTargetBase {
   id: EditorId;
   label: string;
   configPath: (cwd: string, home?: string, env?: NodeJS.ProcessEnv) => string;
-  earlierConfigPath?: (home?: string) => string | undefined;
+  otherConfigPaths?: (home?: string, env?: NodeJS.ProcessEnv) => readonly string[];
   topLevelKey: 'mcpServers' | 'servers' | 'mcp_servers' | 'mcp';
   serverMapSubKey?: string;
   offerOnlyWhenDetected?: boolean;
@@ -986,6 +1027,7 @@ export const EDITOR_TARGETS: Record<EditorId, EditorMcpTarget> & { pi: ManagedFi
     id: 'claude',
     label: EDITOR_LABELS.claude,
     configPath: (_cwd, home, env) => resolveClaudeCodeConfigPath({ home, env }),
+    otherConfigPaths: (home, env) => [claudeCodeConfigFiles({ home, env }).current],
     format: 'json',
     topLevelKey: 'mcpServers',
     serverName: () => currentMcpServerName(),
@@ -1045,7 +1087,10 @@ export const EDITOR_TARGETS: Record<EditorId, EditorMcpTarget> & { pi: ManagedFi
     id: 'opencode',
     label: EDITOR_LABELS.opencode,
     configPath: (_cwd, home, env) => resolveOpenCodeConfigPath({ home, env }),
-    earlierConfigPath: (home) => resolveEarlierOpenCodeConfigPath({ home }),
+    otherConfigPaths: (home, env) => [
+      ...Object.values(openCodeConfigFiles({ home, env })),
+      ...earlierOpenCodeConfigPaths({ home, env }),
+    ],
     format: 'json',
     topLevelKey: 'mcp',
     serverName: () => currentMcpServerName(),

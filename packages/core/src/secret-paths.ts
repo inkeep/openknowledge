@@ -59,6 +59,7 @@ const SECRET_PATH_TAILS: readonly (readonly string[])[] = [
   ['.m2', 'settings-security.xml'],
   ['.gradle', 'gradle.properties'],
   ['.claude.json'],
+  ['.claude', '.config.json'],
   ['.terraformrc'],
   ['terraform.rc'],
 ].map((tail) => tail.map(foldName));
@@ -102,6 +103,7 @@ function isSecretBearingName(segments: readonly string[], readHead?: ReadFileHea
   if (basename === '.env') return true;
   if (basename.startsWith('.env.') && !ENV_TEMPLATE_BASENAMES.has(basename)) return true;
   if (basename.startsWith('.claude.json.')) return true;
+  if (basename.startsWith('.config.json.') && segments.includes('.claude')) return true;
   if (SECRET_BASENAMES.has(basename)) return true;
   if (SECRET_BASENAME_PREFIXES.some((prefix) => basename.startsWith(prefix))) return true;
   if (SECRET_SUFFIXES.some((suffix) => basename.endsWith(suffix))) return true;

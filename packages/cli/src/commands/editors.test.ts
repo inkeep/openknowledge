@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix, resolve, sep } from 'node:path';
+import { dirname, join, posix, resolve, sep } from 'node:path';
 import { withReceivedProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
 import {
   buildManagedServerEntry,
   CHAIN_V7,
@@ -12,6 +13,7 @@ import {
   EDITOR_TARGETS,
   type EditorId,
   type EditorMcpTarget,
+  earlierOpenCodeConfigPaths,
   editorConfigPathDisplay,
   editorEntryLocator,
   entryLaunchesOk,
@@ -27,7 +29,6 @@ import {
   resolveCodexConfigPath,
   resolveCopilotConfigPath,
   resolveCursorConfigPath,
-  resolveEarlierOpenCodeConfigPath,
   resolveEditorTargets,
   resolveHermesConfigPath,
   resolveLmStudioConfigPath,
@@ -49,6 +50,16 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
 });
+
+function homeWith(files: Partial<Record<string, string>>, folder = '.'): string {
+  const home = createTempDirFactory(onTestFinished)('ok-config-choice-');
+  for (const [name, text = ''] of Object.entries(files)) {
+    const path = join(home, folder, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  }
+  return home;
+}
 
 const WIN_CANONICAL = {
   command: POWERSHELL,
@@ -165,6 +176,18 @@ describe('resolveClaudeCodeConfigPath', () => {
       }),
     ).toBe(expected);
   });
+
+  it.each([
+    { files: { '.claude/.config.json': '{}' }, chosen: '.claude/.config.json' },
+    { files: { '.claude/.config.json': '' }, chosen: '.claude.json' },
+    { files: { '.claude/.config.json/in-a-folder': '{}' }, chosen: '.claude.json' },
+    { dir: 'work', files: { 'work/.config.json': '{}' }, chosen: 'work/.config.json' },
+    { dir: 'work', files: { '.claude/.config.json': '{}' }, chosen: 'work/.claude.json' },
+  ])('chooses $chosen from $files with CLAUDE_CONFIG_DIR $dir', ({ dir, files, chosen }) => {
+    const home = homeWith(files);
+    const env = { CLAUDE_CONFIG_DIR: dir && join(home, dir) };
+    expect(resolveClaudeCodeConfigPath({ home, env })).toBe(join(home, chosen));
+  });
 });
 
 describe('resolveCursorConfigPath', () => {
@@ -250,22 +273,78 @@ describe('resolveOpenCodeConfigPath', () => {
       }),
     ).toBe('C:\\Users\\alice\\.config\\opencode\\opencode.json');
   });
+
+  const ours = '// mine\n{ "mcp": { "openknowledge": { "url": "https://example.com" } } }';
+  const retired = (command: string) =>
+    `{ "mcp": { "open-knowledge": { "type": "local", "command": ["${command}", "mcp"] } } }`;
+  it.each([
+    { when: 'only it exists', files: { 'opencode.jsonc': '{}' }, chosen: 'opencode.jsonc' },
+    {
+      when: 'neither holds our entry',
+      files: { 'opencode.jsonc': '{}', 'opencode.json': '{}' },
+      chosen: 'opencode.json',
+    },
+    {
+      when: 'only it holds our entry',
+      files: { 'opencode.jsonc': '{}', 'opencode.json': ours },
+      chosen: 'opencode.json',
+    },
+    {
+      when: 'only it holds our entry',
+      files: { 'opencode.jsonc': ours, 'opencode.json': '{}' },
+      chosen: 'opencode.jsonc',
+    },
+    {
+      when: 'both hold our entry and OpenCode lets it win',
+      files: { 'opencode.jsonc': ours, 'opencode.json': ours },
+      chosen: 'opencode.jsonc',
+    },
+    {
+      when: 'it still holds our entry under the retired name',
+      files: { 'opencode.jsonc': retired('open-knowledge'), 'opencode.json': ours },
+      chosen: 'opencode.jsonc',
+    },
+    {
+      when: 'the other uses the retired name for a server of theirs',
+      files: { 'opencode.jsonc': retired('their-server'), 'opencode.json': ours },
+      chosen: 'opencode.json',
+    },
+    {
+      when: 'the other cannot be read as settings',
+      files: { 'opencode.jsonc': '{ broken', 'opencode.json': ours },
+      chosen: 'opencode.json',
+    },
+    {
+      when: 'only the oldest name holds our entry, which OpenCode 2 no longer reads',
+      files: { 'config.json': ours, 'opencode.json': '{}' },
+      chosen: 'opencode.json',
+    },
+    {
+      when: 'only the oldest name exists',
+      files: { 'config.json': '{}' },
+      chosen: 'opencode.json',
+    },
+  ])('chooses $chosen when $when', ({ files, chosen }) => {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+    const folder = homeWith(files, 'opencode');
+    expect(resolveOpenCodeConfigPath({ env: { XDG_CONFIG_HOME: folder } })).toBe(
+      join(folder, 'opencode', chosen),
+    );
+  });
 });
 
-describe('resolveEarlierOpenCodeConfigPath', () => {
+describe('earlierOpenCodeConfigPaths', () => {
   const home = 'C:\\Users\\alice';
 
   it.each([
     [{ APPDATA: 'D:\\Profiles\\alice' }, 'D:\\Profiles\\alice\\opencode\\opencode.json'],
     [{}, 'C:\\Users\\alice\\AppData\\Roaming\\opencode\\opencode.json'],
   ])('names the Windows file that earlier versions wrote (%j)', (env, expected) => {
-    expect(resolveEarlierOpenCodeConfigPath({ home, platformName: 'win32', env })).toBe(expected);
+    expect(earlierOpenCodeConfigPaths({ home, platformName: 'win32', env })).toEqual([expected]);
   });
 
   it('names none on the systems where earlier versions wrote the file OpenCode reads', () => {
-    expect(resolveEarlierOpenCodeConfigPath({ home: '/home/alice', platformName: 'linux' })).toBe(
-      undefined,
-    );
+    expect(earlierOpenCodeConfigPaths({ home: '/home/alice', platformName: 'linux' })).toEqual([]);
   });
 });
 

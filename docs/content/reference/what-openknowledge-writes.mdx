@@ -131,12 +131,12 @@ When you approve an [MCP connection](./mcp.mdx), OpenKnowledge updates its entry
 
 | Tool | Default configuration |
 | --- | --- |
-| Claude Code | `~/.claude.json` |
+| Claude Code | `~/.claude.json`, or `~/.claude/.config.json` if Claude Code still uses that older file |
 | Claude Desktop on macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Cursor | `~/.cursor/mcp.json` |
 | Codex | `~/.codex/config.toml` |
 | GitHub Copilot | `~/.copilot/mcp-config.json` |
-| OpenCode | `~/.config/opencode/opencode.json` |
+| OpenCode | `~/.config/opencode/opencode.json` or `opencode.jsonc` in the same folder |
 | OpenClaw | `~/.openclaw/openclaw.json` |
 | Antigravity | `~/.gemini/config/mcp_config.json` |
 | LM Studio | `~/.lmstudio/mcp.json` or `~/.cache/lm-studio/mcp.json` |
@@ -145,7 +145,7 @@ When you approve an [MCP connection](./mcp.mdx), OpenKnowledge updates its entry
 
 On Windows, look under `%APPDATA%` for Claude Desktop.
 
-If you set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `XDG_CONFIG_HOME` (OpenCode) or `PI_CODING_AGENT_DIR`, OpenKnowledge uses the file in that folder, as the tool does. For Claude Code that is `$CLAUDE_CONFIG_DIR/.claude.json`.
+If you set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `XDG_CONFIG_HOME` (OpenCode) or `PI_CODING_AGENT_DIR`, OpenKnowledge uses the file in that folder, as the tool does. For Claude Code that is `$CLAUDE_CONFIG_DIR/.claude.json`, or an older `.config.json` there.
 
 #### Beta uses its own entry
 

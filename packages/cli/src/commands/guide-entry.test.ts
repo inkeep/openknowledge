@@ -49,6 +49,7 @@ const GUIDES = [
   ['copilot', json('mcpServers', { tools: ['*'], type: 'local', ...PLAIN })],
   ['cursor', json('mcpServers', PLAIN)],
   ['opencode', json('mcp', OPENCODE)],
+  ['opencode', json('mcp', { type: 'local', command: ['openknowledge', 'mcp'] })],
   ['openclaw', json('mcp.servers', PLAIN)],
   ['pi', json('mcpServers', PLAIN)],
   ['antigravity', json('mcpServers', PLAIN)],

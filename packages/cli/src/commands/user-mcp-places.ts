@@ -3,10 +3,11 @@ import { type McpRemoveOutcome, removeOwnMcpEntry } from './mcp-config-removal.t
 
 export function userMcpConfigPaths(target: EditorMcpTarget, home?: string): readonly string[] {
   try {
-    const paths = new Set([target.configPath('', home), target.configPath('', home, {})]);
-    const earlier = target.earlierConfigPath?.(home);
-    if (earlier !== undefined) paths.add(earlier);
-    return [...paths];
+    const places = (env?: NodeJS.ProcessEnv) => [
+      target.configPath('', home, env),
+      ...(target.otherConfigPaths?.(home, env) ?? []),
+    ];
+    return [...new Set([...places(), ...places({})])];
   } catch {
     return [];
   }
