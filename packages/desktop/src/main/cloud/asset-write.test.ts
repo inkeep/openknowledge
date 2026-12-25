@@ -614,7 +614,8 @@ describe('createAssetWriter', () => {
       });
 
       const { dev, ino } = statSync(source, { bigint: true });
-      expect(read.mock.calls.map(([file]) => file)).toEqual([{ real: source, dev, ino }]);
+      const real = realpathSync.native(source);
+      expect(read.mock.calls.map(([file]) => file)).toEqual([{ real, dev, ino }]);
       expect(published).toMatchObject([{ kind: 'file', downloadMark: '30 30' }]);
     });
 
@@ -698,12 +699,13 @@ describe('createAssetWriter', () => {
 
     function storedAs(asked: string, stored: string) {
       const original = realpathSync.native;
+      const realFolder = original(folder);
       const native = vi.spyOn(realpathSync, 'native');
       native.mockImplementation((path, options) => {
         const real = original(path, options as BufferEncoding);
-        const rel = relative(folder, real);
+        const rel = relative(realFolder, real);
         return rel === asked || rel.startsWith(`${asked}${sep}`)
-          ? join(folder, stored, relative(asked, rel))
+          ? join(realFolder, stored, relative(asked, rel))
           : real;
       });
       onTestFinished(() => native.mockRestore());
