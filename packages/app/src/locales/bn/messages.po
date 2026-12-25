@@ -2410,6 +2410,9 @@ msgstr "অন্তত একটি অক্ষর বা সংখ্যা �
 msgid "Add block below"
 msgstr "নিচে ব্লক যোগ করুন"
 
+msgid "Add column"
+msgstr "কলাম যোগ করুন"
+
 msgid "Add Comment"
 msgstr "মন্তব্য যোগ করুন"
 
@@ -2474,6 +2477,9 @@ msgstr "প্রপার্টি যোগ করুন"
 
 msgid "Add property to {keyName}"
 msgstr "{keyName}-এ প্রপার্টি যোগ করুন"
+
+msgid "Add row"
+msgstr "সারি যোগ করুন"
 
 msgid "Add skill"
 msgstr "স্কিল যোগ করুন"
@@ -6528,6 +6534,9 @@ msgstr "নথি সম্পাদনা"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "এই ব্রেইনটি ক্লাউডে সরানোর সময় সম্পাদনা স্থগিত আছে।"
 
+msgid "Editing MDX source: {reason}"
+msgstr "MDX সোর্স সম্পাদনা করা হচ্ছে: {reason}"
+
 msgid "Editor"
 msgstr "সম্পাদক"
 
@@ -6936,6 +6945,9 @@ msgstr "স্কিল ঘুরে দেখুন"
 
 msgid "Export as PDF"
 msgstr "PDF হিসেবে রপ্তানি করুন"
+
+msgid "expression"
+msgstr "এক্সপ্রেশন"
 
 msgid "External app"
 msgstr "বাহ্যিক অ্যাপ"
@@ -9371,6 +9383,9 @@ msgstr "MCP সার্ভার"
 
 msgid "MCP set up"
 msgstr "MCP সেট আপ করা আছে"
+
+msgid "MDX source: {reason}"
+msgstr "MDX সোর্স: {reason}"
 
 msgid "Medium section heading."
 msgstr "মাঝারি বিভাগ শিরোনাম।"
@@ -14350,8 +14365,8 @@ msgstr "স্ল্যাশ কমান্ডের প্রস্তাব�
 msgid "Slash commands"
 msgstr "স্ল্যাশ কমান্ড"
 
-msgid "Slide image must be an available brain image"
-msgstr "স্লাইডের ছবিটি ব্রেইনে উপলব্ধ একটি ছবি হতে হবে"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "স্লাইডের ছবিগুলি এই ব্রেইনে উপলব্ধ PNG, JPEG, GIF, WebP বা AVIF ফাইল হতে হবে"
 
 msgid "Slide preview"
 msgstr "স্লাইডের পূর্বরূপ"

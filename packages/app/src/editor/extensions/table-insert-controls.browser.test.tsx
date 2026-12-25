@@ -2,6 +2,7 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { sharedExtensions } from './shared';
 
@@ -368,4 +369,27 @@ test('PRD-12237 shows insertion controls for a table in an open accordion before
   for (const row of editor.view.dom.querySelectorAll('tr')) {
     expect(row.children).toHaveLength(columnsBefore + 1);
   }
+});
+
+test('names the insertion controls in the app language, and again when it changes', async () => {
+  browserVisibility.restore();
+  await page.viewport(1000, 800);
+  onTestFinished(() => dynamicActivate('en'));
+  await dynamicActivate('es');
+  await mountTableEditor(OPEN_ACCORDION_MARKDOWN);
+  await expect
+    .element(page.getByRole('button', { name: 'Añadir fila', exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: 'Añadir columna', exact: true }))
+    .toBeVisible();
+
+  await dynamicActivate('fr');
+
+  await expect
+    .element(page.getByRole('button', { name: 'Ajouter une ligne', exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: 'Ajouter une colonne', exact: true }))
+    .toBeVisible();
 });

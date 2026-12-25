@@ -390,7 +390,7 @@ describe('PageListProvider teardown reporting', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByTestId('error').textContent).toBe('Response did not match the contract');
+      expect(screen.getByTestId('error').textContent).toBe('Failed to load pages');
     });
     expect(loadPagesFailures()).toHaveLength(1);
   });

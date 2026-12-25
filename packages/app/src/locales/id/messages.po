@@ -2410,6 +2410,9 @@ msgstr "Tambahkan setidaknya satu huruf atau angka."
 msgid "Add block below"
 msgstr "Tambahkan blok di bawah"
 
+msgid "Add column"
+msgstr "Tambahkan kolom"
+
 msgid "Add Comment"
 msgstr "Tambah Komentar"
 
@@ -2474,6 +2477,9 @@ msgstr "Tambahkan properti"
 
 msgid "Add property to {keyName}"
 msgstr "Tambahkan properti ke {keyName}"
+
+msgid "Add row"
+msgstr "Tambahkan baris"
 
 msgid "Add skill"
 msgstr "Tambahkan keterampilan"
@@ -6528,6 +6534,9 @@ msgstr "Menyunting dokumen"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "Penyuntingan dijeda selama otak ini dipindahkan ke cloud."
 
+msgid "Editing MDX source: {reason}"
+msgstr "Menyunting sumber MDX: {reason}"
+
 msgid "Editor"
 msgstr "Penyunting"
 
@@ -6936,6 +6945,9 @@ msgstr "Jelajahi keterampilan"
 
 msgid "Export as PDF"
 msgstr "Ekspor sebagai PDF"
+
+msgid "expression"
+msgstr "ekspresi"
 
 msgid "External app"
 msgstr "Aplikasi eksternal"
@@ -9371,6 +9383,9 @@ msgstr "Server MCP"
 
 msgid "MCP set up"
 msgstr "MCP sudah disiapkan"
+
+msgid "MDX source: {reason}"
+msgstr "Sumber MDX: {reason}"
 
 msgid "Medium section heading."
 msgstr "Judul bagian sedang."
@@ -14350,8 +14365,8 @@ msgstr "Saran perintah garis miring"
 msgid "Slash commands"
 msgstr "Perintah garis miring"
 
-msgid "Slide image must be an available brain image"
-msgstr "Gambar slide harus tersedia dalam otak"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "Gambar slide harus berupa file PNG, JPEG, GIF, WebP, atau AVIF yang tersedia di otak ini"
 
 msgid "Slide preview"
 msgstr "Pratinjau slide"

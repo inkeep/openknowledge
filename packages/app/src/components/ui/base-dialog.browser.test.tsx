@@ -1,6 +1,8 @@
+import { openSearchPanel, search } from '@codemirror/search';
+import { EditorView } from '@codemirror/view';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -353,5 +355,41 @@ describe('the window drag band above an open dialog', () => {
 
     expect(screen.queryByTestId('dialog-drag-strip')).toBeNull();
     expect(dialog.getBoundingClientRect().top).toBeLessThan(48);
+  });
+});
+
+describe('a dialog over an editor with its Find bar open', () => {
+  withAppStylesheet();
+
+  test('covers the bar', async () => {
+    const editor = new EditorView({ doc: 'garden plan', extensions: [search()] });
+    editor.dom.style.cssText = 'position: fixed; inset: 0';
+    document.body.append(editor.dom);
+    onTestFinished(() => {
+      editor.destroy();
+      editor.dom.remove();
+    });
+    openSearchPanel(editor);
+    const findBar = editor.dom.querySelector('.cm-search');
+    if (findBar === null) throw new Error('The editor shows no Find bar');
+    const { left, top, width, height } = findBar.getBoundingClientRect();
+    const middle = [left + width / 2, top + height / 2] as const;
+    expect(findBar.contains(document.elementFromPoint(...middle))).toBe(true);
+
+    renderWithI18n(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Report a bug</DialogTitle>
+          <DialogBody>
+            <div className="h-[200dvh]" />
+          </DialogBody>
+        </DialogContent>
+      </Dialog>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Report a bug' });
+    await vi.waitFor(() => expect(dialog.getAnimations()).toHaveLength(0));
+
+    expect(dialog.getBoundingClientRect().bottom).toBeGreaterThan(middle[1]);
+    expect(findBar.contains(document.elementFromPoint(...middle))).toBe(false);
   });
 });

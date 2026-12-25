@@ -15,3 +15,16 @@ test('only a collapsible callout can be closed, and it starts open unless it say
   expect(tagOf({ collapsible: true, defaultOpen: false })).toMatch(/^<details/);
   expect(tagOf({ collapsible: true, defaultOpen: false })).not.toMatch(/ open[\s=>]/);
 });
+
+test.each([
+  { title: undefined, label: 'Details' },
+  { title: '', label: 'Details' },
+  { title: 'Setup notes', label: undefined },
+])('the fold control of a callout titled $title is labelled $label', ({ title, label }) => {
+  const html = renderToString(
+    <Callout type="note" title={title} collapsible>
+      body
+    </Callout>,
+  );
+  expect(html.match(/<summary[^>]*>/)?.[0].match(/aria-label="([^"]*)"/)?.[1]).toBe(label);
+});

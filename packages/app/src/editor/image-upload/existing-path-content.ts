@@ -1,3 +1,4 @@
+import { SLIDE_IMAGE_EXTENSIONS } from '@inkeep/openknowledge-core/constants/upload';
 import { wikiLinkHoldsTarget } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import { encodeHrefPath } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
@@ -19,7 +20,13 @@ export type ExistingPathReference =
   | { kind: 'page'; documentPath: string }
   | { kind: 'file'; path: string };
 
-type InsertKind = ReturnType<typeof pickInsertShape>['kind'];
+type InsertShape = ReturnType<typeof pickInsertShape>;
+type InsertKind = InsertShape['kind'];
+
+function isMediaDecksRefuse({ kind, ext }: InsertShape): boolean {
+  if (kind === 'jsx-img') return !SLIDE_IMAGE_EXTENSIONS.some((admitted) => admitted === ext);
+  return kind === 'jsx-video' || kind === 'jsx-audio';
+}
 
 export function existingPathInsertContent(
   reference: ExistingPathReference,
@@ -32,15 +39,14 @@ export function existingPathInsertContent(
       ? wikiLinkTargetForPage(reference.documentPath, getPageListCache()?.pages ?? [])
       : reference.path;
   const resolvedSrc = `/${path}`;
-  const named = pickInsertShape(path).kind;
-  const shape =
-    named === 'jsx-img' &&
+  const shape = pickInsertShape(path);
+  const cannotBeDrawn =
+    shape.kind === 'jsx-img' &&
     isCloudBrain() &&
-    isUndrawableSkillFile(path, getPageListCache()?.assetClasses?.get(path))
-      ? 'markdown-link'
-      : named;
+    isUndrawableSkillFile(path, getPageListCache()?.assetClasses?.get(path));
+  const wanted = slideDeck && isMediaDecksRefuse(shape) ? 'wikiembed' : shape.kind;
   const kind = insertKindFor(
-    slideDeck && (shape === 'jsx-video' || shape === 'jsx-audio') ? 'wikiembed' : shape,
+    cannotBeDrawn ? 'markdown-link' : wanted,
     wikiTarget,
     fromDocumentPath,
   );

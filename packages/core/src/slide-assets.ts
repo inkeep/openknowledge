@@ -15,7 +15,7 @@ export const SLIDE_ASSET_LIMITS = {
   totalBytes: 20_000_000,
 } as const;
 
-export const SLIDE_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif'] as const;
+export { SLIDE_IMAGE_EXTENSIONS } from './constants/upload.ts';
 
 export const SLIDE_IMAGE_MEDIA_TYPES = [
   'image/png',

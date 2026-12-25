@@ -2410,6 +2410,9 @@ msgstr "Add at least one letter or number."
 msgid "Add block below"
 msgstr "Add block below"
 
+msgid "Add column"
+msgstr "Add column"
+
 msgid "Add Comment"
 msgstr "Add Comment"
 
@@ -2474,6 +2477,9 @@ msgstr "Add property"
 
 msgid "Add property to {keyName}"
 msgstr "Add property to {keyName}"
+
+msgid "Add row"
+msgstr "Add row"
 
 msgid "Add skill"
 msgstr "Add skill"
@@ -6528,6 +6534,9 @@ msgstr "Editing documents"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "Editing is paused while this brain moves to the cloud."
 
+msgid "Editing MDX source: {reason}"
+msgstr "Editing MDX source: {reason}"
+
 msgid "Editor"
 msgstr "Editor"
 
@@ -6936,6 +6945,9 @@ msgstr "Explore skills"
 
 msgid "Export as PDF"
 msgstr "Export as PDF"
+
+msgid "expression"
+msgstr "expression"
 
 msgid "External app"
 msgstr "External app"
@@ -9371,6 +9383,9 @@ msgstr "MCP servers"
 
 msgid "MCP set up"
 msgstr "MCP set up"
+
+msgid "MDX source: {reason}"
+msgstr "MDX source: {reason}"
 
 msgid "Medium section heading."
 msgstr "Medium section heading."
@@ -14350,8 +14365,8 @@ msgstr "Slash command suggestions"
 msgid "Slash commands"
 msgstr "Slash commands"
 
-msgid "Slide image must be an available brain image"
-msgstr "Slide image must be an available brain image"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
 
 msgid "Slide preview"
 msgstr "Slide preview"

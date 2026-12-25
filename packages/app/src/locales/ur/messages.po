@@ -2410,6 +2410,9 @@ msgstr "کم از کم ایک حرف یا عدد شامل کریں۔"
 msgid "Add block below"
 msgstr "نیچے بلاک شامل کریں"
 
+msgid "Add column"
+msgstr "کالم شامل کریں"
+
 msgid "Add Comment"
 msgstr "تبصرہ شامل کریں"
 
@@ -2474,6 +2477,9 @@ msgstr "خصوصیت شامل کریں"
 
 msgid "Add property to {keyName}"
 msgstr "{keyName} میں خصوصیت شامل کریں"
+
+msgid "Add row"
+msgstr "قطار شامل کریں"
 
 msgid "Add skill"
 msgstr "مہارت شامل کریں"
@@ -6528,6 +6534,9 @@ msgstr "دستاویزات میں ترمیم کرنا"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "اس دماغ کے کلاؤڈ میں منتقل ہونے کے دوران ترمیم رکی ہوئی ہے۔"
 
+msgid "Editing MDX source: {reason}"
+msgstr "MDX سورس میں ترمیم: {reason}"
+
 msgid "Editor"
 msgstr "ایڈیٹر"
 
@@ -6936,6 +6945,9 @@ msgstr "مہارتیں دریافت کریں"
 
 msgid "Export as PDF"
 msgstr "PDF کے طور پر برآمد کریں"
+
+msgid "expression"
+msgstr "ایکسپریشن"
 
 msgid "External app"
 msgstr "بیرونی ایپ"
@@ -9371,6 +9383,9 @@ msgstr "MCP سرورز"
 
 msgid "MCP set up"
 msgstr "MCP سیٹ اپ ہے"
+
+msgid "MDX source: {reason}"
+msgstr "MDX سورس: {reason}"
 
 msgid "Medium section heading."
 msgstr "درمیانہ سیکشن عنوان۔"
@@ -14350,8 +14365,8 @@ msgstr "سلیش کمانڈ کی تجاویز"
 msgid "Slash commands"
 msgstr "سلیش کمانڈز"
 
-msgid "Slide image must be an available brain image"
-msgstr "سلائیڈ کی تصویر دماغ میں دستیاب تصویر ہونی چاہیے"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "سلائیڈ کی تصاویر اس دماغ میں دستیاب PNG، JPEG، GIF، WebP یا AVIF فائلیں ہونی چاہئیں"
 
 msgid "Slide preview"
 msgstr "سلائیڈ کا پیش منظر"

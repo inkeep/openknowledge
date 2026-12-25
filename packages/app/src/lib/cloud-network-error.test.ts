@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { isCloudNetworkError } from './cloud-network-error';
+import { cloudLoadErrorMessage, isCloudNetworkError } from './cloud-network-error';
+import { ResourceError } from './data/resource-error';
 
 describe('cloud network error messages', () => {
   beforeEach(() => {
@@ -36,5 +37,17 @@ describe('cloud network error messages', () => {
 
   test('rejects a non-network error with the same message', () => {
     expect(isCloudNetworkError(new Error('Failed to fetch (cloud.example)'))).toBe(false);
+  });
+
+  test.each([
+    { source: 'api', shown: 'words of the failure' },
+    { source: 'client', shown: 'words of the failure' },
+    { source: 'response', shown: 'Failed to load backlinks' },
+    { source: 'gateway', shown: 'Failed to load backlinks' },
+    { source: 'transport', shown: 'Failed to load backlinks' },
+    { source: 'unknown', shown: 'Failed to load backlinks' },
+  ] as const)('a load that failed at the $source shows "$shown"', ({ source, shown }) => {
+    const failure = new ResourceError('words of the failure', { status: null, source });
+    expect(cloudLoadErrorMessage(failure, 'Failed to load backlinks')).toBe(shown);
   });
 });

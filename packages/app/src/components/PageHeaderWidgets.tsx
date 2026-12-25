@@ -327,7 +327,10 @@ export function PageCoverWidget({
         </div>
       ) : null}
       {action.state.kind === 'failed' ? (
-        <div className="text-destructive text-xs" role="alert">
+        <div
+          className="text-destructive text-xs"
+          role={action.state.announcedByToast ? undefined : 'alert'}
+        >
           {action.state.message}
         </div>
       ) : null}

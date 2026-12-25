@@ -43,7 +43,7 @@ export function workspaceStorageRefusalMessage(limit: StorageRefusedLimit): stri
   return t(REASON_COPY.storage_limit_reached(limit));
 }
 
-const WORKSPACE_STORAGE_REFUSAL_TOAST_ID = toastId('workspace-storage-refusal');
+export const WORKSPACE_STORAGE_REFUSAL_TOAST_ID = toastId('workspace-storage-refusal');
 
 function refusalDescription(limit: StorageRefusedLimit) {
   switch (limit) {

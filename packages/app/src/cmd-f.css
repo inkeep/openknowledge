@@ -1,3 +1,7 @@
+.cm-editor .cm-panels {
+  z-index: 30;
+}
+
 .source-editor {
   .cm-editor {
     .cm-panels {

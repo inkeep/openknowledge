@@ -2412,6 +2412,9 @@ msgstr "Добавьте хотя бы одну букву или цифру."
 msgid "Add block below"
 msgstr "Добавить блок ниже"
 
+msgid "Add column"
+msgstr "Добавить столбец"
+
 msgid "Add Comment"
 msgstr "Добавить комментарий"
 
@@ -2476,6 +2479,9 @@ msgstr "Добавить свойство"
 
 msgid "Add property to {keyName}"
 msgstr "Добавить свойство в {keyName}"
+
+msgid "Add row"
+msgstr "Добавить строку"
 
 msgid "Add skill"
 msgstr "Добавить навык"
@@ -6530,6 +6536,9 @@ msgstr "Редактирование документов"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "Редактирование приостановлено, пока этот мозг переносится в облако."
 
+msgid "Editing MDX source: {reason}"
+msgstr "Редактирование исходного кода MDX: {reason}"
+
 msgid "Editor"
 msgstr "Редактор"
 
@@ -6938,6 +6947,9 @@ msgstr "Обзор навыков"
 
 msgid "Export as PDF"
 msgstr "Экспортировать в PDF"
+
+msgid "expression"
+msgstr "выражение"
 
 msgid "External app"
 msgstr "Внешнее приложение"
@@ -9373,6 +9385,9 @@ msgstr "серверы MCP"
 
 msgid "MCP set up"
 msgstr "MCP настроен"
+
+msgid "MDX source: {reason}"
+msgstr "Исходный код MDX: {reason}"
 
 msgid "Medium section heading."
 msgstr "Средний заголовок раздела."
@@ -14352,8 +14367,8 @@ msgstr "Предлагаемые слэш-команды"
 msgid "Slash commands"
 msgstr "Команды через косую черту"
 
-msgid "Slide image must be an available brain image"
-msgstr "Для слайда можно использовать только доступное изображение из мозга"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "Изображения на слайдах должны быть файлами PNG, JPEG, GIF, WebP или AVIF, доступными в этом мозге"
 
 msgid "Slide preview"
 msgstr "Предпросмотр слайдов"

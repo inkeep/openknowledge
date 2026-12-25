@@ -2410,6 +2410,9 @@ msgstr "문자 또는 숫자를 하나 이상 추가하세요."
 msgid "Add block below"
 msgstr "아래에 블록 추가"
 
+msgid "Add column"
+msgstr "열 추가"
+
 msgid "Add Comment"
 msgstr "댓글 추가"
 
@@ -2474,6 +2477,9 @@ msgstr "속성 추가"
 
 msgid "Add property to {keyName}"
 msgstr "{keyName}에 속성 추가"
+
+msgid "Add row"
+msgstr "행 추가"
 
 msgid "Add skill"
 msgstr "스킬 추가"
@@ -6528,6 +6534,9 @@ msgstr "문서 편집"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "이 브레인을 클라우드로 옮기는 동안 편집이 일시 중지됩니다."
 
+msgid "Editing MDX source: {reason}"
+msgstr "MDX 소스 편집 중: {reason}"
+
 msgid "Editor"
 msgstr "편집기"
 
@@ -6936,6 +6945,9 @@ msgstr "스킬 탐색"
 
 msgid "Export as PDF"
 msgstr "PDF로 내보내기"
+
+msgid "expression"
+msgstr "표현식"
 
 msgid "External app"
 msgstr "외부 앱"
@@ -9371,6 +9383,9 @@ msgstr "MCP 서버"
 
 msgid "MCP set up"
 msgstr "MCP 설정됨"
+
+msgid "MDX source: {reason}"
+msgstr "MDX 소스: {reason}"
 
 msgid "Medium section heading."
 msgstr "중간 크기 섹션 제목입니다."
@@ -14350,8 +14365,8 @@ msgstr "슬래시 명령 제안"
 msgid "Slash commands"
 msgstr "슬래시 명령"
 
-msgid "Slide image must be an available brain image"
-msgstr "슬라이드 이미지는 브레인에서 사용할 수 있는 이미지여야 합니다"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "슬라이드 이미지는 이 브레인에서 사용할 수 있는 PNG, JPEG, GIF, WebP 또는 AVIF 파일이어야 합니다"
 
 msgid "Slide preview"
 msgstr "슬라이드 미리보기"

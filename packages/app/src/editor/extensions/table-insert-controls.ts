@@ -1,3 +1,5 @@
+import { i18n } from '@lingui/core';
+import { t } from '@lingui/core/macro';
 import type { Editor } from '@tiptap/core';
 import { Extension } from '@tiptap/core';
 import type { EditorState } from '@tiptap/pm/state';
@@ -24,12 +26,11 @@ function movesTableWrapper(record: MutationRecord): boolean {
   );
 }
 
-function createBar(orientation: 'column' | 'row', label: string): HTMLButtonElement {
+function createBar(orientation: 'column' | 'row'): HTMLButtonElement {
   const bar = document.createElement('button');
   bar.type = 'button';
   bar.hidden = true;
   bar.className = `ok-table-insert-bar ok-table-insert-${orientation}`;
-  bar.setAttribute('aria-label', label);
   bar.tabIndex = -1;
   bar.setAttribute(OPT_OUT_ATTR, 'true');
   bar.innerHTML = PLUS_ICON;
@@ -48,6 +49,11 @@ interface TableOverlay {
   cleanup: () => void;
 }
 
+function labelBars({ colBar, rowBar }: Pick<TableOverlay, 'colBar' | 'rowBar'>): void {
+  colBar.setAttribute('aria-label', t`Add column`);
+  rowBar.setAttribute('aria-label', t`Add row`);
+}
+
 class TableInsertControlsView {
   private readonly overlays = new Map<HTMLElement, TableOverlay>();
   private lastEditable: boolean;
@@ -56,6 +62,7 @@ class TableInsertControlsView {
   private readonly resizeObserver: ResizeObserver | null;
   private readonly styleObserver: MutationObserver | null;
   private readonly wrapperObserver: MutationObserver | null;
+  private readonly stopFollowingLocale: () => void;
   private positionFrame: number | null = null;
   private readonly onContentVisibilityChange = (): void => this.schedulePositionAll();
 
@@ -89,6 +96,9 @@ class TableInsertControlsView {
       this.onContentVisibilityChange,
       true,
     );
+    this.stopFollowingLocale = i18n.on('change', () => {
+      for (const overlay of this.overlays.values()) labelBars(overlay);
+    });
     this.reconcile();
     this.schedulePositionAll();
   }
@@ -104,6 +114,7 @@ class TableInsertControlsView {
   }
 
   destroy(): void {
+    this.stopFollowingLocale();
     this.removeAllOverlays();
     this.resizeObserver?.disconnect();
     this.styleObserver?.disconnect();
@@ -174,8 +185,9 @@ class TableInsertControlsView {
     container.className = 'ok-table-insert-controls';
     container.setAttribute(OPT_OUT_ATTR, 'true');
 
-    const colBar = createBar('column', 'Add column');
-    const rowBar = createBar('row', 'Add row');
+    const colBar = createBar('column');
+    const rowBar = createBar('row');
+    labelBars({ colBar, rowBar });
     colBar.addEventListener('click', () => this.insert(wrapper, appendTableColumn));
     rowBar.addEventListener('click', () => this.insert(wrapper, appendTableRow));
     container.append(colBar, rowBar);

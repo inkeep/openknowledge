@@ -198,10 +198,10 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
   const editable = useEditorTakesEdits(editor);
   const { resolvedTheme } = useTheme();
   const wordWrap = useSettingValue('editor.wordWrap');
-  const { reason, severity, style, unknownComponentLabel, badge } = useRawMdxFallbackChrome(node);
-  const contentLabel = editable
-    ? t`Editing broken MDX source: ${reason}`
-    : t`Broken MDX source: ${reason}`;
+  const { severity, style, unknownComponentLabel, contentLabel, badge } = useRawMdxFallbackChrome(
+    node,
+    editable,
+  );
 
   const forwardUpdate = (newText: string) => {
     const dropped = (facts: () => MdxFallbackFacts): void =>

@@ -1,0 +1,10 @@
+.tiptap-editor
+  .ProseMirror
+  .tableWrapper[data-wide-first-column]
+  > table
+  > tbody
+  > tr
+  > :is(th, td):first-child {
+  position: relative;
+  left: 0;
+}

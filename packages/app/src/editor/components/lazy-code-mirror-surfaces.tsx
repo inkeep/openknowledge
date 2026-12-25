@@ -110,11 +110,13 @@ export function LazyCodeMirrorPropInput(props: ComponentProps<typeof CodeMirrorP
 
 function RawMdxSourceText({ props, loading }: { props: NodeViewProps; loading: boolean }) {
   const { node, editor, getPos } = props;
-  const { t } = useLingui();
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const [editing, setEditing] = useState(false);
-  const { reason, severity, style, unknownComponentLabel, badge } = useRawMdxFallbackChrome(node);
   const editable = useEditorTakesEdits(editor) && loading;
+  const { severity, style, unknownComponentLabel, contentLabel, badge } = useRawMdxFallbackChrome(
+    node,
+    editable,
+  );
   const sourceClassName = 'whitespace-pre-wrap px-3 font-mono text-sm';
 
   const publish = (source: HTMLTextAreaElement, contentChanged: boolean) => {
@@ -174,7 +176,7 @@ function RawMdxSourceText({ props, loading }: { props: NodeViewProps; loading: b
           ref={sourceRef}
           className={`block field-sizing-content w-full resize-none ${sourceClassName}`}
           defaultValue={node.textContent}
-          aria-label={t`Editing broken MDX source: ${reason}`}
+          aria-label={contentLabel}
           spellCheck={false}
           onFocus={() => setEditing(true)}
           onBlur={() => setEditing(false)}

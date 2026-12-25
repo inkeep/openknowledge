@@ -2,12 +2,17 @@ export type UploadActionState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'uploading'; readonly attempt: number }
   | { readonly kind: 'waiting'; readonly attempt: number }
-  | { readonly kind: 'failed'; readonly message: string };
+  | { readonly kind: 'failed'; readonly message: string; readonly announcedByToast?: boolean };
 
 export type UploadOutcomeEvent =
   | { readonly kind: 'waiting'; readonly attempt: number; readonly waiting: boolean }
   | { readonly kind: 'succeeded'; readonly attempt: number }
-  | { readonly kind: 'failed'; readonly attempt: number; readonly message: string }
+  | {
+      readonly kind: 'failed';
+      readonly attempt: number;
+      readonly message: string;
+      readonly announcedByToast?: boolean;
+    }
   | { readonly kind: 'left-page'; readonly attempt: number; readonly message: string }
   | { readonly kind: 'stopped'; readonly attempt: number };
 
@@ -35,7 +40,11 @@ function afterOutcome(busy: BusyUploadAction, event: UploadOutcomeEvent): Upload
     case 'waiting':
       return { kind: event.waiting ? 'waiting' : 'uploading', attempt: busy.attempt };
     case 'failed':
-      return { kind: 'failed', message: event.message };
+      return {
+        kind: 'failed',
+        message: event.message,
+        announcedByToast: event.announcedByToast,
+      };
     case 'succeeded':
     case 'left-page':
     case 'stopped':

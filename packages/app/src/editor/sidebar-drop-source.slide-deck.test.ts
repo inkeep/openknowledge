@@ -24,7 +24,6 @@ describe('sidebarDropSourceText into a slide deck', () => {
     'pics/chart (1).webp',
     'pics/a]b [c].gif',
     'Team Notes/über café.jpeg',
-    'logo.svg',
     'pics/100% done.png',
     'pics/q#3?.png',
     'pics/say "hi" & bye.webp',
@@ -45,7 +44,10 @@ describe('sidebarDropSourceText into a slide deck', () => {
     ).toBe('![[docs/spec.pdf]]');
   });
 
-  test('a video or audio file dropped into a deck becomes a wiki embed like an attachment, since a deck admits no media element', () => {
+  test('an SVG, video or audio file dropped into a deck becomes a wiki embed like an attachment, since a deck refuses it as an image or media element', () => {
+    expect(
+      sidebarDropSourceText({ kind: 'file', path: 'logo.svg' }, DECK, { slideDeck: true }),
+    ).toBe('![[logo.svg]]');
     expect(
       sidebarDropSourceText({ kind: 'file', path: 'assets/clip.mp4' }, DECK, { slideDeck: true }),
     ).toBe('![[assets/clip.mp4]]');

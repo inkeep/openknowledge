@@ -22,6 +22,8 @@ export const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
   'svg',
 ]);
 
+export const SLIDE_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif'] as const;
+
 export const VIDEO_EXTENSIONS: ReadonlySet<string> = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv']);
 
 export const PDF_EXTENSIONS: ReadonlySet<string> = new Set(['pdf']);

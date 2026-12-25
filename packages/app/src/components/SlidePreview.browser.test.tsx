@@ -486,7 +486,10 @@ test('a refused restart keeps the older-server reason, the restart offer and foc
 
 test.each([
   { code: 'syntax', reason: 'Unsupported slide syntax' },
-  { code: 'asset', reason: 'Slide image must be an available brain image' },
+  {
+    code: 'asset',
+    reason: 'Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain',
+  },
   { code: 'limit', reason: 'Slide preview exceeds the size limit' },
 ] as const)(
   'a preview refused with $code that no image change can clear stops automatic retries and a source correction retries without cancelling an in-flight open',
@@ -532,7 +535,10 @@ test.each([
 );
 
 test.each([
-  { code: 'asset', reason: 'Slide image must be an available brain image' },
+  {
+    code: 'asset',
+    reason: 'Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain',
+  },
   { code: 'limit', reason: 'Slide preview exceeds the size limit' },
 ] as const)(
   'a preview refused with $code while an image is missing or partial shows again once the image is whole, with no edit or Try again',
@@ -581,7 +587,8 @@ test.each([
   'an image preview $start keeps checking with its reason steady, then shows once the image is whole',
   async ({ shownFirst }) => {
     vi.useFakeTimers();
-    const reason = 'Slide image must be an available brain image';
+    const reason =
+      'Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain';
     const bridge = window.okDesktop?.slides.preview;
     if (!bridge) throw new Error('Preview bridge fixture missing');
     const preview = vi.mocked(bridge);
@@ -640,7 +647,7 @@ test.each([
 
 test('a preview refused for an image re-checks at once when the deck text changes', async () => {
   vi.useFakeTimers();
-  const reason = 'Slide image must be an available brain image';
+  const reason = 'Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain';
   const bridge = window.okDesktop?.slides.preview;
   if (!bridge) throw new Error('Preview bridge fixture missing');
   const preview = vi.mocked(bridge);

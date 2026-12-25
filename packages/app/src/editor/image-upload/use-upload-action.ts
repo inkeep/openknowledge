@@ -1,8 +1,11 @@
 import { t } from '@lingui/core/macro';
 import { useReducer, useRef } from 'react';
 import { useSingleFileMode } from '@/lib/single-file-mode';
-import { toast } from '@/lib/toast';
-import { showWorkspaceStorageRefusal } from '@/lib/workspace-storage-refusal';
+import { isNoticeActive, toast } from '@/lib/toast';
+import {
+  showWorkspaceStorageRefusal,
+  WORKSPACE_STORAGE_REFUSAL_TOAST_ID,
+} from '@/lib/workspace-storage-refusal';
 import {
   isUploadActionBusy,
   transitionUploadAction,
@@ -50,7 +53,13 @@ function outcomeOfError(error: unknown, attempt: number): UploadOutcomeEvent {
     case 'stopped':
       return { kind: 'stopped', attempt };
     default:
-      return { kind: 'failed', attempt, message: error.message };
+      return {
+        kind: 'failed',
+        attempt,
+        message: error.message,
+        announcedByToast:
+          error.outOfStorage !== undefined && !isNoticeActive(WORKSPACE_STORAGE_REFUSAL_TOAST_ID),
+      };
   }
 }
 

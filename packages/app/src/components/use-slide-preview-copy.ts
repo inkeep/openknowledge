@@ -18,7 +18,7 @@ export function useSlidePreviewCopy(provider?: HocuspocusProvider): Required<Sli
       : t`Preview unavailable.`,
     frontmatter: t`Unsupported slide frontmatter`,
     syntax: t`Unsupported slide syntax`,
-    asset: t`Slide image must be an available brain image`,
+    asset: t`Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain`,
     limit: t`Slide preview exceeds the size limit`,
     capacity: t`Too many slide previews. Close another preview and try again.`,
     runtime: t`Slide runtime unavailable`,

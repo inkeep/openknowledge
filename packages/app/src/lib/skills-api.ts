@@ -148,9 +148,15 @@ function connectLocalSkills(scope?: BrainRequestScope) {
   });
 }
 
+function thrownText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function readFailureText(error: unknown): string {
   const refusal = refusalOf(error);
-  return refusal === undefined ? cloudLoadErrorMessage(error, String(error)) : refusalText(refusal);
+  return refusal === undefined
+    ? cloudLoadErrorMessage(error, thrownText(error))
+    : refusalText(refusal);
 }
 
 function failedRead(error: unknown): { ok: false; error: string } {
@@ -307,7 +313,7 @@ export async function fetchDetectedSkillPreview(
           }),
     };
   } catch (err) {
-    return { ok: false, error: cloudLoadErrorMessage(err, String(err)) };
+    return { ok: false, error: cloudLoadErrorMessage(err, thrownText(err)) };
   }
 }
 
@@ -444,7 +450,7 @@ export async function listDetectedSkills(): Promise<WriteResult<SkillsInstalledS
       packs: [],
     };
   } catch (err) {
-    return { ok: false, error: cloudLoadErrorMessage(err, String(err)) };
+    return { ok: false, error: cloudLoadErrorMessage(err, thrownText(err)) };
   }
 }
 

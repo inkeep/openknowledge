@@ -75,11 +75,11 @@ function makeEditor(): NodeViewProps['editor'] {
   } as unknown as NodeViewProps['editor'];
 }
 
-function makeProps(editor = makeEditor()): NodeViewProps {
+function makeProps(editor = makeEditor(), reason = 'Parse failed'): NodeViewProps {
   return {
     editor,
     node: {
-      attrs: { reason: 'Parse failed' },
+      attrs: { reason },
       textContent: '# heading\n\nbody',
     },
     getPos: () => 0,
@@ -142,6 +142,42 @@ describe('RawMdxFallbackView word-wrap preference wiring', () => {
         name: "Modification d'une source MDX cassée : Parse failed",
       }),
     ).toBe(content);
+  });
+
+  test.each([
+    {
+      reason: 'Unregistered component: ',
+      hint: 'expression',
+      badge: 'expression',
+      editing: 'Editing MDX source: expression',
+      reading: 'MDX source: expression',
+    },
+    {
+      reason: 'Unregistered component: Cards',
+      hint: 'Unknown component: Cards',
+      badge: 'unknown',
+      editing: 'Editing MDX source: Unknown component: Cards',
+      reading: 'MDX source: Unknown component: Cards',
+    },
+    {
+      reason: 'Unmatched opening tag',
+      hint: 'Unmatched opening tag',
+      badge: 'parse error',
+      editing: 'Editing broken MDX source: Unmatched opening tag',
+      reading: 'Broken MDX source: Unmatched opening tag',
+    },
+  ])('names a source box kept for "$reason"', async ({ reason, hint, badge, editing, reading }) => {
+    for (const [isEditable, name] of [
+      [true, editing],
+      [false, reading],
+    ] as const) {
+      const props = makeProps({ ...makeEditor(), isEditable } as NodeViewProps['editor'], reason);
+      const { container, unmount } = render(<Harness props={props} wordWrap={true} />);
+      const content = await findCmContent(container);
+      expect(within(container).getByRole('textbox', { name })).toBe(content);
+      expect(within(container).getByTitle(hint).textContent).toBe(badge);
+      unmount();
+    }
   });
 
   test('applies editor.wordWrap to the nested CodeMirror instance', async () => {

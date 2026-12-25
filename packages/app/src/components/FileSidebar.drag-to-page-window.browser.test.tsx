@@ -27,9 +27,7 @@ type Point = { readonly x: number; readonly y: number };
 const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
 const content = page.getByRole('textbox', { name: 'Page content' });
 const source = page.getByRole('textbox', { name: /^Markdown source/ });
-const cardSource = page
-  .getByRole('group', { name: /^Editing broken MDX source/ })
-  .getByRole('textbox');
+const cardSource = page.getByRole('textbox', { name: /^Editing MDX source/ });
 const composer = page.getByTestId('bottom-composer').getByRole('textbox');
 
 beforeEach(() => {

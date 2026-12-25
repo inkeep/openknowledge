@@ -44,6 +44,7 @@ import {
 } from '@/lib/file-ops-capability-store';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { toast } from '@/lib/toast';
+import { workspaceStorageRefusalMessage } from '@/lib/workspace-storage-refusal';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
@@ -270,6 +271,37 @@ describe('a cover picked on a web page', () => {
         { type: 'error', title: 'This workspace is out of storage' },
       ]),
     );
+  });
+
+  test('a cover refused for storage is announced by the notice, and by its own line while that notice is still open', async () => {
+    renderWithI18n(<BaseToaster />);
+    const cloud = lifecycleCloud({
+      refuseCreate: () =>
+        uploadRefusal('urn:openknowledge:error:storage-limit-reached', {
+          reason: 'storage_limit_reached',
+        }),
+    });
+    installOfflineCloudUploadQueue(cloud.fetch).goOnline();
+    const { container } = renderWithI18n(
+      <PageCoverWidget keyName="cover" value="" onCommit={vi.fn()} />,
+    );
+    const cover = page.elementLocator(container);
+    const line = cover.getByText(workspaceStorageRefusalMessage('assetStorage'));
+
+    pick();
+
+    await expect
+      .element(page.getByRole('dialog', { name: 'This workspace is out of storage' }))
+      .toBeVisible();
+    await expect.element(line).toBeVisible();
+    expect(line.element().closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+
+    pick();
+
+    await expect
+      .element(cover.getByRole('alert'))
+      .toMatchTextContent(workspaceStorageRefusalMessage('assetStorage'));
+    expect(shownNotices()).toHaveLength(1);
   });
 
   test('a cover refusal shows where the filename with a trailing space ends', async () => {

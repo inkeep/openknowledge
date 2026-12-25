@@ -1,6 +1,7 @@
 import { t } from '@lingui/core/macro';
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
+import './table-layout.css';
 
 function setKeyboardScrollStop(wrapper: Element, reachable: boolean): void {
   if (wrapper.hasAttribute('tabindex') === reachable) return;
@@ -61,9 +62,13 @@ function tableLayoutPlugin(): Plugin {
           if (wrapper.parentElement !== view.dom) continue;
           const width = wrapper.getBoundingClientRect().width;
           if (width <= 0) continue;
+          const firstCell = wrapper.querySelector<HTMLElement>('tr > :is(th, td)');
+          const wideFirstColumn =
+            firstCell !== null && firstCell.offsetWidth > wrapper.clientWidth / 2;
           const margin = `${width > proseWidth || width >= limit - 1 ? (proseWidth - width) / 2 : 0}px`;
           if (wrapper.style.getPropertyValue('--ok-table-margin') !== margin)
             wrapper.style.setProperty('--ok-table-margin', margin);
+          wrapper.toggleAttribute('data-wide-first-column', wideFirstColumn);
         }
       };
       const schedule = () => {

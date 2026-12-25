@@ -2410,6 +2410,9 @@ msgstr "請至少加入一個字母或數字。"
 msgid "Add block below"
 msgstr "在下方新增區塊"
 
+msgid "Add column"
+msgstr "新增欄"
+
 msgid "Add Comment"
 msgstr "新增註解"
 
@@ -2474,6 +2477,9 @@ msgstr "新增屬性"
 
 msgid "Add property to {keyName}"
 msgstr "為 {keyName} 新增屬性"
+
+msgid "Add row"
+msgstr "新增列"
 
 msgid "Add skill"
 msgstr "新增技能"
@@ -6528,6 +6534,9 @@ msgstr "編輯文件"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "這個大腦移到雲端期間，編輯已暫停。"
 
+msgid "Editing MDX source: {reason}"
+msgstr "正在編輯 MDX 原始碼：{reason}"
+
 msgid "Editor"
 msgstr "編輯器"
 
@@ -6936,6 +6945,9 @@ msgstr "探索技能"
 
 msgid "Export as PDF"
 msgstr "匯出為 PDF"
+
+msgid "expression"
+msgstr "運算式"
 
 msgid "External app"
 msgstr "外部應用程式"
@@ -9371,6 +9383,9 @@ msgstr "MCP 伺服器"
 
 msgid "MCP set up"
 msgstr "MCP 已設定"
+
+msgid "MDX source: {reason}"
+msgstr "MDX 原始碼：{reason}"
 
 msgid "Medium section heading."
 msgstr "中型章節標題。"
@@ -14350,8 +14365,8 @@ msgstr "斜線指令建議"
 msgid "Slash commands"
 msgstr "斜線指令"
 
-msgid "Slide image must be an available brain image"
-msgstr "投影片圖片必須是大腦中可用的圖片"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "投影片圖片必須是此大腦中可用的 PNG、JPEG、GIF、WebP 或 AVIF 檔案"
 
 msgid "Slide preview"
 msgstr "投影片預覽"

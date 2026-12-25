@@ -2410,6 +2410,9 @@ msgstr "Ajoutez au moins une lettre ou un chiffre."
 msgid "Add block below"
 msgstr "Ajouter un bloc en dessous"
 
+msgid "Add column"
+msgstr "Ajouter une colonne"
+
 msgid "Add Comment"
 msgstr "Ajouter un commentaire"
 
@@ -2474,6 +2477,9 @@ msgstr "Ajouter une propriété"
 
 msgid "Add property to {keyName}"
 msgstr "Ajouter une propriété à {keyName}"
+
+msgid "Add row"
+msgstr "Ajouter une ligne"
 
 msgid "Add skill"
 msgstr "Ajouter une compétence"
@@ -6528,6 +6534,9 @@ msgstr "Modification de documents"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "La modification est suspendue pendant le déplacement de ce cerveau vers le cloud."
 
+msgid "Editing MDX source: {reason}"
+msgstr "Modification d'une source MDX : {reason}"
+
 msgid "Editor"
 msgstr "Éditeur"
 
@@ -6936,6 +6945,9 @@ msgstr "Explorer les compétences"
 
 msgid "Export as PDF"
 msgstr "Exporter en PDF"
+
+msgid "expression"
+msgstr "expression"
 
 msgid "External app"
 msgstr "App externe"
@@ -9371,6 +9383,9 @@ msgstr "Serveurs MCP"
 
 msgid "MCP set up"
 msgstr "MCP configuré"
+
+msgid "MDX source: {reason}"
+msgstr "Source MDX : {reason}"
 
 msgid "Medium section heading."
 msgstr "Titre de section moyen."
@@ -14350,8 +14365,8 @@ msgstr "Suggestions de commandes slash"
 msgid "Slash commands"
 msgstr "Commandes slash"
 
-msgid "Slide image must be an available brain image"
-msgstr "L’image de la diapositive doit être disponible dans le cerveau"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "Les images des diapositives doivent être des fichiers PNG, JPEG, GIF, WebP ou AVIF disponibles dans ce cerveau"
 
 msgid "Slide preview"
 msgstr "Aperçu des diapositives"

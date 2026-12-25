@@ -386,6 +386,38 @@ test.each([
   },
 );
 
+const json = { 'content-type': 'application/json' };
+
+test.each([
+  {
+    answer: 'was cut off',
+    reply: () => new Response('{"items":[{"path":"else', { headers: json }),
+    shown: 'Failed to load backlinks',
+  },
+  {
+    answer: 'came from a proxy',
+    reply: () => new Response('<h1>Sign in</h1>', { status: 403 }),
+    shown: 'Failed to load backlinks',
+  },
+  {
+    answer: 'has no list',
+    reply: () => new Response('{}', { headers: json }),
+    shown:
+      "This version of OpenKnowledge cannot read the server's answer. Reload the page to get the latest version.",
+  },
+  {
+    answer: 'is a refusal',
+    reply: () => Response.json({ code: 'FORBIDDEN', message: 'Ask the owner.' }, { status: 403 }),
+    shown: 'Ask the owner.',
+  },
+])('backlinks whose answer $answer show "$shown"', async ({ reply, shown }) => {
+  retryReadsAtOnce();
+  backlinksAnswer = reply;
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
+
+  expect(await screen.findByText(shown)).toBeVisible();
+});
+
 test('a response without assets says so and keeps the outgoing links', async () => {
   forwardItems = [external('https://example.com')];
   forwardAssets = undefined;

@@ -2410,6 +2410,9 @@ msgstr "请至少加入一个字母或数字。"
 msgid "Add block below"
 msgstr "在下方添加块"
 
+msgid "Add column"
+msgstr "添加列"
+
 msgid "Add Comment"
 msgstr "添加评论"
 
@@ -2474,6 +2477,9 @@ msgstr "添加属性"
 
 msgid "Add property to {keyName}"
 msgstr "向 {keyName} 添加属性"
+
+msgid "Add row"
+msgstr "添加行"
 
 msgid "Add skill"
 msgstr "添加技能"
@@ -6528,6 +6534,9 @@ msgstr "编辑文档"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "此大脑移到云端期间，编辑已暂停。"
 
+msgid "Editing MDX source: {reason}"
+msgstr "正在编辑 MDX 源码：{reason}"
+
 msgid "Editor"
 msgstr "编辑器"
 
@@ -6936,6 +6945,9 @@ msgstr "探索技能"
 
 msgid "Export as PDF"
 msgstr "导出为 PDF"
+
+msgid "expression"
+msgstr "表达式"
 
 msgid "External app"
 msgstr "外部应用"
@@ -9371,6 +9383,9 @@ msgstr "MCP 服务器"
 
 msgid "MCP set up"
 msgstr "MCP 已设置"
+
+msgid "MDX source: {reason}"
+msgstr "MDX 源码：{reason}"
 
 msgid "Medium section heading."
 msgstr "中号章节标题。"
@@ -14350,8 +14365,8 @@ msgstr "斜杠命令建议"
 msgid "Slash commands"
 msgstr "斜杠命令"
 
-msgid "Slide image must be an available brain image"
-msgstr "幻灯片图片必须是大脑中可用的图片"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "幻灯片图片必须是此大脑中可用的 PNG、JPEG、GIF、WebP 或 AVIF 文件"
 
 msgid "Slide preview"
 msgstr "幻灯片预览"

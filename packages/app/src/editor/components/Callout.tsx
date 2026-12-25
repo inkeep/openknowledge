@@ -3,7 +3,7 @@
  * via React.
  */
 
-import { Trans, useLingui } from '@lingui/react/macro';
+import { useLingui } from '@lingui/react/macro';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -131,12 +131,12 @@ export function Callout(props: CalloutProps) {
         open={defaultOpen}
         style={rootStyle}
       >
-        <summary className="callout-summary" contentEditable={false}>
-          {header ?? (
-            <span className="callout-title">
-              <Trans>Details</Trans>
-            </span>
-          )}
+        <summary
+          className="callout-summary"
+          contentEditable={false}
+          aria-label={props.title ? undefined : t`Details`}
+        >
+          {header}
           <ChevronDown size={16} className="callout-chevron" aria-hidden="true" />
         </summary>
         <div className="callout-body">{props.children}</div>

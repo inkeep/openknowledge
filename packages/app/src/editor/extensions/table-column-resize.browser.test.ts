@@ -279,6 +279,34 @@ test('an untouched table loads, reflows and gets clicked on its column border wi
   expect(firstRenderedColumn(editor).style.width).toBe('');
 });
 
+test('a first column wider than half of the narrowed table scrolls away with the others', async () => {
+  const editor = mountBound(storedDoc(TRACKER_TABLE_MD), 900);
+  const { x, y, startWidth } = grabFirstColumnBorder(editor);
+  const release = x + 280 - startWidth;
+  mouse(window, 'mousemove', release, y);
+  mouse(window, 'mouseup', release, y);
+  const pane = editor.view.dom.closest('.tiptap-editor');
+  const wrapper = editor.view.dom.querySelector('.tableWrapper');
+  const firstCell = firstHeaderCell(editor);
+  const table = editor.view.dom.querySelector('table');
+  const lastText = editor.view.dom.querySelector('tr:last-child td:nth-child(3) p');
+  assert(pane instanceof HTMLElement && wrapper !== null && table !== null && lastText !== null);
+
+  pane.style.width = '420px';
+
+  await expect
+    .poll(() => {
+      wrapper.scrollLeft = wrapper.scrollWidth;
+      const { left, top, height } = lastText.getBoundingClientRect();
+      return document.elementFromPoint(left + 8, top + height / 2)?.closest('td')?.textContent;
+    })
+    .toBe(lastText.textContent);
+  expect(firstCell.offsetWidth).toBeLessThan(wrapper.clientWidth);
+  expect(firstCell.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+    table.getBoundingClientRect().left,
+  );
+});
+
 test('a press released outside the window without moving does not store the measured width', () => {
   const stored = storedDoc(TRACKER_TABLE_MD);
   const editor = mountBound(stored, 900);

@@ -2410,6 +2410,9 @@ msgstr "أضف حرفًا أو رقمًا واحدًا على الأقل."
 msgid "Add block below"
 msgstr "إضافة كتلة أدناه"
 
+msgid "Add column"
+msgstr "إضافة عمود"
+
 msgid "Add Comment"
 msgstr "إضافة تعليق"
 
@@ -2474,6 +2477,9 @@ msgstr "إضافة خاصية"
 
 msgid "Add property to {keyName}"
 msgstr "إضافة خاصية إلى {keyName}"
+
+msgid "Add row"
+msgstr "إضافة صف"
 
 msgid "Add skill"
 msgstr "إضافة مهارة"
@@ -6528,6 +6534,9 @@ msgstr "تحرير المستندات"
 msgid "Editing is paused while this brain moves to the cloud."
 msgstr "التحرير متوقف مؤقتًا أثناء نقل هذا الدماغ إلى السحابة."
 
+msgid "Editing MDX source: {reason}"
+msgstr "يجري تحرير مصدر MDX: {reason}"
+
 msgid "Editor"
 msgstr "المحرر"
 
@@ -6936,6 +6945,9 @@ msgstr "استكشاف المهارات"
 
 msgid "Export as PDF"
 msgstr "تصدير بصيغة PDF"
+
+msgid "expression"
+msgstr "تعبير"
 
 msgid "External app"
 msgstr "تطبيق خارجي"
@@ -9371,6 +9383,9 @@ msgstr "خوادم MCP"
 
 msgid "MCP set up"
 msgstr "تم إعداد MCP"
+
+msgid "MDX source: {reason}"
+msgstr "مصدر MDX: {reason}"
 
 msgid "Medium section heading."
 msgstr "عنوان قسم متوسط."
@@ -14350,8 +14365,8 @@ msgstr "اقتراحات أوامر الشرطة المائلة"
 msgid "Slash commands"
 msgstr "أوامر الشرطة المائلة"
 
-msgid "Slide image must be an available brain image"
-msgstr "يجب أن تكون صورة الشريحة صورة متاحة في الدماغ"
+msgid "Slide images must be PNG, JPEG, GIF, WebP or AVIF files available in this brain"
+msgstr "يجب أن تكون صور الشرائح ملفات PNG أو JPEG أو GIF أو WebP أو AVIF متاحة في هذا الدماغ"
 
 msgid "Slide preview"
 msgstr "معاينة الشرائح"
