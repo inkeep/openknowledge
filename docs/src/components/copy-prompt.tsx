@@ -1,7 +1,8 @@
 'use client';
 
 import { Check, Copy } from 'lucide-react';
-import { isValidElement, type ReactNode, useState } from 'react';
+import { isValidElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
 
 type CopyPromptProps = {
   children: ReactNode;
@@ -19,13 +20,17 @@ function flattenText(node: ReactNode): string {
 
 export function CopyPrompt({ children }: CopyPromptProps) {
   const [copied, setCopied] = useState(false);
+  const resetTimer = useRef<number>(undefined);
   const text = flattenText(children).trim();
+
+  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      window.clearTimeout(resetTimer.current);
+      resetTimer.current = window.setTimeout(() => setCopied(false), 2000);
     } catch {}
   };
 
@@ -34,12 +39,14 @@ export function CopyPrompt({ children }: CopyPromptProps) {
       type="button"
       onClick={copy}
       data-copied={copied}
-      className="ok-overview not-prose group my-2.5 flex w-full cursor-pointer items-start gap-3 rounded-lg border border-fd-border bg-fd-card px-4 py-3 text-start text-[0.9375rem] leading-relaxed text-fd-foreground shadow-sm transition hover:border-[var(--ok-accent)] hover:bg-fd-accent/40"
+      className="not-prose group my-2.5 flex w-full cursor-pointer items-start gap-3 rounded-lg border border-fd-border bg-fd-card px-4 py-3 text-start text-[0.9375rem] leading-relaxed text-fd-foreground shadow-sm transition hover:border-fd-primary hover:bg-fd-accent/40"
     >
       <span className="flex-1 whitespace-pre-wrap italic">“{text}”</span>
       <span
-        className="mt-px inline-flex shrink-0 items-center gap-1.5 text-[12.5px] font-medium text-fd-muted-foreground transition-colors group-hover:text-[var(--ok-accent)]"
-        style={copied ? { color: 'var(--ok-accent)' } : undefined}
+        className={cn(
+          'mt-px inline-flex shrink-0 items-center gap-1.5 text-[12.5px] font-medium transition-colors group-hover:text-fd-primary',
+          copied ? 'text-fd-primary' : 'text-fd-muted-foreground',
+        )}
       >
         {copied ? (
           <Check className="size-3.5" aria-hidden="true" />

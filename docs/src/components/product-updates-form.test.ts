@@ -1,7 +1,11 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { regexes } from 'zod/v4/core';
-import { subscribeToProductUpdates, subscriptionFeedback } from './product-updates-form';
+import {
+  statusAfterSubmission,
+  subscribeToProductUpdates,
+  subscriptionFeedback,
+} from './product-updates-form';
 
 const pattern = { emailPattern: regexes.email.source, emailPatternFlags: regexes.email.flags };
 const email = 'Reader+updates@example.org';
@@ -66,3 +70,15 @@ test.each([
 ])('after a failed request, a draft valid=%s shows its own feedback', (draftIsValid, expected) => {
   expect(subscriptionFeedback('failed', draftIsValid)).toEqual(expected);
 });
+
+test.each(['subscribed', 'failed', 'invalid'] as const)(
+  'a %s submission leaves an address typed meanwhile without its confirmation or error',
+  (result) => {
+    const status = statusAfterSubmission(result, 'a@example.com', 'b@example.com');
+
+    expect(status).not.toBe('subscribed');
+    expect(subscriptionFeedback(status, true)).toEqual({ invalid: false, error: undefined });
+    expect(subscriptionFeedback(status, false)).toEqual({ invalid: false, error: undefined });
+    expect(statusAfterSubmission(result, 'a@example.com', 'a@example.com')).toBe(result);
+  },
+);

@@ -1,9 +1,8 @@
 'use client';
 
-import { type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
+import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { MarketingButton } from '@/components/marketing-button';
-import { Input } from '@/components/ui/input';
 
 interface ProductUpdatesFormProps {
   emailPattern: string;
@@ -13,6 +12,14 @@ interface ProductUpdatesFormProps {
 type SubscriptionResult = 'invalid' | 'failed' | 'subscribed';
 
 type SubscriptionStatus = SubscriptionResult | 'idle' | 'editing' | 'submitting';
+
+export function statusAfterSubmission(
+  result: SubscriptionResult,
+  submittedEmail: string,
+  draft: string | undefined,
+): SubscriptionStatus {
+  return draft === submittedEmail ? result : 'idle';
+}
 
 export function subscriptionFeedback(status: SubscriptionStatus, draftIsValid: boolean) {
   const invalid =
@@ -59,46 +66,39 @@ export function ProductUpdatesForm(props: ProductUpdatesFormProps) {
   const { invalid, error } = subscriptionFeedback(status, isValidEmail(email, props));
   const subscribed = status === 'subscribed';
 
-  useEffect(() => {
-    if (subscribed) successRef.current?.focus();
-  }, [subscribed]);
-
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current) return;
     inFlight.current = true;
     const form = event.currentTarget;
+    const submittedEmail = email;
+    if (!form.contains(document.activeElement)) event.nativeEvent.submitter?.focus();
     setStatus('submitting');
-    const result = await subscribeToProductUpdates(email, props);
+    const result = await subscribeToProductUpdates(submittedEmail, props);
     inFlight.current = false;
-    if (result !== 'invalid') {
-      setStatus(result);
-      if (result === 'subscribed') setEmail('');
-      return;
-    }
-    if (inputRef.current?.value !== email) {
-      setStatus('editing');
-      return;
-    }
-    const focusStayedInForm =
-      form.contains(document.activeElement) || document.activeElement === document.body;
-    flushSync(() => setStatus('invalid'));
-    if (focusStayedInForm) inputRef.current?.focus();
+    const nextStatus = statusAfterSubmission(result, submittedEmail, inputRef.current?.value);
+    const focusStayedInForm = form.contains(document.activeElement);
+    flushSync(() => setStatus(nextStatus));
+    if (!focusStayedInForm) return;
+    if (nextStatus === 'subscribed') successRef.current?.focus();
+    if (nextStatus === 'invalid') inputRef.current?.focus();
   }
 
   return (
     <div className="mt-6 mb-22.5 border-t border-fd-border pt-4">
       <p className="mb-2 text-1sm font-medium text-fd-foreground">Product updates</p>
-      {subscribed ? (
-        <p
-          ref={successRef}
-          tabIndex={-1}
-          className="text-xs text-fd-muted-foreground focus:outline-none"
-          role="status"
-        >
-          Thanks for subscribing. Watch your inbox for product updates.
-        </p>
-      ) : (
+      <div role="status">
+        {subscribed ? (
+          <p
+            ref={successRef}
+            tabIndex={-1}
+            className="text-xs text-fd-muted-foreground focus:outline-none"
+          >
+            Thanks for subscribing. Watch your inbox for product updates.
+          </p>
+        ) : null}
+      </div>
+      {subscribed ? null : (
         <form onSubmit={onSubmit} className="flex flex-col gap-2" noValidate>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={inputId} className="sr-only">
@@ -106,9 +106,9 @@ export function ProductUpdatesForm(props: ProductUpdatesFormProps) {
             </label>
             <div
               data-invalid={invalid}
-              className="flex h-11 items-center rounded-xl border border-input bg-fd-background pr-1 transition-colors focus-within:border-slide-accent focus-within:ring-2 focus-within:ring-slide-accent/40 data-[invalid=true]:border-red-500"
+              className="flex h-11 items-center rounded-xl border border-fd-border bg-fd-background pr-1 transition-colors focus-within:border-slide-accent focus-within:ring-2 focus-within:ring-slide-accent/40 data-[invalid=true]:border-red-500"
             >
-              <Input
+              <input
                 ref={inputRef}
                 id={inputId}
                 value={email}
@@ -124,14 +124,14 @@ export function ProductUpdatesForm(props: ProductUpdatesFormProps) {
                 placeholder="my@email.com"
                 aria-invalid={invalid}
                 aria-describedby={error ? errorId : undefined}
-                className="h-full flex-1 rounded-xl border-0 bg-transparent px-3 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-hidden"
+                className="h-full min-w-0 flex-1 rounded-xl px-3 text-sm outline-none selection:bg-primary selection:text-primary-foreground placeholder:text-fd-muted-foreground focus-visible:outline-hidden"
               />
               <MarketingButton
                 type="submit"
                 variant="primary"
                 size="sm"
-                disabled={status === 'submitting'}
-                className="h-8 shrink-0 rounded-lg px-3"
+                aria-disabled={status === 'submitting'}
+                className="h-8 shrink-0 rounded-lg px-3 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
                 Subscribe
               </MarketingButton>

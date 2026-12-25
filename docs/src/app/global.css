@@ -20,50 +20,13 @@
 @theme {
   --font-mono: var(--font-jetbrains-mono), ui-monospace, "SF Mono", Menlo, monospace;
 
-  --text-2xs: 0.688rem; /* 11px */
   --text-1sm: 0.813rem; /* 13px */
-  --color-gray-50: oklch(0.985 0.001 106.423);
-  --color-gray-100: oklch(0.97 0.001 106.424);
-  --color-gray-200: oklch(0.923 0.003 48.717);
-  --color-gray-300: oklch(0.869 0.005 56.366);
-  --color-gray-400: oklch(0.709 0.01 56.259);
-  --color-gray-500: oklch(0.553 0.013 58.071);
-  --color-gray-600: oklch(0.444 0.011 73.639);
-  --color-gray-700: oklch(0.374 0.01 67.558);
-  --color-gray-800: oklch(0.268 0.007 34.298);
-  --color-gray-900: oklch(0.216 0.006 56.043);
-  --color-gray-950: oklch(0.147 0.004 49.25);
 
-  /* brand colors */
-  --color-azure-blue: #3784ff;
   --color-sky-blue: #69a3ff;
-  --color-crystal-blue: #d5e5ff;
-  --color-morning-mist: #fbf9f4;
-  --color-morning-mist-700: #b2b1ad;
   --color-night-sky: #231f20;
-  --color-night-sky-800: #131112;
   --color-blue-dark: #29325c;
-  --color-cream: #f7f4ed;
-  --color-white-cream: #fff5e1;
-  --color-orange-light: #fbe1bc;
-  --color-gray-light: #5f5c62;
-  --color-golden-sun-100: #ffefd9;
-  --color-golden-sun-200: #fcdfb6;
-  --color-golden-sun-300: #f8d393;
-  --color-purple-light: #e1dbff;
-
-  /* based on azure blue (#3784ff) */
-  --color-azure-50: oklch(0.9697 0.0148 251.16);
-  --color-azure-100: oklch(0.9308 0.0339 253.71);
-  --color-azure-200: oklch(0.8807 0.0599 252.33);
   --color-azure-300: oklch(0.8092 0.0999 249.58);
-  --color-azure-400: oklch(0.7135 0.1524 254.03);
-  --color-azure-500: oklch(0.6321 0.1983 259.59);
-  --color-azure-600: oklch(0.5468 0.2329 262.71);
   --color-azure-700: oklch(0.4895 0.233 263.93);
-  --color-azure-800: oklch(0.4234 0.195 264.97);
-  --color-azure-900: oklch(0.3773 0.1488 264.94);
-  --color-azure-950: oklch(0.2785 0.0961 267.56);
 }
 
 @layer base {
