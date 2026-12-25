@@ -32,10 +32,15 @@ export const ROUND_READS = {
 
 ## Bundle guards
 
-For an esbuild guard, declare package sources in `include` and omit test-only files with `exclude`. Assert that [`undeclaredBundleInputs`](./bundle-read-declaration.test-helper.ts) returns no missing inputs.
+For an esbuild guard, declare the sources of every package the bundle holds in `include` and omit test-only files with `exclude`. A guard of its size needs them too: a longer constant that nothing uses can stay in the bundle. Assert that [`undeclaredBundleInputs`](./bundle-read-declaration.test-helper.ts) returns no missing inputs.
+
+A guard that only builds a Worker passes when the Worker can't start. So beside such a guard, one test that starts the Worker declares the same `include` and `exclude`.
+
+A Worker that loads parts only on first use can start and still hold a part that its runtime refuses to load. The guard of such a Worker also expects `partsThatCannotLoad` to find none. Keep that check while the package's tests are chosen by name, because no name leads to such a break.
 
 - Use exact paths or `<dir>/**`. Only `exclude` also accepts `<dir>/**/*<suffix>`. Unsupported globs throw.
-- The helper ignores paths outside the package, its `node_modules/`, `<stdin>` and package-wide `package.json` and `tsconfig.json`. Namespaced inputs count as undeclared unless their namespace is listed in `inertNamespaces`.
+- Set `judgedDir: 'packages'`. Without it, the helper judges only the files of `packageDir`.
+- The helper ignores paths outside `judgedDir`, `node_modules/`, `<stdin>` and the `package.json` and `tsconfig.json` of `packageDir`. Namespaced inputs count as undeclared unless their namespace is listed in `inertNamespaces`.
 - Set `inputsFromPackage: true` when `absWorkingDir` is the package directory. Otherwise the helper treats package-relative paths as workspace-relative and can skip every input.
 
 ## Package read scopes (`READ_SCOPE`)
