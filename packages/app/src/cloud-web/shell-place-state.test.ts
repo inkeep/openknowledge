@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   deriveShellPlace,
+  isRouteWithoutEdits,
   type ShellPlace,
   type ShellRoute,
   type ShellRouteId,
@@ -40,6 +41,15 @@ describe('settingsViewOf', () => {
   test.each(rows)('route %s is settings view %s', (routeId, view) => {
     expect(settingsViewOf(['__root__', routeId])).toBe(view);
   });
+});
+
+test.each<[ShellRouteId, boolean]>([
+  ['/setup', true],
+  ['/~/account_/profile', true],
+  ['/$workspace/~/settings/$', true],
+  ['/$workspace/$brain', false],
+])('route %s is without edits: %s', (routeId, without) => {
+  expect(isRouteWithoutEdits(['__root__', routeId])).toBe(without);
 });
 
 describe('deriveShellPlace', () => {

@@ -6,7 +6,7 @@ import { McpConsentDialog } from '@/components/McpConsentDialog';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { watchAccountTelemetry } from '../account-telemetry';
 import { watchNewWindowGestures } from '../new-window-gesture';
-import { settingsViewOf } from '../shell-place-state';
+import { isRouteWithoutEdits } from '../shell-place-state';
 import { DesktopWindowDialogs } from './DesktopWindowDialogs';
 import { startSignIn } from './sign-in-action';
 import type { DesktopWindowStart } from './start-desktop-window';
@@ -17,16 +17,16 @@ export function DesktopWindowRoot({ start }: { start: DesktopWindowStart }) {
   useEffect(() => watchNewWindowGestures(document), []);
   useEffect(() => subscribeLocalMenuAction(['sign-in'], startSignIn), []);
   useEffect(() => targets?.follow(router), [router, targets]);
-  const settingsPage = useRouterState({
+  const withoutEdits = useRouterState({
     router,
-    select: (state) => settingsViewOf(state.matches.map((match) => match.routeId)) !== null,
+    select: (state) => isRouteWithoutEdits(state.matches.map((match) => match.routeId)),
   });
   return (
     <>
       <AppErrorBoundary>
         <RouterProvider router={router} />
       </AppErrorBoundary>
-      <BrainAccountRecoveryDialog settingsPage={settingsPage} />
+      <BrainAccountRecoveryDialog withoutEdits={withoutEdits} />
       <DesktopWindowDialogs bridge={bridge} />
       <McpConsentDialog />
     </>

@@ -53,3 +53,20 @@ test.each([true, false])(
     await expect.poll(() => settled.mock.calls).toEqual([[{ signedOut }]]);
   },
 );
+
+test('a sign-out that outlasted the wait is heard once it is announced again', async () => {
+  const limits = [1, 60_000];
+  const settled = vi.fn();
+  cleanup.push(
+    subscribeAccountSignOut((waitUntilSettled) => {
+      void waitUntilSettled(limits.shift() ?? expect.unreachable()).then(settled);
+    }),
+  );
+
+  broadcastAccountSignOut();
+  await expect.poll(() => settled.mock.calls).toEqual([[{ signedOut: false }]]);
+  broadcastAccountSignOut();
+  broadcastAccountSignOutSettled(true);
+
+  await expect.poll(() => settled.mock.calls.at(-1)).toEqual([{ signedOut: true }]);
+});

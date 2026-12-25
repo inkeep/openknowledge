@@ -31,7 +31,11 @@ import { TextLink } from '@/components/ui/text-link';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { PlanBadge } from '@/components/workspace-plan/WorkspacePlan';
 import { subscribeAccountSignOut } from '@/lib/account-sign-out';
-import { brainSessionSigningOut, waitUntilAccountSignOutSettles } from '@/lib/brain-session-ended';
+import {
+  brainSessionSigningOut,
+  noteAccountSessionEnded,
+  waitUntilAccountSignOutSettles,
+} from '@/lib/brain-session-ended';
 import { CLOUD_LINKS } from '@/lib/cloud-links';
 import {
   brainOffersReadOptions,
@@ -48,6 +52,7 @@ import {
   splitInvitationsForYou,
 } from '@/lib/invitations-for-you';
 import { useWorkspaceJoinsInFlight } from '@/lib/invitations-for-you-actions';
+import { pageAccountGone } from '@/lib/page-account';
 import type { KindOffer } from '@/lib/plan-offers';
 import { connectPublicApi } from '@/lib/public-api-client';
 import { subscribeToReturn } from '@/lib/return-refresh';
@@ -181,7 +186,6 @@ export function SetupWorkspaceApp({
   useApplyCachedLanguage();
 
   const loadingAttempt = page.kind === 'loading' ? page.attempt : null;
-  const signInWhenSignedOut = useEffectEvent(signIn);
   useEffect(() => {
     if (loadingAttempt === null) return;
     const controller = new AbortController();
@@ -202,10 +206,22 @@ export function SetupWorkspaceApp({
       );
       if (controller.signal.aborted) return;
       dispatch({ kind: 'account-answered', api, account });
-      if (account.status === 'signed-out') signInWhenSignedOut();
     })();
     return () => controller.abort();
   }, [loadingAttempt]);
+
+  const signingIn = page.kind === 'signing-in';
+  const signInWhenSignedOut = useEffectEvent(signIn);
+  useEffect(() => {
+    if (!signingIn) return;
+    noteAccountSessionEnded();
+    signInWhenSignedOut();
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, [signingIn]);
 
   useEffect(
     () =>
@@ -461,6 +477,11 @@ function SetupSteps({
     focusAfterMove(from);
   }, [view]);
 
+  const continueTo = (href: string) => {
+    if (pageAccountGone()) signIn();
+    else navigate(href);
+  };
+
   const offersNewsletter = asksAboutPerson && !subscribedToMarketing;
   const { submit, personInput, teamInput } = useCreateWorkspace({
     api,
@@ -476,7 +497,7 @@ function SetupSteps({
         return;
       }
       dispatchAction({ kind: 'leaving-page' });
-      navigate(workspaceArrivalPath(workspace.id, 'created'));
+      continueTo(workspaceArrivalPath(workspace.id, 'created'));
     },
     onFailed: (submittedFrom) => {
       const shown =
@@ -512,7 +533,7 @@ function SetupSteps({
     if (result.kind === 'joined') {
       dispatchAction({ kind: 'leaving-page' });
       if (person?.newsletter) await subscribeBeforeLeavingSetup(api, account.email);
-      navigate(result.href);
+      continueTo(result.href);
       return;
     }
     dispatchAction({ kind: 'action-settled' });
@@ -646,7 +667,7 @@ function SetupSteps({
           onRetry={() => {
             for (const read of failedShares) void read.refetch();
           }}
-          onOpened={navigate}
+          onOpened={continueTo}
           onSignedOut={signIn}
           action={action}
           onAction={dispatchAction}

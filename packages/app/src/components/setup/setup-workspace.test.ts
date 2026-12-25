@@ -1,5 +1,6 @@
 import { createPublicApiClient, WORKSPACE_ACTIONS } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { openCloudPage } from '@/lib/cloud-page-requests.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
@@ -7,10 +8,12 @@ import {
   createSetupWorkspace,
   type InviteOutcome,
   inviteNeedsRetry,
+  joinSetupWorkspace,
   loadSetupAccount,
   readSetupNotice,
   readSetupStart,
   recheckExistingWorkspaces,
+  savePersonName,
   sendWorkspaceInvitations,
   subscribeBeforeLeavingSetup,
   suggestPersonName,
@@ -84,6 +87,7 @@ const ANSWERS = {
     publicApiError(409, 'CONFLICT', 'CONFLICT', { reason: 'invitations_paused', retryable: false }),
   outsideDomains: () => publicApiError(403, 'OUTSIDE_COMPANY_DOMAINS', 'OUTSIDE_COMPANY_DOMAINS'),
   signedOut: () => publicApiError(401, 'UNAUTHORIZED', 'UNAUTHORIZED'),
+  anotherAccount: () => publicApiError(409, 'PRINCIPAL_MISMATCH', 'PRINCIPAL_MISMATCH'),
   unavailable: () => publicApiError(503, 'SERVICE_UNAVAILABLE', 'SERVICE_UNAVAILABLE'),
   laterOutage: () =>
     publicApiError(503, 'A_CODE_THIS_BUILD_DOES_NOT_KNOW', 'A_CODE_THIS_BUILD_DOES_NOT_KNOW'),
@@ -157,6 +161,7 @@ describe('sending a batch of invitations', () => {
     ['companyDomainRequired', { status: 'forbidden' }],
     ['laterWorkspaceRule', { status: 'forbidden' }],
     ['signedOut', { status: 'failed', reason: 'signed-out' }],
+    ['anotherAccount', { status: 'failed', reason: 'signed-out' }],
   ])(
     'stops after %s and gives the rest the same answer without asking',
     async (answer, outcome) => {
@@ -360,6 +365,29 @@ function answeringApi(answer: (path: string, url: URL) => Response | Promise<Res
     },
   });
 }
+
+describe.each(['signedOut', 'anotherAccount'] as const)('an answer of %s', (answer) => {
+  const api = answeringApi(() => ANSWERS[answer]());
+
+  test('asks to sign in before your name is saved', async () => {
+    expect(await savePersonName(api, 'Ada Park')).toBe('signed-out');
+  });
+
+  test.each(['personal', 'team'] as const)(
+    'asks to sign in before a %s workspace is created',
+    async (kind) => {
+      const input = { kind, teamName: 'Acme', companyAccessDomain: null };
+      expect(await createSetupWorkspace(api, input, crypto.randomUUID())).toEqual({
+        ok: false,
+        reason: 'signed-out',
+      });
+    },
+  );
+
+  test('asks to sign in before a workspace is joined', async () => {
+    expect(await joinSetupWorkspace(api, 'w-1')).toEqual({ ok: false, reason: 'signed-out' });
+  });
+});
 
 describe('approving company access for a new workspace', () => {
   const APPROVED = { kind: 'approved', domain: 'acme.test' };
@@ -568,6 +596,22 @@ describe('the account setup starts from', () => {
     expect(pages).toBe(5);
     expect(joinable).toMatchObject({ status: 'loaded', truncated: true });
     expect(joinable.status === 'loaded' && joinable.items).toHaveLength(500);
+  });
+
+  test('names the account it loaded on what you do next', async () => {
+    const { api, sent } = await openCloudPage('/setup', (request) =>
+      request === 'GET /v1/me' ? ME : { items: [], nextCursor: null },
+    );
+
+    await loadSetupAccount(api, new AbortController().signal);
+    await createSetupWorkspace(
+      api,
+      { kind: 'personal', teamName: '', companyAccessDomain: null },
+      crypto.randomUUID(),
+    );
+
+    expect(sent).toContainEqual({ request: 'GET /v1/me', account: null });
+    expect(sent).toContainEqual({ request: 'POST /v1/workspaces', account: ME.id });
   });
 });
 

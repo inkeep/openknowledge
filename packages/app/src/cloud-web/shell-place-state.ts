@@ -65,6 +65,10 @@ export function settingsViewOf(routeIds: readonly ShellRouteId[]): SettingsView 
   return null;
 }
 
+export function isRouteWithoutEdits(routeIds: readonly ShellRouteId[]): boolean {
+  return routeIds.includes('/setup') || settingsViewOf(routeIds) !== null;
+}
+
 function routeBrainPath(workspace: string | null, brain: string | null): string | null {
   if (workspace === null || brain === null) return null;
   return brainScopeFromPath(`${shellBrainPath(workspace, brain)}/`).brainPath;

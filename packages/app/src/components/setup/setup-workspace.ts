@@ -28,6 +28,7 @@ import {
   type SeatFailure,
 } from '@/lib/invitation-answer-failure';
 import { classifyInvitationEmail, type InvitationEmail } from '@/lib/invitation-email-state';
+import { bindPageAccount } from '@/lib/page-account';
 import type { PlanOffers } from '@/lib/plan-offers';
 import {
   definedFailureData,
@@ -130,6 +131,7 @@ export async function loadSetupAccount(
   try {
     const [me, workspaces, joinable, offers] = await Promise.all([
       api.me.get(undefined, { signal }).then(async (account) => {
+        bindPageAccount(account.id);
         const scope = { accountId: account.id };
         await Promise.allSettled([
           queryClient.query(invitationsForYouReadOptions({ accountApi: api }, scope)),
@@ -274,7 +276,7 @@ export async function savePersonName(api: PublicApiClient, name: string): Promis
     await api.me.update({ name });
     return 'saved';
   } catch (error) {
-    if (isUnauthorized(error)) return 'signed-out';
+    if ((await classifyFailure(error, false)).signedOut) return 'signed-out';
     console.warn('[setup] your name could not be saved', error);
     return 'not-saved';
   }
@@ -322,7 +324,7 @@ export async function recordProductUpdatesSignUp(
   try {
     await api.me.settings.update({ set: { 'emails.subscribedToMarketing': true } });
   } catch (error) {
-    if (isUnauthorized(error)) return 'signed-out';
+    if ((await classifyFailure(error, false)).signedOut) return 'signed-out';
     console.warn('[setup] your subscription to marketing emails was not recorded', error);
   }
   return 'recorded';
@@ -364,13 +366,13 @@ interface WorkspaceMembership {
 }
 
 type RequestFailure =
-  | { readonly reason: 'signed-out' }
   | { readonly reason: 'unavailable' }
   | { readonly reason: 'unconfirmed' }
   | { readonly reason: 'failed' };
 
 export type SetupRequestFailure =
   | RequestFailure
+  | { readonly reason: 'signed-out' }
   | { readonly reason: 'offline' }
   | { readonly reason: 'cannot-confirm' }
   | { readonly reason: 'invalid-name' }
@@ -389,6 +391,7 @@ async function classifyFailure(
   readonly publicApi: PublicApiModule;
   readonly failure: PublicApiFailure;
   readonly offline: boolean;
+  readonly signedOut: boolean;
 }> {
   const publicApi = await import('@inkeep/openknowledge-core/public-api');
   const failure = publicApi.classifyPublicApiError(error);
@@ -396,11 +399,11 @@ async function classifyFailure(
     publicApi,
     failure,
     offline: offlineBeforeCall && failure.source === 'transport' && failure.kind === 'network',
+    signedOut: failure.kind === 'unauthorized' || publicApi.isPrincipalMismatchRefusal(error),
   };
 }
 
 function requestFailure(publicApi: PublicApiModule, failure: PublicApiFailure): RequestFailure {
-  if (failure.kind === 'unauthorized') return { reason: 'signed-out' };
   if (publicApi.publicApiChangeMayHaveApplied(failure)) return { reason: 'unconfirmed' };
   if (failure.kind === 'unavailable' || failure.kind === 'rate-limited')
     return { reason: 'unavailable' };
@@ -434,8 +437,8 @@ async function readOwnerGrant(
       ? 'ready'
       : 'not-ready';
   } catch (error) {
-    const { failure } = await classifyFailure(error, false);
-    return failure.kind === 'unauthorized' ? 'signed-out' : 'not-ready';
+    const { signedOut } = await classifyFailure(error, false);
+    return signedOut ? 'signed-out' : 'not-ready';
   }
 }
 
@@ -485,13 +488,13 @@ export async function approveCompanyAccess(
     await api.workspaces.companyDomains.approve({ workspaceId, domain });
     return { kind: 'approved', domain };
   } catch (error) {
-    const { publicApi, failure } = await classifyFailure(error, false);
+    const { publicApi, failure, signedOut } = await classifyFailure(error, false);
+    if (signedOut) return { kind: 'signed-out', domain };
     const refusal =
       failure.kind === 'conflict'
         ? publicApi.CAUSES.COMPANY_DOMAIN_REFUSED.data.safeParse(definedFailureData(failure)).data
         : undefined;
     if (refusal !== undefined) return { kind: 'refused', domain, reason: refusal.domainRefusal };
-    if (failure.kind === 'unauthorized') return { kind: 'signed-out', domain };
     return publicApi.publicApiChangeMayHaveApplied(failure)
       ? { kind: 'unconfirmed', domain }
       : { kind: 'failed', domain };
@@ -525,8 +528,12 @@ export async function createSetupWorkspace(
       },
     };
   } catch (error) {
-    const { publicApi, failure, offline } = await classifyFailure(error, offlineBeforeCall);
+    const { publicApi, failure, offline, signedOut } = await classifyFailure(
+      error,
+      offlineBeforeCall,
+    );
     if (offline) return { ok: false, reason: 'offline' };
+    if (signedOut) return { ok: false, reason: 'signed-out' };
     if (failure.kind === 'conflict') {
       const { reason } = publicApi.decodeRefusal(definedFailureData(failure));
       if (failure.cause === 'OWNED_WORKSPACE_LIMIT')
@@ -581,6 +588,7 @@ async function loadJoinableWorkspaces(
 
 export type JoinFailure =
   | RequestFailure
+  | { readonly reason: 'signed-out' }
   | SeatFailure
   | { readonly reason: 'offline' }
   | { readonly reason: 'not-eligible' }
@@ -603,13 +611,12 @@ export async function joinSetupWorkspace(
     const { membershipState } = await api.workspaces.join({ workspaceId });
     return { ok: true, membershipApplied: membershipState === 'applied' };
   } catch (error) {
-    const publicApi = await import('@inkeep/openknowledge-core/public-api');
-    const failure = classifyInvitationAnswerFailure(
-      publicApi,
-      publicApi.classifyPublicApiError(error),
-      offlineBeforeCall,
-    );
-    return { ok: false, ...joinFailure(failure) };
+    const { publicApi, failure, signedOut } = await classifyFailure(error, offlineBeforeCall);
+    if (signedOut) return { ok: false, reason: 'signed-out' };
+    return {
+      ok: false,
+      ...joinFailure(classifyInvitationAnswerFailure(publicApi, failure, offlineBeforeCall)),
+    };
   }
 }
 
@@ -796,9 +803,14 @@ export async function sendWorkspaceInvitations(
         outcome: deliveredOutcome(classifyInvitationEmail(created)),
       });
     } catch (error) {
-      const { publicApi, failure, offline } = await classifyFailure(error, offlineBeforeCall);
+      const { publicApi, failure, offline, signedOut } = await classifyFailure(
+        error,
+        offlineBeforeCall,
+      );
       if (offline) return { results, offline: emails.slice(index) };
-      const outcome = inviteFailure(publicApi, failure, error);
+      const outcome: InviteOutcome = signedOut
+        ? { status: 'failed', reason: 'signed-out' }
+        : inviteFailure(publicApi, failure, error);
       if (stopsTheBatch(outcome)) stopped = outcome;
       results.push({ email, outcome });
     }
