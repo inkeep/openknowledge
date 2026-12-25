@@ -196,7 +196,7 @@ test('a reused inode cannot associate an external locator with a different direc
 }) => {
   const folder = await folderWithNote('notes');
   const current = readBrainDirectoryIdentity(await identifyRoot(folder));
-  if (directorySecondPart(current) === null) skip();
+  if (process.platform !== 'win32' && directorySecondPart(current) === null) skip();
   const brain = await openLocalBrain({ projectDir: folder, folder, stateRoot });
   const { projectId } = brain;
   try {
