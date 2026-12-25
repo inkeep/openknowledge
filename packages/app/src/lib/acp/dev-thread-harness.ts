@@ -18,14 +18,13 @@ interface DevThreadOptions {
 export interface AcpThreadHarness {
   openThread(options: DevThreadOptions): string;
   pushUpdates(threadId: string, updates: readonly SessionUpdate[]): void;
-  replayThread(options: DevThreadOptions, updates: readonly SessionUpdate[]): string;
   frame(frame: ThreadServerFrame): void;
   reset(): void;
 }
 
 let syntheticCounter = 0;
 
-function makeThreadInfo(options: DevThreadOptions, threadId: string, lastSeq: number): ThreadInfo {
+function makeThreadInfo(options: DevThreadOptions, threadId: string): ThreadInfo {
   const now = Date.now();
   return {
     threadId,
@@ -36,7 +35,7 @@ function makeThreadInfo(options: DevThreadOptions, threadId: string, lastSeq: nu
     lastActivityAt: now,
     modes: null,
     configOptions: null,
-    lastSeq,
+    lastSeq: -1,
     archived: false,
   };
 }
@@ -100,10 +99,10 @@ export function installAcpThreadHarness(client: AgentThreadClient): () => void {
     return sent;
   };
 
-  const subscribe = (options: DevThreadOptions, lastSeq: number): string => {
+  const openThread = (options: DevThreadOptions): string => {
     syntheticCounter += 1;
     const threadId = options.threadId ?? `injected-${syntheticCounter}`;
-    const info = makeThreadInfo(options, threadId, lastSeq);
+    const info = makeThreadInfo(options, threadId);
     deliver({
       op: 'subscribed',
       threadId,
@@ -116,26 +115,13 @@ export function installAcpThreadHarness(client: AgentThreadClient): () => void {
   };
 
   const harness: AcpThreadHarness = {
-    openThread: (options) => subscribe(options, -1),
+    openThread,
 
     pushUpdates(threadId, updates) {
       for (const update of updates) {
         const seq = (client.getThread(threadId)?.lastSeq ?? -1) + 1;
         deliver({ op: 'event', threadId, seq, event: toEvent(update) });
       }
-    },
-
-    replayThread(options, updates) {
-      const threadId = subscribe(options, updates.length - 1);
-      if (updates.length > 0) {
-        deliver({
-          op: 'events',
-          threadId,
-          fromSeq: 0,
-          events: updates.map(toEvent),
-        });
-      }
-      return threadId;
     },
 
     frame: deliver,

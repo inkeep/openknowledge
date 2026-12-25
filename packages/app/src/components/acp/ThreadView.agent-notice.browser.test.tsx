@@ -1,6 +1,6 @@
 import type { SessionUpdate, ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import axe from 'axe-core';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
@@ -10,7 +10,6 @@ import {
   echoThread,
   renderThread,
   resetThreadView,
-  type ThreadFrame,
   threadRoot,
 } from './thread-view-socket.test-helper';
 
@@ -35,7 +34,7 @@ const chunk = (text: string, ts: number, messageId?: string): ThreadEvent => ({
   ts,
 });
 
-function showWarnings(frame?: ThreadFrame): void {
+function showWarnings(): void {
   const info = echoThread({ agent: { id: 'codex-acp', source: 'registry', name: 'Codex' } });
   connectThreads([info]);
   const events: ThreadEvent[] = [
@@ -47,7 +46,7 @@ function showWarnings(frame?: ThreadFrame): void {
   getAgentThreadClient().receiveServerFrame(
     JSON.stringify({ op: 'events', threadId: info.threadId, fromSeq: 0, events }),
   );
-  renderThread(info.threadId, true, undefined, frame);
+  renderThread(info.threadId);
 }
 
 const cards = page.getByTestId('agent-thread-agent-notice');
@@ -81,11 +80,25 @@ test('a chat with warnings adds no tab stop and has no serious or critical acces
   expect(await blocking()).toEqual([]);
 });
 
-test('in a 320 px window a warning wraps a long path instead of scrolling sideways, and keeps its edge in forced colors', async () => {
-  showWarnings({ width: 320, height: 640 });
+test('in a 320 px window a warning keeps its text size, wraps a long path instead of scrolling sideways, and keeps its edge in forced colors', async () => {
+  const { innerWidth, innerHeight } = window;
+  onTestFinished(() => page.viewport(innerWidth, innerHeight));
+  await page.viewport(1280, 800);
+  showWarnings();
   const card = cards.nth(1);
   await expect.element(card).toMatchTextContent(LONG_PATH);
+  const textSizes = () =>
+    [card.element(), ...card.element().children].map((part) => getComputedStyle(part).fontSize);
+  const inAWideWindow = textSizes();
+  expect(card.element().getBoundingClientRect().width).toBeGreaterThan(320);
+
+  await page.viewport(320, 640);
+  Object.assign(page.getByTestId('agent-thread-frame').element().style, {
+    width: '320px',
+    height: '640px',
+  });
   expect(card.element().getBoundingClientRect().width).toBeLessThanOrEqual(320);
+  expect(textSizes()).toEqual(inAWideWindow);
   const transcript = page.getByTestId('agent-thread-transcript').element();
   for (const part of [card.element(), ...card.element().children]) {
     expect(overflow(part)).toBeLessThanOrEqual(0);

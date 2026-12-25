@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import {
   closeSync,
   existsSync,
@@ -33,6 +33,7 @@ import { workerServerStopAllowance } from '../stress/_helpers/worker-server-life
 const TEST_TIMEOUT_MS = 30_000;
 const STOP_ALLOWANCE = workerServerStopAllowance(10_000);
 const POLL_MS = 25;
+const SERVER_GONE_BOUND_MS = 3_000;
 const CLI_SOURCE_ENTRY = join(APP_PACKAGE_ROOT, '..', 'cli', 'src', 'cli.ts');
 const LIFETIME = join(
   APP_PACKAGE_ROOT,
@@ -49,6 +50,7 @@ type Exit = { code: number | null; signal: NodeJS.Signals | null };
 interface ProductionShellLifetime {
   readonly child: ChildProcess;
   readonly serverPid: number | undefined;
+  readonly baseURL: string;
   readonly serverLog: () => string;
   readonly serverLogPath: string;
   readonly setupFailureReport: () => string;
@@ -182,7 +184,7 @@ async function acquireProductionShellLifetime({
     }
   });
 
-  await waitForProductionShellEndpoint(
+  const endpoint = await waitForProductionShellEndpoint(
     {
       host: request.host,
       port: requestedPort,
@@ -199,6 +201,7 @@ async function acquireProductionShellLifetime({
   return {
     child,
     serverPid: commandPid,
+    baseURL: endpoint.baseURL,
     serverLog: log.read,
     serverLogPath: serverLog.path,
     setupFailureReport: reportTail.report,
@@ -215,10 +218,12 @@ describe('production-shell lifetime', () => {
   }, TEST_TIMEOUT_MS);
 
   test(
-    'records the owner-loss trigger before stopping a production-shell server, and keeps it in the setup failure report once the server log is gone',
+    'records the owner-loss trigger before stopping a production-shell server, leaves no process, port or folder of it behind, and keeps the record in the setup failure report',
     async () => {
       const lifetime = await acquireProductionShellLifetime(brain);
       expect(lifetime.serverPid).toEqual(expect.any(Number));
+      const serverIsListed = () => spawnSync('ps', ['-p', String(lifetime.serverPid)]).status === 0;
+      expect(serverIsListed()).toBe(true);
       lifetime.child.disconnect();
       const record = await lifetime.until(
         'the lifetime did not record the loss of its owner',
@@ -233,6 +238,19 @@ describe('production-shell lifetime', () => {
         'lock-bound',
       ]);
       await lifetime.until('the lifetime did not close after losing its owner', lifetime.exit);
+      await expect
+        .poll(
+          async () => ({
+            process: serverIsListed(),
+            port: await fetch(lifetime.baseURL).then(
+              () => true,
+              () => false,
+            ),
+          }),
+          { timeout: SERVER_GONE_BOUND_MS },
+        )
+        .toEqual({ process: false, port: false });
+      expect(existsSync(brain.sandbox.root)).toBe(false);
       expect(existsSync(lifetime.serverLogPath)).toBe(false);
       expect(OWNER_LOSS_RECORD.exec(lifetime.setupFailureReport())?.[1]).toBe('ipc-disconnect');
     },

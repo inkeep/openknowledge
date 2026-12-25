@@ -283,7 +283,7 @@ Rule: [`lint-plugins/ok-rules/rules/path-conditional-map-driven-origin.mjs`](rul
 
 Oxlint rejects member calls to `waitForTimeout` in `packages/**/*.e2e.ts`. Wait for the UI state, event or request that the test needs. A fixed delay can expire before that state arrives under load.
 
-Outside `packages/app/tests/stress` and `packages/app/tests/a11y`, keep a duration that the test requires with a [line directive](#suppression) immediately above the wait. Give the reason the test needs that duration.
+Outside `packages/app/tests/stress`, keep a duration that the test requires with a [line directive](#suppression) immediately above the wait. Give the reason the test needs that duration.
 
 [Oxlint config](../../oxlint.config.ts) · [Self-test](../oxlint-config-bans.uncached.test.mjs)
 
@@ -296,7 +296,7 @@ The rule does NOT catch:
 - A count read assigned to a variable and asserted later (`const n = await loc.count(); expect(n).toBe(2)`) — two statements; the rule cannot correlate them. Add a selector to the Playwright overrides in `oxlint.config.ts` if the split form ever recurs.
 - oxlint JS-plugin diagnostics are diagnostic-only — the rewrite is named in the message but not auto-applied.
 
-Included: `packages/app/tests/stress/**/*.e2e.ts`, `packages/app/tests/a11y/**/*.e2e.ts`, `lint-plugins/ok-rules/__fixtures__/playwright-prefer-to-have-count.fixture.tsx`.
+Included: `packages/app/tests/stress/**/*.e2e.ts`, `lint-plugins/ok-rules/__fixtures__/playwright-prefer-to-have-count.fixture.tsx`.
 
 Rule: [`lint-plugins/ok-rules/rules/playwright-prefer-to-have-count.mjs`](rules/playwright-prefer-to-have-count.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/playwright-prefer-to-have-count.fixture.tsx`](__fixtures__/playwright-prefer-to-have-count.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/playwright-prefer-to-have-count.uncached.test.mjs`](tests/playwright-prefer-to-have-count.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
 

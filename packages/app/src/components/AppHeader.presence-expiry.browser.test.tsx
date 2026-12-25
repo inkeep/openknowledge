@@ -127,6 +127,7 @@ test('when the avatar expires with the menu open, the menu and its focus stay un
   await expect.element(tooltip).toBeVisible();
 
   anAgentWrites();
+  await expect.element(menu.getByRole('button', { name: 'Follow Claude' })).toBeVisible();
   theAgentGoesQuiet();
 
   await expect.element(avatar).not.toBeInTheDocument();

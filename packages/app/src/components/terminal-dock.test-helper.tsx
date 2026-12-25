@@ -53,7 +53,15 @@ export async function terminalDockHost({
 type DockProps = Partial<
   Omit<
     HostProps,
-    'bridge' | 'surface' | 'container' | 'isShowing' | 'agentsVisibilityRestoreSettled'
+    | 'bridge'
+    | 'surface'
+    | 'container'
+    | 'isShowing'
+    | 'agentsVisibilityRestoreSettled'
+    | 'terminalPlacement'
+    | 'terminalCapable'
+    | 'onVisibleChange'
+    | 'onRequestEditorFocus'
   >
 > & {
   readonly place?: 'bottom' | 'right' | 'nowhere';

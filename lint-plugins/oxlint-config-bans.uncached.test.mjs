@@ -212,7 +212,7 @@ describe('app surfaces reach the hand-off primitives only through useHandoffDisp
       'export const used = openExternal;',
       '',
     ].join('\n'),
-    'packages/app/src/components/handoff/OpenInAgentMenuItem.tsx': [
+    'packages/app/src/components/handoff/TargetIcon.tsx': [
       "import { dispatchHandoff } from '@/lib/handoff/dispatch';",
       "import { ySyncPlugin } from 'y-prosemirror';",
       'export const used = [dispatchHandoff, ySyncPlugin];',
@@ -229,7 +229,7 @@ describe('app surfaces reach the hand-off primitives only through useHandoffDisp
       `packages/app/src/components/FileSidebar.tsx 1:1 ${IMPORT}`,
       `packages/app/src/components/FileSidebar.tsx 2:1 ${IMPORT}`,
       `packages/app/src/components/FileSidebar.tsx 5:21 ${IMPORT}`,
-      `packages/app/src/components/handoff/OpenInAgentMenuItem.tsx 2:1 ${IMPORT}`,
+      `packages/app/src/components/handoff/TargetIcon.tsx 2:1 ${IMPORT}`,
       `packages/app/src/components/NewItemDialog.tsx 1:1 ${IMPORT}`,
     ]);
     const handoffFires = run.fires.filter(
@@ -541,7 +541,6 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
   const SYNTAX = 'eslint-js(no-restricted-syntax)';
   const IMPORT = 'eslint(no-restricted-imports)';
   const SPEC = 'packages/app/tests/stress/planted-bans.e2e.ts';
-  const A11Y_SPEC = 'packages/app/tests/a11y/planted.e2e.ts';
   const HELPER = 'packages/app/tests/stress/_helpers/remote-images.ts';
   const TREE_TEST = 'packages/app/tests/stress/planted.test.ts';
   const OUTSIDE_SPEC = 'packages/app/tests/integration/planted.e2e.ts';
@@ -693,13 +692,6 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
       '});',
       '',
     ].join('\n'),
-    [A11Y_SPEC]: [
-      "import { test } from '@playwright/test';",
-      "test('a11y', async ({ page }) => {",
-      '  await page.waitForTimeout(1);',
-      '});',
-      '',
-    ].join('\n'),
     [HELPER]: [
       "import { sibling } from '../_helpers/sibling-file';",
       'export const positives = [',
@@ -738,13 +730,12 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
   const linesOf = (file, code) =>
     run.fires.filter((fire) => fire.file === file && fire.code === code).map((fire) => fire.line);
 
-  test('refuses each banned form in a stress or a11y spec, for its own reason, and leaves the adjacent forms alone', () => {
+  test('refuses each banned form in a stress spec, for its own reason, and leaves the adjacent forms alone', () => {
     expectLinted(run);
     expect(linesOf(SPEC, SYNTAX)).toEqual(Object.keys(specFires).map(Number));
     for (const fire of run.fires.filter((fire) => fire.file === SPEC && fire.code === SYNTAX)) {
       expect(fire.message).toContain(specFires[fire.line]);
     }
-    expect(linesOf(A11Y_SPEC, SYNTAX)).toEqual([3]);
   });
 
   test('refuses an import from a file inside _helpers in a spec, static, re-exported or dynamic, and not the barrel', () => {
@@ -770,9 +761,7 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
     expect(probes.length).toBeGreaterThan(0);
     for (const path of probes) {
       const syntax = run.fires.filter((fire) => fire.file === path && fire.code === SYNTAX);
-      const appSpec =
-        path.startsWith('packages/app/tests/stress/') ||
-        path.startsWith('packages/app/tests/a11y/');
+      const appSpec = path.startsWith('packages/app/tests/stress/');
       const networkIdleLines = [3, 4, 12, 14, 16, 18, 21, 23];
       const expected = [2, ...networkIdleLines];
       if (appSpec) expected.push(11);
@@ -810,7 +799,7 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
     expect(networkIdleLines(browserTest)).toEqual([]);
   });
 
-  test('keeps the app-specific bans inside the two app suites', () => {
+  test('keeps the app-specific bans inside the app stress suite', () => {
     expect(linesOf(OUTSIDE_SPEC, SYNTAX)).toEqual([2]);
     expect(linesOf(OUTSIDE_SPEC, IMPORT)).toEqual([]);
     expect(
@@ -818,7 +807,7 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
     ).toEqual([]);
   });
 
-  test('both e2e roots the bans name exist in the tree', () => {
+  test('the e2e root the bans name exists in the tree', () => {
     expect(
       scopedFilesMissing(PLAYWRIGHT_SPECS.map((glob) => glob.replace('/**/*.e2e.ts', ''))),
     ).toEqual([]);

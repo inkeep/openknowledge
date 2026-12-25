@@ -106,7 +106,7 @@ let shown: {
   readonly host: ThreadHost;
 } | null = null;
 
-export interface ThreadFrame {
+interface ThreadFrame {
   readonly height: number;
   readonly width: number;
 }

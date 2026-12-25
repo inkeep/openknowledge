@@ -13,7 +13,7 @@ export const ROUND_READS = {
     'packages/app/src/editor/{editor-cache,observers}.ts',
     'packages/app/src/editor/TiptapEditor.tsx',
     'packages/app/src/lib/local-menu-action-bus.ts',
-    'packages/app/tests/{stress,a11y}/**',
+    'packages/app/tests/stress/**',
     'packages/server/src/{agent-presence,agent-sessions,bridge-intake,bridge-watchdog,cc1-broadcast,server-observers}.ts',
   ],
 };

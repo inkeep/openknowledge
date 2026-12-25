@@ -16,7 +16,6 @@ const FIXTURE_DIR = path.join(DESKTOP_ROOT, 'tests/support/fixtures/final-failur
 const RUN_TIMEOUT_MS = 120_000;
 const CONFIGS = [
   'packages/app/playwright.config.ts',
-  'packages/app/playwright.a11y.config.ts',
   'packages/desktop/playwright.config.ts',
   'packages/desktop/playwright.packaged.config.ts',
 ];

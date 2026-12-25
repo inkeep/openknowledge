@@ -59,16 +59,11 @@ const LOGICAL_CPUS_PER_WORKER = 4;
  * 2 × LOGICAL_CPUS_PER_WORKER (8) logical CPUs runs the suite on a single
  * worker, serially.
  */
-export function resolveWorkerCount(logicalCpus: number): number {
+function resolveWorkerCount(logicalCpus: number): number {
   return Math.max(1, Math.floor(logicalCpus / LOGICAL_CPUS_PER_WORKER));
 }
 
-/**
- * Shared with the a11y and visual configs, which import it: all three tiers
- * run on the same per-worker fixture, so they share one convergence band.
- * Rationale for the value itself is on `expect` below.
- */
-export const EXPECT_TIMEOUT_MS = 15_000;
+const EXPECT_TIMEOUT_MS = 15_000;
 
 export default defineConfig({
   metadata: { okTestRun: testRunProvenance(process.platform) },

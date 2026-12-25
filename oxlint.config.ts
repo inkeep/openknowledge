@@ -276,9 +276,9 @@ const EDITOR_CACHE = 'packages/app/src/editor/editor-cache.ts';
 const TIPTAP_EDITOR = 'packages/app/src/editor/TiptapEditor.tsx';
 export const EDITOR_LIFECYCLE_FILES = [EDITOR_CACHE, TIPTAP_EDITOR];
 
-const PLAYWRIGHT_ROOTS = ['packages/app/tests/stress', 'packages/app/tests/a11y'];
-export const PLAYWRIGHT_SPECS = PLAYWRIGHT_ROOTS.map((root) => `${root}/**/*.e2e.ts`);
-const PLAYWRIGHT_TREE_TESTS = PLAYWRIGHT_ROOTS.map((root) => `${root}/**/*.test.ts`);
+const PLAYWRIGHT_ROOT = 'packages/app/tests/stress';
+export const PLAYWRIGHT_SPECS = [`${PLAYWRIGHT_ROOT}/**/*.e2e.ts`];
+const PLAYWRIGHT_TREE_TESTS = [`${PLAYWRIGHT_ROOT}/**/*.test.ts`];
 
 const REMOTE_PLACEHOLDER_IMAGE =
   '/\\b(picsum\\.photos|images\\.unsplash\\.com|via\\.placeholder\\.com)\\b/i';
@@ -291,7 +291,7 @@ const noRemotePlaceholderImages = {
 
 const playwrightFixedWaitBan = {
   selector: "CallExpression > MemberExpression.callee[property.name='waitForTimeout']",
-  message: `A fixed wait does not observe readiness. Wait for the UI state, event or request the test needs. Outside app stress and a11y, keep a required duration with \`// oxlint-disable-next-line eslint-js/no-restricted-syntax -- <reason>\`. See ${docsUrl('playwright-fixed-waits')}`,
+  message: `A fixed wait does not observe readiness. Wait for the UI state, event or request the test needs. Outside app stress, keep a required duration with \`// oxlint-disable-next-line eslint-js/no-restricted-syntax -- <reason>\`. See ${docsUrl('playwright-fixed-waits')}`,
 };
 
 const typeWrappers =
@@ -718,7 +718,7 @@ export default defineConfig({
       },
     },
     {
-      files: PLAYWRIGHT_ROOTS.map((root) => `${root}/**/*.ts`),
+      files: [`${PLAYWRIGHT_ROOT}/**/*.ts`],
       rules: {
         'eslint-js/no-restricted-syntax': ['error', ...restrictedSyntax, noRemotePlaceholderImages],
       },
