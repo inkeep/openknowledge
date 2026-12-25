@@ -121,7 +121,15 @@ vi.doMock('@/components/PageListContext', async (importOriginal) => {
 });
 
 const { EditorTabTargetMenuItems } = await import('./EditorTabTargetMenuItems');
-const { installDesktopCloudHost } = await import('@/lib/desktop-cloud-host.test-helper');
+const {
+  answerAsAnEmptyCloudBrain,
+  answerWithAWebAddress,
+  DESKTOP_CLOUD_WEB_ADDRESS,
+  installDesktopCloudHost,
+} = await import('@/lib/desktop-cloud-host.test-helper');
+const { createLocalEndpointStandIn } = await import(
+  '@/lib/data/clients/local-endpoint-stand-in.test-helper'
+);
 
 function renderMenu(target: EditorTabFileTarget) {
   return renderWithI18n(
@@ -241,6 +249,25 @@ describe('EditorTabTargetMenuItems — a cloud window whose folder sync is on an
   afterEach(() => {
     host?.uninstall();
     host = null;
+  });
+
+  test.for<[EditorTabFileTarget, string]>([
+    [docTarget('notes/meeting.md'), '~/notes/meeting.md'],
+    [{ kind: 'folder', target: 'my notes', folderPath: 'my notes' }, '~/my%20notes/'],
+  ])('Copy link on a tab copies the web address of what it shows: %s', async ([target, path]) => {
+    host = installDesktopCloudHost({
+      bound: false,
+      endpoint: answerWithAWebAddress(answerAsAnEmptyCloudBrain(createLocalEndpointStandIn())),
+    });
+    renderMenu(target);
+
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }));
+
+    await waitFor(() =>
+      expect(scheduleClipboardWrite).toHaveBeenCalledExactlyOnceWith(
+        `${DESKTOP_CLOUD_WEB_ADDRESS}${path}`,
+      ),
+    );
   });
 
   test('a document tab offers Reveal in Finder and reveals the document by its name', async () => {

@@ -19,7 +19,6 @@
     "build:assets": "node scripts/compile-i18n-catalogs.ts && node scripts/generate-route-tree.ts && pnpm run build:assets:static",
     "build:assets:static": "node scripts/copy-excalidraw-assets.mjs",
     "build": "pnpm run build:assets && tsc --noEmit && vite build && pnpm run check:no-dev-harness",
-    "build:dev-dist": "pnpm run build:assets && vite build --outDir dist-dev --emptyOutDir",
     "check:no-dev-harness": "node scripts/check-dev-harness-absent.mjs",
     "typecheck": "node scripts/compile-i18n-catalogs.ts && node scripts/generate-route-tree.ts && tsrs --noEmit -p tsconfig.tests.json && node scripts/check-browser-imports.mjs",
     "i18n": "pnpm run i18n:extract && pnpm run i18n:compile",

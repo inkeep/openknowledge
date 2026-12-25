@@ -275,10 +275,7 @@ export function browserSentryConfig({ mode, command }: ConfigEnv): UserConfig {
         authToken,
         release: { name: release },
         sourcemaps: {
-          filesToDeleteAfterUpload: [
-            join(import.meta.dirname, 'dist/**/*.map'),
-            join(import.meta.dirname, 'dist-dev/**/*.map'),
-          ],
+          filesToDeleteAfterUpload: [join(import.meta.dirname, 'dist/**/*.map')],
         },
       }),
     );

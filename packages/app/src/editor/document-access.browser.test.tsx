@@ -1205,6 +1205,37 @@ describe('a malformed MDX block', () => {
     },
   );
 
+  test('whose code editor cannot be downloaded shows its source and says part of the app did not load, beside a page that still takes typing', async () => {
+    codeEditorLoad.current.promise.catch(() => {});
+    const { document, block } = await openMalformedPage('Project Editor');
+    await act(async () => {
+      codeEditorLoad.current.reject(new TypeError('Failed to fetch dynamically imported module'));
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load part of the app");
+    const shown = window.document.querySelector('[data-raw-mdx-source-text]');
+    expect(shown?.contains(alert)).toBe(true);
+    expect(shown?.querySelector('pre')?.textContent).toBe(BROKEN);
+    expect(shown?.hasAttribute('aria-busy')).toBe(false);
+    expect(block.isConnected || shown?.isConnected).toBe(true);
+    await userEvent.click(screen.getByText(BODY));
+    await userEvent.keyboard('{End} still typing');
+    await waitFor(() => expect(pageText(document)).toContain('still typing'));
+  });
+
+  test('entered with the arrow key while its code editor loads has the caret in that editor once it is there', async () => {
+    await openMalformedPage('Project Editor');
+    await userEvent.click(screen.getByText(BODY));
+    await userEvent.keyboard('{End}');
+    await nextFrame();
+    await userEvent.keyboard('{ArrowRight}');
+
+    const content = await loadedSource();
+
+    await waitFor(() => expect(window.document.activeElement).toBe(content));
+  });
+
   test('stops taking typing while its code editor loads when access is downgraded in place', async () => {
     const { document, block } = await openMalformedPage('Project Editor');
     expect(loadingSource()).not.toBeNull();

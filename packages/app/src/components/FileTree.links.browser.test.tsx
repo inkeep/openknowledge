@@ -362,7 +362,7 @@ describe('the file tree on a brain with links', () => {
     expect(shown()).toBe(3);
   });
 
-  test('Cloud web offers Open in new tab on a link it can open, and not on a link this version cannot open', async () => {
+  test('Cloud web opens a link it can open in a new tab, at its own address, and offers no new tab for a link this version cannot open', async () => {
     const { setBrowserBrainId, getCloudBrain, getControlPlane } = await import(
       '@/lib/brain-capabilities'
     );
@@ -376,17 +376,24 @@ describe('the file tree on a brain with links', () => {
     });
     expect(getControlPlane().kind).toBe('cloud');
     expect(getCloudBrain()).toBeNull();
+    const openWindow = vi.spyOn(window, 'open').mockReturnValue(null);
+    onTestFinished(() => openWindow.mockRestore());
     renderWithPersonalSettings(<SizedTree />);
 
-    for (const path of ['CLAUDE.md', 'guide.md', 'plan']) {
+    for (const path of ['guide.md', 'plan']) {
       await userEvent.click(await settledRow(path), { button: 'right' });
       expect(await screen.findByRole('menuitem', { name: 'Copy link' })).toBeVisible();
-      const open = screen.queryByRole('menuitem', { name: 'Open in new tab' });
-      if (path === 'CLAUDE.md') expect(open).toBeVisible();
-      else expect(open).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Open in new tab' })).toBeNull();
       await userEvent.keyboard('{Escape}');
       await vi.waitUntil(() => screen.queryByRole('menu') === null, ROW_TIMEOUT);
     }
+    await userEvent.click(await settledRow('CLAUDE.md'), { button: 'right' });
+    expect(await screen.findByRole('menuitem', { name: 'Copy link' })).toBeVisible();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Open in new tab' }));
+
+    expect(openWindow.mock.calls.map(([address]) => address)).toEqual([
+      expect.stringMatching(/\/CLAUDE\.md$/),
+    ]);
   });
 
   test('a link row offers Delete but not Rename or Duplicate, which a page row offers', async () => {

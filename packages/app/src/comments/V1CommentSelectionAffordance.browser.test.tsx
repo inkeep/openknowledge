@@ -288,6 +288,9 @@ test('in a narrow Cloud pane, a long comment scrolls inside its card and leaves 
   await waitFor(() => expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(300.5));
   expectScrollingFieldFillsItsBox(composer.element(), card, card);
   const cardRect = card.getBoundingClientRect();
+  const text = document.createRange();
+  text.selectNodeContents(composer.element());
+  expect(text.getBoundingClientRect().left - cardRect.left).toBeGreaterThanOrEqual(8);
   const outside = [
     screen.getByRole('radio', { name: 'Everyone' }),
     screen.getByRole('radio', { name: 'Only me' }),

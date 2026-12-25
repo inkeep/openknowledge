@@ -1,11 +1,18 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { I18nProvider } from '@lingui/react';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
+import {
+  answerAsAnEmptyCloudBrain,
+  answerWithAWebAddress,
+  DESKTOP_CLOUD_WEB_ADDRESS,
+  installDesktopCloudHost,
+} from '@/lib/desktop-cloud-host.test-helper';
 import { i18n } from '@/lib/i18n';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
@@ -157,4 +164,23 @@ describe('Where the page export menu shows', () => {
     expect(await screen.findByRole('menuitem', { name: 'Copy as Markdown' })).toBeVisible();
     expect(screen.queryByRole('menuitem', { name: 'Export as PDF' })).toBeNull();
   });
+});
+
+test('Copy link and Copy relative path in the page menu copy the web address and the path of the page', async () => {
+  const host = installDesktopCloudHost({
+    bound: false,
+    endpoint: answerWithAWebAddress(answerAsAnEmptyCloudBrain(createLocalEndpointStandIn())),
+  });
+  onTestFinished(() => host.uninstall());
+  const copied = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  mountExport('plans/launch plan.md');
+
+  await openExportMenu();
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
+  await vi.waitFor(() =>
+    expect(copied).toHaveBeenLastCalledWith(`${DESKTOP_CLOUD_WEB_ADDRESS}~/plans/launch%20plan.md`),
+  );
+  await openExportMenu();
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy relative path' }));
+  await vi.waitFor(() => expect(copied).toHaveBeenLastCalledWith('plans/launch plan.md'));
 });

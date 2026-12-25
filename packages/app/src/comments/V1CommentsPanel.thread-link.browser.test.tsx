@@ -193,7 +193,7 @@ test('a shared thread in a local brain has no Copy link', async () => {
   expect(within(card).queryByRole('button', { name: 'Copy link' })).toBeNull();
 });
 
-test('Copy link on a reply in the desktop app copies its web address, also after the first try failed', async () => {
+test('Copy link in the desktop app copies the web address of a reply, also after the first try failed, and of a thread from its first comment, and a comment only you can see offers none and says why', async () => {
   const server = issued(parseCloudServer('https://cloud.example.com'));
   const brainId = issued(parseCloudBrainId(FIXTURE_BRAIN_ID));
   installDesktopBridgeStandIn({ windowKind: 'main' });
@@ -234,6 +234,7 @@ test('Copy link on a reply in the desktop app copies its web address, also after
           { ...asked.messages[0], id: 'reply-1', body: 'Monday works' },
         ],
       },
+      { ...thread('note-to-self'), visibility: 'private' },
     ],
   });
   render(panel());
@@ -256,4 +257,20 @@ test('Copy link on a reply in the desktop app copies its web address, also after
       'https://cloud.example.com/acme/docs/?thread=asked&message=reply-1',
     ),
   );
+
+  const linkOf = (threadId: string) =>
+    page
+      .getByTestId(`comment-thread-${threadId}`)
+      .getByRole('button', { name: 'Copy link' })
+      .first();
+  await linkOf('asked').click();
+  await vi.waitFor(() =>
+    expect(copied).toHaveBeenLastCalledWith('https://cloud.example.com/acme/docs/?thread=asked'),
+  );
+
+  const unavailable = linkOf('note-to-self');
+  await expect.element(unavailable).toBeDisabled();
+  await expect
+    .element(unavailable)
+    .toHaveAccessibleDescription('Only you can see this comment, so it has no link.');
 });

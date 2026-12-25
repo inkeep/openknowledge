@@ -222,10 +222,10 @@ function treeScroller(): Promise<HTMLElement> {
 async function clickStickyFolderHeader(folder: string): Promise<void> {
   const root = await inTree('[data-file-tree-virtualized-root]');
   await expect.poll(() => root.hasAttribute('data-is-scrolling')).toBe(false);
-  await page
-    .elementLocator(await treeScroller())
-    .locator(`[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="${folder}"]`)
-    .click();
+  const header = await inTree(
+    `[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="${folder}"]`,
+  );
+  await page.elementLocator(header).click();
 }
 
 function nextRenderingUpdate(): Promise<void> {
@@ -777,6 +777,34 @@ test('New folder shows the row and its name field before any request, then sends
   expect(server.renames).toEqual([]);
 });
 
+test('clicking a new folder before the server answers opens no tab, and a refused create leaves none', async ({
+  signal,
+}) => {
+  const pending = held();
+  const server = await openCreateWindow(() => refusal('a folder create must not create a page'), {
+    answerFolderCreate: pending.answer,
+  });
+  await row('source.md').dblClick();
+  await expect.element(page.getByRole('button', { name: /^source(?:\.md)?$/ })).toBeVisible();
+  const address = window.location.href;
+
+  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  await expect.element(nameField('New Folder')).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => server.folderCreates).toEqual(['New Folder']);
+  await row('New Folder').click();
+  await framesPassed(signal);
+  expect(window.location.href).toBe(address);
+  expect(page.getByRole('button', { name: 'New Folder/', exact: true }).elements()).toHaveLength(0);
+
+  pending.release(refusal(NAME_TAKEN));
+
+  await expect.element(nameField('New Folder')).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(row('New Folder')).not.toBeInTheDocument();
+  expect(window.location.href).toBe(address);
+});
+
 test('a new folder the server made before its answer failed closes its name field and says it may already be created', async () => {
   const server = await openCreateWindow(() => refusal('a folder create must not create a page'), {
     answerFolderCreate: ({ path }, listed) => {
@@ -1197,10 +1225,10 @@ test.for([
       await framesPassed(signal);
       expect(revealed, 'New file should scroll the name field into view').toBe(true);
 
-      const header = page
-        .elementLocator(scroller)
-        .locator('[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="notes/"]')
-        .element();
+      const header = scroller.querySelector(
+        '[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="notes/"]',
+      );
+      if (header === null) throw new Error('Missing the sticky header of notes');
       const field = nameField('Untitled.md').element();
       expect(header.checkVisibility({ visibilityProperty: true })).toBe(true);
       expect(nameFieldShown('Untitled.md', scroller)).toBe(true);

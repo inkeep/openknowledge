@@ -14,7 +14,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
@@ -456,9 +456,12 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
 });
 
 const { FileTree } = await import('./FileTree');
-const { DESKTOP_CLOUD_BRAIN_ID, installDesktopCloudHost: installHost } = await import(
-  '@/lib/desktop-cloud-host.test-helper'
-);
+const {
+  answerWithAWebAddress,
+  DESKTOP_CLOUD_BRAIN_ID,
+  DESKTOP_CLOUD_WEB_ADDRESS,
+  installDesktopCloudHost: installHost,
+} = await import('@/lib/desktop-cloud-host.test-helper');
 const installDesktopCloudHost = (options: Parameters<typeof installHost>[0]) =>
   installHost({ ...options, endpoint: served });
 const { emitDocumentsChanged } = await import('@/lib/documents-events');
@@ -1282,6 +1285,31 @@ describe('FileTree row Reveal in a cloud window whose folder sync is on and its 
 
     act(() => start(host as DesktopCloudHost));
     expect(await screen.findByRole('menuitem', { name: 'Reveal in Finder' })).toBeTruthy();
+  });
+
+  test('Copy link on a folder, a page and a file copies the web address of each', async () => {
+    const copied = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    onTestFinished(() => copied.mockRestore());
+    listedDocuments = [
+      ...listedDocuments,
+      README,
+      { kind: 'asset', path: 'the brief.pdf', assetExt: 'pdf', size: 4, modified: MODIFIED },
+    ];
+    answerWithAWebAddress(served);
+    host = installDesktopCloudHost({ bound: false });
+    await renderTreeWith('the brief.pdf');
+
+    for (const [item, address] of [
+      [{ kind: 'directory', path: 'assets/' }, '~/assets/'],
+      [{ kind: 'file', path: 'README.md' }, '~/README.md'],
+      [{ kind: 'file', path: 'the brief.pdf' }, '~/the%20brief.pdf'],
+    ] as const) {
+      act(() => contextMenu.open(item));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
+      await waitFor(() =>
+        expect(copied).toHaveBeenLastCalledWith(`${DESKTOP_CLOUD_WEB_ADDRESS}${address}`),
+      );
+    }
   });
 
   test('a row menu offers neither Full path nor Open in default app', async () => {

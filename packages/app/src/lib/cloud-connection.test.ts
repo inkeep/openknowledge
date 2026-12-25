@@ -1,19 +1,15 @@
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
+  bindCloudConnectionSocket,
   type CloudConnection,
+  cloudConnection,
   createCloudConnectionMonitor,
   OFFLINE_GRACE_MS,
   RECONNECTING_GRACE_MS,
   SLOW_ANSWER_GRACE_MS,
 } from './cloud-connection';
 import { fakeBrowserNetwork, fakeCloudSocket } from './cloud-connection.test-helper';
-import {
-  beginServerExchange,
-  noteServerAnswered,
-  noteServerLost,
-  offlineWithoutServer,
-  subscribeOfflineWithoutServer,
-} from './server-reachability';
+import { beginServerExchange, noteServerAnswered, noteServerLost } from './server-reachability';
 
 function watch(initial: 'connecting' | 'connected' | 'disconnected' = 'connecting') {
   const network = fakeBrowserNetwork();
@@ -352,17 +348,14 @@ describe('the browser network', () => {
       vi.unstubAllGlobals();
       noteServerLost();
     });
-    const monitor = createCloudConnectionMonitor({
-      isOnline: () => !offlineWithoutServer(),
-      subscribe: subscribeOfflineWithoutServer,
-    });
-    onTestFinished(monitor.dispose);
-    monitor.bindSocket(fakeCloudSocket('connected'), () => false);
-    expect(monitor.current()).toBe('offline');
+    onTestFinished(bindCloudConnectionSocket(fakeCloudSocket('connected'), () => false));
+    noteServerAnswered(beginServerExchange());
+    noteServerLost();
+    expect(cloudConnection()).toBe('offline');
 
     noteServerAnswered(beginServerExchange());
 
-    expect(monitor.current()).toBe('synced');
+    expect(cloudConnection()).toBe('synced');
   });
 });
 

@@ -319,23 +319,26 @@ describe('SqliteNamespaceRepository', () => {
     expect(paths(after.rows)).toEqual(['guides/setup.md']);
   });
 
-  test('reads folder revisions in request order and answers null for a deleted or unknown folder', async () => {
+  test('reads folder revisions in request order and answers null for a deleted or unknown folder, and moves only the folder that changed', async () => {
     await registry.createFolder({ path: 'kept', attribution });
     await registry.createFolder({ path: 'gone', attribution });
+    await registry.createFolder({ path: 'untouched', attribution });
     const kept = await folderId('kept');
     const gone = await folderId('gone');
     const unknown = `fld_${randomUUID()}`;
-    const before = await repository.readRevisions([gone, kept, unknown]);
+    const untouched = await folderId('untouched');
+    const before = await repository.readRevisions([gone, kept, unknown, untouched]);
     expect(before.revisions[0]).toEqual(expect.any(Number));
     expect(before.revisions[2]).toBeNull();
 
     await createDoc(storedDocumentPath('kept/page.md'));
     await registry.delete({ scope: 'subtree', path: 'gone', attribution });
-    const after = await repository.readRevisions([gone, kept, unknown]);
+    const after = await repository.readRevisions([gone, kept, unknown, untouched]);
 
     expect(after.revisions[0]).toBeNull();
     expect(after.revisions[1]).toBeGreaterThan(before.revisions[1] ?? Number.POSITIVE_INFINITY);
     expect(after.revisions[2]).toBeNull();
+    expect(after.revisions[3]).toBe(before.revisions[3]);
   });
 
   test('distinguishes a missing revision from a folder in another brain and preserves duplicates', async () => {

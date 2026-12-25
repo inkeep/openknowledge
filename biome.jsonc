@@ -137,10 +137,6 @@
       "!**/.local",
       "!**/dist",
       "!packages/cli/project",
-      // packages/app's dev-only SPA build (`build:dev-dist`), emitted beside
-      // `dist` rather than into it so a harness-bearing bundle can never be
-      // mistaken for the shipped artifact. Same class as dist-desktop below.
-      "!**/dist-dev",
       "!packages/native-config/index.js",
       "!packages/native-config/index.d.ts",
       "!packages/native-config/target",

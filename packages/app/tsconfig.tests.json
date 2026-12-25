@@ -60,7 +60,6 @@
     "src/components/FileSidebar.actions.browser.test.tsx",
     "src/components/FileSidebar.menu-action.browser.test.tsx",
     "src/components/FileTree.cloud-upload-gate.browser.test.tsx",
-    "src/components/FileTree.create-pending-row.browser.test.tsx",
     "src/components/FileTree.drag-expansion.browser.test.tsx",
     "src/components/FileTree.duplicate.browser.test.tsx",
     "src/components/FileTree.duplicate.menu-undo.browser.test.tsx",

@@ -1,5 +1,3 @@
-dist-dev/
-
 # Vendored Excalidraw font tree and the staging siblings the publish path creates,
 # regenerated per machine by `scripts/copy-excalidraw-assets.mjs`, which `predev`
 # and `build` both run. ~13 MB of upstream `@excalidraw/excalidraw/dist/prod/fonts`,

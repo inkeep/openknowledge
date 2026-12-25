@@ -19,11 +19,15 @@ import {
 import { setCommentsAvailable } from './provider';
 
 vi.mock('@/components/emoji-picker', async () => {
+  const { Button } = await import('@/components/ui/base-button');
   const { Input } = await import('@/components/ui/input');
   return {
-    FrimousseEmojiPicker: () => (
-      <div className="h-[326px] w-[320px] p-2">
+    FrimousseEmojiPicker: ({ onSelect }: { onSelect: (emoji: string) => void }) => (
+      <div className="flex h-[326px] w-[320px] flex-col gap-2 p-2">
         <Input placeholder="Search emoji" />
+        <Button type="button" onClick={() => onSelect('🎉')}>
+          Party popper
+        </Button>
       </div>
     ),
   };
@@ -64,7 +68,7 @@ function FloatingCard() {
   );
 }
 
-test('the emoji picker opens above the floating comment card with its search focused, and Escape returns focus to the comment', async () => {
+test('the emoji picker opens above the floating comment card with its search focused, and Escape or a chosen emoji, which goes into the comment, returns focus there', async () => {
   renderWithI18n(<FloatingCard />);
   await userEvent.click(screen.getByRole('button', { name: 'Emoji' }));
   const picker = await screen.findByRole('dialog', { name: 'Emoji picker' });
@@ -79,6 +83,13 @@ test('the emoji picker opens above the floating comment card with its search foc
 
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Emoji picker' })).toBeNull());
   const comment = screen.getByRole('textbox', { name: 'Comment' });
+  await waitFor(() => expect(comment.contains(document.activeElement)).toBe(true));
+
+  await userEvent.click(screen.getByRole('button', { name: 'Emoji' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Party popper' }));
+
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Emoji picker' })).toBeNull());
+  expect(comment.textContent).toContain('🎉');
   await waitFor(() => expect(comment.contains(document.activeElement)).toBe(true));
 });
 

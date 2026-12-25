@@ -511,3 +511,98 @@ test('revealing another comment keeps the panel header reachable while your desk
   expect.soft(header.getBoundingClientRect().top).toBe(headerTop);
   expect(container.scrollHeight).toBe(container.clientHeight);
 });
+
+test('opening a comment scrolls only the comments, while a reply, an edit and a new comment are still being sent and a refused one waits', async () => {
+  const place = newCloudPlace();
+  openCloudPlace(place);
+  installCommentDirectory(place);
+  onTestFinished(() => emitOpenThread(null));
+  const scope = draftScopeOf(place);
+  fixture.draftScope = scope;
+  const threads = Array.from({ length: 12 }, (_, index) => ({
+    ...documentThread(
+      place.docId,
+      `reading-${index}`,
+      `Reading ${index}. ${'Check the sample. '.repeat(20)}`,
+    ),
+    createdAt: new Date(100 - index).toISOString(),
+  }));
+  const edited = threads[10];
+  const lowest = threads[11];
+  fixture.listThreads.mockResolvedValue({ ok: true, value: threads });
+  const session = await openCommentDraftSession(scope);
+  await queueReply(scope, place, lowest.id);
+  const rewording = { body: 'Reworded', mentions: [] };
+  const messageId = edited.messages[0].id;
+  const edit = await saveCommentDraft(
+    session,
+    {
+      id: 'edit',
+      kind: 'edit',
+      docId: place.docId,
+      threadId: edited.id,
+      messageId,
+      value: rewording,
+    },
+    null,
+  );
+  await enqueueCommentOperation(session, 'edit', edit.record.revision, {
+    kind: 'edit',
+    operationId: crypto.randomUUID(),
+    clientCreatedAt: Date.now(),
+    threadId: edited.id,
+    messageId,
+    payload: { body: rewording.body },
+  });
+  const queueNewComment = async (body: string) => {
+    const operationId = crypto.randomUUID();
+    const draft = await saveCommentDraft(
+      session,
+      { id: operationId, kind: 'text', docId: place.docId, value: { body, mentions: [] } },
+      null,
+    );
+    await enqueueCommentOperation(session, operationId, draft.record.revision, {
+      kind: 'create',
+      operationId,
+      clientCreatedAt: Date.now(),
+      payload: {
+        documentId: place.docId,
+        target: { kind: 'document' },
+        visibility: 'shared',
+        body,
+      },
+    });
+    return operationId;
+  };
+  const refused = await queueNewComment(`Refused before. ${'The specimen was blue. '.repeat(30)}`);
+  await updateCommentOutbox(session, refused, (record) => ({
+    ...record,
+    status: 'failed',
+    attempts: 1,
+    lastStatus: 507,
+  }));
+  await queueNewComment('A second question');
+  const { container } = renderPanel(place);
+  Object.assign(container.style, {
+    position: 'relative',
+    overflow: 'hidden',
+    height: '400px',
+    width: '320px',
+  });
+  for (const pending of [QUEUED_REPLY, 'Reworded', /^Refused before\./, 'A second question'])
+    await expect.element(page.getByText(pending)).toBeInTheDocument();
+  const first = page.getByTestId('comment-thread-reading-0');
+  const list = first.element().closest<HTMLElement>('[data-slot="panel-body"]');
+  if (!list) throw new Error('Expected the comment in the scrolling list');
+  list.scrollTop = list.scrollHeight;
+  await expect.element(first).not.toBeInViewport();
+
+  act(() => emitOpenThread('reading-0'));
+
+  await expect.element(first).toBeInViewport();
+  expect(container.scrollTop).toBe(0);
+  expect(container.scrollHeight - container.clientHeight).toBe(0);
+  await expect
+    .element(page.getByRole('heading', { name: 'Comments' }))
+    .toBeInViewport({ ratio: 1 });
+});

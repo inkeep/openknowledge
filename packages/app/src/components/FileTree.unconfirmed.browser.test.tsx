@@ -1359,6 +1359,51 @@ describe('a file action whose request gets no answer at all', () => {
     releaseListings();
   });
 
+  test('a drag of three rows whose second move is refused says how many moved and leaves the rest where they were', async () => {
+    listedDocuments = [
+      ...DOCUMENTS,
+      ...['notes/other.md', 'notes/third.md'].map((documentPath) => ({
+        kind: 'document' as const,
+        documentPath,
+        docExt: '.md',
+        size: 1,
+        modified: '2026-05-18T00:00:00.000Z',
+      })),
+    ];
+    let answered = 0;
+    refuseWrites = (action) => {
+      answered += 1;
+      if (answered === 1 && action !== undefined) return fileMovedAnswer(action, 'source.md');
+      return publicApiError(409, 'CONFLICT', 'Something with that name already exists.', {
+        type: 'urn:openknowledge:error:already-exists',
+        committed: false,
+      });
+    };
+    await renderTree();
+    await waitFor(() => expect(model.getItem('notes/third.md')).not.toBeNull());
+    const releaseListings = holdListings();
+
+    await act(async () => {
+      treeOptions.dragAndDrop.onDropComplete({
+        draggedPaths: ['notes/source.md', 'notes/other.md', 'notes/third.md'],
+        target: { kind: 'root', directoryPath: null, flattenedSegmentPath: null },
+      });
+    });
+
+    await waitFor(() =>
+      expect(shownNotices()).toContainEqual({
+        type: 'error',
+        title: 'Something with that name already exists.',
+        description: 'Moved 1 of 3. The rest stayed where they were.',
+      }),
+    );
+    expect(answered, 'nothing more is moved after the refusal').toBe(2);
+    expect(model.getItem('source.md')).not.toBeNull();
+    for (const path of ['notes/other.md', 'notes/third.md'])
+      expect(model.getItem(path), path).not.toBeNull();
+    releaseListings();
+  });
+
   test('says the browser is offline, not that it could not confirm, when the browser reports no connection', async () => {
     await renderTree();
     goOffline();
@@ -1514,7 +1559,7 @@ describe.each(['rename', 'drop'])('completed %s link repair results', (action) =
     }
   });
 
-  test('shows repair details for a result an earlier server spelled rewrite-failed', async () => {
+  test('keeps repair details through a later move that needs no repair, also for a result an earlier server spelled rewrite-failed, until Dismiss closes them', async () => {
     onTestFinished(() => switchBrainScope({ brainPath: null }));
     refuseWrites = movedWithSkippedLinks('rewrite-failed');
     await renderTree();
@@ -1524,6 +1569,29 @@ describe.each(['rename', 'drop'])('completed %s link repair results', (action) =
 
     expect(screen.getByText(skippedPage)).toBeVisible();
     expect(screen.getByRole('region', { name: repairHeading })).toBeVisible();
+
+    refuseWrites = (request) => {
+      if (request === undefined) throw new Error('a write that is not a file action');
+      return fileMovedAnswer(request, 'notes/later.md');
+    };
+    await act(async () => {
+      await startMove();
+    });
+    expect(requestsTo(`documents/${SOURCE_ID}/move`)).toHaveLength(2);
+    expect(screen.getByText(skippedPage), 'after a later move').toBeVisible();
+
+    cleanup();
+    await renderTree();
+    expect(screen.getByText(skippedPage), 'after Files was closed and opened again').toBeVisible();
+
+    model.focusedPath = 'notes/source.md';
+    screen.getByRole('button', { name: 'Dismiss' }).focus();
+    await userEvent.keyboard('{Delete}');
+    expect(deleteConfirmation, 'Delete on Dismiss is not about a page').toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('region', { name: repairHeading })).toBeNull();
+    expect(document.activeElement, 'the keyboard stays in Files').not.toBe(document.body);
   });
 
   test('does not publish old repair details after switching brains during result delivery', async ({

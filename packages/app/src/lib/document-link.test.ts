@@ -18,7 +18,13 @@ import { createDesktopClients } from './data/clients/desktop-clients';
 import { installClients } from './data/clients/installed-clients';
 import { createLocalEndpointStandIn } from './data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient, refreshChannelReads } from './data/query-client';
-import { copyableLinkForHash, documentLink, loadDocumentLinkAddress } from './document-link';
+import { hashFromThreadId } from './doc-hash';
+import {
+  copyableLinkForHash,
+  copyLinkForHash,
+  documentLink,
+  loadDocumentLinkAddress,
+} from './document-link';
 
 const BRAIN_ID = '11111111-1111-4111-8111-111111111111';
 const FILE_RENDERER = { origin: 'null', pathname: '/Applications/OpenKnowledge.app/index.html' };
@@ -60,6 +66,25 @@ describe('document links', () => {
     setBrowserBrainId(BRAIN_ID);
     expect(documentLink('folder/a #?%/中文.md', 'duplicate-1')).toBe(
       'https://cloud.example.com/acme/docs/~/folder/a%20%23%3F%25/%E4%B8%AD%E6%96%87.md#duplicate-1',
+    );
+  });
+
+  test('Copy link in the web app copies the web address of the page, and of one reply', async () => {
+    const copied = vi.fn(async (_text: string) => {});
+    vi.stubGlobal('window', {
+      location: { origin: 'https://cloud.example.com', pathname: '/acme/docs/' },
+    });
+    vi.stubGlobal('navigator', { clipboard: { writeText: copied } });
+    initializeBrainScope({ brainPath: '/acme/docs' });
+    setBrowserBrainId(BRAIN_ID);
+
+    copyLinkForHash('#/folder/note.md');
+
+    expect
+      .soft(copied.mock.calls)
+      .toEqual([['https://cloud.example.com/acme/docs/~/folder/note.md']]);
+    expect(await copyableLinkForHash(hashFromThreadId('thr_1', 'cmt_2'), null)).toBe(
+      'https://cloud.example.com/acme/docs/?thread=thr_1&message=cmt_2',
     );
   });
 

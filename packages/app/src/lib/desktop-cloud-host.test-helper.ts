@@ -29,6 +29,10 @@ import { _resetAssetUploadStatus } from '@/lib/asset-upload-status';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { _resetCloudFolderState } from '@/lib/cloud-folder-state';
+import {
+  cloudBrainAnswer,
+  cloudWorkspaceListAnswer,
+} from '@/lib/data/clients/cloud-answers.test-helper';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import {
@@ -109,6 +113,24 @@ function forgetAssetLinks(): void {
   queryClient.removeQueries({
     queryKey: readKey(DESKTOP_CLOUD_ACCOUNT_ID, ['brains', 'assets', 'lookup']),
   });
+}
+
+export const DESKTOP_CLOUD_WEB_ADDRESS = `${DESKTOP_CLOUD_SERVER}/acme/docs/`;
+
+export function answerWithAWebAddress(endpoint: LocalEndpointStandIn): LocalEndpointStandIn {
+  endpoint.answerCloud('brains.get', () =>
+    Response.json(
+      cloudBrainAnswer({
+        brainId: DESKTOP_CLOUD_BRAIN_ID,
+        workspaceId: 'workspace',
+        alias: 'docs',
+      }),
+    ),
+  );
+  endpoint.answerCloud('workspaces.list', () =>
+    Response.json(cloudWorkspaceListAnswer([{ workspaceId: 'workspace', alias: 'acme' }])),
+  );
+  return endpoint;
 }
 
 export function answerAsAnEmptyCloudBrain(

@@ -21,6 +21,8 @@ import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { findRenderedNodeText } from '../find-replace/find-node-text';
+import { findLiteralMatchesInDoc } from '../find-replace/literal-matcher';
 import {
   __resetMentionDirectoryForTests,
   loadMentionPeople,
@@ -102,7 +104,7 @@ function mount(
   return host;
 }
 
-test('shows current person name without @ and keeps identity after a rename', async () => {
+test('shows and lets Find match the current person name without @, and keeps identity after a rename', async () => {
   let displayName = 'Alex';
   vi.stubGlobal(
     'fetch',
@@ -115,9 +117,19 @@ test('shows current person name without @ and keeps identity after a rename', as
     ),
   );
   const host = mount();
+  const found = (query: string) => {
+    assert(editor);
+    return findLiteralMatchesInDoc(
+      editor.state.doc,
+      query,
+      { caseSensitive: false, wholeWord: false },
+      findRenderedNodeText,
+    ).map(({ target, text }) => ({ target, text }));
+  };
   await vi.waitFor(() =>
     expect(host.querySelector('[data-user-mention]')?.textContent).toBe('Alex'),
   );
+  expect(found('andra')).toEqual([]);
   displayName = 'Alexandra';
   const now = Date.now();
   vi.spyOn(Date, 'now').mockReturnValue(now + MENTION_PEOPLE_REVALIDATE_MS);
@@ -125,6 +137,8 @@ test('shows current person name without @ and keeps identity after a rename', as
   await vi.waitFor(() =>
     expect(host.querySelector('[data-user-mention]')?.textContent).toBe('Alexandra'),
   );
+  expect(found('andra')).toEqual([{ target: 'atom', text: 'andra' }]);
+  expect(found(userId)).toEqual([]);
   expect(editor?.getJSON().content?.[0].content?.[0].attrs).toMatchObject({ userId });
 });
 

@@ -163,12 +163,16 @@ function clickSkillPreviewRow(preview: SkillPreviewHashTarget, previewTabsEnable
 
 let pages = new Set<string>();
 let previewTabsEnabled = true;
+let commentIsGone = false;
 
 vi.doMock('@/comments/v1-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/comments/v1-client')>();
   return {
     ...actual,
-    readCommentThread: async () => ({ ok: true, value: { path: 'page-b.md' } }),
+    readCommentThread: async () =>
+      commentIsGone
+        ? { ok: false, reason: 'not-found' }
+        : { ok: true, value: { path: 'page-b.md' } },
   };
 });
 
@@ -333,6 +337,21 @@ describe('history traversal and the preview tab slot', () => {
       expect(sidebarActivation).toBe(automatic ? 'automatic' : 'deliberate');
     },
   );
+
+  test('a link to a comment that is gone leaves the person on the page they followed it from', async () => {
+    commentIsGone = true;
+    onTestFinished(() => {
+      commentIsGone = false;
+    });
+    window.history.replaceState(null, '', pageHash('page-a.md'));
+    render(<App />, { wrapper: AppProviders });
+    await waitFor(() => expect(focusedPane().activeTabId).toBe('page-a.md'));
+
+    window.location.hash = hashFromThreadId('deleted-comment');
+
+    await waitFor(() => expect(window.location.hash).toBe(pageHash('page-a.md')));
+    expect(openTabIds()).toEqual(['page-a.md']);
+  });
 
   test('three sidebar preview clicks keep the strip at one tab', async () => {
     const view = render(<App />, { wrapper: AppProviders });
