@@ -749,10 +749,14 @@ test.each([
   );
 });
 
-test('a genuinely malformed answer still asks to check the host', () => {
-  const r = textOnly('something went wrong');
+test('an answer with only text shows that text and never tells a writer to retry blindly', () => {
+  const reason =
+    'Output validation error: Invalid structured content for tool exec: advisories[0].warnings[0].message: Required';
+  const r = textOnly(reason);
   expect(r.code).toBe(69);
-  expect(r.err).toContain('The brain returned no structured result.');
+  expect(r.err).toBe(
+    `${reason}\nThe brain returned no structured result. If the command makes changes, they may have been saved: read the current state before retrying.\n`,
+  );
 });
 
 test('a local invalid-arguments refusal does not blame the CLI version', () => {

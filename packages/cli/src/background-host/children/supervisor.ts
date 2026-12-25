@@ -85,7 +85,7 @@ import {
   readLockFile,
 } from '../../commands/lock-state.ts';
 import { folderServerLaunch } from '../../commands/server-process.ts';
-import { BRAIN_KEEPALIVE_TTL_MS } from '../../constants.ts';
+import { BRAIN_KEEPALIVE_TTL_MS, START_OWNER_BUSY_EXIT_CODE } from '../../constants.ts';
 import {
   BRAIN_CONVERTED_ERROR_NAME,
   BRAIN_STILL_IMPORTING_ERROR_NAME,
@@ -1433,26 +1433,14 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
           log(
             `${entry.alias} did not become ready within ${reads * POLL_MS} ms counted in reads (${waitedMs} ms since spawn)`,
           );
-          const folder = protectedFolder(entry);
-          return failed(
-            {
-              kind: 'start-timeout',
-              message: withFolderPermissionNotice(
-                `${entry.alias}'s server did not become ready within ${Math.round(waitedMs / 1000)} seconds.`,
-                folder,
-              ),
-              pid: pid ?? null,
-              exited: !childStarting,
-              exitCode: exited?.code ?? null,
-              exitSignal: exited?.signal ?? null,
-              stderrTail: stderrTail(readAttemptOutput(spawnLog)),
-              waitedMs,
-            },
-            new LocalBrainStartTimedOutError(
-              entry.alias,
-              withFolderPermissionNotice('it did not become ready in time', folder),
-            ),
-          );
+          return startTimedOut(entry, {
+            pid: pid ?? null,
+            exited: !childStarting,
+            exitCode: exited?.code ?? null,
+            exitSignal: exited?.signal ?? null,
+            stderrTail: stderrTail(readAttemptOutput(spawnLog)),
+            waitedMs,
+          });
         }
       }
       if (reads >= readyReads && reads < deadline) attempt.pastAgentBound.resolve(spawnedAt);
@@ -1502,6 +1490,30 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     );
   };
 
+  const startTimedOut = (
+    entry: ChildRecord,
+    attempted: Omit<
+      Extract<BrainServerStartFailure, { kind: 'start-timeout' }>,
+      'kind' | 'message'
+    >,
+  ): AttemptResult => {
+    const folder = protectedFolder(entry);
+    return failed(
+      {
+        kind: 'start-timeout',
+        message: withFolderPermissionNotice(
+          `${entry.alias}'s server did not become ready within ${Math.round(attempted.waitedMs / 1000)} seconds.`,
+          folder,
+        ),
+        ...attempted,
+      },
+      new LocalBrainStartTimedOutError(
+        entry.alias,
+        withFolderPermissionNotice('it did not become ready in time', folder),
+      ),
+    );
+  };
+
   const exitedBeforeReady = (
     entry: ChildRecord,
     pid: number | null,
@@ -1523,6 +1535,15 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       );
     }
     log(`${entry.alias} could not start (code ${exited.code}); its output is in ${spawnLog}`);
+    if (exited.code === START_OWNER_BUSY_EXIT_CODE)
+      return startTimedOut(entry, {
+        pid,
+        exited: true,
+        exitCode: exited.code,
+        exitSignal: exited.signal,
+        stderrTail: stderrTail(output),
+        waitedMs,
+      });
     if (marker !== null) {
       markStopped(entry);
       const refusal: BrainServerStartFailure =

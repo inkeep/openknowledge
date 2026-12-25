@@ -1120,6 +1120,29 @@ test('a flag that means different things per operation names each meaning in too
   );
 });
 
+test('tool help says which operations take a flag that not every operation takes', async () => {
+  const visibility = 'Anyone with comment access can see shared threads.';
+  const comments = await helpText(['comments']);
+  expect(comments).toContain(`--op.visibility <value> create only: ${visibility}`);
+  expect(comments).toContain('--op.target.quote <value> create only: Text of the passage');
+  expect(comments).toContain('--op.kind <value> Values: list_mention_candidates, list,');
+  expect(comments).toMatch(/--op\.status <value> list: Filter threads .* update: Whether /);
+  expect(await helpText(['comments', 'create'])).toContain(`--op.visibility <value> ${visibility}`);
+  expect(await helpText(['brains'])).toContain(
+    '--no-op.moveFolderToTrash delete only: Set op.moveFolderToTrash to false.',
+  );
+});
+
+test.each([
+  ['shared_with_me', ['shared_with_me', 'get']],
+  ['read_asset --documentId', ['read_asset']],
+])('%s help says that --brain takes the brain ID and no name', async (_, argv) => {
+  const help = await helpText(argv);
+  const brain = /--brain <value> (.*?) --args/.exec(help)?.[1];
+  expect(brain).toMatch(/Cloud brain ID/);
+  expect(brain).toMatch(/names (and aliases )?are not accepted/);
+});
+
 test('a const field is filled in when omitted', () => {
   const schema = {
     type: 'object',

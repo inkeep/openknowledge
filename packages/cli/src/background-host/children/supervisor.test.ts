@@ -61,6 +61,7 @@ import {
   assessLockHolder,
   getMachineId,
   isProcessAlive,
+  markServerLockDraining,
   PROTOCOL_VERSION,
   RETIRE_SECRET_FILE,
   RUNTIME_VERSION,
@@ -69,6 +70,7 @@ import {
   resolveLockDir,
   sendServerDiagnostics,
   shutdownReceiptPath,
+  snapshotServerContentScope,
   updateServerLockPort,
 } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -1295,6 +1297,47 @@ describe('brain child supervisor', () => {
     },
     60_000,
   );
+
+  test('a start that waited for another opener that never served the folder can be tried again', async () => {
+    const brain = await folderBrain('notes');
+    const { release } = acquireServerAuthority({
+      scope: snapshotServerContentScope(brain.projectRoot),
+      projectDir: brain.projectRoot,
+      serverInstanceId: randomUUID(),
+    });
+    onTestFinished(release);
+    let stdout = '';
+    const { supervisor: host } = supervisor({
+      spawn: (file, args, options) => {
+        const stderr = Array.isArray(options.stdio) ? options.stdio[2] : 'ignore';
+        const child = spawn(file, [...args], { ...options, stdio: ['ignore', 'pipe', stderr] });
+        child.stdout?.on('data', (chunk: Buffer) => {
+          stdout += chunk.toString();
+        });
+        return child;
+      },
+    });
+
+    const starting = host.startBrain({ target: folderTarget(brain) });
+    await expect
+      .poll(() => stdout, { timeout: 30_000 })
+      .toContain(`already opening this folder (pid ${process.pid})`);
+    acquireServerLock(brain.lockDir, { port: 0, worktreeRoot: brain.projectRoot });
+    onTestFinished(() => releaseServerLock(brain.lockDir));
+    markServerLockDraining(brain.lockDir);
+
+    const reply = readStartBrainServerReply(await starting);
+    expect(reply).toMatchObject({
+      kind: 'failed',
+      failure: {
+        kind: 'start-timeout',
+        message: expect.stringMatching(
+          /^notes's server did not become ready within \d+ seconds\.$/,
+        ),
+        exited: true,
+      },
+    });
+  }, 60_000);
 
   test('keeps a long lock refusal even when its details fall outside the stderr tail', async () => {
     const brain = await folderBrain('notes');

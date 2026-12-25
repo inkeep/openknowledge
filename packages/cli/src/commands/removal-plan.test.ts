@@ -4041,6 +4041,38 @@ describe('uninstall owns only its own channel', () => {
     }
   });
 
+  test.each([
+    ['darwin', (service: string) => `Keychain Access → service "${service}"`],
+    ['win32', (service: string) => `Credential Manager → entries ending in ".${service}"`],
+    ['linux', (service: string) => `a Secret Service password manager → service "${service}"`],
+  ] as const)(
+    'a Cloud sign-in that cannot be cleared on %s points to that system password store',
+    async (platform, entries) => {
+      const home = mkdtempSync(join(tmpdir(), 'ok-uninst-channel-'));
+      try {
+        const plan = buildUninstallPlan(baseInput(home, { markers: [], platform }));
+        const outcome = await runRemoval(
+          plan,
+          stubDeps({ clearHostSignIn: async () => ({ removed: 0, keychainError: 'locked' }) }),
+        );
+        const signIns = outcome.results.flatMap((r) =>
+          r.op.kind === 'host-sign-in-credentials' || r.op.kind === 'terminal-sign-in-credentials'
+            ? [{ kind: r.op.kind, service: r.op.service, status: r.status, detail: r.detail }]
+            : [],
+        );
+        expect(new Set(signIns.map(({ kind }) => kind)).size).toBe(2);
+        for (const { service, status, detail } of signIns) {
+          expect(status).toBe('failed');
+          expect(detail).toBe(
+            `keychain unreachable (locked); remove manually: ${entries(service)}`,
+          );
+        }
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
+
   test('a Cloud keychain failure on Windows names each Credential Manager entry', async () => {
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
     const home = mkdtempSync(join(tmpdir(), 'ok-uninst-channel-'));

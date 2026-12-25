@@ -1,3 +1,4 @@
+import { isFileApiTool } from '@inkeep/openknowledge-server/brain-cloud-api-tools';
 import { BRAIN_SELECTOR } from '@inkeep/openknowledge-server/brain-forwarding';
 import { type Command, InvalidArgumentError, Option } from 'commander';
 import type { z } from 'zod';
@@ -197,6 +198,9 @@ export function addSchemaOptions(command: Command, input: JsonSchema, tool: stri
   );
   const branches = kind === undefined ? [...operationBranches(input)] : [];
   const brainHelp = () => {
+    if (isFileApiTool(tool)) return undefined;
+    if (tool === 'read_asset')
+      return `${TOOL_BRAIN_HELP} With --documentId, pass the Cloud brain ID; names are not accepted.`;
     if (tool !== 'settings') return TOOL_BRAIN_HELP;
     if (kind === 'get_device' || kind === 'update_device')
       return 'Omit this flag. Device settings ignore the selected brain.';
@@ -212,6 +216,12 @@ export function addSchemaOptions(command: Command, input: JsonSchema, tool: stri
       const text = node && read(node);
       return text ? [{ op, text }] : [];
     });
+  };
+  const branchFields = branches.map(([op, branch]) => ({ op, fields: schemaFields(branch) }));
+  const onlyFor = ([root, ...rest]: readonly string[]): string | undefined => {
+    if (root !== 'op') return undefined;
+    const ops = branchFields.flatMap(({ op, fields }) => (fields.has(rest.join('.')) ? [op] : []));
+    return ops.length > 0 && ops.length < branches.length ? `${ops.join(', ')} only:` : undefined;
   };
   const listed = (described: readonly { op: string; text: string }[]) =>
     described.length > 0 ? described.map(({ op, text }) => `${op}: ${text}`).join(' ') : undefined;
@@ -234,11 +244,9 @@ export function addSchemaOptions(command: Command, input: JsonSchema, tool: stri
     const description =
       name === 'op'
         ? 'Whole op object as JSON; the subcommand flags set its fields one by one.'
-        : name === BRAIN_SELECTOR
-          ? brainHelp()
-          : (perOperation(path) ??
-            nodes.find((node) => node.description)?.description ??
-            (shape || values.length ? undefined : name));
+        : ((name === BRAIN_SELECTOR ? brainHelp() : perOperation(path)) ??
+          nodes.find((node) => node.description)?.description ??
+          (shape || values.length ? undefined : name));
     const limits = new Set(
       nodes.filter((node) => node.type !== 'null' && !node.anyOf && !node.oneOf).map(constraints),
     );
@@ -246,7 +254,9 @@ export function addSchemaOptions(command: Command, input: JsonSchema, tool: stri
     const limitText = limits.size === 1 ? limit : listed(byOperation(path, constraints));
     const defaults = nodes.find((node) => node.default !== undefined)?.default;
     const fixedValueOf = fixed.get(name);
+    const only = perOperation(path) === undefined ? onlyFor(path) : undefined;
     const details = [
+      only,
       description,
       shape,
       fixedValueOf !== undefined
@@ -265,7 +275,10 @@ export function addSchemaOptions(command: Command, input: JsonSchema, tool: stri
     const option = new Option(`${spelling}${boolean ? '' : ' <value>'}`, details);
     if (!boolean) option.argParser(valueParser(nodes));
     command.addOption(option);
-    if (boolean) command.addOption(new Option(`--no-${flag}`, `Set ${name} to false.`));
+    if (boolean)
+      command.addOption(
+        new Option(`--no-${flag}`, `${only === undefined ? '' : `${only} `}Set ${name} to false.`),
+      );
     bindings.push({ name, path, key: option.attributeName() });
     if (tool === 'skills' && kind === 'import' && name === 'op.skill') {
       const alias = new Option(`--${name.slice(3)} <value>`, details).argParser(valueParser(nodes));

@@ -685,6 +685,7 @@ describe('Cloud CLI keeps its brain files out of the folder', () => {
         'start server and wait for idle shutdown',
       );
       expect(result.exitCode, result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString()).not.toContain('in your browser');
       expect(
         traceWait('list project files after start', () =>
           readdirSync(dir, { recursive: true }).sort(),

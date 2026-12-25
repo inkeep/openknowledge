@@ -10,7 +10,9 @@ import {
 import { backgroundHostPaths } from '@inkeep/openknowledge-core/server';
 import { expect, onTestFinished, test } from 'vitest';
 import { createHolderStop } from '../../background-host/children/brain-server-operation.ts';
+import { CHILD_CRASH_LIMIT } from '../../background-host/children/child-serving-state.ts';
 import { createBrainSupervisor } from '../../background-host/children/supervisor.ts';
+import { START_OWNER_BUSY_EXIT_CODE } from '../../constants.ts';
 import { createLocalBrains } from './local-brains.ts';
 
 const NEVER_READY = 'setTimeout(() => undefined, 60_000);';
@@ -155,6 +157,27 @@ test('on a Mac, a brain kept in the Documents folder whose server ends before it
   const reopened = await brain.openInApp();
   expect(reopened.kind).toBe('crash-loop');
   expect(reopened.message).toContain(documentsNotice);
+}, 60_000);
+
+test('on a Mac, a brain kept in the Documents folder that another process never finishes opening: the app and every call are told that macOS may be asking for or blocking that folder, and no number of tries pauses the brain', async () => {
+  const brain = await macBrain(['Documents'], {
+    script: `process.exit(${START_OWNER_BUSY_EXIT_CODE});`,
+    wait: LONG_WAIT,
+  });
+
+  for (let attempt = 0; attempt <= CHILD_CRASH_LIMIT; attempt++) {
+    const failure = await brain.openInApp();
+    expect(failure).toMatchObject({ kind: 'start-timeout', exited: true });
+    expect(failure.message).toContain(documentsNotice);
+  }
+
+  const { starts, error } = await brain.callFromAgent();
+  expect({ starts, code: error.code, retryable: error.retryable }).toEqual({
+    starts: 1,
+    code: 'brain-unavailable',
+    retryable: true,
+  });
+  expect(error.message).toContain(documentsNotice);
 }, 60_000);
 
 test('on a Mac whose OpenKnowledge folder is a link to a folder outside the home folder, a brain kept in the Documents folder whose server does not become ready in time is still told that macOS may be asking for or blocking that folder', async () => {

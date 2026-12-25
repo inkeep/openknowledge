@@ -427,7 +427,12 @@ export function printBrainResult(
   const refused = refusedInput(result);
   const answer = result.structuredContent ?? refused;
   if (!object(answer)) {
-    io.err('The brain returned no structured result. Retry after checking the brain host.\n');
+    const said = (result.content ?? [])
+      .flatMap((block) => (block.type === 'text' ? [`${block.text}\n`] : []))
+      .join('');
+    io.err(
+      `${said}The brain returned no structured result. If the command makes changes, they may have been saved: read the current state before retrying.\n`,
+    );
     return EXIT.service;
   }
   const outdated = isClientOutdatedRefusal(answer);

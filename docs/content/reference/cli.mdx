@@ -117,7 +117,7 @@ Choose a dedicated folder. OpenKnowledge refuses your home directory, drive or s
 | --- | --- |
 | `--no-open-browser` | Don't open a tab. |
 | `-p <port>` or `--port <port>` | Pick a port. Otherwise the last free port is reused. |
-| `--idle-shutdown 30m` | Stop after this long without clients. `30m` is the default; `off` keeps it running. |
+| `--idle-shutdown 30m` | Stop after this long with no open editor and no tool using `openknowledge mcp`. Plain HTTP requests, including MCP over HTTP and `openknowledge mcp --port`, don't count. `30m` is the default; `off` keeps it running. |
 | `--only server` | Run without the editor. |
 | `--mode app` | Open the installed desktop app instead. |
 
@@ -356,7 +356,7 @@ After a crash, the next server normally recovers on its own. If the ownership re
 
 ## Update
 
-<PublicOnly otherwise="Internal builds do not update. Build a new copy from source with the same origins.">`openknowledge update` updates the desktop app once your agents finish, or `--check` only checks. For npm, reinstall `@inkeep/openknowledge@latest`, or `@beta` on Beta.</PublicOnly> Updates keep your brain data. After updating, restart all OpenKnowledge servers under your account.
+<PublicOnly otherwise="Internal builds do not update. Build a new copy from source with the same origins.">`openknowledge update` updates the desktop app once your agents finish. `--check` reports whether an update is available without installing it, though with automatic updates on the app may start downloading it. For npm, reinstall `@inkeep/openknowledge@latest`, or `@beta` on Beta.</PublicOnly> Updates keep your brain data. After updating, restart all OpenKnowledge servers under your account.
 
 ## Diagnostics and other tools [#more-commands]
 

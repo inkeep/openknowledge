@@ -65,7 +65,7 @@ export function cloudUpdateCommand(deps: CloudUpdateDeps): Command {
     .addOption(
       new Option(
         '--check',
-        'Only report whether an update is available; do not install it.',
+        'Report whether an update is available without installing it. With automatic updates on, the app may start downloading it.',
       ).hideHelp(selfManaged),
     )
     .action(async (_options: unknown, command: Command) => {
@@ -100,7 +100,7 @@ export function cloudUpdateCommand(deps: CloudUpdateDeps): Command {
       if (result.kind === 'ending')
         return fail(
           'host-stopping',
-          `${brainCliProduct().productName} was ending, so it did not run the update. Run \`${brainCliProduct().cliCommandName} update\` again in a moment.`,
+          `${brainCliProduct().productName} was ending, so it did not ${check ? 'check for an update' : 'run the update'}. Run \`${brainCliProduct().cliCommandName} update${check ? ' --check' : ''}\` again in a moment.`,
         );
       if (result.kind === 'no-app' || (result.kind === 'update' && result.report.appClosed))
         return fail('app-not-running', updateWithAppClosed(check));

@@ -913,7 +913,7 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       process.exit(stop.kind === 'signal' ? (stop.signal === 'SIGINT' ? 130 : 143) : 0);
       return;
     }
-    function refuseStart(message: string, lockRefusal?: StartLockRefusal): never {
+    function refuseStart(message: string, lockRefusal?: StartLockRefusal, exitCode = 1): never {
       if (process.stderr.isTTY !== true)
         process.stderr.write(
           formatStartErrorMarker({
@@ -923,7 +923,11 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
           }),
         );
       console.error(error(message));
-      process.exit(1);
+      process.exit(exitCode);
+    }
+    function giveUpOnOpener(message: string): never {
+      const exitCode = opts.okCloudHostChild === undefined ? 1 : START_OWNER_BUSY_EXIT_CODE;
+      refuseStart(message, undefined, exitCode);
     }
     if (isBrainConvertedError(err)) {
       if (process.stderr.isTTY !== true) process.stderr.write(formatBrainConvertedMarker(err));
@@ -1065,11 +1069,11 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       }
       if (openingPid !== undefined && lockReadable) {
         if (!serverModule.isProcessAlive(openingPid))
-          refuseStart(formatOpeningOwnerExited(openingPid));
+          giveUpOnOpener(formatOpeningOwnerExited(openingPid));
         if (polled.lock?.draining === true)
-          refuseStart(formatOpeningOwnerDraining(polled.lock.pid));
+          giveUpOnOpener(formatOpeningOwnerDraining(polled.lock.pid));
         if (Date.now() - waitStarted >= OPENING_OWNER_WAIT_MS)
-          refuseStart(formatOpeningOwnerNotReady(openingPid));
+          giveUpOnOpener(formatOpeningOwnerNotReady(openingPid));
       }
     }
 
@@ -1118,13 +1122,14 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
   };
 
   const localUrl = `http://${host}:${booted.port}`;
+  const servesUi = reactShellDistDir !== undefined;
 
   console.log(
     renderBanner({
       name: CLI_NAME,
       version: PACKAGE_VERSION,
       localUrl,
-      nextSteps: ['Open the Editor URL in your browser to start editing.'],
+      nextSteps: servesUi ? ['Open the Editor URL in your browser to start editing.'] : [],
     }),
   );
   for (const [headline, ...details] of booted.upgradeNotices ?? []) {
@@ -1152,7 +1157,7 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
         isTTY: process.stdout.isTTY === true,
         ephemeral: opts.singleFile !== undefined,
         only: opts.only,
-        servesUi: reactShellDistDir !== undefined,
+        servesUi,
       });
       if (openDecision) {
         const { openBrowser } = await import('../utils/open-browser.ts');
@@ -1290,7 +1295,7 @@ export function startCommand(): Command {
     )
     .option(
       '--idle-shutdown <duration>',
-      "Shut the server down after this long with no connected clients ('off', or a duration like 90s, 30m, 2h; default 30m)",
+      `Shut the server down after this long with no open editor and no tool using \`${currentCliCommandName()} mcp\`. Plain HTTP requests, including MCP over HTTP and \`${currentCliCommandName()} mcp --port\`, do not keep it running ('off', or a duration like 90s, 30m, 2h; default 30m)`,
       parseIdleShutdownFlag,
     )
     .option('--mode <mode>', "Force dispatch mode: 'browser' or 'app'", parseStartMode)

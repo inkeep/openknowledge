@@ -192,6 +192,7 @@ test('on Windows, a permission-denied answer warns that an earlier app may alrea
 
 async function runSequence(
   answers: Awaited<ReturnType<NonNullable<Parameters<typeof cloudUpdateCommand>[0]['request']>>>[],
+  args: string[] = [],
 ) {
   const out: string[] = [];
   const err: string[] = [];
@@ -204,7 +205,7 @@ async function runSequence(
     request: async () => answers[requested++] ?? { kind: 'unavailable' },
   });
   command.exitOverride();
-  const exit = await command.parseAsync(['--format', 'json'], { from: 'user' }).then(
+  const exit = await command.parseAsync([...args, '--format', 'json'], { from: 'user' }).then(
     () => 0,
     (error: { exitCode?: number }) => error.exitCode ?? -1,
   );
@@ -224,18 +225,26 @@ test('an update refused as ending is sent once more and answered', async () => {
   expect(JSON.parse(result.out).action).toBe('up-to-date');
 });
 
-test('an update refused as ending on its second try reports that it did not run', async () => {
-  const result = await runSequence([{ kind: 'ending' }, { kind: 'ending' }]);
-  expect(result.exit).toBe(69);
-  expect(result.requested).toBe(2);
-  expect(JSON.parse(result.out)).toEqual({
-    error: {
-      code: 'host-stopping',
-      message:
-        'OpenKnowledge was ending, so it did not run the update. Run `openknowledge update` again in a moment.',
-    },
-  });
-});
+test.each([
+  [[], 'did not run the update. Run `openknowledge update` again in a moment.'],
+  [
+    ['--check'],
+    'did not check for an update. Run `openknowledge update --check` again in a moment.',
+  ],
+])(
+  'update %j refused as ending on its second try says to run the same again',
+  async (args, says) => {
+    const result = await runSequence([{ kind: 'ending' }, { kind: 'ending' }], args);
+    expect(result.exit).toBe(69);
+    expect(result.requested).toBe(2);
+    expect(JSON.parse(result.out)).toEqual({
+      error: {
+        code: 'host-stopping',
+        message: `OpenKnowledge was ending, so it ${says}`,
+      },
+    });
+  },
+);
 
 test('an update refused as ending whose second try finds the app closed says to open it', async () => {
   const result = await runSequence([{ kind: 'ending' }, { kind: 'no-app' }]);

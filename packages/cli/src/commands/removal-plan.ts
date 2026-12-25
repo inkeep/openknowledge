@@ -135,13 +135,20 @@ export type RemovalOp = (
       host: string;
       platform: NodeJS.Platform;
     }
-  | { kind: 'host-sign-in-credentials'; group: RemovalGroup; label: string; service: string }
+  | {
+      kind: 'host-sign-in-credentials';
+      group: RemovalGroup;
+      label: string;
+      service: string;
+      platform: NodeJS.Platform;
+    }
   | {
       kind: 'terminal-sign-in-credentials';
       group: RemovalGroup;
       label: string;
       service: string;
       home: string;
+      platform: NodeJS.Platform;
     }
   | {
       kind: 'start-at-login';
@@ -551,6 +558,7 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
     group: 'Credentials',
     label: `Remove saved ${signInTarget} sign-in credentials (${product.hostSignInKeyringService}) from the OS keychain`,
     service: product.hostSignInKeyringService,
+    platform,
   });
   const terminalService = cliCloudKeyringService(home);
   ops.push({
@@ -559,6 +567,7 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
     label: `Remove saved ${signInTarget} terminal sign-in credentials (${terminalService}) from the OS keychain`,
     service: terminalService,
     home,
+    platform,
   });
   for (const service of [
     ...product.retiredSignInKeyringServices,
@@ -569,6 +578,7 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
       group: 'Credentials',
       label: `Remove ${signInTarget} sign-in credentials an earlier version saved (${service}) from the OS keychain`,
       service,
+      platform,
     });
   }
 
@@ -1422,6 +1432,11 @@ async function executeOp(op: RemovalOp, deps: ResolvedDeps): Promise<RemovalOpRe
   }
 }
 
+function keychainApp(platform: NodeJS.Platform): string {
+  if (platform === 'win32') return 'Credential Manager';
+  return platform === 'darwin' ? 'Keychain Access' : 'a Secret Service password manager';
+}
+
 function keychainEntries(
   platform: NodeJS.Platform,
   host: string,
@@ -1429,10 +1444,9 @@ function keychainEntries(
 ): string {
   if (platform === 'win32') {
     const targets = services.map((service) => `${host}.${service}`);
-    return `Credential Manager → ${quotedNames('entry', 'entries', targets)}`;
+    return `${keychainApp(platform)} → ${quotedNames('entry', 'entries', targets)}`;
   }
-  const app = platform === 'darwin' ? 'Keychain Access' : 'a Secret Service password manager';
-  return `${app} → ${quotedNames('service', 'services', services)}, account "${host}"`;
+  return `${keychainApp(platform)} → ${quotedNames('service', 'services', services)}, account "${host}"`;
 }
 
 function quotedNames(singular: string, plural: string, names: readonly string[]): string {
@@ -1446,10 +1460,12 @@ function signInClearResult(
   { removed, keychainError }: { removed: number; keychainError?: string },
 ): RemovalOpResult {
   if (keychainError) {
+    const entries =
+      op.platform === 'win32' ? `entries ending in ".${op.service}"` : `service "${op.service}"`;
     return {
       op,
       status: 'failed',
-      detail: `keychain unreachable (${keychainError}); remove manually: Keychain Access → service "${op.service}"`,
+      detail: `keychain unreachable (${keychainError}); remove manually: ${keychainApp(op.platform)} → ${entries}`,
     };
   }
   return { op, status: removed > 0 ? 'removed' : 'not-present' };
