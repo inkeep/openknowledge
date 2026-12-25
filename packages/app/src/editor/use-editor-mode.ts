@@ -1,10 +1,15 @@
 import { t } from '@lingui/core/macro';
 import { useState } from 'react';
+import { localItem } from '@/lib/browser-storage/web-storage';
 import { brainSetupUnavailableCopy } from '@/lib/cloud-connection-copy';
 import { presentedPendingBrain, usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { toast, toastId } from '@/lib/toast';
 
-const STORAGE_KEY = 'ok-editor-mode-v1';
+const editorModeItem = localItem('ok-editor-mode-v1', {
+  per: 'app',
+  because:
+    'the pre-paint script prepaint/app-prepaint.js reads this unscoped name before the window knows its brain or account',
+});
 
 export const EDITOR_MODE_VALUES = ['wysiwyg', 'source'] as const;
 
@@ -22,40 +27,22 @@ export function isEditorModeValue(raw: unknown): raw is EditorModeValue {
   return (EDITOR_MODE_VALUES as readonly unknown[]).includes(raw);
 }
 
-export function readPersistedMode(
-  storage: Pick<Storage, 'getItem'> = localStorage,
-): EditorModeValue {
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (raw === null) return DEFAULT_MODE;
-    if (isEditorModeValue(raw)) return raw;
-    console.warn('[editor-mode] invalid persisted value, falling back to default', { raw });
-  } catch {}
+export function readPersistedMode(): EditorModeValue {
+  const raw = editorModeItem.read();
+  if (raw === null) return DEFAULT_MODE;
+  if (isEditorModeValue(raw)) return raw;
+  console.warn('[editor-mode] invalid persisted value, falling back to default', { raw });
   return DEFAULT_MODE;
 }
 
-export function readInitialMode(
-  win: { __OK_EDITOR_MODE__?: unknown } = window,
-  storage: Pick<Storage, 'getItem'> = localStorage,
-): EditorModeValue {
-  const preloaded = win.__OK_EDITOR_MODE__;
-  if (isEditorModeValue(preloaded)) return preloaded;
-  return readPersistedMode(storage);
+export function readInitialMode(): EditorModeValue {
+  const preloaded = window.__OK_EDITOR_MODE__;
+  return isEditorModeValue(preloaded) ? preloaded : readPersistedMode();
 }
 
-export function persistMode(
-  next: EditorModeValue,
-  storage: Pick<Storage, 'setItem'> = localStorage,
-  preload: { __OK_EDITOR_MODE__?: unknown } | null = typeof window === 'undefined' ? null : window,
-): boolean {
-  if (preload !== null) preload.__OK_EDITOR_MODE__ = next;
-  try {
-    storage.setItem(STORAGE_KEY, next);
-    return true;
-  } catch (err) {
-    console.warn('[editor-mode] persist failed', err);
-    return false;
-  }
+export function persistMode(next: EditorModeValue): void {
+  window.__OK_EDITOR_MODE__ = next;
+  if (!editorModeItem.write(next)) console.warn('[editor-mode] persist failed');
 }
 
 export function useEditorMode(): readonly [EditorModeValue, (next: EditorModeValue) => void] {

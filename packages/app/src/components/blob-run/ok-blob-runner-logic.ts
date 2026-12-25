@@ -1,3 +1,5 @@
+import { localItem } from '@/lib/browser-storage/web-storage';
+
 export const PLAYER_X = 28;
 export const PLAYER_SIZE = 64;
 
@@ -336,36 +338,19 @@ export function stepRunner(
   return state;
 }
 
-const BEST_SCORE_STORAGE_KEY = 'ok-blob-runner-best';
+const bestScoreItem = localItem('ok-blob-runner-best', {
+  per: 'app',
+  because: 'the best score belongs to whoever plays on this computer, whichever brain is open',
+});
 
-export interface BestScoreStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
+export function readBestScore(): number {
+  const parsed = Number(bestScoreItem.read());
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
 }
 
-function defaultBestScoreStorage(): BestScoreStorage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
-}
-
-export function readBestScore(storage = defaultBestScoreStorage()): number {
-  if (!storage) return 0;
-  try {
-    const parsed = Number(storage.getItem(BEST_SCORE_STORAGE_KEY));
-    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-export function writeBestScore(score: number, storage = defaultBestScoreStorage()): void {
-  if (!storage || !Number.isFinite(score) || score <= 0) return;
-  try {
-    storage.setItem(BEST_SCORE_STORAGE_KEY, String(Math.floor(score)));
-  } catch {}
+export function writeBestScore(score: number): void {
+  if (!Number.isFinite(score) || score <= 0) return;
+  bestScoreItem.write(String(Math.floor(score)));
 }
 
 export const RAGE_STREAK_WINDOW_MS = 4000;

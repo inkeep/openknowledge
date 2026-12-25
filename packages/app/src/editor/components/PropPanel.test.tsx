@@ -140,16 +140,6 @@ describe('localStorage round-trip', () => {
       expect(readAdvancedOpenState('img')).toBe(true);
     });
   });
-
-  test('returns false when localStorage is unavailable', () => {
-    const original = (globalThis as { localStorage?: unknown }).localStorage;
-    delete (globalThis as { localStorage?: unknown }).localStorage;
-    try {
-      expect(readAdvancedOpenState('img')).toBe(false);
-    } finally {
-      (globalThis as { localStorage?: unknown }).localStorage = original;
-    }
-  });
 });
 
 describe('PropPanel — Advanced collapsible section', () => {

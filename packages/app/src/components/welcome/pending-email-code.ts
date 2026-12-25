@@ -1,27 +1,25 @@
+import { sessionItem } from '@/lib/browser-storage/web-storage';
 import { type PendingEmailCode, PendingEmailCodeSchema } from './email-code-state';
 
-// precedent #scoped-storage-names: the sign-in page's pre-account exception, in this tab's session storage only.
-const PENDING_EMAIL_CODE_KEY = 'ok-pending-email-code-v1';
+const pendingEmailCodeItem = sessionItem('ok-pending-email-code-v1', {
+  per: 'app',
+  because: 'the sign-in page has no account yet, and the code is kept for this tab only',
+});
 
 export function readPendingEmailCode(): PendingEmailCode | null {
+  const raw = pendingEmailCodeItem.read();
+  if (raw === null) return null;
   try {
-    const raw = window.sessionStorage.getItem(PENDING_EMAIL_CODE_KEY);
-    if (raw === null) return null;
-    const parsed = PendingEmailCodeSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
+    return PendingEmailCodeSchema.safeParse(JSON.parse(raw)).data ?? null;
   } catch {
     return null;
   }
 }
 
 export function rememberPendingEmailCode(pending: PendingEmailCode): void {
-  try {
-    window.sessionStorage.setItem(PENDING_EMAIL_CODE_KEY, JSON.stringify(pending));
-  } catch {}
+  pendingEmailCodeItem.write(JSON.stringify(pending));
 }
 
 export function forgetPendingEmailCode(): void {
-  try {
-    window.sessionStorage.removeItem(PENDING_EMAIL_CODE_KEY);
-  } catch {}
+  pendingEmailCodeItem.remove();
 }

@@ -1,97 +1,63 @@
 import type { TextDirection } from '@inkeep/openknowledge-core/i18n/direction';
 import { useSyncExternalStore } from 'react';
+import { localItem, type WebStorageItem } from './browser-storage/web-storage';
 import { currentDocumentDirection } from './use-document-direction';
 
 export type LogicalSide = 'start' | 'end';
 export type PhysicalSide = 'left' | 'right';
 
-// precedent #scoped-storage-names: app-global by intent, personal layout preferences like the theme that follow the user into every project.
 export const FILE_SIDEBAR_SIDE_KEY = 'ok-file-sidebar-side-v1';
-export const CHAT_HISTORY_SIDE_KEY = 'ok-chat-history-side-v1';
 
-export interface SidebarSideStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
-
-export interface SidebarSideStore {
-  getSnapshot(): LogicalSide;
-  set(side: LogicalSide): void;
-  syncFromStorage(): void;
-  subscribe(listener: () => void): () => void;
-}
-
-export function createSidebarSideStore(
-  key: string,
-  fallback: LogicalSide,
-  storage: () => SidebarSideStorage,
-): SidebarSideStore {
-  const other: LogicalSide = fallback === 'start' ? 'end' : 'start';
+function sidebarSideStore(item: WebStorageItem, fallback: LogicalSide) {
+  const parse = (saved: string | null): LogicalSide =>
+    saved === 'start' || saved === 'end' ? saved : fallback;
   const listeners = new Set<() => void>();
   let side: LogicalSide | null = null;
-  const read = (): LogicalSide => {
-    try {
-      return storage().getItem(key) === other ? other : fallback;
-    } catch {
-      return fallback;
-    }
-  };
-  const notify = () => {
+  const take = (next: LogicalSide) => {
+    side = next;
     for (const listener of listeners) listener();
   };
+  if (typeof globalThis.addEventListener === 'function') item.watch(() => take(parse(item.read())));
   return {
     getSnapshot() {
-      side ??= read();
+      side ??= parse(item.read());
       return side;
     },
-    set(next) {
-      side = next;
-      try {
-        storage().setItem(key, next);
-      } catch {}
-      notify();
+    set(next: LogicalSide) {
+      item.write(next);
+      take(next);
     },
-    syncFromStorage() {
-      side = read();
-      notify();
-    },
-    subscribe(listener) {
+    subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
   };
 }
 
-const fileSidebarSideStore = createSidebarSideStore(
-  FILE_SIDEBAR_SIDE_KEY,
+const fileSidebarSideStore = sidebarSideStore(
+  localItem(FILE_SIDEBAR_SIDE_KEY, {
+    per: 'app',
+    because:
+      'a personal layout preference, like the theme, that follows the user into every project',
+  }),
   'start',
-  () => localStorage,
 );
-const chatHistorySideStore = createSidebarSideStore(
-  CHAT_HISTORY_SIDE_KEY,
+const chatHistorySideStore = sidebarSideStore(
+  localItem('ok-chat-history-side-v1', {
+    per: 'app',
+    because:
+      'a personal layout preference, like the theme, that follows the user into every project',
+  }),
   'end',
-  () => localStorage,
 );
 
-if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('storage', (event) => {
-    if (event.key === FILE_SIDEBAR_SIDE_KEY || event.key === null)
-      fileSidebarSideStore.syncFromStorage();
-    if (event.key === CHAT_HISTORY_SIDE_KEY || event.key === null)
-      chatHistorySideStore.syncFromStorage();
-  });
+export function swapEditorSidebars(): void {
+  fileSidebarSideStore.set(fileSidebarSideStore.getSnapshot() === 'start' ? 'end' : 'start');
 }
 
-export function swapEditorSidebars(store: SidebarSideStore = fileSidebarSideStore): void {
-  store.set(store.getSnapshot() === 'start' ? 'end' : 'start');
-}
-
-export function moveChatHistory(
-  physical: PhysicalSide,
-  direction: TextDirection = currentDocumentDirection(),
-  store: SidebarSideStore = chatHistorySideStore,
-): void {
-  store.set(physicalSide('start', direction) === physical ? 'start' : 'end');
+export function moveChatHistory(physical: PhysicalSide): void {
+  const startsAt = physicalSide('start', currentDocumentDirection());
+  chatHistorySideStore.set(startsAt === physical ? 'start' : 'end');
 }
 
 export function physicalSide(side: LogicalSide, direction: TextDirection): PhysicalSide {

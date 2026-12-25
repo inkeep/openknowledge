@@ -1,10 +1,9 @@
 import { requestDocPanelTab } from '@/components/doc-panel-events';
 import type { PanelScope } from '@/components/PanelScopeHeader';
 import { routeNoteWindowActionToMain } from '@/lib/note-window-main-actions';
+import { pageEvent } from '@/lib/page-event';
 
-const COMMENT_SCOPE_EVENT = 'openknowledge:comments-scope';
-
-const bus: EventTarget = typeof window === 'undefined' ? new EventTarget() : window;
+const commentScope = pageEvent<PanelScope>('openknowledge:comments-scope');
 
 let pendingScope: PanelScope | null = null;
 
@@ -15,12 +14,10 @@ export function consumePendingCommentScope(): PanelScope | null {
 }
 
 export function subscribeCommentScopeRequests(onRequest: (scope: PanelScope) => void): () => void {
-  const handler = (event: Event): void => {
+  return commentScope.subscribe((scope) => {
     pendingScope = null;
-    onRequest((event as CustomEvent<PanelScope>).detail);
-  };
-  bus.addEventListener(COMMENT_SCOPE_EVENT, handler);
-  return () => bus.removeEventListener(COMMENT_SCOPE_EVENT, handler);
+    onRequest(scope);
+  });
 }
 
 export function revealComments(scope: PanelScope, documentPath?: string): void {
@@ -35,7 +32,7 @@ export function revealComments(scope: PanelScope, documentPath?: string): void {
     return;
   pendingScope = scope;
   requestDocPanelTab('comments');
-  bus.dispatchEvent(new CustomEvent<PanelScope>(COMMENT_SCOPE_EVENT, { detail: scope }));
+  commentScope.emit(scope);
 }
 
 export function revealQueue(documentPath?: string): void {

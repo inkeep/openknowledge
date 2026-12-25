@@ -1,4 +1,5 @@
 import type { BrainKey, HomeKey } from '@inkeep/openknowledge-core/names';
+import { pageEvent } from '@/lib/page-event';
 
 export type AgentChatHost = BrainKey | HomeKey;
 
@@ -7,9 +8,7 @@ interface OpenAgentChatRequest {
   readonly chatId: string;
 }
 
-const OPEN_AGENT_CHAT_EVENT = 'openknowledge:open-agent-chat';
-
-const bus: EventTarget = typeof window === 'undefined' ? new EventTarget() : window;
+const openAgentChat = pageEvent<OpenAgentChatRequest>('openknowledge:open-agent-chat');
 
 const subscribers = new Map<AgentChatHost, number>();
 let pending: OpenAgentChatRequest | null = null;
@@ -19,20 +18,16 @@ export function requestOpenAgentChat(chatId: string, host: AgentChatHost): void 
     pending = { host, chatId };
     return;
   }
-  bus.dispatchEvent(
-    new CustomEvent<OpenAgentChatRequest>(OPEN_AGENT_CHAT_EVENT, { detail: { host, chatId } }),
-  );
+  openAgentChat.emit({ host, chatId });
 }
 
 export function subscribeToOpenAgentChatRequests(
   onRequest: (chatId: string) => void,
   host: AgentChatHost,
 ): () => void {
-  const handler = (event: Event): void => {
-    const request: OpenAgentChatRequest | null = event instanceof CustomEvent ? event.detail : null;
-    if (request?.host === host && request.chatId !== '') onRequest(request.chatId);
-  };
-  bus.addEventListener(OPEN_AGENT_CHAT_EVENT, handler);
+  const stop = openAgentChat.subscribe((request) => {
+    if (request.host === host) onRequest(request.chatId);
+  });
   subscribers.set(host, (subscribers.get(host) ?? 0) + 1);
   if (pending?.host === host) {
     const { chatId } = pending;
@@ -43,6 +38,6 @@ export function subscribeToOpenAgentChatRequests(
     const remaining = (subscribers.get(host) ?? 1) - 1;
     if (remaining === 0) subscribers.delete(host);
     else subscribers.set(host, remaining);
-    bus.removeEventListener(OPEN_AGENT_CHAT_EVENT, handler);
+    stop();
   };
 }

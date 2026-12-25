@@ -4,10 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FrimousseEmojiPicker } from '@/components/emoji-picker';
 import { Popover, PopoverContent } from '@/components/ui/base-popover';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
-import {
-  EMOJI_PICKER_OPEN_EVENT,
-  type EmojiPickerOpenDetail,
-} from '@/editor/slash-command/emoji-picker-event';
+import { subscribeToEmojiPickerOpens } from '@/editor/slash-command/emoji-picker-event';
 
 export function insertEmojiAtCaret(editor: Editor, emoji: string): void {
   editor.chain().focus().insertContent({ type: 'text', text: emoji }).run();
@@ -45,15 +42,10 @@ export function EmojiInsertPopover() {
   const anchorRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    function onOpen(event: Event): void {
-      const detail = (event as CustomEvent<EmojiPickerOpenDetail>).detail;
-      if (!detail?.editor || detail.editor.isDestroyed) return;
-      const coords = caretCoords(detail.editor);
-      if (!coords) return;
-      setState({ editor: detail.editor, ...coords });
-    }
-    document.addEventListener(EMOJI_PICKER_OPEN_EVENT, onOpen);
-    return () => document.removeEventListener(EMOJI_PICKER_OPEN_EVENT, onOpen);
+    return subscribeToEmojiPickerOpens((editor) => {
+      const coords = caretCoords(editor);
+      if (coords) setState({ editor, ...coords });
+    });
   }, []);
 
   const openEditor = state?.editor ?? null;

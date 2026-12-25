@@ -39,7 +39,7 @@ import {
   PanelTitle,
 } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
-import { LINT_NAV_EVENT, type LintNavDetail } from '@/editor/lint-nav';
+import { emitLintNav, type LintNavDetail } from '@/editor/lint-nav';
 import { rememberPendingSourceNavigation } from '@/editor/source-editor-navigation';
 import { routeHref } from '@/lib/app-route';
 import { isDesktopPage } from '@/lib/brain-capabilities';
@@ -664,7 +664,7 @@ function LocalFilesSection({
       onNavigated: onDestinationComplete,
     };
     rememberPendingSourceNavigation(documentPath, { kind: 'lint', detail });
-    window.dispatchEvent(new CustomEvent(LINT_NAV_EVENT, { detail }));
+    emitLintNav(detail);
   }
 
   function renderAssetRow({

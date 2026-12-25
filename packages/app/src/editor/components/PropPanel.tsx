@@ -42,13 +42,17 @@ import {
   mediaUrlValidationMessage,
   validateMediaUrl,
 } from '@/editor/utils/validate-media-url.ts';
+import { localItem } from '@/lib/browser-storage/web-storage';
 import { useFileOpsCapabilities, useFileOpsWaitForSetup } from '@/lib/file-ops-capability-store.ts';
 import { refuseOverStorageLimit } from '@/lib/storage-limit-capability.ts';
 import { toast } from '@/lib/toast';
 import { LazyCodeMirrorPropInput } from './lazy-code-mirror-surfaces.tsx';
 
-function advancedOpenStateKey(descriptorName: string): string {
-  return `ok.propPanel.advanced.${descriptorName}`;
+function advancedOpenItem(descriptorName: string) {
+  return localItem(`ok.propPanel.advanced.${descriptorName}`, {
+    per: 'app',
+    because: 'a personal layout preference for each kind of block, in every project',
+  });
 }
 
 const UNSET_ENUM_CHOICE = 'ok-unset';
@@ -60,19 +64,11 @@ export function emptyStringRemovesProp(propDef: PropDef | undefined): boolean {
 }
 
 export function readAdvancedOpenState(descriptorName: string): boolean {
-  try {
-    if (typeof localStorage === 'undefined') return false;
-    return localStorage.getItem(advancedOpenStateKey(descriptorName)) === 'true';
-  } catch {
-    return false;
-  }
+  return advancedOpenItem(descriptorName).read() === 'true';
 }
 
 export function persistAdvancedOpenState(descriptorName: string, open: boolean): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(advancedOpenStateKey(descriptorName), open ? 'true' : 'false');
-  } catch {}
+  advancedOpenItem(descriptorName).write(open ? 'true' : 'false');
 }
 
 export function countAdvancedSet(

@@ -49,9 +49,8 @@ import { useCommentDocumentId } from '@/comments/document-id';
 import { noteWritableEditorFocused } from '@/components/launcher/creation-timing';
 import {
   OUTLINE_NAV_BREADCRUMB,
-  OUTLINE_NAV_EVENT,
   OUTLINE_NAV_SETTLED_BREADCRUMB,
-  type OutlineNavDetail,
+  subscribeToOutlineNav,
 } from '@/components/OutlinePanel';
 import {
   arrivalSelectionFor,
@@ -75,7 +74,7 @@ import {
 import { useIdentity } from '../presence/identity';
 import { registerEditor, unregisterEditor } from './active-editor';
 import { changedRangeIsOnScreen, followPlacement, scrollTargetOf } from './agent-follow-scroll';
-import { REPEAT_ANCHOR_NAV_EVENT } from './anchor-navigation-event';
+import { subscribeToRepeatAnchorNavigation } from './anchor-navigation-event';
 import { findAnchorTarget } from './anchor-target';
 import { getAwarenessHeartbeat } from './awareness-heartbeat-runtime';
 import { buildAwarenessUser, buildEditorAwarenessState } from './awareness-user';
@@ -1418,9 +1417,8 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
     }
 
     scheduleScrollFromHash();
-    function onOutlineNavigation(event: Event) {
-      const detail = (event as CustomEvent<OutlineNavDetail>).detail;
-      if (detail?.documentPath !== documentPath || detail.mode !== 'wysiwyg') return;
+    const stopOutlineNav = subscribeToOutlineNav((detail) => {
+      if (detail.documentPath !== documentPath || detail.mode !== 'wysiwyg') return;
       handledHash = currentRoute();
       landing?.cancel('superseded');
       landing = null;
@@ -1430,12 +1428,11 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
         clearTimeout(timeoutId);
         timeoutId = undefined;
       }
-    }
-    window.addEventListener(OUTLINE_NAV_EVENT, onOutlineNavigation);
+    });
     provider.on('synced', retryPendingOrSchedule);
     editor.on('transaction', retryPendingOrSchedule);
     const unsubscribeRoute = subscribeRoute(scheduleScrollFromHash);
-    window.addEventListener(REPEAT_ANCHOR_NAV_EVENT, repeatScrollFromHash);
+    const stopRepeatNav = subscribeToRepeatAnchorNavigation(repeatScrollFromHash);
 
     return () => {
       landing?.cancel('mode-flip');
@@ -1443,8 +1440,8 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       provider.off('synced', retryPendingOrSchedule);
       editor.off('transaction', retryPendingOrSchedule);
       unsubscribeRoute();
-      window.removeEventListener(OUTLINE_NAV_EVENT, onOutlineNavigation);
-      window.removeEventListener(REPEAT_ANCHOR_NAV_EVENT, repeatScrollFromHash);
+      stopOutlineNav();
+      stopRepeatNav();
     };
   }, [provider, editor, documentPath, activePath, isSourceMode]);
 
@@ -1453,14 +1450,8 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let landing: LandingHandle | null = null;
 
-    function onNav(e: Event) {
-      const detail = (e as CustomEvent<OutlineNavDetail>).detail;
-      if (
-        !detail ||
-        detail.documentPath !== documentPath ||
-        detail.mode !== 'wysiwyg' ||
-        editor.isDestroyed
-      )
+    const stopOutlineNav = subscribeToOutlineNav((detail) => {
+      if (detail.documentPath !== documentPath || detail.mode !== 'wysiwyg' || editor.isDestroyed)
         return;
       const trace = { documentPath, mode: 'wysiwyg', index: detail.index };
       const realView = getEditorView(editor);
@@ -1513,11 +1504,10 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
           targetDetached: !target.isConnected,
         });
       }, OUTLINE_NAV_SETTLE_MS);
-    }
-    window.addEventListener(OUTLINE_NAV_EVENT, onNav);
+    });
     return () => {
       landing?.cancel('mode-flip');
-      window.removeEventListener(OUTLINE_NAV_EVENT, onNav);
+      stopOutlineNav();
       clearTimeout(settleTimer);
     };
   }, [editor, documentPath, isSourceMode]);

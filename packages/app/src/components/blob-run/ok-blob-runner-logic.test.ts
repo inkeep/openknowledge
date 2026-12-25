@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { OBSTACLE_POOL_SIZE } from './OkBlobRunner';
 import {
   collides,
@@ -540,51 +540,23 @@ describe('progressive difficulty', () => {
 });
 
 describe('persisted high score', () => {
-  function fakeStorage(initial: Record<string, string> = {}) {
-    const map = new Map(Object.entries(initial));
-    return {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => void map.set(k, v),
-      map,
-    };
-  }
-
-  test('a written score round-trips', () => {
-    const storage = fakeStorage();
-    writeBestScore(412, storage);
-    expect(readBestScore(storage)).toBe(412);
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
-  test('absent storage reads zero instead of throwing', () => {
-    expect(readBestScore(null)).toBe(0);
-    expect(() => writeBestScore(10, null)).not.toThrow();
-  });
+  test.each([null, '', 'abc', '-5', 'NaN', 'Infinity', '{}'])(
+    'a saved %j reads as no score, never NaN',
+    (saved) => {
+      vi.stubGlobal('localStorage', { getItem: () => saved });
+      expect(readBestScore()).toBe(0);
+    },
+  );
 
-  test('garbage in storage reads as no score, never NaN', () => {
-    for (const junk of ['', 'abc', '-5', 'NaN', 'Infinity', '{}']) {
-      expect(readBestScore(fakeStorage({ 'ok-blob-runner-best': junk })), junk).toBe(0);
-    }
-  });
-
-  test('a throwing storage is survivable in both directions', () => {
-    const hostile = {
-      getItem: () => {
-        throw new Error('denied');
-      },
-      setItem: () => {
-        throw new Error('quota');
-      },
-    };
-    expect(readBestScore(hostile)).toBe(0);
-    expect(() => writeBestScore(99, hostile)).not.toThrow();
-  });
-
-  test('non-scores are never persisted', () => {
-    const storage = fakeStorage();
-    writeBestScore(0, storage);
-    writeBestScore(-1, storage);
-    writeBestScore(Number.NaN, storage);
-    expect(storage.map.size).toBe(0);
+  test('only a real score is persisted', () => {
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { setItem });
+    for (const score of [0, -1, Number.NaN, 412]) writeBestScore(score);
+    expect(setItem.mock.calls).toEqual([['ok-blob-runner-best', '412']]);
   });
 });
 

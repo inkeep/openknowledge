@@ -1,18 +1,19 @@
+import { localItem } from './browser-storage/web-storage.ts';
 import type { Partition, SidebarSide, SidebarState } from './sidebar-partition.ts';
 import { smartDefault } from './sidebar-partition.ts';
 
 export const SIDEBAR_PINS_KEY = 'ok-sidebar-pins-v2';
+
+const pinsItem = localItem(SIDEBAR_PINS_KEY, {
+  per: 'app',
+  because: 'personal layout preferences that follow the user into every project',
+});
 
 type PartitionSlots = Partial<Record<Partition, SidebarState>>;
 
 export interface StoredPins {
   left?: PartitionSlots;
   right?: PartitionSlots;
-}
-
-export interface PinStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
 }
 
 function isSidebarState(v: unknown): v is SidebarState {
@@ -43,21 +44,14 @@ function parseStoredPins(raw: string): StoredPins {
   return result;
 }
 
-export function readPins(storage?: PinStorage): StoredPins {
+export function readPins(): StoredPins {
+  const raw = pinsItem.read();
+  if (raw === null) return {};
   try {
-    const s = storage ?? localStorage;
-    const raw = s.getItem(SIDEBAR_PINS_KEY);
-    if (raw == null) return {};
     return parseStoredPins(raw);
   } catch {
     return {};
   }
-}
-
-function writePins(pins: StoredPins, storage: PinStorage): void {
-  try {
-    storage.setItem(SIDEBAR_PINS_KEY, JSON.stringify(pins));
-  } catch {}
 }
 
 export function resolveEffectiveState(
@@ -68,16 +62,10 @@ export function resolveEffectiveState(
   return pins[side]?.[currentPartition] ?? smartDefault(currentPartition);
 }
 
-export function applyToggleAtEveryWidth(
-  side: SidebarSide,
-  newState: SidebarState,
-  storage?: PinStorage,
-): StoredPins {
-  const s = storage ?? localStorage;
-  const pins = readPins(s);
+export function applyToggleAtEveryWidth(side: SidebarSide, newState: SidebarState): void {
+  const pins = readPins();
   pins[side] = { above: newState, below: newState, embedded: newState };
-  writePins(pins, s);
-  return pins;
+  pinsItem.write(JSON.stringify(pins));
 }
 
 export function openIntentAfterPartitionChange(

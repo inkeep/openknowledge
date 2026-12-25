@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import {
@@ -21,7 +21,7 @@ import { parkPointerInCorner } from '../../tests/foundation/color-contrast.test-
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { InboxPanel, type InboxTargetOf } from './InboxPanel';
 import { InboxPopover } from './InboxPopover';
-import { setInboxUnreadOnly } from './inbox-unread-preference';
+import { setInboxUnreadOnly, useInboxUnreadOnly } from './inbox-unread-preference';
 import { type InboxScope, unreadCountOptions } from './notification-queries';
 import {
   agentCredit,
@@ -298,7 +298,13 @@ describe('the Unread switch is remembered', () => {
     expect(unreadSwitch().getAttribute('aria-checked')).toBe('false');
     first.unmount();
     localStorage.setItem('ok-inbox-unread-only-v1', 'true');
-    window.dispatchEvent(new StorageEvent('storage', { key: 'ok-inbox-unread-only-v1' }));
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'ok-inbox-unread-only-v1',
+        newValue: 'true',
+        storageArea: localStorage,
+      }),
+    );
 
     renderInbox();
     await waitFor(async () =>
@@ -311,11 +317,32 @@ describe('the Unread switch is remembered', () => {
     renderInbox();
     expect(await shownHrefs()).toHaveLength(2);
     localStorage.setItem('ok-inbox-unread-only-v1', 'true');
-    window.dispatchEvent(new StorageEvent('storage', { key: 'ok-inbox-unread-only-v1' }));
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'ok-inbox-unread-only-v1',
+        newValue: 'true',
+        storageArea: localStorage,
+      }),
+    );
     await waitFor(async () =>
       expect(await shownHrefs()).toEqual([`/acme/roadmap/#/?thread=${threadIdFor('t-long')}`]),
     );
     expect(unreadSwitch().getAttribute('aria-checked')).toBe('true');
+  });
+
+  test('a choice made here outlasts an older one from another tab that is reported after it', () => {
+    const { result } = renderHook(useInboxUnreadOnly);
+    act(() => setInboxUnreadOnly(true));
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'ok-inbox-unread-only-v1',
+          newValue: 'false',
+          storageArea: localStorage,
+        }),
+      );
+    });
+    expect(result.current).toBe(true);
   });
 });
 

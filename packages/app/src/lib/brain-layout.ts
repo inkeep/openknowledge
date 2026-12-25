@@ -1,5 +1,5 @@
 import type { EmbeddedHost } from '@inkeep/openknowledge-core/constants/embedded-host';
-import { getInitialDocPanelWidth } from './doc-panel-width-store';
+import { readDocPanelWidth } from './doc-panel-width-store';
 import { resolveEditorSidebarFit } from './editor-sidebar-fit';
 import { resolvePartition, type SidebarSide } from './sidebar-partition';
 import { readPins, resolveEffectiveState } from './sidebar-pin-store';
@@ -59,7 +59,7 @@ export function readSavedBrainLayout(
     filesWidth,
     filesWidthPx: fileSidebarWidthPx(filesWidth),
     filesOpen: readSidePanelOpen('left', embeddedHost, viewportWidth),
-    documentWidthPx: getInitialDocPanelWidth(),
+    documentWidthPx: readDocPanelWidth(),
     documentOpen: readSidePanelOpen('right', embeddedHost, viewportWidth),
   };
 }

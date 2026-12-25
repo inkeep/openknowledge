@@ -14,8 +14,8 @@ import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import {
   OUTLINE_NAV_BREADCRUMB,
-  OUTLINE_NAV_EVENT,
   type OutlineNavDetail,
+  subscribeToOutlineNav,
 } from '@/components/OutlinePanel';
 import { markdownSourceCollab } from '@/components/text-source-collab';
 import {
@@ -24,7 +24,7 @@ import {
   lightTheme,
 } from '@/editor/extensions/nested-cm-extensions';
 import type { RawMdxNavDetail } from '@/editor/extensions/raw-mdx-nav-event';
-import { LINT_NAV_EVENT, type LintNavDetail } from '@/editor/lint-nav';
+import { type LintNavDetail, subscribeToLintNav } from '@/editor/lint-nav';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { emitDiagnosticBreadcrumb } from '@/lib/diagnostic-breadcrumb';
 import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
@@ -519,14 +519,8 @@ export function SourceEditor({
 
   useEffect(() => {
     let handledHash: string | null = null;
-    function onNav(e: Event) {
-      const detail = (e as CustomEvent<OutlineNavDetail>).detail;
-      if (
-        !detail ||
-        detail.documentPath !== documentPath ||
-        detail.mode !== 'source' ||
-        !isSourceModeActive
-      )
+    const stopOutlineNav = subscribeToOutlineNav((detail) => {
+      if (detail.documentPath !== documentPath || detail.mode !== 'source' || !isSourceModeActive)
         return;
       handledHash = currentRoute();
       const view = viewRef.current;
@@ -541,8 +535,7 @@ export function SourceEditor({
       }
       if (applyOutlineNavigation(view, detail, documentPath)) detail.onNavigated?.(view.contentDOM);
       clearPendingSourceNavigation(documentPath);
-    }
-    window.addEventListener(OUTLINE_NAV_EVENT, onNav);
+    });
     function onHashChange() {
       const hash = currentRoute();
       if (handledHash === hash) return;
@@ -576,24 +569,21 @@ export function SourceEditor({
     return () => {
       disposed = true;
       ytext.unobserve(onSourceChange);
-      window.removeEventListener(OUTLINE_NAV_EVENT, onNav);
+      stopOutlineNav();
       unsubscribeRoute();
     };
   }, [documentPath, isSourceModeActive, ytext]);
 
   useEffect(() => {
-    function onLintNav(e: Event) {
-      const detail = (e as CustomEvent<LintNavDetail>).detail;
-      if (!detail || detail.documentPath !== documentPath || !isSourceModeActive) return;
+    return subscribeToLintNav((detail) => {
+      if (detail.documentPath !== documentPath || !isSourceModeActive) return;
       const view = viewRef.current;
       if (!view) return;
       if (applyLintNavigation(view, detail, documentPath)) {
         clearPendingSourceNavigation(documentPath);
         detail.onNavigated?.(view.contentDOM);
       }
-    }
-    window.addEventListener(LINT_NAV_EVENT, onLintNav);
-    return () => window.removeEventListener(LINT_NAV_EVENT, onLintNav);
+    });
   }, [documentPath, isSourceModeActive]);
 
   useEffect(() => {

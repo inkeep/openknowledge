@@ -4,6 +4,7 @@ import { requestDocPanelTab } from '@/components/doc-panel-events';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { StepRunner } from '@/lib/machines/step-runner';
+import { pageEvent } from '@/lib/page-event';
 import {
   activeThreadOf,
   cardFocusRequestOf,
@@ -23,11 +24,13 @@ import {
 import { trackCommentsTransitions } from './machines/transition-telemetry';
 import { COMMENT_REVEAL_WAIT_MS } from './reveal-timing';
 
-const OPEN_THREAD_EVENT = 'openknowledge:comment-open-thread';
-const LINKED_THREAD_SHOWN_EVENT = 'openknowledge:comment-linked-thread-shown';
-const START_EVENT = 'openknowledge:comment-start';
+const openThread = pageEvent<string | null>('openknowledge:comment-open-thread');
+const startComment = pageEvent<Editor>('openknowledge:comment-start');
 
-const bus: EventTarget = typeof window === 'undefined' ? new EventTarget() : window;
+export const subscribeOpenThread = openThread.subscribe;
+
+export const { emit: emitLinkedThreadShown, subscribe: subscribeLinkedThreadShown } =
+  pageEvent<string>('openknowledge:comment-linked-thread-shown');
 
 const selection = new StepRunner(
   {
@@ -44,10 +47,6 @@ const selection = new StepRunner(
 let activeThreadId: string | null = null;
 const activeListeners = new Set<() => void>();
 
-function announceOpenThread(threadId: string | null): void {
-  bus.dispatchEvent(new CustomEvent(OPEN_THREAD_EVENT, { detail: threadId }));
-}
-
 function select(event: ThreadSelectionEvent): boolean {
   const previous = selection.snapshot();
   const next = selection.send(event);
@@ -60,7 +59,7 @@ function select(event: ThreadSelectionEvent): boolean {
   }
   const open = openThreadOf(next);
   if (open === wasOpen) return false;
-  announceOpenThread(open);
+  openThread.emit(open);
   return true;
 }
 
@@ -107,7 +106,7 @@ export function emitOpenThread(threadId: string | null): void {
     if (closedThreadId !== null) cancelThreadCardFocus(closedThreadId);
   }
   if (!select(threadId === null ? { kind: 'closed' } : { kind: 'opened', threadId }))
-    announceOpenThread(threadId);
+    openThread.emit(threadId);
 }
 
 export function toggleThread(
@@ -116,22 +115,6 @@ export function toggleThread(
 ): void {
   if (threadToggle(getOpenThread(), threadId) === 'close') emitOpenThread(null);
   else open();
-}
-
-export function subscribeOpenThread(onChange: (threadId: string | null) => void): () => void {
-  const handler = (event: Event): void => onChange((event as CustomEvent<string | null>).detail);
-  bus.addEventListener(OPEN_THREAD_EVENT, handler);
-  return () => bus.removeEventListener(OPEN_THREAD_EVENT, handler);
-}
-
-export function emitLinkedThreadShown(threadId: string): void {
-  bus.dispatchEvent(new CustomEvent<string>(LINKED_THREAD_SHOWN_EVENT, { detail: threadId }));
-}
-
-export function subscribeLinkedThreadShown(onShown: (threadId: string) => void): () => void {
-  const handler = (event: Event): void => onShown((event as CustomEvent<string>).detail);
-  bus.addEventListener(LINKED_THREAD_SHOWN_EVENT, handler);
-  return () => bus.removeEventListener(LINKED_THREAD_SHOWN_EVENT, handler);
 }
 
 const CARD_FOCUS_REQUEST_MS = 3 * COMMENT_REVEAL_WAIT_MS;
@@ -174,13 +157,11 @@ export function forgetThread(threadId: string): void {
 }
 
 export function emitStartComment(origin: Editor): void {
-  bus.dispatchEvent(new CustomEvent(START_EVENT, { detail: origin }));
+  startComment.emit(origin);
 }
 
 export function subscribeStartComment(editor: Editor, onStart: () => void): () => void {
-  const handler = (event: Event): void => {
-    if ((event as CustomEvent<Editor>).detail === editor) onStart();
-  };
-  bus.addEventListener(START_EVENT, handler);
-  return () => bus.removeEventListener(START_EVENT, handler);
+  return startComment.subscribe((origin) => {
+    if (origin === editor) onStart();
+  });
 }

@@ -90,7 +90,7 @@ import {
   hashNamesDocumentOrFolder,
   isSameHash,
 } from '@/lib/doc-hash';
-import { getInitialDocPanelWidth, writeDocPanelWidth } from '@/lib/doc-panel-width-store';
+import { readDocPanelWidth, writeDocPanelWidth } from '@/lib/doc-panel-width-store';
 import { dockTerminalPlacement } from '@/lib/dock-arrangement-store';
 import { type DockLayout, dockPaneMinExtent, EMPTY_DOCK_LAYOUT } from '@/lib/dock-layout';
 import type { DockNode } from '@/lib/dock-tree';
@@ -820,7 +820,7 @@ function EditorAreaInner({
   const [isDraggingDocHandle, setIsDraggingDocHandle] = useState(false);
   const isDraggingDocHandleRef = useRef(false);
 
-  const [initialDocPanelWidthPx] = useState(() => getInitialDocPanelWidth());
+  const [initialDocPanelWidthPx] = useState(readDocPanelWidth);
   const docPanelWidthPxRef = useRef(initialDocPanelWidthPx);
   const [preferredDocPanelWidthPx, setPreferredDocPanelWidthPx] = useState(initialDocPanelWidthPx);
   const [docPanelSeed, setDocPanelSeed] = useState(() => ({

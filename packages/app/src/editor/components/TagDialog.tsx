@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/base-dialog';
 import { Spinner } from '@/components/ui/spinner';
-import { TAG_CLICK_EVENT, type TagClickEventDetail } from '@/editor/extensions/tag-click-plugin';
+import { subscribeToTagClicks } from '@/editor/extensions/tag-click-plugin';
 import { pushRoute } from '@/lib/app-route';
 import { hashFromDocPath } from '@/lib/doc-hash';
 import { listTaggedDocuments } from '@/lib/link-graph-client';
@@ -52,20 +52,17 @@ export function TagDialog() {
           retryTimer = window.setTimeout(() => load(value, seq), buildingWaitMs);
         });
     }
-    function onTagClick(event: Event): void {
-      const detail = (event as CustomEvent<TagClickEventDetail>).detail;
-      if (!detail || typeof detail.value !== 'string') return;
+    const stopTagClicks = subscribeToTagClicks((value) => {
       window.clearTimeout(retryTimer);
       const seq = ++fetchSeqRef.current;
-      setTag(detail.value);
+      setTag(value);
       setOpen(true);
       setFetchState({ kind: 'loading' });
-      load(detail.value, seq);
-    }
-    document.addEventListener(TAG_CLICK_EVENT, onTagClick);
+      load(value, seq);
+    });
     return () => {
       window.clearTimeout(retryTimer);
-      document.removeEventListener(TAG_CLICK_EVENT, onTagClick);
+      stopTagClicks();
     };
   }, []);
 

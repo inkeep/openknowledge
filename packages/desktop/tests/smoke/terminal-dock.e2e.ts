@@ -1417,7 +1417,9 @@ test.describe('Docked terminal — live Electron', () => {
           await expect(editor).toContainText('Seed document', { timeout: 30_000 });
           await page.evaluate(() => {
             localStorage.setItem('ok-ask-ai-agent-v2', 'terminal-cli:claude');
-            window.dispatchEvent(new StorageEvent('storage', { key: 'ok-ask-ai-agent-v2' }));
+            window.dispatchEvent(
+              new StorageEvent('storage', { key: 'ok-ask-ai-agent-v2', storageArea: localStorage }),
+            );
           });
           await editor.focus();
           await page.keyboard.press(`${PRIMARY_MODIFIER}+a`);

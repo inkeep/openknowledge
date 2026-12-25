@@ -1,5 +1,6 @@
 import { acpRegistryAgentName } from '@inkeep/openknowledge-core/agent-registry';
 import { useSyncExternalStore } from 'react';
+import { localItem } from '@/lib/browser-storage/web-storage';
 import { type AgentSource, isAgentSource } from './agent-source';
 
 export interface RegisteredAgent {
@@ -17,7 +18,10 @@ interface RegisteredAgentsState {
   readonly defaultKey: string | null;
 }
 
-const STORAGE_KEY = 'ok-acp-registered-agents-v1';
+const registeredAgentsItem = localItem('ok-acp-registered-agents-v1', {
+  per: 'app',
+  because: 'an agent runs on this computer, whichever brain or account is open',
+});
 const EMPTY_STATE: RegisteredAgentsState = { agents: [], defaultKey: null };
 
 function agentKey(agent: Pick<RegisteredAgent, 'source' | 'id'>): string {
@@ -40,12 +44,7 @@ function isRegisteredAgent(value: unknown): value is RegisteredAgent {
 }
 
 function readFromStorage(): RegisteredAgentsState {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return EMPTY_STATE;
-  }
+  const raw = registeredAgentsItem.read();
   if (raw === null) return EMPTY_STATE;
   try {
     const parsed = JSON.parse(raw) as { agents?: unknown; defaultKey?: unknown };
@@ -70,11 +69,8 @@ function readFromStorage(): RegisteredAgentsState {
 }
 
 function writeToStorage(state: RegisteredAgentsState): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch (err) {
-    console.warn('[registered-agents] failed to persist registration', err);
-  }
+  if (!registeredAgentsItem.write(JSON.stringify(state)))
+    console.warn('[registered-agents] failed to persist registration');
 }
 
 // precedent #project-scope-as-one-unit app-wide: mirrors this device's registered agents kept in local storage.
@@ -100,11 +96,8 @@ export function reloadRegisteredAgentsFromStorage(): void {
   setState(readFromStorage());
 }
 
-if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('storage', (event) => {
-    if (event.key === STORAGE_KEY || event.key === null) reloadRegisteredAgentsFromStorage();
-  });
-}
+if (typeof globalThis.addEventListener === 'function')
+  registeredAgentsItem.watch(reloadRegisteredAgentsFromStorage);
 
 export function subscribeToRegisteredAgents(listener: () => void): () => void {
   listeners.add(listener);

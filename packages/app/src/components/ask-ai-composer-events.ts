@@ -1,21 +1,5 @@
-const OPEN_ASK_AI_COMPOSER_EVENT = 'openknowledge:open-ask-ai-composer';
+import { pageEvent } from '@/lib/page-event';
 
-export function emitOpenAskAiComposer(
-  target: Pick<Window, 'dispatchEvent'> | EventTarget = typeof window === 'undefined'
-    ? new EventTarget()
-    : window,
-): void {
-  target.dispatchEvent(new CustomEvent(OPEN_ASK_AI_COMPOSER_EVENT));
-}
-
-export function subscribeToOpenAskAiComposer(
-  onRequest: () => void,
-  target: Pick<Window, 'addEventListener' | 'removeEventListener'> | EventTarget = typeof window ===
-  'undefined'
-    ? new EventTarget()
-    : window,
-): () => void {
-  const listener = () => onRequest();
-  target.addEventListener(OPEN_ASK_AI_COMPOSER_EVENT, listener as EventListener);
-  return () => target.removeEventListener(OPEN_ASK_AI_COMPOSER_EVENT, listener as EventListener);
-}
+export const { emit: emitOpenAskAiComposer, subscribe: subscribeToOpenAskAiComposer } = pageEvent(
+  'openknowledge:open-ask-ai-composer',
+);

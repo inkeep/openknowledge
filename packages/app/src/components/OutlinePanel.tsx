@@ -44,6 +44,7 @@ import {
   readManagedHashHistoryEntry,
 } from '@/lib/doc-hash';
 import { documentLink, useDocumentLinkAddress } from '@/lib/document-link';
+import { pageEvent } from '@/lib/page-event';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { ProfilerBoundary } from '@/lib/perf';
 import { useCloudOfflineRetry } from '@/lib/use-cloud-offline-retry';
@@ -164,6 +165,9 @@ export interface OutlineNavDetail {
 }
 
 export const OUTLINE_NAV_EVENT = 'openknowledge:outline-nav';
+
+export const { emit: emitOutlineNav, subscribe: subscribeToOutlineNav } =
+  pageEvent<OutlineNavDetail>(OUTLINE_NAV_EVENT);
 
 export const OUTLINE_NAV_BREADCRUMB = 'ok-outline-nav';
 
@@ -325,7 +329,7 @@ function OutlinePanelInner({
       headingLevel: headings[index]?.level,
       activeIndex,
     });
-    window.dispatchEvent(new CustomEvent(OUTLINE_NAV_EVENT, { detail }));
+    emitOutlineNav(detail);
     setHeldHeading({ documentPath, slug });
   }
 

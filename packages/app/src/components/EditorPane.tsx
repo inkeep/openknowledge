@@ -34,7 +34,7 @@ import {
   useEditorMode,
   useHeldEditorMode,
 } from '@/editor/use-editor-mode';
-import { VIEW_IN_SOURCE_EVENT, type ViewInSourceDetail } from '@/editor/view-in-source-event';
+import { subscribeToViewInSource } from '@/editor/view-in-source-event';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
 import { useNarrowViewport } from '@/hooks/use-narrow-viewport';
 import { isAgentSetupShortcut, useOffersAgentSetup } from '@/lib/acp/agent-setup';
@@ -1280,12 +1280,9 @@ export function EditorPane() {
   }, []);
 
   useEffect(() => {
-    function onViewInSource(e: Event) {
-      const detail = (e as CustomEvent<ViewInSourceDetail>).detail;
-      if (detail?.documentPath === activePath) setEditorMode('source');
-    }
-    window.addEventListener(VIEW_IN_SOURCE_EVENT, onViewInSource);
-    return () => window.removeEventListener(VIEW_IN_SOURCE_EVENT, onViewInSource);
+    return subscribeToViewInSource(({ documentPath }) => {
+      if (documentPath === activePath) setEditorMode('source');
+    });
   }, [activePath, setEditorMode]);
 
   return (

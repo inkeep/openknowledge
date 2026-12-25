@@ -1,19 +1,14 @@
+import { pageTarget } from '@/lib/page-event';
+
 const PREFERRED_SESSION_EVENT = 'openknowledge:new-preferred-session';
 
-export function requestPreferredSession(
-  target: Pick<Window, 'dispatchEvent'> | EventTarget = typeof window === 'undefined'
-    ? new EventTarget()
-    : window,
-): boolean {
+export function requestPreferredSession(target: EventTarget = pageTarget()): boolean {
   return !target.dispatchEvent(new CustomEvent(PREFERRED_SESSION_EVENT, { cancelable: true }));
 }
 
 export function subscribeToPreferredSessionRequests(
   onRequest: () => void,
-  target: Pick<Window, 'addEventListener' | 'removeEventListener'> | EventTarget = typeof window ===
-  'undefined'
-    ? new EventTarget()
-    : window,
+  target: EventTarget = pageTarget(),
   matches: () => boolean = () => true,
 ): () => void {
   const listener = (event: Event) => {

@@ -124,7 +124,7 @@ async function registerInPage(page: Page, agent: EarlyStartAgent): Promise<void>
   await page.evaluate(
     ({ key, value }) => {
       localStorage.setItem(key, value);
-      window.dispatchEvent(new StorageEvent('storage', { key }));
+      window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }));
     },
     { key: REGISTERED_AGENTS_KEY, value: registeredAgentsValue(agent) },
   );

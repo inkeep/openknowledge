@@ -369,7 +369,7 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       icon: Smile,
       category: 'insert',
       command: ({ editor, afterCommit }) => {
-        afterCommit(() => openEmojiPickerForEditor({ editor }));
+        afterCommit(() => openEmojiPickerForEditor(editor));
       },
       aliases: [':', 'emoticon', 'smiley', 'face', 'reaction'],
       preview: {

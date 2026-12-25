@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { OUTLINE_NAV_EVENT } from '@/components/OutlinePanel';
+import { subscribeToOutlineNav } from '@/components/OutlinePanel';
 import { buttonVariants } from '@/components/ui/base-button';
 import {
   Popover,
@@ -64,11 +64,12 @@ function showHintUntilHandedOff(onStillHere: () => void, onHandedOff: () => void
 }
 
 function subscribeLocation(listener: () => void): () => void {
-  const events = [OUTLINE_NAV_EVENT, 'popstate'];
-  for (const event of events) window.addEventListener(event, listener);
+  window.addEventListener('popstate', listener);
+  const stopOutlineNav = subscribeToOutlineNav(listener);
   const unsubscribeRoute = subscribeRoute(listener);
   return () => {
-    for (const event of events) window.removeEventListener(event, listener);
+    window.removeEventListener('popstate', listener);
+    stopOutlineNav();
     unsubscribeRoute();
   };
 }

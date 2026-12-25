@@ -1,4 +1,5 @@
 import { shellSingleQuote, type TerminalLaunchCommand } from '@inkeep/openknowledge-core/handoff';
+import { pageEvent } from '@/lib/page-event';
 
 export type TerminalCommandId = 'git-status';
 
@@ -25,30 +26,5 @@ export function windowsTerminalCommandFor(id: string): TerminalLaunchCommand | u
     : undefined;
 }
 
-const TERMINAL_COMMAND_EVENT = 'openknowledge:terminal-command';
-
-export function requestTerminalCommand(
-  id: TerminalCommandId,
-  target: Pick<Window, 'dispatchEvent'> | EventTarget = typeof window === 'undefined'
-    ? new EventTarget()
-    : window,
-): void {
-  target.dispatchEvent(new CustomEvent<TerminalCommandId>(TERMINAL_COMMAND_EVENT, { detail: id }));
-}
-
-export function subscribeToTerminalCommandRequests(
-  onRequest: (id: TerminalCommandId) => void,
-  target: Pick<Window, 'addEventListener' | 'removeEventListener'> | EventTarget = typeof window ===
-  'undefined'
-    ? new EventTarget()
-    : window,
-): () => void {
-  const handler = (event: Event) => {
-    const { detail } = event as CustomEvent<string>;
-    if (typeof detail === 'string' && terminalCommandFor(detail) !== undefined) {
-      onRequest(detail as TerminalCommandId);
-    }
-  };
-  target.addEventListener(TERMINAL_COMMAND_EVENT, handler);
-  return () => target.removeEventListener(TERMINAL_COMMAND_EVENT, handler);
-}
+export const { emit: requestTerminalCommand, subscribe: subscribeToTerminalCommandRequests } =
+  pageEvent<TerminalCommandId>('openknowledge:terminal-command');

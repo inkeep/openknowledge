@@ -2,7 +2,7 @@ import { sharedExtensions as coreExtensions } from '@inkeep/openknowledge-core/e
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { Extension } from '@tiptap/core';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
-import { LINT_NAV_EVENT, type LintNavDetail } from '@/editor/lint-nav';
+import { type LintNavDetail, subscribeToLintNav } from '@/editor/lint-nav';
 import { clearPendingSourceNavigation } from '@/editor/source-editor-navigation';
 import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
 import { blockIndexForLine, comparableChildCount, computeSourceBlockSpans } from '../block-spans';
@@ -54,21 +54,14 @@ export const LineNavigation = Extension.create<LineNavigationOptions>({
             });
           }
 
-          function onLintNav(event: Event) {
-            const detail = (event as CustomEvent<LintNavDetail>).detail;
-            if (!detail || detail.documentPath !== documentPath) return;
+          const destroy = subscribeToLintNav((detail) => {
+            if (detail.documentPath !== documentPath) return;
             if (scrollToLine(detail)) {
               clearPendingSourceNavigation(documentPath);
               detail.onNavigated?.(view.dom);
             }
-          }
-
-          window.addEventListener(LINT_NAV_EVENT, onLintNav);
-          return {
-            destroy() {
-              window.removeEventListener(LINT_NAV_EVENT, onLintNav);
-            },
-          };
+          });
+          return { destroy };
         },
       }),
     ];

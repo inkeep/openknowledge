@@ -9,7 +9,7 @@ import type { Transaction } from '@tiptap/pm/state';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
-import { REPEAT_ANCHOR_NAV_EVENT } from '../anchor-navigation-event.ts';
+import { subscribeToRepeatAnchorNavigation } from '../anchor-navigation-event.ts';
 import { useEditorDocumentName } from '../document-activity-context.tsx';
 import { getEditorView } from '../utils/get-editor-view.ts';
 import { isYSyncTransaction } from '../ysync-positions.ts';
@@ -169,10 +169,10 @@ export function Tabs({ id, children }: TabsProps) {
     };
     follow();
     const unsubscribeRoute = subscribeRoute(follow);
-    window.addEventListener(REPEAT_ANCHOR_NAV_EVENT, follow);
+    const stopRepeatNav = subscribeToRepeatAnchorNavigation(follow);
     return () => {
       unsubscribeRoute();
-      window.removeEventListener(REPEAT_ANCHOR_NAV_EVENT, follow);
+      stopRepeatNav();
     };
   }, [documentName]);
 

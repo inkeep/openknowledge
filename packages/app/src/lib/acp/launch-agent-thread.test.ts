@@ -85,6 +85,8 @@ const imagePart = {
   name: 'shot.png',
 };
 
+vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+
 beforeEach(() => {
   createThread.mockReset();
   createThreadOnAnotherPage.mockReset();

@@ -1,10 +1,5 @@
-import { describe, expect, test, vi } from 'vitest';
-import {
-  requestTerminalCommand,
-  subscribeToTerminalCommandRequests,
-  terminalCommandFor,
-  windowsTerminalCommandFor,
-} from './terminal-command-events';
+import { describe, expect, test } from 'vitest';
+import { terminalCommandFor, windowsTerminalCommandFor } from './terminal-command-events';
 
 describe('terminalCommandFor', () => {
   test('resolves a registered id to its POSIX command line', () => {
@@ -23,41 +18,5 @@ describe('terminalCommandFor', () => {
       args: ['status'],
     });
     expect(windowsTerminalCommandFor('npm publish')).toBeUndefined();
-  });
-});
-
-describe('the bus', () => {
-  test('delivers a known id to a subscriber', () => {
-    const target = new EventTarget();
-    const seen = vi.fn();
-    const unsubscribe = subscribeToTerminalCommandRequests(seen, target);
-
-    requestTerminalCommand('git-status', target);
-
-    expect(seen).toHaveBeenCalledWith('git-status');
-    unsubscribe();
-  });
-
-  test('drops an event whose id is not in the union', () => {
-    const target = new EventTarget();
-    const seen = vi.fn();
-    const unsubscribe = subscribeToTerminalCommandRequests(seen, target);
-
-    target.dispatchEvent(
-      new CustomEvent('openknowledge:terminal-command', { detail: 'npm publish' }),
-    );
-
-    expect(seen).not.toHaveBeenCalled();
-    unsubscribe();
-  });
-
-  test('stops delivering after unsubscribe', () => {
-    const target = new EventTarget();
-    const seen = vi.fn();
-    subscribeToTerminalCommandRequests(seen, target)();
-
-    requestTerminalCommand('git-status', target);
-
-    expect(seen).not.toHaveBeenCalled();
   });
 });

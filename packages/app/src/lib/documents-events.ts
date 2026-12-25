@@ -1,107 +1,39 @@
 import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
-import { DerivedViewChannelSchema } from '@inkeep/openknowledge-core/schemas/cc1';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import type { DerivedViewChannel } from '@/lib/cc1';
-
-const DOCUMENTS_CHANGED_EVENT = 'openknowledge:documents-changed';
-const DERIVED_VIEW_CHANNELS = new Set(DerivedViewChannelSchema.options);
-
-interface DocumentsChangedDetail {
-  channels: DerivedViewChannel[];
-  dirs?: string[];
-  reconnect?: true;
-}
+import { pageEvent } from './page-event';
 
 export interface DocumentsChangedScope {
   readonly dirs?: readonly string[];
   readonly reconnect?: true;
 }
 
-function normalizeChannels(channels: unknown): DerivedViewChannel[] {
-  if (channels === undefined || !Array.isArray(channels)) return ['files'];
-  return [
-    ...new Set(
-      channels.filter((channel): channel is DerivedViewChannel =>
-        DERIVED_VIEW_CHANNELS.has(channel),
-      ),
-    ),
-  ];
+interface DocumentsChange extends DocumentsChangedScope {
+  readonly channels: DerivedViewChannel[];
 }
+
+const documentsChanged = pageEvent<DocumentsChange>('openknowledge:documents-changed');
 
 export function emitDocumentsChanged(
   channels: DerivedViewChannel[] = ['files'],
   scope?: DocumentsChangedScope,
 ): void {
-  window.dispatchEvent(
-    new CustomEvent<DocumentsChangedDetail>(DOCUMENTS_CHANGED_EVENT, {
-      detail: {
-        channels: normalizeChannels(channels),
-        ...(scope?.dirs === undefined ? {} : { dirs: [...scope.dirs] }),
-        ...(scope?.reconnect === true ? { reconnect: true } : {}),
-      },
-    }),
-  );
+  documentsChanged.emit({ channels, ...scope });
 }
 
 export function subscribeToDocumentsChanged(
-  onChange: (channels: DerivedViewChannel[], scope?: DocumentsChangedScope) => void,
+  onChange: (channels: DerivedViewChannel[], scope: DocumentsChangedScope) => void,
 ): () => void {
-  const listener = (event: Event) => {
-    const detail =
-      event instanceof CustomEvent
-        ? (event as CustomEvent<DocumentsChangedDetail>).detail
-        : undefined;
-    const dirs = Array.isArray(detail?.dirs)
-      ? detail.dirs.filter((dir): dir is string => typeof dir === 'string')
-      : undefined;
-    const reconnect = detail?.reconnect === true;
-    onChange(
-      normalizeChannels(detail?.channels),
-      dirs === undefined && !reconnect
-        ? undefined
-        : {
-            ...(dirs === undefined ? {} : { dirs }),
-            ...(reconnect ? { reconnect: true } : {}),
-          },
-    );
-  };
-  window.addEventListener(DOCUMENTS_CHANGED_EVENT, listener);
-  return () => window.removeEventListener(DOCUMENTS_CHANGED_EVENT, listener);
+  return documentsChanged.subscribe(({ channels, ...scope }) => onChange(channels, scope));
 }
 
-const DOC_PERSISTED_EVENT = 'openknowledge:doc-persisted';
+export const { emit: emitDocPersisted, subscribe: subscribeToDocPersisted } = pageEvent<string>(
+  'openknowledge:doc-persisted',
+);
 
-interface DocPersistedDetail {
-  documentPath: string;
-}
-
-export function emitDocPersisted(documentPath: string): void {
-  window.dispatchEvent(
-    new CustomEvent<DocPersistedDetail>(DOC_PERSISTED_EVENT, { detail: { documentPath } }),
-  );
-}
-
-export function subscribeToDocPersisted(onPersisted: (documentPath: string) => void): () => void {
-  const listener = (event: Event) => {
-    if (!(event instanceof CustomEvent)) return;
-    const documentPath = (event as CustomEvent<DocPersistedDetail>).detail?.documentPath;
-    if (typeof documentPath === 'string' && documentPath.length > 0) onPersisted(documentPath);
-  };
-  window.addEventListener(DOC_PERSISTED_EVENT, listener);
-  return () => window.removeEventListener(DOC_PERSISTED_EVENT, listener);
-}
-
-const SKILLS_CHANGED_EVENT = 'openknowledge:skills-changed';
-
-export function emitSkillsChanged(): void {
-  window.dispatchEvent(new CustomEvent(SKILLS_CHANGED_EVENT));
-}
-
-export function subscribeToSkillsChanged(onChange: () => void): () => void {
-  const listener = () => onChange();
-  window.addEventListener(SKILLS_CHANGED_EVENT, listener);
-  return () => window.removeEventListener(SKILLS_CHANGED_EVENT, listener);
-}
+export const { emit: emitSkillsChanged, subscribe: subscribeToSkillsChanged } = pageEvent(
+  'openknowledge:skills-changed',
+);
 
 const hiddenMovingSkills = new Set<string>();
 const movingSkillKey = (scope: SkillScope, name: string) => `${scope}\u0000${name}`;

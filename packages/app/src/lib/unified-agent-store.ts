@@ -4,11 +4,21 @@ import {
   type TerminalCli,
 } from '@inkeep/openknowledge-core/handoff';
 import { useSyncExternalStore } from 'react';
+import { localItem } from './browser-storage/web-storage';
 
 export const UNIFIED_AGENT_KEY = 'ok-ask-ai-agent-v2';
 
-const LEGACY_BOTTOM_KEY = 'ok-ask-ai-default-agent-v1';
-const LEGACY_CREATE_KEY = 'ok-preferred-agent-v1';
+const stickyAgentItem = localItem(UNIFIED_AGENT_KEY, {
+  per: 'app',
+  because: 'the agent asked last is one on this computer, whichever brain or account is open',
+});
+
+const MOVED_AGENT = {
+  per: 'app',
+  because: 'v0 kept the same choice under these names, one for each composer',
+} as const;
+const olderBottomAgentItem = localItem('ok-ask-ai-default-agent-v1', MOVED_AGENT);
+const olderCreateAgentItem = localItem('ok-preferred-agent-v1', MOVED_AGENT);
 
 export const TERMINAL_CLI_ID = 'terminal-cli';
 
@@ -46,60 +56,22 @@ export function parseStickyCliId(id: string | null): TerminalCli | null {
   return TERMINAL_CLI_IDS.find((cli) => id === terminalCliId(cli)) ?? null;
 }
 
-export interface StickyAgentStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
-
-function getStorage(storage: StickyAgentStorage | undefined): StickyAgentStorage | null {
-  if (storage) return storage;
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-export function loadStickyAgent(storage?: StickyAgentStorage): string | null {
-  const resolved = getStorage(storage);
-  if (!resolved) return null;
-  try {
-    const unified = resolved.getItem(UNIFIED_AGENT_KEY);
-    if (unified !== null) return unified;
-    return resolved.getItem(LEGACY_BOTTOM_KEY) ?? resolved.getItem(LEGACY_CREATE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function saveStickyAgent(id: HandoffTarget | string, storage?: StickyAgentStorage): void {
-  const resolved = getStorage(storage);
-  if (resolved) {
-    try {
-      resolved.setItem(UNIFIED_AGENT_KEY, id);
-    } catch (err) {
-      console.warn('[ask-ai] Failed to persist default agent:', err);
-    }
-  }
-  for (const listener of stickyListeners) listener();
+export function loadStickyAgent(): string | null {
+  return stickyAgentItem.read() ?? olderBottomAgentItem.read() ?? olderCreateAgentItem.read();
 }
 
 const stickyListeners = new Set<() => void>();
 
-function currentStickyAgent(): string | null {
-  return loadStickyAgent();
-}
-
-function reloadStickyAgentFromStorage(): void {
+function notifyStickyListeners(): void {
   for (const listener of stickyListeners) listener();
 }
 
-if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('storage', (event) => {
-    if (event.key === UNIFIED_AGENT_KEY || event.key === null) reloadStickyAgentFromStorage();
-  });
+export function saveStickyAgent(id: HandoffTarget | string): void {
+  if (!stickyAgentItem.write(id)) console.warn('[ask-ai] Failed to persist default agent');
+  notifyStickyListeners();
 }
+
+if (typeof globalThis.addEventListener === 'function') stickyAgentItem.watch(notifyStickyListeners);
 
 function subscribeStickyAgent(listener: () => void): () => void {
   stickyListeners.add(listener);
@@ -107,5 +79,5 @@ function subscribeStickyAgent(listener: () => void): () => void {
 }
 
 export function useStickyAgent(): string | null {
-  return useSyncExternalStore(subscribeStickyAgent, currentStickyAgent, currentStickyAgent);
+  return useSyncExternalStore(subscribeStickyAgent, loadStickyAgent, loadStickyAgent);
 }

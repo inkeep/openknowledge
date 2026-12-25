@@ -5,8 +5,7 @@ import type { ChatEntryPoint } from '@/lib/acp/chat-open-timing';
 import { heldNewChatSettings } from '@/lib/acp/held-new-chat-settings';
 import type { ChatAgentRef } from '@/lib/acp/new-chat-draft';
 import { routeNoteWindowActionToMain } from '@/lib/note-window-main-actions';
-
-const THREAD_LAUNCH_EVENT = 'openknowledge:agent-thread-launch';
+import { pageEvent, pageTarget } from '@/lib/page-event';
 
 export interface AgentThreadLaunchDetail {
   readonly agent: ChatAgentRef | null;
@@ -62,11 +61,13 @@ function warnDroppedByNoteWindowChannel(
   }
 }
 
+const agentThreadLaunch = pageEvent<AgentThreadLaunchDetail>('openknowledge:agent-thread-launch');
+
+export const subscribeToAgentThreadLaunchRequests = agentThreadLaunch.subscribe;
+
 export function requestAgentThreadLaunch(
   detail: AgentThreadLaunchDetail,
-  target: Pick<Window, 'dispatchEvent'> | EventTarget = typeof window === 'undefined'
-    ? new EventTarget()
-    : window,
+  target: EventTarget = pageTarget(),
 ): void {
   const action = toNoteWindowAgentThreadAction(detail);
   if (
@@ -77,23 +78,5 @@ export function requestAgentThreadLaunch(
     warnDroppedByNoteWindowChannel(detail, action);
     return;
   }
-  target.dispatchEvent(new CustomEvent<AgentThreadLaunchDetail>(THREAD_LAUNCH_EVENT, { detail }));
-}
-
-export function subscribeToAgentThreadLaunchRequests(
-  onRequest: (detail: AgentThreadLaunchDetail) => void,
-  target: Pick<Window, 'addEventListener' | 'removeEventListener'> | EventTarget = typeof window ===
-  'undefined'
-    ? new EventTarget()
-    : window,
-): () => void {
-  const listener = (event: Event) => {
-    const detail =
-      event instanceof CustomEvent
-        ? (event as CustomEvent<AgentThreadLaunchDetail>).detail
-        : undefined;
-    if (detail != null && 'agent' in detail) onRequest(detail);
-  };
-  target.addEventListener(THREAD_LAUNCH_EVENT, listener as EventListener);
-  return () => target.removeEventListener(THREAD_LAUNCH_EVENT, listener as EventListener);
+  agentThreadLaunch.emit(detail, target);
 }

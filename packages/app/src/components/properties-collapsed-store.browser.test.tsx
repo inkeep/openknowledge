@@ -19,10 +19,14 @@ describe('usePropertiesCollapsed (live shared state)', () => {
     __resetPropertiesCollapsedForTests();
   });
 
-  it('seeds from the persisted preference at mount', () => {
-    localStorage.setItem(STORAGE_KEY, 'true');
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['garbage', false],
+  ])('seeds from a persisted %s at mount', (saved, collapsed) => {
+    localStorage.setItem(STORAGE_KEY, saved);
     const { result } = renderHook(() => usePropertiesCollapsed());
-    expect(result.current[0]).toBe(true);
+    expect(result.current[0]).toBe(collapsed);
   });
 
   it('updates live when another panel toggles the shared store', () => {
@@ -48,5 +52,7 @@ describe('usePropertiesCollapsed (live shared state)', () => {
     const { result } = renderHook(() => usePropertiesCollapsed());
     act(() => result.current[1](true));
     expect(localStorage.getItem(STORAGE_KEY)).toBe('true');
+    act(() => result.current[1](false));
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('false');
   });
 });

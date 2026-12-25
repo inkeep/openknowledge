@@ -268,7 +268,7 @@ test('a page opened by its address and first written while the Brain is set up i
     paragraph.insert(0, [new Y.XmlText('Written at an address')]);
     entry.provider.document.getXmlFragment('default').insert(0, [paragraph]);
 
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith(['files'], undefined));
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith(['files'], {}));
   } finally {
     unsubscribe();
   }
@@ -336,7 +336,7 @@ test.for([
     if (!foundFirst) findTooOld();
 
     await vi.waitFor(() =>
-      expect(setupPagesHandled).toHaveBeenCalledWith(['files', 'backlinks', 'graph'], undefined),
+      expect(setupPagesHandled).toHaveBeenCalledWith(['files', 'backlinks', 'graph'], {}),
     );
     expect(createsSent).toEqual([]);
     expect(pagesMadeDuringSetup(ACCOUNT, brainId)).toEqual(['untitled.md']);

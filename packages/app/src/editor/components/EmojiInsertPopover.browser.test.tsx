@@ -66,7 +66,7 @@ function mountEditor() {
 }
 
 async function openPicker(editor: Editor) {
-  act(() => openEmojiPickerForEditor({ editor }));
+  act(() => openEmojiPickerForEditor(editor));
   await expect.element(search()).toHaveFocus();
 }
 
@@ -98,7 +98,7 @@ test('the open event with a destroyed editor mounts nothing', () => {
   editor.destroy();
   container.remove();
 
-  act(() => openEmojiPickerForEditor({ editor }));
+  act(() => openEmojiPickerForEditor(editor));
 
   expect(anchor().query()).toBeNull();
 });

@@ -1,17 +1,9 @@
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
+import { pageEvent } from '@/lib/page-event';
 
-export const TAG_CLICK_EVENT = 'ok:tag-click';
-
-export interface TagClickEventDetail {
-  value: string;
-}
-
-export function dispatchTagClickEvent(value: string): void {
-  if (typeof document === 'undefined') return;
-  const detail: TagClickEventDetail = { value };
-  document.dispatchEvent(new CustomEvent<TagClickEventDetail>(TAG_CLICK_EVENT, { detail }));
-}
+export const { emit: dispatchTagClickEvent, subscribe: subscribeToTagClicks } =
+  pageEvent<string>('ok:tag-click');
 
 function findTagAnchor(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element)) return null;

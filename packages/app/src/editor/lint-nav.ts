@@ -1,3 +1,5 @@
+import { pageEvent } from '@/lib/page-event';
+
 export interface LintNavDetail {
   documentPath: string;
   line: number;
@@ -6,3 +8,6 @@ export interface LintNavDetail {
 }
 
 export const LINT_NAV_EVENT = 'openknowledge:lint-nav';
+
+export const { emit: emitLintNav, subscribe: subscribeToLintNav } =
+  pageEvent<LintNavDetail>(LINT_NAV_EVENT);

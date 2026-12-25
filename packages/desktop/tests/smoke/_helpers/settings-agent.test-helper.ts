@@ -115,7 +115,7 @@ export async function registerSettingsAgent(page: Page): Promise<void> {
         key,
         JSON.stringify({ agents: [agent], defaultKey: `${agent.source}:${agent.id}` }),
       );
-      window.dispatchEvent(new StorageEvent('storage', { key }));
+      window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }));
     },
     { source: 'custom', id: SETTINGS_AGENT_ID, name: SETTINGS_AGENT_NAME },
   );

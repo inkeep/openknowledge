@@ -24,7 +24,7 @@ import {
 import type { EditorModeValue } from './use-editor-mode';
 import { getEditorView } from './utils/get-editor-view';
 import { getSharedMarkdownManager } from './utils/md-singleton';
-import { VIEW_IN_SOURCE_EVENT, type ViewInSourceDetail } from './view-in-source-event';
+import { emitViewInSource } from './view-in-source-event';
 
 let sharedResolver: ModeSwitchPositionResolver | null = null;
 export function getSharedResolver(): ModeSwitchPositionResolver {
@@ -59,9 +59,7 @@ export function requestViewInSource(params: {
   const pos = view.state.selection.from;
   const nav = buildSourceLandingNav(view.state.doc, pos, ytext, getSharedResolver(), 'jump');
   if (nav) rememberPendingSourceNavigation(documentPath, nav);
-  window.dispatchEvent(
-    new CustomEvent<ViewInSourceDetail>(VIEW_IN_SOURCE_EVENT, { detail: { documentPath } }),
-  );
+  emitViewInSource({ documentPath });
 }
 
 export function buildWysiwygLandingNav(

@@ -9,6 +9,7 @@ import {
 import { resolveLocale } from '@inkeep/openknowledge-core/i18n/resolve-locale';
 import { useEffect } from 'react';
 import { dynamicActivate } from './activate-locale';
+import { localItem } from './browser-storage/web-storage';
 import { activatePseudoLocale, isPseudoLocaleRequested } from './dev-pseudo-locale';
 import {
   dismissLocaleLoadFailureNotice,
@@ -16,6 +17,12 @@ import {
 } from './locale-load-failure-notice';
 
 export const LANGUAGE_CACHE_STORAGE_KEY = 'ok-language-v1';
+
+const languageItem = localItem(LANGUAGE_CACHE_STORAGE_KEY, {
+  per: 'app',
+  because:
+    'the pre-paint script prepaint/app-prepaint.js reads this unscoped name before the window knows its brain or account',
+});
 
 export interface ApplyLanguageInput {
   preference: LanguagePreference;
@@ -30,12 +37,7 @@ export function applyLanguageToDom({ preference, locale }: ApplyLanguageInput): 
   root.lang = locale;
   root.dir = dir;
 
-  try {
-    localStorage.setItem(
-      LANGUAGE_CACHE_STORAGE_KEY,
-      JSON.stringify({ pref: preference, locale, dir }),
-    );
-  } catch {}
+  languageItem.write(JSON.stringify({ pref: preference, locale, dir }));
 }
 
 export function narrowLanguagePreference(value: unknown): LanguagePreference | undefined {
@@ -46,10 +48,9 @@ export function narrowLanguagePreference(value: unknown): LanguagePreference | u
 }
 
 export function readCachedLanguagePreference(): LanguagePreference | undefined {
-  if (typeof localStorage === 'undefined') return undefined;
+  const raw = languageItem.read();
+  if (raw === null) return undefined;
   try {
-    const raw = localStorage.getItem(LANGUAGE_CACHE_STORAGE_KEY);
-    if (raw === null) return undefined;
     return narrowLanguagePreference((JSON.parse(raw) as { pref?: unknown }).pref);
   } catch {
     return undefined;

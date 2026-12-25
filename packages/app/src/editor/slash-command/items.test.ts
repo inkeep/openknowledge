@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { _resetPendingAutoOpenForTest, consumeAutoOpen } from './component-items';
+import { subscribeToEmojiPickerOpens } from './emoji-picker-event';
 import {
   filterItems,
   getSlashCommandItems,
@@ -206,33 +207,24 @@ describe('emoji item', () => {
 
   test('contributes no chain steps and defers the picker open to afterCommit', () => {
     const deferred: Array<() => void> = [];
-    let dispatched = 0;
+    const opened: unknown[] = [];
+    const editor = {} as never;
     const ctx = {
       chain: () => {
         throw new Error('emoji item must not touch the chain');
       },
       state: {} as never,
-      editor: {} as never,
+      editor,
       afterCommit: (fn: () => void) => deferred.push(fn),
     } as unknown as SlashCommandContext;
 
-    const g = globalThis as { document?: unknown };
-    const originalDocument = g.document;
-    g.document = {
-      dispatchEvent: () => {
-        dispatched += 1;
-        return true;
-      },
-    };
-    try {
-      emojiItem().command(ctx);
-      expect(dispatched).toBe(0);
-      expect(deferred).toHaveLength(1);
-      for (const fn of deferred) fn();
-      expect(dispatched).toBe(1);
-    } finally {
-      if (originalDocument === undefined) delete g.document;
-      else g.document = originalDocument;
-    }
+    onTestFinished(subscribeToEmojiPickerOpens((asked) => opened.push(asked)));
+
+    emojiItem().command(ctx);
+    expect(opened).toEqual([]);
+    expect(deferred).toHaveLength(1);
+    for (const fn of deferred) fn();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toBe(editor);
   });
 });
