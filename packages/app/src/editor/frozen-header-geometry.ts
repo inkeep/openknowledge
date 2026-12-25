@@ -82,9 +82,12 @@ export function freezableTables(editorDom: Element): FreezableTable[] {
   return tables;
 }
 
+const ALWAYS_RENDERED =
+  '.ok-chunk-wrapper[data-ok-selection-block], :root[data-text-read-by-line] .ok-chunk-wrapper';
+
 function isRenderingSkipped(table: HTMLTableElement, editorDom: Element): boolean {
   for (let el = table.parentElement; el && el !== editorDom; el = el.parentElement) {
-    if (skippedChunks.has(el) && !el.matches('.ok-chunk-wrapper[data-ok-selection-block]')) {
+    if (skippedChunks.has(el) && !el.matches(ALWAYS_RENDERED)) {
       return true;
     }
   }

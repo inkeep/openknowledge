@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   accessibilityPostureFacts,
   resolveAccessibilityFeatures,
+  windowAccessibility,
 } from './accessibility-posture.ts';
 
 describe('resolveAccessibilityFeatures', () => {
@@ -92,5 +93,29 @@ describe('accessibilityPostureFacts', () => {
       supportEnabled: false,
       forcedByEnv: true,
     });
+  });
+});
+
+describe('windowAccessibility', () => {
+  const BY_LINE_ONLY = ['nativeAPIs', 'webContents', 'inlineTextBoxes'];
+  const COMPLETE = [...BY_LINE_ONLY, 'extendedProperties'];
+  const off = { screenReaderActive: false, textReadByLine: false };
+  const on = { screenReaderActive: true, textReadByLine: true };
+
+  test.each([
+    ['nobody reads the window', false, [], off],
+    ['only the basic parts are on', false, ['nativeAPIs', 'webContents'], off],
+    [
+      'a program that is no screen reader reads lines, which Electron reports as support being off',
+      false,
+      BY_LINE_ONLY,
+      { screenReaderActive: false, textReadByLine: true },
+    ],
+    ['every part is on', true, COMPLETE, on],
+    ['a screen reader adds its own part', true, [...COMPLETE, 'screenReader'], on],
+    ['the parts cannot be read while support is on', true, null, on],
+    ['the parts cannot be read while support is off', false, null, off],
+  ])('%s', (_case, supportEnabled, features, expected) => {
+    expect(windowAccessibility({ supportEnabled, features })).toEqual(expected);
   });
 });

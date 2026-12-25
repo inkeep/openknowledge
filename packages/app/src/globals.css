@@ -4332,6 +4332,12 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
   contain: none;
 }
 
+/* UPSTREAM(electron@45.8.2): a change inside content that auto skips ends the page while a program reads its text by line. See "Paint locks" in editor/README.md. */
+:root[data-text-read-by-line] :not(.ok-mode-hidden) {
+  /* biome-ignore lint/complexity/noImportantStyles: the chat's Markdown library writes auto inline, and nothing else outranks that. */
+  content-visibility: visible !important;
+}
+
 /* WARN: macOS swallows a click on a drag region, so a popup that can open over one needs its slot here to close. */
 @supports selector(:has(*)) {
   body:has(

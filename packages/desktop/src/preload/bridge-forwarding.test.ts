@@ -318,6 +318,24 @@ describe('preload argv config', () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
+  it('marks the page while a program reads its text by line', async () => {
+    const attributes = new Set<string>();
+    vi.stubGlobal('document', {
+      documentElement: {
+        toggleAttribute: (name: string, on: boolean) =>
+          on ? attributes.add(name) : attributes.delete(name),
+      },
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await loadBridge();
+    emit('ok:accessibility:changed', { screenReaderActive: false, textReadByLine: true });
+    expect([...attributes]).toEqual(['data-text-read-by-line']);
+    emit('ok:accessibility:changed', { screenReaderActive: false, textReadByLine: false });
+    expect([...attributes]).toEqual([]);
+  });
+
   it('receives Cloud navigation before the renderer mounts and delivers it once after subscription', async () => {
     const bridge = await loadBridge();
     const payload: OkDeepLinkPayload = {

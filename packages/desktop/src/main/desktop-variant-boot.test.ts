@@ -51,7 +51,7 @@ describe('packaged desktop variant main-process bootstrap', () => {
   });
 
   test.for(INSTALLED_DESKTOP_PRODUCT_NAMES)(
-    '%s starts its background host, installs shell windows and landing, and keeps the Mac window buttons centered after a page load, a zoom and full screen',
+    '%s starts its background host, installs shell windows and landing, tells a loaded page that a program already reads its text by line, and keeps the Mac window buttons centered after a page load, a zoom and full screen',
     { timeout: 30_000 },
     async (variant: InstalledDesktopProductName, { signal, onTestFailed, onTestFinished }) => {
       const home = mkdtempSync(join(tmpdir(), `ok-variant-boot-${variant}-`));
@@ -138,6 +138,7 @@ describe('packaged desktop variant main-process bootstrap', () => {
         protocolCloudProjects: true,
         shellWindowMainInstalled: true,
         landingInstalled: true,
+        accessibilityToldToLoadedPage: [{ screenReaderActive: false, textReadByLine: true }],
         macWindowButtonTops: { pageLoad: 19, zoom: 22, leaveFullScreen: 15 },
       });
     },

@@ -28,6 +28,7 @@ export interface VariantBootObservation {
   readonly protocolCloudProjects: boolean | null;
   readonly shellWindowMainInstalled: boolean;
   readonly landingInstalled: boolean;
+  readonly accessibilityToldToLoadedPage: readonly unknown[];
   readonly macWindowButtonTops: Record<'pageLoad' | 'zoom' | 'leaveFullScreen', number>;
 }
 
@@ -102,6 +103,7 @@ export async function runDesktopVariantBoot(
     setPath() {},
     setAppLogsPath() {},
     isAccessibilitySupportEnabled: () => false,
+    getAccessibilitySupportFeatures: () => ['nativeAPIs', 'webContents', 'inlineTextBoxes'],
     getGPUFeatureStatus: () => ({}),
     getAppMetrics: () => [],
     enableSandbox() {},
@@ -133,12 +135,16 @@ export async function runDesktopVariantBoot(
   class MacWindow extends BrowserWindow {
     zoomLevel = 0;
     fullScreen = false;
+    readonly toldAccessibility: unknown[] = [];
     buttonPosition: { x: number; y: number } = APP_HEADER_TRAFFIC_LIGHT_POSITION;
     readonly webContents = Object.assign(new EventEmitter(), {
       getZoomFactor: () => 1.2 ** this.zoomLevel,
       getZoomLevel: () => this.zoomLevel,
       setZoomLevel: (level: number) => {
         this.zoomLevel = level;
+      },
+      send: (channel: string, payload: unknown) => {
+        if (channel === 'ok:accessibility:changed') this.toldAccessibility.push(payload);
       },
     });
     isDestroyed = () => false;
@@ -160,6 +166,8 @@ export async function runDesktopVariantBoot(
 
   const importFacades = new Map<string, Record<string, unknown>>([
     ['../shared/ipc-handler.ts', await import('../shared/ipc-handler.ts')],
+    ['../shared/ipc-send.ts', await import('../shared/ipc-send.ts')],
+    ['./accessibility-posture.ts', await import('./accessibility-posture.ts')],
     ['./ipc-handlers.ts', await import('./ipc-handlers.ts')],
     ['../shared/desktop-variant.ts', await import('../shared/desktop-variant.ts')],
     ['./dev-channel.ts', await import('./dev-channel.ts')],
@@ -359,6 +367,7 @@ export async function runDesktopVariantBoot(
     const zoom = (role: WindowZoom) =>
       ipcHandlers.get('ok:menu:dispatch')?.({ sender: win.webContents }, { kind: 'role', role });
     win.zoomLevel = 1;
+    win.webContents.emit('dom-ready');
     win.webContents.emit('did-finish-load');
     const pageLoad = win.buttonPosition.y;
     zoom('zoomIn');
@@ -378,6 +387,7 @@ export async function runDesktopVariantBoot(
       protocolCloudProjects: protocolCloudBrains,
       shellWindowMainInstalled,
       landingInstalled,
+      accessibilityToldToLoadedPage: win.toldAccessibility,
       macWindowButtonTops: { pageLoad, zoom: zoomed, leaveFullScreen: win.buttonPosition.y },
     };
   } finally {

@@ -70,7 +70,9 @@ export interface EventChannels {
   'ok:pty:data': { payload: OkPtyData };
   'ok:pty:exit': { payload: OkPtyExit };
   'ok:pty:notice': { payload: OkPtyNotice };
-  'ok:accessibility:changed': { payload: { screenReaderActive: boolean } };
+  'ok:accessibility:changed': {
+    payload: { screenReaderActive: boolean; textReadByLine: boolean };
+  };
   'ok:screen-lock': { payload: boolean };
   'ok:bug-report:crash-detected': { payload: OkBugReportCrashDetectedEvent };
 

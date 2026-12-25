@@ -211,9 +211,13 @@ function readConfigFromArgv(): OkDesktopConfig {
  * reads the live binding rather than as a field on the frozen config.
  */
 let screenReaderActive = parseArg('screen-reader-active') === '1';
-ipcRenderer.on('ok:accessibility:changed', (_event, info: { screenReaderActive: boolean }) => {
-  screenReaderActive = info.screenReaderActive === true;
-});
+ipcRenderer.on(
+  'ok:accessibility:changed',
+  (_event, info: EventChannels['ok:accessibility:changed']['payload']) => {
+    screenReaderActive = info.screenReaderActive === true;
+    document.documentElement?.toggleAttribute('data-text-read-by-line', info.textReadByLine);
+  },
+);
 
 let screenLocked = parseArg('screen-locked') === '1';
 const screenLockListeners = new Set<(locked: boolean) => void>();

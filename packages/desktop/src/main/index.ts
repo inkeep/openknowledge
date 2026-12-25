@@ -190,6 +190,8 @@ import { buildAboutPanelOptions } from './about-panel.ts';
 import {
   accessibilityPostureFacts,
   resolveAccessibilityFeatures,
+  type WindowAccessibility,
+  windowAccessibility,
 } from './accessibility-posture.ts';
 import {
   documentPathFromActiveTarget,
@@ -6273,7 +6275,11 @@ if (A11Y_FORCED_BY_ENV) {
   app.commandLine.appendSwitch('force-renderer-accessibility');
 }
 
-function logAccessibilityPosture(phase: 'boot' | 'changed', supportEnabled: boolean): void {
+const ACCESSIBILITY_LOOK_MS = 2_000;
+let accessibility: WindowAccessibility = { screenReaderActive: false, textReadByLine: false };
+
+function lookAtAccessibility(phase: 'boot' | 'changed'): void {
+  const supportEnabled = app.isAccessibilitySupportEnabled();
   const features = resolveAccessibilityFeatures(
     app.getAccessibilitySupportFeatures?.bind(app),
     (error) =>
@@ -6282,26 +6288,38 @@ function logAccessibilityPosture(phase: 'boot' | 'changed', supportEnabled: bool
         'could not read accessibility support features',
       ),
   );
-  getRootDesktopLogger().info(
-    accessibilityPostureFacts({
-      phase,
-      supportEnabled,
-      features,
-      forcedByEnv: A11Y_FORCED_BY_ENV,
-    }),
-    'renderer accessibility posture',
-  );
+  const last = accessibility;
+  accessibility = windowAccessibility({ supportEnabled, features });
+  const changed =
+    accessibility.screenReaderActive !== last.screenReaderActive ||
+    accessibility.textReadByLine !== last.textReadByLine;
+  if (changed || phase === 'boot')
+    getRootDesktopLogger().info(
+      accessibilityPostureFacts({
+        phase,
+        supportEnabled,
+        features,
+        forcedByEnv: A11Y_FORCED_BY_ENV,
+      }),
+      'renderer accessibility posture',
+    );
+  if (!changed) return;
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.webContents.isDestroyed()) continue;
+    sendToRenderer(win.webContents, 'ok:accessibility:changed', accessibility);
+  }
 }
 
-function logBootAccessibilityPosture(): void {
+function followAccessibility(): void {
   try {
-    logAccessibilityPosture('boot', app.isAccessibilitySupportEnabled());
+    lookAtAccessibility('boot');
   } catch (error) {
     getRootDesktopLogger().warn(
       { event: 'desktop.accessibility.boot-posture-failed', err: error },
       'could not record boot accessibility posture',
     );
   }
+  setInterval(() => lookAtAccessibility('changed'), ACCESSIBILITY_LOOK_MS).unref();
 }
 
 const startAtLoginValue =
@@ -6533,6 +6551,10 @@ function bootPrimaryInstance(): void {
     rendererRecovery?.watchWindow(win);
     editorViewMenuStates.trackWindow(win, refreshApplicationMenu);
     win.webContents.on('did-finish-load', () => refreshWindowChrome(win));
+    win.webContents.on('dom-ready', () => {
+      lookAtAccessibility('changed');
+      sendToRenderer(win.webContents, 'ok:accessibility:changed', accessibility);
+    });
     if (process.platform === 'darwin') {
       win.on('leave-full-screen', () => refreshWindowChrome(win));
     }
@@ -6623,13 +6645,7 @@ function bootPrimaryInstance(): void {
     contents.on('did-stop-loading', retryDelivery);
   });
 
-  app.on('accessibility-support-changed', (_event, screenReaderActive) => {
-    logAccessibilityPosture('changed', screenReaderActive);
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (win.webContents.isDestroyed()) continue;
-      sendToRenderer(win.webContents, 'ok:accessibility:changed', { screenReaderActive });
-    }
-  });
+  app.on('accessibility-support-changed', () => lookAtAccessibility('changed'));
 
   app.on('did-become-active', () => {
     if (appHasEverBeenActive) restoreSpaces?.cancelTrailingRaise();
@@ -6712,7 +6728,7 @@ function bootPrimaryInstance(): void {
         );
       startupWaterfall.otelEnabled = beginRoot();
       desktopProcessObservability?.start();
-      logBootAccessibilityPosture();
+      followAccessibility();
       const shellEnvLogger = {
         event: (payload: Record<string, unknown> & { event: string }) =>
           getLogger('shell-env').info(payload, payload.event),

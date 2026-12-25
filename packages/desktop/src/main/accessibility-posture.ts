@@ -20,6 +20,21 @@ export function resolveAccessibilityFeatures(
   }
 }
 
+export interface WindowAccessibility {
+  screenReaderActive: boolean;
+  textReadByLine: boolean;
+}
+
+export function windowAccessibility(read: {
+  supportEnabled: boolean;
+  features: string[] | null;
+}): WindowAccessibility {
+  return {
+    screenReaderActive: read.supportEnabled,
+    textReadByLine: read.features?.includes('inlineTextBoxes') ?? read.supportEnabled,
+  };
+}
+
 export function accessibilityPostureFacts(
   input: AccessibilityPostureInput,
 ): Record<string, unknown> {
