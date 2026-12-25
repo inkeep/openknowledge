@@ -5,7 +5,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from 'fumadocs-ui/layouts/docs/slots/sidebar';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { JetBrains_Mono } from 'next/font/google';
 import { DocsSidebar } from '@/components/docs-sidebar';
 import { DocsSidebarCta } from '@/components/docs-sidebar-cta';
 import { DocsSidebarItem } from '@/components/docs-sidebar-item';
@@ -17,7 +17,6 @@ import { ISOLATED } from '@/lib/site';
 import { source } from '@/lib/source';
 import { DocsProvider } from './provider';
 
-const inter = Inter({ subsets: ['latin'], display: 'swap' });
 const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], display: 'swap' });
 
 export default async function Layout({ children }: LayoutProps<'/docs'>) {
@@ -28,7 +27,6 @@ export default async function Layout({ children }: LayoutProps<'/docs'>) {
       : { DocsAnalytics: null };
   return (
     <DocsProvider>
-      <RootFont variable="--font-inter" font={inter} />
       <RootFont variable="--font-jetbrains-mono" font={jetbrainsMono} />
       <DocsLayout
         containerProps={{ className: 'mt-(--fd-banner-height) overflow-x-visible' }}
