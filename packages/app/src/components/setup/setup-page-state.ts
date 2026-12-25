@@ -69,9 +69,7 @@ export function transitionSetupPage(state: SetupPageState, event: SetupPageEvent
     case 'retry-chosen':
       return state.kind === 'unreachable' ? { kind: 'loading', attempt: state.attempt + 1 } : state;
     case 'signed-out-elsewhere':
-      return state.kind === 'signing-in'
-        ? state
-        : { kind: 'loading', attempt: 'attempt' in state ? state.attempt + 1 : 0 };
+      return { kind: 'signing-in' };
     case 'team-created':
       return state.kind === 'choosing'
         ? {

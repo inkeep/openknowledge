@@ -86,7 +86,7 @@ export function DocumentHostRoot(location: DocumentLocation) {
   return (
     <>
       <AppErrorBoundary>{documentHostApp(location)}</AppErrorBoundary>
-      <BrainAccountRecoveryDialog />
+      <BrainAccountRecoveryDialog withoutEdits={location.launcherShell} />
     </>
   );
 }

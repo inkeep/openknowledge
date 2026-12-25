@@ -10,10 +10,10 @@ beforeEach(() => {
   startPageSessionAfresh();
 });
 
-test('on a settings page the account-changed dialog says only to reload', () => {
+test('on a page without edits the account-changed dialog says only to reload', () => {
   render(
     <I18nProvider i18n={i18n}>
-      <BrainAccountRecoveryDialog settingsPage />
+      <BrainAccountRecoveryDialog withoutEdits />
     </I18nProvider>,
   );
   act(() => reportBrainAccountChanged());

@@ -29,9 +29,9 @@ import { type RecoveryDialogView, recoveryDialogView } from './recovery-dialog-s
 const SAVING_DIALOG_DELAY_MS = 500;
 
 export function BrainAccountRecoveryDialog({
-  settingsPage = false,
+  withoutEdits = false,
 }: {
-  settingsPage?: boolean;
+  withoutEdits?: boolean;
 }): ReactElement | null {
   const navigation = useBrainNavigationState();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -88,7 +88,7 @@ export function BrainAccountRecoveryDialog({
                 <RecoveryDescription
                   kind={view.kind}
                   desktop={desktop}
-                  settingsPage={settingsPage}
+                  withoutEdits={withoutEdits}
                 />
               </DialogDescription>
             </DialogHeader>
@@ -121,11 +121,11 @@ function RecoveryTitle({ kind }: { kind: RecoveryDialogKind }): ReactElement {
 function RecoveryDescription({
   kind,
   desktop,
-  settingsPage,
+  withoutEdits,
 }: {
   kind: RecoveryDialogKind;
   desktop: boolean;
-  settingsPage: boolean;
+  withoutEdits: boolean;
 }): ReactElement {
   switch (kind) {
     case 'finishing':
@@ -149,7 +149,7 @@ function RecoveryDescription({
         </Trans>
       );
     case 'account-changed':
-      return settingsPage ? (
+      return withoutEdits ? (
         <Trans>Reload to continue with the signed-in account.</Trans>
       ) : (
         <Trans>

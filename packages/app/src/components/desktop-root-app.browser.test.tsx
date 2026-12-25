@@ -3,10 +3,12 @@ import {
   LAUNCHER_SHELL_META_NAME,
 } from '@inkeep/openknowledge-core/launcher-shell';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { reportPageAccountChanged } from '@/lib/brain-session-ended';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
+import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { OFFERED_PLANS, SIGN_UP_TRIALS } from '@/lib/plan-offers.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -25,6 +27,13 @@ const ADA = {
 };
 const DELETED_ADA = { ...ADA, deactivatedAt: new Date(2026, 10, 13, 12).toISOString() };
 const SIGNED_OUT = () => publicApiError(401, 'UNAUTHORIZED', 'Signed out');
+const ADAS_SETUP = {
+  '/v1/me': ADA,
+  '/v1/me/settings': { settings: {} },
+  '/v1/plans': { items: OFFERED_PLANS, nextCursor: null },
+  '/v1/trial-offers': { items: SIGN_UP_TRIALS, nextCursor: null },
+};
+const EMPTY_LIST = () => Response.json({ items: [], nextCursor: null });
 
 function openLauncher(
   pathname: string,
@@ -116,18 +125,26 @@ test('a signed-in person at the Cloud web launcher reaches the create control on
     history.replaceState(history.state, '', runnerUrl);
     meta.remove();
   });
-  openLauncher(
-    '/setup',
-    '',
-    {
-      '/v1/me': ADA,
-      '/v1/me/settings': { settings: {} },
-      '/v1/plans': { items: OFFERED_PLANS, nextCursor: null },
-      '/v1/trial-offers': { items: SIGN_UP_TRIALS, nextCursor: null },
-    },
-    () => Response.json({ items: [], nextCursor: null }),
-  );
+  openLauncher('/setup', '', ADAS_SETUP, EMPTY_LIST);
 
   expect(await screen.findByTestId('setup-continue')).toBeVisible();
   expect(screen.queryByText(/could not be reached/)).toBeNull();
+});
+
+test('a page at the Cloud web launcher says nothing of edits when another account is signed in', async () => {
+  startPageSessionAfresh();
+  onTestFinished(startPageSessionAfresh);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  openLauncher('/setup', '', ADAS_SETUP, EMPTY_LIST);
+  await screen.findByTestId('setup-continue');
+
+  act(() => reportPageAccountChanged());
+
+  expect(
+    await screen.findByRole('dialog', {
+      name: 'Reload to check your account',
+      description: 'Reload to continue with the signed-in account.',
+    }),
+  ).toBeVisible();
 });

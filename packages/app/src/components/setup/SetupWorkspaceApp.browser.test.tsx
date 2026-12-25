@@ -33,6 +33,7 @@ import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { i18n } from '@/lib/i18n';
+import { notePageAccountChanged, resetPageAccountForTests } from '@/lib/page-account';
 import type { OfferedPlan, TrialOffer } from '@/lib/plan-offers';
 import {
   CREATOR_PLAN,
@@ -82,6 +83,11 @@ const LAUNCH_TRIAL_OVER = SIGN_UP_TRIALS.map((offer) => ({
   endsAt: '2026-01-01T12:00:00.000Z',
 }));
 
+function backThroughSignIn() {
+  const next = encodeURIComponent(`/setup${window.location.search}`);
+  return resolvedHref(`/welcome?mode=login&next=${next}`);
+}
+
 function visit(search: string) {
   history.replaceState(history.state, '', `/setup${search}`);
 }
@@ -103,22 +109,26 @@ function ownerRead(workspaceId: string, mayManageCompanyDomains: boolean) {
   };
 }
 
-function signedIn({
-  email = 'sarah@inkeep.test',
-  name = 'Sarah Lee',
-  companyDomain = 'inkeep.test',
-  workspaces = [],
-  create = async (input) => ({
+function createdWorkspace(kind: 'personal' | 'team', name: string) {
+  return {
     workspace: {
-      kind: input.body.kind,
-      id: input.body.kind === 'team' ? 'w-team' : 'w-personal',
-      name: input.body.kind === 'team' ? input.body.name : name,
+      kind,
+      id: kind === 'team' ? 'w-team' : 'w-personal',
+      name,
       alias: 'alias',
       role: 'owner',
       plan: { id: PLAN_IDS.max, name: 'Max', trial: { status: 'active', endsAt: TRIAL_END } },
     },
     membershipState: 'applied',
-  }),
+  };
+}
+
+function signedIn({
+  email = 'sarah@inkeep.test',
+  name = 'Sarah Lee',
+  companyDomain = 'inkeep.test',
+  workspaces = [],
+  create = async ({ body }) => createdWorkspace(body.kind, body.kind === 'team' ? body.name : name),
   getWorkspace = async (input) => ownerRead(String(input.workspaceId), true),
   invite = async () => invitation(),
   approveDomain = async (input) => ({
@@ -630,6 +640,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  resetPageAccountForTests();
 });
 
 describe('SetupWorkspaceApp', () => {
@@ -687,11 +698,12 @@ describe('SetupWorkspaceApp', () => {
     });
   });
 
-  test('shows who is signed in now once a sign-out in another window has worked', async () => {
-    signedIn();
+  test('goes through sign-in once a sign-out in another window has worked, also when the workspace being created is answered then', async () => {
+    const answer = Promise.withResolvers<unknown>();
+    const calls = signedIn({ create: () => answer.promise });
     renderSetup();
-    expect(await screen.findByTestId('setup-account')).toHaveTextContent('sarah@inkeep.test');
-    signedIn({ email: 'kim@inkeep.test', name: 'Kim' });
+    await create();
+    await waitFor(() => expect(calls.create).toHaveBeenCalledOnce());
 
     const heard = vi.fn();
     onTestFinished(
@@ -703,13 +715,51 @@ describe('SetupWorkspaceApp', () => {
     await waitFor(() => expect(heard).toHaveBeenCalledExactlyOnceWith({ signedOut: false }));
     await act(async () => {});
     expect(screen.getByTestId('setup-account')).toHaveTextContent('sarah@inkeep.test');
+    expect(navigations.all).toEqual([]);
 
     broadcastAccountSignOut();
     broadcastAccountSignOutSettled(true);
+    await waitFor(() => expect(navigations.urls()).toEqual([backThroughSignIn()]));
+    expect(screen.queryByTestId('setup-account')).toBeNull();
+
+    answer.resolve(createdWorkspace('personal', 'Sarah Lee'));
     await waitFor(() =>
-      expect(screen.getByTestId('setup-account')).toHaveTextContent('kim@inkeep.test'),
+      expect(navigations.urls()).toEqual([backThroughSignIn(), backThroughSignIn()]),
     );
   });
+
+  test.each([
+    {
+      place: 'the workspace it created',
+      options: {
+        create: async () => {
+          notePageAccountChanged();
+          return createdWorkspace('personal', 'Sarah Lee');
+        },
+      },
+      choose: create,
+    },
+    {
+      place: 'the file it opened',
+      options: {
+        fileInvitationsList: servedFileInvitations([fileInvitationForYou()]),
+        accept: async (input: Record<string, unknown>) => {
+          notePageAccountChanged();
+          return servedFileAcceptance('/northwind/plans/~/Q4%20roadmap')(input);
+        },
+      },
+      choose: async () =>
+        userEvent.click(await screen.findByRole('button', { name: 'Open Q4 roadmap' })),
+    },
+  ])(
+    'goes through sign-in instead of to $place when another account was found signed in meanwhile',
+    async ({ options, choose }) => {
+      signedIn(options);
+      renderSetup();
+      await choose();
+      await waitFor(() => expect(navigations.urls()).toEqual([backThroughSignIn()]));
+    },
+  );
 
   test('creates a personal workspace without fields, subscribing nobody and leaving the name alone, and lands on Home with it shown', async () => {
     const calls = signedIn();
@@ -1040,6 +1090,25 @@ describe('SetupWorkspaceApp', () => {
       expect(calls.updateSettings.mock.calls).toEqual([
         [{ set: { 'emails.subscribedToMarketing': true } }],
       ]);
+    });
+
+    test('goes through sign-in instead of to the joined workspace when recording the newsletter finds another account signed in', async () => {
+      signedIn({
+        ...BETA,
+        updateSettings: async () => {
+          notePageAccountChanged();
+          throw await caught(
+            realClient(async () =>
+              publicApiError(409, 'PRINCIPAL_MISMATCH', 'PRINCIPAL_MISMATCH'),
+            ).me.settings.update({ set: { 'emails.subscribedToMarketing': true } }),
+          );
+        },
+      });
+      renderSetup();
+      await chooseWorkspace('Beta');
+      await userEvent.click(screen.getByText(NEWSLETTER));
+      await clickJoin('Beta');
+      await waitFor(() => expect(navigations.urls()).toEqual([backThroughSignIn()]));
     });
 
     test('keeps the Join step on screen while the newsletter sign-up finishes after joining an invitation', async () => {
@@ -2072,6 +2141,18 @@ describe('SetupWorkspaceApp', () => {
     expect(target.pathname).toBe('/welcome');
     expect(target.searchParams.get('mode')).toBe('login');
     expect(target.searchParams.get('next')).toBe('/setup?notice=invitation-declined&start=team');
+  });
+
+  test('loads again when the browser brings back the page that left for log-in', async () => {
+    api.fake = failingApi('UNAUTHORIZED');
+    renderSetup();
+    await waitFor(() => expect(navigations.urls()).toEqual([backThroughSignIn()]));
+
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+
+    await waitFor(() =>
+      expect(navigations.all.at(-1)).toEqual({ type: 'reload', url: window.location.href }),
+    );
   });
 
   test('names the plans from the API, with the trial end, no card needed and the plan details under the button', async () => {

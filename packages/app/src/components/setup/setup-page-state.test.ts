@@ -71,20 +71,13 @@ describe('the setup page', () => {
   });
 
   test.each([
-    ['choosing', choosing, 0],
-    ['inviting', inviting, 0],
-    ['unreachable', unreachable, 1],
-    ['loading', INITIAL_SETUP_PAGE, 1],
-  ] as const)(
-    'reads the account again from %s after a sign-out in another window',
-    (_from, state, attempt) => {
-      expect(run(state, { kind: 'signed-out-elsewhere' })).toEqual({ kind: 'loading', attempt });
-    },
-  );
-
-  test('goes on to sign-in when another window signs out on the way there', () => {
-    const signingIn = run(INITIAL_SETUP_PAGE, signedOut);
-    expect(run(signingIn, { kind: 'signed-out-elsewhere' })).toBe(signingIn);
+    ['choosing', choosing],
+    ['inviting', inviting],
+    ['unreachable', unreachable],
+    ['loading', INITIAL_SETUP_PAGE],
+    ['signing in', run(INITIAL_SETUP_PAGE, signedOut)],
+  ] as const)('goes to sign-in from %s after a sign-out in another window', (_from, state) => {
+    expect(run(state, { kind: 'signed-out-elsewhere' })).toEqual({ kind: 'signing-in' });
   });
 
   test('waits for sign-in when the account read says the session ended', () => {

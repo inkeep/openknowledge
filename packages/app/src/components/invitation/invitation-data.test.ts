@@ -5,6 +5,8 @@ import {
   type PublicApiOutputs,
 } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { savePersonName } from '@/components/setup/setup-workspace';
+import { openCloudPage } from '@/lib/cloud-page-requests.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { declineInvitation, type InvitationView, loadInvitation } from './invitation-data';
 
@@ -457,6 +459,24 @@ describe('loadInvitation', () => {
       });
       expect(endAccountSession).toHaveBeenCalledTimes(me === 'UNAUTHORIZED' ? 1 : 0);
     }
+  });
+
+  test('names the account it loaded on your answer', async () => {
+    const answers: Record<string, unknown> = {
+      'GET /v1/me': ME,
+      [`GET /v1/invitations/${ID}`]: preview(),
+      [`GET /v1/me/invitations/${ID}`]: detail(),
+    };
+    const { api, sent } = await openCloudPage(
+      `/invitations/${ID}`,
+      (request) => answers[request] ?? { items: [], nextCursor: null },
+    );
+
+    await loadInvitation(api, ID, { signal: new AbortController().signal, now: () => NOW });
+    await savePersonName(api, 'Ana Park');
+
+    expect(sent).toContainEqual({ request: 'GET /v1/me', account: null });
+    expect(sent).toContainEqual({ request: 'PATCH /v1/me', account: ME.id });
   });
 });
 

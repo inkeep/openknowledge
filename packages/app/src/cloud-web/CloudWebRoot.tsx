@@ -15,7 +15,7 @@ import {
   watchSamePersonReturn,
   watchShellAccountSignOut,
 } from './shell-data';
-import { settingsViewOf } from './shell-place-state';
+import { isRouteWithoutEdits } from './shell-place-state';
 import { installCloudStaleBuildPrompt } from './stale-build-prompt';
 
 const router = createCloudWebRouter();
@@ -39,16 +39,16 @@ function CloudWebApp() {
   useEffect(watchShellAccountSignOut, []);
   useEffect(watchSamePersonReturn, []);
   useEffect(watchAccountTelemetry, []);
-  const settingsPage = useRouterState({
+  const withoutEdits = useRouterState({
     router,
-    select: (state) => settingsViewOf(state.matches.map((match) => match.routeId)) !== null,
+    select: (state) => isRouteWithoutEdits(state.matches.map((match) => match.routeId)),
   });
   return (
     <>
       <AppErrorBoundary>
         <RouterProvider router={router} />
       </AppErrorBoundary>
-      <BrainAccountRecoveryDialog settingsPage={settingsPage} />
+      <BrainAccountRecoveryDialog withoutEdits={withoutEdits} />
     </>
   );
 }

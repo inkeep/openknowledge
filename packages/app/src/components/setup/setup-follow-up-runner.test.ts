@@ -28,7 +28,7 @@ const BOTH_PENDING: SetupFollowUps = {
 const settingsWrites: unknown[] = [];
 
 function apiAnswering(
-  companyDomains: () => Response | Promise<Response>,
+  companyAccess: () => Response | Promise<Response>,
   settings: () => Response = () => Response.json({ settings: {}, savedThemesInUse: [] }),
 ) {
   return createPublicApiClient({
@@ -38,7 +38,7 @@ function apiAnswering(
     fetch: async (input, init) => {
       const request = new Request(input, init);
       const path = new URL(request.url).pathname;
-      if (path.includes('/company-domains')) return companyDomains();
+      if (path.includes('/workspaces/')) return companyAccess();
       settingsWrites.push(await request.json());
       return settings();
     },
@@ -46,6 +46,8 @@ function apiAnswering(
 }
 
 const signedOut = () => publicApiError(401, 'UNAUTHORIZED', 'UNAUTHORIZED');
+const madeForAnotherAccount = () =>
+  publicApiError(409, 'PRINCIPAL_MISMATCH', 'This request was made for a different account.');
 const SUBSCRIBED = { set: { 'emails.subscribedToMarketing': true } };
 
 const shown: Notice[] = [];
@@ -171,22 +173,28 @@ test('records the subscription on the account once the sign-up succeeds', async 
   expect(readSetupFollowUps(ACCOUNT)).toEqual([]);
 });
 
-test('after a sign-up whose setting write met an ended session, the next page writes only the setting', async () => {
-  submitSubscribe.mockResolvedValue({ ok: true });
-  const newsletterOnly = { ...BOTH_PENDING, companyAccess: null };
+test.each([
+  ['an ended session', signedOut],
+  ['another signed-in account', madeForAnotherAccount],
+])(
+  'after a sign-up whose setting write met %s, the next page writes only the setting',
+  async (_met, refusal) => {
+    submitSubscribe.mockResolvedValue({ ok: true });
+    const newsletterOnly = { ...BOTH_PENDING, companyAccess: null };
 
-  await runSetupFollowUps(apiAnswering(signedOut, signedOut), ACCOUNT, newsletterOnly).settled;
-  const [left] = readSetupFollowUps(ACCOUNT);
-  expect(left?.newsletter).toEqual({ email: 'ada@acme.test', state: 'signed-up' });
-  submitSubscribe.mockResolvedValue({ ok: false, reason: 'error' });
-  assert(left !== undefined);
-  await runSetupFollowUps(apiAnswering(signedOut), ACCOUNT, left).settled;
+    await runSetupFollowUps(apiAnswering(refusal, refusal), ACCOUNT, newsletterOnly).settled;
+    const [left] = readSetupFollowUps(ACCOUNT);
+    expect(left?.newsletter).toEqual({ email: 'ada@acme.test', state: 'signed-up' });
+    submitSubscribe.mockResolvedValue({ ok: false, reason: 'error' });
+    assert(left !== undefined);
+    await runSetupFollowUps(apiAnswering(signedOut), ACCOUNT, left).settled;
 
-  expect(submitSubscribe).toHaveBeenCalledTimes(1);
-  expect(settingsWrites).toEqual([SUBSCRIBED, SUBSCRIBED]);
-  expect(shown).toEqual([]);
-  expect(readSetupFollowUps(ACCOUNT)).toEqual([]);
-});
+    expect(submitSubscribe).toHaveBeenCalledTimes(1);
+    expect(settingsWrites).toEqual([SUBSCRIBED, SUBSCRIBED]);
+    expect(shown).toEqual([]);
+    expect(readSetupFollowUps(ACCOUNT)).toEqual([]);
+  },
+);
 
 test('settling one workspace’s steps keeps another workspace’s', async () => {
   submitSubscribe.mockImplementation(() => new Promise(() => {}));
@@ -209,17 +217,22 @@ test('settling one workspace’s steps keeps another workspace’s', async () =>
   expect(readSetupFollowUps(ACCOUNT)).toEqual([other]);
 });
 
-test('keeps a step the session ended during for the next signed-in page, with no notice yet', async () => {
-  submitSubscribe.mockResolvedValue({ ok: false, reason: 'error' });
+test.each([
+  ['the approval meets an ended session', true, signedOut],
+  ['the approval meets another signed-in account', true, madeForAnotherAccount],
+  ['the wait for the owner grant meets an ended session', false, signedOut],
+  ['the wait for the owner grant meets another signed-in account', false, madeForAnotherAccount],
+])(
+  'keeps the company access step for the next signed-in page, with no notice yet, when %s',
+  async (_met, membershipApplied, refusal) => {
+    submitSubscribe.mockResolvedValue({ ok: false, reason: 'error' });
+    const followUps = { ...BOTH_PENDING, membershipApplied };
 
-  await runSetupFollowUps(
-    apiAnswering(() => publicApiError(401, 'UNAUTHORIZED', 'UNAUTHORIZED')),
-    ACCOUNT,
-    BOTH_PENDING,
-  ).settled;
+    await runSetupFollowUps(apiAnswering(refusal), ACCOUNT, followUps).settled;
 
-  expect(shown).toEqual([]);
-  expect(readSetupFollowUps(ACCOUNT)).toEqual([
-    { ...BOTH_PENDING, newsletter: { email: 'ada@acme.test', state: 'failed' } },
-  ]);
-});
+    expect(shown).toEqual([]);
+    expect(readSetupFollowUps(ACCOUNT)).toEqual([
+      { ...followUps, newsletter: { email: 'ada@acme.test', state: 'failed' } },
+    ]);
+  },
+);

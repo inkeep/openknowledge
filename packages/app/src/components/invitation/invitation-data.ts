@@ -10,6 +10,7 @@ import {
   type SeatFailure,
 } from '@/lib/invitation-answer-failure';
 import type { InvitationHoldUp } from '@/lib/invitation-hold-up';
+import { bindPageAccount } from '@/lib/page-account';
 import { msUntil } from '@/lib/time';
 import { workspaceArrivalPath } from '@/lib/workspace-arrival';
 
@@ -308,6 +309,7 @@ export async function loadInvitation(
     api.workspaces.list({ limit: 1 }, { signal }),
   ]);
   signal.throwIfAborted();
+  if (account.status === 'fulfilled') bindPageAccount(account.value.id);
   const reads = { preview, account, detail, workspaces };
   let view = classifyInvitationView(reads, now());
   if (
