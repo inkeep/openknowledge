@@ -352,7 +352,7 @@ An `exec` write can return link checks in `advisories`. A broken link doesn't pr
 
 Search the page for the target. The returned `href` can omit escapes, brackets or aliases (for example, `[[Ghost#intro|Overview]]` can appear as `[[Ghost#intro]]`).
 
-An empty `brokenLinks` array means no broken links were found unless `brokenLinkSuppression` is present. A missing advisory doesn't confirm anything. If you see `exec_report_failed` or `exec_advisories_omitted`, check with the `links` tool.
+An empty `brokenLinks` array means no broken links were found, not that every link was checked. It confirms nothing if `brokenLinkSuppression` is present or the file isn't Markdown. A missing advisory doesn't confirm anything either. If you see `exec_report_failed` or `exec_advisories_omitted`, check with the `links` tool.
 
 #### Links in logs
 

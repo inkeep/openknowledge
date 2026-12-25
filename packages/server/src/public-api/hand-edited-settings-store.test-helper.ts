@@ -163,7 +163,7 @@ export function testHandEditedSettingsStore(
         kind: 'unreadable',
         unreadable: {
           ...place,
-          message: expect.stringMatching(/an alias .*"mirror" settings group/),
+          message: expect.stringMatching(/an alias to a value .* at line 4, column 1$/),
         },
       });
       expect(await readFile(store.path, 'utf8')).toBe(anchoredGroup);
@@ -250,7 +250,7 @@ export function testHandEditedSettingsStore(
       });
       expect.soft(await service.change(change)).toMatchObject({
         kind: 'unreadable',
-        unreadable: { ...place, message: expect.stringContaining('has an alias') },
+        unreadable: { ...place, message: expect.stringContaining('has an alias to a value') },
       });
       expect(await readFile(store.path, 'utf8')).toBe(text);
     },

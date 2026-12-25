@@ -29,7 +29,7 @@ export const SettingSourceSchema = responseEnum(FILE_SETTING_SOURCES, {
 });
 
 const SETTINGS_UNREADABLE_CHANGE_DESCRIPTION =
-  'The server could not read the settings, or a value or YAML alias replaced a settings group. No changes were saved. Fix or remove the entry at the reported location and retry.';
+  'The server could not read the settings, a value or YAML alias replaced a settings group, or a YAML alias elsewhere refers to the value to change. No changes were saved. Fix or remove the entry at the reported location and retry.';
 
 export const SETTINGS_UNREADABLE_REFUSAL = {
   description: SETTINGS_UNREADABLE_CHANGE_DESCRIPTION,

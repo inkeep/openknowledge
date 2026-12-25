@@ -162,7 +162,7 @@ const outputShape = {
           .enum(['asset'])
           .optional()
           .describe(
-            '`asset` on entries for an uploaded file such as an image; absent for pages and text documents.',
+            '`asset` on entries for a stored file: an uploaded file such as an image or, in a cloud brain, new Markdown or text over 512 KiB. Absent for pages and text documents.',
           ),
         url: z
           .string()
@@ -237,7 +237,9 @@ const outputShape = {
         warnings: warningsField,
         brokenLinks: z
           .array(BrokenLinkSchema)
-          .describe('`[]` means every link resolves, unless `brokenLinkSuppression` is present.'),
+          .describe(
+            '`[]` means no broken link was found, not that every link was checked. It proves nothing with `brokenLinkSuppression`, an `exec_advisories_omitted` warning or a file that is not Markdown.',
+          ),
         brokenLinkSuppression: BrokenLinkSuppressionSchema.optional(),
       }),
     )

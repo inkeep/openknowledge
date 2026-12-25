@@ -106,7 +106,7 @@ export const LocalListedBrainSchema = z
   .object({
     id: LocalBrainIdSchema.meta({
       description:
-        'Permanent ID for opening this local brain. It stays the same if the folder moves or changes names.',
+        'ID for opening this local brain. A folder moved or renamed outside the app can open as a brain with a new ID. List the brains again after opening it.',
     }),
     name: z.string().meta({ description: 'Brain display name.' }),
     description: z.string().default('').meta({

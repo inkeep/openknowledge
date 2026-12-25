@@ -159,7 +159,7 @@ const ContentEditAnswerShape = {
   warnings: warningsField,
   brokenLinks: PublicBrokenLinksSchema.meta({
     description:
-      'Links to missing targets. An empty list means no broken links were found. Some links may have gone unchecked. Plain text documents always return an empty list.',
+      'Links to missing targets. An empty list means none are reported here: `brokenLinkSuppression` counts any left out, and some links may have gone unchecked. Plain text documents always return an empty list.',
   }),
   brokenLinkSuppression: BrokenLinkSuppressionAnswerSchema.nullable().meta({
     description:

@@ -1901,7 +1901,7 @@
           "id": {
             "type": "string",
             "minLength": 1,
-            "description": "Permanent ID for opening this local brain. It stays the same if the folder moves or changes names."
+            "description": "ID for opening this local brain. A folder moved or renamed outside the app can open as a brain with a new ID. List the brains again after opening it."
           },
           "name": {
             "type": "string",
@@ -2417,7 +2417,7 @@
               }
             },
             "required": ["value", "source", "capabilities"],
-            "description": "`automatic` checks for updates, downloads them and installs them. `manual` only checks on request and never downloads updates."
+            "description": "`automatic` checks for updates, downloads them and installs them. `manual` checks, downloads and installs only on request."
           },
           "slides.enabled": {
             "x-openknowledge-omitted-when": "not_supported",
@@ -11442,7 +11442,7 @@
                       "updates.mode": {
                         "type": "string",
                         "enum": ["automatic", "manual"],
-                        "description": "`automatic` checks for updates, downloads them and installs them. `manual` only checks on request and never downloads updates."
+                        "description": "`automatic` checks for updates, downloads them and installs them. `manual` checks, downloads and installs only on request."
                       },
                       "slides.enabled": {
                         "type": "boolean",

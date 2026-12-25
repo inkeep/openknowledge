@@ -50,18 +50,23 @@ interface GroupPlace {
   readonly offset: number | undefined;
 }
 
+interface BlockingAlias {
+  readonly problem: string;
+  readonly offset: number | undefined;
+}
+
 type Found = (
   | { readonly kind: 'value'; readonly value: unknown }
   | { readonly kind: 'missing' | 'misplaced' }
   | ({ readonly kind: 'malformed-group' } & GroupPlace)
-) & { readonly aliasedGroup?: GroupPlace | undefined };
+) & { readonly blockingAlias?: BlockingAlias | undefined };
 
 interface SharedNode {
   readonly target: unknown;
   readonly targetAncestors: readonly unknown[];
   readonly alias: unknown;
   readonly aliasAncestors: readonly unknown[];
-  readonly place: GroupPlace;
+  readonly offset: number | undefined;
 }
 
 function sharedNodes(document: Document.Parsed): readonly SharedNode[] {
@@ -87,16 +92,10 @@ function sharedNodes(document: Document.Parsed): readonly SharedNode[] {
         targetAncestors: target.ancestors,
         alias,
         aliasAncestors: ancestors,
-        place: {
-          path: ancestors
-            .filter(isPair)
-            .map((pair) => (isScalar(pair.key) ? String(pair.key.value) : ''))
-            .join('.'),
-          offset:
-            role === 'value' && isPair(holder) && isScalar(holder.key)
-              ? holder.key.range?.[0]
-              : alias.range?.[0],
-        },
+        offset:
+          role === 'value' && isPair(holder) && isScalar(holder.key)
+            ? holder.key.range?.[0]
+            : alias.range?.[0],
       });
     },
   });
@@ -108,20 +107,30 @@ interface PathStep {
   readonly aliasedGroup?: GroupPlace | undefined;
 }
 
-function sharingPlace(
+function blockingAlias(
   shared: readonly SharedNode[],
   path: readonly PathStep[],
   replaced: readonly unknown[],
-): GroupPlace | undefined {
+): BlockingAlias | undefined {
+  const toChangedValue = ({ offset }: SharedNode): BlockingAlias => ({
+    problem:
+      'has an alias to a value that a settings change would alter; write that value out in full in place of the alias',
+    offset,
+  });
   const within = (node: unknown, ancestors: readonly unknown[]) =>
     replaced.some((each) => each === node || ancestors.includes(each));
   const outside = shared.filter((each) => !within(each.alias, each.aliasAncestors));
   for (const step of path) {
     const naming = outside.find((each) => each.target === step.written);
-    if (naming !== undefined) return naming.place;
-    if (step.aliasedGroup !== undefined) return step.aliasedGroup;
+    if (naming !== undefined) return toChangedValue(naming);
+    if (step.aliasedGroup !== undefined)
+      return {
+        problem: `has an alias that a settings change cannot write through; write the settings out in full where the "${step.aliasedGroup.path}" settings group belongs`,
+        offset: step.aliasedGroup.offset,
+      };
   }
-  return outside.find((each) => within(each.target, each.targetAncestors))?.place;
+  const inside = outside.find((each) => within(each.target, each.targetAncestors));
+  return inside && toChangedValue(inside);
 }
 
 function pairNamed(node: unknown, key: string): Pair<Scalar> | undefined {
@@ -145,7 +154,7 @@ function storedAt(
   const replaced: unknown[] = [];
   const settled = (found: Found): Found => ({
     ...found,
-    aliasedGroup: sharingPlace(shared, path, replaced),
+    blockingAlias: blockingAlias(shared, path, replaced),
   });
   for (const [index, segment] of segments.entries()) {
     if (!isGroup(value)) return settled({ kind: absent });
@@ -232,13 +241,16 @@ function storedSettingsInFileText(
   const shared = sharedNodes(document);
   for (const name of names) {
     const found = storedAt(document, root, sectionPath, name, shared);
-    const group = found.aliasedGroup ?? (found.kind === 'malformed-group' ? found : undefined);
-    if (group !== undefined) {
-      const problem =
-        found.aliasedGroup === undefined
-          ? `has a value where the "${group.path}" settings group belongs`
-          : `has an alias that a settings change cannot write through; write the settings out in full where the "${group.path}" settings group belongs`;
-      const refusal = unreadable(file, problem, placeOf(group.offset));
+    const blocker =
+      found.blockingAlias ??
+      (found.kind === 'malformed-group'
+        ? {
+            problem: `has a value where the "${found.path}" settings group belongs`,
+            offset: found.offset,
+          }
+        : undefined);
+    if (blocker !== undefined) {
+      const refusal = unreadable(file, blocker.problem, placeOf(blocker.offset));
       blocked[name] = refusal.unreadable;
       changeRefusal ??= refusal;
     }

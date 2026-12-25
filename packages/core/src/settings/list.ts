@@ -223,7 +223,7 @@ const updateMode = defineSetting({
   answer: (meta) => responseEnum(UPDATE_MODES, meta),
   default: 'automatic',
   description:
-    '`automatic` checks for updates, downloads them and installs them. `manual` only checks on request and never downloads updates.',
+    '`automatic` checks for updates, downloads them and installs them. `manual` checks, downloads and installs only on request.',
 });
 
 const slidesEnabled = defineSetting({
