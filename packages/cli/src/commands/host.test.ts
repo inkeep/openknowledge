@@ -24,6 +24,7 @@ import {
   backgroundHostPaths,
   CONTROL_PROTOCOL_VERSION,
   connectControlSocket,
+  ensureGatewayToken,
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
   inspectGatewayOwner,
@@ -420,7 +421,7 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test('a live background host that answers the hello in a form this build cannot read is reported as unverified, never as stopped or not running', async () => {
-  ensurePrivateRunDir(hostHome.paths);
+  ensureGatewayToken(hostHome.paths);
   mkdirSync(dirname(hostHome.paths.controlSocketPath), { recursive: true, mode: 0o700 });
   const refusing = createServer((socket) =>
     socket.once('data', (chunk) => {
