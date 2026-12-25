@@ -1,10 +1,11 @@
 import { relative } from 'node:path';
 import type { Rolldown, TsdownPlugin } from 'tsdown';
 
-const forbidden = [
+const LIBRARY_ROOTS =
+  /packages\/(?:core|server|node-sqlite-host)\/(?:src|dist)\/(?:index|server|host|main)\.[cm]?[jt]s$/;
+const HEAVY_MODULES = [
   /(?:^|\/)@modelcontextprotocol\//,
   /(?:^|\/)@napi-rs\/keyring(?:\/|$)/,
-  /packages\/(?:core|server|node-sqlite-host)\/(?:src|dist)\/(?:index|server|host|main)\.[cm]?[jt]s$/,
   /packages\/server\/(?:src|dist)\/(?:bash\/|mcp\/brain\/(?:handler|tools\/)|(?:storage|brain)-runtime|brain-mcp\.mjs$)/,
   /packages\/cli\/src\/commands\/start\.ts$/,
   /packages\/core\/(?:src|dist)\/(?:markdown\/)?(?:html-to-mdast|html-to-markdown)(?:-[\w-]+)?\.[cm]?[jt]s$/,
@@ -15,10 +16,13 @@ const forbidden = [
 const GATEWAY_ENTRIES = /packages\/cli\/src\/background-host\/host\/(?:gateway-client|launch)\.ts$/;
 const PACKAGE_ROOT = /packages\/(?:core|server)\/(?:src|dist)\/index\.[cm]?[jt]s$/;
 
+function refuse(what: string, rules: readonly RegExp[], modules: readonly string[]): void {
+  const violations = modules.filter((id) => rules.some((rule) => rule.test(id)));
+  if (violations.length > 0) throw new Error(`Forbidden ${what}:\n${violations.join('\n')}`);
+}
+
 export function assertLeanBrainModules(modules: readonly string[]): void {
-  const violations = modules.filter((id) => forbidden.some((pattern) => pattern.test(id)));
-  if (violations.length > 0)
-    throw new Error(`Forbidden eager project CLI dependencies:\n${violations.join('\n')}`);
+  refuse('eager project CLI dependencies', [LIBRARY_ROOTS, ...HEAVY_MODULES], modules);
 }
 
 function loadedWith(bundle: Rolldown.OutputBundle, files: readonly string[]) {
@@ -74,6 +78,26 @@ export function lightEntryGuard(names: readonly string[]): TsdownPlugin {
 }
 
 const PROGRAM = /packages\/cli\/src\/brain-cli\.ts$/;
+
+export function helperBundleGuard(): TsdownPlugin {
+  return {
+    name: 'lean-brain-check-helper',
+    generateBundle(_options, bundle) {
+      const modules = Object.values(bundle).flatMap((output) =>
+        output.type === 'chunk'
+          ? [
+              ...Object.entries(output.modules).flatMap(([id, { renderedLength }]) =>
+                renderedLength > 0 ? [id] : [],
+              ),
+              ...output.imports,
+              ...output.dynamicImports,
+            ]
+          : [],
+      );
+      refuse('modules in the brain-check helper', HEAVY_MODULES, modules);
+    },
+  };
+}
 
 export function brainBundleGuard(): TsdownPlugin {
   return {

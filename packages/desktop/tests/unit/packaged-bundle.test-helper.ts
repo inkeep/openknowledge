@@ -27,6 +27,8 @@ const commonFiles = [
   'app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/cli.mjs',
   'desktop-build.json',
   'cli/dist/imported-folder-check-worker.mjs',
+  'cli/dist/brain-check-helper.mjs',
+  'app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/brain-check-helper.mjs',
   'cli/dist/native/index.js',
   'cli/node_modules/@inkeep/openknowledge-native-config/index.js',
   'app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/index.mjs',

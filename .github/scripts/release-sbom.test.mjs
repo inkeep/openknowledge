@@ -935,6 +935,8 @@ test('captures the packages rendered by each real tsdown build', ({ onTestFinish
   writeFileSync(join(cli, 'package.json'), '{"type":"module"}');
   for (const [entry, name] of [
     ['cli', 'bin-only'],
+    ['index', 'library-only'],
+    ['helper', 'helper-only'],
     ['openknowledge', '@example/project-only'],
   ]) {
     const dir = join(modules, name);
@@ -948,7 +950,9 @@ test('captures the packages rendered by each real tsdown build', ({ onTestFinish
   }
   writeFileSync(
     join(cli, 'tsdown.config.ts'),
-    "export default [{ entry: ['cli.js'], dts: false }];",
+    `export default [${['cli', 'index', 'helper'].map(
+      (entry) => `{ entry: { ${entry}: '${entry}.js' }, dts: false, clean: false }`,
+    )}];`,
   );
   writeFileSync(
     join(cli, 'tsdown.brain.ts'),
@@ -973,6 +977,12 @@ test('captures the packages rendered by each real tsdown build', ({ onTestFinish
       size: written('dist/cli.mjs').length,
       sha256: sha256(written('dist/cli.mjs')),
       packages: [['bin-only', '1.2.3']],
+    },
+    {
+      path: 'dist/helper.mjs',
+      size: written('dist/helper.mjs').length,
+      sha256: sha256(written('dist/helper.mjs')),
+      packages: [['helper-only', '1.2.3']],
     },
     {
       path: 'project/openknowledge.mjs',

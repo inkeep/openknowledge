@@ -1099,6 +1099,11 @@ describe('checkDeclarationEmit reads an array config one entry at a time', () =>
         label: '[1]',
         dts: "{ tsconfig: 'tsconfig.build.json' }",
       },
+      {
+        file: 'packages/cli/tsdown.config.ts',
+        label: '[2]',
+        dts: 'false',
+      },
     ]);
   });
 });

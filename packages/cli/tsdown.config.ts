@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { UserConfig } from 'tsdown';
 import { defineConfig } from 'tsdown';
-import { lightEntryGuard } from './scripts/brain-bundle-guard.ts';
+import { helperBundleGuard, lightEntryGuard } from './scripts/brain-bundle-guard.ts';
 import { libraryBundleGuard } from './scripts/library-bundle-guard.ts';
 
 // jsonc-parser's package `main` is a UMD bundle whose `require('./impl/format')`
@@ -140,7 +140,28 @@ const sharedInputOptions: NonNullable<UserConfig['inputOptions']> = (options) =>
   return options;
 };
 
-// Two builds instead of one, split on how yjs resolves. yjs keeps a
+export const fromPackageSources: NonNullable<UserConfig['inputOptions']> = (
+  options,
+  format,
+  context,
+) => {
+  sharedInputOptions(options, format, context);
+  options.resolve = {
+    ...options.resolve,
+    conditionNames: ['@inkeep/source', 'node', 'import', 'default'],
+  };
+  return options;
+};
+
+const ourPackageSources = /\/packages\/[\w-]+\/src\//;
+
+const helperInItsOwnFile = {
+  name: 'brain-check-helper-file',
+  resolveId: (id: string) =>
+    id === './brain-check-helper.ts' ? { id: './brain-check-helper.mjs', external: true } : null,
+};
+
+// `cli` and `index` build apart because of how yjs resolves. yjs keeps a
 // module-level singleton and breaks `instanceof` across duplicate copies
 // (yjs/yjs#438), and the desktop's main + utility processes import BOTH this
 // package's library entry AND `@inkeep/openknowledge-server` — the server
@@ -148,9 +169,9 @@ const sharedInputOptions: NonNullable<UserConfig['inputOptions']> = (options) =>
 // copy into those processes ("Yjs was already imported" at packaged startup).
 // The standalone bin (dist/cli.mjs), by contrast, runs with no node_modules
 // beside it and MUST keep yjs inlined. tsdown's externalization is global per
-// build, so the two entries get their own builds. `clean` stays off in both:
-// the `build:cli` script wipes dist/ up front instead, so neither build can
-// clobber the other's output.
+// build, so the two entries get their own builds. `clean` stays off in all:
+// the `build:cli` script wipes dist/ up front instead, so no build can
+// clobber another's output.
 export default defineConfig([
   {
     // `parse-worker` ships as its own entry so the server's parse pool can
@@ -167,7 +188,7 @@ export default defineConfig([
     dts: false,
     clean: false,
     minify: true,
-    plugins: [...sharedPlugins, lightEntryGuard(['cli', 'openknowledge'])],
+    plugins: [...sharedPlugins, helperInItsOwnFile, lightEntryGuard(['cli', 'openknowledge'])],
     inputOptions: sharedInputOptions,
     deps: {
       neverBundle: nativeAddonNeverBundle,
@@ -186,6 +207,22 @@ export default defineConfig([
     deps: {
       neverBundle: [...nativeAddonNeverBundle, 'yjs'],
       alwaysBundle: alwaysBundlePureJsDeps.filter((re) => !re.test('yjs')),
+    },
+  },
+  {
+    entry: { 'brain-check-helper': 'src/brain-check-helper.ts' },
+    outputOptions: { keepNames: true, codeSplitting: false },
+    treeshake: { moduleSideEffects: [{ test: ourPackageSources, sideEffects: false }] },
+    unbundle: false,
+    format: 'esm',
+    dts: false,
+    clean: false,
+    minify: true,
+    plugins: [...sharedPlugins, helperBundleGuard()],
+    inputOptions: fromPackageSources,
+    deps: {
+      neverBundle: nativeAddonNeverBundle,
+      alwaysBundle: alwaysBundlePureJsDeps,
     },
   },
 ]);

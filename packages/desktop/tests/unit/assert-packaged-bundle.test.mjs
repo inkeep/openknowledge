@@ -182,6 +182,11 @@ describe('findMissingBundlePaths', () => {
       "bundled CLI's native-config package addon",
     ],
     ['cli/dist/imported-folder-check-worker.mjs', "bundled CLI's imported folder check worker"],
+    ['cli/dist/brain-check-helper.mjs', "bundled CLI's brain-check helper"],
+    [
+      'app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/brain-check-helper.mjs',
+      "app's brain-check helper",
+    ],
     ['locales/en/messages.json', "main process's compiled menu catalog"],
     ['slidev-runner/native-preview.mjs', "cloud slide compiler's runner script"],
     ['slidev-runner/compile-gate.mjs', "runner's slide compile check"],

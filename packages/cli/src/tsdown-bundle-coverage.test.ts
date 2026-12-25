@@ -52,12 +52,13 @@ function bundleDiagnostic(dep: string, entry: string): string {
 }
 
 describe('tsdown alwaysBundle covers every cli runtime dep', () => {
-  test('cli package.json and both build configs load', () => {
+  test('cli package.json and every build config load', () => {
     expect(cliPkg.name).toBe('@inkeep/openknowledge');
-    expect(cliConfig).toHaveLength(2);
+    expect(cliConfig).toHaveLength(3);
     expect(buildFor('cli').entry).toHaveProperty('parse-worker');
     expect(buildFor('cli').entry).toHaveProperty('imported-folder-check-worker');
     expect(buildFor('index').entry).not.toHaveProperty('cli');
+    expect(buildFor('brain-check-helper').entry).not.toHaveProperty('cli');
   });
 
   test('every devDependency is a bundled input, workspace package, type package or build tool', () => {
@@ -93,9 +94,10 @@ describe('tsdown alwaysBundle covers every cli runtime dep', () => {
   });
 
   test.each([...bundledInputs, ...fileTypeClosure, ...serverInlinedClosure])(
-    'bundles %s in the standalone build and non-yjs library closure',
+    'bundles %s in the standalone builds and non-yjs library closure',
     (dep) => {
-      for (const entry of dep === 'yjs' ? ['cli'] : ['cli', 'index']) {
+      const standalone = ['cli', 'brain-check-helper'];
+      for (const entry of dep === 'yjs' ? standalone : [...standalone, 'index']) {
         const config = buildFor(entry);
         const diagnostic = bundleDiagnostic(dep, entry);
         expect(matchesBundleRule(config.deps?.alwaysBundle, dep), diagnostic).toBe(true);
@@ -112,9 +114,11 @@ describe('tsdown alwaysBundle covers every cli runtime dep', () => {
     },
   );
 
-  test.each(['cli', 'index'])('%s keeps native addons external', (entry) => {
+  test.each(['cli', 'brain-check-helper', 'index'])('%s keeps native addons external', (entry) => {
     const config = buildFor(entry);
-    expect(config.deps?.neverBundle).toEqual(entry === 'cli' ? nativeDeps : [...nativeDeps, 'yjs']);
+    expect(config.deps?.neverBundle).toEqual(
+      entry === 'index' ? [...nativeDeps, 'yjs'] : nativeDeps,
+    );
     for (const dep of nativeDeps)
       expect(
         matchesBundleRule(config.deps?.alwaysBundle, dep),

@@ -13,6 +13,7 @@ export const REQUIRED_PACK_FILES = [
   'dist/cli.mjs',
   'dist/parse-worker.mjs',
   'dist/imported-folder-check-worker.mjs',
+  'dist/brain-check-helper.mjs',
   'dist/public/index.html',
   'dist/LICENSE',
   'dist/THIRD_PARTY_NOTICES.md',

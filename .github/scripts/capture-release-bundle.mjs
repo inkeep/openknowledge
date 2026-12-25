@@ -40,7 +40,7 @@ if (import.meta.main) {
   const { default: configs } = await import(pathToFileURL(join(cli, 'tsdown.config.ts')).href);
   const { default: project } = await import(pathToFileURL(join(cli, 'tsdown.brain.ts')).href);
   const evidence = [];
-  for (const config of [configs[0], project]) {
+  for (const config of [...configs.filter(({ entry }) => !entry.index), project]) {
     await build({
       ...config,
       config: false,

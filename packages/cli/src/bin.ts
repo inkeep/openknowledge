@@ -13,9 +13,7 @@ import { settleRetiredHomesAtStart } from './retired-homes-at-start.ts';
 excludeWorkingDirectoryFromProgramLookup();
 enableCompileCache();
 if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND) {
-  await import('zod/compile');
-  const { runBrainCheckHelper } = await import('./brain-checks/answer.ts');
-  runBrainCheckHelper();
+  await import('./brain-check-helper.ts');
 } else {
   const fullMcp = process.argv[2] === FULL_MCP_COMMAND;
   if (fullMcp) relaySession.connectionId = process.argv.splice(2, 2)[1];

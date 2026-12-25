@@ -109,6 +109,15 @@ export const REQUIRED_BUNDLE_PATHS = [
     reason: "the bundled CLI's imported folder check worker",
   },
   {
+    pattern: /^cli\/dist\/brain-check-helper\.mjs$/,
+    reason: "the bundled CLI's brain-check helper",
+  },
+  {
+    pattern:
+      /^app\.asar\.unpacked\/node_modules\/@inkeep\/openknowledge\/dist\/brain-check-helper\.mjs$/,
+    reason: "the app's brain-check helper",
+  },
+  {
     pattern: /^locales\/en\/messages\.json$/,
     reason: "the main process's compiled menu catalog",
   },

@@ -205,3 +205,39 @@ test('a native addon the cli entry loads before the program is known fails its r
     }),
   ).rejects.toThrow(/Forbidden packages in the cli entry[^\n]*\nbetter-sqlite3/);
 });
+
+test.each([
+  [
+    'a shell',
+    "import { run } from './packages/server/src/bash/run.ts'; run(String(process.argv[2]));",
+    /packages\/server\/src\/bash\/run\.ts/,
+  ],
+  [
+    'the keychain',
+    "import { Entry } from '@napi-rs/keyring'; console.log(new Entry('ok', 'me').getPassword());",
+    /\n@napi-rs\/keyring/,
+  ],
+  [
+    'the keychain on demand',
+    "const { Entry } = await import('@napi-rs/keyring'); console.log(new Entry('ok', 'me').getPassword());",
+    /\n@napi-rs\/keyring/,
+  ],
+])('%s in the brain-check helper fails its real build', async (_what, source, named) => {
+  const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
+  roots.push(root);
+  const shell = join(root, 'packages/server/src/bash/run.ts');
+  mkdirSync(dirname(shell), { recursive: true });
+  writeFileSync(shell, 'export const run = (line: string) => console.log(line);');
+  writeFileSync(join(root, 'entry.ts'), source);
+  await expect(
+    build({
+      ...configs[2],
+      config: false,
+      entry: { 'brain-check-helper': join(root, 'entry.ts') },
+      outDir: join(root, 'out'),
+      logLevel: 'silent',
+    }),
+  ).rejects.toThrow(
+    new RegExp(`Forbidden modules in the brain-check helper:[\\s\\S]*${named.source}`),
+  );
+});
