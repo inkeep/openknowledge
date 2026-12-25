@@ -13,7 +13,7 @@ describe('previewBlocks', () => {
       'How we [work](https://example.com) together,',
       'day to day.',
       '',
-      '## Onboarding',
+      '## Onboarding ##',
       '- Read the `README`',
       '* Meet [[people/ada|Ada]]',
       '- [ ] Set up your laptop',

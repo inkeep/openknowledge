@@ -433,10 +433,9 @@ test('each outline row shows and names the words a person reads in its heading',
   );
 
   const rows = () => within(outline()).getAllByRole('button', { name: /^(?!Copy link to\b)/ });
-  await waitFor(() => expect(rows()).toHaveLength(3));
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(rows()[0].innerText.trimEnd()).toBe('Cedar');
   expect(rows()[1]).toHaveProperty('innerText', maple);
   expect(rows()[1]).toHaveProperty('title', maple);
   expect(within(outline()).getByRole('button', { name: `Copy link to ${maple}` })).toBeTruthy();
-  expect(rows()[2]).toHaveAccessibleName(/\S/);
 });

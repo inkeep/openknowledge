@@ -97,10 +97,10 @@ export const DocumentHeadingsSchema = z
             .int()
             .min(1)
             .max(6)
-            .meta({ description: 'Heading level, from `1` to `6`: the number of `#` characters.' }),
+            .meta({ description: 'Heading level, from `1` to `6`.' }),
           text: z.string().meta({
             description:
-              'Heading text as written after the `#` characters, trimmed, with inline Markdown kept.',
+              'Heading text as written, without its `#` characters or underline, trimmed, with inline Markdown kept.',
           }),
           slug: z.string().meta({ description: 'Anchor slug for the heading.' }),
         }),

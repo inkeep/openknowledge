@@ -1,22 +1,13 @@
-import { codeLines, scanHeadingLine } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { extractHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
+import { headingAnchorTargets } from './extensions/heading-anchors';
 import { getSharedMarkdownManager } from './utils/md-singleton';
 
-type MdastRoot = ReturnType<ReturnType<typeof getSharedMarkdownManager>['parseToEditorMdast']>;
-type MdastNode = MdastRoot | MdastRoot['children'][number];
-
-interface BlockSource {
-  readonly markdown: string;
-  readonly lines: readonly string[];
-  readonly inCode: ReadonlySet<number>;
-  headingAtLine?: ReadonlyMap<number, number>;
-}
-
 export interface EditorOutlineRow extends HeadingEntry {
-  readonly pos: number | null;
+  readonly pos: number;
 }
 
 export interface EditorOutline {
@@ -29,84 +20,35 @@ export interface OutlineRowRef {
   readonly occurrence: number;
 }
 
-const NO_HEADINGS: ReadonlyMap<number, number> = new Map();
-let blockSources = new WeakMap<PmNode, BlockSource>();
+let headingTexts = new WeakMap<PmNode, string>();
 let outlines = new WeakMap<PmNode, EditorOutline>();
 
 registerBrainScopeReset(() => {
-  blockSources = new WeakMap();
+  headingTexts = new WeakMap();
   outlines = new WeakMap();
 });
 
-function blockSource(block: PmNode): BlockSource {
-  const cached = blockSources.get(block);
-  if (cached) return cached;
-  const markdown = getSharedMarkdownManager().serialize({ type: 'doc', content: [block.toJSON()] });
-  const source: BlockSource = {
-    markdown,
-    lines: markdown.split('\n'),
-    inCode: codeLines(markdown),
-  };
-  blockSources.set(block, source);
-  return source;
-}
-
-function nestedHeadings(block: PmNode): { offset: number; level: number }[] {
-  const headings: { offset: number; level: number }[] = [];
-  block.descendants((node, pos) => {
-    if (node.type.name === 'heading') headings.push({ offset: pos + 1, level: node.attrs.level });
-    return !node.isTextblock;
+function headingText(heading: PmNode): string {
+  const cached = headingTexts.get(heading);
+  if (cached !== undefined) return cached;
+  const markdown = getSharedMarkdownManager().serialize({
+    type: 'doc',
+    content: [heading.toJSON()],
   });
-  return headings;
-}
-
-function parsedHeadings(node: MdastNode, found: { line: number; depth: number }[]): void {
-  if (node.type === 'heading') {
-    found.push({ line: node.position ? node.position.start.line - 1 : -1, depth: node.depth });
-    return;
-  }
-  if ('children' in node) for (const child of node.children) parsedHeadings(child, found);
-}
-
-function headingLines(block: PmNode, markdown: string): ReadonlyMap<number, number> {
-  if (block.type.name === 'heading') return new Map([[0, 0]]);
-  const nested = nestedHeadings(block);
-  if (nested.length === 0) return NO_HEADINGS;
-  const parsed: { line: number; depth: number }[] = [];
-  parsedHeadings(getSharedMarkdownManager().parseToEditorMdast(markdown), parsed);
-  if (parsed.length !== nested.length) return NO_HEADINGS;
-  const lines = new Map<number, number>();
-  for (const [index, heading] of parsed.entries()) {
-    const own = nested[index];
-    if (own === undefined || own.level !== heading.depth) return NO_HEADINGS;
-    lines.set(heading.line, own.offset);
-  }
-  return lines;
-}
-
-function headingAt(block: PmNode, source: BlockSource, line: number): number | undefined {
-  source.headingAtLine ??= headingLines(block, source.markdown);
-  return source.headingAtLine.get(line);
+  const text = extractHeadings(markdown)[0]?.text ?? '';
+  headingTexts.set(heading, text);
+  return text;
 }
 
 export function editorOutline(doc: PmNode): EditorOutline {
   const cached = outlines.get(doc);
   if (cached) return cached;
-  const rows: EditorOutlineRow[] = [];
   const rowIndexesBySlug = new Map<string, number[]>();
-  const slugCounts = new Map<string, number>();
-  doc.forEach((block, blockPos) => {
-    const source = blockSource(block);
-    for (const [line, text] of source.lines.entries()) {
-      if (source.inCode.has(line)) continue;
-      const row = scanHeadingLine(text, slugCounts);
-      if (!row) continue;
-      const offset = headingAt(block, source, line);
-      const indexes = rowIndexesBySlug.get(row.slug);
-      if (indexes) indexes.push(rows.length);
-      else rowIndexesBySlug.set(row.slug, [rows.length]);
-      rows.push({ ...row, pos: offset === undefined ? null : blockPos + offset });
-    }
+  const rows = headingAnchorTargets(doc).map(({ pos, node, id }, index): EditorOutlineRow => {
+    const indexes = rowIndexesBySlug.get(id);
+    if (indexes) indexes.push(index);
+    else rowIndexesBySlug.set(id, [index]);
+    return { level: node.attrs.level, text: headingText(node), slug: id, pos };
   });
   const outline = { rows, rowIndexesBySlug };
   outlines.set(doc, outline);
@@ -185,6 +127,6 @@ export function headingElement(
   view: EditorView,
   row: EditorOutlineRow | undefined,
 ): HTMLElement | undefined {
-  const element = row === undefined || row.pos === null ? null : view.nodeDOM(row.pos);
+  const element = row === undefined ? null : view.nodeDOM(row.pos);
   return element instanceof HTMLElement ? element : undefined;
 }

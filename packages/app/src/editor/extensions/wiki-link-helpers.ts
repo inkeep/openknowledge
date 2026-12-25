@@ -1,4 +1,4 @@
-import { getHeadingSlug, toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
+import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import {
   getWikiLinkResolutionCandidates,
   isResolvedWikiLinkTarget,
@@ -7,7 +7,6 @@ import {
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 
 export {
-  getHeadingSlug,
   getWikiLinkResolutionCandidates,
   isResolvedWikiLinkTarget,
   resolveWikiLinkAssetTarget,

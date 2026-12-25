@@ -8,6 +8,7 @@ import {
   carriedLeadingEmpties,
   carriedTrailingEmpties,
   LEADING_LINE_BREAKS_RE,
+  splitDocumentHeadBom,
   splitUncarriedDocHead,
   TRAILING_LINE_BREAKS_RE,
   type UncarriedDocHead,
@@ -35,7 +36,7 @@ interface ParseBudget {
 }
 
 export function parseWithFallback(source: string, opts: ParseWithFallbackOptions): JSONContent {
-  return parseRecursive(source, opts.parse, 0, { calls: 0, reparsedChars: 0 });
+  return parseRecursive(source, opts.parse, 0);
 }
 
 function budgetExhausted(budget: ParseBudget): boolean {
@@ -63,78 +64,103 @@ function errorPayload(err: unknown): { name: string; message: string; stack?: st
   };
 }
 
-export function parseRecursive(
+type PagePiece<Result> =
+  | {
+      readonly type: 'read';
+      readonly start: number;
+      readonly result: Result;
+      readonly isOneBlock: boolean;
+    }
+  | {
+      readonly type: 'source';
+      readonly start: number;
+      readonly text: string;
+      readonly span: Region;
+      readonly reason: string;
+    }
+  | { readonly type: 'blank-lines'; readonly count: number };
+
+type ReadPiece<Result> = (source: string, definitions: string) => Result;
+
+type ReportFallback = (
+  event: 'mdx-block-fallback' | 'mdx-whole-doc-fallback',
+  detail: { readonly reason: string; readonly [field: string]: unknown },
+) => void;
+
+interface PageReader<Result> {
+  readonly read: ReadPiece<Result>;
+  readonly report: ReportFallback;
+  readonly budget: ParseBudget;
+}
+
+export function splitPage<Result>(page: string, read: ReadPiece<Result>): PagePiece<Result>[] {
+  const budget = { calls: 0, reparsedChars: 0 };
+  return piecesOf(page, 0, 0, '', { read, report: () => {}, budget });
+}
+
+function shownAsSource(
+  text: string,
+  start: number,
+  reason: string,
+  span: Region = { start: 0, end: text.length },
+): PagePiece<never> {
+  return { type: 'source', start, text, span, reason };
+}
+
+function blankLines(count: number): PagePiece<never> {
+  return { type: 'blank-lines', count };
+}
+
+function piecesOf<Result>(
   source: string,
-  parse: ParseFn,
+  start: number,
   depth: number,
-  budget?: ParseBudget,
-  hoistedRefDefs = '',
-): JSONContent {
+  hoistedRefDefs: string,
+  reader: PageReader<Result>,
+): PagePiece<Result>[] {
   if (depth > MAX_SPLIT_DEPTH) {
-    incrementWholeDocFallback();
-    console.warn(
-      JSON.stringify({ event: 'mdx-whole-doc-fallback', reason: 'MAX_SPLIT_DEPTH exceeded' }),
-    );
-    return rawSourceDoc(source, 'MAX_SPLIT_DEPTH exceeded');
+    const reason = 'MAX_SPLIT_DEPTH exceeded';
+    reader.report('mdx-whole-doc-fallback', { reason });
+    return [shownAsSource(source, start, reason)];
   }
 
-  const parseInput = hoistedRefDefs + source;
-  if (budget) {
-    if (budgetExhausted(budget)) {
-      warnBudgetExhausted(budget);
-      return rawSourceDoc(source, BUDGET_EXHAUSTED);
-    }
-    chargeBudget(budget, parseInput, depth === 0);
+  if (budgetExhausted(reader.budget)) {
+    reportBudgetExhausted(reader);
+    return [shownAsSource(source, start, BUDGET_EXHAUSTED)];
   }
+  chargeBudget(reader.budget, hoistedRefDefs + source, depth === 0);
 
   try {
-    return parseCarryingDefinitions(parse, parseInput, hoistedRefDefs);
+    const result = reader.read(source, hoistedRefDefs);
+    return [{ type: 'read', start, result, isOneBlock: false }];
   } catch (e: unknown) {
-    if (depth > 0) return recoverFromParseError(source, parse, depth, e, budget, hoistedRefDefs);
-    const head = splitUncarriedDocHead(source);
-    return withUncarriedDocHead(
-      recoverFromParseError(source.slice(head.bom.length), parse, depth, e, budget, hoistedRefDefs),
-      head,
-    );
+    const text = depth === 0 ? splitDocumentHeadBom(source).source : source;
+    const textStart = start + source.length - text.length;
+    return piecesAroundError(text, textStart, depth, e, hoistedRefDefs, reader);
   }
 }
 
-function recoverFromParseError(
+function piecesAroundError<Result>(
   source: string,
-  parse: ParseFn,
+  start: number,
   depth: number,
   err: unknown,
-  budget: ParseBudget | undefined,
   hoistedRefDefs: string,
-): JSONContent {
+  reader: PageReader<Result>,
+): PagePiece<Result>[] {
   const inputOffset = extractErrorOffset(err);
   const payload = errorPayload(err);
   if (inputOffset === undefined) {
     if (depth === 0) {
-      const perBlock = tryPerBlockFallback(source, parse, err, budget);
+      const perBlock = piecesPerBlock(source, start, err, reader);
       if (perBlock) return perBlock;
     }
-    incrementWholeDocFallback();
-    console.warn(
-      JSON.stringify({
-        event: 'mdx-whole-doc-fallback',
-        reason: payload.message,
-        error: payload,
-      }),
-    );
-    return rawSourceDoc(source, payload.message);
+    reader.report('mdx-whole-doc-fallback', { reason: payload.message, error: payload });
+    return [shownAsSource(source, start, payload.message)];
   }
 
   const offset = inputOffset - hoistedRefDefs.length;
-  incrementBlockFallback();
-  console.warn(
-    JSON.stringify({
-      event: 'mdx-block-fallback',
-      offset,
-      reason: payload.message,
-      error: payload,
-    }),
-  );
+  reader.report('mdx-block-fallback', { offset, reason: payload.message, error: payload });
 
   try {
     const region = findFallbackRegion(source, offset);
@@ -142,51 +168,85 @@ function recoverFromParseError(
     const beforeRaw = source.slice(0, region.start);
     const afterRaw = source.slice(region.end);
     const beforeSrc = beforeRaw.replace(TRAILING_LINE_BREAKS_RE, '');
-    const afterSrc = afterRaw.replace(/^(?:\r?\n)+/, '');
+    const afterSrc = afterRaw.replace(LEADING_LINE_BREAKS_RE, '');
 
-    const beforeContent = beforeSrc.trim()
+    const before = beforeSrc.trim()
       ? [
-          ...(parseRecursive(beforeSrc, parse, depth + 1, budget, hoistedRefDefs).content ?? []),
-          ...blankParagraphs(blankLineParagraphCount(beforeRaw.slice(beforeSrc.length))),
+          ...piecesOf(beforeSrc, start, depth + 1, hoistedRefDefs, reader),
+          blankLines(blankLineParagraphCount(beforeRaw.slice(beforeSrc.length))),
         ]
-      : blankParagraphs(carriedLeadingEmpties(beforeRaw));
-    const afterContent = afterSrc.trim()
+      : [blankLines(carriedLeadingEmpties(beforeRaw))];
+    const after = afterSrc.trim()
       ? [
-          ...blankParagraphs(
-            blankLineParagraphCount(afterRaw.slice(0, afterRaw.length - afterSrc.length)),
-          ),
-          ...(parseRecursive(
+          blankLines(blankLineParagraphCount(afterRaw.slice(0, afterRaw.length - afterSrc.length))),
+          ...piecesOf(
             afterSrc,
-            parse,
+            start + source.length - afterSrc.length,
             depth + 1,
-            budget,
             hoistedRefDefs + hoistRefDefs(beforeSrc),
-          ).content ?? []),
+            reader,
+          ),
         ]
-      : blankParagraphs(carriedTrailingEmpties(afterRaw));
+      : [blankLines(carriedTrailingEmpties(afterRaw))];
 
-    const fallbackNode = rawFallbackNode(brokenSrc, region.start, region.end, payload.message);
+    const broken = shownAsSource(brokenSrc, start + region.start, payload.message, region);
 
-    const merged: JSONContent[] = [...beforeContent, fallbackNode, ...afterContent];
-
-    return {
-      type: 'doc',
-      content: merged.length > 0 ? merged : [{ type: 'paragraph', content: [] }],
-    };
+    return [...before, broken, ...after];
   } catch (recoveryErr) {
-    incrementWholeDocFallback();
     const recoveryPayload = errorPayload(recoveryErr);
-    console.warn(
-      JSON.stringify({
-        event: 'mdx-whole-doc-fallback',
-        reason: `Recovery failed: ${recoveryPayload.message}`,
-        recoveryPath: 'block-split-then-rejoin',
-        error: recoveryPayload,
-        originalError: payload,
-      }),
-    );
-    return rawSourceDoc(source, `Recovery failed: ${recoveryPayload.message}`);
+    const reason = `Recovery failed: ${recoveryPayload.message}`;
+    reader.report('mdx-whole-doc-fallback', {
+      reason,
+      recoveryPath: 'block-split-then-rejoin',
+      error: recoveryPayload,
+      originalError: payload,
+    });
+    return [shownAsSource(source, start, reason)];
   }
+}
+
+const logFallback: ReportFallback = (event, detail) => {
+  if (event === 'mdx-block-fallback') incrementBlockFallback();
+  else if (detail.reason === BUDGET_EXHAUSTED) incrementWholeDocBudgetFallback();
+  else incrementWholeDocFallback();
+  console.warn(JSON.stringify({ event, ...detail }));
+};
+
+export function parseRecursive(
+  source: string,
+  parse: ParseFn,
+  depth: number,
+  budget: ParseBudget = { calls: 0, reparsedChars: 0 },
+): JSONContent {
+  const pieces = piecesOf(source, 0, depth, '', {
+    read: (piece, definitions) => parseCarryingDefinitions(parse, piece, definitions),
+    report: logFallback,
+    budget,
+  });
+  const [first] = pieces;
+  if (pieces.length === 1 && first?.type === 'read') return first.result;
+  const content = pieces.flatMap(pieceContent);
+  return withUncarriedDocHead(
+    { type: 'doc', content: content.length > 0 ? content : [{ type: 'paragraph', content: [] }] },
+    splitUncarriedDocHead(source),
+  );
+}
+
+function pieceContent(piece: PagePiece<JSONContent>): JSONContent[] {
+  switch (piece.type) {
+    case 'read': {
+      const content = piece.result.content ?? [];
+      return piece.isOneBlock ? withoutEmptyParagraphs(content) : content;
+    }
+    case 'source':
+      return [rawFallbackNode(piece.text, piece.span.start, piece.span.end, piece.reason)];
+    case 'blank-lines':
+      return Array.from({ length: piece.count }, () => ({ type: 'paragraph' }));
+  }
+}
+
+function withoutEmptyParagraphs(content: JSONContent[]): JSONContent[] {
+  return content.filter((node) => node.type !== 'paragraph' || (node.content?.length ?? 0) > 0);
 }
 
 function rawBlockOpensWith(doc: JSONContent, text: string): boolean {
@@ -212,19 +272,17 @@ function withUncarriedDocHead(doc: JSONContent, head: UncarriedDocHead): JSONCon
 
 function parseCarryingDefinitions(
   parse: ParseFn,
-  parseInput: string,
+  source: string,
   hoistedRefDefs: string,
 ): JSONContent {
-  const doc = parse(parseInput);
+  const doc = parse(hoistedRefDefs + source);
   if (!hoistedRefDefs) return doc;
-  const carried = (parse(hoistedRefDefs).content ?? []).filter(
-    (node) => node.type !== 'paragraph' || (node.content?.length ?? 0) > 0,
-  );
+  const carried = withoutEmptyParagraphs(parse(hoistedRefDefs).content ?? []);
   const content = doc.content ?? [];
   if (JSON.stringify(content.slice(0, carried.length)) === JSON.stringify(carried)) {
     return { ...doc, content: content.slice(carried.length) };
   }
-  return parse(parseInput.slice(hoistedRefDefs.length));
+  return parse(source);
 }
 
 interface VFilePlace {
@@ -487,16 +545,12 @@ function splitSourceIntoBlocks(source: string): SourceBlock[] {
   return blocks.filter((block) => block.src.trim());
 }
 
-function blankParagraphs(count: number): JSONContent[] {
-  return Array.from({ length: count }, () => ({ type: 'paragraph' }));
-}
-
-function tryPerBlockFallback(
+function piecesPerBlock<Result>(
   source: string,
-  parse: ParseFn,
+  start: number,
   originalErr: unknown,
-  budget?: ParseBudget,
-): JSONContent | null {
+  reader: PageReader<Result>,
+): PagePiece<Result>[] | null {
   const blocks = splitSourceIntoBlocks(source);
   if (blocks.length < 2) return null;
 
@@ -507,7 +561,7 @@ function tryPerBlockFallback(
     first.src = source.slice(gap.length, first.end);
     first.start = gap.length;
   }
-  const merged = blankParagraphs(leading);
+  const pieces: PagePiece<Result>[] = [blankLines(leading)];
   const originalMsg = (originalErr as Error)?.message?.slice(0, 160) ?? 'unknown';
   let anySucceeded = false;
   let hoistedRefDefs = '';
@@ -515,75 +569,50 @@ function tryPerBlockFallback(
   for (const [index, block] of blocks.entries()) {
     const previous = blocks[index - 1];
     if (previous) {
-      merged.push(
-        ...blankParagraphs(blankLineParagraphCount(source.slice(previous.end, block.start))),
-      );
+      pieces.push(blankLines(blankLineParagraphCount(source.slice(previous.end, block.start))));
     }
-    if (budget && budgetExhausted(budget)) {
+    const blockStart = start + block.start;
+    if (budgetExhausted(reader.budget)) {
       if (!anySucceeded) {
-        warnBudgetExhausted(budget, { originalError: originalMsg });
-        return rawSourceDoc(source, BUDGET_EXHAUSTED);
+        reportBudgetExhausted(reader, { originalError: originalMsg });
+        return [shownAsSource(source, start, BUDGET_EXHAUSTED)];
       }
-      warnBudgetExhausted(budget, { offset: block.start, originalError: originalMsg });
-      merged.push(unparsedRemainder(source, block.start));
+      reportBudgetExhausted(reader, { offset: block.start, originalError: originalMsg });
+      const rest = { start: block.start, end: source.length };
+      pieces.push(shownAsSource(source.slice(rest.start), blockStart, BUDGET_EXHAUSTED, rest));
       break;
     }
-    const blockSource = hoistedRefDefs + block.src;
-    if (budget) chargeBudget(budget, blockSource, false);
+    chargeBudget(reader.budget, hoistedRefDefs + block.src, false);
     try {
-      const blockResult = parseCarryingDefinitions(parse, blockSource, hoistedRefDefs);
-      const children = (blockResult.content as JSONContent[] | undefined) ?? [];
+      const result = reader.read(block.src, hoistedRefDefs);
       hoistedRefDefs += hoistRefDefs(block.src);
-      const nonEmpty = children.filter(
-        (c) => c.type !== 'paragraph' || (Array.isArray(c.content) && c.content.length > 0),
-      );
-      if (nonEmpty.length === 0 && children.length > 0) {
-        anySucceeded = true;
-        continue;
-      }
-      merged.push(...nonEmpty);
+      pieces.push({ type: 'read', start: blockStart, result, isOneBlock: true });
       anySucceeded = true;
     } catch (blockErr) {
-      incrementBlockFallback();
       const blockMsg = (blockErr as Error)?.message?.slice(0, 200) ?? 'unknown block error';
-      console.warn(
-        JSON.stringify({
-          event: 'mdx-block-fallback',
-          offset: block.start,
-          reason: `Per-block recovery after position-less error: ${originalMsg}`,
-          blockError: blockMsg,
-          blockErrorName: (blockErr as Error)?.name,
-        }),
-      );
-      merged.push(rawFallbackNode(block.src, block.start, block.end, blockMsg));
+      reader.report('mdx-block-fallback', {
+        offset: block.start,
+        reason: `Per-block recovery after position-less error: ${originalMsg}`,
+        blockError: blockMsg,
+        blockErrorName: (blockErr as Error)?.name,
+      });
+      pieces.push(shownAsSource(block.src, blockStart, blockMsg, block));
     }
   }
 
-  if (!anySucceeded) return null;
-  return {
-    type: 'doc',
-    content: merged.length > 0 ? merged : [{ type: 'paragraph', content: [] }],
-  };
+  return anySucceeded ? pieces : null;
 }
 
-function warnBudgetExhausted(
-  budget: ParseBudget,
+function reportBudgetExhausted(
+  { report, budget }: PageReader<unknown>,
   detail: { offset?: number; originalError?: string } = {},
 ): void {
-  incrementWholeDocBudgetFallback();
-  console.warn(
-    JSON.stringify({
-      event: 'mdx-whole-doc-fallback',
-      reason: BUDGET_EXHAUSTED,
-      calls: budget.calls,
-      reparsedChars: budget.reparsedChars,
-      ...detail,
-    }),
-  );
-}
-
-function unparsedRemainder(source: string, start: number): JSONContent {
-  return rawFallbackNode(source.slice(start), start, source.length, BUDGET_EXHAUSTED);
+  report('mdx-whole-doc-fallback', {
+    reason: BUDGET_EXHAUSTED,
+    calls: budget.calls,
+    reparsedChars: budget.reparsedChars,
+    ...detail,
+  });
 }
 
 export function rawSourceDoc(source: string, reason: string): JSONContent {

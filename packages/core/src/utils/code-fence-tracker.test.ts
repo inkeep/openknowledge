@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createCodeFenceTracker } from './code-fence-tracker.ts';
-import { codeLines } from './heading-scan.ts';
+import { pageBlocks } from './heading-scan.ts';
 
 function collectNonFence(lines: string[]): string[] {
   const isInFence = createCodeFenceTracker();
@@ -86,7 +86,7 @@ describe('createCodeFenceTracker', () => {
   ])('hides only the block that opens on %s', (_, lines) => {
     const page = [...lines, '## After'];
     expect(collectNonFence(page).filter((line) => line.includes('#'))).toEqual(['## After']);
-    expect([...codeLines(page.join('\n'))].map((row) => page[row])).toContain(
+    expect([...pageBlocks(page.join('\n')).codeLines].map((row) => page[row])).toContain(
       lines.find((line) => line.includes('# inside')),
     );
   });

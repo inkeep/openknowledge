@@ -1,4 +1,5 @@
 import { Text } from '@codemirror/state';
+import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { extractHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { getSchema } from '@tiptap/core';
@@ -50,6 +51,7 @@ const PAGES: readonly Page[] = [
     lines: ['# Real', '', '  ## Indented', '', '## After'],
     headings: [
       [1, 'real'],
+      [3, 'indented'],
       [5, 'after'],
     ],
   },
@@ -118,13 +120,164 @@ const PAGES: readonly Page[] = [
       [7, 'after'],
     ],
   },
+  {
+    name: 'underlined, quoted and listed headings',
+    lines: ['---', 'title: Doc', '---', 'Title', '=====', '', '> ## Quoted', '- ## Listed'],
+    headings: [
+      [4, 'title'],
+      [7, 'quoted'],
+      [8, 'listed'],
+    ],
+  },
+  {
+    name: 'a byte-order mark',
+    lines: ['\uFEFF# Title', '', '## After'],
+    headings: [
+      [1, 'title'],
+      [3, 'after'],
+    ],
+  },
+  {
+    name: 'a no-break space behind the hashes',
+    lines: ['#\u00A0Text', '', '## After'],
+    headings: [[3, 'after']],
+  },
+  {
+    name: 'a heading that is commented out',
+    lines: ['{/*', '## Setup', '*/}', '', '## Setup'],
+    headings: [[5, 'setup']],
+  },
+  {
+    name: 'code, and headings that use the labels it defines',
+    lines: ['```', '```', '## [1.2.0][plan]', '## Limits[^1]', '', '[plan]: ./plan.md', '[^1]: x'],
+    headings: [
+      [3, '1-2-0'],
+      [4, 'limits'],
+    ],
+  },
+  {
+    name: 'stray closing tags between its blocks',
+    lines: ['# One', '', '</Note>', '', '', '> ## Two', '', '</Note>', '', 'Three', '==='],
+    headings: [
+      [1, 'one'],
+      [6, 'two'],
+      [10, 'three'],
+    ],
+  },
+  {
+    name: 'a stray closing tag below a component',
+    lines: ['<Callout>', '## Setup', '</Callout>', '', '</Note>', '', '> ## Quoted'],
+    headings: [
+      [2, 'setup'],
+      [7, 'quoted'],
+    ],
+  },
+  {
+    name: 'a closing tag indented under a list',
+    lines: ['<Tabs>', '<Tab label="A">', '## Install', '', '- item', '', '  </Tab>', '</Tabs>'],
+    headings: [[3, 'install']],
+  },
+  {
+    name: 'crossed tags inside a component',
+    lines:
+      'Title\n===\n\n<Card>\n## Kept\n\n<Tabs>\n<Tab>\n## Broken\n</Tabs>\n</Tab>\n\n</Card>\n\n## After'.split(
+        '\n',
+      ),
+    headings: [
+      [1, 'title'],
+      [5, 'kept'],
+      [15, 'after'],
+    ],
+  },
+  {
+    name: 'a component that never closes above a stray closing tag',
+    lines: ['> ## Quoted', '', '<Tabs>', '<Tab>text</Tabs>', '', '</Note>'],
+    headings: [[1, 'quoted']],
+  },
+  {
+    name: 'a component that closes inside a sentence',
+    lines: ['<Note>', '', '## Inside', '', 'text</Note>', '', '## After'],
+    headings: [[7, 'after']],
+  },
+  {
+    name: 'a component that stays open below a stray closing tag',
+    lines: ['</Note>', '', '> ## One', '', '<Note>', '', '<Note>', '', '</Note>'],
+    headings: [],
+  },
+  {
+    name: 'more broken blocks than the visual editor splits around',
+    lines: Array.from({ length: 25 }, (_, step) => [
+      '</Note>',
+      '',
+      `> ## Step ${step + 1}`,
+      '',
+    ]).flat(),
+    headings: Array.from({ length: 19 }, (_, step) => [4 * step + 3, `step-${step + 1}`] as const),
+  },
+  {
+    name: 'more stray tags inside sentences than the visual editor splits around',
+    lines: Array.from({ length: 25 }, (_, step) => [
+      'End with </Note>.',
+      '',
+      `## Step ${step + 1}`,
+      '',
+    ]).flat(),
+    headings: Array.from({ length: 19 }, (_, step) => [4 * step + 3, `step-${step + 1}`] as const),
+  },
+  {
+    name: 'a component that stays open and more link definitions than can be read again',
+    lines: [
+      ...`<Note>\n\n<Note>\n\n</Note>\n\n[plan]: ./${'plan'.repeat(1500)}.md\n`.split('\n'),
+      ...Array.from({ length: 60 }, (_, step) => [`## Step ${step + 1}`, '']).flat(),
+    ],
+    headings: Array.from({ length: 43 }, (_, step) => [2 * step + 9, `step-${step + 1}`] as const),
+  },
+  {
+    name: 'a note that holds a heading above a stray closing tag',
+    lines: ['Text[^1]', '', '[^1]: # "Note"', '', '</Note>', '', '## After'],
+    headings: [
+      [3, 'note'],
+      [7, 'after'],
+    ],
+  },
+  {
+    name: 'an indented title that a note above the stray closing tag would take in',
+    lines: ['Text[^1]', '', '[^1]: Note', '', '</Note>', '', '    Title', '==='],
+    headings: [[7, 'title']],
+  },
+  {
+    name: 'quotes nested deeper than can be read',
+    lines: [`${'> '.repeat(10_000)}deep`, '', '> ## After'],
+    headings: [[3, 'after']],
+  },
+  { name: 'nothing but source text', lines: ['</Note>', '## Setup'], headings: [] },
+  {
+    name: 'too much text to read around a third broken block',
+    lines:
+      `> ## Before\n\n</Note>\n\n> ## Between\n\n</Note>\n\n> ## Too late\n\n</Note>\n\n## Source\n\n${'word '.repeat(30_000)}`.split(
+        '\n',
+      ),
+    headings: [
+      [1, 'before'],
+      [5, 'between'],
+    ],
+  },
   { name: 'no heading', lines: ['Just prose.', '', 'More prose.'], headings: [] },
 ];
 
+function visualEditorSlugs(page: string): string[] {
+  const { body } = stripFrontmatter(page);
+  const doc = getSchema(sharedExtensions).nodeFromJSON(
+    getSharedMarkdownManager().parseWithFallback(body),
+  );
+  return headingAnchorTargets(doc).map(({ id }) => id);
+}
+
 test.each(PAGES)(
-  'the Markdown editor and the server list the same headings on a page with $name',
+  'both editors and the server list the same headings on a page with $name',
   ({ lines, headings }) => {
     const page = Text.of([...lines]);
+    const slugs = headings.map(([, slug]) => slug);
 
     expect(
       sourceHeadingLines(page).map(({ from, slug }) => [page.lineAt(from).number, slug]),
@@ -132,9 +285,8 @@ test.each(PAGES)(
     expect(sourceHeadingLines(page).every(({ from }) => page.lineAt(from).from === from)).toBe(
       true,
     );
-    expect(extractHeadings(lines.join('\n')).map(({ slug }) => slug)).toEqual(
-      headings.map(([, slug]) => slug),
-    );
+    expect(extractHeadings(lines.join('\n')).map(({ slug }) => slug)).toEqual(slugs);
+    expect(visualEditorSlugs(lines.join('\n'))).toEqual(slugs);
   },
 );
 
@@ -171,17 +323,42 @@ const HEADINGS: readonly (readonly [heading: string, id: string])[] = [
   ['Budget $8 today, $12. Each roll 18$ total', 'budget-8-today-12-each-roll-18-total'],
   ['Rolls $$12 each roll 18$$ now', 'rolls-now'],
   ['Pay \\$$12 each roll 18$ now', 'pay-12-each-roll-18-now'],
+  ['indexOf(value[, start][, end])', 'indexof-value-start-end'],
+  ['matrix[0][1]', 'matrix-0-1'],
+  ['[1.2.0][label]', '1-2-0-label'],
+  ['Limits[^2]', 'limits-2'],
+  ['[Guide][Straße]', 'guide-1'],
+  ['[Guide](./guide.md (The guide))', 'guide-2'],
+  ['The <u> tag', 'the-u-tag'],
+  ['[[Plan]]', 'plan-1'],
+  ['[[Plan|My plan]]', 'my-plan'],
+  ['[[Plan#Setup]]', 'plan-setup'],
+  ['![Logo](logo.png)', 'logo'],
+  ['![Logo](logo(1).png)', 'logo-1'],
+  ['![](assets/logo%20dark.png "Logo")', 'logo-dark-png'],
+  ['[![build](https://example.com/b.svg)][plan]', 'build'],
+  ['#draft', 'draft'],
+  ['$x$', 'x'],
+  ['<@usr_7km2xp9qa4ls>', 'usr-7km2xp9qa4ls'],
+  ['[https://example.com/b]', 'https-example-com-b'],
+  ['Contact [ada@example.com]', 'contact-ada-example-com'],
+  ['See "www.example.com" for **details**', 'see-www-example-com-for-details'],
 ];
 
 test('the server gives a heading the ID that the visual editor gives it, whatever is written in it', () => {
-  const page = `${HEADINGS.map(([heading]) => `## ${heading}`).join('\n\n')}\n\n[plan]: ./plan.md\n\n[^1]: A note.\n`;
-  const doc = getSchema(sharedExtensions).nodeFromJSON(
-    getSharedMarkdownManager().parseWithFallback(page),
-  );
+  const page = `${HEADINGS.map(([heading]) => `## ${heading}`).join('\n\n')}\n\n[plan]: ./plan.md\n\n[Straße]: ./street.md\n\n[^1]: A note.\n`;
   const withHeadings = (ids: readonly string[]) => ids.map((id, at) => [HEADINGS[at]?.[0], id]);
 
-  expect(withHeadings(headingAnchorTargets(doc).map(({ id }) => id))).toEqual(HEADINGS);
+  expect(withHeadings(visualEditorSlugs(page))).toEqual(HEADINGS);
   expect(withHeadings(extractHeadings(page).map(({ slug }) => slug))).toEqual(HEADINGS);
+});
+
+test('the server gives a heading that ID on a page of its own as well', () => {
+  const pages = HEADINGS.map(([heading]) => `## ${heading}\n`);
+
+  expect(pages.map((page) => [page, extractHeadings(page).map(({ slug }) => slug)])).toEqual(
+    pages.map((page) => [page, visualEditorSlugs(page)]),
+  );
 });
 
 test('an edit is seen at once, and an undo of it as well', () => {

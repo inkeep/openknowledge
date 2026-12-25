@@ -1,5 +1,5 @@
 import type { Text } from '@codemirror/state';
-import { codeLines, scanHeadingLine } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { pageBlocks } from '@inkeep/openknowledge-core/utils/heading-scan';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { frontmatterFenceLines } from './frontmatter-fence-lines';
 
@@ -19,20 +19,15 @@ export function sourceHeadingLines(doc: Text): readonly SourceHeadingLine[] {
 }
 
 function scanDoc(doc: Text): SourceHeadingLine[] {
-  const entries: SourceHeadingLine[] = [];
-  const slugCounts = new Map<string, number>();
   const bodyStart = frontmatterBodyStart(doc);
-  if (bodyStart > doc.lines) return entries;
-  const inCode = codeLines(doc.sliceString(doc.line(bodyStart).from));
-
-  for (let i = bodyStart; i <= doc.lines; i++) {
-    if (inCode.has(i - bodyStart)) continue;
-    const line = doc.line(i);
-    const heading = scanHeadingLine(line.text, slugCounts);
-    if (heading) entries.push({ ...heading, from: line.from });
-  }
-
-  return entries;
+  if (bodyStart > doc.lines) return [];
+  const body = doc.sliceString(doc.line(bodyStart).from);
+  return pageBlocks(body).headings.map(({ level, text, slug, line }) => ({
+    level,
+    text,
+    slug,
+    from: doc.line(bodyStart + line).from,
+  }));
 }
 
 function frontmatterBodyStart(doc: Text): number {

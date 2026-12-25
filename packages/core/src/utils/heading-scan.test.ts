@@ -66,7 +66,7 @@ describe('scanHeadingLine', () => {
 
   test('keeps a heading that shows no text of its own', () => {
     expect(scanHeadingLine('## [[people/ada]]', counts())?.slug).toBe('people-ada');
-    expect(scanHeadingLine('## ![Logo](logo.png)', counts())?.slug).toBe('logo-logo-png');
+    expect(scanHeadingLine('## ![Logo](logo.png)', counts())?.slug).toBe('logo');
   });
 
   test('accepts every ATX level from 1 to 6', () => {
@@ -196,10 +196,6 @@ describe('extractHeadings', () => {
       lines: ['$$', 'x', '$$', '2. ~~~', '   sample', '   ~~~'],
     },
     {
-      name: 'a list that starts at 2 right after an underlined title',
-      lines: ['Title', '===', '2. ~~~', '   sample', '   ~~~'],
-    },
-    {
       name: 'a list item whose quote continues on an unindented line',
       lines: ['- > quote', 'lazy', '  ~~~', '  sample', '    ~~~'],
     },
@@ -226,6 +222,59 @@ describe('extractHeadings', () => {
   ])('lists only the heading below $name', ({ lines }) => {
     expect(extractHeadings([...lines, '', '# After'].join('\n'))).toEqual([
       { level: 1, text: 'After', slug: 'after' },
+    ]);
+  });
+
+  test('lists underlined, quoted, listed and indented headings in page order with their levels', () => {
+    const content = [
+      'Rollout',
+      '-------',
+      '2. ~~~',
+      '   # sample',
+      '   ~~~',
+      '',
+      '[plan]: ./plan.md',
+      'A title on',
+      'two lines',
+      '===',
+      '',
+      '> ## Quoted',
+      '',
+      '- ### Listed',
+      '',
+      '   #### Indented #### ',
+      '',
+      '## Rollout',
+    ].join('\n');
+
+    expect(extractHeadings(content)).toEqual([
+      { level: 2, text: 'Rollout', slug: 'rollout' },
+      { level: 1, text: 'A title on two lines', slug: 'a-title-on-two-lines' },
+      { level: 2, text: 'Quoted', slug: 'quoted' },
+      { level: 3, text: 'Listed', slug: 'listed' },
+      { level: 4, text: 'Indented', slug: 'indented' },
+      { level: 2, text: 'Rollout', slug: 'rollout-1' },
+    ]);
+  });
+
+  test('leaves out the closing hashes of a heading on an ordinary page', () => {
+    expect(extractHeadings('## Rollout ##\n\n## C#').map(({ text }) => text)).toEqual([
+      'Rollout',
+      'C#',
+    ]);
+  });
+
+  test('joins the lines of a wrapped title with one space under Windows line endings', () => {
+    expect(extractHeadings('A title on\r\ntwo lines\r\n===\r\n')).toEqual([
+      { level: 1, text: 'A title on two lines', slug: 'a-title-on-two-lines' },
+    ]);
+  });
+
+  test('gives a wrapped title in a quote as written, without the marks of the quote', () => {
+    const content = '> Press <Kbd>K</Kbd> or `a\n> b` for **more  \n> of** it\\\n> now\n> ===\n';
+
+    expect(extractHeadings(content).map(({ text }) => text)).toEqual([
+      'Press <Kbd>K</Kbd> or `a b` for **more<br>of** it<br>now',
     ]);
   });
 

@@ -53,11 +53,6 @@ export function encodeEntityRefs(source: string): string {
   });
 }
 
-const ENCODED_ENTITY_RE = new RegExp(
-  `${ENTITY_REF_PUA_OPEN}([^${ENTITY_REF_PUA_CLOSE}]+)${ENTITY_REF_PUA_CLOSE}`,
-  'g',
-);
-
 interface EntityRefSpan {
   offset: number;
   length: number;
@@ -72,18 +67,18 @@ function restoreEntityRefsInString(s: string): {
   const spans: EntityRefSpan[] = [];
   let result = '';
   let cursor = 0;
-  ENCODED_ENTITY_RE.lastIndex = 0;
-  let match: RegExpExecArray | null = ENCODED_ENTITY_RE.exec(s);
-  while (match !== null) {
-    if (match.index > cursor) {
-      result += s.slice(cursor, match.index);
+  let open = s.indexOf(ENTITY_REF_PUA_OPEN);
+  while (open !== -1) {
+    const close = s.indexOf(ENTITY_REF_PUA_CLOSE, open);
+    if (close === -1) break;
+    if (close > open + 1) {
+      const raw = `&${s.slice(open + 1, close)};`;
+      result += s.slice(cursor, open);
+      spans.push({ offset: result.length, length: raw.length, raw });
+      result += raw;
+      cursor = close + 1;
     }
-    const body = match[1] ?? '';
-    const raw = `&${body};`;
-    spans.push({ offset: result.length, length: raw.length, raw });
-    result += raw;
-    cursor = match.index + match[0].length;
-    match = ENCODED_ENTITY_RE.exec(s);
+    open = s.indexOf(ENTITY_REF_PUA_OPEN, close);
   }
   if (cursor < s.length) {
     result += s.slice(cursor);

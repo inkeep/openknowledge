@@ -11,6 +11,26 @@ describe('extractDocExcerpt', () => {
     expect(excerpt).toBe('This has bold, italic, code, and a link inside.');
   });
 
+  test('shows code and escaped characters as the page does', () => {
+    expect(extractDocExcerpt('Uses `<Widget>` and returns `Vec<String>`.')).toBe(
+      'Uses <Widget> and returns Vec<String>.',
+    );
+    expect(extractDocExcerpt('**Run `a*b`** with `[[x]]`, `` `y` `` and \\*Star\\*')).toBe(
+      'Run a*b with [[x]], `y` and *Star*',
+    );
+  });
+
+  test('shows a pipe in code as the page does, inside a table and outside one', () => {
+    expect(extractDocExcerpt('| `string \\| null` | a \\| b |')).toBe('| string | null | a | b |');
+    expect(extractDocExcerpt('Run `grep "a\\|b"` or a \\| b.')).toBe('Run grep "a\\|b" or a | b.');
+  });
+
+  test('neither drops nor repeats text around NUL characters', () => {
+    expect(extractDocExcerpt('Uses `code`\0 and\0\0 more')).toBe(
+      'Uses code\uFFFD and\uFFFD\uFFFD more',
+    );
+  });
+
   test('decodes character references in the preview', () => {
     expect(extractDocExcerpt('&#x20; hi &amp; bye')).toBe('hi & bye');
   });
@@ -44,6 +64,15 @@ describe('extractDocExcerpt', () => {
     expect(excerpt).toBe('Real prose after code.');
     expect(excerpt).not.toContain('const x');
     expect(excerpt).not.toContain('not a heading');
+  });
+
+  test.each([
+    ['at the start of a line', '```ts\nconst x = 1;\n```'],
+    ['on an indented line', '  ```ts\n  const x = 1;\n  ```'],
+    ['in a list item', '- ```ts\n  const x = 1;\n  ```'],
+  ])('skips fenced code %s in a broken block, which the page shows as source', (_where, code) => {
+    const md = `Opening.\n</Note>\n${code}\n\nReal prose after code.`;
+    expect(extractDocExcerpt(md)).toBe('Opening. Real prose after code.');
   });
 
   test('gathers at most maxLines prose lines', () => {
@@ -136,6 +165,30 @@ describe('extractDocExcerpt', () => {
     },
   ])('previews the section of a heading $name', ({ lines, anchor }) => {
     expect(extractDocExcerpt(lines.join('\n'), { anchor })).toBe('Summit The view from the top.');
+  });
+
+  test.each([
+    ['Rollout\n-------', 'rollout'],
+    ['> ## Rollout', 'rollout'],
+    ['- ## Rollout', 'rollout'],
+    ['   ## Rollout', 'rollout'],
+    ['## Rollout ##', 'rollout'],
+  ])('previews the section of the heading written as %j', (heading, anchor) => {
+    const md = ['Opening.', heading, 'We ship on Monday.', 'Next\n====', 'Later.'].join('\n\n');
+    expect(extractDocExcerpt(md, { anchor })).toBe('Rollout We ship on Monday.');
+  });
+
+  test.each(['## 🚀', '> ## 🚀', '- ## 🚀', '🚀\n---'])(
+    'ends the section at a heading of only symbols written as %j',
+    (symbols) => {
+      const md = ['## Rollout', 'We ship on Monday.', symbols, 'Unrelated.'].join('\n\n');
+      expect(extractDocExcerpt(md, { anchor: 'rollout' })).toBe('Rollout We ship on Monday.');
+    },
+  );
+
+  test('skips an underlined title and stops before the next underlined heading', () => {
+    const md = 'The team\nhandbook\n========\n\nHow we work.\n\nHiring\n------\n\nHow we hire.';
+    expect(extractDocExcerpt(md)).toBe('How we work.');
   });
 
   test.each([

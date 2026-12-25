@@ -70,19 +70,19 @@ const CASES: JoinCase[] = [
     name: 'a heading inside a quote',
     lines: ['# Real', '', '> ## Quoted', '', '## After'],
     headings: ['Real', 'Quoted', 'After'],
-    rowTargets: [0, 2],
+    rowTargets: [0, 1, 2],
   },
   {
     name: 'a quoted heading with the same title as a later one',
     lines: ['# Notes', '', '> ## Notes', '', '## Notes'],
     headings: ['Notes', 'Notes', 'Notes'],
-    rowTargets: [0, 2],
+    rowTargets: [0, 1, 2],
   },
   {
     name: 'a quoted heading before a heading with a link',
     lines: ['# Real', '', '> ## Quoted', '', '## See [the docs](https://example.com/docs)'],
     headings: ['Real', 'Quoted', 'See the docs'],
-    rowTargets: [0, 2],
+    rowTargets: [0, 1, 2],
   },
   {
     name: 'a heading with a link',
@@ -94,19 +94,19 @@ const CASES: JoinCase[] = [
     name: 'an indented heading with the same title as a later one',
     lines: ['# Real', '', '  ## Notes', '', '## Notes'],
     headings: ['Real', 'Notes', 'Notes'],
-    rowTargets: [0, 2],
+    rowTargets: [0, 1, 2],
   },
   {
     name: 'an underlined heading with the same title as a later one',
     lines: ['Notes', '=====', '', '# Notes'],
     headings: ['Notes', 'Notes'],
-    rowTargets: [1],
+    rowTargets: [0, 1],
   },
   {
     name: 'a heading in a list item with the same title as a later one',
     lines: ['# Real', '', '- ## Notes', '', '## Notes'],
     headings: ['Real', 'Notes', 'Notes'],
-    rowTargets: [0, 2],
+    rowTargets: [0, 1, 2],
   },
   {
     name: 'hashes with no heading text',
@@ -124,7 +124,7 @@ const CASES: JoinCase[] = [
     name: 'a hash line inside a math block',
     lines: ['# Real', '', '$$', '# Inside', '$$', '', '## After'],
     headings: ['Real', 'After'],
-    rowTargets: [0, null, 1],
+    rowTargets: [0, 1],
   },
   {
     name: 'a hash line inside a nested fence',
@@ -142,7 +142,7 @@ const CASES: JoinCase[] = [
     name: 'an indented heading in a footnote with the same title as a later one',
     lines: ['Text[^1]', '', '[^1]: First line.', '', '    ## Notes', '', '## Notes'],
     headings: ['Notes', 'Notes'],
-    rowTargets: [1],
+    rowTargets: [0, 1],
   },
   {
     name: 'a heading in a comment block with the same title as a later one',
@@ -185,7 +185,7 @@ const CASES: JoinCase[] = [
       '## Notes',
     ],
     headings: ['Notes', 'Notes'],
-    rowTargets: [1],
+    rowTargets: [0, 1],
   },
 ];
 

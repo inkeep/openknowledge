@@ -42,6 +42,10 @@ function fileName(src: string): string {
   }
 }
 
+export function imageWords(alt: string, src: string): string {
+  return alt || fileName(src);
+}
+
 export type MediaLeafText = 'fileName' | 'markup';
 
 export function isCommentMediaNode(node: PMNode): boolean {
@@ -78,7 +82,7 @@ export function commentLeafText(
     case 'mathInline':
       return attr(node, 'formula');
     case 'image':
-      return attr(node, 'alt') || (media === 'fileName' ? fileName(attr(node, 'src')) : '');
+      return imageWords(attr(node, 'alt'), media === 'fileName' ? attr(node, 'src') : '');
     case 'imageReference':
       return attr(node, 'alt');
     case 'footnoteReference':

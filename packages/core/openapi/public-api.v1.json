@@ -9851,11 +9851,11 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 6,
-                  "description": "Heading level, from `1` to `6`: the number of `#` characters."
+                  "description": "Heading level, from `1` to `6`."
                 },
                 "text": {
                   "type": "string",
-                  "description": "Heading text as written after the `#` characters, trimmed, with inline Markdown kept."
+                  "description": "Heading text as written, without its `#` characters or underline, trimmed, with inline Markdown kept."
                 },
                 "slug": {
                   "type": "string",
