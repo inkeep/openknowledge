@@ -45,7 +45,9 @@ interface ReadAdmission<O> {
 export interface SizedDoc {
   readonly kind: 'sized';
   readonly diskRelPath: string;
+  readonly absPath: string;
   readonly size: number;
+  readonly stats: BigIntStats;
 }
 
 export type FoundLocation = Extract<DocLocation, { readonly kind: 'found' }>;
@@ -230,7 +232,14 @@ export function sizeDocTarget(
   return attemptWithinRoot(boundFolder, relPath, fs, async (roots) => {
     const located = await locateContained(roots.canonical, relPath, fs);
     if (located.kind !== 'located') return located;
-    return { kind: 'sized', diskRelPath: located.diskRelPath, size: Number(located.stats.size) };
+    const { diskRelPath, stats } = located;
+    return {
+      kind: 'sized',
+      diskRelPath,
+      absPath: resolve(roots.given, diskRelPath),
+      size: Number(stats.size),
+      stats,
+    };
   });
 }
 

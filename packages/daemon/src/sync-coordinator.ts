@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type BigIntStats,
   closeSync,
   existsSync,
   constants as fsConstants,
@@ -415,6 +416,7 @@ import {
 } from './folder-watcher.ts';
 import {
   birthsAgree,
+  bornTogether,
   encodeFsIdentity,
   fileBirthFrom,
   fileStatHints,
@@ -428,6 +430,7 @@ import {
   type ReconcileInput,
 } from './guarded-merge.ts';
 import { IncomingChanges, type IncomingCustody, type IncomingRef } from './incoming-changes.ts';
+import type { IncomingRename } from './incoming-rename.ts';
 import {
   composedPageDestination,
   createLaneRouter,
@@ -1649,6 +1652,17 @@ type OwnReservation = {
   active: boolean;
   readonly untilMs: number;
 };
+
+interface RenamedPageFile {
+  readonly absPath: string;
+  readonly relPath: string;
+  readonly inode: FileId;
+  readonly fileBirth: string | null;
+  readonly size: number;
+  readonly mtimeMs: number;
+  readonly contentHash: string | null;
+  readonly moved: boolean;
+}
 
 type OwnEffect =
   | {
@@ -4011,6 +4025,8 @@ export class SyncCoordinator {
     if (this.#scopeUnavailable) {
       this.#scope = this.#buildScope();
     }
+    await this.#enqueue(() => this.#settleInterruptedRenames('all'));
+    if (this.#stopRequested() || this.#holdClosed()) return;
     await this.#clearOffLaneStuck();
     await this.#startWatching();
     await this.#staging.recoverLeftBehind();
@@ -6879,10 +6895,13 @@ export class SyncCoordinator {
       return;
     }
     const mapping = this.#custody.findMappingByPath(this.#workspaceId, restore.path);
-    if (mapping === null) return;
-    this.#dropBinding(mapping.docId);
-    this.#custody.purgeDoc({ workspaceId: this.#workspaceId, docId: mapping.docId });
-    this.#unacked.acknowledge(mapping.docId);
+    if (mapping !== null) this.#forgetPage(mapping.docId);
+  }
+
+  #forgetPage(docId: string): void {
+    this.#dropBinding(docId);
+    this.#custody.purgeDoc({ workspaceId: this.#workspaceId, docId });
+    this.#unacked.acknowledge(docId);
   }
 
   async #putBack(relPath: string, trashed: string): Promise<boolean> {
@@ -10117,6 +10136,7 @@ export class SyncCoordinator {
                   return null;
               }
               if (from === undefined) return { identity };
+              if (this.#renameInterrupted(from.docId)) return null;
               const receipt = await this.#admitOriginal(boundTarget(from), 'cloud-rename', {
                 cloudIdentity: identity,
                 moveName: name,
@@ -10355,14 +10375,7 @@ export class SyncCoordinator {
             }
             if (await this.#applyServerRename(rename.from, rename.toCloudPath)) {
               this.#documentAvailable(rename.toCloudPath);
-              this.#clearIfSettled(rename.from.docId, 'server');
-              if (
-                this.#custody.readMapping({
-                  workspaceId: this.#workspaceId,
-                  docId: rename.toCloudPath,
-                }) === null
-              )
-                this.#clearIfSettled(rename.toCloudPath, 'server');
+              this.#clearLandedRename(rename.from.docId, rename.toCloudPath, 'server');
             }
           } catch (err) {
             await this.#recordOriginalFailure(
@@ -10475,6 +10488,169 @@ export class SyncCoordinator {
     }
     this.#log.info(fields, 'cloud pages moved while they were read; reading them again');
     this.#requestReconcile();
+  }
+
+  #renameInterrupted(docId: string): boolean {
+    return this.#custody.readIncomingRename({ workspaceId: this.#workspaceId, docId }) !== null;
+  }
+
+  async #settleInterruptedRenames(which: 'all' | 'not-stuck'): Promise<boolean> {
+    let settled = false;
+    for (const key of this.#custody.incomingRenames(this.#workspaceId)) {
+      if (which === 'not-stuck' && this.#stuck.get(key.docId) !== null) continue;
+      try {
+        await this.#settleInterruptedRename(key);
+        settled ||= !this.#renameInterrupted(key.docId);
+      } catch (error) {
+        await this.#recordOriginalFailure(this.#targetForDocId(key.docId), error, 'recover-bind');
+      }
+    }
+    return settled;
+  }
+
+  async #settleInterruptedRename(key: DocKey): Promise<void> {
+    this.#markedThisTurn.clear();
+    const rename = this.#custody.readIncomingRename(key);
+    const mapping = this.#custody.readMapping(key);
+    if (rename === null || mapping === null) return;
+    if (this.#stuck.get(key.docId) === null) this.#closeInterruptedOriginals(key.docId);
+
+    const landed = await this.#renamedPageAt(key.docId, rename.toRelPath, rename);
+    const onlyCapitals = fullCaseFold(rename.fromRelPath) === fullCaseFold(rename.toRelPath);
+    if (
+      landed?.moved === true &&
+      (!onlyCapitals || pathFold(landed.relPath) === pathFold(rename.toRelPath))
+    ) {
+      this.#landInterruptedRename(key, rename);
+      return;
+    }
+    const source = await this.#renamedPageAt(key.docId, rename.fromRelPath, rename);
+    if (this.#stopRequested() || this.#holdClosed()) throw new OriginalAdmissionGated();
+    if (
+      this.#custody.readConflicts(key).length > 0 ||
+      (source !== null && (source.moved || source.contentHash === mapping.contentHash))
+    ) {
+      this.#custody.dropIncomingRename(key);
+      return;
+    }
+    if (source !== null) await this.#saveRenameReplacement(key.docId, source);
+    if (landed !== null && landed.contentHash === mapping.contentHash) {
+      this.#landInterruptedRename(key, rename);
+      return;
+    }
+    this.#clearIfSettled(key.docId, 'local');
+    this.#forgetPage(key.docId);
+  }
+
+  #clearLandedRename(docId: string, toPath: string, how: UnstuckHow): void {
+    this.#clearIfSettled(docId, how);
+    if (this.#custody.readMapping({ workspaceId: this.#workspaceId, docId: toPath }) === null)
+      this.#clearIfSettled(toPath, how);
+  }
+
+  #landInterruptedRename(key: DocKey, rename: IncomingRename): void {
+    this.#clearLandedRename(key.docId, rename.toRelPath, 'local');
+    this.#custody.landIncomingRename(key);
+  }
+
+  #closeInterruptedOriginals(docId: string): void {
+    for (const receipt of this.#custody.unsettledRecoveryOperations(this.#workspaceId)) {
+      if (receipt.docId === docId && receipt.completedAtMs === null)
+        this.#custody.closeOriginalOperation(receipt.operationId, this.#clock.now());
+    }
+  }
+
+  async #renamedPageAt(
+    docId: string,
+    relPath: string,
+    rename: IncomingRename,
+  ): Promise<RenamedPageFile | null> {
+    const located = await sizeDocTarget(this.#boundFolder, relPath, this.#docReadFs);
+    if (located.kind === 'undetermined') throw located.cause;
+    if (located.kind !== 'sized') return null;
+    const { absPath, diskRelPath } = located;
+    const holder = this.#mappingAt(diskRelPath);
+    if (holder !== null && holder.docId !== docId) return null;
+    const describe = (stats: BigIntStats): RenamedPageFile => {
+      const inode = fileIdOf(stats);
+      const fileBirth = fileBirthFrom(absPath, stats);
+      return {
+        absPath,
+        relPath: diskRelPath,
+        inode,
+        fileBirth,
+        size: Number(stats.size),
+        mtimeMs: statMtimeMs(stats),
+        contentHash: null,
+        moved: inode === rename.inode && bornTogether(fileBirth, rename.fileBirth),
+      };
+    };
+    const seen = describe(located.stats);
+    if (seen.moved) return seen;
+    if (this.#unreadDocumentAdmission(diskRelPath) !== 'eligible') return null;
+    const opened = await openContainedFile(this.#boundFolder, diskRelPath, this.#docReadFs);
+    if (opened.kind === 'undetermined') throw opened.cause;
+    if (opened.kind !== 'opened') return null;
+    let file: RenamedPageFile;
+    try {
+      const stats = await opened.handle.stat({ bigint: true });
+      file = describe(stats);
+      if (!file.moved && stats.size <= CLOUD_DOCUMENT_MAX_BYTES)
+        file = { ...file, contentHash: sha256Bytes(await opened.handle.readFile()) };
+    } finally {
+      await opened.handle.close();
+    }
+    return file.moved || !(await this.#movedFromAnotherPage(docId, file)) ? file : null;
+  }
+
+  async #movedFromAnotherPage(docId: string, file: RenamedPageFile): Promise<boolean> {
+    const vacated = mappingVacated(
+      this.#custody,
+      this.#workspaceId,
+      this.#boundFolder,
+      (_source, cause) => {
+        throw cause;
+      },
+    );
+    const pages = [
+      ...this.#custody
+        .findMappingsByInode(this.#workspaceId, file.inode)
+        .filter((page) => birthsAgree(page.fileBirth, file.fileBirth)),
+      ...(file.contentHash === null
+        ? []
+        : this.#custody.findMappingsByContentHash(this.#workspaceId, file.contentHash)),
+    ];
+    for (const page of pages)
+      if (page.docId !== docId && (await vacated(pathIdentity(page)))) return true;
+    return false;
+  }
+
+  async #saveRenameReplacement(docId: string, file: RenamedPageFile): Promise<void> {
+    const { absPath, relPath } = file;
+    const assertUnchanged = () => {
+      this.#assertDocumentAdmitted(relPath);
+      const now = fileStatHints(absPath);
+      if (
+        now.inode !== file.inode ||
+        !birthsAgree(now.fileBirth, file.fileBirth) ||
+        now.size !== file.size ||
+        now.mtimeMs !== file.mtimeMs
+      )
+        throw new Error(
+          `'${relPath}' changed before it could be saved to the sync trash, so it was left in place`,
+        );
+    };
+    const saved = await this.#gate
+      .require('local-landing', { docId, relPath, cleanIncoming: true })
+      .cross(() => this.#trash.recover(relPath, absPath, assertUnchanged));
+    this.#noteOwnRemoval(relPath);
+    this.#notices.record({
+      workspaceId: this.#workspaceId,
+      actor: SERVICE_ACTOR,
+      reason: 'rename-replacement-saved',
+      doc: relPath,
+      detail: saved,
+    });
   }
 
   async #applyServerRename(from: BoundCloudDocument, toCloudPath: string): Promise<boolean> {
@@ -11294,6 +11470,7 @@ export class SyncCoordinator {
         docId: mapping.docId,
       });
       if (current === null || current.relPath !== mapping.relPath) return;
+      if (this.#renameInterrupted(mapping.docId)) return;
       this.#markedThisTurn.clear();
       this.#failOp(target, refusal, 'batch-op');
     }).catch((err) => {
@@ -13797,6 +13974,7 @@ export class SyncCoordinator {
     }
     for (const mapping of this.#custody.allMappings(this.#workspaceId)) {
       if (this.#stopRequested()) return;
+      if (this.#renameInterrupted(mapping.docId)) continue;
       const key: DocKey = { workspaceId: this.#workspaceId, docId: mapping.docId };
       const documentPath = serverByFold.get(pathFold(mapping.relPath));
       if (documentPath === undefined || this.#custody.readPublication(key) !== null) continue;
@@ -14562,7 +14740,7 @@ export class SyncCoordinator {
   }
 
   async #runDueRetries(): Promise<boolean> {
-    let downloadDue = false;
+    let downloadDue = await this.#settleInterruptedRenames('not-stuck');
     let selected = 0;
     const startedAt = this.#clock.awake();
     for (const entry of this.#stuck.dueForRetry(this.#stuck.all().length)) {
@@ -14608,8 +14786,12 @@ export class SyncCoordinator {
       'daemon.retry',
       { attributes: { 'doc.name': entry.documentPath, 'retry.attempts': entry.attempts } },
       async (): Promise<'download' | undefined> => {
-        const local = await this.#readPage(entry.relPath);
         const key = { workspaceId: this.#workspaceId, docId: entry.docId };
+        if (this.#renameInterrupted(entry.docId)) {
+          await this.#settleInterruptedRename(key);
+          return 'download';
+        }
+        const local = await this.#readPage(entry.relPath);
         const mapping = this.#custody.readMapping(key);
         if (
           local !== null &&
@@ -14922,6 +15104,7 @@ export class SyncCoordinator {
           this.#noteOwedBirth(owedBirths, mapping, relPath, hints);
           continue;
         }
+        if (mapping !== null && this.#renameInterrupted(mapping.docId)) continue;
         reads++;
         let content: string | null;
         try {
@@ -15110,13 +15293,18 @@ export class SyncCoordinator {
   async #runFileRepair(documentPath: string): Promise<CloudFolderCommandResult> {
     const prior = this.#localTargetFor(documentPath);
     try {
+      if (this.#renameInterrupted(prior.docId)) {
+        await this.#repairInterruptedRename(prior);
+        this.#requestReconcile();
+        return { ok: true };
+      }
       const admission = await this.#admitDocument(prior.relPath);
       if (admission.kind === 'excluded')
         return commandFailure(new DocumentAdmissionRefused(), 'repair');
       if (admission.kind === 'outside-document-lane') return notBoundResult(documentPath);
       const target = await this.#resolveRepairTarget({ ...prior, relPath: admission.path });
       if (target === null) return notBoundResult(documentPath);
-      await this.#repairDoc(target);
+      await this.#repairDoc(target, () => this.#rebuildDoc(target));
       return { ok: true };
     } catch (err) {
       this.#failOp(prior, err, 'repair');
@@ -15137,14 +15325,17 @@ export class SyncCoordinator {
     }
   }
 
-  async #repairDoc(target: AdmittedTarget): Promise<RepairOutcome> {
+  async #repairDoc(
+    target: OpTarget,
+    rebuild: () => Promise<RepairOutcome>,
+  ): Promise<RepairOutcome> {
     return withSpan(
       'daemon.repair',
       { attributes: { 'doc.name': target.documentPath } },
       async () => {
         this.#injectFailure('repair', target);
         this.#markedThisTurn.clear();
-        const outcome = await this.#rebuildDoc(target);
+        const outcome = await rebuild();
         if (outcome !== 'conflict') this.#clearIfSettled(target.docId, 'repair');
         countRepair('file', outcome);
         this.#emit({ kind: 'repair', scope: 'file', documentPath: target.documentPath, outcome });
@@ -15287,6 +15478,11 @@ export class SyncCoordinator {
   async #runFolderRepair(): Promise<CloudFolderCommandResult> {
     if (this.#effectsClosed()) return this.#heldResult();
     try {
+      const settled: RepairOutcome[] = [];
+      for (const { docId } of this.#custody.incomingRenames(this.#workspaceId)) {
+        const target = this.#targetForDocId(docId);
+        settled.push(await this.#repairSafely(target, () => this.#repairInterruptedRename(target)));
+      }
       let retriedCreate = false;
       for (const entry of this.#stuck.all()) {
         if (this.#effectsClosed()) return this.#heldResult();
@@ -15319,11 +15515,13 @@ export class SyncCoordinator {
       let done = 0;
       const total = targets.length;
       this.#emit({ kind: 'recovering', done, total });
-      const outcomes = await mapWithConcurrency(
+      const rebuilt = await mapWithConcurrency(
         targets,
         FOLDER_REPAIR_CONCURRENCY,
         async (target) => {
-          const outcome = await this.#repairDocSafely(target);
+          const outcome = await this.#repairSafely(target, () =>
+            this.#repairDoc(target, () => this.#rebuildDoc(target)),
+          );
           done++;
           this.#emit({ kind: 'recovering', done, total });
           return outcome;
@@ -15332,6 +15530,7 @@ export class SyncCoordinator {
       await this.#doReconcile();
       const listed = this.#listingCommandResult();
       if (!listed.ok) return listed;
+      const outcomes = [...settled, ...rebuilt];
       const outcome = foldRepairOutcomes(retriedCreate ? [...outcomes, 'bound'] : outcomes);
       countRepair('folder', outcome);
       this.#emit({ kind: 'repair', scope: 'folder', documentPath: null, outcome });
@@ -15343,9 +15542,21 @@ export class SyncCoordinator {
     }
   }
 
-  async #repairDocSafely(target: AdmittedTarget): Promise<RepairOutcome> {
+  #repairInterruptedRename(target: OpTarget): Promise<RepairOutcome> {
+    const key = { workspaceId: this.#workspaceId, docId: target.docId };
+    return this.#repairDoc(target, async () => {
+      await this.#settleInterruptedRename(key);
+      if (this.#custody.readConflicts(key).length > 0) return 'conflict';
+      return this.#custody.readMapping(key) === null ? 'nothing' : 'bound';
+    });
+  }
+
+  async #repairSafely(
+    target: OpTarget,
+    repair: () => Promise<RepairOutcome>,
+  ): Promise<RepairOutcome> {
     try {
-      return await this.#repairDoc(target);
+      return await repair();
     } catch (err) {
       this.#failOp(target, err, 'repair');
       return 'nothing';
@@ -15355,7 +15566,7 @@ export class SyncCoordinator {
   async #folderRepairTargets(): Promise<AdmittedTarget[]> {
     const targets = new Map<string, OpTarget>();
     for (const entry of this.#stuck.all()) {
-      if (!isDocStuckSubject(entry.docId)) continue;
+      if (!isDocStuckSubject(entry.docId) || this.#renameInterrupted(entry.docId)) continue;
       targets.set(entry.documentPath, {
         docId: entry.docId,
         documentPath: entry.documentPath,
@@ -15394,6 +15605,12 @@ export class SyncCoordinator {
   ): Promise<CloudFolderCommandResult> {
     const stored = this.#stuck.byPath(documentPath);
     if (stored === null) return notBoundResult(documentPath);
+    if (this.#renameInterrupted(stored.docId))
+      return {
+        ok: false,
+        reason: 'error',
+        message: `'${documentPath}' is still waiting for its page to be renamed; retry it first.`,
+      };
     try {
       const admission = await this.#admitDocument(stored.relPath);
       if (admission.kind === 'excluded')
@@ -16177,6 +16394,10 @@ export class SyncCoordinator {
     await this.#livenessDiscovery;
     if (this.#documentRecoveryProvider.kind === 'unknown')
       throw new OriginalAdmissionRefused('The provider identity capability is unknown', {
+        deferred: true,
+      });
+    if (this.#renameInterrupted(target.docId))
+      throw new OriginalAdmissionRefused('An interrupted Cloud rename of this page is unsettled', {
         deferred: true,
       });
     const existing = this.#originalOperations.get(target.docId);

@@ -13477,6 +13477,9 @@ msgstr "সংরক্ষিত থিমগুলি লোড করা য�
 msgid "Saved to"
 msgstr "যেখানে সংরক্ষিত"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "{path}-এর বদলে রাখা আপনার ফাইলটি {detail}-এ সংরক্ষণ করা হয়েছে"
+
 msgid "Saving"
 msgstr "সংরক্ষণ করা হচ্ছে"
 

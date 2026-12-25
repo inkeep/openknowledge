@@ -13477,6 +13477,9 @@ msgstr "Saved themes couldn’t load. The last available theme list is still sho
 msgid "Saved to"
 msgstr "Saved to"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "Saved your replacement for {path} to {detail}"
+
 msgid "Saving"
 msgstr "Saving"
 

@@ -245,7 +245,7 @@ If a name is taken, OpenKnowledge adds a number such as `plan-1.md`. It restores
 
 After expiration or permanent deletion, the database removes the page, history and comments. Fragments can remain in SQLite files. Attachments go to the system Trash where supported. Windows deletes them outright.
 
-Folder sync has a separate trash without the 30-day expiry. Look in `sync-trash/` beside a local database or in the synced folder's records under <PublicOnly otherwise="the profile's daemon folder">`~/.openknowledge/daemon/`</PublicOnly>.
+Folder sync has a separate trash without the 30-day expiry. Look in `sync-trash/` beside a local database or in the synced folder's records under <PublicOnly otherwise="the profile's daemon folder">`~/.openknowledge/daemon/`</PublicOnly>. If sync stops partway through renaming a page and you put a file that isn't synced under the old name, that file moves here when sync restarts, unless it is ignored. **Brain settings > Folder sync** shows where it went.
 
 #### Stable and Beta on the same brain [#stable-and-beta-on-the-same-project]
 

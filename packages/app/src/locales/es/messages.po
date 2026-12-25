@@ -13477,6 +13477,9 @@ msgstr "No se pudieron cargar los temas guardados. Se sigue mostrando la última
 msgid "Saved to"
 msgstr "Guardado en"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "Tu archivo de reemplazo para {path} se guardó en {detail}"
+
 msgid "Saving"
 msgstr "Guardando"
 

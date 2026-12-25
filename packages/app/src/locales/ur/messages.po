@@ -13477,6 +13477,9 @@ msgstr "محفوظ شدہ تھیمز لوڈ نہیں ہو سکیں۔ آخری د
 msgid "Saved to"
 msgstr "یہاں محفوظ ہوا"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "{path} کی جگہ رکھی گئی آپ کی فائل {detail} میں محفوظ کر دی گئی"
+
 msgid "Saving"
 msgstr "محفوظ کیا جا رہا ہے"
 

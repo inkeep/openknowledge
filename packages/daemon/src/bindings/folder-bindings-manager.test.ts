@@ -2201,13 +2201,16 @@ describe('state folding', () => {
     });
   });
 
-  test('a collision-suffixed notice is also unseen, and other notices are not', async () => {
+  test.each([
+    { reason: 'create-collision-suffixed', detail: null },
+    { reason: 'rename-replacement-saved', detail: '/state/trash/8f1c/a.md' },
+  ] as const)('a $reason notice is also unseen, and other notices are not', async (notice) => {
     const h = makeHarness();
     const host = await bindAndSettle(h);
 
     host.send({
       type: 'event',
-      event: { kind: 'notice', reason: 'create-collision-suffixed', doc: 'a.md', detail: null },
+      event: { kind: 'notice', doc: 'a.md', ...notice },
     });
     h.advance(ACTIVITY_COALESCE_WINDOW_MS + 1);
     host.send({
@@ -2217,7 +2220,7 @@ describe('state folding', () => {
 
     const rows = h.manager.getState(URL_A)?.activity ?? [];
     expect(rows[0]).toMatchObject({ reason: 'suspect-emptying', unseen: false });
-    expect(rows[1]).toMatchObject({ reason: 'create-collision-suffixed', unseen: true });
+    expect(rows[1]).toMatchObject({ ...notice, unseen: true });
     expect(h.manager.getState(URL_A)?.unseen).toBe(1);
   });
 

@@ -130,6 +130,8 @@ const INFO_REASON_COPY: Record<
   CloudFolderInfoReason,
   (path: string, detail: string | null) => string | null
 > = {
+  'rename-replacement-saved': (path, detail) =>
+    detail === null ? null : t`Saved your replacement for ${path} to ${detail}`,
   'delete-lost-to-edit': (path) =>
     t`Brought back ${path} — it changed in the cloud after you deleted it`,
   'link-delete-lost-to-change': (path) =>

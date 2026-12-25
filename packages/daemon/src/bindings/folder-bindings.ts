@@ -328,6 +328,7 @@ const PAUSE_REASONS_CLEARED_BY_A_RESTART: ReadonlySet<CloudFolderPauseReason> =
   ]);
 
 const NOTICE_NEEDS_ATTENTION: Readonly<Record<CloudFolderInfoReason, boolean>> = {
+  'rename-replacement-saved': true,
   'delete-lost-to-edit': true,
   'link-delete-lost-to-change': true,
   'link-delete-refused': true,

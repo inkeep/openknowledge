@@ -560,6 +560,22 @@ describe('CustodyStore', () => {
     expect(store.readAcknowledgedFile(KEY)).toBeNull();
   });
 
+  test('a baseline whose file observation cannot be stored is not stored either', () => {
+    const observedFile = { fileIdentity: '1:2', size: 3, mtimeNs: '100', ctimeNs: '100' };
+    const store = track();
+    store.commitReplicaPhase(settlement({ seq: 1, observedFile }));
+    expect(store.commitBase(KEY, 1, bytes(1), observedFile)).toBe(true);
+    store.commitReplicaPhase(settlement({ seq: 2 }));
+    using other = new DatabaseSync(join(dir, DB_NAME));
+    other.exec(
+      "CREATE TRIGGER refuse BEFORE INSERT ON pending_op BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+
+    expect(() => store.commitBase(KEY, 2, bytes(2), observedFile)).toThrow('refused');
+    expect(store.readBase(KEY)).toMatchObject({ seq: 1, baseBytes: bytes(1) });
+    expect(store.readAcknowledgedFile(KEY)).toEqual({ seq: 1, ...observedFile });
+  });
+
   test('one atomic commit persists replica, base, pending and mapping together', () => {
     const store = track();
     store.commit(

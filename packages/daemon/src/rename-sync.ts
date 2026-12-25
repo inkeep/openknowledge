@@ -122,6 +122,15 @@ function landingTaken(fromAbs: string, toAbs: string): boolean {
   return source.kind === 'present' && !sameFsIdentity(occupant.identity, source.identity);
 }
 
+interface StatHints {
+  readonly inode: FileId | null;
+  readonly fileBirth: string | null;
+  readonly size: number | null;
+  readonly mtimeMs: number | null;
+}
+
+const NO_STAT_HINTS: StatHints = { inode: null, fileBirth: null, size: null, mtimeMs: null };
+
 export interface RenameFsAdapter {
   rename(from: string, to: string): Promise<void>;
 }
@@ -237,9 +246,9 @@ export class RenameSync {
     }
     const hash = contentHash(intent.content);
     const baseBytes = encoder.encode(intent.content);
-    const hints = (await this.#holdsBytes(fromAbs, baseBytes))
-      ? await this.#statHints(fromAbs)
-      : { inode: null, fileBirth: null, size: null, mtimeMs: null };
+    const unedited = await this.#holdsBytes(fromAbs, baseBytes);
+    const source = await this.#statHints(fromAbs);
+    const hints = unedited ? source : NO_STAT_HINTS;
     const assertAdmitted = intent.assertAdmitted ?? this.#assertAdmitted;
     const assertPathsAdmitted = () => {
       assertAdmitted?.(intent.fromRelPath);
@@ -254,18 +263,32 @@ export class RenameSync {
 
     assertPathsAdmitted();
     if (landingTaken(fromAbs, toAbs)) return 'occupied';
+    const incomingRename =
+      pathFold(intent.fromRelPath) === pathFold(intent.toRelPath)
+        ? undefined
+        : {
+            fromRelPath: intent.fromRelPath,
+            toRelPath: intent.toRelPath,
+            inode: source.inode,
+            fileBirth: source.fileBirth,
+          };
     crossWith(permit, () =>
       this.#custody.commitReplicaPhase({
         key: intent.key,
         seq: intent.generation,
         replicaUpdate: intent.replicaUpdate,
         baseBytes,
-        mapping: { relPath: intent.toRelPath, contentHash: hash, ...hints },
+        mapping: {
+          relPath: incomingRename?.fromRelPath ?? intent.toRelPath,
+          contentHash: hash,
+          ...hints,
+        },
+        ...(incomingRename !== undefined && { incomingRename }),
       }),
     );
     await crossWith(permit, () => this.#fs.rename(fromAbs, toAbs));
 
-    this.#custody.commitBase(intent.key, intent.generation, baseBytes);
+    this.#custody.commitLandedRename(intent.key, intent.generation, baseBytes);
     return 'applied';
   }
 
@@ -277,17 +300,12 @@ export class RenameSync {
     }
   }
 
-  async #statHints(absPath: string): Promise<{
-    inode: FileId | null;
-    fileBirth: string | null;
-    size: number | null;
-    mtimeMs: number | null;
-  }> {
+  async #statHints(absPath: string): Promise<StatHints> {
     try {
       const { inode, fileBirth, size, mtimeMs } = fileStatHints(absPath);
       return { inode, fileBirth, size, mtimeMs };
     } catch {
-      return { inode: null, fileBirth: null, size: null, mtimeMs: null };
+      return NO_STAT_HINTS;
     }
   }
 }

@@ -13477,6 +13477,9 @@ msgstr "Tema tersimpan tidak dapat dimuat. Daftar tema terakhir yang tersedia te
 msgid "Saved to"
 msgstr "Disimpan ke"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "Berkas pengganti untuk {path} disimpan di {detail}"
+
 msgid "Saving"
 msgstr "Menyimpan"
 

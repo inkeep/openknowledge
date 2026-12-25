@@ -13479,6 +13479,9 @@ msgstr "Не удалось загрузить сохранённые темы. 
 msgid "Saved to"
 msgstr "Сохранено в"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "Файл, которым вы заменили {path}, сохранён в {detail}"
+
 msgid "Saving"
 msgstr "Сохранение"
 

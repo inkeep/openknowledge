@@ -370,6 +370,11 @@ describe('what a folder sync notice says', () => {
       'media/mine.png was deleted in the cloud. A copy is in the sync trash',
     ],
     [
+      'rename-replacement-saved',
+      '/state/trash/media/mine.png',
+      'Saved your replacement for media/mine.png to /state/trash/media/mine.png',
+    ],
+    [
       'delete-lost-to-edit',
       'internal bookkeeping',
       'Brought back media/mine.png — it changed in the cloud after you deleted it',

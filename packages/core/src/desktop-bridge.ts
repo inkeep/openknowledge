@@ -795,6 +795,7 @@ export const CLOUD_FOLDER_ASSET_NOTICE_REASONS = [
 export type CloudFolderAssetNoticeReason = (typeof CLOUD_FOLDER_ASSET_NOTICE_REASONS)[number];
 
 export const CLOUD_FOLDER_INFO_REASONS = [
+  'rename-replacement-saved',
   'delete-lost-to-edit',
   'link-delete-lost-to-change',
   'link-delete-refused',

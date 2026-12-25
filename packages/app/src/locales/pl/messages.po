@@ -13477,6 +13477,9 @@ msgstr "Nie udało się wczytać zapisanych motywów. Nadal wyświetlana jest os
 msgid "Saved to"
 msgstr "Zapisano w"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "Plik zastępujący {path} zapisano w {detail}"
+
 msgid "Saving"
 msgstr "Zapisywanie"
 
