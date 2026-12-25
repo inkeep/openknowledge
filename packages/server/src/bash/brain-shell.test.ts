@@ -200,6 +200,14 @@ describe('shell commands behave as bash does', () => {
     [`awk '{print; print "note" > "/dev/stderr"}' b.md 2>/dev/null`, 'abcdef\n'],
     ['awk 1 b.md length=5 2>&1', 'abcdef\nawk: cannot assign to length, a function or keyword\n'],
     [`echo '"ab"' | jq -c '[splits("")]'`, '["","a","b",""]\n'],
+    ["bash -lc 'echo $0 $1' zero one", 'zero one\n'],
+    ["printf 'cat a.md | head -n 1\\nfalse\\necho after\\n' | bash -e; echo $?", 'one\n1\n'],
+    ["bash -euo pipefail -c 'false | true; echo after'; echo $?", '1\n'],
+    ["sh -q -c 'echo ran' 2>&1; echo $?", 'sh: -q: invalid option\n2\n'],
+    ["bash -o 'errexit; echo ran' -c true 2>&1", 'bash: errexit; echo ran: invalid option name\n'],
+    ["printf 'echo $0 $1\\nfalse\\necho after\\n' > run.sh; bash -e run.sh one", 'run.sh one\n'],
+    ["echo 'echo $1 $2' | bash -s one two", 'one two\n'],
+    ["x=e; for i in {1..19}; do x=$x$x; done; bash -$x -c 'echo ran' 2>&1", 'ran\n'],
   ])('%s', async (command, stdout) => {
     const result = await run(command);
     expect(result.refusal).toBeUndefined();

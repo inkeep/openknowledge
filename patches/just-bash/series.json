@@ -176,6 +176,12 @@
       "source": "https://github.com/vercel-labs/just-bash/pull/616, with more cases for length without parentheses, and an error where length is used as a name",
       "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/616",
       "dropWhen": "#616 is merged into the chosen base, and there awk refuses length as the name of a function, parameter, loop variable, getline target or array and keeps text for /dev/stderr when a later file cannot be read"
+    },
+    {
+      "file": "patches/0030-bash-invocation-options-pr715.patch",
+      "source": "https://github.com/vercel-labs/just-bash/pull/715, the options and --version of bash and sh, without its new wording of syntax errors, and with each option of set kept once however often it is given",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/715",
+      "dropWhen": "#715 is merged into the chosen base, and there a letter of set that is repeated a million times takes no more memory than one"
     }
   ]
 }
