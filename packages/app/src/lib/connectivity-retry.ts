@@ -1,6 +1,6 @@
 import { ResourceError } from './data/resource-error';
 
-const RECOVERED_EVENT = 'openknowledge:connection-recovered';
+export const RECOVERED_EVENT = 'openknowledge:connection-recovered';
 const LONGEST_TIMER_MS = 2_147_483_647;
 const generations = new WeakMap<Window, { value: number }>();
 

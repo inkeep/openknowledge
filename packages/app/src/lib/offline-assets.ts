@@ -28,6 +28,7 @@ import {
   type StoredDatabaseName,
   storedDatabaseName,
 } from './browser-storage/indexed-db';
+import { type PictureAnswer, readPictureAnswer, recoverPicture } from './picture-recovery';
 import { brainStorageScope } from './storage-scope';
 
 interface SavedAsset {
@@ -56,6 +57,7 @@ const VERSION_STORE = 'versions';
 const DATABASE_VERSION = 2;
 const FALLBACK_MARK = 'okOfflineAsset';
 const MEDIA_SELECTOR = 'img, video, audio, source';
+const MEDIA_PROBE_HEADERS = { Range: 'bytes=0-0', [ASSET_DELIVERY_HEADER]: ASSET_DELIVERY_BYTES };
 const PROBE_DEADLINE_MS = 5_000;
 const REFUSAL_READ_DEADLINE_MS = 5_000;
 const BRAIN_REFUSAL_MEDIA_TYPE = 'application/json';
@@ -443,16 +445,12 @@ async function answerTo(
   probe: typeof fetch,
   source: URL,
   signal: AbortSignal,
+  headers: HeadersInit | undefined,
 ): Promise<Response | 'unreachable'> {
   try {
     return await probe(
       source.href,
-      source.origin === window.location.origin
-        ? {
-            headers: { Range: 'bytes=0-0', [ASSET_DELIVERY_HEADER]: ASSET_DELIVERY_BYTES },
-            signal,
-          }
-        : { signal, mode: 'no-cors' },
+      source.origin === window.location.origin ? { headers, signal } : { signal, mode: 'no-cors' },
     );
   } catch {
     return 'unreachable';
@@ -463,14 +461,42 @@ async function probeAsset(
   probe: typeof fetch,
   source: URL,
   signal: AbortSignal,
+  headers: HeadersInit | undefined,
 ): Promise<ProbeAnswer> {
   const expired = Promise.withResolvers<'unanswered'>();
   const deadline = setTimeout(() => expired.resolve('unanswered'), PROBE_DEADLINE_MS);
   try {
-    return await Promise.race([answerTo(probe, source, signal), expired.promise]);
+    return await Promise.race([answerTo(probe, source, signal, headers), expired.promise]);
   } finally {
     clearTimeout(deadline);
   }
+}
+
+interface AssetProbe {
+  readonly answer: ProbeAnswer;
+  readonly picture: Promise<PictureAnswer>;
+}
+
+async function probeFailedLoad(
+  probe: typeof fetch,
+  asset: AssetRequest,
+  generation: number,
+  isPicture: boolean,
+): Promise<AssetProbe> {
+  const probing = new AbortController();
+  const answer = await probeAsset(
+    probe,
+    asset.url,
+    probing.signal,
+    isPicture ? undefined : MEDIA_PROBE_HEADERS,
+  );
+  const picture = isPicture
+    ? readPictureAnswer(answer)
+    : Promise.resolve<PictureAnswer>({ kind: 'no-picture' });
+  const rechecked =
+    typeof answer === 'string' ? null : recheckIfRefused(answer, () => answer, asset, generation);
+  void Promise.all([picture, rechecked]).finally(() => probing.abort());
+  return { answer, picture };
 }
 
 function mediaSource(element: Element): string | null {
@@ -504,28 +530,40 @@ async function restoreMedia(
       }),
     );
   };
-  const probing = new AbortController();
-  const answer = await probeAsset(probe, asset.url, probing.signal);
-  if (typeof answer !== 'string') {
-    void recheckIfRefused(answer, () => answer, asset, generation).finally(() => probing.abort());
-    if (isCurrent()) unavailable();
+  const isPicture = element instanceof HTMLImageElement;
+  const ask = () => probeFailedLoad(probe, asset, generation, isPicture);
+  const probed = await ask();
+  const failForNow = async () => {
+    unavailable();
+    if (!isPicture || src === null) return;
+    await recoverPicture(
+      element,
+      src,
+      await probed.picture,
+      async () => (await ask()).picture,
+      () => isCurrent() && stillShows(asset, generation),
+    );
+  };
+  if (!isCurrent()) return;
+  if (typeof probed.answer !== 'string') {
+    if (isPicture && probed.answer.status >= 400)
+      console.warn('[offline] a picture was refused with status', probed.answer.status);
+    void failForNow();
     return;
   }
-  probing.abort();
-  if (!isCurrent()) return;
   const saved = await readSavedAssetFor(asset);
   if (!isCurrent()) return;
   if (saved === null) {
-    unavailable();
+    void failForNow();
     return;
   }
   const url = await savedMediaUrl(asset.path, saved);
   if (!isCurrent()) return;
   if (url === null) {
-    unavailable();
+    void failForNow();
     return;
   }
-  if (answer === 'unanswered')
+  if (probed.answer === 'unanswered')
     console.warn('[offline] showing a saved copy because the server did not answer in time');
   if (element instanceof HTMLSourceElement) {
     element.src = url;

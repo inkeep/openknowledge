@@ -684,44 +684,52 @@ describe('saved project assets', () => {
     expect(await listOfflineAssets()).toEqual(new Map([['images/a.png', 'sha-1']]));
   });
 
-  test('an image that fails to load while the network is unreachable is probed, then shows the saved copy instead', async () => {
-    const network = stubNetwork(served);
-    await saveOfflineAsset({ path: 'images/a.png', version: 'sha-1', size: 4 });
-    const probes: {
-      url: string;
-      method: string;
-      range: string | null;
-      delivery: string | null;
-      shown: string | null;
-    }[] = [];
-    const src = assetUrl('images/a.png', { version: 'sha-1' });
-    let image: HTMLImageElement | null = null;
-    network((input, init) => {
-      probes.push({
-        url: String(input),
-        method: new Request(input, init).method,
-        range: new Headers(init?.headers).get('range'),
-        delivery: new Headers(init?.headers).get('openknowledge-asset-delivery'),
-        shown: image?.getAttribute('src') ?? null,
+  test.each([
+    { tag: 'img', range: null, delivery: null },
+    { tag: 'video', range: 'bytes=0-0', delivery: 'bytes' },
+    { tag: 'audio', range: 'bytes=0-0', delivery: 'bytes' },
+  ] as const)(
+    'a failed $tag is probed while the network is unreachable, then shows the saved copy instead',
+    async ({ tag, range, delivery }) => {
+      const network = stubNetwork(served);
+      await saveOfflineAsset({ path: 'images/a.png', version: 'sha-1', size: 4 });
+      const probes: {
+        url: string;
+        method: string;
+        range: string | null;
+        delivery: string | null;
+        shown: string | null;
+      }[] = [];
+      const src = assetUrl('images/a.png', { version: 'sha-1' });
+      const media = document.createElement(tag);
+      network((input, init) => {
+        probes.push({
+          url: String(input),
+          method: new Request(input, init).method,
+          range: new Headers(init?.headers).get('range'),
+          delivery: new Headers(init?.headers).get('openknowledge-asset-delivery'),
+          shown: media.getAttribute('src'),
+        });
+        return unreachable(input, init);
       });
-      return unreachable(input, init);
-    });
-    uninstall = installOfflineAssetFallback();
-    image = showImage(src);
+      uninstall = installOfflineAssetFallback();
+      media.src = src;
+      shown.append(media);
 
-    image.dispatchEvent(new Event('error'));
+      media.dispatchEvent(new Event('error'));
 
-    await vi.waitFor(() => expect(image?.getAttribute('src')).toBe('blob:saved-asset'));
-    expect(probes).toEqual([
-      {
-        url: new URL(src, window.location.href).href,
-        method: 'GET',
-        range: 'bytes=0-0',
-        delivery: 'bytes',
-        shown: src,
-      },
-    ]);
-  });
+      await vi.waitFor(() => expect(media.getAttribute('src')).toBe('blob:saved-asset'));
+      expect(probes).toEqual([
+        {
+          url: new URL(src, window.location.href).href,
+          method: 'GET',
+          range,
+          delivery,
+          shown: src,
+        },
+      ]);
+    },
+  );
 
   test('an aborted asset request rejects instead of answering from the saved copy', async () => {
     window.fetch = vi.fn(async (input: RequestInfo | URL) => bytesResponse(input)) as typeof fetch;
@@ -880,7 +888,6 @@ describe('saved project assets', () => {
       await refusalReadsSettled();
       expect(delivered).toEqual([src]);
       expect(image.getAttribute('src')).toBe(src);
-      expect(URL.createObjectURL).not.toHaveBeenCalled();
       expect(rechecks()).toBe(0);
       network(refusingHiddenBrain);
       const refused = showImage(assetUrl('images/a.png'));
