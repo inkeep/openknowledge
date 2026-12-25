@@ -52,6 +52,7 @@ import {
   type BrainSwitchState,
   type BrainSwitchStatus,
   type BrainSwitchTarget,
+  brainWaitedFor,
   IDLE_BRAIN_SWITCH,
   targetBrainPath,
   transitionBrainSwitch,
@@ -219,6 +220,10 @@ export function useBrainSwitchStatus(): BrainSwitchStatus | null {
     (current) => (current.announcement.kind === 'saying' ? current.announcement.status : null),
     null,
   );
+}
+
+export function useBrainWaitedFor(): string | null {
+  return useSwitchState(brainWaitedFor, null);
 }
 
 export function useUploadsPrompt(): UploadsPrompt | null {
@@ -730,6 +735,10 @@ async function runBrainSwitch(
   if (!(await stillAdmitted())) return;
   dispatch({ kind: 'project-opening', attempt: attempt.id, brainPath, name: target.name });
   let navigated = false;
+  const stopWatchingReader = router.history.subscribe(() => {
+    const waiting = !navigated && state.pending?.attempt === attempt.id;
+    if (waiting && !isSelectingDocumentAutomatically() && superseded()) releaseMarkers(attempt.id);
+  });
   const loadThroughSignIn = () => {
     navigated = true;
     if (stopUploads) stopCloudUploads();
@@ -794,6 +803,7 @@ async function runBrainSwitch(
     if (target.focus === 'files')
       setFilesArrival({ brainPath, from: target.returnFocusTo ?? null });
     if (target.focus === 'heading') requestArrivalFocus(brainPath);
+    dispatch({ kind: 'leaving-began', attempt: attempt.id });
     navigated = true;
     const shownEntry = router.history.location.state.__TSR_key;
     let pushedEntry: string | undefined;
@@ -831,6 +841,7 @@ async function runBrainSwitch(
     void stay.stayed.then(() => {
       stopWatching();
       checked?.retire();
+      releaseMarkers(attempt.id);
     });
     const navigation = navigateToSwitchTarget(router, target, hash, ownPageChange);
     try {
@@ -845,6 +856,7 @@ async function runBrainSwitch(
     if (!arrived) checked?.retire();
     if (arrived && attempt.id === latestAttempt.id) target.onAccepted?.();
   } finally {
+    stopWatchingReader();
     if (settlingSwitch?.attempt === attempt.id) settlingSwitch = null;
     releaseMarkers(attempt.id, navigated);
   }

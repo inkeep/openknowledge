@@ -42,7 +42,9 @@ export interface UploadsPrompt {
 
 export interface SwitchMarker {
   readonly brainPath: string;
+  readonly name: string;
   readonly attempt: number;
+  readonly leaving?: true;
 }
 
 export interface WorkspaceMarker {
@@ -90,6 +92,7 @@ export type BrainSwitchEvent =
       readonly brainPath: string;
       readonly name: string;
     }
+  | { readonly kind: 'leaving-began'; readonly attempt: number }
   | {
       readonly kind: 'switch-failed';
       readonly failure: BrainSwitchFailure;
@@ -179,13 +182,17 @@ export function transitionBrainSwitch(
     case 'project-opening':
       return {
         ...state,
-        pending: { brainPath: event.brainPath, attempt: event.attempt },
+        pending: { brainPath: event.brainPath, name: event.name, attempt: event.attempt },
         announcement: {
           kind: 'saying',
           status: { kind: 'opening', brainPath: event.brainPath, name: event.name },
           attempt: event.attempt,
         },
       };
+    case 'leaving-began':
+      return state.pending?.attempt === event.attempt
+        ? { ...state, pending: { ...state.pending, leaving: true } }
+        : state;
     case 'switch-failed':
       return {
         ...state,
@@ -244,6 +251,12 @@ export function transitionBrainSwitch(
     default:
       return assertNeverBrainSwitchEvent(event);
   }
+}
+
+export function brainWaitedFor({ pending, pendingWorkspace }: BrainSwitchState): string | null {
+  return pending === null || pending.leaving === true || pendingWorkspace !== null
+    ? null
+    : pending.name;
 }
 
 export function announceArrival(

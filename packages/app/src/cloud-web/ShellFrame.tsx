@@ -74,7 +74,12 @@ import { ShellNotificationToasts } from './ShellNotificationToasts';
 import { SHELL_PAGE_CARD_CLASS, ShellPageFrame } from './ShellPage';
 import { ShellSearchPalette } from './ShellSearchPalette';
 import { ShellSidebarLoadingFooter, ShellSidebarNav } from './ShellSidebarNav';
-import { ShellSwitchStatus, SwitchUploadsPrompt, UploadsStoppedToast } from './ShellSwitchFeedback';
+import {
+  ShellSwitchStatus,
+  SlowSwitchToast,
+  SwitchUploadsPrompt,
+  UploadsStoppedToast,
+} from './ShellSwitchFeedback';
 import { ShellTopBar, ShellTopBarActions } from './ShellTopBar';
 import { ShellActionsHoldContext, useShellBell } from './ShellWorkspaceBell';
 import { useSignedInAccount } from './shell-data';
@@ -461,6 +466,7 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
           <PendingBrainFollowers />
           <CornerCardStack hidden={!cardsCanShowAt(presented.place)} onFocusLost={focusContent} />
           <ShellSwitchStatus />
+          <SlowSwitchToast />
           <SwitchUploadsPrompt />
         </ShellSidebarProvider>
       </ShellDirection>

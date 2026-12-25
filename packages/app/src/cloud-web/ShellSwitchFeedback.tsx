@@ -10,14 +10,18 @@ import { askToLeave } from '@/lib/leave-requests';
 import { namedMessage } from '@/lib/named-message';
 import { usePageAccountGone } from '@/lib/page-account';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
-import { toast } from '@/lib/toast';
+import { toast, toastId } from '@/lib/toast';
 import {
   type BrainSwitchStatus,
   type UploadsPrompt,
   useBrainSwitchStatus,
+  useBrainWaitedFor,
   useUploadsPrompt,
 } from './brain-switch';
 import { assertNeverBrainSwitchStatus } from './brain-switch-state';
+
+const SLOW_SWITCH_AFTER_MS = 1_000;
+const SLOW_SWITCH_TOAST_ID = toastId('slow-brain-switch');
 
 export function ShellSwitchStatus() {
   const { t } = useLingui();
@@ -51,6 +55,31 @@ export function ShellSwitchStatus() {
       ) : null}
     </div>
   );
+}
+
+export function SlowSwitchToast() {
+  const waitedFor = useBrainWaitedFor();
+  const accountGone = usePageAccountGone();
+  const name = accountGone ? null : waitedFor;
+  useEffect(() => {
+    if (name === null) return;
+    const timer = setTimeout(
+      () =>
+        toast.show({
+          id: SLOW_SWITCH_TOAST_ID,
+          title: renderLocalizedMessage(msg({ message: 'Opening {0}' }), {
+            0: renderEntityName(name),
+          }),
+          lifetime: { kind: 'loading' },
+        }),
+      SLOW_SWITCH_AFTER_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+      toast.clear(SLOW_SWITCH_TOAST_ID);
+    };
+  }, [name]);
+  return null;
 }
 
 export function SwitchUploadsPrompt() {

@@ -12,7 +12,7 @@ import type {
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { REPEAT_ANCHOR_NAV_EVENT } from '@/editor/anchor-navigation-event';
 import { testUploadClient } from '@/editor/image-upload/cloud-lifecycle.test-helper';
 import {
@@ -21,6 +21,7 @@ import {
   createCloudUploadQueue,
   hasPendingCloudUploads,
 } from '@/editor/image-upload/cloud-upload-queue';
+import { recordAutomaticDocumentSelection } from '@/editor/initial-document-selection';
 import { currentRoute, pushRoute, subscribeRoute } from '@/lib/app-route';
 import { getBrainScope } from '@/lib/brain-scope';
 import { accountSignInHref, registerBrainSessionRecovery } from '@/lib/brain-session-ended';
@@ -198,6 +199,10 @@ function admitsReader(window: { endpoint: LocalEndpointStandIn }): void {
 function addressShown(): string {
   const { pathname, searchStr, hash } = desktopWindowRouter().state.location;
   return `${pathname}${searchStr}${hash === '' ? '' : `#${hash}`}`;
+}
+
+function switchStatus(): string | null | undefined {
+  return document.querySelector('[data-slot="shell-switch-status"]')?.textContent;
 }
 
 async function openAt(path: string, prepare = signedIn) {
@@ -946,6 +951,70 @@ test('a page link by the current name of the open brain, whose old name another 
   expect(await screen.findByRole('button', { name: 'Switch and stop uploads' })).toBeTruthy();
   expect(hasPendingCloudUploads()).toBe(true);
   expect(addressShown()).toBe('/acme/wiki/~/first');
+});
+
+test('a page link says which brain it opens while the open brain takes long to save, until the address moves', async () => {
+  const window = await openAt(WIKI);
+  const checked = Promise.withResolvers<Response>();
+  onTestFinished(() => checked.resolve(window.endpoint.stateAnswer('cloud_unreachable')));
+  window.endpoint.answerCloud('workspaces.brains.get', () => checked.promise);
+  const saved = Promise.withResolvers<void>();
+  onTestFinished(registerBrainSessionRecovery({ save: () => saved.promise, resume: () => {} }));
+
+  window.bridge.sendTarget(pageAt(LAUNCH));
+
+  const notice = page.getByRole('dialog', { name: 'Opening team-plans' });
+  await expect.element(notice).toBeInTheDocument();
+  expect(addressShown()).toBe(WIKI);
+
+  saved.resolve();
+  await expect.poll(addressShown).toBe(LAUNCH);
+  await expect.element(notice).not.toBeInTheDocument();
+});
+
+test('a page link no longer says that it opens its brain once the reader has opened another page meanwhile', async () => {
+  const window = await openAt('/acme/wiki/~/first');
+  const saved = Promise.withResolvers<void>();
+  onTestFinished(registerBrainSessionRecovery({ save: () => saved.promise, resume: () => {} }));
+  window.bridge.sendTarget(pageAt(LAUNCH));
+  const notice = page.getByRole('dialog', { name: 'Opening team-plans' });
+  await expect.element(notice).toBeInTheDocument();
+
+  act(() => pushRoute('#/second'));
+
+  expect(switchStatus()).toBe('');
+  await expect.element(notice).not.toBeInTheDocument();
+  saved.resolve();
+  await expect.poll(() => window.bridge.requests.targetsNotFollowed).toBe(1);
+  expect(addressShown()).toBe('/acme/wiki/~/second');
+});
+
+test('a page link goes on saying which brain it opens when the app itself picks a page meanwhile', async () => {
+  const window = await openAt('/acme/wiki/~/first');
+  const saved = Promise.withResolvers<void>();
+  onTestFinished(registerBrainSessionRecovery({ save: () => saved.promise, resume: () => {} }));
+  window.bridge.sendTarget(pageAt(LAUNCH));
+  await expect.poll(switchStatus).toBe('Opening team-plans');
+
+  act(() => recordAutomaticDocumentSelection(() => pushRoute('#/second')));
+
+  expect(addressShown()).toBe('/acme/wiki/~/second');
+  expect(switchStatus()).toBe('Opening team-plans');
+  saved.resolve();
+  await expect.poll(addressShown).toBe(LAUNCH);
+});
+
+test('a page link that the reader declines to follow no longer says that it opens its brain', async () => {
+  const window = await openAt(WIKI);
+  const departure = holdDepartures(window);
+  window.bridge.sendTarget(pageAt(LAUNCH));
+  await departure.held;
+  expect(switchStatus()).toBe('Opening team-plans');
+
+  act(() => departure.stay());
+
+  await expect.poll(switchStatus).toBe('');
+  expect(addressShown()).toBe(WIKI);
 });
 
 test('a page link whose destination refuses the reader while the open brain saves its drafts keeps the source page and its uploads', async () => {

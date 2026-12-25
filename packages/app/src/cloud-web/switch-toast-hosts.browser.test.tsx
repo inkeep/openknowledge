@@ -10,10 +10,12 @@ import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { BrainSwitchFailureToast } from './BrainSwitchFailureToast';
 import type { BrainSwitchFailure } from './brain-switch';
-import { UploadsStoppedToast } from './ShellSwitchFeedback';
+import { SlowSwitchToast, UploadsStoppedToast } from './ShellSwitchFeedback';
 
 const live = vi.hoisted(() => ({
   failure: null as BrainSwitchFailure | null,
+  waitedFor: null as string | null,
+  accountGone: false,
   uploadsStopped: false,
   dismissFailure: vi.fn(),
   dismissUploadsStopped: vi.fn(),
@@ -27,8 +29,14 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('./brain-switch', () => ({
   useBrainSwitchFailure: () => live.failure,
+  useBrainWaitedFor: () => live.waitedFor,
   dismissBrainSwitchFailure: live.dismissFailure,
   retryBrainSwitch: vi.fn(),
+}));
+
+vi.mock(import('@/lib/page-account'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  usePageAccountGone: () => live.accountGone,
 }));
 
 vi.mock('@/editor/image-upload/cloud-upload-queue', () => ({
@@ -42,6 +50,8 @@ afterEach(() => {
   });
   cleanup();
   live.failure = null;
+  live.waitedFor = null;
+  live.accountGone = false;
   live.uploadsStopped = false;
   live.dismissFailure.mockClear();
   live.dismissUploadsStopped.mockClear();
@@ -133,6 +143,36 @@ describe('a toast host takes its toast with it when it unmounts and brings a sti
     host.remountHost();
     await vi.waitFor(() => expect(hasToast('Uploads stopped')).toBe(true));
   });
+});
+
+test('a switch names the brain it opens only once the wait has lasted a second, and until the wait or the account ends', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const shell = () => (
+    <>
+      <BaseToaster />
+      <SlowSwitchToast />
+    </>
+  );
+  live.waitedFor = 'Guides';
+  const { rerender } = renderWithI18n(shell());
+  const showing = async (fields: Partial<typeof live>, ms: number) => {
+    Object.assign(live, fields);
+    rerender(shell());
+    await act(() => vi.advanceTimersByTimeAsync(ms));
+    return shownNotices().map(({ title }) => title);
+  };
+  expect(await showing({}, 999)).toEqual([]);
+  expect(await showing({ waitedFor: null }, 1_000)).toEqual([]);
+
+  expect(await showing({ waitedFor: 'Guides' }, 999)).toEqual([]);
+  expect(await showing({}, 1)).toEqual(['Opening Guides']);
+  expect(await showing({ waitedFor: null }, 1_000)).toEqual([]);
+
+  expect(await showing({ waitedFor: 'Guides' }, 1_000)).toEqual(['Opening Guides']);
+  expect(await showing({ accountGone: true }, 1_000)).toEqual([]);
 });
 
 test.each(['Close toast', 'Refresh list'])(

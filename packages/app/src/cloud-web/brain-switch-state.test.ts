@@ -7,6 +7,7 @@ import {
   type BrainSwitchState,
   type BrainSwitchStatus,
   type BrainSwitchTarget,
+  brainWaitedFor,
   IDLE_BRAIN_SWITCH,
   transitionBrainSwitch,
   type UploadsPrompt,
@@ -46,7 +47,7 @@ describe('transitionBrainSwitch', () => {
     [
       'a new attempt releases the markers older attempts hold',
       withState({
-        pending: { brainPath: '/acme/roadmap', attempt: 1 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 1 },
         pendingWorkspace: { workspace: 'acme', attempt: 1 },
         announcement: saying(opening('/acme/roadmap'), 1),
       }),
@@ -61,9 +62,9 @@ describe('transitionBrainSwitch', () => {
     ],
     [
       'a new attempt keeps the markers it already holds',
-      withState({ pending: { brainPath: '/acme/roadmap', attempt: 2 } }),
+      withState({ pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 2 } }),
       { kind: 'attempt-began', attempt: 2 },
-      withState({ pending: { brainPath: '/acme/roadmap', attempt: 2 } }),
+      withState({ pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 2 } }),
     ],
     [
       'clearing the failure forgets it',
@@ -91,14 +92,28 @@ describe('transitionBrainSwitch', () => {
       IDLE_BRAIN_SWITCH,
       { kind: 'project-opening', attempt: 4, brainPath: '/acme/roadmap', name: 'Roadmap' },
       withState({
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
         announcement: saying(opening('/acme/roadmap'), 4),
       }),
     ],
     [
+      'a switch that begins to leave stays pending and says so',
+      withState({ pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 } }),
+      { kind: 'leaving-began', attempt: 4 },
+      withState({
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4, leaving: true },
+      }),
+    ],
+    [
+      'an attempt that begins to leave says nothing about a newer one',
+      withState({ pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 5 } }),
+      { kind: 'leaving-began', attempt: 4 },
+      withState({ pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 5 } }),
+    ],
+    [
       'a failure shown on a Home waits for that page',
       withState({
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
         announcement: saying(opening('/acme/roadmap'), 4),
       }),
       {
@@ -119,7 +134,7 @@ describe('transitionBrainSwitch', () => {
     [
       'a settled attempt releases its markers and its announcement',
       withState({
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
         pendingWorkspace: { workspace: 'acme', attempt: 4 },
         announcement: saying(opening('/acme/roadmap'), 4),
       }),
@@ -129,7 +144,7 @@ describe('transitionBrainSwitch', () => {
     [
       'a settled attempt that navigated keeps its announcement for the arrival',
       withState({
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
         announcement: saying(opening('/acme/roadmap'), 4),
       }),
       { kind: 'markers-released', attempt: 4, keepStatus: true },
@@ -138,12 +153,12 @@ describe('transitionBrainSwitch', () => {
     [
       'a settled attempt leaves a newer attempt alone',
       withState({
-        pending: { brainPath: '/acme/roadmap', attempt: 5 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 5 },
         announcement: saying(opening('/acme/roadmap'), 5),
       }),
       { kind: 'markers-released', attempt: 4, keepStatus: false },
       withState({
-        pending: { brainPath: '/acme/roadmap', attempt: 5 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 5 },
         announcement: saying(opening('/acme/roadmap'), 5),
       }),
     ],
@@ -186,7 +201,7 @@ describe('transitionBrainSwitch', () => {
       'a scope move to the pending Brain clears it and a failure shown everywhere',
       withState({
         failure: { kind: 'failed', failure: shownEverywhere, page: 'shown' },
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
       }),
       { kind: 'scope-moved', shown: '/acme/roadmap' },
       IDLE_BRAIN_SWITCH,
@@ -195,12 +210,12 @@ describe('transitionBrainSwitch', () => {
       'a scope move elsewhere keeps the pending Brain and a failure shown on its Home',
       withState({
         failure: { kind: 'failed', failure: shownOnHome, page: 'arriving' },
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
       }),
       { kind: 'scope-moved', shown: null },
       withState({
         failure: { kind: 'failed', failure: shownOnHome, page: 'arriving' },
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
       }),
     ],
     [
@@ -258,7 +273,7 @@ describe('transitionBrainSwitch', () => {
       'reset forgets everything',
       withState({
         failure: { kind: 'failed', failure: shownEverywhere, page: 'shown' },
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
         pendingWorkspace: { workspace: 'acme', attempt: 4 },
         announcement: saying(opening('/acme/roadmap'), 4),
         uploadsPrompt: PROMPT,
@@ -278,6 +293,22 @@ describe('transitionBrainSwitch', () => {
     expect(
       transitionBrainSwitch(waiting, { kind: 'page-resolved', pathname: '/globex/plans' }),
     ).toBe(waiting);
+  });
+});
+
+describe('brainWaitedFor', () => {
+  const pending = { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 };
+  test.each<[string, Partial<BrainSwitchState>, string | null]>([
+    ['names the brain of a switch that has not left yet', { pending }, 'Roadmap'],
+    ['names none once the switch leaves', { pending: { ...pending, leaving: true } }, null],
+    [
+      'names none during a workspace switch, which its own button shows',
+      { pending, pendingWorkspace: { workspace: 'acme', attempt: 4 } },
+      null,
+    ],
+    ['names none without a switch', {}, null],
+  ])('%s', (_name, fields, name) => {
+    expect(brainWaitedFor(withState(fields))).toBe(name);
   });
 });
 
@@ -302,12 +333,12 @@ describe('announceArrival', () => {
     [
       'a page arriving while another Brain opens keeps the opening announcement',
       withState({
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
         announcement: saying(opening('/acme/roadmap'), 4),
       }),
       { arrivalPath: '/acme', arrival: PAGE, expected: false },
       withState({
-        pending: { brainPath: '/acme/roadmap', attempt: 4 },
+        pending: { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 },
         announcement: saying(opening('/acme/roadmap'), 4),
       }),
       true,
