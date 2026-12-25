@@ -214,3 +214,45 @@ test('an open list stays under its text when the table around it scrolls sideway
   expect(list).toBeVisible();
   expect(textLeft()).toBe(textBefore - 120);
 });
+
+async function openListInLowPage() {
+  const note = await openNote(WIDE_TABLE, 'cell 2.');
+  const table = note.querySelector('.tableWrapper');
+  const pane = note.closest<HTMLElement>(`.${DOCUMENT_SCROLL_HOST_CLASS}`);
+  if (!table || !pane) throw new Error('setup: the table or page did not render');
+  pane.style.height = '300px';
+  await userEvent.keyboard(' /');
+  await expect.poll(shown).toContain('Heading 1');
+  await document.fonts.ready;
+  const options = page.getByRole('option');
+  const left = () => Math.round(options.first().element().getBoundingClientRect().left);
+  return {
+    options,
+    async moveText() {
+      const before = left();
+      table.scrollLeft = 120;
+      await expect.poll(left).toBe(before - 120);
+    },
+  };
+}
+
+test('in a low page the arrow keys keep the highlighted item in view, also while the list follows its text', async () => {
+  const { options, moveText } = await openListInLowPage();
+
+  await userEvent.keyboard('{ArrowUp}');
+  await expect.element(options.last()).toHaveAttribute('aria-selected', 'true');
+  await expect.element(options.last()).toBeInViewport({ ratio: 1 });
+
+  await moveText();
+  await expect.element(options.last()).toBeInViewport({ ratio: 1 });
+});
+
+test('a list scrolled by hand stays there while it follows its text', async () => {
+  const { options, moveText } = await openListInLowPage();
+  options.last().element().scrollIntoView({ block: 'nearest' });
+
+  await moveText();
+
+  await expect.element(options.first()).toHaveAttribute('aria-selected', 'true');
+  await expect.element(options.last()).toBeInViewport({ ratio: 1 });
+});

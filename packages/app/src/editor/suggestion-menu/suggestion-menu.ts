@@ -1,4 +1,4 @@
-import { flip, type Middleware, shift, size } from '@floating-ui/dom';
+import { flip, type Middleware, type MiddlewareState, shift, size } from '@floating-ui/dom';
 import type { Editor } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Plugin } from '@tiptap/pm/state';
@@ -68,26 +68,34 @@ const MAX_HEIGHT = '--suggestion-menu-max-height';
 const WINDOW_GUTTER_PX = 8;
 const TWO_COLUMNS_MIN_PX = 488;
 
+function scrolledList(popup: HTMLElement): HTMLElement | null {
+  return popup.querySelector('[role="listbox"]')?.parentElement ?? null;
+}
+
 const measureUncapped: Middleware = {
   name: 'measureUncapped',
-  fn({ elements, middlewareData }) {
+  fn({ elements: { floating }, middlewareData }) {
     if (middlewareData.measureUncapped) return {};
-    elements.floating.style.removeProperty(MAX_HEIGHT);
-    return { data: { done: true }, reset: { rects: true } };
+    const scrollTop = scrolledList(floating)?.scrollTop;
+    floating.style.removeProperty(MAX_HEIGHT);
+    return { data: { scrollTop }, reset: { rects: true } };
   },
 };
 
-function capHeight(floating: HTMLElement, availableHeight: number): void {
+function capHeight({
+  elements: { floating },
+  middlewareData,
+  availableHeight,
+}: MiddlewareState & { availableHeight: number }): void {
   floating.style.setProperty(MAX_HEIGHT, `${availableHeight}px`);
+  const list = scrolledList(floating);
+  if (list !== null) list.scrollTop = middlewareData.measureUncapped?.scrollTop;
 }
 
 const insideWindow: Middleware[] = [
   measureUncapped,
   flip({ padding: WINDOW_GUTTER_PX }),
-  size({
-    padding: WINDOW_GUTTER_PX,
-    apply: ({ elements, availableHeight }) => capHeight(elements.floating, availableHeight),
-  }),
+  size({ padding: WINDOW_GUTTER_PX, apply: capHeight }),
   shift({ padding: WINDOW_GUTTER_PX }),
 ];
 
@@ -104,7 +112,7 @@ function insidePane(editor: Editor): Middleware[] {
       apply(state) {
         const { floating } = state.elements;
         capWidth().apply(state);
-        capHeight(floating, state.availableHeight);
+        capHeight(state);
         const paneWidth = editorRegionWidthPx(editor);
         floating.toggleAttribute(
           'data-suggestion-narrow',
