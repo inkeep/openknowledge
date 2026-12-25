@@ -65,7 +65,6 @@ const listeners = new Set<() => void>();
 const restoreListeners = new Set<() => void>();
 type UnsentBrainWork = 'kept' | 'refused';
 
-// precedent #project-scope-as-one-unit app-wide: the departing editor checks its attempt's destination as the brain unmounts.
 const deviceHomeArrivals = new WeakMap<
   AbortSignal,
   | { scope: AbortSignal; settle: () => Promise<void>; authorize: () => void }

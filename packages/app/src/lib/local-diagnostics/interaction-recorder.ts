@@ -62,7 +62,6 @@ interface ScrollWrite {
 
 // precedent #project-scope-as-one-unit app-wide: the person's most recent input on this page, which tells a scroll they caused from one nothing asked for.
 let lastInput: Input | null = null;
-// precedent #project-scope-as-one-unit app-wide: the last programmatic write to each scroll container and its call stack, kept so a jump names its writer.
 const writes = new WeakMap<Element, ScrollWrite>();
 // precedent #project-scope-as-one-unit app-wide: the last scrollIntoView call on this page, whose scrolled ancestor is not known when it is made.
 let lastIntoView: ScrollWrite | null = null;

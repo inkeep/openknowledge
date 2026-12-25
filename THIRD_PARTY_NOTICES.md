@@ -11856,11 +11856,6 @@ Homepage: https://github.com/tweenjs/tween.js
 
 Copyright (c) 2010-2012 Tween.js authors.
 
-### `@types/busboy@1.5.4`
-Homepage: https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/busboy
-
-Copyright (c) Microsoft Corporation.
-
 ### `@types/d3@7.4.3`
 Homepage: https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3
 
@@ -12715,11 +12710,6 @@ Copyright (c) 2015 Loopline Systems
 Homepage: https://github.com/sindresorhus/bundle-name
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
-
-### `busboy@1.6.0`
-Homepage: http://github.com/mscdex/busboy
-
-Copyright Brian White. All rights reserved.
 
 ### `bytes@3.1.2`
 Homepage: https://github.com/visionmedia/bytes.js
@@ -16020,11 +16010,6 @@ Copyright (c) 2014 Jonathan Ong <me@jongleberry.com> Copyright (c) 2016 Douglas 
 Homepage: https://github.com/sindresorhus/stdin-discarder
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
-
-### `streamsearch@1.1.0`
-Homepage: http://github.com/mscdex/streamsearch
-
-Copyright Brian White. All rights reserved.
 
 ### `string-width@4.2.3`
 Homepage: https://github.com/sindresorhus/string-width

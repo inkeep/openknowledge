@@ -8,7 +8,6 @@ interface PressedCaret {
   offset: number;
 }
 
-// precedent #project-scope-as-one-unit app-wide: keyed by the editor element and consumed by the same press, so no entry outlives a project switch
 const pressedCarets = new WeakMap<HTMLElement, PressedCaret>();
 
 function caretAtPoint(document: Document, x: number, y: number): PressedCaret | null {

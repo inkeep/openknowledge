@@ -145,7 +145,6 @@ function hasPointerAudience(awareness: Awareness): boolean {
   return hasPeer(awareness, (state) => isRecord(state.board) || isWatcherAwarenessState(state));
 }
 
-// precedent #project-scope-as-one-unit app-wide: keyed by a board connection's awareness, so a project's entries go with its connections.
 const boardWatchers = new WeakMap<Awareness, number>();
 
 export function reconcileBoardWatcher(awareness: Awareness): void {

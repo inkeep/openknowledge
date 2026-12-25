@@ -185,7 +185,7 @@ Rule: [`settings-nav-button.ts`](rules/settings-nav-button.ts). Fixture: [`setti
 
 ### `no-raw-html-interactive-element`
 
-UI primitives discipline. Forbids raw JSX `<button>`, `<input>`, `<textarea>`, `<select>` inside production `.tsx` under `packages/{app,desktop,plugin}/src/**`. Consumers must use the kit's controls (`Button`, `Input`, `Textarea`, `Select`) from `@/components/ui/*`; if one isn't installed yet, add it via `pnpm dlx shadcn@latest add <name>` from `packages/app` first. The rule also applies when the file already imports the matching control.
+UI primitives discipline. Forbids raw JSX `<button>`, `<input>`, `<textarea>`, `<select>` inside production `.tsx` under `packages/{app,desktop}/src/**`. Consumers must use the kit's controls (`Button`, `Input`, `Textarea`, `Select`) from `@/components/ui/*`; if one isn't installed yet, add it via `pnpm dlx shadcn@latest add <name>` from `packages/app` first. The rule also applies when the file already imports the matching control.
 
 Three kit parts cover what the standard look does not:
 
@@ -201,7 +201,7 @@ The rule does NOT catch:
 - Raw `<a>` used as an action — anchor-as-button is governed by Biome's built-in `a11y/useSemanticElements` + the codebase's existing button-vs-anchor conventions.
 - Other interactive primitives (`<dialog>`, `<details>`, `<summary>`) where the team hasn't yet committed to a shadcn-only contract.
 
-**Scope** (`RULE_SCOPES['no-raw-html-interactive-element']` in [`scope.mjs`](scope.mjs)). Included: `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx`. Excluded: `packages/app/src/components/ui/**` (the kit itself), `**/*.test.tsx`, `**/*.test-helper.tsx`.
+**Scope** (`RULE_SCOPES['no-raw-html-interactive-element']` in [`scope.mjs`](scope.mjs)). Included: `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx`. Excluded: `packages/app/src/components/ui/**` (the kit itself), `**/*.test.tsx`, `**/*.test-helper.tsx`.
 
 Rule: [`lint-plugins/ok-rules/rules/no-raw-html-interactive-element.mjs`](rules/no-raw-html-interactive-element.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/no-raw-html-interactive-element.fixture.tsx`](__fixtures__/no-raw-html-interactive-element.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-raw-html-interactive-element.uncached.test.mjs`](tests/no-raw-html-interactive-element.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
 
@@ -414,7 +414,7 @@ The rule does NOT catch:
 
 **Scope** is defined in [`RULE_SCOPES`](scope.mjs). It includes plain TypeScript because helpers publish toasts outside components. The rule excludes shadcn primitives, whose attributes carry props, as well as tests and Storybook stories, which do not ship.
 
-Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.ts`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.ts`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-unwrapped-user-facing-string.fixture.tsx`. Excluded: `packages/app/src/components/ui/**`, `packages/desktop/src/main/**`, `**/*.test.ts`, `**/*.test.tsx`, `**/*.stories.tsx`.
+Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.ts`, `packages/desktop/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-unwrapped-user-facing-string.fixture.tsx`. Excluded: `packages/app/src/components/ui/**`, `packages/desktop/src/main/**`, `**/*.test.ts`, `**/*.test.tsx`, `**/*.stories.tsx`.
 
 Rule: [`lint-plugins/ok-rules/rules/no-unwrapped-user-facing-string.mjs`](rules/no-unwrapped-user-facing-string.mjs). Fixture: [`lint-plugins/ok-rules/__fixtures__/no-unwrapped-user-facing-string.fixture.tsx`](__fixtures__/no-unwrapped-user-facing-string.fixture.tsx). Test: [`lint-plugins/ok-rules/tests/no-unwrapped-user-facing-string.uncached.test.mjs`](tests/no-unwrapped-user-facing-string.uncached.test.mjs). See [PRECEDENTS.md #lint-rules-are-oxlint-plugins](../../PRECEDENTS.md#custom-lint-enforcement) for the custom-rule convention.
 
@@ -797,7 +797,7 @@ Theme discipline. Chrome colors come from the active theme, so a custom or bundl
 
 The rule does NOT catch hex, `rgb()` or `oklch()` literals, or colors in stylesheets.
 
-Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.ts`, `packages/desktop/src/**/*.tsx`, `packages/plugin/src/**/*.ts`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-fixed-palette-color.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
+Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/desktop/src/**/*.ts`, `packages/desktop/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-fixed-palette-color.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
 
 Rule: [`no-fixed-palette-color.mjs`](rules/no-fixed-palette-color.mjs). Fixture: [`no-fixed-palette-color.fixture.tsx`](__fixtures__/no-fixed-palette-color.fixture.tsx). Test: [`no-fixed-palette-color.uncached.test.mjs`](tests/no-fixed-palette-color.uncached.test.mjs).
 
@@ -837,11 +837,11 @@ The upstream `feedback-surfaces` skill describes when to use each feedback surfa
 
 The rule fires on a call of `window.confirm`, `window.alert` or `window.prompt` (also through `globalThis` or `self`), and on a bare `confirm(...)`, `alert(...)` or `prompt(...)` call whose name resolves to the global. Resolution walks the scope chain from the call: an import, a parameter, or a function or variable declared in any enclosing scope is a local binding, so `consentStore.confirm(...)`, `threadClient.prompt(...)`, an imported `prompt` and a local `function confirm` stay silent. A parameter named `window` is local too, so `window.confirm` on it is not flagged.
 
-The scope is the renderer packages, `packages/app/src` and `packages/plugin/src`. `packages/desktop/src` is left out: it holds the Electron main process, the preload bridge, the utility process and shared modules, none of which renders UI, and the desktop renderer is `packages/app` itself (the desktop build sets `root: ../app`). Native Electron dialogs in the main process are a different surface that the guide limits separately and `no-blocking-error-box` partly gates.
+The scope is the renderer, `packages/app/src`. `packages/desktop/src` is left out: it holds the Electron main process, the preload bridge, the utility process and shared modules, none of which renders UI, and the desktop renderer is `packages/app` itself (the desktop build sets `root: ../app`). Native Electron dialogs in the main process are a different surface that the guide limits separately and `no-blocking-error-box` partly gates.
 
 The rule does NOT catch a dialog function taken by reference and called later (`const ask = window.confirm; ask(...)`), a computed member (`window['confirm']`), or a call through another alias of the global object.
 
-Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `packages/plugin/src/**/*.ts`, `packages/plugin/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-native-renderer-dialog.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
+Included: `packages/app/src/**/*.ts`, `packages/app/src/**/*.tsx`, `lint-plugins/ok-rules/__fixtures__/no-native-renderer-dialog.fixture.tsx`. Excluded: `**/*.test.ts`, `**/*.test.tsx`, `**/*.test-helper.ts`, `**/*.test-helper.tsx`.
 
 Rule: [`no-native-renderer-dialog.mjs`](rules/no-native-renderer-dialog.mjs). Fixture: [`no-native-renderer-dialog.fixture.tsx`](__fixtures__/no-native-renderer-dialog.fixture.tsx). Test: [`no-native-renderer-dialog.uncached.test.mjs`](tests/no-native-renderer-dialog.uncached.test.mjs).
 
@@ -937,7 +937,7 @@ The rule does NOT catch:
 - a comparison of the raw wire string, such as `entry.role === 'owner'`, which is also wrong for a person who holds several roles, and any read of a brain role, which is a single value. Whether a role belongs to the viewer or to another person is not in the syntax, and oxlint gives a plugin no types, so a rule over `.role` would fire on every member row. Review catches these.
 - a gate written inside one of the modules the scope leaves out.
 
-**Scope** (`RULE_SCOPES['no-workspace-role-parse']` in [`scope.mjs`](scope.mjs)). Included: every `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file under `packages/app/src`, `packages/desktop/src` and `packages/plugin/src` (`WORKSPACE_ROLE_RULE_ROOTS`), and the fixture. Excluded: the test-only files [`test-only-source-file.mjs`](../../test-support/test-only-source-file.mjs) lists, stories, and the modules in `WORKSPACE_ROLE_READING_MODULES`, each of which reads a role for something other than a permission:
+**Scope** (`RULE_SCOPES['no-workspace-role-parse']` in [`scope.mjs`](scope.mjs)). Included: every `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file under `packages/app/src` and `packages/desktop/src` (`WORKSPACE_ROLE_RULE_ROOTS`), and the fixture. Excluded: the test-only files [`test-only-source-file.mjs`](../../test-support/test-only-source-file.mjs) lists, stories, and the modules in `WORKSPACE_ROLE_READING_MODULES`, each of which reads a role for something other than a permission:
 
 - `packages/app/src/settings/sections/AccountWorkspacesSection.tsx`: the role label beside each of your workspaces.
 

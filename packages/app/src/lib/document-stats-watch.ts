@@ -2,7 +2,6 @@ import type { Text as YText } from 'yjs';
 import { computeBodyStats, computePlainTextStats, type DocumentStats } from './document-stats';
 
 const STATS_DEBOUNCE_MS = 300;
-// precedent #project-scope-as-one-unit app-wide: keyed by a document's Y.Text, so an entry leaves with its project's documents.
 const statsCache = new WeakMap<
   YText,
   { source: string; plainText: boolean; stats: DocumentStats }

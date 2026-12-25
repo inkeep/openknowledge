@@ -223,11 +223,11 @@ describe('ProblemDetailsSchema', () => {
   test('parses a problem with detail', () => {
     const result = ProblemDetailsSchema.safeParse({
       ...validProblem,
-      detail: 'busboy reported a parse error during upload.',
+      detail: 'The upload ended before its last part.',
     });
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.detail).toBe('busboy reported a parse error during upload.');
+      expect(result.data.detail).toBe('The upload ended before its last part.');
     }
   });
 

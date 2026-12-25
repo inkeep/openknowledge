@@ -1,6 +1,5 @@
 import type { Editor } from '@tiptap/core';
 
-// precedent #project-scope-as-one-unit app-wide: keyed by the editor instance, so an entry leaves with its project's editor.
 const arrivals = new WeakMap<Editor, number>();
 
 export function noteRawMdxCaretArrival(editor: Editor, pos: number): void {

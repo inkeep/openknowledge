@@ -151,15 +151,11 @@ interface EarlyFailure {
 }
 
 const cache = new Map<string, CacheEntry>();
-// precedent #project-scope-as-one-unit app-wide: weak provider keys isolate retired waits by instance across brain switches.
 const retiredSyncPromises = new WeakMap<HocuspocusProvider, Promise<never>>();
 const earlyFailures = new WeakMap<HocuspocusProvider, EarlyFailure>();
 const refusedEntries = new WeakMap<CacheEntry, Error>();
-// precedent #project-scope-as-one-unit app-wide: keyed by the refusal error itself, which only the boundary that caught it holds, so a later project cannot read an outcome it never caught.
 const clearedRefusals = new WeakMap<Error, HocuspocusProvider>();
-// precedent #project-scope-as-one-unit app-wide: keyed by provider objects, which a project switch disposes, so no entry outlives the project it was made for.
 const failedPages = new WeakSet<HocuspocusProvider>();
-// precedent #project-scope-as-one-unit app-wide: keyed by provider objects, which a project switch disposes, so no entry outlives the project it was made for.
 const pageFailureListeners = new WeakMap<HocuspocusProvider, Set<() => void>>();
 
 function notePageFailed(provider: HocuspocusProvider): void {
@@ -538,7 +534,6 @@ function uninstallVisibilityHandler(): void {
 
 const armedRejections = new Map<string, 'timeout' | 'predisconnect'>();
 
-// precedent #project-scope-as-one-unit app-wide: keyed by provider objects, which a project switch disposes, so no entry outlives the project it was made for.
 const providersAwaitingCreate = new WeakSet<HocuspocusProvider>();
 
 export function markAwaitingCreate(provider: HocuspocusProvider): void {

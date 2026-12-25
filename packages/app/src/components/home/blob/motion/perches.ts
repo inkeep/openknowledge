@@ -2,7 +2,6 @@ import type { Bounds, Perch } from './blob-body';
 
 export const PERCH_ATTRIBUTE = 'data-blob-perch';
 
-// precedent #project-scope-as-one-unit app-wide: keys are the perch objects each frame reads off the stage, so entries die with that stage and hold no project data
 const owners = new WeakMap<Perch, Element>();
 
 export interface Perches {

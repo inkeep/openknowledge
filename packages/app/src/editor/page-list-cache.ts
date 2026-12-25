@@ -66,7 +66,6 @@ let nextRefreshAttemptId = 0;
 let activeRefreshAttemptId: number | null = null;
 let refreshScheduled = false;
 let listedRefreshAttempt = 0;
-// precedent #project-scope-as-one-unit app-wide: keyed by snapshot identity, recording the directory scope each snapshot was read for.
 const snapshotScopes = new WeakMap<PageListCacheSnapshot, string>();
 const listeners = new Set<CacheListener>();
 const refreshListeners = new Set<RefreshListener>();

@@ -427,8 +427,6 @@
     "@tiptap/core": "^3.30.5",
     "@tiptap/pm": "^3.30.5",
     "@tiptap/y-tiptap": "3.0.7",
-    "@types/busboy": "^1.5.4",
-    "busboy": "^1.6.0",
     "chokidar": "^5.0.0",
     "diff": "^8.0.4",
     "file-type": "^22.0.1",

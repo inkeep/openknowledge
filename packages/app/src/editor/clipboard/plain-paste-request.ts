@@ -5,7 +5,6 @@ import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 let plainPasteRequested = false;
 // precedent #project-scope-as-one-unit app-wide: one set of request listeners per page
 let watchingPastes = false;
-// precedent #project-scope-as-one-unit app-wide: the paste events that answer a menu request
 const requestedPastes = new WeakSet<Event>();
 
 function takeRequest(event: Event): void {

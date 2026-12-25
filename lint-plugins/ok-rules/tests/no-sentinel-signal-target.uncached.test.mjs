@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -13,8 +13,7 @@ const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'no-sentinel-signal-target';
 const CODE = `ok(${RULE})`;
 const FIXTURE = `lint-plugins/ok-rules/__fixtures__/${RULE}.fixture.tsx`;
-const README = 'lint-plugins/ok-rules/README.md';
-const DOCS = `${README}#${RULE}`;
+const DOCS = `lint-plugins/ok-rules/README.md#${RULE}`;
 const BRANCHES = [
   ['literal', 'Signal only a pid you spawned'],
   ['fallback', 'Filter the nullable pid out'],
@@ -65,11 +64,5 @@ describe(`${RULE} oxlint rule`, () => {
     expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
     expect(readRuleScope(REPO_ROOT, RULE)).toEqual([]);
-  });
-
-  test('the README carries a heading for the rule, and the rule module exists', () => {
-    const readme = readFileSync(join(REPO_ROOT, README), 'utf8');
-    expect(readme).toContain(`### \`${RULE}\``);
-    expect(existsSync(join(REPO_ROOT, `lint-plugins/ok-rules/rules/${RULE}.mjs`))).toBe(true);
   });
 });

@@ -1,6 +1,5 @@
 const CLAIM_MS = 500;
 
-// precedent #project-scope-as-one-unit app-wide: each scroll container a restore is writing to, until when, so the jump check does not report the restore's own writes.
 const claims = new WeakMap<Element, number>();
 
 export function claimScroll(element: Element): void {

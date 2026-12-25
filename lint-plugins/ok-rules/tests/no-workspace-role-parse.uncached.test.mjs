@@ -40,7 +40,7 @@ describe(`${RULE} oxlint rule`, () => {
     expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 
-  test('its scope is app, desktop and plugin production source, less the modules that read your own workspace role for a label or a notice', () => {
+  test('its scope is app and desktop production source, less the modules that read your own workspace role for a label or a notice', () => {
     expect(WORKSPACE_ROLE_READING_MODULES).toEqual([
       'packages/app/src/settings/sections/AccountWorkspacesSection.tsx',
     ]);
@@ -53,7 +53,6 @@ describe(`${RULE} oxlint rule`, () => {
       'packages/app/src/a-folder-added-later/gate.ts',
       'packages/desktop/src/main/cloud/convert/account.ts',
       'packages/desktop/src/renderer/role.tsx',
-      'packages/plugin/src/role.ts',
       FIXTURE,
     ])
       expect(isInScope(RULE, path), path).toBe(true);

@@ -82,7 +82,6 @@ const clearListeners = new Set<() => void>();
 const startListeners = new Set<() => void>();
 // precedent #project-scope-as-one-unit app-wide: when the recording was last deleted, on the performance timeline, so activity that began before then is not recorded after it.
 let lastClearedAt = Number.NEGATIVE_INFINITY;
-// precedent #project-scope-as-one-unit app-wide: the deletion one switch-off started, shared by the callers that react to that same switch-off.
 const switchOffDeletions = new WeakMap<SettingReading<boolean>, Promise<void>>();
 // precedent #project-scope-as-one-unit app-wide: set while the app writes a console line that already reaches the recording another way.
 let consoleHeld = false;

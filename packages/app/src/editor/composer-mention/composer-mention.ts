@@ -221,7 +221,6 @@ const ComposerHardBreak = Node.create({
   },
 });
 
-// precedent #project-scope-as-one-unit app-wide: each composer's own undo history plugin, known by identity so a change of page source resets only that plugin's state
 const composerHistories = new WeakSet<Plugin>();
 
 const ComposerHistory = Extension.create({

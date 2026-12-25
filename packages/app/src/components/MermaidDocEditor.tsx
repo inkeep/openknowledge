@@ -52,7 +52,6 @@ const lightTheme = okCmTheme({
   gutterBackground: 'var(--muted)',
 });
 
-// precedent #project-scope-as-one-unit app-wide: keyed by editor view, so a project's entries go with its views.
 const lastScrollSnapshots = new WeakMap<
   EditorView,
   ReturnType<EditorView['scrollSnapshot']> | undefined

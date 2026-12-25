@@ -89,11 +89,8 @@ describe('shared test-file predicate enforcement', () => {
     }
   });
 
-  test('registration and both prose links remain live', async () => {
+  test('rule is registered and enabled', async () => {
     expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
     expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
-    const prose = readFileSync(join(ROOT, README), 'utf8');
-    expect(prose).toContain(`### \`${RULE}\``);
-    expect(prose).toContain(`rules/${RULE}.mjs`);
   });
 });

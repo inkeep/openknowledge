@@ -12,7 +12,7 @@ export const SANCTIONED_WRITERS = [
 export const ROUND_READS = {
   test: `./${RULE}.uncached.test.mjs`,
   reads:
-    'the sanctioned writer files whose directives it counts and replays, among every package TypeScript file in the rule scope, which it reads for its directive census, and the rule, its fixture and README section, the oxlint config that loads it, the lint-plugins modules, no-comments configuration and precedent registry that config loads, the test-only source marker they read and the config reader it calls',
+    'the sanctioned writer files whose directives it counts and replays, among every package TypeScript file in the rule scope, which it reads for its directive census, and the rule, its fixture, the oxlint config that loads it, the lint-plugins modules, no-comments configuration and precedent registry that config loads, the test-only source marker they read and the config reader it calls',
   include: [
     ...SANCTIONED_WRITERS,
     'packages/**/*.{ts,tsx,mts,cts}',
@@ -24,7 +24,6 @@ export const ROUND_READS = {
     'test-support/test-only-source-file.mjs',
     `lint-plugins/ok-rules/rules/${RULE}.mjs`,
     `lint-plugins/ok-rules/__fixtures__/${RULE}.fixture.tsx`,
-    'lint-plugins/ok-rules/README.md',
     'oxlint.config.ts',
     'test-support/read-ok-rules-config.test-helper.ts',
   ],

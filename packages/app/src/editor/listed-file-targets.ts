@@ -30,10 +30,8 @@ export function isAuthoritativeListing(listing: ListingAuthority): boolean {
   );
 }
 
-// precedent #project-scope-as-one-unit app-wide: keyed by the identity of one listing's document kinds, so a switch never reuses another project's entry.
 const textNamesByKinds = new WeakMap<ListedDocumentKinds, readonly string[]>();
 
-// precedent #project-scope-as-one-unit app-wide: keyed by the identity of one listing's kinds and files, so a switch never reuses another project's entry.
 const unions = new WeakMap<
   ListedDocumentKinds,
   WeakMap<ReadonlySet<string>, ReadonlySet<string>>

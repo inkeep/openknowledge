@@ -167,7 +167,6 @@ export interface MentionNamingList {
   readonly complete: boolean;
 }
 
-// precedent #project-scope-as-one-unit app-wide: holds only failures already reported, so a read shared by many mentions is reported once.
 const reportedReadFailures = new WeakSet<object>();
 
 function reportReadFailure(error: unknown): void {

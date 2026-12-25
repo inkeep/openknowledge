@@ -34,11 +34,7 @@ const SOURCE_EXTENSIONS = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']
 
 export const BROWSER_STORAGE_RULE_ROOTS = ['packages/app/src'];
 
-export const WORKSPACE_ROLE_RULE_ROOTS = [
-  'packages/app/src',
-  'packages/desktop/src',
-  'packages/plugin/src',
-];
+export const WORKSPACE_ROLE_RULE_ROOTS = ['packages/app/src', 'packages/desktop/src'];
 
 export const WORKSPACE_ROLE_READING_MODULES = [
   'packages/app/src/settings/sections/AccountWorkspacesSection.tsx',
@@ -426,7 +422,6 @@ export const RULE_SCOPES = {
   'no-raw-html-interactive-element': [
     'packages/app/src/**/*.tsx',
     'packages/desktop/src/**/*.tsx',
-    'packages/plugin/src/**/*.tsx',
     '!packages/app/src/components/ui/**',
     '!**/*.test.tsx',
     '!**/*.test-helper.tsx',
@@ -443,8 +438,6 @@ export const RULE_SCOPES = {
     'packages/app/src/**/*.tsx',
     'packages/desktop/src/**/*.ts',
     'packages/desktop/src/**/*.tsx',
-    'packages/plugin/src/**/*.ts',
-    'packages/plugin/src/**/*.tsx',
     '!packages/app/src/components/ui/**',
     '!packages/desktop/src/main/**',
     '!**/*.test.ts',
@@ -455,7 +448,6 @@ export const RULE_SCOPES = {
   'no-physical-direction-utility': [
     'packages/app/src/**/*.tsx',
     'packages/desktop/src/**/*.tsx',
-    'packages/plugin/src/**/*.tsx',
     '!packages/app/src/editor/**',
     '!packages/app/src/components/ui/**',
     '!**/*.test.tsx',
@@ -466,8 +458,6 @@ export const RULE_SCOPES = {
     'packages/app/src/**/*.tsx',
     'packages/desktop/src/**/*.ts',
     'packages/desktop/src/**/*.tsx',
-    'packages/plugin/src/**/*.ts',
-    'packages/plugin/src/**/*.tsx',
     '!**/*.test.ts',
     '!**/*.test.tsx',
     '!**/*.test-helper.ts',
@@ -477,8 +467,6 @@ export const RULE_SCOPES = {
   'no-native-renderer-dialog': [
     'packages/app/src/**/*.ts',
     'packages/app/src/**/*.tsx',
-    'packages/plugin/src/**/*.ts',
-    'packages/plugin/src/**/*.tsx',
     '!**/*.test.ts',
     '!**/*.test.tsx',
     '!**/*.test-helper.ts',

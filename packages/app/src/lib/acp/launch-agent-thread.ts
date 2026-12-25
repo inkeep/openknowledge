@@ -40,7 +40,6 @@ import { toast } from '@/lib/toast';
 
 const IMAGE_CAPABILITY_WATCH_MS = 60_000;
 const inflightLaunches = new WeakMap<object, Map<string, AbortSignal>>();
-// precedent #project-scope-as-one-unit app-wide: keyed by a chat client that outlives the switch on purpose, holding no project data.
 const ownedLaunchScopes = new WeakMap<object, AbortSignal>();
 
 function ownedLaunchScope(client: object): AbortSignal {

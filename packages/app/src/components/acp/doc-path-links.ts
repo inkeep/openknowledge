@@ -36,9 +36,7 @@ export interface BuildDocPathResolverInput {
   readonly documentIndex: DocumentIndex;
 }
 
-// precedent #project-scope-as-one-unit app-wide: one resolver per brain's own page index object, so no brain reads another's
 const resolversByIndex = new WeakMap<DocumentIndex, Map<string, DocPathResolver>>();
-// precedent #project-scope-as-one-unit app-wide: a key per resolver, holding no brain data
 const resolverKeys = new WeakMap<DocPathResolver, number>();
 
 export function buildDocPathResolver(input: BuildDocPathResolverInput): DocPathResolver | null {

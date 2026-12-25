@@ -23,7 +23,6 @@ export interface ReadOnlyDocument {
   readonly onRenameRedirect: (documentPath: string) => void;
 }
 
-// precedent #project-scope-as-one-unit app-wide: weak provider identity must remain read-only through teardown after a project switch.
 const readOnlyProviders = new WeakMap<HocuspocusProvider, { receiving: boolean }>();
 
 export function markReadOnlyDocumentProvider(provider: HocuspocusProvider): void {

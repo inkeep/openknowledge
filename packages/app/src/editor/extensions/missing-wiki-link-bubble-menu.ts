@@ -9,9 +9,7 @@ interface CreatePageControl {
   getPos: () => number | undefined;
 }
 
-// precedent #project-scope-as-one-unit app-wide: keyed by the editor instance, so an entry leaves with its project's editor.
 const bubbleMenus = new WeakMap<Editor, HTMLElement>();
-// precedent #project-scope-as-one-unit app-wide: keyed by the editor instance, so an entry leaves with its project's editor.
 const createPageControls = new WeakMap<Editor, CreatePageControl>();
 
 function requestBubbleMenuPosition(editor: Editor): void {

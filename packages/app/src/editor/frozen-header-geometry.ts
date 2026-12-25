@@ -27,7 +27,6 @@ export function pinnedHeaderShiftPx(
   return Math.max(0, Math.min(-range.startOffset, range.maxShift));
 }
 
-// precedent #project-scope-as-one-unit app-wide: holds rendered chunk elements, which a project switch discards with the editor.
 const skippedChunks = new WeakSet<Element>();
 
 export function setChunkRenderingSkipped(chunk: Element, skipped: boolean): void {

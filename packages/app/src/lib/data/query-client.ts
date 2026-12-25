@@ -115,7 +115,6 @@ interface RecordedQueryFailure {
   readonly error: unknown;
 }
 
-// precedent #project-scope-as-one-unit app-wide: keyed by the failed Query, whose key carries its own scope, so an entry leaves with its query.
 const recordedQueryFailures = new WeakMap<Query<unknown, unknown>, RecordedQueryFailure>();
 
 export function queryFailureAt(
@@ -176,9 +175,7 @@ export type ServerReadOrder = number & { readonly __brand: 'ServerReadOrder' };
 
 // precedent #project-scope-as-one-unit app-wide: a running count of server reads landed in any query, compared only with itself and never read as data.
 let landedServerReads = 0;
-// precedent #project-scope-as-one-unit app-wide: keyed by the Query, whose key carries its own scope, so an entry leaves with its query.
 const serverReadLandings = new WeakMap<Query<unknown, unknown>, ServerReadOrder>();
-// precedent #project-scope-as-one-unit app-wide: keyed by the settled Mutation, whose key carries its own scope, so an entry leaves with its mutation.
 const mutationSettlements = new WeakMap<object, ServerReadOrder>();
 
 export function serverReadsLanded(): ServerReadOrder {
@@ -259,7 +256,6 @@ function isFirstRead({ state }: Query): boolean {
   );
 }
 
-// precedent #project-scope-as-one-unit app-wide: keyed by the Query, whose key carries its own scope, so an entry leaves with its query.
 const overtakenFirstReads = new WeakSet<Query>();
 
 function readAgainOnceSettled(query: Query): void {

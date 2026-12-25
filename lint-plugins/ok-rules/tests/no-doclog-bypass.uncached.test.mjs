@@ -14,8 +14,7 @@ const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'no-doclog-bypass';
 const CODE = `ok(${RULE})`;
 const FIXTURE = `lint-plugins/ok-rules/__fixtures__/${RULE}.fixture.tsx`;
-const README = 'lint-plugins/ok-rules/README.md';
-const DOCS = `${README}#${RULE}`;
+const DOCS = `lint-plugins/ok-rules/README.md#${RULE}`;
 const BRANCHES = [
   ['insert', 'Direct insert into the update log or keyframes outside DocLog'],
   ['head', 'Document head read from doc_updates outside DocLog'],
@@ -142,11 +141,5 @@ describe(`${RULE} oxlint rule`, () => {
     ]) {
       expect(isInScope(RULE, path), path).toBe(false);
     }
-  });
-
-  test('the README carries a heading for the rule, and the rule module exists', () => {
-    const readme = readFileSync(join(REPO_ROOT, README), 'utf8');
-    expect(readme).toContain(`### \`${RULE}\``);
-    expect(existsSync(join(REPO_ROOT, `lint-plugins/ok-rules/rules/${RULE}.mjs`))).toBe(true);
   });
 });
