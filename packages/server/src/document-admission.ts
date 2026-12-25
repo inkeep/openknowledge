@@ -13,7 +13,7 @@ import type {
   DocumentSettlementFailure,
   DocumentSettlementSink,
 } from './storage/providers.ts';
-import { hasUnresolvedUpdates, updateIsRepresented } from './update-representation.ts';
+import { updateIsRepresented } from './update-representation.ts';
 
 const log = getLogger('document-admission');
 
@@ -717,7 +717,6 @@ export class DocumentAdmission implements DocumentSettlementSink {
     if (bridge === 'failed') return refuse('recovery-required');
     if (record.unrepresented.size > 0) return refuse('recovery-required');
     if (bridge === 'dirty' || bridge === 'deferred') return refuse('dirty');
-    if (hasUnresolvedUpdates(record.document)) return refuse('dirty');
     if (record.uncovered > 0) return refuse('dirty');
     return {
       ok: true,

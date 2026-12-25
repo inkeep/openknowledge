@@ -536,7 +536,7 @@ describe('document admission', () => {
     expect(await inspectExclusively(admission, DOC)).toMatchObject({ ok: true });
   });
 
-  test('a captured frame whose structs wait on missing dependencies settles as represented, leaving the witness dirty rather than recovery-required', async () => {
+  test('a captured frame whose structs and deletions wait on missing dependencies settles as represented and leaves the witness clean', async () => {
     const { admission, document, keys } = createHarness();
     const base = new Y.Doc();
     base.getText('source').insert(0, 'never delivered');
@@ -544,6 +544,7 @@ describe('document admission', () => {
     Y.applyUpdate(later, Y.encodeStateAsUpdate(base));
     const before = Y.encodeStateVector(later);
     later.getText('source').insert(0, 'depends on it ');
+    later.getText('source').delete(later.getText('source').length - 1, 1);
     const hole = Y.encodeStateAsUpdate(later, before);
     const connection = {};
 
@@ -553,8 +554,12 @@ describe('document admission', () => {
     Y.applyUpdate(document, hole, { source: 'connection', connection });
     await admission.completeFrame(connection);
     expect(document.store.pendingStructs).not.toBeNull();
+    expect(document.store.pendingDs).not.toBeNull();
     expect(admission.isRecovering(DOC)).toBe(false);
-    expect(await inspectExclusively(admission, DOC)).toMatchObject({ ok: false, reason: 'dirty' });
+    expect(await inspectExclusively(admission, DOC)).toMatchObject({
+      ok: true,
+      witness: { head: { seq: 4 } },
+    });
 
     const keystroke = new Y.Doc();
     keystroke.getText('source').insert(0, 'an ordinary keystroke');
